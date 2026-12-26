@@ -86,7 +86,7 @@ impl<const B: usize, const L: usize> Model<B, L> {
                         Number::finite(false, y, exps[j % n]),
                     ],
                     minus: j % 3 == 0,
-                    mode: MODES[(i + j / 2) % 8],
+                    mode: MODES[(i + j / 2) % MODES.len()],
                 })
         })
     }
@@ -144,7 +144,7 @@ impl<const B: usize, const L: usize> Model<B, L> {
                         Number::finite(false, coeffs[i % k], 0),
                     ],
                     minus: i % 3 == 0,
-                    mode: MODES[(i / 4) % 8],
+                    mode: MODES[(i / 4) % MODES.len()],
                 })
             })
     }

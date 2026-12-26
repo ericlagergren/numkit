@@ -58,7 +58,7 @@ macro_rules! matches_general {
                         i += 1;
                         let (x, y) = (new(a, s), new(b, t));
                         let z = new(all[i % all.len()], [s, t, 3, 17][i / 3 % 4]);
-                        let mode = MODES[i % 4];
+                        let mode = MODES[i % MODES.len()];
                         let (u, v) = (term(x), term(y));
                         let bits = |z: $t| (z.coefficient(), z.scale(), z.is_sign_negative());
                         if let Some(q) = x.fitted_quotient(y, Some(mode)) {
@@ -335,7 +335,7 @@ fn dotnet() {
         for b in coefficients(95) {
             for (s, t) in [(2, 2), (0, 7), (28, 1), (14, 28), (28, 28)] {
                 let new = |c: i128, s| DotNetDecimal::new(c < 0, c.unsigned_abs(), s).unwrap();
-                let (x, y, mode) = (new(a, s), new(b, t), MODES[i % 4]);
+                let (x, y, mode) = (new(a, s), new(b, t), MODES[i % MODES.len()]);
                 let (u, v) = (x.fields().wide(), y.fields().wide());
                 if let Some(z) = x.fitted_product(y, Some(mode)) {
                     let want = DotNetDecimal::fit(product(u, v), Some(mode)).unwrap();
