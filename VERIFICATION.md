@@ -161,7 +161,12 @@ overlap between the Go and Python rows.
 | Python Fraction | 80,000 | All checked fixed results and overflows agreed |
 | mpmath | 1,520 | All rounded trigonometric values matched |
 | mpmath, extended functions | 19,913 | All sixteen numeric types matched the applicable reference |
-| MPFR, directed elementary functions | 278,640 | Both encodings at 7, 16, 34 and 70 digits matched in all ten modes, including status flags |
+| MPFR, directed elementary functions | 222,912 | Both encodings at 7, 16, 34 and 70 digits matched in all eight modes, including status flags |
+
+On December 26, 2026, a rerun with all ten rounding modes at
+[`30f817b`](https://github.com/ericlagergren/numkit/commit/30f817b2dca4c8acc6bb3d686a108af300580c8b)
+matched 19,915 generated Python decimal cases and 278,640 MPFR comparisons,
+including the tested flags.
 
 ### How the references differ
 
