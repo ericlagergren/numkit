@@ -78,7 +78,7 @@ fn check<const N: usize>() {
         };
         for i in 0..400 {
             let (a, b) = (magnitude::<N>(&mut state), magnitude::<N>(&mut state));
-            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % 8]);
+            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % MODES.len()]);
             let (x, y) = (wide(a), wide(b));
             let z = product(neg, a, b, places, &shift, mode).map(wide);
             let want = reference::<N>(neg, x * y * up, down, mode);
@@ -120,7 +120,7 @@ where
                 let m = if m >= down { m - half } else { m };
                 a.copy_from_slice(&m.as_limbs()[..N]);
             }
-            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % 8]);
+            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % MODES.len()]);
             let want = reference::<N>(neg, wide(a) * up, down, mode);
             let z = rescaled(neg, a, places, Some(mode)).map(wide);
             assert_eq!(z, want, "{a:?} / 10^{places} {mode:?}");
@@ -166,7 +166,7 @@ fn check_fused<const N: usize>() {
                 c.copy_from_slice(&(p / ten).as_limbs()[..N]);
             }
             let (neg, minus) = (i % 2 == 0, i / 2 % 2 == 0);
-            let mode = MODES[i / 4 % 8];
+            let mode = MODES[i / 4 % MODES.len()];
             let z = fused((neg, a, b), (minus, c), &shift, mode);
             assert_eq!(z.is_some(), covered);
             let Some((sign, z)) = z else { continue };
@@ -249,7 +249,7 @@ where
                 m.1.copy_from_slice(&z.as_limbs()[N..2 * N]);
             }
             let (neg, tail) = (i % 2 == 0, i / 2 % 2 == 0);
-            let mode = MODES[i / 4 % 8];
+            let mode = MODES[i / 4 % MODES.len()];
             let n = wide(m.0) + (wide(m.1) << (64 * N));
             let seven = U1024::from(7);
             let want = reference::<N>(neg, n * seven + U1024::from(tail), ten * seven, mode);

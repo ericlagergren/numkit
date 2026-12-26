@@ -175,7 +175,7 @@ fn rounds_exact_intermediates_once() {
             x[1] = (!x[0].0, &x[0].1 + next(2), x[0].2);
         }
         let p = if next(3) == 0 { 70 } else { 1 + next(70) } as usize;
-        let mode = MODES[next(8) as usize];
+        let mode = MODES[next(MODES.len() as u64) as usize];
         let [a, b, c] = &x;
         let [u, v, w] = &x
             .clone()

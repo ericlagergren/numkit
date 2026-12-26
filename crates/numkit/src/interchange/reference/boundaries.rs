@@ -173,7 +173,7 @@ macro_rules! limits {
             for i in (0..n * n * n).step_by(step) {
                 let [j, k, l] = [i / n / n, i / n % n, i % n];
                 let h = (7 * j + 11 * k + 13 * l) % n;
-                let r = MODES[(i / 2) % 8];
+                let r = MODES[(i / 2) % MODES.len()];
                 let minus = i % 2 == 0;
                 let ([x, y, z, w], [a, b, c, d]) = (
                     [j, k, l, h].map(|i| own[i].1),
@@ -207,7 +207,7 @@ macro_rules! limits {
             let m = $a::model();
             let some = if cfg!(debug_assertions) { 300 } else { 100_000 };
             for (i, args) in m.scattered().take(some).enumerate() {
-                let (minus, r) = (i % 2 == 0, MODES[(i / 2) % 8]);
+                let (minus, r) = (i % 2 == 0, MODES[(i / 2) % MODES.len()]);
                 let ([x, y, z, _], label) = (args, format!("{args:?} {minus} {r:?}"));
                 let (a, [b, c, d]) = (m.write::<$a>(x), [1, 2, 3].map(|i| m.write::<$b>(args[i])));
                 same!(a.add_round(b, r), m.expect::<$a>(m.add(x, y, false, r)), "{label}");
