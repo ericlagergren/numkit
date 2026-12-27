@@ -31,7 +31,9 @@ fn guarded(cx: &mut Context, extra: usize, f: impl FnOnce(&mut Context) -> Decim
 
 /// Both functions are increasing and odd.
 enum Odd {
+    /// Inverse hyperbolic sine on the real line.
     Asinh,
+    /// Inverse hyperbolic tangent on the open interval (−1, 1).
     Atanh,
 }
 
