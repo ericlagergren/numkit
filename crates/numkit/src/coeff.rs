@@ -187,7 +187,7 @@ impl PartialOrd for Coeff {
 impl Coeff {
     /// Canonicalize at every arithmetic boundary, including a three-word
     /// coefficient that fits in 128 bits after cancellation.
-    fn pack(mut words: Vec<u64>) -> Self {
+    pub(crate) fn pack(mut words: Vec<u64>) -> Self {
         let mut result = Self::pack_reusing(&mut words);
         if let Large(words) = &mut result
             && words.capacity() / 4 > words.len()

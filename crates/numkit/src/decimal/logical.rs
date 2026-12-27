@@ -1,5 +1,6 @@
 //! Comparisons and operations on logical operands.
 
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use crate::{Context, Decimal, Small, Status};
@@ -199,28 +200,58 @@ impl Context {
             return Decimal::from(result);
         }
 
-        // Reuse the left operand's base-ten digits as the result. Align
-        // at the units digit and validate both inputs before truncation.
-        let mut a = x.coeff.decimal_digits();
-        let mut b = y.coeff.decimal_digits();
-        a.reverse();
-        b.reverse();
-        if a.iter().chain(&b).any(|&d| d > 1) {
-            return self.invalid();
-        }
+        // Limb boundaries already line up at the units digit. Validate
+        // every input word, even when the precision drops the whole word.
+        let a = x.coefficient_limbs();
+        let b = y.coefficient_limbs();
+        let (a, b) = (a.as_slice(), b.as_slice());
         let width = if extend {
             self.p
         } else {
-            self.p.min(a.len().max(b.len()))
+            self.p.min(x.precision().max(y.precision()))
         };
-        a.resize(width, 0);
-        for (u, v) in a.iter_mut().zip(b.into_iter().chain(core::iter::repeat(0))) {
-            *u = op(*u, v);
+        let count = width.div_ceil(19);
+        let mut words = Vec::with_capacity(if width <= 39 { 0 } else { count });
+        let mut inline = 0u128;
+        for i in 0..count.max(a.len()).max(b.len()) {
+            let mut u = a.get(i).copied().unwrap_or(0);
+            let mut v = b.get(i).copied().unwrap_or(0);
+            let keep = width.saturating_sub(i * 19).min(19);
+            if keep == 0 {
+                // Outside the precision, test two digits per division.
+                for mut n in [u, v] {
+                    while n != 0 {
+                        if !matches!(n % 100, 0 | 1 | 10 | 11) {
+                            return self.invalid();
+                        }
+                        n /= 100;
+                    }
+                }
+                continue;
+            }
+            let mut word = 0u64;
+            let mut place = 1;
+            for j in 0..19 {
+                let (p, q) = ((u % 10) as u8, (v % 10) as u8);
+                if p > 1 || q > 1 {
+                    return self.invalid();
+                }
+                if j < keep {
+                    word += u64::from(op(p, q)) * place;
+                }
+                u /= 10;
+                v /= 10;
+                place *= 10;
+            }
+            if width <= 39 {
+                inline += u128::from(word) * 10u128.pow((19 * i) as u32);
+            } else {
+                words.push(word);
+            }
         }
-        a.reverse();
-        match crate::coeff::from_digits(&a) {
-            Some(n) => Decimal::raw(false, n, 0),
-            None => self.invalid(),
+        if width <= 39 {
+            return Decimal::from(inline);
         }
+        Decimal::raw(false, crate::Coeff::pack(words), 0)
     }
 }
