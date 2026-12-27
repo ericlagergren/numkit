@@ -1,0 +1,129 @@
+# Evidence for decimal real enclosures
+
+[Issue #435](https://github.com/ericlagergren/numkit/issues/435) · V12, suite 1
+
+For the exact rate 1/20, the balance `100 × exp(1/20)` enclosed to two
+places gives [105.12, 105.13]. Those endpoints disagree in cents. At
+three places [105.127, 105.128] determines **105.13** under half-even
+rounding. With only three significant digits of working precision the
+same request returns `RealError::Unresolved`.
+
+For e^π − π^e, one decimal place proves positivity. An enclosure at 36
+places determines **0.6815349144182235323019341634048124** in BID128.
+The [tests](tests/evidence.rs) use `Real::enclose` followed by
+`Interval::try_round_to`. Monotonicity and agreement in value and zero
+sign justify rounding the entire interval. These tests cover numerical
+decisions only. They make no claim about exactness flags or quantum.
+
+## What this suite checks
+
+A successful point enclosure [l, u] must contain **both** endpoints of
+its independent reference and satisfy u − l ≤ 10⁻ᵈ. The tests check all
+15 cases at d = 1, 2, 3, 16, 34, 36, 70 and 100. The interval column
+refers to uncertain inputs. All point results use closed decimal
+intervals. A dash means this suite supplies no evidence for that input.
+
+| Operation | Real points and domain | Intervals | Balls | Complex boxes | Cases and decisions |
+| --- | --- | --- | --- | --- | --- |
+| +, −, ×, ÷ | Exact finite inputs, nonzero divisor | — | — | — | −3/7, cancellation after adding 1 to 10⁵⁰, cent ties and offsets of ±10⁻²⁰ |
+| Square root | Nonnegative, principal root | — | — | — | √2 and the surd (1 + √5)/2 |
+| π, e | Constants | — | — | — | Both independently, also in the power difference |
+| exp | Finite, within reduction limits | — | — | — | −15, balance to `Fixed64<2>`, power difference to `Bid128` |
+| ln | Positive, within reduction limits | — | — | — | 1 + 10⁻²⁴ and π in the power difference |
+| sin, cos | Radians, within reduction limits | — | — | — | sin(2³¹) at the halving limit, cos(−17/3) |
+
+All rounding checks here use half-even. Complex and special functions,
+polynomials and series as inputs, root isolation, integration and matrices
+still need separate reference suites. Point samples cannot establish
+containment across an uncertain set. These tests provide regression
+evidence. Machine-checked proofs and comparisons of overall FLINT
+coverage remain separate work.
+
+## Bounds and failure modes
+
+The [evaluator](src/lib.rs) starts from exact inputs and uses outward
+decimal interval operations. A square root whose argument straddles zero
+can require refinement. A definitely negative argument fails. Precision
+starts at d + 16 significant digits, capped by the budget, and doubles
+up to the ceiling (4,096 by default). Nesting stops at 256 operations.
+
+The [series implementation](src/series.rs) reduces exp, sin and cos to
+|x| ≤ 1/2 using up to 32 halvings. Reconstruction uses squaring and
+double-angle identities. Up to 64 square roots reduce ln to
+2 atanh((y − 1)/(y + 1)) with 1/2 ≤ y ≤ 3/2, followed by doubling.
+Machin's identity gives π from arctangents of 1/5 and 1/239. The absolute
+term ratio after reduction is at most 1/2. Twice a bound on the first
+omitted term therefore covers the tail, including either component of
+the complex exponential used for sin and cos. The term limit is 4p + 8
+at working precision p. The argument relies on the underlying decimal
+interval kernels rounding outward through reduction and reconstruction.
+
+A proven invalid input yields `Domain`. An inconclusive denominator or
+a width still too large at the precision ceiling can yield `Unresolved`.
+Invalid budgets, depth and reduction limits can yield `Limit`. Underlying
+conversion errors are reported as `Arithmetic`. See also the existing
+[evaluator](tests/evaluation.rs) and [series](tests/series.rs) tests.
+
+## Reproduce the endpoints
+
+Run from the workspace root. Rust tests read [committed decimal
+endpoints](tests/reference-v1.txt) and require no Python installation.
+
+```sh
+cargo test --locked -p numkit-real
+cargo test --locked -p numkit --features alloc --test interval --test interval_context --test interval_round --test rational
+```
+
+To regenerate the fixture in an isolated Python environment, use the
+python-flint 0.9.0 wheel with FLINT 3.6.0.
+
+```sh
+work=$(mktemp -d)
+python3 -m venv "$work/venv"
+"$work/venv/bin/python" -m pip install --only-binary=:all: python-flint==0.9.0
+"$work/venv/bin/python" crates/real/tools/reference.py > "$work/reference-v1.txt"
+cmp crates/real/tests/reference-v1.txt "$work/reference-v1.txt"
+```
+
+The [generator](tools/reference.py) uses Python fractions for five exact
+cases and Arb at 640 bits for ten more. Inputs are deterministic integers
+and ratios. It computes the power difference with Arb powers while Rust
+uses exp and ln. Each binary lower and upper endpoint is converted to an
+exact fraction. Integer division rounds outward to 140 decimal places,
+including for negative values. The generator parses the exported strings
+back as fractions, verifies both inequalities and rejects a width above
+10⁻¹⁴⁰. No binary64 conversion or midpoint formatting enters this path.
+
+## Optional cost report
+
+```sh
+rustc -Vv
+cargo test --release --locked -p numkit-real --test evidence -- --ignored --nocapture
+```
+
+Each row reports the requested places and precision ceiling, achieved
+width or failure, setup time, first evaluation and the minimum, median
+and maximum of five further evaluations on the same expression. The
+timings in the command output are nanoseconds. The harness checks repeat
+agreement and successful widths outside the timed region. The 1,000 and
+4,096 place runs exercise cost and width only, beyond the reference grid.
+
+Here are sample **median microseconds** for evaluator `76ec3a4`, rustc
+1.101.0 on shared x86-64 Linux, AMD EPYC 9V74. These timings vary with
+machine load. Each success had width 10⁻ᵈ except cancellation, which gave
+the exact singleton −2. U means `Unresolved` and includes time to failure.
+
+| d | Ceiling | √2 | Cancellation | Balance | e^π − π^e |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 4096 | 1.03 | 2.90 | 25.9 | 213 |
+| 34 | 4096 | 1.63 | 3.10 | 77.3 | 955 |
+| 70 | 4096 | 4.13 | 1.77 | 133 | 1,478 |
+| 100 | 4096 | 3.26 | 1.25 | 142 | 1,509 |
+| 1000 | 4096 | 22.4 | 1.81 | 3,146 | 107,751 |
+| 4096 | 4096 | 138 U | 2.10 | 36,316 U | 1,988,703 U |
+| 4096 | 4112 | 115 | — | 35,295 | 2,340,055 |
+
+Peak resident memory for the whole test process reached 2,468 KiB
+(Linux `VmHWM`). The harness also measures two deliberately insufficient
+budgets. This baseline records ceilings and outcomes. Per-operation
+allocations, actual precision and pass counts still need instrumentation.

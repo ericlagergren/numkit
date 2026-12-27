@@ -50,3 +50,6 @@ A larger budget can help, but the evaluator cannot decide general equality.
 Expressions allow 256 nested operations. Exponential and trigonometric
 reduction must reach magnitude at most 1/2 in 32 halvings. Logarithm
 reduction permits 64 square roots.
+
+See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
+rounding examples, coverage limits and a reproducible cost report.
