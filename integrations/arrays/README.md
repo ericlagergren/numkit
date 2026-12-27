@@ -106,6 +106,56 @@ mode or context using the returned numkit accumulator.
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
+## Decimal Cholesky factorization
+
+Use `DecimalCholesky` for a real symmetric positive definite matrix.
+The factor owns its lower triangle, including explicit zeros above the
+diagonal. Reuse it with several right-hand sides. Both methods respect
+input strides. An empty square matrix and vector are valid.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalCholesky;
+
+let a = arr2(&[[4, 2], [2, 5]]).mapv(Decimal::from);
+let b = arr1(&[6, 7]).mapv(Decimal::from);
+let mut cx = Context::new(24)?;
+let factor = a.decimal_cholesky(&mut cx)?;
+assert_eq!(factor.lower()[(1, 0)], Decimal::ONE);
+assert_eq!(factor.solve(&b, &mut cx)?, arr1(&[Decimal::ONE, Decimal::ONE]));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The factorization checks both triangles and computes exact rational
+Schur complements. A nonpositive pivot rejects the matrix before any
+rounding. For a positive pivot d and active column v, the corresponding
+factor entry is vᵢ/√d. The implementation takes the signed square root
+of vᵢ²/d. Before the root, it keeps 2p+4 significant places with
+`ZeroFiveUp` to distinguish values just above or below a squared
+rounding boundary. Roots use the caller's rounding mode and precision p.
+
+Solving uses the **stored decimal factor**. Forward and backward
+substitution accumulate each residual with `DecimalDot`, round it once
+and then divide in the supplied context. Ill conditioning can amplify
+rounding errors. Check residuals against the original matrix. Increasing
+only the solve precision cannot recover discarded factor digits.
+
+The limits are order 32, precision 1024, and at most 1024 coefficient
+digits and absolute adjusted exponent 1024 for each nonzero input.
+Stored rational numerators and denominators are limited to 8192 bits
+each. Temporary products can be wider. Each substitution residual has a
+32,768-place span limit. Exceeding these budgets returns
+`CholeskyError::Limit` without a partial output. Status flags raised
+before an error remain set. Overflows and underflows return an arithmetic
+error, including a directed overflow to a finite value. Traps remain
+deferred until checked by the caller.
+
+Factorization takes O(n³) rational operations and O(n²) stored entries.
+Each subsequent solve takes O(n²) decimal operations.
+
 ## Matrix products with scaling and addition
 
 `CheckedGemm` evaluates αAB + βC. A is m × k, B is k × n and C is
