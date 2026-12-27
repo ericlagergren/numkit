@@ -139,18 +139,8 @@ impl Decimal {
             return Exact(Self::INFINITY.with_sign(neg));
         }
         let (m, e) = crate::binary::finite_parts(x);
-        if m == 0 {
-            return Exact(Self::ZERO.with_sign(neg));
-        }
-        if e >= 0 {
-            Exact(Self::raw(neg, (BigUint::from(m) << e as usize).into(), 0))
-        } else {
-            Exact(Self::raw(
-                neg,
-                (BigUint::from(5u8).pow((-e) as u32) * m).into(),
-                i64::from(e),
-            ))
-        }
+        let coeff = crate::Coeff::float_coefficient(m, e);
+        Exact(Self::raw(neg, coeff, i64::from(e.min(0))))
     }
 
     /// Returns the integer part, truncating toward zero.

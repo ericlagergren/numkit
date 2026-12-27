@@ -437,6 +437,18 @@ fn main() {
     );
 
     let before = counter::calls();
+    let _ = black_box(numkit::Decimal::from(black_box(0.1_f32)));
+    let _ = black_box(numkit::Decimal::from(black_box(2.0_f64.powi(-55))));
+    let _ = black_box(numkit::DecimalUint::from_f64(black_box(2.0_f64.powi(127))).unwrap());
+    let _ = black_box(numkit::Rational::from_f64(black_box(2.0_f64.powi(-255))).unwrap());
+    let _ = black_box(numkit::Rational::from_f64(black_box(2.0_f64.powi(255))).unwrap());
+    assert_eq!(
+        counter::calls(),
+        before,
+        "inline float conversion allocated"
+    );
+
+    let before = counter::calls();
     let price = numkit::Decimal::new(-125625, 4);
     let _ = black_box(black_box(&price).to_rational().unwrap());
     assert_eq!(
