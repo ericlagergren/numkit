@@ -7,6 +7,7 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 use crate::{Bounds, RealError, RealSet, SetImage};
 
 mod formal;
+mod quotient;
 mod remainder;
 
 const DEGREE: usize = 64;
