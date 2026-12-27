@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use core::iter::{once, repeat_n};
 
 use num_integer::Integer;
-pub use sturm::{RealRootCount, RealRootCounter};
+pub use sturm::{DiskRootCount, RealRootCount, RealRootCounter};
 
 use super::{Polynomial, PolynomialCoefficient};
 use crate::{
