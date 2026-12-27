@@ -76,6 +76,13 @@ product through a chosen degree. To bound its value as well, use
 the retained polynomial, a [tail bound](EVIDENCE.md#finite-polynomial-products)
 valid on that interval and a `bounds_at` method combining the two.
 
+[`ComplexBallPolynomial`](src/complex_polynomial.rs) accepts descending
+`Complex<Ball<Decimal>>` coefficients. Call `evaluate_with_derivative_at(&z, p)`
+for [simultaneous Horner bounds](EVIDENCE.md#complex-ball-polynomials)
+over an entire Cartesian box. Products, sums, differences, composition
+and Taylor shifts enclose each resulting coefficient. A truncated
+complex product is formal and supplies no bound on discarded terms.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
 take the highest retained degree (0 to 64) and the precision (1 to

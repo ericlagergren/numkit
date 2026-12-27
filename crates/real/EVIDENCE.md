@@ -429,6 +429,55 @@ orders, 12 rational arguments per corner on [−3/2, 5/4] check both
 the discarded terms and full product. Other cases exercise constant
 and vanishing terms, asymmetric degrees, degree 128 and overflow.
 
+## Complex ball polynomials
+
+The [complex polynomial operations](src/complex_polynomial.rs) use
+[Cartesian box arithmetic](../../docs/complex-boxes.md#arithmetic-and-limits).
+Every real and imaginary coordinate varies independently in its original
+ball. A leading coefficient can be discarded only when both coordinates
+are singleton zeros. A box containing zero and other values contributes
+to the degree bound even when some choices produce lower degree.
+
+After processing a prefix of the descending coefficients, let V denote
+its polynomial and D its derivative evaluated at z. Appending c gives
+
+```text
+V′ = z V + c
+D′ = z D + V.
+```
+
+Here primes denote the next step. Compute the derivative update with
+the previous value. Both recurrences start at zero. Outward addition
+and multiplication enclose each update, even if a box appears more
+than once. Lost correlations may widen a bound.
+
+Coefficient addition and subtraction align constant terms. Convolution
+accumulates each product aᵢ bⱼ into degree i + j. Stopping at a requested
+order k omits precisely the powers above k. The resulting polynomial
+represents the formal product modulo z^(k+1). No error estimate on a
+domain follows from that truncation.
+
+Composition uses the same value recurrence with a polynomial argument,
+adding each c to the constant coefficient. For degrees m and n, the
+degree after processing j ≥ 1 coefficients is at most (j − 1)n ≤ mn.
+Checking mn ≤ 64 before evaluation therefore retains all powers.
+Substituting z + s gives Taylor coefficients f⁽ᵏ⁾(s)/k! by the binomial
+theorem. The limits are 65 supplied coefficients including leading zeros,
+1 through 4096 significant digits and a maximum retained order of 64.
+A full product requires the sum of degree bounds to be at most 64.
+
+The [tests](tests/complex_polynomial.rs) expand a quadratic and a linear
+polynomial explicitly over exact Gaussian rationals. The centers and
+corners of four independent boxes give 625 choices at each of three
+precisions. Each witness is compared directly to the stored rational
+center plus and minus the radius. Other cases check a quartic composed
+with a quadratic, exact cancellation, uncertain leading zeros, constant
+inputs, the maximum degree and formal truncation.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials
