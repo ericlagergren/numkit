@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Expand all sealed bounded endpoint representations without rounding.
-fn exact<T: IntervalEndpoint>(x: T) -> Result<Value, ConversionError> {
+pub(super) fn exact<T: IntervalEndpoint>(x: T) -> Result<Value, ConversionError> {
     x.bounded()
         .map(|v| v.wide())
         .or_else(|| x.wide_word().map(|v| v.wide()))

@@ -13,7 +13,6 @@ mod arithmetic;
 mod decimal;
 mod quotient;
 mod relations;
-#[cfg(feature = "alloc")]
 mod reverse_square;
 mod rounding;
 

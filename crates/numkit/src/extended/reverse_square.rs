@@ -2,61 +2,81 @@
 
 use core::cmp::Ordering;
 
-use super::{Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, Rounding};
+use super::{
+    Ceiling, ConversionError, DecimalArithmetic, DecimalConvert, Decoration, ExtendedInterval,
+    Floor, Rounding,
+};
+#[cfg(feature = "alloc")]
 use crate::{Context, Decimal, MAX_PRECISION, Status, interval::directed};
 
+mod bounded;
+
 /// A decorated result or domain.
-type Set = ExtendedInterval<Decimal>;
+type Set<T> = ExtendedInterval<T>;
+
+/// Only comparison and final rounding depend on the endpoint format.
+trait Work<T> {
+    /// Exact square cached for one domain boundary.
+    type Product;
+
+    /// Compare x² to a nonnegative t without endpoint rounding.
+    fn compare_square(
+        &mut self,
+        x: &T,
+        t: &T,
+        cache: &mut Option<Self::Product>,
+    ) -> Result<Ordering, ConversionError>;
+
+    /// Retain or round a clipping boundary.
+    fn given(&mut self, x: &T, mode: Rounding) -> Result<T, ConversionError>;
+
+    /// Round a nonnegative square root in one direction.
+    fn root(&mut self, t: &T, mode: Rounding) -> Result<T, ConversionError>;
+}
 
 /// An unrounded finite preimage boundary.
-#[derive(Clone, Copy)]
-enum Edge<'a> {
+enum Edge<'a, T> {
     /// A retained domain endpoint.
-    Given(&'a Decimal),
+    Given(&'a T),
     /// Square root of a nonnegative endpoint, optionally negated.
-    Root(&'a Decimal, bool),
+    Root(&'a T, bool),
 }
 
 /// An absent edge denotes an unbounded side of this component.
-struct Piece<'a> {
+struct Piece<'a, T> {
     /// Left boundary.
-    lo: Option<Edge<'a>>,
+    lo: Option<Edge<'a, T>>,
     /// Right boundary.
-    hi: Option<Edge<'a>>,
+    hi: Option<Edge<'a, T>>,
 }
 
 /// Cache the exact square of a domain endpoint only if needed.
-struct Probe<'a> {
+struct Probe<'a, T, W: Work<T>> {
     /// Original, unrounded endpoint.
-    value: &'a Decimal,
+    value: &'a T,
     /// Shared by both comparisons on this side of the domain.
-    square: Option<Decimal>,
+    square: Option<W::Product>,
 }
 
 /// The comparison must be conclusive before discarding a component.
+#[cfg(feature = "alloc")]
 const fn unavailable(cx: &mut Context) -> ConversionError {
     cx.raise(Status::INSUFFICIENT_STORAGE);
     ConversionError::Range
 }
 
-impl<'a> Probe<'a> {
-    /// Start with no product allocation.
-    const fn new(value: &'a Decimal) -> Self {
-        Self {
-            value,
-            square: None,
-        }
-    }
+#[cfg(feature = "alloc")]
+impl Work<Decimal> for Context {
+    type Product = Decimal;
 
-    /// Compare x² to t, independently of caller precision and exponent range.
     fn compare_square(
         &mut self,
+        x: &Decimal,
         t: &Decimal,
-        cx: &mut Context,
+        cache: &mut Option<Decimal>,
     ) -> Result<Ordering, ConversionError> {
-        let x = self.value;
         if x.is_zero() {
-            return Decimal::ZERO.partial_cmp(t).ok_or_else(|| unavailable(cx));
+            return Decimal::ZERO.partial_cmp(t).ok_or_else(|| unavailable(self));
         }
         // For adjusted(x) = e the square has adjusted exponent 2e or 2e+1.
         let e = 2 * x.adjusted();
@@ -67,78 +87,104 @@ impl<'a> Probe<'a> {
             return Ok(Ordering::Less);
         }
         if x.precision() > MAX_PRECISION / 2 {
-            return Err(unavailable(cx));
+            return Err(unavailable(self));
         }
-        let product: &Decimal = self.square.get_or_insert_with(|| {
+        let product: &Decimal = cache.get_or_insert_with(|| {
             let mut exact = Context::DEFAULT;
             exact.product(x, x)
         });
-        product.partial_cmp(t).ok_or_else(|| unavailable(cx))
+        product.partial_cmp(t).ok_or_else(|| unavailable(self))
+    }
+
+    fn given(&mut self, x: &Decimal, mode: Rounding) -> Result<Decimal, ConversionError> {
+        directed(self, mode, |c| c.round(x))
+    }
+
+    fn root(&mut self, t: &Decimal, mode: Rounding) -> Result<Decimal, ConversionError> {
+        directed(self, mode, |c| c.sqrt_round(t, mode))
+    }
+}
+
+impl<'a, T: DecimalArithmetic, W: Work<T>> Probe<'a, T, W> {
+    /// Start with no product allocation.
+    const fn new(value: &'a T) -> Self {
+        Self {
+            value,
+            square: None,
+        }
     }
 
     /// Compare the domain endpoint with an exact candidate edge.
-    fn compare(&mut self, edge: Edge<'_>, cx: &mut Context) -> Result<Ordering, ConversionError> {
+    fn compare(&mut self, edge: &Edge<'_, T>, cx: &mut W) -> Result<Ordering, ConversionError> {
         let x = self.value;
         match edge {
-            Edge::Given(y) => x.partial_cmp(y).ok_or_else(|| unavailable(cx)),
-            Edge::Root(_, true) if *x > Decimal::ZERO => Ok(Ordering::Greater),
-            Edge::Root(_, false) if *x < Decimal::ZERO => Ok(Ordering::Less),
+            Edge::Given(y) => x.partial_cmp(*y).ok_or(ConversionError::Invalid),
             Edge::Root(t, negative) => {
-                let order = self.compare_square(t, cx)?;
-                Ok(if negative { order.reverse() } else { order })
+                if !x.is_zero() && x.is_sign_negative() != *negative {
+                    return Ok(if *negative {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    });
+                }
+                let order = cx.compare_square(x, t, &mut self.square)?;
+                Ok(if *negative { order.reverse() } else { order })
             }
         }
     }
 }
 
-impl Edge<'_> {
+impl<T: DecimalArithmetic> Edge<'_, T> {
     /// Negation reverses the rounding direction. The roots of zero
     /// approach from opposite sides regardless of the target zero sign.
-    fn round(self, mode: Rounding, cx: &mut Context) -> Result<Decimal, ConversionError> {
+    fn round(self, mode: Rounding, cx: &mut impl Work<T>) -> Result<T, ConversionError> {
         match self {
-            Self::Given(v) => directed(cx, mode, |c| c.round(v)),
+            Self::Given(v) => cx.given(v, mode),
             Self::Root(t, negative) => {
                 let mode = match (negative, mode) {
                     (true, Floor) => Ceiling,
                     (true, Ceiling) => Floor,
                     _ => mode,
                 };
-                let mut y = directed(cx, mode, |c| c.sqrt_round(t, mode))?;
+                let mut y = cx.root(t, mode)?;
                 if y.is_zero() {
-                    y = y.abs();
+                    y = y.try_abs()?;
                 }
-                Ok(if negative { -y } else { y })
+                if negative {
+                    y = y.try_neg()?;
+                }
+                Ok(y)
             }
         }
     }
 }
 
-impl<'a> Piece<'a> {
+impl<'a, T: DecimalArithmetic + DecimalConvert> Piece<'a, T> {
     /// Clip both sides exactly. On equality prefer the domain endpoint.
-    fn clip(
+    fn clip<W: Work<T>>(
         mut self,
-        lower: &mut Option<Probe<'a>>,
-        upper: &mut Option<Probe<'a>>,
-        cx: &mut Context,
+        lower: &mut Option<Probe<'a, T, W>>,
+        upper: &mut Option<Probe<'a, T, W>>,
+        cx: &mut W,
     ) -> Result<Option<Self>, ConversionError> {
         if let Some(a) = lower {
-            if let Some(h) = self.hi
+            if let Some(h) = &self.hi
                 && a.compare(h, cx)?.is_gt()
             {
                 return Ok(None);
             }
-            let order = self.lo.map(|e| a.compare(e, cx)).transpose()?;
+            let order = self.lo.as_ref().map(|e| a.compare(e, cx)).transpose()?;
             if order != Some(Ordering::Less) {
                 self.lo = Some(Edge::Given(a.value));
             }
         }
         if let Some(b) = upper {
-            if let Some(l) = self.lo
+            if let Some(l) = &self.lo
                 && b.compare(l, cx)?.is_lt()
             {
                 return Ok(None);
             }
-            let order = self.hi.map(|e| b.compare(e, cx)).transpose()?;
+            let order = self.hi.as_ref().map(|e| b.compare(e, cx)).transpose()?;
             if order != Some(Ordering::Greater) {
                 self.hi = Some(Edge::Given(b.value));
             }
@@ -147,7 +193,7 @@ impl<'a> Piece<'a> {
     }
 
     /// Round only the selected edges and return a Trv enclosure.
-    fn enclose(self, cx: &mut Context) -> Result<Set, ConversionError> {
+    fn enclose(self, cx: &mut impl Work<T>) -> Result<Set<T>, ConversionError> {
         let lo = self.lo.map(|e| e.round(Floor, cx)).transpose()?;
         let hi = self.hi.map(|e| e.round(Ceiling, cx)).transpose()?;
         Ok(ExtendedInterval::new(lo, hi).weaken(Decoration::Trv))
@@ -156,12 +202,12 @@ impl<'a> Piece<'a> {
 
 /// Build the exact sign components and defer all root evaluations until
 /// after clipping. An absent second component is the empty interval.
-fn preimage(
-    target: &Set,
-    domain: &Set,
+fn preimage<T: DecimalArithmetic + DecimalConvert>(
+    target: &Set<T>,
+    domain: &Set<T>,
     separate: bool,
-    cx: &mut Context,
-) -> Result<(Set, Set), ConversionError> {
+    cx: &mut impl Work<T>,
+) -> Result<(Set<T>, Set<T>), ConversionError> {
     if target.is_nai() || domain.is_nai() {
         return Ok((Set::nai(), Set::nai()));
     }
@@ -169,7 +215,7 @@ fn preimage(
     let (Some((lo, hi)), Some((a, b))) = (target.as_bounds(), domain.as_bounds()) else {
         return Ok(empty);
     };
-    if hi.is_some_and(|v| *v < Decimal::ZERO) {
+    if hi.is_some_and(|v| v.is_sign_negative() && !v.is_zero()) {
         return Ok(empty);
     }
 
@@ -180,10 +226,10 @@ fn preimage(
         hi: hi.map(|v| Edge::Root(v, false)),
     };
     let mut positive = None;
-    if let Some(t) = lo.filter(|v| **v > Decimal::ZERO) {
+    if let Some(t) = lo.filter(|v| !v.is_sign_negative() && !v.is_zero()) {
         positive = Some(Piece {
             lo: Some(Edge::Root(t, false)),
-            hi: outer.hi,
+            hi: outer.hi.take(),
         });
         outer.hi = Some(Edge::Root(t, true));
     }
@@ -200,6 +246,7 @@ fn preimage(
     };
     Ok((first.enclose(cx)?, Set::empty()))
 }
+#[cfg(feature = "alloc")]
 
 impl ExtendedInterval<Decimal> {
     /// Enclose the hull of all real x such that x² belongs to `self`.
