@@ -97,7 +97,9 @@ fn large_centers_use_relative_displacements_and_the_whole_path() -> Result {
     let x = seed(r.clone(), 8)?;
     for exponent in [80, 800] {
         let scale = D::new(1, -exponent);
-        let y = x.constant(scale.clone())?.mul(&x.add(&x.constant(D::ONE)?)?)?;
+        let y = x
+            .constant(scale.clone())?
+            .mul(&x.add(&x.constant(D::ONE)?)?)?;
         let f = y.atan()?;
         let g = x.constant(D::ZERO)?.sub(&y)?.atan()?;
         let limit = D::new(2, 19);
@@ -125,7 +127,10 @@ fn displacement_beyond_the_convergence_disk() -> Result {
     let f = x.add(&x.constant(D::from(2))?)?.atan()?;
     let limit = D::new(225, 2);
     assert_eq!(f.remainder(), &Bounds::new(-&limit, limit)?);
-    assert!(f.range_on(&Bounds::singleton(D::from(-2))?)?.contains_zero());
+    assert!(
+        f.range_on(&Bounds::singleton(D::from(-2))?)?
+            .contains_zero()
+    );
     Ok(())
 }
 
