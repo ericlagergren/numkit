@@ -70,6 +70,16 @@ For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
 
+For the principal angle of (x, y), use `y.atan2(x)` on lazy points
+or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
+radians. The origin is undefined. A measured rectangle containing
+both the origin and other points gives a partial bounded image.
+When the rectangle spans the negative x-axis cut, the interval
+covers both limiting angles. A signed zero y selects −π or +π there.
+A ball tangent to the axis uses its center’s sign at zero. A point
+evaluation can remain unresolved if refinement cannot establish a
+side of the cut. See the [angle bounds and checks](EVIDENCE.md#polar-angles).
+
 These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
