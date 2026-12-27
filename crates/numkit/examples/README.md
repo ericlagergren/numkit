@@ -19,6 +19,7 @@ cargo test --locked --features alloc --examples
 | [dotnet](dotnet.rs) | Default | Which four-word .NET values fit exactly in cents? |
 | [calibration](calibration.rs) | Default | How can a fused multiply-add recover a small sensor residual? |
 | [toolpath](toolpath.rs) | Default | How can one function measure a 3D move in fixed or floating point? |
+| [cable_sag](cable_sag.rs) | Default | How do you prove that Newton's method found the only root nearby? |
 | [decimal_context](decimal_context.rs) | `alloc` | How do you round a quotient, check the result and trap inexact division? |
 | [amount](amount.rs) | `alloc` | How do you calculate tax on a subtotal before storing cents? |
 | [json_import](json_import.rs) | `alloc` | How do you reject rounding when importing nullable JSON for `NUMERIC(20, 2)`? |
@@ -74,6 +75,19 @@ For **either** report above, omit arguments for the sample or pass
 UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
+
+## Zoom past the limits of `f64`
+
+```sh
+cargo run --locked --quiet --release --example deep_zoom
+```
+
+[deep_zoom.rs](deep_zoom.rs) draws the Mandelbrot set around c = i with
+5 × 10⁻²⁰ between samples. `Complex<d128>` finds 20 escape times. In
+`f64` every orbit rounds to that of i, which never escapes. Pass
+`-- 1e-28` for another step from 10⁻³⁰ through 0.05. At small steps the
+picture repeats every factor of 2²⁰, with points taking exactly 16 more
+iterations to escape. The tests use this to check the arithmetic.
 
 ## Audit Treasury bill auctions
 

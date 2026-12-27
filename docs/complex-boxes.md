@@ -64,6 +64,40 @@ requires exact arithmetic, including terminating endpoint quotients and
 exact endpoint roots. Intermediate flags accumulate without changing the
 caller's rounding mode or traps.
 
+## Entire functions
+
+Import [`numkit_real::ComplexBoxFunctions`](../crates/real/src/complex.rs)
+to evaluate the exponential, sine and cosine on the same box type. For
+z = x + iy, the component formulas are
+
+| Call | Real | Imaginary |
+| --- | --- | --- |
+| `z.exp_at(p)` | exp(x) cos(y) | exp(x) sin(y) |
+| `z.sin_at(p)` | sin(x) cosh(y) | cos(x) sinh(y) |
+| `z.cos_at(p)` | cos(x) cosh(y) | −sin(x) sinh(y) |
+
+Use `z.sin_cos_at(p)` to share the four real ranges. Angles use radians.
+These functions are defined at every point of a finite box. The Cartesian
+output may contain impossible pairs, even the origin for an exponential
+over a full turn.
+
+Each real factor encloses its range independently. The exponential uses
+certified endpoint rounding. The [real kernels](../crates/real/src/series.rs)
+bound the circular and hyperbolic tails before undoing the argument
+reduction. For inputs with width, [measured ranges](../crates/real/src/sets/trig.rs)
+account for interior extrema, including the minimum of cosh at zero.
+An outward interval product therefore contains the corresponding component
+for every input. Recentring rounds the radius up from both endpoint distances.
+
+Request 1 through 4096 significant digits per output center and radius.
+The internal 24 guard digits reduce widening during repeated doubling.
+Neither output width nor correct rounding of an exact point is promised.
+A circular or hyperbolic argument can exhaust the 32 halvings needed to
+reach magnitude at most 1/2. Wide circular inputs can use [−1, 1] directly.
+Invalid precision, exhausted reduction, failed certification and arithmetic
+limits return `RealError`. Retry from the original measurement to refine
+a successful result.
+
 ## Verification
 
 [Tests](../crates/numkit/tests/complex_boxes.rs) compare stored bounds
@@ -79,4 +113,16 @@ python-flint 0.9.0.
 ```sh
 python3 -B tools/complex_boxes.py > crates/numkit/tests/complex_boxes.txt
 cargo test --locked --features alloc --test complex_boxes
+```
+
+The [entire function tests](../crates/real/tests/complex_functions.rs)
+check [Acb point bounds](../crates/real/tests/complex_functions.txt) in both
+components at 1, 16 and 60 significant digits. The first 25 inputs also
+supply corner, edge and interior witnesses for the square [−2, 2]².
+Regenerate with the [Acb script](../crates/real/tools/complex_functions.py)
+using the same python-flint version.
+
+```sh
+python3 -B crates/real/tools/complex_functions.py > crates/real/tests/complex_functions.txt
+cargo test --locked -p numkit-real --test complex_functions
 ```

@@ -33,6 +33,29 @@ fn main() -> Result<(), RealError> {
   point in the input remains possible. Retain that source for each retry.
   `bounds_at(p)` rounds outward at **p significant digits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
+- Import [`ComplexBoxFunctions`](src/complex.rs) for `exp_at(p)`, `sin_at(p)`,
+  `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
+  of type `Complex<Ball<Decimal>>`. The output covers the whole input at
+  1 through 4096 significant digits per component.
+
+### Shared measurements
+
+For repeated measurements, call [`affine()`](src/affine.rs) once per
+independent input. Reuse the returned form or a clone in each occurrence.
+For example, if `x` represents [0, 1], the affine product of `x` and
+`1 − x` encloses [0, 1/4]. Independent interval multiplication gives
+[0, 1]. Calling `affine()` twice on the same interval creates two
+independent variables.
+
+Affine addition and subtraction combine exact rational coefficients.
+Multiplication keeps the linear terms and adds a new uncertainty for the
+quadratic terms. Clone the computed product to reuse that uncertainty.
+The [tests](tests/affine.rs) exercise cancellation, independent inputs
+and outward rounding. The result can overestimate the true range.
+`exact_bounds()` returns the rational endpoints of the enclosure and
+`bounds_at(p)` rounds them outward. Empty inputs propagate. Each stored
+form allows up to 64 noise symbols and 4096 bits per numerator or
+denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
@@ -50,6 +73,11 @@ For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
 [0, 0.25], the exact range. The methods support up to 65 coefficients,
 with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
 
+For repeated uses of one measurement, [Taylor models](TAYLOR.md)
+retain the dependence through sums, products, polynomial composition
+and exponentials. Each model includes an interval remainder for the
+whole domain. It also supplies an integral bound.
+
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
 
@@ -65,6 +93,20 @@ For example, [2, 4] / [−3, 6] at precision two gives the partial range
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
 
+Use `exp_at(p)` and `ln_at(p)` for the natural exponential and
+logarithm. Measured `x.pow_at(&y, p)` evaluates xʸ for positive x
+and independent real exponents. `x.log_at(&b, p)` evaluates the
+logarithm to independent positive bases other than one. If the base
+can cross one, the result can contain two rays. For example, log of
+2 with base in [0, 2] has the closed enclosure (−∞, 0] ∪ [1, +∞)
+before decimal rounding. Invalid inputs in either measurement give
+a partial image when some valid input pair exists.
+
+The corresponding lazy point operations are `x.pow(y)` and `x.log(b)`.
+Their series share the existing evaluation budget. Both power methods
+require strictly positive bases even when the exponent is integral.
+See the [domain rules and evidence](POWERS.md).
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
@@ -79,11 +121,36 @@ For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
 
+For the principal angle of (x, y), use `y.atan2(x)` on lazy points
+or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
+radians. The origin is undefined. A measured rectangle containing
+both the origin and other points gives a partial bounded image.
+When the rectangle spans the negative x-axis cut, the interval
+covers both limiting angles. A signed zero y selects −π or +π there.
+A ball tangent to the axis uses its center’s sign at zero. A point
+evaluation can remain unresolved if refinement cannot establish a
+side of the cut. See the [angle bounds and checks](EVIDENCE.md#polar-angles).
+
 These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
 loses the original domain history. For a retry, start at the measurement.
+
+## Check a nonlinear system
+
+Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
+through eight equations. Supply a candidate point in a closed box, a
+numerical approximation to the inverse Jacobian, and two callbacks.
+Enclose the residual at that point and the Jacobian throughout the box.
+Both enclosures must be outward and refer to the same continuously
+differentiable function.
+
+The result certifies one root, excludes all roots or returns a smaller
+or unchanged box containing every candidate. The [certificate argument](../../docs/krawczyk.md)
+explains why an inconclusive result can be a singleton. See the
+[tests](tests/krawczyk.rs) for a two-variable exponential system refined
+to an absolute width below 10⁻¹⁵.
 
 ## Read the result
 
@@ -123,6 +190,20 @@ At x = 8 it encloses a value near 1.12243 × 10⁻²⁹. Subtracting the
 lazy evaluation, use `Accuracy::relative` and allow enough working
 digits to resolve cancellation. A precision stop can leave the result
 undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
+
+### Standard normal probabilities
+
+Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
+tail Φ(−x). On a measured interval or ball use `RealSet::normal_cdf_at`
+and `RealSet::normal_sf_at` with 1 through 4096 significant digits.
+All four methods support [−64, 64]. This is an implementation limit.
+
+At x = 40, the upper tail is about 3.65589 × 10⁻³⁵⁰. Subtracting a
+16-digit CDF enclosure from one leaves zero as a possible answer.
+Use `normal_sf_at` directly for measurements. For lazy points,
+try a relative accuracy goal as in the
+[example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
+cover the transition from the error function to a continued fraction.
 
 ## Certify a rounded result
 

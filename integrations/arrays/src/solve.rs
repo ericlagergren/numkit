@@ -219,6 +219,8 @@ mod elimination {
     }
 }
 
+pub(crate) mod fit;
+
 #[cfg(feature = "ndarray")]
 mod nd {
     use ndarray::{Array1, ArrayBase, Data, Ix1, Ix2};

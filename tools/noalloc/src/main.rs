@@ -282,9 +282,14 @@ pub extern "C" fn exercise_decimals() {
     let mut cx = numkit::InterchangeContext::new(numkit::Rounding::Floor);
     let _ = black_box(cx.checked(|c| {
         let _ = c.record(x.atan2_round(y, c.rounding));
+        let _ = c.record(x.atan2_pi_round(y, c.rounding));
+        let _ = c.record(y.tan_pi_round(c.rounding));
+        let _ = c.record(x.acos_pi_round(c.rounding));
         let _ = black_box(c.log_base(x.next_down(), y.next_up()));
         let _ = c.record(y.ln_1p_round(c.rounding));
         let _ = c.record(x.exp_round(c.rounding));
+        let _ = c.record(x.exp10m1_round(c.rounding));
+        let _ = c.record(y.log2p1_round(c.rounding));
         let _ = c.record(x.asinh_round(c.rounding));
         let (s, t) = y.sin_cos_round(c.rounding);
         (c.record(s), c.record(t))
@@ -293,6 +298,9 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(y.mul_add_round(x, y, numkit::Rounding::HalfEven));
     let _ = black_box(x.next_up().next_down().next_toward(d64::ZERO));
     let _ = black_box(cx.pow(x, y));
+    let _ = black_box(cx.nth_root(x, black_box(3)));
+    let _ = black_box(cx.recip_nth_root(y, black_box(3)));
+    let _ = black_box(cx.compound(x, black_box(-7)));
     let _ = black_box(x.sqrt_round(numkit::Rounding::Down));
     let _ = black_box(x.rem_round(x, numkit::Rounding::Ceiling));
     let _ = black_box(u128::try_from(x));

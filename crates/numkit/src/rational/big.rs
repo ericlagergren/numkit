@@ -8,7 +8,7 @@ use core::{
     ops::{Add, AddAssign, Bound, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 
-pub use moments::{RationalRegression, RationalVariance};
+pub use moments::{RationalHigherMoments, RationalRegression, RationalVariance};
 use num_bigint::Sign;
 pub use reductions::{RationalDot, RationalProduct, RationalSum};
 

@@ -3,7 +3,7 @@
 [package]
 name = "numkit-rayon"
 version = "0.1.0"
-description = "Parallel exact slice sums and dot products with numkit"
+description = "Parallel exact slice reductions and statistics with numkit"
 edition = "2024"
 rust-version = "1.94"
 license = "BSD-3-Clause"

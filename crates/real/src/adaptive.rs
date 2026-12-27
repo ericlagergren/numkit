@@ -352,7 +352,7 @@ impl Node {
                         continue;
                     };
                     charge()?;
-                    op(y, z, cx)?
+                    op(y, z, cx, meter)?
                 }
             };
             cache.insert(key, result);

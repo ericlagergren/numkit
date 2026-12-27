@@ -59,6 +59,30 @@ impl Midpoints {
 /// Share the floating-point boundary checks across both storage policies.
 macro_rules! conversions {
     ($($qual:tt)*) => {
+        /// Decode an exact binary16 or bfloat16 fraction. Both zeros give zero.
+        ///
+        /// # Errors
+        ///
+        /// Rejects nonfinite values and fractions outside the component range.
+        pub $($qual)* fn from_half_bits(bits: u16, format: crate::HalfFormat) -> Result<Self, ConversionError> {
+            Self::from_f32(format.to_f32(bits))
+        }
+
+        /// Round directly to the requested 16-bit layout with ties to even.
+        pub $($qual)* fn to_half_bits(&self, format: crate::HalfFormat) -> crate::Conversion<u16> {
+            let (neg, cut) = self.binary_cut(format.layout());
+            binary::signed16(neg, cut.round(neg, Rounding::HalfEven).0)
+        }
+
+        /// Round once to 16 bits. The ordering compares the signed result
+        /// with the exact fraction. See [`Self::to_f64_round`] for the
+        /// signed zero, overflow and rounding conventions.
+        pub $($qual)* fn to_half_bits_round(&self, format: crate::HalfFormat, mode: Rounding) -> (u16, Ordering) {
+            let (neg, cut) = self.binary_cut(format.layout());
+            let (bits, order) = cut.round(neg, mode);
+            (binary::signed16(neg, bits).value(), order)
+        }
+
         /// Round directly to binary32. The ordering compares the signed
         /// result with the exact fraction. Equal means exact.
         ///

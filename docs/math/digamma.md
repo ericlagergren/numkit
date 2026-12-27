@@ -6,6 +6,9 @@ integers and negative infinity are invalid. At ±0 the result is ∓∞
 with division by zero. Positive infinity maps to itself. NaNs follow
 the context's propagation rule.
 
+For higher derivatives at positive arguments, see
+[trigamma and polygamma](polygamma.md).
+
 ## Evaluation
 
 For t = |x|, first compute ψ(1+t). Shift the argument to z at least as

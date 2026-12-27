@@ -2,6 +2,8 @@
 
 use std::{hint::black_box, sync::atomic::Ordering::Relaxed, time::Instant};
 
+use numkit::CompactBall;
+
 use super::{B, Context, ConversionError, Decimal, Result, bounds, compact_product, counter};
 
 #[derive(Clone, Copy)]
@@ -9,6 +11,7 @@ enum Path {
     Full,
     RangeOnly,
     RejectTiny,
+    Wide,
 }
 
 impl Path {
@@ -17,8 +20,25 @@ impl Path {
             Self::Full => "direct",
             Self::RangeOnly => "retry-overflow",
             Self::RejectTiny => "retry-both",
+            Self::Wide => "compact-18",
         }
     }
+}
+
+fn verify(path: Path, i: usize, value: &B, factor: &B, next: &B) -> Result<()> {
+    let [lo, hi] = bounds(next)?;
+    let ys = bounds(factor)?;
+    for x in bounds(value)? {
+        for y in &ys {
+            let witness = &x * y;
+            assert!(
+                lo <= witness && witness <= hi,
+                "step {i} on {}",
+                path.name()
+            );
+        }
+    }
+    Ok(())
 }
 
 struct Chain {
@@ -31,6 +51,26 @@ impl Chain {
     // Use a fresh context for every trial. A previous inexact center
     // must not charge another half ulp against an exact center.
     fn run<const CHECK: bool>(&self, path: Path, cx: Context) -> Result<(B, usize)> {
+        if matches!(path, Path::Wide) {
+            // Include the one-time conversion of the starting ball and both factors.
+            let mut value = CompactBall::try_from(self.initial.clone())?;
+            let [a, b] = self.factors.clone();
+            let factors = [CompactBall::try_from(a)?, CompactBall::try_from(b)?];
+            for (i, factor) in factors.iter().cycle().take(self.steps).enumerate() {
+                let next = value.mul_direct(factor, &mut { cx })?;
+                if CHECK {
+                    verify(
+                        path,
+                        i,
+                        &value.into(),
+                        &factor.clone().into(),
+                        &next.clone().into(),
+                    )?;
+                }
+                value = next;
+            }
+            return Ok((value.into(), 0));
+        }
         let mut value = self.initial.clone();
         let mut retries = 0;
         for (i, factor) in self.factors.iter().cycle().take(self.steps).enumerate() {
@@ -51,18 +91,7 @@ impl Chain {
                 },
             };
             if CHECK {
-                let [lo, hi] = bounds(&next)?;
-                let ys = bounds(factor)?;
-                for x in bounds(&value)? {
-                    for y in &ys {
-                        let witness = &x * y;
-                        assert!(
-                            lo <= witness && witness <= hi,
-                            "step {i} on {}",
-                            path.name()
-                        );
-                    }
-                }
+                verify(path, i, &value, factor, &next)?;
             }
             value = next;
         }
@@ -123,7 +152,7 @@ pub(super) fn report() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 factors,
                 steps,
             };
-            for path in [Path::Full, Path::RangeOnly, Path::RejectTiny] {
+            for path in [Path::Full, Path::RangeOnly, Path::RejectTiny, Path::Wide] {
                 chain.measure(case, path, cx)?;
             }
         }

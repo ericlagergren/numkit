@@ -42,6 +42,52 @@ containment across an uncertain set. These tests provide regression
 evidence. Machine-checked proofs and comparisons of overall FLINT
 coverage remain separate work.
 
+## Polar angles
+
+The [polar kernel](src/series/inverse.rs) evaluates each nonzero corner
+in the enclosing rectangle for (x, y). On the axes it uses signed zero,
+±π/2 or ±π directly. Elsewhere it forms the angle
+
+`a = atan(min(|x|, |y|) / max(|x|, |y|))`.
+
+The ratio is at most one, even near a vertical axis. The bounded
+arctangent series and its remainder estimate apply. When |y| exceeds
+|x|, the magnitude of the polar angle is π/2 − a for positive x
+or π/2 + a for negative x. Otherwise it is a for positive x or π − a
+for negative x. Restore the sign of y. All endpoint operations round
+outward. The lazy evaluator charges the terms of each series, including
+the terms needed for π, to the same work budget as both coordinates.
+
+Every ray from the origin through a nonzero point of a closed rectangle
+reaches an edge at the same angle. Away from the negative-axis cut
+the derivatives along horizontal and vertical edges are −y/(x² + y²)
+and x/(x² + y²). Each has constant sign on its edge. An edge containing
+the origin has constant angle on each nonzero half. The corners thus
+bound every direction unless the rectangle spans the cut. In that
+case return one closed interval covering both limits −π and π.
+Opposite signed zero endpoints of y also select both sides.
+
+[Measured operations](src/sets/trig.rs) check the original inputs for
+zero membership before reporting a partial domain. When rounding alone
+introduces the origin, retry at higher precision. A lazy point must
+exclude the origin and resolve the side of the cut before evaluating.
+A computed y enclosing both signs of zero can leave the angle undecided
+at every precision when x is negative.
+
+The [tests](tests/atan2.rs) compare 30 [Arb references](tests/atan2.txt)
+at 6 and 60 absolute places on lazy points and at 1, 16 and 70 working
+digits on measurements. The first 24 references cover all nonzero
+integer grid points in [−2, 2]². All 225 closed rectangles with grid
+corners are checked for domain classification and containment of
+these samples. Separate cases cover tangent balls, signed zeros,
+underflow and budget exhaustion. Regenerate the fixture with the same
+python-flint environment as the point suite.
+
+```sh
+python3 -B crates/real/tools/atan2.py | diff - crates/real/tests/atan2.txt
+cargo test --locked -p numkit-real --test atan2
+```
+
 ## Bounds and failure modes
 
 The [evaluator](src/lib.rs) starts from exact inputs and uses outward
@@ -138,6 +184,57 @@ python-flint environment described below, run
 ```sh
 "$work/venv/bin/python" -B crates/real/tools/erf.py > "$work/erf.txt"
 cmp crates/real/tests/erf.txt "$work/erf.txt"
+```
+
+### Standard normal probabilities
+
+The [probability kernel](src/erf/normal.rs) computes the survival
+function Q(x) = Φ(−x). Reflect the argument for the CDF. Q decreases,
+so its value at the upper input endpoint supplies a lower bound and
+conversely. For |x| ≤ 10 use Q(x) = erfc(x/√2)/2. All operations
+including argument reduction round outward. At low precision the
+reduced enclosure may still cross the error function's limit, in
+which case the lazy evaluator needs to refine it.
+
+For 10 < x ≤ 64 substitute u = x + t in the Gaussian tail integral.
+Writing φ(x) = exp(−x²/2)/√(2π), the result is Q(x) = φ(x) J₀, where
+
+```text
+Jₙ = ∫₀^∞ tⁿ exp(−x t − t²/2) dt.
+```
+
+These moments are positive and finite. Integrating the derivative of
+the integrand gives x J₀ + J₁ = 1 and x Jₙ + Jₙ₊₁ = n Jₙ₋₁ for n ≥ 1.
+Thus Rₙ = Jₙ/Jₙ₋₁ satisfies Rₙ = n/(x + Rₙ₊₁), and J₀ = 1/(x + R₁).
+At any depth d, 0 < R_d < d/x. Start with the interval [0, d/x] and
+work backwards using directed interval operations with positive
+denominators. This encloses the complete continued fraction even
+when the initial tail interval is wide. Multiply by the outward
+density and intersect with [0, 1/2]. For x < −10 use 1 − Q(−x).
+
+The fraction starts at depth 8 and doubles up to 4p + 512 for working
+precision p. Each attempt charges one term for the initial bound,
+one for each backward step and one for J₀. A width below
+10^(−max(1, p − 8)) for J₀ ends refinement early. At the cap the
+current rigorous enclosure is used. Precision controls the output
+grid, without guaranteeing a tight interval. The π and exponential
+series also charge the shared term budget. Measured sets use 72 guard
+digits and require the full outward input in [−64, 64]. A lazy
+enclosure crossing a limit needs refinement. If the argument is
+proved outside, evaluation returns `RealError::Limit`.
+
+The [tests](tests/normal.rs) compare both tails at 25 inputs against
+[Arb enclosures](tests/normal.txt) from direct erfc at 3840 bits,
+including both sides of the switch at ±10. The lazy evaluations
+meet relative width 10⁻⁴⁸. Measured points match the outward reference
+grids at 1, 16 and 70 significant digits. Six intervals and matching
+balls cover both tails, zero and the full allowed range. At 64 the
+upper tail is about 2.28836 × 10⁻⁸⁹². The tests also force precision
+and term limits. Regenerate using the same environment as above.
+
+```sh
+"$work/venv/bin/python" -B crates/real/tools/normal.py > "$work/normal.txt"
+cmp crates/real/tests/normal.txt "$work/normal.txt"
 ```
 
 ## Ranges of measured inputs

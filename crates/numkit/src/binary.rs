@@ -1,6 +1,10 @@
 //! Direct conversions between binary floating point and decimal or rational values.
 
+mod half;
 use core::cmp::Ordering;
+
+pub use half::HalfFormat;
+pub(crate) use half::signed16;
 
 use self::Conversion::{Exact, Inexact};
 use crate::{
@@ -261,7 +265,7 @@ pub(crate) struct BinaryCut {
 
 impl BinaryCut {
     /// Apply the sign to the rounding decision and compare the signed
-    /// result with the input. Leave the sign bit to signed32 or signed64.
+    /// result with the input. Leave the sign bit to the layout-specific conversion.
     #[inline]
     pub(crate) const fn round(self, neg: bool, mode: Rounding) -> (Conversion<u64>, Ordering) {
         let Some(half) = self.half else {

@@ -39,6 +39,8 @@ mod brent;
 mod cancel;
 #[cfg(feature = "alloc")]
 mod cash_flow;
+#[cfg(feature = "alloc")]
+pub mod complex_roots;
 mod elementary;
 mod errors;
 mod expansion;
@@ -46,7 +48,11 @@ mod extended;
 mod fft;
 pub use fft::FftDirection;
 mod fraction;
+#[cfg(feature = "alloc")]
+mod gauss_kronrod;
 mod grouping;
+#[cfg(feature = "alloc")]
+pub mod inference;
 mod integrations;
 mod interchange;
 mod interval;
@@ -60,6 +66,8 @@ mod ordered;
 pub mod orthogonal;
 mod pairs;
 mod polynomial;
+#[cfg(feature = "alloc")]
+mod quadrature;
 #[cfg(feature = "alloc")]
 pub mod rank;
 #[cfg(feature = "alloc")]
@@ -87,6 +95,8 @@ mod midpoint;
 #[cfg(feature = "alloc")]
 pub mod ode;
 mod operators;
+#[cfg(feature = "alloc")]
+pub use math::clenshaw_curtis::{ClenshawCurtisReport, ClenshawCurtisStop};
 #[cfg(feature = "serde")]
 mod serialization;
 #[cfg(feature = "serde")]
@@ -94,6 +104,9 @@ pub use serialization::deserialize_exact;
 mod rational;
 mod reduction;
 #[cfg(target_arch = "x86_64")]
+mod simd;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[path = "simd_wasm.rs"]
 mod simd;
 mod status;
 #[cfg(feature = "alloc")]
@@ -113,11 +126,13 @@ pub use Bid256 as d256;
 #[cfg(feature = "alloc")]
 pub use adaptive::{IntegralBound, IntegralStop};
 pub use ball::Ball;
+#[cfg(feature = "alloc")]
+pub use ball::CompactBall;
 #[doc(inline)]
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
-pub use binary::Conversion;
+pub use binary::{Conversion, HalfFormat};
 #[cfg(feature = "alloc")]
-pub use brent::{BrentRoot, BrentStop};
+pub use brent::{BrentRoot, BrentRoot as BracketedRoot, BrentStop, BrentStop as BracketStop};
 #[cfg(feature = "alloc")]
 pub use cash_flow::bond::{BondMeasures, FixedCouponBond};
 #[cfg(feature = "alloc")]
@@ -152,6 +167,8 @@ pub use fixed::{
     read_cbor_decimal, write_cbor_decimal,
 };
 pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
+#[cfg(feature = "alloc")]
+pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
 pub use interchange::{
     Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
@@ -161,7 +178,7 @@ pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
 pub use jet::Jet;
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
-pub use minimum::{BrentMinimum, MinimumStop};
+pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
@@ -172,8 +189,11 @@ pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
 pub use polynomial::{RationalPolynomial, SquareFreeFactorization};
 #[cfg(feature = "alloc")]
+pub use quadrature::{GaussLegendre, GaussLegendreError};
+#[cfg(feature = "alloc")]
 pub use rational::{
-    Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
+    Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
+    RationalVariance,
 };
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
@@ -184,6 +204,9 @@ pub use reduction::CubicSpline;
 pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
+#[doc(inline)]
+#[cfg(feature = "alloc")]
+pub use reduction::MultilinearTable;
 #[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
