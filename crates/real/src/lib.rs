@@ -22,6 +22,8 @@ use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rationa
 
 mod adaptive;
 pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
+mod affine;
+pub use affine::Affine;
 mod decision;
 mod newton;
 mod series;

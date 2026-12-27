@@ -34,6 +34,25 @@ fn main() -> Result<(), RealError> {
   `bounds_at(p)` rounds outward at **p significant digits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
 
+### Shared measurements
+
+For repeated measurements, call [`affine()`](src/affine.rs) once per
+independent input. Reuse the returned form or a clone in each occurrence.
+For example, if `x` represents [0, 1], the affine product of `x` and
+`1 − x` encloses [0, 1/4]. Independent interval multiplication gives
+[0, 1]. Calling `affine()` twice on the same interval creates two
+independent variables.
+
+Affine addition and subtraction combine exact rational coefficients.
+Multiplication keeps the linear terms and adds a new uncertainty for the
+quadratic terms. Clone the computed product to reuse that uncertainty.
+The [tests](tests/affine.rs) exercise cancellation, independent inputs
+and outward rounding. The result can overestimate the true range.
+`exact_bounds()` returns the rational endpoints of the enclosure and
+`bounds_at(p)` rounds them outward. Empty inputs propagate. Each stored
+form allows up to 64 noise symbols and 4096 bits per numerator or
+denominator. Exceeding either limit returns `RealError::Limit`.
+
 ### Measured sets
 
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
