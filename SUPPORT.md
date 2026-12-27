@@ -697,6 +697,7 @@ format precision or the default context precision for `Decimal`.
 | A value and first derivative | [`Dual<T>`](crates/numkit/src/pairs.rs) differentiates the underlying function before rounding. Seed the input with `variable`. |
 | Real and imaginary parts | `Complex<T>` uses principal branches for square root and logarithm. Both pair types support decimal floats and, with `alloc`, `Rational`. Use `checked_div` for rational components. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
+| Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. Each stored numerator and denominator is limited to 4,096 bits. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
 
 For BID, DPD and allocating `Decimal` components, `Complex` provides

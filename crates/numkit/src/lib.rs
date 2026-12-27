@@ -165,7 +165,7 @@ pub use roots::{DecimalPolynomialRoot, RootBracket, RootStop};
 pub use roots::{IsolationStop, RootIsolation};
 pub use status::Status;
 #[cfg(feature = "alloc")]
-pub use surd::QuadraticSurd;
+pub use surd::{Biquadratic, QuadraticSurd};
 pub use traits::{
     capabilities::{
         DecimalClassify, DecimalEncoding, DecimalFixed, DecimalFloat, DecimalInterchange,
