@@ -43,11 +43,14 @@ mod elementary;
 mod errors;
 mod expansion;
 mod extended;
+mod fft;
+pub use fft::FftDirection;
 mod fraction;
 mod grouping;
 mod integrations;
 mod interchange;
 mod interval;
+mod jet;
 mod limbs;
 mod literal;
 #[cfg(feature = "alloc")]
@@ -61,6 +64,8 @@ mod polynomial;
 pub mod rank;
 #[cfg(feature = "alloc")]
 mod rates;
+#[cfg(feature = "alloc")]
+pub mod reverse;
 mod roots;
 
 pub mod bid;
@@ -76,6 +81,8 @@ pub mod fixed;
 pub mod json_number;
 #[cfg(feature = "alloc")]
 mod math;
+#[cfg(feature = "alloc")]
+pub use math::tanh_sinh::{TanhSinhReport, TanhSinhStop};
 mod midpoint;
 mod operators;
 #[cfg(feature = "serde")]
@@ -110,6 +117,8 @@ pub use binary::Conversion;
 #[cfg(feature = "alloc")]
 pub use brent::{BrentRoot, BrentStop};
 #[cfg(feature = "alloc")]
+pub use cash_flow::bond::{BondMeasures, FixedCouponBond};
+#[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
 pub use coeff::uint::{CoefficientLimbs, DecimalUint};
@@ -132,6 +141,8 @@ pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
 pub use expansion::DoubleDouble;
 pub use extended::{Decoration, ExtendedInterval};
+#[cfg(feature = "alloc")]
+pub use fixed::BigFixed;
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
@@ -145,6 +156,7 @@ pub use interchange::{
     context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
+pub use jet::Jet;
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use minimum::{BrentMinimum, MinimumStop};
@@ -169,7 +181,7 @@ pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
 #[cfg(feature = "alloc")]
-pub use reduction::{DecimalDot, DecimalSum, PchipTable};
+pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
     DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
     DecimalQuantile, DecimalQuantileMethods, DecimalWeightedMean, DecimalWeightedQuantile,
@@ -242,7 +254,7 @@ pub mod prelude {
         Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps, d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
-    pub use crate::{Context, Decimal, Rational};
+    pub use crate::{BigFixed, Context, Decimal, Rational};
 }
 
 /// Classification of the coefficient and exponent fields.

@@ -64,7 +64,20 @@ impl<'de, T: Deserialize<'de> + FromStr<Err: fmt::Display>> Deserialize<'de> for
     }
 }
 
-/// Write a JSON number with the digits of [`fmt::Display`].
+/// Write the decimal's [`fmt::Display`] text as an unquoted JSON number.
+/// This keeps trailing zeros and avoids conversion to a binary float.
+/// Binary serializers use the type's ordinary Serde representation.
+///
+/// ```
+/// use numkit::Fixed64;
+/// use serde::Serialize;
+///
+/// #[derive(Serialize)]
+/// struct Price(#[serde(serialize_with = "numkit::json_number::serialize")] Fixed64<2>);
+///
+/// assert_eq!(serde_json::to_string(&Price(Fixed64::from_raw(190)))?, "1.90");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -82,11 +95,28 @@ pub fn serialize<T: fmt::Display + Serialize, S: Serializer>(
         .serialize(s)
 }
 
-/// Read a JSON number or a decimal string.
+/// Parse a JSON number or decimal string directly with the destination
+/// type's parser. Fixed-point inputs must fit exactly. BID and DPD
+/// inputs round to the format's precision.
+///
+/// ```
+/// use numkit::Fixed64;
+/// use serde::Deserialize;
+///
+/// #[derive(Deserialize)]
+/// struct Price(#[serde(deserialize_with = "numkit::json_number::deserialize")] Fixed64<2>);
+///
+/// for json in ["1.25", r#""1.25""#] {
+///     assert_eq!(serde_json::from_str::<Price>(json)?.0.raw(), 125);
+/// }
+/// assert!(serde_json::from_str::<Price>("1.255").is_err());
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 ///
 /// # Errors
 ///
-/// Rejects other JSON values and numbers that the type cannot parse.
+/// Rejects other JSON values, parse errors and numbers already buffered
+/// as binary floats. See [`shortest::deserialize`] to allow the latter.
 pub fn deserialize<'de, T, D>(d: D) -> Result<T, D::Error>
 where
     T: Deserialize<'de> + FromStr<Err: fmt::Display>,
@@ -205,7 +235,23 @@ pub mod shortest {
     pub use super::serialize;
     use super::{Deserialize, Deserializer, FromStr, Number, TOKEN, fmt};
 
-    /// Read a JSON number or a decimal string.
+    /// Like [`super::deserialize`], but accept an already buffered `f64`
+    /// by parsing the shortest decimal that round-trips to that float.
+    /// Once buffering has occurred the original digits cannot be recovered.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use serde::Deserialize;
+    ///
+    /// #[derive(Deserialize)]
+    /// struct Rate(#[serde(with = "numkit::json_number::shortest")] Decimal);
+    ///
+    /// let text = "0.10000000000000000001";
+    /// assert_eq!(serde_json::from_str::<Rate>(text)?.0.to_string(), text);
+    /// let buffered: serde_json::Value = serde_json::from_str(text)?;
+    /// assert_eq!(serde_json::from_value::<Rate>(buffered)?.0.to_string(), "0.1");
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -231,7 +277,20 @@ pub mod shortest {
 pub mod option {
     use super::{Deserialize, Deserializer, FromStr, JsonNumber, Serialize, Serializer, fmt};
 
-    /// Write a JSON number or null.
+    /// Write `Some(x)` as an unquoted JSON number and `None` as `null`.
+    /// To omit the field entirely, add `skip_serializing_if = "Option::is_none"`.
+    ///
+    /// ```
+    /// use numkit::Fixed64;
+    /// use serde::Serialize;
+    ///
+    /// #[derive(Serialize)]
+    /// struct Fee(#[serde(with = "numkit::json_number::option")] Option<Fixed64<2>>);
+    ///
+    /// assert_eq!(serde_json::to_string(&Fee(None))?, "null");
+    /// assert_eq!(serde_json::to_string(&Fee(Some(Fixed64::ZERO)))?, "0.00");
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -243,7 +302,27 @@ pub mod option {
         x.as_ref().map(JsonNumber).serialize(s)
     }
 
-    /// Read a JSON number, a decimal string or null.
+    /// Read `null` as `None` and a number or decimal string as `Some(x)`.
+    /// Add `default` to handle a missing field, which Serde otherwise rejects
+    /// before calling this function.
+    ///
+    /// ```
+    /// use numkit::Fixed64;
+    /// use serde::Deserialize;
+    ///
+    /// #[derive(Deserialize)]
+    /// struct Order {
+    ///     #[serde(with = "numkit::json_number::option", default)]
+    ///     fee: Option<Fixed64<2>>,
+    /// }
+    ///
+    /// for json in ["{}", r#"{"fee":null}"#] {
+    ///     assert_eq!(serde_json::from_str::<Order>(json)?.fee, None);
+    /// }
+    /// let order: Order = serde_json::from_str(r#"{"fee":0}"#)?;
+    /// assert_eq!(order.fee, Some(Fixed64::ZERO));
+    /// # Ok::<(), serde_json::Error>(())
+    /// ```
     ///
     /// # Errors
     ///

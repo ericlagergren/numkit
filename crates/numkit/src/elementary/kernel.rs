@@ -5,10 +5,17 @@
 //! and otherwise repeats the calculation in the 1024-bit workspace. The
 //! word count therefore changes the running time but not the answer.
 //!
-//! The functions reduce the argument with small tables and sum a short
-//! Taylor series. See Johansson, "Efficient implementation of elementary
-//! functions in the medium-precision range" (2015), arXiv:1410.7176.
+//! Johansson, [*Efficient implementation of elementary functions in the
+//! medium-precision range*](https://arxiv.org/pdf/1410.7176), §1, describes
+//! “storing values of the function itself on a regularly spaced grid.”
+//! In `exp10`, two lookups supply the coarse and fine parts of the
+//! exponential. Only the residual below 2^-10 needs a Taylor series.
 //! Terms far from the leading one use fewer words.
+//!
+//! The tables trade space for fewer full-width products. In the release
+//! comparison against 18d57f4 (`crates/comparison/elementary.md`, x86-64 Xeon,
+//! `alloc`), Bid128 exp went from 8.4 µs to 173 ns per call. This times
+//! the whole operation, including reduction, error checks and rounding.
 #![expect(
     clippy::indexing_slicing,
     reason = "word indices are below N <= WORDS, and each table index is bounded by its reduction"

@@ -83,6 +83,7 @@ impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 mod cancel;
 mod functions;
 pub(crate) use functions::reciprocal;
+mod powers;
 mod relations;
 mod text;
 mod trig;
