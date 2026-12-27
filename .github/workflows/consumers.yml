@@ -17,7 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup default 1.94.0
-      - run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libgmp-dev
+      - run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libgmp-dev libflint-dev
       - run: cargo build --manifest-path integrations/capi/Cargo.toml --release --locked
       - name: Check every exported C function is exercised
         run: python3 integrations/capi/tests/calls.py integrations/capi/target/release
@@ -29,3 +29,5 @@ jobs:
              -I../capi/include number.c format.c test.c -L"$lib" -Wl,-rpath,"$lib" \
              -lnumkit_capi -lgmp -lm -o "$RUNNER_TEMP/check"
           UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/check"
+      - name: Compare GNU MPC, MPFI and FLINT with MPFR
+        run: python3 integrations/mpfr/consumers.py integrations/capi/target/release
