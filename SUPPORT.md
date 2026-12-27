@@ -306,6 +306,30 @@ infinity (`Ceiling`, `Floor`), or by `ZeroFiveUp`.
 from changing the value (`INEXACT`). Use `contains` to test all flags in
 a mask and `intersects` for any.
 
+### Recovering the rounding error
+
+For two finite BID or DPD values of the same type, `try_augmented_add`,
+`try_augmented_sub` and `try_augmented_mul` return a pair `(hi, lo)`.
+The leading term rounds to nearest with ties toward zero. The exact
+mathematical sum of the two terms recovers the original result. Adding
+them in the same format may round the residual away again.
+
+```rust
+use numkit::{Bid32, ConversionError, dec};
+
+let x = dec!(1.000001 as Bid32);
+let (hi, lo) = x.try_augmented_mul(x)?;
+assert_eq!(hi, dec!(1.000002 as Bid32));
+assert_eq!(lo, dec!(1e-12 as Bid32));
+# Ok::<(), ConversionError>(())
+```
+
+An exact leading term has a positive zero residual. The methods reject
+nonfinite inputs with `NonFinite` and overflow of the leading term with
+`Range`. A product can require digits below the least subnormal. In this
+case the method returns `Inexact`, since two numbers on the same decimal
+grid cannot represent the exact product.
+
 ### Pairs of products
 
 `a.cmp_products(&b, &c, &d)` compares exact products even when either would
