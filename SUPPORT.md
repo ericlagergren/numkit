@@ -957,6 +957,24 @@ binary representations carry trailing zeros, signed zeros and diagnostic
 digits where supported. Use `#[serde(deserialize_with = "numkit::deserialize_exact")]`
 to reject inexact BID or DPD text input.
 
+### Arithmetic settings
+
+`Status` is a u16 bit mask. Bits 0 through 13 are fixed by the
+[wire tests](crates/numkit/tests/settings_serde.rs). Unknown bits fail
+decoding. `Rounding` uses the variant name as text. Binary codes 0 through
+9 denote `HalfEven`, `HalfUp`, `HalfDown`, `Down`, `Up`, `Ceiling`, `Floor`,
+`ZeroFiveUp`, `HalfCeiling` and `HalfFloor` in that order.
+
+With `alloc`, `Context` is a tuple of version (u8, currently 1), precision
+(u32), minimum and maximum adjusted exponents (i64), clamp and exact
+booleans, rounding mode, trap mask and sticky flags. Decoding checks
+precision and exponent bounds. Exact mode requires the precision of
+`Context::UNLIMITED`. Before using untrusted settings, impose application
+limits on precision and exponent range. Arithmetic with a valid context
+can still require substantial memory.
+
+### Binary decimal fields
+
 | Binary decimal field | Byte string, most significant first |
 | --- | --- |
 | BID or DPD | Raw `to_be_bytes`. Match the original width and encoding when reading. |
