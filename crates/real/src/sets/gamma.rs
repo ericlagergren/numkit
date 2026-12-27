@@ -158,6 +158,8 @@ impl RealSet {
     }
 }
 
+mod mass;
+
 impl RealSet {
     /// Enclose Pr(X ≤ k) for a Poisson count X with a measured mean.
     /// This probability decreases with the mean. Evaluate the upper
