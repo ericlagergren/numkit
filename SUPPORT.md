@@ -359,6 +359,15 @@ The optional `num-traits` interfaces return `Option` as required by that crate.
 Use `ToPrimitive::to_f64(&x)` or `<Bid64 as FromPrimitive>::from_f64(x)`
 to call those adapters explicitly.
 
+### IEEE binary128 interchange
+
+With `alloc`, use `Decimal::from_binary128_bits` or
+`Rational::from_binary128_bits` to decode a raw `u128`. Every finite
+magnitude is exact. Use `to_binary128_bits` for ties to even and
+`to_binary128_bits_round` for a chosen rounding mode and the direction
+of the signed result. See the [binary128 conversion notes](docs/binary128.md)
+for special values, bounds and independent checks.
+
 ### Two-component binary64 expansions
 
 `DoubleDouble` stores a finite `f64` and its exact rounding residual.
