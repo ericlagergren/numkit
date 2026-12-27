@@ -15,6 +15,22 @@
 //! assert_eq!(Rational128::from(product), Rational128::new(-3, 8)?);
 //! # Ok::<(), ConversionError>(())
 //! ```
+//!
+//! Convert directly from a bounded decimal with `to_q64_round` or
+//! `to_uq64_round`. The reverse conversion uses the destination's rounding.
+//!
+//! ```
+//! use numkit::{Fixed64, Rounding, Status};
+//! let tenth = Fixed64::<1>::from_raw(1);
+//! let (q, flags) = tenth.to_q64_round::<8>(Rounding::HalfEven)?;
+//! assert_eq!(q.raw(), 26);
+//! assert!(flags.contains(Status::INEXACT));
+//! let (x, _) = Fixed64::<7>::from_q64_round(q, Rounding::HalfEven)?;
+//! assert_eq!(x.raw(), 1015625);
+//! # Ok::<(), numkit::ConversionError>(())
+//! ```
+
+mod decimal;
 
 use crate::{
     ConversionError, Rational128, Rounding, Status,

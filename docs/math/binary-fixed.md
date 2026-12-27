@@ -59,3 +59,31 @@ after scaling. The [limb divider](../../crates/numkit/src/limbs/long_division.rs
 handles the wide case in fixed storage. The [tests](../../crates/numkit/tests/binary_fixed.rs)
 compare full-width ratios with independent 256-bit integer division
 and exercise both signs, halfway products, range limits and shifts by 64.
+
+## Decimal conversion
+
+The 21 signed bounded decimal formats have `to_q64_round::<F>` and
+`to_uq64_round::<F>`. Both return the binary result and its status.
+Use `to_q64_exact` or `to_uq64_exact` to reject rounding. Signed zeros
+map to one raw zero. Converting 0.1 to `Q64<8>` with `HalfEven`
+returns raw 26 because 0.1 × 256 = 25.6. Its exact decimal value is
+0.1015625. Use `from_q64_round` or `from_uq64_round` on the destination
+decimal type to select decimal rounding. These conversions work in
+constant expressions and require only `core`.
+
+The [conversion code](../../crates/numkit/src/binary_fixed/decimal.rs)
+shifts the decimal coefficient left by F bits before rounding to the
+nearest or directed integer. All modes use the binary low bit. The
+range check uses the rounded integer. This lets a negative value round
+to unsigned zero. In the opposite direction first cancel powers of two
+until an integer or an odd numerator remains. For k remaining fractional
+bits, multiply by 5ᵏ at decimal exponent −k. The result fits in 213 bits
+before decimal rounding even for a full-width unsigned word.
+
+With `alloc`, use the same `to_*` methods on `Decimal` and
+`Decimal::from(q)` to recover the exact terminating decimal. All binary
+grid points and midpoints through F = 64 are multiples of 10⁻⁶⁵.
+Keeping 65 fractional decimal digits and a flag for any nonzero tail
+therefore suffices even for long inputs. The [tests](../../crates/numkit/tests/q_decimal.rs)
+exercise all ten rounding modes against rational arithmetic and check
+the midpoint 2⁻⁶⁵ with perturbations of ±10⁻¹⁰⁰⁰⁰.
