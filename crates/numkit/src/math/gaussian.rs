@@ -4,6 +4,8 @@ use num_traits::{Signed, ToPrimitive};
 use super::Work;
 use crate::{BigInt, Context, Decimal, DecimalOperand};
 
+mod normal;
+
 /// Levels of the tail fraction that leave a relative error below 2^-bits.
 ///
 /// Level k contracts the relative width of an enclosure by k/(2z + k), since
@@ -40,19 +42,23 @@ impl Work {
         self.div(&(sum * 2), &self.sqrt(&self.pi()))
     }
 
-    /// Evaluate the positive tail without subtracting from one.
-    /// The caller passes z=x² and its integer part, which is at least the
-    /// number of places. That takes about 1.4 levels per place, and larger
-    /// arguments take fewer. The first enclosure starts at a relative width
-    /// of n/2z, which the 64 bits beyond the places absorb.
-    fn positive_tail(&self, x: &BigInt, z: &BigInt, square: u64) -> Decimal {
+    /// Denominator D in erfc(x) = exp(−x²)/(√π D). Callers switch
+    /// to the fraction only for x² at least half the working precision,
+    /// so its depth grows at most linearly with that precision.
+    fn tail_denominator(&self, x: &BigInt, square: u64) -> BigInt {
         let mut d = x.clone();
         let unit = self.one();
         for k in (1..=tail_levels(square, self.bits())).rev() {
             d = x + self.div(&(&unit * k), &(d * 2));
         }
+        d
+    }
+
+    /// Evaluate the positive tail without subtracting from one.
+    fn positive_tail(&self, x: &BigInt, z: &BigInt, square: u64) -> Decimal {
+        let d = self.tail_denominator(x, square);
         let exp = self.exp(&-z);
-        let scale = self.div(&unit, &self.mul(&self.sqrt(&self.pi()), &d));
+        let scale = self.div(&self.one(), &self.mul(&self.sqrt(&self.pi()), &d));
         // An integer times a fraction keeps the exponent of the integer.
         let mut value = Decimal::from(self.mul(&BigInt::from(exp.coefficient()), &scale));
         value.exp = exp.exp;
