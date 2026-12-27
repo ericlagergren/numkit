@@ -96,3 +96,19 @@ Regenerate the vectors from the repository root on GNU/Linux with
 python3 -B tools/certified_log.py > crates/numkit/tests/certified_log.txt
 cargo test --locked --features alloc --test certified_log
 ```
+
+## Natural logarithms of intervals and balls
+
+`Interval<Decimal>::ln_with` requires a strictly positive interval.
+A zero or negative lower endpoint gives `ConversionError::Invalid`
+before any scalar logarithm is evaluated. On the positive half-line
+ln increases, so the method rounds ln(lo) down and ln(hi) up. Overflow
+or an unresolved endpoint gives `ConversionError::Range`. Each bound
+uses fresh conditions and adds them to the caller's status, preserving
+its rounding mode and traps.
+
+`Ball<Decimal>::ln_with` rounds the input endpoints outward first. If
+the lower bound rounds down to zero, the method rejects the enclosure
+even when the exact lower endpoint is positive. With a strictly positive
+lower bound, it encloses the logarithm interval in a new ball. The
+radius covers both distances from the rounded midpoint.
