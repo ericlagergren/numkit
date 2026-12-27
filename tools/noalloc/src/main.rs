@@ -486,4 +486,25 @@ fn main() {
     acc -= black_box(&one);
     black_box(&acc);
     assert_eq!(counter::calls(), before, "integer accumulator reallocated");
+
+    // Repeated first terms should use the destination retained by clear.
+    for bits in [257usize, 1024, 2048, 4096] {
+        let n = numkit::BigUint::from(1u8) << (bits - 1);
+        let x = numkit::Rational::from_ratio(numkit::BigInt::from(n.clone()), n + 1u8).unwrap();
+        let mut sum = numkit::RationalSum::default();
+        let mut product = numkit::RationalProduct::default();
+        sum.push(&x).unwrap();
+        product.push(&x).unwrap();
+        let before = counter::calls();
+        sum.clear();
+        product.clear();
+        sum.push(black_box(&x)).unwrap();
+        product.push(black_box(&x)).unwrap();
+        black_box((sum.value(), product.value()));
+        assert_eq!(
+            counter::calls(),
+            before,
+            "destination copied at {bits} bits"
+        );
+    }
 }

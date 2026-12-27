@@ -1,6 +1,6 @@
 //! Allocation-backed rationals with inline pairs through 256 bits.
 mod components;
-
+mod reductions;
 use alloc::{borrow::Cow, boxed::Box};
 use core::{
     cmp::Ordering,
@@ -8,6 +8,7 @@ use core::{
 };
 
 use num_bigint::Sign;
+pub use reductions::{RationalDot, RationalProduct, RationalSum};
 
 use super::{
     karatsuba::multiply,

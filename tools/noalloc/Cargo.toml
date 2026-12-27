@@ -20,3 +20,7 @@ panic = "abort"
 serde = ["numkit/serde", "dep:serde", "numkit/num-traits"]
 # Run the same operations under a counting allocator on the host.
 count = ["numkit/alloc"]
+
+[[example]]
+name = "rational_reductions"
+required-features = ["count"]
