@@ -22,7 +22,9 @@ else:
 if not results:
     raise SystemExit("no upstream tests recorded")
 
-programs = list(results)
+# The native backend deliberately uses the rebuilt libmpfr.so.6.
+# run.sh checks the resolved library and its numkit dependency.
+programs = [] if sys.argv[2:] == ["native"] else list(results)
 for start in range(0, len(programs), 100):
     group = programs[start:start + 100]
     deps = subprocess.check_output(["readelf", "-dW", *group], text=True)

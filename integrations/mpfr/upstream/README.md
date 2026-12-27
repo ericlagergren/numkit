@@ -16,6 +16,11 @@ and limb layout. The smaller [gawk adapter](../README.md) has a private
 layout. Both share the [conversion code](../convert.h). Build these
 adapters in separate directories and never mix their objects.
 
+The [native build](../../gmp/upstream/README.md) runs the upstream GMP
+and MPFR suites and allows the consumers to link to a rebuilt MPFR.
+The [combined report](../../gmp/README.md) distinguishes completed
+integer, rational and Decimal operations in FLINT tests.
+
 ## Results from the full run
 
 [Six jobs](https://github.com/ericlagergren/numkit/actions/runs/52170416450)

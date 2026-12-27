@@ -4,7 +4,7 @@ set -euo pipefail
 ulimit -c 0
 here=$(cd "$(dirname "$0")" && pwd)
 package=${1:?mpc, mpfi or flint}
-backend=${2:?reference, numkit or combined}
+backend=${2:?reference, numkit, combined or native}
 mkdir "${3:?new build directory}"
 work=$(realpath "$3")
 out=$work/results
@@ -48,6 +48,10 @@ if [[ $backend = numkit || $backend = combined ]]; then
         backend=numkit
     fi
     export LD_LIBRARY_PATH="$prefix/lib"
+elif [[ $backend = native ]]; then
+    prefix=$(realpath "${NUMKIT_NATIVE:?path to rebuilt MPFR prefix}")
+    test -f "$prefix/lib/libmpfr.so.6"
+    export LD_LIBRARY_PATH="$prefix/lib"
 elif [[ $backend != reference ]]; then
     exit 2
 fi
@@ -78,6 +82,9 @@ if [[ $backend = numkit ]]; then
     if ((combined)); then grep -q libnumkit_gmp "$out/dependencies.txt"; fi
     grep -q libnumkit_capi "$out/dependencies.txt"
     if grep -q 'libmpfr\.' "$out/dependencies.txt"; then exit 1; fi
+elif [[ $backend = native ]]; then
+    grep -Fq "$prefix/lib/libmpfr.so.6" "$out/dependencies.txt"
+    grep -q libnumkit_capi "$out/dependencies.txt"
 else
     grep -q 'libmpfr\.' "$out/dependencies.txt"
 fi
@@ -86,6 +93,8 @@ if [[ $backend = numkit ]]; then
     nm -g --defined-only "$prefix/adapter.o" | awk '{print $NF}' | sort -u > "$out/implemented.txt"
     echo "Imported functions with diagnostic stubs:"
     comm -23 "$out/imports.txt" "$out/implemented.txt" | tee "$out/stubs.txt"
+fi
+if [[ $backend != reference ]]; then
     export NUMKIT_TEST_TRACE="$out/arithmetic.txt"
     touch "$NUMKIT_TEST_TRACE"
 fi
@@ -110,7 +119,7 @@ else
     done
     if ((rc)); then tail -30 "$out/check.log"; fi
 fi
-if [[ $backend = numkit ]]; then python3 "$here/audit.py" "$out"; fi
+if [[ $backend != reference ]]; then python3 "$here/audit.py" "$out" "$backend"; fi
 if ((combined)); then python3 "$here/../../gmp/report.py" "$out"; fi
 unset NUMKIT_TEST_TRACE
 cc -std=gnu11 -O2 -Wall -Wextra -Werror "$here/regression.c" -I"$prefix/include" \

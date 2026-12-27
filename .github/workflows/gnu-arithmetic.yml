@@ -1,0 +1,61 @@
+name: GNU arithmetic conformance
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Wall time per program in the replacement GMP and MPFR runs
+        required: true
+        type: choice
+        options: ["60", "300", "1200"]
+        default: "60"
+      consumers:
+        description: Also run MPC, MPFI and FLINT with the rebuilt MPFR
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install dependencies and fetch release archives
+        run: |
+          sed 's/^Types: deb$/Types: deb-src/' /etc/apt/sources.list.d/ubuntu.sources |
+            sudo tee /etc/apt/sources.list.d/upstream.sources >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libmpfr-dev libgmp-dev autoconf automake libtool texinfo
+          rustup default 1.94.0
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+          curl -fsSLO --retry 3 https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.1.tar.xz
+      - name: Run stock and replacement suites
+        env:
+          TEST_TIMEOUT: ${{ inputs.seconds }}
+        run: integrations/gmp/upstream/build.sh "$RUNNER_TEMP" "$RUNNER_TEMP/gnu"
+      - name: Run consumers even after conformance failures
+        if: ${{ !cancelled() && inputs.consumers }}
+        run: |
+          export NUMKIT_NATIVE="$RUNNER_TEMP/gnu/native"
+          test -f "$NUMKIT_NATIVE/lib/libmpfr.so.6"
+          status=0
+          for package in mpc mpfi flint
+          do
+            integrations/mpfr/upstream/run.sh "$package" native "$RUNNER_TEMP/$package" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gnu-arithmetic
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/gnu/logs/
+            ${{ runner.temp }}/gnu/*/tests/**/*.log
+            ${{ runner.temp }}/gnu/*/tests/**/*.trs
+            ${{ runner.temp }}/mpc/results/
+            ${{ runner.temp }}/mpfi/results/
+            ${{ runner.temp }}/flint/results/

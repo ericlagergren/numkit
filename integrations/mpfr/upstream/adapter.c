@@ -25,10 +25,18 @@ _Noreturn void unsupported(const char *name) {
     _Exit(86);
 }
 
+#ifdef NUMKIT_MPFR_KERNELS
+/* In the source build MPFR owns the thread's rounding flags and exponent
+ * bounds. Both the adapter and upstream routines must see the same state. */
+extern _Thread_local mpfr_flags_t flags __asm__("__gmpfr_flags");
+extern _Thread_local mpfr_exp_t emin __asm__("__gmpfr_emin");
+extern _Thread_local mpfr_exp_t emax __asm__("__gmpfr_emax");
+#else
 static _Thread_local mpfr_flags_t flags;
+static _Thread_local mpfr_exp_t emin = MPFR_EMIN_DEFAULT, emax = MPFR_EMAX_DEFAULT;
+#endif
 static _Thread_local mpfr_prec_t precision = 53;
 static _Thread_local mpfr_rnd_t rounding = MPFR_RNDN;
-static _Thread_local mpfr_exp_t emin = MPFR_EMIN_DEFAULT, emax = MPFR_EMAX_DEFAULT;
 
 const char *mpfr_get_version(void) { return "numkit-test"; }
 const char *mpfr_get_patches(void) { return ""; }
