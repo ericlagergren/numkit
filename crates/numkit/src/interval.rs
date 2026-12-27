@@ -86,6 +86,8 @@ mod overlap;
 pub(crate) use functions::reciprocal;
 pub use overlap::Overlap;
 mod powers;
+#[cfg(feature = "alloc")]
+mod queries;
 mod relations;
 mod text;
 mod trig;
