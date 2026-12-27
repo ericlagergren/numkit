@@ -429,7 +429,10 @@ fn archive_precision_preserves_power_limits() {
         clamp: false,
         extended: false,
     };
-    assert!(case.context(false).is_err());
+    assert_eq!(
+        case.context(false).unwrap().inner.precision(),
+        case.precision
+    );
     // Both contexts have the same working precision. Only the declared
     // precision determines whether the three extra power digits fit.
     for (want, flags) in [("4096", Status::EMPTY), ("NaN", Status::OVERFLOW)] {

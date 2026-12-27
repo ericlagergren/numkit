@@ -131,7 +131,11 @@ impl Context {
         subtract: bool,
     ) -> Decimal {
         let gap = x.exp - y.exp;
-        if !x.is_finite() || !y.is_finite() || gap.unsigned_abs() > self.p as u64 + 1 {
+        if !x.is_finite()
+            || !y.is_finite()
+            || gap.unsigned_abs() > self.p as u64 + 1
+            || (self.exact && self.work_limit.is_some())
+        {
             return self.sum(x, y, subtract);
         }
         let ys = y.neg ^ subtract;
@@ -289,6 +293,7 @@ impl Context {
                 || !y.is_finite()
                 || x.is_zero()
                 || y.is_zero()
+                || (self.exact && self.work_limit.is_some())
                 || gap >= RESIDUE
                 || delta >= self.p as i64
                 || (matches!((&x.coeff, &y.coeff), (Small(_), Small(_))) && gap == 0)

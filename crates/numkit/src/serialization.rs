@@ -285,16 +285,32 @@ scaled!(Scaled96, wide);
 scaled!(Scaled128, wide);
 scaled!(Scaled256);
 
-/// A decimal digit takes log2(10) < 3.3219281 bits. Round up to whole
-/// bytes and do the multiplication in u64 even on 32-bit targets.
-#[cfg(feature = "alloc")]
-const DECIMAL_BYTES: usize =
-    (crate::MAX_PRECISION as u64 * 33_219_281).div_ceil(80_000_000) as usize;
-
 #[cfg(feature = "alloc")]
 impl Binary for Decimal {
     fn write<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if self.precision() > crate::MAX_PRECISION {
+        self.serialize_binary_with_limit(s, crate::MAX_PRECISION)
+    }
+
+    fn read(bytes: &[u8]) -> Result<Self, ConversionError> {
+        Self::read_binary(bytes, crate::MAX_PRECISION)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl Decimal {
+    /// Serialize the binary Decimal payload with a custom digit budget.
+    /// Always requests a byte string, even from human-readable serializers.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a coefficient or NaN payload above the limit or if the
+    /// serializer fails.
+    pub fn serialize_binary_with_limit<S: Serializer>(
+        &self,
+        s: S,
+        max_digits: usize,
+    ) -> Result<S::Ok, S::Error> {
+        if self.precision() > max_digits {
             return Err(serde::ser::Error::custom(ConversionError::Range));
         }
         let header = Header {
@@ -317,11 +333,38 @@ impl Binary for Decimal {
         s.serialize_bytes(&out)
     }
 
-    fn read(bytes: &[u8]) -> Result<Self, ConversionError> {
+    /// Read a binary Decimal payload with an explicit digit budget.
+    /// Bound the message size separately in the underlying format.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid payloads, coefficients exceeding the budget or
+    /// errors in the deserializer.
+    pub fn deserialize_binary_with_limit<'de, D: Deserializer<'de>>(
+        d: D,
+        max_digits: usize,
+    ) -> Result<Self, D::Error> {
+        struct Limited(usize);
+        impl<'de> de::Visitor<'de> for Limited {
+            type Value = Decimal;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a binary decimal")
+            }
+            fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Decimal, E> {
+                Decimal::read_binary(bytes, self.0).map_err(E::custom)
+            }
+        }
+        d.deserialize_bytes(Limited(max_digits))
+    }
+
+    /// Decode a borrowed slice, checking the budget before conversion.
+    fn read_binary(bytes: &[u8], max_digits: usize) -> Result<Self, ConversionError> {
         let (header, coefficient) = Header::read(bytes)?;
         // Check the borrowed slice before allocating a binary integer or
         // converting it to decimal limbs. This also covers NaN diagnostics.
-        if coefficient.len() > DECIMAL_BYTES {
+        // log2(10) < 3.3219281. Round up to whole bytes.
+        let bytes = (max_digits as u128 * 33_219_281).div_ceil(80_000_000);
+        if coefficient.len() as u128 > bytes {
             return Err(ConversionError::Range);
         }
         Self::check_exponent(header.exp)?;
@@ -332,7 +375,7 @@ impl Binary for Decimal {
             coeff: crate::BigUint::from_bytes_be(coefficient).into(),
         };
         // The last allowed byte can encode a few extra decimal digits.
-        if x.precision() > crate::MAX_PRECISION {
+        if x.precision() > max_digits {
             return Err(ConversionError::Range);
         }
         Ok(x)

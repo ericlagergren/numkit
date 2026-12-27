@@ -46,6 +46,8 @@ impl core::error::Error for InvalidContext {}
 pub struct Context {
     /// Maximum number of significant digits in a rounded result.
     pub(crate) p: usize,
+    /// Optional override for expansion and mathematical work budgets.
+    pub(crate) work_limit: Option<usize>,
     /// Minimum adjusted exponent of a normal result.
     pub(crate) emin: i64,
     /// Maximum adjusted exponent of a finite result.
@@ -72,6 +74,7 @@ impl Context {
     /// Half-even rounding to 16 significant digits, wide exponent limits and no traps.
     pub const DEFAULT: Self = Self {
         p: 16,
+        work_limit: None,
         emin: -MAX_EXPONENT,
         emax: MAX_EXPONENT,
         clamp: false,
@@ -126,16 +129,54 @@ impl Context {
     /// Decimal256 arithmetic with exponent clamping.
     pub const DECIMAL256: Self = Self::ieee(70, 1_572_864);
 
-    /// Exact basic arithmetic up to the precision ceiling. Nonterminating quotients are invalid.
+    /// Exact basic arithmetic. Nonterminating quotients are invalid.
     ///
-    /// The length of a result follows the distance between the exponents of
-    /// the operands, up to [`MAX_PRECISION`] digits. Use a finite precision
-    /// for operands with untrusted exponents.
+    /// Existing coefficients and exact products can exceed the default
+    /// width. [`MAX_PRECISION`] remains the width for logical operations
+    /// and the default expansion budget for short inputs with large
+    /// exponents. Use [`Self::with_work_limit`] to change that budget.
     pub const UNLIMITED: Self = Self {
         p: MAX_PRECISION,
         exact: true,
         ..Self::DEFAULT
     };
+
+    /// Largest supported precision. Leave room for signed exponent
+    /// arithmetic, guard digits, scaled radicands and bit offsets.
+    pub const MAX_PRECISION: usize = if usize::BITS <= 32 {
+        usize::MAX / 16
+    } else {
+        (i64::MAX / 128) as usize
+    };
+
+    /// Override the default digit budgets for dense exponent alignment,
+    /// integer powers, root degree, mathematical workspaces and large radian reduction.
+    /// Includes guard places on workspace paths. Word kernels and exact
+    /// shortcuts may succeed without building a workspace. This does not
+    /// bound total memory, input size or the size of an existing coefficient.
+    /// Trust this setting as you would the requested result precision.
+    ///
+    /// A shortfall signals [`Status::INSUFFICIENT_STORAGE`] or a range
+    /// error for fallible reductions. Zero disables budgeted expansions.
+    pub const fn with_work_limit(mut self, digits: usize) -> Self {
+        self.work_limit = Some(digits);
+        self
+    }
+
+    /// Caller override, or `None` for the operation's default budget.
+    pub const fn work_limit(&self) -> Option<usize> {
+        self.work_limit
+    }
+
+    /// Bound a caller-supplied budget by the arithmetic indexing range.
+    pub(crate) fn budget(&self, default: usize) -> usize {
+        self.work_limit.unwrap_or(default).min(Self::MAX_PRECISION)
+    }
+
+    /// Dense expansions driven by an exponent rather than supplied digits.
+    pub(crate) fn expansion(&self) -> usize {
+        self.budget(MAX_PRECISION.max(self.p))
+    }
 
     /// Construct a clamped IEEE format with the corresponding normal exponent
     /// range.
@@ -166,7 +207,7 @@ impl Context {
     /// # Errors
     ///
     /// Returns [`InvalidContext`] if `precision` is zero or exceeds
-    /// [`MAX_PRECISION`].
+    /// [`Self::MAX_PRECISION`].
     ///
     /// ```
     /// use numkit::{Context, dec};
@@ -178,7 +219,7 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub const fn new(precision: usize) -> Result<Self, InvalidContext> {
-        if precision == 0 || precision > MAX_PRECISION {
+        if precision == 0 || precision > Self::MAX_PRECISION {
             return Err(InvalidContext);
         }
         Ok(Self {
@@ -624,7 +665,12 @@ impl Context {
         // Both precision and Etiny can force digits out.
         // Taking the larger cut avoids rounding twice when
         // the first cut would have produced an exact tie.
-        let cut = (digits - self.p as i64).max(self.etiny() - x.exp).max(0);
+        let precision_cut = if self.exact {
+            0
+        } else {
+            digits - self.p as i64
+        };
+        let cut = precision_cut.max(self.etiny() - x.exp).max(0);
         if cut > 0 || sticky {
             if self.exact {
                 return self.limit();

@@ -2,12 +2,12 @@
 
 use super::{Ball, Context, ConversionError, Decimal, contains, products};
 use crate::{
-    DecimalUint, MAX_EXPONENT, MAX_PRECISION, Small,
+    DecimalUint, MAX_EXPONENT, Small,
     bounded::compact::{POW10, compact_digits},
 };
 
 /// Smallest raw exponent accepted by Decimal constructors.
-const MIN: i64 = -MAX_EXPONENT - MAX_PRECISION as i64;
+const MIN: i64 = -MAX_EXPONENT - Context::MAX_PRECISION as i64;
 
 /// Precision of the stored coefficient. Two coefficients add in a u64
 /// and multiply in a u128 without overflow.

@@ -705,9 +705,8 @@ impl Coeff {
         twos -= a.remove_prime(2, twos);
         fives -= a.remove_prime(5, fives);
         let k = twos.max(fives);
-        if k > crate::MAX_PRECISION {
-            return Err(crate::ExactDivisionError::Limit);
-        }
+        // The remaining factors already occur in the supplied denominator.
+        // Fractional places are not the number of coefficient digits.
         if twos < k {
             a = a.mul(&Self::pow_word(2, k - twos));
         }
