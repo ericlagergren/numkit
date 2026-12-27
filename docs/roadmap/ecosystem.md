@@ -110,7 +110,7 @@ The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
 null handling, grouping and invalid results.
 
 **Available in [numkit-avro](../../integrations/avro/README.md).**
-`AvroDecimal` handles `bytes` and `fixed` decimals at any precision and
+`AvroDecimal` handles `bytes` and `fixed` decimals up to 10,000,000 digits and
 validates the schema. [Tests](../../integrations/avro/tests/scalar.rs)
 compare it with fastavro.
 

@@ -152,7 +152,8 @@ fn check_the_declaration() {
             Err(ConversionError::Invalid)
         );
     }
-    for size in [0, usize::MAX, 1 << 40] {
+    assert!(AvroDecimal::fixed(4_152_411, MAX_PRECISION, 0).is_ok());
+    for size in [0, usize::MAX, 4_152_412] {
         assert!(AvroDecimal::fixed(size, 1, 0).is_err());
     }
 }
