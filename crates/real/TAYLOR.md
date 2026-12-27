@@ -54,7 +54,52 @@ arithmetic on bounds uses outward rounding.
 
 Orders range from 1 to 16, precision from 1 to 4,096 significant
 digits and polynomial inputs from 0 to 65 coefficients. Decimal
-arithmetic and exponential certification can impose further limits.
+arithmetic and point certification can impose further limits.
+
+### Principal arctangent in radians
+
+[`atan()`](src/taylor/arctangent.rs) keeps the original seed, order n
+and precision. Let a be the midpoint of the constant coefficient of Y.
+Use s = 1 for |a| ≤ 1 and s = a otherwise. For d = (Y − a)/s, substitute
+the full model of d into the degree n Taylor polynomial of
+f(t) = atan(a + s t) at t = 0. Evaluate f(0) with the validated
+[point kernel](src/series/inverse.rs). The polynomial product rule
+accounts for both the input remainder and each truncated product.
+
+Write bₖ = k cₖ for the nonconstant coefficients cₖ. Comparing powers
+in (1 + (a + s t)²) f′(t) = s gives b₀ = 0, b₁ = s/(1+a²) and
+
+    bₖ₊₁ = −(2as bₖ + s² bₖ₋₁)/(1+a²).
+
+For |a| > 1 divide numerator and denominator by a² symbolically and
+use 1/a in the computation. This avoids squaring a large center.
+
+For a rigorous error bound write f′ as s/(2i) times the difference
+of the reciprocals of a − i + s t and a + i + s t. For z = a ± i
+the exact remainder after n geometric terms of 1/(z + s t) is
+
+    (−s t/z)ⁿ / (z + s t).
+
+Since |s/z| ≤ 1, the derivative error is at most
+|s| |t|ⁿ / √(1 + (a + s t)²). Integrating between 0 and d yields the
+absolute error bound |s| |d|ⁿ⁺¹/(n+1). If s = a and the hull of 1
+and 1 + d has a positive lower bound L, the factor |s| can be
+replaced by 1/L when tighter. The hull includes every intermediate
+1 + t. A possible crossing of zero, even due to rounding, leaves
+the universal |s| factor in place. This finite identity also works
+outside the convergence disk. Wide domains can give large errors
+or exceed arithmetic limits in powers of the displacement.
+
+The [arctangent tests](tests/taylor_arctangent.rs) use Arb values and
+rational alternating sums, including signs, tiny offsets, nonlinear
+inputs, centers of magnitude 10⁸⁰ and 10⁸⁰⁰ and a zero crossing.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_arctangent
+```
+
+### Other model tests
+
 The coefficients bound the retained polynomial only. The remainder
 places no bound on derivatives of the error. Wide domains or long
 chains of products can give wide bounds even with high precision.
