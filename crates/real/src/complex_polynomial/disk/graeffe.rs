@@ -4,8 +4,7 @@ use alloc::vec::Vec;
 
 use numkit::{Ball, Complex, Decimal};
 
-use super::super::real;
-use super::{Coefficient, ComplexBallPolynomial, RealError, context, dominance};
+use super::{super::real, Coefficient, ComplexBallPolynomial, RealError, context, dominance};
 
 const MAX_SQUARINGS: usize = 8;
 
