@@ -1,9 +1,11 @@
-//! Simplest ratios that round to a given binary float under ties to even.
+//! Simplest round-tripping ratios and directly rounded binary output.
+
+use core::cmp::Ordering;
 
 use super::{Parts, Rational32, Rational64, Rational128, Rational256, Wide, approx, extend};
-use crate::ConversionError;
 #[cfg(feature = "alloc")]
 use crate::{BigUint, Rational};
+use crate::{ConversionError, Rounding, binary};
 
 /// Positive rounding interval. Both endpoint integers have the same binary
 /// exponent, and both ties are decided by the target's low significand bit.
@@ -57,6 +59,35 @@ impl Midpoints {
 /// Share the floating-point boundary checks across both storage policies.
 macro_rules! conversions {
     ($($qual:tt)*) => {
+        /// Round directly to binary32. The ordering compares the signed
+        /// result with the exact fraction. Equal means exact.
+        ///
+        /// Ties use the binary significand. [`Rounding::ZeroFiveUp`]
+        /// rounds inexact results to an odd significand. See
+        /// [`Self::to_f64_round`] for range and signed zero rules.
+        pub $($qual)* fn to_f32_round(&self, mode: Rounding) -> (f32, Ordering) {
+            let (neg, cut) = self.binary_cut(binary::F32);
+            let (bits, order) = cut.round(neg, mode);
+            (binary::signed32(neg, bits).value(), order)
+        }
+
+        /// Round directly to binary64. [`Ordering::Less`] means the signed
+        /// result is below the exact fraction, [`Ordering::Greater`] above
+        /// and [`Ordering::Equal`] exact.
+        ///
+        /// Exact zero gives +0. Underflow preserves the input sign.
+        /// The overflow midpoint lies half a final spacing beyond the
+        /// largest finite magnitude. Rounding outward there gives infinity.
+        /// [`Rounding::ZeroFiveUp`] increments an inexact truncated magnitude
+        /// when its low bit is zero, producing an odd significand. This
+        /// gives the least subnormal for a smaller nonzero magnitude and
+        /// the largest finite value in magnitude at overflow.
+        pub $($qual)* fn to_f64_round(&self, mode: Rounding) -> (f64, Ordering) {
+            let (neg, cut) = self.binary_cut(binary::F64);
+            let (bits, order) = cut.round(neg, mode);
+            (binary::signed64(neg, bits).value(), order)
+        }
+
         /// Find the fraction with the smallest denominator that rounds
         /// to `x` under binary32 round-to-nearest, ties-to-even. Break
         /// ties by absolute numerator. Both signed zeros give zero.
@@ -101,6 +132,11 @@ macro_rules! bounded {
     ($($ty:ident),+) => {$(
         impl $ty {
             conversions!(const);
+
+            const fn binary_cut(&self, format: binary::Format) -> (bool, binary::BinaryCut) {
+                let p = self.parts();
+                (p.neg, format.rational_cut(p.n, p.d))
+            }
 
             /// Search the positive interval, restoring the sign before fitting.
             const fn from_midpoints(bounds: Midpoints, neg: bool) -> Result<Self, ConversionError> {
