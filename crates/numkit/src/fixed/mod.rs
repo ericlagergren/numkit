@@ -36,6 +36,25 @@
 //! even. To distribute whole units while preserving a total, see [`Fixed64::allocate_into`] and
 //! [`Fixed64::allocate_evenly`].
 //!
+//! # Choose another result on overflow
+//!
+//! The `saturating_*` methods of `Fixed*` and [`Numeric`] return `MIN` or
+//! `MAX` at the output scale if the rounded result does not fit. For
+//! [`Numeric`] these are the decimal limits, such as ±999.99. A zero divisor
+//! is still an error.
+//!
+//! ```
+//! use numkit::{ConversionError, Numeric, Rounding, dec};
+//!
+//! type Price = Numeric<5, 2>;
+//! let mode = Rounding::HalfEven;
+//! let x = dec!(-800.00 as Price);
+//! assert_eq!(x.saturating_add(x), Price::MIN);
+//! assert_eq!(x.saturating_div(dec!(0.01 as Price), mode)?, Price::MIN);
+//! assert_eq!(x.saturating_div(Price::ZERO, mode), Err(ConversionError::DivisionByZero));
+//! # Ok::<(), ConversionError>(())
+//! ```
+//!
 //! # Exchange data
 //!
 //! Use [`ArrowDecimal`], [`ParquetDecimal`], [`PackedDecimal`],
@@ -67,6 +86,7 @@ mod kernel;
 mod mixed;
 mod numeric;
 mod operators;
+mod overflow;
 mod packed;
 mod parquet;
 pub(crate) use numeric::BinCount;

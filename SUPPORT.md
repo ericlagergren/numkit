@@ -284,6 +284,19 @@ infinity (`Ceiling`, `Floor`), or by `ZeroFiveUp`.
 from changing the value (`INEXACT`). Use `contains` to test all flags in
 a mask and `intersects` for any.
 
+### Overflow at a fixed scale
+
+`Fixed*` and `Numeric` also have saturating methods. They round once and
+return `MIN` or `MAX` at the output scale if the rounded coefficient does not
+fit. For `Numeric` these are the decimal limits rather than those of the
+storage.
+
+| Methods | Result |
+| --- | --- |
+| `saturating_add`, `_sub`, `_neg`, `_abs` | The exact value or a limit |
+| `saturating_mul`, `_mul_add`, `_rescale` | The rounded value or a limit. A product can exceed the range before the addend brings it back. |
+| `saturating_div` | The same, except that a zero divisor returns `DivisionByZero` |
+
 ### Pairs of products
 
 `a.cmp_products(&b, &c, &d)` compares exact products even when either would
