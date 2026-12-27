@@ -135,8 +135,14 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + DecimalHyperbolic + Decim
         let two = T::PAIR_ONE.try_add(&T::PAIR_ONE)?;
         let three = two.try_add(&T::PAIR_ONE)?;
         let third = x.try_div(&three)?;
-        // Preserve the remainder of division by three in the last factor.
-        let tail = two.try_neg()?.try_mul_add(&third, &x)?;
+        // Preserve the remainder only when the third fits. Otherwise
+        // subtracting infinity from finite x would create a zero factor
+        // and turn overflowing projections into NaNs.
+        let tail = if third.is_infinite() {
+            third.clone()
+        } else {
+            two.try_neg()?.try_mul_add(&third, &x)?
+        };
         let p = third.try_exp()?;
         let q = if tail == third {
             p.clone()

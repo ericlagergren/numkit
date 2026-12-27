@@ -292,3 +292,23 @@ fn decimal_working_precision_and_exponent_gaps()
     );
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn overflowing_third_argument() -> core::result::Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Decimal, MAX_EXPONENT};
+
+    // Both sine and cosine are positive at one radian.
+    let x = Decimal::from_parts(false, 1u8.into(), MAX_EXPONENT + 2)?;
+    for re in [x.clone(), -x] {
+        let z = Complex::new(re, Decimal::ONE);
+        let signed = Decimal::INFINITY.with_sign(z.re.is_sign_negative());
+        let s = z.try_sinh()?;
+        let c = z.try_cosh()?;
+        assert_eq!(s.re, signed);
+        assert_eq!(s.im, Decimal::INFINITY);
+        assert_eq!(c.re, Decimal::INFINITY);
+        assert_eq!(c.im, signed);
+    }
+    Ok(())
+}
