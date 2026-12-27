@@ -299,7 +299,10 @@ fn constant_families_limits_and_vanishing_separation() -> Test {
     let constant = P::new(&[point(0, 2)?])?;
     let empty = P::new(&[])?;
     let maybe_zero = P::new(&[rect("0", "0", "1", "1")?])?;
-    assert_eq!(constant.certify_simple_roots_at(&[], 0, 4096)?, Some(vec![]));
+    assert_eq!(
+        constant.certify_simple_roots_at(&[], 0, 4096)?,
+        Some(vec![])
+    );
     assert_eq!(empty.certify_simple_roots_at(&[], 8, 1)?, None);
     assert_eq!(maybe_zero.certify_simple_roots_at(&[], 8, 1)?, None);
     let limit = Err(RealError::Limit);

@@ -58,7 +58,10 @@ impl ComplexBallPolynomial {
         if centers.len() > MAX_DISKS || max_halvings > MAX_HALVINGS {
             return Err(RealError::Limit);
         }
-        if centers.iter().any(|z| !z.re.is_finite() || !z.im.is_finite()) {
+        if centers
+            .iter()
+            .any(|z| !z.re.is_finite() || !z.im.is_finite())
+        {
             return Err(RealError::Domain);
         }
         let Some(leading) = self.coefficients().first() else {
