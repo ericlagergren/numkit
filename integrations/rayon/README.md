@@ -1,7 +1,8 @@
 # numkit-rayon
 
-This standalone crate adds parallel exact sums and dot products to slices.
-Use a path dependency on `integrations/rayon` and import `ParallelReduce`.
+This standalone crate adds parallel exact reductions and statistics to slices.
+Use a path dependency on `integrations/rayon` and import `ParallelReduce`
+for sums and dot products or `ParallelMoments` for bounded decimal statistics.
 The adapter uses Rayon 1.12 and enables numkit's `alloc` feature. The
 numkit crate itself has no dependency on this adapter or on Rayon.
 
@@ -49,10 +50,49 @@ assert_eq!(v.par_exact_dot(&v, 1)?.into_inner(), Rational::new(13, 36)?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Statistics on bounded decimals
+
+`ParallelMoments` supports all 21 bounded formats. Each method returns
+the original streaming state with its default capacity. A paired
+operation matches observations by index.
+
+| Slice method | State | Positions per column |
+| --- | --- | ---: |
+| `par_exact_variance` | `ExactVariance` | 16 |
+| `par_exact_covariance` | `ExactCovariance` | 16 |
+| `par_exact_higher_moments` | `ExactHigherMoments` | 64 |
+| `par_exact_regression` | `ExactRegression` | 16 |
+
+```rust
+use numkit::{Fixed64, Population};
+use numkit_rayon::ParallelMoments;
+
+type T = Fixed64<0>;
+let x = [1, 1, 4].map(T::from_raw);
+let y = [5, 5, 11].map(T::from_raw);
+let fit = x.par_exact_regression(&y, 2)?;
+assert_eq!(fit.slope_exact()?.raw(), 2);
+assert_eq!(fit.intercept_exact()?.raw(), 3);
+let v = x.par_exact_variance(2)?;
+assert_eq!(v.variance_exact(Population::Entire)?.raw(), 2);
+assert_eq!(v.variance_exact(Population::Sample)?.raw(), 3);
+let h = x.par_exact_higher_moments(2)?;
+assert_eq!(h.fourth_exact()?.raw(), 6);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Positions are powers of 10¹⁸. Once occupied they count even if later
+terms cancel. The union of occupied positions is independent of the
+partition, so changing the chunk size cannot recover capacity. A large
+exponent spread can also exhaust temporary space when finishing a higher
+moment. Use a serial state with a larger capacity in that case.
+Centering, dividing and rounding take place only on the final state.
+Sample size and constant predictor checks also happen there.
+
 ## Scheduling and failures
 
 The last argument is the maximum number of elements or pairs per chunk.
-Dot products check lengths first. Both methods reject a zero chunk size
+Paired operations check lengths first. All methods reject a zero chunk size
 even for empty slices. A single chunk runs
 on the calling thread. For longer slices, the current Rayon pool processes
 consecutive chunks in batches of at most twice its worker count. Use
@@ -108,3 +148,24 @@ sampled win for sums came at 16,384, while the dot product crossed over
 at different sizes. Concurrent work varied substantially. Even the
 largest input failed to show a consistent dot-product advantage. Measure
 the actual workload, worker count and chunk size before choosing a cutoff.
+
+### Statistics measurements
+
+Run `cargo run --locked --release --example crossover -- moments`
+to repeat the comparison for population variance, fourth central moment
+and regression slope. The inputs, finalization checks, worker count,
+chunk size and median calculation match the reductions above. The three
+runs below used a shared Linux host with four CPUs available to the job
+and rustc 1.101.0.
+
+| Rows | Variance | Fourth moment | Slope |
+| ---: | --- | --- | --- |
+| 1,024 | 0.79, 0.81, 0.83 | 0.78, 0.80, 0.85 | 0.73, 0.83, 0.85 |
+| 4,096 | 0.79, 0.88, 0.87 | 0.89, 0.85, 0.92 | 0.90, 0.90, 0.90 |
+| 8,192 | 0.99, 1.57, 1.43 | 1.44, 1.78, 1.29 | 1.65, 1.39, 1.13 |
+| 16,384 | 1.73, 1.77, 1.37 | 1.94, 1.81, 1.42 | 2.09, 1.87, 1.38 |
+| 65,536 | 2.40, 1.84, 2.27 | 2.22, 1.83, 1.69 | 2.52, 2.41, 1.85 |
+
+For this workload all three operations were slower through 4,096 rows.
+At 8,192 rows the variance comparison depended on the run. At 16,384
+and 65,536 rows all three favored parallel execution across all runs.
