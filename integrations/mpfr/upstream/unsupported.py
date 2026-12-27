@@ -30,6 +30,8 @@ for node in tree["inner"]:
             or not re.fullmatch(r"(?:__g)?mpfr_\w+", name)):
         continue
     signature = node["type"]["qualType"].split(" __attribute__")[0]
+    # Clang spells the adjusted x86-64 array parameter with a private tag.
+    signature = signature.replace("struct __va_list_tag *", "va_list")
     result, args = signature.split("(", 1)
     print(f'#undef {name}')
     print(f'{result} {name}({args} {{ unsupported("{name}"); }}')
