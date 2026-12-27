@@ -9,8 +9,8 @@ use core::{borrow::Borrow, cmp::Ordering};
 
 use super::Rounded;
 use crate::{
-    BigInt, Context, ConversionError, Decimal, ExactDivisionError, MAX_EXPONENT, MAX_PRECISION,
-    Rounding, Small, coeff::ten,
+    Coeff, Context, ConversionError, Decimal, ExactDivisionError, MAX_EXPONENT, MAX_PRECISION,
+    Rounding, Small,
 };
 
 /// Exponents sharing one bin. Aligning inside a bin adds fewer places.
@@ -21,8 +21,10 @@ pub(super) mod stream;
 /// Sum of the terms whose exponents fall in one interval.
 #[derive(Clone, Debug)]
 struct Bin {
-    /// Signed coefficient.
-    n: BigInt,
+    /// Decimal magnitude, held inline until a carry or alignment promotes it.
+    n: Coeff,
+    /// Sign of a nonzero sum.
+    neg: bool,
     /// Finest exponent of its terms.
     e: i64,
     /// Greatest adjusted exponent of its terms, before any cancellation.
@@ -32,7 +34,8 @@ struct Bin {
 impl Bin {
     /// No terms.
     const EMPTY: Self = Self {
-        n: BigInt::ZERO,
+        n: Small(0),
+        neg: false,
         e: 0,
         high: i64::MIN,
     };
@@ -40,29 +43,64 @@ impl Bin {
     /// Express the coefficient at an exponent no greater than its own.
     fn align(&mut self, e: i64) {
         if self.e > e {
-            self.n *= BigInt::from(ten((self.e - e) as usize));
+            self.n = self.n.scale((self.e - e) as usize);
             self.e = e;
         }
     }
 
+    /// Add without applying a context. Intermediate carries can exceed
+    /// the input digit budget and cancel against subsequent terms.
+    fn add(&mut self, neg: bool, n: &Coeff, e: i64) {
+        if self.n == Small(0) {
+            self.n = n.clone();
+            self.neg = neg;
+            self.e = e;
+            return;
+        }
+        let subtract = self.neg != neg;
+        if let Coeff::Large(words) = &mut self.n {
+            if !subtract && self.e == e && n.add_to_promoted(words) {
+                return;
+            }
+            let (sum, reverse) = Coeff::accumulate(core::mem::take(words), n, self.e - e, subtract);
+            self.n = sum;
+            self.neg ^= reverse;
+            self.e = self.e.min(e);
+            return;
+        }
+        self.align(e);
+        let scaled;
+        let n = if e > self.e {
+            scaled = n.scale((e - self.e) as usize);
+            &scaled
+        } else {
+            n
+        };
+        self.n = if !subtract {
+            self.n.add(n)
+        } else if self.n < *n {
+            self.neg = neg;
+            n.sub(&self.n)
+        } else {
+            self.n.sub(n)
+        };
+    }
+
     /// Add a bin at the finer of the two exponents.
-    fn merge(&mut self, mut b: Self) {
-        if self.n == BigInt::ZERO {
+    fn merge(&mut self, b: Self) {
+        if self.n == Small(0) {
             self.n = b.n;
+            self.neg = b.neg;
             self.e = b.e;
-        } else if b.n != BigInt::ZERO {
-            let e = self.e.min(b.e);
-            self.align(e);
-            b.align(e);
-            self.n += b.n;
+        } else if b.n != Small(0) {
+            self.add(b.neg, &b.n, b.e);
         }
         self.high = self.high.max(b.high);
     }
 
-    /// Greatest adjusted exponent the coefficient can have. The upper
-    /// estimate of its digit count is at most one too large.
-    fn top(&self) -> i64 {
-        self.e + ((u128::from(self.n.bits()) * 84_732_411_018_728) >> 48) as i64
+    /// Highest occupied decimal position.
+    const fn top(&self) -> i64 {
+        self.e + self.n.digits() as i64 - 1
     }
 }
 
@@ -139,16 +177,7 @@ impl Total {
             return Ok(());
         }
         let bin = self.bin(key);
-        if bin.n == BigInt::ZERO {
-            bin.e = x.exp;
-        }
-        bin.align(x.exp);
-        let m = BigInt::from(x.coeff.scale((x.exp - bin.e) as usize).big());
-        if x.neg {
-            bin.n -= m;
-        } else {
-            bin.n += m;
-        }
+        bin.add(x.neg, &x.coeff, x.exp);
         bin.high = bin.high.max(adjusted);
         Ok(())
     }
@@ -159,7 +188,7 @@ impl Total {
             let next = self.far.remove(&key).unwrap_or(Bin::EMPTY);
             let last = core::mem::replace(&mut self.near, next);
             let old = core::mem::replace(&mut self.key, key);
-            if last.n != BigInt::ZERO {
+            if last.n != Small(0) {
                 self.far.insert(old, last);
             }
         }
@@ -182,13 +211,13 @@ impl Total {
 
     /// Number of bins containing a nonzero coefficient.
     fn occupied(&self) -> usize {
-        self.far.len() + usize::from(self.near.n != BigInt::ZERO)
+        self.far.len() + usize::from(self.near.n != Small(0))
     }
 
     /// The latest bin can be empty after cancellation.
     fn has_bin(&self, key: i64) -> bool {
         if self.key == key {
-            self.near.n != BigInt::ZERO
+            self.near.n != Small(0)
         } else {
             self.far.contains_key(&key)
         }
@@ -202,7 +231,7 @@ impl Total {
         let mut high = i64::MIN;
         core::mem::take(&mut self.far)
             .into_values()
-            .filter(|b| b.n != BigInt::ZERO)
+            .filter(|b| b.n != Small(0))
             .map(|mut b| {
                 high = high.max(b.high);
                 b.high = high;
@@ -239,11 +268,11 @@ impl Total {
         };
         // Zeros set the preferred exponent without populating a bin.
         // Avoid constructing a potentially enormous power of ten for zero.
-        if sum.n == BigInt::ZERO {
+        if sum.n == Small(0) {
             return self.zero(mode);
         }
         sum.align(self.e);
-        self.pack(sum.n, self.e, mode)
+        Decimal::raw(sum.neg, sum.n, self.e)
     }
 
     /// As `finish`, for a caller that will round to fewer than `keep` digits.
@@ -274,13 +303,21 @@ impl Total {
             let cut = (sum.top() - keep - 4).max(self.e);
             let cut = cut - (cut - self.e).rem_euclid(2);
             let apart = bins.last().is_none_or(|b| b.high + carry <= cut.min(sum.e));
-            if sum.n != BigInt::ZERO && apart {
+            if sum.n != Small(0) && apart {
                 let (sign, e) = (Self::tail(bins, carry), sum.e.min(cut));
                 sum.align(e);
                 return if sign.is_eq() {
-                    self.pack(sum.n, e, mode)
+                    Decimal::raw(sum.neg, sum.n, e)
                 } else {
-                    self.pack(sum.n * 100 + sign as i8, e - 2, mode)
+                    // The tail can move the leading value either toward
+                    // or away from zero, but cannot change its sign.
+                    let n = sum.n.scale(2);
+                    let n = if sum.neg == sign.is_lt() {
+                        n.add(&Small(1))
+                    } else {
+                        n.sub(&Small(1))
+                    };
+                    Decimal::raw(sum.neg, n, e - 2)
                 };
             }
             let Some(next) = bins.pop() else {
@@ -297,8 +334,12 @@ impl Total {
         };
         loop {
             let apart = bins.last().is_none_or(|b| b.high + carry <= sum.e);
-            if sum.n != BigInt::ZERO && apart {
-                return sum.n.cmp(&BigInt::ZERO);
+            if sum.n != Small(0) && apart {
+                return if sum.neg {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
             }
             let Some(next) = bins.pop() else {
                 return Ordering::Equal;
@@ -307,15 +348,7 @@ impl Total {
         }
     }
 
-    /// Restore an unsigned coefficient.
-    fn pack(&self, n: BigInt, e: i64, mode: Rounding) -> Decimal {
-        if n == BigInt::ZERO {
-            return self.zero(mode);
-        }
-        Decimal::raw(n < BigInt::ZERO, n.into_parts().1.into(), e)
-    }
-
-    /// Negative zero needs only negative terms or floor cancellation.
+    /// Restore the preferred sign and exponent after exact cancellation.
     fn zero(&self, mode: Rounding) -> Decimal {
         let neg = self.signs == 2 || (self.signs == 3 && mode == Rounding::Floor);
         Decimal::raw(neg, Small(0), self.e)
