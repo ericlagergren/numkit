@@ -17,6 +17,9 @@ side of the cut even for zero.
 | −4 + 0i | π | 0 + 2i |
 | −4 − 0i | −π | 0 − 2i |
 
+See [polar coordinates](complex-decimal-polar.md) for converting between
+Cartesian components and a radius and angle.
+
 At the origin, the argument follows the same table with real +0 in
 place of 4 and −0 in place of −4. The square root has real +0 and copies
 the imaginary zero sign. The logarithm fails with `DivisionByZero`.
