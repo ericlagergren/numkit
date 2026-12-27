@@ -231,7 +231,7 @@ mod sealed {
 
 /// Preserve directed underflow. A saturated endpoint on overflow or
 /// an undecided elementary result cannot certify a finite interval.
-fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionError> {
+pub(crate) fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionError> {
     if f.contains(Status::OVERFLOW) || f.contains(Status::INSUFFICIENT_STORAGE) {
         return Err(ConversionError::Range);
     }

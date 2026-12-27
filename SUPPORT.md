@@ -639,6 +639,11 @@ A divisor containing the origin gives `DivisionByZero`. The methods
 produces an ill-formed interval. The original `Interval<T>` API still
 rejects these inputs.
 
+All endpoints support `try_cbrt`. BID and DPD also support
+[exponentials, logarithms, inverse trigonometric and hyperbolic functions](docs/extended-elementary.md).
+A partial domain weakens the decoration to `Trv`. For example, the natural
+logarithm of [0, 1] gives the ray (−∞, 0].
+
 `try_neg`, `try_add`, `try_sub`, `try_mul`, `try_mul_add` and `try_square`
 take all valid sets. Zero times an unbounded set is `{0}`. Finite endpoint
 overflow returns an error. An endpoint that does not affect a bound
