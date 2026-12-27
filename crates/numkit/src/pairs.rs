@@ -4,7 +4,10 @@
 //! imaginary components. Keep the product rule and complex product distinct
 //! when sharing fused scalar operations between the two representations.
 
+#[cfg(feature = "alloc")]
+mod decimal;
 mod hyperbolic;
+mod power;
 mod text;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
@@ -17,6 +20,7 @@ use crate::{
     DecimalRoots, DecimalTrig, Rounding, operators::accumulate,
 };
 
+mod complex_power;
 mod gradient;
 pub use gradient::DualN;
 
@@ -36,6 +40,13 @@ pub trait PairScalar:
     const PAIR_ZERO: Self;
     /// Multiplicative identity.
     const PAIR_ONE: Self;
+
+    /// Multiply complex values at the scalar working precision during
+    /// exponentiation. Allocating decimals bound the size of each iterate.
+    #[doc(hidden)]
+    fn power_product(x: &Complex<Self>, y: &Complex<Self>) -> Complex<Self> {
+        x.clone() * y.clone()
+    }
 
     /// Compute `a*b + c*d`.
     fn sum_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Self {
@@ -57,6 +68,20 @@ pub trait PairScalar:
     #[doc(hidden)]
     fn pair_scale(self, _power: i32) -> Self {
         self
+    }
+
+    /// Separate the decimal exponent when forming a power derivative.
+    #[doc(hidden)]
+    fn power_split(&self) -> (Self, i64) {
+        let e = Self::pair_exponent(self, self);
+        (self.clone().pair_scale(-e), i64::from(e))
+    }
+
+    /// Restore the combined exponent of a power derivative.
+    #[doc(hidden)]
+    fn power_scale(self, power: i64) -> Self {
+        // Interchange exponents and their small multiples fit in i32.
+        self.pair_scale(power as i32)
     }
 }
 
@@ -104,6 +129,29 @@ impl PairScalar for Decimal {
     const PAIR_ZERO: Self = Self::ZERO;
     const PAIR_ONE: Self = Self::ONE;
 
+    fn power_split(&self) -> (Self, i64) {
+        if !self.is_finite() || self.is_zero() {
+            return (self.clone(), 0);
+        }
+        let e = self.adjusted();
+        let mut m = self.clone();
+        m.exp -= e;
+        (m, e)
+    }
+
+    fn power_scale(mut self, power: i64) -> Self {
+        if power == 0 || !self.is_finite() {
+            return self;
+        }
+        // Even the smallest nonzero normalized factor cannot undo a
+        // shift beyond twice the exponent range. Bound the intermediate
+        // before the context computes the number of digits to discard.
+        let limit = 2 * crate::MAX_EXPONENT;
+        self.exp += power.clamp(-limit, limit);
+        let mut cx = Context::DEFAULT;
+        cx.finish(self, false)
+    }
+
     fn sum_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Self {
         let mut cx = Context::UNLIMITED;
         cx.mul_add_mul(a, b, c, d)
@@ -112,6 +160,14 @@ impl PairScalar for Decimal {
     fn difference_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Self {
         let mut cx = Context::UNLIMITED;
         cx.mul_sub_mul(a, b, c, d)
+    }
+
+    fn power_product(x: &Complex<Self>, y: &Complex<Self>) -> Complex<Self> {
+        let mut cx = Context::DEFAULT;
+        Complex::new(
+            cx.mul_sub_mul(&x.re, &y.re, &x.im, &y.im),
+            cx.mul_add_mul(&x.re, &y.im, &x.im, &y.re),
+        )
     }
 }
 
@@ -720,4 +776,5 @@ impl<T: DecimalArithmetic + DecimalTrig + DecimalHyperbolic> Complex<T> {
     }
 }
 
+mod complex_inverse;
 mod complex_trig;

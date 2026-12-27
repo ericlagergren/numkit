@@ -3,6 +3,9 @@ use core::fmt;
 
 use numkit::Rational;
 
+mod verified;
+pub use verified::{Verification, VerificationError, VerifiedSolve};
+
 /// Failure to compute a determinant or solve a square system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolveError {
@@ -80,12 +83,10 @@ mod elimination {
 
     use super::{Rational, SolveError};
 
-    // Reserve a row-major copy. An optional extra column carries the
-    // right-hand side through exactly the same row operations.
-    fn workspace(
+    pub(super) fn dimensions(
         (rows, columns): (usize, usize),
         rhs_len: Option<usize>,
-    ) -> Result<Vec<Rational>, SolveError> {
+    ) -> Result<(), SolveError> {
         if rows != columns {
             return Err(SolveError::NonSquare { rows, columns });
         }
@@ -97,6 +98,16 @@ mod elimination {
                 actual,
             });
         }
+        Ok(())
+    }
+
+    // Reserve a row-major copy. An optional extra column carries the
+    // right-hand side through exactly the same row operations.
+    fn workspace(
+        (rows, columns): (usize, usize),
+        rhs_len: Option<usize>,
+    ) -> Result<Vec<Rational>, SolveError> {
+        dimensions((rows, columns), rhs_len)?;
         let len = rows
             .checked_mul(columns)
             .and_then(|count| count.checked_add(rhs_len.unwrap_or(0)))
@@ -169,17 +180,46 @@ mod elimination {
         let width = n + 1;
         eliminate(&mut a, n, width).map_err(|column| SolveError::Singular { column })?;
 
+        Ok(back_substitute(&a, n, width, n))
+    }
+
+    // Invert a size-checked midpoint matrix by augmenting it with the
+    // identity. All columns share one pivot search and elimination.
+    pub(super) fn inverse(matrix: &[Rational], n: usize) -> Result<Vec<Vec<Rational>>, SolveError> {
+        let width = 2 * n;
+        let mut a = Vec::new();
+        a.try_reserve_exact(n * width)
+            .map_err(|_| SolveError::Capacity)?;
+        for i in 0..n {
+            a.extend_from_slice(&matrix[i * n..(i + 1) * n]);
+            a.extend((0..n).map(|j| {
+                if j == i {
+                    Rational::ONE
+                } else {
+                    Rational::ZERO
+                }
+            }));
+        }
+        eliminate(&mut a, n, width).map_err(|column| SolveError::Singular { column })?;
+        Ok((n..width)
+            .map(|j| back_substitute(&a, n, width, j))
+            .collect())
+    }
+
+    fn back_substitute(a: &[Rational], n: usize, width: usize, rhs: usize) -> Vec<Rational> {
         let mut x = vec![Rational::ZERO; n];
         for (i, row) in a.chunks_exact(width).enumerate().rev() {
-            let mut value = row[n].clone();
+            let mut value = row[rhs].clone();
             for (coefficient, known) in row[i + 1..n].iter().zip(&x[i + 1..]) {
                 value -= coefficient * known;
             }
             x[i] = value / &row[i];
         }
-        Ok(x)
+        x
     }
 }
+
+pub(crate) mod fit;
 
 #[cfg(feature = "ndarray")]
 mod nd {

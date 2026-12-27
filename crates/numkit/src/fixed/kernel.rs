@@ -205,19 +205,54 @@ const fn far_product<const N: usize>(
     places: i32,
     mode: Rounding,
 ) -> Result<[u64; N], ConversionError> {
-    let m = wide(m);
-    let (q, lost, side) = if places > 154 {
-        // The product is below 2^510, which is less than half of 10^155.
-        ([0; 8], !is_zero(&m), Ordering::Less)
-    } else {
-        long(m, ten_limbs(places as u32))
-    };
+    let (q, lost, side) = shortened(wide(m), places as u32);
     let (mut z, mut i) = ([0; N], 0);
     while i < N {
         z[i] = q[i];
         i += 1;
     }
     finish(neg, z, lost, side, mode)
+}
+
+/// Drop places from a product of at most 2^510, as in [`long`].
+const fn shortened(m: [u64; 8], places: u32) -> ([u64; 8], bool, Ordering) {
+    if places > 154 {
+        // The product is less than half of 10^155.
+        ([0; 8], !is_zero(&m), Ordering::Less)
+    } else {
+        long(m, ten_limbs(places))
+    }
+}
+
+/// Round a × b × 10^-places for magnitudes of at most 2^255, and keep the low
+/// 512 bits. Only appended places can exceed them.
+#[cold]
+#[inline(never)]
+pub(super) const fn low_product(
+    neg: bool,
+    a: [u64; 4],
+    b: [u64; 4],
+    places: i32,
+    mode: Rounding,
+) -> [u64; 8] {
+    let mut m = wide(mul(a, b));
+    if places < 0 {
+        // 10^512 is a multiple of 2^512.
+        let mut left = if places < -512 { 512 } else { -places };
+        while left > 0 {
+            let step = if left > 19 { 19 } else { left };
+            m = limbs::scale(m, limbs::TEN[step as usize], 0).0;
+            left -= step;
+        }
+        return m;
+    }
+    let (q, lost, side) = shortened(m, places as u32);
+    let (below, tie) = (
+        matches!(side, Ordering::Less),
+        matches!(side, Ordering::Equal),
+    );
+    let up = lost & limbs::increments(neg, &q, below, tie, mode);
+    add(q, [0; 8], up).0
 }
 
 /// The shared table of powers through 10^154.

@@ -36,6 +36,11 @@ macro_rules! op {
 
         op!(@forward Decimal, Decimal, $trait, $name, $assign, $method);
     };
+    // Pass the right word in its own encoding. Converting it to the left
+    // type first would pack a coefficient only to unpack it in the kernel.
+    // For 123.45 × 2.50 (Dpd128 × Bid128), the median fell from 79.33 to
+    // 38.53 ns. Division can hide the saving (Bid32 ÷ Dpd32, 40.43 vs
+    // 40.56 ns). See crates/comparison/mixed.md, 16 pairs on an AMD EPYC 9V74.
     ($ty:ident, $rhs:ident, $trait:ident, $name:ident, $assign:ident, $method:ident, $round:ident) => {
         impl ops::$trait<$rhs> for $ty {
             type Output = Self;

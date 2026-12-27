@@ -116,3 +116,82 @@ fn atan_unit(t: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, 
     let half = t.div_with(&one.add_with(&root, cx)?, cx)?;
     Ok(odd_series(&half, true, cx, meter)?.mul_with(&point(2)?, cx)?)
 }
+
+/// Principal polar angle over a rectangle with at least one nonzero
+/// point. The caller decides domain coverage before invoking the kernel.
+pub(crate) fn polar(
+    y: &Bounds,
+    x: &Bounds,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<Bounds, RealError> {
+    let (yl, yh) = y.as_bounds();
+    let (xl, xh) = x.as_bounds();
+    if *xl < Decimal::ZERO && yl.is_sign_negative() != yh.is_sign_negative() {
+        // Both sides of the branch cut, including opposite signed zeros.
+        let upper = pi(cx, meter)?.into_bounds().1;
+        return Ok(Bounds::new(-&upper, upper)?);
+    }
+    // Off the cut the angle is monotone on each edge. If the origin
+    // is a vertex, the other three corners include both axis directions.
+    let mut hull: Option<Bounds> = None;
+    let ny = if y.is_singleton() && yl.is_sign_negative() == yh.is_sign_negative() {
+        1
+    } else {
+        2
+    };
+    let nx = if x.is_singleton() { 1 } else { 2 };
+    for v in [yl, yh].into_iter().take(ny) {
+        for u in [xl, xh].into_iter().take(nx) {
+            if v.is_zero() && u.is_zero() {
+                continue;
+            }
+            let angle = corner(v, u, cx, meter)?;
+            hull = Some(match hull {
+                None => angle,
+                Some(existing) => existing.hull(angle),
+            });
+        }
+    }
+    hull.ok_or(RealError::Domain)
+}
+
+fn corner(
+    y: &Decimal,
+    x: &Decimal,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<Bounds, RealError> {
+    // Divide the smaller magnitude by the larger one. In particular
+    // a tiny x near the vertical axis never produces a huge tangent.
+    let angle = if y.is_zero() {
+        if !x.is_sign_negative() {
+            return Ok(Bounds::singleton(y.clone())?);
+        }
+        pi(cx, meter)?
+    } else if x.is_zero() {
+        pi(cx, meter)?.div_with(&point(2)?, cx)?
+    } else {
+        let vertical = y.total_cmp_abs(x).is_gt();
+        let (a, b) = if vertical { (x, y) } else { (y, x) };
+        let ratio = Bounds::singleton(a.abs())?.div_with(&Bounds::singleton(b.abs())?, cx)?;
+        let acute = atan_unit(&ratio, cx, meter)?;
+        if vertical {
+            let half = pi(cx, meter)?.div_with(&point(2)?, cx)?;
+            if x.is_sign_negative() {
+                half.add_with(&acute, cx)?
+            } else {
+                half.sub_with(&acute, cx)?
+            }
+        } else if x.is_sign_negative() {
+            pi(cx, meter)?.sub_with(&acute, cx)?
+        } else {
+            acute
+        }
+    };
+    if y.is_sign_negative() {
+        Ok(angle.try_neg()?)
+    } else {
+        Ok(angle)
+    }
+}

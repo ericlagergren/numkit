@@ -68,3 +68,45 @@ minima, extreme exponents, evaluation counts and callback failures.
 
 See R. P. Brent, *Algorithms for Minimization without Derivatives*,
 chapter 5, 1973.
+
+## Several variables
+
+Use [`Decimal::nelder_mead`](../../crates/numkit/src/minimum/simplex.rs)
+for unconstrained local search. Supply one initial coordinate and one
+signed step per variable. Choose steps on the scale at which each
+coordinate can affect the objective. The method constructs a simplex
+of dimension n from the start and n axis displacements. Every displacement
+must change its coordinate in the requested direction after rounding.
+The vertices occupy O(n²) decimal values.
+
+The search sorts vertices by increasing objective, retaining their order
+on ties. Let c be the centroid excluding the worst point w. Column means
+use exact sums and a single final rounding. The reflection is 2c − w.
+A new best reflection triggers an expansion to 3c − 2w. A reflection
+between the best and second worst replaces the worst directly if it
+strictly improves on the second worst.
+
+Otherwise the method tries a contraction. When reflection improves
+on w, try (3c − w)/2 and require a value at least as good as the
+reflection. Otherwise try (c + w)/2 and require a strict improvement
+on w. If contraction fails, move each other vertex halfway toward the
+best. Each trial uses fused coordinate combinations and a fresh
+nearest-even context for its callback.
+
+The evaluation budget includes initialization, so it must cover at
+least n + 1 calls. A budget stop retains the best observed point even
+during a partial expansion or shrink. A resolution stop means shrinking
+would move no vertex at this precision. A tolerance stop checks two
+absolute spreads relative to the best vertex, rounded upward. Every
+coordinate difference must meet the argument tolerance and every
+objective difference must meet the value tolerance.
+
+The simplex can collapse away from a minimum. Try different starting
+points, step sizes or higher precision to check a result. The
+[tests](../../crates/numkit/tests/nelder_mead.rs) compare an exact
+sequence of probes with SciPy, minimize the Rosenbrock function and
+a coupled quadratic, and exercise ties and stopping conditions.
+
+See Lagarias, Reeds, Wright and Wright, “Convergence Properties of the
+Nelder–Mead Simplex Method in Low Dimensions,” SIAM Journal on
+Optimization 9(1), 112–147 (1998).

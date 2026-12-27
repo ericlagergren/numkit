@@ -285,6 +285,8 @@ pub extern "C" fn exercise_decimals() {
         let _ = black_box(c.log_base(x.next_down(), y.next_up()));
         let _ = c.record(y.ln_1p_round(c.rounding));
         let _ = c.record(x.exp_round(c.rounding));
+        let _ = c.record(x.exp10m1_round(c.rounding));
+        let _ = c.record(y.log2p1_round(c.rounding));
         let _ = c.record(x.asinh_round(c.rounding));
         let (s, t) = y.sin_cos_round(c.rounding);
         (c.record(s), c.record(t))
