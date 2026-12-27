@@ -192,6 +192,10 @@ impl Ball<Decimal> {
     ///
     /// Propagates [`Interval::asinh_with`] and ball conversion errors.
     pub fn asinh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering [-0, +0] would lose the sign of a negative zero.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), cx.round(&Decimal::ZERO));
+        }
         Self::from_interval_with(self.interval_with(cx)?.asinh_with(cx)?, cx)
     }
 
@@ -212,6 +216,10 @@ impl Ball<Decimal> {
     /// The outward input interval must be strictly inside `(-1, 1)`.
     /// Propagates [`Interval::atanh_with`] and ball conversion errors.
     pub fn atanh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering [-0, +0] would lose the sign of a negative zero.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), cx.round(&Decimal::ZERO));
+        }
         Self::from_interval_with(self.interval_with(cx)?.atanh_with(cx)?, cx)
     }
 }
