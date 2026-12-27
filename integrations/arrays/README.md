@@ -216,6 +216,15 @@ O(n³) rational operations and O(n²) rational entries of working storage.
 Intermediate numerators and denominators can grow substantially, so the
 time and memory per entry depend on the input.
 
+The [longley](examples/longley.rs) example fits a regression with nearly
+collinear columns by solving its normal equations exactly. Every coefficient
+and standard error matches the 15 digits certified by NIST. Solving the same
+equations in `f64` leaves about eight correct digits.
+
+```sh
+cargo run --locked --features nalgebra --example longley
+```
+
 ## Verified interval linear systems
 
 Use `VerifiedSolve` with the same shapes as `ExactSolve` and entries of
