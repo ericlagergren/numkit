@@ -93,6 +93,8 @@ mod midpoint;
 #[cfg(feature = "alloc")]
 pub mod ode;
 mod operators;
+#[cfg(feature = "alloc")]
+pub use math::clenshaw_curtis::{ClenshawCurtisReport, ClenshawCurtisStop};
 #[cfg(feature = "serde")]
 mod serialization;
 #[cfg(feature = "serde")]
