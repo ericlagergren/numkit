@@ -325,6 +325,7 @@ pub extern "C" fn exercise_decimals() {
         ($t:ty) => {{
             if let Ok(x) = <$t>::parse_decimal(black_box("-0.1(6)")) {
                 let _ = black_box(x.decimal_digits().take(12).sum::<u8>());
+                let _ = black_box(x.write_repeating_decimal(&mut [0; 16]));
                 let mode = numkit::Rounding::HalfEven;
                 if let (Ok(a), Ok(b), Ok(c)) =
                     (x.fixed(2, mode), x.scientific(2, mode), x.percent(2, mode))
