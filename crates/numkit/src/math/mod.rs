@@ -26,6 +26,8 @@ mod long;
 mod means;
 mod phase;
 pub(crate) mod tanh_sinh;
+
+mod legendre;
 mod trig;
 pub(crate) mod window;
 mod work;
