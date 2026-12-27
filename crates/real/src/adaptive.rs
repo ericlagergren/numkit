@@ -64,8 +64,12 @@ impl Accuracy {
 pub struct Limits {
     /// Significant digits to try first, capped at `max_precision`.
     pub initial_precision: usize,
-    /// Last precision to try, in `1..=numkit::MAX_PRECISION`.
+    /// Last precision to try, in `1..=Context::MAX_PRECISION`.
     pub max_precision: usize,
+    /// Per-call halving budget for exponential and trigonometric arguments.
+    pub max_halvings: usize,
+    /// Per-call square root budget for logarithm reduction.
+    pub max_square_roots: usize,
     /// Maximum number of expression nodes computed.
     pub max_nodes: usize,
     /// Maximum number of series terms computed.
@@ -75,12 +79,14 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// Begin at up to 16 significant digits. By default only the precision
-    /// ceiling and the underlying implementation limits constrain the work.
+    /// Begin at up to 16 significant digits. Allow 32 halvings and 64
+    /// square roots per argument reduction by default.
     pub const fn new(max_precision: usize) -> Self {
         Self {
             initial_precision: 16,
             max_precision,
+            max_halvings: 32,
+            max_square_roots: 64,
             max_nodes: usize::MAX,
             max_terms: usize::MAX,
             max_scratch: usize::MAX,
@@ -176,7 +182,7 @@ impl Evaluation {
 /// Counters are charged before starting each unit of work. A budget
 /// failure must remain distinct from a kernel's own implementation limit.
 pub(crate) struct Meter {
-    limits: Limits,
+    pub(crate) limits: Limits,
     work: Work,
     exhausted: bool,
 }
@@ -334,7 +340,6 @@ impl Node {
                     charge()?;
                     series::pi(cx, meter)?
                 }
-                Node::Limit => return Err(RealError::Limit),
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
                         stack.extend([x, &a.node]);

@@ -427,7 +427,7 @@ or step limit preserves that certificate.
 | --- | --- |
 | `Domain` | The evaluator established an invalid input, such as a negative square root. |
 | `Unresolved` | The last interval was too wide or a domain test remained inconclusive. A denominator may still straddle zero. |
-| `Limit` | Check precision arguments, depth and argument reduction. |
+| `Limit` | Check precision, evaluation work and argument reduction. |
 | `Arithmetic` | Inspect the underlying `ConversionError`. |
 
 `enclose_with_limit(digits, limit)` sets a working budget in significant
@@ -435,11 +435,13 @@ digits. Precision doubles as needed up to that limit, 4,096 by default.
 Repeated variables can widen the bounds even with shared evaluation.
 A larger budget can help, but the evaluator cannot decide general equality.
 
-Each operand of a comparison can use all 256 nested operations. The
-comparison charges its subtraction to the work budget and shares the
+Deep expressions use iterative evaluation and destruction. Use
+`Limits::max_nodes` and `Limits::max_scratch` to bound evaluation.
+A comparison charges its subtraction to the work budget and shares the
 operand cache. Exponential and forward trigonometric reduction must reach
-magnitude at most 1/2 in 32 halvings. Logarithm reduction permits 64
-square roots.
+magnitude at most 1/2. Set `max_halvings` (default 32) and
+`max_square_roots` (default 64 for logarithms) on the `Limits` passed to
+`evaluate` to control the cost of each argument reduction.
 
 [Boundary tests](tests/review_regressions.rs) cover two reasons to retry
 at higher precision. A coarse outward bound can overflow even though the

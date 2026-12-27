@@ -1,5 +1,5 @@
 //! Stopping tests, resource accounting and compatibility with grid output.
-use numkit::{Context, ConversionError, Decimal, MAX_PRECISION, Rational};
+use numkit::{Context, ConversionError, Decimal, Rational};
 use numkit_real::{Accuracy, Limits, Real, RealError, Stop};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
@@ -152,7 +152,7 @@ fn invalid_inputs_and_domains() {
         );
         assert_eq!(report.passes, 0);
     }
-    for limit in [0, MAX_PRECISION + 1] {
+    for limit in [0, Context::MAX_PRECISION + 1] {
         let report = Real::from(1).evaluate(exact(), Limits::new(limit));
         assert_eq!(report.stop, Stop::Error(RealError::Limit));
         assert_eq!((report.precision, report.work.nodes), (0, 0));
@@ -174,5 +174,27 @@ fn only_enclose_formats_on_a_grid() -> Result {
     assert_eq!(grid.to_string(), "[1.414, 1.415]");
     assert_ne!(raw, grid);
     assert!(grid.encloses(raw));
+    Ok(())
+}
+
+#[test]
+fn argument_reduction_budgets() -> Result {
+    let x = Real::try_from(Decimal::from(2_147_483_649u64))?.cos();
+    let goal = Accuracy::absolute(Decimal::new(1, 8));
+    let mut limits = Limits::new(80);
+    assert_eq!(
+        x.evaluate(goal.clone(), limits).result(),
+        Err(RealError::Limit)
+    );
+    limits.max_halvings = 33;
+    assert!(x.evaluate(goal.clone(), limits).result()?.as_bounds().1 <= &Decimal::ONE);
+    let log = Real::from(2).ln();
+    limits.max_square_roots = 0;
+    assert_eq!(
+        log.evaluate(goal.clone(), limits).result(),
+        Err(RealError::Limit)
+    );
+    limits.max_square_roots = 1;
+    assert!(log.evaluate(goal, limits).result()?.as_bounds().0 > &Decimal::ZERO);
     Ok(())
 }

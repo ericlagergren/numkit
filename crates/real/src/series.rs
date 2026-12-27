@@ -1,7 +1,7 @@
 //! Series enclosures include both truncation and arithmetic error.
 //!
 //! Reduce exponential, sine, cosine and hyperbolic arguments to magnitude
-//! at most one half with up to 32 halvings. Logarithms allow up to 64 square roots.
+//! at most one half. Evaluation limits govern halvings and logarithm square roots.
 //! Inverse circular functions use reciprocals and half angles.
 //! Account for the remainder before undoing reduction so the restored
 //! interval still encloses the exact value.
@@ -13,7 +13,7 @@ use numkit::{Context, Decimal};
 use crate::{Bounds, RealError, adaptive::Meter};
 
 /// Exact integer constant.
-fn point(n: u32) -> Result<Bounds, RealError> {
+fn point(n: u64) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(Decimal::from(n))?)
 }
 
@@ -36,9 +36,9 @@ fn tail(term: &Bounds, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
 }
 
 /// Allow slightly more than the 3.322 terms per digit required by the
-/// slowest geometric majorant. Precision is bounded by numkit::MAX_PRECISION.
-fn terms(cx: &Context) -> u32 {
-    4 * cx.precision() as u32 + 8
+/// slowest geometric majorant. Precision is bounded by Context::MAX_PRECISION.
+fn terms(cx: &Context) -> u64 {
+    4 * cx.precision() as u64 + 8
 }
 
 const HALF: Decimal = Decimal::new(5, 1);
@@ -97,7 +97,7 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Boun
     let mut y = x.clone();
     let one = point(1)?;
     let two = point(2)?;
-    for n in 0..=64 {
+    for n in 0..=meter.limits.max_square_roots {
         let (a, b) = y.as_bounds();
         if *a >= HALF && *b <= Decimal::new(15, 1) {
             let z = y.sub_with(&one, cx)?.div_with(&y.add_with(&one, cx)?, cx)?;
@@ -107,7 +107,7 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Boun
             }
             return Ok(result);
         }
-        if n < 64 {
+        if n < meter.limits.max_square_roots {
             let next = y.sqrt_with(cx)?;
             // At one digit the upper bound of sqrt(2) is 2 again.
             // Repeating the same step cannot improve either endpoint.
@@ -121,14 +121,14 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Boun
 }
 
 /// Reduce to [-1/2,1/2] without dividing by an approximate irrational.
-fn halve(x: &Bounds, cx: &mut Context) -> Result<(Bounds, u32), RealError> {
+fn halve(x: &Bounds, cx: &mut Context, limit: usize) -> Result<(Bounds, usize), RealError> {
     let mut y = x.clone();
     let two = point(2)?;
-    for n in 0..=32 {
+    for n in 0..=limit {
         if reduced(&y) {
             return Ok((y, n));
         }
-        if n < 32 {
+        if n < limit {
             y = y.div_with(&two, cx)?;
         }
     }
@@ -143,7 +143,7 @@ fn halve(x: &Bounds, cx: &mut Context) -> Result<(Bounds, u32), RealError> {
 
 /// Exponential Taylor series followed by repeated squaring.
 pub(crate) fn exp(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let (y, halves) = halve(x, cx)?;
+    let (y, halves) = halve(x, cx, meter.limits.max_halvings)?;
     meter.term()?;
     let mut term = point(1)?;
     let mut sum = term.clone();
@@ -171,7 +171,7 @@ pub(crate) fn pair(
     cx: &mut Context,
     meter: &mut Meter,
 ) -> Result<(Bounds, Bounds), RealError> {
-    let (y, halves) = halve(x, cx)?;
+    let (y, halves) = halve(x, cx, meter.limits.max_halvings)?;
     meter.term()?;
     let mut c = point(1)?;
     // Include the linear term even when it is below the absolute tail
