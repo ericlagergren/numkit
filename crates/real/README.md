@@ -1,0 +1,154 @@
+# numkit-real
+
+Use this experimental workspace crate when you need a guaranteed interval
+around a real expression and may want to refine it later. It depends on
+[`numkit`](../../README.md) with `alloc` and works in `no_std` programs.
+
+From the workspace root, run `cargo test --locked -p numkit-real`.
+The package name uses a hyphen. Import it in Rust as `numkit_real`.
+
+```rust
+use numkit_real::{Real, RealError};
+
+fn main() -> Result<(), RealError> {
+    let side = Real::from(2).sqrt();
+    let perimeter = Real::from(4) * side;
+    assert_eq!(perimeter.enclose(3)?.to_string(), "[5.656, 5.657]");
+    let finer = perimeter.enclose(30)?;
+    assert!(!finer.is_singleton());
+    Ok(())
+}
+```
+
+## Choose the input contract
+
+- A finite `Decimal`, `Rational` or `QuadraticSurd` denotes one exact
+  number. A `Real` can refine bounds by recomputing from these inputs.
+- A caller providing a `ComputableReal` implementation must guarantee that
+  every successful `enclose(d)` contains the same point with absolute width
+  at most 10⁻ᵈ. Successive intervals need not be nested. Return an error
+  when unable to certify that contract. A consumer cannot verify the
+  underlying point from the endpoints alone.
+- Use [`RealSet`](src/sets.rs) for a measured interval or ball. Every
+  point in the input remains possible. Retain that source for each retry.
+  `bounds_at(p)` rounds outward at **p significant digits**. A measurement
+  of [1.24, 1.25] still spans two cent values at any precision.
+
+### Measured sets
+
+`square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
+`product_at(&other, p)` takes independent values and can give [−6, 9]
+even when both inputs refer to the same object. Cloning or sharing a point
+expression does not establish dependency in interval arithmetic either.
+
+`sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
+zero divisors. Match on `SetImage` before using a result.
+
+| Result | Guarantee |
+| --- | --- |
+| `Empty` | No input tuples exist. |
+| `Undefined` | Input tuples exist, but none are valid. |
+| `Defined(bounds)` | Every tuple is valid and the bounds enclose all outputs. |
+| `Partial(range)` | Both valid and invalid tuples exist. The range encloses every valid output, possibly as two unbounded rays. |
+
+For example, [2, 4] / [−3, 6] at precision two gives the partial range
+(−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
+alone introduces a zero divisor, the operation returns
+`Err(RealError::Unresolved)`. Increasing precision can resolve that case.
+
+For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
+`tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
+there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
+obscures the pole test, retry the original measurement at higher precision.
+The [range tests](tests/measured_functions.rs) cover both intervals and
+decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
+either representation.
+
+These [set operations](tests/sets.rs) evaluate one step at a time.
+They do not build a lazy graph, automatically track repeated variables,
+or propagate domain information through further operations. Treating an
+output interval as a new input admits every point of the enclosure and
+loses the original domain history. For a retry, start at the measurement.
+
+## Read the result
+
+`enclose(3)` promises an inclusive interval of absolute width at most
+0.001. A large magnitude may need many more than three significant digits.
+The evaluator prefers the requested grid when it can fit the result there.
+It may return a singleton or endpoints with extra digits.
+
+Build [expressions](src/lib.rs) from `i32`, `Rational`, `QuadraticSurd`,
+finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
+`sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
+evaluation. Angles use radians. Tangent needs a cosine enclosure that
+excludes zero. For a computed π/2 the result can remain unresolved.
+Hyperbolic functions use the same 32-halving limit as trigonometric
+functions. Clones share work during each evaluation pass. The
+[series](src/series.rs)
+bound their remainders and arithmetic rounds endpoints outward.
+
+## Certify a rounded result
+
+Run the [balance example](examples/balance.rs) from the workspace root.
+
+```sh
+cargo run --locked -p numkit-real --example balance
+```
+
+The expression is 100 × exp(1/20), with an exact rational rate. Its
+two-place display interval [105.12, 105.13] leaves the cent undecided.
+`round_to::<Fixed64<2>>(Rounding::HalfEven, 128)` tests the unformatted
+bounds first. At 16 working digits the bounds are [105.1271096376020,
+105.1271096376028]. Both endpoints round to **105.13**. Monotonicity
+certifies the same value for every point between them.
+
+Use [the decision methods](src/decision.rs) for fixed scales, Numeric,
+BID and DPD words or a decimal context. They require agreement on zero
+sign as well as value. The lower endpoint supplies the output quantum.
+Agreement alone cannot establish exactness, tininess or final status flags.
+A destination context keeps its existing flags and traps.
+
+Cancellation can produce [−0, +0]. Multiplying or dividing this interval
+by one preserves both signs. A signed destination stays undecided even
+though `sign` can prove equality to zero. A known negative zero still
+rounds to negative zero.
+
+`decide_round_to` and `decide_round_with` retain the last available bounds
+and the evaluator's work report. At three working digits the example
+stops with `Stop::Precision` and [104, 107]. The returned value is
+`None`. Check the stopping reason before increasing the budget.
+
+`sign` can stop as soon as the interval excludes zero. `compare` returns
+bounds on the difference and can prove equality of a shared expression
+once its domain is established. General equality can remain undecided.
+[Tests](tests/decision.rs) exercise exact ties, cancellation, direct
+rounding and the sign and decimal128 value of e^π − π^e.
+
+## Handle an unsuccessful evaluation
+
+| `RealError` | What to check |
+| --- | --- |
+| `Domain` | The evaluator established an invalid input, such as a negative square root. |
+| `Unresolved` | The last interval was too wide or a domain test remained inconclusive. A denominator may still straddle zero. |
+| `Limit` | Check precision arguments, depth and argument reduction. |
+| `Arithmetic` | Inspect the underlying `ConversionError`. |
+
+`enclose_with_limit(digits, limit)` sets a working budget in significant
+digits. Precision doubles as needed up to that limit, 4,096 by default.
+Repeated variables can widen the bounds even with shared evaluation.
+A larger budget can help, but the evaluator cannot decide general equality.
+
+Each operand of a comparison can use all 256 nested operations. The
+comparison charges its subtraction to the work budget and shares the
+operand cache. Exponential and trigonometric reduction must reach
+magnitude at most 1/2 in 32 halvings. Logarithm reduction permits 64
+square roots.
+
+[Boundary tests](tests/review_regressions.rs) cover two reasons to retry
+at higher precision. A coarse outward bound can overflow even though the
+input fits. A square root can also leave a logarithm argument unchanged,
+as happens to the upper bound of √2 at one digit. At the precision ceiling
+these give a range error and an unresolved decision, respectively.
+
+See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
+rounding examples, coverage limits and a reproducible cost report.

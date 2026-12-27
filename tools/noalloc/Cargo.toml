@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 # Exercise the published defaults so accidentally enabling alloc breaks the link.
-numkit = { path = "../.." }
+numkit = { path = "../../crates/numkit" }
 serde = { version = "1.0.230", default-features = false, optional = true }
 
 [profile.release]
@@ -20,3 +20,11 @@ panic = "abort"
 serde = ["numkit/serde", "dep:serde", "numkit/num-traits"]
 # Run the same operations under a counting allocator on the host.
 count = ["numkit/alloc"]
+
+[[example]]
+name = "rational_reductions"
+required-features = ["count"]
+
+[[example]]
+name = "ball_cost"
+required-features = ["count"]

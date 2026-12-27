@@ -1,0 +1,163 @@
+#![doc = include_str!("../README.md")]
+
+use core::fmt;
+
+use numkit::{ConversionError, DecimalArithmetic};
+
+mod dot;
+pub use dot::DotElement;
+
+/// Failure before a complete result was available.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// Incompatible dimensions or a result too large to represent.
+    Shape {
+        /// Extent of each axis of the left input.
+        left: Vec<usize>,
+        /// Extent of each axis of the right input.
+        right: Vec<usize>,
+    },
+    /// The first failed scalar operation, accumulator update or finalization.
+    Element {
+        /// Zero-based offset in logical iteration order, independent of
+        /// storage strides. Row-major for ndarray, column-major for nalgebra.
+        index: usize,
+        /// Underlying scalar failure.
+        source: ConversionError,
+    },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape { left, right } => write!(f, "shape mismatch {left:?} and {right:?}"),
+            Self::Element { index, source } => write!(f, "{source} at element {index}"),
+        }
+    }
+}
+
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Shape { .. } => None,
+            Self::Element { source, .. } => Some(source),
+        }
+    }
+}
+
+/// Matrix multiplication with an exact dot product at each output coordinate.
+///
+/// Implemented for two-dimensional ndarray arrays and nalgebra matrices,
+/// including strided views. The output element type `U` is selected by the
+/// finalizer, so its precision, scale and even representation can differ
+/// from the inputs.
+pub trait CheckedMatMul<Rhs, U> {
+    /// Input scalar shared by both matrices.
+    type Item: DotElement;
+    /// Owned two-dimensional result with elements of type `U`.
+    type Output;
+
+    /// Multiply an m × k matrix by a k × n matrix. Invoke `finish` once
+    /// per entry with the exact sum of its k products, in logical output
+    /// order. For k = 0 each call receives an empty accumulator.
+    ///
+    /// # Errors
+    ///
+    /// Shape and output capacity checks precede arithmetic. On accumulator
+    /// or finalizer failure, [`Error::Element`] identifies the output entry.
+    /// No partial matrix is returned. Earlier finalizer side effects remain.
+    fn checked_matmul(
+        &self,
+        rhs: &Rhs,
+        finish: impl FnMut(<Self::Item as DotElement>::Accumulator) -> Result<U, ConversionError>,
+    ) -> Result<Self::Output, Error>;
+}
+
+/// Pair elements by logical coordinates. The inputs may have different
+/// storage layouts. All operations validate the shape before arithmetic.
+///
+/// Decimal convenience methods preserve [`DecimalArithmetic`] semantics,
+/// including any scalar rounding and IEEE special values. Use
+/// [`Self::checked_zip`] to select another policy or check rational arithmetic.
+pub trait CheckedArray<Rhs = Self> {
+    /// Scalar type shared by both inputs.
+    type Item;
+    /// Owned array with the original dimensions.
+    type Output;
+
+    /// Apply a checked binary operation to each pair.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unequal shapes or the first scalar failure. No partial
+    /// output array is returned.
+    fn checked_zip(
+        &self,
+        rhs: &Rhs,
+        op: impl FnMut(&Self::Item, &Self::Item) -> Result<Self::Item, ConversionError>,
+    ) -> Result<Self::Output, Error>;
+
+    /// Accumulate the sum of all pairwise products, including for
+    /// multidimensional inputs. Empty arrays yield an empty accumulator.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unequal shapes, nonfinite terms and accumulator limits.
+    fn exact_dot(&self, rhs: &Rhs) -> Result<<Self::Item as DotElement>::Accumulator, Error>
+    where
+        Self::Item: DotElement;
+
+    /// Add corresponding decimals.
+    ///
+    /// # Errors
+    ///
+    /// Returns shape and scalar failures as in [`Self::checked_zip`].
+    fn checked_add(&self, rhs: &Rhs) -> Result<Self::Output, Error>
+    where
+        Self::Item: DecimalArithmetic,
+    {
+        self.checked_zip(rhs, DecimalArithmetic::try_add)
+    }
+
+    /// Subtract corresponding decimals.
+    ///
+    /// # Errors
+    ///
+    /// Returns shape and scalar failures as in [`Self::checked_zip`].
+    fn checked_sub(&self, rhs: &Rhs) -> Result<Self::Output, Error>
+    where
+        Self::Item: DecimalArithmetic,
+    {
+        self.checked_zip(rhs, DecimalArithmetic::try_sub)
+    }
+
+    /// Multiply corresponding decimals, rounding each product independently.
+    ///
+    /// # Errors
+    ///
+    /// Returns shape and scalar failures as in [`Self::checked_zip`].
+    fn checked_mul(&self, rhs: &Rhs) -> Result<Self::Output, Error>
+    where
+        Self::Item: DecimalArithmetic,
+    {
+        self.checked_zip(rhs, DecimalArithmetic::try_mul)
+    }
+
+    /// Divide corresponding decimals.
+    ///
+    /// # Errors
+    ///
+    /// Returns shape and scalar failures as in [`Self::checked_zip`].
+    fn checked_div(&self, rhs: &Rhs) -> Result<Self::Output, Error>
+    where
+        Self::Item: DecimalArithmetic,
+    {
+        self.checked_zip(rhs, DecimalArithmetic::try_div)
+    }
+}
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod adapters;
+
+mod solve;
+pub use solve::{ExactDeterminant, ExactSolve, SolveError};

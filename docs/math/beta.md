@@ -1,0 +1,99 @@
+# Regularized incomplete beta probabilities
+
+Both [decimal methods](../../crates/numkit/src/math/beta.rs) take arguments
+in the order **(x, a, b)**. The first argument is the evaluation point.
+The second and third are the shape parameters.
+
+- `Context::regularized_beta(x, a, b)` gives I_x(a,b), the integral of
+  t^(a−1) (1−t)^(b−1) from 0 to x divided by the same integral from 0 to 1.
+- `Context::regularized_beta_complement(x, a, b)` gives the upper tail
+  1 − I_x(a,b). Request this directly to retain small probabilities
+  when the lower tail rounds to one.
+
+These operations require `alloc`. NaNs propagate first, with signaling
+NaNs quieted and `INVALID_OPERATION` raised. Otherwise x must be finite
+and in [0,1], and both shapes must be finite and strictly positive.
+Violations return a quiet NaN and signal `INVALID_OPERATION`.
+
+## Exact paths
+
+At either sign of zero the lower tail is positive zero and the upper
+tail is one. At one the results reverse. For a = b = 1 the probabilities
+are x and 1 − x. At x = 1/2 with a = b both are 1/2.
+
+Two further paths take operands with at most 256 coefficient digits.
+
+- For positive integer shapes let n = a+b−1. Write x = m / 10^s using
+  its stored exponent. For n ≤ 64 and ns ≤ 4096, use the binomial
+  identity. Sum choose(n,j) m^j (10^s−m)^(n−j) for j ≥ a in the lower
+  tail or j < a in the upper tail. The common denominator is 10^(ns).
+- For shapes (1/2,1) the lower tail is √x. For (1,1/2) the upper tail
+  is √(1−x). With s ≤ 4096 test the square root in an independent exact
+  context. When it terminates, form the opposite probability exactly too.
+
+These paths use ordinary context rounding and flags. Intermediate
+conditions from a failed square test do not reach the caller.
+
+## Guarded evaluation
+
+The remaining cases are approximations. Each pass uses an independent
+nearest-even context with wide exponent limits. If x > (a+1)/(a+b+2)
+use I_(1−x)(b,a) and reverse the requested tail. Denote the resulting
+arguments by t, u and v. This selects the favorable side for the
+[incomplete beta continued fraction](https://dlmf.nist.gov/8.17#E22).
+
+The fraction F is the reciprocal of 1 + d₁/(1 + d₂/(1 + …)). With
+integer j ≥ 1 the coefficients after d₁ = −(u+v)t/(u+1) are
+
+```text
+d_(2j)   =   j(v−j)t / ((u+2j−1)(u+2j))
+d_(2j+1) = −(u+j)(u+v+j)t / ((u+2j)(u+2j+1)).
+```
+
+Modified Lentz updates multiply the running value by successive
+corrections. Stop at an exact terminating coefficient, or after two
+consecutive pairs with both corrections closer to one than 10^(12−w),
+where w is the working precision. Reject zero divisors and nonfinite
+intermediates. Each pass may use up to 1024 pairs.
+
+Compute the direct tail logarithm from
+[log-gamma](log-gamma.md) and the positive continued fraction.
+
+```text
+L = log Γ(u+v) − log Γ(u) − log Γ(v)
+    + u ln(t) + v ln_1p(−t) + ln(F/u)
+```
+
+Use exp(L) for the direct probability and −exp_m1(L) for the other.
+This retains the small difference when L is near zero. Inside the
+domain both probabilities are strictly below one. For an estimate
+that rounded to one or whose exact distance below one is less than
+10^(−p−3), round a nearby value just below one to preserve direction.
+
+## Accuracy and limits
+
+The guarded path accepts a finite precision p up to 128 digits, at most
+256 input digits each, x ≥ 10^(−1000000) and shapes in [10^(−16), 10^7).
+It repeats the calculation at p+48 and p+72 digits. Both estimates must
+round to the same destination representation with the same conditions.
+The second pass also checks for proximity to a grid point or midpoint
+when at least 14 digits are discarded and the near-one rule does not
+apply. These checks detect some numerical failures. They provide no
+proof of correct rounding or uniform error bound. Successful guarded
+answers raise `INEXACT` and `ROUNDED`, including for exact values outside
+the recognized cases. Underflow and clamping use the caller's range.
+
+An exact context outside the exact paths, failed convergence, excessive
+work, or unresolved rounding returns a quiet NaN with
+`INSUFFICIENT_STORAGE`. Internal flags do not leak to the caller.
+
+[The reference generator](../../tools/decimal_beta.py) computes both
+tails with mpmath 1.3.0 at 220 and 300 decimal digits and requires
+agreement after nearest-even decimal rounding. [Tests](../../crates/numkit/tests/decimal_beta.rs)
+also exercise symmetry, exact ties, directed tails, underflow, invalid
+inputs, the iteration limit and repeated traps.
+
+```sh
+python3 -B tools/decimal_beta.py > crates/numkit/tests/decimal_beta.txt
+cargo test --locked --features alloc --test decimal_beta
+```

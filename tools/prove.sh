@@ -10,7 +10,7 @@ if [[ -n ${PROOF_BASE:-} ]]; then
 fi
 rustc -D warnings --edition 2024 --crate-type lib --emit=metadata=- proofs/declets.rs >/dev/null
 # Compile the reciprocal assertions and run the independent layout checks.
-cargo test --color never --locked --lib interchange::kernel::layout::tests::entries_are_sound -- --exact |
+cargo test -p numkit --color never --locked --lib interchange::kernel::layout::tests::entries_are_sound -- --exact |
     grep -Fx 'test interchange::kernel::layout::tests::entries_are_sound ... ok'
 python3 -B tools/test_proof_inventory.py
 python3 tools/proof_inventory.py verus

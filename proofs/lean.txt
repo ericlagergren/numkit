@@ -6,8 +6,8 @@ BidCrossing.lean Decimal.BidCrossing crossing steering
 Bounded.lean Decimal.Bounded buckets digits product_cut beyond_capacity cut fixed_division guard_bounds guard_digit fixed256_capacity divisor borrow
 Cancellation.lean Decimal.Cancellation step cancel
 Cbor.lean Decimal.Cbor negative scale
-ConstGaussian.lean Decimal.ConstGaussian step widths descend
 ConstGaussian.lean Decimal.ConstGamma boundary
+ConstGaussian.lean Decimal.ConstGaussian step widths descend
 ConstOperand.lean Decimal.ConstOperand diagnostic capacity
 ConstRemainder.lean Decimal.ConstRemainder fits smaller scaled
 ConstTurns.lean Decimal.ConstTurns step space quadrant
@@ -20,7 +20,7 @@ Decomposition.lean Decimal.Decomposition split cancel limit
 DiagonalSlices.lean Decimal.DiagonalSlices ranges column
 Division128Dispatch.lean Decimal.Division128Dispatch unique indices
 DoubleProducts.lean Decimal.DoubleProducts capacity combine compare appendDigit alignment
-ElementaryPower.lean Decimal.ElementaryPower limits reject appendBit prefixFits
+ElementaryPower.lean Decimal.ElementaryPower limits reject appendBit prefixFits movedScales eighthBelowThree fifthAboveMidpoint fractionalAboveFour inverseCubeBelowSixTenths bracket rootBounds scaledCancellation
 ElementaryRoot.lean Decimal.ElementaryRoot seed stop lower
 ElementaryRound.lean Decimal.ElementaryRound spacing direction capacity cancellation reciprocal
 ElementaryWorkspace.lean Decimal.ElementaryWorkspace column rescale addBack
@@ -58,6 +58,7 @@ Parquet.lean Decimal.Parquet signedWidth minimalWidth
 Parsing.lean Decimal.Parsing step exact word append
 Polynomial.lean Decimal.Polynomial value seed linear
 Postgres.lean Decimal.Postgres weight stripped aligned too_long payload
+PowerRun.lean Decimal.PowerRun visits adjacent noFalseNegative fullLength denseFifthPower
 ProductLimits.lean Decimal.ProductLimits widths tiny_product overflow_product scale_zero
 Quadrature.lean Decimal.Quadrature cubic linear panels capacity
 Quantize.lean Decimal.Quantize expansion adjacent wide

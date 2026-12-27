@@ -15,7 +15,7 @@ the incoming carry expression, first in Rust and separately in Python.
 
 | Edit | Observed result |
 | --- | --- |
-| Change the `+` in [Rust's `y + carry as u64`](../src/coeff/radix.rs#L509) | All four scripts passed with identical output |
+| Change the `+` in [Rust's `y + carry as u64`](https://github.com/ericlagergren/numkit/blob/e93fc21/src/coeff/radix.rs#L509) | All four scripts passed with identical output |
 | Change the inner `+` in [the model's `bias+(y+c)`](radix_engine.py#L37) | Z3 rejected “biased carry and residue” |
 | Keep the broken model and add `c == 0` to that obligation's premises | All 46 checks in that script passed |
 | Keep the broken model and drop the exact sum equation, retaining the bounds checks | All 46 checks passed |
@@ -33,7 +33,7 @@ the only failing cases, and an in-range digit can still be wrong.
 
 ## 1. Prove the real carry step and protect its contract
 
-Add an `alloc` Kani harness inside [the radix module](../src/coeff/radix.rs)
+Add an `alloc` Kani harness inside [the radix module](../crates/numkit/src/coeff/radix.rs)
 so it can call private `add` directly. Use arbitrary `u64` operands and an
 arbitrary Boolean carry. Define the decimal radix independently and check
 that the production `BASE` equals it. Widen operands to `u128` before doing
@@ -123,9 +123,9 @@ any difference in executable code. Track every assumption, stub and axiom
 with its exact statement, justification and dependent claims. Reject new
 unlisted trust and invalidate dependent claims when supporting evidence fails.
 
-The original guide had drifted. The [candidate harness](../src/fixed/scaled/proofs.rs)
+The original guide had drifted. The [candidate harness](../crates/numkit/src/fixed/scaled/proofs.rs)
 uses `i64::MIN + 77` and budgets 17, 29, 39 and 77. The guide described
-`+39` and budgets 29 and 39. The [BID harness](../src/proofs/interchange.rs)
+`+39` and budgets 29 and 39. The [BID harness](../crates/numkit/src/proofs/interchange.rs)
 also includes Bid96. Reconcile the intended domains before recording them.
 
 For each top-level claim, require evidence that the premises and each
@@ -158,40 +158,40 @@ promised case can actually occur.
 ## 3. Close the most consequential gaps in order
 
 1. **Rounding.** Connect [Lean's nearest](Rounding.lean) to
-   [production rounding](../src/midpoint.rs) through a six-entry decision
+   [production rounding](../crates/numkit/src/midpoint.rs) through a six-entry decision
    table. For every proper remainder, prove in Lean that the increment
    depends only on quotient parity and comparison to half. Have Lean
-   export the proved table. Regenerate it in CI and use [Kani](../src/proofs.rs)
+   export the proved table. Regenerate it in CI and use [Kani](../crates/numkit/src/proofs.rs)
    to check the real HalfEven decision against all entries for every
    last digit and both signs. Keep the independent Verus proof that
    `round_parts` computes those inputs correctly and handles exact results
    and overflow. Record the table serialization and interpretation as a
    trust boundary. Flip HalfEven parity, discard the sticky bit at a tie,
-   and change the [wide cutoff](../src/bounded/limbs.rs) from `n > 154`
+   and change the [wide cutoff](../crates/numkit/src/bounded/limbs.rs) from `n > 154`
    to `n >= 154`.
    The last change loses the exact tie at `5 × 10^153`. Require the
    corresponding proof to reject each edit. Check value, sign, exponent
    and the complete status mask wherever returned.
 2. **Tables and trusted code.** Map the five [layout axioms](limb_layouts.rs)
-   to [entries_are_sound](../src/interchange/kernel/layout/tests.rs) and
-   the six standard-library assumptions to [their Kani harnesses](../src/limbs/steps.rs).
-   Make those checks and the [reciprocal const checks](../src/interchange/reciprocal.rs)
-   required dependencies. Audit `external_body`, especially [check(ok)](../src/limbs/cuts.rs).
+   to [entries_are_sound](../crates/numkit/src/interchange/kernel/layout/tests.rs) and
+   the six standard-library assumptions to [their Kani harnesses](../crates/numkit/src/limbs/steps.rs).
+   Make those checks and the [reciprocal const checks](../crates/numkit/src/interchange/reciprocal.rs)
+   required dependencies. Audit `external_body`, especially [check(ok)](../crates/numkit/src/limbs/cuts.rs).
    Prefer proving a predicate on the actual compiled table or checking a
    certificate tied to every entry. Until then, retain the assumptions in
    the claim. A separate test cannot discharge a Verus axiom.
 3. **Decimal128 division.** The [Verus root](rounding.rs) substitutes
-   [a counting loop](dispatch.rs) for [production compact_digits](../src/bounded/compact.rs).
+   [a counting loop](dispatch.rs) for [production compact_digits](../crates/numkit/src/bounded/compact.rs).
    Verify the production helper directly if possible. Otherwise check that
    the Kani guarantee implies the exact Verus operand predicate, including
-   power-table bounds. Do the same for the [U512 representation](../src/proofs/wide.rs).
+   power-table bounds. Do the same for the [U512 representation](../crates/numkit/src/proofs/wide.rs).
    If either correspondence remains manual, keep the result conditional.
    Require [complete](dispatch.rs) to reject a version of `quotient`
-   that always returns `None`. Then prove the [outer dispatch](../src/interchange/mod.rs)
+   that always returns `None`. Then prove the [outer dispatch](../crates/numkit/src/interchange/mod.rs)
    selects the right path on each target. Keep fallback, encoding and flag
    propagation outside the public claim until each is connected.
-4. **Runtime scales and remaining models.** Connect [unsigned scaling](../src/bounded/scaled.rs)
-   to [signed narrowing and retry](../src/fixed/scaled.rs), including fast
+4. **Runtime scales and remaining models.** Connect [unsigned scaling](../crates/numkit/src/bounded/scaled.rs)
+   to [signed narrowing and retry](../crates/numkit/src/fixed/scaled.rs), including fast
    paths, error precedence and retry from the original input. Use
    [the retry bound](FixedWidths.lean) as a model until the Rust call
    satisfies its hypotheses. For remaining Lean and Z3 models, prioritize

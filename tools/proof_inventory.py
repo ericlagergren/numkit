@@ -107,14 +107,14 @@ def functions(report):
 
 
 def reject_faults(root):
-    shutil.copytree("src", root / "src")
+    shutil.copytree("crates/numkit/src", root / "crates/numkit/src")
     shutil.copytree(PROOFS, root / PROOFS)
     faults = [
-        ("src/bounded/limbs.rs", "if n > 154 {", "if n >= 154 {",
+        ("crates/numkit/src/bounded/limbs.rs", "if n > 154 {", "if n >= 154 {",
          "wide_limbs", "cut", "precondition"),
-        ("src/midpoint.rs", "if tail && matches!(half,", "if !tail && matches!(half,",
+        ("crates/numkit/src/midpoint.rs", "if tail && matches!(half,", "if !tail && matches!(half,",
          "midpoint", "with_tail", "postcondition"),
-        ("src/interchange/divide.rs", "|| b.coeff == 0 {", "|| b.coeff == 0 || b.coeff != 0 {",
+        ("crates/numkit/src/interchange/divide.rs", "|| b.coeff == 0 {", "|| b.coeff == 0 || b.coeff != 0 {",
          "divide", "quotient", "postcondition"),
     ]
     for file, old, new, module, function, condition in faults:

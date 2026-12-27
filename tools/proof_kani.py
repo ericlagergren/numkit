@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 
-RADIX = Path("src/coeff/radix.rs")
+RADIX = Path("crates/numkit/src/coeff/radix.rs")
 CONTRACT = RADIX.with_suffix("") / "contract.rs"
 PREFIX = "coeff::radix::proofs::radix_"
 ROUND = "proofs::half_even_from_lean"
@@ -21,7 +21,7 @@ FAULTS = [
     (CONTRACT, "result == total", "result <= total", PREFIX + "sum_contract", "radix sum preserved"),
     (CONTRACT, "restored == minuend", "restored <= minuend",
      PREFIX + "difference_contract", "radix difference preserved"),
-    (Path("src/midpoint.rs"), "last % 2 == 1", "last % 2 == 0", ROUND, "Lean tie"),
+    (Path("crates/numkit/src/midpoint.rs"), "last % 2 == 1", "last % 2 == 0", ROUND, "Lean tie"),
 ]
 PILOT = [name for _, _, _, name, _ in FAULTS]
 
@@ -89,7 +89,7 @@ def validate(report, expected, failure=None):
 
 def verify(root, alloc, selected=(), failure=None):
     expected = inventory(alloc)
-    cmd = ["cargo", "kani", "--output-format", "terse", "-Z", "export-json"]
+    cmd = ["cargo", "kani", "-p", "numkit", "--output-format", "terse", "-Z", "export-json"]
     cmd += ["--features", "alloc"] if alloc else ["--no-default-features"]
     if selected:
         expected = {k: expected[k] for k in selected}
@@ -110,9 +110,9 @@ def verify(root, alloc, selected=(), failure=None):
 
 def mutations(root, base):
     # Copy only the workspace inputs. Reuse dependency builds across edits.
-    for directory in ("src", "proofs", "real", "comparison", "examples", "tests", "benches"):
+    for directory in ("crates", "proofs", "docs/guides"):
         shutil.copytree(directory, root / directory, ignore=shutil.ignore_patterns("target"))
-    for file in ("Cargo.toml", "Cargo.lock"):
+    for file in ("Cargo.toml", "Cargo.lock", "SUPPORT.md"):
         shutil.copy(file, root)
     if base:
         # The first PR has no previous contract. A missing revision is an error.

@@ -31,6 +31,11 @@ jobs:
       - run: cargo test --locked -p numkit-real
   test:
     if: github.event_name != 'pull_request'
+    # Each feature set builds separate test binaries on the same runner.
+    # Keep debug assertions and overflow checks, but skip symbols and caches.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     strategy:
       matrix:
         rust: ["1.94.0", stable]
@@ -71,7 +76,9 @@ jobs:
           || '[{"runner":"macos-15","target":"aarch64-apple-darwin"},
           {"runner":"ubuntu-24.04","target":"i686-unknown-linux-gnu"}]') }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    # Installing multilib can take 15 minutes on a slow Ubuntu mirror.
+    # Keep the existing test budget available after the download.
+    timeout-minutes: ${{ matrix.target == 'i686-unknown-linux-gnu' && 35 || 20 }}
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
     steps:
@@ -106,7 +113,7 @@ jobs:
       # Check imports in doctests and verification-only modules too.
       - name: Reject glob imports
         run: |
-          if git grep -nE '::[[:space:]]*\*' -- '*.rs' 'README.md' 'SUPPORT.md'; then
+          if git grep -nE '::[[:space:]]*\*' -- '*.rs' 'README.md' 'SUPPORT.md' 'docs/guides/*.md'; then
             exit 1
           fi
       - name: Check core, alloc and std feature boundaries
@@ -151,11 +158,11 @@ jobs:
       - name: Verify the range reduction table
         run: |
           python3 tools/constants.py
-          git diff --exit-code -- src/elementary/constants.rs
+          git diff --exit-code -- crates/numkit/src/elementary/constants.rs
       - name: Certify all packed reciprocal digits with directed MPFR rounding
         run: |
           python3 -m pip install gmpy2==2.3.2
           python3 tools/turns.py
-          git diff --exit-code -- src/math/turns.bin
+          git diff --exit-code -- crates/numkit/src/math/turns.bin
       - run: tools/check.sh
       - run: tools/fuzz.sh 7219 24000

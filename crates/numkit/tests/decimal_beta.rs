@@ -1,0 +1,221 @@
+//! Regularized incomplete beta tails, exact cases and guarded references.
+#![cfg(feature = "alloc")]
+
+use numkit::{Context, Decimal, Rounding, Status};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+const HALF: Decimal = Decimal::new(5, 1);
+
+#[test]
+fn mpmath_references() -> Test {
+    for line in include_str!("decimal_beta.txt").lines() {
+        let mut words = line.split_whitespace();
+        let mut cx = Context::new(words.next().unwrap().parse()?)?;
+        let x: Decimal = words.next().unwrap().parse()?;
+        let a: Decimal = words.next().unwrap().parse()?;
+        let b: Decimal = words.next().unwrap().parse()?;
+        let lower: Decimal = words.next().unwrap().parse()?;
+        let upper: Decimal = words.next().unwrap().parse()?;
+        assert_eq!(
+            cx.regularized_beta(&x, &a, &b),
+            lower,
+            "{line} {:?}",
+            cx.status()
+        );
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+        assert_eq!(
+            cx.regularized_beta_complement(&x, &a, &b),
+            upper,
+            "{line} {:?}",
+            cx.status()
+        );
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_cases() -> Test {
+    let mut cx = Context::UNLIMITED;
+    for (x, a, b, lower, upper) in [
+        (
+            -Decimal::ZERO,
+            HALF,
+            Decimal::ONE,
+            Decimal::ZERO,
+            Decimal::ONE,
+        ),
+        (Decimal::ONE, HALF, HALF, Decimal::ONE, Decimal::ZERO),
+        (HALF, HALF, HALF, HALF, HALF),
+        (
+            Decimal::new(25, 2),
+            Decimal::ONE,
+            Decimal::ONE,
+            Decimal::new(25, 2),
+            Decimal::new(75, 2),
+        ),
+        (
+            HALF,
+            Decimal::from(2),
+            Decimal::from(3),
+            Decimal::new(6875, 4),
+            Decimal::new(3125, 4),
+        ),
+    ] {
+        let p = cx.regularized_beta(&x, &a, &b);
+        let q = cx.regularized_beta_complement(&x, &a, &b);
+        assert_eq!(p, lower);
+        assert_eq!(q, upper);
+        assert!(!p.is_sign_negative() && !q.is_sign_negative());
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+    Ok(())
+}
+
+#[test]
+fn directed_square() -> Test {
+    let mut cx = Context::new(6)?.with_rounding(Rounding::Floor);
+    let x = Decimal::new(25, 2);
+    let y = cx.regularized_beta(&x, &HALF, &Decimal::ONE);
+    let z = cx.regularized_beta_complement(&x, &HALF, &Decimal::ONE);
+    assert_eq!((y, z), (HALF, HALF));
+    assert_eq!(cx.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn mirrored_squares_and_ties() -> Test {
+    let (x, y) = (Decimal::new(9, 2), Decimal::new(91, 2));
+    let (a, b) = (Decimal::ONE, HALF);
+    for r in [Rounding::Floor, Rounding::Ceiling] {
+        let mut cx = Context::new(4)?.with_rounding(r);
+        assert_eq!(cx.regularized_beta(&x, &b, &a), Decimal::new(3, 1));
+        assert_eq!(
+            cx.regularized_beta_complement(&x, &b, &a),
+            Decimal::new(7, 1)
+        );
+        assert_eq!(cx.regularized_beta(&y, &a, &b), Decimal::new(7, 1));
+        assert_eq!(
+            cx.regularized_beta_complement(&y, &a, &b),
+            Decimal::new(3, 1)
+        );
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+    for r in [Rounding::HalfEven, Rounding::HalfDown, Rounding::HalfUp] {
+        let mut cx = Context::new(2)?.with_rounding(r);
+        // I_0.5(3,1) = 0.125, exactly between 0.12 and 0.13.
+        let expected = cx.round(&Decimal::new(125, 3));
+        cx.clear_status();
+        assert_eq!(cx.regularized_beta(&HALF, &Decimal::from(3), &a), expected);
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_tail_and_directed_rounding() -> Test {
+    let a = Decimal::new(35, 1);
+    let b = Decimal::new(275, 2);
+    let x: Decimal = "0.9999999999999999999999999999999999999999".parse()?;
+    let mut cx = Context::new(6)?.with_rounding(Rounding::Floor);
+    assert_eq!(cx.regularized_beta(&x, &a, &b), Decimal::new(999999, 6));
+    assert_eq!(
+        cx.regularized_beta_complement(&x, &a, &b),
+        Decimal::new(125763, 114)
+    );
+    cx.rounding = Rounding::Ceiling;
+    assert_eq!(cx.regularized_beta(&x, &a, &b), Decimal::ONE);
+    assert_eq!(
+        cx.regularized_beta_complement(&x, &a, &b),
+        Decimal::new(125764, 114)
+    );
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+
+    let mut narrow = cx.with_exponents(-2, 2)?;
+    assert_eq!(
+        narrow.regularized_beta_complement(&x, &a, &b),
+        Decimal::new(1, 7)
+    );
+    assert_eq!(
+        narrow.clear_status(),
+        Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    narrow.rounding = Rounding::HalfEven;
+    assert_eq!(
+        narrow.regularized_beta_complement(&x, &a, &b),
+        Decimal::ZERO
+    );
+    assert!(
+        narrow
+            .status()
+            .contains(Status::UNDERFLOW | Status::CLAMPED)
+    );
+    Ok(())
+}
+
+#[test]
+fn domain_and_exhaustion() -> Test {
+    let mut cx = Context::new(12)?;
+    for x in [-Decimal::ONE, Decimal::new(11, 1), Decimal::INFINITY] {
+        assert!(cx.regularized_beta(&x, &HALF, &HALF).is_nan());
+        assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    }
+    for shape in [
+        Decimal::ZERO,
+        -Decimal::ZERO,
+        -Decimal::ONE,
+        Decimal::INFINITY,
+    ] {
+        assert!(cx.regularized_beta(&Decimal::ZERO, &HALF, &shape).is_nan());
+        assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+        assert!(
+            cx.regularized_beta_complement(&Decimal::ONE, &shape, &HALF)
+                .is_nan()
+        );
+        assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    }
+    let signal: Decimal = "-sNaN7".parse()?;
+    assert_eq!(
+        cx.regularized_beta(&Decimal::NAN, &signal, &HALF)
+            .to_string(),
+        "-NaN7"
+    );
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    let mut large = Context::new(129)?;
+    large.traps = Status::INSUFFICIENT_STORAGE;
+    large.raise(Status::OVERFLOW);
+    for _ in 0..2 {
+        assert_eq!(
+            large.checked(|c| c.regularized_beta(&HALF, &HALF, &Decimal::ONE)),
+            Err(Status::INSUFFICIENT_STORAGE)
+        );
+    }
+    assert_eq!(
+        large.status(),
+        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+    );
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.regularized_beta(&HALF, &HALF, &Decimal::ONE).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+    for shape in [Decimal::new(1, -7), Decimal::new(1, 17)] {
+        assert!(cx.regularized_beta(&HALF, &shape, &HALF).is_nan());
+        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    assert!(
+        cx.regularized_beta(&Decimal::new(1, 1_000_001), &HALF, &HALF)
+            .is_nan()
+    );
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn continued_fraction_limit() -> Test {
+    // Very large, nearly central shapes need more than 1024 pairs.
+    let shape = Decimal::from(9_000_000);
+    let x = Decimal::new(4_999_999_999, 10);
+    let mut cx = Context::new(16)?;
+    assert!(cx.regularized_beta(&x, &shape, &shape).is_nan());
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
