@@ -7,11 +7,10 @@ use crate::{
     PairScalar, Rounding,
 };
 
-/// Keep the decimal exponent separate while assembling the derivative.
-/// The bounded mantissa has magnitude below 100. Decimal uses its own range.
-fn split<T: PairScalar>(value: &T) -> (T, i32) {
-    let e = T::pair_exponent(value, value);
-    (value.clone().pair_scale(-e), e)
+/// Keep the exponent separate until the final derivative is assembled.
+/// Decimal exponents can exceed i32 even when the slope is representable.
+fn split<T: PairScalar>(value: &T) -> (T, i64) {
+    value.power_split()
 }
 
 impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConvert> Dual<T> {
@@ -135,7 +134,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConv
             if dx.is_zero() || y.is_zero() || b - a > limit {
                 // Cancel x symbolically to avoid two extra roundings.
                 let (power, ep) = self.power_factor(&exponent.value, value, integer)?;
-                return Ok(power.try_mul(&dy)?.try_mul(&log)?.pair_scale(ep + edy));
+                return Ok(power.try_mul(&dy)?.try_mul(&log)?.power_scale(ep + edy));
             }
             if a - b > limit {
                 (y.try_mul(&dx)?, left)
@@ -145,9 +144,9 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConv
                 let e = left.max(right);
                 let d = T::sum_products(
                     &y,
-                    &dx.pair_scale(left - e),
+                    &dx.power_scale(left - e),
                     &factor,
-                    &dy.pair_scale(right - e),
+                    &dy.power_scale(right - e),
                 );
                 (d, e)
             }
@@ -159,7 +158,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConv
         Ok(power
             .try_mul(&direction)?
             .try_div(&x)?
-            .pair_scale(ep + e - ex))
+            .power_scale(ep + e - ex))
     }
 
     /// A zero, subnormal or infinite value can still have a normal slope.
@@ -170,7 +169,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConv
         y: &T,
         value: &T,
         integer: Option<i32>,
-    ) -> Result<(T, i32), ConversionError> {
+    ) -> Result<(T, i64), ConversionError> {
         if value.is_finite() && !value.is_zero() {
             let min_normal =
                 T::PAIR_ZERO.next_up().adjusted() - T::PAIR_ONE.next_down().exponent() - 1;
@@ -185,7 +184,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConv
             let (x, ex) = split(&self.value);
             let square = a.try_mul(&a)?;
             let m = square.try_mul(&square)?.try_mul(&x.try_powi(r)?)?;
-            return Ok((m, 4 * ea + r * ex));
+            return Ok((m, 4 * ea + i64::from(r) * ex));
         }
         let x = self.value.try_abs()?;
         let two = T::PAIR_ONE.try_add(&T::PAIR_ONE)?;

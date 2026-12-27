@@ -205,3 +205,21 @@ fn decimal_and_exact_rational() -> Result {
     assert_eq!(x.checked_powi(i32::MAX), Err(ConversionError::Range));
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn decimal_square_extreme_slopes() -> Result {
+    use numkit::Decimal;
+
+    for exponent in [-600_000_000_000_000_000i64, 600_000_000_000_000_000] {
+        let value: Decimal = format!("1e{exponent}").parse().unwrap();
+        let x = Dual::variable(value);
+        let expected: Decimal = format!("2e{exponent}").parse().unwrap();
+        assert_eq!(x.try_powi(2)?.derivative, expected);
+        assert_eq!(
+            x.try_pow(&Dual::constant(Decimal::from(2)))?.derivative,
+            expected
+        );
+    }
+    Ok(())
+}
