@@ -216,6 +216,13 @@ from a to b. Both endpoints are exact `Complex<Decimal>` points.
 The result is a Cartesian complex box. Use 1 through 4096 significant
 digits. Reversing the path negates the integral.
 
+Use `ComplexBallPolynomial::integral_along(&vertices, &pieces, p)`
+for [piecewise polynomial paths](EVIDENCE.md#piecewise-polynomial-paths).
+Pass up to 64 pieces in path order and one more exact vertex than
+pieces. A single vertex gives zero. Reverse both slices to reverse
+the integral. A closed path with different pieces can have a nonzero
+integral.
+
 ## Complex arguments
 
 Import [`ComplexBoxArgument`](src/argument.rs) for angles of a
