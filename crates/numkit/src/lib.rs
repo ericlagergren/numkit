@@ -225,7 +225,7 @@ pub use reduction::{
 };
 pub use roots::{DecimalPolynomialRoot, RootBracket, RootStop};
 #[cfg(feature = "alloc")]
-pub use roots::{IsolationStop, RootIsolation};
+pub use roots::{IsolationStop, RealRootIsolation, RealRootRegion, RootIsolation};
 pub use status::Status;
 #[cfg(feature = "alloc")]
 pub use surd::{Biquadratic, QuadraticSurd};
