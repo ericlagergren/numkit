@@ -581,6 +581,15 @@ and `try_mignitude` return the largest and smallest absolute values.
   divisor contains zero. For `Decimal`, sums and products are exact and
   quotients use `Context::DEFAULT`.
 
+### Complex enclosures
+
+With `alloc`, [`Complex<Ball<Decimal>>`](docs/complex-boxes.md) represents
+a closed Cartesian box. Use `contains` for a complex point, `contains_box`
+for another box and `conj` for reflection. The context methods `add_with`,
+`sub_with`, `mul_with` and `div_with` enclose independent operands.
+A divisor containing the origin gives `DivisionByZero`. The methods
+`abs_with` and `norm_sqr_with` return nonnegative real balls.
+
 ## Extended intervals
 
 `ExtendedInterval<T>` supports the 21 bounded endpoint formats. Pass

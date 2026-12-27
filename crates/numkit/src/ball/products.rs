@@ -122,6 +122,33 @@ impl Ball<Decimal> {
         directed(cx, Ceiling, |c| c.fma(r, s, &linear))
     }
 
+    /// Enclose ab ± cd for one complex component. The center has a single
+    /// rounding error. The two product perturbations add in magnitude.
+    pub(super) fn product_pair(
+        a: &Self,
+        b: &Self,
+        c: &Self,
+        d: &Self,
+        subtract: bool,
+        cx: &mut Context,
+    ) -> Result<Self, ConversionError> {
+        enclose(
+            cx,
+            |work| {
+                if subtract {
+                    work.mul_sub_mul(&a.center, &b.center, &c.center, &d.center)
+                } else {
+                    work.mul_add_mul(&a.center, &b.center, &c.center, &d.center)
+                }
+            },
+            |work| {
+                let left = a.product_spread(b, work)?;
+                let right = c.product_spread(d, work)?;
+                add_up(work, &left, &right)
+            },
+        )
+    }
+
     /// Enclose the product of two independent values directly. For
     /// `a ± r` and `b ± s` with nearest-even product center `m`, the radius
     /// bounds `|a|s + |b|r + rs + |ab - m|` from above.
