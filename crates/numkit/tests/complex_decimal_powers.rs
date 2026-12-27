@@ -42,6 +42,17 @@ fn reference_components() -> Test {
 }
 
 #[test]
+fn zero_base_obeys_clamp() -> Test {
+    let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    let z = Z::new(D::ZERO, D::ZERO);
+    let value = z.powf_with(&D::new(5, 1), &mut cx)?;
+    assert_eq!(value, z);
+    assert_eq!((value.re.exponent(), value.im.exponent()), (-2, -2));
+    assert_eq!(cx.status(), Status::CLAMPED);
+    Ok(())
+}
+
+#[test]
 fn exact_exponents_and_quadrants() -> Test {
     let i = Z::new(D::ZERO, D::ONE);
     let one = Z::new(D::ONE, D::ZERO);

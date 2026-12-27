@@ -146,7 +146,8 @@ impl Complex<Decimal> {
             return if p.is_sign_negative() {
                 Err(ConversionError::DivisionByZero)
             } else {
-                Ok(Self::new(Decimal::ZERO, Decimal::ZERO))
+                let zero = cx.round(&Decimal::ZERO);
+                Ok(Self::new(zero.clone(), zero))
             };
         }
         if *p == Decimal::new(5, 1) {
