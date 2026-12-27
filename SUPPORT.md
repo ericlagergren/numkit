@@ -156,6 +156,13 @@ Even strict floating-point parsers accept explicit infinities and NaNs.
 Check `is_finite()` when the field excludes them. `Decimal` parses exactly
 with `FromStr`. Use `Context::parse` to apply precision and exponent limits.
 
+Use `syntax::check_decimal(text)` to locate a syntax error in an ungrouped
+field. The result gives the cause and a zero-based byte offset. For an
+incomplete field the offset is its length. The check uses constant space
+and accepts the decimal grammar independently of destination limits.
+For example, `-1e+` lacks an exponent digit at byte four, while `1e500`
+has valid syntax even when it overflows the destination.
+
 ### Decimal literals
 
 `dec!(1_250.00 as Fixed64<2>)` checks the digits at compile time. With
@@ -1912,6 +1919,10 @@ Use `batch_parse_exact`, `batch_parse_quantum` or `batch_parse_round`
 on a slice of borrowed fields. Rounded BID and DPD output uses
 `(T, Status)` rows. A malformed field gives `ConversionError::Invalid`.
 Use `const_batch_parse_*` or `const_parse_*` for compile-time input.
+
+After a failure, `error.syntax_error(&fields)` checks only the original
+`Invalid` row. Its offset is relative to that field. It returns `None`
+for valid syntax, another error or a missing field.
 
 ### Packed text output
 

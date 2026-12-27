@@ -119,6 +119,7 @@ mod simd;
 mod status;
 #[cfg(feature = "alloc")]
 mod surd;
+pub mod syntax;
 mod traits;
 
 /// Short name for [`Bid32`].
