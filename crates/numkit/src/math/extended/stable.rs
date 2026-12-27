@@ -24,6 +24,16 @@ fn linear(w: &Work, x: &Decimal, ten: bool, logarithm: bool) -> Decimal {
 }
 
 impl Context {
+    /// A long coefficient can put the linear term so close to a rounding
+    /// boundary that the quadratic term determines even the range flags.
+    /// Keep the full function when that term reaches the input quantum
+    /// and the workspace can accommodate cancellation.
+    const fn linear_shift(&self, x: &Decimal) -> bool {
+        x.adjusted() < -(self.p as i64 + 32)
+            && (self.negligible(x, 2)
+                || -x.adjusted() > MATH_PLACES.saturating_sub(self.p + 32) as i64)
+    }
+
     /// Guarded base-two logarithm of 1 + x. Preserves signed zero.
     /// At −1 signals division by zero. Smaller inputs are invalid.
     pub fn log2p1(&mut self, x: &impl DecimalOperand) -> Decimal {
@@ -42,7 +52,7 @@ impl Context {
         if !x.is_finite() || x.is_zero() || *x <= -Decimal::ONE {
             return self.ln_1p(x);
         }
-        if x.adjusted() < -(self.p as i64 + 32) {
+        if self.linear_shift(x) {
             return self.refined(0, &[&Self::mantissa(x)], false, |w| {
                 Some(linear(w, x, ten, true))
             });
@@ -167,10 +177,10 @@ impl Context {
         if shifted && x.neg && x.abs() > Decimal::from(tail) {
             return self.near(&-Decimal::ONE, false);
         }
-        if x.adjusted() < -(self.p as i64 + 32) {
-            if !shifted {
-                return self.near(&Decimal::ONE, x.neg);
-            }
+        if !shifted && x.adjusted() < -(self.p as i64 + 32) {
+            return self.near(&Decimal::ONE, x.neg);
+        }
+        if self.linear_shift(x) {
             return self.refined(0, &[&Self::mantissa(x)], false, |w| {
                 Some(linear(w, x, ten, false))
             });

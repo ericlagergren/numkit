@@ -213,3 +213,45 @@ fn boundary_directions_and_budget() -> Test {
     assert_eq!(wide.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
+
+#[test]
+fn tiny_shifts_across_the_normal_boundary() -> Test {
+    // The linear term alone puts each result on the wrong side of 1E-40.
+    let mut cx = Context::new(3)?
+        .with_exponents(-40, 41)?
+        .with_rounding(Rounding::Floor);
+    let rounded = Status::ROUNDED | Status::INEXACT;
+    let tiny = rounded | Status::SUBNORMAL | Status::UNDERFLOW;
+    type Unary = fn(&mut Context, &Decimal) -> Decimal;
+    let cases: [(Unary, &str, &str, Status); 4] = [
+        (
+            Context::log2p1,
+            "6.93147180559945309417232121458176568075501E-41",
+            "9.9E-41",
+            tiny,
+        ),
+        (
+            Context::log10p1,
+            "2.302585092994045684017991454684364207601102E-40",
+            "9.9E-41",
+            tiny,
+        ),
+        (
+            Context::exp2m1,
+            "1.442695040888963407359924681001892137426645E-40",
+            "1.00E-40",
+            rounded,
+        ),
+        (
+            Context::exp10m1,
+            "4.34294481903251827651128918916605082294397E-41",
+            "1.00E-40",
+            rounded,
+        ),
+    ];
+    for (op, x, expected, status) in cases {
+        assert_eq!(op(&mut cx, &x.parse()?).to_string(), expected, "{x}");
+        assert_eq!(cx.clear_status(), status, "{x}");
+    }
+    Ok(())
+}
