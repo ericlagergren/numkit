@@ -269,7 +269,11 @@ impl TaylorModel {
             remainder,
         })
     }
+}
 
+mod inverse_hyperbolic;
+
+impl TaylorModel {
     /// Evaluate a polynomial in this model by Horner's rule. Supply
     /// coefficients in descending order. An empty slice denotes zero.
     ///

@@ -14,6 +14,59 @@ polynomial range while retaining the full remainder.
 
 ## Enclosure argument
 
+### Inverse hyperbolic functions
+
+Use [`atanh()`, `asinh()` and `acosh()`](src/taylor/inverse_hyperbolic.rs)
+on one seed. The full input range, including the signed remainder, must
+lie inside (−1, 1) for atanh, or at or above 1 for acosh. A disjoint
+range gives `RealError::Domain`. A partial overlap gives
+`RealError::Unresolved`. If the acosh range starts at 1, its derivative
+is singular. Return a zero polynomial and keep the full image in its
+remainder. Asinh accepts every finite real argument.
+
+For the point value use odd symmetry where applicable. At nonnegative
+x evaluate atanh by its odd series through x = 1/2 and the difference
+of the directed logarithms of 1 + x and 1 − x divided by two beyond it.
+For asinh through x = 1 use twice atanh of x/(1 + √(1+x²)). For acosh
+through x = 3/2 use twice atanh of √((x−1)/(x+1)). Both reduced
+arguments lie in [0, 1/2]. Intersect rounding excess with this proved
+range before the series evaluation. For larger asinh and acosh
+arguments, use ln(x) + ln(1 + √(1 ± 1/x²)), respectively.
+
+Let a be the expansion point inside the full range of Y. Fix
+s = max(1, |a|) and d = (Y − a)/s. For any point x in that range
+write bₖ for the coefficient of tᵏ in the derivative of f(x+s t)
+with respect to t. Start with b₋₁ = 0. For atanh, s = 1 and
+G = (1−x)(1+x). Comparing coefficients after multiplying the derivative
+by 1−(x+t)² gives b₀ = 1/G and
+
+    G bₖ = 2x bₖ₋₁ + bₖ₋₂.
+
+For asinh use G = (x/s)² + (1/s)². For acosh use
+G = ((x−1)/s)((x+1)/s). The derivative is
+g(t) = (G + 2(x/s)t + t²)⁻¹ᐟ². Differentiating gives
+(G + 2(x/s)t + t²)g′ = −(x/s+t)g. Thus b₀ = 1/√G and
+
+    k G bₖ = −(2k−1)(x/s)bₖ₋₁ − (k−1)bₖ₋₂.
+
+The degree k coefficient of f(x+s t) is bₖ₋₁/k. At x = a substitute
+the full displacement model d by Horner evaluation, keeping all
+product errors. Repeat the same interval recurrence over the full
+input range with the same fixed s to enclose the first omitted
+coefficient at the Lagrange point. Multiply by the corresponding
+power of the full d range and add to the remainder. Wide domains or
+small gaps to a singularity can give large bounds or arithmetic errors.
+
+The [tests](tests/taylor_inverse_hyperbolic.rs) use exact rational
+bounds on ln(2), ln(3) and ln(5/4). They include nonlinear inputs,
+magnitudes 10⁻⁹⁰ and 10⁸⁰⁰, points close to 1 and singular endpoints.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_inverse_hyperbolic
+```
+
+### Common model contract
+
 Write a model as P(h) + R for h = x − c. The center c is a rounded
 midpoint inside the outward-rounded seed interval. P is a polynomial
 of degree at most n with interval coefficients. R is one interval
