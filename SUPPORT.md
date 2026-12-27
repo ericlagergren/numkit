@@ -649,6 +649,12 @@ closed components in increasing order. `try_div` gives their hull and
 `try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative
 part of the input. Use `hull` and `intersection` for set operations.
 
+For [reverse multiplication](docs/interval-reverse.md),
+`b.try_mul_rev_to_pair(c)` encloses the possible missing factors x
+in b·x = c. If b and c both contain zero every x works. Use
+`try_mul_rev` for the hull or `try_mul_rev_in` to restrict x to a
+candidate interval before taking the hull.
+
 The relations of `Interval` extend to empty and unbounded sets using
 the IEEE 1788 rules. They ignore decorations and return false for an
 ill-formed operand. `subset`, `interior`, `disjoint` and `less` are aliases
