@@ -7,7 +7,7 @@ header = """
 // that take `flags` add NUMKIT_STATUS_* bits to `*flags` and never clear any.
 // Test them against a mask of your own to trap a condition. `mode` is a
 // numkit_rounding value. Any other number gives a quiet NaN with
-// NUMKIT_STATUS_INVALID_CONTEXT.
+// NUMKIT_STATUS_INVALID_CONTEXT, or NUMKIT_ERROR_INVALID_ROUNDING.
 //
 // A "Safety" section lists what the caller must guarantee."""
 include_guard = "NUMKIT_H"

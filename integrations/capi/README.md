@@ -90,12 +90,37 @@ portable 128-bit integer.
   instead of the first digits of a number. `NUMKIT_BID64_TEXT_SIZE` bytes
   hold every value of the type.
 
+### Fixed point
+
+`numkit_scaled128` holds a signed 128-bit coefficient in two 64-bit halves
+and an `int32_t` scale chosen at run time. The value is
+`coefficient * 10^(-scale)`. It is the `Scaled128` type of numkit.
+
+```c
+numkit_scaled128 share;
+numkit_scaled128 amount = numkit_scaled128_new(10000, 2);
+numkit_error error = numkit_scaled128_div_to(amount, numkit_scaled128_new(3, 0), 2,
+                                             NUMKIT_ROUNDING_DOWN, &share);
+/* NUMKIT_ERROR_NONE and 33.33 */
+```
+
+| Functions | Rounding |
+| --- | --- |
+| `add`, `sub`, `rem`, `neg` | Never |
+| `mul_exact`, `div_exact`, `rescale_exact`, `parse_exact` | Returns `NUMKIT_ERROR_INEXACT` instead |
+| `mul`, `div`, `parse` | Only if the digits do not fit |
+| `div_to`, `mul_div_to`, `rescale` | Once, to the given scale |
+
+These functions return a `numkit_error` and raise no flags. On error the
+destination keeps its value. A null destination is an error. `compare` and
+`format` work as above.
+
 ## Panics
 
 numkit reports errors as values. If a defect causes a panic, the library
 catches it, so that a server or a language runtime survives. The call then
-returns a NaN with `NUMKIT_STATUS_INTERNAL`, or an empty string from
-`format`. Rust still prints the panic message to standard error. Comparison,
+returns a NaN with `NUMKIT_STATUS_INTERNAL`, `NUMKIT_ERROR_INTERNAL`, or an
+empty string from `format`. Rust still prints the panic message to standard error. Comparison,
 classification and bit access cannot report a condition of this kind. There
 Rust aborts the process at the boundary. Building with `panic = "abort"`
 turns every panic into an abort.
@@ -105,7 +130,7 @@ turns every panic into an abort.
 This is version 0.1 and unpublished. Functions and layouts can still change,
 so build your program with the header of the library it loads. The shared
 library has no version in its name. Tests fix the numeric values of flags,
-rounding modes, classes and orders.
+rounding modes, errors, classes and orders.
 
 ## Header
 
@@ -134,5 +159,5 @@ also run the example above and compare the exported symbols with the header.
 [A script](tests/c/vectors.py) generates the expected words, text and
 conditions with Python's `decimal` module and its own BID encoder. They cover
 all ten rounding modes, signed zeros, NaN payloads and both ends of the
-exponent range. [Hand-written checks](tests/c/abi.c) cover published numbers,
+exponent range. A model on Python fractions checks fixed point. [Hand-written checks](tests/c/abi.c) cover published numbers,
 known IEEE 754 encodings, null pointers and invalid modes.

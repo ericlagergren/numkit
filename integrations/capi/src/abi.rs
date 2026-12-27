@@ -1,9 +1,9 @@
 //! Types and constants that cross the boundary. Every number here is part
 //! of the ABI and is written out, so a reordering in numkit cannot move it.
 
-use core::cmp::Ordering;
+use core::{cmp::Ordering, mem::MaybeUninit};
 
-use numkit::{Bid32, Bid64, Bid128, Rounding, Status};
+use numkit::{Bid32, Bid64, Bid128, ConversionError, Rounding, Scaled128, Status};
 
 /// An IEEE 754 decimal32 value in the binary integer (BID) encoding.
 ///
@@ -38,11 +38,32 @@ pub struct Word128 {
     pub hi: u64,
 }
 
+/// A decimal with a signed 128-bit coefficient and a scale chosen at run
+/// time. The value is `coefficient * 10^(-scale)`.
+///
+/// Size 24, alignment of `uint64_t`. The coefficient is in two's
+/// complement. Every coefficient and scale is valid. Different members can
+/// hold equal values, such as 1.5 and 1.50.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Scaled {
+    /// Bits 0 through 63 of the coefficient.
+    pub lo: u64,
+    /// Bits 64 through 127 of the coefficient, with the sign on top.
+    pub hi: u64,
+    /// Number of decimal places. May be negative.
+    pub scale: i32,
+    /// Keeps the size at 24 bytes on every platform. Functions ignore it,
+    /// even if it is uninitialized, and return zero.
+    pub reserved: MaybeUninit<u32>,
+}
+
 // The offsets follow from repr(C) once these hold.
 const _: () = {
     assert!(size_of::<Word32>() == 4 && align_of::<Word32>() == align_of::<u32>());
     assert!(size_of::<Word64>() == 8 && align_of::<Word64>() == align_of::<u64>());
     assert!(size_of::<Word128>() == 16 && align_of::<Word128>() == align_of::<u64>());
+    assert!(size_of::<Scaled>() == 24 && align_of::<Scaled>() == align_of::<u64>());
 };
 
 /// Join two words.
@@ -90,6 +111,24 @@ impl From<Bid128> for Word128 {
     }
 }
 
+impl From<Scaled> for Scaled128 {
+    fn from(x: Scaled) -> Self {
+        Self::new(join(x.lo, x.hi) as i128, x.scale)
+    }
+}
+
+impl From<Scaled128> for Scaled {
+    fn from(x: Scaled128) -> Self {
+        let bits = x.coefficient() as u128;
+        Self {
+            lo: bits as u64,
+            hi: (bits >> 64) as u64,
+            scale: x.scale(),
+            reserved: MaybeUninit::new(0),
+        }
+    }
+}
+
 /// Rounding modes. Functions take a mode as `int32_t` and check it.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -132,6 +171,42 @@ pub const fn rounding(mode: i32) -> Option<Rounding> {
         9 => Rounding::ZeroFiveUp,
         _ => return None,
     })
+}
+
+/// Result of a fixed-point function.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Error {
+    /// Success.
+    None = 0,
+    /// The result does not fit the coefficient or the scale.
+    Range = 1,
+    /// An exact result was required and cannot be represented.
+    Inexact = 2,
+    /// The text is an infinity or a NaN.
+    NonFinite = 3,
+    /// The text is malformed.
+    Invalid = 4,
+    /// The divisor is zero.
+    DivisionByZero = 5,
+    /// The rounding mode is not one of the `numkit_rounding` values.
+    InvalidRounding = 6,
+    /// A pointer that must not be null is null.
+    NullPointer = 7,
+    /// A defect in numkit was contained. Please report it.
+    Internal = 8,
+}
+
+impl From<ConversionError> for Error {
+    fn from(e: ConversionError) -> Self {
+        match e {
+            ConversionError::Range => Self::Range,
+            ConversionError::Inexact => Self::Inexact,
+            ConversionError::NonFinite => Self::NonFinite,
+            ConversionError::Invalid => Self::Invalid,
+            ConversionError::DivisionByZero => Self::DivisionByZero,
+        }
+    }
 }
 
 /// Class of a floating-point value, in the order of IEEE 754 `class`.
@@ -254,3 +329,6 @@ pub const NUMKIT_BID32_TEXT_SIZE: usize = 16;
 pub const NUMKIT_BID64_TEXT_SIZE: usize = 25;
 /// Bytes that hold any formatted decimal128, including the terminator.
 pub const NUMKIT_BID128_TEXT_SIZE: usize = 43;
+/// Bytes that hold any formatted `numkit_scaled128`, including the
+/// terminator.
+pub const NUMKIT_SCALED128_TEXT_SIZE: usize = 54;

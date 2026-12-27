@@ -11,7 +11,10 @@ static void layouts(void) {
     CHECK(sizeof(numkit_bid128) == 16 && alignof(numkit_bid128) == alignof(uint64_t));
     CHECK(offsetof(numkit_bid128, lo) == 0 && offsetof(numkit_bid128, hi) == 8);
     CHECK(sizeof(numkit_order) == 4 && sizeof(numkit_class) == 4);
-    CHECK(sizeof(numkit_rounding) == 4);
+    CHECK(sizeof(numkit_rounding) == 4 && sizeof(numkit_error) == 4);
+    CHECK(sizeof(numkit_scaled128) == 24 && alignof(numkit_scaled128) == alignof(uint64_t));
+    CHECK(offsetof(numkit_scaled128, lo) == 0 && offsetof(numkit_scaled128, hi) == 8);
+    CHECK(offsetof(numkit_scaled128, scale) == 16 && offsetof(numkit_scaled128, reserved) == 20);
 }
 
 /* These numbers must never change. */
@@ -53,6 +56,16 @@ static void constants(void) {
     CHECK(NUMKIT_CLASS_POSITIVE_SUBNORMAL == 7);
     CHECK(NUMKIT_CLASS_POSITIVE_NORMAL == 8);
     CHECK(NUMKIT_CLASS_POSITIVE_INFINITY == 9);
+
+    CHECK(NUMKIT_ERROR_NONE == 0);
+    CHECK(NUMKIT_ERROR_RANGE == 1);
+    CHECK(NUMKIT_ERROR_INEXACT == 2);
+    CHECK(NUMKIT_ERROR_NON_FINITE == 3);
+    CHECK(NUMKIT_ERROR_INVALID == 4);
+    CHECK(NUMKIT_ERROR_DIVISION_BY_ZERO == 5);
+    CHECK(NUMKIT_ERROR_INVALID_ROUNDING == 6);
+    CHECK(NUMKIT_ERROR_NULL_POINTER == 7);
+    CHECK(NUMKIT_ERROR_INTERNAL == 8);
 
     CHECK(NUMKIT_ORDER_LESS == -1);
     CHECK(NUMKIT_ORDER_EQUAL == 0);
@@ -109,6 +122,70 @@ static void pointers(void) {
     CHECK(hi == 2);
 }
 
+static void scaled(void) {
+    const int32_t mode = NUMKIT_ROUNDING_HALF_EVEN;
+    numkit_scaled128 x = numkit_scaled128_new(-150, 2);
+    CHECK(x.lo == (uint64_t)-150 && x.hi == UINT64_MAX && x.scale == 2 && x.reserved == 0);
+
+    /* The destination is required everywhere. */
+    const numkit_error null = NUMKIT_ERROR_NULL_POINTER;
+    CHECK(numkit_scaled128_add(x, x, NULL) == null);
+    CHECK(numkit_scaled128_sub(x, x, NULL) == null);
+    CHECK(numkit_scaled128_mul(x, x, mode, NULL) == null);
+    CHECK(numkit_scaled128_mul_exact(x, x, NULL) == null);
+    CHECK(numkit_scaled128_div(x, x, mode, NULL) == null);
+    CHECK(numkit_scaled128_div_to(x, x, 2, mode, NULL) == null);
+    CHECK(numkit_scaled128_div_exact(x, x, NULL) == null);
+    CHECK(numkit_scaled128_mul_div_to(x, x, x, 2, mode, NULL) == null);
+    CHECK(numkit_scaled128_rem(x, x, NULL) == null);
+    CHECK(numkit_scaled128_neg(x, NULL) == null);
+    CHECK(numkit_scaled128_rescale(x, 2, mode, NULL) == null);
+    CHECK(numkit_scaled128_rescale_exact(x, 2, NULL) == null);
+    CHECK(numkit_scaled128_parse("1", 1, mode, NULL) == null);
+    CHECK(numkit_scaled128_parse_exact("1", 1, NULL) == null);
+
+    /* A bad mode is an error even where nothing would be rounded. */
+    static const int32_t bad[] = {-1, 10, INT32_MIN, INT32_MAX};
+    const numkit_error invalid = NUMKIT_ERROR_INVALID_ROUNDING;
+    numkit_scaled128 z = x;
+    for (size_t i = 0; i < COUNT(bad); i++) {
+        CHECK(numkit_scaled128_mul(x, x, bad[i], &z) == invalid);
+        CHECK(numkit_scaled128_div(x, x, bad[i], &z) == invalid);
+        CHECK(numkit_scaled128_div_to(x, x, 2, bad[i], &z) == invalid);
+        CHECK(numkit_scaled128_mul_div_to(x, x, x, 2, bad[i], &z) == invalid);
+        CHECK(numkit_scaled128_rescale(x, 2, bad[i], &z) == invalid);
+        CHECK(numkit_scaled128_parse("1", 1, bad[i], &z) == invalid);
+        CHECK_SAME(z, x);
+    }
+
+    CHECK(numkit_scaled128_parse(NULL, 0, mode, &z) == NUMKIT_ERROR_INVALID);
+    CHECK(numkit_scaled128_parse_exact(NULL, 5, &z) == NUMKIT_ERROR_INVALID);
+    CHECK(numkit_scaled128_parse_exact("1", SIZE_MAX, &z) == NUMKIT_ERROR_INVALID);
+    CHECK(numkit_scaled128_parse_exact("12", 3, &z) == NUMKIT_ERROR_INVALID);
+    CHECK(numkit_scaled128_parse_exact("\xff", 1, &z) == NUMKIT_ERROR_INVALID);
+    CHECK_SAME(z, x);
+
+    /* The operands may also be the destination. */
+    CHECK(numkit_scaled128_parse_exact("1.2345", 4, &z) == NUMKIT_ERROR_NONE);
+    CHECK(z.lo == 123 && z.hi == 0 && z.scale == 2);
+    CHECK(numkit_scaled128_add(z, z, &z) == NUMKIT_ERROR_NONE);
+    CHECK(z.lo == 246 && z.hi == 0 && z.scale == 2);
+
+    /* The ends of the scale range return promptly. */
+    numkit_scaled128 tiny = numkit_scaled128_new(1, INT32_MAX);
+    numkit_scaled128 huge = numkit_scaled128_new(1, INT32_MIN);
+    CHECK(numkit_scaled128_compare(tiny, huge) == NUMKIT_ORDER_LESS);
+    CHECK(numkit_scaled128_add(tiny, huge, &z) == NUMKIT_ERROR_INEXACT);
+    CHECK(numkit_scaled128_mul(huge, huge, mode, &z) == NUMKIT_ERROR_RANGE);
+    CHECK(numkit_scaled128_mul(tiny, huge, mode, &z) == NUMKIT_ERROR_NONE);
+    CHECK(z.lo == 1 && z.hi == 0 && z.scale == -1);
+    CHECK(numkit_scaled128_rescale(huge, INT32_MAX, mode, &z) == NUMKIT_ERROR_RANGE);
+    CHECK(numkit_scaled128_rescale(tiny, INT32_MIN, NUMKIT_ROUNDING_UP, &z) == NUMKIT_ERROR_NONE);
+    CHECK_SAME(z, huge);
+    CHECK(numkit_scaled128_rem(huge, tiny, &z) == NUMKIT_ERROR_NONE);
+    CHECK(z.lo == 0 && z.hi == 0);
+}
+
 #define N 32
 #include "rules.h"
 #define N 64
@@ -121,6 +198,7 @@ int main(void) {
     constants();
     encodings();
     pointers();
+    scaled();
     rules32();
     rules64();
     rules128();

@@ -10,7 +10,7 @@ use std::panic::{UnwindSafe, catch_unwind};
 use numkit::{DecimalInterchange, Rounding, Status};
 
 use crate::abi::{
-    NUMKIT_STATUS_INTERNAL, NUMKIT_STATUS_INVALID_CONTEXT, NUMKIT_STATUS_INVALID_OPERATION,
+    Error, NUMKIT_STATUS_INTERNAL, NUMKIT_STATUS_INVALID_CONTEXT, NUMKIT_STATUS_INVALID_OPERATION,
     rounding, status_bits,
 };
 
@@ -41,6 +41,16 @@ pub fn evaluate<T: DecimalInterchange>(
     guard(T::NAN, mode, f)
 }
 
+/// Run a fixed-point operation, turning a panic into an error.
+pub fn attempt<T, E: Into<Error>>(
+    f: impl FnOnce() -> Result<T, E> + UnwindSafe,
+) -> Result<T, Error> {
+    match catch_unwind(f) {
+        Ok(result) => result.map_err(Into::into),
+        Err(_) => Err(Error::Internal),
+    }
+}
+
 /// Merge conditions into the caller's word.
 ///
 /// # Safety
@@ -65,6 +75,29 @@ pub unsafe fn store<T>(out: *mut T, value: T) {
         // SAFETY: the pointer is not null, so the caller guarantees that it
         // is valid for a write. Nothing is read or dropped.
         unsafe { out.write(value) }
+    }
+}
+
+/// Store a fixed-point result and return its error code. The destination
+/// keeps its value on error.
+///
+/// # Safety
+///
+/// `out` must be null or valid for writing one `U`.
+pub unsafe fn deliver<T, U: From<T>, E: Into<Error>>(
+    out: *mut U,
+    f: impl FnOnce() -> Result<T, E> + UnwindSafe,
+) -> Error {
+    if out.is_null() {
+        return Error::NullPointer;
+    }
+    match attempt(f) {
+        Ok(value) => {
+            // SAFETY: the caller guarantees that the pointer is writable.
+            unsafe { store(out, value.into()) };
+            Error::None
+        }
+        Err(error) => error,
     }
 }
 
@@ -154,7 +187,7 @@ pub unsafe fn format(
 
 #[cfg(test)]
 mod tests {
-    use numkit::Bid64;
+    use numkit::{Bid64, ConversionError};
 
     use super::*;
 
@@ -163,6 +196,9 @@ mod tests {
         let (z, status) = evaluate::<Bid64>(0, |_| panic!("expected by the test"));
         assert!(z.is_nan());
         assert_eq!(status, NUMKIT_STATUS_INTERNAL);
+
+        let z = attempt(|| -> Result<(), ConversionError> { panic!("expected by the test") });
+        assert_eq!(z, Err(Error::Internal));
 
         struct Broken;
         impl fmt::Display for Broken {

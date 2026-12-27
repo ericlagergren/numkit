@@ -8,6 +8,9 @@ Each line names a function, the rounding modes that share the result, the
 operands, the result and the conditions. Words are hexadecimal with the most
 significant digit first. A compare line ends with the order, the conditions
 of the quiet and the signaling predicate and the total order.
+
+A fixed-point operand is a coefficient in two's complement, a colon and the
+scale. Its lines end with an error code and the result, or a dash.
 """
 import random
 import sys
@@ -216,7 +219,157 @@ def bid():
                    f'{form.raw(sign, 0, exponent)}')
 
 
-FILES = {'bid.txt': bid}
+
+
+def rounded(value, mode):
+    """Round a fraction to an integer."""
+    sign = -1 if value < 0 else 1
+    n = abs(value.numerator) // value.denominator
+    rest = abs(value) - n
+    half = (rest > Fraction(1, 2)) - (rest < Fraction(1, 2))
+    away = {
+        ROUND_HALF_EVEN: half > 0 or (half == 0 and n % 2 == 1),
+        ROUND_HALF_UP: half >= 0,
+        ROUND_HALF_DOWN: half > 0,
+        'half ceiling': half > 0 or (half == 0 and sign > 0),
+        'half floor': half > 0 or (half == 0 and sign < 0),
+        ROUND_DOWN: False,
+        ROUND_UP: True,
+        ROUND_CEILING: sign > 0,
+        ROUND_FLOOR: sign < 0,
+        ROUND_05UP: n % 5 == 0,
+    }[mode]
+    return sign * (n + (away and rest != 0))
+
+
+NONE, RANGE, INEXACT, NON_FINITE, INVALID, DIVISION_BY_ZERO = range(6)
+
+
+def fits(n):
+    return -2**127 <= n < 2**127
+
+
+def at(value, scale, mode=None):
+    """Store a value at a given scale. Without a mode it must be exact."""
+    n = value * Fraction(10)**scale
+    if mode is None and n.denominator != 1:
+        return INEXACT, None
+    n = rounded(n, mode or ROUND_DOWN)
+    return (NONE, (n, scale)) if fits(n) else (RANGE, None)
+
+
+def fit(value, scale, mode=None):
+    """Store a value at the finest scale that fits, but no finer than scale."""
+    while not fits(rounded(value * Fraction(10)**scale, mode or ROUND_DOWN)):
+        scale -= 1
+    return at(value, scale, mode)
+
+
+def quotient(a, b, mode=None):
+    """Exact quotients prefer the difference of the scales. Others fill the
+    coefficient."""
+    (x, s), (y, t) = a, b
+    if y == 0:
+        return DIVISION_BY_ZERO, None
+    value = Fraction(x, y) * Fraction(10)**(t - s)
+    scale = s - t
+    rest = value.denominator
+    for prime in (2, 5):
+        while rest % prime == 0:
+            rest //= prime
+    if rest != 1:
+        return fit(value, 100, mode)
+    while (value * Fraction(10)**scale).denominator != 1:
+        scale += 1
+    return fit(value, scale, mode)
+
+
+def ratio(numerator, denominator, scale, mode):
+    if denominator == 0:
+        return DIVISION_BY_ZERO, None
+    return at(numerator / denominator, scale, mode)
+
+
+def decimal_value(x):
+    return Fraction(x[0]) / Fraction(10)**x[1]
+
+
+def remainder(a, b):
+    x, y = decimal_value(a), decimal_value(b)
+    if y == 0:
+        return DIVISION_BY_ZERO, None
+    return fit(x - rounded(x / y, ROUND_DOWN) * y, max(a[1], b[1]))
+
+
+def scaled():
+    rng = random.Random(128)
+    top, bottom = 2**127 - 1, -2**127
+
+    def text(x):
+        return f'{x[0] % 2**128:032x}:{x[1]}'
+
+    def line(name, args, extra, f, modes=True):
+        results = [f(mode) for mode in (MODES if modes else [None])]
+        groups = {}
+        for i, z in enumerate(results):
+            groups.setdefault(z, []).append(str(i) if modes else '-')
+        for (error, z), group in groups.items():
+            fields = [f'scaled128_{name}', ''.join(group), *map(text, args), *map(str, extra)]
+            yield ' '.join(fields + [str(error), text(z) if z else '-'])
+
+    def number():
+        bits = rng.choice([4, 20, 63, 64, 90, 126])
+        return rng.randint(-2**bits, 2**bits), rng.randint(-6, 20)
+
+    pairs = [((150, 2), (25, 1)), ((0, 3), (-5, 1)), ((5, 1), (0, 2)), ((0, 0), (0, 0)),
+             ((1, 0), (3, 0)), ((-2, 0), (3, 0)), ((1, 0), (8, 2)), ((1, 3), (8, 0)),
+             ((top, 0), (1, 0)), ((top, 0), (1, 1)), ((bottom, 0), (1, 0)), ((bottom, 2), (-1, 0)),
+             ((top, 5), (top, 7)), ((bottom, 0), (bottom, 0)), ((10**38, 1), (10**38, 0)),
+             ((-25, 1), (1, 0)), ((7, 0), (-2, -3)), ((-75, 1), (2, 0)), ((top, 0), (10, 0))]
+    pairs += [(number(), number()) for _ in range(12)]
+    for a, b in pairs:
+        x, y = decimal_value(a), decimal_value(b)
+        fine, total = max(a[1], b[1]), a[1] + b[1]
+        yield from line('add', (a, b), (), lambda _: fit(x + y, fine), False)
+        yield from line('sub', (a, b), (), lambda _: fit(x - y, fine), False)
+        yield from line('mul_exact', (a, b), (), lambda _: fit(x * y, total), False)
+        yield from line('div_exact', (a, b), (), lambda _: quotient(a, b), False)
+        yield from line('rem', (a, b), (), lambda _: remainder(a, b), False)
+        yield from line('mul', (a, b), (), lambda mode: fit(x * y, total, mode))
+        yield from line('div', (a, b), (), lambda mode: quotient(a, b, mode))
+        scale = rng.randint(-2, 8)
+        yield from line('div_to', (a, b), (scale,), lambda mode: ratio(x, y, scale, mode))
+        c = rng.choice(pairs)[1]
+        yield from line('mul_div_to', (a, b, c), (scale,),
+                        lambda mode: ratio(x * y, decimal_value(c), scale, mode))
+        scale = a[1] + rng.randint(-3, 1)
+        yield from line('rescale', (a,), (scale,), lambda mode: at(x, scale, mode))
+        yield from line('rescale_exact', (a,), (scale,), lambda _: at(x, scale), False)
+        yield from line('neg', (a,), (), lambda _: at(-x, a[1]), False)
+        yield f'scaled128_compare {text(a)} {text(b)} {(x > y) - (x < y)}'
+        yield f'scaled128_compare {text(a)} {text(a)} 0'
+        yield f'scaled128_compare {text((15, 1))} {text((150, 2))} 0'
+
+    low, high = -2**31, 2**31 - 1
+    for n, scale in [(0, 0), (0, 5), (-150, 2), (15, -3), (1, 6), (1, 7), (top, 0), (bottom, 1),
+                     (bottom, 44), (bottom, 45), (bottom, low), (bottom, high), (-1, low), (1, high),
+                     (0, low)] + [number() for _ in range(6)]:
+        digits = tuple(map(int, str(abs(n))))
+        yield f'scaled128_format {text((n, scale))} {Decimal((int(n < 0), digits, -scale))}'
+
+    for word in TEXT[:10] + [str(top), str(top + 1), str(bottom), f'{top}5', f'{bottom}.5',
+                             '12345678901234567890123456789012345678.95', '1' + '0' * 60]:
+        x = Fraction(word)
+        scale = -Decimal(word).as_tuple().exponent
+        yield from line('parse', (), (word,), lambda mode: fit(x, scale, mode))
+        yield from line('parse_exact', (), (word,), lambda _: fit(x, scale), False)
+    special = [(word, NON_FINITE) for word in ['Infinity', '-inf', 'NaN', 'sNaN007']]
+    for word, error in special + [(word, INVALID) for word in MALFORMED]:
+        yield from line('parse', (), (word,), lambda _: (error, None))
+        yield from line('parse_exact', (), (word,), lambda _: (error, None), False)
+
+
+FILES = {'bid.txt': bid, 'scaled.txt': scaled}
 
 
 def main():

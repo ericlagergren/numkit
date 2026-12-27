@@ -129,8 +129,13 @@ fn layouts_constants_and_pointers() {
 }
 
 #[test]
-fn vectors() {
-    check(&source("vectors.c"), &["c99", "c++17"], &["bid.txt"]);
+fn floating_point() {
+    check(&source("bid.c"), &["c99", "c++17"], &["bid.txt"]);
+}
+
+#[test]
+fn fixed_point() {
+    check(&source("scaled.c"), &["c99", "c++17"], &["scaled.txt"]);
 }
 
 /// The readme shows a program and what it prints.

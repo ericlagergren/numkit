@@ -5,7 +5,7 @@
 // that take `flags` add NUMKIT_STATUS_* bits to `*flags` and never clear any.
 // Test them against a mask of your own to trap a condition. `mode` is a
 // numkit_rounding value. Any other number gives a quiet NaN with
-// NUMKIT_STATUS_INVALID_CONTEXT.
+// NUMKIT_STATUS_INVALID_CONTEXT, or NUMKIT_ERROR_INVALID_ROUNDING.
 //
 // A "Safety" section lists what the caller must guarantee.
 
@@ -74,6 +74,10 @@
 // Bytes that hold any formatted decimal128, including the terminator.
 #define NUMKIT_BID128_TEXT_SIZE 43
 
+// Bytes that hold any formatted `numkit_scaled128`, including the
+// terminator.
+#define NUMKIT_SCALED128_TEXT_SIZE 54
+
 // Result of a comparison.
 enum numkit_order
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
@@ -129,6 +133,39 @@ enum numkit_class
 typedef enum numkit_class numkit_class;
 #else
 typedef int32_t numkit_class;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+// Result of a fixed-point function.
+enum numkit_error
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : int32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  // Success.
+  NUMKIT_ERROR_NONE = 0,
+  // The result does not fit the coefficient or the scale.
+  NUMKIT_ERROR_RANGE = 1,
+  // An exact result was required and cannot be represented.
+  NUMKIT_ERROR_INEXACT = 2,
+  // The text is an infinity or a NaN.
+  NUMKIT_ERROR_NON_FINITE = 3,
+  // The text is malformed.
+  NUMKIT_ERROR_INVALID = 4,
+  // The divisor is zero.
+  NUMKIT_ERROR_DIVISION_BY_ZERO = 5,
+  // The rounding mode is not one of the `numkit_rounding` values.
+  NUMKIT_ERROR_INVALID_ROUNDING = 6,
+  // A pointer that must not be null is null.
+  NUMKIT_ERROR_NULL_POINTER = 7,
+  // A defect in numkit was contained. Please report it.
+  NUMKIT_ERROR_INTERNAL = 8,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum numkit_error numkit_error;
+#else
+typedef int32_t numkit_error;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
@@ -194,6 +231,24 @@ typedef struct {
   // Bits 64 through 127, with the sign on top.
   uint64_t hi;
 } numkit_bid128;
+
+// A decimal with a signed 128-bit coefficient and a scale chosen at run
+// time. The value is `coefficient * 10^(-scale)`.
+//
+// Size 24, alignment of `uint64_t`. The coefficient is in two's
+// complement. Every coefficient and scale is valid. Different members can
+// hold equal values, such as 1.5 and 1.50.
+typedef struct {
+  // Bits 0 through 63 of the coefficient.
+  uint64_t lo;
+  // Bits 64 through 127 of the coefficient, with the sign on top.
+  uint64_t hi;
+  // Number of decimal places. May be negative.
+  int32_t scale;
+  // Keeps the size at 24 bytes on every platform. Functions ignore it,
+  // even if it is uninitialized, and return zero.
+  uint32_t reserved;
+} numkit_scaled128;
 
 #ifdef __cplusplus
 extern "C" {
@@ -640,6 +695,183 @@ numkit_bid128 numkit_bid128_from_bits(uint64_t lo, uint64_t hi);
 // `lo` and `hi` must each be null, which skips that half, or point to a
 // writable `uint64_t`.
 void numkit_bid128_to_bits(numkit_bid128 x, uint64_t *lo, uint64_t *hi);
+
+// Compute `x + y` exactly at the finer scale. Trailing zeros are dropped
+// only if the coefficient would not fit.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_add(numkit_scaled128 x,
+                                  numkit_scaled128 y,
+                                  numkit_scaled128 *out);
+
+// Compute `x - y` exactly at the finer scale. Trailing zeros are dropped
+// only if the coefficient would not fit.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_sub(numkit_scaled128 x,
+                                  numkit_scaled128 y,
+                                  numkit_scaled128 *out);
+
+// Compute `x * y` at the sum of the scales, rounding only if the
+// coefficient would not fit.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_mul(numkit_scaled128 x,
+                                  numkit_scaled128 y,
+                                  int32_t mode,
+                                  numkit_scaled128 *out);
+
+// Compute `x * y`, or return `NUMKIT_ERROR_INEXACT`.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_mul_exact(numkit_scaled128 x,
+                                        numkit_scaled128 y,
+                                        numkit_scaled128 *out);
+
+// Compute `x / y` with as many digits as fit if the quotient is inexact.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_div(numkit_scaled128 x,
+                                  numkit_scaled128 y,
+                                  int32_t mode,
+                                  numkit_scaled128 *out);
+
+// Compute `x / y` rounded once to `scale` decimal places.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_div_to(numkit_scaled128 x,
+                                     numkit_scaled128 y,
+                                     int32_t scale,
+                                     int32_t mode,
+                                     numkit_scaled128 *out);
+
+// Compute `x / y`, or return `NUMKIT_ERROR_INEXACT`.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_div_exact(numkit_scaled128 x,
+                                        numkit_scaled128 y,
+                                        numkit_scaled128 *out);
+
+// Compute `x * y / z` rounded once to `scale` decimal places. The
+// product need not fit.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_mul_div_to(numkit_scaled128 x,
+                                         numkit_scaled128 y,
+                                         numkit_scaled128 z,
+                                         int32_t scale,
+                                         int32_t mode,
+                                         numkit_scaled128 *out);
+
+// Compute the exact remainder of `x / y` with the sign of `x`.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_rem(numkit_scaled128 x,
+                                  numkit_scaled128 y,
+                                  numkit_scaled128 *out);
+
+// Negate `x`.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_neg(numkit_scaled128 x, numkit_scaled128 *out);
+
+// Round `x` to `scale` decimal places.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_rescale(numkit_scaled128 x,
+                                      int32_t scale,
+                                      int32_t mode,
+                                      numkit_scaled128 *out);
+
+// Change the scale of `x`, or return `NUMKIT_ERROR_INEXACT` if that
+// would discard a nonzero digit.
+//
+// # Safety
+//
+// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_rescale_exact(numkit_scaled128 x,
+                                            int32_t scale,
+                                            numkit_scaled128 *out);
+
+// Construct `coefficient * 10^(-scale)`. Fill in the members of the struct
+// for a wider coefficient.
+numkit_scaled128 numkit_scaled128_new(int64_t coefficient, int32_t scale);
+
+// Compare numerical values. Returns a `numkit_order` value other than
+// `NUMKIT_ORDER_UNORDERED`.
+numkit_order numkit_scaled128_compare(numkit_scaled128 x, numkit_scaled128 y);
+
+// Read `len` bytes such as `-1.50` or `1E+3`, rounding only if the
+// coefficient would not fit. No terminator is needed and none may be
+// counted. The locale has no effect.
+//
+// # Safety
+//
+// `text` must be null, which reads as empty text, or point to `len` readable
+// bytes. `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_parse(const char *text,
+                                    size_t len,
+                                    int32_t mode,
+                                    numkit_scaled128 *out);
+
+// Read `len` bytes such as `-1.50` or `1E+3`, or return
+// `NUMKIT_ERROR_INEXACT` if the digits do not fit. No terminator is needed
+// and none may be counted. The locale has no effect.
+//
+// # Safety
+//
+// `text` must be null, which reads as empty text, or point to `len` readable
+// bytes. `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
+// point to a writable value.
+numkit_error numkit_scaled128_parse_exact(const char *text,
+                                          size_t len,
+                                          numkit_scaled128 *out);
+
+// Write `x` as text with a terminating zero byte. Returns the length without
+// the terminator. If the length is not less than `size` the text does not
+// fit and `buf` receives an empty string, never part of a number. The text
+// preserves the scale.
+//
+// # Safety
+//
+// `buf` must be null, which only queries the length, or have room for `size`
+// bytes.
+size_t numkit_scaled128_format(numkit_scaled128 x, char *buf, size_t size);
 
 #ifdef __cplusplus
 }  // extern "C"
