@@ -1617,7 +1617,14 @@ heuristic.
   The [method and examples](docs/math/ode.md) distinguish the local error
   estimate from the accumulated error at the target.
 - `try_interpolate` evaluates or extrapolates a line through two points.
-  For repeated queries use `LinearTable::new` on ordered points. `at`
+  For multidimensional grids with `alloc`, [`MultilinearTable`](crates/numkit/src/reduction/grid.rs)
+  borrows rational axes and a flat row-major array of values. Each axis
+  may increase or decrease independently. `at` rejects out-of-domain
+  queries, `extrapolate` extends the boundary cell, and `at_decimal`
+  rounds only the final value. `at_with_gradient` uses the increasing
+  side at interior knots. The [tests](crates/numkit/tests/multilinear.rs)
+  cover mixed axis order, eight dimensions and one-sided gradients.
+  For repeated one-dimensional queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
 - With `alloc`, [`CubicSpline`](crates/numkit/src/reduction/pchip/spline.rs)
   interpolates ordered rational points. Use `natural` for zero endpoint
