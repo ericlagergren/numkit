@@ -93,7 +93,10 @@ fn preserve_tiny_probability_and_complement() -> Result {
     let boundary = point(D::new(2, 120))?;
     let finite = defined(boundary.weibull_isf_at(&one, &one, 16)?)?;
     let ray = PartialRange::AtLeast(finite.into_bounds().0);
-    assert_eq!(touch.weibull_inv_at(&one, &one, 16)?, SetImage::Partial(ray));
+    assert_eq!(
+        touch.weibull_inv_at(&one, &one, 16)?,
+        SetImage::Partial(ray)
+    );
     let left = defined(touch.weibull_isf_at(&one, &one, 16)?)?;
     assert_eq!(left.as_bounds().0, &D::ZERO);
     Ok(())
