@@ -1147,7 +1147,10 @@ bases next to a short number with a rational power, as in 3.000…01^5
 and 3.000…01^−3. Other cases of `pow` and
 arbitrary-base `log`, arbitrary precision and special functions also
 lack a universal correct-rounding guarantee. Use `try_erfc` directly for
-small Gaussian tails.
+small Gaussian tails. With `alloc`, [`Context::normal_sf`](docs/math/normal.md)
+computes the standard normal upper tail directly and `normal_pdf` gives
+the density. Both use guard digits and support up to 1,024 requested digits.
+
 Gamma has poles at nonpositive integers. Its arbitrary
 precision series path supports up to 4,096 requested digits.
 

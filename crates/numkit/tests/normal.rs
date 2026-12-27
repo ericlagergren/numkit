@@ -1,4 +1,4 @@
-//! Standard normal and inverse Gaussian references from mpmath and libmpdec.
+//! Standard normal and inverse Gaussian references from Arb, mpmath and libmpdec.
 #![cfg(feature = "alloc")]
 
 use numkit::{Context, Decimal, Rounding, Status};
@@ -202,5 +202,141 @@ fn inverse_center_at_the_normal_boundary() -> Test {
         assert_eq!(op(&mut cx, &x.parse()?).to_string(), "1.00E-22", "{x}");
         assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT, "{x}");
     }
+    Ok(())
+}
+
+#[test]
+fn arb_tail_bounds() -> Test {
+    let mut count = 0;
+    for line in include_str!("normal_tails.txt").lines() {
+        let mut fields = line.split_whitespace();
+        let op = fields.next().unwrap();
+        let x = fields.next().unwrap().parse::<Decimal>()?;
+        let lo = fields.next().unwrap().parse::<Decimal>()?;
+        let hi = fields.next().unwrap().parse::<Decimal>()?;
+        assert!(lo < hi && fields.next().is_none());
+        for target in [
+            Context::new(1)?.with_exponents(0, 0)?,
+            Context::new(5)?.with_exponents(-1, 2)?.with_clamp(true),
+            Context::new(16)?
+                .with_exponents(-383, 384)?
+                .with_clamp(true),
+            Context::new(34)?,
+            Context::new(100)?,
+        ] {
+            for mode in MODES {
+                let mut cx = target.with_rounding(mode);
+                let mut reference = cx;
+                let expected = reference.round(&lo);
+                let status = reference.clear_status();
+                assert!(reference.round(&hi).total_cmp(&expected).is_eq());
+                assert_eq!(reference.status(), status);
+                assert!(expected < lo || expected > hi);
+                let got = match op {
+                    "sf" => cx.normal_sf(&x),
+                    "pdf" => cx.normal_pdf(&x),
+                    _ => unreachable!(),
+                };
+                let p = cx.precision();
+                assert!(
+                    got.total_cmp(&expected).is_eq(),
+                    "{op}({x}) p={p} {mode:?}: {got} vs {expected}"
+                );
+                assert_eq!(cx.status(), status, "{op}({x}) p={p} {mode:?}");
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 1900);
+    Ok(())
+}
+
+#[test]
+fn density_and_survival_special_values() -> Test {
+    let inf = Decimal::INFINITY;
+    let half = Decimal::new(5, 1);
+    let zero: Decimal = "-0E+999999999999999999".parse()?;
+    let mut cx = Context::UNLIMITED.with_traps(Status::INVALID_OPERATION);
+    assert_eq!(cx.normal_sf(&-inf.clone()), Decimal::ONE);
+    assert_eq!(cx.normal_sf(&inf), Decimal::ZERO);
+    assert_eq!(cx.normal_sf(&zero), half);
+    for x in [inf.clone(), -inf] {
+        let d = cx.normal_pdf(&x);
+        assert!(d.is_zero() && !d.is_sign_negative());
+    }
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+    let ops: [fn(&mut Context, &Decimal) -> Decimal; 2] = [Context::normal_sf, Context::normal_pdf];
+    for op in ops {
+        assert_eq!(op(&mut cx, &"-NaN17".parse()?).to_string(), "-NaN17");
+        assert_eq!(cx.clear_status(), Status::EMPTY);
+        assert_eq!(op(&mut cx, &"-sNaN41".parse()?).to_string(), "-NaN41");
+        assert_eq!(cx.check(), Err(Status::INVALID_OPERATION));
+        assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    }
+    for mut limited in [Context::UNLIMITED, Context::new(1025)?] {
+        limited.traps = Status::INSUFFICIENT_STORAGE;
+        for op in ops {
+            assert!(op(&mut limited, &Decimal::ONE).is_nan());
+            assert_eq!(limited.check(), Err(Status::INSUFFICIENT_STORAGE));
+            assert_eq!(limited.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
+        assert_eq!(limited.normal_sf(&zero), half);
+        assert_eq!(limited.status(), Status::EMPTY);
+        assert!(limited.normal_pdf(&zero).is_nan());
+        assert_eq!(limited.status(), Status::INSUFFICIENT_STORAGE);
+    }
+    let mut finite = Context::new(8)?.with_traps(Status::INEXACT);
+    finite.raise(Status::DIVISION_BY_ZERO);
+    assert_eq!(finite.normal_pdf(&zero).to_string(), "0.39894228");
+    assert_eq!(finite.check(), Err(Status::INEXACT));
+    assert_eq!(
+        finite.clear_status(),
+        Status::DIVISION_BY_ZERO | Status::INEXACT | Status::ROUNDED
+    );
+    Ok(())
+}
+
+#[test]
+fn extreme_tails_and_reflection() -> Test {
+    let huge: Decimal = "1e999999999999999999".parse()?;
+    let tiny: Decimal = "1e-999999999999999999".parse()?;
+    let rounded = Status::INEXACT | Status::ROUNDED;
+    let mut cx = Context::new(6)?.with_rounding(Rounding::Floor);
+    assert_eq!(cx.normal_sf(&-huge.clone()).to_string(), "0.999999");
+    assert_eq!(cx.normal_sf(&tiny).to_string(), "0.499999");
+    assert_eq!(cx.normal_pdf(&-tiny).to_string(), "0.398942");
+    assert_eq!(cx.clear_status(), rounded);
+    cx.rounding = Rounding::Ceiling;
+    cx.traps = Status::UNDERFLOW;
+    for x in [huge, Decimal::from(9_999_999_999i64)] {
+        type Unary = fn(&mut Context, &Decimal) -> Decimal;
+        let cases: [(Unary, &Decimal); 3] = [
+            (Context::normal_sf, &x),
+            (Context::normal_pdf, &x),
+            (Context::normal_pdf, &-x.clone()),
+        ];
+        for (op, input) in cases {
+            let value = op(&mut cx, input);
+            assert_eq!(value.exponent(), cx.etiny());
+            assert!(!value.is_zero() && !value.is_sign_negative());
+            assert_eq!(cx.check(), Err(Status::UNDERFLOW));
+            assert_eq!(
+                cx.clear_status(),
+                rounded | Status::SUBNORMAL | Status::UNDERFLOW
+            );
+        }
+    }
+    let x = numkit::dec!(20 as numkit::d64);
+    let mut small = Context::new(16)?;
+    assert_eq!(small.normal_cdf(&x), Decimal::ONE);
+    assert_eq!(small.normal_sf(&x).to_string(), "2.753624118606234E-89");
+    assert_eq!(small.normal_pdf(&x), small.normal_pdf(&-x));
+    let mut wide = Context::new(1024)?;
+    let a = Decimal::from(100);
+    for result in [wide.normal_sf(&a), wide.normal_pdf(&a)] {
+        assert_eq!(result.precision(), 1024);
+        assert!(result > Decimal::ZERO);
+    }
+    assert_eq!(wide.status(), rounded);
     Ok(())
 }
