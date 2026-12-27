@@ -277,3 +277,6 @@ impl Decimal {
         })
     }
 }
+
+mod simplex;
+pub use simplex::{NelderMeadMinimum, SimplexStop};
