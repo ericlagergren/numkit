@@ -31,6 +31,10 @@ lib.numkit_bid128_add.argtypes = [Bid128, Bid128, c.c_int32]
 lib.numkit_bid128_add.restype = Result128
 lib.numkit_decimal_parse.argtypes = [c.c_char_p, c.c_size_t]
 lib.numkit_decimal_parse.restype = DecimalResult
+lib.numkit_decimal_clone.argtypes = [c.c_void_p]
+lib.numkit_decimal_clone.restype = c.c_void_p
+lib.numkit_decimal_format.argtypes = [c.c_void_p, c.POINTER(c.c_char), c.c_size_t]
+lib.numkit_decimal_format.restype = c.c_size_t
 lib.numkit_decimal_free.argtypes = [c.c_void_p]
 lib.numkit_decimal_free.restype = None
 
@@ -43,9 +47,33 @@ wide = Bid128(1, 0x3040000000000000)
 two = lib.numkit_bid128_add(wide, wide, 0)
 assert (two.value.lo, two.value.hi, two.flags) == (2, wide.hi, 0)
 
-# Even a syntax error returns an owned handle.
-bad = lib.numkit_decimal_parse(b"?", 1)
-try:
-    assert bad.value and bad.flags == 0x42
-finally:
-    lib.numkit_decimal_free(bad.value)
+# Free the source before using the clone. Exercise signed zero, a coefficient
+# wider than 128 bits and the owned NaN returned on a syntax error.
+large = b"1234567890" * 8 + b".500"
+for text, expected, flags in [
+    (b"-0.00", b"-0.00", 0),
+    (large, large, 0),
+    (b"?", b"NaN", 0x42),
+]:
+    parsed = lib.numkit_decimal_parse(text, len(text))
+    try:
+        assert parsed.value and parsed.flags == flags
+        clone = lib.numkit_decimal_clone(parsed.value)
+        assert clone and clone != parsed.value
+    finally:
+        lib.numkit_decimal_free(parsed.value)
+
+    try:
+        n = lib.numkit_decimal_format(clone, None, 0)
+        assert n == len(expected)
+        buf = c.create_string_buffer(n + 1)
+        buf.raw = b"!" * (n + 1)
+
+        # A buffer one byte short must hold an empty string.
+        needed = lib.numkit_decimal_format(clone, buf, n)
+        assert needed == n and buf.value == b"" and buf[n] == b"!"
+
+        written = lib.numkit_decimal_format(clone, buf, n + 1)
+        assert written == n and buf.raw == expected + b"\0"
+    finally:
+        lib.numkit_decimal_free(clone)
