@@ -247,7 +247,9 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
             self.decoration
         }))
     }
+}
 
+impl<T: crate::DecimalArithmetic + crate::DecimalConvert> ExtendedInterval<T> {
     /// Values common to both operands. Disjoint operands give the empty set.
     ///
     /// The decoration is the weaker one of the operands, as for
@@ -260,14 +262,22 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
         let (Some((a, b)), Some((c, d))) = (self.bounds, other.bounds) else {
             return Self::empty();
         };
-        let lo = a.zip(c).map(|(x, y)| max(x, y)).or(a).or(c);
-        let hi = b.zip(d).map(|(x, y)| min(x, y)).or(b).or(d);
-        if lo.zip(hi).is_some_and(|(x, y)| x > y) {
+        let lo = match (a, c) {
+            (Some(x), Some(y)) => Some(max(x, y)),
+            (x, y) => x.or(y),
+        };
+        let hi = match (b, d) {
+            (Some(x), Some(y)) => Some(min(x, y)),
+            (x, y) => x.or(y),
+        };
+        if lo.as_ref().zip(hi.as_ref()).is_some_and(|(x, y)| x > y) {
             return Self::empty();
         }
         Self::new(lo, hi).capped(self.decoration.min(other.decoration))
     }
+}
 
+impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Enclosure of the set `z` with `z + b` equal to `self`, or all real
     /// numbers if none exists. See
     /// [`Interval::try_cancel_sub`].
