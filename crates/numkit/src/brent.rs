@@ -48,6 +48,8 @@ struct Sample {
     y: Decimal,
 }
 
+mod safeguarded;
+
 /// Construct the result with numerical endpoint order independent of
 /// which endpoint currently has the smaller residual.
 fn finish(

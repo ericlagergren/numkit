@@ -1705,6 +1705,18 @@ evaluates both endpoints, once for a singleton, plus at most the given
 number of interior trials. See the [algorithm and assumptions](docs/math/minimum.md)
 before interpreting the interval as a bound on a minimizer.
 
+### Safeguarded root finding
+
+With `alloc`, [`Decimal::secant`, `Decimal::newton` and
+`Decimal::halley`](crates/numkit/src/brent/safeguarded.rs) use the same
+sign bracket and interior trial budget as [Brent's method](crates/numkit/src/brent.rs).
+Supply a function value, a pair with the first derivative, or a triple
+with both derivatives, respectively. Unusable steps and two consecutive
+slow interpolations trigger bisection. Root containment requires continuity
+and reliable callback signs. The [tests](crates/numkit/tests/safeguarded.rs)
+check trial locations, progress safeguards and exact squares at the final
+endpoints.
+
 ## Directed elementary functions
 
 On BID and DPD, append `_round` and pass the mode last to receive
