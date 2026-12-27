@@ -71,6 +71,26 @@ macro_rules! destination {
                 }
             }
 
+            /// Divide any two bounded operands, rounding once to this format.
+            /// Take both inputs with their `const_operand()` methods.
+            /// An exact quotient retains trailing zeros up to the difference
+            /// of the input exponents, subject to the destination limits.
+            pub const fn const_div_from(
+                a: ConstOperand,
+                b: ConstOperand,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                if matches!((a.0.kind, b.0.kind), (Kind::Finite, Kind::Finite))
+                    && b.0.coeff.bit_len() != 0
+                {
+                    // Keep the remainder through the destination's precision
+                    // and subnormal cut, even for very different input scales.
+                    let q = Value::guarded_quotient(a.0.wide(), b.0.wide(), Self::DIGITS as i64);
+                    return Self::reduction_round(q, mode);
+                }
+                Self::special_source(a).const_div_round(Self::special_source(b), mode)
+            }
+
             /// Keep nonfinite classifications and the low diagnostic digits.
             const fn special_source(x: ConstOperand) -> Self {
                 if matches!(x.0.kind, Kind::Finite) {
