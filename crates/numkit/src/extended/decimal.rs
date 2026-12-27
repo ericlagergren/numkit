@@ -176,6 +176,65 @@ impl ExtendedInterval<Decimal> {
         Ok(Self::new(bound(Floor)?, bound(Ceiling)?).capped(self.decoration.min(other.decoration)))
     }
 
+    /// Enclose `self * other + addend` for three independent operands.
+    /// Round each finite sum outward once. The product alone need not
+    /// fit the context. A zero product leaves only the addend to round.
+    ///
+    /// # Errors
+    ///
+    /// A required finite bound must fit the context and its work budget.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, ExtendedInterval as I};
+    /// let point = |n: i32| I::new(Some(Decimal::from(n)), Some(Decimal::from(n)));
+    /// let mut cx = Context::new(3)?.with_exponents(-2, 2)?;
+    /// // 999 × 2 exceeds the exponent range, but the final sum fits.
+    /// let y = point(999).mul_add_with(&point(2), &point(-1997), &mut cx)?;
+    /// assert_eq!(y, point(1));
+    /// assert!(cx.status().is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn mul_add_with(
+        &self,
+        other: &Self,
+        addend: &Self,
+        cx: &mut Context,
+    ) -> Result<Self, ConversionError> {
+        if self.is_ill() || other.is_ill() || addend.is_ill() {
+            return Ok(Self::ill());
+        }
+        let (Some(x), Some(y), Some((lo, hi))) =
+            (self.as_bounds(), other.as_bounds(), addend.as_bounds())
+        else {
+            return Ok(Self::empty());
+        };
+        let mut bound = |z: Option<&Decimal>, mode| {
+            let Some(z) = z else { return Ok(None) };
+            // When both factors straddle zero, compare the two exact products
+            // before adding z. Adding to the losing candidate could overflow
+            // in the opposite direction even when the selected sum fits.
+            let p = super::arithmetic::product_extremum(x, y, &Decimal::ZERO, mode, |a, b| {
+                Ok(match (a, b) {
+                    (Some(a), Some(b)) => Some(cx.product(a, b)),
+                    (Some(t), None) | (None, Some(t)) if t.is_zero() => Some(Decimal::ZERO),
+                    _ => None,
+                })
+            })?;
+            p.map(|p| {
+                directed(cx, mode, |c| {
+                    if p.is_zero() {
+                        c.round(z)
+                    } else {
+                        c.add(&p, z)
+                    }
+                })
+            })
+            .transpose()
+        };
+        Ok(Self::new(bound(lo, Floor)?, bound(hi, Ceiling)?)
+            .capped(self.decoration.min(other.decoration).min(addend.decoration)))
+    }
+
     /// Enclose the square of one variable. Crossing zero gives a zero
     /// lower bound, even on an unbounded interval.
     ///
