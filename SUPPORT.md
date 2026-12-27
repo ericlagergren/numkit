@@ -659,11 +659,23 @@ corresponding endpoints.
 `try_cancel_sub` and `try_cancel_add` return all real numbers if there
 is no solution.
 
+[`try_round_to_int`](crates/numkit/src/extended/rounding.rs) takes the hull
+of the pointwise results in any rounding mode. An image containing several
+integers has at most `Def`. A constant image touching a rounding jump has
+at most `Dac`. For `ZeroFiveUp` any integral endpoint counts as a possible
+jump. The [tests](crates/numkit/tests/decorated_round.rs) compare finite
+bounds with `Interval` and check unbounded rays and ties.
+
+`nai()` and `ill()` construct the same invalid datum. `is_nai()` excludes
+the empty interval. Use `weaken` to lower a guarantee. Requesting `Ill`
+discards the bounds and returns NaI.
+
 The tests cover [arithmetic](crates/numkit/tests/extended_arithmetic.rs),
 [division and roots](crates/numkit/tests/extended_interval.rs) and
 [relations](crates/numkit/tests/interval_relations.rs). Decorations are
 `Com` for bounded continuous evaluation, `Dac` for continuous evaluation
-that can involve unbounded sets, `Trv` for empty sets or partial domains,
+that can involve unbounded sets, `Def` for defined but possibly
+discontinuous evaluation, `Trv` for empty sets or partial domains,
 and `Ill` for ill-formed input. Operations propagate the weakest guarantee.
 This includes `hull` and `intersection`, where IEEE 1788 always assigns `Trv`.
 These operations do not establish full IEEE 1788 conformance.
