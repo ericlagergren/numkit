@@ -703,6 +703,7 @@ assert_eq!(distance(&dec!(3 as d64), &dec!(4 as d64))?, dec!(5 as d64));
 | `DecimalPolynomial` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
 | `DecimalQuantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
 | `DecimalQuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
+| `DecimalWeightedQuantile` | `try_weighted_quantile`, with `_round` and `_exact` variants |
 | `DecimalMean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
 | `DecimalMoments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
 | `DecimalWeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
@@ -786,6 +787,29 @@ Bounded formats preserve a single selected observation and raise no
 flags for it. For `Decimal`, the context also applies
 to a single selected value. Interpolating two observations uses the
 weighted mean's `MAX_PRECISION` limit on the digit span of the products.
+
+### Quantiles of frequency counts
+
+Use [`T::weighted_quantile(&mut rows, p, q, method)`](crates/numkit/src/reduction/quantile/weighted.rs)
+for a slice of `(value, u64)` pairs. A count of k means k copies of the
+value. The sample size n in the table above is the sum of the counts.
+For example, `[(30, 1), (10, 1)]` represents 10, 30. At 1/4,
+type 1 returns 10 and type 7 returns 15. Doubling the counts makes
+the sample 10, 10, 30, 30. Its type 7 first quartile is now 10.
+
+The probability and rounding rules are the same as for plain samples.
+`weighted_quantile_round` takes the mode last. `weighted_quantile_exact`
+requires an exact fit. Both contexts expose `weighted_quantile`.
+
+All values must be finite, including those with zero counts. Zero counts
+then contribute no ranks. An empty or all-zero sample gives `Invalid`.
+A total above `u64::MAX` gives `Range`. These checks precede mutation.
+
+Selection may reorder pairs. It partitions at the median **row** and
+uses the counts to choose which half contains the requested rank. Each
+step visits at most half as many rows as the preceding step. Selection
+is linear in the number of rows, even for highly unequal counts. It
+never expands the sample. Only actual row indices need to fit `usize`.
 
 ## Streaming accumulation
 

@@ -12,6 +12,10 @@ use crate::{
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 
+mod weighted;
+pub use weighted::DecimalWeightedQuantile;
+use weighted::select_weighted;
+
 /// Hyndman–Fan sample quantile convention for probability p and sample size N.
 ///
 /// Ranks here start at one. Clip ranks to the sample endpoints. Types 4–9
@@ -53,7 +57,7 @@ impl QuantileMethod {
     /// Return the zero-based lower index and the exact fraction of the
     /// distance to the next observation. Split Np into k + r/d before
     /// applying any offsets, so only the initial product needs all 128 bits.
-    const fn rank(self, len: usize, n: u64, d: u64) -> (usize, u128, u128) {
+    const fn rank(self, len: u64, n: u64, d: u64) -> (u64, u128, u128) {
         let (n, d) = (n as u128, d as u128);
         let product = len as u128 * n;
         let (k, r) = (product / d, product % d);
@@ -74,7 +78,7 @@ impl QuantileMethod {
         } else if j >= len as u128 {
             (len - 1, 0, 1)
         } else {
-            (j as usize - 1, offset % divisor, divisor)
+            (j as u64 - 1, offset % divisor, divisor)
         }
     }
 }
@@ -220,6 +224,14 @@ enum Selection<'a, T> {
     Between(&'a T, &'a T, u128, u128),
 }
 
+impl<'a, T> Selection<'a, T> {
+    /// Reduce the two interpolation weights before forming either product.
+    const fn between(a: &'a T, b: &'a T, r: u128, divisor: u128) -> Self {
+        let (u, v, _) = cancel::cancel(divisor - r, r);
+        Self::Between(a, b, u, v)
+    }
+}
+
 /// Validate before partitioning. A fractional rank always has a successor.
 fn select<T: DecimalClassify>(
     xs: &mut [T],
@@ -233,8 +245,8 @@ fn select<T: DecimalClassify>(
     if xs.iter().any(|x| !x.is_finite()) {
         return Err(ConversionError::NonFinite);
     }
-    let (i, r, divisor) = method.rank(xs.len(), n, d);
-    let (_, a, rest) = xs.select_nth_unstable_by(i, T::total_cmp);
+    let (i, r, divisor) = method.rank(xs.len() as u64, n, d);
+    let (_, a, rest) = xs.select_nth_unstable_by(i as usize, T::total_cmp);
     if r == 0 {
         return Ok(Selection::At(a));
     }
@@ -242,8 +254,7 @@ fn select<T: DecimalClassify>(
         .iter()
         .min_by(|x, y| x.total_cmp(y))
         .ok_or(ConversionError::Invalid)?;
-    let (u, v, _) = cancel::cancel(divisor - r, r);
-    Ok(Selection::Between(a, b, u, v))
+    Ok(Selection::between(a, b, r, divisor))
 }
 
 /// A coefficient times a 67-bit weight needs at most 323 bits. Sum both
@@ -329,6 +340,36 @@ macro_rules! methods {
             pub fn quantile_with_exact(xs: &mut [Self], n: u64, d: u64, method: QuantileMethod) -> Result<Self, ConversionError> {
                 Self::try_quantile_with_exact(xs, n, d, method)
             }
+            /// Quantile of value-frequency pairs at n/d. May reorder pairs.
+            ///
+            /// # Errors
+            ///
+            /// See [DecimalWeightedQuantile::try_weighted_quantile].
+            pub fn weighted_quantile(
+                xs: &mut [(Self, u64)], n: u64, d: u64, method: QuantileMethod,
+            ) -> Result<Self, ConversionError> {
+                Self::try_weighted_quantile(xs, n, d, method)
+            }
+            /// Frequency-weighted quantile with explicit rounding and final flags.
+            ///
+            /// # Errors
+            ///
+            /// See [DecimalWeightedQuantile::try_weighted_quantile_round].
+            pub fn weighted_quantile_round(
+                xs: &mut [(Self, u64)], n: u64, d: u64, method: QuantileMethod, mode: Rounding,
+            ) -> Rounded<Self> {
+                Self::try_weighted_quantile_round(xs, n, d, method, mode)
+            }
+            /// Exact frequency-weighted quantile. May reorder pairs.
+            ///
+            /// # Errors
+            ///
+            /// See [DecimalWeightedQuantile::try_weighted_quantile_exact].
+            pub fn weighted_quantile_exact(
+                xs: &mut [(Self, u64)], n: u64, d: u64, method: QuantileMethod,
+            ) -> Result<Self, ConversionError> {
+                Self::try_weighted_quantile_exact(xs, n, d, method)
+            }
             /// Median with ties to even. May reorder xs.
             ///
             /// # Errors
@@ -360,11 +401,10 @@ macro_rules! methods {
 /// Select in the source type before widening only the participating terms.
 macro_rules! bounded {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $kind:ident) => {
-        impl$(<$(const $s:i16),+>)? DecimalQuantileMethods for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
-            fn try_quantile_with_round(
-                xs: &mut [Self], n: u64, d: u64, method: QuantileMethod, mode: Rounding,
-            ) -> Rounded<Self> {
-                match select(xs, n, d, method)? {
+        impl$(<$(const $s:i16),+>)? $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            /// Apply the same rounding to plain and frequency-weighted ranks.
+            fn finish_quantile(selection: Selection<'_, Self>, mode: Rounding) -> Rounded<Self> {
+                match selection {
                     Selection::At(a) => Ok((*a, Status::EMPTY)),
                     Selection::Between(a, b, u, v) => {
                         let a = a.finite_value().ok_or(ConversionError::NonFinite)?;
@@ -373,9 +413,30 @@ macro_rules! bounded {
                     }
                 }
             }
+        }
+
+        impl$(<$(const $s:i16),+>)? DecimalQuantileMethods for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            fn try_quantile_with_round(
+                xs: &mut [Self], n: u64, d: u64, method: QuantileMethod, mode: Rounding,
+            ) -> Rounded<Self> {
+                Self::finish_quantile(select(xs, n, d, method)?, mode)
+            }
 
             fn try_quantile_with_exact(xs: &mut [Self], n: u64, d: u64, method: QuantileMethod) -> Result<Self, ConversionError> {
                 exact!(Self::try_quantile_with_round(xs, n, d, method, Rounding::HalfEven))
+            }
+        }
+        impl$(<$(const $s:i16),+>)? DecimalWeightedQuantile for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            fn try_weighted_quantile_round(
+                xs: &mut [(Self, u64)], n: u64, d: u64, method: QuantileMethod, mode: Rounding,
+            ) -> Rounded<Self> {
+                Self::finish_quantile(select_weighted(xs, n, d, method)?, mode)
+            }
+
+            fn try_weighted_quantile_exact(
+                xs: &mut [(Self, u64)], n: u64, d: u64, method: QuantileMethod,
+            ) -> Result<Self, ConversionError> {
+                exact!(Self::try_weighted_quantile_round(xs, n, d, method, Rounding::HalfEven))
             }
         }
         methods!($t$(<$($s),+>)? $(where $prec)?);
@@ -455,7 +516,15 @@ impl Context {
         d: u64,
         method: QuantileMethod,
     ) -> Result<Decimal, ConversionError> {
-        match select(xs, n, d, method)? {
+        self.finish_quantile(select(xs, n, d, method)?)
+    }
+
+    /// Apply this context once to the selected observation or interpolation.
+    fn finish_quantile(
+        &mut self,
+        selection: Selection<'_, Decimal>,
+    ) -> Result<Decimal, ConversionError> {
+        match selection {
             Selection::At(a) => Ok(self.round(a)),
             Selection::Between(a, b, u, v) => self.weighted_mean(
                 &[a.clone(), b.clone()],

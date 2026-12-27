@@ -286,7 +286,9 @@ mod quadrature;
 pub use quadrature::{DecimalQuadrature, Quadrature};
 
 mod quantile;
-pub use quantile::{DecimalQuantile, DecimalQuantileMethods, QuantileMethod};
+pub use quantile::{
+    DecimalQuantile, DecimalQuantileMethods, DecimalWeightedQuantile, QuantileMethod,
+};
 
 mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
