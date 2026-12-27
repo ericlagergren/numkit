@@ -4,6 +4,13 @@
 //! positions and a sticky bit for discarded digits. Fixed256 products can
 //! reach 154 digits, so their fused multiply-add uses a separate full-width
 //! finish to preserve cancellation before rounding.
+//!
+//! Keeping these intermediates in fixed-size words bounds scratch space
+//! even when the inputs have very different exponents. In the scale-gap
+//! benchmark (maximum DotNetDecimal coefficient plus 10^-28), switching
+//! to the bounded backend cut allocator calls from 506 to zero per add.
+//! Median time fell from 10,423.7 to 391.5 ns on an AMD EPYC 9V74.
+//! See `crates/comparison/fixed.md` for the separate allocation and timing runs.
 
 mod accumulate;
 pub(crate) mod compact;
