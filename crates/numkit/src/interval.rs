@@ -80,6 +80,7 @@ impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEn
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+mod text;
 mod trig;
 
 /// Keep all outward rounding in the existing decimal kernels.
@@ -126,6 +127,8 @@ mod sealed {
         fn quotient_bound(self, b: Self, r: Rounding) -> Result<Self, ConversionError>;
         /// Square root of a nonnegative endpoint.
         fn root_bound(self, r: Rounding) -> Result<Self, ConversionError>;
+        /// Round a finite decimal literal once.
+        fn literal_bound(s: &str, r: Rounding) -> Result<Self, ConversionError>;
     }
     impl<T: DecimalInterchange> Directed for T {
         const ORIGIN: Self = T::ZERO;
@@ -152,6 +155,9 @@ mod sealed {
         }
         fn root_bound(self, r: Rounding) -> Result<Self, ConversionError> {
             super::finite(self.sqrt_round(r))
+        }
+        fn literal_bound(s: &str, r: Rounding) -> Result<Self, ConversionError> {
+            super::finite(Self::parse_round(s, r).map_err(|_| ConversionError::Invalid)?)
         }
     }
 
@@ -189,6 +195,10 @@ mod sealed {
 
                 fn root_bound(self, r: Rounding) -> Result<Self, ConversionError> {
                     self.try_sqrt_round(r)
+                }
+
+                fn literal_bound(s: &str, r: Rounding) -> Result<Self, ConversionError> {
+                    Self::parse_round(s, r)
                 }
             }
         };
