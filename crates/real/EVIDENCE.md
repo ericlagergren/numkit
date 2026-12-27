@@ -154,6 +154,44 @@ including for negative values. The generator parses the exported strings
 back as fractions, verifies both inequalities and rejects a width above
 10⁻¹⁴⁰. No binary64 conversion or midpoint formatting enters this path.
 
+## Scalar interval Newton certificates
+
+The [solver](src/newton.rs) assumes a continuously differentiable real
+function on the closed domain. For each current interval X = [a, b],
+the callbacks must supply inclusion bounds for f(X) and f′(X). A range
+excluding zero eliminates X. Otherwise choose m in X by rounding the
+mean and clamping to the original endpoints. Use the intersection F of
+the enclosures for f(X) and f({m}) as a bound for f(m). Let D enclose
+the derivative on X. When D excludes zero, every root in X lies in
+N = m − F / D by the mean value theorem. Outward rounding of the
+interval quotient and subtraction preserves containment. Replacing X
+by its intersection with N therefore retains all original roots.
+
+To see why strict inclusion suffices, reverse the signs of f and D
+if necessary so D has lower bound d > 0. If N lies strictly inside X,
+then a < m − f(m)/d < b. Consequently f(a) ≤ f(m) − d(m − a) < 0
+and f(b) ≥ f(m) + d(b − m) > 0. Continuity gives existence and strict
+monotonicity gives uniqueness. An exact zero at m also suffices when D
+excludes zero. On a singleton candidate an exact zero proves a single
+distinct root regardless of multiplicity. A singleton intersection
+without an existence proof may be spurious, as the
+[boundary test](tests/newton.rs) demonstrates with loose bounds on x − 2.
+
+For cos(x) − x on [0, 1], the derivative −sin(x) − 1 is negative.
+The tests require each certificate at 16, 34 and 64 significant digits
+to contain a separate bracket at adjacent 80-place decimals. Reproduce
+the bracket sign check with the python-flint environment described above.
+
+```python
+from flint import arb, ctx
+
+ctx.prec = 512
+n = 73908513321516064165531208767387340401341175890075746496568063577328465488354759
+a, b = arb(n) / 10**80, arb(n + 1) / 10**80
+if not (a.cos() - a > 0 and b.cos() - b < 0):
+    raise ValueError("Arb did not establish opposite signs")
+```
+
 ## Optional cost report
 
 ```sh
