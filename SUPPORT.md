@@ -387,6 +387,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | Compare and step | `compare`, `compare_signal`, `min`, `max`, `min_mag`, `max_mag`, `next_plus`, `next_minus`, `next_toward` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
+| [Real Riemann zeta](docs/math/riemann-zeta.md) | `zeta` |
 
 Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary
