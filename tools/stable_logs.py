@@ -3,7 +3,7 @@
 import ctypes as c
 import decimal as d
 
-from transcendental import DOWN, UP, Real, endpoint, finish, lib, modes, vector
+from transcendental import DOWN, UP, Real, endpoint, finish, lib, modes, set_decimal, vector
 
 
 def logsum(a, b, direction):
@@ -13,7 +13,7 @@ def logsum(a, b, direction):
         lib.mpfr_init2(c.byref(v), 2048)
     try:
         for v, value in [(x, a), (y, b)]:
-            assert lib.mpfr_set_str(c.byref(v), value.encode(), 10, direction) == 0
+            set_decimal(v, value, direction)
             lib.mpfr_exp(c.byref(v), c.byref(v), direction)
         lib.mpfr_add(c.byref(x), c.byref(x), c.byref(y), direction)
         return endpoint("log", x, direction)
@@ -28,7 +28,8 @@ def pair(ctx, a, b):
     fields = []
     for mode in modes:
         lower, upper = finish(ctx, mode, lo), finish(ctx, mode, hi)
-        assert lower == upper, (a, b, lower, upper)
+        if lower != upper:
+            raise ArithmeticError((a, b, mode, lower, upper))
         fields.append(lower)
     print(ctx.prec, "logaddexp", a, b, *fields)
 
