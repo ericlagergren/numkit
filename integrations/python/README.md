@@ -1,7 +1,8 @@
 # numkit-py
 
-The standalone PyO3 extension exchanges exact values with the Python
-standard library. It uses numkit's `alloc` feature. Python tooling is only
+The standalone PyO3 extension provides numkit decimals and fractions with
+Python operators, and exchanges exact values with the Python standard
+library. It uses numkit's `alloc` feature. Python tooling is only
 needed to build or use this extension.
 
 ```python
@@ -18,6 +19,12 @@ result = third.to_decimal(ctx)
 assert result.to_decimal() == decimal.Decimal("0.3334")
 assert ctx.flags[decimal.Inexact]
 assert result.to_rational().to_fraction() == Fraction(1667, 5000)
+
+price = nk.Decimal(decimal.Decimal("19.99"))
+with nk.localcontext(prec=6) as ctx:
+    assert price * 3 / 7 == decimal.Decimal("8.56714")
+    assert ctx.flags[decimal.Inexact]
+assert third + 1 == Fraction(4, 3)
 ```
 
 ## Values
@@ -39,6 +46,40 @@ assert result.to_rational().to_fraction() == Fraction(1667, 5000)
   `InvalidOperation` and quiets if untrapped. The payload keeps its low
   `precision - clamp` digits, as with decimal arithmetic.
 
+## Operators
+
+Both types are immutable. They support arithmetic, comparisons, `hash()`,
+`bool()`, `int()`, `float()`, `round()`, `math.floor()`, `math.ceil()`,
+`math.trunc()`, copying and pickling.
+
+- `Decimal` follows `decimal.Decimal`. Operands can be a numkit `Decimal`,
+  a `decimal.Decimal` or an `int`, in either order. The result is a numkit
+  `Decimal`, rounded once in the [current context](#current-context). `//`
+  and `%` truncate toward zero.
+- `Rational` follows `fractions.Fraction`. Operands can be a numkit
+  `Rational`, a `Fraction` or an `int`. Arithmetic is exact and uses no
+  context. `//` rounds down to an `int`.
+- Arithmetic with a `float`, or between a decimal and a fraction, raises
+  `TypeError`. Convert one operand first.
+- Comparisons are exact between both types and `int`, `float`, `Fraction`
+  and `decimal.Decimal`. Equal numbers have equal hashes. As in `decimal`,
+  comparing a `Decimal` with a `float` sets `FloatOperation`, and ordering
+  a NaN or using a signaling NaN is an invalid operation.
+- `str()` gives the text of the standard type. `repr()` shows the
+  constructor call.
+
+### Differences from the standard types
+
+- `Decimal ** x` rounds in the direction of the context. Python rounds some
+  powers twice, and can return zero for an underflow that rounds up.
+  A power of one respects the exponent limits of a clamped context.
+- `pow()` with three arguments raises `TypeError`.
+- `Rational ** x` needs an integral exponent. `Fraction` returns a `float`
+  for others.
+- `Rational + float` raises `TypeError`. `Fraction` returns a `float`.
+- The constructors accept only the matching standard type.
+- `format()` accepts only an empty format string.
+
 ## Contexts
 
 `Context(python_context)` copies a `decimal.Context`. The `precision` and
@@ -53,12 +94,39 @@ exception. A prior flag alone cannot trigger a trap. Python's
 `FloatOperation` setting round-trips unchanged until flags are cleared.
 No operation changes the ambient Python decimal context.
 
+The settings of a context never change. `copy()` returns a separate
+context with the same flags. Threads can share a context. Its flags then
+combine the conditions from all of them.
+
+### Current context
+
+Operators have no context argument, so they use the current numkit context.
+It is independent of `decimal.getcontext()`.
+
+- `getcontext()` returns it. Each thread starts from a copy of
+  `decimal.DefaultContext` with clear flags.
+- `setcontext(ctx)` replaces it with `ctx` itself, not a copy.
+- `localcontext(ctx=None, **settings)` makes a copy current inside a `with`
+  statement. The settings are the keywords of `decimal.Context`, such as
+  `prec`, `rounding` and `traps`. `ctx` can also be a `decimal.Context`.
+
+The current context is a [context variable](https://docs.python.org/3/library/contextvars.html).
+An asyncio task starts with the context object of the code that created it.
+Use `localcontext()` inside each task or thread to separate their flags.
+Python 3.14 can also pass the context object to new threads, if
+`sys.flags.thread_inherit_context` is set.
+
 The extension accepts context precision from 1 to 10,000,000 and at most
 10,000,000 input decimal digits. Context exponent limits must be within
 ±999,999,999,999,999,999. A stored decimal exponent can extend by another
 10,000,000 places. Native-only storage exhaustion or lost-digit conditions
 raise `OverflowError`. Large integer conversions and high-precision
 arithmetic can allocate in proportion to the requested work.
+
+`int()`, `round()` and rational powers raise `OverflowError` for results
+beyond about 10,000,000 digits. Decimal comparisons, `hash()`, `//`, `%`
+and `**` do not expand large exponents. Operations with many digits release
+the GIL.
 
 ## Build and test
 
@@ -71,5 +139,5 @@ python -m pip install maturin==1.17.1
 maturin build --locked --release --interpreter python --out dist
 python -m venv .wheel-test
 .wheel-test/bin/python -I -m pip install --no-index --no-deps dist/*.whl
-.wheel-test/bin/python -I tests/test_wheel.py -v
+.wheel-test/bin/python -I -m unittest discover -s tests -v
 ```

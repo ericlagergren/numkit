@@ -1,15 +1,19 @@
-//! Exact Python interchange for numkit fractions, decimals and contexts.
+//! Decimal and rational arithmetic for Python, with exact interchange with
+//! the standard decimal and fractions modules.
 use pyo3::{
     Bound, PyAny, PyResult, Python,
     exceptions::PyTypeError,
+    prelude::wrap_pyfunction,
     pymodule,
     sync::PyOnceLock,
     types::{PyAnyMethods, PyModule, PyModuleMethods, PyType},
 };
 
 mod context;
+mod current;
 mod decimal;
 mod integer;
+mod operand;
 mod rational;
 
 use context::PyContext;
@@ -20,7 +24,21 @@ use rational::PyRational;
 fn numkit_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDecimal>()?;
     m.add_class::<PyRational>()?;
-    m.add_class::<PyContext>()
+    m.add_class::<PyContext>()?;
+    m.add_function(wrap_pyfunction!(current::getcontext, m)?)?;
+    m.add_function(wrap_pyfunction!(current::setcontext, m)?)?;
+    m.add_function(wrap_pyfunction!(current::localcontext, m)?)?;
+    m.add_function(wrap_pyfunction!(rational::restore, m)?)?;
+    // Python's own numbers then recognize these as comparison operands.
+    let py = m.py();
+    let numbers = py.import("numbers")?;
+    numbers
+        .getattr("Number")?
+        .call_method1("register", (py.get_type::<PyDecimal>(),))?;
+    numbers
+        .getattr("Rational")?
+        .call_method1("register", (py.get_type::<PyRational>(),))?;
+    Ok(())
 }
 
 /// A standard library class, looked up once.
@@ -61,8 +79,14 @@ impl Class {
             self.module, self.name
         )))
     }
+
+    /// Render a standard value inside the constructor that imports it.
+    fn wrap(value: &Bound<'_, PyAny>, name: &str) -> PyResult<String> {
+        Ok(format!("numkit_py.{name}({})", value.repr()?))
+    }
 }
 
 static DECIMAL: Class = Class::new("decimal", "Decimal");
 static CONTEXT: Class = Class::new("decimal", "Context");
 static FRACTION: Class = Class::new("fractions", "Fraction");
+static RATIONAL: Class = Class::new("numbers", "Rational");

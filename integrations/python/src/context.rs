@@ -1,15 +1,15 @@
 //! Map shared Python decimal metadata and signals.
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use numkit::{Context, Rounding, Status};
+use numkit::{Context, Decimal, Rounding, Status};
 use pyo3::{
-    Bound, PyAny, PyErr, PyResult, Python,
+    Bound, IntoPyObject, PyAny, PyErr, PyResult, Python,
     exceptions::{PyOverflowError, PyValueError},
     pyclass, pymethods,
     types::{PyAnyMethods, PyList},
 };
 
-use crate::{CONTEXT, decimal::PyDecimal};
+use crate::{CONTEXT, Class, decimal::PyDecimal, operand};
 
 /// Release the GIL once the precision or an operand has this many digits.
 /// Below it most operations take less time than a switch between threads.
@@ -65,7 +65,7 @@ pub(crate) struct PyContext {
 #[pymethods]
 impl PyContext {
     #[new]
-    fn new(source: &Bound<'_, PyAny>) -> PyResult<Self> {
+    pub(crate) fn new(source: &Bound<'_, PyAny>) -> PyResult<Self> {
         CONTEXT.require(source)?;
         let mode = source.getattr("rounding")?.extract::<String>()?;
         let &(rounding, value) = MODES
@@ -137,15 +137,36 @@ impl PyContext {
     }
 
     /// Clear sticky flags while retaining the trap mask.
-    fn clear_flags(&self) {
+    pub(crate) fn clear_flags(&self) {
         *self.lock() = Flags {
             status: Status::EMPTY,
             float: false,
         };
     }
 
+    /// Return an independent copy with the current flags.
+    pub(crate) fn copy(&self) -> Self {
+        Self {
+            flags: Mutex::new(*self.lock()),
+            ..*self
+        }
+    }
+
+    fn __copy__(&self) -> Self {
+        self.copy()
+    }
+
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<impl IntoPyObject<'py>> {
+        let source = slf.get().to_decimal_context(slf.py())?;
+        Ok((slf.get_type(), (source,)))
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        Class::wrap(&self.to_decimal_context(py)?, "Context")
+    }
+
     /// Export an independent decimal.Context with current flags and traps.
-    fn to_decimal_context<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    pub(crate) fn to_decimal_context<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let decimal = py.import("decimal")?;
         let signals = |status: Status, float: bool| -> PyResult<_> {
             let mut entries = Vec::new();
@@ -174,10 +195,8 @@ impl PyContext {
     }
 
     /// Divide and update the sticky flags.
-    fn divide(&self, py: Python<'_>, a: &PyDecimal, b: &PyDecimal) -> PyResult<PyDecimal> {
-        let digits = a.0.precision().max(b.0.precision());
-        self.compute(py, digits, |cx| cx.div(&a.0, &b.0))
-            .map(PyDecimal)
+    fn divide(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, |cx, a, b| cx.div(a, b))
     }
 }
 
@@ -185,6 +204,33 @@ impl PyContext {
     /// No code panics while it holds the lock, so poison cannot occur.
     fn lock(&self) -> MutexGuard<'_, Flags> {
         self.flags.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether strings use a capital E.
+    pub(crate) const fn capitals(&self) -> bool {
+        self.capitals != 0
+    }
+
+    /// Record a comparison with a float. Only an ordering honors the trap.
+    pub(crate) fn float_operation(&self, py: Python<'_>, trap: bool) -> PyResult<()> {
+        self.lock().float = true;
+        if trap && self.float_trap {
+            return Err(signal(py, "FloatOperation")?);
+        }
+        Ok(())
+    }
+
+    /// Convert two operands and compute with them.
+    pub(crate) fn binary(
+        &self,
+        a: &Bound<'_, PyAny>,
+        b: &Bound<'_, PyAny>,
+        op: impl FnOnce(&mut Context, &Decimal, &Decimal) -> Decimal + Send,
+    ) -> PyResult<PyDecimal> {
+        let (x, y) = (operand::require(a)?, operand::require(b)?);
+        let digits = x.precision().max(y.precision());
+        self.compute(a.py(), digits, |cx| op(cx, &x, &y))
+            .map(PyDecimal)
     }
 
     /// Run one operation, add its conditions to the sticky flags and raise
