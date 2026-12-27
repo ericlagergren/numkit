@@ -141,6 +141,55 @@ component intervals rounded outward, along with exact `defect = q` and
 `radius = ρ`. Thus a zero radius can still yield an interval of positive
 width if a point solution has a repeating decimal expansion.
 
+### Inverse matrices
+
+Use `VerifiedInverse` to enclose every entry of A⁻¹ in one call. An
+ndarray input produces an owned column-major `Array2` and a nalgebra
+input produces a `DMatrix`. Logical coordinates are preserved for
+strided input views. `SingularMidpoint` and `Unresolved` have the same
+meaning as for `VerifiedSolve`.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix2;
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedInverse};
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let a = Matrix2::new(
+    Interval::new(Decimal::from(3), Decimal::from(5))?, zero.clone(),
+    zero, Interval::singleton(Decimal::from(-3))?,
+);
+let Verification::Certified { bounds, defect, radius } = a.verified_inverse(4)? else {
+    panic!("diagonal family has a strict contraction");
+};
+assert_eq!(defect, Rational::new(1, 4)?);
+assert_eq!(radius, Rational::new(1, 12)?);
+assert_eq!(bounds[(0, 0)].to_string(), "[0.1666, 0.3334]");
+assert_eq!(bounds[(1, 1)].to_string(), "[-0.3334, -0.3333]");
+assert!(bounds[(0, 1)].is_singleton());
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Apply the contraction argument above to every column of the identity.
+The midpoint inverse R and the bound q are shared across columns, so
+one elimination suffices. In column j the center is column j of R
+and the right-hand side has zero uncertainty. Compute z and ρ for
+that column alone, then round the component bounds outward. Every
+admissible inverse lies in the resulting entrywise intervals. Entries
+may be correlated. The reported `radius` is the largest column ρ,
+which bounds the largest absolute entrywise displacement from R.
+A matrix infinity norm would instead sum absolute values across rows.
+
+The [inverse tests](tests/verified_inverse.rs) use explicit cofactors
+at all 512 corners of a three-by-three family, comparing rational
+entries with both adapters at 1, 9 and 48 significant digits. They
+also exercise an exact pivot of 10⁻¹⁰²⁴, a defect just below one,
+and a family with determinant one that fails the contraction test.
+
+### Limits for both operations
+
 The order is limited to 32 and the output precision to 1 through 4096
 significant digits. Every nonzero endpoint must have at most 1024
 coefficient digits, adjusted exponent below 1024 and scale at most
