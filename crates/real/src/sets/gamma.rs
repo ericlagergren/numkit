@@ -237,4 +237,5 @@ impl RealSet {
     }
 }
 
+mod chi_square;
 mod half;
