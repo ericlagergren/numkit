@@ -743,6 +743,33 @@ impl Interval<Decimal> {
         )
     }
 
+    /// Enclose the natural logarithm on a strictly positive interval.
+    /// Round the logarithms of the lower and upper endpoints outward
+    /// with [`Context::ln_certified`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Invalid`] for a nonpositive lower
+    /// endpoint and [`ConversionError::Range`] on overflow or if either
+    /// endpoint cannot be certified within the working precision limit.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Interval};
+    /// let mut cx = Context::new(5)?;
+    /// let input = Interval::new(Decimal::ONE, Decimal::from(2))?;
+    /// assert_eq!(input.ln_with(&mut cx)?.to_string(), "[0, 0.69315]");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn ln_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        if self.lo <= Decimal::ZERO {
+            return Err(ConversionError::Invalid);
+        }
+        Self::new(
+            directed(cx, Floor, |c| c.ln_certified(&self.lo))?,
+            directed(cx, Ceiling, |c| c.ln_certified(&self.hi))?,
+        )
+    }
+
     /// Upper bound on the distance between the endpoints.
     ///
     /// # Errors

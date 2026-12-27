@@ -326,6 +326,27 @@ impl Ball<Decimal> {
         )
     }
 
+    /// Enclose the natural logarithm of every value in the ball.
+    /// The radius covers the directed [`Interval::ln_with`] bounds,
+    /// including any rounding error in the new midpoint.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a nonpositive lower bound after outward rounding of
+    /// the input ball, unrepresentable values or uncertified bounds.
+    ///
+    /// ```
+    /// use numkit::{Ball, Context, Decimal};
+    /// let mut cx = Context::new(3)?;
+    /// let two = Ball::new(Decimal::from(2), Decimal::ZERO)?;
+    /// let log = two.ln_with(&mut cx)?;
+    /// assert_eq!(log.into_parts(), (Decimal::new(694, 3), Decimal::new(1, 3)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn ln_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.ln_with(cx)?, cx)
+    }
+
     /// Enclose products at the given precision and exponent limits.
     ///
     /// # Errors
