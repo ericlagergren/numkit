@@ -73,6 +73,11 @@ For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
 [0, 0.25], the exact range. The methods support up to 65 coefficients,
 with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
 
+For repeated uses of one measurement, [Taylor models](TAYLOR.md)
+retain the dependence through sums, products, polynomial composition
+and exponentials. Each model includes an interval remainder for the
+whole domain. It also supplies an integral bound.
+
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
 
