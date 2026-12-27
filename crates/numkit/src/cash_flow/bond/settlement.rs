@@ -130,7 +130,7 @@ impl FixedCouponBond {
             return Err(ConversionError::Invalid);
         }
         bisect(
-            core::slice::from_ref(price),
+            core::iter::once(price),
             lower,
             upper,
             limit,
