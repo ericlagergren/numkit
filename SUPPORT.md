@@ -1100,6 +1100,12 @@ Normalization uses exact rational products even when these exceed `i128`.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For repeated queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
+- With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
+  ordered `Rational` points and stores one exact slope per knot. The cubic
+  pieces preserve monotonicity and share a first derivative at each knot.
+  `at` and `at_with_derivative` accept both endpoints and reject extrapolation.
+  Construction takes linear time in rational operations. Each lookup uses
+  binary search and exact arithmetic, so fraction sizes can grow.
 - `try_integrate` uses equally spaced samples. `Quadrature::Trapezoid`
   takes at least two and `Simpson` takes an odd count of at least three.
   Negative spacing reverses direction. One final rounding applies to the
