@@ -90,7 +90,7 @@ const fn order(x: Word) -> i64 {
 }
 
 /// A closed interval of nonnegative magnitudes. One unit is 10^-128.
-/// Products use at most 300 decimal digits, including the scale factors.
+/// Products use at most 302 decimal digits, including the scale factors.
 #[derive(Clone, Copy, Debug)]
 struct Bounds {
     /// Lower endpoint, rounded toward zero.
@@ -463,6 +463,8 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         (Word::rounded(x), flags)
     }
 }
+
+mod log_base;
 
 /// Split an exact logarithm into a significand and a signed decade.
 const fn logarithm(m: Bounds, e: i64) -> (bool, Bounds) {
@@ -1235,6 +1237,10 @@ macro_rules! rounded_radians {
 macro_rules! operations {
     (@bind DecimalTrigRound,$t:ident)=>{radians!($t,rounded_radians);};
     (@bind $group:ident,$t:ident)=>{};
+    (@extra DecimalExpRound) => {
+        /// Logarithm to a positive finite base other than one.
+        fn log_base_round(self, base: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status);
+    };
     (@extra DecimalTrigRound) => {
         /// Sine in radians.
         fn sin_round(self, mode:Rounding)->(Self,Status);
@@ -1248,6 +1254,11 @@ macro_rules! operations {
         fn sin_cos_round(self, mode: Rounding) -> ((Self, Status), (Self, Status));
     };
     (@extra $group:ident) => {};
+    (@forward DecimalExpRound) => {
+        fn log_base_round(self, base: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status) {
+            self.log_base_round(base, mode)
+        }
+    };
     (@forward DecimalTrigRound) => {
         fn sin_round(self,mode:Rounding)->(Self,Status){ self.sin_round(mode) }
         fn cos_round(self,mode:Rounding)->(Self,Status){ self.cos_round(mode) }

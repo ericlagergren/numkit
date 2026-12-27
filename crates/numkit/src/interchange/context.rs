@@ -151,6 +151,25 @@ impl InterchangeContext {
         /// Round to a whole number.
         round_to_int() => round_to_int;
     }
+
+    /// Compute the logarithm of `x` to the supplied base, preserving
+    /// the encoding of `x`. Record the operation's conditions.
+    ///
+    /// ```
+    /// use numkit::{Bid64, Dpd64, InterchangeContext, Status};
+    /// let mut cx = InterchangeContext::default();
+    /// let x = cx.log_base("27".parse::<Bid64>()?, "9".parse::<Dpd64>()?);
+    /// assert_eq!(x, "1.5".parse::<Bid64>()?);
+    /// assert_eq!(cx.status(), Status::EMPTY);
+    /// # Ok::<(), numkit::ParseError>(())
+    /// ```
+    pub fn log_base<T: crate::DecimalExpRound>(
+        &mut self,
+        x: T,
+        base: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.log_base_round(base, self.rounding))
+    }
 }
 
 /// Verify the production state transitions for arbitrary masks, including
