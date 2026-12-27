@@ -526,6 +526,25 @@ and `try_mignitude` return the largest and smallest absolute values.
   divisor contains zero. For `Decimal`, sums and products are exact and
   quotients use `Context::DEFAULT`.
 
+## Extended intervals
+
+`ExtendedInterval<T>` supports the 21 bounded endpoint formats. Pass
+`None` for a missing endpoint. Use `empty()` for the empty set and
+`entire()` for all real numbers. A reversed pair or nonfinite endpoint
+produces an ill-formed interval. The original `Interval<T>` API still
+rejects these inputs.
+
+`try_div_split` excludes zero from the divisor and returns up to two
+closed components in increasing order. `try_div` gives their hull.
+`try_sqrt` uses the nonnegative part of the input. Finite endpoint
+overflow returns an error.
+
+The [tested subset](crates/numkit/tests/extended_interval.rs) uses
+`Com` for bounded continuous evaluation, `Dac` for continuous evaluation
+that can involve unbounded sets, `Trv` for empty sets or partial domains,
+and `Ill` for ill-formed input. Operations propagate the weakest guarantee.
+These operations do not establish full IEEE 1788 conformance.
+
 ## Composite types
 
 | Need | Type and behavior |
