@@ -950,8 +950,9 @@ to retry. For replayable inputs, slice methods use bounded workspace.
 
 ### Rational and decimal statistics
 
-With `alloc`, use [`RationalVariance` or `RationalRegression`](crates/numkit/src/rational/big/moments.rs).
-Both accept borrowed `Rational` values with `push` and borrowed `Decimal`
+With `alloc`, use [`RationalVariance` or `RationalRegression`](crates/numkit/src/rational/big/moments.rs)
+or [`RationalHigherMoments`](crates/numkit/src/rational/big/moments/higher.rs).
+All three accept borrowed `Rational` values with `push` and borrowed `Decimal`
 values with `push_decimal`. Finite decimals contribute their exact values.
 Either zero sign contributes zero and counts as an observation. A pair
 always enters the regression together. Use `merge` to combine partitions
@@ -962,7 +963,13 @@ and `clear` to reset the observations while preserving the bit limit.
 - `RationalRegression` adds Σy, Σy² and Σxy. The `x()` and `y()` views
   expose each column's statistics. Query `covariance(population)`,
   `slope()`, `intercept()` and `correlation()` on the paired stream.
-- Standard deviation and Pearson correlation return exact `QuadraticSurd`
+- `RationalHigherMoments` also stores Σx³ and Σx⁴. `third()` and `fourth()`
+  return population central moments. `skewness(population)` uses the
+  Fisher–Pearson correction for samples of at least three.
+  `excess_kurtosis(population)` applies the sample bias correction from
+  four observations. Both reject zero variance. `lower()` borrows the
+  state for mean, variance and standard deviation.
+- Standard deviation, skewness and Pearson correlation return exact `QuadraticSurd`
   values. Use `as_rational()` to detect a rational answer. All other
   statistics return `Rational`. Use `to_decimal` with a context to round
   a rational result once.

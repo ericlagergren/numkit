@@ -152,7 +152,8 @@ pub use polynomial::{Polynomial, PolynomialCoefficient};
 pub use polynomial::{RationalPolynomial, SquareFreeFactorization};
 #[cfg(feature = "alloc")]
 pub use rational::{
-    Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
+    Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
+    RationalVariance,
 };
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
