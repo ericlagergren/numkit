@@ -397,6 +397,39 @@ component is normal. Intermediate overflow returns `Range`. Constructors
 reject infinities and NaNs with `NonFinite`. These expansion helpers
 provide checked operations only.
 
+### Four-component binary64 expansions
+
+[`QuadDouble`](crates/numkit/src/expansion/quad.rs) keeps up to four finite
+`f64` components with the same arithmetic assumptions as `DoubleDouble`.
+Use `from_components` for overlapping terms, `from_f64` for a singleton,
+or `QuadDouble::from(pair)` to widen a `DoubleDouble`. The elements of
+`components()` are the successive nearest values of the exact remainder.
+`hi()` returns the first one. Narrowing via `DoubleDouble::try_from`
+requires zero third and fourth components.
+
+For example, with d = 2⁻¹⁰⁴ the square of (1 + d) requires three
+components and the cube requires four. The fourth power gives
+`ConversionError::Inexact` because the d⁴ term needs a fifth component.
+
+```rust
+use numkit::{ConversionError, DoubleDouble, QuadDouble};
+
+let d = f64::EPSILON * f64::EPSILON;
+let x = QuadDouble::from(DoubleDouble::two_sum(1.0, d)?);
+let cube = x.try_mul(x)?.try_mul(x)?;
+assert_eq!(cube.components(), [1.0, 3.0 * d, 3.0 * d * d, d * d * d]);
+assert_eq!(cube.try_mul(x), Err(ConversionError::Inexact));
+# Ok::<(), ConversionError>(())
+```
+
+Addition and subtraction collect up to eight terms. Multiplication
+splits up to 16 products into a 32-element stack buffer. All three
+operations use `core` and reject an unrepresented remainder. An
+intermediate overflow gives `Range` even if a later term would cancel it.
+A component product with bits below 2⁻¹⁰⁷⁴ gives `Inexact`.
+[Tests](crates/numkit/tests/expansion.rs) independently check all four
+rounded components by subtracting them from exact rationals.
+
 ## Operators, rounding and formats
 
 | Type | How to calculate | What happens at a limit |
