@@ -60,6 +60,10 @@ constants here are exact integers.
    through every squaring. Checked exponent arithmetic fails the attempt
    if the workspace cannot represent a bound.
 
+The [certified hyperbolic sine and cosine](certified-hyperbolic.md)
+use these bounds on exp(|x|), enclosing the reciprocal and halving
+both terms before the final addition or subtraction.
+
 ## Decision and conditions
 
 Round both endpoints in copies of the destination context with cleared
