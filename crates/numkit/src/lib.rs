@@ -137,7 +137,9 @@ pub use midpoint::Rounding;
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
-pub use polynomial::Polynomial;
+#[cfg(feature = "alloc")]
+pub use polynomial::RationalPolynomial;
+pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
 pub use rational::{Rational, RationalDot, RationalProduct, RationalSum};
 pub use rational::{

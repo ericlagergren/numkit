@@ -946,8 +946,18 @@ samples. Large empty exponent gaps are skipped.
 ## Polynomials and samples
 
 - [`Polynomial::new`](crates/numkit/src/polynomial.rs) borrows coefficients in descending
-  order. `try_polyval_with_derivative` returns the value and slope. Each
-  Horner step rounds one fused multiply-add.
+  order and retains leading zeros. `try_polyval_with_derivative` returns the
+  value and slope. Decimal Horner steps use fused multiply-add. With
+  `alloc`, `Polynomial<Rational>` evaluates both quantities exactly.
+- [`RationalPolynomial`](crates/numkit/src/polynomial/rational.rs) owns
+  exact coefficients with `alloc`. Use `from` on a borrowed rational
+  polynomial or `try_from` on a decimal polynomial. Conversion strips
+  leading zeros and discards decimal quantum and zero signs. The empty
+  vector represents zero. Use `as_polynomial` to borrow the result.
+  Arithmetic includes schoolbook multiplication, `checked_div_rem`,
+  monic `gcd`, `derivative` and `integral(constant)`. Division by the zero
+  polynomial gives `DivisionByZero` through `checked_div_rem` and panics
+  through `/` or `%`. Coefficient sizes can grow during exact arithmetic.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit

@@ -8,6 +8,24 @@ use crate::{
     Rounding,
 };
 
+#[cfg(feature = "alloc")]
+mod rational;
+#[cfg(feature = "alloc")]
+pub use rational::RationalPolynomial;
+
+/// Test coefficients for zero when finding [`Polynomial::degree`].
+/// All [`DecimalClassify`] types support this, as does `Rational` with `alloc`.
+pub trait PolynomialCoefficient {
+    /// Whether this coefficient contributes no term to the polynomial.
+    fn is_zero_coefficient(&self) -> bool;
+}
+
+impl<T: DecimalClassify> PolynomialCoefficient for T {
+    fn is_zero_coefficient(&self) -> bool {
+        self.is_zero()
+    }
+}
+
 /// An allocation-free view of descending coefficients. The empty slice is zero.
 /// Leading zeros are retained so evaluation preserves the supplied rounding steps.
 ///
@@ -40,9 +58,12 @@ impl<'a, T> Polynomial<'a, T> {
     /// Nonfinite coefficients count as nonzero.
     pub fn degree(&self) -> Option<usize>
     where
-        T: DecimalClassify,
+        T: PolynomialCoefficient,
     {
-        self.coefficients.iter().rev().rposition(|c| !c.is_zero())
+        self.coefficients
+            .iter()
+            .rev()
+            .rposition(|c| !c.is_zero_coefficient())
     }
 
     /// Bisect a sign change using the endpoint type's root solver.
