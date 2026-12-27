@@ -32,6 +32,8 @@ pub(crate) mod gamma;
 mod gaussian;
 mod lambert;
 mod long;
+mod polylog;
+
 mod means;
 mod neumann;
 mod phase;
