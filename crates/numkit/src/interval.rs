@@ -315,6 +315,34 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
         Ok((lo == hi && lo.is_sign_negative() == hi.is_sign_negative()).then_some(lo))
     }
 
+    /// Check whether every value rounds to one finite decimal in `cx`.
+    ///
+    /// As with [`Self::try_round_to`], the endpoints must agree in value and
+    /// sign, including the sign of zero. The lower endpoint supplies the
+    /// exponent. Returns `Ok(None)` when the interval needs refinement.
+    /// Endpoint flags stay local because they cannot establish the flags
+    /// of an unknown value inside the interval.
+    ///
+    /// # Errors
+    ///
+    /// Rejects overflow, including saturation, or exhausted context limits.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Interval, Rational};
+    /// let mut work = Context::new(5)?;
+    /// let x = Interval::from_rational(&Rational::new(1, 3)?, &mut work)?;
+    /// let target = Context::new(2)?;
+    /// assert_eq!(x.try_round_with(&target)?, Some(Decimal::new(33, 2)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[cfg(feature = "alloc")]
+    pub fn try_round_with(&self, cx: &Context) -> Result<Option<Decimal>, ConversionError> {
+        let mut work = *cx;
+        let lo = directed(&mut work, cx.rounding, |c| c.round(&self.lo.as_decimal()))?;
+        let hi = directed(&mut work, cx.rounding, |c| c.round(&self.hi.as_decimal()))?;
+        Ok((lo == hi && lo.is_sign_negative() == hi.is_sign_negative()).then_some(lo))
+    }
+
     /// Membership includes both boundaries.
     pub fn contains(&self, x: T) -> bool {
         self.lo <= x && x <= self.hi
