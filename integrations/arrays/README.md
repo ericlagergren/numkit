@@ -125,6 +125,60 @@ error gives the first failing zero-based offset in logical iteration
 order, row-major for ndarray and column-major for nalgebra and faer. No partial
 array or accumulator escapes.
 
+## Verified interval determinants
+
+Use `VerifiedDeterminant` on square matrices of `Interval<Decimal>`.
+The answer encloses the determinants of **all** real matrices whose
+entries independently lie in those intervals. Excluding zero certifies
+that every member is nonsingular. A result of [0, 0] proves that every
+member is singular. Other results containing zero can be inconclusive.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Interval};
+use numkit_arrays::VerifiedDeterminant;
+
+let unit = Interval::new(Decimal::ZERO, Decimal::ONE)?;
+let two = Interval::singleton(Decimal::from(2))?;
+let a = arr2(&[[two.clone(), unit.clone()], [unit, two]]);
+let bounds = a.verified_determinant(12)?;
+assert_eq!(bounds, Interval::new(Decimal::from(3), Decimal::from(4))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each elimination step chooses a pivot interval with the greatest
+distance from zero anywhere in the remaining block. The distance must
+be positive, so every admissible matrix can use the same pivot. Row
+and column swaps each reverse the determinant sign. For a pivot p,
+row r, column c and remaining block B, the determinant after swaps is
+`p det(B − (c/p)r)`. The directed quotient and fused multiply-add
+enclose every entry of that smaller block. Repeating the identity
+and multiplying the bounds outward proves containment even when
+intermediate entries are correlated.
+
+The last one or two rows are evaluated directly. If every candidate
+pivot contains zero, the algorithm finishes without division. Up to
+order eight it expands along the last row of each minor, storing
+results by column subset. For larger blocks, Hadamard’s inequality
+bounds the absolute determinant by the product of the row norms.
+The algorithm rounds the sum of squares in each row and their product
+outward, then takes one outward square root for a symmetric bound.
+The empty determinant is one.
+
+Order is limited to 32 and precision to 1 through 4096 significant
+digits. Each nonzero endpoint can have at most 4096 digits and an
+adjusted exponent from −4096 through 4096. Arithmetic uses 16 extra
+digits and normal adjusted exponents from −524288 through 524288.
+Arithmetic failures propagate, including overflow. Rounding the
+result outward to the requested precision controls endpoint length.
+The enclosure can still be wide because of input uncertainty,
+repeated dependencies or cancellation. Increasing precision can
+reduce rounding errors. The working matrix takes O(n²) entries,
+the elimination takes O(n³) interval operations and the minor table
+holds at most 256 entries.
+
 ## Exact rational linear systems
 
 Import `ExactDeterminant` and `ExactSolve` for square matrices of

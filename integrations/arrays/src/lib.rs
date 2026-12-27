@@ -194,6 +194,9 @@ mod adapters;
 #[cfg(feature = "faer")]
 mod faer_adapter;
 
+mod determinant;
+pub use determinant::{DeterminantError, VerifiedDeterminant};
+
 mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedSolve,
