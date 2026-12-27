@@ -314,6 +314,15 @@ counted with multiplicity in the open disk and no boundary roots.
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
 
+To check [isolated root clusters](EVIDENCE.md#natural-root-clusters),
+pass up to 64 `(center, radius)` pairs to
+`certify_root_clusters_at(&disks, p)`. A positive `cluster_size(i)`
+certifies that many roots, counting multiplicity, and a root-free
+closed annulus from the radius through three times the radius.
+Use `cover()` for the original counts, `expanded_disks()` for the
+outer radii and counts, and `is_complete()` for a full cover by
+isolated clusters. A certified empty disk contributes no cluster.
+
 To check a proposed cover of all roots, pass up to 64 exact
 `(center, radius)` pairs to `certify_root_cover_at(&disks, p)`.
 The [report](EVIDENCE.md#complete-complex-root-covers) retains

@@ -122,6 +122,8 @@ fn invalid_inputs_checked_even_for_zero() -> Test {
     Ok(())
 }
 
+mod clusters;
+
 fn disk(x: i32, y: i32, radius: i32) -> (Complex<D>, D) {
     (center(x, y), D::from(radius))
 }

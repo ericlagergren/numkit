@@ -734,6 +734,43 @@ the disks or repeat with higher precision. Both input limits are 64.
 Precision ranges from 1 through 4,096 digits and the squared distances
 and radius sums must be representable.
 
+### Natural root clusters
+
+The [cluster method](src/disk_cover/clusters.rs) keeps the original
+cover report. It repeats the disk count at each center c using the
+upper endpoint R of the outward product 3r, so R ≥ 3r. Both sets of
+counts include multiplicity. A successful outer count applies at the
+reported R. When R exceeds 3r, that count alone cannot determine the
+count or boundary behavior at the exact triple.
+
+For a fixed polynomial, increasing the radius preserves every interior
+root. If both counts equal the same positive k, no extra root entered
+the open disk. Strict dominance excluded every root on both circles,
+so the entire closed annulus r ≤ |z − c| ≤ R is root-free. This also
+proves the claim on the circle of radius 3r. The argument applies to
+every polynomial in the coefficient boxes. A cluster of size k can
+contain several distinct roots or a root of multiplicity k.
+
+Missing or differing counts give no isolation certificate. An original
+count of zero proves an empty disk without forming a cluster. Original
+disks must be certified disjoint for complete coverage, including
+empty ones. Every positive count must be isolated for `is_complete()`
+to succeed. Expanded disks can overlap, and an empty disk's outer
+count can be unknown or positive. The original cover's conditions on
+constant families and common degree still apply. The additional m
+outer tests preserve the work and storage bounds above.
+
+The [cluster tests](tests/complex_polynomial/clusters.rs) use 64
+prescribed cubic factorizations with exact integer distance checks.
+They also exercise both boundary circles, uncertain coefficients,
+missing roots, overlapping disks and a two-digit rounding regression.
+For z⁴ − 1.1z the three nonzero roots have modulus ∛1.1, strictly
+between 1 and 1.035. With input radius 0.345, rounding the triple
+down to 1 would incorrectly certify isolation of the root at zero.
+The outward radius 1.1 gives a count of four and prevents this error.
+
+### Cover and cluster verification
+
 The [tests](tests/complex_polynomial/disk.rs) check a quartic with
 an uncertain constant and counts [2, 1, 1]. Omitting its last disk
 still certifies the first two counts. Further cases cover duplicated
