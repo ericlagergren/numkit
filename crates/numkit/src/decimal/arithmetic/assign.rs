@@ -25,6 +25,17 @@ fn sum(x: &mut Decimal, y: &Decimal, subtract: bool) {
         && let Large(a) = &mut x.coeff
     {
         let opposite = x.neg ^ y.neg ^ subtract;
+        // Same-sign addition at a common scale can grow by at most
+        // one digit. Keep the coefficient in place when even that carry
+        // fits the precision and normal exponent range.
+        if !opposite
+            && gap == 0
+            && a.len() <= (MAX_PRECISION - 1) / 19
+            && (ctx.emin..=ctx.emax - MAX_PRECISION as i64).contains(&x.exp)
+            && y.coeff.add_to_promoted(a)
+        {
+            return;
+        }
         let (q, reversed) = Coeff::accumulate(core::mem::take(a), &y.coeff, gap, opposite);
         // Exact cancellation under the operator's rounding mode is +0.
         let neg = (x.neg ^ reversed) && q != Small(0);
