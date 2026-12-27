@@ -177,3 +177,25 @@ fn word_cancellation_and_wide_parse() -> Result<(), ConversionError> {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn remainder_across_widths() -> Result<(), Box<dyn std::error::Error>> {
+    for bits in [10usize, 200, 255, 309, 1000] {
+        let d = (BigUint::from(1u8) << bits) + 1u8;
+        let x = Rational::from_ratio(BigInt::from(&d * 5u8 + 2u8), d.clone())?;
+        let y = Rational::from_ratio(BigInt::from(&d - 1u8), &d * 3u8)?;
+        for a in [&x, &-&x] {
+            for b in [&y, &-&y] {
+                let expected = a - a.checked_div(b)?.trunc() * b;
+                assert_eq!(a.checked_rem(b)?, expected);
+            }
+            assert_eq!(a.checked_rem(a)?, Rational::ZERO);
+            assert_eq!(
+                a.checked_rem(&Rational::ZERO),
+                Err(ConversionError::DivisionByZero)
+            );
+        }
+    }
+    Ok(())
+}
