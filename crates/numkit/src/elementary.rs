@@ -1105,54 +1105,65 @@ pub(crate) const fn power_status(x: &Input, y: &Input, z: &Output) -> Status {
     }
 }
 
-/// Handle exact powers before using exp(y log |x|).
-pub(crate) const fn pow(x: Input, y: Input) -> Output {
+/// Resolve special cases, exact powers and roots before either approximation.
+/// On the remaining finite inputs return the sign for exp(y ln |x|).
+pub(crate) const fn power_start(x: Input, y: Input) -> Result<Output, bool> {
     if let Some(z) = diagnostic(x, y) {
-        return z;
+        return Ok(z);
     }
     let zero = matches!(x.kind, Kind::Finite) && x.coeff.const_is_zero();
     if matches!(y.kind, Kind::Finite) && y.coeff.const_is_zero() {
-        return if zero { INVALID } else { integer(false, 1) };
+        return Ok(if zero { INVALID } else { integer(false, 1) });
     }
     let n = integral(y);
     if x.neg && !zero && n.is_none() {
-        return INVALID;
+        return Ok(INVALID);
     }
     let neg = x.neg && matches!(n, Some((true, _)));
     if zero || matches!(x.kind, Kind::Infinite) {
-        return if zero == y.neg {
+        return Ok(if zero == y.neg {
             infinity(neg)
         } else {
             integer(neg, 0)
-        };
+        });
     }
     let order = x.magnitude(Decoded::finite(false, 1, 0));
     if let Some((_, Some(p))) = n
         && let Some(z) = integer_power(&x, p, y.neg, neg)
     {
-        return Output::Finite(z);
+        return Ok(Output::Finite(z));
     }
     if order.is_eq() {
         // Only an integer power of an operand without zeros has none.
         let one = Value::new(neg, Wide::ONE, 0);
         let short = n.is_some() && (y.neg || x.coeff.const_eq(&Wide::ONE));
-        return Output::Finite(if short { one } else { filled(one) });
+        return Ok(Output::Finite(if short { one } else { filled(one) }));
     }
     if matches!(y.kind, Kind::Infinite) {
-        return if order.is_gt() ^ y.neg {
+        return Ok(if order.is_gt() ^ y.neg {
             infinity(neg)
         } else {
             integer(neg, 0)
-        };
+        });
     }
     if !y.neg && y.magnitude(Decoded::finite(false, 5, -1)).is_eq() {
-        return Output::Finite(filled(x.wide().sqrt(x.precision)));
+        return Ok(Output::Finite(filled(x.wide().sqrt(x.precision))));
     }
     if n.is_none()
         && let Some(z) = fractional_power(&x, &y)
     {
-        return Output::Finite(filled(z));
+        return Ok(Output::Finite(filled(z)));
     }
+    Err(neg)
+}
+
+/// Guarded approximation for the checked elementary API.
+pub(crate) const fn pow(x: Input, y: Input) -> Output {
+    let neg = match power_start(x, y) {
+        Ok(z) => return z,
+        Err(neg) => neg,
+    };
+    let order = x.magnitude(Decoded::finite(false, 1, 0));
     if let Some(z) = power_beside(&x, &y, neg) {
         return Output::Finite(z);
     }

@@ -386,7 +386,7 @@ extended and simplified dialects.
 
 | Operation | BID and DPD differences |
 | --- | --- |
-| Power | `pow_round` returns the GDA conditions. `try_pow` reports none. |
+| Power | [`pow_round` and `InterchangeContext::pow`](docs/power.md) check rounding bounds and return GDA conditions. `try_pow` reports none. |
 | Square root, exp, ln, log10 | Select `HalfEven` for GDA rounding. |
 | ln and log10 of zero | Floating words raise `DIVISION_BY_ZERO`. GDA raises no condition. |
 | Nearest remainder and scale by power of ten | Use `InterchangeContext::rem_near` and `scaleb_like` for GDA limits. |
