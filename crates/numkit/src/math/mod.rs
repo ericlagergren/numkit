@@ -363,7 +363,48 @@ impl Context {
         if let Some(z) = self.quick(Arg::new(x).map(|x| Op::Exp(Exp::Natural, x)), true) {
             return z;
         }
+        if let Some(z) = self.exp_near_one(x) {
+            return z;
+        }
         self.refined(0, &[x], true, |w| Some(w.exp(&w.fixed(x))))
+    }
+
+    /// For |x| < 0.1, 0 < exp(x) - (1 + x) < x². If that remainder
+    /// fits below both the last digit of x and a guard digit of 1+x,
+    /// it is exactly the sticky bit. Even at the workspace limit this
+    /// distinguishes a midpoint from a value just above it.
+    fn exp_near_one(&mut self, x: &Decimal) -> Option<Decimal> {
+        // Below one the leading digit is at -1, so keep through -p-1.
+        let guard = -(self.p as i64) - 1;
+        let bound = 2 * (x.adjusted() + 1);
+        if bound > guard || self.exact {
+            return None;
+        }
+        // Ignore insignificant zeros, even if they extend past the cap.
+        let exp = guard.min(x.exp + x.coeff.trailing() as i64);
+        if exp < bound || exp < -(MATH_PLACES as i64) {
+            return None;
+        }
+        // Respect the same initial workspace budget as refined().
+        if self.math_work(0).is_none() {
+            return Some(Decimal::NAN);
+        }
+        let delta = if x.exp < exp {
+            x.coeff.discard(exp - x.exp, false).0
+        } else {
+            x.coeff.scale((x.exp - exp) as usize)
+        };
+        let one = Small(1).scale((-exp) as usize);
+        let sum = if x.neg {
+            one.sub(&delta)
+        } else {
+            one.add(&delta)
+        };
+        let old = self.rounding;
+        self.rounding = Rounding::HalfEven;
+        let z = self.finish(Decimal::raw(false, sum, exp), true);
+        self.rounding = old;
+        Some(z)
     }
 
     /// Euler's number.
