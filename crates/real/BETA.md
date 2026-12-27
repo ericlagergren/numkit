@@ -82,6 +82,26 @@ to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
 cargo test --locked -p numkit-real --test binomial --test beta
 ```
 
+### Mass over a measured success probability
+
+Use [`x.binomial_pmf_at(n, k, p)`](src/sets/beta/binomial.rs) for
+Pr(X = k) with the same trial and precision limits as the tails.
+For 0 ≤ k ≤ n form the mass C(n,k) x^k (1−x)^(n−k) directly using
+the original coordinates and 16 guard digits. Empty products equal one,
+including at x = 0 or 1. Counts outside the support have zero mass.
+The zero-trial and out-of-range constant cases still check the domain.
+
+In the open unit interval the derivative has the sign of k − n x.
+The minimum therefore occurs at an endpoint. For 0 < k < n include
+the peak whenever the outward enclosure of k/n overlaps the measured
+range. Round k/n and (n−k)/n upward separately to bound this maximum.
+For example, n = 3 and k = 1 over [1/4, 3/4] gives a maximum of 4/9
+at 1/3. Both endpoint masses are smaller.
+
+The [tests](tests/binomial.rs) check all 6,435 masses from independent
+Bernoulli convolutions, interior peaks, signed count limits, clipped
+measurements and masses down to 10^−7680.
+
 ### Quantiles for a fixed binomial law
 
 The [count methods](src/sets/beta/binomial.rs) take a fixed
