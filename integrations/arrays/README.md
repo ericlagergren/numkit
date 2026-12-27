@@ -6,6 +6,38 @@ nalgebra 0.35.0 and faer 0.24.4. Use a path dependency on
 `faer`, and import `CheckedArray`. The adapter uses numkit's `alloc` feature.
 All three array libraries are optional and disabled by default.
 
+## faer matrices
+
+The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
+`Mat`, `MatRef` and `MatMut`. Both inputs are borrowed for reading.
+Transposed, reversed and padded views can share storage. faer supplies
+matrix storage and numkit supplies scalar arithmetic. This adapter does
+not implement faer's floating-point traits or call its native GEMM kernels.
+
+```rust
+# #[cfg(feature = "faer")] {
+use faer::MatRef;
+use numkit::Rational;
+use numkit_arrays::{CheckedArray, CheckedMatMul};
+
+let data = [Rational::new(1, 2)?, Rational::new(1, 3)?];
+let row = MatRef::from_row_major_slice(&data, 1, 2);
+let reversed = row.reverse_cols();
+let dot = row.exact_dot(&reversed)?.into_inner();
+assert_eq!(dot, Rational::new(1, 3)?);
+let out = row.checked_matmul(&reversed.transpose(), |s| Ok(s.into_inner()))?;
+assert_eq!(out[(0, 0)], dot);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The faer adapter reserves and initializes the result before filling it.
+`CheckedArray` requires a scalar implementing `Default` and `CheckedMatMul`
+requires this for its output type. Zero-sized output elements are rejected
+with `Error::Shape`. All built-in numkit dot product scalars are supported.
+
+## ndarray and nalgebra examples
+
 ```rust
 # #[cfg(feature = "ndarray")] {
 use ndarray::arr1;
@@ -54,36 +86,6 @@ Shape errors carry both shapes and precede scalar checks. An arithmetic
 error gives the first failing zero-based offset in logical iteration
 order, row-major for ndarray and column-major for nalgebra and faer. No partial
 array or accumulator escapes.
-
-## faer matrices
-
-The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
-`Mat`, `MatRef` and `MatMut`. Both inputs are borrowed for reading.
-Transposed, reversed and padded views can share storage. faer supplies
-matrix storage and numkit supplies scalar arithmetic. This adapter does
-not implement faer's floating-point traits or call its native GEMM kernels.
-
-```rust
-# #[cfg(feature = "faer")] {
-use faer::MatRef;
-use numkit::Rational;
-use numkit_arrays::{CheckedArray, CheckedMatMul};
-
-let data = [Rational::new(1, 2)?, Rational::new(1, 3)?];
-let row = MatRef::from_row_major_slice(&data, 1, 2);
-let reversed = row.reverse_cols();
-let dot = row.exact_dot(&reversed)?.into_inner();
-assert_eq!(dot, Rational::new(1, 3)?);
-let out = row.checked_matmul(&reversed.transpose(), |s| Ok(s.into_inner()))?;
-assert_eq!(out[(0, 0)], dot);
-# }
-# Ok::<(), Box<dyn std::error::Error>>(())
-```
-
-The faer adapter reserves and initializes the result before filling it.
-`CheckedArray` requires a scalar implementing `Default` and `CheckedMatMul`
-requires this for its output type. Zero-sized output elements are rejected
-with `Error::Shape`. All built-in numkit dot product scalars are supported.
 
 ## Exact rational linear systems
 
