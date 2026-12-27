@@ -38,6 +38,29 @@ impl Write for Sink {
     }
 }
 
+/// Measure occupied storage, including a rounded finish, independently
+/// of the exponent gap and the number of repeated terms.
+#[cfg(feature = "count")]
+fn decimal_stream_peak(positions: usize, repeats: usize) -> usize {
+    use core::sync::atomic::Ordering::Relaxed;
+
+    use numkit::{Context, Decimal, DecimalDot};
+
+    let base = counter::LIVE.load(Relaxed);
+    counter::PEAK.store(base, Relaxed);
+    let mut dot = DecimalDot::new();
+    for _ in 0..repeats {
+        for i in 0..positions {
+            let x = Decimal::new(1, i as i32 * 100_000);
+            dot.add_product(black_box(&x), &Decimal::ONE).unwrap();
+        }
+    }
+    assert_eq!(dot.occupied_bins(), positions);
+    let mut cx = Context::DEFAULT;
+    let _ = black_box(dot.finish_round(&mut cx));
+    counter::PEAK.load(Relaxed) - base
+}
+
 /// Instantiate every generic operation for one numeric type.
 fn exercise<T: DecimalMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>() {
     let (Ok(a), Ok(b)) = (
@@ -481,4 +504,12 @@ fn main() {
     acc -= black_box(&one);
     black_box(&acc);
     assert_eq!(counter::calls(), before, "integer accumulator reallocated");
+
+    // Even a 3.1-million-place span should use only the occupied bins.
+    // Repeating the stream must not retain a buffer per input.
+    let sparse = decimal_stream_peak(32, 1);
+    let repeated = decimal_stream_peak(32, 128);
+    assert!(sparse < 64 * 1024 && repeated < 64 * 1024);
+    assert!(repeated <= 2 * sparse);
+    assert!(decimal_stream_peak(2, 128) < repeated);
 }

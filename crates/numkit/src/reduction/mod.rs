@@ -8,6 +8,8 @@
 #[cfg(feature = "alloc")]
 mod big;
 #[cfg(feature = "alloc")]
+pub use big::stream::{DecimalDot, DecimalSum};
+#[cfg(feature = "alloc")]
 pub(crate) use big::sum;
 mod bins;
 
