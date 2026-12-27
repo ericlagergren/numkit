@@ -23,6 +23,9 @@ pub enum Decoration {
 
 /// A decorated closed interval, possibly empty, unbounded or ill-formed.
 ///
+/// Set and order predicates compare the represented sets regardless of
+/// decoration. They return false if either operand is ill-formed.
+///
 /// ```
 /// use numkit::{ExtendedInterval as I, Fixed32, Decoration};
 /// let n = Fixed32::<0>::from_raw;
@@ -119,6 +122,57 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
                 .is_some_and(|(lo, hi)| lo.is_none_or(|a| a <= x) && hi.is_none_or(|b| b >= x))
     }
 
+    /// Whether every point of this interval belongs to `other`.
+    /// The empty set is a subset of every valid interval.
+    pub fn subset(self, other: Self) -> bool {
+        self.contained(other, |a, b| a <= b)
+    }
+
+    /// Whether this interval lies in the interior of `other`.
+    /// Only finite boundaries count. For example, [1, +∞) is interior
+    /// to [0, +∞), and the entire real line is interior to itself.
+    /// The empty set is interior to every valid interval.
+    pub fn interior(self, other: Self) -> bool {
+        self.contained(other, |a, b| a < b)
+    }
+
+    /// Test each finite constraint imposed by the enclosing interval.
+    fn contained(self, other: Self, ordered: impl Fn(T, T) -> bool) -> bool {
+        let (Some((a, b)), Some((c, d))) = (self.bounds, other.bounds) else {
+            return self.is_empty() && !other.is_ill();
+        };
+        c.is_none_or(|x| a.is_some_and(|y| ordered(x, y)))
+            && d.is_none_or(|x| b.is_some_and(|y| ordered(y, x)))
+    }
+
+    /// Whether the sets have no common point. Touching finite endpoints
+    /// belong to both sets. Empty intervals are disjoint from all valid sets.
+    pub fn disjoint(self, other: Self) -> bool {
+        let (Some((a, b)), Some((c, d))) = (self.bounds, other.bounds) else {
+            return !self.is_ill() && !other.is_ill();
+        };
+        b.zip(c).is_some_and(|(x, y)| x < y) || d.zip(a).is_some_and(|(x, y)| x < y)
+    }
+
+    /// Whether every point of this interval is less than or equal to
+    /// every point of `other`. True if either valid set is empty.
+    pub fn precedes(self, other: Self) -> bool {
+        let (Some((_, b)), Some((c, _))) = (self.bounds, other.bounds) else {
+            return !self.is_ill() && !other.is_ill();
+        };
+        b.zip(c).is_some_and(|(x, y)| x <= y)
+    }
+
+    /// Weak componentwise order. Both endpoints must be less than or
+    /// equal to their counterparts in `other`. The empty set compares
+    /// this way only with itself. The intervals can overlap.
+    pub fn less(self, other: Self) -> bool {
+        let (Some((a, b)), Some((c, d))) = (self.bounds, other.bounds) else {
+            return self.is_empty() && other.is_empty();
+        };
+        a.is_none_or(|x| c.is_some_and(|y| x <= y)) && d.is_none_or(|y| b.is_some_and(|x| x <= y))
+    }
+
     /// Carry the weakest guarantee through a computation.
     fn capped(mut self, d: Decoration) -> Self {
         self.decoration = self.decoration.min(d);
@@ -140,6 +194,84 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
             )
             .capped(d),
         }
+    }
+
+    /// Common values, including shared endpoints. Disjoint valid inputs
+    /// give the empty set. Retain at most the weaker input decoration.
+    pub fn intersection(self, other: Self) -> Self {
+        if self.is_ill() || other.is_ill() {
+            return Self::ill();
+        }
+        let (Some((a, b)), Some((c, d))) = (self.bounds, other.bounds) else {
+            return Self::empty();
+        };
+        let lo = match (a, c) {
+            (Some(x), Some(y)) => Some(if x > y { x } else { y }),
+            _ => a.or(c),
+        };
+        let hi = match (b, d) {
+            (Some(x), Some(y)) => Some(if x < y { x } else { y }),
+            _ => b.or(d),
+        };
+        if lo.zip(hi).is_some_and(|(x, y)| x > y) {
+            return Self::empty();
+        }
+        Self::new(lo, hi).capped(self.decoration.min(other.decoration))
+    }
+
+    /// Reflect the interval about zero, exchanging the two bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a finite endpoint cannot be negated.
+    pub fn try_neg(self) -> Result<Self, ConversionError> {
+        let Some((lo, hi)) = self.bounds else {
+            return Ok(self);
+        };
+        Ok(Self::new(
+            hi.map(|x| x.try_neg()).transpose()?,
+            lo.map(|x| x.try_neg()).transpose()?,
+        )
+        .capped(self.decoration))
+    }
+
+    /// Enclose all pairwise sums, rounding finite bounds outward.
+    ///
+    /// # Errors
+    ///
+    /// Finite sum bounds must fit the endpoint format.
+    pub fn try_add(self, other: Self) -> Result<Self, ConversionError> {
+        self.try_sum(other, false)
+    }
+
+    /// Enclose all pairwise differences, rounding finite bounds outward.
+    ///
+    /// # Errors
+    ///
+    /// Finite difference bounds must fit the endpoint format.
+    pub fn try_sub(self, other: Self) -> Result<Self, ConversionError> {
+        self.try_sum(other, true)
+    }
+
+    /// For subtraction swap the second pair of bounds. Subtract directly
+    /// so the negation of a minimum fixed-point operand need not fit.
+    fn try_sum(self, other: Self, sub: bool) -> Result<Self, ConversionError> {
+        if self.is_ill() || other.is_ill() {
+            return Ok(Self::ill());
+        }
+        let (Some((a, b)), Some((c, d))) = (self.bounds, other.bounds) else {
+            return Ok(Self::empty());
+        };
+        let (lo, hi) = if sub { (d, c) } else { (c, d) };
+        Ok(Self::new(
+            a.zip(lo)
+                .map(|(x, y)| x.sum_bound(y, sub, Floor))
+                .transpose()?,
+            b.zip(hi)
+                .map(|(x, y)| x.sum_bound(y, sub, Ceiling))
+                .transpose()?,
+        )
+        .capped(self.decoration.min(other.decoration)))
     }
 
     /// Enclose the square roots of the nonnegative part. A strictly

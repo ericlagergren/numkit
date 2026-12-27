@@ -583,6 +583,13 @@ and `try_mignitude` return the largest and smallest absolute values.
 produces an ill-formed interval. The original `Interval<T>` API still
 rejects these inputs.
 
+Use `hull` and `intersection` for set operations. The predicates
+`subset`, `interior`, `disjoint`, `precedes` and `less` ignore decorations
+and return false for ill-formed inputs. `precedes` compares all pairs of
+points, while `less` compares corresponding endpoints. `try_neg`,
+`try_add` and `try_sub` preserve unbounded ends and round finite results
+outward.
+
 `try_div_split` excludes zero from the divisor and returns up to two
 closed components in increasing order. `try_div` gives their hull.
 `try_sqrt` uses the nonnegative part of the input. Finite endpoint
