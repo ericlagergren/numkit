@@ -1096,8 +1096,33 @@ Normalization uses exact rational products even when these exceed `i128`.
 ## Polynomials and samples
 
 - [`Polynomial::new`](crates/numkit/src/polynomial.rs) borrows coefficients in descending
-  order. `try_polyval_with_derivative` returns the value and slope. Each
-  Horner step rounds one fused multiply-add.
+  order and retains leading zeros. `try_polyval_with_derivative` returns the
+  value and slope. Decimal Horner steps use fused multiply-add. With
+  `alloc`, `Polynomial<Rational>` evaluates both quantities exactly.
+- [`RationalPolynomial`](crates/numkit/src/polynomial/rational.rs) owns
+  exact coefficients with `alloc`. Use `from` on a borrowed rational
+  polynomial or `try_from` on a decimal polynomial. Conversion strips
+  leading zeros and discards decimal quantum and zero signs. The empty
+  vector represents zero. Use `as_polynomial` to borrow the result.
+  Arithmetic includes `derivative`, `integral(constant)` and long division.
+  The zero polynomial as divisor gives `DivisionByZero` through `checked_div`,
+  `checked_rem` and `checked_div_rem`. The `/` and `%` operators panic.
+- Dense products of similar lengths use Kronecker substitution when packing
+  is economical. Clearing denominators lets one large integer product give
+  the whole convolution. Short, sparse, unbalanced or expensive-to-pack
+  inputs use schoolbook multiplication. Run `cargo bench --features alloc
+  --bench rational_polynomial` to compare both paths including conversion.
+- `checked_mul_with_max_bits` and `checked_div_rem_with_max_bits` cap the
+  absolute numerator and denominator of each input and each stored
+  coefficient after reduction. A zero limit gives `Invalid`. Exceeding
+  the limit gives `Range` even if later terms would cancel. Capped
+  multiplication uses schoolbook order. Limit degrees separately. These
+  caps do not bound temporary storage or apply to other operations.
+- Monic `gcd` and `resultant` use fraction-free subresultant remainders.
+  The resultant of `x - a` and `g` is `g(a)`. A zero input gives zero
+  and two nonzero constants give one. `square_free_factorization` returns
+  the leading coefficient and pairwise coprime monic factors grouped by
+  multiplicity. Constants have no factors and zero returns `None`.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit

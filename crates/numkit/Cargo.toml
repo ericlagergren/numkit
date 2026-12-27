@@ -265,6 +265,11 @@ harness = false
 name = "rational"
 harness = false
 
+[[bench]]
+name = "rational_polynomial"
+harness = false
+required-features = ["alloc"]
+
 [[test]]
 name = "bounded"
 required-features = ["alloc"]
