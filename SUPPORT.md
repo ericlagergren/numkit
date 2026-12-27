@@ -662,6 +662,24 @@ after cancellation.
   decimal128 and the borrowed sizes for decimal256. Allow for both
   buffers during growth. Cloning copies heap storage.
 
+### Arbitrary-precision decimal streams
+
+With `alloc`, use `DecimalSum::push(&x)` or `DecimalDot::add_product(&x, &y)`.
+Both accumulate exact values. Use `merge(&other)` to combine partitions.
+Call `finish_round(&mut context)` to round once, or
+`finish_to(scale, &mut context)` to quantize directly. Both update the
+context's flags and leave the stream intact. An empty stream gives +0.
+
+Use `with_limits(max_digits, max_bins)` to bound work. The span from the
+smallest input exponent to the largest adjusted exponent, inclusive,
+cannot exceed `max_digits` (default and ceiling `MAX_PRECISION`). Count
+each product as one exact term, including zeros. A nonzero bin groups
+stored exponents in a block of 1,024 places. Merge checks the union of
+occupied bins against the receiver's limit before cancellation. Failed
+updates preserve the stream. Each bin holds up to the input span plus
+20 carry digits for a count of up to `u64::MAX`. Finalization copies the
+occupied bins. An unlimited context may expand the full digit span.
+
 ### Centered statistics
 
 `Population::Entire` divides by n and requires at least one observation.

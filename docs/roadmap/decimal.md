@@ -69,6 +69,13 @@ sums and slice results. Test empty input, permutations, partitions, distant
 exponents and cancellation. Failed updates should preserve state, including
 on count overflow. Measure memory against input size and occupied positions.
 
+**Available with `alloc`.** [DecimalSum and DecimalDot](../../crates/numkit/src/reduction/big/stream.rs)
+borrow terms or pairs, merge exact partial results, and finish once with a
+context. Use `finish_to` to quantize directly. The [stream tests](../../crates/numkit/tests/decimal_stream.rs)
+cover all ten modes, cancellation, partitions and atomic rejection. The
+[allocation probe](../../tools/noalloc/src/main.rs) measures peak storage
+for repeated products at sparse exponents.
+
 ## D6 · Directed ties
 
 **Available.** [`Rounding::HalfCeiling` and `HalfFloor`](../../crates/numkit/src/midpoint.rs)

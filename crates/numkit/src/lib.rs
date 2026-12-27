@@ -133,6 +133,8 @@ pub use rational::Rational;
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
+#[cfg(feature = "alloc")]
+pub use reduction::{DecimalDot, DecimalSum};
 pub use reduction::{
     DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
     DecimalWeightedMean, ExactCovariance, ExactVariance, LinearTable, Population, Quadrature,
