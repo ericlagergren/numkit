@@ -119,7 +119,10 @@ pub trait CheckedMatMul<Rhs, U> {
     ) -> Result<Self::Output, Error>;
 }
 
-pub use solve::fit::{ExactLeastSquares, FitError, LeastSquaresFit};
+pub use solve::{
+    component::{ComponentCertificate, ComponentVerification, VerifiedComponentSolve},
+    fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+};
 
 /// Pair elements by logical coordinates. The inputs may have different
 /// storage layouts. All operations validate the shape before arithmetic.
@@ -213,10 +216,10 @@ mod adapters;
 mod faer_adapter;
 
 mod determinant;
-pub use determinant::{DeterminantError, VerifiedDeterminant};
+pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
 
 mod solve;
 pub use solve::{
-    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedInverse,
-    VerifiedSolve,
+    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
+    VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
 };

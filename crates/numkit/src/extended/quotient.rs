@@ -6,6 +6,8 @@ use core::cmp::Ordering;
 use super::{
     Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, IntervalEndpoint, Rounding,
 };
+#[cfg(feature = "alloc")]
+use crate::{Context, Decimal, interval::directed};
 use crate::{
     bounded::{Value, product_256},
     fixed::fused_sum,
@@ -72,18 +74,24 @@ struct Piece<T> {
     hi: Edge<T>,
 }
 
-impl<T: IntervalEndpoint> Piece<T> {
+impl<T: Copy + PartialOrd> Piece<T> {
     /// For a negative denominator the quotient decreases in the numerator.
     /// The denominator nearest zero maximizes the absolute quotient.
-    fn new((lo, hi): (Option<T>, Option<T>), negative: bool, near: T, far: Option<T>) -> Self {
+    fn new(
+        (lo, hi): (Option<T>, Option<T>),
+        negative: bool,
+        near: T,
+        far: Option<T>,
+        zero: T,
+    ) -> Self {
         let edge = |lower: bool| {
             let Some(x) = (if lower != negative { lo } else { hi }) else {
                 return Edge::Infinite;
             };
-            if x.is_zero() {
-                Edge::Closed(T::ORIGIN)
-            } else if lower == (x.is_sign_negative() != negative) {
-                if near.is_zero() {
+            if x == zero {
+                Edge::Closed(zero)
+            } else if lower == ((x < zero) != negative) {
+                if near == zero {
                     Edge::Infinite
                 } else {
                     Edge::Ratio(x, near)
@@ -98,6 +106,31 @@ impl<T: IntervalEndpoint> Piece<T> {
         }
     }
 
+    /// Nonzero divisor branches in increasing order for a one-sign
+    /// numerator. Mixed-sign numerators yield overlapping branches.
+    fn pieces(
+        numerator: Option<(Option<T>, Option<T>)>,
+        divisor: Option<(Option<T>, Option<T>)>,
+        z: T,
+    ) -> [Option<Self>; 2] {
+        let (Some(n), Some((a, b))) = (numerator, divisor) else {
+            return [None, None];
+        };
+        let neg = a
+            .is_none_or(|x| x < z)
+            .then(|| Piece::new(n, true, b.filter(|x| *x < z).unwrap_or(z), a, z));
+        let pos = b
+            .is_none_or(|x| x > z)
+            .then(|| Piece::new(n, false, a.filter(|x| *x > z).unwrap_or(z), b, z));
+        if n.1.is_some_and(|x| x < z) {
+            [pos, neg]
+        } else {
+            [neg, pos]
+        }
+    }
+}
+
+impl<T: IntervalEndpoint> Piece<T> {
     /// Intersect with a closed domain. An open zero cannot supply a
     /// singleton solution even though an outward enclosure contains it.
     fn clip(mut self, (lo, hi): (Option<T>, Option<T>)) -> Result<Option<Self>, ConversionError> {
@@ -133,26 +166,6 @@ impl<T: IntervalEndpoint> Piece<T> {
 }
 
 impl<T: IntervalEndpoint> ExtendedInterval<T> {
-    /// Nonzero divisor branches in increasing order for a one-sign
-    /// numerator. Mixed-sign numerators yield overlapping branches.
-    fn pieces(self, divisor: Self) -> [Option<Piece<T>>; 2] {
-        let (Some(n), Some((a, b))) = (self.bounds, divisor.bounds) else {
-            return [None, None];
-        };
-        let z = T::ORIGIN;
-        let neg = a
-            .is_none_or(|x| x < z)
-            .then(|| Piece::new(n, true, b.filter(|x| *x < z).unwrap_or(z), a));
-        let pos = b
-            .is_none_or(|x| x > z)
-            .then(|| Piece::new(n, false, a.filter(|x| *x > z).unwrap_or(z), b));
-        if n.1.is_some_and(|x| x < z) {
-            [pos, neg]
-        } else {
-            [neg, pos]
-        }
-    }
-
     /// Ordinary division, retaining both branches even when they touch.
     pub(super) fn quotient_pair(self, divisor: Self) -> Result<(Self, Self), ConversionError> {
         if self.is_ill() || divisor.is_ill() {
@@ -163,7 +176,9 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
         } else {
             self.decoration.min(divisor.decoration)
         };
-        let mut parts = self.pieces(divisor).into_iter().flatten();
+        let mut parts = Piece::pieces(self.bounds, divisor.bounds, T::ORIGIN)
+            .into_iter()
+            .flatten();
         let mut next = || parts.next().map_or(Ok(Self::empty()), |p| p.enclose(d));
         Ok((next()?, next()?))
     }
@@ -229,7 +244,10 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
             return Ok(domain.capped(Decoration::Trv));
         }
         let mut hull: Option<Piece<T>> = None;
-        for part in product.pieces(self).into_iter().flatten() {
+        for part in Piece::pieces(product.bounds, self.bounds, T::ORIGIN)
+            .into_iter()
+            .flatten()
+        {
             if let Some(piece) = part.clip(bounds)? {
                 // With two branches the product excludes zero. The
                 // negative ray always precedes the positive ray.
@@ -241,5 +259,106 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
             }
         }
         hull.map_or(Ok(Self::empty()), |p| p.enclose(Decoration::Trv))
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl Edge<&Decimal> {
+    /// Infinite divisor limits and attained zeros both close at zero.
+    fn rounded_with(
+        self,
+        mode: Rounding,
+        cx: &mut Context,
+    ) -> Result<Option<Decimal>, ConversionError> {
+        Ok(match self {
+            Self::Infinite => None,
+            Self::OpenZero => Some(cx.round(&Decimal::ZERO)),
+            Self::Closed(x) => Some(directed(cx, mode, |c| c.round(x))?),
+            Self::Ratio(n, d) => Some(directed(cx, mode, |c| c.div(n, d))?),
+        })
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl ExtendedInterval<Decimal> {
+    /// Divide over the nonzero part of the divisor and enclose up to two
+    /// components in increasing order. Close each branch outward, then
+    /// join branches that overlap or touch. A zero-only divisor yields an
+    /// empty interval. A divisor containing zero limits the decoration to
+    /// [`Decoration::Trv`].
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, ExtendedInterval as I};
+    /// let x = I::new(Some(Decimal::ONE), None);
+    /// let y = I::new(Some(Decimal::from(-3)), Some(Decimal::from(2)));
+    /// let (left, right) = x.div_split_with(&y, &mut Context::new(3)?)?;
+    /// assert_eq!(left.into_bounds(), Some((None, Some(Decimal::new(-333, 3)))));
+    /// assert_eq!(right.unwrap().into_bounds(), Some((Some(Decimal::new(5, 1)), None)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Each finite component bound must fit. An exact context rejects
+    /// nonterminating quotients.
+    pub fn div_split_with(
+        &self,
+        divisor: &Self,
+        cx: &mut Context,
+    ) -> Result<(Self, Option<Self>), ConversionError> {
+        if self.is_ill() || divisor.is_ill() {
+            return Ok((Self::ill(), None));
+        }
+        let d = if divisor.contains(Decimal::ZERO) {
+            Decoration::Trv
+        } else {
+            self.decoration.min(divisor.decoration)
+        };
+        let zero = Decimal::ZERO;
+        let mut parts = Piece::pieces(self.as_bounds(), divisor.as_bounds(), &zero)
+            .into_iter()
+            .flatten();
+        let mut next = || -> Result<Self, ConversionError> {
+            let Some(piece) = parts.next() else {
+                return Ok(Self::empty());
+            };
+            Ok(Self::new(
+                piece.lo.rounded_with(Floor, cx)?,
+                piece.hi.rounded_with(Ceiling, cx)?,
+            )
+            .capped(d))
+        };
+        Ok(Self::join_quotient(next()?, next()?))
+    }
+
+    /// Hull of the quotient over the nonzero part of the divisor. When
+    /// the divisor spans both signs and a nonzero numerator is possible,
+    /// the hull is the entire line without evaluating any inner edges.
+    ///
+    /// # Errors
+    ///
+    /// Each finite hull bound must fit. See also [`Self::div_split_with`].
+    pub fn div_with(&self, divisor: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
+        if let (Some((a, b)), Some((lo, hi))) = (self.as_bounds(), divisor.as_bounds())
+            && lo.is_none_or(|x| *x < Decimal::ZERO)
+            && hi.is_none_or(|x| *x > Decimal::ZERO)
+            && (a.is_none_or(|x| !x.is_zero()) || b.is_none_or(|x| !x.is_zero()))
+        {
+            return Ok(Self::entire().capped(Decoration::Trv));
+        }
+        let (left, right) = self.div_split_with(divisor, cx)?;
+        Ok(match right {
+            Some(r) => left.hull(r),
+            None => left,
+        })
+    }
+
+    /// Hull of reciprocals of all nonzero members.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::div_with`].
+    pub fn recip_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::new(Some(Decimal::ONE), Some(Decimal::ONE)).div_with(self, cx)
     }
 }

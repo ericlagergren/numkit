@@ -78,7 +78,8 @@ jobs:
           PROOF_BASE: ${{ github.event.pull_request.base.sha }}
   verify:
     needs: [models, kani]
-    if: always()
+    # Report failures, but let a cancelled run end without waiting for a runner.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ needs.models.result }}" = success && test "${{ needs.kani.result }}" = success
