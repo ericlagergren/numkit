@@ -1,6 +1,8 @@
 //! Keep the first four power sums in sparse radix columns. Carry the
 //! normalized signed digits of products before adding another term.
 
+mod shape;
+
 use super::{Bins, Column, ExactHigherMoments, Rounded, State};
 use crate::{
     ConversionError, Rounding, Status,
@@ -113,6 +115,8 @@ impl<const N: usize> Radix<N> {
 /// Order of the central moment to extract.
 #[derive(Clone, Copy)]
 enum Order {
+    /// Mean squared deviation for standardized moments.
+    Second = 2,
     /// Signed cubed deviation.
     Third = 3,
     /// Fourth power of the deviation.
@@ -151,16 +155,21 @@ impl<const N: usize> State<N, 4> {
         let [a, b, c, d] = &self.columns;
         let a = Radix::normalize(a)?;
         let b = Radix::normalize(b)?.scale(n)?;
-        let c = Radix::normalize(c)?.scale(n)?.scale(n)?;
         let square = a.mul(&a)?;
         match order {
+            Order::Second => {
+                let mut out = b;
+                out.add_scaled(&square, -1)?;
+                Ok(out)
+            }
             Order::Third => {
-                let mut out = c;
+                let mut out = Radix::normalize(c)?.scale(n)?.scale(n)?;
                 out.add_scaled(&a.mul(&b)?, -3)?;
                 out.add_scaled(&square.mul(&a)?, 2)?;
                 Ok(out)
             }
             Order::Fourth => {
+                let c = Radix::normalize(c)?.scale(n)?.scale(n)?;
                 let mut out = Radix::normalize(d)?.scale(n)?.scale(n)?.scale(n)?;
                 out.add_scaled(&a.mul(&c)?, -4)?;
                 out.add_scaled(&square.mul(&b)?, 6)?;

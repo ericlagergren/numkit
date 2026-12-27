@@ -388,13 +388,18 @@ accumulator!(
     /// Exact power sums through degree four for bounded decimal formats.
     /// For k = 3 or 4, the kth population central moment is the mean of
     /// (x − mean(x))^k. Neither the mean nor any powers are rounded.
+    /// The skewness and excess kurtosis methods standardize these before
+    /// rounding. [Population::Sample] selects the adjusted Fisher–Pearson
+    /// skewness for n ≥ 3 and bias-corrected excess kurtosis for n ≥ 4.
+    /// Zero variance gives [ConversionError::DivisionByZero].
+    ///
     /// N bounds occupied base-10^18 positions per sum and per polynomial
     /// in the scratch space, including positions that later cancel. The
     /// default covers all fixed-scale inputs. A wide spread of exponents
     /// can exhaust capacity even during finalization. No operation allocates.
     ///
     /// ```
-    /// use numkit::{ExactHigherMoments, Fixed64};
+    /// use numkit::{ExactHigherMoments, Fixed64, Population};
     /// type T = Fixed64<0>;
     /// let mut m = ExactHigherMoments::<T>::new();
     /// for x in [1, 1, 4] {
@@ -402,6 +407,8 @@ accumulator!(
     /// }
     /// assert_eq!(m.third_exact()?.raw(), 2);
     /// assert_eq!(m.fourth_exact()?.raw(), 6);
+    /// assert_eq!(m.skewness(Population::Entire)?.raw(), 1);
+    /// assert_eq!(m.excess_kurtosis(Population::Entire)?.raw(), -2);
     /// # Ok::<(),numkit::ConversionError>(())
     /// ```
     ExactHigherMoments,4,64
