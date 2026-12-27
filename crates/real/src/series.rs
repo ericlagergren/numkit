@@ -49,7 +49,7 @@ fn reduced(x: &Bounds) -> bool {
 }
 
 /// atan (alternating) or atanh (same sign) via the odd powers of x.
-fn odd_series(
+pub(crate) fn odd_series(
     x: &Bounds,
     alternating: bool,
     cx: &mut Context,
