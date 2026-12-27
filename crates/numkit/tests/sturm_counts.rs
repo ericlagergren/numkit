@@ -126,3 +126,31 @@ fn wilkinson_perturbation() -> Result<(), ConversionError> {
     );
     Ok(())
 }
+
+#[test]
+fn all_small_cubics_against_discriminant() {
+    // Independent classification. A repeated cubic root is triple iff
+    // the derivative also has a repeated root.
+    for a in (-3_i128..=3).filter(|&a| a != 0) {
+        for b in -3_i128..=3 {
+            for c in -3_i128..=3 {
+                for d in -3_i128..=3 {
+                    let delta = 18 * a * b * c * d - 4 * b.pow(3) * d + b * b * c * c
+                        - 4 * a * c.pow(3)
+                        - 27 * a * a * d * d;
+                    let want = if delta > 0 {
+                        expected(3, 3)
+                    } else if delta < 0 {
+                        expected(1, 1)
+                    } else if b * b == 3 * a * c {
+                        expected(1, 3)
+                    } else {
+                        expected(2, 3)
+                    };
+                    let p = poly([a, b, c, d]);
+                    assert_eq!(p.real_root_counter().unwrap().count(..), want, "{p:?}");
+                }
+            }
+        }
+    }
+}

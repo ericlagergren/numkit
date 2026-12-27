@@ -70,10 +70,9 @@ fn chain(p: &RationalPolynomial) -> Chain {
         primitive(p.derivative().coefficients()).0,
     ];
     while let [.., f, g] = polys.as_slice() {
-        if g.len() <= 1 {
+        let Some((lead, tail)) = g.split_first().filter(|(_, tail)| !tail.is_empty()) else {
             break;
-        }
-        let (lead, tail) = g.split_first().expect("nonconstant divisor");
+        };
         let mut r = pseudo_remainder(f.clone(), lead, tail);
         // The pseudo-remainder equals lead^(deg(f)-deg(g)+1) times
         // the ordinary remainder. Sturm needs a negative multiple.
@@ -92,19 +91,19 @@ fn chain(p: &RationalPolynomial) -> Chain {
 }
 
 /// The sign of d^degree p(n/d), computed without rational reductions.
-fn sign(p: &[BigInt], n: &BigInt, d: &BigInt) -> Ordering {
+fn sign(lead: &BigInt, tail: &[BigInt], n: &BigInt, d: &BigInt) -> Ordering {
     if n == &BigInt::ZERO {
-        return p[p.len() - 1].cmp(&BigInt::ZERO);
+        return tail.last().unwrap_or(lead).cmp(&BigInt::ZERO);
     }
-    let mut y = p[0].clone();
+    let mut y = lead.clone();
     if d == &BigInt::ONE {
-        for c in &p[1..] {
+        for c in tail {
             y *= n;
             y += c;
         }
     } else {
         let mut power = BigInt::ONE;
-        for c in &p[1..] {
+        for c in tail {
             power *= d;
             y *= n;
             y += c * &power;
@@ -127,10 +126,13 @@ fn variations(chain: &[Vec<BigInt>], bound: Bound<&Rational>, start: bool) -> us
     let mut previous = Ordering::Equal;
     let mut total = 0;
     for (i, p) in chain.iter().enumerate() {
+        let Some((lead, tail)) = p.split_first() else {
+            continue;
+        };
         let s = if let Some((n, d)) = &x {
-            sign(p, n, d)
+            sign(lead, tail, n, d)
         } else {
-            let leading = p[0].cmp(&BigInt::ZERO);
+            let leading = lead.cmp(&BigInt::ZERO);
             if start && p.len().is_multiple_of(2) {
                 leading.reverse()
             } else {
