@@ -127,7 +127,7 @@ pub trait VerifiedInverse {
 }
 
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
-mod kernel {
+pub(super) mod kernel {
     use core::ops::Index;
 
     use numkit::{Context, Decimal, Interval};
@@ -138,7 +138,7 @@ mod kernel {
 
     // Preflight powers of ten before conversion, including extreme quanta
     // on zeros which carry no magnitude.
-    fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
+    pub(crate) fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
         if x.is_zero() {
             return Ok(Rational::ZERO);
         }
@@ -174,7 +174,7 @@ mod kernel {
         values.iter().max().cloned().unwrap_or(Rational::ZERO)
     }
 
-    pub(super) fn checked_context(
+    pub(crate) fn checked_context(
         shape: (usize, usize),
         rhs_len: Option<usize>,
         precision: usize,

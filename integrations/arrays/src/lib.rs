@@ -91,6 +91,9 @@ pub trait CheckedGemm<Rhs, Addend, U> {
 mod eigen;
 pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
 
+mod gershgorin;
+pub use gershgorin::{GershgorinCover, GershgorinRegion, VerifiedGershgorin};
+
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
 /// Implemented for two-dimensional ndarray arrays, nalgebra and faer matrices,
