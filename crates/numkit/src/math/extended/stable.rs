@@ -26,12 +26,15 @@ fn linear(w: &Work, x: &Decimal, ten: bool, logarithm: bool) -> Decimal {
 impl Context {
     /// A long coefficient can put the linear term so close to a rounding
     /// boundary that the quadratic term determines even the range flags.
-    /// Keep the full function when that term reaches the input quantum
-    /// and the workspace can accommodate cancellation.
+    /// The linear term is x times an irrational factor, so its distance
+    /// from a boundary can also fall below the input quantum. Keep the
+    /// full function unless the quadratic term lies 32 places further
+    /// down, provided that the workspace can accommodate cancellation.
     const fn linear_shift(&self, x: &Decimal) -> bool {
-        x.adjusted() < -(self.p as i64 + 32)
-            && (self.negligible(x, 2)
-                || -x.adjusted() > MATH_PLACES.saturating_sub(self.p + 32) as i64)
+        let adj = x.adjusted();
+        adj < -(self.p as i64 + 32)
+            && (2 * (adj + 1) + 32 <= x.exp
+                || -adj > MATH_PLACES.saturating_sub(self.p + 32) as i64)
     }
 
     /// Guarded base-two logarithm of 1 + x. Preserves signed zero.

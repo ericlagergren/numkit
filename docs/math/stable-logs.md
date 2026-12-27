@@ -53,10 +53,11 @@ can request a second evaluation with more places.
   the mantissa by 1/ln(b) or ln(b) and restore the original exponent.
   The relative corrections in ln(1+x)/x and (exp(t)−1)/t, t = x ln(b),
   are O(|x|). This retains significant digits even when the input
-  exponent is far outside the workspace. When the quadratic term can
-  reach the input quantum and cancellation fits the workspace, evaluate
-  the full shifted function so a retry retains that term near a rounding
-  boundary. For `exp10` keep the side
+  exponent is far outside the workspace. The irrational factor can
+  leave the linear term closer to a rounding boundary than one input
+  quantum. Unless the quadratic term lies at least 32 places below that
+  quantum, evaluate the full shifted function when cancellation fits
+  the workspace, so a retry retains the term. For `exp10` keep the side
   of one indicated by the sign of x.
 - For a large negative exponent the shifted exponential approaches −1
   from above. When this gap is below the guard digits a positive tail

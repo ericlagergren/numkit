@@ -255,3 +255,21 @@ fn tiny_shifts_across_the_normal_boundary() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn quadratic_term_below_the_input_quantum() -> Test {
+    // Each linear term lies beside a boundary, by less than one unit
+    // in the last place of x. The quadratic term crosses it.
+    let up = |p| Context::new(p).map(|cx| cx.with_rounding(Rounding::Up));
+    let x: Decimal =
+        "1.4426950410332329114488210217378846055268351678956505295507480E-63".parse()?;
+    assert_eq!(up(16)?.exp2m1(&x).to_string(), "1.000000000100001E-63");
+    let x: Decimal =
+        "7.393177660260532797560466892919734486453924406938910268042579913983112E-71".parse()?;
+    assert_eq!(up(20)?.exp10m1(&x).to_string(), "1.7023420670372500001E-70");
+    // The logarithm's quadratic term has the opposite sign.
+    let x: Decimal =
+        "8.3036861419721341474342112756340790107821220198921814670647442E-63".parse()?;
+    assert_eq!(up(16)?.log10p1(&x).to_string(), "3.606245070915000E-63");
+    Ok(())
+}
