@@ -1,11 +1,35 @@
 //! Directed hypergeometric limit functions on measured intervals and balls.
 
+mod bessel;
+
 use numkit::{Context, Decimal, Rounding};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
 /// Magnitude ceiling for the entire outward argument.
 const LIMIT: Decimal = Decimal::new(64, 0);
+
+/// Check the original measurement before rounding possibly enormous
+/// endpoints, then check the entire outward argument before evaluation.
+fn argument(x: &RealSet, limit: &Decimal, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
+    let lower = -limit;
+    let outside = match x {
+        RealSet::Empty => return Ok(None),
+        RealSet::Interval(i) => *i.as_bounds().0 < lower || i.as_bounds().1 > limit,
+        RealSet::Ball(b) => *b.center() < lower || b.center() > limit || b.radius() > limit,
+    };
+    if outside {
+        return Err(RealError::Limit);
+    }
+    let Some(range) = x.bounds(cx)? else {
+        return Ok(None);
+    };
+    let (lo, hi) = range.as_bounds();
+    if *lo < lower || hi > limit {
+        return Err(RealError::Limit);
+    }
+    Ok(Some(range))
+}
 
 /// The largest product is 257 × (i32::MAX + 256), well within u64.
 const fn divisor(j: u64, b: u64) -> u64 {
@@ -87,25 +111,12 @@ impl RealSet {
         if !(1..=256).contains(&precision) {
             return Err(RealError::Limit);
         }
-        // Reject large original data before attempting to round a bound
-        // that might exceed even the full decimal exponent range.
-        let outside = match self {
-            Self::Empty => return Ok(SetImage::Empty),
-            Self::Interval(i) => *i.as_bounds().0 < -LIMIT || *i.as_bounds().1 > LIMIT,
-            Self::Ball(x) => *x.center() < -LIMIT || *x.center() > LIMIT || *x.radius() > LIMIT,
-        };
-        if outside {
-            return Err(RealError::Limit);
-        }
         let b = b as u64;
         let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
-        let Some(x) = self.bounds(&mut work)? else {
+        let Some(x) = argument(self, &LIMIT, &mut work)? else {
             return Ok(SetImage::Empty);
         };
         let (lo, hi) = x.as_bounds();
-        if *lo < -LIMIT || *hi > LIMIT {
-            return Err(RealError::Limit);
-        }
         let range = if *lo < Decimal::ZERO && *hi > Decimal::ZERO {
             let left = Bounds::new(lo.clone(), Decimal::ZERO)?;
             let right = Bounds::new(Decimal::ZERO, hi.clone())?;
