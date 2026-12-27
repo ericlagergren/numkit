@@ -6,6 +6,10 @@
 
 use core::fmt;
 
+#[cfg(feature = "alloc")]
+mod compact;
+#[cfg(feature = "alloc")]
+pub use compact::CompactBall;
 mod functions;
 #[cfg(feature = "alloc")]
 mod geometry;
@@ -155,20 +159,29 @@ fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
     prefix.cmp(&0)
 }
 
+/// Exact membership for a full or compact radius.
+fn contains<T: DecimalArithmetic + crate::DecimalInspect>(
+    center: &T,
+    radius: &T,
+    point: &T,
+) -> bool {
+    if !point.is_finite() {
+        return false;
+    }
+    let (large, small) = if point >= center {
+        (point, center)
+    } else {
+        (center, point)
+    };
+    sum_sign([(large, 1), (small, -1), (radius, -1)]).is_le()
+}
+
 impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
     /// Whether the point lies in the closed ball. The comparison is exact
     /// even when a rounded endpoint would overflow or widen the ball.
     /// Infinities and NaNs are outside every finite ball.
     pub fn contains(&self, point: &T) -> bool {
-        if !point.is_finite() {
-            return false;
-        }
-        let (large, small) = if point >= &self.center {
-            (point, &self.center)
-        } else {
-            (&self.center, point)
-        };
-        sum_sign([(large, 1), (small, -1), (&self.radius, -1)]).is_le()
+        contains(&self.center, &self.radius, point)
     }
 
     /// Number of full decimal orders by which the magnitude of the center

@@ -117,6 +117,8 @@ pub use Bid256 as d256;
 #[cfg(feature = "alloc")]
 pub use adaptive::{IntegralBound, IntegralStop};
 pub use ball::Ball;
+#[cfg(feature = "alloc")]
+pub use ball::CompactBall;
 #[doc(inline)]
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
 pub use binary::Conversion;
