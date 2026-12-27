@@ -147,7 +147,7 @@ impl ExtendedInterval<Decimal> {
         };
         let lower = match lo {
             Some(x) => directed(cx, Floor, |c| evaluate(c, x))?,
-            None => Decimal::ZERO,
+            None => cx.round(&Decimal::ZERO),
         };
         let upper = hi
             .map(|x| directed(cx, Ceiling, |c| evaluate(c, x)))

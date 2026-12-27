@@ -102,3 +102,14 @@ fn final_exponent_limits_and_tiny_inputs() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn clamp_zero_limit() -> Test {
+    let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    let result = E::<D>::entire().exp10_with(&mut cx)?;
+    let (lo, hi) = result.into_bounds().ok_or("missing exponential bounds")?;
+    assert_eq!(lo.ok_or("missing lower limit")?.exponent(), -2);
+    assert_eq!(hi, None);
+    assert_eq!(cx.status(), Status::CLAMPED);
+    Ok(())
+}
