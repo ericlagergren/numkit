@@ -2,6 +2,9 @@
 use numkit::{Ball, Complex, Decimal as D, Rational as Q};
 use numkit_real::{ComplexBallPolynomial as P, RealError};
 
+#[path = "complex_series/guarded.rs"]
+mod guarded;
+
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;
 type G = Complex<Q>;
@@ -124,12 +127,16 @@ fn images(constant: Z, order: usize, digits: usize) -> Test<[P; 5]> {
 fn check(p: &P, n: usize, q: &G) -> Test {
     let zero = point(0, 0)?;
     let c = p.coefficients().iter().nth_back(n).unwrap_or(&zero);
+    check_value(c, q)
+}
+
+fn check_value(c: &Z, q: &G) -> Test {
     for (axis, target) in [(&c.re, &q.re), (&c.im, &q.im)] {
         let mid = axis.center().to_rational()?;
         let radius = axis.radius().to_rational()?;
         assert!(
             &mid - &radius <= *target && *target <= mid + radius,
-            "degree {n}: {target} outside {axis}"
+            "{target} outside {axis}"
         );
     }
     Ok(())
@@ -211,3 +218,8 @@ fn constant_order_limits_and_geometric_series() -> Test {
     }
     Ok(())
 }
+
+#[path = "complex_series/circular.rs"]
+mod circular;
+#[path = "complex_series/exponential.rs"]
+mod exponential;
