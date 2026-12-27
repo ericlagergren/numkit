@@ -64,3 +64,15 @@ fn term_budget() -> Result<(), ConversionError> {
     assert_eq!(reads, 9);
     Ok(())
 }
+
+#[test]
+fn already_within_denominator_cap() -> Result<(), Box<dyn std::error::Error>> {
+    for d in [1, 113, u64::MAX] {
+        let x = R::new(-1, d.into())?;
+        assert_eq!(x.limit_denominator(d)?, x);
+        assert_eq!(x.limit_denominator(0), Err(Invalid));
+    }
+    let x = R::new(1, 1u128 << 64)?;
+    assert_ne!(x.limit_denominator(u64::MAX)?, x);
+    Ok(())
+}

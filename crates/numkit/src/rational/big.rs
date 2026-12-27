@@ -1019,6 +1019,12 @@ impl Rational {
     ///
     /// Rejects a zero cap.
     pub fn limit_denominator(&self, max: u64) -> Result<Self, ConversionError> {
+        if max == 0 {
+            return Err(ConversionError::Invalid);
+        }
+        if self.denominator_fits(max) {
+            return Ok(self.clone());
+        }
         let (n, d) = self.continued_fraction()?.limit_denominator(max)?;
         Self::from_ratio(n, d)
     }
@@ -1060,6 +1066,15 @@ impl Rational {
         Ok(Rational::reduced(self.negative(), x.into(), y.into()))
     }
 
+    /// Compare a positive denominator before building a continued fraction.
+    fn denominator_fits(&self, max: u64) -> bool {
+        if let Repr::Native(_, _, d) = self.0 {
+            return d <= u128::from(max);
+        }
+        let mut words = self.denominator_limbs();
+        words.len() == 1 && words.next().is_some_and(|d| d <= max)
+    }
+
     /// Directed or nearest approximation under a denominator cap.
     ///
     /// # Errors
@@ -1070,6 +1085,9 @@ impl Rational {
         max: u64,
         mode: crate::RationalRounding,
     ) -> Result<Self, ConversionError> {
+        if self.denominator_fits(max) {
+            return Ok(self.clone());
+        }
         self.limit_denominator_big_round(max.into(), mode)
     }
 
