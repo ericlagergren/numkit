@@ -33,6 +33,13 @@ fn all_weighted_coin_sequences() -> Test {
                     assert_eq!(i64::from(law.quantile(&weight(total)?)?), k);
                     let q = weight(i128::from(size) - total)?;
                     assert_eq!(i64::from(law.isf(&q)?), k);
+                    // Every positive atom has at least one sequence. Move
+                    // half a sequence to either side of this exact jump.
+                    let half = Q::new(1, 2 * u128::from(size))?;
+                    assert_eq!(i64::from(law.isf(&(&q + &half))?), k);
+                    if q > Q::ZERO {
+                        assert_eq!(i64::from(law.isf(&(&q - &half))?), k + 1);
+                    }
                 }
             }
             assert_eq!(law.cdf(i64::MIN)?, Q::ZERO);
@@ -118,6 +125,10 @@ fn bounds_are_checked_before_exponentiation() -> Test {
         Err(ConversionError::Range)
     ));
     let law = Binomial::new(2, Q::ONE)?;
+    let boundary = Q::from_integer(2).checked_powi(-65535)?;
+    let fair = Binomial::new(2, Q::new(1, 2)?)?;
+    assert_eq!(fair.isf(&boundary)?, 2);
+    assert_eq!(fair.isf(&(Q::ONE - boundary))?, 0);
     let tiny = Q::from_integer(2).checked_powi(-65536)?;
     assert_eq!(law.quantile(&tiny), Err(ConversionError::Range));
     assert_eq!(law.isf(&tiny), Err(ConversionError::Range));
