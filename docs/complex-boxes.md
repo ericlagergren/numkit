@@ -216,6 +216,71 @@ cargo test --locked -p numkit-real --test complex_power
   the origin. Only the divisor in a quotient must exclude the origin.
   Square roots have explicit conventions for the negative real axis.
 
+## Inverse sines and cosines
+
+Import [`numkit_real::ComplexBoxInverseSines`](../crates/real/src/complex_inverse_sines.rs)
+for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)`. The
+input and output are Cartesian boxes. Angles are in radians.
+All four functions take finite values at the branch points.
+
+For z = x + iy use the ellipse coordinates
+
+    A = (|z + 1| + |z − 1|) / 2,     B = x / A.
+
+The triangle inequality gives A ≥ 1 and A ≥ |x|. Clip the outward
+bounds accordingly before taking roots or real angles. On the real
+axis A = max(1, |x|) and B is x clamped to [−1, 1]. These identities
+keep the imaginary parts of asin and acos exactly zero on [−1, 1].
+For the general case observe that |z + 1| − |z − 1| = 2B by taking
+the difference of the squared distances. It follows that
+
+    x = A B,     y² = (A² − 1)(1 − B²).
+
+Write V = acosh(A) = ln(A + sqrt(A − 1) sqrt(A + 1)) and choose
+σ = 1 if y ≥ 0 and σ = −1 otherwise. Then
+
+    asin(z)  = asin(B) + i σ V,
+    acos(z)  = acos(B) − i σ V,
+    acosh(z) = V + i σ acos(B),
+    asinh(z) = −i asin(i z).
+
+For example, applying sine to the first expression gives B cosh(V)
+for the real part and σ sqrt(1 − B²) sinh(V) for the imaginary part.
+These reduce to x and y. The cosine identity follows by complementing
+the real angle and negating the imaginary part. Applying cosh to the
+third expression gives exactly the same x and y. The stated ranges
+of the real inverse functions fix the branches.
+
+The formulas take the **upper limit** on both real cuts outside
+[−1, 1] for asin and acos, and on the real axis to the left of 1 for
+acosh. Rotation makes asinh take the **right limit** on the imaginary
+cuts beyond ±i. Either sign of zero takes the indicated limit. Exact
+comparisons on the original balls decide the side. Contact from below
+includes both signs, even when the upper edge alone is on the cut.
+Returning one box can fill gaps between the two limiting images.
+
+Request 1 through 4,096 digits. Intermediate intervals use up to
+24 additional digits with a maximum of 4,096. Squared distances,
+their sums, the logarithm argument and every intermediate bound
+must fit the arithmetic range. The existing inverse angle and
+logarithm certification limits apply. Correlation loss and rounding
+near ±1 can make the lower bound on A equal one even for y ≠ 0.
+This can hide a small nonzero height. Retry with the original input
+at higher precision or subdivide a wide box.
+
+The [tests](../crates/real/tests/complex_inverse_sines.rs) apply each
+inverse to [Acb sine and cosine enclosures](../crates/real/tests/complex_functions.txt)
+of Gaussian integers. Restrict the sine arguments to real parts in
+{−1, 0, 1} and rotate to test asinh. For cosine choose the sign of
+the known argument w so that 0 ≤ Re(w) < π and Im(w) ≤ 0 when
+Re(w) = 0. The same box tests acosh via cosh(±i w) = cos(w).
+Other cases include one-sided contact, signed zeros, an uncertain
+box covering both branch points and precision retries near ±1.
+
+```sh
+cargo test --locked -p numkit-real --test complex_inverse_sines
+```
+
 ## Square roots and the branch cut
 
 Use [`sqrt_with`](../crates/numkit/src/ball/complex/sqrt.rs) for the
