@@ -1,10 +1,10 @@
 //! Paired circular enclosures by halving, alternating series and short arcs.
 
-use crate::interval::directed;
 use crate::{
     Ball, Context, ConversionError, Decimal, ExtendedInterval, Interval,
     Rounding::{Ceiling, Floor},
     Status,
+    interval::directed,
 };
 
 mod tangent;
