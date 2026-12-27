@@ -59,6 +59,8 @@ fn side(x: &Bounds, b: u64, work: &mut Context) -> Result<Bounds, RealError> {
     Ok(Bounds::new(lower, hi)?)
 }
 
+mod kummer;
+
 impl RealSet {
     /// Enclose the hypergeometric limit function ₀F₁(; b; x) at positive
     /// integer b. The series is enclosed over the whole interval or ball.

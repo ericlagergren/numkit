@@ -13,6 +13,9 @@ clipping the measurement. Both the original input and the outward
 working bounds are checked. Empty measurements remain empty for
 supported parameters and precision.
 
+For the related [confluent function ₁F₁](KUMMER.md), use
+`x.hyp1f1_at(a, b, p)` with integer 0 ≤ a ≤ b and b positive.
+
 ## Remainder bound
 
 Write (b)ⱼ for the rising factorial. At a fixed x, the series terms
