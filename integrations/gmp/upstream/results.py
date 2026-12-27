@@ -24,6 +24,7 @@ def markers(path):
 
 
 decimal = markers(logs / "decimal.txt")
+missing = []
 for package in ("gmp", "mpfr"):
     reference = manifest(package, "ref")
     current = manifest(package, "check")
@@ -64,3 +65,8 @@ for package in ("gmp", "mpfr"):
     print(package, len(rows), Counter(row["result"] for row in rows))
     print("with arithmetic", Counter(row["result"] for row in rows if row["completed_arithmetic"]))
     print("failure statuses", Counter(row["exit_code"] for row in rows if row["result"] == "FAIL"))
+    if not any(row["completed_arithmetic"] for row in rows):
+        missing.append(package)
+
+if missing:
+    raise SystemExit(f"no upstream test reached numkit arithmetic: {', '.join(missing)}")
