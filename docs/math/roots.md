@@ -1,0 +1,83 @@
+# Real roots of decimals
+
+With `alloc`, [`Context::nth_root` and `Context::recip_nth_root`](../../crates/numkit/src/math/roots.rs)
+use the caller's rounding mode. The reciprocal is rounded directly, even when
+the root itself would overflow or underflow the context. Existing square and
+cube root methods keep their rounding rules.
+
+## Domain and conditions
+
+NaNs propagate first, quieting signaling NaNs and raising
+`INVALID_OPERATION`. Degree zero and even roots of negative nonzero
+values are invalid. Odd roots of negative inputs and their reciprocals
+are negative. Valid infinite roots retain their sign. Signed zeros
+retain their sign for every positive degree.
+
+Reciprocals of signed zeros give signed infinities and `DIVISION_BY_ZERO`.
+Reciprocals of valid infinities give signed zeros at the minimum exponent
+and `CLAMPED`, as for division. Conditions accumulate on the context and
+participate in its ordinary trap handling.
+
+## Integer certificate
+
+Write the magnitude as C × 10^a. Divide a by the degree n using Euclidean
+division, so a = ne + r with 0 ≤ r < n. Set M = C × 10^r. The desired
+root magnitude is the nth root of M times 10^e. This separates even an
+extreme input exponent from the size of the integer calculation.
+
+Compute the integer nth root b of M, rounded down. If b^n = M, return
+the context-rounded coefficient b with preferred exponent e. A reciprocal
+uses one division of 1 by this exact root, with preferred exponent −e.
+A rational nth root of an integer in lowest terms must have denominator
+one. Therefore this test detects every rational root. In an exact context,
+an irrational root or a nonterminating reciprocal is invalid.
+
+## Directed rounding for irrational results
+
+Let p be the context precision and w the digit count of M divided by n,
+rounded up. The nth root of M lies strictly between 10^(w−1) and 10^w,
+since exact powers have already been handled.
+
+- For the ordinary root, choose s = max(0, p + 1 − w). Take the integer
+  nth root of M × 10^(ns) with output exponent e − s. If s = 0, reuse b.
+- For the reciprocal, choose s = p + w. Take the integer nth root of
+  floor(10^(ns) / M) with output exponent −e − s. This is the floor of
+  10^s divided by the nth root of M. Indeed, comparing an integer power
+  against a rational number gives the same answer after flooring that
+  number when testing whether the power is at most the number.
+
+Either integer has at least p + 1 digits. The omitted fraction is strictly
+between zero and one because both answers are irrational. Pass the sign,
+integer, exponent and a nonzero sticky bit to the ordinary context rounding
+step. It applies the precision and minimum exponent cuts together. This
+also distinguishes exact midpoints from nearby values for subnormal
+results. No intermediate rounding conditions reach the caller.
+
+## Limits and verification
+
+For finite nonzero inputs n is at most 1024. The degree bound limits the
+cost of integer root iteration. Finite context precision, M, the scaled
+radicand and the reciprocal numerator each have a limit of 100,000
+decimal digits. The numerator and scaled radicand limits apply only
+when needed. An exceeded limit yields a quiet NaN and
+`INSUFFICIENT_STORAGE`. These bounds describe the root calculation.
+Integer arithmetic needs additional scratch space and final division
+and context clamping can require additional digits.
+
+[The test vectors](../../crates/numkit/tests/decimal_roots.txt) cover all ten
+rounding modes, signed midpoints and their neighbors, exponent limits and
+100-digit results. [Their generator](../../tools/decimal_roots.py) uses
+GNU MPFR 4.2 with directed rounding at 1024 bits. A negative degree in
+the file denotes a reciprocal. Input rounding reverses for reciprocals
+because they decrease on each branch. Decimal conversions round outwards.
+Both ends must agree under libmpdec on the destination and its flags.
+Exact ties are checked separately using rational powers.
+[Additional tests](../../crates/numkit/tests/decimal_roots.rs) exercise
+diagnostics, exact contexts, resource exhaustion and traps.
+
+Regenerate on GNU/Linux with `libmpfr.so.6` installed.
+
+```sh
+python3 -B tools/decimal_roots.py > crates/numkit/tests/decimal_roots.txt
+cargo test --locked --features alloc --test decimal_roots
+```
