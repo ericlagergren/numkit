@@ -1398,13 +1398,6 @@ Normalization uses exact rational products even when these exceed `i128`.
   callback zero, which can arise from rounding. Root containment depends
   on reliable callback signs. The [tests](crates/numkit/tests/brent.rs)
   check uniqueness separately for `cos(x) − x` on [0, 1].
-- With `alloc`, [`Decimal::secant`, `Decimal::newton` and
-  `Decimal::halley`](crates/numkit/src/brent/safeguarded.rs) use the
-  same bracket and budget contract. Supply a scalar, a pair with the
-  first derivative, or a triple with both derivatives, respectively.
-  Unusable steps and two consecutive slow interpolations trigger
-  bisection. The [tests](crates/numkit/tests/safeguarded.rs) check trial
-  locations, progress safeguards and exact squares at the final endpoints.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For repeated queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
@@ -1433,6 +1426,18 @@ cached value, the remaining interval and a stopping reason. The method
 evaluates both endpoints, once for a singleton, plus at most the given
 number of interior trials. See the [algorithm and assumptions](docs/math/minimum.md)
 before interpreting the interval as a bound on a minimizer.
+
+### Safeguarded root finding
+
+With `alloc`, [`Decimal::secant`, `Decimal::newton` and
+`Decimal::halley`](crates/numkit/src/brent/safeguarded.rs) use the same
+sign bracket and interior trial budget as [Brent's method](crates/numkit/src/brent.rs).
+Supply a function value, a pair with the first derivative, or a triple
+with both derivatives, respectively. Unusable steps and two consecutive
+slow interpolations trigger bisection. Root containment requires continuity
+and reliable callback signs. The [tests](crates/numkit/tests/safeguarded.rs)
+check trial locations, progress safeguards and exact squares at the final
+endpoints.
 
 ## Directed elementary functions
 
