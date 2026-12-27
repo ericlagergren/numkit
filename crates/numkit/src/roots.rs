@@ -178,19 +178,29 @@ impl DecimalPolynomialRoot for Decimal {
             lower,
             upper,
             limit,
-            |x| {
-                let mut cx = Context::UNLIMITED;
-                let v = cx.polyval(x, c);
-                if !v.is_finite()
-                    || cx.status().intersects(
-                        Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE,
-                    )
-                {
-                    return Err(ConversionError::Range);
-                }
-                Ok(v.partial_cmp(&Self::ZERO))
-            },
+            |x| exact_sign(c, x).map(Some),
             Self::mean_exact,
         )
     }
 }
+
+#[cfg(feature = "alloc")]
+/// Evaluate a point without accepting a rounded zero or a truncated sign.
+fn exact_sign(c: &[Decimal], x: &Decimal) -> Result<Ordering, ConversionError> {
+    let mut cx = Context::UNLIMITED;
+    let v = cx.polyval(x, c);
+    if !v.is_finite()
+        || cx
+            .status()
+            .intersects(Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+    {
+        return Err(ConversionError::Range);
+    }
+    v.partial_cmp(&Decimal::ZERO)
+        .ok_or(ConversionError::Invalid)
+}
+
+#[cfg(feature = "alloc")]
+mod isolate;
+#[cfg(feature = "alloc")]
+pub use isolate::{IsolationStop, RootIsolation};

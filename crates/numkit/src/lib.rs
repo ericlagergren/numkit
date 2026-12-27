@@ -141,6 +141,8 @@ pub use reduction::{
     SparseDot, SparseSum,
 };
 pub use roots::{DecimalPolynomialRoot, RootBracket, RootStop};
+#[cfg(feature = "alloc")]
+pub use roots::{IsolationStop, RootIsolation};
 pub use status::Status;
 #[cfg(feature = "alloc")]
 pub use surd::QuadraticSurd;

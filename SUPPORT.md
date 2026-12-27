@@ -707,6 +707,10 @@ to retry. For replayable inputs, slice methods use bounded workspace.
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit
   leaves a bracket. It can contain multiple roots.
+- With `alloc`, [`Polynomial<Decimal>::isolate_roots`](crates/numkit/src/roots/isolate.rs)
+  searches a closed interval without a sign-change requirement. Only
+  `IsolationStop::Complete` proves a full count. Examine `unresolved` for
+  possible multiple roots and regions left over at the subdivision limit.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For repeated queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
