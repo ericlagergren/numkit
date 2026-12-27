@@ -346,6 +346,56 @@ python3 -B tools/complex_box_sqrt.py > crates/numkit/tests/complex_box_sqrt.txt
 cargo test --locked --features alloc --test complex_box_sqrt
 ```
 
+## Inverse tangents
+
+Import [`numkit_real::ComplexBoxInverseTangents`](../crates/real/src/complex_inverse_tangents.rs)
+to call `atanh_at(p)` and `atan_at(p)`. Both operations return a single
+`Complex<Ball<Decimal>>` for the entire input. Angles are in radians.
+
+For the inverse hyperbolic tangent use
+
+    atanh(z) = (Log(1 + z) − Log_lower(1 − z)) / 2.
+
+The first logarithm takes argument π on its cut and the second takes
+−π. Indeed, when z approaches a real point from above, 1 + z
+approaches from above and 1 − z from below. This gives imaginary
+part π/2 on **both** real cuts x < −1 and x > 1. Either sign of
+imaginary zero selects that value. For the inverse tangent use
+
+    atan(z) = −i atanh(i z).
+
+Rotation by i maps the right side of either imaginary cut to the
+upper side of a real cut. The real part is therefore π/2 at points
+iy with |y| > 1, for either sign of the real zero.
+
+Exact containment of either logarithmic singularity ±1, or ±i for
+`atan_at`, gives `RealError::Domain` even at an edge or corner.
+If only the rounded box contains a singularity, the result is
+`RealError::Unresolved`. A box meeting a cut from the opposite
+side contains both the selected value and points approaching the
+other limit. Taking both logarithm hulls and subtracting outward
+covers every point. It can fill the gap between branches and lose
+correlation between the two logarithms.
+
+Request 1 through 4,096 significant digits. The computation uses up to
+24 extra digits, limited by the logarithm's 4,096-digit interface,
+then forms both result balls outward at the requested precision.
+Cancellation can reduce relative accuracy. Retry with the original
+box at higher precision. Arithmetic and logarithm limits propagate.
+
+The [tests](../crates/real/tests/complex_inverse_tangents.rs) reuse
+[Acb logarithms](../crates/real/tests/complex_log.txt) through a
+different identity. Choose integer complex w for which
+z = (w − 1)/(w + 1) has terminating coordinates in hundredths.
+Then atanh(z) = Log(w)/2 with the stated upper limit even when
+w is negative. Replacing w by 1/conj(w) reflects the real part
+of both z and its image. This supplies 59 exact inputs for both
+functions, checked at one, 16 and 60 digits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_inverse_tangents
+```
+
 ## Arithmetic and limits
 
 Use `add_with` and `sub_with` for [direct real ball arithmetic](ball-arithmetic.md)

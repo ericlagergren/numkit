@@ -281,6 +281,12 @@ on the negative real axis and `arg_lower_at(p)` selects −π. Check
 `ArgumentRange::Split` for separate lower and upper angle intervals
 when the box reaches both sides of the cut.
 
+Import [`ComplexBoxInverseTangents`](src/complex_inverse_tangents.rs)
+for `atanh_at(p)` and `atan_at(p)`. These [inverse tangents](../../docs/complex-boxes.md#inverse-tangents)
+return a single Cartesian box. On a cut they select the upper limit
+for the inverse hyperbolic tangent and the right limit for the inverse
+tangent, irrespective of the sign of zero.
+
 Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
 `ln_lower_at(p)`. The [natural logarithm](../../docs/complex-boxes.md#natural-logarithm)
 returns one or two Cartesian rectangles. Each side of the cut has
