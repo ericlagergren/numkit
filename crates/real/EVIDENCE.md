@@ -36,8 +36,8 @@ intervals. A dash means this suite supplies no evidence for that input.
 | sinh, cosh, tanh | Within reduction limits | Endpoints and cosh minimum | — | — | sinh(−17/3), cosh(10⁻¹²), tanh(15) |
 
 All rounding checks here use half-even. Complex and special functions,
-polynomials and series as inputs, root isolation, integration and matrices
-still need separate reference suites. Point samples cannot establish
+general series, root isolation, integration and matrices still need
+separate reference suites. Polynomial ranges have exact checks below. Point samples cannot establish
 containment across an uncertain set. These tests provide regression
 evidence. Machine-checked proofs and comparisons of overall FLINT
 coverage remain separate work.
@@ -123,6 +123,54 @@ also needs its minimum of 1 for an input spanning zero. The
 range checks exercise analytic extrema, domain classifications and
 rounding behavior. See [point tests](tests/functions.rs) for the
 separate MPFR tangent case and hyperbolic identities.
+
+## Polynomial ranges
+
+The [polynomial evaluator](src/sets/polynomial.rs) covers a single
+measured variable and independent real ball coefficients. It encloses
+the complete finite polynomial or its formal derivative. Applying it
+to truncated series coefficients would require an additional remainder
+bound to enclose an analytic function.
+
+Write x = (1 − t)a + tb for t in [0, 1], where [a, b] encloses the
+measurement. Start with the leading coefficient as the sole control.
+Suppose P has degree d − 1 with Bernstein controls P₀ through P₍d−1₎.
+For the Horner step xP + c, control k of degree d is
+
+    (1 − k/d)(a Pₖ + c) + (k/d)(b Pₖ₋₁ + c).
+
+Omit the zero-weight term at either end. The recurrence follows by
+multiplying the Bernstein basis polynomials by 1 − t and t. Both
+weights are enclosed by outward division. Their exact sum is one,
+so intersecting the weighted sum with the hull of its two inputs is
+valid. For the derivative, multiply the coefficient at power k by k
+and drop the constant before the same conversion. At singleton inputs,
+interval Horner evaluation suffices.
+
+Bernstein basis weights on [0, 1] are nonnegative and sum to one.
+The hull of the control intervals therefore encloses the range.
+De Casteljau subdivision at t = 1/2 uses repeated averages with
+downward-rounded lower bounds and upward-rounded upper bounds. The
+left and right edges of the triangle give controls for the two halves.
+Intersect the hull of both child results with the parent to preserve
+every earlier bound. If the outer controls already span the hull,
+further subdivision cannot narrow that hull.
+
+For input degree d, including leading zeros, the initial conversion
+requires at most d(d + 1)/2 interior combinations. So does each split.
+Depth h permits at most 2ʰ − 1 splits. The evaluator rejects d > 64,
+h > 16 or d(d + 1)·2ʰ/2 > 65,536 before constructing controls.
+Depth-first recursion retains O((d + 1)(h + 1)) intervals. The cost of
+arithmetic on each interval grows with the selected precision. All
+intermediate bounds must fit the decimal arithmetic limits.
+
+The [tests](tests/ball_polynomial.rs) compare x(1 − x) on [0, 1] with
+the interval Horner range [0, 1]. The initial controls 0, 1/2 and 0
+give [0, 1/2]. One split gives [0, 1/4] and the derivative range
+[−1, 1]. An uncertain cubic is checked at all 16 coefficient corners
+and 14 rational inputs each on [−7/4, 5/4], including both endpoints.
+The tests compare values and derivatives at 1, 4 and 19 significant
+digits and depths 0, 1, 2 and 4 for both interval and ball measurements.
 
 ## Reproduce the endpoints
 

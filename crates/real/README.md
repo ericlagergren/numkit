@@ -41,6 +41,15 @@ fn main() -> Result<(), RealError> {
 even when both inputs refer to the same object. Cloning or sharing a point
 expression does not establish dependency in interval arithmetic either.
 
+For a [polynomial in one variable](src/sets/polynomial.rs), pass
+independent `Ball<Decimal>` coefficients in descending power order to
+`polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
+coefficient. `polynomial_derivative_at` bounds the first derivative.
+Both methods use Bernstein control points and optional subdivision.
+For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
+[0, 0.25], the exact range. The methods support up to 65 coefficients,
+with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
+
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
 
