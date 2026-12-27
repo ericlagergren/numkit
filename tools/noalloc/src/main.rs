@@ -313,6 +313,10 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(cx.recip_nth_root(y, black_box(3)));
     let _ = black_box(cx.compound(x, black_box(-7)));
     let _ = black_box(x.sqrt_round(numkit::Rounding::Down));
+    let _ = black_box(Dpd64::const_sqrt_from(
+        black_box(Fixed256::<70>::MAX).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     let _ = black_box(x.rem_round(x, numkit::Rounding::Ceiling));
     let _ = black_box(u128::try_from(x));
     let _ = black_box(Dpd128::try_from(black_box(i128::MIN)));
