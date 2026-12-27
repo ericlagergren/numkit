@@ -758,6 +758,48 @@ from below. If either operand lost digits, exact comparisons with the
 estimate and its successor determine the quotient prefix and sticky bit
 before the destination rounds.
 
+### Pearson correlation
+
+Use `ExactRegression::correlation()` for Pearson's r, or
+`correlation_round(mode)` and `correlation_exact()` for explicit rounding
+and exact-only results. Empty input gives `Invalid`. A constant column
+on either axis gives `DivisionByZero`. Population and sample factors
+cancel. The final result has the input type and scale. For instance,
+an integer destination rounds 0.5 to 0 with ties to even.
+
+Write Dxy = n Σxy − Σx Σy, and define Dxx and Dyy by repeating an axis.
+[The kernel](crates/numkit/src/reduction/moments/stream/regression/correlation.rs)
+computes Dxy / √(Dxx Dyy) with a single final rounding. Eleven leading
+base-10¹⁸ bins supply at least 181 digits before the integer square root,
+so a truncated root retains at least 91 digits. The same quotient estimate
+as for regression applies. Compare Dxy² with q² Dxx Dyy to certify a trial
+magnitude q, including exact equality. This resolves a correlation just
+inside ±1 even if the difference is smaller than the working precision.
+
+Each signed column digit has magnitude below 2¹²⁴ even after summing
+`u64::MAX` rows. The count itself fits one factor. A product therefore
+occupies at most five base-10¹⁸ positions. All input exponents fit the
+signed 32-bit scale range up to sign. Even after doubling that range for
+products and allowing 154 coefficient digits, there are fewer than 2³⁰
+possible positions. For each of the two products in a determinant,
+each digit of the first factor pairs with at most five digits of the
+second at a given output position. A raw determinant digit is therefore
+below 10 × 2³⁰ × 10¹⁸ < 2⁹⁴ in magnitude.
+
+Two such digits multiply in 188 bits. Split q into three base-10³⁶
+digits before squaring. Each of the five square coefficients is below
+3 × 10⁷² < 2²⁴¹, so even a scaled product fits 429 bits. Allowing ten
+positions for each aligned product, a residual bin receives at most
+6 × 10 × 2³⁰ contributions below 10¹⁸. Their sum fits a signed 128-bit
+bin with room for carry.
+
+Finalization uses fixed scratch space. Let B be the maximum number of
+occupied 32-position windows in a determinant and W the maximum for a
+product or residual. Each output pass replays up to B² window pairs,
+with O(N²) work to refill a window for N occupied positions per column.
+The resulting O(W B² N²) worst case can be expensive for widely scattered
+samples. Large empty exponent gaps are skipped.
+
 ## Polynomials and samples
 
 - [`Polynomial::new`](crates/numkit/src/polynomial.rs) borrows coefficients in descending

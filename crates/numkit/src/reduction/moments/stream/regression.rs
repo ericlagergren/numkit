@@ -2,6 +2,8 @@
 //! covariance, a rounded variance and the use of a rounded slope in the
 //! intercept. Each determinant is a difference of two exact products.
 
+mod correlation;
+
 use core::cmp::Ordering;
 
 use super::{Bins, Column, ExactRegression, Rounded, State};
@@ -111,45 +113,49 @@ impl Det<'_> {
             Ordering::Less
         }
     }
-
-    /// The weighted mean estimator gives the truncated quotient or its
-    /// predecessor. When a prefix lost digits, replay both determinants
-    /// to certify the last digit and whether the division was exact.
-    fn ratio(self, divisor: Self) -> Result<Value, ConversionError> {
-        let d = divisor.value();
-        if d.exact_zero() {
-            return Err(ConversionError::DivisionByZero);
-        }
-        let n = self.value();
-        let preferred = self.quantum - divisor.quantum;
-        if n.exact_zero() {
-            return Ok(Value::new(false, Wide::ZERO, preferred));
-        }
-        let mut q = estimate(n, d, preferred);
-        if n.tail || d.tail {
-            let next = Value {
-                m: q.m.wrapping_add(Wide::ONE),
-                ..q
-            };
-            match self.compare(divisor, next) {
-                Ordering::Less => q.tail = !self.compare(divisor, q).is_eq(),
-                side => {
-                    q = next;
-                    q.tail = side.is_gt();
-                }
-            }
-        }
-        Ok(trim(q, preferred))
-    }
 }
 
-/// Coefficients of the least-squares line.
+/// The weighted mean estimator gives the truncated quotient or its
+/// predecessor. When a prefix lost digits, compare the original expressions
+/// to certify the last digit and whether the division was exact.
+fn quotient(
+    n: Value,
+    d: Value,
+    preferred: i64,
+    compare: impl Fn(Value) -> Ordering,
+) -> Result<Value, ConversionError> {
+    if d.exact_zero() {
+        return Err(ConversionError::DivisionByZero);
+    }
+    if n.exact_zero() {
+        return Ok(Value::new(false, Wide::ZERO, preferred));
+    }
+    let mut q = estimate(n, d, preferred);
+    if n.tail || d.tail {
+        let next = Value {
+            m: q.m.wrapping_add(Wide::ONE),
+            ..q
+        };
+        match compare(next) {
+            Ordering::Less => q.tail = !compare(q).is_eq(),
+            side => {
+                q = next;
+                q.tail = side.is_gt();
+            }
+        }
+    }
+    Ok(trim(q, preferred))
+}
+
+/// Regression and correlation coefficients.
 #[derive(Clone, Copy)]
 enum Coefficient {
     /// Change in y per unit x.
     Slope,
     /// Value at x = 0.
     Intercept,
+    /// Pearson product-moment correlation.
+    Correlation,
 }
 
 impl<const N: usize> State<N, 5> {
@@ -162,7 +168,7 @@ impl<const N: usize> State<N, 5> {
             digits: &[i128::from(self.len)],
             positions: &[0],
         };
-        let [xy, x, y, xx, _] = &self.columns;
+        let [xy, x, y, xx, yy] = &self.columns;
         let (xy, x, y, xx) = (xy.sum(), x.sum(), y.sum(), xx.sum());
         let divisor = Det {
             add: (count, xx),
@@ -170,7 +176,7 @@ impl<const N: usize> State<N, 5> {
             quantum: 2 * self.ex,
         };
         let numerator = match which {
-            Coefficient::Slope => Det {
+            Coefficient::Slope | Coefficient::Correlation => Det {
                 add: (count, xy),
                 sub: (x, y),
                 quantum: self.ex + self.ey,
@@ -181,7 +187,20 @@ impl<const N: usize> State<N, 5> {
                 quantum: 2 * self.ex + self.ey,
             },
         };
-        numerator.ratio(divisor)
+        if matches!(which, Coefficient::Correlation) {
+            let other = Det {
+                add: (count, yy.sum()),
+                sub: (y, y),
+                quantum: 2 * self.ey,
+            };
+            return numerator.correlation(divisor, other);
+        }
+        quotient(
+            numerator.value(),
+            divisor.value(),
+            numerator.quantum - divisor.quantum,
+            |q| numerator.compare(divisor, q),
+        )
     }
 }
 
@@ -192,7 +211,8 @@ macro_rules! finish {
         ///
         /// # Errors
         ///
-        /// Rejects empty input, zero variance in x and fixed-point overflow.
+        /// Rejects empty input, constant x and fixed-point overflow.
+        /// Correlation also rejects constant y.
         pub fn $round(&self, mode: Rounding) -> Rounded<$ty> {
             <$ty>::finish_reduction(self.state.coefficient(Coefficient::$which)?, mode)
         }
@@ -200,7 +220,8 @@ macro_rules! finish {
         ///
         /// # Errors
         ///
-        /// Rejects empty input, zero variance in x and fixed-point overflow.
+        /// Rejects empty input, constant x and fixed-point overflow.
+        /// Correlation also rejects constant y.
         pub fn $name(&self) -> Result<$ty, ConversionError> {
             Ok(self.$round(Rounding::HalfEven)?.0)
         }
@@ -229,6 +250,7 @@ macro_rules! bounded {
                 let (Some(a),Some(b))=(x.finite_value(),y.finite_value()) else {return Err(ConversionError::NonFinite)};
                 self.state.push(a,b)
             }
+            finish!(crate::$t$(<$($s),+>)?,correlation,correlation_round,correlation_exact,Correlation,"Pearson correlation");
             finish!(crate::$t$(<$($s),+>)?,slope,slope_round,slope_exact,Slope,"Least-squares slope");
             finish!(crate::$t$(<$($s),+>)?,intercept,intercept_round,intercept_exact,Intercept,"Least-squares intercept");
         }

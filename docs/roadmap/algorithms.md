@@ -39,8 +39,9 @@ beyond variance, standard deviation and covariance.
 - **Correlation and linear regression.** Derive both from the exact state
   in `ExactRegression`, which shares the sparse covariance implementation.
   [Slope and intercept](../../SUPPORT.md#linear-regression) round independently
-  from exact ratios. Pearson correlation remains proposed. Zero variance
-  in either column should give `DivisionByZero` for correlation.
+  from exact ratios. [Pearson correlation](../../SUPPORT.md#pearson-correlation)
+  also rounds once. Zero variance in either column gives `DivisionByZero`
+  for correlation.
 - **Skewness and kurtosis.** Extend the exact state to third and fourth
   moments. Bound the extra carry bits and storage first. State the
   population and sample corrections and whether kurtosis is excess.
