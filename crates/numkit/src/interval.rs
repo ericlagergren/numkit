@@ -82,7 +82,9 @@ impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
 mod cancel;
 mod functions;
+mod overlap;
 pub(crate) use functions::reciprocal;
+pub use overlap::Overlap;
 mod powers;
 mod relations;
 mod text;
