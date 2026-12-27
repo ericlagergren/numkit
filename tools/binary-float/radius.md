@@ -154,6 +154,68 @@ or an out-of-range rounded midpoint returns `Error::Range`. The
 [exact corner tests](tests/ball/division.rs) cover both denominator
 signs, all five rounding modes, zero, near contact and range failures.
 
+## Exponential and natural logarithm
+
+The [transcendental kernels](src/ball/transcendental.rs) provide
+`x.exp(cx, limit)` and `x.ln(cx, limit)`. They use the scalar grid budget
+of 1–16,448 fractional bits for each required evaluation. An invalid
+budget returns `Error::Precision`. An undecided scalar result or
+direction returns `Ok(None)`. Successful results use the requested
+rounded midpoint z and add its local error bound E to the variation
+of the exact function. An out-of-range rounded midpoint or overflow
+of a required bound returns `Error::Range`. As elsewhere, positive
+radius underflow rounds up to the minimum compact value.
+
+### Exponential
+
+Let m be the input midpoint and r the radius. By convexity the larger
+variation is exp(m+r) − exp(m). For 0 < r ≤ 1/2, use
+
+    exp(m) (exp(r) − 1) ≤ (|z| + E) r / (1−r).
+
+This follows by bounding the exponential series by the geometric
+series. Use a compact lower bound on 1−r and a single scaled product
+over this denominator. Tiny radii survive even when adding r to m
+at the midpoint precision would lose all of r.
+
+For r > 1/2 the variation is exp(m+r) (1−exp(−r)), at most
+exp(m+r) min(r, 1). Upper-bound exp(m+r) by squaring an upper bound
+on exp((m+r)/2). Round the argument upward at 64 bits and use a
+second scalar exponential, upward at 30 bits, with the same limit.
+This extra call may exhaust the budget even for m = 0. Halving
+allows the output radius to use its wider exponent range.
+
+A successful midpoint exponential requires |m| < 2¹⁵, so r ≥ 2¹⁷
+puts the upper endpoint outside even the radius range. Otherwise
+the exact alignment for m+r spans at most 40,976 bits before a
+carry. If cancellation is possible near zero, |m| > 1/4 and its
+lowest bit lies at or above exponent −8,193. Halving the nonzero
+sum therefore keeps the argument within range.
+
+### Logarithm
+
+The entire input must be strictly positive. Return `Error::Domain`
+if m−r ≤ 0, including contact at zero. Reuse the division gap test
+before midpoint refinement. For a positive lower bound g on m−r,
+concavity gives maximum variation
+
+    ln(m) − ln(m−r) = ln(1 + r/(m−r)) ≤ ln(1 + r/g).
+
+For a compact upper bound t on r/g, bound this by t. When t ≥ 1
+with leading exponent h, also use (h+2) × 45/64 and take the
+smaller bound. Indeed 1+t < 2^(h+2) and ln 2 < 7/10 < 45/64,
+since the cubic Taylor sum for exp(7/10) already exceeds two.
+The second bound limits overestimation near the open endpoint.
+This operation requires only one scalar logarithm.
+
+The [tests](tests/ball/transcendental.rs) check directed rounding,
+tiny variations, exact center cases, hidden positive gaps, both
+budget paths and range limits. With `--features system-libs`, they
+transfer the endpoints as exact dyadics and compare the result
+against MPFR rounded down at the lower endpoint and up at the upper
+endpoint. The 19 cases span four midpoint precisions and all five
+rounding modes for 380 enclosure checks.
+
 ## Radius update comparison
 
 The [host example](examples/radius_cost.rs) starts at one and multiplies
