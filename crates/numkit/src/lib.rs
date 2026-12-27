@@ -42,6 +42,7 @@ mod elementary;
 mod errors;
 mod extended;
 mod fft;
+pub use fft::FftDirection;
 mod fraction;
 mod grouping;
 mod integrations;
@@ -126,7 +127,6 @@ pub use dpd::{Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};
 pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
 pub use extended::{Decoration, ExtendedInterval};
-pub use fft::FftDirection;
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
