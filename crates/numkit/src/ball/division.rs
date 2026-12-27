@@ -97,7 +97,14 @@ impl Ball<Decimal> {
             return Err(ConversionError::DivisionByZero);
         }
         guarded(cx, |cx, work| {
-            let near = directed(work, Floor, |c| c.sub(&magnitude, s))?;
+            // For a singleton the magnitude itself is an exact lower bound.
+            // Subtracting zero at a distant quantum could force an exact
+            // context to pad the coefficient by trillions of places.
+            let near = if s.is_zero() {
+                magnitude.clone()
+            } else {
+                directed(work, Floor, |c| c.sub(&magnitude, s))?
+            };
             if near.is_zero() {
                 return Err(ConversionError::Range);
             }
@@ -121,6 +128,9 @@ impl Ball<Decimal> {
             }
             let m = directed(cx, Rounding::HalfEven, |c| c.div(a, b))?;
             let error = residual(work, a, &m, b)?;
+            if error.is_zero() && r.is_zero() && s.is_zero() {
+                return Self::new(m, Decimal::ZERO);
+            }
             let spread = directed(work, Ceiling, |c| c.fma(&m.abs(), s, r))?;
             let top = directed(work, Ceiling, |c| c.add(&error, &spread))?;
             let radius = directed(cx, Ceiling, |c| c.div(&top, &near))?;

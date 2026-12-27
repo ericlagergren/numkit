@@ -90,6 +90,16 @@ fn all_corners() -> Test {
 }
 
 #[test]
+fn exact_sparse_singletons() -> Test {
+    let huge = ball("1e1000000000000", "0")?;
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(huge.recip_direct(&mut cx)?, ball("1e-1000000000000", "0")?);
+    assert_eq!(huge.div_direct(&huge, &mut cx)?, ball("1", "0")?);
+    assert_eq!(cx.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
 fn exact_points_midpoints_and_flags() -> Test {
     let mut cx = Context::new(4)?;
     assert_eq!(ball("9", "0")?.sqrt_direct(&mut cx)?, ball("3", "0")?);
