@@ -131,6 +131,12 @@ bits. The timed Dashu adapter uses unlimited precision for each sum or
 difference and then calls `with_precision` once. The other operations
 use the requested precision directly.
 
+## Binary balls and boxes
+
+The [compact radius experiment](radius.md) pairs a binary midpoint with
+an upward-rounded 30-bit radius. It covers real sums, differences and
+products, and products of Cartesian complex boxes.
+
 ## Measurements
 
 The [full table](results.csv) reports nanoseconds per operation, rounded
@@ -158,3 +164,9 @@ caches. Virtual CPU scheduling, allocator behavior and backend-specific
 return types affect the results. MPFR was faster throughout this sample.
 The increase in division time around the first limb boundary warrants
 a wider operand study before selecting a production representation.
+
+## Finite Taylor series
+
+The [directed series comparison](series-cost.md) uses independent exact
+sums to check both endpoints at a common binary target before measuring
+the lab, Rug/MPFR and numkit Decimal.
