@@ -240,4 +240,16 @@ mod decimal {
         assert!(cx.status().is_empty());
         Ok(())
     }
+
+    #[test]
+    fn clamp_constant_bounds() -> Test {
+        let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+        let ray = E::new(Some(D::ZERO), None);
+        let result = ray.powi_with(-2, &mut cx)?;
+        let (lo, hi) = result.into_bounds().ok_or("missing power bounds")?;
+        assert_eq!(lo.ok_or("missing lower limit")?.exponent(), -2);
+        assert_eq!(hi, None);
+        assert_eq!(cx.status(), Status::CLAMPED);
+        Ok(())
+    }
 }

@@ -17,14 +17,14 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
         &self,
         n: i32,
         zero: T,
-        mut finite: impl FnMut(&T, Rounding) -> Result<T, ConversionError>,
+        mut finite: impl FnMut(&T, i32, Rounding) -> Result<T, ConversionError>,
     ) -> Result<Self, ConversionError> {
         let Some((lo, hi)) = self.as_bounds() else {
             return Ok(self.clone());
         };
         if n == 0 {
             // Even 0^0 is one here. The endpoint grid may not contain one.
-            let (a, b) = (finite(&zero, Floor)?, finite(&zero, Ceiling)?);
+            let (a, b) = (finite(&zero, n, Floor)?, finite(&zero, n, Ceiling)?);
             return Ok(Self::new(Some(a), Some(b)).capped(self.decoration));
         }
         let odd = n & 1 != 0;
@@ -56,9 +56,11 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
         // nonempty one-sided domain is unbounded, at infinity it tends to zero.
         let (a, b) = if n < 0 { (b, a) } else { (a, b) };
         let mut bound = |x: Option<&T>, r| match x {
-            None => Ok((n < 0).then(|| zero.clone())),
+            // Evaluate the zero limit as the identity to apply the endpoint grid.
+            None if n < 0 => finite(&zero, 1, r).map(Some),
+            None => Ok(None),
             Some(x) if n < 0 && x.is_zero() => Ok(None),
-            Some(x) => finite(x, r).map(Some),
+            Some(x) => finite(x, n, r).map(Some),
         };
         Ok(Self::new(bound(a, Floor)?, bound(b, Ceiling)?).capped(decoration))
     }
@@ -130,7 +132,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     pub fn try_pown(self, n: i32) -> Result<Self, ConversionError> {
-        self.integer_image(n, T::ORIGIN, |x, r| {
+        self.integer_image(n, T::ORIGIN, |x, n, r| {
             if n == 0 {
                 return T::try_from_rounded(&Bid32::ONE, r);
             }
@@ -157,7 +159,7 @@ impl ExtendedInterval<Decimal> {
     ///
     /// Required finite bounds and intermediate results must fit the context.
     pub fn powi_with(&self, n: i32, cx: &mut Context) -> Result<Self, ConversionError> {
-        self.integer_image(n, Decimal::ZERO, |x, r| {
+        self.integer_image(n, Decimal::ZERO, |x, n, r| {
             match n {
                 0 => return directed(cx, r, |c| c.round(&Decimal::ONE)),
                 1 => return directed(cx, r, |c| c.round(x)),
