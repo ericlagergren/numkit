@@ -145,6 +145,66 @@ python3 -B crates/real/tools/complex_log.py > crates/real/tests/complex_log.txt
 cargo test --locked -p numkit-real --test complex_log
 ```
 
+## Complex powers
+
+Import [`numkit_real::ComplexBoxPower`](../crates/real/src/complex_power.rs)
+for `z.pow_at(&w, p)` and `z.pow_lower_at(&w, p)`. Each input is an
+independent Cartesian box. Use 1 through 4096 significant digits for
+the endpoints of the returned rectangles.
+
+For nonzero z, compute exp(w ln z) with the corresponding
+[logarithm convention](#natural-logarithm). Convert each logarithm
+rectangle to balls with outward radii, multiply by w and apply the
+[complex exponential](#entire-functions). The intermediate precision
+uses up to 16 additional digits, capped at 4096. The logarithm and
+exponential retain their own arithmetic limits, including at most
+32 halvings for circular argument reduction. A large exponent or a
+wide box can exhaust these limits.
+
+`PowerRange::Single` contains one rectangle. In `PowerRange::Split`,
+`lower` and `upper` refer to the **input logarithm branches** near −π
+and π respectively. Their images may overlap or exchange vertical
+order. For example, a vertical segment from −4 − i to −4 raised to
+the power 1/2 has a lower image approaching −2i and an upper image
+containing 2i under the principal convention. Calling `hull()` fills
+the gap between their bounds. Exact identities for exponents 0 or 1
+and base 1 need only one rectangle.
+
+### Powers at zero
+
+The box convention extends 0ʷ continuously to zero for Re(w) > 0,
+including complex exponents. This extension covers more exponents
+than the scalar [`try_powc`](../crates/numkit/src/pairs/complex_power.rs).
+If the base contains zero, any exponent with nonpositive real part
+returns `RealError::Domain`, including 0⁰. The exact real center and
+radius determine this test before rounding.
+
+For a nontrivial box containing zero, let R be its largest modulus.
+The logarithm of R comes from the farthest corner using the scaled
+modulus calculation above. For w = a + ib with a > 0 and z ≠ 0,
+
+```text
+ln |zʷ| = a ln |z| − b arg z ≤ a ln R + π |b|.
+```
+
+Enclose the right side over the entire exponent box. When R < 1,
+the smallest a maximizes the first term. Exponentiating the upper
+bound gives a radius M that also covers the zero limit. The single
+rectangle [−M, M]² loses angular information but avoids evaluating
+the logarithm at zero. An exactly zero base returns zero directly.
+
+The [tests](../crates/real/tests/complex_power.rs) check 53
+[640-bit Acb samples](../crates/real/tests/complex_power.txt) at
+1, 16 and 60 significant digits under both branch conventions.
+Forty-five samples also check independent base and exponent boxes.
+Regenerate with the [fixture script](../crates/real/tools/complex_power.py)
+and python-flint 0.9.0.
+
+```sh
+python3 -B crates/real/tools/complex_power.py > crates/real/tests/complex_power.txt
+cargo test --locked -p numkit-real --test complex_power
+```
+
 ## Geometry
 
 - `contains`, `contains_zero`, `contains_box` and `overlaps` compare
@@ -155,6 +215,71 @@ cargo test --locked -p numkit-real --test complex_log
 - A box may cross either axis, span the negative real axis, or include
   the origin. Only the divisor in a quotient must exclude the origin.
   Square roots have explicit conventions for the negative real axis.
+
+## Inverse sines and cosines
+
+Import [`numkit_real::ComplexBoxInverseSines`](../crates/real/src/complex_inverse_sines.rs)
+for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)`. The
+input and output are Cartesian boxes. Angles are in radians.
+All four functions take finite values at the branch points.
+
+For z = x + iy use the ellipse coordinates
+
+    A = (|z + 1| + |z − 1|) / 2,     B = x / A.
+
+The triangle inequality gives A ≥ 1 and A ≥ |x|. Clip the outward
+bounds accordingly before taking roots or real angles. On the real
+axis A = max(1, |x|) and B is x clamped to [−1, 1]. These identities
+keep the imaginary parts of asin and acos exactly zero on [−1, 1].
+For the general case observe that |z + 1| − |z − 1| = 2B by taking
+the difference of the squared distances. It follows that
+
+    x = A B,     y² = (A² − 1)(1 − B²).
+
+Write V = acosh(A) = ln(A + sqrt(A − 1) sqrt(A + 1)) and choose
+σ = 1 if y ≥ 0 and σ = −1 otherwise. Then
+
+    asin(z)  = asin(B) + i σ V,
+    acos(z)  = acos(B) − i σ V,
+    acosh(z) = V + i σ acos(B),
+    asinh(z) = −i asin(i z).
+
+For example, applying sine to the first expression gives B cosh(V)
+for the real part and σ sqrt(1 − B²) sinh(V) for the imaginary part.
+These reduce to x and y. The cosine identity follows by complementing
+the real angle and negating the imaginary part. Applying cosh to the
+third expression gives exactly the same x and y. The stated ranges
+of the real inverse functions fix the branches.
+
+The formulas take the **upper limit** on both real cuts outside
+[−1, 1] for asin and acos, and on the real axis to the left of 1 for
+acosh. Rotation makes asinh take the **right limit** on the imaginary
+cuts beyond ±i. Either sign of zero takes the indicated limit. Exact
+comparisons on the original balls decide the side. Contact from below
+includes both signs, even when the upper edge alone is on the cut.
+Returning one box can fill gaps between the two limiting images.
+
+Request 1 through 4,096 digits. Intermediate intervals use up to
+24 additional digits with a maximum of 4,096. Squared distances,
+their sums, the logarithm argument and every intermediate bound
+must fit the arithmetic range. The existing inverse angle and
+logarithm certification limits apply. Correlation loss and rounding
+near ±1 can make the lower bound on A equal one even for y ≠ 0.
+This can hide a small nonzero height. Retry with the original input
+at higher precision or subdivide a wide box.
+
+The [tests](../crates/real/tests/complex_inverse_sines.rs) apply each
+inverse to [Acb sine and cosine enclosures](../crates/real/tests/complex_functions.txt)
+of Gaussian integers. Restrict the sine arguments to real parts in
+{−1, 0, 1} and rotate to test asinh. For cosine choose the sign of
+the known argument w so that 0 ≤ Re(w) < π and Im(w) ≤ 0 when
+Re(w) = 0. The same box tests acosh via cosh(±i w) = cos(w).
+Other cases include one-sided contact, signed zeros, an uncertain
+box covering both branch points and precision retries near ±1.
+
+```sh
+cargo test --locked -p numkit-real --test complex_inverse_sines
+```
 
 ## Square roots and the branch cut
 
@@ -219,6 +344,56 @@ of ±9 × 10¹⁷. Regenerate with the
 ```sh
 python3 -B tools/complex_box_sqrt.py > crates/numkit/tests/complex_box_sqrt.txt
 cargo test --locked --features alloc --test complex_box_sqrt
+```
+
+## Inverse tangents
+
+Import [`numkit_real::ComplexBoxInverseTangents`](../crates/real/src/complex_inverse_tangents.rs)
+to call `atanh_at(p)` and `atan_at(p)`. Both operations return a single
+`Complex<Ball<Decimal>>` for the entire input. Angles are in radians.
+
+For the inverse hyperbolic tangent use
+
+    atanh(z) = (Log(1 + z) − Log_lower(1 − z)) / 2.
+
+The first logarithm takes argument π on its cut and the second takes
+−π. Indeed, when z approaches a real point from above, 1 + z
+approaches from above and 1 − z from below. This gives imaginary
+part π/2 on **both** real cuts x < −1 and x > 1. Either sign of
+imaginary zero selects that value. For the inverse tangent use
+
+    atan(z) = −i atanh(i z).
+
+Rotation by i maps the right side of either imaginary cut to the
+upper side of a real cut. The real part is therefore π/2 at points
+iy with |y| > 1, for either sign of the real zero.
+
+Exact containment of either logarithmic singularity ±1, or ±i for
+`atan_at`, gives `RealError::Domain` even at an edge or corner.
+If only the rounded box contains a singularity, the result is
+`RealError::Unresolved`. A box meeting a cut from the opposite
+side contains both the selected value and points approaching the
+other limit. Taking both logarithm hulls and subtracting outward
+covers every point. It can fill the gap between branches and lose
+correlation between the two logarithms.
+
+Request 1 through 4,096 significant digits. The computation uses up to
+24 extra digits, limited by the logarithm's 4,096-digit interface,
+then forms both result balls outward at the requested precision.
+Cancellation can reduce relative accuracy. Retry with the original
+box at higher precision. Arithmetic and logarithm limits propagate.
+
+The [tests](../crates/real/tests/complex_inverse_tangents.rs) reuse
+[Acb logarithms](../crates/real/tests/complex_log.txt) through a
+different identity. Choose integer complex w for which
+z = (w − 1)/(w + 1) has terminating coordinates in hundredths.
+Then atanh(z) = Log(w)/2 with the stated upper limit even when
+w is negative. Replacing w by 1/conj(w) reflects the real part
+of both z and its image. This supplies 59 exact inputs for both
+functions, checked at one, 16 and 60 digits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_inverse_tangents
 ```
 
 ## Arithmetic and limits
@@ -288,6 +463,40 @@ Invalid precision, exhausted reduction, failed certification and arithmetic
 limits return `RealError`. Retry from the original measurement to refine
 a successful result.
 
+## Tangent and hyperbolic tangent
+
+Import [`numkit_real::ComplexBoxTangents`](../crates/real/src/complex.rs)
+to enclose `tan_at(p)` and `tanh_at(p)` on the same Cartesian boxes.
+The output precision, guard digits and reduction limits above apply.
+A pole anywhere in the closed box prevents a finite enclosure.
+
+For z = x + iy define D = cos² x + sinh² y. This is |cos z|².
+It vanishes exactly when y = 0 and x is an odd multiple of π/2.
+Directed interval squares include the minimum zero when a factor
+changes sign. Adding them avoids cancellation near a pole.
+
+When the lower bound for D is positive, multiply sin z by the
+conjugate of cos z and divide by D. Using cosh² y = D + sin² x gives
+
+```text
+Re tan z = sin x cos x / D
+Im tan z = tanh y (1 + sin² x / D).
+```
+
+The measured tanh range keeps the imaginary bound small on long
+vertical segments away from poles. On the real axis use the
+[monotone tangent branches](../crates/real/src/sets/trig.rs) directly.
+For `tanh_at`, exchange the input axes and the output axes. If
+tan(y + ix) = u + iv, then tanh(x + iy) = v + iu. The poles therefore
+lie on the imaginary axis at odd multiples of iπ/2.
+
+If the denominator enclosure reaches zero, check the original balls.
+For tangent, the y ball must contain zero and the real tangent range
+of the x ball must certify a pole to return `RealError::Domain`.
+A remaining ambiguity returns `RealError::Unresolved`. Retry from the
+original box with more precision. Even successful bounds may be wide
+near a pole because separate factors lose correlations.
+
 ## Verification
 
 [Tests](../crates/numkit/tests/complex_boxes.rs) compare stored bounds
@@ -315,4 +524,16 @@ using the same python-flint version.
 ```sh
 python3 -B crates/real/tools/complex_functions.py > crates/real/tests/complex_functions.txt
 cargo test --locked -p numkit-real --test complex_functions
+```
+
+The [tangent tests](../crates/real/tests/complex_tangents.rs) compare
+both functions with [1024-bit Acb bounds](../crates/real/tests/complex_tangents.txt)
+at 1, 16 and 96 significant digits. Twelve points sample the corners,
+edges and interior of [1, 2] × [0.5, 2]. Six additional near-pole cases
+use 96 digits only. Regenerate the bounds with the
+[fixture script](../crates/real/tools/complex_tangents.py) and python-flint 0.9.0.
+
+```sh
+python3 -B crates/real/tools/complex_tangents.py > crates/real/tests/complex_tangents.txt
+cargo test --locked -p numkit-real --test complex_tangents
 ```

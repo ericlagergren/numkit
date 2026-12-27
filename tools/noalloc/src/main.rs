@@ -209,6 +209,12 @@ fn exercise<T: DecimalMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>(
 pub extern "C" fn exercise_decimals() {
     let mut bytes = [0; 32];
     let mut offsets = [0; 4];
+    let _ = black_box(d64::const_mul_add_from(
+        black_box(d128::MAX).const_operand(),
+        black_box(Dpd128::MIN_POSITIVE_SUBNORMAL).const_operand(),
+        black_box(Fixed256::<70>::MIN).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     let lanes = black_box([Fixed64::<3>::from_raw(1255); 3]);
     let _ = black_box(Fixed64::std_dev(&lanes, numkit::Population::Sample));
     let _ = black_box(Fixed64::variance(&lanes, numkit::Population::Sample));
@@ -218,6 +224,11 @@ pub extern "C" fn exercise_decimals() {
         numkit::Population::Entire,
     ));
     let _ = black_box(numkit::batch::format(&lanes, &mut bytes, &mut offsets));
+    let _ = black_box(Dpd64::const_div_from(
+        black_box(d128::MAX).const_operand(),
+        black_box(Fixed256::<70>::MIN).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     black_box((bytes, offsets));
     let mut state = numkit::ExactVariance::<Fixed64<3>>::new();
     let mut higher = numkit::ExactHigherMoments::<Fixed64<3>>::new();
@@ -302,6 +313,10 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(cx.recip_nth_root(y, black_box(3)));
     let _ = black_box(cx.compound(x, black_box(-7)));
     let _ = black_box(x.sqrt_round(numkit::Rounding::Down));
+    let _ = black_box(Dpd64::const_sqrt_from(
+        black_box(Fixed256::<70>::MAX).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     let _ = black_box(x.rem_round(x, numkit::Rounding::Ceiling));
     let _ = black_box(u128::try_from(x));
     let _ = black_box(Dpd128::try_from(black_box(i128::MIN)));
@@ -310,6 +325,7 @@ pub extern "C" fn exercise_decimals() {
         ($t:ty) => {{
             if let Ok(x) = <$t>::parse_decimal(black_box("-0.1(6)")) {
                 let _ = black_box(x.decimal_digits().take(12).sum::<u8>());
+                let _ = black_box(x.write_repeating_decimal(&mut [0; 16]));
                 let mode = numkit::Rounding::HalfEven;
                 if let (Ok(a), Ok(b), Ok(c)) =
                     (x.fixed(2, mode), x.scientific(2, mode), x.percent(2, mode))
@@ -317,6 +333,7 @@ pub extern "C" fn exercise_decimals() {
                     let _ = write!(Sink, "{a} {b} {c}");
                 }
             }
+            let _ = black_box(<$t>::parse_ratio_with_limit(black_box("-006/012"), 6));
             let r = black_box(<$t>::ONE);
             let _ = black_box((
                 r.checked_add(r),
@@ -331,6 +348,13 @@ pub extern "C" fn exercise_decimals() {
     rational!(numkit::Rational64);
     rational!(numkit::Rational128);
     rational!(numkit::Rational256);
+    let mut sum = numkit::BoundedRationalSum::new();
+    let min = black_box(numkit::Rational256::from_integer(Fixed256::MIN));
+    let _ = black_box(sum.add_product(min, min));
+    let _ = black_box(numkit::Bid128::from_rational_sum_round(
+        &sum,
+        numkit::Rounding::HalfEven,
+    ));
     let q = black_box(numkit::Rational32::from_integer(i32::MIN));
     let wide = numkit::Rational256::from(black_box(numkit::Rational64::from(q)));
     let _ = black_box(numkit::Rational128::try_from(black_box(wide)));
@@ -339,6 +363,24 @@ pub extern "C" fn exercise_decimals() {
     if let Ok(cx) = numkit::RationalContext::new(256, 256, numkit::RationalRounding::Nearest) {
         let _ = black_box(edge.mul_add_mul_round(edge, edge, edge, cx));
     }
+    let a = black_box(Fixed256::<70>::MAX).const_operand();
+    let b = black_box(d128::MIN).const_operand();
+    let c = black_box(Dpd128::MAX).const_operand();
+    let d = black_box(d32::ONE).const_operand();
+    let _ = black_box(d64::const_mul_add_mul_from(
+        a,
+        b,
+        c,
+        d,
+        numkit::Rounding::Floor,
+    ));
+    let _ = black_box(Dpd64::const_mul_sub_mul_from(
+        a,
+        b,
+        c,
+        d,
+        numkit::Rounding::Ceiling,
+    ));
     exercise::<d32>();
     exercise::<d64>();
     exercise::<d96>();
@@ -560,6 +602,13 @@ fn main() {
     let long = format!("1.{}5", "0".repeat(1000))
         .parse::<numkit::Decimal>()
         .unwrap();
+    let mut text = [0; 1003];
+    let before = counter::calls();
+    assert_eq!(black_box(&long).plain_len(), Ok(text.len()));
+    let _ = black_box(black_box(&long).write_plain(&mut text).unwrap());
+    assert!(black_box(&long).write_plain(&mut text[..32]).is_err());
+    assert_eq!(counter::calls(), before, "plain decimal output allocated");
+
     let tenth = numkit::Decimal::from(black_box(0.1_f64));
     let before = counter::calls();
     assert_eq!(black_box(&long).to_f64(), numkit::Conversion::Inexact(1.0));
@@ -586,6 +635,20 @@ fn main() {
         "compact decimal conversion allocated"
     );
 
+    // Even an exponent rejection after a long coefficient must precede
+    // any allocation of coefficient storage.
+    let text = format!("{}e-5", "9".repeat(10_000));
+    let before = counter::calls();
+    for (bytes, digits, exponent) in [(10_002, 10_000, 5), (10_003, 9999, 5), (10_003, 10_000, 4)] {
+        assert_eq!(
+            numkit::Decimal::parse_with_limits(black_box(&text), bytes, digits, exponent),
+            Err(numkit::ConversionError::Range)
+        );
+    }
+    let _ =
+        black_box(numkit::Decimal::parse_with_limits(black_box("-1.2300e+4"), 16, 5, 4).unwrap());
+    assert_eq!(counter::calls(), before, "budgeted decimal input allocated");
+
     // Include a promoted input with a long fractional tail. The
     // destinations all fit in their own storage.
     let padded = format!("{}.{}", u128::MAX, "0".repeat(100))
@@ -599,6 +662,19 @@ fn main() {
     let _ = black_box(Numeric::<15, 4>::try_from(black_box(&price)).unwrap());
     let _ = black_box(Scaled256::try_from(black_box(&price)).unwrap());
     assert_eq!(counter::calls(), before, "decimal conversion allocated");
+
+    // A reducible ratio still pays for all written digits. Check the
+    // preflight length and the exact digit count before allocating limbs.
+    let digits = "9".repeat(10_000);
+    let text = format!("{digits}/{digits}");
+    let before = counter::calls();
+    for limit in [64, 19_999] {
+        assert_eq!(
+            numkit::Rational::parse_ratio_with_limit(black_box(&text), limit),
+            Err(numkit::ConversionError::Range)
+        );
+    }
+    assert_eq!(counter::calls(), before, "rejected ratio allocated");
 
     // Construct the inputs before measuring. Reusing a four-word pair
     // must not allocate scratch buffers, even with a mixed-width operand.
