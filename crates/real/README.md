@@ -34,12 +34,7 @@ fn main() -> Result<(), RealError> {
   `bounds_at(p)` rounds outward at **p significant digits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
 
-### Measured sets
-
-`square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
-`product_at(&other, p)` takes independent values and can give [−6, 9]
-even when both inputs refer to the same object. Cloning or sharing a point
-expression does not establish dependency in interval arithmetic either.
+### Shared measurements
 
 For repeated measurements, call [`affine()`](src/affine.rs) once per
 independent input. Reuse the returned form or a clone in each occurrence.
@@ -57,6 +52,13 @@ and outward rounding. The result can overestimate the true range.
 `bounds_at(p)` rounds them outward. Empty inputs propagate. Each stored
 form allows up to 64 noise symbols and 4096 bits per numerator or
 denominator. Exceeding either limit returns `RealError::Limit`.
+
+### Measured sets
+
+`square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
+`product_at(&other, p)` takes independent values and can give [−6, 9]
+even when both inputs refer to the same object. Cloning or sharing a point
+expression does not establish dependency in interval arithmetic either.
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
