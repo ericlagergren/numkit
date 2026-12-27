@@ -4,8 +4,8 @@
 representation for [the numeric roadmap](https://github.com/ericlagergren/numkit/issues/435).
 It leaves the main workspace, public API and dependencies unchanged.
 The default library uses `no_std`, `num-bigint`, `num-integer` and
-`num-traits`. Tests use numkit's exact rationals. Only the optional
-comparison program uses Rug, MPFR and Dashu.
+`num-traits`. Tests use numkit's exact rationals. The optional host
+comparisons use Rug and MPFR, with Dashu for arithmetic.
 
 ## Arithmetic and limits
 
@@ -87,6 +87,9 @@ The optional `compare` test checks 3,450 values and directions against
 MPFR at 15 precisions from 1 to 1,024 bits and all five modes, including
 inputs on both sides of one and at the extreme exponents.
 
+The [exp and ln comparison](transcendental-cost.md) verifies a common
+binary rounding target before timing this lab, MPFR and numkit Decimal.
+
 ## Verification and reproduction
 
 From this directory, run
@@ -128,6 +131,12 @@ bits. The timed Dashu adapter uses unlimited precision for each sum or
 difference and then calls `with_precision` once. The other operations
 use the requested precision directly.
 
+## Binary balls and boxes
+
+The [compact radius experiment](radius.md) pairs a binary midpoint with
+an upward-rounded 30-bit radius. It covers real sums, differences and
+products, and products of Cartesian complex boxes.
+
 ## Measurements
 
 The [full table](results.csv) reports nanoseconds per operation, rounded
@@ -155,3 +164,9 @@ caches. Virtual CPU scheduling, allocator behavior and backend-specific
 return types affect the results. MPFR was faster throughout this sample.
 The increase in division time around the first limb boundary warrants
 a wider operand study before selecting a production representation.
+
+## Finite Taylor series
+
+The [directed series comparison](series-cost.md) uses independent exact
+sums to check both endpoints at a common binary target before measuring
+the lab, Rug/MPFR and numkit Decimal.
