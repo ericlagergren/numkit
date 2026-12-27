@@ -125,7 +125,7 @@ pub use ball::CompactBall;
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
 pub use binary::{Conversion, HalfFormat};
 #[cfg(feature = "alloc")]
-pub use brent::{BrentRoot, BrentStop};
+pub use brent::{BrentRoot, BrentRoot as BracketedRoot, BrentStop, BrentStop as BracketStop};
 #[cfg(feature = "alloc")]
 pub use cash_flow::bond::{BondMeasures, FixedCouponBond};
 #[cfg(feature = "alloc")]

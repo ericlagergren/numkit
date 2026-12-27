@@ -1630,9 +1630,14 @@ heuristic.
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
   possible multiple roots and regions left over at the subdivision limit.
-- With `alloc`, [`Decimal::brent`](crates/numkit/src/brent.rs) accepts a
-  continuous function, a sign bracket, working precision, an absolute
-  width tolerance and a budget for interior evaluations. Interpolation
+- With `alloc`, [`Decimal::brent` and `Decimal::chandrupatla`](crates/numkit/src/brent.rs)
+  accept a continuous function, a sign bracket, working precision, an
+  absolute width tolerance and a budget for interior evaluations.
+  Brent uses step-size tests. Chandrupatla checks the shape of the last
+  three samples before inverse quadratic interpolation. The
+  [trial sequence tests](crates/numkit/tests/chandrupatla.rs) include
+  a comparison with SciPy. Both return `BracketedRoot` with a
+  `BracketStop` reason, aliases of `BrentRoot` and `BrentStop`. Interpolation
   falls back to bisection. The result includes the final bracket, the
   better endpoint and its signed residual. `BrentStop::Zero` reports a
   callback zero, which can arise from rounding. Root containment depends
