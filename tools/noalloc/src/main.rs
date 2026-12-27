@@ -594,6 +594,13 @@ fn main() {
     let long = format!("1.{}5", "0".repeat(1000))
         .parse::<numkit::Decimal>()
         .unwrap();
+    let mut text = [0; 1003];
+    let before = counter::calls();
+    assert_eq!(black_box(&long).plain_len(), Ok(text.len()));
+    let _ = black_box(black_box(&long).write_plain(&mut text).unwrap());
+    assert!(black_box(&long).write_plain(&mut text[..32]).is_err());
+    assert_eq!(counter::calls(), before, "plain decimal output allocated");
+
     let tenth = numkit::Decimal::from(black_box(0.1_f64));
     let before = counter::calls();
     assert_eq!(black_box(&long).to_f64(), numkit::Conversion::Inexact(1.0));
