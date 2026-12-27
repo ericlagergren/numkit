@@ -176,14 +176,14 @@ harness = false
 required-features = ["alloc"]
 
 [[example]]
-name = "implied_vol"
-test = true
-required-features = ["alloc"]
-
-[[example]]
 name = "loan"
 test = true
 harness = false
+
+[[example]]
+name = "implied_vol"
+test = true
+required-features = ["alloc"]
 
 [[example]]
 name = "rotation"
