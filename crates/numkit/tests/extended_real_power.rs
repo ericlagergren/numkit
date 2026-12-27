@@ -148,7 +148,10 @@ fn decorations_signs_and_limits() -> Test {
 mod decimal {
     use numkit::{Context, Decimal as D, DecimalOperand, Status};
 
-    use super::*;
+    use super::{
+        Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Decoration, Dpd32, Dpd64, Dpd96,
+        Dpd128, Dpd256, E, Rounding, Test, grid,
+    };
 
     fn point(x: D) -> E<D> {
         E::new(Some(x.clone()), Some(x))
