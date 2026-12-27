@@ -208,6 +208,13 @@ Both coefficient uncertainty and the omitted terms contribute to the
 resulting Cartesian box. If it is too wide, raise the order, increase
 precision or split the segment and sum the enclosures.
 
+For paired integrals with the same arguments, call
+`integral_sin_cos_between` (radians) or `integral_sinh_cosh_between`.
+Each pair contains the sine integral first and the cosine integral second.
+Both include the [errors of both exponential averages](EVIDENCE.md#paired-segment-integrals).
+Near cancellation can reduce relative accuracy. Increase precision when
+the component intervals widen from rounding.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most

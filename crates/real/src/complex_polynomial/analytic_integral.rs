@@ -1,4 +1,4 @@
-//! Enclose exponential integrals on finite complex segments.
+//! Exponential, circular and hyperbolic integrals on complex segments.
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};
 
 use super::{Coefficient, ComplexBallPolynomial, RealError, context, real};
@@ -42,27 +42,161 @@ impl ComplexBallPolynomial {
         order: usize,
         precision: usize,
     ) -> Result<Coefficient, RealError> {
-        let mut out = context(precision, order)?;
+        let Some(mut line) = self.on_segment(from, to, order, precision)? else {
+            return Ok(real(Decimal::ZERO)?);
+        };
+        let value = line.exp_average()?;
+        Ok(line.integrate(&value)?)
+    }
+
+    /// Enclose the integrals of sin(P(z)) and cos(P(z)) in radians,
+    /// in that order, over a straight segment with exact decimal endpoints.
+    /// Both results include the signed displacement and the full error
+    /// from the two exponential averages at ±iP. Cancellation can widen
+    /// relative errors, especially for small arguments.
+    ///
+    /// ```
+    /// use numkit::{Ball, Complex, Decimal};
+    /// use numkit_real::{ComplexBallPolynomial, RealError};
+    ///
+    /// let zero = Ball::new(Decimal::ZERO, Decimal::ZERO)?;
+    /// let one = Complex::new(Ball::new(Decimal::ONE, Decimal::ZERO)?, zero.clone());
+    /// let p = ComplexBallPolynomial::new(&[one, Complex::new(zero.clone(), zero)])?;
+    /// let a = Complex::new(-Decimal::ONE, Decimal::ZERO);
+    /// let b = Complex::new(Decimal::ONE, Decimal::ZERO);
+    /// let (s, c) = p.integral_sin_cos_between(&a, &b, 12, 18)?;
+    /// assert!(s.contains_zero());
+    /// assert!(c.re.center() > &Decimal::ONE);
+    /// # Ok::<(), RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::integral_exp_between`], including failures of
+    /// either exponential and intermediate arithmetic.
+    pub fn integral_sin_cos_between(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        order: usize,
+        precision: usize,
+    ) -> Result<(Coefficient, Coefficient), RealError> {
+        self.integral_pair(from, to, order, precision, true)
+    }
+
+    /// Enclose the integrals of sinh(P(z)) and cosh(P(z)), in that order,
+    /// along the oriented straight segment. Use exponential averages at ±P,
+    /// including both analytic tails. Cancellation in their difference can
+    /// reduce relative accuracy for small arguments.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::integral_sin_cos_between`].
+    pub fn integral_sinh_cosh_between(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        order: usize,
+        precision: usize,
+    ) -> Result<(Coefficient, Coefficient), RealError> {
+        self.integral_pair(from, to, order, precision, false)
+    }
+
+    fn integral_pair(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        order: usize,
+        precision: usize,
+        circular: bool,
+    ) -> Result<(Coefficient, Coefficient), RealError> {
+        let Some(mut line) = self.on_segment(from, to, order, precision)? else {
+            let zero = real(Decimal::ZERO)?;
+            return Ok((zero.clone(), zero));
+        };
+        if circular {
+            // Multiply by i exactly, preserving both radii.
+            for z in &mut line.argument.coefficients {
+                core::mem::swap(&mut z.re, &mut z.im);
+                z.re = negative(&z.re)?;
+            }
+        }
+        let positive = half(line.exp_average()?, &mut line.work)?;
+        for z in &mut line.argument.coefficients {
+            z.re = negative(&z.re)?;
+            z.im = negative(&z.im)?;
+        }
+        let opposite = half(line.exp_average()?, &mut line.work)?;
+        let mut odd = positive.sub_with(&opposite, &mut line.work)?;
+        let even = positive.add_with(&opposite, &mut line.work)?;
+        if circular {
+            // sin(P) = −i sinh(iP), cos(P) = cosh(iP).
+            core::mem::swap(&mut odd.re, &mut odd.im);
+            odd.im = negative(&odd.im)?;
+        }
+        Ok((line.integrate(&odd)?, line.integrate(&even)?))
+    }
+
+    fn on_segment(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        order: usize,
+        precision: usize,
+    ) -> Result<Option<Segment>, RealError> {
+        let out = context(precision, order)?;
         for z in [from, to] {
             if !z.re.is_finite() || !z.im.is_finite() {
                 return Err(RealError::Domain);
             }
         }
         if from == to {
-            return Ok(real(Decimal::ZERO)?);
+            return Ok(None);
         }
         let digits = (precision + 24).min(4096);
         let mut work = context(digits, order)?;
         let (path, displacement) = parameterize(from, to, &mut work)?;
-        let p = self.compose_at(&path, digits)?;
+        Ok(Some(Segment {
+            argument: self.compose_at(&path, digits)?,
+            displacement,
+            order,
+            work,
+            out,
+        }))
+    }
+}
+
+struct Segment {
+    argument: ComplexBallPolynomial,
+    displacement: Coefficient,
+    order: usize,
+    work: Context,
+    out: Context,
+}
+
+impl Segment {
+    fn exp_average(&mut self) -> Result<Coefficient, RealError> {
         let unit = Complex::new(
             Ball::new(Decimal::ZERO, Decimal::ONE)?,
             Ball::new(Decimal::ZERO, Decimal::ZERO)?,
         );
-        let (q, tail) = p.truncated_exp_on(order, &unit, digits)?;
-        let average = average(&q, tail, &mut work)?;
-        Ok(average.mul_with(&displacement, &mut out)?)
+        let digits = self.work.precision();
+        let (q, tail) = self.argument.truncated_exp_on(self.order, &unit, digits)?;
+        Ok(average(&q, tail, &mut self.work)?)
     }
+
+    fn integrate(&mut self, value: &Coefficient) -> Result<Coefficient, ConversionError> {
+        value.mul_with(&self.displacement, &mut self.out)
+    }
+}
+
+fn negative(x: &Ball<Decimal>) -> Result<Ball<Decimal>, ConversionError> {
+    Ball::new(-x.center(), x.radius().clone())
+}
+
+fn half(z: Coefficient, cx: &mut Context) -> Result<Coefficient, ConversionError> {
+    let two = Ball::new(Decimal::from(2), Decimal::ZERO)?;
+    Ok(Complex::new(z.re.div_with(&two, cx)?, z.im.div_with(&two, cx)?))
 }
 
 // z(t) = (a + b)/2 + t (b − a)/2 for −1 ≤ t ≤ 1. Subtract the exact
