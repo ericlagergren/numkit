@@ -128,6 +128,59 @@ pub(in crate::interchange) const fn products<T: Layout<N>, const N: usize>(
     added::<T, N>(x, y, 2 * T::P as i64, r, a.1)
 }
 
+/// Move the larger product quantum to zero before aligning. A nonzero
+/// product has at most 2P digits. Cancellation needs a gap below 2P, so
+/// even its least possible surviving digit fits the temporary format.
+/// A wider gap cannot cancel the leading product and is handled by
+/// the same sticky-digit alignment as an ordinary fused sum.
+pub(in crate::interchange) const fn scaled_products<T: Layout<N>, const N: usize>(
+    a: Tagged<N>,
+    b: Tagged<N>,
+    other: Option<(Tagged<N>, Tagged<N>, bool)>,
+    r: Rounding,
+) -> (([u64; N], Status), i64) {
+    let shift;
+    let dpd = a.1;
+    let (word, flags) = if let Some((c, d, subtract)) = other {
+        let (Some(mut x), Some(mut y)) = (exact::<T, N>(a, b), exact::<T, N>(c, d)) else {
+            return (special::products::<T, N>([a, b, c, d], subtract), 0);
+        };
+        y.neg ^= subtract;
+        // A zero with a large quantum must not push a tiny nonzero
+        // product below the temporary exponent range.
+        if is_zero(&x.m.0) && is_zero(&x.m.1) {
+            x.exp = y.exp;
+        }
+        if is_zero(&y.m.0) && is_zero(&y.m.1) {
+            y.exp = x.exp;
+        }
+        let top = if x.exp > y.exp { x.exp } else { y.exp };
+        shift = top - T::BIAS;
+        x.exp -= shift;
+        y.exp -= shift;
+        added::<T, N>(x, y, 2 * T::P as i64, r, dpd)
+    } else {
+        let Some(mut x) = exact::<T, N>(a, b) else {
+            return (special::product::<T, N>(a, b), 0);
+        };
+        shift = x.exp - T::BIAS;
+        x.exp = T::BIAS;
+        round::<T, N>(x, r, dpd)
+    };
+    // Normalize after rounding, including a carry across a decade.
+    let Some(mut z) = decode::<T, N>((word, dpd)) else {
+        return ((word, flags), 0);
+    };
+    if is_zero(&z.coeff) {
+        z.exp = T::BIAS;
+        return ((encode::<T, N>(z, dpd), flags), 0);
+    }
+    let unit = T::BIAS + 1 - digits((z.coeff, [0; N]), T::TEN) as i64;
+    let power = shift + z.exp - unit;
+    z.exp = unit;
+    ((encode::<T, N>(z, dpd), flags), power)
+}
+
 /// Compute a / b.
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub(in crate::interchange) const fn quotient<T: Layout<N>, const N: usize>(

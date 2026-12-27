@@ -336,6 +336,27 @@ checked method returns an error, even in release builds. The operators on
 [`numkit_real::Real`](crates/real/src/lib.rs) build an expression and defer
 arithmetic errors until you request an enclosure.
 
+For two BID or DPD values of the same type, `a.scaled_prod(b)` returns a
+significand and a separate decimal exponent. The represented value is
+`significand × 10^exponent`. A finite nonzero significand has magnitude
+in [1, 10). Signed zeros, infinities and NaNs use exponent zero.
+
+```rust
+use numkit::{Bid32, dec};
+
+let max = Bid32::MAX;
+assert_eq!(max.scaled_prod(max), (dec!(9.999998 as Bid32), 193));
+assert_eq!(max.scaled_prod_diff(max, max, max), (Bid32::ZERO, 0));
+```
+
+Use `a.scaled_prod_sum(b, c, d)` for `a × b + c × d` and
+`a.scaled_prod_diff(b, c, d)` for `a × b − c × d`. Each rounds once,
+after cancellation. The default is nearest with ties to even. The
+`_round` variants take a rounding mode and return `((significand, exponent), flags)`.
+Finite products can cross either exponent limit without raising overflow
+or underflow. Invalid inputs follow the ordinary product and fused
+product rules.
+
 A sum can overflow in an intermediate step even if the total fits.
 [`ExactSum`](#streaming-accumulation) checks only the total. An empty
 fixed-point product panics if the scale cannot represent one. An interval
