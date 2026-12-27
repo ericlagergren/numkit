@@ -161,6 +161,9 @@ pub trait Sealed: Sized {
     /// Encode fields that already satisfy this format's bounds.
     #[doc(hidden)]
     fn pack(x: Fields) -> Self;
+    /// Forward the correctly rounded cube root to generic callers.
+    #[doc(hidden)]
+    fn cube_root(self, mode: Rounding) -> (Self, Status);
 }
 
 impl Fields {

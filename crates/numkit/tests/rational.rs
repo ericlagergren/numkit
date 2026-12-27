@@ -2,6 +2,24 @@
 use numkit::{ConversionError, Fixed256, Rational32, Rational64, Rational128, Rational256};
 
 #[test]
+fn default_is_zero() {
+    fn zero<T: Default + ToString>() {
+        // A derived default would have a zero denominator.
+        assert_eq!(T::default().to_string(), "0");
+    }
+    zero::<Rational32>();
+    zero::<Rational64>();
+    zero::<Rational128>();
+    zero::<Rational256>();
+    assert_eq!(Rational256::default(), Rational256::ZERO);
+    #[cfg(feature = "alloc")]
+    {
+        zero::<numkit::Rational>();
+        assert_eq!(numkit::Rational::default(), numkit::Rational::ZERO);
+    }
+}
+
+#[test]
 fn endpoints() -> Result<(), ConversionError> {
     const X: Result<Rational64, ConversionError> =
         Rational64::from_integer(i64::MIN).checked_sub(Rational64::from_integer(i64::MIN));

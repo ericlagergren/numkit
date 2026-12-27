@@ -9,5 +9,5 @@ pub(crate) mod parse;
 
 pub(crate) use self::{
     format::{Buffer, display, finite, scientific, scientific_finite, special},
-    parse::{general, short, short_runtime},
+    parse::{finite_order, general, short, short_runtime},
 };

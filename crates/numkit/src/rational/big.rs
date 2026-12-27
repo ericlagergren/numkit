@@ -172,6 +172,12 @@ fn combine(x: Coeff, y: &Coeff, sub: bool) -> Coeff {
     }
 }
 
+impl Default for Rational {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
 impl Rational {
     /// Additive identity.
     pub const ZERO: Self = Self::from_integer(0);

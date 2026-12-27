@@ -629,6 +629,12 @@ macro_rules! arithmetic {
                 Self::ONE.checked_div(self)
             }
         }
+        /// A derived default would have a zero denominator.
+        impl Default for $name {
+            fn default() -> Self {
+                Self::ZERO
+            }
+        }
         impl Ord for $name {
             fn cmp(&self, rhs: &Self) -> Ordering {
                 self.order(*rhs)

@@ -92,8 +92,8 @@ the exact center product in each case.
 A third product path tries an upward-rounded BID64 radius. It includes
 conversion of magnitudes, radii and center error to BID64 and conversion
 of the result back to Decimal. This experiment uses fresh half-even
-contexts and moderate exponents. A general implementation would need
-a fallback outside the BID64 range.
+contexts. The single-operation cases use moderate exponents. The chain
+experiment below tests two fallback rules at extreme exponents.
 
 ## Sample measurements
 
@@ -128,6 +128,78 @@ Measure the operation and the input distribution of interest.
 
 Across these ten product comparisons the compact experiment used 27%
 to 92% of the direct product's median time. The relative increase in
-width was at most 2 × 10⁻¹⁵. These two families omit extreme exponents
-and long chains of operations. The public methods keep full decimal
-radii until those cases and the cost of a fallback have been measured.
+width was at most 2 × 10⁻¹⁵.
+
+## Product chains and extreme exponents
+
+Run the [chain experiment](../tools/noalloc/examples/chains/mod.rs)
+from the repository root.
+
+```sh
+cargo run --release --locked --manifest-path tools/noalloc/Cargo.toml --features count --example ball_cost -- --chains
+```
+
+Each product uses the preceding output ball, including all radius
+rounding. Start each step with a fresh half-even context so a previous
+inexact flag cannot change the radius allowance. Before timing, the
+probe checks all four exact rational products of the current endpoints
+against the output bounds at **every** step. By induction this encloses
+every product in the chain. The check permits wide bounds, so compare
+the final widths as well.
+
+The `direct` path uses a full decimal radius. The other paths attempt
+the BID64 calculation, including conversion back to Decimal, then retry
+the step with `mul_direct` on any range failure. The `retry-both` path
+also retries on an underflow flag during a conversion or an arithmetic
+operation. An exact subnormal alone does not trigger that rule. All
+attempts count toward cost. The CSV gives the final full width, retries,
+allocation calls, peak extra live bytes and elapsed nanoseconds per
+**chain**. The median of nine runs includes an initial ball clone.
+
+At precisions 34 and 100 use 1,024 steps. At 1,000 digits use 128.
+Write B(e) for 10ᵉ ± 10ᵉ⁻³⁸. The first three cases alternate two
+factors with centers 1.0000777… and 1.0000333… filled out to the
+working precision, each with radius 10⁻³⁸.
+
+| Case | Start | What it exercises |
+| --- | --- | --- |
+| unit | B(0) | Long chains of conversions at ordinary magnitudes |
+| tiny | B(−410) | A positive value below the smallest positive BID64 |
+| huge | B(450) | A center above the largest finite BID64 |
+| swing | B(410) | Alternate factors B(−220) and B(220), crossing the BID64 range repeatedly |
+
+Sample medians from a shared x86-64 AMD EPYC 9V74 Linux host using
+rustc 1.101.0 in release mode at the kernel revision `58c1db3`.
+Widths below have six significant digits. Rerun for local timings.
+
+| Case | Digits | Path | Full width | Retries | Calls | Peak bytes | Median ns |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| unit | 34 | direct | 1.05261E-30 | 0 | 0 | 0 | 398182 |
+| unit | 34 | retry-overflow | 1.05261E-30 | 0 | 0 | 0 | 221214 |
+| unit | 34 | retry-both | 1.05261E-30 | 0 | 0 | 0 | 221394 |
+| tiny | 34 | direct | 1.05261E-440 | 0 | 0 | 0 | 396840 |
+| tiny | 34 | retry-overflow | 6.14400E-395 | 0 | 0 | 0 | 398822 |
+| tiny | 34 | retry-both | 1.05261E-440 | 1024 | 0 | 0 | 474527 |
+| huge | 34 | direct | 1.05261E+420 | 0 | 0 | 0 | 392984 |
+| huge | 34 | retry-overflow | 1.05261E+420 | 1024 | 0 | 0 | 474648 |
+| huge | 34 | retry-both | 1.05261E+420 | 1024 | 0 | 0 | 504032 |
+| swing | 34 | direct | 2.05000E+375 | 0 | 0 | 0 | 253163 |
+| swing | 34 | retry-overflow | 2.05000E+375 | 512 | 0 | 0 | 243598 |
+| swing | 34 | retry-both | 2.05000E+375 | 512 | 0 | 0 | 243197 |
+| unit | 1000 | direct | 2.59827E-36 | 0 | 2422 | 6408 | 918789 |
+| unit | 1000 | retry-overflow | 2.59827E-36 | 0 | 1147 | 3824 | 448128 |
+| unit | 1000 | retry-both | 2.59827E-36 | 127 | 3809 | 6408 | 1384253 |
+
+All 26,112 steps passed containment checks. Retrying on overflow
+alone can still lose most of the information in a small radius. At
+34 digits the tiny chain grew about 5.84 × 10⁴⁵ times as wide as the
+full-radius result. Retrying on underflow restored its width at the
+cost of a second calculation at every step.
+
+The 1,000-digit unit chain shows why a fallback based on any underflow
+can be expensive even for ordinary inputs. The center's half-ulp
+allowance is tiny compared with the radius. Its conversion triggers
+127 retries in 128 steps despite agreement in the displayed widths.
+A future compact representation should account for the size of the
+discarded contribution relative to the final radius. Public balls
+continue to use full decimal radii.
