@@ -49,12 +49,22 @@ tangent component and ±1 can be lost in the intermediate rounding.
 
 Composite formulas use nearest-even working precision over the full
 Decimal exponent range, capped at `MAX_PRECISION`. They start with
-24 extra significant digits. Off the axes, sine and cosine add up to
-128 more when the hyperbolic argument y is small. The allowance is
-twice the absolute value of its negative adjusted exponent. This keeps
-corrections of relative size y² in cosh(y) and sinh(y)/y near a circular
-extremum. Hyperbolic sine and cosine use x for this purpose. The final components round in the caller's mode and
-range. A small term below working precision can still decide the exact
+24 extra significant digits. Off the axes, circular and hyperbolic
+functions add at most 128 further digits. Write d(t) for the larger of
+zero and the negated adjusted exponent of |t|.
+
+- Sine and cosine add 2 d(y) digits for the relative y² corrections
+  in cosh(y) and sinh(y)/y.
+- Cosine uses 4 d(y) instead when the adjusted exponents differ by at
+  most one. At |x| = |y| near zero, quadratic terms cancel in both
+  cos(x) cosh(y) and sin(x) sinh(y)/(x y). The first corrections have
+  order y⁴.
+- Tangent adds twice the smaller of d(x) and d(y) to preserve the
+  first relative corrections near the origin.
+
+Apply the same allowances after exchanging x and y for hyperbolic
+functions. The final components round in the caller's mode and range.
+A small term below working precision can still decide the exact
 rounding direction. Treat these staged results as approximations,
 including when the final mode is directed.
 
@@ -100,9 +110,11 @@ python3 tools/complex_decimal_functions.py > crates/numkit/tests/complex_decimal
 
 The [circular and hyperbolic tests](../../crates/numkit/tests/complex_decimal_trig.rs)
 use a [second Acb table](../../crates/numkit/tests/complex_decimal_trig.txt)
-at the same precisions and rounding modes. The 22 cases include both
-axes and perturbations near the first poles of tangent and hyperbolic
-tangent. Regenerate with the same FLINT versions.
+at the same precisions and rounding modes. The 24 cases include both
+axes, perturbations near the first tangent and hyperbolic tangent poles,
+and (10⁻²⁰, 10⁻²⁰) and (−10⁻²³, 10⁻²³) near the origin. The latter cases
+test the sign of corrections lost to cancellation in directed modes.
+Regenerate with the same FLINT versions.
 
 ```sh
 python3 tools/complex_decimal_trig.py > crates/numkit/tests/complex_decimal_trig.txt

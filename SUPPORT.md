@@ -1008,7 +1008,7 @@ include `arg_with`, `exp_with`, `ln_with`, `sqrt_with`, `sin_with`, `cos_with`,
 `tan_with`, `sinh_with`, `cosh_with` and `tanh_with`. A signed imaginary
 zero selects the side of the negative real axis. Composite
 formulas round in stages, starting with 24 extra working digits.
-The circular and hyperbolic sine and cosine products can use up to
+The circular and hyperbolic sine, cosine and tangent can use up to
 128 additional digits for small arguments. The final rounding uses
 the caller's mode.
 

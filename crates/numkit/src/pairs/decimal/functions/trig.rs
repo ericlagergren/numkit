@@ -2,14 +2,18 @@
 
 use super::{Complex, Context, ConversionError, Decimal, components, guarded, guarded_extra};
 
+/// A complex value with arbitrary-precision decimal coordinates.
 type Z = Complex<Decimal>;
 
 /// Circular sine, circular cosine, or the conjugate of circular cosine.
 /// Exchanging the inputs transforms the last case into hyperbolic cosine.
 #[derive(Clone, Copy)]
 enum Product {
+    /// Circular sine.
     Sin,
+    /// Circular cosine with negative imaginary product.
     Cos,
+    /// Hyperbolic cosine with the coordinates exchanged.
     Cosh,
 }
 
@@ -44,7 +48,15 @@ fn product(
     // Near a circular extremum both cosh(y) and sinh(y)/y can
     // differ from one only at relative order y². Preserve those
     // corrections for directed products within a bounded budget.
-    let extra = 2 * (-y.adjusted()).clamp(0, 64) as usize;
+    // At |x| = |y| near zero the quadratic terms of cos(x) cosh(y)
+    // and sin(x) sinh(y) / (x y) cancel. Retain the fourth-order term
+    // when the two magnitudes occupy the same or adjacent decades.
+    let order = if !sine && x.adjusted().abs_diff(y.adjusted()) <= 1 {
+        4
+    } else {
+        2
+    };
+    let extra = (order * (-y.adjusted()).clamp(0, 64) as usize).min(128);
     let ((s, c), h, k) = guarded_extra(cx, extra, |w| (w.sin_cos(x), w.sinh(y), w.cosh(y)))?;
     let (a, b) = match function {
         Product::Sin => (s, c),
@@ -64,7 +76,10 @@ fn tangent(x: &Decimal, y: &Decimal, cx: &mut Context) -> Result<Z, ConversionEr
     if x.is_zero() {
         return components(cx, |w| w.round(x), |w| w.tanh(y));
     }
-    let (real, imag, denominator) = guarded(cx, |w| {
+    // Both components approach the input with a relative correction
+    // of order max(|x|, |y|)^2 near the origin.
+    let extra = 2 * (-x.adjusted().max(y.adjusted())).clamp(0, 64) as usize;
+    let (real, imag, denominator) = guarded_extra(cx, extra, |w| {
         let (s, c) = w.sin_cos(x);
         let h = w.sinh(y);
         let k = w.cosh(y);

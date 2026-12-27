@@ -44,7 +44,7 @@ fn acb_rounding() -> Test {
             }
         }
     }
-    assert_eq!(count, 22 * 3 * 4 * 12);
+    assert_eq!(count, 24 * 3 * 4 * 12);
     Ok(())
 }
 
