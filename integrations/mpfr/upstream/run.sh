@@ -69,9 +69,20 @@ if [[ $package = flint ]]; then
     python3 "$here/flint.py" "$out" "$jobs"
 else
     rc=0
-    make -k -j"$jobs" check LOG_COMPILER='timeout -k 5 90' > "$out/check.log" 2>&1 || rc=$?
+    make -k -j"$jobs" check LOG_COMPILER="timeout -k 5 ${TEST_TIMEOUT:-90}" > "$out/check.log" 2>&1 || rc=$?
     grep -E '^(FAIL|ERROR|SKIP|XPASS|XFAIL):|^# (TOTAL|PASS|SKIP|XFAIL|FAIL|XPASS|ERROR):' "$out/check.log" || true
-    cp tests/*.trs tests/*.log "$out/"
+    shopt -s nullglob
+    files=(tests/*.trs tests/*.log)
+    if ((${#files[@]})); then cp "${files[@]}" "$out/"; fi
+    grep -h '^NUMKIT_UNSUPPORTED ' tests/*.log | sort | uniq -c || true
+    grep -hE '^(:test-result:|:global-test-result:)' tests/*.trs | sort | uniq -c || true
+    for f in tests/*.trs; do
+        if grep -q '^:test-result: FAIL' "$f"; then
+            echo "---- $f"
+            head -c 300 "${f%.trs}.log"
+            echo
+        fi
+    done
     if ((rc)); then tail -30 "$out/check.log"; fi
     exit "$rc"
 fi
