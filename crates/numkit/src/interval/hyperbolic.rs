@@ -9,6 +9,7 @@ enum Hyperbolic {
     Sinh,
     /// (exp(x) + exp(−x))/2 on nonnegative arguments.
     Cosh,
+    /// sinh(x)/cosh(x).
     Tanh,
 }
 
