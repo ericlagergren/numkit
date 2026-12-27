@@ -224,6 +224,11 @@ pub extern "C" fn exercise_decimals() {
         numkit::Population::Entire,
     ));
     let _ = black_box(numkit::batch::format(&lanes, &mut bytes, &mut offsets));
+    let _ = black_box(Dpd64::const_div_from(
+        black_box(d128::MAX).const_operand(),
+        black_box(Fixed256::<70>::MIN).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     black_box((bytes, offsets));
     let mut state = numkit::ExactVariance::<Fixed64<3>>::new();
     let mut higher = numkit::ExactHigherMoments::<Fixed64<3>>::new();

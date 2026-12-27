@@ -647,6 +647,32 @@ the same-width kernels and, with `alloc`, a decimal64 context. Fused tests
 compare each destination with exact decimal arithmetic followed by one
 rounding, including signs, exponents and flags.
 
+### Mixed-width floating-point division
+
+Use `const_div_from` on any BID or DPD destination with two bounded
+operands. It works with `core` alone. A nonzero remainder survives to
+the single rounding decision, even at the subnormal boundary. Exact
+quotients use the difference of the source exponents as the preferred
+exponent. Signed zeros, division by zero, NaNs and infinities follow the
+destination's `const_div_round` rules.
+
+```rust
+use numkit::{Bid64, Bid128, Dpd128, Rounding, Status};
+
+let x = "2000000000000000999999999999999999".parse::<Bid128>()?;
+let y = "1999999999999999999999999999999999".parse::<Dpd128>()?;
+let (z, flags) = Bid64::const_div_from(
+    x.const_operand(), y.const_operand(), Rounding::HalfEven);
+assert_eq!(z, "1.000000000000001".parse::<Bid64>()?);
+assert!(flags.contains(Status::INEXACT));
+# Ok::<(), numkit::ParseError>(())
+```
+
+The quotient here lies just above a decimal64 midpoint. Rounding to
+decimal128 first would lose the deciding remainder. The
+[division tests](crates/numkit/tests/destination_division.rs) compare
+results and flags for every destination and rounding mode.
+
 ### Dividing an amount
 
 For `Fixed*` and `Numeric`, `allocate_evenly(count)` iterates over equal
