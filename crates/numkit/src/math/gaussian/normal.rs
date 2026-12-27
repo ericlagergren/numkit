@@ -107,12 +107,35 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn normal_cdf(&mut self, x: &impl DecimalOperand) -> Decimal {
-        let x = x.as_decimal();
-        if let Some(q) = self.nan(&[&x]) {
+        self.normal_probability(&x.as_decimal(), false)
+    }
+
+    /// Standard normal survival probability P(Z > x), evaluated as Φ(−x).
+    /// A positive x uses the small tail directly. As for [`Self::normal_cdf`],
+    /// finite nonzero inputs require precision at most 1,024.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal};
+    /// let mut cx = Context::new(8)?;
+    /// let x = Decimal::from(10);
+    /// assert_eq!(cx.normal_cdf(&x), Decimal::ONE);
+    /// assert_eq!(cx.normal_sf(&x).to_string(), "7.6198530E-24");
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn normal_sf(&mut self, x: &impl DecimalOperand) -> Decimal {
+        self.normal_probability(&x.as_decimal(), true)
+    }
+
+    /// Compute either probability from the same guarded approximation.
+    fn normal_probability(&mut self, x: &Decimal, upper: bool) -> Decimal {
+        if let Some(q) = self.nan(&[x]) {
             return q;
         }
+        // Reflection acts only on numerical values. Preserve NaN signs
+        // and diagnostics, and avoid copying a long coefficient.
+        let small = x.neg ^ upper;
         if x.is_infinite() {
-            return self.finish(if x.neg { Decimal::ZERO } else { Decimal::ONE }, false);
+            return self.finish(if small { Decimal::ZERO } else { Decimal::ONE }, false);
         }
         let half = Decimal::new(5, 1);
         if x.is_zero() {
@@ -122,34 +145,76 @@ impl Context {
             return self.limit();
         }
         if x.adjusted() < -(self.p as i64 + 6) {
-            return self.near(&half, x.neg);
+            return self.near(&half, small);
         }
         if x.adjusted() >= 10 {
-            return if x.neg {
+            return if small {
                 self.extreme(false, false)
             } else {
                 self.near(&Decimal::ONE, true)
             };
         }
         let w = Work::normal(self.p);
-        let y = w.div(&w.fixed(&x).abs(), &w.sqrt(&(w.one() << 1usize)));
+        let y = w.div(&w.fixed(x).abs(), &w.sqrt(&(w.one() << 1usize)));
         let z = w.mul(&y, &y);
-        if !x.neg && z > w.one() * (3 * (self.p + 8)) {
+        if !small && z > w.one() * (3 * (self.p + 8)) {
             return self.near(&Decimal::ONE, true);
         }
         if let Some(square) = w.tail_square(&z) {
             let c = w.positive_tail(&y, &z, square);
             // Divide by two exactly without touching the caller's exponent bounds.
             let tail = Decimal::raw(false, c.coeff.mul(&Small(5)), c.exp - 1);
-            return if x.neg {
+            return if small {
                 self.approximate(tail, false)
             } else {
                 self.sub(&Decimal::ONE, &tail)
             };
         }
         let e = w.mul(&y, &w.erf_factor(&z));
-        let sum = if x.neg { w.one() - e } else { w.one() + e };
+        let sum = if small { w.one() - e } else { w.one() + e };
         self.approximate(w.decimal(&(sum >> 1usize)), false)
+    }
+
+    /// Standard normal density exp(−x²/2) / √(2π) with guard digits.
+    /// Both infinities give positive zero. All finite inputs, including
+    /// zero, require precision at most 1,024. Exceeding this limit or
+    /// using unlimited precision for a finite input returns a quiet NaN
+    /// with [`Status::INSUFFICIENT_STORAGE`].
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal};
+    /// let mut cx = Context::new(8)?;
+    /// assert_eq!(cx.normal_pdf(&Decimal::ZERO).to_string(), "0.39894228");
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn normal_pdf(&mut self, x: &impl DecimalOperand) -> Decimal {
+        let x = x.as_decimal();
+        if let Some(q) = self.nan(&[&x]) {
+            return q;
+        }
+        if x.is_infinite() {
+            return self.round(&Decimal::ZERO);
+        }
+        if self.exact || self.p > PRECISION {
+            return self.limit();
+        }
+        // A zero can have an arbitrarily large positive exponent.
+        if !x.is_zero() && x.adjusted() >= 10 {
+            return self.extreme(false, false);
+        }
+        let w = Work::normal(self.p);
+        let root = w.sqrt(&(w.pi() << 1usize));
+        if x.is_zero() {
+            return self.approximate(w.decimal(&w.div(&w.one(), &root)), false);
+        }
+        let a = w.fixed(&x);
+        let z = w.mul(&a, &a) >> 1usize;
+        let exp = w.exp(&-z);
+        // Divide only the coefficient. The decimal exponent can be far
+        // below the smallest fraction in the fixed-point workspace.
+        let mut value = Decimal::from(w.div(&BigInt::from(exp.coefficient()), &root));
+        value.exp = exp.exp;
+        self.approximate(value, false)
     }
 
     /// Guarded standard normal quantile. At zero or one returns the signed
