@@ -58,6 +58,30 @@ fn boundaries() {
     all_widths!(check);
 }
 
+#[test]
+fn carry_to_twice_a_power_of_ten() {
+    // hi - a has one digit too many here, though the residual is short.
+    macro_rules! check {
+        ($($ty:ident),+) => {$({
+            let below = |units: u32| -> $ty {
+                format!("{}{}", "9".repeat($ty::DIGITS - 1), 10 - units).parse().unwrap()
+            };
+            let hi: $ty = format!("2e{}", $ty::DIGITS).parse().unwrap();
+            // One unit of hi is ten units of a and b. A total deficit of
+            // five is a tie and rounds toward zero instead.
+            for (i, j) in [(1, 1), (1, 2), (2, 1), (1, 3), (2, 2), (3, 1)] {
+                let (a, b) = (below(i), below(j));
+                let deficit = $ty::try_from(i + j).unwrap();
+                assert_eq!(a.try_augmented_add(b), Ok((hi, -deficit)));
+                assert_eq!((-a).try_augmented_sub(b), Ok((-hi, deficit)));
+            }
+            let (lead, lo) = below(1).try_augmented_add(below(4)).unwrap();
+            assert!(lead < hi && lo == $ty::try_from(5).unwrap());
+        })+};
+    }
+    all_widths!(check);
+}
+
 #[cfg(feature = "alloc")]
 #[test]
 fn rational_reconstruction() {

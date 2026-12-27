@@ -14,8 +14,9 @@ macro_rules! augmented {
             ///
             /// # Errors
             ///
-            /// Returns `NonFinite` for nonfinite operands, `Range` if the
-            /// leading term overflows and `Inexact` if the split loses digits.
+            /// Returns `NonFinite` for nonfinite operands and `Range` if the
+            /// leading term overflows. Unlike the residual of a product, that
+            /// of a finite sum always fits in the format.
             pub const fn try_augmented_add(self, rhs: Self) -> Result<(Self, Self), ConversionError> {
                 if !self.is_finite() || !rhs.is_finite() {
                     return Err(ConversionError::NonFinite);
@@ -36,8 +37,33 @@ macro_rules! augmented {
                     (self, rhs)
                 };
                 let (part, first) = hi.const_sub_round(a, Rounding::HalfDown);
+                if first.contains(Status::INEXACT) {
+                    return Self::augmented_carry(a, b, hi);
+                }
                 let (lo, second) = b.const_sub_round(part, Rounding::HalfDown);
-                if first.contains(Status::INEXACT) || second.contains(Status::INEXACT) {
+                if second.contains(Status::INEXACT) {
+                    return Err(ConversionError::Inexact);
+                }
+                Ok((hi, lo))
+            }
+
+            /// Recover the residual when hi - a needs an extra digit. Both
+            /// operands then lie just below the same power of ten and hi is
+            /// twice that power, as in 99 + 99 = 200 - 2 with two digits.
+            /// Subtract half of hi from each operand. The differences are
+            /// a few units in the last place, so all three steps are exact.
+            const fn augmented_carry(a: Self, b: Self, hi: Self) -> Result<(Self, Self), ConversionError> {
+                let mode = Rounding::HalfDown;
+                let (two, _) = Self::ONE.const_add_round(Self::ONE, mode);
+                let (half, s0) = hi.const_div_round(two, mode);
+                let (x, s1) = a.const_sub_round(half, mode);
+                let (y, s2) = b.const_sub_round(half, mode);
+                let (lo, s3) = x.const_add_round(y, mode);
+                if s0.contains(Status::INEXACT)
+                    || s1.contains(Status::INEXACT)
+                    || s2.contains(Status::INEXACT)
+                    || s3.contains(Status::INEXACT)
+                {
                     return Err(ConversionError::Inexact);
                 }
                 Ok((hi, lo))
