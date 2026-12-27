@@ -262,6 +262,37 @@ mod arbitrary {
     }
 
     #[test]
+    fn distant_tails_at_local_midpoints() {
+        // Start at 2^e or halfway to the next float. Perturb by a
+        // single decimal unit far below the last binary digit.
+        for precision in [24, 53] {
+            for e in [-130, -40, -25, -24, -23, -1, 0, 1, 23, 52, 53, 80, 128] {
+                let scale = 250;
+                let unit = BigUint::from(10u8).pow(scale);
+                // Build the exact midpoint in units of 10^-250.
+                let half = if e > precision {
+                    &unit << (e - precision) as usize
+                } else {
+                    &unit >> (precision - e) as usize
+                };
+                for offset in [0u8, 1, 3] {
+                    let center = (&half << precision as usize) + &half * offset;
+                    for value in [&center - 1u8, center.clone(), &center + 1u8] {
+                        let text = format!("{value}e-{scale}");
+                        let d = text.parse::<Decimal>().unwrap();
+                        let f = d.to_f64();
+                        let g = d.to_f32();
+                        assert_eq!(f.value(), text.parse::<f64>().unwrap());
+                        assert_eq!(g.value(), text.parse::<f32>().unwrap());
+                        assert_eq!(f.is_exact(), Decimal::from(f.value()) == d);
+                        assert_eq!(g.is_exact(), Decimal::from(g.value()) == d);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn extreme_exponents_and_distant_tails() {
         let parse = |s: &str| s.parse::<Decimal>().unwrap().to_f64();
         assert_eq!(parse("-1e999999999999999999"), Inexact(f64::NEG_INFINITY));

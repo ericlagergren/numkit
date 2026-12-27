@@ -265,6 +265,20 @@ impl Format {
         }
     }
 
+    /// Avoid constructing a wide operand for common binary64 inputs.
+    #[inline]
+    const fn direct(self, n: u128, exp: i64) -> Option<Conversion<u64>> {
+        if n == 0 {
+            Some(Exact(0))
+        } else if self.fraction == F64.fraction
+            && (exp == 0 || (n <= 1 << 53 && exp.unsigned_abs() <= 22))
+        {
+            Some(inline_f64(n, exp as i32))
+        } else {
+            None
+        }
+    }
+
     /// Convert a nonnegative coefficient of at most 256 bits.
     pub(crate) const fn bounded(self, m: Wide, exp: i64) -> Conversion<u64> {
         let [a, b, c, d, ..] = m.into_limbs();
@@ -282,8 +296,8 @@ impl Format {
         let e = exp as i32;
         if c | d == 0 && e >= -27 && e <= 27 {
             let n = (b as u128) << 64 | a as u128;
-            if self.fraction == F64.fraction && (e == 0 || (n <= 1 << 53 && e.abs() <= 22)) {
-                return inline_f64(n, e);
+            if let Some(value) = self.direct(n, exp) {
+                return value;
             }
             let power = 5u128.pow(e.unsigned_abs());
             if e <= 0 {
@@ -355,12 +369,20 @@ impl Format {
         -self.bias - self.fraction
     }
 
-    /// A multiple of 2^-k is a multiple of 10^-k. Beyond k fractional
-    /// places we need only a sticky bit, even for millions of digits.
-    pub(crate) fn decimal(self, coeff: &crate::Coeff, mut exp: i64) -> Conversion<u64> {
+    /// Keep the inline path out of the arbitrary-precision division frame.
+    #[inline]
+    pub(crate) fn decimal(self, coeff: &crate::Coeff, exp: i64) -> Conversion<u64> {
         if let crate::Small(m) = coeff {
+            if let Some(value) = self.direct(*m, exp) {
+                return value;
+            }
             return self.bounded(crate::traits::integer::extend(*m), exp);
         }
+        self.promoted(coeff, exp)
+    }
+
+    /// Bound the number of fractional places needed for rounding.
+    fn promoted(self, coeff: &crate::Coeff, mut exp: i64) -> Conversion<u64> {
         let digits = coeff.digits();
         let adjusted = exp + digits as i64 - 1;
         if adjusted < self.min_decimal {
@@ -369,14 +391,33 @@ impl Format {
         if adjusted > self.max_decimal {
             return Inexact(self.infinity());
         }
-        // Common exact expansions such as Decimal::from(0.1_f64)
-        // exceed u128 but fit the same converter used by decimal256.
-        if digits <= 78
-            && let Some([a, b, c, d]) = coeff.binary_limbs()
-        {
-            return self.bounded(Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]), exp);
+        // 2^3 < 10 < 2^4 gives a lower bound on the binary exponent.
+        // From there up, all floats and their midpoints are multiples
+        // of 2^limit, hence also of 10^limit for nonpositive limit.
+        let lower = adjusted * if adjusted < 0 { 4 } else { 3 };
+        let limit =
+            (lower - i64::from(self.fraction) - 1).clamp(i64::from(self.midpoint_exponent()), 0);
+
+        // Keep up to 76 digits plus one sticky digit in four limbs.
+        // Replacing a nonzero tail by 1 at the next place leaves it
+        // strictly between the same two grid points, preserving exactness.
+        let cut = if adjusted - limit < 76 {
+            (limit - exp).max(0)
+        } else {
+            0
+        };
+        if digits as i64 - cut <= 78 {
+            let (words, lost) = coeff.binary_prefix::<4>(cut);
+            if let Some(mut words) = words {
+                let mut e = exp + cut;
+                if lost {
+                    words = limbs::scale(words, 10, 1).0;
+                    e -= 1;
+                }
+                let [a, b, c, d] = words;
+                return self.bounded(Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]), e);
+            }
         }
-        let limit = i64::from(self.midpoint_exponent());
         let (mut n, sticky) = if exp < limit {
             let (top, lost, _) = coeff.discard(limit - exp, false);
             exp = limit;
