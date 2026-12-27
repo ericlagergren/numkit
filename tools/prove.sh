@@ -8,11 +8,15 @@ fi
 if [[ -n ${PROOF_BASE:-} ]]; then
     python3 tools/proof_inventory.py preserve --base "$PROOF_BASE"
 fi
-rustc -D warnings --edition 2024 --crate-type lib --emit=metadata=- proofs/declets.rs >/dev/null
-# Compile the reciprocal assertions and run the independent layout checks.
-cargo test -p numkit --color never --locked --lib interchange::kernel::layout::tests::entries_are_sound -- --exact |
-    grep -Fx 'test interchange::kernel::layout::tests::entries_are_sound ... ok'
+python3 tools/proof_declets.py
+# Compile the reciprocal assertions and run the independent layout and retry checks.
+for check in interchange::kernel::layout::tests::entries_are_sound fixed::scaled::tests::retry_from_original; do
+    cargo test -p numkit --color never --locked --lib "$check" -- --exact |
+        grep -Fx "test $check ... ok"
+done
 python3 -B tools/test_proof_inventory.py
+python3 -B tools/test_proof_trust.py
+python3 -B tools/proof_trust.py
 python3 tools/proof_inventory.py verus
 python3 tools/proof_inventory.py lean
 lean -DwarningAsError=true --run proofs/Rounding.lean | diff -u proofs/half_even.inc -
