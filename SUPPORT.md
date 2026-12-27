@@ -915,6 +915,19 @@ size budget. Use `checked_powi` to handle that error.
 `Rational` implements `MulAdd`, and each operand can be owned or borrowed.
 The bounded types offer `checked_mul_add` for explicit range checks.
 
+For untrusted integers or fractions, all five types offer
+`parse_ratio_with_limit(text, max_digits)`. Each written digit counts
+before reduction, including leading zeros. For example, `-006/012`
+needs six digits even though it reduces to −1/2. A sign or slash is
+free, as is the implicit denominator of an integer. The length check
+rejects more than `max_digits + 2` bytes before scanning. The exact
+digit check precedes coefficient storage and reduction.
+
+The caller sets this digit budget. Each input magnitude on the bounded
+types must still fit 512 bits before reduction. The 154-digit bounded
+limit for `parse_decimal_with_limit` concerns decimal expansion, so
+it does not apply to integer or fraction text.
+
 Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
 numerator and a `BigUint` denominator, or `Rational::from` to widen a
 fixed-width rational. For example, adding 2⁻⁵¹² to one needs 513 bits
@@ -1067,6 +1080,11 @@ and `try_mignitude` return the largest and smallest absolute values.
   Unresolved rounding and overflow return `ConversionError::Range`,
   including when an input ball's endpoints exceed the finite range.
   Symmetric output balls can extend below zero near exponential underflow.
+- BID and DPD balls also provide `try_exp2`, `try_exp_m1`, `try_log2`,
+  `try_log10` and `try_ln_1p`. Base-two and base-ten logarithms require a
+  positive lower endpoint. For `try_ln_1p` the lower endpoint must exceed
+  −1. The [ball tests](crates/numkit/tests/ball_functions.rs) check coverage
+  of both directed bounds after rounding the center.
 - BID and DPD intervals and balls also support `try_sin`, `try_cos`,
   `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` and the
   six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
