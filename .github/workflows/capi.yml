@@ -5,17 +5,24 @@ on:
     paths:
       - ".github/workflows/capi.yml"
       - "integrations/capi/**"
+      - "tools/noalloc/src/counter.rs"
       - "crates/numkit/**"
       - "Cargo.toml"
   pull_request:
     paths:
       - ".github/workflows/capi.yml"
       - "integrations/capi/**"
+      - "tools/noalloc/src/counter.rs"
       - "crates/numkit/**"
       - "Cargo.toml"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   capi:
     runs-on: ubuntu-latest
@@ -25,7 +32,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default 1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: integrations/capi
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked --no-default-features
       - run: cargo test --locked
+      - run: rustup component add clippy
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: python3 tests/bindings.py target/debug/libnumkit_capi.so
       - run: cargo test --locked --release
         env:
           CC: clang
@@ -47,3 +62,17 @@ jobs:
         run: cbindgen --output include/numkit.h --verify
         env:
           RUSTC_BOOTSTRAP: "1"
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: integrations/capi
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: integrations/capi
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked --release
+      - run: python3 tests/bindings.py target/release/libnumkit_capi.so

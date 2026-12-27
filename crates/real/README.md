@@ -37,6 +37,11 @@ fn main() -> Result<(), RealError> {
   `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
   of type `Complex<Ball<Decimal>>`. The output covers the whole input at
   1 through 4096 significant digits per component.
+- Import [`ComplexBoxTangents`](src/complex.rs) for `tan_at(p)` and
+  `tanh_at(p)` on the same type. These calls enclose a whole box only
+  after excluding [poles](../../docs/complex-boxes.md#tangent-and-hyperbolic-tangent).
+  A certified pole returns `RealError::Domain`. If the bounds leave a
+  pole possible, retry `RealError::Unresolved` at higher precision.
 
 ### Shared measurements
 
@@ -71,6 +76,46 @@ product through a chosen degree. To bound its value as well, use
 the retained polynomial, a [tail bound](EVIDENCE.md#finite-polynomial-products)
 valid on that interval and a `bounds_at` method combining the two.
 
+[`ComplexBallPolynomial`](src/complex_polynomial.rs) accepts descending
+`Complex<Ball<Decimal>>` coefficients. Call `evaluate_with_derivative_at(&z, p)`
+for [simultaneous Horner bounds](EVIDENCE.md#complex-ball-polynomials)
+over an entire Cartesian box. Products, sums, differences, composition
+and Taylor shifts enclose each resulting coefficient. Use
+`truncated_product_on(&rhs, order, &domain, p)` to retain a
+[uniform complex tail](EVIDENCE.md#complex-product-remainders).
+The returned `TruncatedComplexPolynomial` combines the retained terms
+and the tail in `bounds_at(p)` or `bounds_on(&sub_box, p)`.
+Use `mul_truncated_at` for formal coefficients alone.
+
+For analytic reciprocal and principal logarithm bounds on complex
+polynomials, use `truncated_recip_on(order, &domain, p)` and
+`truncated_ln_on(order, &domain, p)`. Each returns the Taylor prefix
+and a [uniform modulus bound](EVIDENCE.md#complex-reciprocal-and-logarithm-remainders)
+on the omitted terms. Keep the domain and enlarge both components
+of the prefix image on any sub-box by that bound. An inconclusive
+disk test gives `RealError::Unresolved`.
+
+On a complex polynomial, call `recip_series_at(order, p)`,
+`exp_series_at(order, p)`, `ln_series_at(order, p)` or
+`sin_cos_series_at(order, p)` for formal coefficients through degree
+`order` (0 to 64). The reciprocal requires a constant box excluding
+zero. The logarithm requires a constant box avoiding the closed
+nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
+guarantee coefficients only, even at order zero.
+
+For the exponential of a finite complex polynomial, use
+`truncated_exp_on(order, &domain, p)`. The result pairs the retained
+polynomial with a [uniform modulus bound](EVIDENCE.md#complex-exponential-remainders)
+on the omitted terms. Evaluate the polynomial on a sub-box of the
+original domain, then enlarge each component by that bound. Keep the
+domain alongside the result.
+
+For complex sine and cosine in radians, call
+`truncated_sin_cos_on(order, &domain, p)`. The result contains the
+sine and cosine polynomials in that order and a [joint error bound](EVIDENCE.md#complex-sine-and-cosine-remainders).
+Apply the full bound to each Cartesian component of either evaluated
+polynomial inside the original domain.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
 take the highest retained degree (0 to 64) and the precision (1 to
@@ -79,6 +124,25 @@ zero and the logarithm requires a positive constant interval.
 The [coefficient bounds](EVIDENCE.md#formal-power-series) cover every
 choice of the input coefficients. Evaluating the returned polynomial
 does not bound the analytic function without a separate remainder.
+
+For the exponential of a finite ball polynomial, use
+`truncated_exp_on(order, &domain, p)` to add a [uniform analytic
+tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
+`truncated_sin_cos_on(order, &domain, p)` returns a pair with a [shared
+bound on the joint error](EVIDENCE.md#sine-and-cosine-remainders).
+For a [signed remainder](EVIDENCE.md#reciprocal-and-logarithm-remainders),
+use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
+The polynomial must stay away from zero on the entire path from zero to
+the domain, and must be positive for the logarithm.
+
+Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
+The original `TruncatedProduct` name remains an alias. Use `bounds_at`
+for the whole domain or `bounds_on` for a subinterval with the same tail.
+
+Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
+on its entire domain, including its signed tail. The method
+`integral_between(&a, &b, p)` accepts either orientation inside that domain.
+The same method on a finite `BallPolynomial` integrates only its terms.
 
 For a [polynomial in one variable](src/sets/polynomial.rs), pass
 independent `Ball<Decimal>` coefficients in descending power order to
@@ -193,6 +257,15 @@ Clones share work during each evaluation pass. The
 [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
+## Complex segment integrals
+
+For a finite [`ComplexBallPolynomial`](src/complex_polynomial.rs),
+`integral_between(&a, &b, p)` encloses the
+[line integral](EVIDENCE.md#complex-segment-integrals) of f(z) dz
+from a to b. Both endpoints are exact `Complex<Decimal>` points.
+The result is a Cartesian complex box. Use 1 through 4096 significant
+digits. Reversing the path negates the integral.
+
 ## Complex arguments
 
 Import [`ComplexBoxArgument`](src/argument.rs) for angles of a
@@ -206,6 +279,13 @@ Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
 `ln_lower_at(p)`. The [natural logarithm](../../docs/complex-boxes.md#natural-logarithm)
 returns one or two Cartesian rectangles. Each side of the cut has
 its own real and imaginary bounds.
+
+Import [`ComplexBoxPower`](src/complex_power.rs) for `pow_at(&w, p)` and
+`pow_lower_at(&w, p)` with an independent complex exponent box.
+[Complex powers](../../docs/complex-boxes.md#complex-powers) preserve
+separate logarithm branches in `PowerRange::Split`. A box containing
+zero requires strictly positive real parts for every exponent and
+uses a single modulus bound.
 
 ## Gaussian error functions
 
@@ -250,6 +330,13 @@ gives `SetImage::Undefined`. A set touching 0 or 1 from inside the
 domain exceeds the supported quantile range. Bounds are rounded outward
 and can span several grid units. See the
 [bracketing argument and Arb checks](EVIDENCE.md#standard-normal-quantiles).
+
+## Beta probabilities for measurements
+
+For positive integer shapes with a + b − 1 ≤ 64, use
+`RealSet::regularized_beta_at(a, b, precision)` for the lower probability
+and `regularized_beta_complement_at` for the upper probability. Both use
+[directed finite sums](BETA.md) over the original measurement in [0, 1].
 
 ## Certify a rounded result
 
