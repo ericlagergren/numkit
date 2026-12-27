@@ -2,7 +2,9 @@
 use core::marker::PhantomData;
 
 use super::{Bins, State};
-use crate::{Bid256, ConversionError, DecimalInterchange, Dpd256, Rounding, Status};
+use crate::{
+    Accumulate, Bid256, ConversionError, DecimalFixed, DecimalInterchange, Dpd256, Rounding, Status,
+};
 
 impl Bins for &mut [i64] {}
 
@@ -92,6 +94,18 @@ macro_rules! methods {
             pub fn finish_to<D: DecimalInterchange>(&self, mode: Rounding) -> (D, Status) {
                 self.state.finish_to($t::ETINY, mode)
             }
+            /// Round once to a signed compile-time fixed scale or
+            /// [`crate::Numeric`] destination without consuming the sum.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Range`] for overflow after rounding.
+            pub fn try_finish_fixed<D: Accumulate + DecimalFixed>(
+                &self,
+                mode: Rounding,
+            ) -> Result<(D, Status), ConversionError> {
+                self.state.try_finish_fixed($t::ETINY, mode)
+            }
             /// Divide by the count before rounding.
             ///
             /// # Errors
@@ -137,6 +151,18 @@ macro_rules! methods {
             /// or DPD destination. Retain the bins and return final flags.
             pub fn finish_to<D: DecimalInterchange>(&self, mode: Rounding) -> (D, Status) {
                 self.state.finish_to(2 * $t::ETINY, mode)
+            }
+            /// Round once to a signed compile-time fixed scale or
+            /// [`crate::Numeric`] destination without consuming the dot product.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Range`] for overflow after rounding.
+            pub fn try_finish_fixed<D: Accumulate + DecimalFixed>(
+                &self,
+                mode: Rounding,
+            ) -> Result<(D, Status), ConversionError> {
+                self.state.try_finish_fixed(2 * $t::ETINY, mode)
             }
         }
     };

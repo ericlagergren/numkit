@@ -1516,6 +1516,24 @@ give −0 in every mode. Cancellation across signs gives −0 under
 `Floor` and +0 otherwise. The [tests](crates/numkit/tests/accumulator_destinations.rs)
 check encoded words as well as values and flags.
 
+To select a signed fixed destination, call
+`try_finish_fixed::<D>(mode)` on any `ExactSum` or `ExactDot`, or on
+either borrowed decimal256 accumulator. Choose `Fixed32` through
+`Fixed256` with any compile-time scale, or `Numeric<P, S>` with
+1 through 76 digits. Generic callers use `D: Accumulate + DecimalFixed`.
+This permits changing the width, scale and decimal precision independently
+of the input. For example, at scale −2 the exact sum 9950 rounds to
+10000 under HalfEven. That fits `Numeric<3, -2>` and exceeds
+`Numeric<2, -2>`. A result outside the destination bounds after rounding
+gives `ConversionError::Range` and leaves the total intact.
+
+For a nonzero total, dropping digits from the preferred quantum sets
+`ROUNDED` even when all discarded digits are zero. A numerical change
+also sets `INEXACT`. Exact zero loses its sign and raises no flags.
+The [fixed destination tests](crates/numkit/tests/fixed_accumulator_destinations.rs)
+exercise both signed 77-digit endpoints and compare final values and
+flags with separately quantized decimal totals.
+
 | Inputs | Available storage |
 | --- | --- |
 | `Fixed*`, `Numeric`, BID/DPD32 and 64 | Inline `ExactSum` and `ExactDot` |
