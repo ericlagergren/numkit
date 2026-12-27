@@ -10,10 +10,19 @@ license = "BSD-3-Clause"
 publish = false
 
 [lib]
-crate-type = ["cdylib", "staticlib"]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+# Count allocations in a single-threaded client of the exported functions.
+[[test]]
+name = "noalloc"
+harness = false
+
+[features]
+default = ["decimal"]
+decimal = ["numkit/alloc"]
 
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+numkit = { path = "../../crates/numkit", default-features = false }
 
 # The boundary contains panics, which needs unwinding.
 [profile.dev]
@@ -23,6 +32,7 @@ panic = "unwind"
 panic = "unwind"
 
 [lints.rust]
+improper_ctypes_definitions = "deny"
 missing_docs = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 

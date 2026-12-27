@@ -4,6 +4,7 @@
 #define EXPAND(a, b, c) JOIN3(a, b, c)
 #define FN(name) EXPAND(numkit_bid, N, _##name)
 #define WORD EXPAND(numkit_bid, N, )
+#define RESULT FN(result)
 #define TABLE EXPAND(table, N, )
 #define ENTRY EXPAND(entry, N, )
 #define PARSE_WORD EXPAND(word, N, )
@@ -12,9 +13,9 @@
 
 typedef struct {
     const char *name;
-    WORD (*unary)(WORD, int32_t, uint32_t *);
-    WORD (*binary)(WORD, WORD, int32_t, uint32_t *);
-    WORD (*ternary)(WORD, WORD, WORD, int32_t, uint32_t *);
+    RESULT (*unary)(WORD, int32_t);
+    RESULT (*binary)(WORD, WORD, int32_t);
+    RESULT (*ternary)(WORD, WORD, WORD, int32_t);
     bool used;
 } ENTRY;
 
@@ -30,29 +31,17 @@ static ENTRY TABLE[] = {
     UNARY(cosh), UNARY(tanh), UNARY(asinh), UNARY(acosh), UNARY(atanh),
 };
 
-/* The pair must match the separate functions. Null skips a result but not
- * its conditions. */
+/* Check both components and the union of their conditions. */
 static void EXPAND(check_sincos, N, )(WORD x, int32_t mode) {
-    uint32_t flags[4] = {0, 0, 0, 0};
-    WORD s = FN(sin)(x, mode, &flags[0]);
-    WORD c = FN(cos)(x, mode, &flags[0]);
-    WORD sin, cos;
-    FN(sincos)(x, mode, &sin, &cos, &flags[1]);
-    CHECK_SAME(sin, s);
-    CHECK_SAME(cos, c);
-    memset(&sin, 0xa5, sizeof sin);
-    memset(&cos, 0xa5, sizeof cos);
-    FN(sincos)(x, mode, &sin, NULL, &flags[2]);
-    FN(sincos)(x, mode, NULL, &cos, &flags[3]);
-    CHECK_SAME(sin, s);
-    CHECK_SAME(cos, c);
-    FN(sincos)(x, mode, NULL, NULL, NULL);
-    for (size_t i = 1; i < COUNT(flags); i++) {
-        CHECK(flags[i] == flags[0]);
-    }
+    RESULT s = FN(sin)(x, mode);
+    RESULT c = FN(cos)(x, mode);
+    FN(sincos_result) pair = FN(sincos)(x, mode);
+    CHECK_SAME(pair.sin, s.value);
+    CHECK_SAME(pair.cos, c.value);
+    CHECK(pair.flags == (s.flags | c.flags));
 }
 
-/* Call the function in every listed mode, with and without flags. */
+/* Call the function in every listed mode. */
 static void EXPAND(arithmetic, N, )(const char *name, char **field, size_t fields) {
     REQUIRE(fields >= 4 && fields <= 6);
     WORD expected = PARSE_WORD(field[fields - 2]);
@@ -75,25 +64,21 @@ static void EXPAND(arithmetic, N, )(const char *name, char **field, size_t field
     }
     for (const char *digit = field[0]; *digit != 0; digit++) {
         int32_t mode = *digit - '0';
-        uint32_t flags = EARLIER;
-        for (int i = 0; i < 2; i++) {
-            uint32_t *out = i == 0 ? &flags : NULL;
-            WORD z;
-            if (entry == NULL) {
-                z = FN(parse)(field[1], strlen(field[1]), mode, out);
-            } else if (entry->unary != NULL) {
-                REQUIRE(args == 1);
-                z = entry->unary(x[0], mode, out);
-            } else if (entry->binary != NULL) {
-                REQUIRE(args == 2);
-                z = entry->binary(x[0], x[1], mode, out);
-            } else {
-                REQUIRE(args == 3);
-                z = entry->ternary(x[0], x[1], x[2], mode, out);
-            }
-            CHECK_SAME(z, expected);
+        RESULT z;
+        if (entry == NULL) {
+            z = FN(parse)(field[1], strlen(field[1]), mode);
+        } else if (entry->unary != NULL) {
+            REQUIRE(args == 1);
+            z = entry->unary(x[0], mode);
+        } else if (entry->binary != NULL) {
+            REQUIRE(args == 2);
+            z = entry->binary(x[0], x[1], mode);
+        } else {
+            REQUIRE(args == 3);
+            z = entry->ternary(x[0], x[1], x[2], mode);
         }
-        CHECK_SAME(flags, raised);
+        CHECK_SAME(z.value, expected);
+        CHECK_SAME(z.flags, raised);
         if (strcmp(name, "sin") == 0) {
             EXPAND(check_sincos, N, )(x[0], mode);
         }
@@ -127,14 +112,11 @@ static void RUN(const char *name, char **field, size_t fields) {
         int order = atoi(field[2]);
         uint32_t quiet = flags_field(field[3]);
         uint32_t signaling = flags_field(field[4]);
-        uint32_t flags = EARLIER;
-        CHECK(FN(compare)(x, y, &flags) == order);
-        CHECK_SAME(flags, quiet);
-        flags = EARLIER;
-        CHECK(FN(compare_signaling)(x, y, &flags) == order);
-        CHECK_SAME(flags, signaling);
-        CHECK(FN(compare)(x, y, NULL) == order);
-        CHECK(FN(compare_signaling)(x, y, NULL) == order);
+        numkit_comparison q = FN(compare)(x, y);
+        numkit_comparison r = FN(compare_signaling)(x, y);
+        CHECK(q.value == order && r.value == order);
+        CHECK_SAME(q.flags, quiet);
+        CHECK_SAME(r.flags, signaling);
         CHECK(FN(total_order)(x, y) == atoi(field[5]));
     } else {
         EXPAND(arithmetic, N, )(name, field, fields);
@@ -155,6 +137,7 @@ static void FINISH(void) {
 #undef EXPAND
 #undef FN
 #undef WORD
+#undef RESULT
 #undef TABLE
 #undef ENTRY
 #undef PARSE_WORD
