@@ -398,3 +398,31 @@ fn eight_coordinate_permutation_uses_every_column() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn oversized_jacobian_is_rejected_before_workspace_or_callbacks() -> Test {
+    // Keep the input matrix on the heap. A Jacobian return slot for this
+    // unsupported size alone would exceed the usual test thread stack.
+    const N: usize = 256;
+    let domain = vec![point(0)?; N];
+    let point = vec![Decimal::ZERO; N];
+    let matrix = vec![[const { Decimal::ZERO }; N]; N];
+    let called = core::cell::Cell::new(false);
+    let result = certify::<N>(
+        domain.as_slice().try_into()?,
+        point.as_slice().try_into()?,
+        matrix.as_slice().try_into()?,
+        8,
+        |_, _| {
+            called.set(true);
+            Err(RealError::Domain)
+        },
+        |_, _| {
+            called.set(true);
+            Err(RealError::Domain)
+        },
+    );
+    assert_eq!(result, Err(RealError::Limit));
+    assert!(!called.get());
+    Ok(())
+}
