@@ -119,20 +119,24 @@ sum stays positive and overflow gives infinity, as in the other nearest modes.
 with ⌊x + ½⌋ and ⌈x − ½⌉ computed on signed integers. The mode tables in the
 other suites and the [rounding proofs](../../proofs/README.md) cover all ten modes.
 
-## D7 · Remaining IEEE 754-2019 operations
+## D7 · IEEE 754-2019 operations
 
-[A1](algorithms.md) covers compound growth. The
-[additional packages](enclosures.md#additional-math-packages) cover roots,
-`exp10`, `log2p1` and half-turn trigonometry. The following operations
-are proposed for decimal words.
+**Available on all BID and DPD widths.**
+
+- [Minimum and maximum](../../crates/numkit/tests/extrema.rs) include
+  magnitude and Number variants. They order −0 below +0. Number variants
+  select the numeric operand when just one input is NaN.
+- [`powr`](../power.md#ieee-754-powr) uses the real domain of exp(y ln x).
+  Negative nonzero bases, 0⁰, ∞⁰ and 1 raised to either infinity are invalid.
+- [NaN diagnostics](../../crates/numkit/tests/nan_payload.rs) support
+  `payload`, `with_payload` and `MAX_PAYLOAD` for quiet and signaling NaNs.
+
+**Proposed.**
 
 | Operation | Scope and critical cases |
 | --- | --- |
 | Narrowing arithmetic | Round once from wide operands to a narrower word in core builds. For d128 inputs 1.0000000000000005 and 1E−40, rounding the sum to d128 and then d64 gives 1.000000000000000. One rounding gives 1.000000000000001. `Context::DECIMAL64` already does this with `alloc`. |
-| `minimum`, `maximum` and the `Number` variants | Supply the magnitude forms too. The first pair propagates NaN and the variants prefer a number. Order −0 below +0. Compare with the GDA `min` and `max`, which treat signaling NaNs differently. |
-| `powr` | Define the power as exp(y ln x). Unlike `pow`, negative bases, 0⁰, ∞⁰ and 1^∞ are invalid. Share the kernel from D2. |
 | Scaled products | Return a significand and a separate exponent for products of a slice, sums or differences of pairs. Test inputs whose running product overflows or underflows. |
-| NaN payloads | Read and set the payload on BID and DPD words for quiet and signaling NaNs. Only `Decimal::payload` is public today. Test the widest payload and values that do not fit. |
 
 ## Open questions on fixed point
 

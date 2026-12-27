@@ -96,6 +96,11 @@ sign as well as value. The lower endpoint supplies the output quantum.
 Agreement alone cannot establish exactness, tininess or final status flags.
 A destination context keeps its existing flags and traps.
 
+Cancellation can produce [−0, +0]. Multiplying or dividing this interval
+by one preserves both signs. A signed destination stays undecided even
+though `sign` can prove equality to zero. A known negative zero still
+rounds to negative zero.
+
 `decide_round_to` and `decide_round_with` retain the last available bounds
 and the evaluator's work report. At three working digits the example
 stops with `Stop::Precision` and [104, 107]. The returned value is
@@ -121,9 +126,17 @@ digits. Precision doubles as needed up to that limit, 4,096 by default.
 Repeated variables can widen the bounds even with shared evaluation.
 A larger budget can help, but the evaluator cannot decide general equality.
 
-Expressions allow 256 nested operations. Exponential and trigonometric
-reduction must reach magnitude at most 1/2 in 32 halvings. Logarithm
-reduction permits 64 square roots.
+Each operand of a comparison can use all 256 nested operations. The
+comparison charges its subtraction to the work budget and shares the
+operand cache. Exponential and trigonometric reduction must reach
+magnitude at most 1/2 in 32 halvings. Logarithm reduction permits 64
+square roots.
+
+[Boundary tests](tests/review_regressions.rs) cover two reasons to retry
+at higher precision. A coarse outward bound can overflow even though the
+input fits. A square root can also leave a logarithm argument unchanged,
+as happens to the upper bound of √2 at one digit. At the precision ceiling
+these give a range error and an unresolved decision, respectively.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.
