@@ -104,12 +104,15 @@ on them do not.
 
 ## E9 · Conversions with Rust numbers
 
-**Available for `f32` and `f64`.** Every format has
-[core-only conversions](../../SUPPORT.md#converting-binary-floating-point-values)
-that start from the exact binary value, round to nearest with ties to even
-and report exactness. Proposed additions take a rounding mode and convert
-from the shortest decimal that round-trips, as [R5](ratios.md) does for
-fractions.
+**Available for `f32` and `f64`.** Fixed-width decimals and rationals support
+[binary conversions](../../SUPPORT.md#converting-binary-floating-point-values)
+with `core` alone. Enable `alloc` or `std` for `Decimal`, `Rational`,
+`DecimalUint` and `QuadraticSurd`. Conversions start from the exact binary
+value. Where rounding is supported, they round to nearest with ties to
+even and report exactness.
+
+Proposed additions take a rounding mode and convert from the shortest
+decimal that round-trips, as [R5](ratios.md) proposes for fractions.
 
 Offer optional conversions with `rust_decimal` and `bigdecimal` to ease
 migration. `rust_decimal` shares the 96-bit coefficient and 0 to 28 scale of
