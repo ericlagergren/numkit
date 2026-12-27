@@ -27,6 +27,8 @@ extern crate alloc;
 #[doc(hidden)]
 #[path = "dec.rs"]
 pub mod __dec;
+#[cfg(feature = "alloc")]
+mod adaptive;
 mod ball;
 pub mod batch;
 mod binary;
@@ -83,6 +85,8 @@ pub use Bid96 as d96;
 pub use Bid128 as d128;
 /// Short name for [`Bid256`].
 pub use Bid256 as d256;
+#[cfg(feature = "alloc")]
+pub use adaptive::{IntegralBound, IntegralStop};
 pub use ball::Ball;
 #[doc(inline)]
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
