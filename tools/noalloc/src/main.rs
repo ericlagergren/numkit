@@ -306,6 +306,9 @@ pub extern "C" fn exercise_decimals() {
     // Exercise the very last narrow window with and without alloc.
     if let Ok(edge) = numkit::Bid256::parse_exact(black_box("1e32840")) {
         let _ = black_box(edge.sin_cos_round(numkit::Rounding::HalfEven));
+        if let Ok(arc) = numkit::Interval::singleton(edge) {
+            let _ = black_box((arc.try_sin(), arc.try_cos(), arc.try_tan()));
+        }
     }
     let _ = black_box(numkit::Dpd256::MAX.cos_pi_round(numkit::Rounding::Floor));
     {
