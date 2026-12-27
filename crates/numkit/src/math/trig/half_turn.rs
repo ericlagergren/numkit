@@ -51,7 +51,7 @@ impl Context {
         }
         let odd = x.exp <= 0 && x.coeff.discard(-x.exp, false).0.odd();
         if x.is_integer() {
-            return Decimal::ZERO.with_sign(x.neg ^ odd);
+            return self.round(&Decimal::ZERO.with_sign(x.neg ^ odd));
         }
         // Take the fractional part exactly before multiplying by π.
         let places = (-x.exp).min(x.precision() as i64) as usize;
@@ -109,7 +109,7 @@ impl Context {
             return self.round(&Decimal::ONE);
         }
         if x.is_integer() {
-            return Decimal::ZERO;
+            return self.round(&Decimal::ZERO);
         }
         if 2 * x.adjusted() < -(self.p as i64 + 8) {
             // 0 < 1 − sinc(x) < 2 x².

@@ -176,3 +176,20 @@ fn rounding_range_and_traps() {
     assert!(tiny.is_zero() && tiny.is_sign_negative());
     assert!(cx.clear_status().contains(Status::UNDERFLOW));
 }
+
+#[test]
+fn integer_zeros_obey_clamp() {
+    let mut cx = Context::new(4)
+        .unwrap()
+        .with_exponents(-1, 1)
+        .unwrap()
+        .with_clamp(true);
+    let tangent = cx.tan_pi(&Decimal::ONE);
+    assert!(tangent.is_zero() && tangent.is_sign_negative());
+    assert_eq!(tangent.exponent(), -2);
+    assert_eq!(cx.clear_status(), Status::CLAMPED);
+    let sinc = cx.sinc_pi(&Decimal::ONE);
+    assert!(sinc.is_zero() && !sinc.is_sign_negative());
+    assert_eq!(sinc.exponent(), -2);
+    assert_eq!(cx.clear_status(), Status::CLAMPED);
+}
