@@ -430,3 +430,33 @@ one nine-batch run measured 3.27 µs for 18 digits and 3.29 µs for nine
 5,984 bytes). The endpoints give a slightly narrower result here.
 Rerun on the intended architecture before using these timings to choose
 a representation.
+
+### Native ARM64 results
+
+The [native comparison for #646](https://github.com/ericlagergren/numkit/actions/runs/52148858256)
+ran the same probe on an ARM Neoverse-N2 Linux runner using rustc 1.100.1.
+Each cell is the median of nine samples in microseconds per chain, from
+one run per revision. Widths, retry counts, inline sizes, allocation
+counts and peak bytes agreed with x86-64 across all 60 cases.
+
+| Case | Digits | Decimal | BID64 retry both | Old 18 | New 18 | Probe 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| unit | 34 | 380 | 204 | 280 | 181 | 131 |
+| tiny | 34 | 380 | 459 | 280 | 181 | 131 |
+| huge | 34 | 380 | 457 | 280 | 181 | 130 |
+| swing | 34 | 246 | 243 | 213 | 104 | 77 |
+| unit | 100 | 1133 | 616 | 457 | 351 | 331 |
+| unit | 1000 | 1021 | 1524 | 451 | 441 | 435 |
+| swing | 1000 | 131 | 131 | 27 | 13 | 10 |
+
+The optimized 18-digit tiny chain took 180–188 µs, with a median
+speedup of 1.54× over the old implementation. Nine digits saved a
+further 28% of elapsed time here. That advantage shrank to about 1%
+for the 1,000-digit unit chain. A workload that tolerates a few parts
+per million of extra width may benefit from nine digits on this CPU.
+
+The same workflow also ran on x86-64 Intel Xeon 6975P-C. Its tiny
+34-digit median fell from 211 to 110 µs (1.92×). The ordinary
+1,000-digit chain fell from 356 to 341 µs. The full Decimal medians
+were 329 and 804 µs respectively. Here too all widths, retries and
+allocation measurements agreed with the other hosts.
