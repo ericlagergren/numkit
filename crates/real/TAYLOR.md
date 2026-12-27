@@ -34,6 +34,21 @@ arithmetic on bounds uses outward rounding.
 - Compute power ranges using integer interval powers. In particular,
   even powers stay nonnegative across zero. Compose polynomials by
   Horner evaluation with the preceding operations.
+- For sine and cosine in radians, `sin_cos()` returns two models
+  sharing the input seed. Call `sin()` or `cos()` for just one result.
+  The [paired recurrence](src/taylor/trigonometric.rs) chooses a
+  midpoint a of the constant coefficient of Y and sets D = Y − a.
+  Enclose (s₀, c₀) = (sin a, cos a) once. Starting with these constants,
+  replace (s, c) simultaneously by (s₀ + D c / k, c₀ − D s / k) for
+  k descending from n to 1. Since the derivative of (sin, cos) is
+  (cos, −sin), this evaluates the two Taylor polynomials through degree n.
+  Each product carries all discarded powers and errors, and division
+  scales the retained coefficients and the remainder together.
+  Every higher derivative of either function lies in [−1, 1]. For each
+  model add [−1, 1] D^(n+1)/(n+1)! to the remainder by Taylor's theorem,
+  using the full range of D including input error. The center evaluation
+  and final power bound use 24 extra digits. The center must reduce to
+  magnitude at most 1/2 within 32 halvings. Arithmetic limits still apply.
 - For exp(Y), choose a finite point a in the constant coefficient
   and put D = Y − a. Evaluate exp(a) times the first n + 1 terms of
   the exponential series in D, enclosing truncation after each
@@ -58,6 +73,18 @@ arithmetic and exponential certification can impose further limits.
 The coefficients bound the retained polynomial only. The remainder
 places no bound on derivatives of the error. Wide domains or long
 chains of products can give wide bounds even with high precision.
+
+The [trigonometric tests](tests/taylor_trigonometric.rs) check all 16
+orders against the derivative cycle at zero. They use the real-axis
+[Acb values](tests/complex_functions.txt) for direct and nonlinear inputs
+and the [Arb sine reference](tests/reference-v1.txt) at 2³¹. Further
+checks include cancellation of the linear term in sin(x) − x, the
+identity sin²(x) + cos²(x) = 1, integration, a rounded constant
+coefficient and failure above the reduction limit.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_trigonometric
+```
 
 The [tests](tests/taylor.rs) check the two ranges above, independent
 measurements, discarded powers, products of nonzero remainders and
