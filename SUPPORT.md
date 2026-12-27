@@ -1409,6 +1409,9 @@ special values.
   and NaN. PostgreSQL loses NaN sign and payload. `postgres-types` and
   `diesel` provide `ToSql` and `FromSql`. `sqlx` supports columns and arrays.
   For query macros name the Rust type, e.g. `SELECT price AS "price: Fixed64<2>" FROM items`.
+- [numkit-protobuf](integrations/protobuf/README.md) reads and writes the
+  text in `google.type.Decimal` messages for prost. Reading is exact unless
+  you pass a rounding mode. The message has no infinities or NaNs.
 - `num-traits` integer output truncates. Integer input rounds for floats
   and must fit fixed point exactly. Binary float input rounds the exact
   binary value to nearest even. Rationals accept integers and binary floats

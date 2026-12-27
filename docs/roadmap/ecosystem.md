@@ -137,6 +137,11 @@ the numeric field to validate its value after checking the rkyv layout.
 schemas for quoted decimal and rational strings. The parser still
 checks numerical range and exactness.
 
+**Available in [numkit-protobuf](../../integrations/protobuf/README.md).**
+`GoogleDecimal` is the `google.type.Decimal` message for prost.
+[Tests](../../integrations/protobuf/tests/message.rs) compare it with
+Python protobuf and check the documented grammar.
+
 ## E7 · Python
 
 **Available in [numkit-py](../../integrations/python/README.md).**
