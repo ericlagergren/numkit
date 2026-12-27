@@ -1106,6 +1106,7 @@ impl Rational256 {
 }
 
 mod decimal;
+mod fused;
 
 mod approx;
 

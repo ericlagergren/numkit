@@ -201,3 +201,39 @@ macro_rules! bounds {
 bounds!(bounded, fixed, Wide, Wide::ONE, Wide::ZERO, const);
 #[cfg(feature = "alloc")]
 bounds!(big_bounded, big, BigUint, BigUint::from(1u8), BigUint::ZERO,);
+
+/// The same budget recurrence for the full numerator and denominator
+/// of a sum of two bounded products.
+mod fused {
+    use ruint::aliases::{U1024, U2048};
+
+    /// Residuals have at most 1024 bits and weights have at most 256.
+    pub(super) fn heavier(a: &U1024, b: &U1024, c: &U1024, d: &U1024) -> bool {
+        let left: U2048 = a.widening_mul(*b);
+        let right: U2048 = c.widening_mul(*d);
+        left > right
+    }
+    /// The subtrahend never exceeds the minuend.
+    pub(super) fn sub(a: &U1024, b: &U1024) -> U1024 {
+        *a - *b
+    }
+    /// Unsigned quotient and remainder.
+    pub(super) fn qr(a: &U1024, b: &U1024) -> (U1024, U1024) {
+        a.div_rem(*b)
+    }
+    /// Compare full components.
+    pub(super) fn gt(a: &U1024, b: &U1024) -> bool {
+        a > b
+    }
+    /// Test a residual or denominator.
+    pub(super) fn zero(a: &U1024) -> bool {
+        *a == U1024::ZERO
+    }
+    /// The clipped continuant fits its budget. For a residual, a*x is
+    /// bounded by the current dividend and y is zero.
+    pub(super) fn step(a: &U1024, x: &U1024, y: &U1024) -> U1024 {
+        *a * *x + *y
+    }
+}
+use ruint::aliases::U1024;
+bounds!(fused_bounded, fused, U1024, U1024::ONE, U1024::ZERO,);

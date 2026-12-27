@@ -282,6 +282,11 @@ pub extern "C" fn exercise_decimals() {
     let q = black_box(numkit::Rational32::from_integer(i32::MIN));
     let wide = numkit::Rational256::from(black_box(numkit::Rational64::from(q)));
     let _ = black_box(numkit::Rational128::try_from(black_box(wide)));
+    let edge = black_box(numkit::Rational256::new(Fixed256::MIN, [u64::MAX; 4]).unwrap());
+    let _ = black_box(edge.checked_mul_sub_mul(edge, edge, edge));
+    if let Ok(cx) = numkit::RationalContext::new(256, 256, numkit::RationalRounding::Nearest) {
+        let _ = black_box(edge.mul_add_mul_round(edge, edge, edge, cx));
+    }
     exercise::<d32>();
     exercise::<d64>();
     exercise::<d96>();

@@ -40,26 +40,32 @@ impl RationalContext {
     }
 
     /// Both flags mean the exact value was replaced.
-    const CHANGED: Status = Status(Status::INEXACT.0 | Status::ROUNDED.0);
+    pub(super) const CHANGED: Status = Status(Status::INEXACT.0 | Status::ROUNDED.0);
 
     /// Intersect the budgets with the signed storage endpoints.
-    pub(super) const fn finish(
-        self,
-        x: Parts,
-        bits: u32,
-    ) -> Result<(Parts, Status), ConversionError> {
+    pub(super) const fn limits(self, neg: bool, bits: u32) -> (Wide, Wide, RationalRounding) {
         let n = if self.n < bits {
             mask(self.n)
-        } else if x.neg {
+        } else if neg {
             Wide::ONE.wrapping_shl((bits - 1) as usize)
         } else {
             mask(bits - 1)
         };
         let d = mask(if self.d < bits { self.d } else { bits });
+        (n, d, self.mode)
+    }
+
+    /// Apply the policy once to the reduced result.
+    pub(super) const fn finish(
+        self,
+        x: Parts,
+        bits: u32,
+    ) -> Result<(Parts, Status), ConversionError> {
+        let (n, d, mode) = self.limits(x.neg, bits);
         if !greater(x.n, n) && !greater(x.d, d) {
             return Ok((x, Status::EMPTY));
         }
-        match x.bounded(n, d, self.mode) {
+        match x.bounded(n, d, mode) {
             Ok(y) => Ok((y, Self::CHANGED)),
             Err(e) => Err(e),
         }

@@ -81,13 +81,31 @@ rounding and exhaustive small-denominator searches for simplicity.
 
 ## R6 · Fused arithmetic
 
-**Proposed after R2.** Start with an allocation-backed reference for
-multiply-add, multiply-subtract, multiply-divide, product comparisons and
-sums or differences of products. Cancel before checking the destination.
-Apply a `RationalContext` budget once. Bound scratch and carry bits before
-specializing to fixed widths. Compare against Python Fraction, including
-twice a signed maximum minus that maximum, shared denominators, zero
-divisors and cancellation. Measure the widest core-only stack use.
+**Available across all five widths.** The [fused kernels](../../crates/numkit/src/rational/fused.rs)
+compute multiply-add, multiply-subtract, multiply-divide, sums and
+differences of products, and exact product comparisons. For example,
+`x.checked_mul_sub(two, x)` returns `x` even when `x.checked_mul(two)`
+overflows. A zero divisor returns `ConversionError::DivisionByZero`.
+
+On bounded values, the `checked_*` methods reduce before narrowing.
+The corresponding `*_round` methods apply a `RationalContext` budget
+once. With `alloc`, use `Rational::mul_add`, `mul_sub`, `checked_mul_div`,
+`mul_add_mul`, `mul_sub_mul` and `cmp_products` for exact results or the
+context methods to approximate the result.
+
+For `Rational256`, each cross term has magnitude below 2^1022, so
+adding two needs at most 1,023 magnitude bits. The denominator needs
+at most 1,024. The budget recurrence widens residual comparisons to
+2,048 bits. A core-only release probe on x86-64 Linux with Rust 1.101
+measured 9,680 bytes of touched thread stack for full-width multiply-add
+and multiply-subtract of products, multiply-divide and comparison,
+including 6,392 bytes for an empty pthread. This is a sample high-water
+mark and can vary across inputs, compilers and targets.
+
+Run `cargo test --locked --test rational_fused` for signed extrema,
+cancellation, zero divisors, shared denominators and Python Fraction
+vectors. Repeat with `--features alloc` for reference comparisons under
+all three rational rounding modes.
 
 ## R7 · Reusable reductions
 
