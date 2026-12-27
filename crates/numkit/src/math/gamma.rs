@@ -8,6 +8,11 @@ use crate::{
     BigInt, BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_PRECISION, Small, Status,
 };
 
+mod log_gamma;
+
+/// Noninteger gamma and log-gamma use a quadratic coefficient workspace.
+const GAMMA_PRECISION: usize = 4096;
+
 /// Balanced integer product of [lo, hi).
 fn factorial(lo: u32, hi: u32) -> BigUint {
     if hi - lo <= 16 {
@@ -133,7 +138,7 @@ impl Context {
                 return self.round(&value);
             }
         }
-        if self.exact || self.p > 4096 {
+        if self.exact || self.p > GAMMA_PRECISION {
             return self.limit();
         }
         if x.adjusted() >= 18 {
@@ -224,23 +229,31 @@ impl Context {
     /// Evaluate a noninteger argument with a number of extra places.
     fn gamma_value(&mut self, x: &Decimal, extra: usize) -> Option<Decimal> {
         let w = self.math_work(extra)?;
-        let pi = w.pi();
-        let ln10 = w.ln10();
-        let g = w.log_gamma_one_plus(w.fixed(x).abs(), &pi, &ln10);
-        let (log, neg) = if x.neg {
-            let mut guard = Self {
-                p: w.places,
-                ..Self::DEFAULT
+        let (log, neg) = w.gamma_log(x)?;
+        Some(w.exp(&log).with_sign(neg))
+    }
+}
+
+impl Work {
+    /// Recurrence for positive arguments and reflection for negative ones.
+    /// The logarithm and the sign of gamma are computed separately.
+    fn gamma_log(&self, x: &Decimal) -> Option<(BigInt, bool)> {
+        let pi = self.pi();
+        let ln10 = self.ln10();
+        let g = self.log_gamma_one_plus(self.fixed(x).abs(), &pi, &ln10);
+        if x.neg {
+            let mut guard = Context {
+                p: self.places,
+                ..Context::DEFAULT
             };
             let sine = guard.sin_pi(x);
             if !sine.is_finite() || sine.is_zero() {
                 return None;
             }
-            (w.ln_mantissa(&pi) - w.ln(&sine) - g, sine.neg)
+            Some((self.ln_mantissa(&pi) - self.ln(&sine) - g, sine.neg))
         } else {
-            (g - w.ln(x), false)
-        };
-        Some(w.exp(&log).with_sign(neg))
+            Some((g - self.ln(x), false))
+        }
     }
 }
 
