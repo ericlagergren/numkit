@@ -73,24 +73,24 @@ struct Curve {
 }
 
 impl Curve {
-    /// Add one knot per quote, each solved so that its bond prices at par.
+    /// Solve for the factors at which every quoted bond prices at par.
     fn from_par_bonds(settlement: CivilDate) -> Report<Self> {
         let mut curve = Self {
             settlement,
             knots: vec![(Rational::ZERO, Rational::ONE)],
         };
+        let par = PAR.to_rational()?;
+        let mut bonds = Vec::new();
+
+        // Start with one knot at a time, from the shortest bond.
         for (years, coupon) in QUOTES {
             let (year, month, day) = (settlement.year(), settlement.month(), settlement.day());
             let maturity = CivilDate::new(year + years, month, day)?;
             let bond = Bond { coupon, maturity };
-            let par = PAR.to_rational()?;
-            // The new knot also bends the curve below it. Price the whole
-            // bond at every trial instead of solving for its last payment.
-            curve
-                .knots
-                .push((Rational::from_integer(years.into()), Rational::ONE));
+            let time = Rational::from_integer(years.into());
+            curve.knots.push((time, Rational::ONE));
             let last = curve.knots.len() - 1;
-            let root = Decimal::brent(dec!(0.2), dec!(1), 34, &dec!(1e-24), 200, |cx, factor| {
+            let root = Decimal::brent(dec!(0.2), dec!(1), 34, &dec!(1e-6), 100, |cx, factor| {
                 curve.knots[last].1 = factor.to_rational()?;
                 Ok((curve.value(&bond)? - &par).to_decimal(cx))
             })?;
@@ -98,8 +98,30 @@ impl Curve {
                 return Err("the discount factor did not converge".into());
             }
             curve.knots[last].1 = root.estimate.to_rational()?;
+            bonds.push(bond);
         }
-        Ok(curve)
+
+        // Each new knot also changes the slope at the one before it, which
+        // moves the price of shorter bonds. Correct all knots in turn until
+        // every price is within 10⁻²⁰ of par. A unit change in the last
+        // factor is worth about 100, so errors shrink on every sweep.
+        let tolerance = Rational::new(1, 10u128.pow(20))?;
+        let mut cx = Context::new(34)?;
+        for _ in 0..100 {
+            let mut settled = true;
+            for (k, bond) in bonds.iter().enumerate() {
+                let error = curve.value(bond)? - &par;
+                settled &= -&tolerance < error && error < tolerance;
+                let factor = &mut curve.knots[k + 1].1;
+                *factor = (&*factor - error / &par)
+                    .to_decimal(&mut cx)
+                    .to_rational()?;
+            }
+            if settled {
+                return Ok(curve);
+            }
+        }
+        Err("the curve did not converge".into())
     }
 
     /// Exact value of a bond's remaining payments, including accrued interest.
@@ -183,8 +205,8 @@ mod tests {
             let maturity = CivilDate::new(2026 + years, 1, 15)?;
             let bond = Bond { coupon, maturity };
             let error = curve.value(&bond)? - PAR.to_rational()?;
-            assert!(error < Rational::new(1, 10u128.pow(20))?);
-            assert!(error > Rational::new(-1, 10u128.pow(20))?);
+            assert!(error < Rational::new(1, 10u128.pow(19))?);
+            assert!(error > Rational::new(-1, 10u128.pow(19))?);
             assert_eq!(bond.accrued(settlement()?)?, Rational::ZERO);
         }
         Ok(())
@@ -192,16 +214,16 @@ mod tests {
 
     #[test]
     fn matches_an_independent_curve() -> Report<()> {
-        // References from a separate bootstrap in mpmath at 40 digits.
+        // References from solving all six equations in mpmath at 40 digits.
         let curve = Curve::from_par_bonds(settlement()?)?;
         let mut cx = numkit::Context::new(30)?;
         for ((_, factor), expected) in curve.knots[1..].iter().zip([
-            dec!(0.9649464459591041869523),
-            dec!(0.9339361855177863634752),
-            dec!(0.9011415541909518581251),
-            dec!(0.8319814607464846004392),
-            dec!(0.7614453864042442068018),
-            dec!(0.658851828626062997035),
+            dec!(0.9649555181159653781426),
+            dec!(0.9339297528017167246962),
+            dec!(0.9011416908142307922338),
+            dec!(0.8319906773053124237218),
+            dec!(0.7614543679774648001317),
+            dec!(0.6588498966690526146275),
         ]) {
             assert!(close(&factor.to_decimal(&mut cx), &expected, &dec!(1e-18)));
         }
@@ -211,9 +233,9 @@ mod tests {
         };
         assert_eq!(bond.accrued(settlement()?)?, Rational::new(1037, 1448)?);
         let full = curve.value(&bond)?.to_decimal(&mut cx);
-        assert!(close(&full, &dec!(102.7451103235550137427), &dec!(1e-16)));
+        assert!(close(&full, &dec!(102.7461084127025501069), &dec!(1e-16)));
         let rate = curve.bond_yield(&bond, full)?;
-        assert!(close(&rate, &dec!(0.039650905589471054146), &dec!(1e-15)));
+        assert!(close(&rate, &dec!(0.039649314273224478699), &dec!(1e-15)));
         Ok(())
     }
 

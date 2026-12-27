@@ -83,12 +83,13 @@ cargo run --locked --quiet --features alloc --example yield_curve
 
 [yield_curve.rs](yield_curve.rs) turns six par bond quotes into discount
 factors, then prices a 4.25% bond bought 61 days into its coupon period.
-The full price of **102.745110** includes 0.716160 of accrued interest. Its
-effective annual yield is 3.9651%.
+The full price of **102.746108** includes 0.716160 of accrued interest. Its
+effective annual yield is 3.9649%.
 
-`Decimal::brent` finds each factor by pricing the whole par bond, since a
-new knot also bends the curve below it. `PchipTable` interpolates the
-factors and keeps them decreasing. The quotes are synthetic. Curve times
+`PchipTable` interpolates the factors and keeps them decreasing. Each new
+knot also bends the curve before it. After `Decimal::brent` places the
+knots one at a time, shorter bonds are off by up to 0.001. Further sweeps
+correct all the knots until every quote is within 10⁻²⁰ of par. The quotes are synthetic. Curve times
 use 30/360, accrued interest actual/actual ICMA and the yield actual/365.
 Payments ignore weekends and holidays.
 
