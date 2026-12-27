@@ -1,0 +1,49 @@
+# Exact orthogonal polynomial values
+
+With `alloc`, [`numkit::orthogonal`](../../crates/numkit/src/orthogonal.rs)
+evaluates each polynomial at a rational argument x. Negative arguments
+and values outside the usual orthogonality interval are valid. For
+decimal output convert the final rational with `Rational::to_decimal`
+and the destination context.
+
+For degree k ≥ 2 let p and q be the last two values in descending degree.
+All families have value 1 at degree zero.
+
+| Function | Degree one | Degree k |
+| --- | --- | --- |
+| `chebyshev_t` | x | 2xp − q |
+| `chebyshev_u` | 2x | 2xp − q |
+| `legendre` | x | ((2k−1)xp − (k−1)q)/k |
+| `hermite_h` (physicists) | 2x | 2xp − 2(k−1)q |
+| `hermite_he` (probabilists) | x | xp − (k−1)q |
+| `generalized_laguerre` | 1+α−x | ((2k−1+α−x)p − (k−1+α)q)/k |
+| `laguerre` | 1−x | Generalized Laguerre with α = 0 |
+
+For `jacobi` use the weight (1−x)ᵅ(1+x)ᵝ. With s = α+β and u = 2k+s,
+start at (α−β+(2+s)x)/2 for degree one. For higher degrees compute
+
+    ((u−1)(u(u−2)x + α²−β²)p − 2(k−1+α)(k−1+β)u q)
+    / (2k(k+s)(u−2)).
+
+The parameters α and β must exceed −1, including for degree zero.
+This makes all divisors positive from degree two onward. Supplying the
+linear term separately avoids a zero denominator when α+β = −1.
+
+There is no rounding error in the recurrence. It takes O(n) rational
+operations and a constant number of live rational values. Their bit
+lengths depend on the inputs and degree. For example Hermite values
+can grow factorially. The cap of 10,000 on the degree bounds the number
+of steps only. The implementation returns `ConversionError::Range` for
+a higher degree and `ConversionError::Invalid` for invalid parameters.
+
+The [tests](../../crates/numkit/tests/orthogonal.rs) check exact low-degree
+formulas, Jacobi reflection and endpoints, reduction to Legendre, domain
+errors and the degree cap. Independently, [SymPy 1.14](../../tools/orthogonal.py)
+constructs the polynomials symbolically before substituting five rational
+arguments. Reproduce the 360 [values](../../crates/numkit/tests/orthogonal.txt)
+from the repository root.
+
+```sh
+python3 tools/orthogonal.py
+cargo test --locked --features alloc --test orthogonal
+```

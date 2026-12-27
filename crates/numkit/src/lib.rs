@@ -47,6 +47,8 @@ mod interval;
 mod limbs;
 mod literal;
 mod ordered;
+#[cfg(feature = "alloc")]
+pub mod orthogonal;
 mod pairs;
 mod polynomial;
 #[cfg(feature = "alloc")]
