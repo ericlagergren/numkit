@@ -3,13 +3,13 @@
 
 /* Arguments after the decimals: none, a mode, a scale or both. */
 typedef numkit_scaled128 decimal;
-typedef numkit_error (*one)(decimal, decimal *);
-typedef numkit_error (*two)(decimal, decimal, decimal *);
-typedef numkit_error (*two_mode)(decimal, decimal, int32_t, decimal *);
-typedef numkit_error (*one_scale)(decimal, int32_t, decimal *);
-typedef numkit_error (*one_both)(decimal, int32_t, int32_t, decimal *);
-typedef numkit_error (*two_both)(decimal, decimal, int32_t, int32_t, decimal *);
-typedef numkit_error (*three_both)(decimal, decimal, decimal, int32_t, int32_t, decimal *);
+typedef numkit_scaled128_result (*one)(decimal);
+typedef numkit_scaled128_result (*two)(decimal, decimal);
+typedef numkit_scaled128_result (*two_mode)(decimal, decimal, int32_t);
+typedef numkit_scaled128_result (*one_scale)(decimal, int32_t);
+typedef numkit_scaled128_result (*one_both)(decimal, int32_t, int32_t);
+typedef numkit_scaled128_result (*two_both)(decimal, decimal, int32_t, int32_t);
+typedef numkit_scaled128_result (*three_both)(decimal, decimal, decimal, int32_t, int32_t);
 
 typedef struct {
     const char *name;
@@ -50,30 +50,23 @@ static decimal read(const char *text) {
     return x;
 }
 
-static numkit_error call(const entry *e, const decimal *x, int32_t scale, int32_t mode,
-                         decimal *out) {
-    return e->f1 != NULL     ? e->f1(x[0], out)
-           : e->f2 != NULL   ? e->f2(x[0], x[1], out)
-           : e->f2m != NULL  ? e->f2m(x[0], x[1], mode, out)
-           : e->f1s != NULL  ? e->f1s(x[0], scale, out)
-           : e->f1sm != NULL ? e->f1sm(x[0], scale, mode, out)
-           : e->f2sm != NULL ? e->f2sm(x[0], x[1], scale, mode, out)
-                             : e->f3sm(x[0], x[1], x[2], scale, mode, out);
+static numkit_scaled128_result call(const entry *e, const decimal *x, int32_t scale, int32_t mode) {
+    return e->f1 != NULL     ? e->f1(x[0])
+           : e->f2 != NULL   ? e->f2(x[0], x[1])
+           : e->f2m != NULL  ? e->f2m(x[0], x[1], mode)
+           : e->f1s != NULL  ? e->f1s(x[0], scale)
+           : e->f1sm != NULL ? e->f1sm(x[0], scale, mode)
+           : e->f2sm != NULL ? e->f2sm(x[0], x[1], scale, mode)
+                             : e->f3sm(x[0], x[1], x[2], scale, mode);
 }
 
-/* An error leaves the destination alone. */
-static void check_result_of(numkit_error error, const decimal *z, const char *code,
-                            const char *text) {
+/* Errors always return an initialized zero at scale zero. */
+static void check_result_of(numkit_scaled128_result z, const char *code, const char *text) {
     int expected = atoi(code);
-    decimal want;
-    CHECK(error == expected);
-    if (expected == NUMKIT_ERROR_NONE) {
-        want = read(text);
-        want.reserved = 0;
-    } else {
-        memset(&want, 0xa5, sizeof want);
-    }
-    check_same(z, &want, sizeof want, __FILE__, __LINE__);
+    CHECK(z.error == expected);
+    decimal want = expected == NUMKIT_ERROR_NONE ? read(text) : numkit_scaled128_new(0, 0);
+    want.reserved = 0;
+    CHECK_SAME(z.value, want);
 }
 
 static size_t format(const void *x, char *buf, size_t size) {
@@ -85,8 +78,6 @@ static size_t format(const void *x, char *buf, size_t size) {
 static void run(const char *name, char **field, size_t fields) {
     REQUIRE(strncmp(name, "scaled128_", 10) == 0);
     name += 10;
-    decimal z;
-    memset(&z, 0xa5, sizeof z);
     if (strcmp(name, "format") == 0) {
         decimal x = read(field[0]);
         CHECK(strlen(field[1]) < NUMKIT_SCALED128_TEXT_SIZE);
@@ -102,8 +93,7 @@ static void run(const char *name, char **field, size_t fields) {
     const char *code = field[fields - 2];
     const char *text = field[fields - 1];
     if (strcmp(name, "parse_exact") == 0) {
-        numkit_error error = numkit_scaled128_parse_exact(field[1], strlen(field[1]), &z);
-        check_result_of(error, &z, code, text);
+        check_result_of(numkit_scaled128_parse_exact(field[1], strlen(field[1])), code, text);
         return;
     }
     entry *e = NULL;
@@ -131,11 +121,10 @@ static void run(const char *name, char **field, size_t fields) {
     }
     for (const char *digit = field[0]; *digit != 0; digit++) {
         int32_t mode = *digit - '0';
-        memset(&z, 0xa5, sizeof z);
-        numkit_error error =
-            e == NULL ? numkit_scaled128_parse(field[1], strlen(field[1]), mode, &z)
-                      : call(e, x, scale, mode, &z);
-        check_result_of(error, &z, code, text);
+        numkit_scaled128_result z =
+            e == NULL ? numkit_scaled128_parse(field[1], strlen(field[1]), mode)
+                      : call(e, x, scale, mode);
+        check_result_of(z, code, text);
     }
 }
 
