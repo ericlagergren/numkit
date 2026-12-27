@@ -26,6 +26,7 @@ mod long;
 mod means;
 mod phase;
 mod trig;
+mod trig_integrals;
 pub(crate) mod window;
 mod work;
 pub(crate) use trig::Reduced;
