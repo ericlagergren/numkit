@@ -82,6 +82,69 @@ python3 -B crates/real/tools/argument.py > crates/real/tests/argument.txt
 cargo test --locked -p numkit-real --test argument
 ```
 
+## Natural logarithm
+
+Import [`numkit_real::ComplexBoxLog`](../crates/real/src/complex_log.rs).
+The calls `ln_at(p)` and `ln_lower_at(p)` use the branch conventions
+of `arg_at(p)` and `arg_lower_at(p)`. Both reject any input containing
+the origin and accept 1 through 4096 output digits.
+
+The result is `LogRange::Single` or `LogRange::Split`. Each rectangle
+is a `Complex<Interval<Decimal>>`. Keeping directed endpoints preserves
+the angular gap even when a rounded midpoint and radius would widen
+a component. Calling `hull()` fills the gap. To reuse a rectangle in
+ball arithmetic, convert its components with
+[`Ball::from_interval_with`](../crates/numkit/src/ball.rs).
+
+For example, take the vertical segment from −1 − 2i to −1. The real
+part of the logarithm varies between 0 and ln(5)/2. Under the principal
+convention only the point −1 maps to imaginary part π. The rectangle
+for this side has real interval [0, 0]. The other rectangle carries
+the variation in modulus. This separation retains information that
+would be lost by combining the full real range with each angle interval.
+
+### Enclosing the real part
+
+The squared modulus increases with both |x| and |y|. For a rectangle,
+take the least magnitudes together and the greatest magnitudes together.
+A coordinate crossing zero has least magnitude zero. In a split image
+apply this reasoning separately to the two halves of the input, closing
+both at the cut for containment.
+
+For magnitudes a ≤ b the origin test ensures b > 0. If a = 0 the
+result is ln(b). For 1/2 ≤ b < 1 evaluate ln(a² + b²)/2 with the
+[certified logarithm](math/certified-log.md). This avoids cancellation
+between two logarithms near the unit circle and preserves exact unit
+norms when the sum of the squares is exact.
+
+In the remaining cases write t = (a/b)² and use
+
+```text
+ln|z| = ln(b) + ln(1 + t)/2 = ln(b) + atanh(t/(2 + t)).
+```
+
+This avoids squaring the larger coordinate near the exponent limits.
+It also retains a small correction when adding t to one would erase it.
+The argument to the [odd series](../crates/real/src/series.rs) is at
+most 1/3. The series bounds the omitted tail by twice the first omitted
+term's upper magnitude. Intersect its enclosure with [t/(2 + t), t/2],
+using positivity of the remaining terms and ln(1 + t) ≤ t. All operations
+round outward with 16 extra working digits before output rounding.
+Certified logarithms can exhaust their 100,000-place working budget.
+The component ranges can contain pairs that no input attains.
+
+The [tests](../crates/real/tests/complex_log.rs) compare 61
+[reference points](../crates/real/tests/complex_log.txt) and eight
+rectangles at three output precisions. They include an exact unit norm,
+a real part near 5 × 10⁻⁵⁰¹, contact from both sides and inputs scaled by
+10 to the power ±9 × 10¹⁷. Regenerate the
+[Acb fixtures](../crates/real/tools/complex_log.py) with python-flint 0.9.0.
+
+```sh
+python3 -B crates/real/tools/complex_log.py > crates/real/tests/complex_log.txt
+cargo test --locked -p numkit-real --test complex_log
+```
+
 ## Geometry
 
 - `contains`, `contains_zero`, `contains_box` and `overlaps` compare

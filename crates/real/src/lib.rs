@@ -72,6 +72,8 @@ impl core::error::Error for RealError {}
 
 mod argument;
 pub use argument::{ArgumentRange, ComplexBoxArgument};
+mod complex_log;
+pub use complex_log::{ComplexBoxLog, LogRange};
 
 /// A real-valued source that supplies closed, outward-rounded bounds.
 pub trait ComputableReal {

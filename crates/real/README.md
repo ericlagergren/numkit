@@ -186,6 +186,11 @@ on the negative real axis and `arg_lower_at(p)` selects −π. Check
 `ArgumentRange::Split` for separate lower and upper angle intervals
 when the box reaches both sides of the cut.
 
+Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
+`ln_lower_at(p)`. The [natural logarithm](../../docs/complex-boxes.md#natural-logarithm)
+returns one or two Cartesian rectangles. Each side of the cut has
+its own real and imaginary bounds.
+
 ## Gaussian error functions
 
 For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
