@@ -86,7 +86,7 @@ macro_rules! operations {
     ($($(#[$doc:meta])* fn $name:ident($($x:ident),*) => |$cx:ident| $body:expr;)*) => {$(
         $(#[$doc])*
         ///
-        /// Rounds once to `precision` digits, from 1 to
+        /// Uses `precision` decimal digits, from 1 to
         /// `NUMKIT_MAX_PRECISION`. The caller owns the result.
         ///
         /// # Safety
@@ -123,6 +123,20 @@ operations! {
     fn numkit_decimal_fma(x, y, z) => |cx| cx.fma(x, y, z);
     /// Compute the square root of `x`.
     fn numkit_decimal_sqrt(x) => |cx| cx.sqrt_round(x, cx.rounding);
+    /// Remainder after division with the quotient truncated toward zero.
+    fn numkit_decimal_rem(x, y) => |cx| cx.rem(x, y);
+    /// Raise `x` to the power `y`.
+    fn numkit_decimal_pow(x, y) => |cx| cx.pow(x, y);
+    /// Compute the exponential of `x`.
+    fn numkit_decimal_exp(x) => |cx| cx.exp_certified(x);
+    /// Compute the natural logarithm of `x`.
+    fn numkit_decimal_log(x) => |cx| cx.ln_certified(x);
+    /// Compute the sine of `x` radians.
+    fn numkit_decimal_sin(x) => |cx| cx.sin(x);
+    /// Compute the cosine of `x` radians.
+    fn numkit_decimal_cos(x) => |cx| cx.cos(x);
+    /// Compute the angle in radians of the point (x, y).
+    fn numkit_decimal_atan2(y, x) => |cx| cx.atan2(y, x);
     /// Round `x` to the exponent of `y`. A result that needs more digits than
     /// `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
     fn numkit_decimal_quantize(x, y) => |cx| cx.quantize_like(x, y);

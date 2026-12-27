@@ -1,5 +1,7 @@
 //! Long division for fractional digit streams and rounded decimal conversions.
 
+mod repeating;
+
 use super::{Parts, Wide, extend, join, product_256, short, words};
 use crate::{
     bounded::{
