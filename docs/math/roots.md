@@ -81,3 +81,45 @@ Regenerate on GNU/Linux with `libmpfr.so.6` installed.
 python3 -B tools/decimal_roots.py > crates/numkit/tests/decimal_roots.txt
 cargo test --locked --features alloc --test decimal_roots
 ```
+
+## Exact rational exponents
+
+`Context::pow_ratio(x, numerator, denominator)` takes an `i32` numerator
+and a `u32` denominator. NaN propagation precedes domain checks. A zero
+denominator and zero to the zeroth power are invalid. For other bases a
+zero numerator yields the context-rounded value one.
+
+Reduce the fraction and write its absolute value as m/n. For example,
+(−8)^(2/6) = −2, while (−8)^(4/6) = 4. Negative nonzero bases,
+including negative infinity, require odd n. A negative input, including
+negative zero, gives a negative answer when m is odd. Negative exponents
+apply the reciprocal root rules, including signed infinities and
+`DIVISION_BY_ZERO` at zero.
+
+For finite nonzero inputs, form C^m exactly and divide am by n using
+Euclidean division. Apply the integer certificate above to C^m × 10^r,
+where r is the remainder. The preferred exponent for a positive power is
+floor(am/n). For a negative power divide by the exact root if it exists
+or use the irrational reciprocal rule. Only the final answer rounds.
+
+Compute am in a signed 128-bit integer. Only after division by n may the
+quotient be bounded to twice the global exponent limit. Beyond this
+limit, even a shift by the full working digit count or by the context's
+maximum precision leaves the magnitude beyond overflow or below half
+the smallest subnormal. The remainder r is always computed exactly.
+
+The 1024 degree limit applies to the reduced denominator. Before forming
+C^m require m times the digit count of C, plus r, to be at most 100,000.
+This conservative bound can return `INSUFFICIENT_STORAGE` even if the
+actual power would be shorter. For a power of ten with a large numerator,
+move all coefficient zeros into the exponent instead. On an exact positive
+power, restore preferred trailing zeros up to one digit beyond the
+destination precision so a cut still signals `ROUNDED`. An exact context
+rejects a required coefficient of more than 100,000 digits on this path.
+
+[The rational power tests](../../crates/numkit/tests/pow_ratio.rs)
+raise adjacent directed results and their midpoint to n using exact
+rational arithmetic. Comparing each against x^m independently establishes
+the correct half-gap or tie for all ten modes. Additional cases cover
+unreduced signs, extreme exponent products and the full signed numerator
+range.
