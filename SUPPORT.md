@@ -527,6 +527,10 @@ and `try_mignitude` return the largest and smallest absolute values.
 - [`Ball<T>`](crates/numkit/src/ball.rs) stores a center and nonnegative radius. Converting
   interval results back to a ball can widen them. Use `try_interval` and
   `try_from_interval`, or `interval_with` and `from_interval_with` for `Decimal`.
+- For [direct decimal ball arithmetic](docs/ball-arithmetic.md), use
+  `add_direct`, `sub_direct`, `mul_direct`, `fma_direct`, `square_direct`,
+  `div_direct`, `recip_direct` and `sqrt_direct`. The radius covers input
+  uncertainty and center rounding. These methods require `alloc`.
 - Operators on both types round outward. They panic on overflow and when the
   divisor contains zero. For `Decimal`, sums and products are exact and
   quotients use `Context::DEFAULT`.

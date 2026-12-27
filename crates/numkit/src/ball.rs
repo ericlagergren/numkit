@@ -1,8 +1,8 @@
 //! Symmetric bounds in center-radius form.
 //!
-//! Arithmetic passes through closed intervals. Reconstruct the radius from
-//! the larger distance to the rounded midpoint so both endpoints stay inside.
-//! This conversion may enlarge the represented set.
+//! Operators pass through closed intervals. Decimal balls also provide
+//! direct arithmetic with explicit contexts. In either case the radius
+//! must include the error of the rounded center.
 
 use core::fmt;
 
@@ -17,9 +17,11 @@ use crate::{
 /// The closed interval from `center - radius` to `center + radius`.
 ///
 /// The center and radius are finite and the radius is nonnegative.
-/// Arithmetic first encloses the operands with outward-rounded intervals,
-/// then rounds the midpoint and widens the radius to cover both endpoints.
-/// This can give a wider range than carrying an [`Interval`] directly.
+/// Operators enclose operands with outward-rounded intervals, then round
+/// the midpoint and widen the radius to cover both endpoints. Recentering
+/// can give a wider range than carrying an [`Interval`] directly.
+/// With `alloc`, the `*_direct` methods on decimal balls can retain small
+/// uncertainties that would be lost when forming endpoints.
 ///
 /// ```
 /// use numkit::{Ball, Fixed64};
