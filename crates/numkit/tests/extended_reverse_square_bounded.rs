@@ -47,9 +47,7 @@ fn forward_witnesses() -> Test {
     for target in targets {
         for &domain in &sets {
             let points: Vec<_> = (-6i32..=6)
-                .filter(|&n| {
-                    domain.contains(F::from_raw(n)) && target.contains(F::from_raw(n * n))
-                })
+                .filter(|&n| domain.contains(F::from_raw(n)) && target.contains(F::from_raw(n * n)))
                 .collect();
             let mut groups = points.chunk_by(|&x, &y| y == x + 1);
             let (a, b) = target.try_square_rev_to_pair_in(domain)?;

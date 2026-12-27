@@ -76,7 +76,9 @@ impl Work<Decimal> for Context {
         cache: &mut Option<Decimal>,
     ) -> Result<Ordering, ConversionError> {
         if x.is_zero() {
-            return Decimal::ZERO.partial_cmp(t).ok_or_else(|| unavailable(self));
+            return Decimal::ZERO
+                .partial_cmp(t)
+                .ok_or_else(|| unavailable(self));
         }
         // For adjusted(x) = e the square has adjusted exponent 2e or 2e+1.
         let e = 2 * x.adjusted();
@@ -246,8 +248,8 @@ fn preimage<T: DecimalArithmetic + DecimalConvert>(
     };
     Ok((first.enclose(cx)?, Set::empty()))
 }
-#[cfg(feature = "alloc")]
 
+#[cfg(feature = "alloc")]
 impl ExtendedInterval<Decimal> {
     /// Enclose the hull of all real x such that x² belongs to `self`.
     /// Every valid result has [`Decoration::Trv`]. Only the outer
