@@ -898,7 +898,7 @@ A divisor containing the origin gives `DivisionByZero`. The methods
 produces an ill-formed interval. The original `Interval<T>` API still
 rejects these inputs.
 
-All endpoints support `try_cbrt`. BID and DPD also support
+All bounded endpoints support `try_cbrt`. BID and DPD also support
 [exponentials, logarithms, inverse trigonometric and hyperbolic functions](docs/extended-elementary.md).
 A partial domain weakens the decoration to `Trv`. For example, the natural
 logarithm of [0, 1] gives the ray (−∞, 0].
@@ -917,9 +917,10 @@ With [decimal endpoints](crates/numkit/src/extended/decimal.rs), use
 `as_bounds()` to borrow the optional endpoints or `into_bounds()` to
 take ownership. Construction, membership, set relations, hull,
 intersection and decoration handling work without a context.
-`add_with`, `sub_with`, `sqrt_with`, `ln_with` and `exp_with` take a
-mutable `Context`. Finite results round outward and contribute status
-flags. An unbounded side requires no finite endpoint calculation.
+`add_with`, `sub_with`, `mul_with`, `square_with`, `sqrt_with`, `ln_with` and
+`exp_with` take a mutable `Context`. Use `square_with` for the same
+variable on both sides of the product. Finite results round outward and
+contribute status flags. An unbounded side needs no finite endpoint calculation.
 For example, the exponential of all real numbers gives [0, +∞) with
 `Dac`. Applying the logarithm to that result gives all real numbers
 with `Trv` because the logarithm excludes zero. The `try_*` arithmetic
@@ -927,6 +928,16 @@ methods here require bounded endpoint formats.
 [Tests](crates/numkit/tests/extended_decimal.rs) compare set operations
 with fixed-point intervals and directed arithmetic with finite decimal
 intervals in every rounding mode.
+
+For a decimal divisor, [`div_split_with`](crates/numkit/src/extended/quotient.rs)
+excludes zero, rounds the quotient components outward and joins components
+that touch or overlap. A zero-only divisor gives the empty set. Use
+`div_with` for the hull and `recip_with` for the hull of reciprocals.
+For example, dividing [1, 2] by [−3, 2] at three digits gives two rays
+(−∞, −0.333] and [0.5, +∞), each with `Trv`. The hull is the entire line.
+Only the split form needs to represent the two inner bounds.
+[Exact corner tests](crates/numkit/tests/extended_decimal_products.rs)
+check products and quotients at three precisions.
 
 For [reverse multiplication](docs/interval-reverse.md),
 `b.try_mul_rev_to_pair(c)` encloses the possible missing factors x
