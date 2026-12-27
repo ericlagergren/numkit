@@ -70,7 +70,7 @@ fn exact_exponents_and_quadrants() -> Test {
     assert_eq!(root, Z::new(D::ZERO, D::from(-2)));
     assert!(!root.re.is_sign_negative());
     let odd = "9".repeat(120).parse()?;
-    assert_eq!(i.powf_with(&odd, &mut cx)?, i.conj());
+    assert_eq!(i.powf_with(&odd, &mut cx)?, i.clone().conj());
     assert_eq!(i.powf_with(&(-odd), &mut cx)?, i);
     assert_eq!(i.powf_with(&"1e100000".parse()?, &mut cx)?, one);
     assert_eq!(cx.status(), Status::EMPTY);
