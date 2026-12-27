@@ -194,7 +194,9 @@ fn exported_symbols() {
     #[cfg(not(feature = "decimal"))]
     let declared: BTreeSet<_> = declared
         .into_iter()
-        .filter(|name| !name.starts_with("numkit_decimal_") && !name.starts_with("numkit_rational_"))
+        .filter(|name| {
+            !name.starts_with("numkit_decimal_") && !name.starts_with("numkit_rational_")
+        })
         .collect();
     assert!(!declared.is_empty());
     assert_eq!(exported, declared);

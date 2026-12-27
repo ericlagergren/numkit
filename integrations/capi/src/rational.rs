@@ -244,7 +244,10 @@ mod big {
     ///
     /// Each non-null pointer must be a live fraction throughout the call.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn numkit_rational_compare(x: *const Fraction, y: *const Fraction) -> Order {
+    pub unsafe extern "C" fn numkit_rational_compare(
+        x: *const Fraction,
+        y: *const Fraction,
+    ) -> Order {
         // SAFETY: the caller keeps both operands alive.
         match unsafe { (x.as_ref(), y.as_ref()) } {
             (Some(x), Some(y)) => x.0.cmp(&y.0).into(),

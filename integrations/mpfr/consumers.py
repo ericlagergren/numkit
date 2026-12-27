@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 
 root = Path(__file__).resolve().parent
-lib = Path(sys.argv[1]).resolve()
+build = Path(sys.argv[1]).resolve()
 # Only fetch pinned, unmodified source files. No upstream build scripts run.
 sources = {
     "mpc": (
@@ -37,7 +37,7 @@ def download(job):
 def run(work, files, shim):
     exe = work / ("numkit" if shim else "reference")
     flags = (["-I", root, "-I", root.parent / "capi/include", "-D__MPFR_H",
-              root / "number.c", "-L", lib, f"-Wl,-rpath,{lib}", "-lnumkit_capi"]
+              "-L", build, f"-Wl,-rpath,{build}", "-lnumkit_mpfr"]
              if shim else ["-lmpfr"])
     subprocess.run(
         ["cc", "-std=c11", "-O2", "-Werror=implicit-function-declaration",
@@ -46,7 +46,8 @@ def run(work, files, shim):
          "-lgmp", "-lm", "-o", exe], check=True, cwd=work,
     )
     deps = subprocess.check_output(["ldd", exe], text=True)
-    if ("libmpfr.so" in deps) == shim or ("libnumkit_capi.so" in deps) != shim:
+    if (("libmpfr.so" in deps) == shim or ("libnumkit_mpfr.so" in deps) != shim
+            or ("libnumkit_capi.so" in deps) != shim):
         raise SystemExit(f"unexpected dependencies: {deps}")
     return subprocess.check_output([exe], text=True, timeout=120).splitlines()
 

@@ -38,7 +38,7 @@ typedef nk_float mpfr_t[1];
 typedef nk_float *mpfr_ptr;
 typedef const nk_float *mpfr_srcptr;
 
-#define mpfr_get_version() "numkit-gawk"
+#define mpfr_get_version() "numkit-adapter"
 void mpfr_set_default_prec(long);
 void mpfr_set_default_rounding_mode(int);
 int mpfr_get_default_rounding_mode(void);

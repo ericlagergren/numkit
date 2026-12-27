@@ -1,4 +1,53 @@
-# Running GNU Awk with numkit in place of MPFR
+# A private MPFR source adapter for numkit
+
+Build the shared library separately on LP64 Linux with a C11 compiler,
+GMP development headers and Rust. Start in `integrations/mpfr`.
+
+```sh
+work=$(mktemp -d)
+./build-lib.sh "$work/shim"
+```
+
+[build-lib.sh](build-lib.sh) produces `libnumkit_mpfr.so` and a private
+build of `libnumkit_capi.so`. Compile the consumer with
+`-I. -I../capi/include` and link with
+`-L"$work/shim" -Wl,-rpath,"$work/shim" -lnumkit_mpfr -lgmp -lm`.
+Keep both libraries in the build tree.
+
+**Recompile all participants together.** The adapter implements a subset
+of MPFR and has a private object layout, rounding constants and version
+macros. Never install [mpfr.h](mpfr.h) or the linker symlink system-wide,
+mix with system MPFR or load a plugin compiled against it. Use trusted
+test inputs. The adapter allocates memory.
+
+## Comparing other libraries
+
+Install the system MPFR and FLINT development headers, Python 3.10+ and
+curl. With the build above, run the following from this directory.
+
+```sh
+python3 consumers.py "$work/shim"
+```
+
+[consumers.py](consumers.py) fetches selected C sources at pinned Git
+commits. It compiles the same [driver](consumers.c) and upstream
+translation units against MPFR and the adapter. It checks the runtime
+dependencies, then compares exact rational representations of the
+outputs, their signs and the return codes, including inexact directions
+where available. A pair of components counts as one record.
+
+| Consumer | Upstream sources exercised | Records |
+| --- | --- | ---: |
+| [GNU MPC 1.3.1](https://www.multiprecision.org/mpc/) | Complex addition, subtraction, conjugation and in-place negation with different real and imaginary rounding modes | 2,640 |
+| [MPFI 1.5.4](https://perso.ens-lyon.fr/nathalie.revol/software.html) | Outward-rounded interval addition, subtraction, multiplication, square root and in-place negation | 660 |
+| [FLINT 2.9.0](https://flintlib.org/) | Small inline integers and reduced fractions converted by `fmpz_get_mpfr` and `fmpq_get_mpfr` | 1,320 |
+
+The driver uses 8, 24, 53 and 113 bits. The complex and FLINT cases
+use all five rounding modes. MPFI chooses the directed modes for its
+endpoints. Only the selected source files are rebuilt. The tests do not
+cover whole-library behavior or certify interval enclosures.
+
+## GNU Awk
 
 This experiment rebuilds [GNU Awk](https://www.gnu.org/software/gawk/) 5.3.2
 and its `intdiv` extension from unmodified sources. The
@@ -9,18 +58,11 @@ comparison, math functions and formatted output. Our Linux build imports
 integers. The replacement uses [numkit's C interface](../capi/README.md)
 for decimal arithmetic and has no fallback to MPFR.
 
-**Private source adapter for this release only.** The object layout and
-constants in [mpfr.h](mpfr.h) are incompatible with a system MPFR library.
-Rebuild all participants together. Never install this header or symlink
-system-wide, preload it into another program or load stock gawk plugins
-into this build. Use a disposable build directory and trusted test inputs.
-
-## Reproduce on LP64 Linux
-
 Use a C11 compiler, make, Rust with Cargo, Python 3, GMP development files,
 curl and tar with xz support. Install MPFR development files for the
 reference build only. Start in `integrations/mpfr`, using paths without
-spaces. The archive is the upstream release mirrored by Debian.
+spaces. [test-gawk.sh](test-gawk.sh) automates the following steps in a
+disposable directory. Debian mirrors the upstream source archive.
 
 ```sh
 set -eu
@@ -45,8 +87,8 @@ LC_ALL=C GAWK_NO_MPFR_WARN=1 "$work/numkit/gawk" -M -v PREC=113 \
 
 [build.sh](build.sh) puts our include directory first and supplies a
 private `libmpfr.so` symlink for configure and the linker. The resulting
-ELF dependency is `libnumkit_gawk.so`, which loads `libnumkit_capi.so`.
-The version banner identifies the adapter as `numkit-gawk`. Keep the
+ELF dependency is `libnumkit_mpfr.so`, which loads `libnumkit_capi.so`.
+The version banner identifies the adapter as `numkit-adapter`. Keep the
 build tree in place because the run paths are absolute.
 
 [compare.py](compare.py) checks the runtime dependencies of **both** the
@@ -104,7 +146,7 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 "$work/test"
 
 The adapter uses the C locale and supports only the calls and format
 patterns needed here. Hexadecimal floats, locale grouping, general MPFR
-format strings, exception flags and full special-value behavior are
+format strings, full exception flag semantics and special-value behavior are
 outside its scope. Guard digits cannot prove correct binary rounding.
 Hard midpoints, extreme exponents and the sign of the reported rounding
 error can differ from MPFR. Precision is limited to 1–1,000,000 bits,
