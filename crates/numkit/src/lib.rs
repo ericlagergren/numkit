@@ -55,6 +55,8 @@ mod polynomial;
 pub mod rank;
 #[cfg(feature = "alloc")]
 mod rates;
+#[cfg(feature = "alloc")]
+pub mod reverse;
 mod roots;
 
 pub mod bid;
