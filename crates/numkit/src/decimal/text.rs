@@ -6,14 +6,20 @@ use core::{
     str::FromStr,
 };
 
-use crate::{Context, Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, ParseError, Small, coeff::Coeff};
+use crate::{
+    Context, ConversionError, Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, ParseError, Small,
+    coeff::Coeff,
+};
+
+/// Largest absolute stored exponent allowed for an exact literal.
+const LITERAL_EXPONENT: u64 = (MAX_EXPONENT + MAX_PRECISION as i64) as u64;
 
 impl FromStr for Decimal {
     type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, ParseError> {
         let x = Self::scan(s)?;
-        if x.exp.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
+        if x.exp.unsigned_abs() > LITERAL_EXPONENT {
             return Err(ParseError);
         }
         Ok(x)
@@ -29,6 +35,59 @@ impl Decimal {
         if let Some((neg, n, exp)) = crate::literal::short_runtime(s) {
             return Ok(Self::raw(neg, Small(n), exp));
         }
+        Self::scan_full(s, usize::MAX, u64::MAX).map_err(|_| ParseError)
+    }
+
+    /// Parse an exact decimal with inclusive limits on untrusted input.
+    ///
+    /// Check `max_bytes` before scanning the entire literal, including any
+    /// sign, point and exponent. Count all coefficient or NaN payload digits
+    /// against `max_digits`, including leading and trailing zeros. Infinities
+    /// and NaNs without payloads require no digits.
+    ///
+    /// Both the written exponent (default zero) and the stored exponent
+    /// (written exponent minus fractional digit count) must have magnitude at
+    /// most `max_abs_exponent` and at most [`MAX_EXPONENT`] + [`MAX_PRECISION`].
+    /// This applies even to signed zeros. Exponent digits count toward the
+    /// byte limit only. The adjusted exponent can exceed the supplied limit.
+    ///
+    /// Check all limits before allocating coefficient storage. Choose limits
+    /// suited to later operations, which may need more space than parsing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] on reaching a value beyond a limit
+    /// and [`ConversionError::Invalid`] on malformed syntax. A limit can
+    /// reject input before the rest of the syntax is checked.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, Decimal};
+    ///
+    /// let x = Decimal::parse_with_limits("-0.00e-3", 8, 3, 5)?;
+    /// assert_eq!(x.to_string(), "-0.00000");
+    /// assert_eq!(Decimal::parse_with_limits("1.20e-3", 8, 3, 4), Err(ConversionError::Range));
+    /// # Ok::<(), ConversionError>(())
+    /// ```
+    pub fn parse_with_limits(
+        s: &str,
+        max_bytes: usize,
+        max_digits: usize,
+        max_abs_exponent: u64,
+    ) -> Result<Self, ConversionError> {
+        if s.len() > max_bytes {
+            return Err(ConversionError::Range);
+        }
+        Self::scan_full(s, max_digits, max_abs_exponent.min(LITERAL_EXPONENT))
+    }
+
+    /// Validate the whole literal before collecting any coefficient words.
+    fn scan_full(
+        s: &str,
+        max_digits: usize,
+        max_abs_exponent: u64,
+    ) -> Result<Self, ConversionError> {
+        use ConversionError::{Invalid, Range};
+
         let (neg, kind, s) = crate::literal::parse::prefix(s);
         if kind == Kind::Infinite {
             return Ok(Self::INFINITY.with_sign(neg));
@@ -39,25 +98,35 @@ impl Decimal {
         let mut exponent = 0i64;
         for (i, b) in s.bytes().enumerate() {
             match b {
+                b'0'..=b'9' if count == max_digits => return Err(Range),
                 b'0'..=b'9' => count += 1,
                 b'.' if kind == Kind::Finite && point.is_none() => point = Some(count),
                 b'e' | b'E' if kind == Kind::Finite => {
-                    exponent = crate::literal::parse::exponent(s.get(i + 1..).ok_or(ParseError)?)?;
+                    exponent = crate::literal::parse::exponent(s.get(i + 1..).ok_or(Invalid)?)
+                        .map_err(|_| Invalid)?;
                     end = i;
                     break;
                 }
-                _ => return Err(ParseError),
+                _ => return Err(Invalid),
             }
         }
         if count == 0 && kind == Kind::Finite {
-            return Err(ParseError);
+            return Err(Invalid);
         }
         let exp = exponent
             .checked_sub((count - point.unwrap_or(count)) as i64)
-            .ok_or(ParseError)?;
-        // The scan validated every byte before the exponent.
-        let digits = s.as_bytes().get(..end).ok_or(ParseError)?;
-        let coeff = Coeff::from_text(digits, count).ok_or(ParseError)?;
+            .ok_or(Range)?;
+        if exponent.unsigned_abs() > max_abs_exponent || exp.unsigned_abs() > max_abs_exponent {
+            return Err(Range);
+        }
+        // A short coefficient still fits inline when a long exponent or
+        // special value prefix ruled out the short scanner on the input.
+        let digits = s.get(..end).ok_or(Invalid)?;
+        let coeff = if let Some((_, n, _)) = crate::literal::short_runtime(digits) {
+            Small(n)
+        } else {
+            Coeff::from_text(digits.as_bytes(), count).ok_or(Invalid)?
+        };
         Ok(Self {
             neg,
             coeff,
