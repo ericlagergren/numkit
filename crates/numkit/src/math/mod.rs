@@ -17,6 +17,7 @@ mod extended;
 mod gamma;
 mod gaussian;
 mod long;
+mod means;
 mod phase;
 mod trig;
 pub(crate) mod window;
