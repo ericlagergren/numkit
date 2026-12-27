@@ -15,6 +15,7 @@ use crate::{
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
 };
 
+mod hypergeometric;
 mod roots;
 
 mod certified_exp;
