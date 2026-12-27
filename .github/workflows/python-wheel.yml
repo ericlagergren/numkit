@@ -1,0 +1,46 @@
+name: Python wheel
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/python-wheel.yml"
+      - "integrations/python/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/python-wheel.yml"
+      - "integrations/python/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.14"]
+    defaults:
+      run:
+        working-directory: integrations/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: rustup default 1.94.0
+      - run: python -m pip install maturin==1.17.1
+      - run: maturin build --locked --release --interpreter python --out dist
+      - name: Install and test the wheel in isolation
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-test"
+          py="$RUNNER_TEMP/wheel-test/bin/python"
+          "$py" -I -m pip install --no-index --no-deps dist/*.whl
+          "$py" -I -m unittest discover -s tests -v

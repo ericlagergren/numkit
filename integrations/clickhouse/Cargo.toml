@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "numkit-clickhouse"
+version = "0.1.0"
+description = "Checked ClickHouse decimal fields for numkit"
+edition = "2024"
+rust-version = "1.94"
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+serde = "1"
+
+[dev-dependencies]
+clickhouse = { version = "0.15.3", default-features = false, features = ["test-util"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[lints.clippy]
+wildcard_imports = "deny"

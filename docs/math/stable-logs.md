@@ -1,0 +1,183 @@
+# Shifted logarithms, exponentials and log-sum-exp
+
+The [allocation-backed Context methods](../../crates/numkit/src/math/extended/stable.rs)
+accept decimal operands and return a `Decimal` using the caller's rounding
+mode and exponent bounds.
+
+| Method | Real value | Exact and exceptional cases |
+| --- | --- | --- |
+| `log2p1(x)` | log₂(1 + x) | Integer logarithms of powers of two |
+| `log10p1(x)` | log₁₀(1 + x) | Integer logarithms of powers of ten |
+| `exp2m1(x)` | 2^x − 1 | Exact coefficients for small integer exponents |
+| `exp10(x)` | 10^x | Integer exponents shift the decimal point |
+| `exp10m1(x)` | 10^x − 1 | Integer exponents use a decimal shift followed by subtraction |
+| `logaddexp(x, y)` | ln(exp(x) + exp(y)) | Negative infinity is an identity, positive infinity dominates |
+
+NaNs propagate first, with signaling NaNs quieted and `INVALID_OPERATION`
+raised. The shifted logarithms give negative infinity and
+`DIVISION_BY_ZERO` at −1 and signal `INVALID_OPERATION` below −1.
+All unary methods map positive infinity to positive infinity. At negative
+infinity `exp10` gives positive zero and the shifted exponentials give −1.
+The four shifted functions preserve both signs of zero.
+
+The [real polylogarithms](polylog.md) include Li₁(x) = −ln(1−x)
+for x < 1, with their own series and work limits.
+
+## Accuracy and resource limits
+
+Exact cases round in the destination context, including its exponent
+clamp. Other finite results use guarded approximations with `INEXACT`
+and `ROUNDED`. Range flags follow the final result. Internal contexts
+keep speculative conditions local. The guarded methods have no universal
+correct-rounding guarantee. Inputs very close to a rounding boundary may
+still select the adjacent value. The [certified exponential](certified-exp.md)
+covers one step of log-sum-exp, with subsequent steps subject to the
+guarded contract.
+
+A workspace has at most 100,000 fractional decimal places, including
+guard digits. Large input coefficients and exact arithmetic can use
+additional storage. Unsupported exact-context computations and exhausted
+workspaces signal `INSUFFICIENT_STORAGE` and return a quiet NaN.
+
+### One-argument functions
+
+The ordinary evaluation has 32 extra places plus an allowance for
+cancellation or multiplication by a large exponent. The shared
+[working kernels](../../crates/numkit/src/math/work.rs) evaluate the
+logarithm as a mantissa contribution plus a multiple of ln(10), and the
+exponential with its decimal exponent kept separate. A guard-digit test
+can request a second evaluation with more places.
+
+- Near −1, form 1 + x in an exact context before taking a logarithm.
+  If the stored exponent exceeds 100,000, omitting the one changes
+  ln(x) by less than 1/x. Handle a large exact power of ten separately
+  so that `log10p1` approaches its integer answer from above.
+- For |x| below 10^(−p−32), where p is the target precision, scale
+  the mantissa by 1/ln(b) or ln(b) and restore the original exponent.
+  The relative corrections in ln(1+x)/x and (exp(t)−1)/t, t = x ln(b),
+  are O(|x|). This retains significant digits even when the input
+  exponent is far outside the workspace. The irrational factor can
+  leave the linear term closer to a rounding boundary than one input
+  quantum. Unless the quadratic term lies at least 32 places below that
+  quantum, evaluate the full shifted function when cancellation fits
+  the workspace, so a retry retains the term. For `exp10` keep the side
+  of one indicated by the sign of x.
+- For a large negative exponent the shifted exponential approaches −1
+  from above. When this gap is below the guard digits a positive tail
+  keeps the correct side for directed rounding. At magnitude 10¹⁹ or
+  above, 2^|x| and 10^|x| exceed every supported destination range.
+- For binary integer exponents up to 4(p+8) in magnitude, use 2^n or
+  5^n × 10^(−n) before subtraction. The coefficient construction is
+  limited to n ≤ 100,000. Larger positive powers beyond 4(p+8) have
+  more digits than the requested precision. In exact contexts the
+  base-ten subtraction also has a 100,000-place limit.
+
+### Two-argument function
+
+Let a be the larger operand and b the smaller. Adding the positive
+correction ln(1 + exp(b−a)) to a avoids forming either large exponential.
+If the gap has magnitude at least 10¹⁹, the correction lies below every
+input and output quantum. Keep its positive sign, including when a is
+zero and the result underflows.
+
+Otherwise start at p + 48 working digits. Compute exp(b−a) with
+`exp_certified` in a private context. For a subnormal intermediate,
+recompute with the decimal exponent stored separately. When the
+exponential is below the working places, use it as the leading term of
+the correction. Else increase the logarithm's working precision by the
+number of places lost when adding one.
+
+Apply a relative guard margin of roughly 10^(24−w) at working precision
+w. This reserves room for up to 19 integer digits in the gap and for
+evaluation error. Round the sums with the smaller and larger correction
+independently in copies of the destination context. Require agreement on
+representation and flags, including inexactness. On disagreement, double
+the working precision and recompute from the original operands. This
+retry matters when a is negative and almost cancels the correction.
+
+## Interchange words
+
+`exp10_round`, `exp2m1_round`, `exp10m1_round`, `log2p1_round` and
+`log10p1_round` give the same functions on all ten BID and DPD words
+without an allocator. Each takes a `Rounding` and returns the word with
+its `Status`. `DecimalExpRound` has them for generic code. The short
+forms, such as `x.log10p1()`, round to nearest even and drop the flags.
+Domain, special values and conditions follow the table above.
+
+```rust
+use numkit::{Bid64, Rounding, Status};
+
+let x = "99".parse::<Bid64>()?;
+assert_eq!(x.log10p1_round(Rounding::Up), ("2".parse()?, Status::EMPTY));
+let rate = "1e-20".parse::<Bid64>()?;
+let (z, flags) = rate.exp10m1_round(Rounding::Floor);
+assert_eq!(z.to_string(), "2.302585092994045E-20");
+assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+# Ok::<(), numkit::ParseError>(())
+```
+
+A finite result is correctly rounded in every mode. If the error
+interval leaves the rounding open, the call returns quiet NaN with
+`INSUFFICIENT_STORAGE`. The [binary kernels](../../crates/numkit/src/elementary/approx.rs)
+run first and reject any interval near a boundary. The
+[decimal intervals](../../crates/numkit/src/interchange/transcendental.rs)
+then decide what is left, with these rules and bounds.
+
+- A power of two or ten with a nonintegral decimal exponent is
+  irrational. So is a logarithm to either base unless 1 + x is an
+  integral power of the base. All exact results and midpoints therefore
+  come from integers. 2^n − 1 is formed exactly for −103 ≤ n ≤ 236 and
+  has too many digits for a midpoint elsewhere. 10^n − 1 is formed for
+  |n| ≤ p + 4 at precision p. Beyond that it lies next to 10^n or −1 by
+  less than half the smaller spacing.
+- 1 + x is formed exactly before comparing it with a power. For
+  x = 10^n with n > p + 2 the result of `log10p1` lies above n by less
+  than 10^−n, which decides every mode without aligning the exponents.
+- For |x| < 10^−16 put t = x ln b. The series for (exp(t) − 1)/t and
+  ln(1 + x)/x have an error below 64 × 10^−150 and the constants are
+  truncated at 150 places. Multiplication by the exact significand of x
+  keeps the relative error below 10^−146 at any exponent. The
+  series retains the quadratic term.
+- Otherwise the interval has an absolute error below 10^−116 relative
+  to the leading digit of the power, or 10^−121 for a logarithm. The
+  argument exceeds 10^−17, so subtracting one leaves 99 significant
+  digits. `exp10` splits off the integer part of x first.
+- For x < −(p + 4), or four times that in base two, the shifted
+  exponential lies above −1 by less than half a spacing. Magnitudes
+  above 6,000,000 are beyond both exponent limits of every word.
+
+The [generator](../../tools/word_functions.py) evaluates the MPFR
+function at both ends of a 2048-bit enclosure of the input and requires
+equal libmpdec results and conditions in all ten modes. Besides ordinary
+values it takes the neighbors of inverse images of midpoints, the ends
+of the exponent range and, for tiny inputs, the denominators of the
+continued fractions of ln b and 1/ln b. These are the coefficients whose
+linear term lies closest to a boundary, to about 10^−140 at 70 digits.
+The [tests](../../crates/numkit/tests/word_functions.rs) also round exact
+powers as digit strings and compare with `Context`. A
+[unit test](../../crates/numkit/src/interchange/transcendental/tests.rs)
+compares both evaluation paths.
+
+```sh
+python3 -B tools/word_functions.py | diff - crates/numkit/tests/word_functions.txt
+cargo test --locked --features alloc --test word_functions
+python3 -B tools/word_functions.py --full > /tmp/words.txt
+WORD_VECTORS=/tmp/words.txt cargo test --locked --test word_functions -- --ignored
+```
+
+## Independent checks
+
+[The generator](../../tools/stable_logs.py) uses the five dedicated
+MPFR 4.2 unary operations. For log-sum-exp it evaluates the direct
+expression with 2,048-bit intermediate exponentials and a directed
+logarithm. Both bounds must agree after libmpdec rounding, including
+status. [The tests](../../crates/numkit/tests/stable_logs.rs) cover all
+ten modes, near cancellation, extreme exponents, domain errors, traps,
+exact powers, exhaustion and directed tails.
+
+Regenerate on GNU/Linux with `libmpfr.so.6` installed.
+
+```sh
+python3 -B tools/stable_logs.py > crates/numkit/tests/stable_logs.txt
+cargo test --locked --features alloc --test stable_logs
+```

@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "numkit-interop"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[dependencies]
+numkit = { path = "../../crates/numkit", features = ["postgres-types", "sqlx", "diesel"] }
+diesel = { version = "2.4", default-features = false, features = ["postgres"] }
+postgres = { version = "0.19", features = ["array-impls"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }

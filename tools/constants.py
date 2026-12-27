@@ -17,6 +17,12 @@ def constants(precision):
             ("E", mp.e, "Natural exponential of one."),
         ]:
             yield f"/// {doc}\npub(crate) const {name}: U1024 = uint!({int(scale * value)}_U1024);\n"
+        for name, value, doc in [
+            ("PI", mp.pi, "Circle constant"),
+            ("LN2", mp.ln(2), "Natural logarithm of two"),
+            ("LN10", mp.ln(10), "Natural logarithm of ten"),
+        ]:
+            yield f"/// {doc} with 150 decimal places.\npub(crate) const {name}_FINE: U1024 = uint!({int(10**150 * value)}_U1024);\n"
         # Fixed scale i16::MIN has exponent 32768. Each window
         # needs 160 digits, including room for the coefficient.
         digits = mp.nstr(1 / (2 * mp.pi), 33001)[2:33002]
@@ -29,4 +35,4 @@ def constants(precision):
 
 lines = list(constants(33100))
 assert lines == list(constants(33300))
-Path("src/elementary/constants.rs").write_text("\n".join(lines) + "\n")
+Path("crates/numkit/src/elementary/constants.rs").write_text("\n".join(lines) + "\n")

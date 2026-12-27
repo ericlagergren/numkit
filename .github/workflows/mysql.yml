@@ -1,0 +1,51 @@
+name: MySQL decimal
+on:
+  pull_request:
+    paths:
+      - 'integrations/mysql/**'
+      - '.github/workflows/mysql.yml'
+      - 'crates/numkit/**'
+      - 'Cargo.toml'
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/mysql/**'
+      - '.github/workflows/mysql.yml'
+      - 'crates/numkit/**'
+      - 'Cargo.toml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_DATABASE: numkit_test
+          MYSQL_USER: numkit
+          MYSQL_PASSWORD: local_test
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    defaults:
+      run:
+        working-directory: integrations/mysql
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - run: sudo apt-get update && sudo apt-get install -y default-libmysqlclient-dev
+      - run: cargo test --locked --features sqlx
+      - run: cargo test --locked --features diesel
+      - run: cargo test --locked --features live --test live -- --ignored
+        env:
+          NUMKIT_MYSQL_URL: mysql://numkit:local_test@127.0.0.1:${{ job.services.mysql.ports[3306] }}/numkit_test

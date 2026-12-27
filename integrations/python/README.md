@@ -1,0 +1,176 @@
+# numkit-py
+
+The standalone PyO3 extension provides numkit decimals and fractions with
+Python operators, and exchanges exact values with the Python standard
+library. It uses numkit's `alloc` feature. Python tooling is only
+needed to build or use this extension.
+
+```python
+import decimal
+from fractions import Fraction
+import numkit_py as nk
+
+x = decimal.Decimal("-0.000")
+assert nk.Decimal(x).to_decimal().as_tuple() == x.as_tuple()
+
+ctx = nk.Context(decimal.Context(prec=4, rounding=decimal.ROUND_CEILING))
+third = nk.Rational(Fraction(1, 3))
+result = third.to_decimal(ctx)
+assert result.to_decimal() == decimal.Decimal("0.3334")
+assert ctx.flags[decimal.Inexact]
+assert result.to_rational().to_fraction() == Fraction(1667, 5000)
+
+price = nk.Decimal(decimal.Decimal("19.99"))
+with nk.localcontext(prec=6) as ctx:
+    assert price * 3 / 7 == decimal.Decimal("8.56714")
+    assert ctx.flags[decimal.Inexact]
+assert third + 1 == Fraction(4, 3)
+```
+
+## Values
+
+- `Rational(fraction)` imports a `fractions.Fraction`. `to_fraction()` exports
+  the reduced numerator and positive denominator using Python integers.
+  Both directions use integer bytes so even components beyond Python's
+  integer string conversion limit can round-trip.
+- `Decimal(decimal_value)` imports a `decimal.Decimal`. `to_decimal()` exports
+  its sign, digits and exponent as a Python decimal tuple, preserving
+  trailing zeros, negative zero, infinities and quiet or signaling NaNs
+  with their diagnostic digits. Neither conversion rounds.
+- `Decimal.to_rational()` gives the exact numerical value and drops the
+  scale and any zero sign. Nonfinite inputs and expansions exceeding the
+  native rational conversion limit raise `ValueError`.
+- `Rational.to_decimal(ctx)`, `Decimal.round(ctx)` and methods of `ctx`
+  apply the supplied numkit context and return a numkit `Decimal`.
+  Explicit rounding uses numkit arithmetic. A signaling NaN raises
+  `InvalidOperation` and quiets if untrapped. The payload keeps its low
+  `precision - clamp` digits, as with decimal arithmetic.
+
+## Operators
+
+Both types are immutable. They support arithmetic, comparisons, `hash()`,
+`bool()`, `int()`, `float()`, `round()`, `math.floor()`, `math.ceil()`,
+`math.trunc()`, copying and pickling.
+
+- `Decimal` follows `decimal.Decimal`. Operands can be a numkit `Decimal`,
+  a `decimal.Decimal` or an `int`, in either order. The result is a numkit
+  `Decimal`, rounded once in the [current context](#current-context). `//`
+  and `%` truncate toward zero.
+- `Rational` follows `fractions.Fraction`. Operands can be a numkit
+  `Rational`, a `Fraction` or an `int`. Arithmetic is exact and uses no
+  context. `//` rounds down to an `int`.
+- Arithmetic with a `float`, or between a decimal and a fraction, raises
+  `TypeError`. Convert one operand first.
+- Comparisons are exact between both types and `int`, `float`, `Fraction`
+  and `decimal.Decimal`. Equal numbers have equal hashes. As in `decimal`,
+  comparing a `Decimal` with a `float` sets `FloatOperation`, and ordering
+  a NaN or using a signaling NaN is an invalid operation.
+- `str()` gives the text of the standard type. `repr()` shows the
+  constructor call.
+
+## Functions
+
+`Decimal` has the methods `sqrt`, `exp`, `ln`, `log10` and `fma`. They take
+an optional numkit context and use the current one by default. `Context` has
+the same functions, which also accept an `int` or `decimal.Decimal`:
+
+```python
+ctx = nk.Context(decimal.Context(prec=30))
+assert str(ctx.pi()) == "3.14159265358979323846264338328"
+assert str(ctx.sin(1)) == "0.841470984807896506652502321630"
+```
+
+| Context methods | Rounding |
+| --- | --- |
+| `sqrt`, `exp`, `ln`, `log10`, `hypot` | Half to even, like `decimal` |
+| `fma`, `pi`, `cbrt`, `exp2`, `expm1`, `log2`, `log1p` | Context mode |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` | Context mode, in radians |
+| `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | Context mode |
+
+Functions outside of `decimal` use the names of the `math` module. They
+signal the conditions of the context instead of raising `ValueError`.
+`log1p(-1)` signals `DivisionByZero`. `log2(0)` returns `-Infinity` without
+a signal, like `ln(0)` in `decimal`. A transcendental
+function that needs more than 100,000 working digits raises `OverflowError`.
+
+## Differences from the standard types
+
+- `Decimal ** x` rounds in the direction of the context. Python rounds some
+  powers twice, and can return zero for an underflow that rounds up.
+  A power of one respects the exponent limits of a clamped context.
+- An `exp` or `ln` that rounds up from a subnormal to the least normal number
+  signals `Subnormal` and `Underflow`. Python can miss this next to one.
+- `pow()` with three arguments raises `TypeError`.
+- `Rational ** x` needs an integral exponent. `Fraction` returns a `float`
+  for others.
+- `Rational + float` raises `TypeError`. `Fraction` returns a `float`.
+- There is no fixed-point type. Use `quantize` or `round()` to keep a scale.
+- The constructors accept only the matching standard type.
+- `format()` accepts only an empty format string.
+
+## Contexts
+
+`Context(python_context)` copies a `decimal.Context`. The `precision` and
+`rounding` properties describe its working policy. `flags` and `traps`
+return snapshots keyed by Python signal classes. `clear_flags()` resets
+sticky flags. `to_decimal_context()` returns an independent Python context
+including exponent bounds, clamp, capitals, flags and traps.
+
+The adapter supports all eight Python rounding modes. Operations update
+all raised flags before throwing the highest-priority enabled decimal
+exception. A prior flag alone cannot trigger a trap. Only
+comparisons with a `float` set `FloatOperation`.
+No operation changes the ambient Python decimal context.
+
+`add`, `subtract`, `multiply`, `divide`, `divide_int`, `remainder`,
+`divmod`, `power`, `plus`, `minus`, `abs` and `quantize` work like the
+methods of `decimal.Context`. They accept the same operands as the
+operators, use this context and set its flags.
+
+The settings of a context never change. `copy()` returns a separate
+context with the same flags. Threads can share a context. Its flags then
+combine the conditions from all of them.
+
+### Current context
+
+Operators have no context argument, so they use the current numkit context.
+It is independent of `decimal.getcontext()`.
+
+- `getcontext()` returns it. Each thread starts from a copy of
+  `decimal.DefaultContext` with clear flags.
+- `setcontext(ctx)` replaces it with `ctx` itself, not a copy.
+- `localcontext(ctx=None, **settings)` makes a copy current inside a `with`
+  statement. The settings are the keywords of `decimal.Context`, such as
+  `prec`, `rounding` and `traps`. `ctx` can also be a `decimal.Context`.
+
+The current context is a [context variable](https://docs.python.org/3/library/contextvars.html).
+An asyncio task starts with the context object of the code that created it.
+Use `localcontext()` inside each task or thread to separate their flags.
+Python 3.14 also passes the context object to new threads if
+`sys.flags.thread_inherit_context` is set, as in free-threaded builds.
+
+The extension accepts context precision from 1 to 10,000,000 and at most
+10,000,000 input decimal digits. Context exponent limits must be within
+±999,999,999,999,999,999. A stored decimal exponent can extend by another
+10,000,000 places. Native-only storage exhaustion or lost-digit conditions
+raise `OverflowError`. Large integer conversions and high-precision
+arithmetic can allocate in proportion to the requested work.
+
+`int()`, `round()` and rational powers raise `OverflowError` for results
+beyond about 10,000,000 digits. Decimal comparisons, `hash()`, `//`, `%`
+and `**` do not expand large exponents. Operations with many digits release
+the GIL.
+
+## Build and test
+
+From this directory with Python 3.10 or later, Rust and a virtual environment
+for the build tools, run the following commands. The second virtual
+environment receives only the built wheel.
+
+```sh
+python -m pip install maturin==1.17.1
+maturin build --locked --release --interpreter python --out dist
+python -m venv .wheel-test
+.wheel-test/bin/python -I -m pip install --no-index --no-deps dist/*.whl
+.wheel-test/bin/python -I -m unittest discover -s tests -v
+```

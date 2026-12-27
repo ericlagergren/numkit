@@ -6,6 +6,8 @@ use std::{env, fmt::Debug, hint::black_box as bb, mem::size_of, time::Instant};
 mod counter;
 #[cfg(destination_probe)]
 mod destinations;
+#[cfg(workload_probe)]
+mod workloads;
 use numkit::{
     Bid128 as D, Bid256 as W, Dpd128 as Packed, ExactDot, ExactSum, ExactVariance, Fixed256,
     Numeric, Population, Rational256, Rounding::HalfEven,
@@ -408,6 +410,8 @@ fn main() {
         "scratch" => scratch(&mut s),
         #[cfg(destination_probe)]
         "destinations" => destinations::run(&mut s),
+        #[cfg(workload_probe)]
+        "workloads" => workloads::run().unwrap(),
         _ => panic!("unknown suite"),
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage from the crate root: tools/fuzz.sh [seed [case-count]]
+# Usage from the workspace root: tools/fuzz.sh [seed [case-count]]
 set -euo pipefail
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -24,6 +24,7 @@ python3 tools/fuzz.py "$seed" "$count" | "$dir/ref" > "$dir/generated.decTest"
 test "$(grep -c ' -> ' "$dir/generated.decTest")" = "$count"
 if VERBOSE=1 DEC_TEST_DIR="$dir" cargo test --release --locked --features alloc --test dectest -- --ignored --nocapture --exact dectest >"$dir/log" 2>&1; then
   cat "$dir/log"
+  grep -q "^Ran $count in 1 files" "$dir/log"
 else
   head -n 12 "$dir/log"
   grep -q "^Ran $count in 1 files" "$dir/log"
@@ -34,4 +35,5 @@ gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I"$src" -c tools/dpd.c -o "$dir/dpd.o"
 gcc -std=gnu11 -O2 "$dir/dpd.o" \
   "$src"/{decimal32,decimal64,decimal128,decNumber,decContext}.c -o "$dir/dpd"
 "$dir/dpd" > "$dir/words"
-DPD="$dir/words" cargo test --locked --release --test dpd -- --ignored --nocapture
+DPD="$dir/words" cargo test --locked --release --test dpd -- --ignored --nocapture 2>&1 | tee "$dir/dpd.log"
+grep -q "^1179648 DPD comparisons" "$dir/dpd.log"

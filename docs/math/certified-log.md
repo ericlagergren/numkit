@@ -1,0 +1,181 @@
+# Correct rounding of decimal logarithms
+
+With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
+use the caller's rounding mode. The existing `ln` and `log10` keep their
+guarded half-even contract. The `_certified_with_limit` variants let the
+caller reduce the default limit of 100,000 fractional working places.
+
+## Domain and exactness
+
+- Propagate NaNs, quieting signaling NaNs and raising `INVALID_OPERATION`.
+  Either zero gives negative infinity without a flag. Negative nonzero
+  inputs, including negative infinity, raise `INVALID_OPERATION` and give
+  a quiet NaN. Positive infinity gives positive infinity.
+- Both logarithms of one are positive zero. For a power of ten the base-ten
+  logarithm is the integer exponent. Round these exact answers in the
+  destination context, including its exponent clamp. All cases above
+  bypass the working precision limit.
+- Every other answer is irrational. A nonzero algebraic natural logarithm
+  would have a transcendental exponential by the Hermite–Lindemann theorem,
+  whereas the input is rational. If the decimal logarithm is a reduced
+  fraction a/b, then x^b = 10^a. Counting factors of two on each side gives
+  b times an integer equal to a, forcing b = 1 and x a power of ten.
+
+## Reduction and series bounds
+
+Write x = m × 10^k with 1 ≤ m < 10 and k the adjusted decimal exponent.
+For w working places take T = 10^w and S = 2^bits, where bits is the bit
+length of T. Then T < S ≤ 2T. The logarithm's slope on [1, 10] is at most
+one. Replacing m by floor(Tm)/T can lower its logarithm by less than 1/T.
+Add two units of 1/S to the upper bound if any nonzero digit was discarded.
+
+Divide this truncated mantissa by 2^j for j in 0 through 3 to put the
+quotient y in [1, 2). Its logarithm is 2 atanh(z), where z = (y−1)/(y+1).
+The same series gives ln(2) at z = 1/3 and ln(5/4) at z = 1/9.
+In every case 0 ≤ z ≤ 1/3. Compute lower bounds in integer units of 1/S.
+
+1. Set P₀ = floor(Sz) by integer division and Q = floor(P₀²/S).
+   Then 0 ≤ Sz² − Q < 2/3 + 1 < 2.
+2. Form Pᵢ₊₁ = floor(Pᵢ Q/S). Each Pᵢ underestimates S z^(2i+1)
+   by less than two units. This holds initially, and the next error
+   is less than 2/9 + 2/3 + 1 < 2 by the bounds on z and Q.
+3. Add floor(Pᵢ/(2i+1)) until the first zero power Pₙ. Each of the n
+   terms loses less than three units. The scaled omitted tail is bounded
+   by 2/(1−1/9) < 3 since the first omitted scaled power is below two.
+   Double the sum to get the lower bound on the logarithm and add
+   6(n+1) for its upper bound.
+
+Restore j ln(2) to get the mantissa logarithm. Use
+ln(10) = 3 ln(2) + ln(5/4). For ln(x), add k ln(10), exchanging
+the constant's endpoints if k is negative. Convert to units of 1/T
+by multiplying by T and dividing by S outwards, including for negative
+values. For log10(x), add k to ln(m)/ln(10). The numerator is nonnegative
+and the lower bound on ln(10) is positive even at w = 1. Divide the
+lower numerator by the upper denominator downwards and the upper
+numerator by the lower denominator upwards on the decimal grid.
+
+## Rounding, status and budget
+
+Round both endpoints in copies of the destination context with cleared
+flags. Require identical representations, including sign and exponent,
+and identical flags including `INEXACT`. All ten rounding modes are
+monotone, including `ZeroFiveUp`, which selects one neighbor throughout
+each open gap. The matching signs exclude a crossing of zero. On each
+side of zero, pre-rounding tininess and overflow each have a single
+threshold for the chosen mode. The exact answer is irrational, so it
+must raise `INEXACT` and `ROUNDED`, and tininess implies underflow.
+An inexact zero is clamped at the minimum exponent. A nonzero finite
+inexact answer already fits the upper exponent limit after rounding.
+Only the agreed flags reach the caller, where normal trap handling applies.
+
+Start at the smaller of the limit and the destination precision plus
+16. On disagreement double w up to the limit and recompute from the
+original input. An exact context, a budget below destination precision,
+or unresolved bounds at the limit give a quiet NaN and raise only
+`INSUFFICIENT_STORAGE`. Cancellation near one can consume many working
+places. Each series uses O(w) integer products because Pᵢ contracts by at
+least a factor of nine. Working integers have O(w) digits, with extra
+space for exact products and the adjusted exponent. Actual memory consumption
+and runtime depend on the integers and arithmetic scratch space.
+
+## Arbitrary base
+
+[`Context::log_base_certified(x, b)`](../../crates/numkit/src/math/certified_log/base.rs)
+takes two decimal arguments. The base must be finite, positive and
+different from one. As for `Context::log_base`, when x is either signed
+zero the result is infinity without a flag. Its sign is negative when
+b > 1 and positive when b < 1. For x = +∞ the signs are reversed.
+At x = 1 the zero result is negative exactly when b < 1.
+NaNs propagate before the domain checks. Invalid bases and negative
+nonzero arguments signal `INVALID_OPERATION`.
+
+Classify rational results before refining. The [same decomposition as
+for the word formats](../log-base.md#exact-classification) writes each
+input as an integer coprime to ten times signed powers of two and five.
+If x and b are powers of ten, divide the adjusted exponents directly.
+Otherwise the classification accepts coefficients of up to 4,096 digits
+each, including trailing zeros. The stored decimal exponents contribute
+only to the two prime counts. Each division in the test for a common
+integer power at least halves one residual, so the number of divisions is
+bounded by the sum of their initial bit lengths. Cross products of the
+counts fit in signed 128-bit integers under the representational limits.
+
+An exact rational logarithm needs one final context division. For
+example, log₈(2) rounds as 1/3 even when the fractional work budget is
+zero. Exact contexts follow their division rules for repeating quotients.
+For an irrational result, bound |ln x| and |ln b| in the same integer
+units of 10⁻ʷ. If either lower bound is zero, increase w. Otherwise divide
+the lower numerator by the upper denominator and vice versa. Apply the
+sign before both divisions and require the same inexact representation
+and status at the two endpoints. The scale cancels. The integer bounds
+allow one rounding per quotient, including when the final result is tiny.
+
+`log_base_certified_with_limit(x, b, max_precision)` caps w at the smaller
+of the budget and 100,000. The same starting precision and doubling rule
+as for ln apply. A failed size test or undecided enclosure raises only
+`INSUFFICIENT_STORAGE`. The [tests](../../crates/numkit/tests/certified_base.rs)
+use [directed MPFR references](../../tools/log_base.py) in all ten modes
+and exercise exact quotients, midpoint ties, reciprocal bases, clamping,
+extreme exponents, traps and cancellation near one. A separate test
+classifies 2,450 pairs of tenths by direct integer power identities.
+
+## Independent checks
+
+[The generator](../../tools/certified_log.py) encloses inputs at 22,000
+binary bits, evaluates both endpoints with directed MPFR operations at
+1,024 bits and converts outwards to 160 decimal digits. It checks exact
+powers of ten separately. Python's libmpdec must agree on both rounded
+representation and status at the two bounds. Cases cover all ten modes,
+near-one cancellation, inputs on both sides of rounding boundaries,
+tininess, overflow and large decimal exponents. [The tests](../../crates/numkit/tests/certified_log.rs)
+also cover exact inputs, signed zeros, domains, traps and exhausted budgets.
+
+Regenerate the vectors from the repository root on GNU/Linux with
+`libmpfr.so.6` installed.
+
+```sh
+python3 -B tools/certified_log.py > crates/numkit/tests/certified_log.txt
+cargo test --locked --features alloc --test certified_log
+```
+
+## Natural logarithms of intervals and balls
+
+`Interval<Decimal>::ln_with` requires a strictly positive interval.
+A zero or negative lower endpoint gives `ConversionError::Invalid`
+before any scalar logarithm is evaluated. On the positive half-line
+ln increases, so the method rounds ln(lo) down and ln(hi) up. Overflow
+or an unresolved endpoint gives `ConversionError::Range`. Each bound
+uses fresh conditions and adds them to the caller's status, preserving
+its rounding mode and traps.
+
+`Ball<Decimal>::ln_with` rounds the input endpoints outward first. If
+the lower bound rounds down to zero, the method rejects the enclosure
+even when the exact lower endpoint is positive. With a strictly positive
+lower bound, it encloses the logarithm interval in a new ball. The
+radius covers both distances from the rounded midpoint.
+
+## Interval logarithms with a fixed base
+
+Use [`try_log_base`](../../crates/numkit/src/interval/logarithm.rs) on BID
+or DPD endpoints. On `Decimal`, use `log_base_with`, `log2_with` or
+`log10_with`. The base is a single positive finite number other than one.
+The base-ten method uses `Context::log10_certified`, including when
+`log_base_with` receives ten. Other decimal bases use
+`Context::log_base_certified` with the coefficient and precision budgets
+above. Word endpoints use the existing directed scalar kernels.
+
+On finite intervals every point must be positive. A nonpositive lower
+bound gives `ConversionError::Invalid`. Extended intervals clip to
+positive arguments and give `Trv` if any points were removed. Empty
+sets and NaI pass through before checking the base.
+
+For a base greater than one evaluate the lower input downward and the
+upper input upward. For a base between zero and one evaluate the upper
+input downward and the lower input upward. For example, in base 0.5
+the image of [0, 4] is [−2, +∞) with `Trv`. The upper limit comes from
+approaching zero from above. No scalar evaluation is needed at either
+open limit.
+
+The [interval tests](../../crates/numkit/tests/interval_logarithm.rs)
+check rays, clipped arguments, reversed endpoints, signed zero, flags
+and directed MPFR bounds on all ten word formats and `Decimal`.

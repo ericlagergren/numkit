@@ -1,0 +1,60 @@
+language = "C"
+header = """
+// C interface to numkit. cbindgen 0.29.4 generates this file from src/.
+// Edit the Rust source and run the command in README.md instead.
+//
+// Every function is reentrant. Flags describe just this call. Use
+// sticky |= result.flags to accumulate conditions. For checked results,
+// use value only when error == NUMKIT_ERROR_NONE. `mode` is a
+// numkit_rounding value. Any other number gives a quiet NaN with
+// NUMKIT_STATUS_INVALID_CONTEXT, or NUMKIT_ERROR_INVALID_ROUNDING.
+//
+// The numkit_decimal_* functions require the default "decimal" feature.
+// A "Safety" section lists what the caller must guarantee. Keep each input in a
+// single readable, unmodified object, output buffers exclusively writable,
+// and borrowed handles live throughout the call. No buffer is retained.
+// Lengths over PTRDIFF_MAX are rejected without reading the input."""
+include_guard = "NUMKIT_H"
+no_includes = true
+sys_includes = ["stdbool.h", "stddef.h", "stdint.h"]
+cpp_compat = true
+usize_is_size_t = true
+style = "type"
+documentation_style = "c99"
+line_length = 80
+
+[parse]
+parse_deps = false
+
+[parse.expand]
+crates = ["numkit-capi"]
+
+[export]
+include = ["Mode"]
+
+[export.rename]
+"Word32" = "numkit_bid32"
+"Word64" = "numkit_bid64"
+"Word128" = "numkit_bid128"
+"Handle" = "numkit_decimal"
+"Scaled" = "numkit_scaled128"
+"Mode" = "numkit_rounding"
+"Error" = "numkit_error"
+"Class" = "numkit_class"
+"Order" = "numkit_order"
+
+"Flagged_Order" = "numkit_comparison"
+"Flagged_____Handle" = "numkit_decimal_result"
+"Checked_Scaled" = "numkit_scaled128_result"
+"Flagged_Word32" = "numkit_bid32_result"
+"Flagged_Word64" = "numkit_bid64_result"
+"Flagged_Word128" = "numkit_bid128_result"
+"Checked_Word32" = "numkit_bid32_checked"
+"Checked_Word64" = "numkit_bid64_checked"
+"Checked_Word128" = "numkit_bid128_checked"
+"SinCos_Word32" = "numkit_bid32_sincos_result"
+"SinCos_Word64" = "numkit_bid64_sincos_result"
+"SinCos_Word128" = "numkit_bid128_sincos_result"
+
+[enum]
+rename_variants = "QualifiedScreamingSnakeCase"

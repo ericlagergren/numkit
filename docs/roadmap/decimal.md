@@ -1,91 +1,145 @@
-# Decimal parity across representations
+# Decimal formats
 
-Keep the current checked, const and core-only paths available. Additive
-APIs should share kernels across BID and DPD, preserve the left operand's
-encoding for mixed inputs of one width and expose status wherever the
-existing family does. D2 through D5 are proposed work packages. D2 uses
-[the N6 bounds](enclosures.md). D3 and D5 can start independently.
+[Roadmap](README.md) · [Current arithmetic](../../SUPPORT.md#operators-rounding-and-formats)
 
-## D1 · Engineering formatting
+The [two encodings](../../crates/numkit/src/interchange/mod.rs) share arithmetic.
+For equal-width mixed inputs, preserve the encoding on the left. Changes
+to the native methods should retain checked, const and core-only callers.
 
-Implemented for all ten native BID and DPD types. The `engineering()`
-display adapter writes exact text without allocating, using a multiple of
-three when an exponent is required. Run `cargo test --locked --test engineering`
-for examples including signed zero, diagnostics and padding. Repeat with
-`--features alloc` to compare extreme values against
-`Decimal::to_engineering_string`.
+## D1 · Engineering display
 
-## D2 · Native power and arbitrary-base logarithm
+**Available.** All ten floating words have `engineering()`. It streams
+exact text with an exponent divisible by three when needed. The
+[engineering tests](../../crates/numkit/tests/engineering.rs) exercise padding, signed
+zero and NaN diagnostics. Run them with `alloc` as well to compare the
+format boundaries with `Decimal::to_engineering_string`.
 
-1. Specify a matrix of GDA power conditions and IEEE logarithm behavior
-   before extending the native kernels. Include signaling and quiet NaNs,
-   infinities, signed zeros, zero to zero, negative bases, integral exponent
-   parity and the logarithm base restrictions. Reuse exact paths for
-   powers of ten, small integer exponents and detectable exact roots.
-2. Add `pow_round` and `log_base_round` returning a value and `Status`.
-   Connect them to `InterchangeContext` through `record` and preserve the
-   existing checked `try_pow_round` and `try_log_round` contracts.
-3. For inexact results, use N6's bounds in an allocation-free kernel.
-   Refine until rounding is decided or the workspace is exhausted. An
-   unresolved native result returns quiet NaN with `INSUFFICIENT_STORAGE`.
-   Specify GDA's power rounding requirements separately from any stronger
-   guarantee offered by a certified API.
+## D2 · Native power and logarithm conditions
 
-Check applicable GDA power vectors and all eight rounding modes against
-directed MPFR bounds with independent decimal rounding. Test bases adjacent
-to one, cancellation, negative odd powers, overflow, underflow and subnormal
-results. Verify each flag, repeated traps in nested scopes and mixed encodings.
-Document any unresolved cases and measure core-only stack use.
+**Available.** [Native power](../power.md) and [arbitrary-base logarithms](../log-base.md)
+return a rounded word and `Status`. Use `pow_round` in const expressions
+for the same encoding, or `DecimalInterchange::pow_round` for mixed
+encodings at the same width. The result uses the first operand's encoding.
+`InterchangeContext::pow` and `InterchangeContext::log_base` apply the
+context's rounding mode and record sticky flags.
 
-## D3 · Rounding to increments
+Both operations use bounded storage. If a rounding decision remains
+uncertain, they return quiet NaN and `INSUFFICIENT_STORAGE`. The guarded
+`try_pow_round` and `try_log_round` APIs remain available.
 
-Extract a shared decision for rounding the exact number of steps from the
-existing `Fixed*` and `Numeric` implementation. A step must be finite and
-positive. Use step-count parity for half-even and the last step-count digit
-for `ZeroFiveUp`. Compute only the low quotient information needed when
-the quotient is very large.
+## D3 · Rounding to an increment
 
-Add `checked_round_to_increment` to runtime scales and `DotNetDecimal`,
-`round_to_increment_round` on IEEE words and `round_to_increment` on
-both contexts. Specify a representability error or invalid-operation flag
-if the selected multiple cannot be stored exactly. Preserve the chosen
-multiple and specify the preferred exponent for exact results.
+**Available.** `checked_round_to_increment` supports fixed and runtime
+scales, `Numeric` and `DotNetDecimal`. All ten BID and DPD words expose
+`round_to_increment_round`, including mixed encodings of the same width.
+Both `InterchangeContext` and `Context` have `round_to_increment`.
 
-Compare to integer quotient and remainder arithmetic. Test steps of 0.05,
-0.25 and 2.5, positive and negative halfway cases, signed zero, tiny steps,
-invalid steps and final overflow. In particular, 1.025 and 1.075 at a step
-of 0.05 must round half-even to 1.00 and 1.10 respectively.
+The step must be finite and positive. Half-even uses the parity of the
+step count. At a step of 0.05, 1.025 rounds to 1.00 and 1.075 to 1.10.
+`ZeroFiveUp` uses the units digit of the truncated count. For very large
+quotients, [the shared kernel](../../crates/numkit/src/fixed/kernel.rs)
+checks divisibility by modular reduction when no other multiple can fit.
 
-## D4 · Fused product division and target scales
+Prefer the step's exponent and preserve the input sign, including a
+signed zero where supported. The result can lose trailing zeros to fit.
+Any further loss returns `ConversionError::Inexact` or
+`ConversionError::Range` on fixed and runtime types. Floating operations
+return quiet NaN with `INVALID_OPERATION` for an unrepresentable multiple,
+an invalid step or an infinite input. NaNs propagate as in other arithmetic.
+A changed value raises `INEXACT` and `ROUNDED`. Discarding only zeros
+raises `ROUNDED`. Nonzero subnormal results raise `SUBNORMAL`.
 
-Use the [R1 single-rounding tests](ratios.md) and D3's quotient decisions.
-Keep `checked_mul_div_to` on fixed scales. Extend the operation to runtime
-scales with a requested output scale and add `mul_div_round` on IEEE words.
-Add `Context::mul_div`, `div_to_scale` and `mul_div_to_scale`. Specify
-precision failure when the requested quantum cannot fit, with exact
-nonfinite and zero-divisor behavior documented for each family.
+Run `cargo test --locked --test runtime_increment --test decimal_increment`
+with and without `--features alloc`. The [integer oracle](../../crates/numkit/tests/runtime_increment.rs)
+covers all ten modes. The [floating tests](../../crates/numkit/tests/decimal_increment.rs)
+cover exponent extremes, mixed encodings, status, traps and agreement
+between contexts.
 
-Compute the product in a widened coefficient, combine exponents before
-expansion and round once from the final remainder. Verify cases where
-the product overflows but the quotient fits, subnormal quotients, sign
-combinations and a carry at the destination boundary. Include a numerator
-just above a midpoint that ordinary division followed by quantization loses.
-Cross-check with exact fractions, independent destination rounding and the
-existing fixed-scale methods.
+## D4 · Product division at a target scale
 
-## D5 · Streaming sums and dot products
+**Available.** `checked_mul_div_to` on fixed and runtime scales keeps the
+full product through division and rounds once at the requested scale.
+Runtime scales take an explicit `i32`, or `u8` for `DotNetDecimal`. A zero
+divisor returns `DivisionByZero`. An unsupported scale or a rounded
+coefficient that cannot fit returns `Range`.
 
-Extend the accumulator design to runtime scales and arbitrary precision.
-Offer bounded sparse storage for core-only values and explicit resource
-limits for allocation-backed values. Store coefficients by occupied exponent
-positions so distant terms do not force dense expansion. For arbitrary
-precision, use a borrowed-input interface and context-controlled finalization.
-Keep `push`, `add_product`, `merge` and `finish_round` consistent with
-the existing families. Add direct target-scale finalization after D4.
+`mul_div_round` on IEEE words and `mul_div` on both contexts prefer the sum
+of the factor exponents minus the divisor exponent. Zero times infinity
+is invalid. Otherwise NaNs propagate, and division determines special
+results and flags. Finite nonzero products divided by zero give signed
+infinity and `DIVISION_BY_ZERO`. Zero over zero signals `DIVISION_UNDEFINED`
+and `INVALID_OPERATION`.
 
-Require exact finite accumulation and a single rounding at finalization.
-A rejected insertion or merge must leave prior state unchanged. Check empty
-results, count overflow, input permutations, partitions, extreme scale gaps,
-large products followed by cancellation and recovery after capacity errors.
-Compare with exact integer sums and existing slice operations. Record memory
-use against occupied positions and input size for each storage policy.
+`Context::div_to_scale` and `Context::mul_div_to_scale` use an explicit
+signed scale. A finite dividend over infinity gives signed zero at that
+scale. Impossible quanta and coefficients return NaN with
+`INVALID_OPERATION`. As for quantize, tiny results never signal underflow.
+
+Run `cargo test --locked --test product_division --test mixed_scale`.
+With `--features alloc`, the [tests](../../crates/numkit/tests/product_division.rs)
+also compare with exact fractions in all ten modes and reproduce
+[R1's midpoint regression](ratios.md).
+
+## D5 · More streaming formats
+
+**Available for runtime scales.** `SparseSum` and `SparseDot` support
+`Compact64`, `Scaled96`, `Scaled128`, `Scaled256` and `DotNetDecimal`.
+Use `push` for terms or `add_product` for pairs, then `merge` before
+rounding. `finish_round` prefers the finest input or product scale and
+`finish_to` rounds directly at a chosen scale. `SparseSum::mean_round`
+divides before rounding.
+
+The [accumulators](../../SUPPORT.md#streaming-accumulation) default to 32
+occupied base-10¹⁸ positions, with a const parameter to change capacity.
+Cancellation keeps a position occupied until `clear`. Count and capacity
+overflow leave the state intact. Run `cargo test --locked --test runtime_streaming`
+for [permutations, merges, extreme scales and failures](../../crates/numkit/tests/runtime_streaming.rs).
+
+Check `push`, `add_product`, `merge` and `finish_round` against integer
+sums and slice results. Test empty input, permutations, partitions, distant
+exponents and cancellation. Failed updates should preserve state, including
+on count overflow. Measure memory against input size and occupied positions.
+
+**Available with `alloc`.** [DecimalSum and DecimalDot](../../crates/numkit/src/reduction/big/stream.rs)
+borrow terms or pairs, merge exact partial results, and finish once with a
+context. Use `finish_to` to quantize directly. The [stream tests](../../crates/numkit/tests/decimal_stream.rs)
+cover all ten modes, cancellation, partitions and atomic rejection. The
+[allocation probe](../../tools/noalloc/src/main.rs) measures peak storage
+for repeated products at sparse exponents.
+
+## D6 · Directed ties
+
+**Available.** [`Rounding::HalfCeiling` and `HalfFloor`](../../crates/numkit/src/midpoint.rs)
+round to nearest with ties toward positive or negative infinity, like
+`halfCeil` and `halfFloor` in JavaScript's `Intl`. Under the first, 2.5 rounds
+to 3 and −2.5 to −2. Under the second they round to 2 and −3. An exact zero
+sum stays positive and overflow gives infinity, as in the other nearest modes.
+
+[Their tests](../../crates/numkit/tests/half_directed.rs) compare every format
+with ⌊x + ½⌋ and ⌈x − ½⌉ computed on signed integers. The mode tables in the
+other suites and the [rounding proofs](../../proofs/README.md) cover all ten modes.
+
+## D7 · IEEE 754-2019 operations
+
+**Available on all BID and DPD widths.**
+
+- [Minimum and maximum](../../crates/numkit/tests/extrema.rs) include
+  magnitude and Number variants. They order −0 below +0. Number variants
+  select the numeric operand when just one input is NaN.
+- [`powr`](../power.md#ieee-754-powr) uses the real domain of exp(y ln x).
+  Negative nonzero bases, 0⁰, ∞⁰ and 1 raised to either infinity are invalid.
+- [NaN diagnostics](../../crates/numkit/tests/nan_payload.rs) support
+  `payload`, `with_payload` and `MAX_PAYLOAD` for quiet and signaling NaNs.
+
+**Proposed.**
+
+| Operation | Scope and critical cases |
+| --- | --- |
+| Narrowing arithmetic | Round once from wide operands to a narrower word in core builds. For d128 inputs 1.0000000000000005 and 1E−40, rounding the sum to d128 and then d64 gives 1.000000000000000. One rounding gives 1.000000000000001. `Context::DECIMAL64` already does this with `alloc`. |
+| Scaled products | Return a significand and a separate exponent for products of a slice, sums or differences of pairs. Test inputs whose running product overflows or underflows. |
+
+## Open questions on fixed point
+
+- **Unsigned and wider coefficients.** All fixed types are signed and stop
+  at 256 bits. `Decimal` covers larger values with `alloc`. Add either only
+  for a concrete storage format or caller.

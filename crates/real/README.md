@@ -1,0 +1,447 @@
+# numkit-real
+
+Use this experimental workspace crate when you need a guaranteed interval
+around a real expression and may want to refine it later. It depends on
+[`numkit`](../../README.md) with `alloc` and works in `no_std` programs.
+
+From the workspace root, run `cargo test --locked -p numkit-real`.
+The package name uses a hyphen. Import it in Rust as `numkit_real`.
+
+```rust
+use numkit_real::{Real, RealError};
+
+fn main() -> Result<(), RealError> {
+    let side = Real::from(2).sqrt();
+    let perimeter = Real::from(4) * side;
+    assert_eq!(perimeter.enclose(3)?.to_string(), "[5.656, 5.657]");
+    let finer = perimeter.enclose(30)?;
+    assert!(!finer.is_singleton());
+    Ok(())
+}
+```
+
+## Choose the input contract
+
+- A finite `Decimal`, `Rational` or `QuadraticSurd` denotes one exact
+  number. A `Real` can refine bounds by recomputing from these inputs.
+- A caller providing a `ComputableReal` implementation must guarantee that
+  every successful `enclose(d)` contains the same point with absolute width
+  at most 10⁻ᵈ. Successive intervals need not be nested. Return an error
+  when unable to certify that contract. A consumer cannot verify the
+  underlying point from the endpoints alone.
+- Use [`RealSet`](src/sets.rs) for a measured interval or ball. Every
+  point in the input remains possible. Retain that source for each retry.
+  `bounds_at(p)` rounds outward at **p significant digits**. A measurement
+  of [1.24, 1.25] still spans two cent values at any precision.
+- Import [`ComplexBoxFunctions`](src/complex.rs) for `exp_at(p)`, `sin_at(p)`,
+  `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
+  of type `Complex<Ball<Decimal>>`. The output covers the whole input at
+  1 through 4096 significant digits per component.
+- Import [`ComplexBoxTangents`](src/complex.rs) for `tan_at(p)` and
+  `tanh_at(p)` on the same type. These calls enclose a whole box only
+  after excluding [poles](../../docs/complex-boxes.md#tangent-and-hyperbolic-tangent).
+  A certified pole returns `RealError::Domain`. If the bounds leave a
+  pole possible, retry `RealError::Unresolved` at higher precision.
+
+### Shared measurements
+
+For repeated measurements, call [`affine()`](src/affine.rs) once per
+independent input. Reuse the returned form or a clone in each occurrence.
+For example, if `x` represents [0, 1], the affine product of `x` and
+`1 − x` encloses [0, 1/4]. Independent interval multiplication gives
+[0, 1]. Calling `affine()` twice on the same interval creates two
+independent variables.
+
+Affine addition and subtraction combine exact rational coefficients.
+Multiplication keeps the linear terms and adds a new uncertainty for the
+quadratic terms. Clone the computed product to reuse that uncertainty.
+The [tests](tests/affine.rs) exercise cancellation, independent inputs
+and outward rounding. The result can overestimate the true range.
+`exact_bounds()` returns the rational endpoints of the enclosure and
+`bounds_at(p)` rounds them outward. Empty inputs propagate. Each stored
+form allows up to 64 noise symbols and 4096 bits per numerator or
+denominator. Exceeding either limit returns `RealError::Limit`.
+
+### Measured sets
+
+`square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
+`product_at(&other, p)` takes independent values and can give [−6, 9]
+even when both inputs refer to the same object. Cloning or sharing a point
+expression does not establish dependency in interval arithmetic either.
+
+[BallPolynomial](src/polynomial.rs) encloses coefficients of products,
+compositions and Taylor shifts. Use `mul_truncated_at` for a formal
+product through a chosen degree. To bound its value as well, use
+`truncated_product_on` with a closed interval. The result includes
+the retained polynomial, a [tail bound](EVIDENCE.md#finite-polynomial-products)
+valid on that interval and a `bounds_at` method combining the two.
+
+[`ComplexBallPolynomial`](src/complex_polynomial.rs) accepts descending
+`Complex<Ball<Decimal>>` coefficients. Call `evaluate_with_derivative_at(&z, p)`
+for [simultaneous Horner bounds](EVIDENCE.md#complex-ball-polynomials)
+over an entire Cartesian box. Products, sums, differences, composition
+and Taylor shifts enclose each resulting coefficient. Use
+`truncated_product_on(&rhs, order, &domain, p)` to retain a
+[uniform complex tail](EVIDENCE.md#complex-product-remainders).
+The returned `TruncatedComplexPolynomial` combines the retained terms
+and the tail in `bounds_at(p)` or `bounds_on(&sub_box, p)`.
+Use `mul_truncated_at` for formal coefficients alone.
+
+For analytic reciprocal and principal logarithm bounds on complex
+polynomials, use `truncated_recip_on(order, &domain, p)` and
+`truncated_ln_on(order, &domain, p)`. Each returns the Taylor prefix
+and a [uniform modulus bound](EVIDENCE.md#complex-reciprocal-and-logarithm-remainders)
+on the omitted terms. Keep the domain and enlarge both components
+of the prefix image on any sub-box by that bound. An inconclusive
+disk test gives `RealError::Unresolved`.
+
+On a complex polynomial, call `recip_series_at(order, p)`,
+`exp_series_at(order, p)`, `ln_series_at(order, p)` or
+`sin_cos_series_at(order, p)` for formal coefficients through degree
+`order` (0 to 64). The reciprocal requires a constant box excluding
+zero. The logarithm requires a constant box avoiding the closed
+nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
+guarantee coefficients only, even at order zero.
+
+For the exponential of a finite complex polynomial, use
+`truncated_exp_on(order, &domain, p)`. The result pairs the retained
+polynomial with a [uniform modulus bound](EVIDENCE.md#complex-exponential-remainders)
+on the omitted terms. Evaluate the polynomial on a sub-box of the
+original domain, then enlarge each component by that bound. Keep the
+domain alongside the result.
+
+For complex sine and cosine in radians, call
+`truncated_sin_cos_on(order, &domain, p)`. The result contains the
+sine and cosine polynomials in that order and a [joint error bound](EVIDENCE.md#complex-sine-and-cosine-remainders).
+Apply the full bound to each Cartesian component of either evaluated
+polynomial inside the original domain.
+
+For a [formal power series](src/polynomial/formal.rs) about zero,
+`recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
+take the highest retained degree (0 to 64) and the precision (1 to
+4,096 digits). The reciprocal requires a constant interval excluding
+zero and the logarithm requires a positive constant interval.
+The [coefficient bounds](EVIDENCE.md#formal-power-series) cover every
+choice of the input coefficients. Evaluating the returned polynomial
+does not bound the analytic function without a separate remainder.
+
+For the exponential of a finite ball polynomial, use
+`truncated_exp_on(order, &domain, p)` to add a [uniform analytic
+tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
+`truncated_sin_cos_on(order, &domain, p)` returns a pair with a [shared
+bound on the joint error](EVIDENCE.md#sine-and-cosine-remainders).
+For a [signed remainder](EVIDENCE.md#reciprocal-and-logarithm-remainders),
+use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
+The polynomial must stay away from zero on the entire path from zero to
+the domain, and must be positive for the logarithm.
+
+Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
+The original `TruncatedProduct` name remains an alias. Use `bounds_at`
+for the whole domain or `bounds_on` for a subinterval with the same tail.
+
+Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
+on its entire domain, including its signed tail. The method
+`integral_between(&a, &b, p)` accepts either orientation inside that domain.
+The same method on a finite `BallPolynomial` integrates only its terms.
+
+For a [polynomial in one variable](src/sets/polynomial.rs), pass
+independent `Ball<Decimal>` coefficients in descending power order to
+`polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
+coefficient. `polynomial_derivative_at` bounds the first derivative.
+Both methods use Bernstein control points and optional subdivision.
+For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
+[0, 0.25], the exact range. The methods support up to 65 coefficients,
+with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
+
+For repeated uses of one measurement, [Taylor models](TAYLOR.md)
+retain the dependence through sums, products, polynomial composition
+and exponentials. Each model includes an interval remainder for the
+whole domain. It also supplies an integral bound.
+
+`sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
+zero divisors. Match on `SetImage` before using a result.
+
+| Result | Guarantee |
+| --- | --- |
+| `Empty` | No input tuples exist. |
+| `Undefined` | Input tuples exist, but none are valid. |
+| `Defined(bounds)` | Every tuple is valid and the bounds enclose all outputs. |
+| `Partial(range)` | Both valid and invalid tuples exist. The range encloses every valid output, possibly as two unbounded rays. |
+
+For example, [2, 4] / [−3, 6] at precision two gives the partial range
+(−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
+alone introduces a zero divisor, the operation returns
+`Err(RealError::Unresolved)`. Increasing precision can resolve that case.
+
+Use `exp_at(p)` and `ln_at(p)` for the natural exponential and
+logarithm. Measured `x.pow_at(&y, p)` evaluates xʸ for positive x
+and independent real exponents. `x.log_at(&b, p)` evaluates the
+logarithm to independent positive bases other than one. If the base
+can cross one, the result can contain two rays. For example, log of
+2 with base in [0, 2] has the closed enclosure (−∞, 0] ∪ [1, +∞)
+before decimal rounding. Invalid inputs in either measurement give
+a partial image when some valid input pair exists.
+
+The corresponding lazy point operations are `x.pow(y)` and `x.log(b)`.
+Their series share the existing evaluation budget. Both power methods
+require strictly positive bases even when the exponent is integral.
+See the [domain rules and evidence](POWERS.md).
+
+For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
+`tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
+there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
+obscures the pole test, retry the original measurement at higher precision.
+The [range tests](tests/measured_functions.rs) cover both intervals and
+decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
+either representation.
+
+The domain of `atan_at(p)` is the real line. `asin_at(p)` and `acos_at(p)`
+intersect the original interval or ball with [−1, 1] before rounding.
+For example, [1, 2] has one valid arccosine input, so `acos_at` gives
+a partial bounded range [0, 0]. An interval starting just above 1 is
+undefined even if its rounded lower endpoint would be 1.
+
+For the principal angle of (x, y), use `y.atan2(x)` on lazy points
+or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
+radians. The origin is undefined. A measured rectangle containing
+both the origin and other points gives a partial bounded image.
+When the rectangle spans the negative x-axis cut, the interval
+covers both limiting angles. A signed zero y selects −π or +π there.
+A ball tangent to the axis uses its center’s sign at zero. A point
+evaluation can remain unresolved if refinement cannot establish a
+side of the cut. See the [angle bounds and checks](EVIDENCE.md#polar-angles).
+
+These [set operations](tests/sets.rs) evaluate one step at a time.
+They do not build a lazy graph, automatically track repeated variables,
+or propagate domain information through further operations. Treating an
+output interval as a new input admits every point of the enclosure and
+loses the original domain history. For a retry, start at the measurement.
+
+### Gamma probabilities for measurements
+
+Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
+[regularized gamma probabilities](GAMMA.md) on the nonnegative part
+of a measurement. Both support positive integer shapes through 64.
+
+## Check a nonlinear system
+
+Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
+through eight equations. Supply a candidate point in a closed box, a
+numerical approximation to the inverse Jacobian, and two callbacks.
+Enclose the residual at that point and the Jacobian throughout the box.
+Both enclosures must be outward and refer to the same continuously
+differentiable function.
+
+The result certifies one root, excludes all roots or returns a smaller
+or unchanged box containing every candidate. The [certificate argument](../../docs/krawczyk.md)
+explains why an inconclusive result can be a singleton. See the
+[tests](tests/krawczyk.rs) for a two-variable exponential system refined
+to an absolute width below 10⁻¹⁵.
+
+## Read the result
+
+`enclose(3)` promises an inclusive interval of absolute width at most
+0.001. A large magnitude may need many more than three significant digits.
+The evaluator prefers the requested grid when it can fit the result there.
+It may return a singleton or endpoints with extra digits.
+
+Build [expressions](src/lib.rs) from `i32`, `Rational`, `QuadraticSurd`,
+finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
+`sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
+evaluation. Angles use radians. Tangent needs a cosine enclosure that
+excludes zero. For a computed π/2 the result can remain unresolved.
+Hyperbolic functions use the same 32-halving limit as forward trigonometric
+functions.
+
+`atan`, `asin` and `acos` return lazy expressions for the principal angles
+in radians. Arctangent uses a reciprocal for large magnitudes. Arcsine
+and arccosine include −1 and 1. A point enclosure crossing either domain
+boundary needs refinement and may remain unresolved. An enclosure wholly
+outside the domain gives `RealError::Domain`.
+
+Clones share work during each evaluation pass. The
+[series](src/series.rs)
+bound their remainders and arithmetic rounds endpoints outward.
+
+## Complex segment integrals
+
+For a finite [`ComplexBallPolynomial`](src/complex_polynomial.rs),
+`integral_between(&a, &b, p)` encloses the
+[line integral](EVIDENCE.md#complex-segment-integrals) of f(z) dz
+from a to b. Both endpoints are exact `Complex<Decimal>` points.
+The result is a Cartesian complex box. Use 1 through 4096 significant
+digits. Reversing the path negates the integral.
+
+## Complex arguments
+
+Import [`ComplexBoxInverseSines`](src/complex_inverse_sines.rs)
+for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)` on
+`Complex<Ball<Decimal>>`. These [inverse functions](../../docs/complex-boxes.md#inverse-sines-and-cosines)
+use the upper limit on real cuts and the right limit on imaginary
+cuts. Each returns one box enclosing the entire input image.
+
+Import [`ComplexBoxArgument`](src/argument.rs) for angles of a
+[Cartesian box](../../docs/complex-boxes.md#principal-argument)
+`Complex<Ball<Decimal>>` excluding the origin. `arg_at(p)` selects π
+on the negative real axis and `arg_lower_at(p)` selects −π. Check
+`ArgumentRange::Split` for separate lower and upper angle intervals
+when the box reaches both sides of the cut.
+
+Import [`ComplexBoxInverseTangents`](src/complex_inverse_tangents.rs)
+for `atanh_at(p)` and `atan_at(p)`. These [inverse tangents](../../docs/complex-boxes.md#inverse-tangents)
+return a single Cartesian box. On a cut they select the upper limit
+for the inverse hyperbolic tangent and the right limit for the inverse
+tangent, irrespective of the sign of zero.
+
+Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
+`ln_lower_at(p)`. The [natural logarithm](../../docs/complex-boxes.md#natural-logarithm)
+returns one or two Cartesian rectangles. Each side of the cut has
+its own real and imaginary bounds.
+
+Import [`ComplexBoxPower`](src/complex_power.rs) for `pow_at(&w, p)` and
+`pow_lower_at(&w, p)` with an independent complex exponent box.
+[Complex powers](../../docs/complex-boxes.md#complex-powers) preserve
+separate logarithm branches in `PowerRange::Split`. A box containing
+zero requires strictly positive real parts for every exponent and
+uses a single modulus bound.
+
+## Gaussian error functions
+
+For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
+evaluation. For a measured interval or ball use `RealSet::erf_at(p)`
+or `RealSet::erfc_at(p)` with 1 through 4096 output digits. The measured
+operations use 72 additional working digits before rounding outward.
+
+For a small tail, evaluate the complement directly through `erfc_at`.
+At x = 8 it encloses a value near 1.12243 × 10⁻²⁹. Subtracting the
+16-digit interval for erf from one would lose this resolution. For
+lazy evaluation, use `Accuracy::relative` and allow enough working
+digits to resolve cancellation. A precision stop can leave the result
+undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
+
+### Standard normal probabilities
+
+Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
+tail Φ(−x). On a measured interval or ball use `RealSet::normal_cdf_at`
+and `RealSet::normal_sf_at` with 1 through 4096 significant digits.
+All four methods support [−64, 64]. This is an implementation limit.
+
+At x = 40, the upper tail is about 3.65589 × 10⁻³⁵⁰. Subtracting a
+16-digit CDF enclosure from one leaves zero as a possible answer.
+Use `normal_sf_at` directly for measurements. For lazy points,
+try a relative accuracy goal as in the
+[example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
+cover the transition from the error function to a continued fraction.
+
+### Standard normal quantiles
+
+Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
+upper-tail quantile. Supply the small probability directly. For example,
+`Real::try_from(Decimal::new(1, 350))?.normal_isf()` denotes about
+40.0324. Both require 0 < p < 1 and a result in [−64, 64]. At 1/2
+both return an exact zero. If a probability enclosure crosses a boundary,
+refinement may be needed to prove that it is in range.
+
+For measurements, `RealSet::normal_inv_at` and `RealSet::normal_isf_at`
+accept 1 through 4,096 significant digits. A set wholly outside (0, 1)
+gives `SetImage::Undefined`. A set touching 0 or 1 from inside the
+domain exceeds the supported quantile range. Bounds are rounded outward
+and can span several grid units. See the
+[bracketing argument and Arb checks](EVIDENCE.md#standard-normal-quantiles).
+
+## Beta probabilities for measurements
+
+For positive integer shapes with a + b − 1 ≤ 64, use
+`RealSet::regularized_beta_at(a, b, precision)` for the lower probability
+and `regularized_beta_complement_at` for the upper probability. Both use
+[directed finite sums](BETA.md) over the original measurement in [0, 1].
+
+## Certify a rounded result
+
+Run the [balance example](examples/balance.rs) from the workspace root.
+
+```sh
+cargo run --locked -p numkit-real --example balance
+```
+
+The expression is 100 × exp(1/20), with an exact rational rate. Its
+two-place display interval [105.12, 105.13] leaves the cent undecided.
+`round_to::<Fixed64<2>>(Rounding::HalfEven, 128)` tests the unformatted
+bounds first. At 16 working digits the bounds are [105.1271096376020,
+105.1271096376028]. Both endpoints round to **105.13**. Monotonicity
+certifies the same value for every point between them.
+
+Use [the decision methods](src/decision.rs) for fixed scales, Numeric,
+BID and DPD words or a decimal context. They require agreement on zero
+sign as well as value. The lower endpoint supplies the output quantum.
+Agreement alone cannot establish exactness, tininess or final status flags.
+A destination context keeps its existing flags and traps.
+
+Cancellation can produce [−0, +0]. Multiplying or dividing this interval
+by one preserves both signs. A signed destination stays undecided even
+though `sign` can prove equality to zero. A known negative zero still
+rounds to negative zero.
+
+`decide_round_to` and `decide_round_with` retain the last available bounds
+and the evaluator's work report. At three working digits the example
+stops with `Stop::Precision` and [104, 107]. The returned value is
+`None`. Check the stopping reason before increasing the budget.
+
+`sign` can stop as soon as the interval excludes zero. `compare` returns
+bounds on the difference and can prove equality of a shared expression
+once its domain is established. General equality can remain undecided.
+[Tests](tests/decision.rs) exercise exact ties, cancellation, direct
+rounding and the sign and decimal128 value of e^π − π^e.
+
+## Certify a scalar root
+
+Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
+a continuously differentiable function. Supply two callbacks covering
+the entire range of the function and its derivative on each requested
+subinterval, including singletons. Each callback gets a fresh decimal
+context at the chosen precision. The caller must ensure these are valid
+enclosures for the same function. An invalid callback can give a false
+certificate.
+
+The [root tests](tests/newton.rs) solve cos(x) − x on [0, 1] using
+`RealSet::cos_at` and `RealSet::sin_at` followed by outward interval
+arithmetic. The derivative enclosure must exclude zero for a Newton
+division. The solver performs at most two function calls and one
+derivative call per step. It uses fixed precision and no subdivision.
+
+Check both fields of the report. `NewtonOutcome::Certified(bounds)`
+proves exactly one root in the original domain, `Excluded` proves none,
+and `Unresolved(bounds)` retains all candidates without asserting that
+any exist. Only `NewtonStop::Tolerance` guarantees the requested width
+around a unique root. For example, the first step can already prove
+uniqueness without yet meeting the width goal. A later precision stall
+or step limit preserves that certificate.
+
+## Handle an unsuccessful evaluation
+
+| `RealError` | What to check |
+| --- | --- |
+| `Domain` | The evaluator established an invalid input, such as a negative square root. |
+| `Unresolved` | The last interval was too wide or a domain test remained inconclusive. A denominator may still straddle zero. |
+| `Limit` | Check precision arguments, depth and argument reduction. |
+| `Arithmetic` | Inspect the underlying `ConversionError`. |
+
+`enclose_with_limit(digits, limit)` sets a working budget in significant
+digits. Precision doubles as needed up to that limit, 4,096 by default.
+Repeated variables can widen the bounds even with shared evaluation.
+A larger budget can help, but the evaluator cannot decide general equality.
+
+Each operand of a comparison can use all 256 nested operations. The
+comparison charges its subtraction to the work budget and shares the
+operand cache. Exponential and forward trigonometric reduction must reach
+magnitude at most 1/2 in 32 halvings. Logarithm reduction permits 64
+square roots.
+
+[Boundary tests](tests/review_regressions.rs) cover two reasons to retry
+at higher precision. A coarse outward bound can overflow even though the
+input fits. A square root can also leave a logarithm argument unchanged,
+as happens to the upper bound of √2 at one digit. At the precision ceiling
+these give a range error and an unresolved decision, respectively.
+
+See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
+rounding examples, coverage limits and a reproducible cost report.

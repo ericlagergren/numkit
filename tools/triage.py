@@ -1,5 +1,8 @@
 """Recheck every decNumber disagreement using the Python libmpdec backend."""
-from collections import Counter
+from collections import Counter, defaultdict
+from pathlib import Path
+import hashlib
+import json
 import decimal as d
 import os
 import re
@@ -21,6 +24,10 @@ def flags(values):
     return result
 
 
+def result(pair):
+    return [pair[0], sorted(pair[1])]
+
+
 def vectors(source):
     for precision in source:
         header = [precision] + [next(source) for _ in range(4)]
@@ -40,6 +47,8 @@ with open(log) as results:
 if not differences or sum(map(int, re.findall(r'": (\d+)', summary))) != len(differences):
     raise SystemExit("incomplete failure log")
 counts = Counter()
+classes = Counter()
+records = defaultdict(list)
 unresolved = 0
 powers_checked = 0
 power_differences = 0
@@ -60,6 +69,17 @@ with open(cases) as source:
         oracle = tokens[arrow + 1], flags(tokens[arrow + 2:])
         side = "Rust" if reference == rust else "decNumber" if reference == oracle else "neither"
         counts[side] += 1
+        a, b = map(d.Decimal, [rust[0], oracle[0]])
+        if rust[0] == oracle[0]:
+            change = "flags"
+        else:
+            same = a.is_nan() and b.is_nan() if a.is_nan() or b.is_nan() else a == b
+            change = "representation" if same else "value"
+            if rust[1] != oracle[1]:
+                change += "+flags"
+        classes[change] += 1
+        records[op].append([index, p, e, lo, mode, clamp, tokens[2:arrow],
+                            result(oracle), result(rust), result(reference), change, side])
         # Avoid using the power implementation to arbitrate disagreements
         # about power. The stress generator uses small integers and 1/2.
         if (op == "power" and args[0].is_finite() and args[0] and
@@ -101,5 +121,15 @@ print(summary)
 print("libmpdec agrees with", dict(counts), "unresolved", unresolved)
 if powers_checked:
     print("independent power checks", powers_checked, "numeric discrepancies", power_differences)
+print("differences by kind", dict(classes))
+if output := os.getenv("TRIAGE_REPORT"):
+    report = Path(output)
+    report.write_text(json.dumps(records, sort_keys=True) + "\n")
+    # Pin the individual outcomes, not just their counts. Sorting the flags
+    # makes the identifier independent of Python's set iteration order.
+    with Path(output + ".tsv").open("w") as f:
+        for op, rows in sorted(records.items()):
+            digest = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+            print(op, len(rows), digest, sep="\t", file=f)
 if unresolved or power_differences or os.getenv("STRICT"):
     raise SystemExit(1)

@@ -1,0 +1,116 @@
+# Correct rounding of the natural exponential
+
+With `alloc`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
+uses the caller's rounding mode. The existing `Context::exp` keeps its
+guarded half-even contract. `exp_certified_with_limit(x, w)` limits the
+working decimal places to the smaller of `w` and 100,000. Both methods
+report a quiet NaN and `INSUFFICIENT_STORAGE` if the result cannot be
+certified in that budget.
+
+The [real exponential integrals](exp-integrals.md) use directed
+exponential evaluations to enclose E₀ and the recurrence for Eₙ.
+
+## Special and extreme inputs
+
+- Both signs of zero give one. Positive infinity gives infinity, and
+  negative infinity gives positive zero. Exact finite answers respect
+  the context's exponent clamp. NaNs propagate, with signaling NaNs
+  quieted and `INVALID_OPERATION` raised.
+- A finite nonzero decimal is algebraic. By the Hermite–Lindemann theorem
+  its exponential is transcendental. A decimal result must therefore be
+  inexact. An exact context reports exhaustion for these inputs.
+- If the input magnitude is at least 10¹⁹, use exp(3) > 10. The result
+  either exceeds 10^(3 × 10¹⁸) or falls below its reciprocal.
+  These bounds are beyond the largest supported adjusted exponent and
+  well below half the least subnormal. The standard overflow and tiny
+  result paths select the destination value and conditions.
+- For nonzero |x| < 10^(-p-2), where p is the requested precision,
+  |exp(x) − 1| < 2|x| by the mean value theorem. The two neighbors of
+  one are each at least 10^(-p) away. Round 1 ± 10^(-p-1) with the sign
+  chosen by x. The proxy and exp(x) lie on the same side of one, inside
+  the same half gap, and have the same tininess classification.
+
+## Enclosing a finite result
+
+Let B = 10^w for one evaluation at w decimal places. If |x| has d digits
+before the decimal point (zero when |x| < 1), choose k ≥ 4(d + 1).
+Then t = |x| / 2^k < 1/16. Extra halvings shorten the series. All
+constants here are exact integers.
+
+1. Enclose Bt by its integer floor and ceiling. Discarding a fractional
+   part of B|x| before division by 2^k preserves the floor. Any discarded
+   nonzero digit or division remainder requires an increment for the
+   ceiling.
+2. Starting with the term B, form the next term with integer products.
+   Multiply each endpoint by the corresponding bound for Bt and divide
+   by B and the term index n. Round the lower result down and the upper
+   result up. Positivity makes the recurrence monotone. Adding these
+   integer bounds therefore encloses B times each partial sum.
+3. When the first omitted term's upper bound is at most one unit,
+   every subsequent ratio is at most 1/16. The remaining scaled sum is
+   between zero and 16/15. Adding two units to the upper partial sum
+   encloses the entire tail. The loop has a separate w + 2 iteration
+   limit. Failure to reach the stopping condition gives no enclosure.
+4. For negative x, take reciprocals in reversed order. For the scaled
+   interval [L, U], divide B² by U downwards and by L upwards.
+5. Square both positive endpoints k times. Each coefficient square is
+   exact before discarding digits beyond w significant digits. Increment
+   only the upper coefficient when a discarded digit is nonzero. Double
+   the exponent and account for the shift. This preserves inclusion
+   through every squaring. Checked exponent arithmetic fails the attempt
+   if the workspace cannot represent a bound.
+
+## Decision and conditions
+
+Round both endpoints in copies of the destination context with cleared
+flags. All ten modes are monotone for positive arguments, including
+`ZeroFiveUp`, which selects the same neighbor throughout each open gap.
+Require identical results including exponent and sign. Require identical
+conditions including `INEXACT`. Exactness follows separately from the
+transcendence argument. The pre-rounding tininess boundary is a single
+threshold, as is overflow for each mode. Agreement on both classifications
+therefore covers the enclosed value. Underflow follows from tininess and
+inexactness. An inexact zero has the minimum exponent and is clamped.
+A nonzero finite inexact answer already fits the upper exponent limit
+after the precision cut.
+
+Only a successful decision raises the resulting flags in the caller.
+Otherwise double w, capped by the budget, and recompute from the input.
+Precision bounds the working digits. Total bytes also depend on storage and arithmetic scratch. The algorithm uses a
+fixed number of coefficient buffers and exact products with up to twice
+the working digits plus carry space.
+
+## Independent checks
+
+[The generator](../../tools/certified_exp.py) uses the repository's
+directed MPFR harness. It encloses the input, evaluates the monotone
+exponential outwards and converts the bounds to decimal outwards.
+Python's libmpdec must agree on both the value and status for both
+endpoints. Cases straddle ties, powers of ten, subnormal transitions,
+rounding to zero and overflow. [The tests](../../crates/numkit/tests/certified_exp.rs)
+also exercise repeated traps and exhaustion on an unresolved midpoint.
+
+Run from the repository root with GNU/Linux libmpfr.so.6 installed.
+
+```sh
+python3 tools/certified_exp.py > crates/numkit/tests/certified_exp.txt
+cargo test --locked --features alloc --test certified_exp
+```
+
+## Intervals and balls
+
+`Interval<Decimal>::exp_with` uses monotonicity on the whole real line.
+It rounds exp(lo) toward negative infinity and exp(hi) toward positive
+infinity. Underflow can produce a lower bound of positive zero. Overflow,
+including saturation to a finite endpoint, or exhaustion of the working
+budget returns `ConversionError::Range`.
+
+`Ball<Decimal>::exp_with` first encloses the input ball by rounding its
+endpoints outward. It then encloses the exponential interval with a new
+ball. Its radius covers both distances from the rounded midpoint, so
+even a singleton input may give a nonzero radius. A symmetric ball can
+extend below zero near underflow.
+
+Each endpoint evaluation records fresh conditions and merges them into
+the supplied context. Existing flags do not cause a new operation to fail.
+The caller's rounding mode and trap mask are preserved.

@@ -1,0 +1,35 @@
+[workspace]
+
+[package]
+name = "binary-float-lab"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+num-bigint = { version = "0.5.1", default-features = false }
+num-integer = { version = "0.1.46", default-features = false }
+num-traits = { version = "0.2.19", default-features = false }
+rug = { version = "1.28", default-features = false, features = ["float", "integer"], optional = true }
+dashu-float = { version = "0.6", optional = true }
+gmp-mpfr-sys = { version = "1.6", default-features = false, optional = true }
+
+[[example]]
+name = "series_cost"
+required-features = ["compare"]
+
+[dev-dependencies]
+numkit = { path = "../../crates/numkit", features = ["alloc"] }
+
+[features]
+compare = ["dep:rug", "rug/std", "dep:dashu-float"]
+system-libs = ["compare", "dep:gmp-mpfr-sys", "gmp-mpfr-sys/use-system-libs"]
+
+[[bin]]
+name = "compare"
+required-features = ["compare"]
+
+[[example]]
+name = "transcendental_cost"
+required-features = ["compare"]

@@ -1,0 +1,36 @@
+name: Polars decimal expressions
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/polars.yml"
+      - "integrations/polars/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/polars.yml"
+      - "integrations/polars/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  polars:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/polars
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.101.0
+      - run: cargo test --locked

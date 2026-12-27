@@ -1,0 +1,24 @@
+[workspace]
+
+[package]
+name = "numkit-py"
+version = "0.1.0"
+description = "Decimal and rational arithmetic with exact Python interchange"
+edition = "2024"
+rust-version = "1.94"
+license = "BSD-3-Clause"
+publish = false
+
+[lib]
+name = "numkit_py"
+crate-type = ["cdylib"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+pyo3 = "=0.30.1"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+wildcard_imports = "deny"

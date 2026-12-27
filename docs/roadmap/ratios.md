@@ -1,127 +1,151 @@
-# Rational arithmetic and conversions
+# Rational arithmetic and conversion
 
-The rational workstream owns the kernels and their arithmetic tests. The Rust
-integration workstream owns public trait implementations, literals and text
-formats. Each section describes the implementation or proposed scope.
+[Roadmap](README.md) · [Rational API](../../SUPPORT.md#rational-arithmetic) · [Text and traits](ecosystem.md)
 
-## R1 · Direct decimal rounding
+## R1 · Round once to a decimal scale
 
-Implemented in [scale.rs](../../src/rational/scale.rs), behind `alloc`.
-`Rational::decimal_places` returns the nonrepeating length and a termination
-flag. `is_terminating` reads the same flag. Neither expands the decimal.
-`to_decimal_scale(scale, mode)` returns the decimal and flags after a single
-rounding decision. It preserves negative zero for a negative input that rounds
-to zero. Use a negative scale for tens, hundreds or larger units. Absolute
-scale and output precision are capped at `MAX_PRECISION`.
+**Available with `alloc`.** [`Rational::to_decimal_scale`](../../crates/numkit/src/rational/scale.rs)
+returns the value and flags. A negative input can round to negative zero.
+Negative scales select units larger than one. Absolute scale and output
+precision are limited to `MAX_PRECISION`. `decimal_places` and
+`is_terminating` inspect the denominator without expanding the fraction.
 
-Run `cargo test --locked --features alloc --test rational_scale`. The regression
-`1.245 + 1/(3*10^100)` must round half-even directly to `1.25` at scale two.
-A 34-digit intermediate gives `1.24`. The tests also cover a promoted denominator,
-all eight modes, signed scales and extreme scale rejection.
+The [scale tests](../../crates/numkit/tests/rational_scale.rs) include
+`1.245 + 1/(3 × 10^100)`. Half-even gives 1.25 directly at scale two.
+A 34-digit intermediate loses the excess and gives 1.24. Keep this case
+alongside all ten modes, promoted denominators and extreme scales.
 
-## R2 · Component access and width changes
+## R2 · Change width and inspect components
 
-Implemented in [convert.rs](../../src/rational/convert.rs) and
-[components.rs](../../src/rational/big/components.rs). Use `From` to widen
-and `TryFrom` to narrow between any two rational widths. Conversions keep
-the reduced fraction exactly. A numerator or denominator that does not
-fit returns `ConversionError::Range`. All bounded conversions work with
-only `core`. With `alloc`, narrowing accepts either `Rational` or `&Rational`
-and checks the inline storage limit before copying any components.
+**Available.** [Width conversions](../../crates/numkit/src/rational/convert.rs) widen via
+`From` and narrow via `TryFrom`. Either reduced component can cause
+`ConversionError::Range`. The four bounded types use `core`. Narrowing a
+`Rational` also accepts a borrow and checks capacity before copying.
 
-```rust
-use numkit::{Rational32, Rational64, Rational256};
+[Component iterators](../../crates/numkit/src/rational/big/components.rs) expose unsigned
+64-bit words least significant first, without high zero padding. Zero's
+numerator is empty. Check `is_sign_negative` separately. `into_parts`
+takes ownership of the signed numerator and positive denominator.
+[Width tests](../../crates/numkit/tests/rational_width.rs) cover signed minima, full
+unsigned denominators and storage transitions. The
+[allocation counter](../../tools/noalloc/src/main.rs) checks inspection
+and conversion costs.
 
-let x = Rational32::new(i32::MIN, u32::MAX)?;
-let wide = Rational256::from(x);
-let middle = Rational64::try_from(wide)?;
-assert_eq!(Rational32::try_from(middle)?, x);
-# Ok::<(), numkit::ConversionError>(())
-```
+## R3 · Convert to a bounded decimal
 
-Use `Rational::is_sign_negative` with `numerator_limbs` and
-`denominator_limbs` for allocation-free inspection. Both iterators return
-unsigned magnitude words in base 2⁶⁴, least significant first, with no high
-zero padding. Zero has an empty numerator. Use `into_parts` to consume a
-value and recover the signed `BigInt` numerator and positive `BigUint`
-denominator, reusing existing big-integer buffers where available.
+**Available with `alloc`.** All 21 bounded destinations implement
+`from_big_rational_round` and `from_big_rational_exact`. The latter
+rejects precision loss. The `Rational256` path remains const.
 
-Run `cargo test --locked --test rational_width` with and without
-`--features alloc` for signed minima, full unsigned denominators, width
-boundaries, round trips and component access across storage transitions.
-The [allocation counter](../../tools/noalloc/src/main.rs) covers checked
-narrowing, widening and limb iteration.
+The [quotient calculation](../../crates/numkit/src/rational/scale.rs) keeps 78 digits
+toward zero and a nonzero-tail bit. Even the 77-digit destination has
+a guard digit. [Destination tests](../../crates/numkit/tests/rational_destinations.rs)
+compare all rounding modes with native conversion, integer division
+and contexts, including subnormals, carries and 256-bit endpoints.
 
-## R3 · Bounded decimal destinations
+## R4 · Approximation
 
-Implemented for all 21 bounded decimal types with `alloc`.
-`from_big_rational_round(&ratio, mode)` returns a value and destination
-flags. `from_big_rational_exact(&ratio)` rejects loss of precision. The
-existing `Rational256` entry points still support constant evaluation.
+**Available.** All widths accept finite `core::ops::Bound::Included` or
+`Excluded` endpoints in `simplest_between_bounds`. Empty and unbounded
+intervals return `ConversionError::Invalid`. Excluding an endpoint can
+push the simplest fraction outside a bounded type's range. The original
+`simplest_between` still takes two closed endpoints.
 
-The widest destination has 77 coefficient digits. The [quotient helper](../../src/rational/scale.rs)
-keeps 78 digits toward zero and a bit for any remaining nonzero tail.
-The destination chooses its scale and rounds once. This also covers
-subnormals and carries across a scale boundary.
+With `alloc`, `Rational::from_continued_fraction` evaluates a finite,
+nonempty expansion exactly. The first term can be any integer. Later
+terms must be positive, including an optional final one. For untrusted
+input, `from_continued_fraction_with_limit` caps the term count. Limit
+the size of each term separately. The [reconstruction tests](../../crates/numkit/tests/rational_continued_fraction.rs)
+cover signed round trips, invalid tails and budget exhaustion.
 
-Run `cargo test --locked --features alloc --test rational_destinations`.
-The tests compare all eight modes with the native path, exercise 256-bit
-range endpoints, and check large ratios against integer division and
-IEEE contexts.
+`Rational::limit_denominator_big` takes a positive `BigUint` cap.
+`limit_denominator_big_round` also accepts a `RationalRounding` mode.
+The [approximation tests](../../crates/numkit/tests/rational_approx.rs)
+cover exhaustive small searches, ties, full unsigned denominators and
+caps up to 1,024 bits.
 
-## R4 · Approximation and continued fractions
+## R5 · Binary floating point
 
-Add `from_continued_fraction` using exact convergent recurrences. Accept a
-signed first term and positive subsequent terms. Reject empty inputs and
-invalid tails. Document the finite-input requirement and provide a term
-budget for untrusted iterators. Add `limit_denominator_big` with a positive
-`BigUint` cap, reusing the existing bounded search. Generalize
-`simplest_between` to accept open and closed endpoints for R5.
+**Available for exact input and rounded output.** `from_f32` and `from_f64`
+decode the exact finite value, map both zeros to 0/1 and reject nonfinite
+inputs. `to_f32` and `to_f64` round an exact fraction directly to a binary
+significand and report exactness.
 
-Test round trips for positive and negative values, alternate final-one
-expansions, caps above 64 bits and the entire unsigned denominator range.
-Compare small search spaces with exhaustive enumeration, including ties.
+**Available for directed output.** `to_f32_round` and `to_f64_round`
+report how the signed result compares with the exact input. See the
+[rounding rules](../../SUPPORT.md#converting-binary-floating-point-values)
+and [tests](../../crates/numkit/tests/rational_binary.rs) for both signs,
+all ten modes, ties, overflow and subnormal boundaries.
 
-## R5 · Binary floats
+**Available for simplest round trips.** All five rational types implement
+[`from_f32_simplest` and `from_f64_simplest`](../../crates/numkit/src/rational/float.rs).
+They minimize the denominator, then the absolute numerator. For example,
+`0.1_f64` gives 1/10. Both zeros give 0/1. Bounded conversions are const
+and return `ConversionError::Range` if the result does not fit.
 
-After R4, support three separate operations for both binary32 and binary64.
-
-- Decode an exact finite float from its significand and exponent. Map both
-  signed zeros to canonical zero and reject nonfinite values.
-- Recover the simplest round-tripping rational from the exact interval
-  between adjacent rounding midpoints. Include midpoint endpoints only when
-  the target wins the tie. Handle subnormals and the overflow threshold.
-- Round an exact rational directly into the target binary significand and
-  report exactness and direction. Document supported binary rounding modes.
-
-Check finite bit-pattern round trips, powers of two, the normal/subnormal
-boundary, overflow, and the exact and simplest interpretations of `0.1_f64`.
-Use MPFR as an independent rounding oracle and exhaustive small denominator
-searches to test minimality.
+The [round-trip tests](../../crates/numkit/tests/rational_float.rs) enumerate
+small denominators and compare exact distances to neighboring floats.
+They cover powers of two, subnormals, overflow thresholds and both signs.
+Use MPFR to verify rounding independently.
 
 ## R6 · Fused arithmetic
 
-After R2, add checked multiply-add, multiply-subtract, multiply-divide,
-`cmp_products` and sums and differences of two products. Cancel factors
-and reduce the exact result before checking the destination. Apply any
-`RationalContext` budget once at the end. Size scratch space from a proven
-bound on the unreduced expression, including carry bits. Start with the
-allocation-backed reference, then specialize each bounded type.
+**Available across all five widths.** The [fused kernels](../../crates/numkit/src/rational/fused.rs)
+compute multiply-add, multiply-subtract, multiply-divide, sums and
+differences of products, and exact product comparisons. For example,
+`x.checked_mul_sub(two, x)` returns `x` even when `x.checked_mul(two)`
+overflows. A zero divisor returns `ConversionError::DivisionByZero`.
 
-Verify against Python Fraction and the allocation-backed implementation.
-Include a signed maximum multiplied by two and then reduced by that same
-maximum, common denominators, zero divisors and exact cancellation. Measure
-stack use for the widest allocation-free implementation.
+On bounded values, the `checked_*` methods reduce before narrowing.
+The corresponding `*_round` methods apply a `RationalContext` budget
+once. With `alloc`, use `Rational::mul_add`, `mul_sub`, `checked_mul_div`,
+`mul_add_mul`, `mul_sub_mul` and `cmp_products` for exact results or the
+context methods to approximate the result.
 
-## R7 · Reductions and reusable destinations
+For `Rational256`, each cross term has magnitude below 2^1022, so
+adding two needs at most 1,023 magnitude bits. The denominator needs
+at most 1,024. The budget recurrence widens residual comparisons to
+2,048 bits. A core-only release probe on x86-64 Linux with Rust 1.101
+measured 9,680 bytes of touched thread stack for full-width multiply-add
+and multiply-subtract of products, multiply-divide and comparison,
+including 6,392 bytes for an empty pthread. This is a sample high-water
+mark and can vary across inputs, compilers and targets.
 
-After R6, extend [E1's iterator reductions](ecosystem.md) with mergeable
-accumulators for exact sums, products and dot products. Start with arbitrary
-precision. Specify a capacity error for bounded workspaces and ensure a
-failed update leaves the prior state intact.
-Reuse coefficient storage through mutable destinations as in
-`Context::add_into`.
-Test empty identities, mismatched lengths, partition and merge invariance,
-permutations and cancellation across partitions. Compare allocations and
-time for owned, borrowed and reused destinations on the
-[existing rational corpus](../../comparison/rational/README.md).
+Run `cargo test --locked --test rational_fused` for signed extrema,
+cancellation, zero divisors, shared denominators and Python Fraction
+vectors. Repeat with `--features alloc` for reference comparisons under
+all three rational rounding modes.
+
+## R7 · Reusable reductions
+
+**Available with `alloc`.** [RationalSum, RationalProduct and RationalDot](../../crates/numkit/src/rational/big/reductions.rs)
+accumulate exact results. Use `push` or `push_owned` for sums and products,
+`add_product` or `add_products` for dot products, and `merge` to combine
+partitions. Read the result with `value` or consume it with `into_inner`.
+Empty sums and dot products give zero. Empty products give one.
+
+`clear` resets to the identity. A first borrowed term can reuse matching
+component buffers from the preceding result. Owned first terms transfer
+their storage. Subsequent arithmetic can allocate.
+
+`with_max_bits` caps the reduced numerator magnitude and denominator after
+each operation. Exceeding the cap returns `Range`. The cap does not bound
+scratch memory and an intermediate can exceed it before a later term
+would cancel. A batch dot product checks the final result of the batch.
+Unequal input lengths return `Invalid`. Both errors leave the receiver
+unchanged. Exact results are independent of grouping whenever every
+operation succeeds.
+
+The [reduction tests](../../crates/numkit/tests/rational_reductions.rs) cover
+permutations, partitions, cancellation, storage transitions and error
+recovery. Compare owned, borrowed and reused destinations on independent
+pairs from the [rational corpus](../../crates/comparison/rational/README.md).
+The probe reports the median of eleven batches per width, including
+allocator instrumentation and excluding input preparation.
+
+```sh
+cargo test --locked --features alloc --test rational_reductions
+python3 crates/comparison/rational/generate.py | \
+    cargo run --locked --release --manifest-path tools/noalloc/Cargo.toml \
+    --features count --example rational_reductions
+```

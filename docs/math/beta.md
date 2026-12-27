@@ -1,0 +1,217 @@
+# Regularized incomplete beta probabilities
+
+Both [decimal methods](../../crates/numkit/src/math/beta.rs) take arguments
+in the order **(x, a, b)**. The first argument is the evaluation point.
+The second and third are the shape parameters.
+
+- `Context::regularized_beta(x, a, b)` gives I_x(a,b), the integral of
+  t^(a−1) (1−t)^(b−1) from 0 to x divided by the same integral from 0 to 1.
+- `Context::regularized_beta_complement(x, a, b)` gives the upper tail
+  1 − I_x(a,b). Request this directly to retain small probabilities
+  when the lower tail rounds to one.
+
+These operations require `alloc`. NaNs propagate first, with signaling
+NaNs quieted and `INVALID_OPERATION` raised. Otherwise x must be finite
+and in [0,1], and both shapes must be finite and strictly positive.
+Violations return a quiet NaN and signal `INVALID_OPERATION`.
+
+## Exact paths
+
+At either sign of zero the lower tail is positive zero and the upper
+tail is one. At one the results reverse. For a = b = 1 the probabilities
+are x and 1 − x. At x = 1/2 with a = b both are 1/2.
+
+Two further paths take operands with at most 256 coefficient digits.
+
+- For positive integer shapes let n = a+b−1. Write x = m / 10^s using
+  its stored exponent. For n ≤ 64 and ns ≤ 4096, use the binomial
+  identity. Sum choose(n,j) m^j (10^s−m)^(n−j) for j ≥ a in the lower
+  tail or j < a in the upper tail. The common denominator is 10^(ns).
+- For shapes (1/2,1) the lower tail is √x. For (1,1/2) the upper tail
+  is √(1−x). With s ≤ 4096 test the square root in an independent exact
+  context. When it terminates, form the opposite probability exactly too.
+
+These paths use ordinary context rounding and flags. Intermediate
+conditions from a failed square test do not reach the caller.
+
+## Guarded evaluation
+
+The remaining cases are approximations. Each pass uses an independent
+nearest-even context with wide exponent limits. If x > (a+1)/(a+b+2)
+use I_(1−x)(b,a) and reverse the requested tail. Denote the resulting
+arguments by t, u and v. This selects the favorable side for the
+[incomplete beta continued fraction](https://dlmf.nist.gov/8.17#E22).
+
+The fraction F is the reciprocal of 1 + d₁/(1 + d₂/(1 + …)). With
+integer j ≥ 1 the coefficients after d₁ = −(u+v)t/(u+1) are
+
+```text
+d_(2j)   =   j(v−j)t / ((u+2j−1)(u+2j))
+d_(2j+1) = −(u+j)(u+v+j)t / ((u+2j)(u+2j+1)).
+```
+
+Modified Lentz updates multiply the running value by successive
+corrections. Stop at an exact terminating coefficient, or after two
+consecutive pairs with both corrections closer to one than 10^(12−w),
+where w is the working precision. Reject zero divisors and nonfinite
+intermediates. Each pass may use up to 1024 pairs.
+
+Compute the direct tail logarithm from
+[log-gamma](log-gamma.md) and the positive continued fraction.
+
+```text
+L = log Γ(u+v) − log Γ(u) − log Γ(v)
+    + u ln(t) + v ln_1p(−t) + ln(F/u)
+```
+
+Use exp(L) for the direct probability and −exp_m1(L) for the other.
+This retains the small difference when L is near zero. Inside the
+domain both probabilities are strictly below one. For an estimate
+that rounded to one or whose exact distance below one is less than
+10^(−p−3), round a nearby value just below one to preserve direction.
+
+## Accuracy and limits
+
+The guarded path accepts a finite precision p up to 128 digits, at most
+256 input digits each, x ≥ 10^(−1000000) and shapes in [10^(−16), 10^7).
+It repeats the calculation at p+48 and p+72 digits. Both estimates must
+round to the same destination representation with the same conditions.
+The second pass also checks for proximity to a grid point or midpoint
+when at least 14 digits are discarded and the near-one rule does not
+apply. These checks detect some numerical failures. They provide no
+proof of correct rounding or uniform error bound. Successful guarded
+answers raise `INEXACT` and `ROUNDED`, including for exact values outside
+the recognized cases. Underflow and clamping use the caller's range.
+
+An exact context outside the exact paths, failed convergence, excessive
+work, or unresolved rounding returns a quiet NaN with
+`INSUFFICIENT_STORAGE`. Internal flags do not leak to the caller.
+
+[The reference generator](../../tools/decimal_beta.py) computes both
+tails with mpmath 1.3.0 at 220 and 300 decimal digits and requires
+agreement after nearest-even decimal rounding. [Tests](../../crates/numkit/tests/decimal_beta.rs)
+also exercise symmetry, exact ties, directed tails, underflow, invalid
+inputs, the iteration limit and repeated traps.
+
+```sh
+python3 -B tools/decimal_beta.py > crates/numkit/tests/decimal_beta.txt
+cargo test --locked --features alloc --test decimal_beta
+```
+
+## Inverse probabilities
+
+The [inverse methods](../../crates/numkit/src/math/beta/inverse.rs)
+use the same parameter order, replacing x by a probability.
+
+- `Context::regularized_beta_inv(p, a, b)` solves I_x(a,b) = p.
+- `Context::regularized_beta_complement_inv(q, a, b)` solves
+  1 − I_x(a,b) = q. Pass the upper probability directly when it is
+  small enough that 1 − q would round to one.
+
+Both take finite probabilities in [0, 1] and finite positive shapes.
+They follow the same NaN and invalid-operation rules as the forward
+methods. The lower quantile maps zero to zero and one to one. The
+upper quantile reverses these endpoints. The uniform distribution and
+symmetry center have direct paths. For the two square-root identities,
+the corresponding squared probabilities are evaluated exactly before
+rounding when inputs fit 256 digits and the probability exponent is
+at least −4096.
+
+### Numerical search
+
+Keep the smaller of the two probabilities without rounding. Only
+probabilities above 1/2 need subtraction from one. A comparison at 1/2
+selects the nearer endpoint of the answer. For the right endpoint,
+exchange a and b and switch tails, so that the search variable t is
+always the distance to an endpoint. This preserves relative precision
+when t is very small.
+
+Search in z = ln(t). Start at ln(1/2), doubling the magnitude of z
+until the two values bracket the target or 22 probes have been tried.
+For a lower tail P use the increasing residual ln(P) − ln(target).
+For an upper tail reverse its sign. Cache the log-gamma normalization
+and reuse the continued fraction from the forward calculation. If H is
+the direct probability and f is the beta density at t, the reciprocal
+slope of this residual for P = H is
+
+```text
+H / (t f(t)) = (1 − t) F/u.
+```
+
+For P = 1 − H, multiply this by P/H. When H < exp(−1), P exceeds
+every smaller target. The sign alone suffices here and the next trial
+bisects the bracket. Also bisect if the Newton proposal is outside
+the open bracket. A pass permits 80 refinement trials. For working
+precision w, stop at zero correction or a logarithmic correction of
+magnitude less than 10^(34−w). Apply this last small correction to t
+to first order, reflecting the answer only at the end.
+
+### Limits and checks
+
+The search takes up to 128 destination digits and 256 digits in each
+input, shapes in [10^(−16), 10^7), and smaller target probabilities and
+endpoint distances of at least 10^(−1000000). Each trial has the
+forward limit of 1024 continued-fraction pairs. The two passes at
+p+56 and p+80 digits must agree after rounding in the caller's context.
+An exact forward binomial check can recognize a grid point or midpoint
+before the second pass. Nontrivial approximations raise `INEXACT` and
+`ROUNDED`. Failure to bracket, exhaustion or unresolved rounding
+signals `INSUFFICIENT_STORAGE` and returns a quiet NaN. The bracket
+uses numerical signs. It does not certify containment or correct rounding.
+
+The [reference generator](../../tools/inverse_beta.py) bisects directly
+in x using mpmath 1.3.0 at 155 and 210 digits. The two runs must agree
+after decimal rounding. [Tests](../../crates/numkit/tests/inverse_beta.rs)
+also check monotonicity, round trips in both tails, directed rounding,
+underflow, endpoints and work limits.
+
+```sh
+python3 -B tools/inverse_beta.py > crates/numkit/tests/inverse_beta.txt
+cargo test --locked --features alloc --test inverse_beta --test decimal_beta
+```
+
+## Beta, Student t and F distributions
+
+The [distribution methods](../../crates/numkit/src/math/beta/distributions.rs)
+accept the variate or probability first, then the parameters. Each row
+supports the suffixes `_pdf`, `_cdf`, `_sf`, `_inv` and `_isf`. The last two
+take the lower or upper probability directly.
+
+| Prefix | Parameters | Support |
+| --- | --- | --- |
+| `beta` | Positive shapes a, b | 0 ≤ x ≤ 1 |
+| `student_t` | Positive degrees of freedom ν | All real x |
+| `f` | Positive numerator and denominator degrees of freedom d, e | x ≥ 0 |
+
+Outside the support, the density is zero and the tails are zero or one.
+At a finite endpoint, the density is its one-sided limit. An infinite
+density or infinite quantile raises `DIVISION_BY_ZERO`. Parameters must be
+finite. Invalid parameters or probabilities raise `INVALID_OPERATION`.
+
+For Student t at nonnegative x, the survival function is half the beta
+CDF with shapes ν/2 and 1/2 at ν/(ν+x²). Negative x exchanges the tails.
+For F, the CDF is the beta CDF with shapes d/2 and e/2 at dx/(dx+e).
+Evaluate the smaller beta coordinate directly. Reflection exchanges the
+shapes and selects the opposite tail. Quantiles recover the odds from
+the beta root and its complement. When the root exceeds one half, solve
+for the small complementary coordinate independently. For example,
+`f_isf(1e−80, 2, 2)` remains finite at 18 digits even though the matching
+CDF rounds to one.
+
+The beta tails and their inverses use the limits above. Other nontrivial
+evaluations use 32 guard digits, up to 96 output digits. Parameters are
+limited to 128 digits and adjusted exponents −12 through 5. The first
+argument allows 256 digits and adjusted exponent magnitude up to 400,000.
+The inner beta evaluations can exhaust their own budgets. These are
+approximations. An unresolved evaluation gives `INSUFFICIENT_STORAGE`.
+Near a representable probability or inverse, nearest modes test the distance to a
+midpoint. Directed modes also test the distance to a grid point.
+
+[Distribution tests](../../crates/numkit/tests/beta_laws.rs) compare both
+tails and densities to [mpmath at 160 digits](../../tools/beta_laws.py),
+invert the reference probabilities and exercise endpoints and limits.
+
+```sh
+python3 -B tools/beta_laws.py | cmp - crates/numkit/tests/beta_laws.txt
+cargo test --locked --features alloc --test beta_laws --test inverse_beta --test decimal_beta
+```

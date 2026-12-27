@@ -1,61 +1,64 @@
-# Downstream arithmetic probes
+# Compare two revisions from a downstream client
 
-From a Linux checkout with two compatible revisions, run
+Use a Linux checkout, Python 3.11 or later and two compatible Git commits.
+Run from the repository root. Replace `BASE` with the baseline commit.
+Move any existing `kernel-results` directory first. The [driver](run.py)
+creates a new one and builds two archives, so commit any changes you
+want to measure.
 
 ```sh
 python3 tools/kernels/test_run.py
-python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch storage
+python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch destinations storage
 ```
 
-Select just the suites affected by the change. Add storage to include both
-feature configurations even without the ntt suite. Move any prior
-kernel-results directory first. The driver links the identical probe against
-both locked release libraries. A PR run uses the tested merge and its base.
-The timing binary has no allocation instrumentation. A second process uses
-the existing standalone system allocator probe to count calls and peak
-additional live requested bytes, excluding generation and output formatting.
+Select only relevant suites. `storage` requests both core and `alloc`
+builds. The
+[workflow](../../.github/workflows/kernels.yml) compares the tested
+merge and its base on pull requests.
 
-Each pair uses one deterministic seed. Even pairs run base first and odd
-pairs reverse it. Inputs for wide and moments are fixed across seeds.
-Checks include matching case sets, operation counts and output fingerprints.
-Fingerprints are regression guards. Independent arithmetic tests are still
-required. Check both medians, the median of paired base/candidate times
-and variability across seeds. Repeat close calls on independent hosts.
+## Read the output
 
-- samples.csv records suite, seed, revision (0 base or 1 candidate), case,
-  count, elapsed ns, digest and two zero placeholders for memory fields.
-- memory.csv records suite, revision, case, count, allocation calls and
-  peak additional bytes. Timed scalar loops must allocate zero times.
-- The storage line reports sum/dot sizes in bytes for BID128 then BID256,
-  the first passing thread stack budget in KiB for a complete dot lifecycle,
-  and section sizes of the downstream driver. This is a bracket on required
-  thread stack, including thread overhead. Each failed attempt is isolated.
-- methods.csv inventories inherent methods and const signatures in the
-  default and alloc rustdoc builds. Generic parameters in the signatures
-  expose mixed operands. Internal dispatch needs source inspection.
+The same [probe](probe.rs) links against each locked release build.
+Each pair shares a deterministic seed and alternates which revision goes
+first. Wide and moments inputs stay fixed. Compare both medians, the median
+of paired base/candidate times and variation across seeds. Repeat close
+results on another host. Matching case sets, counts and fingerprints
+catch regressions. Use [independent tests](../../VERIFICATION.md) to check
+arithmetic.
 
-The rational workload uses odd numerators over a shared power of two.
-The proof in proofs/KernelPairs.lean covers the schedule and remainder
-bound. Neither compiler behavior nor timings are formal claims.
+| Output | Interpretation |
+| --- | --- |
+| `samples.csv` | Suite, seed, revision (0 base, 1 candidate), case, count, elapsed ns, digest and two zero placeholders. Timing has no allocation instrumentation. |
+| `memory.csv` | Separate counter process. Divide allocation calls by operation count. Peak additional requested bytes cover the loop, excluding input generation and output. Scalar loops must allocate zero times. |
+| `ctfe.csv` | With `scalar`, compilation time for [constant evaluation](ctfe.rs) in fresh metadata-only compiler runs. |
+| Standard output | BID128 and BID256 sum/dot sizes, first successful stack budget in KiB for a dot lifecycle, executable section sizes and timing summaries. Stack attempts run in isolated processes and include thread overhead. |
 
-The storage workload compares two decimal256 policies on the same inputs.
-For the old core build it instantiates dense exact accumulators. For the new
-core build it instantiates SparseSum and SparseDot with the default 32 slots.
-Both alloc builds use the adaptive policy. Only bounded workloads that fit
-the sparse state are comparable. Full-capacity borrowed storage is tested
-separately in tests/decimal256_storage.rs.
+For an API inventory, generate separate docs and give [inventory.py](inventory.py)
+the default and allocation-backed directories in that order. Signatures
+show const methods and mixed operands. Inspect source to trace dispatch.
 
-The scratch suite measures public decimal remainders at exponent gaps
-2,097,153 and 2,097,151. Both use repeated squaring. The latter also
-multiplies at every step. Widths count 19-digit words. The one-shot
-multiplication and squaring cases are controls. Divide the
-allocation calls by the operation count for calls per result. Peak bytes
-are measured over the loop. The counted driver also checks that live
-requested bytes return to the starting value after dropping all results.
-The private buffer lasts for one shifted remainder. It keeps at most the
-largest word request so far. The result owns its own storage.
+```sh
+cargo doc --locked --no-deps --target-dir target/core-doc
+cargo doc --locked --no-deps --features alloc --target-dir target/alloc-doc
+python3 tools/kernels/inventory.py target/core-doc/doc/numkit target/alloc-doc/doc/numkit > kernel-results/methods.csv
+```
 
-### Reusable decimal destinations
+## Workload limits
+
+- The rational cases use odd numerators and a shared power of two.
+  [KernelPairs](../../proofs/KernelPairs.lean) models the schedule and
+  remainder bound.
+- For decimal256, compare the previous dense core layout with 32-position
+  `SparseSum` and `SparseDot` only where both fit. Both `alloc` builds use
+  adaptive storage. [Borrowed storage tests](../../crates/numkit/tests/decimal256_storage.rs)
+  exercise full capacity separately.
+- `scratch` compares decimal remainders at exponent gaps 2,097,153 and
+  2,097,151. Both square repeatedly. The second also multiplies at every
+  step. Widths count 19-digit words. Single products and squares are
+  controls. Scratch grows to the largest request within one remainder.
+  Dropping all results must restore the original live byte count.
+
+## Reusable decimal destinations
 
 Run `python3 tools/kernels/run.py BASE HEAD destinations` on two revisions
 that support `Context::mul_into` and `Context::fma_into` with a mutable
@@ -73,3 +76,24 @@ A destination can reuse the coefficient allocation while it remains large.
 The counted driver allows one scratch allocation per product in the warm,
 cold and mixed cases. It checks that dropping the destination releases its
 storage and that an exact large ratio avoids a precision-sized dividend.
+
+## Application workloads
+
+Run `cargo bench --locked --features alloc --bench workloads` for one
+build or `python3 tools/kernels/run.py BASE HEAD workloads` for 20 pairs.
+Both use [the same driver](workloads.rs) and [the example inputs](../../crates/numkit/examples/README.md).
+The driver checks every published Treasury price and yield, all three
+reports and 63 independently constructed CBOR byte strings before timing.
+A bill quote uses one pre-parsed row. An audit, close, invoice or clock fit
+uses the whole input. ECB parsing, encoding and decoding use one field.
+The paired run records compiler, host, flags and input hashes in
+`environment.txt`. The last column reports the median absolute deviation
+of paired speed ratios. A same-revision run measures host noise.
+
+The separate `batch_parse` benchmark adds synthetic payment adjustments
+from seed 917203 at 7, 1,024 and 65,537 fields. Every seventh row is a
+credit before zeroing retries, every seventeenth is zero and every fifth
+uses whole units. Failure timings divide by rows visited through the
+first error. Payment labels include the input size so a first-row failure
+identifies its batch even when the visited count is one. The initial check
+verifies exact cents and an unchanged suffix.

@@ -1,0 +1,171 @@
+//! Independent real polylogarithm reference bounds and identities.
+#![cfg(feature = "alloc")]
+
+use numkit::{Context, Decimal, Rounding, Status};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+const MODES: [Rounding; 10] = [
+    Rounding::HalfEven,
+    Rounding::HalfUp,
+    Rounding::HalfDown,
+    Rounding::HalfCeiling,
+    Rounding::HalfFloor,
+    Rounding::Up,
+    Rounding::Down,
+    Rounding::Ceiling,
+    Rounding::Floor,
+    Rounding::ZeroFiveUp,
+];
+
+#[test]
+fn arb_bounds_in_all_modes() -> Test {
+    let mut count = 0;
+    for line in include_str!("polylog.txt").lines() {
+        let (order, values) = line.split_once(' ').ok_or("missing order")?;
+        let s = order.parse::<u32>()?;
+        let [x, lo, hi]: [Decimal; 3] = values
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<Vec<_>, _>>()?
+            .try_into()
+            .map_err(|_| "invalid reference")?;
+        let check = |mut c: Context| {
+            let mut oracle = c;
+            let expected = oracle.round(&lo);
+            let flags = oracle.clear_status();
+            assert!(expected.total_cmp(&oracle.round(&hi)).is_eq());
+            assert_eq!(oracle.status(), flags);
+            let got = c.polylog(s, &x);
+            assert!(
+                got.total_cmp(&expected).is_eq(),
+                "Li_{s}({x}) {c:?} got {got} expected {expected}"
+            );
+            assert_eq!(c.status(), flags);
+        };
+        for mode in MODES {
+            check(Context::new(40)?.with_rounding(mode));
+        }
+        if s == 64 || x == Decimal::ONE || x == Decimal::new(5, 1) {
+            check(Context::new(128)?);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 29);
+    Ok(())
+}
+
+#[test]
+fn constants_and_duplication() -> Test {
+    let mut c = Context::new(100)?;
+    let mut w = Context::new(155)?;
+    let pi = w.frac_pi_2();
+    let l = w.ln_2();
+    let pi2 = w.mul(&pi, &pi);
+    let first = w.mul_div(&pi2, &Decimal::from(2), &Decimal::from(3));
+    assert_eq!(c.dilog(&Decimal::ONE), c.round(&first));
+    let second = w.mul_div(&l, &l, &Decimal::from(2));
+    let third = w.div(&first, &Decimal::from(2));
+    assert_eq!(c.dilog(&Decimal::new(5, 1)), c.sub(&third, &second));
+    assert_eq!(c.polylog(3, &Decimal::ONE), c.apery());
+    let x = Decimal::new(9375, 4);
+    let square = w.mul(&x, &x);
+    for n in [3, 7, 12] {
+        let a = c.polylog(n, &x);
+        let b = c.polylog(n, &(-&x));
+        let d = c.polylog(n, &square);
+        let mut target = Context::new(78)?;
+        assert_eq!(
+            target.add(&a, &b),
+            target.div(&d, &Decimal::from(1u64 << (n - 1)))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn near_one_and_extreme_exponents() -> Test {
+    let near: Decimal = format!("0.{}", "9".repeat(1000)).parse()?;
+    let mut c = Context::new(25)?;
+    let mut w = Context::new(70)?;
+    assert_eq!(c.polylog(1, &near), c.mul(&w.ln_10(), &Decimal::from(1000)));
+    assert_eq!(c.polylog(2, &near), c.polylog(2, &Decimal::ONE));
+    assert_eq!(c.polylog(3, &near), c.apery());
+    let tiny: Decimal = "1e-999999999999999999".parse()?;
+    c.rounding = Rounding::Floor;
+    // At either sign Li_s(x) = x + x²/2^s + O(x³) lies above x.
+    for n in [1, 2, 64] {
+        assert_eq!(c.polylog(n, &tiny), tiny);
+        assert_eq!(c.polylog(n, &(-&tiny)), -&tiny);
+    }
+    assert!(
+        c.clear_status()
+            .contains(Status::UNDERFLOW | Status::SUBNORMAL)
+    );
+    c.rounding = Rounding::Ceiling;
+    for n in [1, 2, 64] {
+        assert_eq!(c.polylog(n, &tiny), c.next_plus(&tiny));
+        assert_eq!(c.polylog(n, &(-&tiny)), c.next_plus(&(-&tiny)));
+    }
+    assert!(
+        c.clear_status()
+            .contains(Status::UNDERFLOW | Status::SUBNORMAL)
+    );
+    Ok(())
+}
+
+#[test]
+fn domains_and_resource_limits() -> Test {
+    let mut c = Context::DEFAULT;
+    for x in [Decimal::ZERO, -Decimal::ZERO] {
+        assert!(c.dilog(&x).total_cmp(&x).is_eq());
+    }
+    assert_eq!(c.polylog(3, &Decimal::NEG_INFINITY), Decimal::NEG_INFINITY);
+    assert_eq!(c.dilog(&"-NaN7".parse::<Decimal>()?).to_string(), "-NaN7");
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    assert_eq!(c.polylog(1, &Decimal::ONE), Decimal::INFINITY);
+    assert_eq!(c.clear_status(), Status::DIVISION_BY_ZERO);
+    for x in [Decimal::new(1001, 3), Decimal::INFINITY, "sNaN8".parse()?] {
+        assert!(c.dilog(&x).is_nan());
+        assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    }
+    for s in [0, 65, u32::MAX] {
+        assert!(c.polylog(s, &Decimal::ONE).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    assert!(c.polylog(3, &Decimal::from(-2)).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for mut c in [Context::UNLIMITED, Context::new(129)?] {
+        assert!(c.dilog(&Decimal::ONE).is_nan());
+        assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    }
+    let hard: Decimal = format!("0.{}e-500", "9".repeat(400)).parse()?;
+    c.rounding = Rounding::Floor;
+    assert!(c.dilog(&hard).is_nan());
+    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn narrow_exponents_and_sticky_flags() -> Test {
+    let mut c = Context::new(4)?
+        .with_exponents(-2, 2)?
+        .with_rounding(Rounding::Floor)
+        .with_traps(Status::INEXACT);
+    c.raise(Status::DIVISION_BY_ZERO);
+    assert!(c.dilog(&"1e-20".parse::<Decimal>()?).is_zero());
+    assert_eq!(c.check(), Err(Status::INEXACT));
+    assert!(
+        c.clear_status()
+            .contains(Status::DIVISION_BY_ZERO | Status::UNDERFLOW | Status::SUBNORMAL)
+    );
+    assert_eq!(
+        c.dilog(&"-1e100".parse::<Decimal>()?),
+        Decimal::NEG_INFINITY
+    );
+    assert_eq!(
+        c.status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    Ok(())
+}

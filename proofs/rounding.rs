@@ -1,7 +1,7 @@
 //! Check production rounding, including the wide decimal cut. Kani
 //! checks the representation and the digit interval used here.
 #![feature(proc_macro_hygiene)]
-#[path = "../src/bounded/division.rs"]
+#[path = "../crates/numkit/src/bounded/division.rs"]
 mod division;
 mod limb_math;
 mod limb_align;
@@ -10,39 +10,41 @@ mod limb_decisions;
 mod limb_loops;
 mod limb_nearest;
 mod limb_rounding;
-#[path = "../src/limbs/align.rs"]
+#[path = "../crates/numkit/src/limbs/align.rs"]
 mod align;
-#[path = "../src/limbs/nearest.rs"]
+#[path = "../crates/numkit/src/limbs/nearest.rs"]
 mod nearest;
-#[path = "../src/limbs/cuts.rs"]
+#[path = "../crates/numkit/src/limbs/cuts.rs"]
 mod cuts;
-#[path = "../src/limbs/decisions.rs"]
+#[path = "../crates/numkit/src/limbs/decisions.rs"]
 mod decisions;
-#[path = "../src/limbs/tables.rs"]
+#[path = "../crates/numkit/src/limbs/tables.rs"]
 mod tables;
 mod limb_steps;
 mod limb_sums;
-#[path = "../src/limbs/long_division.rs"]
+#[path = "../crates/numkit/src/limbs/long_division.rs"]
 mod long_division;
-#[path = "../src/limbs/product.rs"]
+#[path = "../crates/numkit/src/limbs/product.rs"]
 mod product;
-#[path = "../src/limbs/steps.rs"]
+#[path = "../crates/numkit/src/limbs/steps.rs"]
 mod steps;
-#[path = "../src/limbs/sums.rs"]
+#[path = "../crates/numkit/src/limbs/sums.rs"]
 mod sums;
 #[path = "quotient.rs"]
 mod quotient_math;
 #[path = "terms.rs"]
 mod term_math;
-#[path = "../src/bounded/terms.rs"]
+#[path = "../crates/numkit/src/bounded/terms.rs"]
 mod terms;
 use encoding::Decoded;
-#[path = "../src/bounded/accumulate.rs"]
+#[path = "../crates/numkit/src/bounded/accumulate.rs"]
 mod accumulate;
 #[path = "accumulate.rs"]
 mod accumulate_math;
-#[path = "../src/bounded/limbs.rs"]
+#[path = "../crates/numkit/src/bounded/limbs.rs"]
 mod wide_limbs;
+#[path = "../crates/numkit/src/bounded/bridge.rs"]
+mod bridge;
 /// Both modules of limbs under the name that the production files use.
 mod limbs {
     pub(crate) use crate::{
@@ -61,39 +63,41 @@ mod limbs {
 use core::cmp::Ordering;
 
 use vstd::prelude::{verus_spec, verus_verify};
-#[path = "../src/bounded/cut.rs"]
+#[path = "../crates/numkit/src/bounded/cut.rs"]
 mod cut;
 
-#[path = "../src/interchange/encoding.rs"]
+#[path = "../crates/numkit/src/interchange/encoding.rs"]
 mod encoding;
-#[path = "../src/interchange/fast.rs"]
+#[path = "../crates/numkit/src/interchange/fast.rs"]
 mod fast;
 #[path = "fast.rs"]
 mod fast_math;
 mod dispatch;
-#[path = "../src/interchange/divide.rs"]
+#[path = "../crates/numkit/src/bounded/compact.rs"]
+mod compact;
+#[path = "../crates/numkit/src/interchange/divide.rs"]
 mod divide;
 mod narrow;
 mod newton;
 mod preferred;
-#[path = "../src/interchange/reciprocal.rs"]
+#[path = "../crates/numkit/src/interchange/reciprocal.rs"]
 mod reciprocal;
 mod reciprocal_math;
 mod short_division;
-#[path = "../src/interchange/kernel"]
+#[path = "../crates/numkit/src/interchange/kernel"]
 mod kernel {
     #[path = "layout.rs"]
     mod layout;
     pub(crate) use layout::{K128, K256, K32, K64, K96, Layout, proofs::shape_128};
 }
-#[path = "../src/interchange/finish"]
+#[path = "../crates/numkit/src/interchange/finish"]
 mod finish {
     #[path = "steps.rs"]
     pub(crate) mod steps;
 }
-#[path = "../src/interchange/rounding.rs"]
+#[path = "../crates/numkit/src/interchange/rounding.rs"]
 mod rounding;
-#[path = "../src/status.rs"]
+#[path = "../crates/numkit/src/status.rs"]
 mod status;
 
 use status::Status;
@@ -108,17 +112,14 @@ enum Kind {
 }
 
 mod bounded {
-    pub(super) mod compact {
-        pub(crate) use crate::dispatch::compact_digits;
-    }
-    pub(super) use super::Value;
+    pub(super) use super::{Value, compact};
 }
 
-#[path = "../src/errors.rs"]
+#[path = "../crates/numkit/src/errors.rs"]
 mod errors;
-#[path = "../src/midpoint.rs"]
+#[path = "../crates/numkit/src/midpoint.rs"]
 mod midpoint;
-#[path = "../src/bounded/scaled.rs"]
+#[path = "../crates/numkit/src/bounded/scaled.rs"]
 mod scaled;
 
 use errors::ConversionError;
@@ -141,8 +142,7 @@ impl Wide {
 
     #[verus_spec(z => ensures z == (limb_math::high(self.a,0) == 0))]
     fn is_zero(self) -> bool {
-        vstd::prelude::proof! { limb_math::bounds(self.a); }
-        matches!(limbs::narrow(self.a), Some(0))
+        bridge::is_zero(self.a)
     }
 }
 
@@ -327,6 +327,8 @@ mod contract {
                 Rounding::HalfEven => side == Ordering::Greater || (side == Ordering::Equal && q % 2 == 1),
                 Rounding::HalfUp => side != Ordering::Less,
                 Rounding::HalfDown => side == Ordering::Greater,
+                Rounding::HalfCeiling => side == Ordering::Greater || (side == Ordering::Equal && !neg),
+                Rounding::HalfFloor => side == Ordering::Greater || (side == Ordering::Equal && neg),
                 Rounding::Down => false,
                 Rounding::Up => true,
                 Rounding::Floor => neg,
