@@ -162,7 +162,8 @@ pub struct Dual<T> {
 /// Multiplication fuses each pair of products for IEEE components.
 /// Division rescales finite IEEE operands before squaring. Elementary
 /// operations and division may round intermediates. Nonfinite components
-/// follow the scalar formulas without special recovery of infinities.
+/// generally follow the scalar formulas. The tangent and hyperbolic
+/// functions handle signed zeros on their axes explicitly.
 ///
 /// ```
 /// use numkit::{Complex, d64, dec};
@@ -517,12 +518,15 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat + Dec
     }
 }
 
-impl<T: PairScalar> Complex<T> {
-    /// Complex conjugate.
+impl<T: Neg<Output = T>> Complex<T> {
+    /// Complex conjugate. For Cartesian boxes this reflects the imaginary
+    /// center and preserves both radii.
     pub fn conj(self) -> Self {
         Self::new(self.re, -self.im)
     }
+}
 
+impl<T: PairScalar> Complex<T> {
     /// Squared modulus. Use [`Complex::try_abs`] to avoid overflowing
     /// the square when only the modulus is needed.
     pub fn norm_sqr(&self) -> T {
@@ -707,3 +711,5 @@ impl<T: DecimalArithmetic + DecimalTrig + DecimalHyperbolic> Complex<T> {
         ))
     }
 }
+
+mod complex_trig;

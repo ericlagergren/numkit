@@ -33,6 +33,8 @@ mod ball;
 pub mod batch;
 mod binary;
 mod bounded;
+#[cfg(feature = "alloc")]
+mod brent;
 mod cancel;
 #[cfg(feature = "alloc")]
 mod cash_flow;
@@ -49,6 +51,8 @@ mod literal;
 mod ordered;
 mod pairs;
 mod polynomial;
+#[cfg(feature = "alloc")]
+pub mod rank;
 #[cfg(feature = "alloc")]
 mod rates;
 mod roots;
@@ -97,6 +101,8 @@ pub use ball::Ball;
 #[doc(inline)]
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
 pub use binary::Conversion;
+#[cfg(feature = "alloc")]
+pub use brent::{BrentRoot, BrentStop};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
@@ -148,7 +154,7 @@ pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
 #[cfg(feature = "alloc")]
-pub use reduction::{DecimalDot, DecimalSum};
+pub use reduction::{DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
     DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
     DecimalQuantile, DecimalQuantileMethods, DecimalWeightedMean, ExactCovariance, ExactVariance,

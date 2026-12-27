@@ -54,7 +54,7 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
 
 /// Enclose the result in decimal units of 10^-places. Compute the
 /// constants at the same precision as the argument, without tables.
-fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigInt) {
+pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigInt) {
     let scale = ten(places);
     let bits = scale.bits() as usize;
     let unit = BigUint::from(1u8) << bits;

@@ -1,6 +1,6 @@
 //! Decimal text to a sign, coefficient and exponent.
 
-use core::num::IntErrorKind;
+use core::{cmp::Ordering, num::IntErrorKind};
 
 use crate::{
     ConversionError, Kind, ParseError, Rounding,
@@ -538,6 +538,33 @@ fn runtime_input(s: &str) -> Result<Value, ConversionError> {
         Some(z) => Ok(number(z)),
         None => long_input(s),
     }
+}
+
+/// Leading significant digits of a validated literal, padded with zeros.
+fn significand(s: &str, count: usize) -> impl Iterator<Item = u8> {
+    s.bytes()
+        .take_while(|c| !matches!(c, b'e' | b'E'))
+        .filter(u8::is_ascii_digit)
+        .skip_while(|c| *c == b'0')
+        .chain(core::iter::repeat(b'0'))
+        .take(count)
+}
+
+/// Numerical order of two finite literals, including digits beyond those
+/// that [`scan`] keeps. The scanner has validated both before the digits
+/// are compared, and equal leading positions align them.
+pub(crate) fn finite_order(a: &str, b: &str) -> Result<Ordering, ConversionError> {
+    let (x, y) = (runtime_input(a)?, runtime_input(b)?);
+    let (sign, other) = (x.compare_zero(), y.compare_zero());
+    if sign != other || sign.is_eq() {
+        return Ok(sign.cmp(&other));
+    }
+    let count = a.len().max(b.len());
+    let c = x
+        .adjusted()
+        .cmp(&y.adjusted())
+        .then_with(|| significand(a, count).cmp(significand(b, count)));
+    Ok(if sign.is_lt() { c.reverse() } else { c })
 }
 
 /// Finite operand that the short scanners decline.

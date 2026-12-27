@@ -34,6 +34,11 @@ and [Pearson correlation](../../SUPPORT.md#pearson-correlation) from exact
 sums. Each result rounds once. Correlation requires nonzero variance in
 both columns.
 
+With `alloc`, [Spearman’s ρ and Kendall’s τ-b](../../SUPPORT.md#rank-correlation)
+return exact quadratic surds. [Tests](../../crates/numkit/tests/rank.rs)
+compare both with direct pair counts on every pair of ternary samples
+through four observations.
+
 `ExactHigherMoments` accumulates [third and fourth central moments](../../SUPPORT.md#higher-central-moments).
 [Skewness and excess kurtosis](../../SUPPORT.md#skewness-and-excess-kurtosis)
 support population and corrected sample results. The sample corrections
