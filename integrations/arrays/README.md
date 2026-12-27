@@ -197,6 +197,52 @@ requires finite, convertible entries. Shape checks precede arithmetic and
 signed zeros and decimal quantum. The exact rational path can expand large
 decimal exponents and rejects values beyond the scalar conversion limits.
 
+## Decimal LU factorization
+
+Use `DecimalLu` for a square matrix with partial row pivoting. The
+factor owns its packed matrix and row permutation, so it can solve
+several systems with different right-hand sides.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::{Matrix2, Vector2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalLu;
+
+let a = Matrix2::new(0, 2, 4, 1).map(Decimal::from);
+let b = Vector2::new(6, 7).map(Decimal::from);
+let mut cx = Context::new(24)?;
+let lu = a.decimal_lu(&mut cx)?;
+assert_eq!(lu.permutation(), &[1, 0]);
+assert_eq!(lu.solve(&b, &mut cx)?, Vector2::new(1, 3).map(Decimal::from));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The packed matrix holds U on and above the diagonal and the strict
+lower part of L below it. L has a unit diagonal. When reconstructing
+L U, compare row i to row `permutation()[i]` of the original matrix.
+Factorization rounds the input into the supplied context, takes the first
+largest-magnitude pivot in each active column and swaps whole rows,
+including earlier multipliers. Each trailing update uses a fused
+multiply-add. Substitution permutes the right-hand side, then rounds
+each `DecimalDot` residual once before any division.
+
+`LuError::ZeroPivot` means the active column vanished at the working
+precision. This can happen to a nonsingular input, and rounding can
+also leave a nonzero pivot on a singular system. For exact decisions,
+use `ExactDeterminant` over rational values. Check the solution residual
+against the original inputs, particularly for ill-conditioned systems.
+A higher solve precision cannot restore digits lost during factorization.
+
+Both adapters accept strided views and the empty square system.
+The limits are order 128, precision 1024, at most 1024 significant digits
+and absolute adjusted exponent 1024 per nonzero input, and 32,768 places
+per substitution residual. A limit error returns no partial result.
+Arithmetic flags remain sticky, including on errors. Overflow and underflow
+return `LuError::Arithmetic`. Traps remain deferred. Factorization takes
+O(n³) decimal operations and O(n²) entries. Solving takes O(n²) operations.
+
 ## Matrix products
 
 Import `CheckedMatMul` to multiply two matrices. For an m × k left input
