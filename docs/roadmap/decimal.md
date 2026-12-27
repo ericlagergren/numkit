@@ -84,11 +84,18 @@ also compare with exact fractions in all ten modes and reproduce
 
 ## D5 · More streaming formats
 
-**Proposed.** Extend [existing accumulators](../../SUPPORT.md#streaming-accumulation)
-to runtime scales and arbitrary precision. Store occupied exponent
-positions, with explicit capacities in core builds and resource limits
-for growing storage. Borrow arbitrary-precision inputs and use a context
-at finalization. Add direct output scales after D4.
+**Available for runtime scales.** `SparseSum` and `SparseDot` support
+`Compact64`, `Scaled96`, `Scaled128`, `Scaled256` and `DotNetDecimal`.
+Use `push` for terms or `add_product` for pairs, then `merge` before
+rounding. `finish_round` prefers the finest input or product scale and
+`finish_to` rounds directly at a chosen scale. `SparseSum::mean_round`
+divides before rounding.
+
+The [accumulators](../../SUPPORT.md#streaming-accumulation) default to 32
+occupied base-10¹⁸ positions, with a const parameter to change capacity.
+Cancellation keeps a position occupied until `clear`. Count and capacity
+overflow leave the state intact. Run `cargo test --locked --test runtime_streaming`
+for [permutations, merges, extreme scales and failures](../../crates/numkit/tests/runtime_streaming.rs).
 
 Check `push`, `add_product`, `merge` and `finish_round` against integer
 sums and slice results. Test empty input, permutations, partitions, distant

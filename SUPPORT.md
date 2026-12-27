@@ -545,7 +545,8 @@ selects a destination scale for fixed-scale products.
 | `Fixed*`, `Numeric`, BID/DPD32 and 64 | Inline `ExactSum` and `ExactDot` |
 | BID/DPD96 and 128 | Inline by default, adaptive with `alloc` |
 | BID/DPD256 | `SparseSum`, `SparseDot`, `BorrowedSum`, `BorrowedDot` or adaptive exact accumulators with `alloc` |
-| Runtime scales and `Decimal` | Use the slice reductions for means and norms |
+| `Compact64`, `Scaled96`, `Scaled128`, `Scaled256`, `DotNetDecimal` | Inline `SparseSum` and `SparseDot`. Use `finish_to(scale, mode)` for a requested scale |
+| `Decimal` | See the [arbitrary-precision reduction roadmap](docs/roadmap/decimal.md#d5--more-streaming-formats) |
 
 ### Decimal256 resource bounds
 

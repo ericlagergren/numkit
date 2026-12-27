@@ -645,7 +645,7 @@ macro_rules! scaled {
             }
 
             /// Narrow directly from the original value, avoiding double rounding.
-            const fn at(
+            pub(crate) const fn at(
                 v: Value,
                 scale: i32,
                 r: Option<Rounding>,

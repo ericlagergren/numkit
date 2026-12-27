@@ -382,6 +382,14 @@ pub extern "C" fn exercise_decimals() {
         i32::MIN,
         numkit::Rounding::HalfEven,
     ));
+    let mut runtime = numkit::SparseDot::<Scaled256, 24>::new();
+    let _ = black_box(runtime.add_product(black_box(Scaled256::MAX), black_box(Scaled256::MAX)));
+    let _ = black_box(runtime.add_product(
+        black_box(Scaled256::from_i128(1, i32::MAX)),
+        black_box(Scaled256::from_i128(1, i32::MAX)),
+    ));
+    let _ = black_box(runtime.merge(&runtime.clone()));
+    let _ = black_box(runtime.finish_to(2, numkit::Rounding::HalfEven));
     let mut sum = numkit::ExactSum::<d64>::new();
     let _ = black_box(sum.push(black_box(d64::ONE)));
     let _ = black_box(sum.finish_round(numkit::Rounding::HalfEven));

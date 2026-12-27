@@ -573,8 +573,17 @@ impl DotNetDecimal {
             Ok(q) => q,
             Err(e) => return Err(e),
         };
-        match q.scaled(scale as i32, None) {
-            Ok(m) => Self::new(q.neg, m, scale),
+        Self::at(q, scale, None)
+    }
+
+    /// Narrow directly to a requested scale.
+    pub(crate) const fn at(
+        v: Value,
+        scale: u8,
+        mode: Option<Rounding>,
+    ) -> Result<Self, ConversionError> {
+        match v.scaled(scale as i32, mode) {
+            Ok(m) => Self::new(v.neg, m, scale),
             Err(e) => Err(e),
         }
     }
