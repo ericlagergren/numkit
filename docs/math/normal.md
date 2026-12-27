@@ -7,6 +7,8 @@ a `Decimal`.
 | Method | Domain | Left endpoint | Center | Right endpoint |
 | --- | --- | --- | --- | --- |
 | `normal_cdf(x)` | [−∞, +∞] | 0 | Φ(±0) = 1/2 | 1 |
+| `normal_sf(x)` | [−∞, +∞] | 1 | P(Z > ±0) = 1/2 | 0 |
+| `normal_pdf(x)` | [−∞, +∞] | 0 | φ(±0) = 1/√(2π) | 0 |
 | `normal_inv(p)` | [0, 1] | −∞ | Φ⁻¹(1/2) = 0 | +∞ |
 | `erf_inv(x)` | [−1, 1] | −∞ | ±0 retains its sign | +∞ |
 | `erfc_inv(x)` | [0, 2] | +∞ | erfc⁻¹(1) = 0 | −∞ |
@@ -16,6 +18,8 @@ Arguments outside a domain signal `INVALID_OPERATION` and return a quiet
 NaN. NaNs propagate, with signaling NaNs quieted and invalid operation
 raised. These rules and the exact center values apply before the precision
 limit. Exact finite results undergo normal context rounding and clamping.
+The density at either sign of zero is inexact, so the precision limit
+applies there too.
 
 ## Accuracy and cost
 
@@ -35,6 +39,12 @@ can also require space proportional to the supplied coefficient length.
 
 ## Forward evaluation
 
+Use `normal_sf(x)` for the probability that a standard normal variable
+exceeds x. At 16 significant digits, for example, `normal_cdf(20)`
+rounds to one while `normal_sf(20)` gives 2.753624118606234 × 10⁻⁸⁹.
+The two functions share a kernel that evaluates the upper probability
+as Φ(−x). Reflection takes place after handling NaNs.
+
 For y = |x|/√2, Φ(−|x|) = erfc(y)/2 and Φ(|x|) = 1 − erfc(y)/2.
 With z = y² below p+48, use the existing
 [Gaussian series](../../crates/numkit/src/math/gaussian.rs) for erf(y)/y.
@@ -50,6 +60,13 @@ quantum because erfc(y) ≤ exp(−y²). For positive x the same bound permits
 a one-sided correction to one when z exceeds 3(p+8). For |x| less than
 10^(−p−6), the density is less than one, so a correction on the appropriate
 side of 1/2 gives the desired direction even for very small x.
+
+For the density φ(x) = exp(−x²/2)/√(2π), evaluate the exponential
+with a separate decimal exponent. Divide the coefficient by √(2π)
+at the working precision, then restore the exponent before the final
+context rounding. This preserves tiny densities even when they are
+below the smallest fraction in the working binary scale. As for the
+small tail, |x| ≥ 10¹⁰ puts the density below every destination quantum.
 
 ## Inversion
 
@@ -84,10 +101,18 @@ mpmath's log of erfc. Python libmpdec rounds the references in all ten
 modes. [The tests](../../crates/numkit/tests/normal.rs) also cover signed
 zero, endpoints, traps, work limits, tiny tails and round trips.
 
+The [Arb generator](../../tools/normal_tails.py) uses python-flint 0.9.0
+to place each survival probability and density strictly between
+[adjacent decimal endpoints](../../crates/numkit/tests/normal_tails.txt)
+at 125 significant digits. Tests require the rounded endpoints and flags
+to agree for all ten modes at 1, 5, 16, 34 and 100 digits, including tight
+exponent limits and inputs on both sides of the series cutoff.
+
 Regenerate on GNU/Linux with mpmath 1.3 and `libmpfr.so.6` installed.
 The shared rounding harness imports the MPFR library.
 
 ```sh
 python3 -B tools/normal.py > crates/numkit/tests/normal.txt
+python3 -B tools/normal_tails.py > crates/numkit/tests/normal_tails.txt
 cargo test --locked --features alloc --test normal --test gaussian
 ```

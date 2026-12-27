@@ -9,7 +9,7 @@ use crate::{
     Scaled256,
 };
 #[cfg(feature = "alloc")]
-use crate::{Context, Decimal};
+use crate::{Context, Decimal, Rational};
 
 /// Evaluate coefficients in descending degree order, so `[a,b,c]` means
 /// `a*x² + b*x + c`. An empty slice represents zero. Each Horner step uses
@@ -17,6 +17,7 @@ use crate::{Context, Decimal};
 /// the previous value before its update. Both results may accumulate error.
 /// A NaN argument gives NaN even for a constant or an empty slice. Infinity
 /// leaves them unchanged.
+/// With `alloc`, `Rational` computes exact values and derivatives in every mode.
 ///
 /// ```
 /// use numkit::{DecimalPolynomial, Fixed64};
@@ -95,6 +96,32 @@ fn horner<const BOTH: bool, T: Clone, E>(
         value = step(&value, c)?;
     }
     Ok((value, slope))
+}
+
+/// Share the exact Horner recurrence with owned rational polynomials.
+#[cfg(feature = "alloc")]
+pub(crate) fn rational_horner<const BOTH: bool>(
+    x: &Rational,
+    coefficients: &[Rational],
+) -> (Rational, Rational) {
+    let Ok(result) =
+        horner::<BOTH, _, Infallible>(coefficients, Rational::ZERO, |a, c| Ok(a.mul_add(x, c)));
+    result
+}
+
+#[cfg(feature = "alloc")]
+impl DecimalPolynomial for Rational {
+    fn try_polyval_round(&self, c: &[Self], _: Rounding) -> Result<Self, ConversionError> {
+        Ok(rational_horner::<false>(self, c).0)
+    }
+
+    fn try_polyval_with_derivative_round(
+        &self,
+        c: &[Self],
+        _: Rounding,
+    ) -> Result<(Self, Self), ConversionError> {
+        Ok(rational_horner::<true>(self, c))
+    }
 }
 
 impl InterchangeContext {

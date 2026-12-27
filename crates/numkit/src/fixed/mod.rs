@@ -5,6 +5,9 @@
 //! - [`Fixed32`], [`Fixed64`], [`Fixed96`], [`Fixed128`] and [`Fixed256`]
 //!   store a signed integer. The type supplies the scale. A raw 12 means
 //!   0.12 in `Fixed64<2>` and 12,000 in `Fixed64<-3>`.
+//! - [`UFixed64`] and [`UFixed128`] are unsigned prototypes with checked
+//!   arithmetic and conversions. Every bit contributes to the magnitude.
+//!   Use the checked methods directly. The prototypes omit arithmetic operators.
 //! - [`Numeric`] also limits the number of decimal digits. For example,
 //!   `Numeric<5, 2>` can hold 999.99. Generic code over precision `P` needs
 //!   the bound `(): NumericPrecision<P>`.
@@ -113,6 +116,7 @@ mod products;
 mod scaled;
 mod scaled256;
 mod sign;
+mod unsigned;
 mod wide;
 #[doc(inline)]
 pub use dotnet::DotNetDecimal;
@@ -122,6 +126,7 @@ pub use postgres::PostgresNumeric;
 pub use scaled::{Compact64, Scaled96, Scaled128};
 pub use scaled256::Scaled256;
 pub(crate) use scaled256::fused_sum;
+pub use unsigned::{UFixed64, UFixed128};
 pub use wide::Fixed256;
 
 /// The magnitude of i128::MIN cannot be cast to a positive

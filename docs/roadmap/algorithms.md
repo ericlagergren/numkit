@@ -24,8 +24,9 @@ the stopping reason and use separate brackets to isolate different rates.
 
 ## A2 · Order statistics and regression
 
-[Median and quantiles](../../SUPPORT.md#median-and-quantiles) use
-Hyndman–Fan type 7 with a single final rounding. Selection partitions
+[Median and quantiles](../../SUPPORT.md#median-and-quantiles) default to
+Hyndman–Fan type 7. [Tests](../../crates/numkit/tests/quantiles.rs) compare
+types 1–9 with exact sorted ranks in all ten rounding modes. Selection partitions
 caller-owned storage. Bounded formats need no allocation.
 
 **Available.** `ExactRegression` derives [slope and intercept](../../SUPPORT.md#linear-regression)
@@ -33,12 +34,23 @@ and [Pearson correlation](../../SUPPORT.md#pearson-correlation) from exact
 sums. Each result rounds once. Correlation requires nonzero variance in
 both columns.
 
+With `alloc`, [Spearman’s ρ and Kendall’s τ-b](../../SUPPORT.md#rank-correlation)
+return exact quadratic surds. [Tests](../../crates/numkit/tests/rank.rs)
+compare both with direct pair counts on every pair of ternary samples
+through four observations.
+
 `ExactHigherMoments` accumulates [third and fourth central moments](../../SUPPORT.md#higher-central-moments).
 [Skewness and excess kurtosis](../../SUPPORT.md#skewness-and-excess-kurtosis)
 support population and corrected sample results. The sample corrections
 require at least three and four observations respectively. The
 [reference tests](../../crates/numkit/tests/standardized_moments.rs)
 exercise partitions, merges and directed rounding.
+
+With `alloc`, [`RationalVariance` and `RationalRegression`](../../SUPPORT.md#rational-and-decimal-statistics)
+accept decimal and rational observations. They merge exact partitions
+and expose means, variances, standard deviations, covariance, slope,
+intercept and Pearson correlation. [Tests](../../crates/numkit/tests/rational_moments.rs)
+cover cancellation, component growth and the full observation count.
 
 **Proposed.** Extend weighted statistics and quantile conventions. Check
 ties, constant columns and partition order against exact fractions.

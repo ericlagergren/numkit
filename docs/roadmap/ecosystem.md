@@ -60,23 +60,27 @@ all ten modes against `Rational` at the component limits.
 **Available.** `rat!(-2 / 3 as Rational64)` checks both components at
 compile time before reduction. The four bounded types use only `core`.
 With `alloc`, `Rational` literals accept an `i128` numerator and positive
-`u128` denominator. Enable `num-traits` as well for `Zero`, `One`,
-`ConstZero`, `ConstOne` and exact `MulAdd` on `Rational`.
+`u128` denominator. Enable `num-traits` for the [generic arithmetic,
+identity and conversion traits](../../SUPPORT.md#integrations). `MulAdd` on
+`Rational` is exact.
 [Tests](../../crates/numkit/tests/rational_literal.rs) cover signed
 minima, constant identities and cancellation of large products with
-owned and borrowed operands.
+owned and borrowed operands. Further tests compare the
+[decimal](../../crates/numkit/tests/num_traits_ops.rs) and
+[rational](../../crates/numkit/tests/rational_num_traits.rs) traits with the
+operators at every width.
 
 Binary serialization uses [R2](ratios.md) component views to avoid
 cloning promoted integers. The allocation counter compares component
 extraction with cloning across storage transitions.
 
-With `alloc` and `num-traits`, [`Rational`](../../crates/numkit/src/rational/integrations.rs)
-implements `ConstZero`, `ConstOne` and exact `MulAdd` for owned and
-borrowed operands.
+`Fixed*` and `Numeric` do not implement `One`, because a scale that cannot
+represent one would have to panic.
 
-**Proposed.** Check further identity and arithmetic traits against the
-operator implementations. A scale that cannot represent one rules out
-`One`. Avoid overlapping conversions.
+**Proposed.** Decide whether BID and DPD should implement `Float`,
+`FloatCore` or `Real`. In the first two, `integer_decode` returns a 64-bit
+significand and a binary exponent. All three require `NumCast` and `Copy`,
+which excludes `Decimal`. `FloatConst` makes no binary assumption.
 
 ## E4 · Ordered floating-point keys
 
@@ -101,6 +105,10 @@ The [benchmark](../../integrations/arrow/benches/columns.rs) includes allocation
 `MysqlDecimal<P, S>` enforces the column precision and scale for SQLx
 and Diesel. Rescaling must be exact. Use `Option` for nullable columns.
 
+**Available in [numkit-bson](../../integrations/bson/README.md).**
+`BsonDecimal` stores a `Bid128` as BSON Decimal128 with every bit intact.
+[Tests](../../integrations/bson/tests/corpus.rs) run the MongoDB corpus.
+
 **Available.** [DataFusion](../../integrations/datafusion/README.md)
 and [Polars](../../integrations/polars/README.md) expose `round_to` and
 `divide_to` with explicit output metadata and rounding. DataFusion uses
@@ -109,10 +117,21 @@ The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
 [Polars](../../integrations/polars/tests/queries.rs) query suites exercise
 null handling, grouping and invalid results.
 
+**Available in [numkit-avro](../../integrations/avro/README.md).**
+`AvroDecimal` handles `bytes` and `fixed` decimals up to 10,000,000 digits and
+validates the schema. [Tests](../../integrations/avro/tests/scalar.rs)
+compare it with fastavro.
+
 **Proposed.** Check Parquet column round trips, including nulls, sliced
 offsets, scale metadata and row-level conversion failures.
 
 ## E6 · Arrays and archives
+
+**Available in [numkit-rayon](../../integrations/rayon/README.md).**
+For exact sums and dot products on slices, `ParallelReduce` processes
+chunks in the current Rayon pool and merges them in input order. The
+caller chooses how to finalize the accumulator. The [comparison](../../integrations/rayon/examples/crossover.rs)
+measures scheduling and merge costs alongside serial reductions.
 
 **Available in [numkit-arrays](../../integrations/arrays/README.md).**
 Enable `ndarray`, `nalgebra` or both. The `CheckedArray` trait checks
@@ -128,6 +147,11 @@ the numeric field to validate its value after checking the rkyv layout.
 [numkit-schemars](../../integrations/schemars/README.md) generates
 schemas for quoted decimal and rational strings. The parser still
 checks numerical range and exactness.
+
+**Available in [numkit-protobuf](../../integrations/protobuf/README.md).**
+`GoogleDecimal` is the `google.type.Decimal` message for prost.
+[Tests](../../integrations/protobuf/tests/message.rs) compare it with
+Python protobuf and check the documented grammar.
 
 ## E7 · Python
 
@@ -156,7 +180,7 @@ All five [rational widths](../../crates/numkit/tests/rational_generators.rs)
 support `arbitrary`, `proptest` and uniform sampling on a discrete unit
 grid with `rand`. [Composite generators](../../crates/numkit/tests/generated_composites.rs)
 use `arbitrary` and `proptest` for intervals, balls, complex and dual values.
-E3 covers rational identities and fused operations. E4 covers ordered keys.
+E3 covers rational identities, arithmetic and conversions. E4 covers ordered keys.
 
 ## E9 · Conversions with Rust numbers
 

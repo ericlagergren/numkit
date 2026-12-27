@@ -64,6 +64,12 @@ The [range tests](tests/measured_functions.rs) cover both intervals and
 decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
 either representation.
 
+The domain of `atan_at(p)` is the real line. `asin_at(p)` and `acos_at(p)`
+intersect the original interval or ball with [−1, 1] before rounding.
+For example, [1, 2] has one valid arccosine input, so `acos_at` gives
+a partial bounded range [0, 0]. An interval starting just above 1 is
+undefined even if its rounded lower endpoint would be 1.
+
 These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
@@ -82,8 +88,16 @@ finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
 evaluation. Angles use radians. Tangent needs a cosine enclosure that
 excludes zero. For a computed π/2 the result can remain unresolved.
-Hyperbolic functions use the same 32-halving limit as trigonometric
-functions. Clones share work during each evaluation pass. The
+Hyperbolic functions use the same 32-halving limit as forward trigonometric
+functions.
+
+`atan`, `asin` and `acos` return lazy expressions for the principal angles
+in radians. Arctangent uses a reciprocal for large magnitudes. Arcsine
+and arccosine include −1 and 1. A point enclosure crossing either domain
+boundary needs refinement and may remain unresolved. An enclosure wholly
+outside the domain gives `RealError::Domain`.
+
+Clones share work during each evaluation pass. The
 [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
@@ -140,7 +154,7 @@ A larger budget can help, but the evaluator cannot decide general equality.
 
 Each operand of a comparison can use all 256 nested operations. The
 comparison charges its subtraction to the work budget and shares the
-operand cache. Exponential and trigonometric reduction must reach
+operand cache. Exponential and forward trigonometric reduction must reach
 magnitude at most 1/2 in 32 halvings. Logarithm reduction permits 64
 square roots.
 

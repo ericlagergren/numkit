@@ -1,0 +1,28 @@
+name: Avro decimal
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/avro.yml"
+      - "integrations/avro/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/avro.yml"
+      - "integrations/avro/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  avro:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/avro
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - run: cargo test --locked

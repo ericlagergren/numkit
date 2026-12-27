@@ -4,6 +4,7 @@
 //! imaginary components. Keep the product rule and complex product distinct
 //! when sharing fused scalar operations between the two representations.
 
+mod hyperbolic;
 mod text;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
@@ -16,7 +17,10 @@ use crate::{
     DecimalRoots, DecimalTrig, Rounding, operators::accumulate,
 };
 
-/// Scalars for [`Dual`] and [`Complex`]. IEEE decimals fuse each pair
+mod gradient;
+pub use gradient::DualN;
+
+/// Scalars for [`Dual`], [`DualN`] and [`Complex`]. IEEE decimals fuse each pair
 /// of products before rounding. With `alloc`, both `Decimal` and
 /// `Rational` support exact products within resource limits. Other
 /// scalar types may use the default, unfused formulas.
@@ -123,9 +127,9 @@ impl PairScalar for Rational {
 /// the underlying functions, with scalar rounding at each step. They do
 /// not differentiate the rounding itself.
 ///
-/// The tangent and inverse trigonometric derivatives use the scalar
-/// working precision (the default context for `Decimal`). They may
-/// neglect a term far below that precision in `1 ± t²`, or apply two
+/// Tangent, inverse trigonometric and hyperbolic derivatives use the
+/// scalar working precision (the default context for `Decimal`). They
+/// may neglect a term far below that precision in `1 ± t²`, or apply
 /// large factors separately. Derivatives have no single-rounding guarantee.
 ///
 /// ```
@@ -161,7 +165,8 @@ pub struct Dual<T> {
 /// Multiplication fuses each pair of products for IEEE components.
 /// Division rescales finite IEEE operands before squaring. Elementary
 /// operations and division may round intermediates. Nonfinite components
-/// follow the scalar formulas without special recovery of infinities.
+/// generally follow the scalar formulas. The tangent and hyperbolic
+/// functions handle signed zeros on their axes explicitly.
 ///
 /// ```
 /// use numkit::{Complex, d64, dec};
@@ -319,19 +324,24 @@ fn scaled_products<T: PairScalar>(a: T, b: T, c: T, d: T, subtract: bool) -> (T,
     (z, e)
 }
 
+/// Keep the determinant and denominator at independent scales for each
+/// seed direction of a quotient.
+fn quotient_slope<T: PairScalar + Div<Output = T>>(x: T, dx: T, y: T, dy: T) -> T {
+    if dy == T::PAIR_ZERO {
+        return dx / y;
+    }
+    let e = T::pair_exponent(&y, &y);
+    let v = y.clone().pair_scale(-e);
+    let (slope, k) = scaled_products(dx, y, x, dy, true);
+    (slope / v.clone() / v).pair_scale(k - 2 * e)
+}
+
 impl<T: PairScalar + Div<Output = T>> Div for Dual<T> {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
         let value = self.value.clone() / rhs.value.clone();
-        if rhs.derivative == T::PAIR_ZERO {
-            return Self::new(value, self.derivative / rhs.value);
-        }
-        // Keep the determinant and denominator at independent scales.
-        let e = T::pair_exponent(&rhs.value, &rhs.value);
-        let v = rhs.value.clone().pair_scale(-e);
-        let (slope, k) =
-            scaled_products(self.derivative, rhs.value, self.value, rhs.derivative, true);
-        Self::new(value, (slope / v.clone() / v).pair_scale(k - 2 * e))
+        let slope = quotient_slope(self.value, self.derivative, rhs.value, rhs.derivative);
+        Self::new(value, slope)
     }
 }
 
@@ -409,7 +419,7 @@ impl<T: DecimalArithmetic + DecimalTrig> Dual<T> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual<T> {
+impl<T: PairScalar + DecimalArithmetic + crate::DecimalFloat> Dual<T> {
     /// The predecessor of one is 0.99…9 at the scalar working precision.
     /// Skip squares far below its last place. This also keeps Decimal's
     /// exact multiply-add from spanning an arbitrarily large exponent gap.
@@ -417,18 +427,34 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual
         x.is_zero() || (x.is_finite() && x.adjusted() < T::PAIR_ONE.next_down().exponent())
     }
 
+    /// Skip the unit correction to x² when it is far below working precision.
+    fn dominant_square(x: &T) -> bool {
+        x.is_finite() && x.adjusted() >= -T::PAIR_ONE.next_down().exponent()
+    }
+
+    /// Fuse 1 − x² so rounding x² cannot erase the distance to an endpoint.
+    fn one_minus_square(x: &T) -> Result<T, ConversionError> {
+        if Self::negligible_square(x) {
+            Ok(T::PAIR_ONE)
+        } else {
+            x.try_neg()?.try_mul_add(x, &T::PAIR_ONE)
+        }
+    }
+
     /// None means 1 is negligible beside x² at working precision. Apply the
     /// two factors separately so that the square itself need never fit.
     fn one_plus_square(x: &T) -> Result<Option<T>, ConversionError> {
         if Self::negligible_square(x) {
             Ok(Some(T::PAIR_ONE))
-        } else if x.is_finite() && x.adjusted() >= -T::PAIR_ONE.next_down().exponent() {
+        } else if Self::dominant_square(x) {
             Ok(None)
         } else {
             x.try_mul_add(x, &T::PAIR_ONE).map(Some)
         }
     }
+}
 
+impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual<T> {
     /// Tangent in radians, with derivative `x′ (1 + tan²(x))`.
     ///
     /// # Errors
@@ -460,17 +486,12 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual
 }
 
 impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat + DecimalRoots> Dual<T> {
-    /// Fuse 1 − x² so rounding x² cannot erase the distance to an endpoint.
+    /// Common factor for the inverse sine and cosine derivatives.
     fn asin_slope(&self, value: &T) -> Result<T, ConversionError> {
         if value.is_nan() {
             return Ok(value.clone());
         }
-        let x = &self.value;
-        let root = if Self::negligible_square(x) {
-            T::PAIR_ONE
-        } else {
-            x.try_neg()?.try_mul_add(x, &T::PAIR_ONE)?.try_sqrt()?
-        };
+        let root = Self::one_minus_square(&self.value)?.try_sqrt()?;
         self.derivative.try_div(&root)
     }
 
@@ -505,12 +526,15 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat + Dec
     }
 }
 
-impl<T: PairScalar> Complex<T> {
-    /// Complex conjugate.
+impl<T: Neg<Output = T>> Complex<T> {
+    /// Complex conjugate. For Cartesian boxes this reflects the imaginary
+    /// center and preserves both radii.
     pub fn conj(self) -> Self {
         Self::new(self.re, -self.im)
     }
+}
 
+impl<T: PairScalar> Complex<T> {
     /// Squared modulus. Use [`Complex::try_abs`] to avoid overflowing
     /// the square when only the modulus is needed.
     pub fn norm_sqr(&self) -> T {
@@ -695,3 +719,5 @@ impl<T: DecimalArithmetic + DecimalTrig + DecimalHyperbolic> Complex<T> {
         ))
     }
 }
+
+mod complex_trig;

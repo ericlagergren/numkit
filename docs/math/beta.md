@@ -97,3 +97,75 @@ inputs, the iteration limit and repeated traps.
 python3 -B tools/decimal_beta.py > crates/numkit/tests/decimal_beta.txt
 cargo test --locked --features alloc --test decimal_beta
 ```
+
+## Inverse probabilities
+
+The [inverse methods](../../crates/numkit/src/math/beta/inverse.rs)
+use the same parameter order, replacing x by a probability.
+
+- `Context::regularized_beta_inv(p, a, b)` solves I_x(a,b) = p.
+- `Context::regularized_beta_complement_inv(q, a, b)` solves
+  1 − I_x(a,b) = q. Pass the upper probability directly when it is
+  small enough that 1 − q would round to one.
+
+Both take finite probabilities in [0, 1] and finite positive shapes.
+They follow the same NaN and invalid-operation rules as the forward
+methods. The lower quantile maps zero to zero and one to one. The
+upper quantile reverses these endpoints. The uniform distribution and
+symmetry center have direct paths. For the two square-root identities,
+the corresponding squared probabilities are evaluated exactly before
+rounding when inputs fit 256 digits and the probability exponent is
+at least −4096.
+
+### Numerical search
+
+Keep the smaller of the two probabilities without rounding. Only
+probabilities above 1/2 need subtraction from one. A comparison at 1/2
+selects the nearer endpoint of the answer. For the right endpoint,
+exchange a and b and switch tails, so that the search variable t is
+always the distance to an endpoint. This preserves relative precision
+when t is very small.
+
+Search in z = ln(t). Start at ln(1/2), doubling the magnitude of z
+until the two values bracket the target or 22 probes have been tried.
+For a lower tail P use the increasing residual ln(P) − ln(target).
+For an upper tail reverse its sign. Cache the log-gamma normalization
+and reuse the continued fraction from the forward calculation. If H is
+the direct probability and f is the beta density at t, the reciprocal
+slope of this residual for P = H is
+
+```text
+H / (t f(t)) = (1 − t) F/u.
+```
+
+For P = 1 − H, multiply this by P/H. When H < exp(−1), P exceeds
+every smaller target. The sign alone suffices here and the next trial
+bisects the bracket. Also bisect if the Newton proposal is outside
+the open bracket. A pass permits 80 refinement trials. For working
+precision w, stop at zero correction or a logarithmic correction of
+magnitude less than 10^(34−w). Apply this last small correction to t
+to first order, reflecting the answer only at the end.
+
+### Limits and checks
+
+The search takes up to 128 destination digits and 256 digits in each
+input, shapes in [10^(−16), 10^7), and smaller target probabilities and
+endpoint distances of at least 10^(−1000000). Each trial has the
+forward limit of 1024 continued-fraction pairs. The two passes at
+p+56 and p+80 digits must agree after rounding in the caller's context.
+An exact forward binomial check can recognize a grid point or midpoint
+before the second pass. Nontrivial approximations raise `INEXACT` and
+`ROUNDED`. Failure to bracket, exhaustion or unresolved rounding
+signals `INSUFFICIENT_STORAGE` and returns a quiet NaN. The bracket
+uses numerical signs. It does not certify containment or correct rounding.
+
+The [reference generator](../../tools/inverse_beta.py) bisects directly
+in x using mpmath 1.3.0 at 155 and 210 digits. The two runs must agree
+after decimal rounding. [Tests](../../crates/numkit/tests/inverse_beta.rs)
+also check monotonicity, round trips in both tails, directed rounding,
+underflow, endpoints and work limits.
+
+```sh
+python3 -B tools/inverse_beta.py > crates/numkit/tests/inverse_beta.txt
+cargo test --locked --features alloc --test inverse_beta --test decimal_beta
+```

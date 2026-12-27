@@ -143,6 +143,26 @@ impl Decimal {
         Exact(Self::raw(neg, coeff, i64::from(e.min(0))))
     }
 
+    /// Shortest decimal significand that round-trips to the same binary32
+    /// bits. In particular, 0.1_f32 becomes exactly one tenth.
+    ///
+    /// # Errors
+    /// Returns [`ConversionError::NonFinite`] for NaNs and infinities.
+    pub fn from_f32_shortest(x: f32) -> Result<Self, ConversionError> {
+        let (neg, coeff, exp) = crate::binary::shortest(x)?;
+        Ok(Self::raw(neg, Small(coeff), exp))
+    }
+
+    /// Shortest decimal significand that round-trips to the same binary64
+    /// bits. Use [`Self::from_f64`] for the exact binary value.
+    ///
+    /// # Errors
+    /// Returns [`ConversionError::NonFinite`] for NaNs and infinities.
+    pub fn from_f64_shortest(x: f64) -> Result<Self, ConversionError> {
+        let (neg, coeff, exp) = crate::binary::shortest(x)?;
+        Ok(Self::raw(neg, Small(coeff), exp))
+    }
+
     /// Returns the integer part, truncating toward zero.
     ///
     /// Use `TryFrom<&Decimal>` on a primitive integer type to
@@ -225,6 +245,52 @@ impl Decimal {
             format.decimal(&self.coeff, self.exp)
         } else {
             format.special(self.is_nan())
+        }
+    }
+
+    /// Round directly to binary32 and compare the result with this decimal.
+    /// A NaN has no ordering. Signed zeros and infinities compare equal.
+    /// `ZeroFiveUp` rounds inexact values to an odd binary significand.
+    pub fn to_f32_round(&self, mode: crate::Rounding) -> (f32, Option<core::cmp::Ordering>) {
+        let (bits, order) = self.binary_round(crate::binary::F32, mode);
+        (
+            crate::binary::signed32(self.is_sign_negative(), bits).value(),
+            order,
+        )
+    }
+
+    /// Round directly to binary64 and compare the result with this decimal.
+    /// A NaN has no ordering. Signed zeros and infinities compare equal.
+    /// `ZeroFiveUp` rounds inexact values to an odd binary significand.
+    pub fn to_f64_round(&self, mode: crate::Rounding) -> (f64, Option<core::cmp::Ordering>) {
+        let (bits, order) = self.binary_round(crate::binary::F64, mode);
+        (
+            crate::binary::signed64(self.is_sign_negative(), bits).value(),
+            order,
+        )
+    }
+
+    /// Only a finite input needs a rounding decision.
+    fn binary_round(
+        &self,
+        format: crate::binary::Format,
+        mode: crate::Rounding,
+    ) -> (crate::Conversion<u64>, Option<core::cmp::Ordering>) {
+        if self.is_finite() {
+            let (bits, order) = format
+                .decimal_cut(&self.coeff, self.exp)
+                .round(self.neg, mode);
+            (bits, Some(order))
+        } else {
+            let nan = self.is_nan();
+            (
+                format.special(nan),
+                if nan {
+                    None
+                } else {
+                    Some(core::cmp::Ordering::Equal)
+                },
+            )
         }
     }
 

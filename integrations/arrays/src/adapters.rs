@@ -2,7 +2,7 @@
 //! corresponding coordinates even when the storage strides differ.
 use numkit::ConversionError;
 
-use crate::{CheckedArray, DotElement, Error};
+use crate::{CheckedArray, CheckedMatMul, DotElement, Error};
 
 fn check_shape(left: &[usize], right: &[usize]) -> Result<(), Error> {
     if left == right {
@@ -37,11 +37,46 @@ fn dot<'a, T: DotElement + 'a>(
     Ok(state)
 }
 
+// Allocate only the result and keep one exact accumulator live at a
+// time. In particular, m × 0 and 0 × n can have a result much larger
+// than either operand. Check its capacity before calling any user code.
+fn product<A: Default, U>(
+    left: [usize; 2],
+    right: [usize; 2],
+    mut accumulate: impl FnMut(usize, &mut A) -> Result<(), ConversionError>,
+    mut finish: impl FnMut(A) -> Result<U, ConversionError>,
+) -> Result<Vec<U>, Error> {
+    let shape = || Error::Shape {
+        left: left.to_vec(),
+        right: right.to_vec(),
+    };
+    if left[1] != right[0] {
+        return Err(shape());
+    }
+    let len = left[0]
+        .checked_mul(right[1])
+        .filter(|&n| n <= isize::MAX as usize)
+        .ok_or_else(shape)?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(len).map_err(|_| shape())?;
+    for index in 0..len {
+        let mut state = A::default();
+        let value = accumulate(index, &mut state)
+            .and_then(|()| finish(state))
+            .map_err(|source| Error::Element { index, source })?;
+        values.push(value);
+    }
+    Ok(values)
+}
+
 #[cfg(feature = "ndarray")]
 mod nd {
-    use ndarray::{Array, ArrayBase, Data, Dimension};
+    use ndarray::{Array, Array2, ArrayBase, Data, Dimension, Ix2};
 
-    use super::{CheckedArray, ConversionError, DotElement, Error, check_shape, dot, zip};
+    use super::{
+        CheckedArray, CheckedMatMul, ConversionError, DotElement, Error, check_shape, dot, product,
+        zip,
+    };
 
     impl<T, L: Data<Elem = T>, R: Data<Elem = T>, D: Dimension, E: Dimension>
         CheckedArray<ArrayBase<R, E>> for ArrayBase<L, D>
@@ -70,13 +105,47 @@ mod nd {
             dot(self.iter(), rhs.iter())
         }
     }
+
+    impl<T: DotElement, U, L: Data<Elem = T>, R: Data<Elem = T>> CheckedMatMul<ArrayBase<R, Ix2>, U>
+        for ArrayBase<L, Ix2>
+    {
+        type Item = T;
+        type Output = Array2<U>;
+
+        fn checked_matmul(
+            &self,
+            rhs: &ArrayBase<R, Ix2>,
+            finish: impl FnMut(T::Accumulator) -> Result<U, ConversionError>,
+        ) -> Result<Self::Output, Error> {
+            let (rows, cols) = (self.nrows(), rhs.ncols());
+            let values = product(
+                [rows, self.ncols()],
+                [rhs.nrows(), cols],
+                |index, state| {
+                    let (i, j) = (index / cols, index % cols);
+                    for k in 0..self.ncols() {
+                        T::add_product(state, &self[(i, k)], &rhs[(k, j)])?;
+                    }
+                    Ok(())
+                },
+                finish,
+            )?;
+            Array2::from_shape_vec((rows, cols), values).map_err(|_| Error::Shape {
+                left: self.shape().to_vec(),
+                right: rhs.shape().to_vec(),
+            })
+        }
+    }
 }
 
 #[cfg(feature = "nalgebra")]
 mod na {
     use nalgebra::{DMatrix, Dim, Matrix, Scalar, Storage};
 
-    use super::{CheckedArray, ConversionError, DotElement, Error, check_shape, dot, zip};
+    use super::{
+        CheckedArray, CheckedMatMul, ConversionError, DotElement, Error, check_shape, dot, product,
+        zip,
+    };
 
     impl<T: Scalar, R: Dim, C: Dim, L: Storage<T, R, C>, U: Dim, V: Dim, S: Storage<T, U, V>>
         CheckedArray<Matrix<T, U, V, S>> for Matrix<T, R, C, L>
@@ -100,6 +169,42 @@ mod na {
         {
             check_shape(&[self.nrows(), self.ncols()], &[rhs.nrows(), rhs.ncols()])?;
             dot(self.iter(), rhs.iter())
+        }
+    }
+
+    impl<
+        T: Scalar + DotElement,
+        U: Scalar,
+        R: Dim,
+        C: Dim,
+        L: Storage<T, R, C>,
+        M: Dim,
+        N: Dim,
+        S: Storage<T, M, N>,
+    > CheckedMatMul<Matrix<T, M, N, S>, U> for Matrix<T, R, C, L>
+    {
+        type Item = T;
+        type Output = DMatrix<U>;
+
+        fn checked_matmul(
+            &self,
+            rhs: &Matrix<T, M, N, S>,
+            finish: impl FnMut(T::Accumulator) -> Result<U, ConversionError>,
+        ) -> Result<Self::Output, Error> {
+            let (rows, cols) = (self.nrows(), rhs.ncols());
+            let values = product(
+                [rows, self.ncols()],
+                [rhs.nrows(), cols],
+                |index, state| {
+                    let (i, j) = (index % rows, index / rows);
+                    for k in 0..self.ncols() {
+                        T::add_product(state, &self[(i, k)], &rhs[(k, j)])?;
+                    }
+                    Ok(())
+                },
+                finish,
+            )?;
+            Ok(DMatrix::from_vec(rows, cols, values))
         }
     }
 }

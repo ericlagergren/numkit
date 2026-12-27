@@ -1,0 +1,36 @@
+name: BSON Decimal128
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/bson.yml"
+      - "integrations/bson/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/bson.yml"
+      - "integrations/bson/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bson:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/bson
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - run: cargo test --locked
+      - run: cargo test --locked --all-features
+      - name: Download the MongoDB corpus
+        run: >-
+          curl -fsSL --retry 3 --create-dirs --output-dir "$RUNNER_TEMP/bson-corpus" -O
+          "https://raw.githubusercontent.com/mongodb/specifications/49d9ac24315a5d4b3d0ab367bdc42b4374dd5e6d/source/bson-corpus/tests/decimal128-[1-7].json"
+      - run: cargo test --locked --all-features --test corpus -- --ignored
+        env:
+          NUMKIT_BSON_CORPUS: ${{ runner.temp }}/bson-corpus

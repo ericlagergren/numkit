@@ -286,10 +286,17 @@ mod quadrature;
 pub use quadrature::{DecimalQuadrature, Quadrature};
 
 mod quantile;
-pub use quantile::DecimalQuantile;
+pub use quantile::{
+    DecimalQuantile, DecimalQuantileMethods, DecimalWeightedQuantile, QuantileMethod,
+};
 
 mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
+
+#[cfg(feature = "alloc")]
+mod pchip;
+#[cfg(feature = "alloc")]
+pub use pchip::PchipTable;
 
 mod moments;
 pub use moments::{

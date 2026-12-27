@@ -65,11 +65,18 @@ impl Head {
 
     /// Divide the prefix before rounding. The unseen fraction is below one
     /// unit, so it cannot carry across a nonzero integer divisor.
+    pub(super) const fn divide(self, count: u64) -> Self {
+        self.divide_weight(count as u128)
+    }
+
+    /// Quantile weights sum to at most 8 × u64::MAX. The running dividend
+    /// stays below count × 10^18, which fits u128 even at this limit.
     #[expect(
         clippy::indexing_slicing,
         reason = "indices are in the retained prefix"
     )]
-    pub(super) const fn divide(self, count: u64) -> Self {
+    pub(super) const fn divide_weight(self, count: u128) -> Self {
+        debug_assert!(count > 0 && count < 1 << 67);
         if count == 1 || self.words[0] == 0 {
             return self;
         }
@@ -79,8 +86,8 @@ impl Head {
         let mut start = KEEP;
         while i < KEEP {
             let x = r * BASE as u128 + self.words[i] as u128;
-            let q = (x / count as u128) as u64;
-            r = x % count as u128;
+            let q = (x / count) as u64;
+            r = x % count;
             if q != 0 && start == KEEP {
                 start = i;
                 out.high = self.high - i as i64;

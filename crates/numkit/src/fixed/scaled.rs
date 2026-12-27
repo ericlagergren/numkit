@@ -81,7 +81,7 @@ impl Scaled96 {
     }
 
     /// Construct from a coefficient in range.
-    const fn pack(coefficient: i128, scale: i32) -> Self {
+    pub(crate) const fn pack(coefficient: i128, scale: i32) -> Self {
         let m = coefficient as u128;
         Self {
             coefficient: Fixed96([m as u32, (m >> 32) as u32, (m >> 64) as u32]),
@@ -1012,7 +1012,7 @@ impl Compact64 {
         }
     }
     /// Construct from a coefficient and scale in range.
-    const fn pack(coefficient: i128, scale: i32) -> Self {
+    pub(crate) const fn pack(coefficient: i128, scale: i32) -> Self {
         Self(((coefficient as u64) << 8) | scale as u8 as u64)
     }
 

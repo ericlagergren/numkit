@@ -24,7 +24,7 @@ The [decision tests](../../crates/real/tests/decision.rs) check both outcomes.
 | --- | --- | --- |
 | V1–V3 | [Measured sets](../../crates/real/tests/sets.rs), [adaptive evaluation](../../crates/real/tests/adaptive.rs) and certified rounding, signs and comparisons | Extend domain reporting as operations are added. Keep the [boundary tests](../../crates/real/tests/review_regressions.rs) passing. |
 | V4 | [Direct decimal balls](../ball-arithmetic.md) for sums, differences, products, FMA, squares, quotients, reciprocals and square roots. [Geometry](../../crates/numkit/tests/ball_geometry.rs) covers containment, overlap, hulls and intersections. | Compare enclosure width and cost on long chains and extreme exponents before changing defaults. |
-| V5–V7 | The point evaluator supports elementary functions. N5 and N6 document individual enclosure guarantees. | Share certified real kernels and add complex balls and special functions. |
+| V5–V7 | The point evaluator supports elementary functions. N5 and N6 document individual guarantees. [Complex boxes](../complex-boxes.md) cover arithmetic and modulus. | Share certified real kernels and add complex argument, branch-dependent functions and special functions. |
 | V8–V11 | N7 provides scalar root isolation and range integration. | Add ball polynomials and series, root certification, validated integration and verified matrices. |
 | V12 | [Exact and Arb reference cases](../../crates/real/EVIDENCE.md) for points and a reproducible cost report | Extend independent checks to uncertain inputs and each new operation. |
 
@@ -32,7 +32,7 @@ The [decision tests](../../crates/real/tests/decision.rs) check both outcomes.
 
 | Area | Available now | Proposed work |
 | --- | --- | --- |
-| [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, fused arithmetic and mergeable reductions | Report the direction of rounded float output |
+| [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, directed binary output, fused arithmetic and mergeable reductions | Verify binary rounding against MPFR |
 | [Decimal formats](decimal.md) | D1–D6 plus D7 extrema, `powr` and NaN payloads | Single-rounding narrowing arithmetic and scaled products |
 | [Rust and external systems](ecosystem.md) | E1–E9 include rational traits, generators, Serde, archives, schemas, Arrow, DataFusion, Polars, MySQL, arrays, Python and decimal migration | Parquet round trips, additional checked traits, directed float output and shortest round-trip input |
 | [Numerical guarantees](enclosures.md) | N1–N4 include extended intervals and balls. N5–N6 provide operation-specific bounds. N7 covers root isolation and integration with a range bound | Extend coverage as independent bounds and reference tests become available |

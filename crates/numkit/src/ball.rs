@@ -316,6 +316,8 @@ impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
 }
 
 #[cfg(feature = "alloc")]
+mod complex;
+#[cfg(feature = "alloc")]
 mod products;
 
 /// Arbitrary-precision balls accumulate arithmetic flags in the supplied

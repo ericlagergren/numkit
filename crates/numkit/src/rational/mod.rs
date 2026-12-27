@@ -629,6 +629,12 @@ macro_rules! arithmetic {
                 Self::ONE.checked_div(self)
             }
         }
+        /// A derived default would have a zero denominator.
+        impl Default for $name {
+            fn default() -> Self {
+                Self::ZERO
+            }
+        }
         impl Ord for $name {
             fn cmp(&self, rhs: &Self) -> Ordering {
                 self.order(*rhs)
@@ -1095,7 +1101,9 @@ mod magnitude;
 #[cfg(feature = "alloc")]
 mod square;
 #[cfg(feature = "alloc")]
-pub use big::{Rational, RationalDot, RationalProduct, RationalSum};
+pub use big::{
+    Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
+};
 
 impl Rational256 {
     /// Divide for a destination with this many places and digits, each

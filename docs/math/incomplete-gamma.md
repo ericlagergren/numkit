@@ -69,6 +69,56 @@ guard digits do not establish correct rounding for every input.
   or a positive subnormal. Other finite non-endpoint results also
   report `INEXACT | ROUNDED` with the applicable range conditions.
 
+## Inverse probabilities
+
+[`Context::gamma_p_inv(a, p)` and `Context::gamma_q_inv(a, q)`](../../crates/numkit/src/math/incomplete_gamma/inverse.rs)
+solve for x in P(a,x) = p and Q(a,x) = q. The first quantile increases
+with its probability and the second decreases. Supply the small tail
+directly when possible. For example, `gamma_q_inv(1, 1e-1000)` gives
+approximately 2302.585. Subtracting that probability from one at 34
+digits first would give exactly one and lose the finite quantile.
+
+The shape must be finite and positive. Both probabilities include the
+endpoints of [0, 1]. NaNs follow context propagation rules. Invalid
+inputs signal `INVALID_OPERATION`. At p = 0 or q = 1 the result is
+positive zero, subject to exponent clamping. At p = 1 or q = 0 the
+result is positive infinity with `DIVISION_BY_ZERO`.
+
+For a probability above one half, take the exact complement of the
+original input and switch tails. Use y = ln x to keep a tiny positive
+quantile away from zero during iteration. In real arithmetic,
+
+    (ln p + ln Γ(a+1)) / a ≤ y ≤ ln(2(a − ln q)).
+
+The lower bound follows from P ≤ xᵃ/Γ(a+1). Markov's inequality gives
+Q ≤ 2ᵃ exp(−x/2), and ln 2 < 1 gives the upper bound. Evaluate the
+increasing residual ln(P/p) or ln(q/Q) with the forward kernels and a
+cached ln Γ(a+1). Its derivative in y is x times the gamma density
+divided by the selected tail. Bisect when the Newton step would leave
+the bracket or the reciprocal derivative would be too large to expand.
+The computed bracket uses approximate comparisons. It provides a
+safeguard during iteration, without certifying the returned digits.
+
+Each pass allows 96 steps, with the forward series and fraction budgets
+per step. Start with n = p+40 for context precision p and retry with
+2p+80 if necessary. Use n+48 fractional places plus one per decade of
+shape below one. Stop when the absolute Newton correction in y is
+below 10⁻ⁿ. Keep n−8 significant digits and check the distance to a
+rounding boundary before finalization. Interior results use the caller's
+rounding mode and signal `INEXACT | ROUNDED` with any range conditions.
+Exact contexts, precision above 512, shapes outside [10⁻⁵¹², 10⁶],
+exhaustion or unresolved rounding signal `INSUFFICIENT_STORAGE` and give
+quiet NaN after endpoint handling.
+
+For an integer shape k a tiny lower quantile can almost coincide with
+a representable number or midpoint L. If the leading term Lᵏ/k! equals
+the input exactly and 0 < L < 1/4, the quantile lies strictly between
+L and L + 2L². Indeed at the upper point the integral divided by the
+leading term at L is at least (1+2L)ᵏ exp(−L−2L²), greater than one
+since ln(1+2L) ≥ 2L−2L². When this correction is smaller than the guard
+digits, preserve its positive direction. At k = 1 the sharper estimate
+p < −ln(1−p) < p+p² also applies for 0 < p < 1/2.
+
 ## Verification
 
 The [generator](../../tools/incomplete_gamma.py) uses exact dyadic
@@ -83,4 +133,16 @@ traps, work limits and clamped endpoints.
 ```sh
 python3 -B tools/incomplete_gamma.py | diff - crates/numkit/tests/incomplete_gamma.txt
 cargo test --locked --features alloc --test incomplete_gamma --test gamma
+```
+
+For the inverses, [python-flint 0.9.0](../../tools/inverse_gamma.py)
+evaluates each regularized tail directly at 1,024 bits. Decimal bisection
+uses only strict Arb comparisons to locate and verify both ends of each
+[bracket](../../crates/numkit/tests/inverse_gamma.txt). The [tests](../../crates/numkit/tests/inverse_gamma.rs)
+require those ends to agree after rounding at 7, 34 and 70 digits.
+The cases cover both tails down to 10⁻¹⁰⁰⁰ and a shape of 10⁻³⁰.
+
+```sh
+python3 -B tools/inverse_gamma.py | diff - crates/numkit/tests/inverse_gamma.txt
+cargo test --locked --features alloc --test inverse_gamma
 ```

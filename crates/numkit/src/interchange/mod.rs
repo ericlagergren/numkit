@@ -125,8 +125,10 @@ macro_rules! layout {
 
 #[macro_use]
 mod define;
+mod augmented;
 mod codec;
 pub(crate) mod context;
+mod destination;
 mod divide;
 mod encoding;
 mod extrema;
@@ -161,6 +163,9 @@ pub trait Sealed: Sized {
     /// Encode fields that already satisfy this format's bounds.
     #[doc(hidden)]
     fn pack(x: Fields) -> Self;
+    /// Forward the correctly rounded cube root to generic callers.
+    #[doc(hidden)]
+    fn cube_root(self, mode: Rounding) -> (Self, Status);
 }
 
 impl Fields {

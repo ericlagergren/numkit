@@ -40,6 +40,7 @@ With `alloc`, N5 provides [`Context::exp_certified`](../math/certified-exp.md)
 and [`ln_certified` and `log10_certified`](../math/certified-log.md).
 The caller can limit the work. Check exhaustion, exactness, tininess,
 flags and traps separately from the rounded value.
+See [decimal constants](../math/constants.md) for the corresponding bounds on γ, G, ζ(3), φ and multiples of π.
 
 N6 covers [native powers and arbitrary-base logarithms](decimal.md#d2--native-power-and-logarithm-conditions).
 Bounded floating-point intervals and balls have `try_exp`, `try_ln`,
@@ -75,6 +76,6 @@ accuracy per function. The last row remains proposed.
 | [Roots](../math/roots.md) | nth roots, reciprocal root and rational powers using exact perfect-power detection | Negative odd roots, even-root domain, zero and ties |
 | [Logs and exponentials](../math/stable-logs.md) | `log2p1`, `log10p1`, `exp2m1`, `exp10`, `exp10m1` and `logaddexp` | Tiny arguments, separated operands, cancellation and overflow |
 | [Trigonometry](../math/half-turn.md) | `tan_pi`, inverse half-turn calls and normalized sinc | Integers, half-integers, quadrants, signed zeros and large arguments |
-| [Discrete functions](../math/discrete.md) and [means](../math/means.md) | Factorial, binomial, harmonic and Bernoulli values, geometric, harmonic and arithmetic-geometric means | Size limits, first Bernoulli sign, scale invariance and intermediate overflow |
+| [Discrete functions](../math/discrete.md) and [means](../math/means.md) | Factorial, binomial, Fibonacci, harmonic and Bernoulli values, geometric, harmonic and arithmetic-geometric means | Size limits, first Bernoulli sign, scale invariance and intermediate overflow |
 | [Gamma](../math/log-gamma.md) and [probability](../math/normal.md) | Signed log-gamma, [digamma](../math/digamma.md), [incomplete gamma](../math/incomplete-gamma.md) and [beta](../math/beta.md), inverse erf and erfc, normal CDF and inverse | Reflection, poles, tail probabilities and endpoints |
 | Other functions | Separate designs for zeta, Bessel, exponential integral, Airy and Lambert W | Use Arb around branch points, zeros, singularities and asymptotic transitions |

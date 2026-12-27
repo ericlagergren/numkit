@@ -32,12 +32,16 @@ mod adaptive;
 mod ball;
 pub mod batch;
 mod binary;
+pub mod binary_fixed;
 mod bounded;
+#[cfg(feature = "alloc")]
+mod brent;
 mod cancel;
 #[cfg(feature = "alloc")]
 mod cash_flow;
 mod elementary;
 mod errors;
+mod expansion;
 mod extended;
 mod fraction;
 mod grouping;
@@ -46,9 +50,15 @@ mod interchange;
 mod interval;
 mod limbs;
 mod literal;
+#[cfg(feature = "alloc")]
+mod minimum;
 mod ordered;
+#[cfg(feature = "alloc")]
+pub mod orthogonal;
 mod pairs;
 mod polynomial;
+#[cfg(feature = "alloc")]
+pub mod rank;
 #[cfg(feature = "alloc")]
 mod rates;
 mod roots;
@@ -98,6 +108,8 @@ pub use ball::Ball;
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
 pub use binary::Conversion;
 #[cfg(feature = "alloc")]
+pub use brent::{BrentRoot, BrentStop};
+#[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
 pub use coeff::uint::{CoefficientLimbs, DecimalUint};
@@ -118,12 +130,13 @@ pub use dpd::{Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};
 #[cfg(feature = "alloc")]
 pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
+pub use expansion::DoubleDouble;
 pub use extended::{Decoration, ExtendedInterval};
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
-    ParquetStorage, PostgresNumeric, Scaled96, Scaled128, Scaled256, read_cbor_decimal,
-    write_cbor_decimal,
+    ParquetStorage, PostgresNumeric, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
+    read_cbor_decimal, write_cbor_decimal,
 };
 pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
 pub use grouping::{Grouped, Grouping};
@@ -134,12 +147,20 @@ pub use interchange::{
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
+pub use minimum::{BrentMinimum, MinimumStop};
+#[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
+#[doc(inline)]
+pub use pairs::DualN;
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
-pub use polynomial::Polynomial;
+pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
-pub use rational::{Rational, RationalDot, RationalProduct, RationalSum};
+pub use polynomial::{RationalPolynomial, SquareFreeFactorization};
+#[cfg(feature = "alloc")]
+pub use rational::{
+    Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
+};
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
@@ -148,11 +169,12 @@ pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
 #[cfg(feature = "alloc")]
-pub use reduction::{DecimalDot, DecimalSum};
+pub use reduction::{DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
     DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
-    DecimalQuantile, DecimalWeightedMean, ExactCovariance, ExactVariance, LinearTable, Population,
-    Quadrature, SparseDot, SparseSum,
+    DecimalQuantile, DecimalQuantileMethods, DecimalWeightedMean, DecimalWeightedQuantile,
+    ExactCovariance, ExactVariance, LinearTable, Population, Quadrature, QuantileMethod, SparseDot,
+    SparseSum,
 };
 pub use roots::{DecimalPolynomialRoot, RootBracket, RootStop};
 #[cfg(feature = "alloc")]
@@ -211,12 +233,13 @@ pub mod prelude {
         DecimalFused, DecimalHyperbolic, DecimalHyperbolicRound, DecimalInspect,
         DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean, DecimalMoments,
         DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot, DecimalQuadrature,
-        DecimalQuantile, DecimalRoots, DecimalRound, DecimalSpacing, DecimalSpecial, DecimalTrig,
-        DecimalTrigRound, DecimalWeightedMean, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128,
-        Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval,
-        IntervalEndpoint, IntervalTarget, Numeric, NumericPrecision, Population, Rational32,
-        Rational64, Rational128, Rational256, RationalContext, RationalRounding, Rounding,
-        Scaled96, Scaled128, Scaled256, Status, Ulps, d32, d64, d96, d128, d256, dec,
+        DecimalQuantile, DecimalQuantileMethods, DecimalRoots, DecimalRound, DecimalSpacing,
+        DecimalSpecial, DecimalTrig, DecimalTrigRound, DecimalWeightedMean,
+        DecimalWeightedQuantile, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
+        Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval,
+        IntervalEndpoint, IntervalTarget, Numeric, NumericPrecision, Population, QuantileMethod,
+        Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
+        Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps, d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{Context, Decimal, Rational};

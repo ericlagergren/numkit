@@ -1,5 +1,6 @@
 //! Allocation-backed rationals with inline pairs through 256 bits.
 mod components;
+mod moments;
 mod reductions;
 use alloc::{borrow::Cow, boxed::Box};
 use core::{
@@ -7,6 +8,7 @@ use core::{
     ops::{Add, AddAssign, Bound, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 
+pub use moments::{RationalRegression, RationalVariance};
 use num_bigint::Sign;
 pub use reductions::{RationalDot, RationalProduct, RationalSum};
 
@@ -172,6 +174,12 @@ fn combine(x: Coeff, y: &Coeff, sub: bool) -> Coeff {
     }
 }
 
+impl Default for Rational {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
 impl Rational {
     /// Additive identity.
     pub const ZERO: Self = Self::from_integer(0);
@@ -281,6 +289,20 @@ impl Rational {
         crate::binary::signed64(
             self.negative(),
             crate::binary::F64.big_ratio(self.magnitude(), self.denominator(), 0, false),
+        )
+    }
+
+    /// Keep inline ratios on the fixed-width path even for directed output.
+    pub(super) fn binary_cut(
+        &self,
+        format: crate::binary::Format,
+    ) -> (bool, crate::binary::BinaryCut) {
+        if let Some(p) = self.bounded() {
+            return (p.neg, format.rational_cut(p.n, p.d));
+        }
+        (
+            self.negative(),
+            format.big_cut(self.magnitude(), self.denominator(), 0, false),
         )
     }
 

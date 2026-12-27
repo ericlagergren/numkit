@@ -13,6 +13,8 @@ use numkit::{
 fn decimal_formats() {
     macro_rules! floating {
         ($($t:ty),+) => {$(
+            assert_eq!(<$t>::from_f32_shortest(0.1), Ok("0.1".parse::<$t>().unwrap()));
+            assert_eq!(<$t>::from_f64_shortest(-0.125), Ok("-0.125".parse::<$t>().unwrap()));
             assert_eq!(<$t>::from_f32(-0.125), Exact("-0.125".parse::<$t>().unwrap()));
             assert_eq!(<$t>::from_f64(f64::NEG_INFINITY), Exact(<$t>::NEG_INFINITY));
             assert!(matches!(<$t>::from_f64(-0.0), Exact(x) if x.is_sign_negative()));
@@ -27,6 +29,8 @@ fn decimal_formats() {
 
     macro_rules! fixed {
         ($($t:ty),+) => {$(
+            assert_eq!(<$t>::from_f32_shortest(0.1), Ok("0.1".parse::<$t>().unwrap()));
+            assert_eq!(<$t>::from_f64_shortest(-0.125), Ok("-0.125".parse::<$t>().unwrap()));
             assert_eq!(<$t>::from_f32(-0.125), Ok(Exact("-0.125".parse::<$t>().unwrap())));
             assert_eq!(<$t>::from_f64(0.5), Ok(Exact("0.5".parse::<$t>().unwrap())));
             assert_eq!(<$t>::from_f32(f32::INFINITY), Err(NonFinite));
@@ -147,6 +151,144 @@ fn exact_coefficients_across_binary_exponents() {
             let r = Rational::from_f64(-x).unwrap();
             assert_eq!(r.numerator(), -numkit::BigInt::from(n));
             assert_eq!(r.denominator(), d);
+        }
+    }
+}
+
+#[test]
+fn directed_rounding_and_range() {
+    use numkit::Rounding;
+    type Cents = Fixed64<2>;
+    const DOWN: Result<Conversion<Cents>, ConversionError> =
+        Cents::from_f32_round(-0.125, Rounding::Floor);
+    assert_eq!(DOWN, Ok(Inexact(Cents::from_raw(-13))));
+    assert_eq!(
+        Cents::from_f64_round(-0.125, Rounding::Ceiling),
+        Ok(Inexact(Cents::from_raw(-12)))
+    );
+    assert_eq!(
+        Cents::from_f64_round(0.1, Rounding::Ceiling),
+        Ok(Inexact(Cents::from_raw(11)))
+    );
+    assert_eq!(Cents::from_f64_shortest(0.1), Ok(Cents::from_raw(10)));
+    assert_eq!(
+        Cents::from_f32_shortest(-0.0),
+        Err(ConversionError::Inexact)
+    );
+    assert_eq!(
+        Cents::from_f64_shortest(0.125),
+        Err(ConversionError::Inexact)
+    );
+    assert_eq!(Cents::from_f64_shortest(f64::MAX), Err(Range));
+    assert_eq!(
+        Cents::from_f64_round(f64::INFINITY, Rounding::Down),
+        Err(NonFinite)
+    );
+    assert_eq!(
+        Bid32::from_f64_shortest(1.2345678),
+        Err(ConversionError::Inexact)
+    );
+    assert_eq!(Bid32::from_f64_shortest(f64::MAX), Err(Range));
+    assert_eq!(Bid64::from_f64_shortest(f64::NAN), Err(NonFinite));
+    assert_eq!(Dpd128::from_f32_shortest(f32::INFINITY), Err(NonFinite));
+    assert_eq!(Dpd128::from_f32_shortest(0.1), Ok("0.1".parse().unwrap()));
+    assert_ne!(
+        Dpd128::from_f64_shortest(f64::from(0.1f32)),
+        Dpd128::from_f32_shortest(0.1)
+    );
+    assert!(
+        DotNetDecimal::from_f32_shortest(-0.0)
+            .unwrap()
+            .is_sign_negative()
+    );
+    for x in [f64::MAX, -f64::MAX] {
+        let truncated = Bid32::from_f64_round(x, Rounding::Down);
+        assert!(!truncated.is_exact());
+        assert!(truncated.value().is_finite());
+        assert_eq!(truncated.value().is_sign_negative(), x.is_sign_negative());
+        let tiny = f64::from_bits(1).copysign(x);
+        let away = Dpd32::from_f64_round(tiny, Rounding::Up);
+        assert!(!away.is_exact());
+        assert!(!away.value().is_zero());
+        assert_eq!(away.value().is_sign_negative(), x.is_sign_negative());
+    }
+}
+
+#[test]
+fn shortest_round_trips() {
+    // Vary both binary exponents and low significand bits. Test each
+    // width directly since widening can change the shortest decimal.
+    let mut word = 123u64;
+    for _ in 0..4096 {
+        word = word.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let x = f64::from_bits(word);
+        if x.is_finite() {
+            let got = Bid128::from_f64_shortest(x).unwrap();
+            assert_eq!(got.to_f64().value().to_bits(), word);
+        }
+        let x = f32::from_bits(word as u32);
+        if x.is_finite() {
+            let got = Dpd64::from_f32_shortest(x).unwrap();
+            assert_eq!(got.to_f32().value().to_bits(), x.to_bits());
+        }
+    }
+    for x in [
+        -0.0,
+        0.0,
+        0.1,
+        -123.0,
+        f64::MIN_POSITIVE,
+        f64::MAX,
+        f64::from_bits(1),
+    ] {
+        let d = Bid128::from_f64_shortest(x).unwrap();
+        assert_eq!(d.to_f64().value().to_bits(), x.to_bits());
+        #[cfg(feature = "alloc")]
+        {
+            let decimal = numkit::Decimal::from_f64_shortest(x).unwrap();
+            assert_eq!(decimal.to_f64().value().to_bits(), x.to_bits());
+            assert_eq!(decimal, d.to_decimal());
+        }
+    }
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn modes_match_the_exact_big_coefficient() {
+    use numkit::{Decimal, Rounding, Status};
+
+    let modes = [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfCeiling,
+        Rounding::HalfFloor,
+        Rounding::Down,
+        Rounding::Up,
+        Rounding::Ceiling,
+        Rounding::Floor,
+        Rounding::ZeroFiveUp,
+    ];
+    for x in [
+        0.0,
+        0.1,
+        0.125,
+        1.2345675,
+        1e-101,
+        1e-90,
+        1e96,
+        f64::from_bits(1),
+        f64::MIN_POSITIVE,
+        f64::MAX,
+    ] {
+        for v in [x, -x] {
+            let full = Decimal::from(v);
+            for mode in modes {
+                let got = Bid32::from_f64_round(v, mode);
+                let (reference, status) = Bid32::try_from_with_status(&full, mode).unwrap();
+                assert_eq!(got.is_exact(), !status.contains(Status::INEXACT));
+                assert_eq!(got.value().to_bits(), reference.to_bits(), "{v} {mode:?}");
+            }
         }
     }
 }

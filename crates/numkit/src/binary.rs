@@ -1,7 +1,10 @@
 //! Direct conversions between binary floating point and decimal or rational values.
 
+use core::cmp::Ordering;
+
 use self::Conversion::{Exact, Inexact};
 use crate::{
+    Rounding,
     bounded::{Value, Wide, compact::POW10},
     limbs,
 };
@@ -57,6 +60,22 @@ pub(crate) const fn widen(x: f32) -> f64 {
     } else {
         x as f64
     }
+}
+
+/// Rust formats f32 and f64 with the shortest round-tripping decimal
+/// significand when no precision is given. Scientific notation bounds
+/// the output to 17 significant digits and a three-digit exponent.
+/// Keep the original binary width when selecting the decimal.
+pub(crate) fn shortest(
+    x: impl core::fmt::LowerExp,
+) -> Result<(bool, u128, i64), crate::ConversionError> {
+    use core::fmt::Write;
+
+    let mut buf = crate::literal::Buffer::default();
+    write!(buf, "{x:e}").map_err(|_| crate::ConversionError::Range)?;
+    let s = buf.text().map_err(|_| crate::ConversionError::Invalid)?;
+    // Only NaN and infinity lack a finite significand here.
+    crate::literal::short_runtime(s).ok_or(crate::ConversionError::NonFinite)
 }
 
 /// Decompose a finite magnitude as m × 2^e. Cancel factors of two
@@ -231,6 +250,40 @@ pub(crate) const fn signed32(neg: bool, bits: Conversion<u64>) -> Conversion<f32
     }
 }
 
+/// The lower magnitude and the position within the gap to its successor.
+/// The successor of the largest finite magnitude is encoded as infinity.
+pub(crate) struct BinaryCut {
+    /// Unsigned destination bits after truncation toward zero.
+    bits: u64,
+    /// Compare the discarded fraction with half a unit. None means exact.
+    half: Option<Ordering>,
+}
+
+impl BinaryCut {
+    /// Apply the sign to the rounding decision and compare the signed
+    /// result with the input. Leave the sign bit to signed32 or signed64.
+    #[inline]
+    pub(crate) const fn round(self, neg: bool, mode: Rounding) -> (Conversion<u64>, Ordering) {
+        let Some(half) = self.half else {
+            return (Exact(self.bits), Ordering::Equal);
+        };
+        // Binary digits are 0 or 1, so ZeroFiveUp rounds to odd.
+        let up = mode.increment(neg, (self.bits & 1) as u8, half);
+        let order = if up != neg {
+            Ordering::Greater
+        } else {
+            Ordering::Less
+        };
+        (Inexact(self.bits + up as u64), order)
+    }
+
+    /// Nearest-even rounding depends only on the magnitude.
+    #[inline]
+    const fn nearest(self) -> Conversion<u64> {
+        self.round(false, Rounding::HalfEven).0
+    }
+}
+
 impl Format {
     /// Infinity has all exponent bits set.
     const fn infinity(self) -> u64 {
@@ -252,20 +305,34 @@ impl Format {
         self.fraction + 2 - gap
     }
 
+    /// A positive magnitude strictly below half the least subnormal.
+    const TINY: BinaryCut = BinaryCut {
+        bits: 0,
+        half: Some(Ordering::Less),
+    };
+
+    /// A magnitude strictly beyond the rounding midpoint above MAX.
+    const fn overflow(self) -> BinaryCut {
+        BinaryCut {
+            bits: self.infinity() - 1,
+            half: Some(Ordering::Greater),
+        }
+    }
+
     /// q has one or two extra bits, with any further nonzero bits in sticky.
     /// e is the leading exponent assuming two extra bits.
-    const fn round(self, q: u64, mut e: i32, sticky: bool) -> Conversion<u64> {
+    const fn cut(self, q: u64, mut e: i32, sticky: bool) -> BinaryCut {
         let mut drop = 2;
         if q < 1 << (self.fraction + 2) {
             e -= 1;
             drop = 1;
         }
         if e > self.bias {
-            return Inexact(self.infinity());
+            return self.overflow();
         }
         let min = 1 - self.bias;
         if e < min - self.fraction - 1 {
-            return Inexact(0);
+            return Self::TINY;
         }
         if e < min {
             drop += min - e;
@@ -274,67 +341,90 @@ impl Format {
         let kept = q >> drop;
         let half = 1 << (drop - 1);
         let lost = q & (2 * half - 1);
-        let up = lost > half || (lost == half && (sticky || kept & 1 != 0));
+        let position = if lost == 0 && !sticky {
+            None
+        } else if lost < half {
+            Some(Ordering::Less)
+        } else if lost > half || sticky {
+            Some(Ordering::Greater)
+        } else {
+            Some(Ordering::Equal)
+        };
         // Add the implicit bit into the exponent. A rounding carry can
         // produce the smallest normal, the next binade, or infinity.
         let base = ((e - min) as u64) << self.fraction;
-        let bits = base + kept + up as u64;
-        if lost == 0 && !sticky {
-            Exact(bits)
-        } else {
-            Inexact(bits)
+        BinaryCut {
+            bits: base + kept,
+            half: position,
         }
     }
 
-    /// Convert inline magnitudes before constructing a wide operand.
+    /// Retain the fast hardware path when only nearest-even is needed.
     #[inline]
-    #[expect(clippy::indexing_slicing, reason = "POW10 holds powers through 38")]
-    const fn direct(self, n: u128, exp: i64) -> Option<Conversion<u64>> {
-        if n == 0 {
-            return Some(Exact(0));
+    const fn nearest_decimal(self, words: [u64; 4], exp: i64) -> Conversion<u64> {
+        let [a, b, c, d] = words;
+        if self.fraction == F64.fraction && c | d == 0 {
+            let n = (b as u128) << 64 | a as u128;
+            if n == 0 {
+                return Exact(0);
+            }
+            if exp == 0 || (n <= 1 << 53 && exp.unsigned_abs() < EXACT_POWERS.len() as u64) {
+                return inline_f64(n, exp as i32);
+            }
         }
-        let k = exp.unsigned_abs();
-        if self.fraction == F64.fraction
-            && (exp == 0 || (n <= 1 << 53 && k < EXACT_POWERS.len() as u64))
-        {
-            return Some(inline_f64(n, exp as i32));
-        }
-        // 5^31 occupies 72 bits. Aligning the numerator for binary64
-        // adds at most 54 bits, so the division still fits in u128.
-        // 5^32 needs 75 bits and can exceed that bound.
-        if k > 31 {
-            return None;
-        }
-        let power = POW10[k as usize] >> k;
-        if exp <= 0 {
-            Some(self.small(n, power, exp as i32))
-        } else if let Some(product) = n.checked_mul(power) {
-            Some(self.small(product, 1, exp as i32))
-        } else {
-            None
-        }
+        self.words_cut(words, exp).nearest()
     }
 
     /// Convert a nonnegative coefficient of at most 256 bits.
     pub(crate) const fn bounded(self, m: Wide, exp: i64) -> Conversion<u64> {
         let [a, b, c, d, ..] = m.into_limbs();
-        if c | d == 0
-            && let Some(value) = self.direct((b as u128) << 64 | a as u128, exp)
-        {
-            return value;
+        self.nearest_decimal([a, b, c, d], exp)
+    }
+
+    /// Preserve the fraction discarded during decimal-to-binary conversion.
+    pub(crate) const fn bounded_cut(self, m: Wide, exp: i64) -> BinaryCut {
+        let [a, b, c, d, ..] = m.into_limbs();
+        self.words_cut([a, b, c, d], exp)
+    }
+
+    /// Use native division when the scaled operands fit, falling back to wide limbs.
+    #[expect(clippy::indexing_slicing, reason = "POW10 holds powers through 38")]
+    const fn words_cut(self, words: [u64; 4], exp: i64) -> BinaryCut {
+        let [a, b, c, d] = words;
+        if c | d == 0 {
+            let n = (b as u128) << 64 | a as u128;
+            if n == 0 {
+                return BinaryCut {
+                    bits: 0,
+                    half: None,
+                };
+            }
+            // 5^31 occupies 72 bits. Aligning the numerator for binary64
+            // adds at most 54 bits, so the division still fits in u128.
+            // 5^32 needs 75 bits and can exceed that bound.
+            let k = exp.unsigned_abs();
+            if k <= 31 {
+                let power = POW10[k as usize] >> k;
+                if exp <= 0 {
+                    return self.small(n, power, exp as i32);
+                }
+                if let Some(product) = n.checked_mul(power) {
+                    return self.small(product, 1, exp as i32);
+                }
+            }
         }
-        self.wide([a, b, c, d], exp)
+        self.wide(words, exp)
     }
 
     /// Scale a nonzero coefficient when the native division cannot fit.
-    const fn wide(self, [a, b, c, d]: [u64; 4], exp: i64) -> Conversion<u64> {
+    const fn wide(self, [a, b, c, d]: [u64; 4], exp: i64) -> BinaryCut {
         if exp > self.max_decimal {
-            return Inexact(self.infinity());
+            return self.overflow();
         }
         // Even 2^256 × 10^-401 (binary64) or 2^256 × 10^-123
         // (binary32) is below half the least subnormal.
         if exp <= self.min_decimal - 77 {
-            return Inexact(0);
+            return Self::TINY;
         }
         let e = exp as i32;
         // The numerator is below 2^256 * 5^308. The denominator
@@ -349,7 +439,7 @@ impl Format {
 
     /// Callers leave room for the denominator plus 54 bits. Shifting
     /// the denominator instead always leaves it shorter than n.
-    const fn small(self, mut n: u128, mut d: u128, exp: i32) -> Conversion<u64> {
+    const fn small(self, mut n: u128, mut d: u128, exp: i32) -> BinaryCut {
         let gap = d.leading_zeros() as i32 - n.leading_zeros() as i32;
         let shift = self.shift(gap);
         if shift >= 0 {
@@ -357,16 +447,11 @@ impl Format {
         } else {
             d <<= -shift;
         }
-        self.round((n / d) as u64, gap + exp, !n.is_multiple_of(d))
+        self.cut((n / d) as u64, gap + exp, !n.is_multiple_of(d))
     }
 
     /// Both operands and the denominator with 54 extra bits must fit N limbs.
-    const fn ratio<const N: usize>(
-        self,
-        mut n: [u64; N],
-        mut d: [u64; N],
-        exp: i32,
-    ) -> Conversion<u64> {
+    const fn ratio<const N: usize>(self, mut n: [u64; N], mut d: [u64; N], exp: i32) -> BinaryCut {
         let gap = limbs::bits(&n) as i32 - limbs::bits(&d) as i32;
         let shift = self.shift(gap);
         if shift >= 0 {
@@ -376,13 +461,21 @@ impl Format {
         }
         let z = limbs::divide((n, [0; N]), d);
         let q = limbs::pair(z.quotient) as u64;
-        self.round(q, gap + exp, !limbs::is_zero(&z.rem))
+        self.cut(q, gap + exp, !limbs::is_zero(&z.rem))
     }
 
     /// A ratio of two unsigned 256-bit components, with a positive denominator.
     pub(crate) const fn rational(self, n: Wide, d: Wide) -> Conversion<u64> {
+        self.rational_cut(n, d).nearest()
+    }
+
+    /// Preserve the discarded fraction for caller-selected rounding.
+    pub(crate) const fn rational_cut(self, n: Wide, d: Wide) -> BinaryCut {
         if n.bit_len() == 0 {
-            return Exact(0);
+            return BinaryCut {
+                bits: 0,
+                half: None,
+            };
         }
         if n.bit_len() <= 128 && d.bit_len() <= 64 {
             return self.small(limbs::pair(n.into_limbs()), limbs::pair(d.into_limbs()), 0);
@@ -403,23 +496,28 @@ impl Format {
     #[inline]
     pub(crate) fn decimal(self, coeff: &crate::Coeff, exp: i64) -> Conversion<u64> {
         if let crate::Small(m) = coeff {
-            if let Some(value) = self.direct(*m, exp) {
-                return value;
-            }
-            return self.wide(limbs::unpair(*m), exp);
+            return self.nearest_decimal(limbs::unpair(*m), exp);
+        }
+        self.promoted(coeff, exp).nearest()
+    }
+
+    /// Round once, even when a long decimal has only a tiny nonzero tail.
+    pub(crate) fn decimal_cut(self, coeff: &crate::Coeff, exp: i64) -> BinaryCut {
+        if let crate::Small(m) = coeff {
+            return self.words_cut(limbs::unpair(*m), exp);
         }
         self.promoted(coeff, exp)
     }
 
     /// Bound the number of fractional places needed for rounding.
-    fn promoted(self, coeff: &crate::Coeff, mut exp: i64) -> Conversion<u64> {
+    fn promoted(self, coeff: &crate::Coeff, mut exp: i64) -> BinaryCut {
         let digits = coeff.digits();
         let adjusted = exp + digits as i64 - 1;
         if adjusted < self.min_decimal {
-            return Inexact(0);
+            return Self::TINY;
         }
         if adjusted > self.max_decimal {
-            return Inexact(self.infinity());
+            return self.overflow();
         }
         // 2^3 < 10 < 2^4 gives a lower bound on the binary exponent.
         // From there up, all floats and their midpoints are multiples
@@ -444,8 +542,7 @@ impl Format {
                     words = limbs::scale(words, 10, 1).0;
                     e -= 1;
                 }
-                let [a, b, c, d] = words;
-                return self.bounded(Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]), e);
+                return self.words_cut(words, e);
             }
         }
         let (mut n, sticky) = if exp < limit {
@@ -462,27 +559,39 @@ impl Format {
             n *= power;
             crate::BigUint::from(1u8)
         };
-        self.big_ratio(n, d, exp as i32, sticky)
+        self.big_cut(n, d, exp as i32, sticky)
     }
 
     /// Divide only after aligning the leading bits. Large, nearly equal
     /// components can have a small quotient even when both exceed f64::MAX.
     pub(crate) fn big_ratio(
         self,
+        n: crate::BigUint,
+        d: crate::BigUint,
+        exp: i32,
+        sticky: bool,
+    ) -> Conversion<u64> {
+        self.big_cut(n, d, exp, sticky).nearest()
+    }
+
+    /// Preserve the midpoint comparison even when the magnitude is
+    /// outside the finite range. A rational zero uses the bounded path.
+    pub(crate) fn big_cut(
+        self,
         mut n: crate::BigUint,
         mut d: crate::BigUint,
         exp: i32,
         sticky: bool,
-    ) -> Conversion<u64> {
+    ) -> BinaryCut {
         use num_integer::Integer;
 
         let gap = n.bits() as i64 - d.bits() as i64;
         let e = gap + i64::from(exp);
         if e > i64::from(self.bias + 1) {
-            return Inexact(self.infinity());
+            return self.overflow();
         }
         if e < i64::from(self.midpoint_exponent()) {
-            return Inexact(0);
+            return Self::TINY;
         }
         let shift = self.shift(gap as i32);
         if shift >= 0 {
@@ -491,7 +600,7 @@ impl Format {
             d <<= (-shift) as usize;
         }
         let (q, r) = n.div_rem(&d);
-        self.round(
+        self.cut(
             q.iter_u64_digits().next().unwrap_or(0),
             e as i32,
             sticky || r != crate::BigUint::ZERO,

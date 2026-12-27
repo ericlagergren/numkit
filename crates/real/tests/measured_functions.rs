@@ -189,3 +189,78 @@ fn stationary_points_and_poles_on_a_half_radian_grid() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn inverse_ranges_follow_both_original_endpoints() -> Result {
+    let ball = Ball::new(Decimal::new(25, 2), Decimal::new(5, 1))?;
+    for x in [interval("-0.25", "0.75")?, RealSet::from(ball)] {
+        for p in [1, 8, 40] {
+            let range = defined(x.atan_at(p)?)?;
+            assert!(range.encloses(reference("atan_small")?));
+            assert!(range.encloses(reference("atan_three_quarters")?));
+            if p >= 8 {
+                assert!(range.as_bounds().0 > &Decimal::new(-25, 2));
+                assert!(range.as_bounds().1 < &Decimal::new(65, 2));
+            }
+        }
+    }
+    let full = interval("-0.5", "1")?;
+    let ball = Ball::new(Decimal::new(75, 2), Decimal::new(125, 2))?;
+    for p in [1, 8, 40] {
+        let arcsine = defined(full.asin_at(p)?)?;
+        let arccosine = defined(full.acos_at(p)?)?;
+        assert!(arcsine.encloses(reference("asin_half")?.try_neg()?));
+        assert!(arcsine.encloses(reference("asin_one")?));
+        assert!(arccosine.encloses(reference("acos_negative_half")?));
+        assert_eq!(arccosine.as_bounds().0, &Decimal::ZERO);
+        for x in [interval("-0.5", "2")?, RealSet::from(ball.clone())] {
+            assert_eq!(
+                x.asin_at(p)?,
+                SetImage::Partial(PartialRange::Bounded(arcsine.clone()))
+            );
+            assert_eq!(
+                x.acos_at(p)?,
+                SetImage::Partial(PartialRange::Bounded(arccosine.clone()))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn inverse_domain_before_rounding() -> Result {
+    for op in [RealSet::atan_at, RealSet::asin_at, RealSet::acos_at] {
+        assert_eq!(op(&RealSet::Empty, 8)?, SetImage::Empty);
+        assert_eq!(op(&RealSet::Empty, 0), Err(RealError::Limit));
+    }
+    // Outward rounding at one digit would bring all these inputs into
+    // contact with a boundary that the original measurement misses.
+    for x in [
+        interval("1.0001", "2")?,
+        interval("-2", "-1.0001")?,
+        RealSet::from(Ball::new(Decimal::new(11001, 4), Decimal::new(1, 1))?),
+        RealSet::from(Ball::new(Decimal::new(-11001, 4), Decimal::new(1, 1))?),
+    ] {
+        assert_eq!(x.asin_at(1)?, SetImage::Undefined);
+        assert_eq!(x.acos_at(1)?, SetImage::Undefined);
+    }
+    for x in [
+        interval("1", "2")?,
+        RealSet::from(Ball::new(Decimal::new(15, 1), Decimal::new(5, 1))?),
+    ] {
+        let SetImage::Partial(PartialRange::Bounded(y)) = x.asin_at(24)? else {
+            return Err("the right boundary belongs to the domain".into());
+        };
+        assert!(y.encloses(reference("asin_one")?));
+        assert_eq!(
+            x.acos_at(24)?,
+            SetImage::Partial(PartialRange::Bounded(Bounds::singleton(Decimal::ZERO)?))
+        );
+    }
+    let x = interval("-2", "-1")?;
+    let SetImage::Partial(PartialRange::Bounded(y)) = x.acos_at(24)? else {
+        return Err("the left boundary belongs to the domain".into());
+    };
+    assert!(y.encloses(reference("pi")?));
+    Ok(())
+}

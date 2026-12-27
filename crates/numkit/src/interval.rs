@@ -80,6 +80,11 @@ impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEn
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+mod cancel;
+mod functions;
+pub(crate) use functions::reciprocal;
+mod relations;
+mod text;
 mod trig;
 
 /// Keep all outward rounding in the existing decimal kernels.
@@ -126,6 +131,10 @@ mod sealed {
         fn quotient_bound(self, b: Self, r: Rounding) -> Result<Self, ConversionError>;
         /// Square root of a nonnegative endpoint.
         fn root_bound(self, r: Rounding) -> Result<Self, ConversionError>;
+        /// Real cube root of an endpoint with either sign.
+        fn cube_root_bound(self, r: Rounding) -> Result<Self, ConversionError>;
+        /// Round a finite decimal literal once.
+        fn literal_bound(s: &str, r: Rounding) -> Result<Self, ConversionError>;
     }
     impl<T: DecimalInterchange> Directed for T {
         const ORIGIN: Self = T::ZERO;
@@ -152,6 +161,12 @@ mod sealed {
         }
         fn root_bound(self, r: Rounding) -> Result<Self, ConversionError> {
             super::finite(self.sqrt_round(r))
+        }
+        fn cube_root_bound(self, r: Rounding) -> Result<Self, ConversionError> {
+            super::finite(self.cube_root(r))
+        }
+        fn literal_bound(s: &str, r: Rounding) -> Result<Self, ConversionError> {
+            super::finite(Self::parse_round(s, r).map_err(|_| ConversionError::Invalid)?)
         }
     }
 
@@ -190,6 +205,14 @@ mod sealed {
                 fn root_bound(self, r: Rounding) -> Result<Self, ConversionError> {
                     self.try_sqrt_round(r)
                 }
+
+                fn cube_root_bound(self, r: Rounding) -> Result<Self, ConversionError> {
+                    self.try_cbrt_round(r)
+                }
+
+                fn literal_bound(s: &str, r: Rounding) -> Result<Self, ConversionError> {
+                    Self::parse_round(s, r)
+                }
             }
         };
     }
@@ -222,7 +245,7 @@ mod inverse;
 
 /// Opposite zeros compare equal numerically, but a rounding decision
 /// needs both signs. Keep the first quantum on all other ties.
-fn min<T: DecimalArithmetic>(a: T, b: T) -> T {
+pub(crate) fn min<T: DecimalArithmetic>(a: T, b: T) -> T {
     if b < a || (a.is_zero() && b.is_zero() && !a.is_sign_negative() && b.is_sign_negative()) {
         b
     } else {
@@ -231,7 +254,7 @@ fn min<T: DecimalArithmetic>(a: T, b: T) -> T {
 }
 
 /// Prefer positive zero for the upper bound when both signs occur.
-fn max<T: DecimalArithmetic>(a: T, b: T) -> T {
+pub(crate) fn max<T: DecimalArithmetic>(a: T, b: T) -> T {
     if b > a || (a.is_zero() && b.is_zero() && a.is_sign_negative() && !b.is_sign_negative()) {
         b
     } else {
