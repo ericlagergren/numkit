@@ -103,10 +103,15 @@ The [benchmark](../../integrations/arrow/benches/columns.rs) includes allocation
 
 ## E6 · Arrays and archives
 
-**Proposed after E1.** Start ndarray and nalgebra support with checked
-elementwise operations and exact dot products where available. Exercise
-strided views, shape mismatches, cancellation and upstream bounds. Use
-opt-in implementations or wrappers for Borsh, rkyv and Schemars. Test
+**Available in [numkit-arrays](../../integrations/arrays/README.md).**
+Enable `ndarray`, `nalgebra` or both. The `CheckedArray` trait checks
+matching shapes, combines elements at corresponding coordinates and
+returns exact dot accumulators for final rounding. Tests cover
+[ndarray views](../../integrations/arrays/tests/ndarray.rs) and
+[nalgebra storage](../../integrations/arrays/tests/nalgebra.rs),
+including strides, shape errors and cancellation beyond scalar limits.
+
+**Proposed.** Use opt-in implementations or wrappers for Borsh, rkyv and Schemars. Test
 archived invariants, corrupt inputs, golden bytes and JSON schema
 examples. Keep private heap layouts out of wire contracts.
 
