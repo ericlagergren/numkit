@@ -11,7 +11,9 @@ use crate::{
     polynomial::{DEGREE, context},
 };
 
+mod exponential;
 mod formal;
+mod guarded;
 
 type Coefficient = Complex<Ball<Decimal>>;
 

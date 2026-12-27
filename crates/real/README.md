@@ -87,6 +87,14 @@ The returned `TruncatedComplexPolynomial` combines the retained terms
 and the tail in `bounds_at(p)` or `bounds_on(&sub_box, p)`.
 Use `mul_truncated_at` for formal coefficients alone.
 
+For analytic reciprocal and principal logarithm bounds on complex
+polynomials, use `truncated_recip_on(order, &domain, p)` and
+`truncated_ln_on(order, &domain, p)`. Each returns the Taylor prefix
+and a [uniform modulus bound](EVIDENCE.md#complex-reciprocal-and-logarithm-remainders)
+on the omitted terms. Keep the domain and enlarge both components
+of the prefix image on any sub-box by that bound. An inconclusive
+disk test gives `RealError::Unresolved`.
+
 On a complex polynomial, call `recip_series_at(order, p)`,
 `exp_series_at(order, p)`, `ln_series_at(order, p)` or
 `sin_cos_series_at(order, p)` for formal coefficients through degree
@@ -94,6 +102,19 @@ On a complex polynomial, call `recip_series_at(order, p)`,
 zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
 guarantee coefficients only, even at order zero.
+
+For the exponential of a finite complex polynomial, use
+`truncated_exp_on(order, &domain, p)`. The result pairs the retained
+polynomial with a [uniform modulus bound](EVIDENCE.md#complex-exponential-remainders)
+on the omitted terms. Evaluate the polynomial on a sub-box of the
+original domain, then enlarge each component by that bound. Keep the
+domain alongside the result.
+
+For complex sine and cosine in radians, call
+`truncated_sin_cos_on(order, &domain, p)`. The result contains the
+sine and cosine polynomials in that order and a [joint error bound](EVIDENCE.md#complex-sine-and-cosine-remainders).
+Apply the full bound to each Cartesian component of either evaluated
+polynomial inside the original domain.
 
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
@@ -309,6 +330,13 @@ gives `SetImage::Undefined`. A set touching 0 or 1 from inside the
 domain exceeds the supported quantile range. Bounds are rounded outward
 and can span several grid units. See the
 [bracketing argument and Arb checks](EVIDENCE.md#standard-normal-quantiles).
+
+## Beta probabilities for measurements
+
+For positive integer shapes with a + b − 1 ≤ 64, use
+`RealSet::regularized_beta_at(a, b, precision)` for the lower probability
+and `regularized_beta_complement_at` for the upper probability. Both use
+[directed finite sums](BETA.md) over the original measurement in [0, 1].
 
 ## Certify a rounded result
 
