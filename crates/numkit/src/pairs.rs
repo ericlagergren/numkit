@@ -4,6 +4,7 @@
 //! imaginary components. Keep the product rule and complex product distinct
 //! when sharing fused scalar operations between the two representations.
 
+mod hyperbolic;
 mod text;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
@@ -123,9 +124,9 @@ impl PairScalar for Rational {
 /// the underlying functions, with scalar rounding at each step. They do
 /// not differentiate the rounding itself.
 ///
-/// The tangent and inverse trigonometric derivatives use the scalar
-/// working precision (the default context for `Decimal`). They may
-/// neglect a term far below that precision in `1 ± t²`, or apply two
+/// Tangent, inverse trigonometric and hyperbolic derivatives use the
+/// scalar working precision (the default context for `Decimal`). They
+/// may neglect a term far below that precision in `1 ± t²`, or apply
 /// large factors separately. Derivatives have no single-rounding guarantee.
 ///
 /// ```
@@ -409,7 +410,7 @@ impl<T: DecimalArithmetic + DecimalTrig> Dual<T> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual<T> {
+impl<T: PairScalar + DecimalArithmetic + crate::DecimalFloat> Dual<T> {
     /// The predecessor of one is 0.99…9 at the scalar working precision.
     /// Skip squares far below its last place. This also keeps Decimal's
     /// exact multiply-add from spanning an arbitrarily large exponent gap.
@@ -417,18 +418,34 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual
         x.is_zero() || (x.is_finite() && x.adjusted() < T::PAIR_ONE.next_down().exponent())
     }
 
+    /// Skip the unit correction to x² when it is far below working precision.
+    fn dominant_square(x: &T) -> bool {
+        x.is_finite() && x.adjusted() >= -T::PAIR_ONE.next_down().exponent()
+    }
+
+    /// Fuse 1 − x² so rounding x² cannot erase the distance to an endpoint.
+    fn one_minus_square(x: &T) -> Result<T, ConversionError> {
+        if Self::negligible_square(x) {
+            Ok(T::PAIR_ONE)
+        } else {
+            x.try_neg()?.try_mul_add(x, &T::PAIR_ONE)
+        }
+    }
+
     /// None means 1 is negligible beside x² at working precision. Apply the
     /// two factors separately so that the square itself need never fit.
     fn one_plus_square(x: &T) -> Result<Option<T>, ConversionError> {
         if Self::negligible_square(x) {
             Ok(Some(T::PAIR_ONE))
-        } else if x.is_finite() && x.adjusted() >= -T::PAIR_ONE.next_down().exponent() {
+        } else if Self::dominant_square(x) {
             Ok(None)
         } else {
             x.try_mul_add(x, &T::PAIR_ONE).map(Some)
         }
     }
+}
 
+impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual<T> {
     /// Tangent in radians, with derivative `x′ (1 + tan²(x))`.
     ///
     /// # Errors
@@ -460,17 +477,12 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual
 }
 
 impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat + DecimalRoots> Dual<T> {
-    /// Fuse 1 − x² so rounding x² cannot erase the distance to an endpoint.
+    /// Common factor for the inverse sine and cosine derivatives.
     fn asin_slope(&self, value: &T) -> Result<T, ConversionError> {
         if value.is_nan() {
             return Ok(value.clone());
         }
-        let x = &self.value;
-        let root = if Self::negligible_square(x) {
-            T::PAIR_ONE
-        } else {
-            x.try_neg()?.try_mul_add(x, &T::PAIR_ONE)?.try_sqrt()?
-        };
+        let root = Self::one_minus_square(&self.value)?.try_sqrt()?;
         self.derivative.try_div(&root)
     }
 

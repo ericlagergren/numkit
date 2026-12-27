@@ -614,6 +614,16 @@ For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
 positive zero. The inverse cosine derivative has the opposite sign. A zero
 seed gives NaN at either endpoint. See the [derivative tests](crates/numkit/tests/dual_trig.rs).
 
+[`Dual` hyperbolic functions](crates/numkit/src/pairs/hyperbolic.rs) include
+`try_sinh`, `try_cosh`, `try_tanh`, `try_asinh`, `try_acosh` and `try_atanh`.
+At one for acosh and ±1 for atanh, the derivative divides the seed by
+positive zero. Outside the real domain both components are NaN. The
+tanh derivative divides by cosh twice, so it can remain nonzero after
+tanh rounds to ±1. If sinh or cosh overflows at a finite argument, a
+[small seed](crates/numkit/tests/dual_hyperbolic.rs) can still give a
+finite derivative. In that case the calculation splits exp(|x|)/2 into
+factors and drops the negligible relative correction exp(−2|x|).
+
 Derivatives round in stages. In `1 ± t²` a term far below working precision
 can be dropped. When the square dominates, tangent and inverse tangent
 apply its factors separately to avoid overflow. These decisions use the
