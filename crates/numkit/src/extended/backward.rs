@@ -26,7 +26,9 @@ const fn unresolved(cx: &mut Context) -> ConversionError {
 /// to the floor is strictly below ln(t), and similarly for the ceiling.
 fn compare_log(x: &Decimal, t: &Decimal, cx: &mut Context) -> Result<Ordering, ConversionError> {
     if *t == Decimal::ONE {
-        return x.partial_cmp(&Decimal::ZERO).ok_or(ConversionError::Invalid);
+        return x
+            .partial_cmp(&Decimal::ZERO)
+            .ok_or(ConversionError::Invalid);
     }
     if *t < Decimal::ONE && *x >= Decimal::ZERO {
         return Ok(Ordering::Greater);
@@ -149,7 +151,8 @@ impl Function {
         if target.is_nai() || domain.is_nai() {
             return Ok(Set::nai());
         }
-        let (Some((mut lo, hi)), Some((mut a, b))) = (target.as_bounds(), domain.as_bounds()) else {
+        let (Some((mut lo, hi)), Some((mut a, b))) = (target.as_bounds(), domain.as_bounds())
+        else {
             return Ok(Set::empty());
         };
         match self {
