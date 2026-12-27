@@ -1,6 +1,8 @@
 //! Compile-time construction using each rational representation.
 
-use numkit::{ConversionError, Fixed256, Rational32, Rational64, Rational128, Rational256, prelude::rat};
+use numkit::{
+    ConversionError, Fixed256, Rational32, Rational64, Rational128, Rational256, prelude::rat,
+};
 
 #[test]
 fn checked_constants() -> Result<(), ConversionError> {
