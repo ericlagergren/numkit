@@ -20,6 +20,8 @@ use crate::{
     bounded::{Value, Wide},
 };
 
+mod settings;
+
 /// Payload for formats that are not human-readable.
 ///
 /// IEEE words, [`Compact64`] and [`DotNetDecimal`] are their raw bits in
