@@ -10,14 +10,14 @@ use core::cmp::Ordering;
 use crate::{Context, Decimal, Status};
 use crate::{ConversionError, DecimalArithmetic, DecimalMean, Interval, IntervalEndpoint};
 
-/// Reason a polynomial root search stopped.
+/// Reason a bracketed root search stopped.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum RootStop {
     /// An exact zero was established.
     Exact,
     /// No strictly interior midpoint was obtained in the current format.
     Resolution,
-    /// The outward-rounded polynomial enclosure straddled or touched zero.
+    /// The outward-rounded function enclosure straddled or touched zero.
     UncertainSign,
     /// The requested number of midpoint evaluations was reached.
     Limit,
@@ -78,7 +78,7 @@ fn exact<T: Clone>(x: T, iterations: u32) -> RootBracket<T> {
 }
 
 /// An uncertain sign must never discard either half of the bracket.
-fn bisect<T: DecimalArithmetic>(
+pub(crate) fn bisect<T: DecimalArithmetic>(
     c: &[T],
     mut lower: T,
     mut upper: T,

@@ -119,7 +119,7 @@ pub use binary::Conversion;
 #[cfg(feature = "alloc")]
 pub use brent::{BrentRoot, BrentStop};
 #[cfg(feature = "alloc")]
-pub use cash_flow::bond::{BondMeasures, FixedCouponBond};
+pub use cash_flow::bond::{BondMeasures, BondSettlement, FixedCouponBond};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
