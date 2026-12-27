@@ -113,9 +113,15 @@ where
         let (up, down) = if places < 0 { (ten, one) } else { (one, ten) };
         for i in 0..400 {
             let mut a = magnitude::<N>(&mut state);
-            if i % 5 == 0 && wide(a) >= down {
+            // Cycle through both signs and all modes before varying the input class.
+            let group = i / (2 * MODES.len());
+            if group.is_multiple_of(5) && wide(a) >= down {
                 // An exact multiple or an exact half.
-                let half = if i % 2 == 0 { down >> 1 } else { U1024::ZERO };
+                let half = if group.is_multiple_of(2) {
+                    down >> 1
+                } else {
+                    U1024::ZERO
+                };
                 let m = wide(a) / down * down;
                 let m = if m >= down { m - half } else { m };
                 a.copy_from_slice(&m.as_limbs()[..N]);
@@ -238,9 +244,14 @@ where
         let ten = U1024::from(10).pow(U1024::from(places.max(0) as u64));
         for i in 0..600 {
             let mut m = (magnitude::<N>(&mut state), magnitude::<N>(&mut state));
-            if i % 3 == 0 {
+            let group = i / (4 * MODES.len());
+            if group.is_multiple_of(3) {
                 // An exact multiple or an exact half of a small quotient.
-                let half = if i % 2 == 0 { ten >> 1 } else { U1024::ZERO };
+                let half = if group.is_multiple_of(2) {
+                    ten >> 1
+                } else {
+                    U1024::ZERO
+                };
                 let z = wide(m.0) / U1024::from(10) * ten + half;
                 if z.bit_len() > 128 * N {
                     continue;

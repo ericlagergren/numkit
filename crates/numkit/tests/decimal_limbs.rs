@@ -151,6 +151,7 @@ fn coefficients(next: &mut impl FnMut(u64) -> u64) -> BigUint {
 
 #[test]
 fn rounds_exact_intermediates_once() {
+    let mut seen = [false; MODES.len()];
     let mut state = 0x9e37_79b9_7f4a_7c15u64;
     let mut next = |n: u64| {
         state ^= state << 13;
@@ -175,7 +176,9 @@ fn rounds_exact_intermediates_once() {
             x[1] = (!x[0].0, &x[0].1 + next(2), x[0].2);
         }
         let p = if next(3) == 0 { 70 } else { 1 + next(70) } as usize;
-        let mode = MODES[next(MODES.len() as u64) as usize];
+        let index = next(MODES.len() as u64) as usize;
+        seen[index] = true;
+        let mode = MODES[index];
         let [a, b, c] = &x;
         let [u, v, w] = &x
             .clone()
@@ -213,6 +216,9 @@ fn rounds_exact_intermediates_once() {
         let z = cx.mul_add_mul(u, v, v, w);
         let exact = sum(&product(a, b), &product(b, c), mode);
         check("ab+cd", z, cx.clear_status(), exact, &one);
+    }
+    for (mode, sampled) in MODES.into_iter().zip(seen) {
+        assert!(sampled, "missing {mode:?}");
     }
 }
 
