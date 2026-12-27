@@ -22,6 +22,19 @@ const METHODS: [QuantileMethod; 9] = [
     QuantileMethod::Type9,
 ];
 
+const MODES: [Rounding; 10] = [
+    Rounding::HalfEven,
+    Rounding::HalfUp,
+    Rounding::HalfDown,
+    Rounding::HalfCeiling,
+    Rounding::HalfFloor,
+    Rounding::Down,
+    Rounding::Up,
+    Rounding::Floor,
+    Rounding::Ceiling,
+    Rounding::ZeroFiveUp,
+];
+
 fn check<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Test {
     let mut xs = ["4".parse::<T>()?, "-2".parse()?, "6".parse()?, "0".parse()?];
     assert_eq!(T::try_median_exact(&mut xs)?, "2".parse()?);
@@ -35,12 +48,19 @@ fn check<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -
         Err(ConversionError::Inexact)
     );
     let mut xs = ["144".parse()?, "48".parse()?, "0".parse()?, "96".parse()?];
+    let mut rows = [("48".parse()?, 1), ("0".parse()?, 1), ("96".parse()?, 2)];
     for (method, expected) in METHODS
         .into_iter()
         .zip(["0", "24", "0", "0", "24", "12", "36", "20", "21"])
     {
         assert_eq!(
             T::try_quantile_with_exact(&mut xs, 1, 4, method)?,
+            expected.parse()?,
+            "{method:?}"
+        );
+        // Every convention here selects or interpolates in the first pair.
+        assert_eq!(
+            T::try_weighted_quantile_exact(&mut rows, 1, 4, method)?,
             expected.parse()?,
             "{method:?}"
         );
@@ -140,18 +160,7 @@ fn all_methods_against_sorted_ranks() -> Test {
                     F::quantile_with_exact(&mut xs, n, d, method),
                     F::from_rational_exact(q)
                 );
-                for mode in [
-                    Rounding::HalfEven,
-                    Rounding::HalfUp,
-                    Rounding::HalfDown,
-                    Rounding::HalfCeiling,
-                    Rounding::HalfFloor,
-                    Rounding::Down,
-                    Rounding::Up,
-                    Rounding::Floor,
-                    Rounding::Ceiling,
-                    Rounding::ZeroFiveUp,
-                ] {
+                for mode in MODES {
                     assert_eq!(
                         F::quantile_with_round(&mut xs, n, d, method, mode)?,
                         F::from_rational_round(q, mode)?,
@@ -380,5 +389,209 @@ fn context_at_and_between_ranks() -> Test {
         Decimal::from(3)
     );
     assert!(cx.status().contains(Status::INEXACT));
+    Ok(())
+}
+
+#[test]
+fn frequencies_against_sorted_rational_ranks() -> Test {
+    let max = u64::MAX;
+    for counts in [
+        [1, 0, 0, 0, 0, 0, 0],
+        [0, 1, 0, 0, 0, 1, 0],
+        [2, 0, 3, 1, 2, 1, 1],
+        [1, 3, 0, 2, 1, 0, 2],
+    ] {
+        let mut rows = [7, -19, 0, -4, 7, 11, -9]
+            .map(F::from_raw)
+            .into_iter()
+            .zip(counts)
+            .collect::<Vec<_>>();
+        let mut sorted = rows
+            .iter()
+            .flat_map(|(x, count)| core::iter::repeat_n(x.raw(), *count as usize))
+            .collect::<Vec<_>>();
+        sorted.sort_unstable();
+        let mut original = rows.clone();
+        let d = 2 * sorted.len() as u64;
+        for (n, d) in (0..=d).map(|n| (n, d)).chain([
+            (1, max),
+            (max / 2, max),
+            (max / 2 + 1, max),
+            (max - 1, max),
+        ]) {
+            for method in METHODS {
+                let q = reference(&sorted, n, d, method)?.widen();
+                assert_eq!(
+                    F::weighted_quantile_exact(&mut rows, n, d, method),
+                    F::from_rational_exact(q)
+                );
+                for mode in MODES {
+                    rows.rotate_left(1);
+                    assert_eq!(
+                        F::weighted_quantile_round(&mut rows, n, d, method, mode)?,
+                        F::from_rational_round(q, mode)?,
+                        "{rows:?} {n}/{d} {method:?} {mode:?}"
+                    );
+                }
+            }
+        }
+        rows.sort_unstable();
+        original.sort_unstable();
+        assert_eq!(rows, original);
+    }
+    Ok(())
+}
+
+#[test]
+fn frequency_successors_across_partitions() -> Test {
+    // An unsorted slice larger than the small-sort cutoff, with a
+    // concentration of weight at one end and gaps throughout the sample.
+    let mut rows = (0..97)
+        .map(|i| {
+            let x = i * 37 % 97;
+            (F::from_raw(2 * x), if x == 3 { 211 } else { x as u64 % 4 })
+        })
+        .collect::<Vec<_>>();
+    let mut sorted = rows
+        .iter()
+        .flat_map(|(x, count)| core::iter::repeat_n(x.raw(), *count as usize))
+        .collect::<Vec<_>>();
+    sorted.sort_unstable();
+    // Type 2 at n/N averages adjacent ranks n and n + 1.
+    for (i, pair) in sorted.windows(2).enumerate() {
+        rows.rotate_right(17);
+        let got = F::weighted_quantile_exact(
+            &mut rows,
+            i as u64 + 1,
+            sorted.len() as u64,
+            QuantileMethod::Type2,
+        )?;
+        assert_eq!(got.raw(), pair.iter().sum::<i64>() / 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn maximum_frequency_and_denominator() -> Test {
+    let max = u64::MAX;
+    let k = max / 2;
+    let one = F::from_raw(1);
+    let mut rows = [(one, k + 1), (F::ZERO, k)];
+    for method in METHODS {
+        assert_eq!(
+            F::weighted_quantile_exact(&mut rows, 0, max, method)?,
+            F::ZERO
+        );
+        assert_eq!(
+            F::weighted_quantile_exact(&mut rows, max, max, method)?,
+            one
+        );
+        // Np = k exactly. Type 7 has fraction 1 - k/max, just above
+        // halfway. The other conventions are at or below halfway.
+        let expected = if method == QuantileMethod::Type7 {
+            one
+        } else {
+            F::ZERO
+        };
+        assert_eq!(F::weighted_quantile(&mut rows, k, max, method)?, expected);
+        assert_eq!(
+            F::weighted_quantile_exact(&mut [(one, max)], max - 1, max, method)?,
+            one
+        );
+    }
+    // With zero-based target u64::MAX - 1 the next-rank test must still fit.
+    let mut last = [(F::MAX, 1), (F::MIN, max - 1)];
+    assert_eq!(
+        F::weighted_quantile(&mut last, max, max, QuantileMethod::Type1)?,
+        F::MAX
+    );
+    Ok(())
+}
+
+#[test]
+fn reject_frequencies_before_mutation() {
+    use ConversionError::{Invalid, NonFinite, Range};
+    let method = QuantileMethod::Type7;
+    assert_eq!(
+        Bid32::weighted_quantile(&mut [], 1, 2, method),
+        Err(Invalid)
+    );
+    for (n, d, x, counts, error) in [
+        (0, 0, Bid32::ONE, [1, 2, 3], Invalid),
+        (2, 1, Bid32::ONE, [1, 2, 3], Invalid),
+        (1, 2, Bid32::ONE, [0, 0, 0], Invalid),
+        (1, 2, Bid32::ONE, [1, u64::MAX - 1, 1], Range),
+        (1, 2, Bid32::INFINITY, [1, 0, 2], NonFinite),
+        (1, 2, Bid32::SNAN, [1, 2, 3], NonFinite),
+    ] {
+        let [a, b, c] = counts;
+        let mut rows = [(Bid32::MAX, a), (x, b), (Bid32::MIN, c)];
+        let bits = |(x, count): (Bid32, u64)| (x.to_bits(), count);
+        let before = rows.map(bits);
+        assert_eq!(
+            Bid32::weighted_quantile(&mut rows, n, d, method),
+            Err(error)
+        );
+        assert_eq!(rows.map(bits), before);
+    }
+}
+
+#[test]
+fn frequencies_keep_signed_zeros_and_cohorts() -> Test {
+    let neg = Dpd64::ZERO.with_sign(true);
+    let pos = Dpd64::ZERO;
+    let scaled = "1.00".parse::<Dpd64>()?;
+    let mut rows = [
+        (Dpd64::ONE, 2),
+        (neg, 2),
+        (scaled, 1),
+        (pos, 1),
+        (Dpd64::MIN, 0),
+    ];
+    let mut expanded = [pos, neg, neg, Dpd64::ONE, scaled, Dpd64::ONE];
+    for method in METHODS {
+        for n in 0..=12 {
+            for mode in [Rounding::Floor, Rounding::HalfEven] {
+                let (want, flags) = Dpd64::quantile_with_round(&mut expanded, n, 12, method, mode)?;
+                let (got, status) = Dpd64::weighted_quantile_round(&mut rows, n, 12, method, mode)?;
+                assert_eq!((got.to_bits(), status), (want.to_bits(), flags));
+            }
+        }
+    }
+    let mut cx = InterchangeContext::default();
+    let mut tiny = [(Bid32::ZERO, 2), (Bid32::MIN_POSITIVE_SUBNORMAL, 2)];
+    assert_eq!(
+        cx.weighted_quantile(&mut tiny, 1, 2, QuantileMethod::Type2)?,
+        Bid32::ZERO
+    );
+    assert!(cx.status().contains(Status::UNDERFLOW | Status::INEXACT));
+    Ok(())
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn decimal_frequency_context() -> Test {
+    use numkit::{Context, Decimal};
+    let mut rows = [("2.501".parse::<Decimal>()?, 2), ("2.50".parse()?, 2)];
+    let mut cx = Context::new(1)?;
+    assert_eq!(
+        cx.weighted_quantile(&mut rows, 1, 2, QuantileMethod::Type2)?,
+        Decimal::from(3)
+    );
+    assert!(cx.clear_status().contains(Status::INEXACT));
+    assert_eq!(
+        cx.weighted_quantile(&mut rows, 1, 2, QuantileMethod::Type1)?,
+        Decimal::from(2)
+    );
+    assert!(cx.status().contains(Status::INEXACT));
+    assert_eq!(
+        Decimal::weighted_quantile_exact(&mut rows, 1, 2, QuantileMethod::Type7)?,
+        "2.5005".parse()?
+    );
+    let mut thirds = [(Decimal::ZERO, 1), (Decimal::ONE, 1)];
+    assert_eq!(
+        Decimal::weighted_quantile_exact(&mut thirds, 1, 3, QuantileMethod::Type7),
+        Err(ConversionError::Inexact)
+    );
     Ok(())
 }
