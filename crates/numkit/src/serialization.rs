@@ -134,6 +134,15 @@ fn write_value<S: Serializer>(x: Value, s: S) -> Result<S::Ok, S::Error> {
         kind: Kind::Finite,
         exp: x.e,
     };
+    write_coefficient(header, magnitude, s)
+}
+
+/// Pack the header and a trimmed magnitude of at most 256 bits together.
+fn write_coefficient<S: Serializer>(
+    header: Header,
+    magnitude: &[u8],
+    s: S,
+) -> Result<S::Ok, S::Error> {
     let mut buf = [0; 1 + size_of::<i64>() + COEFFICIENT];
     let size = buf.len();
     let unused = header
@@ -289,6 +298,10 @@ impl Binary for Decimal {
             kind: self.kind,
             exp: self.exp,
         };
+        if let Some(words) = self.coeff.binary_limbs::<4>() {
+            let bytes = ruint::aliases::U256::from_limbs(words).to_be_bytes::<COEFFICIENT>();
+            return write_coefficient(header, unsigned_tail(&bytes), s);
+        }
         let coefficient = self.coeff.big().to_bytes_be();
         let coefficient = unsigned_tail(&coefficient);
         let mut prefix = [0; 1 + size_of::<i64>()];
