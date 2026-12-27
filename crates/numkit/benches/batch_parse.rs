@@ -94,7 +94,8 @@ fn payments(n: usize) -> Result<(), Box<dyn std::error::Error>> {
         assert!(out[written..].iter().all(|&x| x == guard));
         // Denominator counts visited rows, including the invalid field.
         let visited = bad.map_or(n, |index| index + 1);
-        measure::run(name, visited, || {
+        let label = format!("{name}_batch_{n}");
+        measure::run(&label, visited, || {
             assert_eq!(T::batch_parse_exact(black_box(&input), &mut out), result);
             black_box(&out);
             Ok(())

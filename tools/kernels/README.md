@@ -91,4 +91,6 @@ The separate `batch_parse` benchmark adds synthetic payment adjustments
 from seed 917203 at 7, 1,024 and 65,537 fields. Every seventh row is a
 credit before zeroing retries, every seventeenth is zero and every fifth
 uses whole units. Failure timings divide by rows visited through the
-first error. The initial check verifies exact cents and an unchanged suffix.
+first error. Payment labels include the input size so a first-row failure
+identifies its batch even when the visited count is one. The initial check
+verifies exact cents and an unchanged suffix.
