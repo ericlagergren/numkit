@@ -259,8 +259,14 @@ int mpfr_prec_round(mpfr_ptr x, mpfr_prec_t p, mpfr_rnd_t r) {
 }
 
 int mpfr_check_range(mpfr_ptr x, int t, mpfr_rnd_t r) {
+    /* A previous rounding toward zero can land exactly halfway to
+     * the minimum magnitude. The exact value was above that midpoint. */
+    if (r == MPFR_RNDN && x->_mpfr_exp == emin - 1 &&
+        (mpfr_signbit(x) ? t > 0 : t < 0) && mpfr_min_prec(x) == 1)
+        return extreme(x, x->_mpfr_sign, 0, 1);
     if (mpfr_regular_p(x) && (x->_mpfr_exp < emin || x->_mpfr_exp > emax))
         return mpfr_set(x, x, r);
+    if (t && mpfr_inf_p(x)) flags |= MPFR_FLAGS_OVERFLOW;
     if (t) flags |= MPFR_FLAGS_INEXACT;
     return t;
 }
@@ -611,7 +617,7 @@ int mpfr_strtofr(mpfr_ptr x, const char *s, char **end, int base, mpfr_rnd_t r) 
     int sign = *s == '-' ? -1 : 1;
     if (*s == '-' || *s == '+') ++s;
     const char *special[] = {"@nan@", "@inf@", "nan", "infinity", "inf"};
-    for (size_t i = 0; i < 5; ++i) {
+    for (size_t i = 0; i < (base <= 16 ? 5u : 2u); ++i) {
         size_t len = strlen(special[i]);
         if (!strncasecmp(s, special[i], len)) {
             if (i == 0 || i == 2) mpfr_set_nan(x);
@@ -1378,6 +1384,8 @@ size_t mpfr_out_str(FILE *file, int base, size_t digits, mpfr_srcptr x, mpfr_rnd
 int mpfr_can_round(mpfr_srcptr x, mpfr_exp_t err, mpfr_rnd_t from,
                    mpfr_rnd_t to, mpfr_prec_t p) {
     if (!mpfr_regular_p(x) || err <= 1 || err > 1000000) return 0;
+    /* Faithful rounding does not determine the sign of the error. */
+    if (from == MPFR_RNDF) from = MPFR_RNDN;
     long width = err > x->_mpfr_prec ? err : x->_mpfr_prec;
     mpz_t lo, hi, delta;
     mpz_inits(lo, hi, delta, NULL);
@@ -1720,11 +1728,11 @@ int mpfr_rootn_ui(mpfr_ptr x, mpfr_srcptr y, unsigned long n, mpfr_rnd_t r) {
         return 0;
     }
     if (n == 1 || mpfr_inf_p(y)) return mpfr_set(x, y, r);
-    if (n == 2) return mpfr_sqrt(x, y, r);
     if (mpfr_zero_p(y)) {
         mpfr_set_zero(x, n & 1 ? y->_mpfr_sign : 1);
         return 0;
     }
+    if (n == 2) return mpfr_sqrt(x, y, r);
     if (mpfr_nan_p(y)) { mpfr_set_nan(x); return 0; }
     /* An exact dyadic root needs special care because 1/n might be
      * a repeating decimal. Strip powers of two before testing it. */
