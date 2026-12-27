@@ -1,10 +1,8 @@
 //! Constants and conversions that let application code use
 //! [`DotNetDecimal`] like a primitive number.
 
-use core::fmt::Write;
-
 use super::DotNetDecimal;
-use crate::{ConversionError, Rounding, literal::Buffer};
+use crate::{ConversionError, Rounding, binary, bounded, traits::round::rounded_cut};
 
 impl DotNetDecimal {
     /// Two at scale zero.
@@ -45,10 +43,14 @@ impl DotNetDecimal {
         if !(1..=28).contains(&digits) {
             return Err(ConversionError::Invalid);
         }
-        let mut text = Buffer::default();
-        let places = digits - 1;
-        write!(text, "{x:.places$e}").map_err(|_| ConversionError::Invalid)?;
-        let text = text.text().map_err(|_| ConversionError::Invalid)?;
-        crate::DecimalDecompose::try_reduce(&Self::parse_round(text, Rounding::HalfEven)?)
+        // Round to the requested precision before enforcing the .NET
+        // scale limit. Reduction removes any trailing zeros from a carry.
+        let mut v = binary::finite(x);
+        let cut = bounded::digits(v.m) - digits as i64;
+        if cut > 0 {
+            let (m, _) = rounded_cut(v, cut, Rounding::HalfEven);
+            v = bounded::Value::new(v.neg, m, v.e + cut);
+        }
+        Self::fit(v, Some(Rounding::HalfEven))?.reduce()
     }
 }

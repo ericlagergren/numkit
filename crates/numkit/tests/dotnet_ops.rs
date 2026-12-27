@@ -68,6 +68,34 @@ fn floats() {
 }
 
 #[test]
+fn significant_digits() {
+    // Ties, a carry into a new decade, and the independent scale limit.
+    for (x, digits, expected) in [
+        (1.25, 2, dec!(1.2 as D)),
+        (-1.75, 2, dec!(-1.8 as D)),
+        (9.5, 1, D::TEN),
+        (5.01e-29, 1, D::ZERO),
+        (5.01e-29, 3, dec!(1e-28 as D)),
+        (f64::from_bits(1), 28, D::ZERO),
+        (0.1, 28, dec!(0.1000000000000000055511151231 as D)),
+    ] {
+        assert_eq!(
+            D::from_f64_digits(x, digits).unwrap().to_bits(),
+            expected.to_bits()
+        );
+    }
+    assert_eq!(
+        D::from_f64_digits(-0.0, 1).unwrap().to_bits(),
+        [0, 0, 0, 1 << 31]
+    );
+    assert_eq!(
+        D::from_f64_digits(f64::MAX, 28),
+        Err(ConversionError::Range)
+    );
+    assert_eq!(D::from_f64_digits(1.0, 29), Err(ConversionError::Invalid));
+}
+
+#[test]
 fn hash_ignores_the_scale() {
     use std::hash::{BuildHasher, RandomState};
     let state = RandomState::new();

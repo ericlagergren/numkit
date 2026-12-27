@@ -4,7 +4,6 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use core::fmt::Write;
 
 use num_bigint::Sign;
 use num_traits::ToPrimitive;
@@ -82,7 +81,7 @@ impl From<BigInt> for Decimal {
 
 impl From<f32> for Decimal {
     fn from(x: f32) -> Self {
-        Self::from(f64::from(x))
+        Self::from_f32(x).into_value()
     }
 }
 
@@ -97,87 +96,49 @@ impl From<f32> for Decimal {
 /// let literal: Decimal = "0.1".parse()?;
 /// let binary = Decimal::from(0.1_f64);
 /// assert_ne!(literal, binary);
-/// assert_eq!(binary.to_f64(), (0.1, true));
+/// assert_eq!(binary.to_f64(), numkit::Conversion::Exact(0.1));
 /// # Ok::<(), numkit::ParseError>(())
 /// ```
 impl From<f64> for Decimal {
     fn from(x: f64) -> Self {
-        let neg = x.is_sign_negative();
-        if x.is_nan() {
-            return Self::NAN.with_sign(neg);
-        }
-        if x.is_infinite() {
-            return Self::INFINITY.with_sign(neg);
-        }
-        if x == 0.0 {
-            return Self::ZERO.with_sign(neg);
-        }
-        let bits = x.to_bits();
-        let biased = ((bits >> 52) & 2047) as i32;
-        let mut m = (bits & ((1 << 52) - 1)) | if biased != 0 { 1 << 52 } else { 0 };
-        let mut e = biased.max(1) - 1075;
-        // Write the finite value as m × 2^e. Cancel powers of
-        // two before expanding 2^(-k) as 5^k × 10^(-k). This
-        // gives the shortest exact coefficient for e < 0.
-        let shift = m.trailing_zeros().min((-e).max(0) as u32);
-        m >>= shift;
-        e += shift as i32;
-        if e >= 0 {
-            Self::raw(neg, (BigUint::from(m) << e as usize).into(), 0)
-        } else {
-            Self::raw(
-                neg,
-                (BigUint::from(5u8).pow((-e) as u32) * m).into(),
-                i64::from(e),
-            )
-        }
+        Self::from_f64(x).into_value()
     }
-}
-
-/// Convert a positive inline coefficient. Binary64 represents both the
-/// integer up to 2^53 and 10^k through k = 22 exactly, so one operation
-/// gives the correctly rounded result. Outside that range let the standard
-/// parser round once, using at most 39 digits and a signed i64 exponent.
-fn inline_f64(n: u128, exp: i64) -> (f64, bool) {
-    const LIMIT: u128 = 1 << 53;
-    let odd = n >> n.trailing_zeros();
-    if exp == 0 {
-        return (n as f64, odd < LIMIT);
-    }
-    let k = exp.unsigned_abs();
-    if n <= LIMIT && k <= 22 {
-        let five = 5u64.pow(k as u32);
-        let ten = ((five as u128) << k) as f64;
-        let m = n as u64 as f64;
-        return if exp < 0 {
-            (m / ten, (n as u64).is_multiple_of(five))
-        } else {
-            (m * ten, odd * u128::from(five) < LIMIT)
-        };
-    }
-    let mut buf = crate::literal::Buffer::default();
-    let v = write!(buf, "{n}e{exp}")
-        .and_then(|()| buf.text())
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(f64::NAN);
-    // After removing factors of two, the remaining integer must fit
-    // in 53 bits. 5^23 exceeds that limit and 5^56 exceeds u128.
-    let exact = if exp > 0 {
-        k <= 22
-            && odd
-                .checked_mul(5u128.pow(k as u32))
-                .is_some_and(|m| m < LIMIT)
-    } else if k <= 55 {
-        let five = 5u128.pow(k as u32);
-        odd.is_multiple_of(five) && odd / five < LIMIT
-    } else {
-        false
-    };
-    (v, exact)
 }
 
 impl Decimal {
+    /// Preserve the exact binary32 value, including signed zero and infinities.
+    /// NaNs retain only their sign and are inexact.
+    pub fn from_f32(x: f32) -> crate::Conversion<Self> {
+        Self::from_f64(crate::binary::widen(x))
+    }
+
+    /// Preserve the exact binary64 value, including signed zero and infinities.
+    /// NaNs retain only their sign and are inexact.
+    pub fn from_f64(x: f64) -> crate::Conversion<Self> {
+        use crate::Conversion::{Exact, Inexact};
+
+        let neg = x.is_sign_negative();
+        if x.is_nan() {
+            return Inexact(Self::NAN.with_sign(neg));
+        }
+        if x.is_infinite() {
+            return Exact(Self::INFINITY.with_sign(neg));
+        }
+        let (m, e) = crate::binary::finite_parts(x);
+        if m == 0 {
+            return Exact(Self::ZERO.with_sign(neg));
+        }
+        if e >= 0 {
+            Exact(Self::raw(neg, (BigUint::from(m) << e as usize).into(), 0))
+        } else {
+            Exact(Self::raw(
+                neg,
+                (BigUint::from(5u8).pow((-e) as u32) * m).into(),
+                i64::from(e),
+            ))
+        }
+    }
+
     /// Returns the integer part, truncating toward zero.
     ///
     /// Use `TryFrom<&Decimal>` on a primitive integer type to
@@ -239,23 +200,27 @@ impl Decimal {
         ))
     }
 
-    /// Converts to binary64 and reports exactness, including negative zero.
-    pub fn to_f64(&self) -> (f64, bool) {
-        if self.is_nan() {
-            return (if self.neg { -f64::NAN } else { f64::NAN }, false);
+    /// Round to the nearest binary32 value, breaking ties to even.
+    /// Signed zeros and infinities are exact. NaNs, overflow and
+    /// nonzero values rounded to zero are inexact.
+    pub fn to_f32(&self) -> crate::Conversion<f32> {
+        crate::binary::signed32(self.neg, self.binary(crate::binary::F32))
+    }
+
+    /// Round to the nearest binary64 value, breaking ties to even.
+    /// Signed zeros and infinities are exact. NaNs, overflow and
+    /// nonzero values rounded to zero are inexact.
+    pub fn to_f64(&self) -> crate::Conversion<f64> {
+        crate::binary::signed64(self.neg, self.binary(crate::binary::F64))
+    }
+
+    /// Round the magnitude directly at the target precision.
+    fn binary(&self, format: crate::binary::Format) -> crate::Conversion<u64> {
+        if self.is_finite() {
+            format.decimal(&self.coeff, self.exp)
+        } else {
+            format.special(self.is_nan())
         }
-        if let Small(n) = self.coeff {
-            let (v, exact) = if self.is_infinite() {
-                (f64::INFINITY, true)
-            } else if n == 0 {
-                (0.0, true)
-            } else {
-                inline_f64(n, self.exp)
-            };
-            return (if self.neg { -v } else { v }, exact);
-        }
-        let v = self.to_string().parse::<f64>().unwrap_or(f64::NAN);
-        (v, Self::from(v) == *self)
     }
 
     /// Format PostgreSQL NUMERIC text with up to 131,072 integral digits

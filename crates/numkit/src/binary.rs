@@ -1,0 +1,421 @@
+//! Direct conversions between binary floating point and decimal or rational values.
+
+use self::Conversion::{Exact, Inexact};
+use crate::{
+    bounded::{Value, Wide},
+    limbs,
+};
+
+/// A converted value together with whether it represents the input exactly.
+///
+/// Both variants contain a usable result. Match on the variant to handle
+/// rounding explicitly, or call [`Self::into_value`] to accept either result.
+///
+/// ```
+/// use numkit::{Conversion, Fixed64};
+/// assert_eq!(Fixed64::<2>::from_raw(125).to_f64(), Conversion::Exact(1.25));
+/// assert_eq!(Fixed64::<2>::from_raw(10).to_f64(), Conversion::Inexact(0.1));
+/// ```
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[must_use]
+pub enum Conversion<T> {
+    /// The destination represents the input exactly.
+    Exact(T),
+    /// Rounding or loss of information was necessary.
+    Inexact(T),
+}
+
+impl<T> Conversion<T> {
+    /// Take the converted value regardless of exactness, including for
+    /// types that own heap storage.
+    pub fn into_value(self) -> T {
+        match self {
+            Exact(x) | Inexact(x) => x,
+        }
+    }
+
+    /// Whether the conversion preserved the value exactly.
+    pub const fn is_exact(&self) -> bool {
+        matches!(self, Exact(_))
+    }
+}
+
+impl<T: Copy> Conversion<T> {
+    /// Like [`Self::into_value`], usable in constant expressions for copyable types.
+    pub const fn value(self) -> T {
+        match self {
+            Exact(x) | Inexact(x) => x,
+        }
+    }
+}
+
+/// Widen binary32 exactly. A floating-point cast alone need not preserve
+/// the sign of a NaN.
+pub(crate) const fn widen(x: f32) -> f64 {
+    if x.is_nan() {
+        f64::from_bits(f64::NAN.to_bits() | ((x.is_sign_negative() as u64) << 63))
+    } else {
+        x as f64
+    }
+}
+
+/// Decompose a finite magnitude as m × 2^e. Cancel factors of two
+/// only up to exponent zero, so integers retain their preferred scale.
+pub(crate) const fn finite_parts(x: f64) -> (u64, i32) {
+    debug_assert!(x.is_finite());
+    let bits = x.to_bits();
+    let biased = ((bits >> 52) & 2047) as i32;
+    let fraction = bits & ((1 << 52) - 1);
+    if biased == 0 && fraction == 0 {
+        return (0, 0);
+    }
+    let m = fraction | if biased == 0 { 0 } else { 1 << 52 };
+    let e = if biased == 0 { -1074 } else { biased - 1075 };
+    if e >= 0 {
+        return (m, e);
+    }
+    let zeros = m.trailing_zeros() as i32;
+    let shift = if zeros < -e { zeros } else { -e };
+    (m >> shift, e + shift)
+}
+
+/// Multiply by powers of five in single-word chunks. Callers bound the
+/// exponent so that the product fits in N limbs.
+const fn scale_fives<const N: usize>(mut n: [u64; N], mut k: u32) -> [u64; N] {
+    while k >= 27 {
+        n = limbs::scale(n, 5u64.pow(27), 0).0;
+        k -= 27;
+    }
+    if k == 0 {
+        n
+    } else {
+        limbs::scale(n, 5u64.pow(k), 0).0
+    }
+}
+
+/// Convert a finite binary64 input for any bounded decimal. Keep the
+/// exact coefficient when it fits, otherwise retain at least 80 leading
+/// digits and a sticky bit. The widest destination keeps 77 digits.
+pub(crate) const fn finite(x: f64) -> Value {
+    let neg = x.is_sign_negative();
+    let (m, e) = finite_parts(x);
+    if e >= 0 {
+        if e <= 512 - 53 {
+            return Value::new(
+                neg,
+                Wide::from_limbs(limbs::shift_left(limbs::word(m), e as u32)),
+                0,
+            );
+        }
+        // Even the largest finite binary64 integer fits in 1024 bits.
+        let n = limbs::shift_left::<16>(limbs::word(m), e as u32);
+        return quotient(neg, &n, &[1], 0);
+    }
+
+    // 2^-k = 5^k × 10^-k. Seven chunks of 5^27 and the 53-bit
+    // significand fit in 512 bits. For larger k, absorb two chunks
+    // to keep the remaining power of two below 2^1024 even at k=1074.
+    let k = (-e) as u32;
+    if k <= 7 * 27 {
+        let n = scale_fives(limbs::word(m), k);
+        return Value::new(neg, Wide::from_limbs(n), e as i64);
+    }
+    let n = scale_fives::<4>(limbs::word(m), 54);
+    let d = limbs::shift_left::<16>(limbs::word(1), k - 54);
+    quotient(neg, &n, &d, -54)
+}
+
+/// Align a large binary ratio at a decimal quantum without rounding it.
+const fn quotient(neg: bool, n: &[u64], d: &[u64], exp: i64) -> Value {
+    let (m, places, tail) = limbs::quotient(n, d);
+    Value {
+        neg,
+        m: Wide::from_limbs(m),
+        e: exp - places,
+        tail,
+    }
+}
+
+/// Fast path for a positive integer or two exactly representable operands.
+/// Binary64 represents 10^k through k = 22 exactly, so one multiplication
+/// or division gives the correctly rounded result.
+const fn inline_f64(n: u128, exp: i32) -> Conversion<u64> {
+    let odd = n >> n.trailing_zeros();
+    let (value, exact) = if exp == 0 {
+        (n as f64, odd < 1 << 53)
+    } else {
+        let k = exp.unsigned_abs();
+        let five = 5u64.pow(k);
+        let ten = ((five as u128) << k) as f64;
+        let m = n as u64 as f64;
+        if exp < 0 {
+            (m / ten, (n as u64).is_multiple_of(five))
+        } else {
+            (m * ten, odd * (five as u128) < 1 << 53)
+        }
+    };
+    if exact {
+        Exact(value.to_bits())
+    } else {
+        Inexact(value.to_bits())
+    }
+}
+
+/// Destination layout. Results are unsigned bit patterns until the sign is applied.
+#[derive(Clone, Copy)]
+pub(crate) struct Format {
+    /// Number of explicitly stored significand bits.
+    fraction: i32,
+    /// Exponent bias, also the largest normal exponent.
+    bias: i32,
+    /// Adjusted decimal exponent of half the least subnormal.
+    min_decimal: i64,
+    /// Adjusted decimal exponent of the largest finite value.
+    max_decimal: i64,
+}
+
+/// IEEE binary64.
+pub(crate) const F64: Format = Format {
+    fraction: 52,
+    bias: 1023,
+    min_decimal: -324,
+    max_decimal: 308,
+};
+
+/// IEEE binary32 rounds directly, avoiding a second rounding through binary64.
+pub(crate) const F32: Format = Format {
+    fraction: 23,
+    bias: 127,
+    min_decimal: -46,
+    max_decimal: 38,
+};
+
+/// Apply the sign even to zero and NaN.
+pub(crate) const fn signed64(neg: bool, bits: Conversion<u64>) -> Conversion<f64> {
+    let x = f64::from_bits(bits.value() | ((neg as u64) << 63));
+    if bits.is_exact() {
+        Exact(x)
+    } else {
+        Inexact(x)
+    }
+}
+
+/// Apply the sign to a binary32 result.
+pub(crate) const fn signed32(neg: bool, bits: Conversion<u64>) -> Conversion<f32> {
+    let x = f32::from_bits(bits.value() as u32 | ((neg as u32) << 31));
+    if bits.is_exact() {
+        Exact(x)
+    } else {
+        Inexact(x)
+    }
+}
+
+impl Format {
+    /// Infinity has all exponent bits set.
+    const fn infinity(self) -> u64 {
+        ((2 * self.bias + 1) as u64) << self.fraction
+    }
+
+    /// Infinities are exact. Quiet both kinds of NaN and discard the payload.
+    pub(crate) const fn special(self, nan: bool) -> Conversion<u64> {
+        if nan {
+            Inexact(self.infinity() | (1 << (self.fraction - 1)))
+        } else {
+            Exact(self.infinity())
+        }
+    }
+
+    /// For gap = bits(n) - bits(d), the leading exponent of n/d is gap
+    /// or gap-1. Request one guard bit even in the latter case.
+    const fn shift(self, gap: i32) -> i32 {
+        self.fraction + 2 - gap
+    }
+
+    /// q has one or two extra bits, with any further nonzero bits in sticky.
+    /// e is the leading exponent assuming two extra bits.
+    const fn round(self, q: u64, mut e: i32, sticky: bool) -> Conversion<u64> {
+        let mut drop = 2;
+        if q < 1 << (self.fraction + 2) {
+            e -= 1;
+            drop = 1;
+        }
+        if e > self.bias {
+            return Inexact(self.infinity());
+        }
+        let min = 1 - self.bias;
+        if e < min - self.fraction - 1 {
+            return Inexact(0);
+        }
+        if e < min {
+            drop += min - e;
+            e = min;
+        }
+        let kept = q >> drop;
+        let half = 1 << (drop - 1);
+        let lost = q & (2 * half - 1);
+        let up = lost > half || (lost == half && (sticky || kept & 1 != 0));
+        // Add the implicit bit into the exponent. A rounding carry can
+        // produce the smallest normal, the next binade, or infinity.
+        let base = ((e - min) as u64) << self.fraction;
+        let bits = base + kept + up as u64;
+        if lost == 0 && !sticky {
+            Exact(bits)
+        } else {
+            Inexact(bits)
+        }
+    }
+
+    /// Convert a nonnegative coefficient of at most 256 bits.
+    pub(crate) const fn bounded(self, m: Wide, exp: i64) -> Conversion<u64> {
+        let [a, b, c, d, ..] = m.into_limbs();
+        if a | b | c | d == 0 {
+            return Exact(0);
+        }
+        if exp > self.max_decimal {
+            return Inexact(self.infinity());
+        }
+        // Even 2^256 × 10^-401 (binary64) or 2^256 × 10^-123
+        // (binary32) is below half the least subnormal.
+        if exp <= self.min_decimal - 77 {
+            return Inexact(0);
+        }
+        let e = exp as i32;
+        if c | d == 0 && e >= -27 && e <= 27 {
+            let n = (b as u128) << 64 | a as u128;
+            if self.fraction == F64.fraction && (e == 0 || (n <= 1 << 53 && e.abs() <= 22)) {
+                return inline_f64(n, e);
+            }
+            let power = 5u128.pow(e.unsigned_abs());
+            if e <= 0 {
+                return self.small(n, power, e);
+            }
+            if let Some(product) = n.checked_mul(power) {
+                return self.small(product, 1, e);
+            }
+        }
+        // The numerator is below 2^256 * 5^308. The denominator
+        // needs at most 5^400 with 54 extra bits for division.
+        // Both bounds fit in 1024 bits.
+        let mut n = [a, b, c, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut den = limbs::word(1);
+        let factor = if e >= 0 { &mut n } else { &mut den };
+        *factor = scale_fives(*factor, e.unsigned_abs());
+        self.ratio(n, den, e)
+    }
+
+    /// For a denominator of at most 64 bits, the shifted numerator
+    /// needs at most 64 + 54 bits. A shifted denominator fits too.
+    const fn small(self, mut n: u128, mut d: u128, exp: i32) -> Conversion<u64> {
+        let gap = d.leading_zeros() as i32 - n.leading_zeros() as i32;
+        let shift = self.shift(gap);
+        if shift >= 0 {
+            n <<= shift;
+        } else {
+            d <<= -shift;
+        }
+        self.round((n / d) as u64, gap + exp, !n.is_multiple_of(d))
+    }
+
+    /// Both operands and the denominator with 54 extra bits must fit N limbs.
+    const fn ratio<const N: usize>(
+        self,
+        mut n: [u64; N],
+        mut d: [u64; N],
+        exp: i32,
+    ) -> Conversion<u64> {
+        let gap = limbs::bits(&n) as i32 - limbs::bits(&d) as i32;
+        let shift = self.shift(gap);
+        if shift >= 0 {
+            n = limbs::shift_left(n, shift as u32);
+        } else {
+            d = limbs::shift_left(d, (-shift) as u32);
+        }
+        let z = limbs::divide((n, [0; N]), d);
+        let q = limbs::pair(z.quotient) as u64;
+        self.round(q, gap + exp, !limbs::is_zero(&z.rem))
+    }
+
+    /// A ratio of two unsigned 256-bit components, with a positive denominator.
+    pub(crate) const fn rational(self, n: Wide, d: Wide) -> Conversion<u64> {
+        if n.bit_len() == 0 {
+            return Exact(0);
+        }
+        if n.bit_len() <= 128 && d.bit_len() <= 64 {
+            return self.small(limbs::pair(n.into_limbs()), limbs::pair(d.into_limbs()), 0);
+        }
+        self.ratio(n.into_limbs(), d.into_limbs(), 0)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl Format {
+    /// Half the least subnormal is 2^-150 for binary32 and 2^-1075 for
+    /// binary64. Every representable value and midpoint is a multiple of it.
+    pub(crate) const fn midpoint_exponent(self) -> i32 {
+        -self.bias - self.fraction
+    }
+
+    /// A multiple of 2^-k is a multiple of 10^-k. Beyond k fractional
+    /// places we need only a sticky bit, even for millions of digits.
+    pub(crate) fn decimal(self, coeff: &crate::Coeff, mut exp: i64) -> Conversion<u64> {
+        if let crate::Small(m) = coeff {
+            return self.bounded(crate::traits::integer::extend(*m), exp);
+        }
+        let adjusted = exp + coeff.digits() as i64 - 1;
+        if adjusted < self.min_decimal {
+            return Inexact(0);
+        }
+        if adjusted > self.max_decimal {
+            return Inexact(self.infinity());
+        }
+        let limit = i64::from(self.midpoint_exponent());
+        let (mut n, sticky) = if exp < limit {
+            let (top, lost, _) = coeff.discard(limit - exp, false);
+            exp = limit;
+            (top.big(), lost)
+        } else {
+            (coeff.big(), false)
+        };
+        let power = crate::BigUint::from(5u8).pow(exp.unsigned_abs() as u32);
+        let d = if exp < 0 {
+            power
+        } else {
+            n *= power;
+            crate::BigUint::from(1u8)
+        };
+        self.big_ratio(n, d, exp as i32, sticky)
+    }
+
+    /// Divide only after aligning the leading bits. Large, nearly equal
+    /// components can have a small quotient even when both exceed f64::MAX.
+    pub(crate) fn big_ratio(
+        self,
+        mut n: crate::BigUint,
+        mut d: crate::BigUint,
+        exp: i32,
+        sticky: bool,
+    ) -> Conversion<u64> {
+        use num_integer::Integer;
+
+        let gap = n.bits() as i64 - d.bits() as i64;
+        let e = gap + i64::from(exp);
+        if e > i64::from(self.bias + 1) {
+            return Inexact(self.infinity());
+        }
+        if e < i64::from(self.midpoint_exponent()) {
+            return Inexact(0);
+        }
+        let shift = self.shift(gap as i32);
+        if shift >= 0 {
+            n <<= shift as usize;
+        } else {
+            d <<= (-shift) as usize;
+        }
+        let (q, r) = n.div_rem(&d);
+        self.round(
+            q.iter_u64_digits().next().unwrap_or(0),
+            e as i32,
+            sticky || r != crate::BigUint::ZERO,
+        )
+    }
+}

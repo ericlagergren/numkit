@@ -166,13 +166,67 @@ assert_eq!(Fixed64::<2>::try_from_rounded(&cost, Rounding::HalfEven)?.raw(), 312
 
 Bounded decimal `TryFrom` conversions to and from primitive integers require
 an exact fit. `Decimal::from(0.1_f64)` preserves the binary value. Parse
-`"0.1"` for one tenth. `Decimal::to_f64` also reports exactness.
+`"0.1"` for one tenth.
 
 For wire data, `to_bits` preserves the word. `to_bid_bits` and `to_dpd_bits`
 canonicalize it. Choose `to_be_bytes` or `to_le_bytes` for transport.
 [`Dpd<T>`](crates/numkit/src/dpd/mod.rs) compares raw bits, including redundant declets.
 `numeric()` views the bits as a numerical DPD value. `decode()` converts
 to canonical BID. The word types are `u32`, `u64`, `Bits96`, `u128` and `Bits256`.
+
+### Converting binary floating-point values
+
+All decimal and rational formats, `DecimalUint` and `QuadraticSurd` provide
+`to_f32`, `to_f64`, `from_f32` and `from_f64` as inherent methods. They work
+without the `num-traits` feature and convert directly without text.
+Fixed-width types support all four methods in constant expressions.
+
+`to_f32()` and `to_f64()` return `Conversion::Exact(x)` or
+`Conversion::Inexact(x)`, rounding directly to the requested precision
+with ties to even.
+
+```rust
+use numkit::{Conversion, Fixed64, Rational32};
+
+let n = Fixed64::<0>::from_raw(16_777_217);
+assert_eq!(n.to_f32(), Conversion::Inexact(16_777_216.0));
+assert_eq!(n.to_f64(), Conversion::Exact(16_777_217.0));
+let tenth = Rational32::new(1, 10)?.to_f64();
+assert_eq!(tenth, Conversion::Inexact(0.1));
+assert_eq!(tenth.value(), 0.1);
+assert!(!tenth.is_exact());
+# Ok::<(), numkit::ConversionError>(())
+```
+
+`from_f32(x)` and `from_f64(x)` start from the exact binary value.
+
+| Destination | Return type | Behavior |
+| --- | --- | --- |
+| BID, DPD, `Decimal` | `Conversion<Self>` | Round to nearest with ties to even. `Decimal` preserves every finite input exactly. |
+| Fixed-point and runtime-scaled decimals | `Result<Conversion<Self>, ConversionError>` | Round once to fit. Reject nonfinite inputs and overflow. |
+| Rationals, `QuadraticSurd`, `DecimalUint` | `Result<Self, ConversionError>` | Require an exact finite value that fits. Both signs of zero become zero. |
+
+```rust
+use numkit::{Bid64, Conversion, Fixed64};
+
+type Cents = Fixed64<2>;
+assert_eq!(Cents::from_f32(0.25)?, Conversion::Exact(Cents::from_raw(25)));
+assert_eq!(Cents::from_f64(0.125)?, Conversion::Inexact(Cents::from_raw(12)));
+assert!(!Bid64::from_f64(0.1).is_exact());
+# Ok::<(), numkit::ConversionError>(())
+```
+
+Signed zeros and infinities are exact when the destination supports them.
+NaNs preserve their sign and are inexact. Fixed-point types that lose the
+sign of zero report an inexact conversion. `DotNetDecimal::from_f64_digits`
+first rounds to the requested number of significant digits, then fits the
+result to the .NET scale.
+
+For generic decimal code, `DecimalConvert::to_f32(&x)` and
+`DecimalConvert::to_f64(&x)` retain the exactness information.
+The optional `num-traits` interfaces return `Option` as required by that crate.
+Use `ToPrimitive::to_f64(&x)` or `<Bid64 as FromPrimitive>::from_f64(x)`
+to call those adapters explicitly.
 
 ## Operators, rounding and formats
 

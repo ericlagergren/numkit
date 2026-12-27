@@ -3,10 +3,6 @@
 //! type can even rule out one, so those types only have bounds and
 //! conversions.
 
-#[cfg(feature = "alloc")]
-use alloc::string::ToString;
-use core::fmt::Write;
-
 use ::num_traits::{
     Bounded, ConstOne, ConstZero, FromPrimitive, MulAdd, Num, One, Signed, ToPrimitive, Zero,
 };
@@ -166,57 +162,6 @@ bounds!(Compact64);
 bounds!(Scaled256);
 bounds!(DotNetDecimal);
 
-/// Text on the stack. The longest exact `f64` expansion is that of the
-/// smallest subnormal, with a sign, "0." and 1074 digits.
-struct Text {
-    /// ASCII digits and punctuation.
-    bytes: [u8; 1100],
-    /// Initialized prefix.
-    len: usize,
-}
-
-impl Text {
-    /// An empty buffer.
-    const EMPTY: Self = Self {
-        bytes: [0; 1100],
-        len: 0,
-    };
-
-    /// The text written so far.
-    fn as_str(&self) -> Option<&str> {
-        core::str::from_utf8(self.bytes.get(..self.len)?).ok()
-    }
-}
-
-impl Write for Text {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let end = self.len + s.len();
-        self.bytes
-            .get_mut(self.len..end)
-            .ok_or(core::fmt::Error)?
-            .copy_from_slice(s.as_bytes());
-        self.len = end;
-        Ok(())
-    }
-}
-
-/// Expand a finite binary value to all of its decimal digits, so that the
-/// parser rounds once.
-fn expand(x: f64) -> Option<Text> {
-    let bits = x.to_bits();
-    let biased = (bits >> 52 & 0x7ff) as usize;
-    let fraction = bits & ((1 << 52) - 1);
-    let m = fraction | if biased == 0 { 0 } else { 1 << 52 };
-    let places = if m == 0 {
-        0
-    } else {
-        (1075 - biased.max(1) as i64 - i64::from(m.trailing_zeros())).max(0) as usize
-    };
-    let mut text = Text::EMPTY;
-    write!(text, "{x:.places$}").ok()?;
-    Some(text)
-}
-
 /// Discard any fraction, as `as` does for `f64`.
 fn truncate(kind: Kind, v: Value) -> Option<(bool, u128)> {
     if kind != Kind::Finite {
@@ -224,19 +169,6 @@ fn truncate(kind: Kind, v: Value) -> Option<(bool, u128)> {
     }
     let m = v.scaled(0, Some(Rounding::Down)).ok()?;
     Some((v.neg && m != 0, m))
-}
-
-/// Round once to a binary format, which the standard parser does correctly.
-fn binary<T: core::str::FromStr>(kind: Kind, v: Value) -> Option<T> {
-    let mut text = Text::EMPTY;
-    text.write_str(if v.neg { "-" } else { "" }).ok()?;
-    match kind {
-        Kind::Finite => write!(text, "{}e{}", v.m, v.e),
-        Kind::Infinite => text.write_str("inf"),
-        _ => text.write_str("nan"),
-    }
-    .ok()?;
-    text.as_str()?.parse().ok()
 }
 
 /// Read both parts of a decoded number.
@@ -269,13 +201,11 @@ macro_rules! to_primitive {
             }
 
             fn to_f32(&self) -> Option<f32> {
-                let (kind, v) = $parts(self.fields());
-                binary(kind, v)
+                Some(Self::to_f32(self).value())
             }
 
             fn to_f64(&self) -> Option<f64> {
-                let (kind, v) = $parts(self.fields());
-                binary(kind, v)
+                Some(Self::to_f64(self).value())
             }
         }
     };
@@ -305,19 +235,11 @@ macro_rules! ieee_primitive {
             }
 
             fn from_f32(x: f32) -> Option<Self> {
-                Self::from_f64(x.into())
+                Some(Self::from_f32(x).value())
             }
 
             fn from_f64(x: f64) -> Option<Self> {
-                if x.is_nan() {
-                    return Some(Self::NAN.with_sign(x.is_sign_negative()));
-                }
-                if x.is_infinite() {
-                    return Some(Self::INFINITY.with_sign(x.is_sign_negative()));
-                }
-                let text = expand(x)?;
-                let (value, _) = Self::parse_round(text.as_str()?, Rounding::HalfEven).ok()?;
-                Some(value)
+                Some(Self::from_f64(x).value())
             }
         }
     };
@@ -347,14 +269,11 @@ macro_rules! fixed_primitive {
             }
 
             fn from_f32(x: f32) -> Option<Self> {
-                Self::from_f64(x.into())
+                Self::from_f32(x).ok().map(crate::Conversion::value)
             }
 
             fn from_f64(x: f64) -> Option<Self> {
-                if !x.is_finite() {
-                    return None;
-                }
-                Self::parse_round(expand(x)?.as_str()?, Rounding::HalfEven).ok()
+                Self::from_f64(x).ok().map(crate::Conversion::value)
             }
         }
     };
@@ -401,15 +320,12 @@ impl ToPrimitive for Decimal {
     }
 
     fn to_f32(&self) -> Option<f32> {
-        if self.is_nan() {
-            return Some(f32::NAN.copysign(if self.neg { -1.0 } else { 1.0 }));
-        }
-        self.to_string().parse().ok()
+        Some(Self::to_f32(self).value())
     }
 
     /// The inherent method of the same name also reports exactness.
     fn to_f64(&self) -> Option<f64> {
-        Some(Self::to_f64(self).0)
+        Some(Self::to_f64(self).value())
     }
 }
 
@@ -424,7 +340,7 @@ impl Decimal {
     }
 }
 
-/// Every conversion is exact.
+/// Every finite input is exact.
 #[cfg(feature = "alloc")]
 impl FromPrimitive for Decimal {
     fn from_i64(n: i64) -> Option<Self> {
@@ -444,10 +360,10 @@ impl FromPrimitive for Decimal {
     }
 
     fn from_f32(x: f32) -> Option<Self> {
-        Some(x.into())
+        Some(Self::from_f32(x).into_value())
     }
 
     fn from_f64(x: f64) -> Option<Self> {
-        Some(x.into())
+        Some(Self::from_f64(x).into_value())
     }
 }

@@ -174,6 +174,16 @@ struct Parts {
 }
 
 impl Parts {
+    /// Round the full ratio, retaining both components until division.
+    const fn to_f32(self) -> crate::Conversion<f32> {
+        crate::binary::signed32(self.neg, crate::binary::F32.rational(self.n, self.d))
+    }
+
+    /// Round the full ratio, retaining both components until division.
+    const fn to_f64(self) -> crate::Conversion<f64> {
+        crate::binary::signed64(self.neg, crate::binary::F64.rational(self.n, self.d))
+    }
+
     /// Reduce after validating a nonzero denominator.
     const fn reduced(self) -> Self {
         let (n, d, _) = split(self.n, self.d);
@@ -428,6 +438,48 @@ macro_rules! arithmetic {
                     n: Self::signed(r, x.neg),
                     ..self
                 }
+            }
+            /// Represent the exact binary32 value as a reduced fraction.
+            ///
+            /// # Errors
+            /// Rejects nonfinite values or reduced components that do not fit.
+            pub const fn from_f32(x: f32) -> Result<Self, ConversionError> {
+                Self::from_f64(x as f64)
+            }
+            /// Represent the exact binary64 value as a reduced fraction.
+            ///
+            /// # Errors
+            /// Rejects nonfinite values or reduced components that do not fit.
+            pub const fn from_f64(x: f64) -> Result<Self, ConversionError> {
+                if !x.is_finite() {
+                    return Err(ConversionError::NonFinite);
+                }
+                let (m, e) = crate::binary::finite_parts(x);
+                // No component can fit a shift of 256 or more. The
+                // significand is already odd whenever e is negative.
+                if e <= -256 || e >= 256 {
+                    return Err(ConversionError::Range);
+                }
+                let (n, d) = if e < 0 {
+                    (extend(m as u128), Wide::ONE.wrapping_shl((-e) as usize))
+                } else {
+                    (extend(m as u128).wrapping_shl(e as usize), Wide::ONE)
+                };
+                Self::fit(Parts {
+                    neg: x.is_sign_negative(),
+                    n,
+                    d,
+                })
+            }
+            /// Round to the nearest binary32 value, breaking ties to even.
+            /// Returns [`crate::Conversion::Exact`] if the fraction is representable.
+            pub const fn to_f32(&self) -> crate::Conversion<f32> {
+                self.parts().to_f32()
+            }
+            /// Round to the nearest binary64 value, breaking ties to even.
+            /// Returns [`crate::Conversion::Exact`] if the fraction is representable.
+            pub const fn to_f64(&self) -> crate::Conversion<f64> {
+                self.parts().to_f64()
             }
             /// Signed numerator in lowest terms.
             pub const fn numerator(self) -> $i {

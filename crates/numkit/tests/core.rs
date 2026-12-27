@@ -279,15 +279,19 @@ fn inline_binary64_rounding_and_exactness() {
                 let s = format!("{sign}{n}e{e}");
                 let x = d(&s);
                 let want = s.parse::<f64>().unwrap();
-                let (got, exact) = x.to_f64();
-                assert_eq!(got.to_bits(), want.to_bits(), "{s}");
-                assert_eq!(exact, Decimal::from(want) == x, "{s}");
+                let got = x.to_f64();
+                assert_eq!(got.value().to_bits(), want.to_bits(), "{s}");
+                assert_eq!(got.is_exact(), Decimal::from(want) == x, "{s}");
             }
         }
     }
-    assert_eq!(d("-0e-999999").to_f64().0.to_bits(), (-0.0f64).to_bits());
-    let (nan, exact) = d("-sNaN42").to_f64();
-    assert!(nan.is_nan() && nan.is_sign_negative() && !exact);
+    assert_eq!(
+        d("-0e-999999").to_f64().value().to_bits(),
+        (-0.0f64).to_bits()
+    );
+    assert!(
+        matches!(d("-sNaN42").to_f64(), numkit::Conversion::Inexact(nan) if nan.is_nan() && nan.is_sign_negative())
+    );
 }
 
 #[test]
@@ -304,11 +308,11 @@ fn exact_conversions() {
         f64::NEG_INFINITY,
         core::f64::consts::PI,
     ] {
-        let (z, exact) = Decimal::from(v).to_f64();
-        assert!(exact);
-        assert_eq!(z.to_bits(), v.to_bits())
+        let z = Decimal::from(v).to_f64();
+        assert!(z.is_exact());
+        assert_eq!(z.value().to_bits(), v.to_bits())
     }
-    assert_eq!(d("0.1").to_f64(), (0.1, false));
+    assert_eq!(d("0.1").to_f64(), numkit::Conversion::Inexact(0.1));
     assert_eq!(
         d("-0.125").to_ratio().unwrap(),
         (BigInt::from(-1), BigUint::from(8u8))

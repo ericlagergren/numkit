@@ -29,6 +29,7 @@ extern crate alloc;
 pub mod __dec;
 mod ball;
 pub mod batch;
+mod binary;
 mod bounded;
 mod cancel;
 mod elementary;
@@ -84,6 +85,7 @@ pub use Bid256 as d256;
 pub use ball::Ball;
 #[doc(inline)]
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
+pub use binary::Conversion;
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
@@ -181,18 +183,18 @@ pub use crate::interchange::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, Exa
 /// Import specialized tools such as [`crate::ExactDot`] from the crate root.
 pub mod prelude {
     pub use crate::{
-        Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalArithmetic,
-        DecimalClassify, DecimalConvert, DecimalDecompose, DecimalDivRem, DecimalEncoding,
-        DecimalExp, DecimalExpRound, DecimalFixed, DecimalFloat, DecimalFraction, DecimalFused,
-        DecimalHyperbolic, DecimalHyperbolicRound, DecimalInspect, DecimalInterchange,
-        DecimalInterpolate, DecimalMath, DecimalMean, DecimalMoments, DecimalNorm, DecimalOperand,
-        DecimalPolynomial, DecimalPolynomialRoot, DecimalQuadrature, DecimalRoots, DecimalRound,
-        DecimalSpacing, DecimalSpecial, DecimalTrig, DecimalTrigRound, DecimalWeightedMean, Digits,
-        DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-        Fixed256, InterchangeContext, Interval, IntervalEndpoint, IntervalTarget, Numeric,
-        NumericPrecision, Population, Rational32, Rational64, Rational128, Rational256,
-        RationalContext, RationalRounding, Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps,
-        d32, d64, d96, d128, d256, dec,
+        Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError,
+        DecimalArithmetic, DecimalClassify, DecimalConvert, DecimalDecompose, DecimalDivRem,
+        DecimalEncoding, DecimalExp, DecimalExpRound, DecimalFixed, DecimalFloat, DecimalFraction,
+        DecimalFused, DecimalHyperbolic, DecimalHyperbolicRound, DecimalInspect,
+        DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean, DecimalMoments,
+        DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot, DecimalQuadrature,
+        DecimalRoots, DecimalRound, DecimalSpacing, DecimalSpecial, DecimalTrig, DecimalTrigRound,
+        DecimalWeightedMean, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32,
+        Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval, IntervalEndpoint,
+        IntervalTarget, Numeric, NumericPrecision, Population, Rational32, Rational64, Rational128,
+        Rational256, RationalContext, RationalRounding, Rounding, Scaled96, Scaled128, Scaled256,
+        Status, Ulps, d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{Context, Decimal, Rational};
