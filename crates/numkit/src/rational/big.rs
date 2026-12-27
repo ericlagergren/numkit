@@ -401,7 +401,7 @@ impl Rational {
     }
 
     /// Accept already-coprime components, clearing negative zero.
-    fn reduced(neg: bool, n: Coeff, d: Coeff) -> Self {
+    pub(super) fn reduced(neg: bool, n: Coeff, d: Coeff) -> Self {
         if let (Small(a), Small(b)) = (&n, &d) {
             return Self(Repr::Native(neg && *a != 0, *a, *b));
         }
