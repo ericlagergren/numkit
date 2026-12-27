@@ -4,6 +4,9 @@ use core::fmt;
 
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
+mod cholesky;
+pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
+
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
