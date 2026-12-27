@@ -1,0 +1,22 @@
+[package]
+name = "numkit-mysql"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "BSD-3-Clause"
+publish = false
+
+[workspace]
+
+[features]
+default = []
+diesel = ["dep:diesel"]
+sqlx = ["dep:sqlx"]
+live = ["diesel", "diesel/mysql", "sqlx", "sqlx/runtime-tokio", "sqlx/mysql-rsa", "dep:tokio"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", features = ["std"] }
+diesel = { version = "2.4", default-features = false, features = ["mysql_backend"], optional = true }
+sqlx = { version = "0.9", default-features = false, features = ["mysql", "bigdecimal"], optional = true }
+
+tokio = { version = "1", features = ["macros", "rt"], optional = true }
