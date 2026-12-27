@@ -445,6 +445,20 @@ fn main() {
         "compact decimal conversion allocated"
     );
 
+    // Include a promoted input with a long fractional tail. The
+    // destinations all fit in their own storage.
+    let padded = format!("{}.{}", u128::MAX, "0".repeat(100))
+        .parse::<numkit::Decimal>()
+        .unwrap();
+    let before = counter::calls();
+    let _ = black_box(u128::try_from(black_box(&padded)).unwrap());
+    let _ = black_box(Fixed256::<0>::try_from(black_box(&padded)).unwrap());
+    let fixed = Fixed256::<4>::try_from(black_box(&price)).unwrap();
+    let _ = black_box(numkit::Decimal::from(black_box(fixed)));
+    let _ = black_box(Numeric::<15, 4>::try_from(black_box(&price)).unwrap());
+    let _ = black_box(Scaled256::try_from(black_box(&price)).unwrap());
+    assert_eq!(counter::calls(), before, "decimal conversion allocated");
+
     // Construct the inputs before measuring. Reusing a four-word pair
     // must not allocate scratch buffers, even with a mixed-width operand.
     let x =

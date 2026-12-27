@@ -6,7 +6,7 @@ use ruint::aliases::U256;
 
 use super::kernel::{self, Shift};
 #[cfg(feature = "alloc")]
-use crate::{BigUint, Decimal};
+use crate::Decimal;
 use crate::{
     ConversionError, Rounding,
     bounded::{Value, Wide, digits, greater, last_digit, scale_256},
@@ -439,16 +439,18 @@ impl<const S: i16> Fixed256<S> {
         if !x.is_finite() {
             return Err(ConversionError::NonFinite);
         }
-        if x.is_zero() {
-            return Ok(Self::default());
+        let places = x.scale() - i64::from(scale);
+        if let Some(n) = x.mantissa() {
+            let m = kernel::rescaled(x.neg, limbs::unpair(n), places, mode);
+            return Self::close(m, x.neg);
         }
         if x.adjusted() + i64::from(scale) > 76 {
             return Err(ConversionError::Range);
         }
         // Leave one explicit guard digit for the shared rounding decision.
-        let cut = (x.scale() - i64::from(scale) - 1).max(0);
-        let (c, tail, _) = x.coeff.discard(cut, false);
-        let m = Wide::try_from_le_slice(&c.big().to_bytes_le()).ok_or(ConversionError::Range)?;
+        let cut = (places - 1).max(0);
+        let (words, tail) = x.coeff.binary_prefix(cut);
+        let m = Wide::from_limbs(words.ok_or(ConversionError::Range)?);
         let mut v = Value::new(x.neg, m, x.exp + cut);
         v.tail = tail;
         Self::finish_at(v, Self::ZERO, mode, scale)
@@ -468,8 +470,8 @@ impl<const S: i16> Fixed256<S> {
 #[cfg(feature = "alloc")]
 impl<const S: i16> From<Fixed256<S>> for Decimal {
     fn from(x: Fixed256<S>) -> Self {
-        let m = BigUint::from_bytes_le(&x.magnitude().to_le_bytes::<32>());
-        Self::raw(x.is_sign_negative(), m.into(), -i64::from(S))
+        let m = crate::coeff::leaf(x.magnitude().as_limbs());
+        Self::raw(x.is_sign_negative(), m, -i64::from(S))
     }
 }
 

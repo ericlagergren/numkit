@@ -179,7 +179,7 @@ impl Fields {
             neg: self.neg,
             kind: self.kind,
             exp: self.exp,
-            coeff: num_bigint::BigUint::from_bytes_le(&self.coeff.to_le_bytes::<32>()).into(),
+            coeff: crate::coeff::leaf(self.coeff.as_limbs()),
         }
     }
     #[cfg(feature = "alloc")]
@@ -188,7 +188,7 @@ impl Fields {
         if let Some(v) = Decoded::from_rounded(x) {
             return Some(v.into());
         }
-        let coeff = U::try_from_le_slice(&x.coeff.big().to_bytes_le())?;
+        let coeff = U::from_limbs(x.coeff.binary_limbs()?);
         Some(Self {
             neg: x.neg,
             exp: x.exp,

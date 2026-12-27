@@ -312,11 +312,11 @@ impl ToPrimitive for Decimal {
     }
 
     fn to_i128(&self) -> Option<i128> {
-        self.integer_part()?.to_i128()
+        self.signed_integer(false).ok()
     }
 
     fn to_u128(&self) -> Option<u128> {
-        self.integer_part()?.to_u128()
+        self.unsigned_integer(false).ok()
     }
 
     fn to_f32(&self) -> Option<f32> {
@@ -326,17 +326,6 @@ impl ToPrimitive for Decimal {
     /// The inherent method of the same name also reports exactness.
     fn to_f64(&self) -> Option<f64> {
         Some(Self::to_f64(self).value())
-    }
-}
-
-#[cfg(feature = "alloc")]
-impl Decimal {
-    /// Bound the expansion before discarding the fraction.
-    fn integer_part(&self) -> Option<crate::BigInt> {
-        if !self.is_finite() || !self.is_zero() && self.adjusted() > 38 {
-            return None;
-        }
-        self.to_bigint().ok()
     }
 }
 

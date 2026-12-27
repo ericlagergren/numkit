@@ -212,6 +212,56 @@ const SHIFTS: [Shift; 20] = {
 };
 
 impl Coeff {
+    /// Exact little-endian binary limbs, or None if the coefficient is too large.
+    pub(crate) fn binary_limbs<const N: usize>(&self) -> Option<[u64; N]> {
+        self.binary_prefix(0).0
+    }
+
+    /// Return the integer part of self / 10^places in binary limbs and
+    /// whether any discarded digit was nonzero. Keep the latter even on
+    /// overflow so exact integer conversions can reject fractions first.
+    pub(crate) fn binary_prefix<const N: usize>(&self, places: i64) -> (Option<[u64; N]>, bool) {
+        const { assert!(N >= 2) };
+        debug_assert!(places >= 0);
+        let words = match *self {
+            Self::Large(ref words) => words,
+            Self::Small(n) => {
+                if places == 0 {
+                    return (Some(crate::limbs::unpair(n)), false);
+                }
+                if places > 38 {
+                    return (Some([0; N]), n != 0);
+                }
+                let d = super::POW10[places as usize];
+                return (Some(crate::limbs::unpair(n / d)), !n.is_multiple_of(d));
+            }
+        };
+        if places >= self.digits() as i64 {
+            return (Some([0; N]), true);
+        }
+        // Drop whole decimal words. For a partial word, divide from
+        // the top down and fold each quotient digit into the binary result.
+        let places = places as usize;
+        let (low, high) = words.split_at(places / 19);
+        let rem = places % 19;
+        let shift = SHIFTS[rem];
+        let lost = !high[0].is_multiple_of(shift.divisor) || low.iter().any(|&x| x != 0);
+        let mut carry = 0;
+        let result = high.iter().rev().try_fold([0; N], |acc, &word| {
+            let digit = if rem == 0 {
+                word
+            } else {
+                let q = shift.quotient(word);
+                let digit = carry * shift.factor + q;
+                carry = word - q * shift.divisor;
+                digit
+            };
+            let (next, overflow) = crate::limbs::scale(acc, BASE, digit);
+            (overflow == 0).then_some(next)
+        });
+        (result, lost)
+    }
+
     /// Compare self × 10^places with b, given equal decimal lengths
     /// after scaling and nonzero operands. Read b from the top so that
     /// the first differing word decides the order without allocating.

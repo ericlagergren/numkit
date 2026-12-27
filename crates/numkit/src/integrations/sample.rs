@@ -173,18 +173,18 @@ runtime!(Scaled96, wide; Scaled128, wide; Scaled256; Compact64, wide);
 impl Sample for Decimal {
     fn sample(seed: Seed) -> Self {
         let m = seed.magnitude(Wide::from(U256::MAX));
-        let coefficient = crate::BigUint::from_bytes_le(&m.to_le_bytes::<64>());
+        let coefficient = crate::coeff::leaf(m.as_limbs());
         let special = match seed.class % 16 {
             13 => Self::INFINITY,
             14 => Self::NAN,
             15 => Self::SNAN,
             class => {
                 let exp = seed.near_zero(if class < 12 { 80 } else { 6200 });
-                return Self::raw(seed.neg, coefficient.into(), exp);
+                return Self::raw(seed.neg, coefficient, exp);
             }
         };
         let coeff = if special.is_nan() {
-            coefficient.into()
+            coefficient
         } else {
             special.coeff
         };
