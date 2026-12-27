@@ -43,7 +43,10 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
             return Ok(if d.is_some_and(|y| y <= zero) {
                 Self::empty()
             } else {
-                Self::new(Some(zero.clone()), Some(zero.clone())).capped(cap)
+                // Evaluate constants with exponent one so they also obey
+                // the destination's stored exponent limits.
+                let z = power(zero, one, Floor)?;
+                Self::new(Some(z.clone()), Some(z)).capped(cap)
             });
         }
         let a = a.filter(|x| *x > zero);
@@ -51,7 +54,7 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
         let above = b.is_none_or(|x| x > one);
         let mut bound = |r| {
             let lower = r == Floor;
-            let limit = || lower.then(|| zero.clone());
+            let mut limit = || lower.then(|| power(zero, one, r)).transpose();
             // Increasing in x for positive y, decreasing for negative y.
             // Increasing in y above one, decreasing below one.
             let (x, y) = if c.is_some_and(|y| y >= zero) {
@@ -72,7 +75,7 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
                 let (left, right) = if lower { (d, c) } else { (c, d) };
                 if below && above {
                     let (Some(a), Some(b), Some(left), Some(right)) = (a, b, left, right) else {
-                        return Ok(limit());
+                        return limit();
                     };
                     let p = power(a, left, r)?;
                     let q = power(b, right, r)?;
@@ -83,11 +86,11 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
             // These constants take precedence over the unbounded side
             // in 1^y or x^0. The positive part of the base is nonempty.
             if x == Some(one) || y.is_some_and(|y| y.is_zero()) {
-                return Ok(Some(one.clone()));
+                return power(one, one, r).map(Some);
             }
             match (x, y) {
                 (Some(x), Some(y)) => power(x, y, r).map(Some),
-                _ => Ok(limit()),
+                _ => limit(),
             }
         };
         Ok(Self::new(bound(Floor)?, bound(Ceiling)?).capped(cap))

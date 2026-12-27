@@ -234,4 +234,23 @@ mod decimal {
         assert_eq!(cx.rounding, Rounding::HalfFloor);
         Ok(())
     }
+
+    #[test]
+    fn clamp_constant_bounds() -> Test {
+        let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+        for (base, exponent) in [(2, 0), (1, 2), (0, 2)] {
+            let result = point(D::from(base)).pow_with(&point(D::from(exponent)), &mut cx)?;
+            let (lo, hi) = result.into_bounds().ok_or("missing power bounds")?;
+            assert_eq!(lo.ok_or("missing lower bound")?.exponent(), -2);
+            assert_eq!(hi.ok_or("missing upper bound")?.exponent(), -2);
+            assert_eq!(cx.clear_status(), Status::CLAMPED);
+        }
+        let ray = E::new(Some(D::ZERO), None);
+        let result = ray.pow_with(&point(D::ONE), &mut cx)?;
+        let (lo, hi) = result.into_bounds().ok_or("missing power bounds")?;
+        assert_eq!(lo.ok_or("missing lower limit")?.exponent(), -2);
+        assert_eq!(hi, None);
+        assert_eq!(cx.status(), Status::CLAMPED);
+        Ok(())
+    }
 }
