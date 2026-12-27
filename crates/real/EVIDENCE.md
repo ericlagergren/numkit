@@ -518,6 +518,72 @@ inputs, the maximum degree and formal truncation.
 cargo test --locked -p numkit-real --test complex_polynomial
 ```
 
+## Complex reciprocal and logarithm remainders
+
+The [analytic methods](src/complex_polynomial/guarded.rs) take a
+finite complex polynomial P and a closed Cartesian argument box.
+They return the [formal coefficients](#complex-formal-series) through
+order n together with a uniform modulus bound on the omitted terms.
+Keep the original domain. Evaluate the prefix on a sub-box and add
+a zero-centered ball of the returned radius to **each** component
+using outward arithmetic. The bound covers neither an unknown error
+in P nor evaluation outside that domain.
+
+Fix one coefficient choice aᵢ and write Q for the corresponding
+exact Taylor prefix with coefficients qⱼ. Let r bound the modulus
+of every argument, Aᵢ and Bⱼ the respective coefficient moduli.
+Let d be a lower bound on the distance from the constant box to
+zero for a reciprocal or to the closed nonpositive real axis for
+a logarithm. If the box reaches into the left half-plane or touches
+the imaginary axis, its distance to the cut is the distance of its
+imaginary projection to zero. Otherwise the nearest cut point is zero.
+
+Require a strictly positive gap
+
+    g = d − Σ_{i≥1} Aᵢ rⁱ.
+
+By the triangle inequality, this lower bound on the distance to
+the forbidden set holds everywhere on the disk |z| ≤ r. Thus
+|P| ≥ g and the logarithm, when requested, stays on the principal
+branch along every segment from zero. Failure of this test gives
+`Unresolved` even if the original box itself is safe. For example,
+a disk covering −1 also contains the zero of P(z) = 1 − z at 1.
+The formal methods check the constant box first, including for
+a constant P or a domain containing only zero. Those two cases
+have zero tail on success.
+
+For the reciprocal, 1 − P Q has no terms through degree n. Dividing
+the remaining terms by P gives
+
+    |1/P − Q| ≤ (Σ_{i≥1, j≥0, i+j>n} Aᵢ Bⱼ r^(i+j)) / g.
+
+For the logarithm, (log P − Q)′ = (P′ − P Q′)/P. The numerator
+vanishes through degree n−1. Integrating along t ↦ tz yields
+
+    |log P − Q| ≤ (Σ_{i>n} Aᵢ rⁱ
+                 + Σ_{i≥1, j≥1, i+j>n} j/(i+j) Aᵢ Bⱼ r^(i+j)) / g.
+
+The first sum covers P′ itself, even when Q is identically zero.
+The second uses the integral of j t^(i+j−1) from zero to one.
+These bounds hold for each fixed coefficient choice, with all
+coefficient enclosure errors retained in the returned polynomial.
+
+The degree and order limits are 64, with residual terms through
+total degree 128. The methods take 1 to 4,096 digits and use outward
+interval arithmetic with 24 extra digits for the disk test and sums.
+Loose bounds or arithmetic limits can prevent certification.
+
+The [tests](tests/complex_series/guarded.rs) expand geometric and
+logarithmic series independently over Gaussian rationals. At z = i,
+P(z) = c + az² = c(1 − a/c), with c at the four points ±2 ± 2i.
+[Acb bounds](tests/complex_log.txt) supply the logarithms at c and
+c − a. Tests include equality at the cut and pole thresholds and
+P(z) = 1 − z⁶⁴/2 at both extreme orders.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series guarded::
+```
+
 ## Complex formal series
 
 The [complex recurrences](src/complex_polynomial/formal.rs) operate on

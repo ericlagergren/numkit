@@ -87,6 +87,14 @@ The returned `TruncatedComplexPolynomial` combines the retained terms
 and the tail in `bounds_at(p)` or `bounds_on(&sub_box, p)`.
 Use `mul_truncated_at` for formal coefficients alone.
 
+For analytic reciprocal and principal logarithm bounds on complex
+polynomials, use `truncated_recip_on(order, &domain, p)` and
+`truncated_ln_on(order, &domain, p)`. Each returns the Taylor prefix
+and a [uniform modulus bound](EVIDENCE.md#complex-reciprocal-and-logarithm-remainders)
+on the omitted terms. Keep the domain and enlarge both components
+of the prefix image on any sub-box by that bound. An inconclusive
+disk test gives `RealError::Unresolved`.
+
 On a complex polynomial, call `recip_series_at(order, p)`,
 `exp_series_at(order, p)`, `ln_series_at(order, p)` or
 `sin_cos_series_at(order, p)` for formal coefficients through degree

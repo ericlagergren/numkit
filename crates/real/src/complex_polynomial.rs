@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod formal;
+mod guarded;
 
 type Coefficient = Complex<Ball<Decimal>>;
 
