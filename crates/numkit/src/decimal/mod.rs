@@ -278,10 +278,13 @@ impl Decimal {
             return self.coeff.cmp(&b.coeff);
         }
         self.adjusted().cmp(&b.adjusted()).then_with(|| {
-            let e = self.exp.min(b.exp);
-            self.coeff
-                .scale((self.exp - e) as usize)
-                .cmp(&b.coeff.scale((b.exp - e) as usize))
+            if self.exp > b.exp {
+                self.coeff.cmp_scaled((self.exp - b.exp) as usize, &b.coeff)
+            } else {
+                b.coeff
+                    .cmp_scaled((b.exp - self.exp) as usize, &self.coeff)
+                    .reverse()
+            }
         })
     }
 

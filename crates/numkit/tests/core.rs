@@ -102,6 +102,28 @@ fn promotion_and_compaction() {
 }
 
 #[test]
+fn different_scales_compare_without_changing_quantum() {
+    for width in [1, 18, 19, 20, 37, 38, 39, 40, 57, 58, 76, 256] {
+        let n = BigUint::from(10u8).pow(width) - 3u8;
+        let x = Decimal::from(n.clone());
+        for shift in 1..=59 {
+            let aligned = &n * BigUint::from(10u8).pow(shift);
+            for m in [&aligned - 1u8, aligned.clone(), &aligned + 1u8] {
+                let order = aligned.cmp(&m);
+                let y = Decimal::from_parts(false, m, -i64::from(shift)).unwrap();
+                assert_eq!(x.partial_cmp(&y), Some(order));
+                assert_eq!(y.partial_cmp(&x), Some(order.reverse()));
+                assert_eq!((-&x).partial_cmp(&-&y), Some(order.reverse()));
+                if order.is_eq() {
+                    assert!(x.total_cmp(&y).is_gt());
+                }
+            }
+        }
+    }
+    assert!(d("4e38") > Decimal::from(u128::MAX));
+}
+
+#[test]
 fn zero_and_total_order() {
     let values = [
         "-NaN9",

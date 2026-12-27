@@ -5,6 +5,7 @@
     reason = "ranges are bounded by the operand, result and workspace widths"
 )]
 use alloc::{vec, vec::Vec};
+use core::cmp::Ordering;
 
 use super::Coeff;
 
@@ -195,6 +196,51 @@ const SHIFTS: [Shift; 20] = {
     table
 };
 
+impl Coeff {
+    /// Compare self × 10^places with b, given equal decimal lengths
+    /// after scaling and nonzero operands. Read b from the top so that
+    /// the first differing word decides the order without allocating.
+    pub(crate) fn cmp_scaled(&self, places: usize, b: &Self) -> Ordering {
+        if let (Self::Small(x), Self::Small(y)) = (self, b) {
+            // The digit counts imply places <= 38. Overflow beats any y.
+            return x
+                .checked_mul(super::POW10[places])
+                .map_or(Ordering::Greater, |v| v.cmp(y));
+        }
+        let (mut left, mut right) = ([0; 3], [0; 3]);
+        let a = self.words(&mut left);
+        let (low, high) = b.words(&mut right).split_at(places / 19);
+        let rem = places % 19;
+        if rem == 0 {
+            let order = a.iter().rev().cmp(high.iter().rev());
+            if !order.is_eq() {
+                return order;
+            }
+        } else {
+            // Divide high by the residual power. At most one extra word
+            // precedes the quotient, and it is smaller than the divisor.
+            let shift = SHIFTS[rem];
+            let mut carry = high.get(a.len()).copied().unwrap_or(0);
+            for (&x, &y) in a.iter().zip(high).rev() {
+                let q = shift.quotient(y);
+                let order = x.cmp(&(carry * shift.factor + q));
+                if !order.is_eq() {
+                    return order;
+                }
+                carry = y - q * shift.divisor;
+            }
+            if carry != 0 {
+                return Ordering::Less;
+            }
+        }
+        if low.iter().any(|&word| word != 0) {
+            Ordering::Less
+        } else {
+            Ordering::Equal
+        }
+    }
+}
+
 /// Combine a with b shifted right by 1..=19 digits. Both fit the
 /// precision and a fills it, so a is longer or equal in words.
 /// Return the integer part of the magnitude and its fractional numerator.
@@ -249,7 +295,7 @@ pub(super) fn scale(a: &[u64], places: usize) -> Coeff {
 
 /// Remove places and classify the discarded fraction by its leading digit
 /// and the sticky bit below it. The caller handles zero cuts.
-pub(super) fn discard(a: &[u64], places: usize) -> (Coeff, bool, core::cmp::Ordering) {
+pub(super) fn discard(a: &[u64], places: usize) -> (Coeff, bool, Ordering) {
     let (lost, side) = discarded(a, places);
     let mut q = vec![0; a.len() - places / 19];
     let tail = &a[places / 19..];
@@ -262,7 +308,7 @@ pub(super) fn discard(a: &[u64], places: usize) -> (Coeff, bool, core::cmp::Orde
 }
 
 /// Classify the portion below a decimal cut before overwriting it.
-fn discarded(a: &[u64], places: usize) -> (bool, core::cmp::Ordering) {
+fn discarded(a: &[u64], places: usize) -> (bool, Ordering) {
     let guard = (places - 1) / 19;
     let unit = 10u64.pow(((places - 1) % 19) as u32);
     let (low, rest) = a.split_at(guard);
