@@ -128,6 +128,12 @@ bits. The timed Dashu adapter uses unlimited precision for each sum or
 difference and then calls `with_precision` once. The other operations
 use the requested precision directly.
 
+## Binary balls and boxes
+
+The [compact radius experiment](radius.md) pairs a binary midpoint with
+an upward-rounded 30-bit radius. It covers real sums, differences and
+products, and products of Cartesian complex boxes.
+
 ## Measurements
 
 The [full table](results.csv) reports nanoseconds per operation, rounded
