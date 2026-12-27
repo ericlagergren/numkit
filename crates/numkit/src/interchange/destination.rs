@@ -1,10 +1,10 @@
-//! Choose the result format independently of the two source formats.
-//! Both inputs arrive as exact fields. Only the result is rounded.
+//! Choose the result format independently of the source formats.
+//! Inputs arrive as exact fields. Only the result is rounded.
 
+use super::Fields;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, ConstOperand, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Kind,
-    Rounding, Status,
-    bounded::{Value, product_256},
+    Rounding, Status, bounded::Value, fixed::fused_sum,
 };
 
 /// Binary arithmetic on a pair of finite fields.
@@ -22,12 +22,12 @@ impl Op {
     /// Each input coefficient fits in 256 bits. The sum kernel keeps
     /// 81 leading places and the sign of the discarded part. All target
     /// formats have fewer digits. The product fits in eight limbs.
-    const fn finite(self, a: Value, mut b: Value, mode: Rounding) -> Value {
+    const fn finite(self, a: Fields, mut b: Fields, mode: Rounding) -> Value {
         match self {
-            Self::Mul => Value::new(a.neg != b.neg, product_256(a.m, b.m), a.e + b.e),
+            Self::Mul => a.product(b),
             Self::Add | Self::Sub => {
                 b.neg ^= matches!(self, Self::Sub);
-                a.sum(b, matches!(mode, Rounding::Floor))
+                a.wide().sum(b.wide(), matches!(mode, Rounding::Floor))
             }
         }
     }
@@ -57,10 +57,31 @@ macro_rules! destination {
                 Self::binary_from(a, b, Op::Mul, mode)
             }
 
+            /// Compute a × b + c from any three bounded operands, rounding
+            /// once to this format. Use `const_operand()` on each input.
+            /// The product can exceed the destination range before addition.
+            pub const fn const_mul_add_from(
+                a: ConstOperand,
+                b: ConstOperand,
+                c: ConstOperand,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                if matches!((a.0.kind, b.0.kind, c.0.kind), (Kind::Finite, Kind::Finite, Kind::Finite)) {
+                    // Fixed256 products can have 154 digits. A narrow
+                    // alignment window could lose digits before cancellation.
+                    let p = a.0.product(b.0);
+                    let sum = fused_sum(p, c.0.wide(), matches!(mode, Rounding::Floor));
+                    return Self::reduction_round(sum, mode);
+                }
+                Self::special_source(a).const_mul_add_round(
+                    Self::special_source(b), Self::special_source(c), mode,
+                )
+            }
+
             /// Pick the finite kernel before making any destination values.
             const fn binary_from(a: ConstOperand, b: ConstOperand, op: Op, mode: Rounding) -> (Self, Status) {
                 if matches!(a.0.kind, Kind::Finite) && matches!(b.0.kind, Kind::Finite) {
-                    return Self::reduction_round(op.finite(a.0.wide(), b.0.wide(), mode), mode);
+                    return Self::reduction_round(op.finite(a.0, b.0, mode), mode);
                 }
                 let x = Self::special_source(a);
                 let y = Self::special_source(b);

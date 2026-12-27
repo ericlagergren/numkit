@@ -209,6 +209,12 @@ fn exercise<T: DecimalMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>(
 pub extern "C" fn exercise_decimals() {
     let mut bytes = [0; 32];
     let mut offsets = [0; 4];
+    let _ = black_box(d64::const_mul_add_from(
+        black_box(d128::MAX).const_operand(),
+        black_box(Dpd128::MIN_POSITIVE_SUBNORMAL).const_operand(),
+        black_box(Fixed256::<70>::MIN).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     let lanes = black_box([Fixed64::<3>::from_raw(1255); 3]);
     let _ = black_box(Fixed64::std_dev(&lanes, numkit::Population::Sample));
     let _ = black_box(Fixed64::variance(&lanes, numkit::Population::Sample));

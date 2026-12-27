@@ -574,10 +574,11 @@ words and runtime scales, or at the declared scale for `Fixed*` and
 
 ### Choosing a floating-point destination
 
-Use `const_add_from`, `const_sub_from` and `const_mul_from` on the
-destination BID or DPD type. Each `const_operand()` preserves the exact
-value of any bounded source, so inputs may differ in width, encoding or
-scale. The result and flags come from one rounding in the chosen format.
+Use `const_add_from`, `const_sub_from`, `const_mul_from` and
+`const_mul_add_from` on the destination BID or DPD type. Each
+`const_operand()` preserves the exact value of any bounded source, so inputs
+may differ in width, encoding or scale. The result and flags come from
+one rounding in the chosen format.
 The methods work with `core` alone, including in constant expressions.
 
 ```rust
@@ -593,14 +594,34 @@ assert!(flags.contains(Status::INEXACT));
 ```
 
 Rounding to decimal128 first would remove the deciding digit and leave
-an exact halfway case for decimal64. The [destination kernels](crates/numkit/src/interchange/destination.rs)
+an exact halfway case for decimal64. Use the fused operation to preserve
+cancellation even when the product alone exceeds the destination range.
+
+```rust
+use numkit::{Bid32, Bid128, Dpd128, Rounding, Status};
+
+let a = "1e50".parse::<Bid128>()?;
+let b = "1e50".parse::<Dpd128>()?;
+let c = "-1e100".parse::<Bid128>()?;
+let (z, flags) = Bid32::const_mul_add_from(
+    a.const_operand(), b.const_operand(), c.const_operand(), Rounding::HalfEven);
+assert!(z.is_zero());
+assert!(!flags.contains(Status::OVERFLOW));
+# Ok::<(), numkit::ParseError>(())
+```
+
+The [destination kernels](crates/numkit/src/interchange/destination.rs)
 align finite operands with a sticky remainder or form an exact 512-bit
-product. Special arithmetic uses the destination's NaN and infinity
-rules, retaining the low diagnostic digits. A finite operand paired
+product. For fused multiply-add, [wide alignment](crates/numkit/src/fixed/scaled256.rs)
+keeps 157 leading positions for products up to 154 digits. The precision
+limit applies to the final sum. Special arithmetic uses the destination's
+NaN and infinity rules, retaining the low diagnostic digits. A finite operand paired
 with an infinity keeps its original sign and zero classification even
 when its magnitude alone would overflow or underflow the destination.
 [Tests](crates/numkit/tests/destination.rs) compare all ten modes with
-the same-width kernels and, with `alloc`, a decimal64 context.
+the same-width kernels and, with `alloc`, a decimal64 context. Fused tests
+compare each destination with exact decimal arithmetic followed by one
+rounding, including signs, exponents and flags.
 
 ### Dividing an amount
 
