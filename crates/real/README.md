@@ -138,6 +138,30 @@ once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
 
+## Certify a scalar root
+
+Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
+a continuously differentiable function. Supply two callbacks covering
+the entire range of the function and its derivative on each requested
+subinterval, including singletons. Each callback gets a fresh decimal
+context at the chosen precision. The caller must ensure these are valid
+enclosures for the same function. An invalid callback can give a false
+certificate.
+
+The [root tests](tests/newton.rs) solve cos(x) − x on [0, 1] using
+`RealSet::cos_at` and `RealSet::sin_at` followed by outward interval
+arithmetic. The derivative enclosure must exclude zero for a Newton
+division. The solver performs at most two function calls and one
+derivative call per step. It uses fixed precision and no subdivision.
+
+Check both fields of the report. `NewtonOutcome::Certified(bounds)`
+proves exactly one root in the original domain, `Excluded` proves none,
+and `Unresolved(bounds)` retains all candidates without asserting that
+any exist. Only `NewtonStop::Tolerance` guarantees the requested width
+around a unique root. For example, the first step can already prove
+uniqueness without yet meeting the width goal. A later precision stall
+or step limit preserves that certificate.
+
 ## Handle an unsuccessful evaluation
 
 | `RealError` | What to check |
