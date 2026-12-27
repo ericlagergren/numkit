@@ -60,7 +60,7 @@ pub trait DecimalWeightedMean: Sized {
 /// prefix errors change the scaled quotient by less than one. If either
 /// tail is present, compare against the original terms to settle the last
 /// digit and sticky bit. A zero denominator has already been rejected.
-const fn estimate(a: Value, b: Value, preferred: i64) -> Value {
+pub(super) const fn estimate(a: Value, b: Value, preferred: i64) -> Value {
     let mut n = a.m;
     let mut d = if b.tail {
         b.m.wrapping_add(Wide::ONE)
@@ -104,10 +104,9 @@ const fn estimate(a: Value, b: Value, preferred: i64) -> Value {
     }
 }
 
-/// Accumulate x*w - candidate*w. Split the 81-digit candidate so each
-/// multiplier fits four limbs and each product uses the existing kernel.
-const fn residual(bins: &mut Bins, x: Value, w: Value, q: Value) {
-    bins.add(product(x, w));
+/// Subtract candidate*w. Split the candidate so each multiplier
+/// fits four limbs and each product uses the existing kernel.
+pub(super) const fn subtract_product(bins: &mut Bins, w: Value, q: Value) {
     let (hi, lo) = div_small(q.m, 1_000_000_000);
     let neg = !(q.neg ^ w.neg);
     bins.add(Value::new(neg, product_256(hi, w.m), q.e + w.e + 9));
@@ -172,7 +171,7 @@ macro_rules! bounded {
                         let term=match what {
                             Sum::Weight=>w,
                             Sum::Dot=>product(x,w),
-                            Sum::Residual(q)=>{residual(&mut bins,x,w,q); continue;}
+                            Sum::Residual(q)=>{bins.add(product(x,w)); subtract_product(&mut bins,w,q); continue;}
                         };
                         signs |= if term.neg {2}else{1};
                         bins.add(term);

@@ -1,5 +1,6 @@
 //! Sparse fixed-capacity streaming states. Capacity tracks occupied
 //! decimal positions, including positions whose terms later cancel.
+mod regression;
 mod sparse;
 use core::marker::PhantomData;
 
@@ -199,8 +200,9 @@ impl Column<10> {
     }
 }
 
-/// Two columns for variance, three for covariance. Keep the dot product
-/// first and the x sum second. For variance the y sum aliases the x sum.
+/// Two columns for variance, three for covariance, five for regression.
+/// Keep the dot product first and the x sum second. For variance the y
+/// sum aliases the x sum. Regression appends the two sums of squares.
 #[derive(Clone, Debug)]
 pub(super) struct State<const N: usize, const K: usize> {
     /// Exact signed columns.
@@ -263,8 +265,12 @@ impl<const N: usize, const K: usize> State<N, K> {
         row.columns[0] =
             Column::single(Value::new(x.neg ^ y.neg, product_256(x.m, y.m), x.e + y.e));
         row.columns[1] = Column::single(x);
-        if K == 3 {
+        if K >= 3 {
             row.columns[2] = Column::single(y);
+        }
+        if K == 5 {
+            row.columns[3] = Column::single(Value::new(false, product_256(x.m, x.m), 2 * x.e));
+            row.columns[4] = Column::single(Value::new(false, product_256(y.m, y.m), 2 * y.e));
         }
         self.merge(&row)
     }
@@ -272,13 +278,17 @@ impl<const N: usize, const K: usize> State<N, K> {
     /// Replay sparse columns into the same signed output windows as slices.
     #[expect(
         clippy::indexing_slicing,
-        reason = "K is two or three and each loop stops at used"
+        reason = "K is two, three or five and each loop stops at used"
     )]
     pub(super) const fn finish(&self, p: Population) -> Result<Moment, ConversionError> {
         let Some(d) = p.divisor(self.len) else {
             return Err(ConversionError::Invalid);
         };
-        let (dot, x, y) = (&self.columns[0], &self.columns[1], &self.columns[K - 1]);
+        let (dot, x, y) = (
+            &self.columns[0],
+            &self.columns[1],
+            &self.columns[if K == 2 { 1 } else { 2 }],
+        );
         let mut out = Bins::new(18 * (self.ex.div_euclid(18) + self.ey.div_euclid(18)));
         loop {
             let mut i = 0;
@@ -377,6 +387,26 @@ accumulator!(
     /// Stores two exact sums and one exact dot product. Each column has
     /// N sparse positions, with the same capacity policy as [ExactVariance].
     ExactCovariance,3
+);
+
+accumulator!(
+    /// Mergeable least-squares fit of y = slope × x + intercept.
+    /// Stores exact sums of x, y, xy, x² and y² with N sparse positions
+    /// each. All bounded formats are supported without allocation.
+    /// The default capacity covers every fixed-scale input and product.
+    /// Varying exponents may need a larger N. See [ExactVariance].
+    ///
+    /// ```
+    /// use numkit::{ExactRegression, Fixed64};
+    /// type T = Fixed64<0>;
+    /// let mut fit = ExactRegression::<T>::new();
+    /// fit.push(T::from_raw(1), T::from_raw(5))?;
+    /// fit.push(T::from_raw(3), T::from_raw(9))?;
+    /// assert_eq!(fit.slope_exact()?.raw(), 2);
+    /// assert_eq!(fit.intercept_exact()?.raw(), 3);
+    /// # Ok::<(),numkit::ConversionError>(())
+    /// ```
+    ExactRegression,5
 );
 
 /// All finishes borrow the state and round only the final result.

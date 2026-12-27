@@ -703,6 +703,38 @@ cover fixed scales. Varying exponents may need more. Exhaustion or a count
 above `u64::MAX` gives `Range` before mutation. Merge into a larger state
 to retry. For replayable inputs, slice methods use bounded workspace.
 
+### Linear regression
+
+For least squares on bounded formats, use `ExactRegression<T, N>` and
+`push(x, y)`. Read the fitted line y = ax + b with `slope()` and
+`intercept()`. The `_round` variants take a rounding mode and report
+the final flags. The `_exact` variants reject loss of precision. Empty
+input gives `Invalid`. Constant x, including one row, gives
+`DivisionByZero`. Constant y with varying x gives a horizontal line.
+
+For n rows, let D = n Σx² − (Σx)². The coefficients are independent
+quotients. Even if the slope overflows, the intercept can be exact.
+
+- a = (n Σxy − Σx Σy) / D
+- b = (Σx² Σy − Σxy Σx) / D
+
+Each state stores five sparse columns for x, y, xy, x² and y². The
+capacity N defaults to 16 positions per column. The same storage,
+merge and failure rules as [centered statistics](#centered-statistics)
+apply. Pushing a nonfinite pair gives `NonFinite`. Count or capacity
+overflow gives `Range`. All failures preserve the state.
+
+[Finalization](crates/numkit/src/reduction/moments/stream/regression.rs)
+accumulates products of signed column digits in bounded windows.
+A digit has magnitude below 2¹²⁴, so the product fits 248 bits.
+For each occupied window a determinant visits at most 2N² products.
+After cancellation a truncated operand retains at least 91 leading
+digits. At 80 decimal places in the normalized quotient, the combined
+prefix uncertainty is below one unit. The weighted mean kernel estimates
+from below. If either operand lost digits, exact comparisons with the
+estimate and its successor determine the quotient prefix and sticky bit
+before the destination rounds.
+
 ## Polynomials and samples
 
 - [`Polynomial::new`](crates/numkit/src/polynomial.rs) borrows coefficients in descending

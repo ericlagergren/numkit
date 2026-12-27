@@ -35,9 +35,10 @@ stop at variance, standard deviation and covariance.
   common definitions disagree on small samples. Round the interpolated
   value once. Reject NaNs and empty input.
 - **Correlation and linear regression.** Derive both from the exact state
-  in `ExactCovariance`. Round correlation, slope and intercept from exact
-  ratios rather than from a rounded variance. Zero variance gives
-  `DivisionByZero`.
+  in `ExactRegression`, which shares the sparse covariance implementation.
+  [Slope and intercept](../../SUPPORT.md#linear-regression) round independently
+  from exact ratios. Pearson correlation remains proposed. Zero variance
+  in either column should give `DivisionByZero` for correlation.
 - **Skewness and kurtosis.** Extend the exact state to third and fourth
   moments. Bound the extra carry bits and storage first. State the
   population and sample corrections and whether kurtosis is excess.

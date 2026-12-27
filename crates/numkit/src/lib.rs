@@ -141,6 +141,8 @@ pub use rational::{Rational, RationalDot, RationalProduct, RationalSum};
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
+#[doc(inline)]
+pub use reduction::ExactRegression;
 #[cfg(feature = "alloc")]
 pub use reduction::{DecimalDot, DecimalSum};
 pub use reduction::{
