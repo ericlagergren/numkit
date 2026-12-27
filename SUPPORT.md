@@ -74,11 +74,16 @@ thousand. All [fixed-point types](crates/numkit/src/fixed/mod.rs) support numeri
 | Type | Coefficient | Scale | Bytes |
 | --- | --- | --- | ---: |
 | `Fixed32<S>`, `Fixed64<S>`, `Fixed96<S>`, `Fixed128<S>`, `Fixed256<S>` | Signed, width in bits given by the name | `i16` in the type | 4, 8, 12, 16, 32 |
+| [`BigFixed<S>`](crates/numkit/src/fixed/big.rs) with `alloc` | Signed, up to `MAX_PRECISION` decimal digits | `i16` in the type | Variable |
 | `Numeric<P, S>` | Signed, 1 to 76 decimal digits | `i16` in the type | 1 to 32 |
 | `Compact64` | Signed 56 bits | `i8` per value | 8 |
 | `Scaled96`, `Scaled128`, `Scaled256` | Signed 96, 128 or 256 bits | `i32` per value | 16, 20, 36 |
 | `DotNetDecimal` | Unsigned 96 bits with a separate sign | 0 to 28 per value | 16 |
 
+- `BigFixed` keeps a fixed exponent and grows beyond 256 bits. Use
+  `from_raw` and `raw` for a signed `BigInt` coefficient and `as_decimal`
+  for a borrowed decimal value. The [prototype](docs/math/big-fixed.md)
+  supports checked arithmetic and exact or rounded scale changes.
 - `Fixed96::from_raw` checks an `i128`. `Fixed256::raw` exposes four
   little-endian two's-complement words. `from_i128` sign-extends a raw integer.
 - `Numeric` uses the minimum whole bytes for the declared precision.

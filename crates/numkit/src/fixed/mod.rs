@@ -14,6 +14,8 @@
 //! - [`Compact64`], [`Scaled96`], [`Scaled128`] and [`Scaled256`] carry a
 //!   signed scale with each value. [`DotNetDecimal`] uses the four words
 //!   of .NET `System.Decimal`, including a separate sign and scale 0 to 28.
+//! - With `alloc`, `BigFixed<S>` keeps the scale in the type and grows
+//!   its signed coefficient beyond 256 bits.
 //!
 //! # Round into the destination
 //!
@@ -61,6 +63,10 @@ mod allocate;
 pub use allocate::{AllocationWeight, EvenShares};
 mod arrow;
 pub use arrow::{ArrowDecimal, ByteOrder};
+#[cfg(feature = "alloc")]
+mod big;
+#[cfg(feature = "alloc")]
+pub use big::BigFixed;
 mod cbor;
 pub use cbor::{read_cbor_decimal, write_cbor_decimal};
 mod dotnet;

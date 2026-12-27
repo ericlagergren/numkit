@@ -133,6 +133,8 @@ pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
 pub use expansion::DoubleDouble;
 pub use extended::{Decoration, ExtendedInterval};
+#[cfg(feature = "alloc")]
+pub use fixed::BigFixed;
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
@@ -244,7 +246,7 @@ pub mod prelude {
         Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps, d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
-    pub use crate::{Context, Decimal, Rational};
+    pub use crate::{BigFixed, Context, Decimal, Rational};
 }
 
 /// Classification of the coefficient and exponent fields.
