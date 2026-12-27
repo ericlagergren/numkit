@@ -153,6 +153,10 @@ harness = false
 required-features = ["alloc"]
 
 [[example]]
+name = "deep_zoom"
+test = true
+
+[[example]]
 name = "dotnet"
 test = true
 harness = false
