@@ -45,6 +45,8 @@ mod expansion;
 mod extended;
 mod fraction;
 mod grouping;
+#[cfg(feature = "alloc")]
+pub mod inference;
 mod integrations;
 mod interchange;
 mod interval;
