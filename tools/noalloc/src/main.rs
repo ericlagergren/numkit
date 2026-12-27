@@ -347,6 +347,13 @@ pub extern "C" fn exercise_decimals() {
     rational!(numkit::Rational64);
     rational!(numkit::Rational128);
     rational!(numkit::Rational256);
+    let mut sum = numkit::BoundedRationalSum::new();
+    let min = black_box(numkit::Rational256::from_integer(Fixed256::MIN));
+    let _ = black_box(sum.add_product(min, min));
+    let _ = black_box(numkit::Bid128::from_rational_sum_round(
+        &sum,
+        numkit::Rounding::HalfEven,
+    ));
     let q = black_box(numkit::Rational32::from_integer(i32::MIN));
     let wide = numkit::Rational256::from(black_box(numkit::Rational64::from(q)));
     let _ = black_box(numkit::Rational128::try_from(black_box(wide)));

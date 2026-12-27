@@ -964,6 +964,24 @@ assert!(flags.contains(Status::INEXACT));
   For user-supplied series set an iteration limit on `Context::wallis`
   or `Context::lentz`.
 
+### Bounded sums of fractions and products
+
+Use [`BoundedRationalSum`](crates/numkit/src/rational/fused/sum.rs) to
+mix terms and products from any of the four bounded rational widths.
+The default state holds up to 511 numerator magnitude bits and 512
+denominator bits, enough for any one product. Each update or partition
+merge uses fixed 1,024-bit cross products, reduces the whole result
+and then checks both stored limits. `with_limits` sets smaller budgets.
+A failed update preserves the previous sum. Partitions and ordering can
+affect whether intermediate results fit. Every successful sum is exact.
+
+`value()` requires the reduced sum to fit `Rational256`. For direct
+rounding use `from_rational_sum_round` on a bounded decimal destination.
+It keeps 78 significant digits and a remainder flag until the final
+rounding. The [tests](crates/numkit/tests/bounded_rational_sum.rs)
+include a perturbation of 2⁻⁴⁸⁰ on each side of a cent midpoint, failed
+merges, cancellation and reuse.
+
 ### Repeating decimals and width changes
 
 On `Rational32` through `Rational256`, use
