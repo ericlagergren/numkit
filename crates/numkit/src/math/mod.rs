@@ -7,6 +7,7 @@
 //! decimal precision.
 
 mod beta;
+mod elliptic;
 
 use self::work::Work;
 use crate::{
@@ -19,7 +20,6 @@ mod roots;
 mod certified_exp;
 mod compound;
 mod constants;
-mod elliptic;
 mod extended;
 pub(crate) mod gamma;
 mod gaussian;
