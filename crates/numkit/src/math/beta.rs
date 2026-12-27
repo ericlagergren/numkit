@@ -2,6 +2,7 @@
 
 use crate::{BigUint, Coeff, Context, Decimal, DecimalOperand, Status};
 
+mod distributions;
 mod inverse;
 
 /// Integer shapes give a binomial tail. Keep the common denominator as a

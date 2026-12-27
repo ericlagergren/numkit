@@ -4,7 +4,7 @@
 use core::mem;
 
 use super::{binomial, direct, normalization};
-use crate::{Context, Decimal, DecimalOperand, Status};
+use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
 
 /// The interval on which the endpoint distance is searched ends at 1/2.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -204,7 +204,13 @@ impl Context {
     }
 
     /// Keep the caller's rounding mode and exponent bounds out of the search.
-    fn inverse_beta(&mut self, p: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Decimal {
+    pub(super) fn inverse_beta(
+        &mut self,
+        p: &Decimal,
+        a: &Decimal,
+        b: &Decimal,
+        upper: bool,
+    ) -> Decimal {
         if let Some(nan) = self.nan(&[p, a, b]) {
             return nan;
         }
@@ -310,7 +316,19 @@ impl Context {
                 // in both logarithm evaluations.
                 work.near(&HALF, !tail)
             } else {
-                if previous.is_some() && (x == HALF || !work.certain(&x)) {
+                // Near an exactly representable quantile the low digits
+                // can approach zero from either side. Only a midpoint can
+                // then change nearest rounding. Directed modes still need
+                // the original test on both grid points and midpoints.
+                let nearest = matches!(
+                    work.rounding,
+                    Rounding::HalfEven
+                        | Rounding::HalfUp
+                        | Rounding::HalfDown
+                        | Rounding::HalfFloor
+                        | Rounding::HalfCeiling
+                );
+                if previous.is_some() && (x == HALF || !work.decided(&x, nearest)) {
                     return self.limit();
                 }
                 work.approximate(x, false)

@@ -1,0 +1,133 @@
+//! Direct probability tails and inverse probabilities for beta-derived laws.
+#![cfg(feature = "alloc")]
+
+use numkit::{Context, Decimal as D, Rounding, Status};
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn high_precision_reference_values() -> Test {
+    for row in include_str!("beta_laws.txt").lines() {
+        let mut fields = row.split_ascii_whitespace();
+        let law = fields.next().unwrap();
+        let [x, d, e, pdf, p, q] = [(); 6].map(|_| fields.next().unwrap().parse::<D>().unwrap());
+        let mut cx = Context::new(22)?;
+        let mut rounded = cx;
+        let results = match law {
+            "beta" => [
+                cx.beta_pdf(&x, &d, &e),
+                cx.beta_cdf(&x, &d, &e),
+                cx.beta_sf(&x, &d, &e),
+                cx.beta_inv(&p, &d, &e),
+                cx.beta_isf(&q, &d, &e),
+            ],
+            "t" => [
+                cx.student_t_pdf(&x, &d),
+                cx.student_t_cdf(&x, &d),
+                cx.student_t_sf(&x, &d),
+                cx.student_t_inv(&p, &d),
+                cx.student_t_isf(&q, &d),
+            ],
+            "f" => [
+                cx.f_pdf(&x, &d, &e),
+                cx.f_cdf(&x, &d, &e),
+                cx.f_sf(&x, &d, &e),
+                cx.f_inv(&p, &d, &e),
+                cx.f_isf(&q, &d, &e),
+            ],
+            _ => return Err("malformed row".into()),
+        };
+        for (i, (actual, reference)) in results.into_iter().zip([&pdf, &p, &q, &x, &x]).enumerate()
+        {
+            assert_eq!(
+                actual,
+                rounded.round(reference),
+                "{law} #{i} {x} {d} {e} {:?}",
+                cx.status()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn outside_support_and_density_limits() -> Test {
+    let mut c = Context::new(30)?;
+    let h = D::new(5, 1);
+    let t = D::from(2);
+    assert_eq!(c.beta_pdf(&D::ONE, &t, &D::ONE), t);
+    assert_eq!(c.beta_pdf(&D::ZERO, &D::ONE, &t), t);
+    assert_eq!(c.beta_pdf(&D::ZERO, &t, &t), D::ZERO);
+    assert_eq!(c.beta_sf(&-D::ONE, &h, &h), D::ONE);
+    assert_eq!(c.beta_cdf(&t, &h, &h), D::ONE);
+    assert_eq!(c.f_pdf(&D::ZERO, &t, &h), D::ONE);
+    assert_eq!(c.f_pdf(&-D::ONE, &h, &h), D::ZERO);
+    assert_eq!(c.f_cdf(&D::INFINITY, &h, &h), D::ONE);
+    assert_eq!(c.student_t_pdf(&-D::INFINITY, &h), D::ZERO);
+    assert_eq!(c.student_t_sf(&-D::INFINITY, &h), D::ONE);
+    assert_eq!(c.student_t_inv(&h, &h), D::ZERO);
+    assert_eq!(c.student_t_isf(&h, &h), D::ZERO);
+    assert_eq!(c.f_inv(&D::ZERO, &t, &h), D::ZERO);
+    assert_eq!(c.f_isf(&D::ONE, &t, &h), D::ZERO);
+    assert!(c.status().is_empty());
+    assert_eq!(c.beta_pdf(&D::ONE, &t, &h), D::INFINITY);
+    assert_eq!(c.f_pdf(&D::ZERO, &h, &t), D::INFINITY);
+    assert_eq!(c.student_t_inv(&D::ZERO, &t), -D::INFINITY);
+    assert_eq!(c.student_t_isf(&D::ZERO, &t), D::INFINITY);
+    assert_eq!(c.f_isf(&D::ZERO, &h, &h), D::INFINITY);
+    assert_eq!(c.clear_status(), Status::DIVISION_BY_ZERO);
+    Ok(())
+}
+
+#[test]
+fn direct_small_tails_and_near_median_inverse() -> Test {
+    let mut c = Context::new(18)?;
+    let t = D::from(2);
+    let z: D = "1e-80".parse()?;
+    let x: D = "1e80".parse()?;
+    assert_eq!(c.f_cdf(&x, &t, &t), D::ONE);
+    assert_eq!(c.f_sf(&x, &t, &t), z);
+    assert_eq!(c.f_isf(&z, &t, &t), x);
+    let near: D = "0.500000000000000000000000000000000000000000000000000000000001".parse()?;
+    let pos = c.student_t_inv(&near, &t);
+    assert!(pos > D::ZERO);
+    assert_eq!(pos, -c.student_t_isf(&near, &t));
+    let mut floor = Context::new(10)?.with_rounding(Rounding::Floor);
+    assert_eq!(floor.f_cdf(&x, &t, &t), D::new(9999999999, 10));
+    Ok(())
+}
+
+#[test]
+fn bad_inputs_and_work_limits() -> Test {
+    let mut c = Context::new(20)?;
+    assert!(c.beta_cdf(&D::ZERO, &D::ZERO, &D::ONE).is_nan());
+    assert!(c.f_isf(&D::ONE, &D::INFINITY, &D::ONE).is_nan());
+    assert!(c.student_t_inv(&-D::ONE, &D::ONE).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    assert!(c.student_t_cdf(&D::NAN, &D::ONE).is_nan());
+    assert!(c.status().is_empty());
+    let mut wide = Context::new(97)?;
+    assert!(wide.f_pdf(&D::ONE, &D::ONE, &D::ONE).is_nan());
+    assert_eq!(wide.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn nearest_inverse_at_a_representable_grid_point() -> Test {
+    // This 100-digit tail encodes a root extremely close to 0.825.
+    // A nearest decision needs separation from a midpoint only.
+    let row = include_str!("beta_laws.txt").lines().nth(1).unwrap();
+    let mut fields = row.split_ascii_whitespace().skip(1);
+    let [x, a, b, _, p, q] = [(); 6].map(|_| fields.next().unwrap().parse::<D>().unwrap());
+    for mode in [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfFloor,
+        Rounding::HalfCeiling,
+    ] {
+        let mut cx = Context::new(22)?.with_rounding(mode);
+        assert_eq!(cx.regularized_beta_inv(&p, &a, &b), x);
+        assert_eq!(cx.regularized_beta_complement_inv(&q, &a, &b), x);
+    }
+    Ok(())
+}
