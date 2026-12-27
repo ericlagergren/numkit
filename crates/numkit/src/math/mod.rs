@@ -24,6 +24,7 @@ pub(crate) mod gamma;
 mod gaussian;
 mod long;
 mod means;
+mod neumann;
 mod phase;
 mod trig;
 pub(crate) mod window;
