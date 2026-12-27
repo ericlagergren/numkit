@@ -7,7 +7,7 @@
 
 use numkit::{Context, Decimal};
 
-use crate::{Bounds, RealError};
+use crate::{Bounds, RealError, adaptive::Meter};
 
 /// Exact integer constant.
 fn point(n: u32) -> Result<Bounds, RealError> {
@@ -46,7 +46,12 @@ fn reduced(x: &Bounds) -> bool {
 }
 
 /// atan (alternating) or atanh (same sign) via the odd powers of x.
-fn odd_series(x: &Bounds, alternating: bool, cx: &mut Context) -> Result<Bounds, RealError> {
+fn odd_series(
+    x: &Bounds,
+    alternating: bool,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<Bounds, RealError> {
     if !reduced(x) {
         return Err(RealError::Unresolved);
     }
@@ -54,9 +59,11 @@ fn odd_series(x: &Bounds, alternating: bool, cx: &mut Context) -> Result<Bounds,
     if alternating {
         step = step.try_neg()?;
     }
+    meter.term()?;
     let mut power = x.clone();
     let mut sum = x.clone();
     for j in 1..=terms(cx) {
+        meter.term()?;
         power = power.mul_with(&step, cx)?;
         let term = power.div_with(&point(2 * j + 1)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
@@ -68,15 +75,15 @@ fn odd_series(x: &Bounds, alternating: bool, cx: &mut Context) -> Result<Bounds,
 }
 
 /// Machin's identity, pi = 16 atan(1/5) - 4 atan(1/239).
-pub(crate) fn pi(cx: &mut Context) -> Result<Bounds, RealError> {
-    let a = odd_series(&point(1)?.div_with(&point(5)?, cx)?, true, cx)?;
-    let b = odd_series(&point(1)?.div_with(&point(239)?, cx)?, true, cx)?;
+pub(crate) fn pi(cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+    let a = odd_series(&point(1)?.div_with(&point(5)?, cx)?, true, cx, meter)?;
+    let b = odd_series(&point(1)?.div_with(&point(239)?, cx)?, true, cx, meter)?;
     Ok(a.mul_with(&point(16)?, cx)?
         .sub_with(&b.mul_with(&point(4)?, cx)?, cx)?)
 }
 
 /// Apply log(y) = 2 atanh((y-1)/(y+1)) after repeated square roots.
-pub(crate) fn ln(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (lo, hi) = x.as_bounds();
     if *hi <= Decimal::ZERO {
         return Err(RealError::Domain);
@@ -91,7 +98,7 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
         let (a, b) = y.as_bounds();
         if *a >= HALF && *b <= Decimal::new(15, 1) {
             let z = y.sub_with(&one, cx)?.div_with(&y.add_with(&one, cx)?, cx)?;
-            let mut result = odd_series(&z, false, cx)?.mul_with(&two, cx)?;
+            let mut result = odd_series(&z, false, cx, meter)?.mul_with(&two, cx)?;
             for _ in 0..n {
                 result = result.mul_with(&two, cx)?;
             }
@@ -126,11 +133,13 @@ fn halve(x: &Bounds, cx: &mut Context) -> Result<(Bounds, u32), RealError> {
 }
 
 /// Exponential Taylor series followed by repeated squaring.
-pub(crate) fn exp(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+pub(crate) fn exp(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (y, halves) = halve(x, cx)?;
+    meter.term()?;
     let mut term = point(1)?;
     let mut sum = term.clone();
     for n in 1..=terms(cx) {
+        meter.term()?;
         term = term.mul_with(&y, cx)?.div_with(&point(n)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
             sum = sum.add_with(&error, cx)?;
@@ -147,12 +156,14 @@ pub(crate) fn exp(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
 /// Split the series of exp(i*y) into real and imaginary parts. The
 /// absolute exponential tail bounds both components. Restore the
 /// original argument with sin(2y) = 2sc and cos(2y) = 2c² - 1.
-fn sin_cos(x: &Bounds, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
+fn sin_cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<(Bounds, Bounds), RealError> {
     let (y, halves) = halve(x, cx)?;
+    meter.term()?;
     let mut term = point(1)?;
     let mut s = point(0)?;
     let mut c = term.clone();
     for n in 1..=terms(cx) {
+        meter.term()?;
         term = term.mul_with(&y, cx)?.div_with(&point(n)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
             s = s.add_with(&error, cx)?;
@@ -176,11 +187,11 @@ fn sin_cos(x: &Bounds, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> 
 }
 
 /// Sine of an argument in radians.
-pub(crate) fn sin(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
-    Ok(sin_cos(x, cx)?.0)
+pub(crate) fn sin(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+    Ok(sin_cos(x, cx, meter)?.0)
 }
 
 /// Cosine of an argument in radians.
-pub(crate) fn cos(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
-    Ok(sin_cos(x, cx)?.1)
+pub(crate) fn cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+    Ok(sin_cos(x, cx, meter)?.1)
 }
