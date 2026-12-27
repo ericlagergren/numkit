@@ -1,0 +1,29 @@
+name: Arrow arrays
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/arrow.yml"
+      - "integrations/arrow/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/arrow.yml"
+      - "integrations/arrow/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arrow:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/arrow
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - run: cargo test --locked
+      - run: cargo check --locked --benches
