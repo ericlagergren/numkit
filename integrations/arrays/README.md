@@ -55,6 +55,43 @@ error gives the first failing zero-based offset in logical iteration
 order, row-major for ndarray and column-major for nalgebra. No partial
 array or accumulator escapes.
 
+## Exact rational linear systems
+
+Import `ExactDeterminant` and `ExactSolve` for square matrices of
+arbitrary-precision `Rational`. Both methods borrow their inputs and
+respect strides. For ndarray, use a two-dimensional matrix and a
+one-dimensional right-hand side to get an `Array1<Rational>`. For nalgebra,
+use a static or dynamic matrix and a column vector to get a
+`DVector<Rational>`.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::{Matrix2, Vector2};
+use numkit::Rational;
+use numkit_arrays::{ExactDeterminant, ExactSolve};
+
+// Solve 2x + y = 1 and x - y = 0.
+let a = Matrix2::new(2, 1, 1, -1).map(Rational::from_integer);
+let b = Vector2::new(Rational::ONE, Rational::ZERO);
+assert_eq!(a.exact_determinant()?, Rational::from_integer(-3));
+let third = Rational::new(1, 3)?;
+assert_eq!(a.exact_solve(&b)?, Vector2::new(third.clone(), third));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Both methods check dimensions before copying the matrix. A 0 × 0 matrix
+has determinant one and an empty solution for an empty right-hand side.
+A singular matrix has determinant zero. Solving it returns
+`SolveError::Singular` for both inconsistent and underdetermined systems.
+
+Gaussian elimination uses the first nonzero pivot in each column. Row
+swaps change the determinant sign and move the right-hand side with its
+equation. Back substitution uses exact rational division. Each call takes
+O(n³) rational operations and O(n²) rational entries of working storage.
+Intermediate numerators and denominators can grow substantially, so the
+time and memory per entry depend on the input.
+
 ## Exact products
 
 `exact_dot` sums the products at corresponding coordinates, including
