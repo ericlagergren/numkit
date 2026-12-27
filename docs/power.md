@@ -8,6 +8,31 @@ same encoding. For equal widths and either encoding, use
 checks enclosures in the general case. The checked `try_pow_round`
 method retains its guarded approximation.
 
+## IEEE 754 powr
+
+Use `x.powr_round(y, mode)`, `DecimalInterchange::powr_round(x, y, mode)`
+or `cx.powr(x, y)` for the real power defined by exp(y ln x). The same
+width and encoding rules apply. The implementation rounds the result once,
+using the exact powers and enclosures below.
+
+NaNs propagate first with the same precedence as GDA power. A negative
+nonzero base, including −∞, signals invalid operation even for integer
+exponents. The other invalid forms are (±0)^(±0), (+∞)^(±0) and 1^(±∞).
+Each invalid form returns a quiet NaN.
+
+Both zero signs behave alike. Positive exponents give +0. A finite
+negative exponent gives +∞ and signals division by zero. An exponent
+of −∞ gives +∞ without a flag. For a base of +∞, positive exponents
+give +∞ and negative exponents give +0. For other positive bases, the
+infinite-exponent limits follow the same rules as GDA.
+
+A fractional exponent does not by itself raise any flags. For example,
+4^0.5 gives 2 exactly. For an exact coefficient the kernel strips trailing
+fractional zeros before rounding, including padding used for GDA roots.
+[Tests](../crates/numkit/tests/powr.rs) cover the domain and exact cases.
+The [MPFR comparisons](../crates/numkit/tests/native_power.rs) exercise
+both operations on positive bases with inexact results.
+
 ## General Decimal Arithmetic conditions
 
 The [initial classification](../crates/numkit/src/elementary.rs) is shared

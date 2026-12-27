@@ -30,6 +30,17 @@ macro_rules! numeric {
                 ))
             }
 
+            /// IEEE 754 powr, defined by exp(y ln x) and rounded once.
+            /// Negative nonzero bases, ±0^±0, +∞^±0 and 1^±∞ are invalid.
+            /// Either zero raised to a finite negative power signals division
+            /// by zero and returns +∞. Exact roots need not signal inexact.
+            /// Undecided rounding returns NaN with [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn powr_round(self, y: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.powr(
+                    self.fields().math_word(), y.fields().math_word(), mode,
+                ))
+            }
+
             /// Display in engineering notation without allocating. When an
             /// exponent is needed it is a multiple of three. Output is exact,
             /// so a formatter precision is ignored. Width and sign are honored.

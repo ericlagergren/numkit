@@ -1,9 +1,10 @@
-//! GDA power. Resolve exact cases first, then enclose exp(y ln |x|).
+//! GDA power and IEEE powr. Resolve exact cases first, then enclose exp(y ln |x|).
 //! See docs/power.md for the error and size bounds.
 
 use super::{
-    Answer, Bounds, Int, Layout, Math, Rounding, Status, UNCERTAIN, UNIT, Value, Wide, Word,
-    div_rem, elementary, extend, logarithm, lt, narrow, order, product, ten, word,
+    Answer, Bounds, INVALID, Int, Kind, Layout, Math, Rounding, Status, UNCERTAIN, UNIT, Value,
+    Wide, Word, div_rem, elementary, extend, infinity, integer, logarithm, lt, narrow, order,
+    product, ten, word,
 };
 use crate::{
     elementary::{Output, arith::by_word},
@@ -30,6 +31,56 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
             Err(sign) => sign,
         };
 
+        self.approximate_power(x, y, neg, r)
+    }
+
+    /// The real power exp(y ln x). NaNs take precedence over domain errors.
+    pub(in crate::interchange) const fn powr(self, x: Word, y: Word, r: Rounding) -> Answer {
+        if matches!(x.kind, Kind::Quiet | Kind::Signaling)
+            || matches!(y.kind, Kind::Quiet | Kind::Signaling)
+        {
+            return self.power(x, y, r);
+        }
+        let zero = matches!(x.kind, Kind::Finite) && x.coeff.const_is_zero();
+        if x.neg && !zero {
+            return INVALID;
+        }
+        if zero || matches!(x.kind, Kind::Infinite) {
+            if matches!(y.kind, Kind::Finite) {
+                if y.coeff.const_is_zero() {
+                    return INVALID;
+                }
+                if zero && y.neg {
+                    return infinity(false, Status::DIVISION_BY_ZERO);
+                }
+            }
+            return if zero == y.neg {
+                infinity(false, Status::EMPTY)
+            } else {
+                integer(false, 0)
+            };
+        }
+        if matches!(y.kind, Kind::Infinite) && x.magnitude(Word::finite(false, 1, 0)).is_eq() {
+            return INVALID;
+        }
+
+        match elementary::power_start(x.elementary(), y.elementary()) {
+            Ok(Output::Finite(mut v)) => {
+                // Remove GDA padding from exact roots before rounding. A
+                // fractional exponent alone is no reason to raise inexact.
+                if !v.tail && v.e < 0 && !v.exact_zero() {
+                    v.strip(-v.e);
+                }
+                self.round(&v, r)
+            }
+            Ok(Output::Special(v)) => (v, Status::EMPTY),
+            Ok(Output::Range) => UNCERTAIN,
+            Err(neg) => self.approximate_power(x, y, neg, r),
+        }
+    }
+
+    /// Enclose a nonzero finite power after resolving every possible tie.
+    const fn approximate_power(self, x: Word, y: Word, neg: bool, r: Rounding) -> Answer {
         let e = order(x);
         let below = (e < 0) ^ y.neg;
         let extreme = Value::new(neg, Wide::ONE, if below { -2_000_000 } else { 2_000_000 });
