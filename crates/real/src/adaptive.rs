@@ -182,6 +182,14 @@ pub(crate) struct Meter {
 }
 
 impl Meter {
+    pub(crate) fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            work: Work::default(),
+            exhausted: false,
+        }
+    }
+
     fn node(&mut self, retained: usize) -> Result<(), RealError> {
         if self.work.nodes >= self.limits.max_nodes || retained >= self.limits.max_scratch {
             self.exhausted = true;
@@ -243,11 +251,7 @@ impl Real {
             return Evaluation::empty(Stop::Error(RealError::Limit));
         }
         let mut p = limits.initial_precision.min(limits.max_precision);
-        let mut meter = Meter {
-            limits,
-            work: Work::default(),
-            exhausted: false,
-        };
+        let mut meter = Meter::new(limits);
         let mut report = Evaluation::empty(Stop::Precision);
         let mut cache = BTreeMap::new();
         report.stop = loop {
