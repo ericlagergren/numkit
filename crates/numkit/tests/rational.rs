@@ -805,3 +805,19 @@ fn promoted_decimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn identity_exponents() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{BigInt, BigUint, Rational};
+    for bits in [180usize, 1000, 3100] {
+        let d = (BigUint::from(1u8) << bits) + 1u8;
+        let x = Rational::from_ratio(-BigInt::from(&d - 1u8), d)?;
+        assert_eq!(x.checked_powi(0)?, Rational::ONE);
+        assert_eq!(x.checked_powi(1)?, x);
+        assert_eq!(x.checked_powi(-1)?, x.checked_recip()?);
+    }
+    assert_eq!(Rational::ZERO.checked_powi(0)?, Rational::ONE);
+    assert!(Rational::ZERO.checked_powi(-1).is_err());
+    Ok(())
+}
