@@ -2,6 +2,8 @@
 
 use crate::{BigUint, Coeff, Context, Decimal, DecimalOperand, Status};
 
+mod inverse;
+
 /// Integer shapes give a binomial tail. Keep the common denominator as a
 /// decimal exponent and sum positive terms for the requested tail.
 fn binomial(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Option<Decimal> {
@@ -138,13 +140,29 @@ fn fraction(
     None
 }
 
-/// Evaluate the favorable tail in log space. A negative logarithm close
-/// to zero needs exp_m1 for the opposite tail.
-fn estimate(p: usize, x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Option<Decimal> {
-    let mut cx = Context::new(p).ok()?;
-    let sum = cx.add(a, b);
+/// Logarithm of the reciprocal beta function. Inverse searches reuse
+/// this normalization across all points at a given working precision.
+fn normalization(cx: &mut Context, sum: &Decimal, a: &Decimal, b: &Decimal) -> Decimal {
+    let mut log = cx.log_gamma(sum).0;
+    for shape in [a, b] {
+        let term = cx.log_gamma(shape).0;
+        log = cx.sub(&log, &term);
+    }
+    log
+}
+
+/// Return the favorable log probability, its continued-fraction factor
+/// and whether reflection selected the upper tail.
+fn direct(
+    cx: &mut Context,
+    x: &Decimal,
+    a: &Decimal,
+    b: &Decimal,
+    sum: &Decimal,
+    cached: Option<&Decimal>,
+) -> Option<(Decimal, Decimal, bool)> {
     let left = cx.add(a, &Decimal::ONE);
-    let right = cx.add(&sum, &Decimal::from(2));
+    let right = cx.add(sum, &Decimal::from(2));
     let flip = *x > cx.div(&left, &right);
     let reflected;
     let (t, u, v) = if flip {
@@ -153,16 +171,14 @@ fn estimate(p: usize, x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Opt
     } else {
         (x, a, b)
     };
-    let f = fraction(&mut cx, t, u, v, &sum)?;
+    let f = fraction(cx, t, u, v, sum)?;
     if f <= Decimal::ZERO {
         return None;
     }
 
-    let mut log = cx.log_gamma(&sum).0;
-    for shape in [u, v] {
-        let term = cx.log_gamma(shape).0;
-        log = cx.sub(&log, &term);
-    }
+    let mut log = cached
+        .cloned()
+        .unwrap_or_else(|| normalization(cx, sum, u, v));
     let ln_t = cx.ln(t);
     log = cx.fma(u, &ln_t, &log);
     let ln_rest = cx.ln_1p(&-t);
@@ -174,6 +190,15 @@ fn estimate(p: usize, x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Opt
         return None;
     }
 
+    Some((log, ratio, flip))
+}
+
+/// Evaluate the favorable tail in log space. A negative logarithm close
+/// to zero needs exp_m1 for the opposite tail.
+fn estimate(p: usize, x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Option<Decimal> {
+    let mut cx = Context::new(p).ok()?;
+    let sum = cx.add(a, b);
+    let (log, _, flip) = direct(&mut cx, x, a, b, &sum, None)?;
     let result = if upper != flip {
         -cx.exp_m1(&log)
     } else {
