@@ -113,7 +113,7 @@ impl Work {
     pub(super) const fn new(places: usize) -> Self {
         Self {
             // 3402/1024 exceeds log2(10).
-            bits: places * 3402 / 1024 + 65,
+            bits: (places as u128 * 3402 / 1024) as usize + 65,
             places,
         }
     }
@@ -141,7 +141,7 @@ impl Work {
             // Digits after this many places are worth less than one unit,
             // because 309/1024 exceeds log10(2). Drop them first, so that the
             // power of five follows the workspace instead of the exponent.
-            let places = (self.bits * 309 / 1024 + 1) as i64;
+            let places = (self.bits as u128 * 309 / 1024 + 1) as i64;
             let n = (-x.exp).min(places);
             let m = x.coeff.discard(-x.exp - n, false).0.big();
             // Cancel the factor of two in the power of ten.
@@ -175,7 +175,7 @@ impl Work {
     /// Whether |v| is certainly below 10^-n.
     pub(super) fn below(&self, v: &BigInt, n: usize) -> bool {
         // 3402/1024 exceeds log2(10).
-        v.bits() + (n * 3402 / 1024 + 1) as u64 <= self.bits as u64
+        v.bits() + (n as u128 * 3402 / 1024 + 1) as u64 <= self.bits as u64
     }
 
     /// Multiply two scaled integers and restore the original scale.

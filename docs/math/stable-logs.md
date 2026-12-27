@@ -1,5 +1,8 @@
 # Shifted logarithms, exponentials and log-sum-exp
 
+The 100,000-place work budget below is the default. Use
+`Context::with_work_limit` to set a different budget.
+
 The [allocation-backed Context methods](../../crates/numkit/src/math/extended/stable.rs)
 accept decimal operands and return a `Decimal` using the caller's rounding
 mode and exponent bounds.

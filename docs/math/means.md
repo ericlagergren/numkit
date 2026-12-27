@@ -46,9 +46,9 @@ a denominator across a very large exponent gap.
 ## Limits and checks
 
 For nonzero inputs finite context precision and the sum of operand
-digit counts are each limited to 100,000. When denominator alignment
+digit counts each default to a budget of 100,000. When denominator alignment
 is needed, the span from the lowest stored exponent to the highest
-adjusted exponent may cover at most 100,000 digits. Check this before
+adjusted exponent must fit the same budget. Check this before
 shifting any coefficient. Exceeding a limit returns a quiet NaN and
 `INSUFFICIENT_STORAGE`. Carry digits, arithmetic scratch, exact division
 and final context clamping can require additional space.
@@ -98,7 +98,7 @@ Only agreed conditions reach the caller.
 Start with the requested precision plus the adjusted exponent gap plus
 16 digits, capped by the budget. On disagreement double the width up to
 the budget and restart from the inputs. The explicit
-`arithmetic_geometric_mean_with_limit` budget is capped at 100,000 grid
+`arithmetic_geometric_mean_with_limit` budget overrides the default of 100,000 grid
 digits. Products may need twice that width, plus scratch space. Distinct
 positive inputs require finite precision, a budget at least as large as
 the requested precision and a gap strictly below the budget. Otherwise,

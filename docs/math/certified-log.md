@@ -3,7 +3,7 @@
 With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
 use the caller's rounding mode. The existing `ln` and `log10` keep their
 guarded half-even contract. The `_certified_with_limit` variants let the
-caller reduce the default limit of 100,000 fractional working places.
+caller change the default limit of 100,000 fractional working places.
 
 ## Domain and exactness
 
@@ -110,8 +110,7 @@ sign before both divisions and require the same inexact representation
 and status at the two endpoints. The scale cancels. The integer bounds
 allow one rounding per quotient, including when the final result is tiny.
 
-`log_base_certified_with_limit(x, b, max_precision)` caps w at the smaller
-of the budget and 100,000. The same starting precision and doubling rule
+`log_base_certified_with_limit(x, b, max_precision)` sets the budget for w. The same starting precision and doubling rule
 as for ln apply. A failed size test or undecided enclosure raises only
 `INSUFFICIENT_STORAGE`. The [tests](../../crates/numkit/tests/certified_base.rs)
 use [directed MPFR references](../../tools/log_base.py) in all ten modes

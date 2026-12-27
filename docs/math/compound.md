@@ -1,5 +1,8 @@
 # Compound growth at integer periods
 
+The 100,000-place work budget below is the default. Use
+`Context::with_work_limit` to set a different budget.
+
 With `alloc`, [`Context::compound(x, n)`](../../crates/numkit/src/math/compound.rs)
 rounds (1+x)^n and `Context::compound_m1(x, n)` rounds (1+x)^n − 1.
 Use the latter for the growth per unit of initial principal. Both take

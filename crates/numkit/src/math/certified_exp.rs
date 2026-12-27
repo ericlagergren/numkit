@@ -1,7 +1,6 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
 
-use super::MATH_PLACES;
 use crate::{Coeff, Context, Decimal, Small, Status};
 
 /// Floor or ceiling of a nonnegative integer ratio. A discarded fraction
@@ -115,11 +114,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp_certified_with_limit(x, MATH_PLACES)
+        self.exp_certified_with_limit(x, self.math_places())
     }
 
     /// As [`Self::exp_certified`], with a limit on working decimal places.
-    /// The ceiling is 100,000 places. Exact products can use twice this
+    /// Exact products can use twice this
     /// many digits plus carry space. NaNs, infinities and zeros are handled
     /// before checking the budget. Other inputs require a finite-precision
     /// context and a budget at least as large as the target precision.
@@ -140,7 +139,7 @@ impl Context {
         if x.is_zero() {
             return self.round(&Decimal::ONE);
         }
-        let limit = max_precision.min(MATH_PLACES);
+        let limit = max_precision.min(Self::MAX_PRECISION);
         if self.exact || self.p > limit {
             return self.limit();
         }

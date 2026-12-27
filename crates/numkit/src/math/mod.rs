@@ -116,6 +116,13 @@ impl Context {
         } else {
             (self.p + 1).saturating_sub(initial)
         };
+        // Avoid padding a small perfect square to the requested precision.
+        if !tail && shift >= initial && e >= self.etiny() {
+            let (root, square) = m.sqrt();
+            if square && e + initial as i64 - 1 <= self.emax {
+                return self.finish(Decimal::raw(false, root, e), false);
+            }
+        }
         m = m.scale(shift * 2);
         let (mut root, square) = m.sqrt();
         // The integer root supplies one guard digit. If its
@@ -149,6 +156,11 @@ mod weierstrass;
 const MATH_PLACES: usize = 100_000;
 
 impl Context {
+    /// Working places including guards for general math.
+    fn math_places(&self) -> usize {
+        self.budget(MATH_PLACES)
+    }
+
     /// Budget for precision, cancellation, argument reduction and guard
     /// digits.
     fn math_work(&mut self, extra: usize) -> Option<Work> {
@@ -156,7 +168,7 @@ impl Context {
         // argument reduction. The 32 guard places are a working
         // margin, not an error bound for the final digit.
         let places = self.p.saturating_add(extra).saturating_add(32);
-        if places > MATH_PLACES || self.exact {
+        if places > self.math_places() || self.exact {
             self.flags |= Status::INSUFFICIENT_STORAGE;
             None
         } else {
@@ -335,7 +347,8 @@ impl Context {
                     .saturating_add(zeros.saturating_mul(3));
             }
         }
-        more.min(MATH_PLACES.saturating_sub(self.p + 32)).max(extra)
+        more.min(self.math_places().saturating_sub(self.p + 32))
+            .max(extra)
     }
 
     /// Round an inexact approximation, restoring the caller's rounding mode.
@@ -564,8 +577,21 @@ impl Context {
                 // Keep integer powers exact when their size is comparable to
                 // the requested precision. Avoid building unbounded products
                 // for small-precision requests with enormous integer exponents.
-                let work_limit = (self.p as u64 * 4).clamp(50_000, crate::MAX_PRECISION as u64);
-                if n.unsigned_abs() <= work_limit / x.precision() as u64 {
+                let work_limit = if self.exact {
+                    self.expansion()
+                } else {
+                    self.budget((self.p * 4).max(50_000))
+                };
+                // Bound one-digit bases in blocks. Every such base to
+                // the 38th power fits u128. If b^38 < 10^d, then b^n
+                // fits the budget whenever n*d <= 38*budget.
+                let factors = if let Small(b @ 2..=9) = x.coeff {
+                    let d = b.pow(38).ilog10() + 1;
+                    (work_limit as u64 * 38) / u64::from(d)
+                } else {
+                    (work_limit / x.precision()) as u64
+                };
+                if n.unsigned_abs() <= factors {
                     let exponent = (i128::from(x.exp) * i128::from(n.unsigned_abs()))
                         .clamp(-2 * i128::from(MAX_EXPONENT), 2 * i128::from(MAX_EXPONENT))
                         as i64;
@@ -588,9 +614,15 @@ impl Context {
                     .clamp(-2 * i128::from(MAX_EXPONENT), 2 * i128::from(MAX_EXPONENT))
                     as i64;
                 let places = if n > 0 {
-                    zeros
-                        .saturating_mul(usize::try_from(n).unwrap_or(usize::MAX))
-                        .min(self.p)
+                    let padding = zeros.saturating_mul(usize::try_from(n).unwrap_or(usize::MAX));
+                    if self.exact && padding > self.expansion() {
+                        return self.limit();
+                    }
+                    if self.exact {
+                        padding
+                    } else {
+                        padding.min(self.p)
+                    }
                 } else {
                     0
                 };
@@ -598,6 +630,9 @@ impl Context {
                     Decimal::raw(neg, Small(1).scale(places), adj - places as i64),
                     false,
                 );
+            }
+            if self.exact {
+                return self.limit();
             }
         }
         if self.exact {
@@ -646,7 +681,7 @@ impl Context {
         }
         // The exponent multiplies the absolute error of the logarithm.
         let order = usize::try_from(y.adjusted()).unwrap_or(0);
-        let room = MATH_PLACES.saturating_sub(self.p + 32);
+        let room = self.math_places().saturating_sub(self.p + 32);
         let extra = (Self::near_one(&mag) + order).min(room);
         let Some(w) = self.math_work(extra) else {
             return Decimal::NAN;
@@ -694,8 +729,9 @@ impl Context {
         let e = aa.exp.min(bb.exp);
         // Both the alignment and the magnitude must be out of reach. b may
         // be comparable to a while carrying many more fractional digits.
-        let unit = a.exp.min(a.adjusted() - self.p as i64) - 4;
-        if aa.exp - e > 2 * (a.precision() + self.p) as i64
+        let width = if self.exact { self.expansion() } else { self.p };
+        let unit = a.exp.min(a.adjusted() - width as i64) - 4;
+        if aa.exp - e > 2 * (a.precision() + width) as i64
             && 2 * (b.adjusted() + 1) - a.adjusted() <= unit
         {
             if self.exact {
