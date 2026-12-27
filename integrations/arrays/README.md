@@ -176,7 +176,7 @@ assert!(result.max_orthogonality_error < Decimal::new(1, 22));
 
 Cyclic Jacobi sweeps visit each pair p < q in row order. A rotation
 eliminates the current off-diagonal entry if its magnitude exceeds the
-absolute tolerance. For d = A[q,q] − A[p,p] and b = 2 A[p,q], compute
+absolute tolerance. For `d = A[q,q] − A[p,p]` and `b = 2 A[p,q]`, compute
 the tangent as b / (d + sign(d) hypot(d, b)), taking sign(0) = 1. The
 denominator adds magnitudes. Each rotation updates both triangles
 symmetrically and accumulates the same change of basis in the vectors.
