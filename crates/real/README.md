@@ -118,6 +118,21 @@ or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
 loses the original domain history. For a retry, start at the measurement.
 
+## Check a nonlinear system
+
+Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
+through eight equations. Supply a candidate point in a closed box, a
+numerical approximation to the inverse Jacobian, and two callbacks.
+Enclose the residual at that point and the Jacobian throughout the box.
+Both enclosures must be outward and refer to the same continuously
+differentiable function.
+
+The result certifies one root, excludes all roots or returns a smaller
+or unchanged box containing every candidate. The [certificate argument](../../docs/krawczyk.md)
+explains why an inconclusive result can be a singleton. See the
+[tests](tests/krawczyk.rs) for a two-variable exponential system refined
+to an absolute width below 10⁻¹⁵.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
