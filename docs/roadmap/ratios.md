@@ -71,9 +71,7 @@ decode the exact finite value, map both zeros to 0/1 and reject nonfinite
 inputs. `to_f32` and `to_f64` round an exact fraction directly to a binary
 significand and report exactness.
 
-**Proposed after R4.** Find the simplest fraction that round-trips. Include
-a midpoint only when the target wins that tie. Rounded output could also
-report its direction.
+**Proposed.** Report the direction of rounded binary output.
 
 **Available for simplest round trips.** All five rational types implement
 [`from_f32_simplest` and `from_f64_simplest`](../../crates/numkit/src/rational/float.rs).

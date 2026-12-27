@@ -22,13 +22,13 @@ each coefficient limit.
 | --- | --- | --- |
 | N1 · Subdivision | Available | [Midpoint, radius and bisection](../../crates/numkit/tests/interval_subdivision.rs) use bounded storage. The outward radius can overflow even when the midpoint fits. Return children only if both shrink. |
 | N2 · Decimal endpoints | Available with `alloc` | [Directed arithmetic](../../crates/numkit/tests/enclosures.rs) uses the caller's precision and exponent limits. Check exact rational containment, square inequalities, clamping, subnormals, large exponent gaps and flags. `try_round_with(&target)` checks for agreement on a finite rounded value and its sign without changing the target flags. [Tests](../../crates/numkit/tests/interval_context.rs) cover all ten rounding modes. |
-| N3 · Extended intervals | Proposed | Keep empty and unbounded sets separate from finite intervals. Specify decorations for validity and continuity, hulls, split division across zero and partial-domain roots. Define the tested IEEE 1788 subset explicitly. |
+| N3 · Extended intervals | Available | [Extended intervals](../../SUPPORT.md#extended-intervals) distinguish empty, unbounded and ill-formed intervals. The tested subset includes decorations, split division across zero, hulls and partial-domain square roots. |
 | N4 · Balls | Available | [`Ball`](../../crates/numkit/src/ball.rs) includes midpoint rounding error in its radius. Check containment through both conversions, cancellation, intervals spanning zero and narrow balls at large exponents. `contains` compares points exactly without rounding the endpoints. `relative_accuracy_digits` counts full decimal orders between the center magnitude and radius, returning `None` for an exact point. |
 
 ## Accuracy contract for N5 and N6
 
-**Proposed.** Preserve the guarded functions. Introduce stronger guarantees
-one operation at a time, with separate evidence for each promise.
+Choose the operation by its documented guarantee. Guarded approximations
+and certified results have different contracts.
 
 | Promise | Required evidence |
 | --- | --- |
@@ -36,48 +36,42 @@ one operation at a time, with separate evidence for each promise.
 | Faithful | The result is exact or one of the two adjacent representable values bracketing it. |
 | Correctly rounded | The result is the one selected by the requested rounding mode, including ties. |
 
-N5 starts with exp, then ln and log10. Account for constant errors,
-argument reduction, truncation and evaluation. Handle exact powers of ten,
-zeros, infinities, NaNs and domain errors first. Refine until the destination
-is determined. On budget exhaustion return an explicit error or
-`INSUFFICIENT_STORAGE`. Verify exactness, tininess, flags and traps
-independently. Use directed MPFR comparisons around rounding boundaries
-alongside review of each bound.
+With `alloc`, N5 provides [`Context::exp_certified`](../math/certified-exp.md)
+and [`ln_certified` and `log10_certified`](../math/certified-log.md).
+The caller can limit the work. Check exhaustion, exactness, tininess,
+flags and traps separately from the rounded value.
 
-N6 extends those bounds to general powers and arbitrary-base logarithms
-with [D2](decimal.md). Include negative bases and integer exponents.
-For interval trig, inverse trig and hyperbolics, split at extrema and poles.
-Test a full period and poles just outside each endpoint.
-
-Bounded floating-point intervals already have `try_exp` and `try_ln`.
-`Interval<Decimal>` has no `exp_with` or `ln_with`, and `Ball` has neither
-function. Add both once N5 supplies certified bounds at a context's
-precision. For a ball, include the spread across the radius in the result.
-
-Until N5 and N6 land, general powers, arbitrary-base logarithms, gamma,
-the error functions and `Decimal`'s elementary functions have no universal
-correct-rounding guarantee. The [reference](../../SUPPORT.md#directed-elementary-functions)
-lists the cases that do round correctly.
+N6 covers [native powers and arbitrary-base logarithms](decimal.md#d2--native-power-and-logarithm-conditions).
+Bounded floating-point intervals and balls have `try_exp` and `try_ln`.
+For `Interval<Decimal>` and `Ball<Decimal>`, use `exp_with` and `ln_with`.
+See [interval trigonometry](../interval-trig.md) and
+[inverse functions](../interval-inverse.md) for extrema and poles.
+The [reference](../../SUPPORT.md#directed-elementary-functions) lists
+the individual rounding guarantees.
 
 ## N7 · Roots and quadrature
 
-[Polynomial bisection](../../crates/numkit/src/roots.rs) already returns a sign bracket
-and stopping reason. [Sample integration](../../crates/numkit/tests/quadrature.rs)
-rounds a weighted expression. Proposed extensions use subdivision,
-decimal endpoints and balls to isolate roots and bound adaptive quadrature.
-Report uncertain multiple roots and exhausted subdivision explicitly.
-Validated integration needs a bound on integration error.
+[Polynomial bisection](../../crates/numkit/src/roots.rs) returns a sign bracket
+and stopping reason. [Root isolation](../../crates/numkit/tests/isolation.rs)
+uses `isolate_roots` to separate simple roots. Multiple roots and exhausted
+subdivision can leave uncertain regions.
+
+[Sample integration](../../crates/numkit/tests/quadrature.rs) rounds a
+weighted expression. [Adaptive integration](../../crates/numkit/tests/adaptive.rs)
+uses `integrate_range` with a caller-supplied enclosure of the integrand
+over each subinterval. A valid bound on the integral depends on this
+enclosure covering the full range between sample points.
 
 ## Additional math packages
 
-These are proposed families. Each needs per-function domains, supported
-formats, resource limits, exact cases and independent references.
+The linked packages document domains, formats, resource limits and
+accuracy per function. The last row remains proposed.
 
-| Family | Proposed scope | Critical cases |
+| Family | Scope | Critical cases |
 | --- | --- | --- |
-| Roots | nth roots, reciprocal root and rational powers using exact perfect-power detection | Negative odd roots, even-root domain, zero and ties |
-| Logs and exponentials | `log2p1`, `log10p1`, `exp2m1`, `exp10`, `exp10m1` and `logaddexp` after N5 | Tiny arguments, separated operands, cancellation and overflow |
-| Trigonometry | `tan_pi`, inverse half-turn calls and normalized sinc | Integers, half-integers, quadrants, signed zeros and large arguments |
-| Discrete functions and means | Factorial, binomial, harmonic and Bernoulli values, geometric, harmonic and arithmetic-geometric means | Size limits, first Bernoulli sign, scale invariance and intermediate overflow |
-| Gamma and probability | Signed log-gamma, digamma, incomplete gamma and beta, inverse erf and erfc, normal CDF and inverse | Reflection, poles, tail probabilities and endpoints |
+| [Roots](../math/roots.md) | nth roots, reciprocal root and rational powers using exact perfect-power detection | Negative odd roots, even-root domain, zero and ties |
+| [Logs and exponentials](../math/stable-logs.md) | `log2p1`, `log10p1`, `exp2m1`, `exp10`, `exp10m1` and `logaddexp` | Tiny arguments, separated operands, cancellation and overflow |
+| [Trigonometry](../math/half-turn.md) | `tan_pi`, inverse half-turn calls and normalized sinc | Integers, half-integers, quadrants, signed zeros and large arguments |
+| [Discrete functions](../math/discrete.md) and [means](../math/means.md) | Factorial, binomial, harmonic and Bernoulli values, geometric, harmonic and arithmetic-geometric means | Size limits, first Bernoulli sign, scale invariance and intermediate overflow |
+| [Gamma](../math/log-gamma.md) and [probability](../math/normal.md) | Signed log-gamma, [digamma](../math/digamma.md), [incomplete gamma](../math/incomplete-gamma.md) and [beta](../math/beta.md), inverse erf and erfc, normal CDF and inverse | Reflection, poles, tail probabilities and endpoints |
 | Other functions | Separate designs for zeta, Bessel, exponential integral, Airy and Lambert W | Use Arb around branch points, zeros, singularities and asymptotic transitions |

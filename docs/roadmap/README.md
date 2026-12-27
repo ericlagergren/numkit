@@ -14,26 +14,45 @@ caller that the answer is still uncertain.
 
 | Area | Available now | Proposed work |
 | --- | --- | --- |
-| [Rational arithmetic](ratios.md) | R1–R3 cover decimal rounding, components, width changes and bounded destinations. R5 covers exact binary floats | R4–R7 cover approximation, simplest round-trip fractions, fused arithmetic and streaming |
-| [Decimal formats](decimal.md) | D1 engineering display, D6 directed ties, fixed-scale increments and product division | D2–D5 extend status reporting, scale selection and streaming. D7 adds IEEE operations |
-| [Rust and external systems](ecosystem.md) | E1 Serde and reductions, E2 recurring text for `Rational`, E4 `Finite` and `Total`, E9 binary floats | Bounded recurring text, E3 literals and traits, E5–E7 integrations, E8 trait coverage and E9 migration conversions |
-| [Numerical guarantees](enclosures.md) | Unique rounding, N1 subdivision, N2 decimal bounds, N4 balls and parts of N7 | Extended domains, error bounds and validated algorithms |
-| [Algorithms](algorithms.md) | Means, norms, variance, covariance, `Dual` and `Complex` | A1 compound growth and cash flows, A2 order statistics and regression, A3 pair functions |
+| [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, fused arithmetic and mergeable reductions | Report the direction of rounded float output |
+| [Decimal formats](decimal.md) | D1–D6 cover engineering notation, native power and logarithm flags, increments, product division, streaming and directed ties | D7 includes narrowing arithmetic, extrema, `powr`, scaled products and NaN payloads |
+| [Rust and external systems](ecosystem.md) | E1–E4 include Serde, recurring text, literals and ordered keys. E5–E7 include Arrow, MySQL, arrays and Python. E9 covers binary floats | Additional E3 traits, E5 query engines, E6 archives and schemas, E8 trait coverage and E9 conversions |
+| [Numerical guarantees](enclosures.md) | N1–N4 include extended intervals and balls. N5–N6 provide operation-specific bounds. N7 covers root isolation and integration with a range bound | Extend coverage as independent bounds and reference tests become available |
+| [Algorithms](algorithms.md) | A1 compound growth and cash flows, A2 quantiles and linear regression, basic `Dual` and `Complex` functions | A2 correlation and higher moments, A3 additional pair functions |
 
 [Issue #246](https://github.com/ericlagergren/numkit/issues/246) tracks
 kernel performance separately, including squares, transform plans, prepared
 divisors and vector instructions.
 
-## Suggested order
+## Milestones and follow-up work
 
-1. **Certified powers and logarithms** (N5, N6, then D2). Most other word
-   functions already check their error bounds before rounding.
-2. **Compound growth and nth roots** (A1 and the root family). Interest
-   calculations need both.
-3. **Trait coverage** (E8 and the `num-traits` part of E3). Each addition
-   is small and independent.
+The [original plan](https://github.com/ericlagergren/numkit/pull/327)
+groups the work by dependency. The area pages link to individual tests
+and describe the limits of each implementation.
 
-Leave Bessel, zeta, Airy and similar functions until a caller needs them.
+1. **First usable APIs** covered R1, D1, E1 and unique interval rounding.
+2. **Exact input and output** added R2–R4, D3, E2–E4 and N1–N2.
+3. **Arithmetic across formats** added R5–R7, D4–D5 and N3–N4.
+4. **Verifiable elementary functions** connected N5 and N6 to D2.
+5. **Extended mathematics** added N7 and the first five
+   [math families](enclosures.md#additional-math-packages). Leave Bessel,
+   zeta, Airy and similar functions until a caller needs them.
+
+E5–E7 run alongside these milestones. The following pull requests track
+individual extensions separately from the APIs listed as available above.
+
+- A2 builds on exact accumulators for [correlation](https://github.com/ericlagergren/numkit/pull/409),
+  [higher moments](https://github.com/ericlagergren/numkit/pull/430)
+  and [skewness and kurtosis](https://github.com/ericlagergren/numkit/pull/437).
+- E5 and E6 cover query engines, archives and schemas in the
+  [integration plan](ecosystem.md#e5--databases-and-columns).
+- E8 covers [word widening](https://github.com/ericlagergren/numkit/pull/434),
+  Serde for [composites](https://github.com/ericlagergren/numkit/pull/436)
+  and [contexts](https://github.com/ericlagergren/numkit/pull/438),
+  [complex text](https://github.com/ericlagergren/numkit/pull/441),
+  [rational generators](https://github.com/ericlagergren/numkit/pull/442)
+  and [composite generators](https://github.com/ericlagergren/numkit/pull/444).
+- E9 adds [decimal migration adapters](https://github.com/ericlagergren/numkit/pull/443).
 
 ## Dependencies
 

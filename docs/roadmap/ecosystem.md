@@ -91,15 +91,13 @@ the first failing row relative to the input slice. [Array tests](../../integrati
 compare Arrow record batches with the [scalar codec](../../crates/numkit/src/fixed/arrow.rs).
 The [benchmark](../../integrations/arrow/benches/columns.rs) includes allocation.
 
-**Proposed beyond [existing codecs](../../SUPPORT.md#interchange-with-other-systems).**
+**Available in [numkit-mysql](../../integrations/mysql/README.md).**
+`MysqlDecimal<P, S>` enforces the column precision and scale for SQLx
+and Diesel. Rescaling must be exact. Use `Option` for nullable columns.
 
-- Add optional MySQL DECIMAL through SQLx and Diesel. Put direct trait
-  implementations with the type or use a local wrapper. Test real nullable
-  columns, negative values, server limits, overflow and inexact scales
-  alongside the PostgreSQL suite.
-- Build DataFusion functions and Polars expressions.
-  Pin compatible versions and check result metadata, nulls, grouping and
-  overflow in queries.
+**Proposed.** Test [DataFusion functions](https://github.com/ericlagergren/numkit/pull/432)
+and [Polars expressions](https://github.com/ericlagergren/numkit/pull/440)
+in queries that exercise result metadata, nulls, grouping and overflow.
 
 ## E6 · Arrays and archives
 
@@ -111,8 +109,10 @@ returns exact dot accumulators for final rounding. Tests cover
 [nalgebra storage](../../integrations/arrays/tests/nalgebra.rs),
 including strides, shape errors and cancellation beyond scalar limits.
 
-**Proposed.** Use opt-in implementations or wrappers for Borsh, rkyv and Schemars. Test
-archived invariants, corrupt inputs, golden bytes and JSON schema
+**Proposed.** Keep [Borsh](https://github.com/ericlagergren/numkit/pull/431),
+[rkyv](https://github.com/ericlagergren/numkit/pull/433) and
+[Schemars](https://github.com/ericlagergren/numkit/pull/439) optional.
+Check archived invariants, corrupt inputs, golden bytes and JSON schema
 examples. Keep private heap layouts out of wire contracts.
 
 ## E7 · Python
@@ -128,9 +128,10 @@ Python's decimal module in an isolated environment.
 ## E8 · Trait coverage
 
 **Proposed.** The scalar decimals have most integrations. The types built
-on them do not.
+on them need additional coverage. The checklist includes existing
+implementations such as Serde for `Finite` and `Total` in E4.
 
-| Traits | Missing on | What to check |
+| Traits | Types to check | What to check |
 | --- | --- | --- |
 | Serde | `Interval`, `Ball`, `Complex`, `Dual`, `Finite`, `Total`, `QuadraticSurd`, `Status`, `Rounding`, `Context` | Revalidate on input: ordered endpoints, nonnegative radius, finite keys and context limits. Fix the binary layout before release. |
 | `arbitrary`, `proptest`, `rand` | All five rational widths. The first two also on intervals and pairs | Generate reduced fractions with wide, shared and extreme components. Define the distribution before adding `rand`. |
@@ -149,7 +150,7 @@ value. Where rounding is supported, they round to nearest with ties to
 even and report exactness.
 
 Proposed additions take a rounding mode and convert from the shortest
-decimal that round-trips, as [R5](ratios.md) proposes for fractions.
+decimal that round-trips, as [R5](ratios.md) already does for fractions.
 
 Offer optional conversions with `rust_decimal` and `bigdecimal` to ease
 migration. `rust_decimal` shares the 96-bit coefficient and 0 to 28 scale of
