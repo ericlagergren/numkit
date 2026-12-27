@@ -49,7 +49,7 @@ pub(super) fn bits(mut words: impl DoubleEndedIterator<Item = u64> + ExactSizeIt
 }
 
 /// A component cap never approximates a partial result.
-fn check(value: &Rational, limit: u64) -> Result<(), ConversionError> {
+pub(super) fn check(value: &Rational, limit: u64) -> Result<(), ConversionError> {
     if bits(value.numerator_limbs()) > limit || bits(value.denominator_limbs()) > limit {
         return Err(ConversionError::Range);
     }

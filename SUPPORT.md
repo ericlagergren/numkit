@@ -800,6 +800,60 @@ cover fixed scales. Varying exponents may need more. Exhaustion or a count
 above `u64::MAX` gives `Range` before mutation. Merge into a larger state
 to retry. For replayable inputs, slice methods use bounded workspace.
 
+### Rational and decimal statistics
+
+With `alloc`, use [`RationalVariance` or `RationalRegression`](crates/numkit/src/rational/big/moments.rs).
+Both accept borrowed `Rational` values with `push` and borrowed `Decimal`
+values with `push_decimal`. Finite decimals contribute their exact values.
+Either zero sign contributes zero and counts as an observation. A pair
+always enters the regression together. Use `merge` to combine partitions
+and `clear` to reset the observations while preserving the bit limit.
+
+- `RationalVariance` stores Σx and Σx². Query `mean()`, `variance(population)`
+  and `std_dev(population)`.
+- `RationalRegression` adds Σy, Σy² and Σxy. The `x()` and `y()` views
+  expose each column's statistics. Query `covariance(population)`,
+  `slope()`, `intercept()` and `correlation()` on the paired stream.
+- Standard deviation and Pearson correlation return exact `QuadraticSurd`
+  values. Use `as_rational()` to detect a rational answer. All other
+  statistics return `Rational`. Use `to_decimal` with a context to round
+  a rational result once.
+
+The covariance numerator Dxy = n Σxy − Σx Σy divides by n² for the
+population and n(n − 1) for a sample. Repeating an axis gives Dxx or
+Dyy. The slope is Dxy / Dxx, the intercept is (Σx² Σy − Σx Σxy) / Dxx
+and the correlation is Dxy / √(Dxx Dyy). All operations are exact.
+Empty input and a sample correction with one row give `Invalid`. A
+constant x gives `DivisionByZero` for the fit. Correlation needs both
+columns to vary. Constant columns still have a defined covariance.
+
+Nonfinite observations give `NonFinite`. A nonzero decimal can require
+a large power of ten even with a short coefficient. The number of
+integral digits and positive scale must each fit `MAX_PRECISION`.
+The default state leaves rational component sizes unbounded. In
+particular, coprime input denominators can multiply, and the square
+sums can require twice as many denominator bits as the sums.
+
+For untrusted inputs, choose `with_max_bits(b)` with b > 0. A nonzero
+fraction whose components fit b bits lies in magnitude between 2⁻ᵇ and
+2ᵇ. A decimal with adjusted exponent outside [−b, b] therefore fails
+before power-of-ten expansion. The exact bit check applies to each
+reduced input and to each reduced stored sum. A merge checks its new
+sums against the receiving state's limit. Scratch arithmetic, existing
+input coefficients and final answers can exceed this limit. Different
+partitions can encounter different intermediate limits. Successful
+reductions agree. Size violations and counts above `u64::MAX` give
+`Range`. Every failed update preserves the entire state.
+
+[Tests](crates/numkit/tests/rational_moments.rs) compare partitions
+against [Python Fraction references](tools/rational_moments.py) computed
+by subtracting the means in a separate pass.
+
+```sh
+python3 -B tools/rational_moments.py > crates/numkit/tests/rational_moments.txt
+cargo test --locked --features alloc --test rational_moments
+```
+
 ### Higher central moments
 
 Use `ExactHigherMoments<T, N>` with any bounded decimal format. Call

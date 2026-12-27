@@ -139,7 +139,9 @@ pub use ordered::{Finite, Total};
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 pub use polynomial::Polynomial;
 #[cfg(feature = "alloc")]
-pub use rational::{Rational, RationalDot, RationalProduct, RationalSum};
+pub use rational::{
+    Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
+};
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
