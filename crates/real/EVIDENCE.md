@@ -42,6 +42,52 @@ containment across an uncertain set. These tests provide regression
 evidence. Machine-checked proofs and comparisons of overall FLINT
 coverage remain separate work.
 
+## Polar angles
+
+The [polar kernel](src/series/inverse.rs) evaluates each nonzero corner
+in the enclosing rectangle for (x, y). On the axes it uses signed zero,
+±π/2 or ±π directly. Elsewhere it forms the angle
+
+`a = atan(min(|x|, |y|) / max(|x|, |y|))`.
+
+The ratio is at most one, even near a vertical axis. The bounded
+arctangent series and its remainder estimate apply. When |y| exceeds
+|x|, the magnitude of the polar angle is π/2 − a for positive x
+or π/2 + a for negative x. Otherwise it is a for positive x or π − a
+for negative x. Restore the sign of y. All endpoint operations round
+outward. The lazy evaluator charges the terms of each series, including
+the terms needed for π, to the same work budget as both coordinates.
+
+Every ray from the origin through a nonzero point of a closed rectangle
+reaches an edge at the same angle. Away from the negative-axis cut
+the derivatives along horizontal and vertical edges are −y/(x² + y²)
+and x/(x² + y²). Each has constant sign on its edge. An edge containing
+the origin has constant angle on each nonzero half. The corners thus
+bound every direction unless the rectangle spans the cut. In that
+case return one closed interval covering both limits −π and π.
+Opposite signed zero endpoints of y also select both sides.
+
+[Measured operations](src/sets/trig.rs) check the original inputs for
+zero membership before reporting a partial domain. When rounding alone
+introduces the origin, retry at higher precision. A lazy point must
+exclude the origin and resolve the side of the cut before evaluating.
+A computed y enclosing both signs of zero can leave the angle undecided
+at every precision when x is negative.
+
+The [tests](tests/atan2.rs) compare 30 [Arb references](tests/atan2.txt)
+at 6 and 60 absolute places on lazy points and at 1, 16 and 70 working
+digits on measurements. The first 24 references cover all nonzero
+integer grid points in [−2, 2]². All 225 closed rectangles with grid
+corners are checked for domain classification and containment of
+these samples. Separate cases cover tangent balls, signed zeros,
+underflow and budget exhaustion. Regenerate the fixture with the same
+python-flint environment as the point suite.
+
+```sh
+python3 -B crates/real/tools/atan2.py | diff - crates/real/tests/atan2.txt
+cargo test --locked -p numkit-real --test atan2
+```
+
 ## Bounds and failure modes
 
 The [evaluator](src/lib.rs) starts from exact inputs and uses outward

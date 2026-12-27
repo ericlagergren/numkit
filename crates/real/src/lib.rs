@@ -100,7 +100,7 @@ impl fmt::Debug for Real {
 }
 
 type Unary = fn(&Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
-type Binary = fn(&Bounds, &Bounds, &mut Context) -> Result<Bounds, RealError>;
+type Binary = fn(&Bounds, &Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
 
 enum Node {
     Number(Rational),
@@ -294,6 +294,36 @@ impl Real {
         self.unary(|x, cx, meter| series::Inverse::Atan.enclose(x, cx, meter))
     }
 
+    /// Principal angle of the point `(x, self)` in radians. The origin
+    /// has no angle. At negative x the sign of a zero y selects ±π.
+    /// A point on this cut with undecided sign may remain unresolved.
+    ///
+    /// ```
+    /// use numkit_real::Real;
+    /// let angle = Real::from(1).atan2(Real::from(-1));
+    /// assert_eq!(angle.enclose(4)?.to_string(), "[2.3561, 2.3562]");
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    pub fn atan2(self, x: Self) -> Self {
+        self.binary(x, |y, x, cx, meter| {
+            if y.contains_zero() && x.contains_zero() {
+                return Err(if y.is_singleton() && x.is_singleton() {
+                    RealError::Domain
+                } else {
+                    RealError::Unresolved
+                });
+            }
+            let (lo, hi) = y.as_bounds();
+            if x.as_bounds().0 < &Decimal::ZERO
+                && y.contains_zero()
+                && (!y.is_singleton() || lo.is_sign_negative() != hi.is_sign_negative())
+            {
+                return Err(RealError::Unresolved);
+            }
+            series::polar(y, x, cx, meter)
+        })
+    }
+
     /// Principal arcsine in radians, from −π/2 to π/2 inclusive.
     /// Evaluation must establish that the input lies in [−1, 1].
     /// An enclosure crossing a boundary may remain unresolved.
@@ -436,11 +466,16 @@ impl ComputableReal for Real {
 impl Add for Real {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx| Ok(a.add_with(b, cx)?))
+        self.binary(rhs, |a, b, cx, _| Ok(a.add_with(b, cx)?))
     }
 }
 
-fn subtract(a: &Bounds, b: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+fn subtract(
+    a: &Bounds,
+    b: &Bounds,
+    cx: &mut Context,
+    _: &mut adaptive::Meter,
+) -> Result<Bounds, RealError> {
     Ok(a.sub_with(b, cx)?)
 }
 
@@ -454,11 +489,16 @@ impl Sub for Real {
 impl Mul for Real {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx| Ok(a.mul_with(b, cx)?))
+        self.binary(rhs, |a, b, cx, _| Ok(a.mul_with(b, cx)?))
     }
 }
 
-fn quotient(a: &Bounds, b: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+fn quotient(
+    a: &Bounds,
+    b: &Bounds,
+    cx: &mut Context,
+    _: &mut adaptive::Meter,
+) -> Result<Bounds, RealError> {
     if b.contains_zero() {
         return Err(if b.is_singleton() {
             RealError::Domain

@@ -7,7 +7,7 @@
 //! interval still encloses the exact value.
 
 mod inverse;
-pub(crate) use inverse::Inverse;
+pub(crate) use inverse::{Inverse, polar};
 use numkit::{Context, Decimal};
 
 use crate::{Bounds, RealError, adaptive::Meter};
@@ -231,7 +231,7 @@ pub(crate) fn cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
 
 pub(crate) fn tan(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (s, c) = sin_cos(x, cx, meter)?;
-    crate::quotient(&s, &c, cx)
+    crate::quotient(&s, &c, cx, meter)
 }
 
 pub(crate) fn sinh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
