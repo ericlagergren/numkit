@@ -151,3 +151,23 @@ fn large_caps() -> Result<(), ConversionError> {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn already_within_component_caps() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::RationalRounding;
+    for k in [127usize, 128, 200, 255, 1000, 2000] {
+        let d = (BigUint::from(1u8) << k) + 1u8;
+        let r = Rational::from_ratio(-BigInt::from(&d - 1u8), d)?;
+        for mode in [
+            RationalRounding::Floor,
+            RationalRounding::Ceiling,
+            RationalRounding::Nearest,
+        ] {
+            assert_eq!(r.limit_bits(k as u32 + 1, k as u32 + 1, mode)?, r);
+            assert_ne!(r.limit_bits(k as u32 + 1, k as u32, mode)?, r);
+            assert_eq!(r.limit_bits(0, k as u32, mode), Err(Invalid));
+        }
+    }
+    Ok(())
+}

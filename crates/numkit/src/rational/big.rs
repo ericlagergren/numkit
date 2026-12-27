@@ -1049,6 +1049,11 @@ impl Rational {
         if n == 0 || d == 0 {
             return Err(ConversionError::Invalid);
         }
+        if reductions::bits(self.numerator_limbs()) <= u64::from(n)
+            && reductions::bits(self.denominator_limbs()) <= u64::from(d)
+        {
+            return Ok(self.clone());
+        }
         let (a, b) = (self.magnitude(), self.denominator());
         let (p, q) = (cap(&a, n), cap(&b, d));
         let (x, y) = super::approx::big_bounded(a, b, p, q, self.negative(), mode)?;
