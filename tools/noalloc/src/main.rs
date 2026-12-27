@@ -537,7 +537,7 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(numkit::Complex::try_irfft_with_scratch(
         &bins, &mut real, &mut work,
     ));
-    black_box(real);
+    let _ = black_box(real);
     exercise::<DotNetDecimal>();
     let _ = black_box(d64::try_from_exact(&Dpd(black_box(1u32))));
     let _ = black_box(d128::try_from_exact(&Dpd(black_box(1u64))));
