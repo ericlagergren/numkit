@@ -1,10 +1,10 @@
 //! Paired circular enclosures by halving, alternating series and short arcs.
 
-use crate::interval::directed;
 use crate::{
     Ball, Context, ConversionError, Decimal, Interval,
     Rounding::{Ceiling, Floor},
     Status,
+    interval::directed,
 };
 
 /// Guard digits cover the amplification from repeated angle doubling.

@@ -216,7 +216,7 @@ fn mpfr() -> Test {
         let mut cx = Context::new(p.parse()?)?;
         let (s, c) = I::singleton(x)?.sin_cos_with(&mut cx)?;
         let actual = if op == "sin" { s } else { c };
-        assert!(actual.encloses(&expected), "{row}: {actual}");
+        assert!(actual.encloses(expected), "{row}: {actual}");
         count += 1;
     }
     assert!(count > 500);
