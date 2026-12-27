@@ -621,7 +621,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | Choose a scale | `round`, `quantize`, `quantize_like`, `rescale`, `reduce`, `round_to_int`, `integral_value` |
 | [Real hypergeometric series](docs/math/hypergeometric.md) | `hyp0f1`, `hyp1f1`, `hyp2f1` |
 | Compare and step | `compare`, `compare_signal`, `min`, `max`, `min_mag`, `max_mag`, `next_plus`, `next_minus`, `next_toward` |
-| [Complete elliptic integrals](docs/math/elliptic-integrals.md) | `elliptic_k`, `elliptic_e` |
+| [Complete elliptic integrals](docs/math/elliptic-integrals.md) | `elliptic_k`, `elliptic_e`, `elliptic_pi` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
 | [Integer-order Bessel functions](docs/math/bessel.md) | `bessel_j`, `bessel_i` |
 | [Second-kind Bessel functions](docs/math/bessel-second.md) | `bessel_y`, `bessel_k` |

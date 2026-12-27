@@ -1,4 +1,5 @@
 //! Complete real elliptic integrals using the arithmetic-geometric mean.
+mod third;
 
 use crate::{Context, Decimal, DecimalOperand, Rounding, Small, Status};
 
