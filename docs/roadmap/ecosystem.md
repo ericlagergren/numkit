@@ -84,16 +84,20 @@ With `serde`, both use the underlying decimal wire format. Decoding a
 
 ## E5 · Databases and columns
 
+**Available in [numkit-arrow](../../integrations/arrow/README.md).** The
+standalone adapter converts nullable Decimal32, Decimal64, Decimal128
+and Decimal256 arrays at signed scales. It checks the schema and reports
+the first failing row relative to the input slice. [Array tests](../../integrations/arrow/tests/arrays.rs)
+compare Arrow record batches with the [scalar codec](../../crates/numkit/src/fixed/arrow.rs).
+The [benchmark](../../integrations/arrow/benches/columns.rs) includes allocation.
+
 **Proposed beyond [existing codecs](../../SUPPORT.md#interchange-with-other-systems).**
 
 - Add optional MySQL DECIMAL through SQLx and Diesel. Put direct trait
   implementations with the type or use a local wrapper. Test real nullable
   columns, negative values, server limits, overflow and inexact scales
   alongside the PostgreSQL suite.
-- Extend Arrow scalars to arrays at all four widths. Cover signed scales,
-  validity bitmaps, slices, all-null input and row errors. Compare with
-  scalar conversion and measure complete columns including allocation.
-- After array tests, build DataFusion functions and Polars expressions.
+- Build DataFusion functions and Polars expressions.
   Pin compatible versions and check result metadata, nulls, grouping and
   overflow in queries.
 
