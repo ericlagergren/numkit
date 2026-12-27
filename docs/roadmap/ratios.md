@@ -109,9 +109,34 @@ all three rational rounding modes.
 
 ## R7 · Reusable reductions
 
-**Proposed after R6.** Extend E1 iterator arithmetic to mergeable exact
-sums, products and dot products, starting with `Rational`. Follow
-`DecimalBuffer` for reuse. Preserve the previous state on a capacity error.
-Test empty identities, shape errors, cancellation, permutations and
-partition-independent merging. Compare allocations and timing for owned,
-borrowed and reused destinations on the [rational corpus](../../crates/comparison/rational/README.md).
+**Available with `alloc`.** [RationalSum, RationalProduct and RationalDot](../../crates/numkit/src/rational/big/reductions.rs)
+accumulate exact results. Use `push` or `push_owned` for sums and products,
+`add_product` or `add_products` for dot products, and `merge` to combine
+partitions. Read the result with `value` or consume it with `into_inner`.
+Empty sums and dot products give zero. Empty products give one.
+
+`clear` resets to the identity. A first borrowed term can reuse matching
+component buffers from the preceding result. Owned first terms transfer
+their storage. Subsequent arithmetic can allocate.
+
+`with_max_bits` caps the reduced numerator magnitude and denominator after
+each operation. Exceeding the cap returns `Range`. The cap does not bound
+scratch memory and an intermediate can exceed it before a later term
+would cancel. A batch dot product checks the final result of the batch.
+Unequal input lengths return `Invalid`. Both errors leave the receiver
+unchanged. Exact results are independent of grouping whenever every
+operation succeeds.
+
+The [reduction tests](../../crates/numkit/tests/rational_reductions.rs) cover
+permutations, partitions, cancellation, storage transitions and error
+recovery. Compare owned, borrowed and reused destinations on independent
+pairs from the [rational corpus](../../crates/comparison/rational/README.md).
+The probe reports the median of eleven batches per width, including
+allocator instrumentation and excluding input preparation.
+
+```sh
+cargo test --locked --features alloc --test rational_reductions
+python3 crates/comparison/rational/generate.py | \
+    cargo run --locked --release --manifest-path tools/noalloc/Cargo.toml \
+    --features count --example rational_reductions
+```
