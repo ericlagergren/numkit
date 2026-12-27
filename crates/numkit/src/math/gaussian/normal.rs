@@ -245,7 +245,7 @@ impl Context {
         } else {
             w.one()
         };
-        let y = if matches!(target, Target::Center(_)) && x.adjusted() < -(self.p as i64 + 16) {
+        let y = if matches!(target, Target::Center(_)) && x.adjusted() < -(self.p as i64 + 48) {
             let factor = w.decimal(&(w.mul(&scale, &w.sqrt(&w.pi())) >> 1usize));
             Decimal::raw(neg, x.coeff.mul(&factor.coeff), x.exp + factor.exp)
         } else {

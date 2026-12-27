@@ -175,3 +175,32 @@ fn budget_and_round_trip() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn inverse_center_at_the_normal_boundary() -> Test {
+    // The positive cubic correction lifts the linear approximation
+    // above 1E-22 in all three cases.
+    let mut cx = Context::new(3)?
+        .with_exponents(-22, 23)?
+        .with_rounding(Rounding::Floor);
+    type Unary = fn(&mut Context, &Decimal) -> Decimal;
+    let cases: [(Unary, &str); 3] = [
+        (
+            Context::erf_inv,
+            "1.12837916709551257389615890312154517168810125865E-22",
+        ),
+        (
+            Context::erfc_inv,
+            "0.999999999999999999999887162083290448742610384109687845482831189874135",
+        ),
+        (
+            Context::normal_inv,
+            "0.500000000000000000000039894228040143267793994605993438186847585863116",
+        ),
+    ];
+    for (op, x) in cases {
+        assert_eq!(op(&mut cx, &x.parse()?).to_string(), "1.00E-22", "{x}");
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT, "{x}");
+    }
+    Ok(())
+}

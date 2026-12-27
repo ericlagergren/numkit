@@ -59,9 +59,11 @@ from the center and the finite domain boundaries. Solve for y ≥ 0 using
 the smaller of a center distance d and its complement t.
 
 - In the center solve erf(y) = d, starting at √π d/2. Multiply the
-  residual by √π exp(y²)/2 for the Newton step. For d below 10^(−p−16)
+  residual by √π exp(y²)/2 for the Newton step. For d below 10^(−p−48)
   retain only the linear term and scale the original decimal coefficient
-  directly. The relative correction is O(d²).
+  directly. The relative correction is O(d²), below the working precision
+  at that cutoff. For larger inputs the cubic term can affect rounding
+  at a normal or subnormal boundary.
 - In the tail solve H(y) = −ln(t), where H(y) = −ln(erfc(y)). The estimate
   √(−ln(t)) is an upper bound. For large y use the same denominator D as
   the CDF. Then H(y) = y² + ln(√π D) and H′(y) = 2D. This cancels the
