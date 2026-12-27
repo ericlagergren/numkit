@@ -1148,6 +1148,10 @@ special values.
   and must fit fixed point exactly. Binary float input rounds the exact
   binary value to nearest even. For decimal-to-decimal conversion use
   `DecimalConvert`.
+- [numkit-avro](integrations/avro/README.md) reads and writes Avro
+  `decimal` fields stored as `bytes` or `fixed`. It checks precision and
+  scale against the schema and rescales exactly unless you choose a
+  rounding mode.
 - `arbitrary` and `proptest` favor midpoints, large coefficients, powers
   of ten, trailing zeros and exceptional encodings. Generated `Decimal`
   exponents stay within ±6,200. `rand` samples floating words in [0, 1)

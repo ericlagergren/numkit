@@ -109,6 +109,11 @@ The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
 [Polars](../../integrations/polars/tests/queries.rs) query suites exercise
 null handling, grouping and invalid results.
 
+**Available in [numkit-avro](../../integrations/avro/README.md).**
+`AvroDecimal` handles `bytes` and `fixed` decimals at any precision and
+validates the schema. [Tests](../../integrations/avro/tests/scalar.rs)
+compare it with fastavro.
+
 **Proposed.** Check Parquet column round trips, including nulls, sliced
 offsets, scale metadata and row-level conversion failures.
 
