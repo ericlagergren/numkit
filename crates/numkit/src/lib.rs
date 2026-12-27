@@ -101,6 +101,9 @@ mod rational;
 mod reduction;
 #[cfg(target_arch = "x86_64")]
 mod simd;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[path = "simd_wasm.rs"]
+mod simd;
 mod status;
 #[cfg(feature = "alloc")]
 mod surd;

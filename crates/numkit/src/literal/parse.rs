@@ -366,15 +366,21 @@ pub(crate) const fn short(s: &str) -> Option<(bool, u128, i64)> {
 
 /// [`short`] outside constant expressions, using vectors if the CPU has them.
 #[cfg_attr(
-    not(target_arch = "x86_64"),
+    not(any(
+        target_arch = "x86_64",
+        all(target_arch = "wasm32", target_feature = "simd128")
+    )),
     expect(
         clippy::missing_const_for_fn,
-        reason = "other targets do not have vectors yet"
+        reason = "the scalar runtime fallback also supports const evaluation"
     )
 )]
 #[inline]
 pub(crate) fn short_runtime(s: &str) -> Option<(bool, u128, i64)> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "wasm32", target_feature = "simd128")
+    ))]
     if let Some(z) = crate::simd::short(s) {
         return Some(z);
     }

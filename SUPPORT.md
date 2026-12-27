@@ -1832,6 +1832,14 @@ bytes and can render longer rows twice.
 
 ### Vector instructions
 
+For WebAssembly targets with SIMD128, enable `-Ctarget-feature=+simd128`
+at compile time. The [vector scanner](crates/numkit/src/simd_wasm.rs)
+handles an optional sign followed by exactly 16 or 32 ASCII bytes of
+digits and at most one decimal point. Exponent syntax and other lengths
+use the scalar parser. Without this flag the WebAssembly module can run
+on engines without SIMD128. See the [comparison](docs/wasm-parser.md)
+for input coverage and timings.
+
 On x86-64, [the SIMD module](crates/numkit/src/simd.rs) isolates the library's unsafe
 intrinsics. Parsing prefers AVX-512 VBMI2 for up to 32 bytes after
 the sign. On machines with AVX2 and without the full VBMI2 feature set,
