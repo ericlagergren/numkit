@@ -56,7 +56,7 @@ with TemporaryDirectory() as tmp:
     for suite, args in suites.items():
         exe = Path(tmp) / suite
         subprocess.run(
-            ["cc", "-std=c11", "-Werror", "-I", include, f"{suite}.c", src,
+            ["cc", "-std=c11", "-Werror", "-DWITH_HANDLES", "-I", include, f"{suite}.c", src,
              *(f"-Wl,--wrap={name}" for name in wrappers),
              "-L", lib, f"-Wl,-rpath,{lib}", "-lnumkit_capi", "-o", exe],
             cwd=root / "tests/c", check=True,

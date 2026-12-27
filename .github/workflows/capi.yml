@@ -50,7 +50,9 @@ jobs:
         run: python3 tests/c/vectors.py --check
       - run: cargo install cbindgen --version 0.29.4 --locked
       - name: Compare the header with the source
-        run: cbindgen --output include/numkit.h --verify
+        run: |
+          cbindgen --output "$RUNNER_TEMP/numkit.h"
+          diff -u include/numkit.h "$RUNNER_TEMP/numkit.h"
         env:
           RUSTC_BOOTSTRAP: "1"
   arm64:

@@ -7,3 +7,4 @@ mod boundary;
 pub mod decimal;
 pub mod elementary;
 pub mod scaled;
+pub mod rational;
