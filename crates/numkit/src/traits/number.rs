@@ -6,7 +6,7 @@ use alloc::borrow::Cow;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalClassify, DecimalRound,
     DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256,
+    Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
     bounded::Value,
     elementary::{self, Output},
     interchange::Decoded,
@@ -915,8 +915,9 @@ impl<const S: i16> DecimalOperand for Fixed256<S> {
 /// a fixed product must be rounded directly to the requested scale.
 macro_rules! fixed {
     ($t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?, $neg:expr $(, $round:expr)?) => {
-        fixed!(@operand $t$(<$($scale),+>)?);
-        fixed!(@impl $t$(<$($scale),+>)? $(where $prec)?, $neg $(, $round)?);
+        fixed!(@convert $t$(<$($scale),+>)? $(where $prec)?);
+        fixed!(@math $t$(<$($scale),+>)? $(where $prec)?);
+        fixed!(@arithmetic $t$(<$($scale),+>)? $(where $prec)?, $neg $(, $round)?);
     };
     (@constant) => { false };
     (@constant <$($scale:ident),+>) => { true };
@@ -938,7 +939,7 @@ macro_rules! fixed {
         }
 
     };
-    (@impl $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?, $neg:expr $(, $round:expr)?) => {
+    (@math $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?) => {
         impl$(<$(const $scale: i16),+>)? $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             /// Fit both ends of a fast approximation. A runtime scale also
             /// depends on whether the result is exact. Truncation separates
@@ -1021,6 +1022,9 @@ macro_rules! fixed {
         }
 
         math!(@impl bounded, fixed_root, $t$(<$($scale),+>)? $(where $prec)?);
+    };
+    (@convert $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?) => {
+        fixed!(@operand $t$(<$($scale),+>)?);
 
         impl$(<$(const $scale: i16),+>)? DecimalConvert for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn to_f32(&self) -> crate::Conversion<f32> {
@@ -1071,7 +1075,8 @@ macro_rules! fixed {
                 }
             }
         }
-
+    };
+    (@arithmetic $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?, $neg:expr $(, $round:expr)?) => {
         impl$(<$(const $scale: i16),+>)? DecimalArithmetic for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
                 crate::DecimalFixed::try_mul_add_round(self, b, c, Rounding::HalfEven)
@@ -1104,6 +1109,8 @@ macro_rules! fixed {
     };
 }
 
+fixed!(@convert UFixed64<S>);
+fixed!(@convert UFixed128<S>);
 fixed!(Fixed32<S>, Self::checked_neg, Rounding::HalfEven);
 fixed!(Fixed64<S>, Self::checked_neg, Rounding::HalfEven);
 fixed!(Fixed96<S>, Self::checked_neg, Rounding::HalfEven);

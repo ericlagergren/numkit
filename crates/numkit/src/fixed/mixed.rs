@@ -2,7 +2,8 @@
 //! Keep the full product through division, then narrow at the final scale.
 
 use super::{
-    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, kernel::ratio, products::product,
+    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, UFixed64, UFixed128, kernel::ratio,
+    products::product,
 };
 use crate::{ConversionError, Rounding, bounded::Value};
 
@@ -13,7 +14,7 @@ impl<const S: i16> Fixed256<S> {
     }
 }
 
-/// Generate the same methods for the four compact layouts and Fixed256.
+/// Generate the same mixed-scale methods for each compile-time scale.
 macro_rules! mixed {
     ($ty:ident $(<$p:ident>)?) => {
         impl<$(const $p:i16,)?const S:i16> $ty<$($p,)?S> $(where (): crate::NumericPrecision<$p>)? {
@@ -46,7 +47,7 @@ macro_rules! mixed {
                 Self::fit(product(self.mixed_term(),b.mixed_term()),None)
             }
 
-            /// Signed remainder of truncating division, independent of quotient overflow.
+            /// Remainder of truncating division, independent of quotient overflow.
             ///
             /// # Errors
             ///
@@ -161,5 +162,7 @@ mixed!(Fixed64);
 mixed!(Fixed96);
 mixed!(Fixed128);
 mixed!(Fixed256);
+mixed!(UFixed64);
+mixed!(UFixed128);
 
 mixed!(Numeric<P>);
