@@ -27,6 +27,25 @@ impl Rational {
         }
         // For a reduced denominator 2^a 5^b m, multiplying by 10^max(a,b)
         // leaves exactly m in the denominator, with gcd(m, 10) = 1.
+        if let Some(p) = self.bounded() {
+            let twos = p.d.trailing_zeros();
+            let mut d = p.d.wrapping_shr(twos);
+            let mut count = 0;
+            while d.bit_len() > 128 {
+                let (q, r) = crate::bounded::div_small(d, 5);
+                if r != 0 {
+                    return (twos.max(count) as u64, false);
+                }
+                count += 1;
+                d = q;
+            }
+            let mut word = super::short(d);
+            while word.is_multiple_of(5) {
+                word /= 5;
+                count += 1;
+            }
+            return (twos.max(count) as u64, word == 1);
+        }
         let mut d = self.denominator();
         let twos = d.trailing_zeros().unwrap_or(0);
         d >>= twos;

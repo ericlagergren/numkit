@@ -112,3 +112,15 @@ fn limits() -> Result<(), ConversionError> {
     assert_eq!(flags, Status::ROUNDED | Status::INEXACT);
     Ok(())
 }
+
+#[test]
+fn powers_across_inline_boundary() -> Result<(), Box<dyn std::error::Error>> {
+    for fives in [0, 50, 76, 110, 140] {
+        for odd in [1u8, 3] {
+            let d = (BigUint::from(5u8).pow(fives) * odd) << 5usize;
+            let x = Rational::from_ratio(1.into(), d)?;
+            assert_eq!(x.decimal_places(), (u64::from(fives.max(5)), odd == 1));
+        }
+    }
+    Ok(())
+}
