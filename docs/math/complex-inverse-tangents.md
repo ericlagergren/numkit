@@ -35,11 +35,16 @@ Swapping the input and output coordinates gives atan(z) by conjugation
 and a quarter turn.
 
 Composite cases start with 24 guard digits. If d is the largest absolute
-adjusted exponent of either nonzero coordinate, allow another 2 min(d, 128)
+adjusted exponent of either nonzero coordinate, allow another 2 min(d, 256)
 digits for relative quadratic corrections. The precision cap and scalar
 work limits still apply. The [complex decimal](complex-decimal.md) rules
 for rounding and flags apply. A correction beyond the guard digits can
-change the last digit, particularly for directed modes.
+change the last digit, particularly for directed modes. For example, at
+z = t + it the first corrections to the two components of atanh(z) are
+−2t³/3 and +2t³/3. For t = 10⁻²⁴⁵ they affect rounding even at seven
+digits. The [directed tests](../../crates/numkit/tests/complex_decimal_tangents.rs)
+check this case and the corresponding large real cut. At still smaller
+t the 536-digit guard cap can lose the correction.
 
 ## Checks
 

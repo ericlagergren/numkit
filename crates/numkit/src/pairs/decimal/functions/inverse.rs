@@ -89,7 +89,7 @@ fn atanh(x: &Decimal, y: &Decimal, cx: &mut Context) -> Result<Z, ConversionErro
         gap = gap.max(y.adjusted().unsigned_abs());
     }
     let (re, im) = guarded(cx, |w| {
-        w.p = (w.precision() + 2 * gap.min(128) as usize).min(crate::MAX_PRECISION);
+        w.p = (w.precision() + 2 * gap.min(256) as usize).min(crate::MAX_PRECISION);
         cartesian(w, &a, y)
     })?;
     components(
@@ -102,7 +102,7 @@ fn atanh(x: &Decimal, y: &Decimal, cx: &mut Context) -> Result<Z, ConversionErro
 impl Complex<Decimal> {
     /// Principal inverse hyperbolic tangent. On the real cuts beyond ±1,
     /// the imaginary sign selects ±π/2, including for signed zero.
-    /// Composite cases use 24 to 280 guard digits where available and can differ
+    /// Composite cases use 24 to 536 guard digits where available and can differ
     /// from a single rounding of the exact value.
     ///
     /// # Errors

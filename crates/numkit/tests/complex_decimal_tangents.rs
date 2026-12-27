@@ -129,3 +129,38 @@ fn work_limits_and_reuse() -> Test {
     assert_eq!(cx.precision(), 10);
     Ok(())
 }
+
+#[test]
+fn directed_cubic_corrections() -> Test {
+    for p in [7, 34] {
+        let mut floor = Context::new(p)?.with_rounding(Rounding::Floor);
+        let mut ceiling = Context::new(p)?.with_rounding(Rounding::Ceiling);
+        for e in [144, 197, 245, 256] {
+            let t = Decimal::new(1, e);
+            let below = floor.next_minus(&t);
+            let above = ceiling.next_plus(&t);
+            // atanh(t + it) = (t - 2t³/3) + i(t + 2t³/3) + O(t⁵).
+            let z = Z::new(t.clone(), t.clone());
+            assert_eq!(z.atanh_with(&mut floor)?.re, below);
+            assert_eq!(z.atanh_with(&mut ceiling)?.im, above);
+            assert_eq!(z.atan_with(&mut floor)?.im, below);
+            assert_eq!(z.atan_with(&mut ceiling)?.re, above);
+            // On the cut the real part is atanh(t) = t + t³/3 + O(t⁵).
+            let large: Decimal = format!("1e{e}").parse()?;
+            let cut = Z::new(large, -Decimal::ZERO);
+            assert_eq!(cut.atanh_with(&mut ceiling)?.re, above);
+            // The cubic term of Re atanh(t + iy) has the sign of 1 − 3y².
+            let z = Z::new(t.clone(), Decimal::ONE);
+            assert_eq!(
+                z.atanh_with(&mut floor)?.re,
+                floor.next_minus(&Decimal::new(5, e + 1))
+            );
+            let z = Z::new(t, Decimal::new(5, 1));
+            assert_eq!(
+                z.atanh_with(&mut ceiling)?.re,
+                ceiling.next_plus(&Decimal::new(8, e + 1))
+            );
+        }
+    }
+    Ok(())
+}
