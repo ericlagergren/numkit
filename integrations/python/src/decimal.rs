@@ -1,7 +1,7 @@
 //! Arbitrary-precision decimals with the operators of decimal.Decimal.
 use std::borrow::Cow;
 
-use numkit::{Context, Decimal, DecimalUint, MAX_PRECISION, Rounding};
+use numkit::{Context, Decimal, DecimalUint, Rounding};
 use pyo3::{
     Bound, IntoPyObject, IntoPyObjectExt, Py, PyAny, PyResult, Python,
     basic::CompareOp,
@@ -34,7 +34,7 @@ pub(crate) fn import(value: &Bound<'_, PyAny>) -> PyResult<Decimal> {
         _ => return Err(PyValueError::new_err("invalid decimal sign")),
     };
     let digits = parts.getattr("digits")?;
-    if digits.len()? > MAX_PRECISION {
+    if digits.len()? > Context::MAX_PRECISION {
         return Err(PyOverflowError::new_err("too many decimal digits"));
     }
     let digits = digits.extract::<Vec<u8>>()?;

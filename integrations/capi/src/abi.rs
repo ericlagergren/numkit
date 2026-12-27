@@ -377,8 +377,9 @@ pub const NUMKIT_BID128_TEXT_SIZE: usize = 43;
 pub const NUMKIT_SCALED128_TEXT_SIZE: usize = 54;
 
 #[cfg(feature = "decimal")]
-/// Largest precision of a `numkit_decimal` operation.
-pub const NUMKIT_MAX_PRECISION: u32 = 10_000_000;
+/// Largest precision expressible in the C API. Targets with smaller
+/// address spaces may reject precisions beyond the native indexing range.
+pub const NUMKIT_MAX_PRECISION: u32 = u32::MAX;
 
 #[cfg(test)]
 mod tests {
