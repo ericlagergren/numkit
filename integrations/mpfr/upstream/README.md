@@ -2,9 +2,11 @@
 
 This experiment builds three complete shared libraries and runs their
 default upstream C tests on LP64 Linux with 64-bit GMP limbs. It uses
-the numkit Decimal C API to evaluate arithmetic. The experiment replaces
+the numkit Decimal C API to evaluate arithmetic. The `numkit` backend replaces
 MPFR only. GMP still supplies integer arithmetic, rational interchange,
-random bits and binary rounding. FLINT, MPC and MPFI still implement
+random bits and binary rounding. The `combined` FLINT backend also
+[wraps selected GMP calls](../../gmp/wrap.c) in the library and test
+drivers separately. GMP retains ownership of their storage. FLINT, MPC and MPFI still implement
 their own algorithms.
 
 **Test builds only.** The public MPFR header includes layout-dependent
@@ -78,8 +80,10 @@ arguments warrant separate checks with the respective upstream projects.
 
 Use Ubuntu 24.04 with source package indexes enabled. The
 [workflow](../../../.github/workflows/mpfr-upstream.yml) lists dependencies
-and runs six independent jobs. To run locally from the repository root,
-install the same dependencies, including Rust, and use a fresh work area.
+and runs the six original jobs plus combined FLINT on manual dispatch.
+Pull requests targeting the MPFR suite branch with GMP adapter changes
+run just the three FLINT jobs. To reproduce all seven locally, install
+the same dependencies, including Rust, and use a fresh work area.
 
 ```bash
 work=$(mktemp -d)
@@ -92,6 +96,7 @@ do
             "$work/$package-$backend" || status=1
     done
 done
+integrations/mpfr/upstream/run.sh flint combined "$work/flint-combined" || status=1
 echo "Results in $work"
 test "$status" -eq 0
 ```
@@ -142,6 +147,7 @@ uploads it for seven days, including on failed jobs.
 | `check.log`, `*.trs`, `*.log` | Automake results, build output and diagnostics |
 | `tests.tsv` | Exit status and executable for each FLINT test. Negative numbers denote signals, 124 denotes timeout |
 | `coverage.tsv` | One row per shim test with success and arithmetic markers |
+| `combined.csv` | Combined FLINT results with separate library and driver markers for GMP wrappers |
 
 The marker records the first completed Decimal result conversion in
 each process using `/proc/self/exe`. It distinguishes tests that

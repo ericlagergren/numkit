@@ -11,8 +11,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [flint]
-        backend: [combined, numkit, reference]
+        package: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '["flint"]'
+          || '["mpc","mpfi","flint"]') }}
+        backend: [numkit, reference]
+        include:
+          - package: flint
+            backend: combined
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
