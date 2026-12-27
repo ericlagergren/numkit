@@ -33,6 +33,8 @@ mod ball;
 pub mod batch;
 mod binary;
 mod bounded;
+#[cfg(feature = "alloc")]
+mod brent;
 mod cancel;
 #[cfg(feature = "alloc")]
 mod cash_flow;
@@ -99,6 +101,8 @@ pub use ball::Ball;
 #[doc(inline)]
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
 pub use binary::Conversion;
+#[cfg(feature = "alloc")]
+pub use brent::{BrentRoot, BrentStop};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]

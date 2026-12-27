@@ -1106,6 +1106,14 @@ Normalization uses exact rational products even when these exceed `i128`.
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
   possible multiple roots and regions left over at the subdivision limit.
+- With `alloc`, [`Decimal::brent`](crates/numkit/src/brent.rs) accepts a
+  continuous function, a sign bracket, working precision, an absolute
+  width tolerance and a budget for interior evaluations. Interpolation
+  falls back to bisection. The result includes the final bracket, the
+  better endpoint and its signed residual. `BrentStop::Zero` reports a
+  callback zero, which can arise from rounding. Root containment depends
+  on reliable callback signs. The [tests](crates/numkit/tests/brent.rs)
+  check uniqueness separately for `cos(x) − x` on [0, 1].
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For repeated queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
