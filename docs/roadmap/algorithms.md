@@ -46,6 +46,12 @@ require at least three and four observations respectively. The
 [reference tests](../../crates/numkit/tests/standardized_moments.rs)
 exercise partitions, merges and directed rounding.
 
+With `alloc`, [`RationalVariance` and `RationalRegression`](../../SUPPORT.md#rational-and-decimal-statistics)
+accept decimal and rational observations. They merge exact partitions
+and expose means, variances, standard deviations, covariance, slope,
+intercept and Pearson correlation. [Tests](../../crates/numkit/tests/rational_moments.rs)
+cover cancellation, component growth and the full observation count.
+
 **Proposed.** Extend weighted statistics and quantile conventions. Check
 ties, constant columns and partition order against exact fractions.
 

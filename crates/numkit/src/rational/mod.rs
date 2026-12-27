@@ -1101,7 +1101,9 @@ mod magnitude;
 #[cfg(feature = "alloc")]
 mod square;
 #[cfg(feature = "alloc")]
-pub use big::{Rational, RationalDot, RationalProduct, RationalSum};
+pub use big::{
+    Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
+};
 
 impl Rational256 {
     /// Divide for a destination with this many places and digits, each
