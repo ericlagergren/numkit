@@ -2115,10 +2115,10 @@ for input coverage and timings.
 
 On x86-64, [the SIMD module](crates/numkit/src/simd.rs) isolates the library's unsafe
 intrinsics. Parsing prefers AVX-512 VBMI2 for up to 32 bytes after
-the sign. On machines with AVX2 and without the full VBMI2 feature set,
-the [AVX2 scanner](crates/numkit/src/simd/avx2.rs) handles 16 to 32 bytes
-after the sign, including a decimal point and a signed exponent of up to
-nine digits. Other fields go to the scalar parser. With `std` the crate
+the sign. If unavailable, it tries [AVX2](crates/numkit/src/simd/avx2.rs)
+and then [SSSE3](crates/numkit/src/simd/ssse3.rs). Both handle 16 to 32
+bytes after the sign, including a decimal point and a signed exponent of
+up to nine digits. Other fields go to the scalar parser. With `std` the crate
 detects support at runtime. Without `std` enable features at compile time
 only for compatible CPUs. The scalar and const paths use the same syntax
 and rounding rules.
