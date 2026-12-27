@@ -4,7 +4,7 @@
 //! cancellation. Reduce before testing whether the result fits. A separate
 //! context permits explicit approximation under component bit limits. The
 //! allocation-backed type can promote each component independently.
-use core::cmp::Ordering;
+use core::{cmp::Ordering, ops::Bound};
 
 use crate::{
     ConversionError, Fixed256,
@@ -275,7 +275,27 @@ macro_rules! arithmetic {
             ///
             /// Rejects reversed endpoints.
             pub const fn simplest_between(lo: Self, hi: Self) -> Result<Self, ConversionError> {
-                match lo.parts().simplest(hi.parts()) {
+                Self::simplest_between_bounds(Bound::Included(lo), Bound::Included(hi))
+            }
+
+            /// Minimum denominator, then minimum absolute numerator, between
+            /// finite bounds. Excluded endpoints cannot be selected.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Invalid`] for empty or unbounded
+            /// intervals and [`ConversionError::Range`] if the result does not fit.
+            pub const fn simplest_between_bounds(
+                lo: Bound<Self>,
+                hi: Bound<Self>,
+            ) -> Result<Self, ConversionError> {
+                let Some((a, lo_open)) = approx::endpoint(lo) else {
+                    return Err(ConversionError::Invalid);
+                };
+                let Some((b, hi_open)) = approx::endpoint(hi) else {
+                    return Err(ConversionError::Invalid);
+                };
+                match a.parts().simplest(b.parts(), lo_open, hi_open) {
                     Ok(p) => Self::fit(p),
                     Err(e) => Err(e),
                 }
@@ -1091,19 +1111,30 @@ mod approx;
 
 impl Parts {
     /// Reflect a negative interval and handle a zero crossing immediately.
-    const fn simplest(self, hi: Self) -> Result<Self, ConversionError> {
-        if matches!(self.compare(hi), Ordering::Greater) {
+    const fn simplest(
+        self,
+        hi: Self,
+        lo_open: bool,
+        hi_open: bool,
+    ) -> Result<Self, ConversionError> {
+        let order = self.compare(hi);
+        if matches!(order, Ordering::Greater)
+            || (matches!(order, Ordering::Equal) && (lo_open || hi_open))
+        {
             return Err(ConversionError::Invalid);
         }
-        if self.neg != hi.neg {
+        if self.neg != hi.neg && !(hi_open && hi.n.bit_len() == 0) {
             return Ok(Self {
                 neg: false,
                 n: Wide::ZERO,
                 d: Wide::ONE,
             });
         }
-        let (a, b) = if self.neg { (hi, self) } else { (self, hi) };
-        let (n, d) = approx::interval(a.n, a.d, b.n, b.d);
+        let (n, d) = if self.neg {
+            approx::interval(hi.n, hi.d, self.n, self.d, hi_open, lo_open)
+        } else {
+            approx::interval(self.n, self.d, hi.n, hi.d, lo_open, hi_open)
+        };
         Ok(Self {
             neg: self.neg,
             n,
