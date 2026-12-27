@@ -666,6 +666,20 @@ format precision or the default context precision for `Decimal`.
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
 
+For BID, DPD and allocating `Decimal` components, `Complex` provides
+`try_tan`, `try_sinh`, `try_cosh` and `try_tanh`. The tangents scale the
+denominator near poles and use the scalar tangent on the corresponding
+axis. A finite angle and an infinite hyperbolic argument give a signed
+zero and a signed unit. Off the axes, a nonfinite angle gives two NaNs.
+On the real axis, `sinh` and `cosh` keep a signed imaginary zero even
+when the real result overflows.
+
+If a finite argument overflows scalar `sinh` or `cosh`, the complex
+functions split `exp(|x|)/2` into factors and omit the exponentially
+small relative correction. This can preserve a finite component.
+The [complex tests](crates/numkit/tests/complex_trig.rs) allow for
+rounding at intermediate steps. Correct rounding is not guaranteed.
+
 With `arbitrary` or `proptest`, [composite generators](crates/numkit/src/integrations/composite.rs)
 draw two scalar inputs. `Complex` and `Dual` retain both components,
 including NaNs and infinities. Enclosures replace nonfinite inputs with
