@@ -11,7 +11,7 @@ pub(super) mod integral;
 mod quotient;
 mod remainder;
 
-const DEGREE: usize = 64;
+pub(super) const DEGREE: usize = 64;
 
 /// A univariate polynomial of degree at most 64 with real ball coefficients.
 /// Supply coefficients in descending powers as for [`RealSet::polynomial_at`].
@@ -275,7 +275,7 @@ impl TruncatedPolynomial {
     }
 }
 
-fn context(precision: usize, order: usize) -> Result<Context, RealError> {
+pub(super) fn context(precision: usize, order: usize) -> Result<Context, RealError> {
     if order > DEGREE || !(1..=4096).contains(&precision) {
         return Err(RealError::Limit);
     }
