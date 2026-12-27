@@ -13,6 +13,8 @@ mod arithmetic;
 mod decimal;
 mod quotient;
 mod relations;
+#[cfg(feature = "alloc")]
+mod reverse_square;
 mod rounding;
 
 /// Guarantee retained by an interval operation. Combining operands retains
