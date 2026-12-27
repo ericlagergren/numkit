@@ -32,6 +32,15 @@ class Audit(unittest.TestCase):
         self.assertEqual(passed, {"one/example"})
         self.assertEqual(ignored, {"two/example"})
 
+    def test_optional_parser_timing(self):
+        passed, ignored = self.parse(
+            "Running tests/two.rs (path)\ntest example ... ok\n"
+            "Running unittests crates/numkit/src/lib.rs (path)\n"
+            "test simd::timings::batch_parse ... ignored, timing\n"
+            "test simd::tests::vectors_match_lanes ... ignored\n")
+        self.assertEqual(passed, {"one/example", "two/example"})
+        self.assertEqual(ignored, {"lib/simd::tests::vectors_match_lanes"})
+
     def test_coverage_drops(self):
         for measured in ([0, 0, 0, 0], [1, 100, 100, 100], [100, 100, 1, 100]):
             with self.assertRaisesRegex(ValueError, "bounded"):

@@ -36,6 +36,9 @@ def witnesses(log, root):
     for path in (Path(root) / "tests").glob("*.rs"):
         if path.stem not in observed:
             raise ValueError(f"empty integration target {path}")
+    # The optional x86 timing harness runs alone in release mode. It is
+    # neither a correctness witness nor an external reference suite.
+    ignored.discard("lib/simd::timings::batch_parse")
     return passed, ignored
 
 
