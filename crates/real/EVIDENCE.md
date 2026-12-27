@@ -478,6 +478,55 @@ inputs, the maximum degree and formal truncation.
 cargo test --locked -p numkit-real --test complex_polynomial
 ```
 
+## Complex formal series
+
+The [complex recurrences](src/complex_polynomial/formal.rs) operate on
+the ordinary power coefficients of f = Σ aⱼ zʲ. Work modulo z^(n+1)
+for order n from 0 through 64. A missing term of the input is zero.
+Use up to 24 extra working digits, capped at 4096. All box operations
+include their own rounding error, irrespective of the guard digits.
+
+The reciprocal requires a₀ ≠ 0 for every allowed input. Start with
+q₀ = 1/a₀ and use
+
+    qₖ = −(Σ_{j=1}^k aⱼ qₖ₋ⱼ) / a₀.
+
+This sets every positive-degree coefficient of f q through order n
+to zero. For each other function, take the constant term from its
+corresponding [complex box operation](../../docs/complex-boxes.md).
+If y′ = f′ v, compute the next coefficient by
+
+    yₖ = (1/k) Σ_{j=1}^k j aⱼ vₖ₋ⱼ.
+
+Take v = y for the exponential and v = q for the logarithm. For
+sine take v = cosine and for cosine take v = −sine. Each step only
+needs earlier coefficients. Inducting on k gives enclosures for all
+choices of the input coefficients, with possible loss of correlation.
+
+A principal logarithm value at a negative real point alone cannot
+justify complex differentiation across its cut. The constant box
+must avoid the entire closed nonpositive real axis, including at
+order zero. Check intersection with the cut using exact centers and
+radii before rounding. A box contained in the forbidden set gives
+`Domain`. Partial contact gives `Unresolved`. The reciprocal applies
+the same rule to the forbidden set {0}.
+
+These coefficient enclosures require neither a common convergence
+radius nor a chosen evaluation domain. They provide no bound for
+discarded terms at a nonzero argument.
+
+The [tests](tests/complex_series.rs) expand powers of
+h = (1+i)z + (−1+2i)z² with the binomial theorem over Gaussian
+rationals. Substituting h into the scalar Taylor series about each
+constant uses independent [Acb exponential and circular bounds](tests/complex_functions.txt)
+and [Acb logarithm bounds](tests/complex_log.txt). Checks include
+four coefficient-box corners, one lower-half-plane point and the
+geometric series through degree 64.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials
