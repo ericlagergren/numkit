@@ -54,6 +54,8 @@ impl From<Ball<Decimal>> for RealSet {
     }
 }
 
+mod distributions;
+
 /// Enclosure and domain coverage for an operation on measured inputs.
 /// A precision or arithmetic failure is reported separately as [`RealError`].
 #[derive(Clone, Debug, PartialEq)]

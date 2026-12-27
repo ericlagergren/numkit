@@ -266,6 +266,14 @@ try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
+### Log-normal probabilities
+
+For X with ln X normal of mean μ and standard deviation σ > 0, use
+[`lognormal_cdf_at` or `lognormal_sf_at`](LOGNORMAL.md) with fixed
+decimal parameters and measured x. Both include nonpositive inputs
+in the domain. Beyond standardized arguments ±64 they return wider
+bounds by monotonicity.
+
 ### Standard normal quantiles
 
 Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
