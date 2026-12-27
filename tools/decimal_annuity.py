@@ -11,11 +11,15 @@ from transcendental import DOWN, UP, modes
 
 
 def scaled(rate, n, amount, kind, direction):
+    due = kind.endswith("_due")
+    kind = kind.removesuffix("_due")
     power = n if kind == "fv" else -n
     delta = Fraction(endpoint(rate, power, True, direction))
     factor = delta / Fraction(rate)
     if power < 0:
         factor = -factor
+    if due:
+        factor *= 1 + Fraction(rate)
     if kind == "pay":
         return Fraction(amount) / factor
     return Fraction(amount) * factor
@@ -37,7 +41,7 @@ if __name__ == "__main__":
         (34, "1e-40", 100000000, "25"),
         (50, "-0.0000001", 100000000, "10000"),
     ]:
-        for kind in ["pv", "fv", "pay"]:
+        for kind in ["pv", "fv", "pay", "pv_due", "fv_due", "pay_due"]:
             ends = [scaled(r, n, amount, kind, t) for t in (DOWN, UP)]
             fields = []
             for mode in modes:
