@@ -161,6 +161,11 @@ For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
 
+[Standard Cauchy probabilities](CAUCHY.md) use these same arctangent
+series. For measured x, use `cauchy_cdf_at(p)` for Pr(X ≤ x) and
+`cauchy_sf_at(p)` for Pr(X > x). Both methods evaluate a small tail
+directly at large |x|.
+
 For the principal angle of (x, y), use `y.atan2(x)` on lazy points
 or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
 radians. The origin is undefined. A measured rectangle containing
