@@ -33,3 +33,4 @@ Bounded minimization	minimum	all	Brent minimization	Analytic minima	minimum/nonl
 Taylor jets	jet	all	Truncated power series	Exact rational derivatives	jet/exact_polynomial_derivatives jet/compose_and_divide	composition division derivatives	none-jet	partial
 Fourier transforms	fft	all	Radix-two discrete transforms	Direct transform and round trip	fft/phase_and_order fft/direct_dft_and_round_trip	frequency signs and inversion	none-fft	partial
 Reverse differentiation	reverse	all	Tape gradients	Forward-mode reference	reverse/rational_sweep_and_dual_agree reverse/reset_capacity_and_foreign_handles	exact gradients and handle errors	none-reverse	partial
+Differential equations	ode	all	Adaptive Bogacki-Shampine steps	Analytic trajectories and explicit error limits	ode/error_estimates_rejections_and_budget ode/oscillator_in_both_directions	adaptive steps and reverse time	none-ode	partial
