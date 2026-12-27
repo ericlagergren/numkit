@@ -1609,6 +1609,10 @@ special values.
   its operands by value, such as `checked_add`. With the trait in scope,
   `x.checked_add(y)` calls the inherent method for a value `x` and the trait
   method for a reference `x`, as with the primitive integers.
+- [numkit-avro](integrations/avro/README.md) reads and writes Avro
+  `decimal` fields stored as `bytes` or `fixed`. It checks precision and
+  scale against the schema and rescales exactly unless you choose a
+  rounding mode.
 - `arbitrary` and `proptest` favor midpoints, large coefficients, powers
   of ten, trailing zeros and exceptional encodings. Generated `Decimal`
   exponents stay within ±6,200. `rand` samples floating words in [0, 1)
