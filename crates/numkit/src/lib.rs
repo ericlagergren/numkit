@@ -6,7 +6,7 @@
 //! [elementary functions](DecimalMath), and [statistics](DecimalMoments).
 //!
 //! The default build uses only `core`. The `alloc` feature adds arbitrary-precision
-//! decimals and rationals. The `std` feature includes `alloc`.
+//! `Decimal` and `Rational`. The `std` feature includes `alloc`.
 //!
 //! [Examples](https://github.com/ericlagergren/numkit/tree/main/crates/numkit/examples) ·
 //! [Reference](https://github.com/ericlagergren/numkit/blob/main/SUPPORT.md) ·

@@ -354,9 +354,32 @@ rules, including operand rounding before subtraction.
 numerator and an unsigned denominator of the named width. Checked
 arithmetic reduces before checking the final range. Zero becomes 0/1,
 so converting a decimal loses its scale and any negative zero sign.
-With `alloc`, `Rational` grows each component independently beyond 128
-magnitude bits. Operators are exact on all five types. On the bounded ones
-they panic if a reduced component does not fit.
+
+Enable `alloc` or `std` for arbitrary-precision [`Rational`](crates/numkit/src/rational/big.rs).
+Both magnitudes stay inline through 256 bits. Larger values use heap storage.
+Operators are exact on all five types. On the bounded ones they panic if
+a reduced component does not fit.
+
+Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
+numerator and a `BigUint` denominator, or `Rational::from` to widen a
+fixed-width rational. For example, adding 2⁻⁵¹² to one needs 513 bits
+for each component.
+
+```rust
+# #[cfg(feature = "alloc")] {
+use numkit::{BigUint, Rational};
+
+let step = Rational::from_ratio(1.into(), BigUint::from(1u8) << 512usize)?;
+let sum = Rational::ONE + &step;
+assert_eq!(sum.numerator().bits(), 513);
+assert_eq!(sum.denominator().bits(), 513);
+assert_eq!(sum - Rational::ONE, step);
+# }
+# Ok::<(), numkit::ConversionError>(())
+```
+
+For a fixed-width decimal destination, choose how to round a fraction
+that falls between two representable values.
 
 ```rust
 use numkit::{Fixed64, Rational64, Rounding, Status};

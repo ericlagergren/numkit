@@ -8,6 +8,7 @@
 | A count of significant digits | `d64` or `d128` | 16 or 34 digits of decimal floating-point precision |
 | A wire encoding | `Bid64` or `Dpd64` | Binary integer or densely packed decimal bits |
 | An exact ratio, such as one third | `Rational64` | A reduced fraction as long as both components fit |
+| An exact ratio with no fixed width | [`Rational`](../../SUPPORT.md#rational-arithmetic) with `alloc` | A reduced fraction whose numerator and denominator grow as needed |
 | Precision selected at runtime | `Decimal` with `Context` | Input digits and a separate policy for arithmetic, with `alloc` |
 
 The [type reference](../../SUPPORT.md#numeric-types) lists widths and limits.

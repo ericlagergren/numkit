@@ -18,8 +18,11 @@ use crate::{
     operators::{check, operators},
 };
 
-/// Canonical finite fraction. Both magnitudes up to 256 bits stay inline.
-/// Use checked division to handle a zero divisor without panicking.
+/// An arbitrary-precision rational number stored in lowest terms.
+///
+/// Both magnitudes stay inline through 256 bits. Larger values use heap
+/// storage. Use [`Self::from_ratio`] for a [`BigInt`] numerator and a
+/// [`BigUint`] denominator, and [`Self::checked_div`] for division.
 ///
 /// ```
 /// use numkit::Rational;
@@ -28,6 +31,7 @@ use crate::{
 /// assert_eq!(&third + &sixth, Rational::new(1,2)?);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
+#[doc(alias = "BigRational")]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[must_use]
 pub struct Rational(Repr);
