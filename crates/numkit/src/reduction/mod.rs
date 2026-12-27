@@ -226,15 +226,23 @@ macro_rules! bounded {
         match Self::fit($v,Some($mode)) {
             Ok(x)=>{
                 let Some(y)=x.finite_value() else {return Err(ConversionError::Range)};
-                let shift=y.e-$v.e;
-                let flags=if $v.tail || (shift>0 && $v.cut(shift).1) {
-                    Status(Status::ROUNDED.0|Status::INEXACT.0)
-                } else if shift>0 && !$v.exact_zero(){Status::ROUNDED}else{Status::EMPTY};
-                Ok((x,flags))
+                Ok((x,reduction_flags($v,y.e)))
             }
             Err(e)=>Err(e),
         }
     }};
+}
+
+/// Conditions from the only rounding of a finite sum or product.
+const fn reduction_flags(v: Value, exponent: i64) -> Status {
+    let shift = exponent - v.e;
+    if v.tail || (shift > 0 && v.cut(shift).1) {
+        Status(Status::ROUNDED.0 | Status::INEXACT.0)
+    } else if shift > 0 && !v.exact_zero() {
+        Status::ROUNDED
+    } else {
+        Status::EMPTY
+    }
 }
 
 /// Convert a once-rounded result to the exact-only API.

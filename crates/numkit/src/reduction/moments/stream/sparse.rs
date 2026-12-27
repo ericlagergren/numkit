@@ -3,7 +3,8 @@ use core::marker::PhantomData;
 
 use super::{Bins, Column, term};
 use crate::{
-    Bid256, ConversionError, Dpd256, Rounding, Status,
+    Bid256, Compact64, ConversionError, DotNetDecimal, Dpd256, Rounding, Scaled96, Scaled128,
+    Scaled256, Status,
     bounded::{Value, product_256},
 };
 
@@ -116,19 +117,67 @@ macro_rules! accumulator {
     }
 }
 accumulator!(
-    /// Exact allocation-free sum for [Bid256] and [Dpd256] with bounded sparse storage.
-    /// For guaranteed full capacity use [crate::BorrowedSum].
+    /// Exact allocation-free sum for runtime scales, [DotNetDecimal], [Bid256] and [Dpd256].
+    /// Set `N` to bound occupied positions. For full decimal256 capacity
+    /// use [crate::BorrowedSum].
+    ///
+    /// ```
+    /// use numkit::{Rounding, Scaled128, SparseSum};
+    /// let mut total = SparseSum::<Scaled128, 4>::new();
+    /// total.push(Scaled128::new(125, 2))?;
+    /// total.push(Scaled128::new(1, 3))?;
+    /// assert_eq!(total.finish_to(1, Rounding::HalfEven)?.0, Scaled128::new(13, 1));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     SparseSum
 );
 accumulator!(
-    /// Exact allocation-free dot product for [Bid256] and [Dpd256] with bounded sparse storage.
-    /// For guaranteed full capacity use [crate::BorrowedDot].
+    /// Exact allocation-free dot product for runtime scales, [DotNetDecimal], [Bid256] and [Dpd256].
+    /// Set `N` to bound occupied positions. For full decimal256 capacity
+    /// use [crate::BorrowedDot].
     SparseDot
 );
 
-/// Bind the two interchange encodings to the same signed column.
-macro_rules! methods {
+/// IEEE words have an overflow result. Runtime scales can fail instead.
+macro_rules! finish {
     ($t:ident) => {
+        /// Round once without consuming the state.
+        pub const fn finish_round(&self, mode: Rounding) -> ($t, Status) {
+            $t::reduction_round(self.0.finish(1, mode), mode)
+        }
+    };
+    ($t:ident, $scale:ty) => {
+        /// Round once, preferring the finest input or product scale.
+        ///
+        /// # Errors
+        ///
+        /// Rejects an unrepresentable result.
+        pub const fn finish_round(&self, mode: Rounding) -> Result<($t, Status), ConversionError> {
+            $t::finish_reduction(self.0.finish(1, mode), mode)
+        }
+
+        /// Round directly to a requested scale without consuming the state.
+        ///
+        /// # Errors
+        ///
+        /// Rejects an unsupported scale or coefficient overflow.
+        pub const fn finish_to(
+            &self,
+            scale: $scale,
+            mode: Rounding,
+        ) -> Result<($t, Status), ConversionError> {
+            let v = self.0.finish(1, mode);
+            match $t::at(v, scale, Some(mode)) {
+                Ok(x) => Ok((x, crate::reduction::reduction_flags(v, -(scale as i64)))),
+                Err(e) => Err(e),
+            }
+        }
+    };
+}
+
+/// Bind all supported representations to the same signed column.
+macro_rules! methods {
+    ($t:ident $(, $scale:ty)?) => {
         impl<const N: usize> SparseSum<$t, N> {
             /// Add a finite term exactly.
             ///
@@ -141,10 +190,7 @@ macro_rules! methods {
                 };
                 self.0.push(v)
             }
-            /// Round once without consuming the state.
-            pub const fn finish_round(&self, mode: Rounding) -> ($t, Status) {
-                $t::reduction_round(self.0.finish(1, mode), mode)
-            }
+            finish!($t $(, $scale)?);
             /// Divide by the count before rounding.
             ///
             /// # Errors
@@ -173,12 +219,14 @@ macro_rules! methods {
                 self.0
                     .push(Value::new(a.neg ^ b.neg, product_256(a.m, b.m), a.e + b.e))
             }
-            /// Round once without consuming the state.
-            pub const fn finish_round(&self, mode: Rounding) -> ($t, Status) {
-                $t::reduction_round(self.0.finish(1, mode), mode)
-            }
+            finish!($t $(, $scale)?);
         }
     };
 }
 methods!(Bid256);
 methods!(Dpd256);
+methods!(Compact64, i32);
+methods!(Scaled96, i32);
+methods!(Scaled128, i32);
+methods!(Scaled256, i32);
+methods!(DotNetDecimal, u8);

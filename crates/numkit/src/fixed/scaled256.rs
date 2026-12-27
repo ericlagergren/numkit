@@ -238,7 +238,11 @@ impl Scaled256 {
         Ok(Self::from_i128(0, s))
     }
     /// Round from the original, including any guard and sticky information.
-    const fn at(v: Value, scale: i32, mode: Option<Rounding>) -> Result<Self, ConversionError> {
+    pub(crate) const fn at(
+        v: Value,
+        scale: i32,
+        mode: Option<Rounding>,
+    ) -> Result<Self, ConversionError> {
         let coefficient = match Fixed256::<0>::finish_at(v, Fixed256::ZERO, mode, scale) {
             Ok(n) => n,
             Err(e) => return Err(e),
