@@ -6,6 +6,7 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod exponential;
 mod formal;
 
 const DEGREE: usize = 64;
@@ -200,18 +201,21 @@ impl BallPolynomial {
     }
 }
 
-/// A finite product enclosed by a polynomial and an additive interval tail
-/// on one closed domain. The tail bounds values only. Differentiating the
+/// A function enclosed by a polynomial and an additive interval tail on
+/// one closed domain. The tail bounds values only. Differentiating the
 /// retained polynomial does not account for derivatives of discarded terms.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
-pub struct TruncatedProduct {
+pub struct TruncatedPolynomial {
     polynomial: BallPolynomial,
     tail: Bounds,
     domain: Bounds,
 }
 
-impl TruncatedProduct {
+/// A [`TruncatedPolynomial`] enclosing a finite polynomial product.
+pub type TruncatedProduct = TruncatedPolynomial;
+
+impl TruncatedPolynomial {
     /// Coefficients of the retained powers, rounded outward.
     pub fn polynomial(&self) -> &BallPolynomial {
         &self.polynomial
@@ -222,12 +226,12 @@ impl TruncatedProduct {
         &self.tail
     }
 
-    /// Original domain supplied to [`BallPolynomial::truncated_product_on`].
+    /// Original domain supplied when bounding the tail.
     pub fn domain(&self) -> &Bounds {
         &self.domain
     }
 
-    /// Enclose the complete product over the original domain. Bound the
+    /// Enclose the full function over the original domain. Bound the
     /// retained powers with [`RealSet::polynomial_at`], then add the tail.
     /// More precision here cannot refine the original coefficients or tail.
     ///
@@ -236,8 +240,30 @@ impl TruncatedProduct {
     /// Rejects invalid precision and propagates the Bernstein subdivision
     /// work limit and arithmetic errors.
     pub fn bounds_at(&self, precision: usize, depth: u32) -> Result<Bounds, RealError> {
+        self.bounds_on(&self.domain, precision, depth)
+    }
+
+    /// Restrict the evaluation to a subinterval of [`Self::domain`].
+    /// The tail remains the original uniform bound.
+    ///
+    /// # Errors
+    ///
+    /// In addition to the errors of [`Self::bounds_at`], returns
+    /// [`RealError::Domain`] if the requested domain extends outside
+    /// the interval on which the tail was established.
+    pub fn bounds_on(
+        &self,
+        input: &Bounds,
+        precision: usize,
+        depth: u32,
+    ) -> Result<Bounds, RealError> {
         let mut cx = context(precision, 0)?;
-        let domain = RealSet::from(self.domain.clone());
+        let (lo, hi) = self.domain.as_bounds();
+        let (a, b) = input.as_bounds();
+        if a < lo || hi < b {
+            return Err(RealError::Domain);
+        }
+        let domain = RealSet::from(input.clone());
         let SetImage::Defined(value) =
             domain.polynomial_at(self.polynomial.coefficients(), precision, depth)?
         else {

@@ -482,6 +482,62 @@ python3 -B crates/real/tools/ball_series.py > crates/real/tests/ball_series.txt
 cargo test --locked -p numkit-real --test ball_series
 ```
 
+## Exponential remainder
+
+For a finite ball polynomial P, [`truncated_exp_on`](src/polynomial/exponential.rs)
+returns the same coefficient balls as `exp_series_at` and an additional
+interval enclosing the analytic tail. The degree n is 0 to 64. The
+domain is a finite closed interval, possibly away from zero. Let r be
+its largest endpoint magnitude. The expansion remains centered at zero.
+
+Fix one choice of input coefficients aᵢ. Write Q for the exact Taylor
+polynomial of exp(P) through degree n, with coefficients qⱼ. The returned
+balls cover each qⱼ. For E = exp(P) − Q the differential equation gives
+
+    E(0) = 0,       E′ = P′ E + R,       R = P′ Q − Q′.
+
+Coefficients below degree n of R vanish by the formal recurrence.
+Only products i aᵢ qⱼ with i+j > n remain. Multiplying by exp(−P)
+and integrating along the segment from zero to x gives
+
+    E(x) = ∫₀¹ exp(P(x) − P(tx)) R(tx) x dt.
+
+Let Aᵢ and Bⱼ bound the magnitudes of the corresponding input and
+retained coefficients. For |x| ≤ r and 0 ≤ t ≤ 1 the absolute change
+in P is at most M = Σ_{i≥1} Aᵢ rⁱ, since 0 ≤ 1−tⁱ ≤ 1. The constant
+term cancels. Integrating t^(i+j−1) yields
+
+    |E(x)| ≤ exp(M) Σ_{i≥1, j≥0, i+j>n} (i/(i+j)) Aᵢ Bⱼ r^(i+j).
+
+This finite sum covers powers of the input above n and all omitted
+products involving retained coefficients. Its maximum possible degree
+is 128. For P(x) = x only the term j = n remains, giving the familiar
+exp(r) r^(n+1)/(n+1)! when Bₙ = 1/n!. Constant inputs and r = 0 give
+zero analytic tail even when the retained coefficients have uncertainty.
+
+The implementation uses outward-rounded interval Horner evaluation
+and a certified exponential. As with the formal method, it accepts
+1 to 4,096 digits and uses 24 guard digits. Exponent, intermediate
+and certification limits propagate. A large M can cause failure even
+when exp(P) is small on the requested interval. On success, add the
+symmetric tail interval to the polynomial enclosure on that interval
+or a subinterval. The same bound need not apply to derivatives or to
+an unknown remainder on the input P.
+
+The [tests](tests/exp_remainder.rs) cover degree-128 terms, leading
+zeros in Q, intervals excluding zero, overflow and domain checks. For
+a degree-five polynomial with four uncertain coefficients, the [Arb
+fixtures](tests/exp_remainder.txt) enclose all 16 corners at nine points.
+The generator evaluates both exp(P(x)) and the difference after direct
+evaluation of the degree 0, 2, 5 and 8 prefixes. The Rust tests check
+the analytic tail separately and the full value at three precisions.
+To regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/exp_remainder.py > crates/real/tests/exp_remainder.txt
+cargo test --locked -p numkit-real --test exp_remainder
+```
+
 ## Reproduce the endpoints
 
 Run from the workspace root. Rust tests read [committed decimal

@@ -80,6 +80,13 @@ The [coefficient bounds](EVIDENCE.md#formal-power-series) cover every
 choice of the input coefficients. Evaluating the returned polynomial
 does not bound the analytic function without a separate remainder.
 
+For the exponential of a finite ball polynomial, use
+`truncated_exp_on(order, &domain, p)` to add a [uniform analytic
+tail](EVIDENCE.md#exponential-remainder). Both this operation and
+`truncated_product_on` return a `TruncatedPolynomial`. The original
+`TruncatedProduct` name remains an alias. Use `bounds_at` for the whole
+domain or `bounds_on` to evaluate on a subinterval with the same tail.
+
 For a [polynomial in one variable](src/sets/polynomial.rs), pass
 independent `Ball<Decimal>` coefficients in descending power order to
 `polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
