@@ -43,6 +43,8 @@ mod accumulate;
 mod accumulate_math;
 #[path = "../crates/numkit/src/bounded/limbs.rs"]
 mod wide_limbs;
+#[path = "../crates/numkit/src/bounded/bridge.rs"]
+mod bridge;
 /// Both modules of limbs under the name that the production files use.
 mod limbs {
     pub(crate) use crate::{
@@ -140,8 +142,7 @@ impl Wide {
 
     #[verus_spec(z => ensures z == (limb_math::high(self.a,0) == 0))]
     fn is_zero(self) -> bool {
-        vstd::prelude::proof! { limb_math::bounds(self.a); }
-        matches!(limbs::narrow(self.a), Some(0))
+        bridge::is_zero(self.a)
     }
 }
 

@@ -142,6 +142,8 @@ def reject_faults(root):
          "wide_limbs", "cut", "precondition"),
         ("crates/numkit/src/midpoint.rs", "if tail && matches!(half,", "if !tail && matches!(half,",
          "midpoint", "with_tail", "postcondition"),
+        ("crates/numkit/src/bounded/bridge.rs", "d == 1 || at_least", "d <= 2 || at_least",
+         "bridge", "interval", "postcondition"),
         ("crates/numkit/src/bounded/compact.rs", "v >= powers[k]", "v < powers[k]",
          "compact", "compact_digits", "precondition"),
         ("crates/numkit/src/interchange/divide.rs", "|| b.coeff == 0 {", "|| b.coeff == 0 || b.coeff != 0 {",

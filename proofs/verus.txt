@@ -11,6 +11,10 @@ align::flip
 align::jam
 align::multiply
 align::sum
+bridge::at_least
+bridge::interval
+bridge::is_zero
+bridge::valid_table
 compact::POW10
 compact::compact_digits
 cut::<impl Value>::adjusted

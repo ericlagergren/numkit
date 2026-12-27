@@ -6,6 +6,8 @@
 //! finish to preserve cancellation before rounding.
 
 mod accumulate;
+#[cfg(kani)]
+pub(crate) mod bridge;
 pub(crate) mod compact;
 mod cut;
 mod division;

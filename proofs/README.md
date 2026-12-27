@@ -66,7 +66,7 @@ Run `python3 tools/proof_kani.py mutations` to repeat the experiment.
   production decision for every last digit, sign and comparison to half.
   The serialization and corresponding row and column order remain trusted.
 * [Verus](limb_layouts.rs) calls decimal32 rounding on an exact tie and
-  again with a sticky tail, checking both results and flags. Four faults
+  again with a sticky tail, checking both results and flags. Five faults
   must fail at specific preconditions or postconditions. They move the
   wide shortcut from shift 155 to 154, reverse the sticky-bit test, invert
   the final digit adjustment or make decimal128 division always defer.
@@ -134,6 +134,7 @@ and [models](#mathematical-models).
 | Verus | [Rounding in the kernel](../crates/numkit/src/limbs/nearest.rs) | For up to eight limbs, in every rounding mode: an exact magnitude times a power of ten is rounded once to the precision, with the carry to the next power of ten, the exponent limits, and the ROUNDED, INEXACT and SUBNORMAL conditions. The digit count always selects a table entry that covers the magnitude. For any number of limbs, a quotient rounds by its remainder. |
 | Verus | [Sums and products in the kernel](../crates/numkit/src/limbs/align.rs) | For up to eight limbs, in every rounding mode: the sum of two signed numbers with coefficients of at most P digits is the exact sum, rounded once, for exponents at any distance. This includes the sign of an exact zero. The product of two such coefficients is the exact product, rounded once. The tables of all five layouts meet the requirements. |
 | Kani | [Standard library](../crates/numkit/src/limbs/steps.rs) | The specifications that the limb proofs assume: overflowing_add and overflowing_sub for every pair of u64 and u128, div_ceil by 64 for every u32, and pow for ten up to 10^19. |
+| Rust test | [Decimal128 routing](../crates/numkit/src/interchange/routes.rs) | Exercise the production dispatch macro across 576 combinations of architecture, call shape, input classes and kernel acceptance, using modeled codecs and kernels. |
 | Verus | [Decimal128 quotient](dispatch.rs) | For every pair of operands, `divide::quotient` returns the result and status of the final limb rounding, or defers. It defers exactly for special operands, a zero divisor and results next to the exponent limits. The kernel that answers those is not proved. |
 | Verus | [Value::scaled](../crates/numkit/src/bounded/scaled.rs) | Checks the unsigned result and exact Range/Inexact error selection, including overflow on multiplication and rounding under the same cut contract. |
 | Rust const evaluation | [DPD declets](declets.rs) | All 1,000 encodings and 1,024 decodings agree with a separate decoder driven by selector bits. Checks canonicalization of all 24 redundant encodings. |
@@ -309,10 +310,24 @@ a < b and 33 otherwise. It establishes `a × 10^k = q × b + r` with
   seed settings, including the sign, exponent and flags. Kani checks the
   [digit interval](../crates/numkit/src/proofs.rs) independently.
 
-**Scope.** The edge kernel's complete response, layout dispatch, other
+The [routing test](../crates/numkit/src/interchange/routes.rs) executes the
+actual `layout!` arms. It checks the attempted kernel, seed, power table,
+operands and fallback tag. It supplies architecture choices for x86-64,
+AArch64 and other targets and models the arithmetic result and codecs.
+This checks branch selection in the macro. It does not establish that the
+callers, actual targets or codecs satisfy the decoded preconditions.
+
+**Scope.** The edge kernel's complete response, other
 widths, whole-word codecs and later flag propagation remain outside this
-composition. Kani checks the U512 accessors, zero test and digit count that
-Verus models. Their agreement needs manual review. [Transition tests](../crates/numkit/src/interchange/tests.rs)
+composition. Kani and Verus now use the same [U512 predicates](../crates/numkit/src/bounded/bridge.rs).
+Rust validates the 155 powers at compile time. Verus proves the validator
+implies the exact powers. The interval check matches [the model](terms.rs)
+and determines a unique digit count for each limb array.
+Kani checks the production count and zero predicate for all eight-limb
+inputs. Zero, the last compact and first wide values, and the largest
+magnitude must all be reachable. The composition still depends on using
+the same limb ordering and executable predicates under both configurations.
+[Transition tests](../crates/numkit/src/interchange/tests.rs)
 compare actual words and masks and [scale tests](../crates/numkit/src/bounded/scaled.rs)
 exercise extreme inputs.
 

@@ -47,5 +47,5 @@ both proofs::interchange::bid64 16
 both proofs::interchange::bid96 16
 both proofs::net_all_bit_patterns -
 both proofs::signed_magnitudes -
-both proofs::wide::digit_interval 10
+both proofs::wide::digit_interval 10 4
 both proofs::wide::representation 65
