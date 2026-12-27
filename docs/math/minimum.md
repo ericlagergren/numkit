@@ -15,6 +15,9 @@ Otherwise, a successful search makes exactly `2 + result.iterations` calls,
 even when the interval already meets the requested tolerance. A budget
 of zero therefore compares just the endpoints.
 
+For sums of squared residuals with a supplied Jacobian, see
+[nonlinear least squares](nonlinear-fit.md).
+
 ## Search
 
 Keep the best sample x and two other samples w and v. When their abscissas

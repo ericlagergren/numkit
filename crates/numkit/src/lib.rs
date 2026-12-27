@@ -45,6 +45,8 @@ mod expansion;
 mod extended;
 mod fft;
 pub use fft::FftDirection;
+#[cfg(feature = "alloc")]
+pub mod fitting;
 mod fraction;
 mod grouping;
 mod integrations;
