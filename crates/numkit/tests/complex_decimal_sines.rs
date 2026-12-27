@@ -53,6 +53,25 @@ fn reference_components_and_signed_cuts() -> Test {
 }
 
 #[test]
+fn signed_origin_obeys_exponent_limits() -> Test {
+    let mut cx = Context::new(3)?.with_exponents(-2, 2)?;
+    for (input, exponent) in [("-0e-99", -4), ("-0e99", 2)] {
+        let zero: Decimal = input.parse()?;
+        let z = Z::new(zero.clone(), Decimal::ZERO);
+        let w = Z::new(Decimal::ZERO, zero);
+        let re = z.asin_with(&mut cx)?.re;
+        assert_eq!(cx.clear_status(), Status::CLAMPED);
+        let im = w.asinh_with(&mut cx)?.im;
+        assert_eq!(cx.clear_status(), Status::CLAMPED);
+        for value in [re, im] {
+            assert!(value.is_zero() && value.is_sign_negative());
+            assert_eq!(value.exponent(), exponent);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn rejects_nonfinite_coordinates_before_evaluation() -> Test {
     let mut cx = Context::new(16)?;
     for bad in [Decimal::NAN, Decimal::INFINITY, -Decimal::INFINITY] {

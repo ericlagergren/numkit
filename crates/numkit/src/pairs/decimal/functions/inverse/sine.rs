@@ -65,6 +65,8 @@ fn inverse(x: &Decimal, y: &Decimal, f: Function, cx: &mut Context) -> Result<Z,
     let negative = y.is_sign_negative();
     if y.is_zero() && a <= Decimal::ONE {
         return match f {
+            // Scalar asin preserves the input quantum at zero.
+            Function::Asin if x.is_zero() => components(cx, |w| w.round(x), |w| w.round(y)),
             Function::Asin => components(cx, |w| w.asin(x), |w| w.round(y)),
             Function::Acos => components(cx, |w| w.acos(x), |w| w.round(&-y)),
             Function::Acosh => {
