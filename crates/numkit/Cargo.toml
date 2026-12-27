@@ -207,6 +207,11 @@ name = "vwap"
 test = true
 harness = false
 
+[[example]]
+name = "wilkinson"
+test = true
+required-features = ["alloc"]
+
 [[bench]]
 name = "batch"
 harness = false
