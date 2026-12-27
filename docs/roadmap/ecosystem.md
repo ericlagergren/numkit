@@ -208,9 +208,9 @@ The package builds a static and a shared library with a generated header.
 It covers BID arithmetic, elementary functions, comparison, classification
 and text. Conditions accumulate in a word that the caller owns.
 `Scaled128` provides fixed-point arithmetic with a scale chosen at run time.
+`Decimal` is an opaque pointer that the caller creates and frees.
 [C and C++ programs](../../integrations/capi/tests/c.rs) test both libraries
 against Python's decimal module, mpmath and exact fractions.
 
-**Proposed.** Add an opaque arbitrary-precision decimal with explicit
-functions to create and free it, conversion between the formats and a
-versioned shared library.
+**Proposed.** Add conversion between the formats, exponent limits for
+arbitrary precision and a versioned shared library.

@@ -142,6 +142,11 @@ fn fixed_point() {
     check(&source("scaled.c"), &["c99", "c++17"], &["scaled.txt"]);
 }
 
+#[test]
+fn arbitrary_precision() {
+    check(&source("decimal.c"), &["c99", "c++17"], &["decimal.txt"]);
+}
+
 /// The readme shows a program and what it prints.
 #[test]
 fn readme_example() {
@@ -171,7 +176,7 @@ fn exported_symbols() {
     let declared: BTreeSet<_> = header
         .lines()
         .filter(|line| !line.starts_with([' ', '/', '#']))
-        .filter_map(|line| line.split_once('(')?.0.split_whitespace().last())
+        .filter_map(|line| line.split_once('(')?.0.split([' ', '*']).next_back())
         .collect();
     assert!(!declared.is_empty());
     assert_eq!(exported, declared);

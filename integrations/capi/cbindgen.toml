@@ -32,6 +32,7 @@ include = ["Mode"]
 "Word32" = "numkit_bid32"
 "Word64" = "numkit_bid64"
 "Word128" = "numkit_bid128"
+"Handle" = "numkit_decimal"
 "Scaled" = "numkit_scaled128"
 "Mode" = "numkit_rounding"
 "Error" = "numkit_error"

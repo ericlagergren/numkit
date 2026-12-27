@@ -13,7 +13,7 @@ publish = false
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false }
+numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
 
 # The boundary contains panics, which needs unwinding.
 [profile.dev]

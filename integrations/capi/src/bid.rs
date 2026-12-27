@@ -2,7 +2,9 @@
 
 use core::ffi::c_char;
 
-use numkit::{Bid32, Bid64, Bid128, DecimalInterchange, InterchangeContext, Rounding, Status};
+use numkit::{
+    Bid32, Bid64, Bid128, DecimalClassify, DecimalInterchange, InterchangeContext, Rounding, Status,
+};
 
 use crate::{
     abi::{Class, Order, Word32, Word64, Word128, status_bits},
@@ -72,8 +74,8 @@ fn parse<T: DecimalInterchange>(text: &str, mode: Rounding) -> (T, Status) {
 }
 
 /// Compare numbers and report the conditions of the chosen predicate.
-fn compare<T: DecimalInterchange>(x: T, y: T, signaling: bool) -> (Order, u32) {
-    let order = x.partial_cmp(&y).map_or(Order::Unordered, Order::from);
+pub(crate) fn compare<T: DecimalClassify>(x: &T, y: &T, signaling: bool) -> (Order, u32) {
+    let order = x.partial_cmp(y).map_or(Order::Unordered, Order::from);
     let invalid = if signaling {
         order == Order::Unordered
     } else {
@@ -87,8 +89,8 @@ fn compare<T: DecimalInterchange>(x: T, y: T, signaling: bool) -> (Order, u32) {
     (order, status_bits(flags))
 }
 
-/// Name the IEEE class of a value.
-fn class<T: DecimalInterchange>(x: T) -> Class {
+/// Name the IEEE class of a value, given whether it is subnormal.
+pub(crate) fn class<T: DecimalClassify>(x: &T, subnormal: bool) -> Class {
     let negative = x.is_sign_negative();
     let pick = |below, above| if negative { below } else { above };
     if x.is_signaling() {
@@ -99,7 +101,7 @@ fn class<T: DecimalInterchange>(x: T) -> Class {
         pick(Class::NegativeInfinity, Class::PositiveInfinity)
     } else if x.is_zero() {
         pick(Class::NegativeZero, Class::PositiveZero)
-    } else if x.is_subnormal() {
+    } else if subnormal {
         pick(Class::NegativeSubnormal, Class::PositiveSubnormal)
     } else {
         pick(Class::NegativeNormal, Class::PositiveNormal)
@@ -186,7 +188,7 @@ macro_rules! width {
         /// `flags` must be null or point to an initialized `uint32_t`.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $compare(x: $word, y: $word, flags: *mut u32) -> Order {
-            let (order, status) = compare($bid::from(x), $bid::from(y), false);
+            let (order, status) = compare(&$bid::from(x), &$bid::from(y), false);
             // SAFETY: the caller upholds the same condition on the pointer.
             unsafe { raise(flags, status) };
             order
@@ -201,7 +203,7 @@ macro_rules! width {
         /// `flags` must be null or point to an initialized `uint32_t`.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $compare_signaling(x: $word, y: $word, flags: *mut u32) -> Order {
-            let (order, status) = compare($bid::from(x), $bid::from(y), true);
+            let (order, status) = compare(&$bid::from(x), &$bid::from(y), true);
             // SAFETY: the caller upholds the same condition on the pointer.
             unsafe { raise(flags, status) };
             order
@@ -218,7 +220,8 @@ macro_rules! width {
         /// Classify a value.
         #[unsafe(no_mangle)]
         pub extern "C" fn $class(x: $word) -> Class {
-            class($bid::from(x))
+            let x = $bid::from(x);
+            class(&x, x.is_subnormal())
         }
 
         /// Whether the sign bit is set, including on zeros and NaNs.

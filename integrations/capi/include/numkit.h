@@ -78,6 +78,9 @@
 // terminator.
 #define NUMKIT_SCALED128_TEXT_SIZE 54
 
+// Largest precision of a `numkit_decimal` operation.
+#define NUMKIT_MAX_PRECISION 10000000
+
 // Result of a comparison.
 enum numkit_order
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
@@ -204,6 +207,14 @@ typedef enum numkit_rounding numkit_rounding;
 typedef int32_t numkit_rounding;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
+
+// An immutable decimal of any precision, behind a pointer.
+//
+// A function that returns a pointer never returns null and passes ownership
+// to the caller, who releases it once with `numkit_decimal_free`. A failed
+// operation returns a NaN, which must be released too. Several threads may
+// read one value.
+typedef struct numkit_decimal numkit_decimal;
 
 // An IEEE 754 decimal32 value in the binary integer (BID) encoding.
 //
@@ -695,6 +706,235 @@ numkit_bid128 numkit_bid128_from_bits(uint64_t lo, uint64_t hi);
 // `lo` and `hi` must each be null, which skips that half, or point to a
 // writable `uint64_t`.
 void numkit_bid128_to_bits(numkit_bid128 x, uint64_t *lo, uint64_t *hi);
+
+// Round `x`.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_round(const numkit_decimal *x,
+                                     uint32_t precision,
+                                     int32_t mode,
+                                     uint32_t *flags);
+
+// Compute `x + y`.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_add(const numkit_decimal *x,
+                                   const numkit_decimal *y,
+                                   uint32_t precision,
+                                   int32_t mode,
+                                   uint32_t *flags);
+
+// Compute `x - y`.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_sub(const numkit_decimal *x,
+                                   const numkit_decimal *y,
+                                   uint32_t precision,
+                                   int32_t mode,
+                                   uint32_t *flags);
+
+// Compute `x * y`.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_mul(const numkit_decimal *x,
+                                   const numkit_decimal *y,
+                                   uint32_t precision,
+                                   int32_t mode,
+                                   uint32_t *flags);
+
+// Compute `x / y`.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_div(const numkit_decimal *x,
+                                   const numkit_decimal *y,
+                                   uint32_t precision,
+                                   int32_t mode,
+                                   uint32_t *flags);
+
+// Compute `x * y + z`.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_fma(const numkit_decimal *x,
+                                   const numkit_decimal *y,
+                                   const numkit_decimal *z,
+                                   uint32_t precision,
+                                   int32_t mode,
+                                   uint32_t *flags);
+
+// Compute the square root of `x`.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_sqrt(const numkit_decimal *x,
+                                    uint32_t precision,
+                                    int32_t mode,
+                                    uint32_t *flags);
+
+// Round `x` to the exponent of `y`. A result that needs more digits than
+// `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
+//
+// Rounds once to `precision` digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_quantize(const numkit_decimal *x,
+                                        const numkit_decimal *y,
+                                        uint32_t precision,
+                                        int32_t mode,
+                                        uint32_t *flags);
+
+// Read `len` bytes such as `-1.50` or `1E+3`, keeping every digit. No
+// terminator is needed and none may be counted. Malformed text and adjusted
+// exponents beyond the range give a quiet NaN with
+// `NUMKIT_STATUS_CONVERSION_SYNTAX` and `NUMKIT_STATUS_INVALID_OPERATION`.
+// The locale has no effect. The caller owns the result.
+//
+// # Safety
+//
+// `text` must be null, which reads as empty text, or point to `len` readable
+// bytes. `flags` must be null or point to an initialized `uint32_t`.
+numkit_decimal *numkit_decimal_parse(const char *text,
+                                     size_t len,
+                                     uint32_t *flags);
+
+// Copy a value. The caller owns the result.
+//
+// # Safety
+//
+// `x` must be null, which reads as a quiet NaN, or a pointer from this
+// library that has not been released.
+numkit_decimal *numkit_decimal_clone(const numkit_decimal *x);
+
+// Release a value.
+//
+// # Safety
+//
+// `x` must be null, which does nothing, or a pointer from this library that
+// has not been released. Nothing may use it afterwards.
+void numkit_decimal_free(numkit_decimal *x);
+
+// Write `x` as text with a terminating zero byte. Returns the length without
+// the terminator. If the length is not less than `size` the text does not
+// fit and `buf` receives an empty string, never part of a number. The text
+// has no maximum length.
+//
+// # Safety
+//
+// `x` must be null, which reads as a quiet NaN, or a pointer from this
+// library that has not been released. `buf` must be null, which only queries
+// the length, or have room for `size` bytes.
+size_t numkit_decimal_format(const numkit_decimal *x, char *buf, size_t size);
+
+// Compare numerical values. Returns a `numkit_order` value. Raises
+// `NUMKIT_STATUS_INVALID_OPERATION` for a signaling NaN only.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_order numkit_decimal_compare(const numkit_decimal *x,
+                                    const numkit_decimal *y,
+                                    uint32_t *flags);
+
+// Compare numerical values. Returns a `numkit_order` value. Raises
+// `NUMKIT_STATUS_INVALID_OPERATION` for every NaN.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released. `flags` must be null or point
+// to an initialized `uint32_t`.
+numkit_order numkit_decimal_compare_signaling(const numkit_decimal *x,
+                                              const numkit_decimal *y,
+                                              uint32_t *flags);
+
+// Compare representations by the order of `numkit_bid64_total_order`.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN, or a pointer from
+// this library that has not been released.
+numkit_order numkit_decimal_total_order(const numkit_decimal *x,
+                                        const numkit_decimal *y);
+
+// Classify a value. No value of this type is subnormal.
+//
+// # Safety
+//
+// `x` must be null, which reads as a quiet NaN, or a pointer from this
+// library that has not been released.
+numkit_class numkit_decimal_class(const numkit_decimal *x);
+
+// Whether the sign bit is set, including on zeros and NaNs.
+//
+// # Safety
+//
+// `x` must be null, which reads as a quiet NaN, or a pointer from this
+// library that has not been released.
+bool numkit_decimal_is_negative(const numkit_decimal *x);
 
 // Compute the real cube root of `x`.
 //

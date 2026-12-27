@@ -1,0 +1,295 @@
+//! Arbitrary-precision decimals behind an owned pointer.
+
+use core::ffi::c_char;
+use std::panic::{UnwindSafe, catch_unwind};
+
+use numkit::{Context, Decimal, DecimalClassify, MAX_PRECISION, Status};
+
+use crate::{
+    abi::{Class, NUMKIT_MAX_PRECISION, Order, status_bits},
+    bid::{class, compare},
+    boundary::{borrow, copy, guard, raise},
+};
+
+const _: () = assert!(NUMKIT_MAX_PRECISION as usize == MAX_PRECISION);
+
+/// An immutable decimal of any precision, behind a pointer.
+///
+/// A function that returns a pointer never returns null and passes ownership
+/// to the caller, who releases it once with `numkit_decimal_free`. A failed
+/// operation returns a NaN, which must be released too. Several threads may
+/// read one value.
+#[derive(Debug)]
+pub struct Handle(Decimal);
+
+// Threads may share a value and release it from any of them.
+const _: () = {
+    const fn shareable<T: Send + Sync>() {}
+    shareable::<Handle>();
+};
+
+/// Move a value to the heap for the caller.
+fn own(x: Decimal) -> *mut Handle {
+    Box::into_raw(Box::new(Handle(x)))
+}
+
+/// Borrow an operand. Null reads as a quiet NaN.
+///
+/// # Safety
+///
+/// `x` must be null or a live pointer from this library, which nothing may
+/// release while the result is in use.
+unsafe fn operand<'a>(x: *const Handle) -> Option<&'a Decimal> {
+    // SAFETY: the caller guarantees that a pointer other than null is live.
+    // Values are never modified.
+    unsafe { x.as_ref() }.map(|x| &x.0)
+}
+
+/// Stands for a missing operand.
+static MISSING: Decimal = Decimal::NAN;
+
+/// Replace missing operands and report whether there were any.
+fn present<const N: usize>(operands: [Option<&Decimal>; N]) -> ([&Decimal; N], Status) {
+    let status = if operands.iter().any(Option::is_none) {
+        Status::INVALID_OPERATION
+    } else {
+        Status::EMPTY
+    };
+    (operands.map(|x| x.unwrap_or(&MISSING)), status)
+}
+
+/// Run an operation in a new context. A precision out of range is reported
+/// like a bad rounding mode.
+fn calculate<const N: usize>(
+    operands: [Option<&Decimal>; N],
+    precision: u32,
+    mode: i32,
+    f: impl FnOnce(&mut Context, [&Decimal; N]) -> Decimal + UnwindSafe,
+) -> (Decimal, u32) {
+    guard(Decimal::NAN, mode, move |mode| {
+        let context = usize::try_from(precision).map(Context::new);
+        let Ok(Ok(context)) = context else {
+            return (
+                Decimal::NAN,
+                Status::INVALID_CONTEXT | Status::INVALID_OPERATION,
+            );
+        };
+        let mut cx = context.with_rounding(mode);
+        let (operands, missing) = present(operands);
+        cx.raise(missing);
+        (f(&mut cx, operands), cx.status())
+    })
+}
+
+/// Define arithmetic with a precision, a rounding mode and flags.
+macro_rules! operations {
+    ($($(#[$doc:meta])* fn $name:ident($($x:ident),*) => |$cx:ident| $body:expr;)*) => {$(
+        $(#[$doc])*
+        ///
+        /// Rounds once to `precision` digits, from 1 to
+        /// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+        ///
+        /// # Safety
+        ///
+        /// Each operand must be null, which reads as a quiet NaN and raises
+        /// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+        /// library that has not been released. `flags` must be null or point
+        /// to an initialized `uint32_t`.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            $($x: *const Handle,)*
+            precision: u32,
+            mode: i32,
+            flags: *mut u32,
+        ) -> *mut Handle {
+            // SAFETY: the caller upholds the same condition on the operands,
+            // which are not used after this call.
+            let operands = unsafe { [$(operand($x)),*] };
+            let (z, status) = calculate(operands, precision, mode, |$cx, [$($x),*]| $body);
+            // SAFETY: the caller upholds the same condition on the pointer.
+            unsafe { raise(flags, status) };
+            own(z)
+        }
+    )*};
+}
+operations! {
+    /// Round `x`.
+    fn numkit_decimal_round(x) => |cx| cx.round(x);
+    /// Compute `x + y`.
+    fn numkit_decimal_add(x, y) => |cx| cx.add(x, y);
+    /// Compute `x - y`.
+    fn numkit_decimal_sub(x, y) => |cx| cx.sub(x, y);
+    /// Compute `x * y`.
+    fn numkit_decimal_mul(x, y) => |cx| cx.mul(x, y);
+    /// Compute `x / y`.
+    fn numkit_decimal_div(x, y) => |cx| cx.div(x, y);
+    /// Compute `x * y + z`.
+    fn numkit_decimal_fma(x, y, z) => |cx| cx.fma(x, y, z);
+    /// Compute the square root of `x`.
+    fn numkit_decimal_sqrt(x) => |cx| cx.sqrt_round(x, cx.rounding);
+    /// Round `x` to the exponent of `y`. A result that needs more digits than
+    /// `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
+    fn numkit_decimal_quantize(x, y) => |cx| cx.quantize_like(x, y);
+}
+
+/// Read `len` bytes such as `-1.50` or `1E+3`, keeping every digit. No
+/// terminator is needed and none may be counted. Malformed text and adjusted
+/// exponents beyond the range give a quiet NaN with
+/// `NUMKIT_STATUS_CONVERSION_SYNTAX` and `NUMKIT_STATUS_INVALID_OPERATION`.
+/// The locale has no effect. The caller owns the result.
+///
+/// # Safety
+///
+/// `text` must be null, which reads as empty text, or point to `len` readable
+/// bytes. `flags` must be null or point to an initialized `uint32_t`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_parse(
+    text: *const c_char,
+    len: usize,
+    flags: *mut u32,
+) -> *mut Handle {
+    // SAFETY: the caller upholds the same condition on the text, which is not
+    // used after this call.
+    let text = unsafe { borrow(text, len) };
+    // Parsing does not round, so any valid mode will do.
+    let (z, status) = guard(Decimal::NAN, 0, |_| {
+        match text.and_then(|text| text.parse().ok()) {
+            Some(x) => (x, Status::EMPTY),
+            None => (
+                Decimal::NAN,
+                Status::CONVERSION_SYNTAX | Status::INVALID_OPERATION,
+            ),
+        }
+    });
+    // SAFETY: the caller upholds the same condition on the pointer.
+    unsafe { raise(flags, status) };
+    own(z)
+}
+
+/// Copy a value. The caller owns the result.
+///
+/// # Safety
+///
+/// `x` must be null, which reads as a quiet NaN, or a pointer from this
+/// library that has not been released.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_clone(x: *const Handle) -> *mut Handle {
+    // SAFETY: the caller upholds the same condition on the operand.
+    own(unsafe { operand(x) }.unwrap_or(&MISSING).clone())
+}
+
+/// Release a value.
+///
+/// # Safety
+///
+/// `x` must be null, which does nothing, or a pointer from this library that
+/// has not been released. Nothing may use it afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_free(x: *mut Handle) {
+    if !x.is_null() {
+        // SAFETY: every pointer from this library comes from Box::into_raw,
+        // and the caller gives up this one.
+        drop(unsafe { Box::from_raw(x) });
+    }
+}
+
+/// Write `x` as text with a terminating zero byte. Returns the length without
+/// the terminator. If the length is not less than `size` the text does not
+/// fit and `buf` receives an empty string, never part of a number. The text
+/// has no maximum length.
+///
+/// # Safety
+///
+/// `x` must be null, which reads as a quiet NaN, or a pointer from this
+/// library that has not been released. `buf` must be null, which only queries
+/// the length, or have room for `size` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_format(
+    x: *const Handle,
+    buf: *mut c_char,
+    size: usize,
+) -> usize {
+    // SAFETY: the caller upholds the same condition on the operand, which is
+    // not used after this call.
+    let x = unsafe { operand(x) }.unwrap_or(&MISSING);
+    let text = catch_unwind(|| x.to_string()).unwrap_or_default();
+    // SAFETY: the caller upholds the same condition on the buffer. The text is
+    // a new allocation, so the two cannot overlap.
+    unsafe { copy(text.as_bytes(), buf, size) }
+}
+
+/// Define both numerical comparisons.
+macro_rules! comparisons {
+    ($($(#[$doc:meta])* fn $name:ident => $signaling:literal;)*) => {$(
+        $(#[$doc])*
+        ///
+        /// # Safety
+        ///
+        /// Each operand must be null, which reads as a quiet NaN and raises
+        /// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+        /// library that has not been released. `flags` must be null or point
+        /// to an initialized `uint32_t`.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            x: *const Handle,
+            y: *const Handle,
+            flags: *mut u32,
+        ) -> Order {
+            // SAFETY: the caller upholds the same condition on the operands,
+            // which are not used after this call.
+            let ([x, y], missing) = present(unsafe { [operand(x), operand(y)] });
+            let (order, status) = compare(x, y, $signaling);
+            // SAFETY: the caller upholds the same condition on the pointer.
+            unsafe { raise(flags, status | status_bits(missing)) };
+            order
+        }
+    )*};
+}
+comparisons! {
+    /// Compare numerical values. Returns a `numkit_order` value. Raises
+    /// `NUMKIT_STATUS_INVALID_OPERATION` for a signaling NaN only.
+    fn numkit_decimal_compare => false;
+    /// Compare numerical values. Returns a `numkit_order` value. Raises
+    /// `NUMKIT_STATUS_INVALID_OPERATION` for every NaN.
+    fn numkit_decimal_compare_signaling => true;
+}
+
+/// Compare representations by the order of `numkit_bid64_total_order`.
+///
+/// # Safety
+///
+/// Each operand must be null, which reads as a quiet NaN, or a pointer from
+/// this library that has not been released.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_total_order(x: *const Handle, y: *const Handle) -> Order {
+    // SAFETY: the caller upholds the same condition on the operands, which
+    // are not used after this call.
+    let ([x, y], _) = present(unsafe { [operand(x), operand(y)] });
+    x.total_cmp(y).into()
+}
+
+/// Classify a value. No value of this type is subnormal.
+///
+/// # Safety
+///
+/// `x` must be null, which reads as a quiet NaN, or a pointer from this
+/// library that has not been released.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_class(x: *const Handle) -> Class {
+    // SAFETY: the caller upholds the same condition on the operand, which is
+    // not used after this call.
+    class(unsafe { operand(x) }.unwrap_or(&MISSING), false)
+}
+
+/// Whether the sign bit is set, including on zeros and NaNs.
+///
+/// # Safety
+///
+/// `x` must be null, which reads as a quiet NaN, or a pointer from this
+/// library that has not been released.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_is_negative(x: *const Handle) -> bool {
+    // SAFETY: the caller upholds the same condition on the operand, which is
+    // not used after this call.
+    unsafe { operand(x) }.is_some_and(DecimalClassify::is_sign_negative)
+}

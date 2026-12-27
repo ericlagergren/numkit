@@ -169,20 +169,31 @@ pub unsafe fn format(
         .as_ref()
         .and_then(|text| text.bytes.get(..text.len))
         .unwrap_or_default();
+    // SAFETY: the caller upholds the same condition on the buffer.
+    unsafe { copy(bytes, buf, size) }
+}
+
+/// Copy text of any length by the rules of [`format`].
+///
+/// # Safety
+///
+/// `buf` must be null or valid for writing `size` bytes and must not overlap
+/// the text.
+pub unsafe fn copy(text: &[u8], buf: *mut c_char, size: usize) -> usize {
     if buf.is_null() || size == 0 {
-        return bytes.len();
+        return text.len();
     }
     let buf = buf.cast::<u8>();
     // A truncated number would be a different number.
-    let shown = if bytes.len() < size { bytes } else { &[] };
-    // SAFETY: the buffer is not null and holds at least one byte. The text is
-    // a local array, so the two cannot overlap, and it is shorter than size,
-    // which leaves room for the terminator.
+    let shown = if text.len() < size { text } else { &[] };
+    // SAFETY: the buffer is not null and holds at least one byte. The caller
+    // rules out an overlap. The shown text is shorter than size, which leaves
+    // room for the terminator.
     unsafe {
         ptr::copy_nonoverlapping(shown.as_ptr(), buf, shown.len());
         buf.add(shown.len()).write(0);
     }
-    bytes.len()
+    text.len()
 }
 
 #[cfg(test)]

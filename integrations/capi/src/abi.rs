@@ -332,3 +332,6 @@ pub const NUMKIT_BID128_TEXT_SIZE: usize = 43;
 /// Bytes that hold any formatted `numkit_scaled128`, including the
 /// terminator.
 pub const NUMKIT_SCALED128_TEXT_SIZE: usize = 54;
+
+/// Largest precision of a `numkit_decimal` operation.
+pub const NUMKIT_MAX_PRECISION: u32 = 10_000_000;

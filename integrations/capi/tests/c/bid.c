@@ -1,12 +1,5 @@
 /* Check the floating-point functions against vector files. */
-#include "vectors.h"
-
-/* A bit the library does not define, to see that flags accumulate. */
-#define EARLIER ((uint32_t)0x40000000)
-
-static uint32_t flags_field(const char *text) {
-    return EARLIER | (uint32_t)hex(text, strlen(text));
-}
+#include "flags.h"
 
 static numkit_bid32 word32(const char *text) {
     REQUIRE(strlen(text) == 8);

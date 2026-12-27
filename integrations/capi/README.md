@@ -2,7 +2,7 @@
 
 A C interface to the decimal types in numkit. This standalone package builds
 a static and a shared library and ships the header
-[`numkit.h`](include/numkit.h). It uses numkit without its `alloc` feature.
+[`numkit.h`](include/numkit.h).
 
 ```c
 #include <inttypes.h>
@@ -123,6 +123,32 @@ These functions return a `numkit_error` and raise no flags. On error the
 destination keeps its value. A null destination is an error. `compare` and
 `format` work as above.
 
+### Arbitrary precision
+
+`numkit_decimal` is opaque. `parse`, `clone` and every calculation return a
+new value that the caller owns. They never return null, and a NaN from a
+failed call must be released as well.
+
+```c
+uint32_t flags = 0;
+numkit_decimal *two = numkit_decimal_parse("2", 1, &flags);
+numkit_decimal *root = numkit_decimal_sqrt(two, 50, NUMKIT_ROUNDING_HALF_EVEN, &flags);
+/* 1.4142135623730950488016887242096980785696718753769 */
+numkit_decimal_free(root);
+numkit_decimal_free(two);
+```
+
+- `parse` keeps every digit. `round`, `add`, `sub`, `mul`, `div`, `fma`,
+  `sqrt` and `quantize` round once to a precision from 1 to
+  `NUMKIT_MAX_PRECISION` digits. Another precision is handled like an
+  unknown rounding mode.
+- Calculations never change their operands. A null operand reads as a quiet
+  NaN and raises `NUMKIT_STATUS_INVALID_OPERATION`.
+- Adjusted exponents reach ±999,999,999,999,999,999. There is no clamping
+  and no setting for narrower limits.
+- Memory use grows with the length of the input and the precision. Limit
+  both for untrusted input. Rust aborts the process if an allocation fails.
+
 ## Panics
 
 numkit reports errors as values. If a defect causes a panic, the library
@@ -156,7 +182,7 @@ RUSTC_BOOTSTRAP=1 cbindgen --output include/numkit.h
 ```sh
 cargo test --locked
 CC=clang CXX=clang++ cargo test --locked --release
-NUMKIT_CAPI_RUNNER="valgrind -q --error-exitcode=1" cargo test --locked
+NUMKIT_CAPI_RUNNER="valgrind -q --leak-check=full --error-exitcode=1" cargo test --locked
 python3 -m pip install mpmath==1.3.0
 python3 tests/c/vectors.py --check
 ```

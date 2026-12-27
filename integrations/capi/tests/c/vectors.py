@@ -11,6 +11,8 @@ of the quiet and the signaling predicate and the total order.
 
 A fixed-point operand is a coefficient in two's complement, a colon and the
 scale. Its lines end with an error code and the result, or a dash.
+
+Arbitrary-precision lines hold numbers as text after the precision.
 """
 import random
 import sys
@@ -65,16 +67,19 @@ class Format:
 
     def run(self, mode, f):
         """Apply f to a context in one mode. Return the result and conditions."""
-        if mode.startswith('half '):
-            # The two directed ties agree with these modes on either side of
-            # zero, and with each other on the sign of the result.
-            up = self.run(ROUND_HALF_UP, f)
-            away = up[0].is_signed() == (mode == 'half floor')
-            return up if away else self.run(ROUND_HALF_DOWN, f)
-        cx = Context(prec=self.digits, rounding=mode, Emin=1 - self.emax, Emax=self.emax, clamp=1,
-                     capitals=1, traps=[])
-        z = f(cx)
-        return z, sum(bit for signal, bit in FLAGS.items() if cx.flags[signal])
+        return run(mode, f, prec=self.digits, Emin=1 - self.emax, Emax=self.emax, clamp=1)
+
+
+def run(mode, f, **settings):
+    if mode.startswith('half '):
+        # The two directed ties agree with these modes on either side of zero,
+        # and with each other on the sign of the result.
+        up = run(ROUND_HALF_UP, f, **settings)
+        away = up[0].is_signed() == (mode == 'half floor')
+        return up if away else run(ROUND_HALF_DOWN, f, **settings)
+    cx = Context(rounding=mode, capitals=1, traps=[], **settings)
+    z = f(cx)
+    return z, sum(bit for signal, bit in FLAGS.items() if cx.flags[signal])
 
 
 # The coefficient continuation has 20, 50 and 110 bits.
@@ -92,16 +97,19 @@ def grouped(name, operands, results, words):
 
 def sqrt(cx, x):
     """Square root in any direction. libmpdec always rounds to even."""
-    even = Context(prec=cx.prec, Emin=cx.Emin, Emax=cx.Emax, clamp=1, traps=[])
+    even = Context(prec=cx.prec, Emin=cx.Emin, Emax=cx.Emax, clamp=cx.clamp, traps=[])
     z = even.sqrt(x)
     if not even.flags[Inexact]:
         for signal in FLAGS:
             cx.flags[signal] = even.flags[signal]
         return z
     _, digits, exponent = x.as_tuple()
-    n = int(''.join(map(str, digits))) * 10**(100 + exponent % 2)
-    # A nonzero digit stands for the rest of the irrational root.
-    return cx.plus(Decimal(isqrt(n) * 10 + 1).scaleb(exponent // 2 - 51, Context(prec=100)))
+    extra = cx.prec + 16
+    n = int(''.join(map(str, digits))) * 10**(2 * extra + exponent % 2)
+    # A nonzero digit stands for the rest of an irrational root.
+    root = isqrt(n) * 10 + (isqrt(n)**2 != n)
+    root = tuple(map(int, str(root)))
+    return cx.plus(Decimal((0, root, exponent // 2 - extra - 1)))
 
 
 ARITHMETIC = {
@@ -457,7 +465,58 @@ def scaled():
         yield from line('parse_exact', (), (word,), lambda _: (error, None), False)
 
 
-FILES = {'bid.txt': bid, 'elementary.txt': elementary, 'scaled.txt': scaled}
+def arbitrary():
+    rng = random.Random(1985)
+    top = 10**18 - 1
+
+    def number(size):
+        n = rng.randrange(10**(size - 1), 10**size)
+        return f'{rng.choice(["", "-"])}{n}E{rng.randint(-size, 3)}'
+
+    special = [('add', '1.5 NaN'), ('mul', '-sNaN123456789012 2'), ('sub', 'Infinity Infinity'),
+               ('add', '1.00 -1'), ('add', '-0 -0'), ('mul', '-0 3'), ('div', '1 0'),
+               ('div', '-1 -Infinity'), ('sqrt', '-1'), ('sqrt', '-0'), ('sqrt', '2.25'),
+               ('fma', '0 Infinity 1'), ('quantize', '1.25 1E-1'), ('quantize', '123456789 0.01'),
+               ('round', 'sNaN5'), ('round', '1.250'), ('div', '1 3'), ('mul', '99999 99999'),
+               ('mul', f'9E{top} 10'), ('div', f'1E-{top} 1E+40'), ('add', '1E+1000000 1')]
+    for precision in [1, 9, 40, 200]:
+        cases = list(special)
+        for op in ['add', 'sub', 'mul', 'div', 'fma', 'sqrt', 'quantize', 'round']:
+            count = {'fma': 3, 'sqrt': 1, 'round': 1}.get(op, 2)
+            args = [number(rng.choice([1, precision, 2 * precision])) for _ in range(count)]
+            cases.append((op, ' '.join(args).lstrip('-') if op == 'sqrt' else ' '.join(args)))
+        for op, args in cases:
+            xs = [Decimal(x) for x in args.split()]
+            # Unlike plus, create_decimal keeps the sign of zero.
+            quiet = any(x.is_nan() for x in xs)
+            f = ARITHMETIC.get(op, Context.plus if quiet else Context.create_decimal)
+            results = [run(mode, lambda cx: f(cx, *xs), prec=precision, Emin=-top, Emax=top, clamp=0)
+                       for mode in MODES]
+            yield from grouped(f'decimal_{op} {precision}', args.split(), results, str)
+
+    cx = Context(prec=100, Emin=-top, Emax=top, clamp=0, traps=[])
+    classes = {'sNaN': 0, 'NaN': 1, '-Infinity': 2, '-Normal': 3, '-Zero': 5, '+Zero': 6,
+               '+Normal': 8, '+Infinity': 9}
+    values = ['-sNaN9', 'sNaN', 'NaN', '-NaN123', '-Infinity', 'Infinity', '-0', '0', '0E+5', '1.5',
+              '1.50', '-1.5', '1E+300', number(90), f'1E-{top}']
+    for x in map(Decimal, values):
+        yield f'decimal_class {x} {classes[cx.number_class(x)]} {int(x.is_signed())}'
+        for y in map(Decimal, values):
+            cx.clear_flags()
+            order = cx.compare(x, y)
+            order = 2 if order.is_nan() else int(order)
+            quiet = 0x40 if cx.flags[InvalidOperation] else 0
+            loud = 0x40 if order == 2 else 0
+            yield (f'decimal_compare {x} {y} {order} {quiet:x} {loud:x} '
+                   f'{int(cx.compare_total(x, y))}')
+    for text in TEXT[:17] + [number(300), f'1E+{top}', f'0.{"0" * 80}1']:
+        yield f'decimal_parse {text} {Decimal(text)} 0'
+    for text in MALFORMED + ['1E+9999999999999999999']:
+        yield f'decimal_parse {text} NaN {SYNTAX | FLAGS[InvalidOperation]:x}'
+
+
+FILES = {'bid.txt': bid, 'decimal.txt': arbitrary, 'elementary.txt': elementary,
+         'scaled.txt': scaled}
 
 
 def main():
