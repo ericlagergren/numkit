@@ -571,12 +571,14 @@ assert_eq!(square.try_round_to::<Cents>(Rounding::HalfEven)?, None);
 independent copies could give a negative lower bound. `try_magnitude`
 and `try_mignitude` return the largest and smallest absolute values.
 
-- `Interval::try_recip` rejects inputs containing zero. Use `try_powi(n)`
-  on intervals and balls for an integer exponent. The zeroth power
-  encloses one even at zero. A negative exponent takes the reciprocal
-  first. Even powers preserve the interior minimum at zero. For example,
-  on [−2, 3] the third power gives [−8, 27] and the fourth gives [0, 81]
-  when the endpoints fit exactly.
+- On all bounded formats, `Interval::try_pown(n)` and `Ball::try_powi(n)`
+  enclose integer powers by repeated outward products. Intermediate
+  rounding can widen these bounds. BID and DPD intervals also have
+  `try_powi(n)` for directed endpoint evaluation. The zeroth power
+  encloses one even at zero. Negative powers by repeated products
+  take the reciprocal first. Even powers preserve the minimum at zero.
+  On [−2, 3] the third power gives [−8, 27] and the fourth gives [0, 81]
+  when all bounds fit exactly.
 - For BID and DPD inputs, `try_pow` takes an independent exponent
   enclosure and requires a strictly positive base enclosure. The result
   encloses exp(exponent × ln(base)). Each stage rounds outwards and can

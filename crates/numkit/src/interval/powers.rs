@@ -47,24 +47,17 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
 }
 
 impl<T: IntervalEndpoint> Interval<T> {
-    /// Enclose the reciprocal of every point.
-    ///
-    /// # Errors
-    ///
-    /// Rejects an interval containing zero or an unrepresentable bound.
-    pub fn try_recip(self) -> Result<Self, ConversionError> {
-        Self::enclose(&Bid32::ONE)?.try_div(self)
-    }
-
     /// Enclose integer powers using outward-rounded products. The zeroth
     /// power encloses one, including at zero. Negative powers start from
     /// the reciprocal. Intermediate bounds can widen the result.
+    /// BID and DPD intervals also have a directed endpoint kernel
+    /// in `try_powi` that can give tighter bounds.
     ///
     /// # Errors
     ///
     /// A negative exponent with zero in the interval gives
     /// [`ConversionError::DivisionByZero`]. All intermediate bounds must fit.
-    pub fn try_powi(self, n: i32) -> Result<Self, ConversionError> {
+    pub fn try_pown(self, n: i32) -> Result<Self, ConversionError> {
         match n {
             0 => Self::enclose(&Bid32::ONE),
             1 => Ok(self),
@@ -86,21 +79,22 @@ impl<T: IntervalEndpoint + DecimalExpRound> Interval<T> {
     /// # Errors
     ///
     /// Rejects a nonpositive lower base bound, overflow or unresolved
-    /// elementary rounding. Use [`Self::try_powi`] for signed bases.
+    /// elementary rounding. Use [`Self::try_pown`] for signed bases.
     pub fn try_pow(self, exponent: Self) -> Result<Self, ConversionError> {
         self.try_ln()?.try_mul(exponent)?.try_exp()
     }
 }
 
 impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
-    /// Enclose integer powers of the outward input interval.
+    /// Enclose integer powers using the outward input interval and
+    /// [`Interval::try_pown`], including for BID and DPD balls.
     ///
     /// # Errors
     ///
-    /// Propagates [`Interval::try_powi`] errors. The endpoints, center and
+    /// Propagates [`Interval::try_pown`] errors. The endpoints, center and
     /// radius must fit.
     pub fn try_powi(self, n: i32) -> Result<Self, ConversionError> {
-        Self::try_from_interval(self.try_interval()?.try_powi(n)?)
+        Self::try_from_interval(self.try_interval()?.try_pown(n)?)
     }
 }
 

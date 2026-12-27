@@ -13,27 +13,31 @@ fn integer_domains() -> Test {
     let point = |n: i64| F::from_raw(n * 1000);
     let range = |a, b| Interval::new(point(a), point(b));
     let x = range(-2, 3)?;
-    assert_eq!(x.try_powi(0)?, range(1, 1)?);
-    assert_eq!(x.try_powi(1)?, x);
-    assert_eq!(x.try_powi(2)?, x.try_square()?);
-    assert_eq!(x.try_powi(3)?, range(-8, 27)?);
-    assert_eq!(x.try_powi(6)?, range(0, 729)?);
-    assert_eq!(range(-3, -2)?.try_powi(3)?, range(-27, -8)?);
-    assert_eq!(x.try_powi(-2), Err(ConversionError::DivisionByZero));
+    assert_eq!(x.try_pown(0)?, range(1, 1)?);
+    assert_eq!(x.try_pown(1)?, x);
+    assert_eq!(x.try_pown(2)?, x.try_square()?);
+    assert_eq!(x.try_pown(3)?, range(-8, 27)?);
+    assert_eq!(x.try_pown(6)?, range(0, 729)?);
+    assert_eq!(range(-3, -2)?.try_pown(3)?, range(-27, -8)?);
+    assert_eq!(x.try_pown(-2), Err(ConversionError::DivisionByZero));
     assert_eq!(
         range(-2, 0)?.try_recip(),
         Err(ConversionError::DivisionByZero)
     );
-    assert_eq!(range(-1, -1)?.try_powi(i32::MIN)?, range(1, 1)?);
+    assert_eq!(range(-1, -1)?.try_pown(i32::MIN)?, range(1, 1)?);
     assert_eq!(
-        range(-4, -2)?.try_powi(-2)?.bounds(),
+        range(-4, -2)?.try_pown(-2)?.bounds(),
         (F::from_raw(62), F::from_raw(250))
     );
     assert_eq!(
         range(3, 3)?.try_recip()?.bounds(),
         (F::from_raw(333), F::from_raw(334))
     );
-    assert_eq!(range(0, 0)?.try_powi(0)?, range(1, 1)?);
+    assert_eq!(range(0, 0)?.try_pown(0)?, range(1, 1)?);
+    // The destination cannot enclose one. A zero divisor still takes precedence.
+    let tiny = Interval::singleton(numkit::Numeric::<2, 4>::ZERO)?;
+    assert_eq!(tiny.try_recip(), Err(ConversionError::DivisionByZero));
+    assert_eq!(tiny.try_pown(-1), Err(ConversionError::DivisionByZero));
     let b = Ball::new(point(-1), point(2))?;
     assert!(b.try_powi(5)?.try_interval()?.encloses(range(-243, 1)?));
     assert_eq!(b.try_powi(-3), Err(ConversionError::DivisionByZero));
@@ -63,11 +67,11 @@ fn all_float_widths() -> Test {
         ($($ty:ident),+) => {$({
             let one = $ty::ONE;
             let x = Interval::new(-one, one)?;
-            assert_eq!(x.try_powi(7)?, x);
-            assert_eq!(x.try_powi(8)?, Interval::new($ty::ZERO, one)?);
+            assert_eq!(x.try_pown(7)?, x.try_powi(7)?);
+            assert_eq!(x.try_pown(8)?, Interval::new($ty::ZERO, one)?);
             let ball = Ball::new(one, $ty::ZERO)?;
             assert_eq!(ball.try_pow(ball)?, ball);
-            assert!(Interval::singleton($ty::MAX)?.try_powi(2).is_err());
+            assert!(Interval::singleton($ty::MAX)?.try_pown(2).is_err());
         })+};
     }
     check!(
