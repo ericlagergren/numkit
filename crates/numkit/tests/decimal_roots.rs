@@ -180,3 +180,24 @@ fn budgets_and_traps() -> Test {
     assert_eq!(large.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
+
+#[test]
+fn perfect_cubes_before_padding() -> Result<(), Box<dyn std::error::Error>> {
+    for mode in MODES {
+        for text in [
+            "8",
+            "-8.000",
+            "0.000027",
+            "80e-1",
+            "8e-301",
+            "8000000000000000000000000000000000000000000000",
+        ] {
+            let x = text.parse::<Decimal>()?;
+            let mut a = Context::new(100)?.with_rounding(mode);
+            let mut b = a;
+            assert!(a.cbrt(&x).total_cmp(&b.nth_root(&x, 3)).is_eq());
+            assert_eq!(a.status(), b.status());
+        }
+    }
+    Ok(())
+}
