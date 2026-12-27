@@ -364,6 +364,26 @@ macro_rules! runtime {
                 }
             }
 
+            /// Round to a multiple of a positive step. Half-even and
+            /// zero-five-up use the integer step count.
+            /// Prefer the step's scale, dropping only trailing zeros if needed.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Invalid`] for a nonpositive step, or
+            /// [`ConversionError::Range`] or [`ConversionError::Inexact`] if
+            /// the selected multiple cannot be stored exactly.
+            pub const fn checked_round_to_increment(
+                self,
+                step: Self,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                match $crate::fixed::kernel::round_to_increment(self.term(), step.term(), mode) {
+                    Ok(v) => Self::fit(v, None),
+                    Err(e) => Err(e),
+                }
+            }
+
             /// Exact signed remainder at the finer input scale.
             ///
             /// # Errors

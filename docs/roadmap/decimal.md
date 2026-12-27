@@ -31,16 +31,31 @@ traps and mixed encodings. Measure stack use and report unresolved cases.
 
 ## D3 · Rounding to an increment
 
-**Available for fixed scales.** [`checked_round_to_increment`](../../crates/numkit/src/fixed/mixed.rs)
-rounds to a positive step. Half-even uses the parity of the number of steps.
-At a step of 0.05, 1.025 rounds to 1.00 and 1.075 to 1.10.
+**Available.** `checked_round_to_increment` supports fixed and runtime
+scales, `Numeric` and `DotNetDecimal`. All ten BID and DPD words expose
+`round_to_increment_round`, including mixed encodings of the same width.
+Both `InterchangeContext` and `Context` have `round_to_increment`.
 
-**Proposed.** Share the quotient decision with runtime scales, .NET,
-floating words and both contexts. A large quotient needs only its relevant
-low digits, including the final step digit for `ZeroFiveUp`. Specify the
-preferred exponent and report an error or invalid operation if the chosen
-multiple cannot fit exactly. Check 0.05, 0.25, 2.5, negative ties, tiny
-steps, signed zeros, invalid steps and overflow against integer remainders.
+The step must be finite and positive. Half-even uses the parity of the
+step count. At a step of 0.05, 1.025 rounds to 1.00 and 1.075 to 1.10.
+`ZeroFiveUp` uses the units digit of the truncated count. For very large
+quotients, [the shared kernel](../../crates/numkit/src/fixed/kernel.rs)
+checks divisibility by modular reduction when no other multiple can fit.
+
+Prefer the step's exponent and preserve the input sign, including a
+signed zero where supported. The result can lose trailing zeros to fit.
+Any further loss returns `ConversionError::Inexact` or
+`ConversionError::Range` on fixed and runtime types. Floating operations
+return quiet NaN with `INVALID_OPERATION` for an unrepresentable multiple,
+an invalid step or an infinite input. NaNs propagate as in other arithmetic.
+A changed value raises `INEXACT` and `ROUNDED`. Discarding only zeros
+raises `ROUNDED`. Nonzero subnormal results raise `SUBNORMAL`.
+
+Run `cargo test --locked --test runtime_increment --test decimal_increment`
+with and without `--features alloc`. The [integer oracle](../../crates/numkit/tests/runtime_increment.rs)
+covers all ten modes. The [floating tests](../../crates/numkit/tests/decimal_increment.rs)
+cover exponent extremes, mixed encodings, status, traps and agreement
+between contexts.
 
 ## D4 · Product division at a target scale
 

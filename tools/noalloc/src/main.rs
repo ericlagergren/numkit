@@ -355,6 +355,22 @@ pub extern "C" fn exercise_decimals() {
     exercise::<Scaled128>();
     exercise::<Compact64>();
     exercise::<Scaled256>();
+    let step = black_box(Scaled256::new([3, 0, 0, 0], i32::MAX));
+    let _ = black_box(
+        black_box(Scaled256::MAX).checked_round_to_increment(step, numkit::Rounding::HalfEven),
+    );
+    if let (Ok(x), Ok(step)) = (
+        DotNetDecimal::new(false, 1025, 3),
+        DotNetDecimal::new(false, 5, 2),
+    ) {
+        let _ = black_box(
+            black_box(x).checked_round_to_increment(black_box(step), numkit::Rounding::HalfEven),
+        );
+    }
+    let _ = black_box(black_box(numkit::Bid256::MAX).round_to_increment_round(
+        black_box(numkit::Dpd256::MIN_POSITIVE_SUBNORMAL),
+        numkit::Rounding::HalfFloor,
+    ));
     let mut sum = numkit::ExactSum::<d64>::new();
     let _ = black_box(sum.push(black_box(d64::ONE)));
     let _ = black_box(sum.finish_round(numkit::Rounding::HalfEven));
