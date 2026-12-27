@@ -218,13 +218,17 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(numkit::batch::format(&lanes, &mut bytes, &mut offsets));
     black_box((bytes, offsets));
     let mut state = numkit::ExactVariance::<Fixed64<3>>::new();
+    let mut higher = numkit::ExactHigherMoments::<Fixed64<3>>::new();
     let mut pairs = numkit::ExactCovariance::<Fixed64<3>>::new();
     for x in lanes {
         let _ = black_box(state.push(x));
+        let _ = black_box(higher.push(x));
         let _ = black_box(pairs.push(x, x));
     }
     let _ = black_box(state.merge(&state.clone()));
     let _ = black_box(state.std_dev(numkit::Population::Entire));
+    let _ = black_box(higher.third());
+    let _ = black_box(higher.fourth());
     let _ = black_box(pairs.covariance(numkit::Population::Sample));
     let mut fit = numkit::ExactRegression::<Fixed64<3>>::new();
     let _ = black_box(fit.push(Fixed64::ZERO, Fixed64::ZERO));

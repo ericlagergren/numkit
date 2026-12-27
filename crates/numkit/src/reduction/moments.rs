@@ -578,4 +578,6 @@ fn centered_decimal(
 
 mod stream;
 use stream::{Column, State};
-pub use stream::{ExactCovariance, ExactRegression, ExactVariance, SparseDot, SparseSum};
+pub use stream::{
+    ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance, SparseDot, SparseSum,
+};

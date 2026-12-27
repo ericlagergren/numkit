@@ -1,5 +1,6 @@
 //! Sparse fixed-capacity streaming states. Capacity tracks occupied
 //! decimal positions, including positions whose terms later cancel.
+mod higher;
 mod regression;
 mod sparse;
 use core::marker::PhantomData;
@@ -201,6 +202,7 @@ impl Column<10> {
 }
 
 /// Two columns for variance, three for covariance, five for regression.
+/// The four-column higher moments state stores the first four powers.
 /// Keep the dot product first and the x sum second. For variance the y
 /// sum aliases the x sum. Regression appends the two sums of squares.
 #[derive(Clone, Debug)]
@@ -332,10 +334,10 @@ impl<const N: usize, const K: usize> State<N, K> {
 
 /// Expose identical state management for paired and unpaired statistics.
 macro_rules! accumulator {
-    ($(#[$doc:meta])* $t:ident,$k:literal) => {
+    ($(#[$doc:meta])* $t:ident,$k:literal,$default:literal) => {
         $(#[$doc])*
         #[derive(Clone,Debug)]
-        pub struct $t<T:DecimalMoments+Copy,const N:usize=16> {
+        pub struct $t<T:DecimalMoments+Copy,const N:usize=$default> {
             /// Accumulated observations.
             state:State<N,$k>,
             /// The input format selects decoding and final rounding.
@@ -380,13 +382,35 @@ accumulator!(
     /// assert_eq!(state.std_dev_exact(Population::Entire)?.raw(), 2);
     /// # Ok::<(),numkit::ConversionError>(())
     /// ```
-    ExactVariance,2
+    ExactVariance,2,16
+);
+accumulator!(
+    /// Exact power sums through degree four for bounded decimal formats.
+    /// For k = 3 or 4, the kth population central moment is the mean of
+    /// (x − mean(x))^k. Neither the mean nor any powers are rounded.
+    /// N bounds occupied base-10^18 positions per sum and per polynomial
+    /// in the scratch space, including positions that later cancel. The
+    /// default covers all fixed-scale inputs. A wide spread of exponents
+    /// can exhaust capacity even during finalization. No operation allocates.
+    ///
+    /// ```
+    /// use numkit::{ExactHigherMoments, Fixed64};
+    /// type T = Fixed64<0>;
+    /// let mut m = ExactHigherMoments::<T>::new();
+    /// for x in [1, 1, 4] {
+    ///     m.push(T::from_raw(x))?;
+    /// }
+    /// assert_eq!(m.third_exact()?.raw(), 2);
+    /// assert_eq!(m.fourth_exact()?.raw(), 6);
+    /// # Ok::<(),numkit::ConversionError>(())
+    /// ```
+    ExactHigherMoments,4,64
 );
 accumulator!(
     /// Mergeable covariance of finite pairs for all bounded decimal types.
     /// Stores two exact sums and one exact dot product. Each column has
     /// N sparse positions, with the same capacity policy as [ExactVariance].
-    ExactCovariance,3
+    ExactCovariance,3,16
 );
 
 accumulator!(
@@ -406,7 +430,7 @@ accumulator!(
     /// assert_eq!(fit.intercept_exact()?.raw(), 3);
     /// # Ok::<(),numkit::ConversionError>(())
     /// ```
-    ExactRegression,5
+    ExactRegression,5,16
 );
 
 /// All finishes borrow the state and round only the final result.
