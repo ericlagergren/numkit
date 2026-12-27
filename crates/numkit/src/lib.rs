@@ -182,9 +182,9 @@ pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
-#[doc(inline)]
-pub use pairs::DualN;
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
+#[doc(inline)]
+pub use pairs::{DualN, HyperDual};
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
 pub use polynomial::{RationalPolynomial, SquareFreeFactorization};

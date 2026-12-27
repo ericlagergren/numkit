@@ -1027,6 +1027,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 | A numerical key | [`Finite<T>`](crates/numkit/src/ordered.rs) rejects nonfinite floats and equates both zero signs. |
 | An order including NaNs | `Total<T>` follows `total_cmp`. Redundant bits do not affect equality. Both wrappers return the original input via `into_inner`. |
 | A value and first derivative | [`Dual<T>`](crates/numkit/src/pairs.rs) differentiates the underlying function before rounding. Seed the input with `variable`. |
+| Hessian entries | [`HyperDual<T>`](crates/numkit/src/pairs/hyperdual.rs) carries two first derivatives and their mixed derivative. Seed both directions on one input for its second derivative. |
 | Gradients and Jacobians | [`DualN<T, N>`](crates/numkit/src/pairs/gradient.rs) carries `N` first derivatives in an inline array. Seed the inputs with `variables` and read each output's `gradient` as a Jacobian row. |
 | Real and imaginary parts | `Complex<T>` uses principal branches for square root and logarithm. Both pair types support decimal floats and, with `alloc`, `Rational`. Use `checked_div` for rational components. |
 | Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
@@ -1070,6 +1071,17 @@ including NaNs and infinities. Enclosures replace nonfinite inputs with
 zero. `Interval` sorts its endpoints without changing equal-value quanta.
 `Ball` takes the magnitude of the second input as its radius, using zero
 if that magnitude is unrepresentable. Shrinking repeats these checks.
+
+For a twice continuously differentiable scalar function,
+`HyperDual::hessian` evaluates the upper triangle in N(N + 1)/2 calls
+and mirrors it. To compute a single entry, use
+`HyperDual::variables(values, i, j)` and read `mixed` from the result.
+For arbitrary directions u and v, set the two first derivatives of each
+input to the corresponding entries of u and v. With a zero mixed seed
+the output gives uᵀHv. The [tests](crates/numkit/tests/hyperdual.rs)
+compare repeated directions with jets and mixed partials with analytic
+Hessians. Intermediate operations can round and overflow. Check
+`is_finite` on decimal results and use `checked_div` on rational inputs.
 
 `DualN::new` accepts arbitrary seed rows. For an input seed matrix `S`,
 the output rows form `J S`, where `J` is the Jacobian. `N = 0` stores
