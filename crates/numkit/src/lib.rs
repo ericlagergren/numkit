@@ -180,6 +180,8 @@ pub use crate::interchange::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, Exa
 /// With `alloc` the prelude also includes `Decimal`, `Context` and `Rational`.
 /// Import specialized tools such as [`crate::ExactDot`] from the crate root.
 pub mod prelude {
+    #[doc(inline)]
+    pub use crate::rat;
     pub use crate::{
         Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalArithmetic,
         DecimalClassify, DecimalConvert, DecimalDecompose, DecimalDivRem, DecimalEncoding,
@@ -192,7 +194,7 @@ pub mod prelude {
         Fixed256, InterchangeContext, Interval, IntervalEndpoint, IntervalTarget, Numeric,
         NumericPrecision, Population, Rational32, Rational64, Rational128, Rational256,
         RationalContext, RationalRounding, Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps,
-        d32, d64, d96, d128, d256, dec, rat,
+        d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{Context, Decimal, Rational};
