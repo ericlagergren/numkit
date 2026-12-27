@@ -239,3 +239,18 @@ fn precisions_agree() {
         }
     }
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn four_word_arguments() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{BigUint, Context, Decimal};
+    let edge = BigUint::from(1u8) << 256usize;
+    for n in [&edge - 1u8, edge] {
+        let x = Decimal::from_parts(false, n, -77)?;
+        let mut narrow = Context::new(34)?;
+        let mut wide = Context::new(100)?;
+        assert_eq!(narrow.ln(&x), narrow.round(&wide.ln(&x)));
+        assert_eq!(narrow.exp(&x), narrow.round(&wide.exp(&x)));
+    }
+    Ok(())
+}

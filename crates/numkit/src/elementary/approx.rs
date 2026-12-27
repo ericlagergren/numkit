@@ -144,22 +144,11 @@ impl Arg {
         if !x.is_finite() || x.is_zero() {
             return None;
         }
-        let mut c = [0; 4];
-        match &x.coeff {
-            crate::Small(n) => c = [*n as u64, (*n >> 64) as u64, 0, 0],
-            crate::Coeff::Large(_) => {
-                if x.precision() > 78 {
-                    return None;
-                }
-                let n = x.coeff.big();
-                if n.bits() > 256 {
-                    return None;
-                }
-                for (z, d) in c.iter_mut().zip(n.iter_u64_digits()) {
-                    *z = d;
-                }
-            }
-        }
+        let c = match x.coeff {
+            crate::Small(n) => [n as u64, (n >> 64) as u64, 0, 0],
+            // The checked fold stops at the first overflowing word.
+            crate::Coeff::Large(_) => x.coeff.binary_limbs::<4>()?,
+        };
         Some(Self {
             neg: x.neg,
             c,
