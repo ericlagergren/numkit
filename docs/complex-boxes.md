@@ -254,6 +254,41 @@ requires exact arithmetic, including terminating endpoint quotients and
 exact endpoint roots. Intermediate flags accumulate without changing the
 caller's rounding mode or traps.
 
+## Hyperbolic sine and cosine
+
+Import [`numkit_real::ComplexBoxHyperbolic`](../crates/real/src/complex_hyperbolic.rs)
+to call `sinh_at(p)`, `cosh_at(p)` or the paired `sinh_cosh_at(p)` on
+a `Complex<Ball<Decimal>>`. For z = x + iy, use
+
+    sinh(z) = −i sin(i z) = sinh(x) cos(y) + i cosh(x) sin(y),
+    cosh(z) = cos(i z) = cosh(x) cos(y) + i sinh(x) sin(y).
+
+Multiplication by ±i exchanges axes and negates one center, preserving
+the corresponding radii. These exact rotations take the whole original
+box to the argument of the [circular kernels](#entire-functions).
+Their outward bounds therefore enclose both components, including any
+interior extrema. The paired method evaluates the four real ranges
+once and returns the hyperbolic sine first. Each individual call
+computes only the required output.
+
+Both functions are entire. Either sign of zero represents the same
+point. The precision range is 1 through 4,096 digits and the existing
+32-halving and arithmetic limits apply. A wide imaginary interval
+can use the full circular range even when an isolated endpoint
+would exhaust the reduction budget.
+
+The [tests](../crates/real/tests/complex_hyperbolic.rs) use independent
+[Acb exponential boxes](../crates/real/tests/complex_functions.txt) at z
+and −z. Their half difference and half sum enclose the two reference
+values, with analytically zero components set to zero. The same
+fixture supplies sine and cosine bounds at 30 rotated arguments.
+Other checks include conjugation, parity, signed zeros, large real
+arguments and a full turn of imaginary arguments.
+
+```sh
+cargo test --locked -p numkit-real --test complex_hyperbolic
+```
+
 ## Entire functions
 
 Import [`numkit_real::ComplexBoxFunctions`](../crates/real/src/complex.rs)

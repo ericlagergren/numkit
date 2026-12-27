@@ -24,6 +24,8 @@ mod adaptive;
 pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
 mod affine;
 pub use affine::Affine;
+mod complex_hyperbolic;
+pub use complex_hyperbolic::ComplexBoxHyperbolic;
 mod decision;
 mod newton;
 mod series;
