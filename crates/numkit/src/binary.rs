@@ -359,55 +359,72 @@ impl Format {
         }
     }
 
-    /// Convert inline magnitudes before constructing a wide operand.
+    /// Retain the fast hardware path when only nearest-even is needed.
     #[inline]
-    #[expect(clippy::indexing_slicing, reason = "POW10 holds powers through 38")]
-    const fn direct(self, n: u128, exp: i64) -> Option<Conversion<u64>> {
-        if n == 0 {
-            return Some(Exact(0));
+    const fn nearest_decimal(self, words: [u64; 4], exp: i64) -> Conversion<u64> {
+        let [a, b, c, d] = words;
+        if self.fraction == F64.fraction && c | d == 0 {
+            let n = (b as u128) << 64 | a as u128;
+            if n == 0 {
+                return Exact(0);
+            }
+            if exp == 0 || (n <= 1 << 53 && exp.unsigned_abs() < EXACT_POWERS.len() as u64) {
+                return inline_f64(n, exp as i32);
+            }
         }
-        let k = exp.unsigned_abs();
-        if self.fraction == F64.fraction
-            && (exp == 0 || (n <= 1 << 53 && k < EXACT_POWERS.len() as u64))
-        {
-            return Some(inline_f64(n, exp as i32));
-        }
-        // 5^31 occupies 72 bits. Aligning the numerator for binary64
-        // adds at most 54 bits, so the division still fits in u128.
-        // 5^32 needs 75 bits and can exceed that bound.
-        if k > 31 {
-            return None;
-        }
-        let power = POW10[k as usize] >> k;
-        if exp <= 0 {
-            Some(self.small(n, power, exp as i32).nearest())
-        } else if let Some(product) = n.checked_mul(power) {
-            Some(self.small(product, 1, exp as i32).nearest())
-        } else {
-            None
-        }
+        self.words_cut(words, exp).nearest()
     }
 
     /// Convert a nonnegative coefficient of at most 256 bits.
     pub(crate) const fn bounded(self, m: Wide, exp: i64) -> Conversion<u64> {
         let [a, b, c, d, ..] = m.into_limbs();
-        if c | d == 0
-            && let Some(value) = self.direct((b as u128) << 64 | a as u128, exp)
-        {
-            return value;
+        self.nearest_decimal([a, b, c, d], exp)
+    }
+
+    /// Preserve the fraction discarded during decimal-to-binary conversion.
+    pub(crate) const fn bounded_cut(self, m: Wide, exp: i64) -> BinaryCut {
+        let [a, b, c, d, ..] = m.into_limbs();
+        self.words_cut([a, b, c, d], exp)
+    }
+
+    /// Use native division when the scaled operands fit, falling back to wide limbs.
+    #[expect(clippy::indexing_slicing, reason = "POW10 holds powers through 38")]
+    const fn words_cut(self, words: [u64; 4], exp: i64) -> BinaryCut {
+        let [a, b, c, d] = words;
+        if c | d == 0 {
+            let n = (b as u128) << 64 | a as u128;
+            if n == 0 {
+                return BinaryCut {
+                    bits: 0,
+                    half: None,
+                };
+            }
+            // 5^31 occupies 72 bits. Aligning the numerator for binary64
+            // adds at most 54 bits, so the division still fits in u128.
+            // 5^32 needs 75 bits and can exceed that bound.
+            let k = exp.unsigned_abs();
+            if k <= 31 {
+                let power = POW10[k as usize] >> k;
+                if exp <= 0 {
+                    return self.small(n, power, exp as i32);
+                }
+                if let Some(product) = n.checked_mul(power) {
+                    return self.small(product, 1, exp as i32);
+                }
+            }
         }
-        self.wide([a, b, c, d], exp)
+        self.wide(words, exp)
     }
 
     /// Scale a nonzero coefficient when the native division cannot fit.
-    const fn wide(self, [a, b, c, d]: [u64; 4], exp: i64) -> Conversion<u64> {
+    const fn wide(self, [a, b, c, d]: [u64; 4], exp: i64) -> BinaryCut {
         if exp > self.max_decimal {
-            return Inexact(self.infinity());
+            return self.overflow();
         }
         // Even 2^256 × 10^-401 (binary64) or 2^256 × 10^-123
         // (binary32) is below half the least subnormal.
         if exp <= self.min_decimal - 77 {
-            return Inexact(0);
+            return Self::TINY;
         }
         let e = exp as i32;
         // The numerator is below 2^256 * 5^308. The denominator
@@ -417,7 +434,7 @@ impl Format {
         let mut den = limbs::word(1);
         let factor = if e >= 0 { &mut n } else { &mut den };
         *factor = scale_fives(*factor, e.unsigned_abs());
-        self.ratio(n, den, e).nearest()
+        self.ratio(n, den, e)
     }
 
     /// Callers leave room for the denominator plus 54 bits. Shifting
@@ -479,23 +496,28 @@ impl Format {
     #[inline]
     pub(crate) fn decimal(self, coeff: &crate::Coeff, exp: i64) -> Conversion<u64> {
         if let crate::Small(m) = coeff {
-            if let Some(value) = self.direct(*m, exp) {
-                return value;
-            }
-            return self.wide(limbs::unpair(*m), exp);
+            return self.nearest_decimal(limbs::unpair(*m), exp);
+        }
+        self.promoted(coeff, exp).nearest()
+    }
+
+    /// Round once, even when a long decimal has only a tiny nonzero tail.
+    pub(crate) fn decimal_cut(self, coeff: &crate::Coeff, exp: i64) -> BinaryCut {
+        if let crate::Small(m) = coeff {
+            return self.words_cut(limbs::unpair(*m), exp);
         }
         self.promoted(coeff, exp)
     }
 
     /// Bound the number of fractional places needed for rounding.
-    fn promoted(self, coeff: &crate::Coeff, mut exp: i64) -> Conversion<u64> {
+    fn promoted(self, coeff: &crate::Coeff, mut exp: i64) -> BinaryCut {
         let digits = coeff.digits();
         let adjusted = exp + digits as i64 - 1;
         if adjusted < self.min_decimal {
-            return Inexact(0);
+            return Self::TINY;
         }
         if adjusted > self.max_decimal {
-            return Inexact(self.infinity());
+            return self.overflow();
         }
         // 2^3 < 10 < 2^4 gives a lower bound on the binary exponent.
         // From there up, all floats and their midpoints are multiples
@@ -520,8 +542,7 @@ impl Format {
                     words = limbs::scale(words, 10, 1).0;
                     e -= 1;
                 }
-                let [a, b, c, d] = words;
-                return self.bounded(Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]), e);
+                return self.words_cut(words, e);
             }
         }
         let (mut n, sticky) = if exp < limit {
@@ -538,7 +559,7 @@ impl Format {
             n *= power;
             crate::BigUint::from(1u8)
         };
-        self.big_ratio(n, d, exp as i32, sticky)
+        self.big_cut(n, d, exp as i32, sticky)
     }
 
     /// Divide only after aligning the leading bits. Large, nearly equal

@@ -382,6 +382,17 @@ pub extern "C" fn exercise_decimals() {
             let _ = black_box(Fixed256::<2>::from_pg_numeric(black_box(bytes)));
         }
     }
+    if let Ok(cents) = black_box("184467440737095516.15").parse::<numkit::UFixed64<2>>() {
+        let _ = write!(Sink, "{cents}");
+        let _ = black_box(numkit::UFixed128::<18>::try_from_exact(&cents));
+        let _ = black_box(cents.checked_rescale::<0>(numkit::Rounding::HalfEven));
+    }
+    let balance = black_box(numkit::UFixed128::<18>::MAX);
+    let _ = black_box(balance.checked_mul_div_to::<18, 18, 18>(
+        balance,
+        balance,
+        numkit::Rounding::HalfEven,
+    ));
     exercise::<Fixed32<4>>();
     exercise::<Fixed64<2>>();
     exercise::<Fixed96<6>>();

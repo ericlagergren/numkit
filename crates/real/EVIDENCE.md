@@ -36,8 +36,8 @@ intervals. A dash means this suite supplies no evidence for that input.
 | sinh, cosh, tanh | Within reduction limits | Endpoints and cosh minimum | — | — | sinh(−17/3), cosh(10⁻¹²), tanh(15) |
 
 All rounding checks here use half-even. Complex and special functions,
-polynomials and series as inputs, root isolation, integration and matrices
-still need separate reference suites. Point samples cannot establish
+general series, root isolation, integration and matrices still need
+separate reference suites. Polynomial ranges have exact checks below. Point samples cannot establish
 containment across an uncertain set. These tests provide regression
 evidence. Machine-checked proofs and comparisons of overall FLINT
 coverage remain separate work.
@@ -89,6 +89,57 @@ Invalid budgets, depth and reduction limits can yield `Limit`. Underlying
 conversion errors are reported as `Arithmetic`. See also the existing
 [evaluator](tests/evaluation.rs) and [series](tests/series.rs) tests.
 
+## Gaussian error functions
+
+The [error function kernel](src/erf.rs) covers real inputs in [−8, 8].
+The restriction limits series work. The functions themselves exist
+on the whole real line. For t = |x|, integrate the uniformly convergent
+series for exp(−u²) from 0 to t to obtain
+
+```text
+erf(t) = 2t / √π · Σ (−1)ⁿ aₙ
+aₙ = t²ⁿ / (n! (2n + 1))
+aₙ₊₁ / aₙ = t² (2n + 1) / ((n + 1)(2n + 3)) ≤ t² / (n + 1).
+```
+
+Handle zero exactly. For t > 0, compute t²ⁿ/n! by recurrence, dividing
+by 2n + 1 only for the term itself. At the first omitted index n,
+require an **upper** bound on t² no greater than n + 1. All subsequent
+terms then decrease to zero. Given an upper bound b on aₙ, the omitted
+sum lies in [0, b] for even n or [−b, 0] for odd n. Adding this signed
+interval accounts for truncation. The additional check b < 10⁻ᵖ at
+working precision p controls when to stop. All arithmetic, including
+Machin's formula for π, square root and division, uses outward intervals.
+
+Intersect the result for positive inputs with [0, 1] and use odd
+symmetry at negative arguments. Since erf′(x) = 2 exp(−x²)/√π > 0,
+the lower endpoint provides a lower bound and the upper endpoint an
+upper bound over the full input. Subtract the resulting interval from
+one for erfc. Measured inputs get 72 guard digits to reduce cancellation
+near 8. The remainder argument holds independently of this choice and
+does not guarantee a tight enclosure at every precision.
+
+The maximum omitted index is 4p + 512 at each nonzero endpoint.
+The lazy evaluator charges the seed, each new term including the first
+omitted one, and the π series to the shared work budget. It retries a
+point enclosure crossing an argument limit, reports `Limit` once the
+argument is proved outside and can return `Unresolved` at the precision
+ceiling. Measured sets require the entire outward input enclosure to
+lie in [−8, 8]. A failed limit check never clips the measurement.
+
+The [tests](tests/erf.rs) compare both functions on 15 inputs against
+[Arb endpoints](tests/erf.txt). They check a width of at most 10⁻⁶⁰
+for lazy points and the outward grid at 1, 16 and 70 significant digits
+for measured points. Three intervals and matching balls include
+interior witnesses. The positive tail at 8 exercises cancellation and
+precision exhaustion. To regenerate the independent bounds using the
+python-flint environment described below, run
+
+```sh
+"$work/venv/bin/python" -B crates/real/tools/erf.py > "$work/erf.txt"
+cmp crates/real/tests/erf.txt "$work/erf.txt"
+```
+
 ## Ranges of measured inputs
 
 The [range implementation](src/sets/trig.rs) covers each sine or cosine
@@ -124,6 +175,54 @@ range checks exercise analytic extrema, domain classifications and
 rounding behavior. See [point tests](tests/functions.rs) for the
 separate MPFR tangent case and hyperbolic identities.
 
+## Polynomial ranges
+
+The [polynomial evaluator](src/sets/polynomial.rs) covers a single
+measured variable and independent real ball coefficients. It encloses
+the complete finite polynomial or its formal derivative. Applying it
+to truncated series coefficients would require an additional remainder
+bound to enclose an analytic function.
+
+Write x = (1 − t)a + tb for t in [0, 1], where [a, b] encloses the
+measurement. Start with the leading coefficient as the sole control.
+Suppose P has degree d − 1 with Bernstein controls P₀ through P₍d−1₎.
+For the Horner step xP + c, control k of degree d is
+
+    (1 − k/d)(a Pₖ + c) + (k/d)(b Pₖ₋₁ + c).
+
+Omit the zero-weight term at either end. The recurrence follows by
+multiplying the Bernstein basis polynomials by 1 − t and t. Both
+weights are enclosed by outward division. Their exact sum is one,
+so intersecting the weighted sum with the hull of its two inputs is
+valid. For the derivative, multiply the coefficient at power k by k
+and drop the constant before the same conversion. At singleton inputs,
+interval Horner evaluation suffices.
+
+Bernstein basis weights on [0, 1] are nonnegative and sum to one.
+The hull of the control intervals therefore encloses the range.
+De Casteljau subdivision at t = 1/2 uses repeated averages with
+downward-rounded lower bounds and upward-rounded upper bounds. The
+left and right edges of the triangle give controls for the two halves.
+Intersect the hull of both child results with the parent to preserve
+every earlier bound. If the outer controls already span the hull,
+further subdivision cannot narrow that hull.
+
+For input degree d, including leading zeros, the initial conversion
+requires at most d(d + 1)/2 interior combinations. So does each split.
+Depth h permits at most 2ʰ − 1 splits. The evaluator rejects d > 64,
+h > 16 or d(d + 1)·2ʰ/2 > 65,536 before constructing controls.
+Depth-first recursion retains O((d + 1)(h + 1)) intervals. The cost of
+arithmetic on each interval grows with the selected precision. All
+intermediate bounds must fit the decimal arithmetic limits.
+
+The [tests](tests/ball_polynomial.rs) compare x(1 − x) on [0, 1] with
+the interval Horner range [0, 1]. The initial controls 0, 1/2 and 0
+give [0, 1/2]. One split gives [0, 1/4] and the derivative range
+[−1, 1]. An uncertain cubic is checked at all 16 coefficient corners
+and 14 rational inputs each on [−7/4, 5/4], including both endpoints.
+The tests compare values and derivatives at 1, 4 and 19 significant
+digits and depths 0, 1, 2 and 4 for both interval and ball measurements.
+
 ## Reproduce the endpoints
 
 Run from the workspace root. Rust tests read [committed decimal
@@ -153,6 +252,44 @@ exact fraction. Integer division rounds outward to 140 decimal places,
 including for negative values. The generator parses the exported strings
 back as fractions, verifies both inequalities and rejects a width above
 10⁻¹⁴⁰. No binary64 conversion or midpoint formatting enters this path.
+
+## Scalar interval Newton certificates
+
+The [solver](src/newton.rs) assumes a continuously differentiable real
+function on the closed domain. For each current interval X = [a, b],
+the callbacks must supply inclusion bounds for f(X) and f′(X). A range
+excluding zero eliminates X. Otherwise choose m in X by rounding the
+mean and clamping to the original endpoints. Use the intersection F of
+the enclosures for f(X) and f({m}) as a bound for f(m). Let D enclose
+the derivative on X. When D excludes zero, every root in X lies in
+N = m − F / D by the mean value theorem. Outward rounding of the
+interval quotient and subtraction preserves containment. Replacing X
+by its intersection with N therefore retains all original roots.
+
+To see why strict inclusion suffices, reverse the signs of f and D
+if necessary so D has lower bound d > 0. If N lies strictly inside X,
+then a < m − f(m)/d < b. Consequently f(a) ≤ f(m) − d(m − a) < 0
+and f(b) ≥ f(m) + d(b − m) > 0. Continuity gives existence and strict
+monotonicity gives uniqueness. An exact zero at m also suffices when D
+excludes zero. On a singleton candidate an exact zero proves a single
+distinct root regardless of multiplicity. A singleton intersection
+without an existence proof may be spurious, as the
+[boundary test](tests/newton.rs) demonstrates with loose bounds on x − 2.
+
+For cos(x) − x on [0, 1], the derivative −sin(x) − 1 is negative.
+The tests require each certificate at 16, 34 and 64 significant digits
+to contain a separate bracket at adjacent 80-place decimals. Reproduce
+the bracket sign check with the python-flint environment described above.
+
+```python
+from flint import arb, ctx
+
+ctx.prec = 512
+n = 73908513321516064165531208767387340401341175890075746496568063577328465488354759
+a, b = arb(n) / 10**80, arb(n + 1) / 10**80
+if not (a.cos() - a > 0 and b.cos() - b < 0):
+    raise ValueError("Arb did not establish opposite signs")
+```
 
 ## Optional cost report
 

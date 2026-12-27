@@ -1,0 +1,100 @@
+//! Compare serial accumulators with a warm four-worker pool on the same data.
+use std::{hint::black_box, time::Instant};
+
+use numkit::{Bid64, ExactDot, ExactSum, Rounding, Status};
+use numkit_rayon::ParallelReduce;
+use rayon::ThreadPoolBuilder;
+
+const CHUNK: usize = 4096;
+const MODE: Rounding = Rounding::HalfEven;
+type Output = (Bid64, Status);
+
+fn serial_sum(x: &[Bid64]) -> Output {
+    let mut total = ExactSum::<Bid64>::new();
+    for &value in x {
+        total.push(value).unwrap();
+    }
+    total.finish_round(MODE)
+}
+
+fn serial_dot(x: &[Bid64], y: &[Bid64]) -> Output {
+    let mut total = ExactDot::<Bid64>::new();
+    for (&a, &b) in x.iter().zip(y) {
+        total.add_product(a, b).unwrap();
+    }
+    total.finish_round(MODE)
+}
+
+fn measure(name: &str, n: usize, serial: impl Fn() -> Output, parallel: impl Fn() -> Output) {
+    let expected = serial();
+    let actual = parallel();
+    assert_eq!(expected.0.to_bits(), actual.0.to_bits());
+    assert_eq!(expected.1, actual.1);
+    let repeats = (65_536 / n).max(1);
+    let batch = |run: &dyn Fn() -> Output| {
+        let start = Instant::now();
+        for _ in 0..repeats {
+            let _ = black_box(run());
+        }
+        start.elapsed().as_nanos() / repeats as u128
+    };
+    let mut left = [0; 11];
+    let mut right = [0; 11];
+    for i in 0..left.len() {
+        if i % 2 == 0 {
+            left[i] = batch(&serial);
+            right[i] = batch(&parallel);
+        } else {
+            right[i] = batch(&parallel);
+            left[i] = batch(&serial);
+        }
+    }
+    left.sort_unstable();
+    right.sort_unstable();
+    println!(
+        "{name},{n},{CHUNK},{},{},{}",
+        left[5],
+        right[5],
+        left[5] as f64 / right[5] as f64
+    );
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let pool = ThreadPoolBuilder::new().num_threads(4).build()?;
+    let a = ["1e20", "-1e-7", "1.000000000000001", "-1e20", "1.23"]
+        .map(|s| s.parse::<Bid64>().unwrap());
+    let b = ["1.001", "4.56", "-2.000000000000003", "1.001", "7.89"]
+        .map(|s| s.parse::<Bid64>().unwrap());
+    println!("op,terms,chunk_size,serial_ns,parallel_ns,speedup");
+    for n in [1024, 4096, 8192, 16_384, 65_536, 262_144, 1_048_576] {
+        let x = a.into_iter().cycle().take(n).collect::<Vec<_>>();
+        let y = b.into_iter().cycle().take(n).collect::<Vec<_>>();
+        measure(
+            "sum",
+            n,
+            || serial_sum(black_box(&x)),
+            || {
+                pool.install(|| {
+                    black_box(&x)
+                        .par_exact_sum(CHUNK)
+                        .unwrap()
+                        .finish_round(MODE)
+                })
+            },
+        );
+        measure(
+            "dot",
+            n,
+            || serial_dot(black_box(&x), black_box(&y)),
+            || {
+                pool.install(|| {
+                    black_box(&x)
+                        .par_exact_dot(black_box(&y), CHUNK)
+                        .unwrap()
+                        .finish_round(MODE)
+                })
+            },
+        );
+    }
+    Ok(())
+}

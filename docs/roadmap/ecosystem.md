@@ -117,10 +117,21 @@ The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
 [Polars](../../integrations/polars/tests/queries.rs) query suites exercise
 null handling, grouping and invalid results.
 
+**Available in [numkit-avro](../../integrations/avro/README.md).**
+`AvroDecimal` handles `bytes` and `fixed` decimals up to 10,000,000 digits and
+validates the schema. [Tests](../../integrations/avro/tests/scalar.rs)
+compare it with fastavro.
+
 **Proposed.** Check Parquet column round trips, including nulls, sliced
 offsets, scale metadata and row-level conversion failures.
 
 ## E6 · Arrays and archives
+
+**Available in [numkit-rayon](../../integrations/rayon/README.md).**
+For exact sums and dot products on slices, `ParallelReduce` processes
+chunks in the current Rayon pool and merges them in input order. The
+caller chooses how to finalize the accumulator. The [comparison](../../integrations/rayon/examples/crossover.rs)
+measures scheduling and merge costs alongside serial reductions.
 
 **Available in [numkit-arrays](../../integrations/arrays/README.md).**
 Enable `ndarray`, `nalgebra` or both. The `CheckedArray` trait checks

@@ -6,7 +6,7 @@ use alloc::borrow::Cow;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalClassify, DecimalRound,
     DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256,
+    Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
     bounded::Value,
     elementary::{self, Output},
     interchange::Decoded,
@@ -244,14 +244,28 @@ pub trait DecimalConvert: DecimalOperand + Sized {
     fn try_from_rounded(x: &impl DecimalOperand, mode: Rounding) -> Result<Self, ConversionError>;
 }
 
-/// Checked, same-representation arithmetic. Floating formats can return
-/// infinities and NaNs. Fixed-point products and quotients use ties to even.
+/// Checked arithmetic with the same representation for inputs and output.
+/// Floating formats can return infinities and NaNs inside `Ok`.
+/// Fixed-scale products and quotients use ties to even.
+///
+/// With `alloc`, the arbitrary-precision `Decimal` uses exact basic
+/// arithmetic up to the library limits, except that division rounds to
+/// 16 significant digits. Use a `Context` to choose a different precision.
 pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// Return the magnitude without rounding or quieting signaling NaNs.
+    /// Both signs of zero give positive zero.
     ///
     /// # Errors
     ///
     /// Signed fixed-point types reject the minimum coefficient.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, DecimalArithmetic, Fixed32, d64};
+    ///
+    /// assert!(!(-d64::ZERO).try_abs()?.is_sign_negative());
+    /// assert_eq!(Fixed32::<2>::MIN.try_abs(), Err(ConversionError::Range));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_abs(&self) -> Result<Self, ConversionError> {
         if self.is_sign_negative() {
             self.try_neg()
@@ -260,11 +274,19 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
         }
     }
 
-    /// Return this magnitude with the sign of the other operand.
+    /// Keep the magnitude of `self` and take the sign bit of `other`.
+    /// A floating-point negative zero can supply a negative sign.
     ///
     /// # Errors
     ///
     /// A signed fixed-point minimum has no positive counterpart.
+    ///
+    /// ```
+    /// use numkit::{DecimalArithmetic, d64};
+    ///
+    /// assert_eq!(d64::ONE.try_copy_sign(&-d64::ZERO)?, -d64::ONE);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_copy_sign(&self, other: &Self) -> Result<Self, ConversionError> {
         if self.is_sign_negative() == other.is_sign_negative() {
             Ok(self.clone())
@@ -273,150 +295,471 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
         }
     }
 
-    /// Reverses the sign.
+    /// Reverse the sign without rounding. For floating-point values
+    /// this also reverses the sign of zero, infinity and NaNs.
     ///
     /// # Errors
     ///
     /// Signed fixed-point types reject the minimum coefficient.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, DecimalArithmetic, Fixed64};
+    ///
+    /// let credit = Fixed64::<2>::from_raw(125);
+    /// assert_eq!(credit.try_neg()?.raw(), -125);
+    /// assert_eq!(Fixed64::<2>::MIN.try_neg(), Err(ConversionError::Range));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_neg(&self) -> Result<Self, ConversionError>;
 
-    /// Adds two values.
+    /// Add `rhs` to `self`. At a fixed scale the sum is exact if it fits.
+    /// IEEE formats round to the nearest representable value, ties to even.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] on fixed-point overflow.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, DecimalArithmetic, Fixed64};
+    ///
+    /// let cent = Fixed64::<2>::from_raw(1);
+    /// assert_eq!(cent.try_add(&cent)?.raw(), 2);
+    /// assert_eq!(Fixed64::MAX.try_add(&cent), Err(ConversionError::Range));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_add(&self, rhs: &Self) -> Result<Self, ConversionError>;
 
-    /// Subtracts the second value.
+    /// Subtract `rhs` from `self`. Direct subtraction can succeed even
+    /// when negating `rhs` first would overflow.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] on fixed-point overflow.
+    ///
+    /// ```
+    /// use numkit::{DecimalArithmetic, Fixed32};
+    ///
+    /// let min = Fixed32::<0>::MIN;
+    /// assert_eq!(min.try_sub(&min)?, Fixed32::ZERO);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_sub(&self, rhs: &Self) -> Result<Self, ConversionError>;
 
-    /// Multiplies two values.
+    /// Multiply and round the product to the destination, ties to even.
+    /// Use [`Self::try_mul_add`] to defer rounding until after an addition.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] on fixed-point overflow.
+    ///
+    /// ```
+    /// use numkit::{DecimalArithmetic, Fixed64};
+    ///
+    /// let half = Fixed64::<2>::from_raw(50);
+    /// let price = Fixed64::<2>::from_raw(125);
+    /// assert_eq!(price.try_mul(&half)?.raw(), 62); // 0.625 rounds to 0.62
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_mul(&self, rhs: &Self) -> Result<Self, ConversionError>;
 
-    /// Divides two values.
+    /// Divide `self` by `rhs`, rounding to nearest with ties to even.
+    /// The result has the same type as the operands. IEEE formats can
+    /// return an infinity or a NaN inside `Ok`.
     ///
     /// # Errors
     ///
     /// Fixed-point types reject zero divisors and overflow.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, DecimalArithmetic, Fixed64, d64};
+    ///
+    /// let dollar = Fixed64::<2>::from_raw(100);
+    /// assert_eq!(dollar.try_div(&Fixed64::from_raw(300))?.raw(), 33);
+    /// assert_eq!(dollar.try_div(&Fixed64::ZERO), Err(ConversionError::DivisionByZero));
+    /// assert_eq!(d64::ONE.try_div(&d64::ZERO)?, d64::INFINITY);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_div(&self, rhs: &Self) -> Result<Self, ConversionError>;
 
-    /// Remainder after truncating division.
+    /// Return the remainder after truncating the quotient toward zero.
+    /// For finite inputs a nonzero remainder has the dividend's sign.
+    /// Use [`crate::DecimalDivRem::try_rem_euclid`] for a nonnegative result.
     ///
     /// # Errors
     ///
     /// Fixed-point types reject zero divisors.
+    ///
+    /// ```
+    /// use numkit::{DecimalArithmetic, DecimalDivRem, Fixed64};
+    ///
+    /// let debt = Fixed64::<2>::from_raw(-105);
+    /// let quarter = Fixed64::from_raw(25);
+    /// assert_eq!(debt.try_rem(&quarter)?.raw(), -5);
+    /// assert_eq!(debt.try_rem_euclid(&quarter)?.raw(), 20);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_rem(&self, rhs: &Self) -> Result<Self, ConversionError>;
 
-    /// Fused multiply-add. The product has no intermediate rounding.
+    /// Compute `self × b + c`, rounding only the final sum.
+    /// Rounding the product first can change which side of a tie wins.
     ///
     /// # Errors
     ///
     /// A fixed-point result outside the coefficient range returns
     /// [`ConversionError::Range`].
+    ///
+    /// ```
+    /// use numkit::{DecimalArithmetic, Fixed64};
+    ///
+    /// let cent = Fixed64::<2>::from_raw(1);
+    /// let half = Fixed64::from_raw(50);
+    /// assert_eq!(cent.try_mul(&half)?.try_add(&cent)?.raw(), 1);
+    /// assert_eq!(cent.try_mul_add(&half, &cent)?.raw(), 2); // 1.5 cents
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError>;
 }
 
 /// Roots and Euclidean norms.
 pub trait DecimalRoots: Sized {
-    /// Three-dimensional Euclidean norm, with one final rounding.
+    /// Return the length of the vector `(self, y, z)`. Round once after
+    /// taking the square root of the sum of all three squares.
     ///
     /// # Errors
     ///
     /// A fixed-point result can exceed the coefficient range.
+    ///
+    /// ```
+    /// use numkit::{DecimalRoots, Fixed64};
+    ///
+    /// let [x, y, z] = [2, 3, 6].map(Fixed64::<0>::from_raw);
+    /// assert_eq!(DecimalRoots::try_hypot3(&x, &y, &z)?.raw(), 7);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_hypot3(&self, y: &Self, z: &Self) -> Result<Self, ConversionError>;
 
     functions! {
-        /// Square root.
+        /// Return the principal square root. A negative finite input gives
+        /// a NaN on floating-point types and an error on fixed-point types.
+        ///
+        /// ```
+        /// use numkit::{DecimalRoots, Fixed64, d64};
+        ///
+        /// let x = Fixed64::<2>::from_raw(225);
+        /// assert_eq!(DecimalRoots::try_sqrt(&x)?.raw(), 150);
+        /// assert!(DecimalRoots::try_sqrt(&-d64::ONE)?.is_nan());
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_sqrt;
-        /// Cube root, including negative arguments.
+        /// Return the real cube root, retaining the sign of the input.
+        /// This also works for negative values.
+        ///
+        /// ```
+        /// use numkit::{DecimalRoots, d64, dec};
+        ///
+        /// assert_eq!(DecimalRoots::try_cbrt(&dec!(-8 as d64))?, dec!(-2 as d64));
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_cbrt;
-        /// Euclidean norm.
+        /// Return the length of the vector `(self, other)`. The intermediate
+        /// squares need not fit the destination if the length does.
+        ///
+        /// ```
+        /// use numkit::{DecimalRoots, Fixed32};
+        ///
+        /// let [x, y] = [60_000, 80_000].map(Fixed32::<0>::from_raw);
+        /// assert_eq!(DecimalRoots::try_hypot(&x, &y)?.raw(), 100_000);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_hypot(other);
     }
 }
 
-/// Exponentials, logarithms and powers.
+/// Exponentials, logarithms and powers. The IEEE exponential and
+/// fixed-base logarithm methods return [`ConversionError::Range`] if
+/// the available precision cannot settle the rounding.
 pub trait DecimalExp: Sized {
-    /// Euler's number rounded to the destination format.
+    /// Return Euler's number e, the base of the natural logarithm.
+    /// A fixed scale determines how many fractional digits are kept.
     ///
     /// # Errors
     ///
     /// A fixed-point scale may leave too few integer digits to hold e.
+    ///
+    /// ```
+    /// use numkit::{DecimalExp, Fixed64};
+    ///
+    /// let e: Fixed64<4> = DecimalExp::try_e()?;
+    /// assert_eq!(e.to_string(), "2.7183");
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_e() -> Result<Self, ConversionError>;
 
-    /// Integer power without first rounding the exponent to this format.
+    /// Raise `self` to an integer power. A negative exponent gives the
+    /// reciprocal power. The exponent need not fit in the decimal type.
     ///
     /// # Errors
     ///
     /// Fixed-point types reject overflow and nonfinite results.
+    ///
+    /// ```
+    /// use numkit::{DecimalExp, d64, dec};
+    ///
+    /// assert_eq!(DecimalExp::try_powi(&dec!(2 as d64), -3)?, dec!(0.125 as d64));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_powi(&self, exponent: i32) -> Result<Self, ConversionError>;
 
     functions! {
-        /// Natural exponential.
+        /// Compute e raised to `self`. For the change in a quantity growing
+        /// at a small continuous rate, use [`Self::try_exp_m1`].
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, Fixed64};
+        ///
+        /// let rate = Fixed64::<4>::from_raw(500); // 5% continuous growth
+        /// assert_eq!(DecimalExp::try_exp(&rate)?.to_string(), "1.0513");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_exp;
-        /// Base-two exponential.
+        /// Compute two raised to `self`. Fractional inputs represent
+        /// fractions of a doubling period.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64, dec};
+        ///
+        /// assert_eq!(DecimalExp::try_exp2(&dec!(10 as d64))?, dec!(1024 as d64));
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_exp2;
-        /// Natural exponential minus one, retaining small differences.
+        /// Compute `exp(self) - 1` without rounding the exponential to the
+        /// destination first. For a small input, that rounding could erase
+        /// the entire change.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64, dec};
+        ///
+        /// let x = dec!(1e-20 as d64);
+        /// assert_eq!(x.exp() - d64::ONE, d64::ZERO);
+        /// assert_eq!(DecimalExp::try_exp_m1(&x)?, x);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_exp_m1;
-        /// Natural logarithm.
+        /// Return the natural logarithm of a positive value. On IEEE
+        /// formats either sign of zero gives negative infinity and a
+        /// negative finite argument gives NaN.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64};
+        ///
+        /// assert_eq!(DecimalExp::try_ln(&d64::ONE)?, d64::ZERO);
+        /// assert_eq!(DecimalExp::try_ln(&d64::ZERO)?, d64::NEG_INFINITY);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_ln;
-        /// Natural logarithm of one plus the operand.
+        /// Compute the natural logarithm of `1 + self` for `self > -1`.
+        /// This retains small changes even when adding them to one would
+        /// round the sum back to one.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64, dec};
+        ///
+        /// let x = dec!(1e-20 as d64);
+        /// assert_eq!(d64::ONE + x, d64::ONE);
+        /// assert_eq!(DecimalExp::try_ln_1p(&x)?, x);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_ln_1p;
-        /// Base-two logarithm.
+        /// Return the base-two logarithm of a positive value, the number
+        /// of doublings needed to reach it from one.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64, dec};
+        ///
+        /// assert_eq!(DecimalExp::try_log2(&dec!(0.125 as d64))?, dec!(-3 as d64));
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_log2;
-        /// Logarithm in a positive base other than one.
+        /// Return the exponent to which `base` must be raised to obtain
+        /// `self`. Both arguments must be positive and `base` must differ
+        /// from one. Bases between zero and one are allowed.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64, dec};
+        ///
+        /// let base = dec!(0.5 as d64);
+        /// assert_eq!(DecimalExp::try_log(&dec!(8 as d64), &base)?, dec!(-3 as d64));
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_log(base);
-        /// Base-ten logarithm.
+        /// Return the base-ten logarithm of a positive value. For an
+        /// exact power of ten this is the exponent of its leading digit.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64, dec};
+        ///
+        /// assert_eq!(DecimalExp::try_log10(&dec!(0.001 as d64))?, dec!(-3 as d64));
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_log10;
-        /// Power with a decimal exponent.
+        /// Raise `self` to a decimal exponent. A negative finite base
+        /// requires an integral exponent for a real result here. Use
+        /// [`DecimalRoots::try_cbrt`] for a real cube root of a negative number.
+        ///
+        /// ```
+        /// use numkit::{DecimalExp, d64, dec};
+        ///
+        /// let x = dec!(16 as d64);
+        /// assert_eq!(DecimalExp::try_pow(&x, &dec!(0.25 as d64))?, dec!(2 as d64));
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_pow(exponent);
     }
 }
 
-/// Trigonometric functions in radians.
+/// Trigonometric functions in radians, except for [`Self::try_sin_pi`]
+/// and [`Self::try_cos_pi`], which take half-turns. An IEEE format
+/// returns [`ConversionError::Range`] if argument reduction or rounding
+/// needs more precision than is available.
 pub trait DecimalTrig: Sized {
-    /// The circle constant rounded to the destination format.
+    /// Return the ratio of a circle's circumference to its diameter,
+    /// rounded to the destination. Use [`Self::try_sin_pi`] or
+    /// [`Self::try_cos_pi`] for angles given in multiples of π.
     ///
     /// # Errors
     ///
     /// A fixed-point scale may leave too few integer digits to hold pi.
+    ///
+    /// ```
+    /// use numkit::{DecimalTrig, Fixed64};
+    ///
+    /// let pi: Fixed64<4> = DecimalTrig::try_pi()?;
+    /// assert_eq!(pi.to_string(), "3.1416");
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_pi() -> Result<Self, ConversionError>;
 
-    /// Sine and cosine of the same angle.
+    /// Return `(sin(self), cos(self))` for an angle in radians.
+    /// The bounded implementations share the argument reduction.
     ///
     /// # Errors
     ///
     /// Returns the first error if either result cannot fit.
+    ///
+    /// ```
+    /// use numkit::{DecimalTrig, d64};
+    ///
+    /// let (sin, cos) = DecimalTrig::try_sin_cos(&d64::ZERO)?;
+    /// assert_eq!((sin, cos), (d64::ZERO, d64::ONE));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_sin_cos(&self) -> Result<(Self, Self), ConversionError> {
         Ok((self.try_sin()?, self.try_cos()?))
     }
 
     functions! {
-        /// Sine in radians.
+        /// Return the sine of an angle in radians. For angles already
+        /// expressed in half-turns, use [`Self::try_sin_pi`].
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, Fixed64, dec};
+        ///
+        /// let angle = dec!(1 as Fixed64<4>);
+        /// assert_eq!(DecimalTrig::try_sin(&angle)?.to_string(), "0.8415");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_sin;
-        /// Cosine in radians.
+        /// Return the cosine of an angle in radians. Use [`Self::try_sin_cos`]
+        /// when both coordinates of a point on the unit circle are needed.
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, Fixed64, dec};
+        ///
+        /// let angle = dec!(1 as Fixed64<4>);
+        /// assert_eq!(DecimalTrig::try_cos(&angle)?.to_string(), "0.5403");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_cos;
-        /// Sine of pi times the operand, reducing before multiplication.
+        /// Return the sine of π times `self`. Reducing the number of
+        /// half-turns before multiplying by π preserves exact zeros
+        /// at integer arguments.
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, d64, dec};
+        ///
+        /// assert_eq!(DecimalTrig::try_sin_pi(&dec!(0.5 as d64))?, d64::ONE);
+        /// assert_eq!(DecimalTrig::try_sin_pi(&d64::ONE)?, d64::ZERO);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_sin_pi;
-        /// Cosine of pi times the operand, reducing before multiplication.
+        /// Return the cosine of π times `self`. Reducing the number of
+        /// half-turns first avoids rounding π at the destination precision.
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, d64, dec};
+        ///
+        /// assert_eq!(DecimalTrig::try_cos_pi(&dec!(0.5 as d64))?, d64::ZERO);
+        /// assert_eq!(DecimalTrig::try_cos_pi(&d64::ONE)?, -d64::ONE);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_cos_pi;
-        /// Tangent in radians.
+        /// Return the tangent of an angle in radians. The magnitude grows
+        /// without bound near odd multiples of π/2.
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, Fixed64, dec};
+        ///
+        /// let angle = dec!(1 as Fixed64<4>);
+        /// assert_eq!(DecimalTrig::try_tan(&angle)?.to_string(), "1.5574");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_tan;
-        /// Inverse sine in radians.
+        /// Return the principal inverse sine in radians, between −π/2
+        /// and π/2. The real domain is `[-1, 1]`.
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, Fixed64, dec};
+        ///
+        /// let x = dec!(0.5 as Fixed64<4>);
+        /// assert_eq!(DecimalTrig::try_asin(&x)?.to_string(), "0.5236");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_asin;
-        /// Inverse cosine in radians.
+        /// Return the principal inverse cosine in radians, between zero
+        /// and π. The real domain is `[-1, 1]`.
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, Fixed64, dec};
+        ///
+        /// let x = dec!(0.5 as Fixed64<4>);
+        /// assert_eq!(DecimalTrig::try_acos(&x)?.to_string(), "1.0472");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_acos;
-        /// Inverse tangent in radians.
+        /// Return the inverse tangent of a slope in radians. Finite inputs
+        /// give angles between −π/2 and π/2. For a point with a known
+        /// quadrant use [`Self::try_atan2`].
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, Fixed64, dec};
+        ///
+        /// let slope = dec!(1 as Fixed64<4>);
+        /// assert_eq!(DecimalTrig::try_atan(&slope)?.to_string(), "0.7854");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_atan;
-        /// Polar angle of (x, self) in radians.
+        /// Return the polar angle of `(x, self)` in radians from −π to π.
+        /// The receiver is the y coordinate. Using both signs distinguishes
+        /// opposite quadrants with the same slope.
+        ///
+        /// ```
+        /// use numkit::{DecimalTrig, Fixed64, dec};
+        ///
+        /// let y = dec!(1 as Fixed64<4>);
+        /// let x = dec!(-1 as Fixed64<4>);
+        /// assert_eq!(DecimalTrig::try_atan2(&y, &x)?.to_string(), "2.3562");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_atan2(x);
     }
 }
@@ -424,29 +767,115 @@ pub trait DecimalTrig: Sized {
 /// Special functions computed with guard digits. Correct rounding is not guaranteed.
 pub trait DecimalSpecial: Sized {
     functions! {
-        /// Gaussian error function.
+        /// Return the Gaussian error function, the integral of
+        /// `2 exp(-t²) / √π` from zero to `self`. For a small positive
+        /// tail, use [`Self::try_erfc`].
+        ///
+        /// ```
+        /// use numkit::{DecimalSpecial, Fixed64, dec};
+        ///
+        /// let x = dec!(1 as Fixed64<4>);
+        /// assert_eq!(DecimalSpecial::try_erf(&x)?.to_string(), "0.8427");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_erf;
-        /// Complementary error function, including small positive tails.
+        /// Return the complementary error function `1 - erf(self)`.
+        /// Evaluating the tail directly preserves small values even
+        /// when the rounded error function is already one.
+        ///
+        /// ```
+        /// use numkit::{DecimalSpecial, d64, dec};
+        ///
+        /// let x = dec!(8 as d64);
+        /// assert_eq!(DecimalSpecial::try_erf(&x)?, d64::ONE);
+        /// assert!(DecimalSpecial::try_erfc(&x)? > d64::ZERO);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_erfc;
-        /// Real gamma. Negative integer poles are invalid.
+        /// Return the real gamma function. For a positive integer `n`,
+        /// `Γ(n) = (n - 1)!`. Negative integer arguments are poles.
+        ///
+        /// ```
+        /// use numkit::{DecimalSpecial, d64, dec};
+        ///
+        /// assert_eq!(DecimalSpecial::try_gamma(&dec!(6 as d64))?, dec!(120 as d64));
+        /// assert!(DecimalSpecial::try_gamma(&-d64::ONE)?.is_nan());
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_gamma;
     }
 }
 
-/// Hyperbolic functions and their real inverses.
+/// Hyperbolic functions and their real inverses. An IEEE format returns
+/// [`ConversionError::Range`] if the available precision cannot settle
+/// the rounding.
 pub trait DecimalHyperbolic: Sized {
     functions! {
-        /// Hyperbolic sine.
+        /// Return the hyperbolic sine, `(exp(x) - exp(-x)) / 2`.
+        /// The result has the sign of the argument.
+        ///
+        /// ```
+        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        ///
+        /// let x = dec!(-1 as Fixed64<4>);
+        /// assert_eq!(DecimalHyperbolic::try_sinh(&x)?.to_string(), "-1.1752");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_sinh;
-        /// Hyperbolic cosine.
+        /// Return the hyperbolic cosine, `(exp(x) + exp(-x)) / 2`.
+        /// For real arguments the result is at least one.
+        ///
+        /// ```
+        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        ///
+        /// let x = dec!(-1 as Fixed64<4>);
+        /// assert_eq!(DecimalHyperbolic::try_cosh(&x)?.to_string(), "1.5431");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_cosh;
-        /// Hyperbolic tangent.
+        /// Return the hyperbolic tangent, `sinh(x) / cosh(x)`.
+        /// The result approaches ±1 as the magnitude of the input grows.
+        ///
+        /// ```
+        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        ///
+        /// let x = dec!(1 as Fixed64<4>);
+        /// assert_eq!(DecimalHyperbolic::try_tanh(&x)?.to_string(), "0.7616");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_tanh;
-        /// Inverse hyperbolic sine.
+        /// Return the real number whose hyperbolic sine is `self`.
+        /// The inverse is defined for every finite input.
+        ///
+        /// ```
+        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        ///
+        /// let x = dec!(-1 as Fixed64<4>);
+        /// assert_eq!(DecimalHyperbolic::try_asinh(&x)?.to_string(), "-0.8814");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_asinh;
-        /// Inverse hyperbolic cosine.
+        /// Return the nonnegative number whose hyperbolic cosine is
+        /// `self`. The real domain starts at one.
+        ///
+        /// ```
+        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        ///
+        /// let x = dec!(2 as Fixed64<4>);
+        /// assert_eq!(DecimalHyperbolic::try_acosh(&x)?.to_string(), "1.3170");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_acosh;
-        /// Inverse hyperbolic tangent.
+        /// Return the number whose hyperbolic tangent is `self`.
+        /// A finite real result requires `-1 < self < 1`.
+        ///
+        /// ```
+        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        ///
+        /// let x = dec!(0.5 as Fixed64<4>);
+        /// assert_eq!(DecimalHyperbolic::try_atanh(&x)?.to_string(), "0.5493");
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
         try_atanh;
     }
 }
@@ -915,8 +1344,9 @@ impl<const S: i16> DecimalOperand for Fixed256<S> {
 /// a fixed product must be rounded directly to the requested scale.
 macro_rules! fixed {
     ($t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?, $neg:expr $(, $round:expr)?) => {
-        fixed!(@operand $t$(<$($scale),+>)?);
-        fixed!(@impl $t$(<$($scale),+>)? $(where $prec)?, $neg $(, $round)?);
+        fixed!(@convert $t$(<$($scale),+>)? $(where $prec)?);
+        fixed!(@math $t$(<$($scale),+>)? $(where $prec)?);
+        fixed!(@arithmetic $t$(<$($scale),+>)? $(where $prec)?, $neg $(, $round)?);
     };
     (@constant) => { false };
     (@constant <$($scale:ident),+>) => { true };
@@ -938,7 +1368,7 @@ macro_rules! fixed {
         }
 
     };
-    (@impl $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?, $neg:expr $(, $round:expr)?) => {
+    (@math $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?) => {
         impl$(<$(const $scale: i16),+>)? $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             /// Fit both ends of a fast approximation. A runtime scale also
             /// depends on whether the result is exact. Truncation separates
@@ -1021,6 +1451,9 @@ macro_rules! fixed {
         }
 
         math!(@impl bounded, fixed_root, $t$(<$($scale),+>)? $(where $prec)?);
+    };
+    (@convert $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?) => {
+        fixed!(@operand $t$(<$($scale),+>)?);
 
         impl$(<$(const $scale: i16),+>)? DecimalConvert for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn to_f32(&self) -> crate::Conversion<f32> {
@@ -1071,7 +1504,8 @@ macro_rules! fixed {
                 }
             }
         }
-
+    };
+    (@arithmetic $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?, $neg:expr $(, $round:expr)?) => {
         impl$(<$(const $scale: i16),+>)? DecimalArithmetic for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
                 crate::DecimalFixed::try_mul_add_round(self, b, c, Rounding::HalfEven)
@@ -1104,6 +1538,8 @@ macro_rules! fixed {
     };
 }
 
+fixed!(@convert UFixed64<S>);
+fixed!(@convert UFixed128<S>);
 fixed!(Fixed32<S>, Self::checked_neg, Rounding::HalfEven);
 fixed!(Fixed64<S>, Self::checked_neg, Rounding::HalfEven);
 fixed!(Fixed96<S>, Self::checked_neg, Rounding::HalfEven);

@@ -1,5 +1,7 @@
 //! Adaptive integration from certified ranges on closed subintervals.
 
+mod simpson;
+
 use alloc::collections::BTreeMap;
 
 use crate::{Context, ConversionError, Decimal, Finite, Interval, Status};
@@ -26,29 +28,59 @@ pub struct IntegralBound {
     pub stop: IntegralStop,
 }
 
-/// Local range and its contribution to both endpoint sums.
-struct Panel {
+/// Closed finite decimal interval for either a domain or a value.
+type Bounds = Interval<Decimal>;
+
+/// Cached information for subdivision and contribution to the endpoint sums.
+struct Panel<S> {
     /// Closed subinterval of integration.
     domain: Interval<Decimal>,
-    /// Integrand range intersected with all ancestor bounds.
-    range: Interval<Decimal>,
-    /// Panel length times range.
+    /// Integrand or derivative range and any reusable samples.
+    state: S,
+    /// Certified local integral.
     area: Interval<Decimal>,
 }
 
 /// Prioritize the largest area uncertainty. The unique left endpoint breaks ties.
-type Queue = BTreeMap<(Finite<Decimal>, Finite<Decimal>), Panel>;
+type Queue<S> = BTreeMap<(Finite<Decimal>, Finite<Decimal>), Panel<S>>;
+
+/// Position within the parent, used to reuse endpoint values.
+#[derive(Clone, Copy)]
+enum Half {
+    /// Interval from the left endpoint to the midpoint.
+    Left,
+    /// Interval from the midpoint to the right endpoint.
+    Right,
+}
+
+/// A child range must satisfy every bound established over an ancestor.
+fn restrict(range: Bounds, parent: Option<&Bounds>) -> Result<Bounds, ConversionError> {
+    match parent {
+        Some(bound) => range
+            .intersection(bound.clone())
+            .ok_or(ConversionError::Invalid),
+        None => Ok(range),
+    }
+}
+
+/// Require an exact interior subdivision point.
+fn midpoint(domain: &Bounds) -> Result<Decimal, ConversionError> {
+    let (lo, hi) = domain.as_bounds();
+    let mid = Decimal::mean_exact(&[lo.clone(), hi.clone()])?;
+    if &mid <= lo || &mid >= hi {
+        return Err(ConversionError::Range);
+    }
+    Ok(mid)
+}
 
 /// Add a panel to the queue and accumulate its endpoint contributions.
-fn insert(
-    queue: &mut Queue,
-    total: &mut Interval<Decimal>,
-    domain: Interval<Decimal>,
-    range: Interval<Decimal>,
+fn insert<S>(
+    queue: &mut Queue<S>,
+    total: &mut Bounds,
+    domain: Bounds,
+    (area, state): (Bounds, S),
     cx: &mut Context,
 ) -> Result<(), ConversionError> {
-    let length = Interval::singleton(domain.width_with(cx)?)?;
-    let area = length.mul_with(&range, cx)?;
     *total = total.add_with(&area, cx)?;
     let width = area.width_with(cx)?;
     if !width.is_zero() {
@@ -60,12 +92,87 @@ fn insert(
             key,
             Panel {
                 domain,
-                range,
                 area,
+                state,
             },
         );
     }
     Ok(())
+}
+
+/// Refine a validated sum of panel contributions. Each estimate supplies
+/// an area enclosure and reusable state for any future child panels.
+fn integrate<S>(
+    domain: &Bounds,
+    tolerance: &Decimal,
+    limit: u32,
+    mut estimate: impl FnMut(
+        &Bounds,
+        Option<(&S, Half)>,
+        &mut Context,
+    ) -> Result<(Bounds, S), ConversionError>,
+) -> Result<IntegralBound, ConversionError> {
+    if !tolerance.is_finite() {
+        return Err(ConversionError::NonFinite);
+    }
+    if *tolerance < Decimal::ZERO {
+        return Err(ConversionError::Invalid);
+    }
+    let mut cx = Context::UNLIMITED;
+    let mut queue = Queue::new();
+    let mut total = Bounds::singleton(Decimal::ZERO)?;
+    if !domain.is_singleton() {
+        let first = estimate(domain, None, &mut cx)?;
+        insert(&mut queue, &mut total, domain.clone(), first, &mut cx)?;
+    }
+    // Keep the best enclosure separately. A new valid quadrature rule
+    // can be wider, but subtraction needs the unmodified endpoint sums.
+    let mut best = total.clone();
+    let mut splits = 0;
+    let stop = loop {
+        let width = best.width_with(&mut cx)?;
+        if cx.status().intersects(Status::INEXACT) {
+            return Err(ConversionError::Range);
+        }
+        if width <= *tolerance {
+            break IntegralStop::Tolerance;
+        }
+        if splits == limit {
+            break IntegralStop::Limit;
+        }
+        let (_, parent) = queue.pop_last().ok_or(ConversionError::Range)?;
+        // Remove exactly the two contributions previously added. Ordinary
+        // interval subtraction would cross the endpoints and widen the sum.
+        let (lo, hi) = total.as_bounds();
+        let (a, b) = parent.area.as_bounds();
+        let lower = cx.sub(lo, a);
+        let upper = cx.sub(hi, b);
+        if cx
+            .status()
+            .intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE | Status::INEXACT)
+        {
+            return Err(ConversionError::Range);
+        }
+        total = Bounds::new(lower, upper)?;
+        let mid = midpoint(&parent.domain)?;
+        let (lo, hi) = parent.domain.into_bounds();
+        for (domain, half) in [
+            (Bounds::new(lo, mid.clone())?, Half::Left),
+            (Bounds::new(mid, hi)?, Half::Right),
+        ] {
+            let child = estimate(&domain, Some((&parent.state, half)), &mut cx)?;
+            insert(&mut queue, &mut total, domain, child, &mut cx)?;
+        }
+        best = best
+            .intersection(total.clone())
+            .ok_or(ConversionError::Invalid)?;
+        splits += 1;
+    };
+    Ok(IntegralBound {
+        enclosure: best,
+        splits,
+        stop,
+    })
 }
 
 impl Interval<Decimal> {
@@ -105,65 +212,10 @@ impl Interval<Decimal> {
         limit: u32,
         mut range: impl FnMut(&Self) -> Result<Self, ConversionError>,
     ) -> Result<IntegralBound, ConversionError> {
-        if !tolerance.is_finite() {
-            return Err(ConversionError::NonFinite);
-        }
-        if *tolerance < Decimal::ZERO {
-            return Err(ConversionError::Invalid);
-        }
-        let mut cx = Context::UNLIMITED;
-        let mut queue = Queue::new();
-        let mut total = Self::singleton(Decimal::ZERO)?;
-        if !self.is_singleton() {
-            insert(&mut queue, &mut total, self.clone(), range(self)?, &mut cx)?;
-        }
-        let mut splits = 0;
-        let stop = loop {
-            let width = total.width_with(&mut cx)?;
-            if cx.status().intersects(Status::INEXACT) {
-                return Err(ConversionError::Range);
-            }
-            if width <= *tolerance {
-                break IntegralStop::Tolerance;
-            }
-            if splits == limit {
-                break IntegralStop::Limit;
-            }
-            let (_, parent) = queue.pop_last().ok_or(ConversionError::Range)?;
-            // Remove exactly the two contributions previously added. Ordinary
-            // interval subtraction would cross the endpoints and widen the sum.
-            let (lo, hi) = total.as_bounds();
-            let (a, b) = parent.area.as_bounds();
-            let lower = cx.sub(lo, a);
-            let upper = cx.sub(hi, b);
-            if cx
-                .status()
-                .intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE | Status::INEXACT)
-            {
-                return Err(ConversionError::Range);
-            }
-            total = Self::new(lower, upper)?;
-            let (lo, hi) = parent.domain.into_bounds();
-            let endpoints = [lo, hi];
-            let mid = Decimal::mean_exact(&endpoints)?;
-            let [lo, hi] = endpoints;
-            if mid <= lo || mid >= hi {
-                return Err(ConversionError::Range);
-            }
-            for child in [Self::new(lo, mid.clone())?, Self::new(mid, hi)?] {
-                let bounds = parent
-                    .range
-                    .clone()
-                    .intersection(range(&child)?)
-                    .ok_or(ConversionError::Invalid)?;
-                insert(&mut queue, &mut total, child, bounds, &mut cx)?;
-            }
-            splits += 1;
-        };
-        Ok(IntegralBound {
-            enclosure: total,
-            splits,
-            stop,
+        integrate(self, tolerance, limit, |domain, parent, cx| {
+            let image = restrict(range(domain)?, parent.map(|(bound, _)| bound))?;
+            let length = Self::singleton(domain.width_with(cx)?)?;
+            Ok((length.mul_with(&image, cx)?, image))
         })
     }
 }

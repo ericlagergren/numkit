@@ -30,3 +30,6 @@ Orthogonal polynomials	orthogonal	all	Three-term recurrences	Symbolic reference 
 Binary expansions	expansion	all	Error-free transforms	Integer reconstruction	expansion/exact_and_lost_subnormal_bits expansion/midpoint_with_a_third_term	residuals and subnormal loss	none-expansion	partial
 Binary fixed point	binary_fixed	all	Scaled integer arithmetic	Widened products and quotients	binary_fixed/full_width_products_and_quotients binary_fixed/halfway_products_and_quotients	rounding and overflow	none-binary-fixed	partial
 Bounded minimization	minimum	all	Brent minimization	Analytic minima	minimum/nonlinear_and_nonsmooth_minima minimum/width_resolution_and_extremes	interior minima and stopping criteria	none-minimum	partial
+Taylor jets	jet	all	Truncated power series	Exact rational derivatives	jet/exact_polynomial_derivatives jet/compose_and_divide	composition division derivatives	none-jet	partial
+Fourier transforms	fft	all	Radix-two discrete transforms	Direct transform and round trip	fft/phase_and_order fft/direct_dft_and_round_trip	frequency signs and inversion	none-fft	partial
+Reverse differentiation	reverse	all	Tape gradients	Forward-mode reference	reverse/rational_sweep_and_dual_agree reverse/reset_capacity_and_foreign_handles	exact gradients and handle errors	none-reverse	partial

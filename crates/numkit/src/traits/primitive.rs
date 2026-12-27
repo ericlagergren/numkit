@@ -5,8 +5,8 @@ use core::fmt;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind,
-    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, binary, fixed::rescaled,
-    interchange::Decoded, limbs, literal,
+    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, UFixed64, UFixed128, binary,
+    fixed::rescaled, interchange::Decoded, limbs, literal,
 };
 
 impl crate::bounded::Value {
@@ -152,6 +152,33 @@ macro_rules! primitives {
                 match self.finite_value() {
                     Some(v) => format.bounded(v.m, v.e),
                     None => format.special(self.is_nan()),
+                }
+            }
+
+            /// Round directly to binary32 and compare the result with this decimal.
+            /// A NaN has no ordering. Signed zeros and infinities compare equal.
+            /// `ZeroFiveUp` rounds inexact values to an odd binary significand.
+            pub const fn to_f32_round(&self, mode: crate::Rounding) -> (f32, Option<core::cmp::Ordering>) {
+                let (bits, order) = self.binary_round(crate::binary::F32, mode);
+                (crate::binary::signed32(self.is_sign_negative(), bits).value(), order)
+            }
+
+            /// Round directly to binary64 and compare the result with this decimal.
+            /// A NaN has no ordering. Signed zeros and infinities compare equal.
+            /// `ZeroFiveUp` rounds inexact values to an odd binary significand.
+            pub const fn to_f64_round(&self, mode: crate::Rounding) -> (f64, Option<core::cmp::Ordering>) {
+                let (bits, order) = self.binary_round(crate::binary::F64, mode);
+                (crate::binary::signed64(self.is_sign_negative(), bits).value(), order)
+            }
+
+            /// Only a finite input needs a rounding decision.
+            const fn binary_round(&self, format: crate::binary::Format, mode: crate::Rounding) -> (crate::Conversion<u64>, Option<core::cmp::Ordering>) {
+                if let Some(v) = self.finite_value() {
+                    let (bits, order) = format.bounded_cut(v.m, v.e).round(self.is_sign_negative(), mode);
+                    (bits, Some(order))
+                } else {
+                    let nan = self.is_nan();
+                    (format.special(nan), if nan { None } else { Some(core::cmp::Ordering::Equal) })
                 }
             }
 
@@ -322,3 +349,5 @@ primitives!(Fixed128<S>, fixed);
 primitives!(Fixed256<S>, fixed);
 primitives!(Numeric<P,S> where P, fixed);
 primitives!(DotNetDecimal, fixed);
+primitives!(@integers UFixed64<S>);
+primitives!(@integers UFixed128<S>);

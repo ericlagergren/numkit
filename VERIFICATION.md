@@ -17,6 +17,20 @@ cargo test --locked --all-features
 cargo test --locked -p numkit-real
 ```
 
+### Documenting an operation
+
+Explain what the result means, where rounding happens and how callers can
+detect a failure. Include a runnable rustdoc example with an assertion.
+Choose inputs that distinguish similar calls, such as a negative dividend
+for truncating and Euclidean remainders. For methods shared across formats,
+put the example on the trait and link to it from the concrete methods.
+
+Beside an optimization, explain which work it saves, when the shortcut
+applies and how the fallback preserves the result. Quote a measurement
+with its baseline, inputs, units and machine, and point to the benchmark
+or report. For an algorithm from a paper, link the source, quote the
+relevant step or equation and map its notation to the implementation.
+
 For a documentation change, check relative links and build both public
 API surfaces. Every doctest build covers the [reference](SUPPORT.md)
 and the guides to [allocation](docs/guides/allocation.md) and
@@ -31,7 +45,10 @@ cargo doc --locked --no-deps --all-features
 cargo test --locked --doc
 cargo test --locked --doc --features alloc
 cargo test --locked --doc --all-features
+cargo test --locked --doc -p numkit-real
 ```
+
+### Formatting and linting
 
 The [Rust workflow](.github/workflows/ci.yml) also exercises feature
 boundaries, 32-bit execution, release-only cases and a standalone

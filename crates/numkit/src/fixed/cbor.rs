@@ -6,13 +6,32 @@ use ruint::aliases::U256;
 use super::Scaled256;
 use crate::{ConversionError, DecimalConvert, DecimalOperand};
 
-/// Encode a finite decimal as a preferred CBOR tag 4 item. The exponent
-/// and mantissa are taken from the exact [`Scaled256`] conversion. A zero
-/// has no sign. Up to 42 bytes are required.
+/// Write a finite decimal into `out` and return the prefix containing the
+/// complete CBOR decimal fraction. A 42-byte buffer fits every supported value.
+///
+/// Tag 4 wraps the pair `[exponent, mantissa]` from the exact [`Scaled256`]
+/// conversion. The exponent is the negative of the scale. The mantissa
+/// uses a CBOR integer when possible and a bignum otherwise. Zero loses
+/// its sign.
+///
+/// ```
+/// use numkit::{ConversionError, Fixed64, write_cbor_decimal};
+///
+/// let price = Fixed64::<2>::from_raw(125);
+/// let mut buf = [0; 42];
+/// let item = write_cbor_decimal(&price, &mut buf)?;
+/// assert_eq!(item, [0xc4, 0x82, 0x21, 0x18, 125]); // 4([-2, 125])
+///
+/// let mut short = [0xff; 4];
+/// assert_eq!(write_cbor_decimal(&price, &mut short), Err(ConversionError::Invalid));
+/// assert_eq!(short, [0xff; 4]);
+/// # Ok::<(), ConversionError>(())
+/// ```
 ///
 /// # Errors
 ///
-/// Rejects unrepresentable inputs and short buffers without partial writes.
+/// Returns the exact conversion error or [`ConversionError::Invalid`] if
+/// the buffer is too short. Either failure leaves `out` unchanged.
 pub fn write_cbor_decimal<'a>(
     x: &impl DecimalOperand,
     out: &'a mut [u8],
@@ -89,13 +108,29 @@ fn header(input: &mut &[u8]) -> Result<(u8, u64), ConversionError> {
     ))
 }
 
-/// Decode one complete tag 4 decimal fraction. Exponents must fit a
-/// signed i32 scale. Bignums may occupy up to 32 bytes.
+/// Decode one complete CBOR tag 4 item as `mantissa × 10^exponent`.
+///
+/// The result keeps the encoded scale, including trailing zeros.
+/// Nonpreferred integer widths are accepted. Pass only the bytes returned by
+/// [`write_cbor_decimal`] when decoding from a larger buffer.
+///
+/// ```
+/// use numkit::{ConversionError, read_cbor_decimal};
+///
+/// // 4([-2, 120]) represents 1.20.
+/// let x = read_cbor_decimal(&[0xc4, 0x82, 0x21, 0x18, 120])?;
+/// assert_eq!(x.scale(), 2);
+/// assert_eq!(x.to_string(), "1.20");
+/// assert_eq!(read_cbor_decimal(&[0xc4, 0x82, 0, 1, 0]), Err(ConversionError::Invalid));
+/// # Ok::<(), ConversionError>(())
+/// ```
 ///
 /// # Errors
 ///
-/// Rejects invalid tags, trailing bytes, indefinite lengths and values
-/// that exceed the signed coefficient or scale range.
+/// Malformed items, indefinite lengths and trailing bytes return
+/// [`ConversionError::Invalid`]. A bignum longer than 32 bytes, a mantissa
+/// outside the signed 256-bit range or a scale outside `i32` returns
+/// [`ConversionError::Range`].
 pub fn read_cbor_decimal(mut input: &[u8]) -> Result<Scaled256, ConversionError> {
     if header(&mut input)? != (6, 4) || header(&mut input)? != (4, 2) {
         return Err(Invalid);
