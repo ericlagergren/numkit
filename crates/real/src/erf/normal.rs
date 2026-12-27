@@ -1,4 +1,6 @@
 //! Standard normal probabilities with a positive continued fraction in the tails.
+mod inverse;
+
 use numkit::{Context, ConversionError, Decimal};
 
 use crate::{Bounds, Real, RealError, RealSet, SetImage, adaptive::Meter, series};

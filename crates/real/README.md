@@ -138,6 +138,22 @@ try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
+### Standard normal quantiles
+
+Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
+upper-tail quantile. Supply the small probability directly. For example,
+`Real::try_from(Decimal::new(1, 350))?.normal_isf()` denotes about
+40.0324. Both require 0 < p < 1 and a result in [−64, 64]. At 1/2
+both return an exact zero. If a probability enclosure crosses a boundary,
+refinement may be needed to prove that it is in range.
+
+For measurements, `RealSet::normal_inv_at` and `RealSet::normal_isf_at`
+accept 1 through 4,096 significant digits. A set wholly outside (0, 1)
+gives `SetImage::Undefined`. A set touching 0 or 1 from inside the
+domain exceeds the supported quantile range. Bounds are rounded outward
+and can span several grid units. See the
+[bracketing argument and Arb checks](EVIDENCE.md#standard-normal-quantiles).
+
 ## Certify a rounded result
 
 Run the [balance example](examples/balance.rs) from the workspace root.
