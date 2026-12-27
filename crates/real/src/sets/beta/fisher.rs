@@ -4,6 +4,25 @@ use numkit::{Context, Decimal, Rounding, Status};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+/// Weights proportional to (a x, b). Above one divide both through
+/// by x to avoid overflow and retain the small complementary weight.
+pub(super) fn weights(
+    x: &Decimal,
+    a: u32,
+    b: u32,
+    cx: &mut Context,
+) -> Result<(Bounds, Bounds), RealError> {
+    let u = Bounds::singleton(Decimal::from(a))?;
+    let v = Bounds::singleton(Decimal::from(b))?;
+    let arg = Bounds::singleton(x.clone())?;
+    let (u, v) = if *x > Decimal::ONE {
+        (u, v.div_with(&arg, cx)?)
+    } else {
+        (u.mul_with(&arg, cx)?, v)
+    };
+    Ok((u, v))
+}
+
 /// Bound both beta coordinates in the same direction. Divide both
 /// weights through by x above one so neither can overflow on large x.
 /// The denominator is at least one even if the smaller weight underflows.
@@ -17,14 +36,7 @@ fn fisher_endpoint(
     if x.is_zero() {
         return Ok(if upper { Decimal::ONE } else { Decimal::ZERO });
     }
-    let u = Bounds::singleton(Decimal::from(a))?;
-    let v = Bounds::singleton(Decimal::from(b))?;
-    let arg = Bounds::singleton(x.clone())?;
-    let (u, v) = if *x > Decimal::ONE {
-        (u, v.div_with(&arg, &mut cx)?)
-    } else {
-        (u.mul_with(&arg, &mut cx)?, v)
-    };
+    let (u, v) = weights(x, a, b, &mut cx)?;
     let total = u.add_with(&v, &mut cx)?;
     let (u, v, d) = if cx.rounding == Rounding::Floor {
         (u.as_bounds().0, v.as_bounds().0, total.as_bounds().1)
@@ -104,7 +116,7 @@ impl RealSet {
 
     /// Replace x by max(0, x) before rounding. A large negative endpoint
     /// need not fit the context. The original domain remains fully covered.
-    fn fisher_input(&self, work: &mut Context) -> Result<Option<Bounds>, RealError> {
+    pub(super) fn fisher_input(&self, work: &mut Context) -> Result<Option<Bounds>, RealError> {
         match self {
             Self::Interval(x) if *x.as_bounds().0 < Decimal::ZERO => {
                 let hi = x.as_bounds().1;
