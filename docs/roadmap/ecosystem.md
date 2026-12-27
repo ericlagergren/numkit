@@ -57,14 +57,20 @@ all ten modes against `Rational` at the component limits.
 
 ## E3 · Literals and Rust traits
 
-**Proposed.** Use [R2](ratios.md) for component access and width changes.
-A literal such as `rat!(-2 / 3 as Rational64)` could call the const
-constructor. Test reduction, signed minima, `no_std` and compile failures
-for overflow and zero denominators. Fixed-point and rational operators now
-satisfy the supertraits of `num_traits::Zero`, `One`, `Num` and `CheckedAdd`.
-A scale that cannot represent one rules out `One`. Avoid overlapping
-conversions. Compare
-component extraction and serialization allocations across promotion.
+**Available.** `rat!(-2 / 3 as Rational64)` checks both components at
+compile time before reduction. The four bounded types use only `core`.
+With `alloc`, `Rational` literals accept an `i128` numerator and positive
+`u128` denominator. Enable `num-traits` as well for `Zero` and `One` on
+`Rational`. [Tests](../../crates/numkit/tests/rational_literal.rs) cover
+signed minima, promoted operands and generic arithmetic.
+
+Binary serialization uses [R2](ratios.md) component views to avoid
+cloning promoted integers. The allocation counter compares component
+extraction with cloning across storage transitions.
+
+**Proposed.** Check further identity and arithmetic traits against the
+operator implementations. A scale that cannot represent one rules out
+`One`. Avoid overlapping conversions.
 
 ## E4 · Ordered floating-point keys
 

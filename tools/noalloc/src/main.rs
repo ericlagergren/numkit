@@ -277,6 +277,7 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(x.rem_round(x, numkit::Rounding::Ceiling));
     let _ = black_box(u128::try_from(x));
     let _ = black_box(Dpd128::try_from(black_box(i128::MIN)));
+    let _ = black_box(numkit::rat!(-2 / 3 as numkit::Rational64));
     macro_rules! rational {
         ($t:ty) => {{
             if let Ok(x) = <$t>::parse_decimal(black_box("-0.1(6)")) {
@@ -535,6 +536,35 @@ fn main() {
         before,
         "inline rational arithmetic allocated"
     );
+
+    // Compare extraction against cloning both components on each side of
+    // a change in storage. Consecutive integers are already coprime.
+    for bits in [
+        128usize, 129, 256, 257, 960, 961, 1024, 1025, 1920, 1921, 2048, 2049,
+    ] {
+        let n = numkit::BigUint::from(1u8) << (bits - 1);
+        let x = numkit::Rational::from_ratio(-numkit::BigInt::from(n.clone()), n + 1u8).unwrap();
+        let before = counter::calls();
+        let _ = black_box(black_box(&x).numerator_limbs().sum::<u64>());
+        let _ = black_box(black_box(&x).denominator_limbs().sum::<u64>());
+        assert_eq!(
+            counter::calls(),
+            before,
+            "limb access allocated at {bits} bits"
+        );
+
+        let before = counter::calls();
+        let cloned = black_box((x.numerator(), x.denominator()));
+        let baseline = counter::calls() - before;
+        let before = counter::calls();
+        let owned = black_box(x.into_parts());
+        let calls = counter::calls() - before;
+        assert_eq!(owned, cloned);
+        assert!(calls <= baseline, "extra component copies at {bits} bits");
+        if matches!(bits, 257 | 960 | 1025 | 1920 | 2049) {
+            assert_eq!(calls, 0, "owned buffers copied at {bits} bits");
+        }
+    }
 
     // A promoted integer already owns enough space for these updates.
     let mut acc =
