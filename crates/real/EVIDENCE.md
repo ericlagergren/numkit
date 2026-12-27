@@ -380,6 +380,55 @@ and 14 rational inputs each on [−7/4, 5/4], including both endpoints.
 The tests compare values and derivatives at 1, 4 and 19 significant
 digits and depths 0, 1, 2 and 4 for both interval and ball measurements.
 
+## Finite polynomial products
+
+The [coefficient operations](src/polynomial.rs) take real balls in
+descending powers. The empty slice denotes zero. Only leading exact
+zeros can be removed. Each interval starts from the two directed bounds
+on the input ball. For A and B, coefficient k of AB is the sum of
+aᵢ bⱼ for i + j = k. Accumulate each coefficient by interval fused
+multiply-add. There is no dependence on higher terms, so stopping at
+degree n gives a formal product modulo xⁿ⁺¹. Recenter each final interval
+as a ball with a radius covering both endpoints.
+
+For composition A(B(x)), polynomial Horner steps multiply the current
+polynomial by B and add the next coefficient to its constant term.
+The degree check ensures no truncation. Inductively, every admissible
+fixed choice of input coefficients gives a polynomial inside the result.
+The interval products may also admit choices where successive copies of
+B differ, widening the bounds. For B(x) = x + t, Taylor's polynomial
+identity gives coefficient k equal to A⁽ᵏ⁾(t)/k! for each allowed t.
+
+For a bounded truncation let m = n + 1. Define the suffix Aₖ(x) to be
+aₖ + aₖ₊₁ x + …, taking missing coefficients as zero. Use the same
+convention for Bₖ. The discarded terms are exactly
+
+    xᵐ (Aₘ(x) B₀(x) + Σ_{i=0}^{m−1} aᵢ B_{m−i}(x)).
+
+The first product covers i ≥ m. For i < m, the omitted terms have
+j ≥ m − i, giving the remaining sum. Compute the necessary suffix
+ranges by interval Horner steps on the specified domain, then multiply
+by the interval integer power xᵐ. This needs no division at zero and
+only linear work beyond the retained convolution. For example, keeping
+degree one of (1 + x)² on [−1, 1] leaves the exact tail range [0, 1].
+Add the tail to the Bernstein bounds on the retained polynomial to
+cover the full product. This tail applies to values on the supplied
+domain only. Any derivative error or analytic remainder of an input
+series needs a separate bound.
+
+Inputs have at most 65 coefficients. Full products and compositions
+require a degree bound of at most 64. Truncation allows a product of
+degree 128, retaining through degree 0 to 64. Precision is 1 to 4,096
+significant digits. Arithmetic limits propagate even if a later
+cancellation could have reduced an intermediate bound.
+
+The [tests](tests/ball_composition.rs) compare shifted and composed
+quadratics with explicit expansions for all 64 coefficient corners
+at one, four and 18 digits. For each precision and six truncation
+orders, 12 rational arguments per corner on [−3/2, 5/4] check both
+the discarded terms and full product. Other cases exercise constant
+and vanishing terms, asymmetric degrees, degree 128 and overflow.
+
 ## Reproduce the endpoints
 
 Run from the workspace root. Rust tests read [committed decimal

@@ -64,6 +64,13 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 even when both inputs refer to the same object. Cloning or sharing a point
 expression does not establish dependency in interval arithmetic either.
 
+[BallPolynomial](src/polynomial.rs) encloses coefficients of products,
+compositions and Taylor shifts. Use `mul_truncated_at` for a formal
+product through a chosen degree. To bound its value as well, use
+`truncated_product_on` with a closed interval. The result includes
+the retained polynomial, a [tail bound](EVIDENCE.md#finite-polynomial-products)
+valid on that interval and a `bounds_at` method combining the two.
+
 For a [polynomial in one variable](src/sets/polynomial.rs), pass
 independent `Ball<Decimal>` coefficients in descending power order to
 `polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
