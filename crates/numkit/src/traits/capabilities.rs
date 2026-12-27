@@ -302,14 +302,14 @@ pub trait DecimalInterchange:
         b: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// Square root with rounding and flags.
+    fn sqrt_round(self, mode: Rounding) -> (Self, Status);
     /// General Decimal Arithmetic power with either encoding of the exponent.
     fn pow_round(
         self,
         y: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
-    /// Square root with rounding and flags.
-    fn sqrt_round(self, mode: Rounding) -> (Self, Status);
     /// Fused multiply-add with rounding and flags.
     fn mul_add_round(
         self,
