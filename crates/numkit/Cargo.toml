@@ -181,6 +181,12 @@ test = true
 harness = false
 
 [[example]]
+name = "recurrence"
+test = true
+harness = false
+required-features = ["alloc"]
+
+[[example]]
 name = "rotation"
 test = true
 harness = false

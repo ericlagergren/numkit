@@ -24,6 +24,7 @@ cargo test --locked --features alloc --examples
 | [amount](amount.rs) | `alloc` | How do you calculate tax on a subtotal before storing cents? |
 | [json_import](json_import.rs) | `alloc` | How do you reject rounding when importing nullable JSON for `NUMERIC(20, 2)`? |
 | [rotation](rotation.rs) | `alloc` | How do you get a 15-degree rotation to 50 places? |
+| [recurrence](recurrence.rs) | `alloc` | How do you notice that extra digits still converge to the wrong limit? |
 
 ## Reconcile a compute invoice
 
