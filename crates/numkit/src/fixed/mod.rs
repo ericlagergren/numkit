@@ -55,6 +55,21 @@
 //! # Ok::<(), ConversionError>(())
 //! ```
 //!
+//! `Fixed*` also has `wrapping_*` and `overflowing_*` for sums, products and
+//! signs. They keep the low bits of the correctly rounded coefficient, in
+//! two's complement at the width of the type. The range of [`Numeric`] is
+//! not a power of two, so it has neither.
+//!
+//! ```
+//! use numkit::{Fixed32, Rounding};
+//!
+//! type T = Fixed32<2>;
+//! assert_eq!(T::MAX.wrapping_add(T::from_raw(1)), T::MIN);
+//! // 65536.00 × 65536.01 has the coefficient 2^32 × 100 + 65536.
+//! let (x, y) = (T::from_raw(6_553_600), T::from_raw(6_553_601));
+//! assert_eq!(x.overflowing_mul(y, Rounding::HalfEven), (T::from_raw(65_536), true));
+//! ```
+//!
 //! # Exchange data
 //!
 //! Use [`ArrowDecimal`], [`ParquetDecimal`], [`PackedDecimal`],

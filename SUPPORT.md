@@ -297,6 +297,12 @@ storage.
 | `saturating_mul`, `_mul_add`, `_rescale` | The rounded value or a limit. A product can exceed the range before the addend brings it back. |
 | `saturating_div` | The same, except that a zero divisor returns `DivisionByZero` |
 
+`Fixed*` adds `wrapping_*` and `overflowing_*` for `add`, `sub`, `neg`, `abs`
+and `mul`. They keep the low 32, 64, 96, 128 or 256 bits of the correctly
+rounded coefficient in two's complement, and `overflowing_*` also returns
+whether the coefficient changed. `Numeric` has neither, since its range is
+not a power of two.
+
 ### Pairs of products
 
 `a.cmp_products(&b, &c, &d)` compares exact products even when either would

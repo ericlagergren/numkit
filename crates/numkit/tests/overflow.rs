@@ -1,4 +1,4 @@
-//! Saturating operations at fixed scales against exact integers.
+//! Saturating, wrapping and overflowing operations at fixed scales against exact integers.
 #![cfg(test)]
 use numkit::{ConversionError, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Rounding};
 
@@ -165,6 +165,51 @@ fn rounding_next_to_the_limits() {
     limits!(Digits76);
 }
 
+/// Two's-complement reduction by the native casts.
+#[test]
+fn low_words() {
+    fn check<const S: i16>() {
+        let up = 10i128.pow(S.max(0) as u32);
+        let down = 10i128.pow(S.min(0).unsigned_abs().into());
+        let edges = [
+            i32::MIN,
+            i32::MIN + 1,
+            -70_000,
+            -3,
+            0,
+            1,
+            7,
+            65_536,
+            i32::MAX - 1,
+            i32::MAX,
+        ];
+        let low = |n: i128| {
+            let z = n as i32;
+            (Fixed32::<S>::from_raw(z), i128::from(z) != n)
+        };
+        for a in edges {
+            for b in edges {
+                let (x, y) = (Fixed32::from_raw(a), Fixed32::from_raw(b));
+                let (a, b) = (i128::from(a), i128::from(b));
+                assert_eq!(x.overflowing_add(y), low(a + b));
+                assert_eq!(x.overflowing_sub(y), low(a - b));
+                assert_eq!(x.overflowing_neg(), low(-a));
+                assert_eq!(x.overflowing_abs(), low(a.abs()));
+                for mode in MODES {
+                    let want = low(rounded(a * b * down, up, mode));
+                    assert_eq!(x.overflowing_mul(y, mode), want, "{a} * {b} {mode:?}");
+                    assert_eq!(x.wrapping_mul(y, mode), want.0);
+                }
+            }
+        }
+    }
+    check::<-12>();
+    check::<-1>();
+    check::<0>();
+    check::<2>();
+    check::<9>();
+}
+
 #[test]
 fn constant_expressions() {
     type T = Fixed64<2>;
@@ -178,6 +223,11 @@ fn constant_expressions() {
     const QUOTIENT: Result<N, ConversionError> = N::MIN.saturating_div(N::ZERO, MODE);
     const FUSED: N = N::MAX.saturating_mul_add(N::MAX, N::MIN, MODE);
     const MOVED: Fixed64<4> = T::MIN.saturating_rescale(MODE);
+    const WRAPPED: (T, bool) = T::MAX.overflowing_add(T::from_raw(1));
+    const LOW: Fixed256<0> = Fixed256::<0>::MAX.wrapping_mul(Fixed256::<0>::MAX, MODE);
+    assert_eq!(WRAPPED, (T::MIN, true));
+    // (2^255 - 1)² is one more than a multiple of 2^256.
+    assert_eq!(LOW, Fixed256::from_i128(1));
     assert_eq!([SUM, GAP, NEG, ABS], [T::MAX; 4]);
     assert_eq!(PRODUCT, N::MIN);
     assert_eq!(QUOTIENT, Err(ConversionError::DivisionByZero));
@@ -372,6 +422,65 @@ mod exact {
                 }
             }
         }};
+    }
+
+    macro_rules! wraps {
+        ($s:expr, $t:ident) => {{
+            type T = $t<{ $s }>;
+            let (min, max) = (T::MIN.get(), T::MAX.get());
+            let span = &max - &min + 1;
+            // Add or remove whole spans until the integer is in range.
+            let low = |n: BigInt| {
+                let z = ((&n - &min) % &span + &span) % &span + &min;
+                (T::new(&z), z != n)
+            };
+            let scale = i32::from($s);
+            let (up, down) = (ten(scale), ten(-scale));
+            let mut samples = Samples(0xbb67_ae85_84ca_a73b);
+            for (a, b) in samples.pairs(&min, &max, scale) {
+                let (x, y) = (T::new(&a), T::new(&b));
+                let want = low(&a + &b);
+                assert_eq!(x.overflowing_add(y), want, "{a} + {b}");
+                assert_eq!(x.wrapping_add(y), want.0, "{a} + {b}");
+                let want = low(&a - &b);
+                assert_eq!(x.overflowing_sub(y), want, "{a} - {b}");
+                assert_eq!(x.wrapping_sub(y), want.0, "{a} - {b}");
+                assert_eq!(x.overflowing_neg(), low(-&a), "{a}");
+                assert_eq!(x.wrapping_neg(), low(-&a).0, "{a}");
+                assert_eq!(x.overflowing_abs(), low(a.abs()), "{a}");
+                assert_eq!(x.wrapping_abs(), low(a.abs()).0, "{a}");
+                let product = &a * &b * &down;
+                for mode in MODES {
+                    let want = low(rounded(&product, &up, mode));
+                    assert_eq!(x.overflowing_mul(y, mode), want, "{a} * {b} {mode:?}");
+                    assert_eq!(x.wrapping_mul(y, mode), want.0, "{a} * {b} {mode:?}");
+                }
+            }
+        }};
+    }
+
+    /// A power of ten above 10^width has no low bits left, but one just
+    /// below keeps some. Dropped places can exceed the whole product.
+    #[test]
+    fn low_bits() {
+        macro_rules! scales {
+            ($t:ident: $($s:expr),+) => {$( wraps!($s, $t); )+};
+        }
+        macro_rules! widths {
+            ($($t:ident: $width:literal;)+) => {$(
+                scales!($t: 0, 1, 9, 19, 20, 38, 39, 77, 78);
+                scales!($t: 154, 155, i16::MAX);
+                scales!($t: -1, -19, -20, -77, -154);
+                scales!($t: 1 - $width, -$width, -1 - $width, -513, i16::MIN);
+            )+};
+        }
+        widths! {
+            Fixed32: 32;
+            Fixed64: 64;
+            Fixed96: 96;
+            Fixed128: 128;
+            Fixed256: 256;
+        }
     }
 
     /// Scales on both sides of the point, through those that exceed the
