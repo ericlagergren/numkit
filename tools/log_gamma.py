@@ -6,7 +6,7 @@ import decimal as d
 from transcendental import DOWN, UP, Real, finish, lib, modes
 
 
-def bounds(value):
+def bounds(value, *, derivative=False):
     x, y = Real(), Real()
     lib.mpfr_init2(c.byref(x), 4096)
     lib.mpfr_init2(c.byref(y), 4096)
@@ -21,7 +21,10 @@ def bounds(value):
         result = []
         for direction in (DOWN, UP):
             sign = c.c_int()
-            lib.mpfr_lgamma(c.byref(y), c.byref(sign), c.byref(x), direction)
+            if derivative:
+                lib.mpfr_digamma(c.byref(y), c.byref(x), direction)
+            else:
+                lib.mpfr_lgamma(c.byref(y), c.byref(sign), c.byref(x), direction)
             assert lib.mpfr_number_p(c.byref(y))
             buf = c.create_string_buffer(170)
             exp = c.c_long()

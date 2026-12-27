@@ -8,6 +8,7 @@ use crate::{
     BigInt, BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_PRECISION, Small, Status,
 };
 
+mod digamma;
 mod log_gamma;
 
 /// Noninteger gamma and log-gamma use a quadratic coefficient workspace.
@@ -44,10 +45,15 @@ impl Work {
     /// Bernoulli coefficients by (2π)^(2k)/(2k)!. The generating function
     /// F(t) = (t/2) cot(t/2) satisfies t F' = F - F² - t²/4.
     /// After rescaling, a1 = π²/3 and (2k+1) ak = Σ ai a(k-i).
-    fn correction(&self, z: &BigInt, pi: &BigInt) -> BigInt {
+    /// For the derivative, multiply each term by (2k−1)/z and
+    /// return its magnitude with the original signs for subtraction.
+    fn correction(&self, z: &BigInt, pi: &BigInt, derivative: bool) -> BigInt {
         let square = self.mul(pi, pi);
         let mut coefficients = Vec::new();
         let mut weight = self.div(&self.one(), &(self.mul(&square, z) * 4));
+        if derivative {
+            weight = self.div(&weight, z);
+        }
         let denominator = self.mul(&square, &self.mul(z, z)) * 4;
         let mut sum = BigInt::ZERO;
         // The weight ratio is (2k-1)*2k/(2πz)^2. At k=places
@@ -68,7 +74,8 @@ impl Work {
                 sum -= term;
             }
             coefficients.push(a);
-            weight = self.div(&(weight * (2 * k - 1) * (2 * k)), &denominator);
+            let odd = if derivative { 2 * k + 1 } else { 2 * k - 1 };
+            weight = self.div(&(weight * odd * (2 * k)), &denominator);
         }
         sum
     }
@@ -92,7 +99,7 @@ impl Work {
         }
         let log_z = self.ln(&self.decimal(&z));
         let main = self.mul(&(&z - &unit / 2), &log_z) - &z;
-        main + self.ln_mantissa(&(pi * 2)) / 2 + self.correction(&z, pi)
+        main + self.ln_mantissa(&(pi * 2)) / 2 + self.correction(&z, pi, false)
             - self.ln(&self.decimal(&product))
             - ln10 * shift
     }
