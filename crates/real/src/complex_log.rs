@@ -143,6 +143,18 @@ fn magnitudes(x: &Bounds) -> (Decimal, Decimal) {
     )
 }
 
+// The logarithm itself is undefined at the origin. Its maximum over the
+// nonzero part of a nontrivial box still occurs at a farthest corner.
+pub(super) fn max_log_modulus(
+    z: &Complex<Ball<Decimal>>,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<Bounds, RealError> {
+    let (_, x) = magnitudes(&z.re.interval_with(cx)?);
+    let (_, y) = magnitudes(&z.im.interval_with(cx)?);
+    log_modulus(&x, &y, cx, meter)
+}
+
 // a and b are nonnegative. Scale by the larger one so neither square
 // needs to overflow even when both components approach an exponent limit.
 fn log_modulus(

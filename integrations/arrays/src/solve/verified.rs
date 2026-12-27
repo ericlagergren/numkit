@@ -148,7 +148,7 @@ mod kernel {
         Ok(x.to_rational()?)
     }
 
-    fn split(x: &Bounds) -> Result<(Rational, Rational), VerificationError> {
+    pub(super) fn split(x: &Bounds) -> Result<(Rational, Rational), VerificationError> {
         let (a, b) = x.as_bounds();
         let (lo, hi) = (exact(a)?, exact(b)?);
         let half = Rational::new(1, 2)?;
@@ -156,7 +156,7 @@ mod kernel {
     }
 
     // The elimination kernel stores the inverse by columns.
-    fn apply(columns: &[Vec<Rational>], x: &[Rational]) -> Vec<Rational> {
+    pub(super) fn apply(columns: &[Vec<Rational>], x: &[Rational]) -> Vec<Rational> {
         let mut product = vec![Rational::ZERO; x.len()];
         for (column, v) in columns.iter().zip(x) {
             for (sum, c) in product.iter_mut().zip(column) {
@@ -166,7 +166,7 @@ mod kernel {
         product
     }
 
-    fn absolute(x: &Rational) -> Rational {
+    pub(super) fn absolute(x: &Rational) -> Rational {
         if x < &Rational::ZERO { -x } else { x.clone() }
     }
 
@@ -174,7 +174,7 @@ mod kernel {
         values.iter().max().cloned().unwrap_or(Rational::ZERO)
     }
 
-    fn checked_context(
+    pub(super) fn checked_context(
         shape: (usize, usize),
         rhs_len: Option<usize>,
         precision: usize,
@@ -461,3 +461,5 @@ mod na {
         }
     }
 }
+
+pub(crate) mod component;

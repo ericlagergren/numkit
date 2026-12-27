@@ -197,7 +197,7 @@ fn four_component_range_and_zero() -> Result<(), ConversionError> {
 
 #[cfg(feature = "alloc")]
 mod reference {
-    use numkit::{BigInt, BigUint, Rational};
+    use numkit::{BigInt, BigUint, FloatExpansion, Rational};
 
     use super::{ConversionError, DoubleDouble, Inexact, QuadDouble, Range, parts};
 
@@ -353,6 +353,128 @@ mod reference {
             check_quad(x.try_add(y), &a + &b)?;
             check_quad(x.try_sub(y), &a - &b)?;
             check_quad(x.try_mul(y), &a * &b)?;
+        }
+        Ok(())
+    }
+
+    fn expansion_value(terms: &[f64]) -> Result<Rational, ConversionError> {
+        let mut sum = Rational::ZERO;
+        for &x in terms {
+            sum += exact(x)?;
+        }
+        Ok(sum)
+    }
+
+    fn check_variable(
+        result: &FloatExpansion,
+        mut residual: Rational,
+    ) -> Result<(), ConversionError> {
+        let parts = result.components();
+        assert!((1..=40).contains(&parts.len()));
+        assert_eq!(result.hi(), parts[0]);
+        for &x in parts {
+            if parts.len() > 1 {
+                assert_ne!(x, 0.0);
+            }
+            assert_eq!(residual.to_f64().value(), x);
+            residual -= exact(x)?;
+        }
+        assert_eq!(residual, Rational::ZERO);
+        assert_eq!(FloatExpansion::from_components(parts)?, *result);
+        Ok(())
+    }
+
+    #[test]
+    fn variable_width_and_multiple_compactions() -> Result<(), ConversionError> {
+        // Powers spaced 54 bits apart survive greedy nearest rounding
+        // from the largest normal binade down into the subnormal grid.
+        let wide: [f64; 39] = core::array::from_fn(|i| {
+            let e = 1023 - 54 * i as i32;
+            if e < -1022 {
+                f64::from_bits(1 << (e + 1074))
+            } else {
+                f64::from_bits(((e + 1023) as u64) << 52)
+            }
+        });
+        let sum = FloatExpansion::from_components(&wide)?;
+        assert_eq!(sum.components(), wide);
+        check_variable(&sum, expansion_value(&wide)?)?;
+        let tiny = FloatExpansion::from_f64(f64::from_bits(1))?;
+        let restored = sum.try_add(&tiny)?.try_sub(&sum)?;
+        assert_eq!(restored, tiny);
+        let mut repeated = Vec::new();
+        for _ in 0..100 {
+            repeated.extend(wide);
+            repeated.extend(wide.map(|x| -x));
+        }
+        repeated.extend(wide.iter().copied().rev());
+        assert_eq!(FloatExpansion::from_components(&repeated)?, sum);
+        Ok(())
+    }
+
+    #[test]
+    fn variable_width_arithmetic_against_rationals() -> Result<(), ConversionError> {
+        let mut state = 71234;
+        for i in 0..100 {
+            // At least 100 cross products exercise the block reduction.
+            // Keep products strictly above the subnormal grid.
+            let mut generate = || {
+                core::array::from_fn::<_, 10, _>(|k| {
+                    let fraction = if i % 2 == 0 { 0x000f_ffff_ffff_ffff } else { 0 };
+                    let bits = word(&mut state) & (fraction | 0x8000_0000_0000_0000);
+                    f64::from_bits(((1240 - 59 * k as u64) << 52) | bits)
+                })
+            };
+            let a = generate();
+            let b = generate();
+            let x = FloatExpansion::from_components(&a)?;
+            let y = FloatExpansion::from_components(&b)?;
+            let (m, n) = (expansion_value(&a)?, expansion_value(&b)?);
+            check_variable(&x, m.clone())?;
+            check_variable(&y, n.clone())?;
+            check_variable(&x.try_add(&y)?, &m + &n)?;
+            check_variable(&x.try_sub(&y)?, &m - &n)?;
+            check_variable(&x.try_mul(&y)?, &m * &n)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn variable_width_conversions_and_limits() -> Result<(), ConversionError> {
+        let d = f64::EPSILON * f64::EPSILON;
+        let pair = DoubleDouble::two_sum(1.0, d)?;
+        let x = FloatExpansion::from(pair);
+        assert_eq!(DoubleDouble::try_from(&x)?, pair);
+        let square = x.try_mul(&x)?;
+        let quad = QuadDouble::try_from(&square)?;
+        assert_eq!(FloatExpansion::from(quad), square);
+        assert_eq!(DoubleDouble::try_from(&square), Err(Inexact));
+        let fourth = square.try_mul(&square)?;
+        assert_eq!(fourth.components().len(), 5);
+        assert_eq!(QuadDouble::try_from(&fourth), Err(Inexact));
+        assert_eq!(FloatExpansion::from_components(&[])?.components(), &[0.0]);
+        let negative_zero = FloatExpansion::from_components(&[-0.0])?;
+        assert_eq!(
+            negative_zero.try_mul(&x)?.hi().to_bits(),
+            (-0.0f64).to_bits()
+        );
+        assert_eq!(x.try_sub(&x)?.hi().to_bits(), 0);
+        let tiny = FloatExpansion::from_f64(f64::from_bits(1))?;
+        assert_eq!(tiny.try_mul(&tiny), Err(Inexact));
+        let large = FloatExpansion::from_f64(f64::MAX)?;
+        assert_eq!(large.try_mul(&large), Err(Range));
+        assert_eq!(large.try_add(&large), Err(Range));
+        let huge = large.try_add(&x)?;
+        assert_eq!(huge.try_sub(&large)?, x);
+        for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(
+                FloatExpansion::from_f64(bad),
+                Err(ConversionError::NonFinite)
+            );
+            assert_eq!(
+                FloatExpansion::from_components(&[1.0, bad]),
+                Err(ConversionError::NonFinite)
+            );
         }
         Ok(())
     }
