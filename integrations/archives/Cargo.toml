@@ -12,11 +12,13 @@ publish = false
 [features]
 default = []
 borsh = ["dep:borsh"]
+rkyv = ["dep:rkyv"]
 
 [dependencies]
 numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc", "serde"] }
 serde = "1"
 borsh = { version = "1", optional = true }
+rkyv = { version = "=0.8.18", optional = true, features = ["little_endian", "pointer_width_32", "aligned"] }
 
 [dev-dependencies]
 borsh = { version = "1", features = ["derive"] }

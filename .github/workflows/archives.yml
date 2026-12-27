@@ -27,3 +27,5 @@ jobs:
       - run: rustup default 1.94.0
       - run: cargo test --locked
       - run: cargo test --locked --features borsh
+      - run: cargo test --locked --features rkyv
+      - run: cargo test --locked --all-features
