@@ -89,7 +89,7 @@ fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
     let mut sum = Bounds::point(BigUint::ZERO);
     let mut k = 0u64;
     while term.lo != BigUint::ZERO {
-        if k % 2 == 0 {
+        if k.is_multiple_of(2) {
             sum.add(&term);
         } else {
             sum.lo -= &term.hi;
@@ -99,7 +99,7 @@ fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
         term = term.scaled(n, d);
         k += 1;
     }
-    if k % 2 == 0 {
+    if k.is_multiple_of(2) {
         sum.hi += term.hi;
     } else {
         sum.lo -= term.hi;
