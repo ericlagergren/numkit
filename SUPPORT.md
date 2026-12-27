@@ -611,6 +611,25 @@ assert!(cx.clear_status().contains(Status::INEXACT));
   `eval` report only conditions from the current block that intersect the
   parent's trap mask, then retain the flags in the parent.
 
+### Plain decimal text with a byte limit
+
+Use [`Decimal::write_plain`](crates/numkit/src/decimal/text/plain.rs)
+when a protocol requires exact digits without exponent notation.
+Supply the output slice to set a hard byte limit. `plain_len()` gives
+the required length in constant time, including the sign and point.
+Apply an application limit before using that length to allocate memory.
+Writing borrows the coefficient and allocates no temporary storage on
+the heap. [Tests](crates/numkit/tests/decimal_plain.rs) cover long
+coefficients, exponent limits and short buffers.
+
+A negative exponent retains its fractional places, including zeros.
+A positive exponent expands into integer digits and loses the original
+quantum when parsed back. For example, `1.20e4` becomes `12000`.
+Zero retains its sign, with no point for a nonnegative exponent.
+Infinities and NaNs return `NonFinite`. A short slice or a length
+outside the platform's slice range returns `Range`. Both errors leave
+the output unchanged.
+
 ### Context operations
 
 | Task | Methods |
