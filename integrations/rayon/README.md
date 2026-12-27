@@ -104,9 +104,9 @@ accumulates unrounded terms. Only the final caller-selected operation
 rounds. Live partial states are bounded by the batch size, though their
 storage can still grow with the input. More chunks mean more serial merges.
 
-A chunk can hit a limit only when combined with earlier terms. If building
-or merging it fails, the caller replays that chunk against the preceding
-total to recover the first failing element and cause. `Error::Element` gives
+A chunk can exceed a limit by itself or when combined with earlier terms.
+If building or merging a later chunk fails, the caller replays it against
+the preceding total to recover the first failure. `Error::Element` gives
 its zero-based index in the original slice. Workers may already have
 processed later inputs, but those results never escape. Allocation failures
 can depend on available memory.
