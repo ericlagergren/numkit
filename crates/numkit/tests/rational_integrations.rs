@@ -125,6 +125,17 @@ mod wire {
         use numkit::{BigInt, BigUint, Rational};
 
         check(Rational::ZERO);
+        // A promoted negative numerator and denominator span several
+        // interior zero limbs. The one-byte Postcard length is 1 + 34 + 41.
+        let n = -((BigInt::from(1u8) << 264usize) + 0x0103u16);
+        let d = BigUint::from(1u8) << 320usize;
+        let promoted = Rational::from_ratio(n, d)?;
+        let mut bytes = [0u8; 77];
+        bytes[..3].copy_from_slice(&[76, 0x80 | 34, 1]);
+        bytes[34..37].copy_from_slice(&[1, 3, 1]);
+        assert_eq!(postcard::to_allocvec(&promoted).unwrap(), bytes);
+        assert_eq!(postcard::from_bytes::<Rational>(&bytes).unwrap(), promoted);
+
         let x = Rational::new(-2, 3)?;
         let bytes = postcard::to_allocvec(&x).unwrap();
         assert_eq!(

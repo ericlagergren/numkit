@@ -37,6 +37,28 @@ mod iter {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "num-traits"))]
+impl num_traits::Zero for crate::Rational {
+    fn zero() -> Self {
+        Self::ZERO
+    }
+
+    fn is_zero(&self) -> bool {
+        self == &Self::ZERO
+    }
+}
+
+#[cfg(all(feature = "alloc", feature = "num-traits"))]
+impl num_traits::One for crate::Rational {
+    fn one() -> Self {
+        Self::ONE
+    }
+
+    fn is_one(&self) -> bool {
+        self == &Self::ONE
+    }
+}
+
 /// Width-independent canonical byte strings for non-text serializers.
 #[cfg(feature = "serde")]
 mod binary {
@@ -139,30 +161,37 @@ mod binary {
 
     bounded!(Rational32, Rational64, Rational128, Rational256);
 
+    /// Stream significant bytes in network order without temporary big integers.
+    #[cfg(feature = "alloc")]
+    fn significant_bytes(words: impl DoubleEndedIterator<Item = u64>) -> impl Iterator<Item = u8> {
+        words
+            .rev()
+            .flat_map(u64::to_be_bytes)
+            .skip_while(|&b| b == 0)
+    }
+
     #[cfg(feature = "alloc")]
     impl Binary for Rational {
         fn write<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            let (sign, n) = self.numerator().to_bytes_be();
-            let n: &[u8] = if sign == num_bigint::Sign::NoSign {
-                &[]
-            } else {
-                n.as_slice()
-            };
-            let d = self.denominator().to_bytes_be();
-            let sign = if sign == num_bigint::Sign::Minus {
-                SIGN
-            } else {
-                0
-            };
-            let mut out = Vec::with_capacity(9 + n.len() + d.len());
-            if n.len() < usize::from(LONG) {
-                out.push(sign | n.len() as u8);
+            if let Some(parts) = self.bounded() {
+                return write(parts, s);
+            }
+
+            let sign = if self.is_sign_negative() { SIGN } else { 0 };
+            let mut n = self.numerator_limbs().rev();
+            let top = n
+                .next()
+                .ok_or_else(|| serde::ser::Error::custom(ConversionError::Invalid))?;
+            let nlen = 8 * n.len() + 8 - top.leading_zeros() as usize / 8;
+            let mut out = Vec::with_capacity(9 + nlen + 8 * self.denominator_limbs().len());
+            if nlen < usize::from(LONG) {
+                out.push(sign | nlen as u8);
             } else {
                 out.push(sign | LONG);
-                out.extend_from_slice(&(n.len() as u64).to_be_bytes());
+                out.extend_from_slice(&(nlen as u64).to_be_bytes());
             }
-            out.extend_from_slice(n);
-            out.extend_from_slice(&d);
+            out.extend(significant_bytes(self.numerator_limbs()));
+            out.extend(significant_bytes(self.denominator_limbs()));
             s.serialize_bytes(&out)
         }
 
@@ -172,7 +201,7 @@ mod binary {
             let value = Self::from_ratio(if neg { -n } else { n }, BigUint::from_bytes_be(d))?;
             // Reduction changes the denominator exactly when the inputs have
             // a common factor. Reuse the constructor's GCD calculation.
-            if value.denominator().to_bytes_be() != d {
+            if !significant_bytes(value.denominator_limbs()).eq(d.iter().copied()) {
                 return Err(ConversionError::Invalid);
             }
             Ok(value)

@@ -192,7 +192,7 @@ pub mod prelude {
         Fixed256, InterchangeContext, Interval, IntervalEndpoint, IntervalTarget, Numeric,
         NumericPrecision, Population, Rational32, Rational64, Rational128, Rational256,
         RationalContext, RationalRounding, Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps,
-        d32, d64, d96, d128, d256, dec,
+        d32, d64, d96, d128, d256, dec, rat,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{Context, Decimal, Rational};
