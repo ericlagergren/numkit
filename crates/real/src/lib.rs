@@ -408,3 +408,6 @@ impl<'a> Product<&'a Self> for Real {
         iter.cloned().product()
     }
 }
+
+mod sets;
+pub use sets::{PartialRange, RealSet, SetImage};
