@@ -1,0 +1,207 @@
+//! Exact reconstruction and rounding boundaries of binary64 expansions.
+
+use numkit::{
+    ConversionError::{self, Inexact, NonFinite, Range},
+    DoubleDouble,
+};
+
+const U: f64 = f64::from_bits(1);
+const HALF: f64 = f64::EPSILON / 2.0;
+
+fn parts(x: DoubleDouble) -> (f64, f64) {
+    (x.hi(), x.lo())
+}
+
+#[test]
+fn sums_and_cancellation() {
+    const TIE: Result<DoubleDouble, ConversionError> = DoubleDouble::two_sum(1.0, HALF);
+    assert_eq!(TIE.map(parts), Ok((1.0, HALF)));
+    assert_eq!(DoubleDouble::two_sum(HALF, 1.0), TIE);
+    assert_eq!(
+        DoubleDouble::two_sum(1.0f64.next_up(), HALF).map(parts),
+        Ok((1.0 + 2.0 * f64::EPSILON, -HALF))
+    );
+    let wide = DoubleDouble::two_sum(U, f64::MAX).unwrap();
+    assert_eq!(parts(wide), (f64::MAX, U));
+    let large = DoubleDouble::from_f64(f64::MAX).unwrap();
+    assert_eq!(wide.try_sub(large).map(parts), Ok((U, 0.0)));
+    assert_eq!(large.try_sub(wide).map(parts), Ok((-U, 0.0)));
+    assert_eq!(wide.try_sub(wide).map(parts), Ok((0.0, 0.0)));
+    // Adding the tails to the positive leading component first would overflow.
+    let tail = f64::from_bits((1023 + 969) << 52);
+    let plus = DoubleDouble::two_sum(f64::MAX, tail).unwrap();
+    let minus = DoubleDouble::two_sum(-f64::MAX, tail).unwrap();
+    assert_eq!(plus.try_add(minus).map(parts), Ok((2.0 * tail, 0.0)));
+    assert_eq!(minus.try_add(plus), plus.try_add(minus));
+    let almost = DoubleDouble::two_sum(-f64::MAX, -f64::MIN_POSITIVE).unwrap();
+    assert_eq!(
+        wide.try_add(almost).map(parts),
+        Ok((U - f64::MIN_POSITIVE, 0.0))
+    );
+}
+
+#[test]
+fn exact_and_lost_subnormal_bits() {
+    // The least bit of x is 2^-537. Its square is the smallest subnormal.
+    const X: f64 = f64::from_bits(((1023 - 485) << 52) | 1);
+    const SQUARE: Result<DoubleDouble, ConversionError> = DoubleDouble::two_prod(X, X);
+    assert_eq!(SQUARE.map(parts), Ok((X * X, U)));
+    assert_eq!(DoubleDouble::two_prod(-X, X).map(parts), Ok((-X * X, -U)));
+    assert!((X * (X / 2.0)).is_normal());
+    assert_eq!(DoubleDouble::two_prod(X, X / 2.0), Err(Inexact));
+    assert_eq!(DoubleDouble::two_prod(U, 0.5), Err(Inexact));
+    assert_eq!(DoubleDouble::two_prod(U, 1.5), Err(Inexact));
+    assert_eq!(
+        DoubleDouble::two_prod(2.0 * U, 0.5).map(parts),
+        Ok((U, 0.0))
+    );
+    assert_eq!(
+        DoubleDouble::two_prod(f64::MAX, U).map(parts),
+        Ok((f64::MAX * U, 0.0))
+    );
+    let tail = DoubleDouble::two_sum(1.0, U).unwrap();
+    assert_eq!(tail.try_mul(tail), Err(Inexact));
+}
+
+#[test]
+fn exceptional_inputs_and_signs() {
+    for x in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
+        assert_eq!(DoubleDouble::from_f64(x), Err(NonFinite));
+        for (a, b) in [(x, 0.0), (-1.0, x), (x, x)] {
+            assert_eq!(DoubleDouble::two_sum(a, b), Err(NonFinite));
+            assert_eq!(DoubleDouble::two_prod(a, b), Err(NonFinite));
+        }
+    }
+    assert_eq!(DoubleDouble::two_sum(f64::MAX, f64::MAX), Err(Range));
+    assert_eq!(
+        DoubleDouble::two_prod(-f64::MAX, 1.0f64.next_up()),
+        Err(Range)
+    );
+    let wide = DoubleDouble::two_sum(f64::MAX, U).unwrap();
+    assert_eq!(wide.try_add(wide), Err(Range));
+    assert_eq!(wide.try_mul(wide), Err(Range));
+    for zero in [
+        DoubleDouble::from_f64(-0.0),
+        DoubleDouble::two_sum(-0.0, -0.0),
+        DoubleDouble::two_prod(-1.0, 0.0),
+        wide.try_mul(DoubleDouble::from_f64(-0.0).unwrap()),
+    ] {
+        let x = zero.unwrap();
+        assert_eq!(x.hi().to_bits(), (-0.0f64).to_bits());
+        assert_eq!(x.lo().to_bits(), 0);
+    }
+}
+
+#[test]
+fn midpoint_with_a_third_term() {
+    let a = DoubleDouble::two_sum(1.0, HALF).unwrap();
+    let tiny = HALF * HALF;
+    let b = DoubleDouble::from_f64(tiny).unwrap();
+    assert_eq!(
+        a.try_add(b).map(parts),
+        Ok((1.0f64.next_up(), -HALF + tiny))
+    );
+    assert_eq!(a.try_sub(b).map(parts), Ok((1.0, HALF - tiny)));
+    let smaller = DoubleDouble::from_f64(tiny / 2.0).unwrap();
+    assert_eq!(a.try_add(smaller), Err(Inexact));
+    assert_eq!(a.try_sub(smaller), Err(Inexact));
+    let x = DoubleDouble::two_sum(1.0, tiny).unwrap();
+    let y = DoubleDouble::two_sum(1.0, -tiny).unwrap();
+    assert_eq!(x.try_mul(y).map(parts), Ok((1.0, -tiny * tiny)));
+    assert_eq!(x.try_mul(x), Err(Inexact));
+}
+
+#[cfg(feature = "alloc")]
+mod reference {
+    use numkit::{BigInt, BigUint, Rational};
+
+    use super::{ConversionError, DoubleDouble, Inexact, Range, parts};
+
+    // Decode the significand directly so the oracle does not use the
+    // binary decomposition helper shared by Rational and DoubleDouble.
+    fn exact(x: f64) -> Result<Rational, ConversionError> {
+        let bits = x.to_bits();
+        let field = (bits >> 52) & 2047;
+        let m = (bits & ((1 << 52) - 1)) | (u64::from(field != 0) << 52);
+        let e = field.max(1) as i32 - 1075;
+        let n = BigInt::from(m) << e.max(0) as usize;
+        let d = BigUint::from(1u8) << (-e).max(0) as usize;
+        Rational::from_ratio(if x.is_sign_negative() { -n } else { n }, d)
+    }
+
+    fn check(
+        result: Result<DoubleDouble, ConversionError>,
+        value: Rational,
+    ) -> Result<(), ConversionError> {
+        let hi = value.to_f64().value();
+        if !hi.is_finite() {
+            assert_eq!(result, Err(Range));
+            return Ok(());
+        }
+        let lo = (value - exact(hi)?).to_f64();
+        if lo.is_exact() {
+            assert_eq!(result.map(parts), Ok((hi, lo.value())));
+            assert_eq!(DoubleDouble::two_sum(hi, lo.value()), result);
+        } else {
+            assert_eq!(result, Err(Inexact));
+        }
+        Ok(())
+    }
+
+    fn word(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    #[test]
+    fn binary64_exponents() -> Result<(), ConversionError> {
+        let mut state = 1;
+        for e in 0..2047 {
+            // Include both widely separated and balanced exponents.
+            let x = f64::from_bits((e << 52) | (word(&mut state) & 0x800f_ffff_ffff_ffff));
+            for field in [2046 - e, word(&mut state) % 2047] {
+                let y = f64::from_bits((field << 52) | (word(&mut state) & 0x800f_ffff_ffff_ffff));
+                let (a, b) = (exact(x)?, exact(y)?);
+                check(DoubleDouble::two_sum(x, y), &a + &b)?;
+                check(DoubleDouble::two_prod(x, y), &a * &b)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn expansions_against_exact_fractions() -> Result<(), ConversionError> {
+        let mut state = 123;
+        for i in 0..600 {
+            // Mix dense and sparse expansions, with correlated high
+            // components to force cancellation in either direction.
+            let mut sample = |e| {
+                let bits = word(&mut state);
+                let mask = if i % 2 == 0 {
+                    0x800f_ffff_ffff_ffff
+                } else {
+                    0x8000_0000_0000_000f
+                };
+                f64::from_bits((e << 52) | (bits & mask))
+            };
+            let a = sample(1023u64);
+            let b = sample(970 - i % 70);
+            let c = match i % 3 {
+                0 => a,
+                1 => -a,
+                _ => sample(1032 - i % 20),
+            };
+            let d = sample(968 - i % 80);
+            let x = DoubleDouble::two_sum(a, b).unwrap();
+            let y = DoubleDouble::two_sum(c, d).unwrap();
+            let m = exact(a)? + exact(b)?;
+            let n = exact(c)? + exact(d)?;
+            check(x.try_add(y), &m + &n)?;
+            check(x.try_sub(y), &m - &n)?;
+            check(x.try_mul(y), &m * &n)?;
+        }
+        Ok(())
+    }
+}
