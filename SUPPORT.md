@@ -1132,6 +1132,11 @@ Normalization uses exact rational products even when these exceed `i128`.
   panel lengths times those bounds exactly. Both stopping reasons retain
   an enclosure of the integral. Only `IntegralStop::Tolerance` guarantees
   the requested width.
+- With `alloc`, [`Decimal::integrate_simpson`](docs/math/verified-integral.md)
+  encloses a signed integral given point enclosures and a bound on the
+  continuous fourth derivative over each closed panel. It reuses samples,
+  bisects the widest contribution first and retains certified bounds even
+  on a split budget stop.
 
 ## Directed elementary functions
 
