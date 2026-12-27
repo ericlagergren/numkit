@@ -169,3 +169,49 @@ underflow, endpoints and work limits.
 python3 -B tools/inverse_beta.py > crates/numkit/tests/inverse_beta.txt
 cargo test --locked --features alloc --test inverse_beta --test decimal_beta
 ```
+
+## Beta, Student t and F distributions
+
+The [distribution methods](../../crates/numkit/src/math/beta/distributions.rs)
+accept the variate or probability first, then the parameters. Each row
+supports the suffixes `_pdf`, `_cdf`, `_sf`, `_inv` and `_isf`. The last two
+take the lower or upper probability directly.
+
+| Prefix | Parameters | Support |
+| --- | --- | --- |
+| `beta` | Positive shapes a, b | 0 ≤ x ≤ 1 |
+| `student_t` | Positive degrees of freedom ν | All real x |
+| `f` | Positive numerator and denominator degrees of freedom d, e | x ≥ 0 |
+
+Outside the support, the density is zero and the tails are zero or one.
+At a finite endpoint, the density is its one-sided limit. An infinite
+density or infinite quantile raises `DIVISION_BY_ZERO`. Parameters must be
+finite. Invalid parameters or probabilities raise `INVALID_OPERATION`.
+
+For Student t at nonnegative x, the survival function is half the beta
+CDF with shapes ν/2 and 1/2 at ν/(ν+x²). Negative x exchanges the tails.
+For F, the CDF is the beta CDF with shapes d/2 and e/2 at dx/(dx+e).
+Evaluate the smaller beta coordinate directly. Reflection exchanges the
+shapes and selects the opposite tail. Quantiles recover the odds from
+the beta root and its complement. When the root exceeds one half, solve
+for the small complementary coordinate independently. For example,
+`f_isf(1e−80, 2, 2)` remains finite at 18 digits even though the matching
+CDF rounds to one.
+
+The beta tails and their inverses use the limits above. Other nontrivial
+evaluations use 32 guard digits, up to 96 output digits. Parameters are
+limited to 128 digits and adjusted exponents −12 through 5. The first
+argument allows 256 digits and adjusted exponent magnitude up to 400,000.
+The inner beta evaluations can exhaust their own budgets. These are
+approximations. An unresolved evaluation gives `INSUFFICIENT_STORAGE`.
+Near a representable probability or inverse, nearest modes test the distance to a
+midpoint. Directed modes also test the distance to a grid point.
+
+[Distribution tests](../../crates/numkit/tests/beta_laws.rs) compare both
+tails and densities to [mpmath at 160 digits](../../tools/beta_laws.py),
+invert the reference probabilities and exercise endpoints and limits.
+
+```sh
+python3 -B tools/beta_laws.py | cmp - crates/numkit/tests/beta_laws.txt
+cargo test --locked --features alloc --test beta_laws --test inverse_beta --test decimal_beta
+```
