@@ -56,7 +56,15 @@ For example, [2, 4] / [−3, 6] at precision two gives the partial range
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
 
-These [V1 operations](tests/sets.rs) evaluate one step at a time.
+For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
+`tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
+there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
+obscures the pole test, retry the original measurement at higher precision.
+The [range tests](tests/measured_functions.rs) cover both intervals and
+decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
+either representation.
+
+These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
@@ -71,7 +79,9 @@ It may return a singleton or endpoints with extra digits.
 
 Build [expressions](src/lib.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
-`sqrt`, `exp`, `ln`, `sin` and `cos` defer evaluation. Angles use radians.
+`sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
+evaluation. Angles use radians. Tangent needs a cosine enclosure that
+excludes zero. For a computed π/2 the result can remain unresolved.
 Clones share work during each evaluation pass. The [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
@@ -121,8 +131,8 @@ digits. Precision doubles as needed up to that limit, 4,096 by default.
 Repeated variables can widen the bounds even with shared evaluation.
 A larger budget can help, but the evaluator cannot decide general equality.
 
-Expressions allow 256 nested operations. Exponential and trigonometric
-reduction must reach magnitude at most 1/2 in 32 halvings. Logarithm
+Expressions allow 256 nested operations. Exponential, trigonometric and
+hyperbolic reduction must reach magnitude at most 1/2 in 32 halvings. Logarithm
 reduction permits 64 square roots.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
