@@ -64,11 +64,15 @@ else
     grep -q 'libmpfr\.' "$out/dependencies.txt"
 fi
 nm -Du "$library" | awk '$NF ~ /mpfr/ {print $NF}' | sort -u | tee "$out/imports.txt"
+if [[ $backend = numkit ]]; then
+    export NUMKIT_TEST_TRACE="$out/arithmetic.txt"
+    touch "$NUMKIT_TEST_TRACE"
+fi
+rc=0
 if [[ $package = flint ]]; then
     log tests make -j"$jobs" tests
-    python3 "$here/flint.py" "$out" "$jobs"
+    python3 "$here/flint.py" "$out" "$jobs" || rc=$?
 else
-    rc=0
     make -k -j"$jobs" check LOG_COMPILER="timeout -k 5 ${TEST_TIMEOUT:-90}" > "$out/check.log" 2>&1 || rc=$?
     grep -E '^(FAIL|ERROR|SKIP|XPASS|XFAIL):|^# (TOTAL|PASS|SKIP|XFAIL|FAIL|XPASS|ERROR):' "$out/check.log" || true
     shopt -s nullglob
@@ -84,5 +88,6 @@ else
         fi
     done
     if ((rc)); then tail -30 "$out/check.log"; fi
-    exit "$rc"
 fi
+if [[ $backend = numkit ]]; then python3 "$here/audit.py" "$out"; fi
+exit "$rc"

@@ -2,11 +2,13 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
 import subprocess
 import sys
 
 out = Path(sys.argv[1])
-programs = sorted(p for p in Path("build").rglob("test/t-*") if p.is_file() and p.suffix == "")
+programs = sorted(p for p in Path("build").rglob("test/*")
+                  if p.is_file() and os.access(p, os.X_OK))
 if not programs:
     raise SystemExit("no FLINT test executables")
 
