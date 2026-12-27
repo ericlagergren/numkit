@@ -16,6 +16,7 @@ use crate::{
 
 mod roots;
 
+mod cauchy;
 mod certified_exp;
 mod compound;
 mod constants;
