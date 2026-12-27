@@ -80,6 +80,7 @@ impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEn
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+mod powers;
 mod trig;
 
 /// Keep all outward rounding in the existing decimal kernels.

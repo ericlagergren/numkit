@@ -571,6 +571,17 @@ assert_eq!(square.try_round_to::<Cents>(Rounding::HalfEven)?, None);
 independent copies could give a negative lower bound. `try_magnitude`
 and `try_mignitude` return the largest and smallest absolute values.
 
+- `Interval::try_recip` rejects inputs containing zero. Use `try_powi(n)`
+  on intervals and balls for an integer exponent. The zeroth power
+  encloses one even at zero. A negative exponent takes the reciprocal
+  first. Even powers preserve the interior minimum at zero. For example,
+  on [−2, 3] the third power gives [−8, 27] and the fourth gives [0, 81]
+  when the endpoints fit exactly.
+- For BID and DPD inputs, `try_pow` takes an independent exponent
+  enclosure and requires a strictly positive base enclosure. The result
+  encloses exp(exponent × ln(base)). Each stage rounds outwards and can
+  widen the result. For `Decimal`, use `powi_with`, `pow_with` and
+  `Interval::recip_with` with a finite-precision context.
 - For BID and DPD words, `Interval` and `Ball` provide `try_exp` and
   `try_ln`. Logarithms require a strictly positive input enclosure.
   Unresolved rounding and overflow return `ConversionError::Range`,
