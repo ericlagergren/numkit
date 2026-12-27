@@ -1123,6 +1123,11 @@ Normalization uses exact rational products even when these exceed `i128`.
   `at` and `at_with_derivative` accept both endpoints and reject extrapolation.
   Construction takes linear time in rational operations. Each lookup uses
   binary search and exact arithmetic, so fraction sizes can grow.
+- With `alloc`, [`BarycentricTable`](crates/numkit/src/reduction/barycentric.rs)
+  fits one polynomial to distinct rational coordinates in any order.
+  Use `at` or `at_with_derivative` on the closed domain and `at_decimal`
+  for one final context rounding. The [interpolation notes](docs/math/barycentric.md)
+  cover Chebyshev grids, exact weights, growth and work limits.
 - `try_integrate` uses equally spaced samples. `Quadrature::Trapezoid`
   takes at least two and `Simpson` takes an odd count of at least three.
   Negative spacing reverses direction. One final rounding applies to the

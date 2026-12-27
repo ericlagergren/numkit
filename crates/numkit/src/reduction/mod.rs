@@ -292,6 +292,11 @@ mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
 
 #[cfg(feature = "alloc")]
+mod barycentric;
+#[cfg(feature = "alloc")]
+pub use barycentric::BarycentricTable;
+
+#[cfg(feature = "alloc")]
 mod pchip;
 #[cfg(feature = "alloc")]
 pub use pchip::PchipTable;

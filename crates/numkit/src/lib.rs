@@ -154,7 +154,7 @@ pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
 #[cfg(feature = "alloc")]
-pub use reduction::{DecimalDot, DecimalSum, PchipTable};
+pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
     DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
     DecimalQuantile, DecimalQuantileMethods, DecimalWeightedMean, ExactCovariance, ExactVariance,
