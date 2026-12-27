@@ -153,3 +153,26 @@ fn tied_magnitudes_keep_the_lower_endpoints_scale() {
     assert_eq!(x.try_magnitude().unwrap().scale(), 2);
     assert_eq!(x.try_abs().unwrap().bounds().1.scale(), 2);
 }
+
+#[test]
+fn signed_zero_extrema_are_independent_of_corner_order() -> Result<(), ConversionError> {
+    let negative = Interval::singleton(-Bid64::ZERO)?;
+    let positive = Interval::singleton(Bid64::ZERO)?;
+    for zero in [negative.hull(positive), positive.hull(negative)] {
+        for factor in [Bid64::ONE, -Bid64::ONE] {
+            let point = Interval::singleton(factor)?;
+            for result in [
+                zero,
+                zero.try_mul(point)?,
+                point.try_mul(zero)?,
+                zero.try_div(point)?,
+            ] {
+                let (lo, hi) = result.bounds();
+                assert!(lo.is_zero() && lo.is_sign_negative());
+                assert!(hi.is_zero() && !hi.is_sign_negative());
+                assert_eq!(result.try_round_to::<Bid32>(Rounding::HalfEven)?, None);
+            }
+        }
+    }
+    Ok(())
+}

@@ -70,6 +70,10 @@ Binary serialization uses [R2](ratios.md) component views to avoid
 cloning promoted integers. The allocation counter compares component
 extraction with cloning across storage transitions.
 
+With `alloc` and `num-traits`, [`Rational`](../../crates/numkit/src/rational/integrations.rs)
+implements `ConstZero`, `ConstOne` and exact `MulAdd` for owned and
+borrowed operands.
+
 **Proposed.** Check further identity and arithmetic traits against the
 operator implementations. A scale that cannot represent one rules out
 `One`. Avoid overlapping conversions.
@@ -97,9 +101,16 @@ The [benchmark](../../integrations/arrow/benches/columns.rs) includes allocation
 `MysqlDecimal<P, S>` enforces the column precision and scale for SQLx
 and Diesel. Rescaling must be exact. Use `Option` for nullable columns.
 
-**Proposed.** Test [DataFusion functions](https://github.com/ericlagergren/numkit/pull/432)
-and [Polars expressions](https://github.com/ericlagergren/numkit/pull/440)
-in queries that exercise result metadata, nulls, grouping and overflow.
+**Available.** [DataFusion](../../integrations/datafusion/README.md)
+and [Polars](../../integrations/polars/README.md) expose `round_to` and
+`divide_to` with explicit output metadata and rounding. DataFusion uses
+Arrow decimal arrays. Polars uses its native 128-bit decimal columns.
+The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
+[Polars](../../integrations/polars/tests/queries.rs) query suites exercise
+null handling, grouping and invalid results.
+
+**Proposed.** Check Parquet column round trips, including nulls, sliced
+offsets, scale metadata and row-level conversion failures.
 
 ## E6 · Arrays and archives
 
@@ -111,11 +122,12 @@ returns exact dot accumulators for final rounding. Tests cover
 [nalgebra storage](../../integrations/arrays/tests/nalgebra.rs),
 including strides, shape errors and cancellation beyond scalar limits.
 
-**Proposed.** Keep [Borsh](https://github.com/ericlagergren/numkit/pull/431),
-[rkyv](https://github.com/ericlagergren/numkit/pull/433) and
-[Schemars](https://github.com/ericlagergren/numkit/pull/439) optional.
-Check archived invariants, corrupt inputs, golden bytes and JSON schema
-examples. Keep private heap layouts out of wire contracts.
+**Available.** [numkit-archives](../../integrations/archives/README.md)
+supports Borsh and rkyv with type-specific payload limits. Deserialize
+the numeric field to validate its value after checking the rkyv layout.
+[numkit-schemars](../../integrations/schemars/README.md) generates
+schemas for quoted decimal and rational strings. The parser still
+checks numerical range and exactness.
 
 ## E7 · Python
 
@@ -133,20 +145,18 @@ Python's decimal module in an isolated environment.
 larger width in either encoding. [Tests](../../crates/numkit/tests/widen_words.rs)
 cover all forty combinations, including zero signs and NaN diagnostics.
 
-**Proposed.** The scalar decimals have most integrations. The types built
-on them need additional coverage. The checklist includes existing
-implementations such as Serde for `Finite` and `Total` in E4.
+**Available.** [Serde tuples](../../crates/numkit/tests/composite_serde.rs)
+cover intervals, balls, complex and dual values and quadratic surds.
+[Settings](../../crates/numkit/tests/settings_serde.rs) validate rounding
+modes, status masks and versioned context snapshots.
+[Cartesian text](../../crates/numkit/tests/complex_text.rs) pairs
+`Complex` display and parsing in the form `(real, imaginary)`.
 
-| Traits | Types to check | What to check |
-| --- | --- | --- |
-| Serde | `Status`, `Rounding`, `Context` | Validate masks, modes and context limits on input. |
-| `arbitrary`, `proptest`, `rand` | All five rational widths. The first two also on intervals and pairs | Generate reduced fractions with wide, shared and extreme components. Define the distribution before adding `rand`. |
-| `Display` | `Complex` | Agree with a parser before fixing the format. |
-
-[Serde tuples](../../SUPPORT.md#serde-representation) cover `Interval`,
-`Ball`, `Complex`, `Dual` and `QuadraticSurd`. E4 covers the key wrappers.
-
-`num-traits` for rationals belongs to E3.
+All five [rational widths](../../crates/numkit/tests/rational_generators.rs)
+support `arbitrary`, `proptest` and uniform sampling on a discrete unit
+grid with `rand`. [Composite generators](../../crates/numkit/tests/generated_composites.rs)
+use `arbitrary` and `proptest` for intervals, balls, complex and dual values.
+E3 covers rational identities and fused operations. E4 covers ordered keys.
 
 ## E9 · Conversions with Rust numbers
 
@@ -157,11 +167,12 @@ with `core` alone. Enable `alloc` or `std` for `Decimal`, `Rational`,
 value. Where rounding is supported, they round to nearest with ties to
 even and report exactness.
 
-Proposed additions take a rounding mode and convert from the shortest
-decimal that round-trips, as [R5](ratios.md) already does for fractions.
+**Available in [numkit-migrate](../../integrations/migrate/README.md).**
+The `rust_decimal` adapter preserves the 96-bit coefficient, scale and
+sign of `DotNetDecimal`, including negative zero. The `bigdecimal`
+adapter preserves finite decimal coefficients and scales within range.
+Exporting negative zero to BigDecimal returns `Inexact`.
 
-Offer optional conversions with `rust_decimal` and `bigdecimal` to ease
-migration. `rust_decimal` shares the 96-bit coefficient and 0 to 28 scale of
-`DotNetDecimal`, so that pair should be exact both ways. Test extreme
-coefficients, every scale, negative zero and `bigdecimal` exponents beyond
-the destination.
+**Proposed.** Add directed binary output, shortest round-trip decimal
+input and a checked `num-rational` bridge. [R5](ratios.md) already finds
+the simplest fraction that rounds to a given float.
