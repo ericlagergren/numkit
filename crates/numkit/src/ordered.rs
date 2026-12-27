@@ -187,7 +187,7 @@ impl<T: DecimalFloat + DecimalInspect> Hash for Finite<T> {
         self.0.is_sign_negative().hash(state);
         self.0.adjusted().hash(state);
         len.hash(state);
-        for digit in self.0.digits().take(len) {
+        for digit in self.0.iter_digits().take(len) {
             digit.hash(state);
         }
     }

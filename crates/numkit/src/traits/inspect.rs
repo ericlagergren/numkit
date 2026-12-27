@@ -99,6 +99,14 @@ pub trait DecimalInspect {
     type DigitIter: DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator;
     /// Iterate the coefficient including stored trailing zeros.
     fn digits(&self) -> Self::DigitIter;
+    /// Iterate digits while borrowing the receiver. Arbitrary precision
+    /// values can answer prefix queries without copying the coefficient.
+    fn iter_digits(&self) -> impl DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator
+    where
+        Self: Sized,
+    {
+        self.digits()
+    }
     /// Stored coefficient length, counting zero as one digit.
     fn coefficient_digits(&self) -> usize;
     /// Digits before the radix point, counting the zero in 0.1.
@@ -147,6 +155,13 @@ const fn fits(p: usize, scale: i64, e: i64, len: usize, trailing: usize) -> bool
 
 /// Generate the common queries once for bounded and arbitrary precision.
 macro_rules! inspect {
+    (@borrowed Decimal) => {
+        #[inline]
+        fn iter_digits(&self) -> impl DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator {
+            Self::iter_digits(self)
+        }
+    };
+    (@borrowed $t:ident) => {};
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $iter:ty, [$($c:tt)?]) => {
         impl$(<$(const $s:i16),+>)? $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             /// Integer places, including a single zero for magnitudes below one.
@@ -182,6 +197,7 @@ macro_rules! inspect {
         }
         impl$(<$(const $s:i16),+>)? DecimalInspect for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             type DigitIter = $iter;
+            inspect!(@borrowed $t);
             fn digits(&self) -> Self::DigitIter { Self::digits(self) }
             fn coefficient_digits(&self) -> usize { Self::coefficient_digits(self) }
             fn integer_digits(&self) -> u64 { Self::integer_digits(self) }
@@ -302,7 +318,15 @@ impl Decimal {
     const fn inspect_zero(&self) -> bool {
         self.is_zero()
     }
-    /// Iterate the coefficient from the leading digit.
+    /// Borrow the coefficient, decoding at most one decimal word at a time.
+    #[inline]
+    pub fn iter_digits(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator + Clone + '_ {
+        self.coeff.iter_digits(self.coefficient_digits())
+    }
+    /// Return an owned iterator from the leading digit. For a borrowed
+    /// stream without an allocation use [`Self::iter_digits`].
     pub fn digits(&self) -> alloc::vec::IntoIter<u8> {
         if self.is_finite() {
             self.coeff.decimal_digits().into_iter()

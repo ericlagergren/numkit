@@ -127,7 +127,7 @@ impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
         };
         let mut terms = [(large, 1), (small, -1), (&self.radius, -1)].map(|(x, sign)| {
             let sign: i32 = if x.is_sign_negative() { -sign } else { sign };
-            (x.adjusted(), x.digits(), sign)
+            (x.adjusted(), x.iter_digits(), sign)
         });
         let mut prefix = 0i32;
         let mut previous = None;
@@ -172,8 +172,14 @@ impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
             return Some(0);
         }
         // Compare normalized significands, ignoring redundant trailing zeros.
-        let a = self.center.digits().take(self.center.significant_digits());
-        let b = self.radius.digits().take(self.radius.significant_digits());
+        let a = self
+            .center
+            .iter_digits()
+            .take(self.center.significant_digits());
+        let b = self
+            .radius
+            .iter_digits()
+            .take(self.radius.significant_digits());
         Some(gap as u64 - u64::from(a.cmp(b).is_lt()))
     }
 }
