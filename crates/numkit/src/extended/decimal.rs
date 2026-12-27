@@ -151,3 +151,57 @@ impl ExtendedInterval<Decimal> {
         Ok(Self::new(lower, upper).capped(decoration))
     }
 }
+
+impl ExtendedInterval<Decimal> {
+    /// Enclose products of two independent variables. Zero times any
+    /// nonempty set is zero, including when one or both bounds are missing.
+    ///
+    /// # Errors
+    ///
+    /// A required finite product bound must fit the supplied context.
+    pub fn mul_with(&self, other: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
+        if self.is_ill() || other.is_ill() {
+            return Ok(Self::ill());
+        }
+        let (Some(x), Some(y)) = (self.as_bounds(), other.as_bounds()) else {
+            return Ok(Self::empty());
+        };
+        let mut bound = |mode| {
+            super::arithmetic::product_extremum(x, y, &Decimal::ZERO, mode, |a, b| match (a, b) {
+                (Some(a), Some(b)) => directed(cx, mode, |c| c.mul(a, b)).map(Some),
+                (Some(z), None) | (None, Some(z)) if z.is_zero() => {
+                    Ok(Some(cx.round(&Decimal::ZERO)))
+                }
+                _ => Ok(None),
+            })
+        };
+        Ok(Self::new(bound(Floor)?, bound(Ceiling)?).capped(self.decoration.min(other.decoration)))
+    }
+
+    /// Enclose the square of one variable. Crossing zero gives a zero
+    /// lower bound, even on an unbounded interval.
+    ///
+    /// # Errors
+    ///
+    /// A required finite square bound must fit the supplied context.
+    pub fn square_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        let Some((lo, hi)) = self.as_bounds() else {
+            return Ok(self.clone());
+        };
+        let near = lo
+            .filter(|x| **x > Decimal::ZERO)
+            .or_else(|| hi.filter(|x| **x < Decimal::ZERO));
+        let lower = match near {
+            Some(x) => directed(cx, Floor, |c| c.mul(x, x))?,
+            None => cx.round(&Decimal::ZERO),
+        };
+        let upper = match (lo, hi) {
+            (Some(a), Some(b)) => {
+                let far = if a.total_cmp_abs(b).is_gt() { a } else { b };
+                Some(directed(cx, Ceiling, |c| c.mul(far, far))?)
+            }
+            _ => None,
+        };
+        Ok(Self::new(Some(lower), upper).capped(self.decoration))
+    }
+}

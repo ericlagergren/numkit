@@ -274,12 +274,24 @@ digits. Reversing the path negates the integral.
 
 ## Complex arguments
 
+Import [`ComplexBoxInverseSines`](src/complex_inverse_sines.rs)
+for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)` on
+`Complex<Ball<Decimal>>`. These [inverse functions](../../docs/complex-boxes.md#inverse-sines-and-cosines)
+use the upper limit on real cuts and the right limit on imaginary
+cuts. Each returns one box enclosing the entire input image.
+
 Import [`ComplexBoxArgument`](src/argument.rs) for angles of a
 [Cartesian box](../../docs/complex-boxes.md#principal-argument)
 `Complex<Ball<Decimal>>` excluding the origin. `arg_at(p)` selects π
 on the negative real axis and `arg_lower_at(p)` selects −π. Check
 `ArgumentRange::Split` for separate lower and upper angle intervals
 when the box reaches both sides of the cut.
+
+Import [`ComplexBoxInverseTangents`](src/complex_inverse_tangents.rs)
+for `atanh_at(p)` and `atan_at(p)`. These [inverse tangents](../../docs/complex-boxes.md#inverse-tangents)
+return a single Cartesian box. On a cut they select the upper limit
+for the inverse hyperbolic tangent and the right limit for the inverse
+tangent, irrespective of the sign of zero.
 
 Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
 `ln_lower_at(p)`. The [natural logarithm](../../docs/complex-boxes.md#natural-logarithm)

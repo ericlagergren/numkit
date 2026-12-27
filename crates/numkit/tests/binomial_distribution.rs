@@ -31,6 +31,15 @@ fn all_weighted_coin_sequences() -> Test {
                 assert_eq!(law.sf(k)?, weight(i128::from(size) - total)?);
                 if count > 0 {
                     assert_eq!(i64::from(law.quantile(&weight(total)?)?), k);
+                    let q = weight(i128::from(size) - total)?;
+                    assert_eq!(i64::from(law.isf(&q)?), k);
+                    // Every positive atom has at least one sequence. Move
+                    // half a sequence to either side of this exact jump.
+                    let half = Q::new(1, 2 * u128::from(size))?;
+                    assert_eq!(i64::from(law.isf(&(&q + &half))?), k);
+                    if q > Q::ZERO {
+                        assert_eq!(i64::from(law.isf(&(&q - &half))?), k + 1);
+                    }
                 }
             }
             assert_eq!(law.cdf(i64::MIN)?, Q::ZERO);
@@ -42,6 +51,8 @@ fn all_weighted_coin_sequences() -> Test {
             let (lo, hi) = law.support();
             assert_eq!(law.quantile(&Q::ZERO)?, lo);
             assert_eq!(law.quantile(&Q::ONE)?, hi);
+            assert_eq!(law.isf(&Q::ZERO)?, hi);
+            assert_eq!(law.isf(&Q::ONE)?, lo);
         }
     }
     Ok(())
@@ -69,6 +80,8 @@ fn beta_identity_and_small_tails() -> Test {
     let rare = Binomial::new(1000, Q::new(1, 100)?)?;
     let tail = Q::from_integer(10).checked_powi(-2000)?;
     assert_eq!(rare.sf(999)?, tail);
+    assert_eq!(rare.isf(&tail)?, 999);
+    assert_eq!(rare.isf(&(&tail / Q::from_integer(2)))?, 1000);
     assert_eq!(rare.quantile(&(Q::ONE - &tail))?, 999);
     assert_eq!(rare.quantile(&(Q::ONE - &tail / Q::from_integer(2)))?, 1000);
     Ok(())
@@ -81,6 +94,12 @@ fn exact_quantile_at_and_between_jumps() -> Test {
         let q = Q::new(i, 127)?;
         let k = i64::from(law.quantile(&q)?);
         assert!(law.cdf(k - 1)? < q && q <= law.cdf(k)?);
+        if q < Q::ONE {
+            let upper = law.isf(&q)?;
+            let j = i64::from(upper);
+            assert!(law.sf(j)? <= q && q < law.sf(j - 1)?);
+            assert_eq!(law.quantile(&(Q::ONE - q))?, upper);
+        }
     }
     let law = Binomial::new(Binomial::MAX_TRIALS, Q::new(1, 2)?)?;
     assert_eq!(law.quantile(&Q::new(1, 2)?)?, Binomial::MAX_TRIALS / 2);
@@ -106,8 +125,15 @@ fn bounds_are_checked_before_exponentiation() -> Test {
         Err(ConversionError::Range)
     ));
     let law = Binomial::new(2, Q::ONE)?;
+    let boundary = Q::from_integer(2).checked_powi(-65535)?;
+    let fair = Binomial::new(2, Q::new(1, 2)?)?;
+    assert_eq!(fair.isf(&boundary)?, 2);
+    assert_eq!(fair.isf(&(Q::ONE - boundary))?, 0);
     let tiny = Q::from_integer(2).checked_powi(-65536)?;
     assert_eq!(law.quantile(&tiny), Err(ConversionError::Range));
+    assert_eq!(law.isf(&tiny), Err(ConversionError::Range));
+    assert_eq!(law.isf(&-Q::ONE), Err(ConversionError::Invalid));
+    assert_eq!(law.isf(&Q::from_integer(2)), Err(ConversionError::Invalid));
     assert_eq!(law.quantile(&-Q::ONE), Err(ConversionError::Invalid));
     Ok(())
 }
