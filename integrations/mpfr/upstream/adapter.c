@@ -74,6 +74,33 @@ FLAG(divby0, MPFR_FLAGS_DIVBY0)
 LIMIT(emin)
 LIMIT(emax)
 
+/* Exact operands and the AGM iteration need room for products of two
+ * in-range inputs and a carry. Restore the thread's limits and flags
+ * before rounding the result for the caller. */
+struct environment {
+    mpfr_exp_t low, high;
+    mpfr_flags_t status;
+};
+
+static struct environment widen(void) {
+    struct environment saved = {emin, emax, flags};
+    emin = 4 * MPFR_EMIN_DEFAULT;
+    emax = 4 * MPFR_EMAX_DEFAULT;
+    return saved;
+}
+
+static void restore(struct environment saved) {
+    emin = saved.low;
+    emax = saved.high;
+    flags = saved.status;
+}
+
+#define EXACT_OPERAND(call) do { \
+    struct environment saved = widen(); \
+    if ((call) != 0) unsupported("inexact temporary operand"); \
+    restore(saved); \
+} while (0)
+
 static size_t limbs(mpfr_prec_t p) {
     if (p < 1 || p > 1000000)
         unsupported("precision");
@@ -444,7 +471,10 @@ int mpfr_unordered_p(mpfr_srcptr x, mpfr_srcptr y) { return mpfr_nan_p(x) || mpf
     int mpfr_cmp_##name##_2exp(mpfr_srcptr x, type y, mpfr_exp_t e) { \
         mpfr_t tmp; \
         mpfr_init2(tmp, 64); \
-        mpfr_set_##name##_2exp(tmp, y, e, MPFR_RNDN); \
+        /* Beyond these shifts only the ordering matters. */ \
+        if (e > 2 * MPFR_EMAX_DEFAULT) e = 2 * MPFR_EMAX_DEFAULT; \
+        if (e < 2 * MPFR_EMIN_DEFAULT) e = 2 * MPFR_EMIN_DEFAULT; \
+        EXACT_OPERAND(mpfr_set_##name##_2exp(tmp, y, e, MPFR_RNDN)); \
         int cmp = mpfr_cmp(x, tmp); \
         mpfr_clear(tmp); \
         return cmp; \
@@ -456,7 +486,7 @@ CMP_INTEGER(ui, unsigned long)
 int mpfr_cmp_d(mpfr_srcptr x, double y) {
     mpfr_t tmp;
     mpfr_init2(tmp, DBL_MANT_DIG);
-    mpfr_set_d(tmp, y, MPFR_RNDN);
+    EXACT_OPERAND(mpfr_set_d(tmp, y, MPFR_RNDN));
     int cmp = mpfr_cmp(x, tmp);
     mpfr_clear(tmp);
     return cmp;
@@ -1101,7 +1131,7 @@ int mpfr_sin_cos(mpfr_ptr s, mpfr_ptr c, mpfr_srcptr y, mpfr_rnd_t r) {
 int mpfr_sqrt_ui(mpfr_ptr x, unsigned long y, mpfr_rnd_t r) {
     mpfr_t tmp;
     mpfr_init2(tmp, 64);
-    mpfr_set_ui(tmp, y, MPFR_RNDN);
+    EXACT_OPERAND(mpfr_set_ui(tmp, y, MPFR_RNDN));
     int t = mpfr_sqrt(x, tmp, r);
     mpfr_clear(tmp);
     return t;
@@ -1111,7 +1141,7 @@ int mpfr_sqrt_ui(mpfr_ptr x, unsigned long y, mpfr_rnd_t r) {
     int mpfr_##op##_##name(mpfr_ptr x, mpfr_srcptr y, type v, mpfr_rnd_t r) { \
         mpfr_t tmp; \
         mpfr_init2(tmp, digits); \
-        mpfr_set_##name(tmp, v, MPFR_RNDN); \
+        EXACT_OPERAND(mpfr_set_##name(tmp, v, MPFR_RNDN)); \
         int t = mpfr_##op(x, y, tmp, r); \
         mpfr_clear(tmp); \
         return t; \
@@ -1120,7 +1150,7 @@ int mpfr_sqrt_ui(mpfr_ptr x, unsigned long y, mpfr_rnd_t r) {
     int mpfr_##name##_##op(mpfr_ptr x, type v, mpfr_srcptr y, mpfr_rnd_t r) { \
         mpfr_t tmp; \
         mpfr_init2(tmp, digits); \
-        mpfr_set_##name(tmp, v, MPFR_RNDN); \
+        EXACT_OPERAND(mpfr_set_##name(tmp, v, MPFR_RNDN)); \
         int t = mpfr_##op(x, tmp, y, r); \
         mpfr_clear(tmp); \
         return t; \
@@ -1255,7 +1285,7 @@ long double mpfr_get_ld(mpfr_srcptr x, mpfr_rnd_t r) {
 int mpfr_cmp_ld(mpfr_srcptr x, long double y) {
     mpfr_t t;
     mpfr_init2(t, LDBL_MANT_DIG);
-    mpfr_set_ld(t, y, MPFR_RNDN);
+    EXACT_OPERAND(mpfr_set_ld(t, y, MPFR_RNDN));
     int cmp = mpfr_cmp(x, t);
     mpfr_clear(t);
     return cmp;
@@ -1397,7 +1427,7 @@ int mpfr_can_round(mpfr_srcptr x, mpfr_exp_t err, mpfr_rnd_t from,
              (from == MPFR_RNDA && !mpfr_signbit(x));
     if (up || from == MPFR_RNDN) mpz_sub(lo, lo, delta);
     if (!up || from == MPFR_RNDN) mpz_add(hi, hi, delta);
-    mpfr_flags_t saved = flags;
+    struct environment saved = widen();
     mpfr_t a, b;
     mpfr_init2(a, p);
     mpfr_init2(b, p);
@@ -1408,7 +1438,7 @@ int mpfr_can_round(mpfr_srcptr x, mpfr_exp_t err, mpfr_rnd_t from,
     mpfr_clear(a);
     mpfr_clear(b);
     mpz_clears(lo, hi, delta, NULL);
-    flags = saved;
+    restore(saved);
     return same;
 }
 
@@ -1544,7 +1574,7 @@ static int mixed_q(mpfr_ptr x, mpfr_srcptr y, mpq_srcptr q, mpfr_rnd_t r, char o
     if (mpz_popcount(mpq_denref(q)) == 1) {
         mpfr_t tmp;
         mpfr_init2(tmp, (long)mpz_sizeinbase(mpq_numref(q), 2));
-        mpfr_set_q(tmp, q, MPFR_RNDN);
+        EXACT_OPERAND(mpfr_set_q(tmp, q, MPFR_RNDN));
         int t = arithmetic(x, y, tmp, r, op);
         mpfr_clear(tmp);
         return t;
@@ -1883,7 +1913,7 @@ int mpfr_agm(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr z, mpfr_rnd_t r) {
     if (mpfr_inf_p(y) || mpfr_inf_p(z)) { mpfr_set_inf(x, 1); return 0; }
     if (mpfr_zero_p(y) || mpfr_zero_p(z)) { mpfr_set_zero(x, 1); return 0; }
     if (mpfr_equal_p(y, z)) return mpfr_set(x, y, r);
-    mpfr_flags_t saved = flags;
+    struct environment saved = widen();
     mpfr_t a, b, next;
     mpfr_inits2(x->_mpfr_prec + 96, a, b, next, (mpfr_ptr)0);
     mpfr_set(a, y, MPFR_RNDN);
@@ -1897,7 +1927,7 @@ int mpfr_agm(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr z, mpfr_rnd_t r) {
         if (mpfr_equal_p(next, a) || mpfr_equal_p(next, b)) break;
         mpfr_swap(a, next);
     }
-    flags = saved;
+    restore(saved);
     int t = mpfr_set(x, next, r);
     mpfr_clears(a, b, next, (mpfr_ptr)0);
     return t;

@@ -3,9 +3,59 @@
 #include <stdio.h>
 #include <mpfr.h>
 
+static void exponent_limits(mpfr_ptr a, mpfr_ptr b, mpfr_ptr v) {
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    mpq_t q;
+    mpq_init(q);
+    mpq_set_ui(q, 2, 1);
+    assert(mpfr_set_emax(1) == 0);
+    mpfr_set_d(a, 0.5, MPFR_RNDN);
+    mpfr_clear_flags();
+    /* Call the function even if the header recognizes powers of two. */
+    assert((mpfr_div_ui)(v, a, 2, MPFR_RNDN) == 0 && mpfr_cmp_d(v, 0.25) == 0);
+    assert(mpfr_div_q(v, a, q, MPFR_RNDN) == 0 && mpfr_cmp_d(v, 0.25) == 0);
+    assert(mpfr_d_sub(v, 2.0, a, MPFR_RNDN) == 0 && mpfr_cmp_d(v, 1.5) == 0);
+    mpfr_set_inf(b, 1);
+    assert(mpfr_cmp_ui(b, 2) > 0 && mpfr_cmp_d(b, 2.0) > 0);
+    assert(mpfr_cmp_ui_2exp(b, 1, 3000000000L) > 0);
+    assert(!mpfr_overflow_p() && !mpfr_inexflag_p());
+    assert(mpfr_sqrt_ui(v, 2, MPFR_RNDN) != 0);
+    assert(mpfr_cmp_d(v, 1.4142135623730951) == 0);
+    assert(mpfr_get_emax() == 1);
+    assert(mpfr_add_ui(v, a, 2, MPFR_RNDN) > 0 && mpfr_inf_p(v));
+    assert(mpfr_overflow_p());
+    assert(mpfr_set_emin(0) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_add_d(v, a, 0.25, MPFR_RNDN) == 0 && mpfr_cmp_d(v, 0.75) == 0);
+    mpfr_set_zero(b, 1);
+    assert(mpfr_cmp_ui_2exp(b, 1, -3000000000L) < 0);
+    /* Distinct rounded endpoints must not compare equal as infinities. */
+    mpfr_set_d(a, 1.9375, MPFR_RNDN);
+    assert(!mpfr_can_round(a, 2, MPFR_RNDD, MPFR_RNDN, 3));
+    assert(!mpfr_underflow_p() && !mpfr_overflow_p() && !mpfr_inexflag_p());
+    mpq_clear(q);
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+
+    /* AGM is homogeneous. Squaring either magnitude exceeds the
+     * exponent range, but the final mean fits at both scales. */
+    for (int sign = -1; sign <= 1; sign += 2) {
+        long k = sign * 600000000L;
+        mpfr_set_ui_2exp(a, 64, k, MPFR_RNDN);
+        mpfr_set_ui_2exp(b, 32, k, MPFR_RNDN);
+        mpfr_clear_flags();
+        mpfr_agm(v, a, b, MPFR_RNDN);
+        assert(!mpfr_underflow_p() && !mpfr_overflow_p());
+        assert(mpfr_div_2si(v, v, k, MPFR_RNDN) == 0);
+        assert(mpfr_cmp_d(v, 46.61731299350102) == 0);
+    }
+    assert(mpfr_get_emin() == low && mpfr_get_emax() == high);
+}
+
 int main(void) {
     mpfr_t a, b, c, v;
     mpfr_inits2(53, a, b, c, v, (mpfr_ptr)0);
+    exponent_limits(a, b, v);
 
     /* Bare special names are ordinary digits above base 16. */
     assert(mpfr_set_str(a, "inf", 36, MPFR_RNDN) == 0 && mpfr_cmp_ui(a, 24171) == 0);
