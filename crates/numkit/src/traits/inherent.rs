@@ -320,8 +320,10 @@ macro_rules! plain {
 macro_rules! ieee {
     ($t:ident,ieee) => {
         impl $t {
-            nearest!([const] exp=>exp_round,[const] exp2=>exp2_round,[const] exp_m1=>exp_m1_round,
+            nearest!([const] exp=>exp_round,[const] exp2=>exp2_round,[const] exp10=>exp10_round,[const] exp_m1=>exp_m1_round,
+                [const] exp2m1=>exp2m1_round,[const] exp10m1=>exp10m1_round,
                 [const] ln=>ln_round,[const] ln_1p=>ln_1p_round,[const] log2=>log2_round,[const] log10=>log10_round,
+                [const] log2p1=>log2p1_round,[const] log10p1=>log10p1_round,
                 [const] asin=>asin_round,
                 [const] acos=>acos_round,[const] atan=>atan_round,[const] sin_pi=>sin_pi_round,[const] cos_pi=>cos_pi_round,
                 [const] sinh=>sinh_round,[const] cosh=>cosh_round,[const] tanh=>tanh_round,[const] asinh=>asinh_round,

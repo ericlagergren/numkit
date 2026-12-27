@@ -1621,7 +1621,7 @@ as `x.ln()`, discard them.
 
 | Bound | Operations |
 | --- | --- |
-| `DecimalExpRound` | `exp`, `exp2`, `exp_m1`, `ln`, `ln_1p`, `log2`, `log10` |
+| `DecimalExpRound` | `exp`, `exp2`, `exp10`, `exp_m1`, `exp2m1`, `exp10m1`, `ln`, `ln_1p`, `log2`, `log10`, `log2p1`, `log10p1` |
 | `DecimalTrigRound` | `sin`, `cos`, `tan`, `sin_cos`, `sin_pi`, `cos_pi`, `asin`, `acos`, `atan`, `atan2` |
 | `DecimalHyperbolicRound` | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
 
