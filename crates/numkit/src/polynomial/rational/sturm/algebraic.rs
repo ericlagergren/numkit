@@ -31,6 +31,8 @@ impl Factor {
     }
 }
 
+mod decimal;
+
 /// A real root of a nonconstant [`RationalPolynomial`] with a closed,
 /// rational interval isolating that root. The polynomial need not be
 /// irreducible or square-free. Equality is exact across representations,
