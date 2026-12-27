@@ -274,7 +274,10 @@ mod exact {
     use num_traits::{Signed, Zero};
     use numkit::BigInt;
 
-    use super::*;
+    use super::{
+        ConversionError, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, MODES,
+        Numeric, Rounding, away,
+    };
 
     /// Convert through the public integers or words.
     trait Coefficient: Copy + Debug + PartialEq {
