@@ -1,4 +1,4 @@
-//! Entire complex functions on Cartesian products of real balls.
+//! Complex elementary functions on Cartesian products of real balls.
 
 use numkit::{Ball, Complex, Context, Decimal};
 
@@ -86,6 +86,103 @@ impl ComplexBoxFunctions for BoxValue {
         let mut pair = Trig::new(self, precision)?;
         Ok((pair.sin()?, pair.cos()?))
     }
+}
+
+/// Outward tangent enclosures on finite Cartesian boxes.
+///
+/// Use 1 through 4096 significant digits per output component. A successful
+/// result covers every point of the original box. Near poles, try increasing
+/// precision to distinguish a small divisor from zero.
+///
+/// ```
+/// use numkit::{Ball, Complex, Decimal};
+/// use numkit_real::{ComplexBoxTangents, RealError};
+///
+/// let z = Complex::new(
+///     Ball::new(Decimal::ZERO, Decimal::from(2))?,
+///     Ball::new(Decimal::ZERO, Decimal::ZERO)?,
+/// );
+/// assert_eq!(z.tan_at(16), Err(RealError::Domain));
+/// assert!(z.tanh_at(16)?.contains_zero());
+/// # Ok::<(), RealError>(())
+/// ```
+pub trait ComplexBoxTangents: Sized {
+    /// Enclose the tangent in radians. Poles are at odd multiples of π/2.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] for a certified pole in the input and
+    /// [`RealError::Unresolved`] when a pole cannot be excluded. Invalid
+    /// precision, exhausted argument reduction and arithmetic limits propagate.
+    fn tan_at(&self, precision: usize) -> Result<Self, RealError>;
+
+    /// Enclose the hyperbolic tangent. Poles are at odd multiples of iπ/2.
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`Self::tan_at`] apply with the two axes exchanged.
+    fn tanh_at(&self, precision: usize) -> Result<Self, RealError>;
+}
+
+impl ComplexBoxTangents for BoxValue {
+    fn tan_at(&self, precision: usize) -> Result<Self, RealError> {
+        tangent(&self.re, &self.im, precision)
+    }
+
+    fn tanh_at(&self, precision: usize) -> Result<Self, RealError> {
+        // If tan(y + ix) = u + iv then tanh(x + iy) = v + iu.
+        let z = tangent(&self.im, &self.re, precision)?;
+        Ok(Complex::new(z.im, z.re))
+    }
+}
+
+fn tangent(x: &Ball<Decimal>, y: &Ball<Decimal>, precision: usize) -> Result<BoxValue, RealError> {
+    let mut work = context(precision)?;
+    let p = work.precision();
+    if y.is_singleton() && y.contains(&Decimal::ZERO) {
+        // Take advantage of monotonicity on each real branch.
+        return match RealSet::from(x.clone()).tan_at(p)? {
+            SetImage::Defined(re) => enclose(re, Bounds::singleton(Decimal::ZERO)?, precision),
+            SetImage::Partial(_) => Err(RealError::Domain),
+            _ => Err(RealError::Unresolved),
+        };
+    }
+
+    let (sin, cos) = factors(x, true, &mut work)?;
+    let vertical = RealSet::from(y.clone());
+    let (SetImage::Defined(sinh), SetImage::Defined(tanh)) =
+        (vertical.sinh_at(p)?, vertical.tanh_at(p)?)
+    else {
+        return Err(RealError::Unresolved);
+    };
+
+    // |cos(x + iy)|² = cos² x + sinh² y. This avoids the cancellation in
+    // (cos(2x) + cosh(2y))/2 and accounts for minima inside the box.
+    let denominator = cos
+        .square_with(&mut work)?
+        .add_with(&sinh.square_with(&mut work)?, &mut work)?;
+    if denominator.contains_zero() {
+        // Classify a pole only from the original balls. The rounded
+        // component ranges alone may spuriously include zero.
+        if y.contains(&Decimal::ZERO)
+            && matches!(RealSet::from(x.clone()).tan_at(p)?, SetImage::Partial(_))
+        {
+            return Err(RealError::Domain);
+        }
+        return Err(RealError::Unresolved);
+    }
+    // cosh² y = denominator + sin² x. Using tanh y keeps the imaginary
+    // component bounded on long vertical segments away from poles.
+    let correction = sin
+        .square_with(&mut work)?
+        .div_with(&denominator, &mut work)?;
+    let scale = Bounds::singleton(Decimal::ONE)?.add_with(&correction, &mut work)?;
+    enclose(
+        sin.mul_with(&cos, &mut work)?
+            .div_with(&denominator, &mut work)?,
+        tanh.mul_with(&scale, &mut work)?,
+        precision,
+    )
 }
 
 fn context(precision: usize) -> Result<Context, RealError> {
