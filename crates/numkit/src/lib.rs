@@ -58,6 +58,8 @@ pub mod orthogonal;
 mod pairs;
 mod polynomial;
 #[cfg(feature = "alloc")]
+mod quadrature;
+#[cfg(feature = "alloc")]
 pub mod rank;
 #[cfg(feature = "alloc")]
 mod rates;
@@ -157,6 +159,8 @@ pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
 pub use polynomial::{RationalPolynomial, SquareFreeFactorization};
+#[cfg(feature = "alloc")]
+pub use quadrature::{GaussLegendre, GaussLegendreError};
 #[cfg(feature = "alloc")]
 pub use rational::{
     Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
