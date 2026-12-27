@@ -18,6 +18,7 @@ use crate::{
 mod hypergeometric;
 mod roots;
 
+mod cauchy;
 mod certified_exp;
 mod compound;
 mod constants;
