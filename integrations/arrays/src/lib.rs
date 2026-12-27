@@ -101,6 +101,8 @@ pub trait CheckedMatMul<Rhs, U> {
     ) -> Result<Self::Output, Error>;
 }
 
+pub use solve::fit::{ExactLeastSquares, FitError, LeastSquaresFit};
+
 /// Pair elements by logical coordinates. The inputs may have different
 /// storage layouts. All operations validate the shape before arithmetic.
 ///

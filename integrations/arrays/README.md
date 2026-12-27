@@ -40,6 +40,44 @@ assert_eq!(a.exact_dot(&b)?.into_inner(), Rational::ONE);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Exact least squares
+
+For a design matrix of `Rational` predictors, use `ExactLeastSquares` to
+fit one response. Include a column of ones for an intercept. Both methods
+return the coefficients in design-column order, the sum of squared residuals
+and a count of active rows. The coefficients use an ndarray `Array1` or a
+nalgebra `DVector`. All input matrices and vectors are borrowed.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::ExactLeastSquares;
+
+let x = arr2(&[[1,0],[1,1],[1,2],[1,3]]).mapv(Q::from_integer);
+let y = arr1(&[1,3,5,99]).mapv(Q::from_integer);
+let weights = [1,2,1,0].map(Q::from_integer);
+let fit = x.exact_weighted_least_squares(&y, &weights)?;
+assert_eq!(fit.coefficients, arr1(&[Q::ONE, Q::from_integer(2)]));
+assert_eq!(fit.active_rows, 3);
+assert_eq!(fit.residual_sum_squares, Q::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`exact_least_squares` assigns unit weights. The weighted method minimizes
+Σ wᵢ (xᵢᵀβ − yᵢ)². A weight of zero excludes a row. Positive integers
+give the same coefficients and residual sum as literal replication. Weights
+may also be positive fractions. A length mismatch, negative weight or loss
+of full column rank returns `FitError`. A design with zero columns gives
+the zero prediction and an empty coefficient vector.
+
+The solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
+ratios throughout. For n observations and p predictors this takes
+O(np² + p³) rational operations and O(p²) stored ratios. Coefficient bit
+lengths can grow with the data. The reported residual sum uses
+yᵀWy − βᵀXᵀWy and needs no second pass.
+
 ## Shape and scalar rules
 
 `CheckedArray` requires identical input dimensions. Owned inputs and views can
