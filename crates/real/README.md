@@ -75,6 +75,38 @@ finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
 Clones share work during each evaluation pass. The [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
+## Certify a rounded result
+
+Run the [balance example](examples/balance.rs) from the workspace root.
+
+```sh
+cargo run --locked -p numkit-real --example balance
+```
+
+The expression is 100 × exp(1/20), with an exact rational rate. Its
+two-place display interval [105.12, 105.13] leaves the cent undecided.
+`round_to::<Fixed64<2>>(Rounding::HalfEven, 128)` tests the unformatted
+bounds first. At 16 working digits the bounds are [105.1271096376020,
+105.1271096376028]. Both endpoints round to **105.13**. Monotonicity
+certifies the same value for every point between them.
+
+Use [the decision methods](src/decision.rs) for fixed scales, Numeric,
+BID and DPD words or a decimal context. They require agreement on zero
+sign as well as value. The lower endpoint supplies the output quantum.
+Agreement alone cannot establish exactness, tininess or final status flags.
+A destination context keeps its existing flags and traps.
+
+`decide_round_to` and `decide_round_with` retain the last available bounds
+and the evaluator's work report. At three working digits the example
+stops with `Stop::Precision` and [104, 107]. The returned value is
+`None`. Check the stopping reason before increasing the budget.
+
+`sign` can stop as soon as the interval excludes zero. `compare` returns
+bounds on the difference and can prove equality of a shared expression
+once its domain is established. General equality can remain undecided.
+[Tests](tests/decision.rs) exercise exact ties, cancellation, direct
+rounding and the sign and decimal128 value of e^π − π^e.
+
 ## Handle an unsuccessful evaluation
 
 | `RealError` | What to check |

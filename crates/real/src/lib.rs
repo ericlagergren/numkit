@@ -20,7 +20,9 @@ use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rationa
 
 mod adaptive;
 pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
+mod decision;
 mod series;
+pub use decision::{Certified, Decision};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
