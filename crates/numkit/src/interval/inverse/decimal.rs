@@ -246,10 +246,9 @@ impl ExtendedInterval<Decimal> {
             return Ok(Self::empty());
         }
         let (lower, decoration) = match lo {
-            Some(x) if *x >= Decimal::ONE => (
-                directed(cx, Floor, |c| acosh(x, c))?,
-                self.decoration(),
-            ),
+            Some(x) if *x >= Decimal::ONE => {
+                (directed(cx, Floor, |c| acosh(x, c))?, self.decoration())
+            }
             _ => (cx.round(&Decimal::ZERO), Decoration::Trv),
         };
         let upper = hi
