@@ -1229,8 +1229,22 @@ impl Rational {
     ///
     /// Rejects a zero divisor.
     pub fn checked_rem(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        let q = self.checked_div(rhs)?;
-        Ok(self - q.trunc() * rhs)
+        if rhs.zero() {
+            return Err(ConversionError::DivisionByZero);
+        }
+        if let (Some(x), Some(y)) = (self.bounded(), rhs.bounded()) {
+            return Ok(Self::finish256(x.remainder(y)?, false));
+        }
+        // Put both numerators over lcm(b,d), then reduce the single
+        // signed residue. The divisor sign does not affect truncation.
+        let (x, y) = (self.parts(), rhs.parts());
+        let (b, d) = cross(&x.d, &y.d);
+        let r = x.n.mul(&d).div_rem(&y.n.mul(&b)).1;
+        if r == Small(0) {
+            return Ok(Self::ZERO);
+        }
+        let (n, d) = reduce(r, x.d.mul(&d));
+        Ok(Self::reduced(x.neg, n, d))
     }
 
     /// Round to an integer with an exact midpoint comparison.
