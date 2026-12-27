@@ -36,6 +36,124 @@ fn sets_and_decorations() -> Result<(), ConversionError> {
 }
 
 #[test]
+fn set_relations_on_an_integer_grid() {
+    let mut sets = vec![I::empty(), I::entire()];
+    for a in -2..=2 {
+        sets.push(I::new(None, Some(N(a))));
+        sets.push(I::new(Some(N(a)), None));
+        for b in a..=2 {
+            sets.push(closed(a, b));
+        }
+    }
+    // Every finite endpoint is integral. Include one witness beyond
+    // each end to distinguish rays from every bounded set in the grid.
+    let points = |x: I| (-3..=3).filter(move |&n| x.contains(N(n)));
+    for &x in &sets {
+        for &y in &sets {
+            let common = x.intersection(y);
+            assert_eq!(common, y.intersection(x));
+            assert!(!common.is_ill());
+            for n in -3..=3 {
+                assert_eq!(common.contains(N(n)), x.contains(N(n)) && y.contains(N(n)));
+            }
+            assert_eq!(x.disjoint(y), common.is_empty());
+            assert_eq!(x.subset(y), points(x).all(|n| y.contains(N(n))));
+            assert_eq!(
+                x.interior(y),
+                points(x).all(|n| y.contains(N(n - 1)) && y.contains(N(n + 1)))
+            );
+            assert_eq!(x.precedes(y), points(x).all(|m| points(y).all(|n| m <= n)));
+            assert_eq!(
+                x.less(y),
+                points(x).all(|m| points(y).any(|n| m <= n))
+                    && points(y).all(|n| points(x).any(|m| m <= n))
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_and_ill_propagation() -> Result<(), ConversionError> {
+    let empty = I::empty();
+    let ill = I::ill();
+    assert_eq!(ill.try_neg()?, ill);
+    assert_eq!(empty.try_neg()?, empty);
+    for other in [ill, empty, I::entire(), closed(0, 1)] {
+        for (x, y) in [(ill, other), (other, ill)] {
+            assert!(!x.subset(y));
+            assert!(!x.interior(y));
+            assert!(!x.less(y));
+            assert!(!x.precedes(y));
+            assert!(!x.disjoint(y));
+            assert_eq!(x.intersection(y), ill);
+            assert_eq!(x.try_add(y)?, ill);
+            assert_eq!(x.try_sub(y)?, ill);
+        }
+        if !other.is_ill() {
+            assert_eq!(empty.try_add(other)?, empty);
+            assert_eq!(other.try_add(empty)?, empty);
+            assert_eq!(empty.try_sub(other)?, empty);
+            assert_eq!(other.try_sub(empty)?, empty);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rays_and_weakened_decorations() -> Result<(), ConversionError> {
+    let left = I::new(None, Some(N(3)));
+    let right = I::new(Some(N(2)), None);
+    let common = left.intersection(right);
+    assert_eq!(common.bounds(), closed(2, 3).bounds());
+    assert_eq!(common.decoration(), Decoration::Dac);
+    assert_eq!(left.try_neg()?, I::new(Some(N(-3)), None));
+    assert_eq!(left.try_add(right)?, I::entire());
+    assert_eq!(left.try_add(left)?, I::new(None, Some(N(6))));
+    assert_eq!(left.try_sub(right)?, I::new(None, Some(N(1))));
+    assert_eq!(right.try_sub(left)?, I::new(Some(N(-1)), None));
+    assert_eq!(right.try_sub(right)?, I::entire());
+    let partial = closed(-1, 4).try_sqrt()?;
+    for value in [
+        partial.intersection(common),
+        partial.try_neg()?,
+        partial.try_add(common)?,
+        common.try_sub(partial)?,
+    ] {
+        assert!(!value.is_empty());
+        assert_eq!(value.decoration(), Decoration::Trv);
+    }
+    Ok(())
+}
+
+#[test]
+fn finite_bounds_round_outward_or_fail() -> Result<(), ConversionError> {
+    let point = |x| ExtendedInterval::new(Some(x), Some(x));
+    let one = d32::ONE;
+    let tiny = point(d32::MIN_POSITIVE_SUBNORMAL);
+    assert_eq!(
+        point(one).try_add(tiny)?.bounds(),
+        Some((Some(one), Some(one.next_up())))
+    );
+    assert_eq!(
+        point(one).try_sub(tiny)?.bounds(),
+        Some((Some(one.next_down()), Some(one)))
+    );
+    // Even a lower bound that saturates to a finite word signals overflow.
+    let ray = ExtendedInterval::new(Some(d32::MAX), None);
+    assert_eq!(ray.try_add(ray), Err(ConversionError::Range));
+    let min = closed(i32::MIN, i32::MIN);
+    assert_eq!(min.try_neg(), Err(ConversionError::Range));
+    assert_eq!(min.try_sub(min)?, closed(0, 0));
+    assert_eq!(min.try_sub(closed(1, 1)), Err(ConversionError::Range));
+    let zero = point(d32::ZERO);
+    let negative = zero.try_neg()?;
+    assert!(negative.subset(zero) && zero.subset(negative));
+    assert!(!negative.disjoint(zero));
+    assert!(negative.bounds().unwrap().0.unwrap().is_sign_negative());
+    Ok(())
+}
+
+#[test]
 fn roots() -> Result<(), ConversionError> {
     assert_eq!(I::ill().try_sqrt()?, I::ill());
     assert_eq!(closed(-9, -1).try_sqrt()?, I::empty());

@@ -1,0 +1,267 @@
+//! Circular and hyperbolic ranges for measurements. A point enclosure at each endpoint
+//! suffices only after accounting for interior extrema and poles.
+
+use numkit::{Context, Decimal};
+
+use super::{PartialRange, RealSet, SetImage, context};
+use crate::{Bounds, Limits, RealError, Unary, adaptive::Meter, series};
+
+impl RealSet {
+    /// Enclose sine in radians over the whole measurement, including interior extrema.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
+    pub fn sin_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.circular(precision, false)
+    }
+
+    /// Enclose cosine in radians over the whole measurement, including interior extrema.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
+    pub fn cos_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.circular(precision, true)
+    }
+
+    fn circular(&self, precision: usize, cosine: bool) -> Result<SetImage, RealError> {
+        let mut cx = context(precision)?;
+        let Some(x) = self.bounds(&mut cx)? else {
+            return Ok(SetImage::Empty);
+        };
+        let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+        let mut meter = Meter::new(Limits::new(precision));
+        if x.is_singleton() {
+            let (sin, cos) = series::sin_cos(&x, &mut cx, &mut meter)?;
+            return clipped(if cosine { cos } else { sin }, unit);
+        }
+        let width = x.width_with(&mut cx)?;
+        // Each arc must be shorter than π. A nearly full turn or more
+        // can always use the codomain, even outside the reduction limit.
+        const ARC: Decimal = Decimal::new(314, 2);
+        if width > Decimal::new(628, 2) {
+            return Ok(SetImage::Defined(unit));
+        }
+        let (lo, hi) = x.into_bounds();
+        let a = Bounds::singleton(lo)?;
+        let b = Bounds::singleton(hi)?;
+        // The exact midpoint halves the width. Enclose it before evaluating
+        // either arc, even when it falls between representable values.
+        let midpoint = if width > ARC {
+            let sum = a.add_with(&b, &mut cx)?;
+            Some(sum.div_with(&Bounds::singleton(Decimal::from(2))?, &mut cx)?)
+        } else {
+            None
+        };
+        let mut sample = |angle: &Bounds| -> Result<Sample, RealError> {
+            let (sin, cos) = series::sin_cos(angle, &mut cx, &mut meter)?;
+            let (value, slope) = if cosine {
+                (cos, sin.try_neg()?)
+            } else {
+                (sin, cos)
+            };
+            Ok(Sample { value, slope })
+        };
+        let left = sample(&a)?;
+        let range = if let Some(mid) = midpoint {
+            let m = sample(&mid)?;
+            arc(&left, &m)?.hull(arc(&m, &sample(&b)?)?)
+        } else {
+            arc(&left, &sample(&b)?)?
+        };
+        clipped(range, unit)
+    }
+
+    /// Enclose tangent in radians, preserving two rays across a pole.
+    /// A full period covers all real values and at least one pole.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Unresolved`] if endpoint rounding obscures a
+    /// pole or the period test is inconclusive. Also rejects invalid
+    /// precision, unrepresentable bounds or failed argument reduction.
+    pub fn tan_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        let mut cx = context(precision)?;
+        let mut meter = Meter::new(Limits::new(precision));
+        // Measure the original span before rounding the endpoints. Even
+        // a ball centered far outside the reduction limit can cover a period.
+        let width = match self {
+            Self::Empty => return Ok(SetImage::Empty),
+            Self::Interval(x) => {
+                let (l, h) = x.as_bounds();
+                Bounds::singleton(h.clone())?.sub_with(&Bounds::singleton(l.clone())?, &mut cx)?
+            }
+            Self::Ball(x) => {
+                let r = Bounds::singleton(x.radius().clone())?;
+                r.add_with(&r, &mut cx)?
+            }
+        };
+        if whole_period(&width, &mut cx, &mut meter)? {
+            return Ok(SetImage::Partial(PartialRange::Entire));
+        }
+        // Enclose each original endpoint separately. The two outer bounds
+        // alone could straddle a pole absent from the measurement.
+        let (a, b) = match self {
+            Self::Empty => return Ok(SetImage::Empty),
+            Self::Interval(x) => {
+                let (l, h) = x.as_bounds();
+                (
+                    Bounds::singleton(l.clone())?.round_with(&mut cx)?,
+                    Bounds::singleton(h.clone())?.round_with(&mut cx)?,
+                )
+            }
+            Self::Ball(x) => {
+                let c = Bounds::singleton(x.center().clone())?;
+                let r = Bounds::singleton(x.radius().clone())?;
+                (c.sub_with(&r, &mut cx)?, c.add_with(&r, &mut cx)?)
+            }
+        };
+        // On an arc shorter than π a change of cosine sign is necessary
+        // and sufficient for exactly one pole. Decimal endpoints are
+        // rational, so neither can equal an odd multiple of π/2.
+        let mut endpoint = |x: &Bounds| -> Result<_, RealError> {
+            let (sin, cos) = series::sin_cos(x, &mut cx, &mut meter)?;
+            if cos.contains_zero() {
+                return Err(RealError::Unresolved);
+            }
+            Ok((
+                sin.div_with(&cos, &mut cx)?,
+                cos.as_bounds().0 > &Decimal::ZERO,
+            ))
+        };
+        let (left, positive) = endpoint(&a)?;
+        if a == b && !a.contains_zero() {
+            // The shared enclosure contains both endpoints. The cosine
+            // test above excludes poles throughout this whole enclosure.
+            return Ok(SetImage::Defined(left));
+        }
+        let (right, other_positive) = endpoint(&b)?;
+        // Tangent increases on each branch. At a pole the left
+        // endpoint starts the right ray, and vice versa.
+        let lo = left.into_bounds().0;
+        let hi = right.into_bounds().1;
+        if positive == other_positive {
+            return Ok(SetImage::Defined(Bounds::new(lo, hi)?));
+        }
+        let (left_upper, right_lower) = (hi, lo);
+        Ok(SetImage::Partial(if left_upper < right_lower {
+            PartialRange::Split {
+                left_upper,
+                right_lower,
+            }
+        } else {
+            PartialRange::Entire
+        }))
+    }
+
+    /// Enclose hyperbolic sine over the measurement.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
+    pub fn sinh_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.hyperbolic(precision, series::sinh, false)
+    }
+
+    /// Enclose hyperbolic cosine, including the minimum at zero.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
+    pub fn cosh_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.hyperbolic(precision, series::cosh, true)
+    }
+
+    /// Enclose hyperbolic tangent over the measurement.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
+    pub fn tanh_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.hyperbolic(precision, series::tanh, false)
+    }
+
+    // Sinh and tanh are increasing. Cosh has just one stationary point.
+    fn hyperbolic(
+        &self,
+        precision: usize,
+        f: Unary,
+        minimum_at_zero: bool,
+    ) -> Result<SetImage, RealError> {
+        let mut cx = context(precision)?;
+        let Some(x) = self.bounds(&mut cx)? else {
+            return Ok(SetImage::Empty);
+        };
+        let minimum = minimum_at_zero && x.contains_zero();
+        let mut meter = Meter::new(Limits::new(precision));
+        if x.is_singleton() {
+            return Ok(SetImage::Defined(
+                if x.contains_zero() && !minimum_at_zero {
+                    x
+                } else {
+                    f(&x, &mut cx, &mut meter)?
+                },
+            ));
+        }
+        let (lo, hi) = x.into_bounds();
+        let mut out = f(&Bounds::singleton(lo)?, &mut cx, &mut meter)?.hull(f(
+            &Bounds::singleton(hi)?,
+            &mut cx,
+            &mut meter,
+        )?);
+        if minimum {
+            out = out.hull(Bounds::singleton(Decimal::ONE)?);
+        }
+        Ok(SetImage::Defined(out))
+    }
+}
+
+fn clipped(range: Bounds, unit: Bounds) -> Result<SetImage, RealError> {
+    range
+        .intersection(unit)
+        .map(SetImage::Defined)
+        .ok_or(RealError::Arithmetic(numkit::ConversionError::Invalid))
+}
+
+// Use 3 < π < 4 to avoid computing π unless its digits can matter.
+fn whole_period(width: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<bool, RealError> {
+    let (min, max) = width.as_bounds();
+    if min >= &Decimal::from(4) {
+        return Ok(true);
+    }
+    if max <= &Decimal::from(3) {
+        return Ok(false);
+    }
+    let pi = series::pi(cx, meter)?;
+    let (lower, upper) = pi.as_bounds();
+    if min >= upper {
+        Ok(true)
+    } else if max < lower {
+        Ok(false)
+    } else {
+        Err(RealError::Unresolved)
+    }
+}
+
+struct Sample {
+    value: Bounds,
+    slope: Bounds,
+}
+
+/// Consecutive stationary points are π apart. An interior maximum
+/// requires positive then negative slope, and an interior minimum the
+/// reverse. For an arc shorter than π, a maximum also requires at least
+/// one positive endpoint value (and a minimum at least one negative one).
+fn arc(a: &Sample, b: &Sample) -> Result<Bounds, RealError> {
+    let (mut lo, mut hi) = a.value.clone().hull(b.value.clone()).into_bounds();
+    let (al, ah) = a.slope.as_bounds();
+    let (bl, bh) = b.slope.as_bounds();
+    if ah > &Decimal::ZERO && bl < &Decimal::ZERO && hi > Decimal::ZERO {
+        hi = Decimal::ONE;
+    }
+    if al < &Decimal::ZERO && bh > &Decimal::ZERO && lo < Decimal::ZERO {
+        lo = -Decimal::ONE;
+    }
+    Ok(Bounds::new(lo, hi)?)
+}

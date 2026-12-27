@@ -56,7 +56,15 @@ For example, [2, 4] / [−3, 6] at precision two gives the partial range
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
 
-These [V1 operations](tests/sets.rs) evaluate one step at a time.
+For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
+`tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
+there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
+obscures the pole test, retry the original measurement at higher precision.
+The [range tests](tests/measured_functions.rs) cover both intervals and
+decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
+either representation.
+
+These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
@@ -71,8 +79,12 @@ It may return a singleton or endpoints with extra digits.
 
 Build [expressions](src/lib.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
-`sqrt`, `exp`, `ln`, `sin` and `cos` defer evaluation. Angles use radians.
-Clones share work during each evaluation pass. The [series](src/series.rs)
+`sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
+evaluation. Angles use radians. Tangent needs a cosine enclosure that
+excludes zero. For a computed π/2 the result can remain unresolved.
+Hyperbolic functions use the same 32-halving limit as trigonometric
+functions. Clones share work during each evaluation pass. The
+[series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
 ## Certify a rounded result
@@ -95,6 +107,11 @@ BID and DPD words or a decimal context. They require agreement on zero
 sign as well as value. The lower endpoint supplies the output quantum.
 Agreement alone cannot establish exactness, tininess or final status flags.
 A destination context keeps its existing flags and traps.
+
+Cancellation can produce [−0, +0]. Multiplying or dividing this interval
+by one preserves both signs. A signed destination stays undecided even
+though `sign` can prove equality to zero. A known negative zero still
+rounds to negative zero.
 
 `decide_round_to` and `decide_round_with` retain the last available bounds
 and the evaluator's work report. At three working digits the example
@@ -121,9 +138,17 @@ digits. Precision doubles as needed up to that limit, 4,096 by default.
 Repeated variables can widen the bounds even with shared evaluation.
 A larger budget can help, but the evaluator cannot decide general equality.
 
-Expressions allow 256 nested operations. Exponential and trigonometric
-reduction must reach magnitude at most 1/2 in 32 halvings. Logarithm
-reduction permits 64 square roots.
+Each operand of a comparison can use all 256 nested operations. The
+comparison charges its subtraction to the work budget and shares the
+operand cache. Exponential and trigonometric reduction must reach
+magnitude at most 1/2 in 32 halvings. Logarithm reduction permits 64
+square roots.
+
+[Boundary tests](tests/review_regressions.rs) cover two reasons to retry
+at higher precision. A coarse outward bound can overflow even though the
+input fits. A square root can also leave a logarithm argument unchanged,
+as happens to the upper bound of √2 at one digit. At the precision ceiling
+these give a range error and an unresolved decision, respectively.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.

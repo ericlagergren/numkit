@@ -15,8 +15,9 @@ directed nth roots for equal compounding periods.
 Both start from the rate itself. The [loan example](../../crates/numkit/examples/loan.rs)
 rounds each month's interest separately, which can change the total.
 
-[Ordinary annuities](../math/annuities.md) use equal payments at the end
-of each period. For [cash flows](../math/cash-flows.md), `Context::npv`
+[Annuities](../math/annuities.md) use equal payments at the end of each
+period or, for annuities due, at the start.
+For [cash flows](../math/cash-flows.md), `Context::npv`
 takes the first payment at time zero. `Decimal::irr` searches a supplied
 rate bracket. Several sign changes can yield several returns. Inspect
 the stopping reason and use separate brackets to isolate different rates.
@@ -27,32 +28,33 @@ the stopping reason and use separate brackets to isolate different rates.
 Hyndman–Fan type 7 with a single final rounding. Selection partitions
 caller-owned storage. Bounded formats need no allocation.
 
-**Proposed.** Extend [centered statistics](../../SUPPORT.md#centered-statistics)
-beyond variance, standard deviation and covariance.
+**Available.** `ExactRegression` derives [slope and intercept](../../SUPPORT.md#linear-regression)
+and [Pearson correlation](../../SUPPORT.md#pearson-correlation) from exact
+sums. Each result rounds once. Correlation requires nonzero variance in
+both columns.
 
-- **Correlation and linear regression.** Derive both from the exact state
-  in `ExactRegression`, which shares the sparse covariance implementation.
-  [Slope and intercept](../../SUPPORT.md#linear-regression) round independently
-  from exact ratios. [Pearson correlation](../../SUPPORT.md#pearson-correlation)
-  also rounds once. Zero variance in either column gives `DivisionByZero`
-  for correlation.
-- **Skewness and kurtosis.** Extend the exact state to third and fourth
-  moments. Bound the extra carry bits and storage first. State the
-  population and sample corrections and whether kurtosis is excess.
+`ExactHigherMoments` accumulates [third and fourth central moments](../../SUPPORT.md#higher-central-moments).
+[Skewness and excess kurtosis](../../SUPPORT.md#skewness-and-excess-kurtosis)
+support population and corrected sample results. The sample corrections
+require at least three and four observations respectively. The
+[reference tests](../../crates/numkit/tests/standardized_moments.rs)
+exercise partitions, merges and directed rounding.
 
-Check permutations, partitions and merges against Python `Fraction`.
-Include ties, constant columns, two-point samples and distant exponents.
+**Proposed.** Extend weighted statistics and quantile conventions. Check
+ties, constant columns and partition order against exact fractions.
 
 ## A3 · Dual and complex functions
 
-**Proposed.** [`Dual` and `Complex`](../../crates/numkit/src/pairs.rs) provide
-`exp`, `ln`, `sqrt`, `sin` and `cos`. Add tangent, powers, inverse
-trigonometric and hyperbolic functions to both.
+**Available.** [`Dual` and `Complex`](../../crates/numkit/src/pairs.rs) provide
+`exp`, `ln`, `sqrt`, `sin` and `cos`. `Dual` also supports tangent,
+arcsine, arccosine and arctangent. [Derivative tests](../../crates/numkit/tests/dual_trig.rs)
+cover poles, singular endpoints and large magnitudes. Derivatives use
+scalar rounding at each step.
 
-For `Complex`, fix the principal branch and the side chosen by a signed
-zero on each cut. For `Dual`, specify the derivative at endpoints such as
-`asin(1)` and for a zero base. Second derivatives and several independent
-variables need separate types, since `Dual` carries one first derivative.
+**Proposed.** Extend powers and hyperbolic functions on both types.
+Add complex tangent and inverse trigonometry with explicit branch cuts
+and signed-zero rules. Specify derivatives of powers at zero. Use separate
+types for multiple independent variables and second derivatives.
 
 Compare values with Arb and derivatives with their closed forms. Test both
 sides of every branch cut, cancellation near zeros and overflow in an

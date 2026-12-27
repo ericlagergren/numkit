@@ -2,7 +2,7 @@
 
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 
-use numkit::{Context, ConversionError, Decimal, Rounding};
+use numkit::{Context, ConversionError, Decimal, Rounding, Status};
 
 use crate::{Bounds, Node, Real, RealError, series};
 
@@ -182,6 +182,14 @@ pub(crate) struct Meter {
 }
 
 impl Meter {
+    pub(crate) fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            work: Work::default(),
+            exhausted: false,
+        }
+    }
+
     fn node(&mut self, retained: usize) -> Result<(), RealError> {
         if self.work.nodes >= self.limits.max_nodes || retained >= self.limits.max_scratch {
             self.exhausted = true;
@@ -222,9 +230,12 @@ impl Real {
         {
             return Evaluation::empty(Stop::Error(RealError::Arithmetic(ConversionError::Invalid)));
         }
-        self.drive(limits, |bounds, cx| goal.satisfied(bounds, cx))
+        self.node
+            .drive(limits, |bounds, cx| goal.satisfied(bounds, cx))
     }
+}
 
+impl Node {
     /// Stop as soon as a decision is certified on the unformatted bounds.
     pub(crate) fn refine(
         &self,
@@ -243,11 +254,7 @@ impl Real {
             return Evaluation::empty(Stop::Error(RealError::Limit));
         }
         let mut p = limits.initial_precision.min(limits.max_precision);
-        let mut meter = Meter {
-            limits,
-            work: Work::default(),
-            exhausted: false,
-        };
+        let mut meter = Meter::new(limits);
         let mut report = Evaluation::empty(Stop::Precision);
         let mut cache = BTreeMap::new();
         report.stop = loop {
@@ -272,6 +279,11 @@ impl Real {
                 },
                 Err(_) if meter.exhausted => break Stop::Work,
                 Err(RealError::Unresolved) => {}
+                // A coarse outward endpoint can carry past Emax even
+                // when the exact value fits. Retry only arithmetic
+                // overflow, preserving the range error at the ceiling.
+                Err(RealError::Arithmetic(ConversionError::Range))
+                    if p < limits.max_precision && cx.status().contains(Status::OVERFLOW) => {}
                 Err(error) => break Stop::Error(error),
             }
             if p == limits.max_precision {
@@ -296,18 +308,22 @@ impl Real {
     ) -> Result<Bounds, RealError> {
         let mut stack = vec![self];
         while let Some(x) = stack.pop() {
-            let key = Rc::as_ptr(&x.node);
+            let key = core::ptr::from_ref(x);
             if cache.contains_key(&key) {
                 continue;
             }
             let mut charge = || meter.node(cache.len() + previous);
-            let result = match x.node.as_ref() {
+            let result = match x {
                 Node::Number(r) => {
                     charge()?;
                     Bounds::from_rational(r, cx)?
                 }
                 Node::Exact(x) => {
                     charge()?;
+                    // Increasing precision cannot extend the normal range.
+                    if !x.is_zero() && x.adjusted() > cx.exponents().1 {
+                        return Err(RealError::Arithmetic(ConversionError::Range));
+                    }
                     Bounds::singleton(x.clone())?.round_with(cx)?
                 }
                 Node::Surd(q) => {
@@ -321,7 +337,7 @@ impl Real {
                 Node::Limit => return Err(RealError::Limit),
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
-                        stack.extend([x, a]);
+                        stack.extend([x, &a.node]);
                         continue;
                     };
                     charge()?;
@@ -332,7 +348,7 @@ impl Real {
                         cache.get(&Rc::as_ptr(&a.node)),
                         cache.get(&Rc::as_ptr(&b.node)),
                     ) else {
-                        stack.extend([x, b, a]);
+                        stack.extend([x, &b.node, &a.node]);
                         continue;
                     };
                     charge()?;
@@ -343,7 +359,7 @@ impl Real {
             meter.work.scratch = meter.work.scratch.max(cache.len() + previous);
         }
         cache
-            .remove(&Rc::as_ptr(&self.node))
+            .remove(&core::ptr::from_ref(self))
             .ok_or(RealError::Unresolved)
     }
 }

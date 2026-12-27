@@ -1,17 +1,26 @@
-//! Level payments in arrears. See docs/math/annuities.md.
+//! Level payments in arrears or in advance. See docs/math/annuities.md.
 
 use super::{MATH_PLACES, exact_power, factor, power, workspace};
 use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
 
-/// Which variable to solve for in an ordinary annuity.
+/// Which variable to solve for in a level annuity.
 #[derive(Clone, Copy, PartialEq)]
 enum Value {
-    /// Equal payment at each period end.
+    /// Equal payment each period.
     Payment,
     /// Discounted sum at time zero.
     Present,
     /// Accumulated sum at maturity.
     Future,
+}
+
+/// When each period's payment is made.
+#[derive(Clone, Copy, PartialEq)]
+enum Timing {
+    /// Ordinary annuity, with payments at times 1 through n.
+    End,
+    /// Annuity due, with payments at times 0 through n−1.
+    Start,
 }
 
 /// Exact coefficient product without applying destination limits.
@@ -21,13 +30,21 @@ fn product(a: &Decimal, b: &Decimal) -> Decimal {
 
 /// Sum n terms in O(log n) steps without subtracting almost equal
 /// powers. A block consists of its geometric sum and its growth factor.
-fn sum(rate: &Decimal, mut n: u32, discount: bool, p: usize, mode: Rounding) -> Decimal {
+fn sum(
+    rate: &Decimal,
+    mut n: u32,
+    discount: bool,
+    timing: Timing,
+    p: usize,
+    mode: Rounding,
+) -> Decimal {
     let mut cx = workspace(p, mode);
     let mut growth = factor(rate, discount, p, mode);
-    let mut block = if discount {
-        growth.clone()
-    } else {
-        Decimal::ONE
+    // An immediate payment is undiscounted at time zero and earns
+    // one period of growth by the end of the first period.
+    let mut block = match (timing, discount) {
+        (Timing::Start, true) | (Timing::End, false) => Decimal::ONE,
+        (Timing::Start, false) | (Timing::End, true) => growth.clone(),
     };
     let mut total = Decimal::ZERO;
     while n != 0 {
@@ -77,6 +94,7 @@ impl Context {
             periods,
             &principal.as_decimal(),
             Value::Payment,
+            Timing::End,
         )
     }
 
@@ -93,6 +111,7 @@ impl Context {
             periods,
             &payment.as_decimal(),
             Value::Present,
+            Timing::End,
         )
     }
 
@@ -109,11 +128,84 @@ impl Context {
             periods,
             &payment.as_decimal(),
             Value::Future,
+            Timing::End,
+        )
+    }
+
+    /// Level payment at the start of each period for the given principal.
+    /// The first payment is immediate. The result rounds once, with the
+    /// sign, domain and resource rules of [`Self::payment`].
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal};
+    /// let mut cx = Context::new(8)?;
+    /// let rate = Decimal::new(25, 2);
+    /// let cash = cx.payment_due(&rate, 2, &Decimal::from(180));
+    /// assert_eq!(cash, Decimal::from(100));
+    /// assert_eq!(cx.present_value_due(&rate, 2, &cash), Decimal::from(180));
+    /// assert_eq!(cx.future_value_due(&rate, 2, &cash), Decimal::new(28125, 2));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn payment_due(
+        &mut self,
+        rate: &impl DecimalOperand,
+        periods: u32,
+        principal: &impl DecimalOperand,
+    ) -> Decimal {
+        self.annuity(
+            &rate.as_decimal(),
+            periods,
+            &principal.as_decimal(),
+            Value::Payment,
+            Timing::Start,
+        )
+    }
+
+    /// Value at time zero of equal payments starting immediately.
+    /// Zero periods give positive zero. Other domain, rounding and
+    /// limit rules follow [`Self::payment_due`].
+    pub fn present_value_due(
+        &mut self,
+        rate: &impl DecimalOperand,
+        periods: u32,
+        payment: &impl DecimalOperand,
+    ) -> Decimal {
+        self.annuity(
+            &rate.as_decimal(),
+            periods,
+            &payment.as_decimal(),
+            Value::Present,
+            Timing::Start,
+        )
+    }
+
+    /// Value one period after the last start-of-period payment.
+    /// Zero periods give positive zero. Other domain, rounding and
+    /// limit rules follow [`Self::payment_due`].
+    pub fn future_value_due(
+        &mut self,
+        rate: &impl DecimalOperand,
+        periods: u32,
+        payment: &impl DecimalOperand,
+    ) -> Decimal {
+        self.annuity(
+            &rate.as_decimal(),
+            periods,
+            &payment.as_decimal(),
+            Value::Future,
+            Timing::Start,
         )
     }
 
     /// Dispatch domain checks, exact quotients and adaptive sums.
-    fn annuity(&mut self, rate: &Decimal, n: u32, amount: &Decimal, value: Value) -> Decimal {
+    fn annuity(
+        &mut self,
+        rate: &Decimal,
+        n: u32,
+        amount: &Decimal,
+        value: Value,
+        timing: Timing,
+    ) -> Decimal {
         if let Some(nan) = self.nan(&[rate, amount]) {
             return nan;
         }
@@ -142,18 +234,23 @@ impl Context {
             };
         }
         if n == 1 {
-            if payment {
-                return self.fma(amount, rate, amount);
-            }
-            if !discount {
-                return self.round(amount);
+            match (timing, value) {
+                (Timing::Start, Value::Future) | (Timing::End, Value::Payment) => {
+                    return self.fma(amount, rate, amount);
+                }
+                (Timing::Start, _) | (Timing::End, Value::Future) => return self.round(amount),
+                (Timing::End, Value::Present) => {}
             }
         }
 
         // Clear the denominator before any context rounding.
         if let Some(v) = exact_power(rate, n) {
             let mut exact = Context::UNLIMITED;
-            let delta = exact.sub(&v, &Decimal::ONE);
+            let mut delta = exact.sub(&v, &Decimal::ONE);
+            if timing == Timing::Start {
+                // Move every payment one period earlier before rounding.
+                delta = product(&delta, &exact.add(&Decimal::ONE, rate));
+            }
             let divisor = if discount {
                 product(rate, &v)
             } else {
@@ -169,7 +266,7 @@ impl Context {
             return self.limit();
         }
 
-        // In both limiting regimes the exact magnitude lies on a
+        // In the limiting regimes the exact magnitude lies on a
         // known side of a rational within one small relative step.
         let width = digits + self.p + 16;
         if rate.adjusted() < -(width as i64) - 12 {
@@ -181,21 +278,38 @@ impl Context {
             };
         }
         if rate.neg != discount {
+            // For an annuity due at a huge positive rate, 1 < P < 1+1/r.
+            // Avoid ever aligning 1 and r across an unbounded exponent gap.
+            if timing == Timing::Start && rate.adjusted() > width as i64 {
+                return self.perturb(amount, &Decimal::ONE, width, !payment);
+            }
             let tail = power(rate, n, discount, 32, Rounding::Ceiling);
             if tail.adjusted() < -(width as i64) - 2 {
                 let magnitude = rate.abs();
-                return if payment {
-                    self.perturb(&product(amount, &magnitude), &Decimal::ONE, width, true)
+                // Include the additional coefficient in the rational
+                // separation bound for (1+r)/|r| and its reciprocal.
+                let (base, w) = if timing == Timing::Start {
+                    let mut exact = Context::UNLIMITED;
+                    let base = exact.add(&Decimal::ONE, rate);
+                    let w = width + base.precision();
+                    (base, w)
                 } else {
-                    self.perturb(amount, &magnitude, width, false)
+                    (Decimal::ONE, width)
                 };
+                if tail.adjusted() < -(w as i64) - 2 {
+                    return if payment {
+                        self.perturb(&product(amount, &magnitude), &base, w, true)
+                    } else {
+                        self.perturb(&product(amount, &base), &magnitude, w, false)
+                    };
+                }
             }
         }
 
         let mut p = (self.p + 18).min(MATH_PLACES);
         loop {
-            let lo = sum(rate, n, discount, p, Rounding::Floor);
-            let hi = sum(rate, n, discount, p, Rounding::Ceiling);
+            let lo = sum(rate, n, discount, timing, p, Rounding::Floor);
+            let hi = sum(rate, n, discount, timing, p, Rounding::Ceiling);
             if let Some(z) = self.round_annuity(amount, payment, &lo, &hi, p) {
                 return z;
             }

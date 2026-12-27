@@ -26,6 +26,11 @@ def references():
     yield "ln_near_one", (1 + arb(1) / 10**24).log()
     yield "sin_edge", arb(2**31).sin()
     yield "cos_ratio", (arb(-17) / 3).cos()
+    yield "tan_one", arb(1).tan()
+    yield "tan_two", arb(2).tan()
+    yield "sinh_negative", (arb(-17) / 3).sinh()
+    yield "cosh_small", (arb(1) / 10**12).cosh()
+    yield "tanh_positive", arb(15).tanh()
     yield "balance", 100 * (arb(1) / 20).exp()
     yield "power_gap", e**pi - pi**e
 

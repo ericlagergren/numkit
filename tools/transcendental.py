@@ -145,7 +145,8 @@ def defined(op, x):
 
 def cases():
     rng = random.Random(7219)
-    for p, emax in [(7, 96), (16, 384), (34, 6144), (70, 1572864)]:
+    # Append decimal96 so the seeded cases for the other widths stay unchanged.
+    for p, emax in [(7, 96), (16, 384), (34, 6144), (70, 1572864), (25, 1536)]:
         ctx = d.Context(prec=p, Emin=1-emax, Emax=emax, clamp=1, traps=[])
         # The input precision admits exact powers of ten up to 10^6144.
         huge = f"1e{min(emax, 6144)}"
