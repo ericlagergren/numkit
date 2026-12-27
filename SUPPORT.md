@@ -938,6 +938,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 
 | Need | Type and behavior |
 | --- | --- |
+| A scalar gradient with shared intermediates | [`reverse::Tape<T>`](crates/numkit/src/reverse.rs) records up to a caller-specified number of nodes under `alloc`. Use `gradient` for repeated reverse sweeps and `reset` to invalidate existing handles. |
 | A numerical key | [`Finite<T>`](crates/numkit/src/ordered.rs) rejects nonfinite floats and equates both zero signs. |
 | An order including NaNs | `Total<T>` follows `total_cmp`. Redundant bits do not affect equality. Both wrappers return the original input via `into_inner`. |
 | A value and first derivative | [`Dual<T>`](crates/numkit/src/pairs.rs) differentiates the underlying function before rounding. Seed the input with `variable`. |
