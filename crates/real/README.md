@@ -214,6 +214,12 @@ bound their remainders and arithmetic rounds endpoints outward.
 
 ## Complex arguments
 
+Import [`ComplexBoxInverseSines`](src/complex_inverse_sines.rs)
+for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)` on
+`Complex<Ball<Decimal>>`. These [inverse functions](../../docs/complex-boxes.md#inverse-sines-and-cosines)
+use the upper limit on real cuts and the right limit on imaginary
+cuts. Each returns one box enclosing the entire input image.
+
 Import [`ComplexBoxArgument`](src/argument.rs) for angles of a
 [Cartesian box](../../docs/complex-boxes.md#principal-argument)
 `Complex<Ball<Decimal>>` excluding the origin. `arg_at(p)` selects π
