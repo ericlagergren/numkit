@@ -78,4 +78,5 @@ accuracy per function. The last row remains proposed.
 | [Trigonometry](../math/half-turn.md) | `tan_pi`, inverse half-turn calls and normalized sinc | Integers, half-integers, quadrants, signed zeros and large arguments |
 | [Discrete functions](../math/discrete.md) and [means](../math/means.md) | Factorial, binomial, Fibonacci, harmonic and Bernoulli values, geometric, harmonic and arithmetic-geometric means | Size limits, first Bernoulli sign, scale invariance and intermediate overflow |
 | [Gamma](../math/log-gamma.md) and [probability](../math/normal.md) | Signed log-gamma, [digamma](../math/digamma.md), [incomplete gamma](../math/incomplete-gamma.md) and [beta](../math/beta.md), inverse erf and erfc, normal CDF and inverse | Reflection, poles, tail probabilities and endpoints |
+| [Jacobi elliptic functions](../math/jacobi-elliptic.md) | Real sn, cn and dn with parameter between zero and one | Sign changes near zeros, limiting parameters and tiny corrections |
 | Other functions | Separate designs for zeta, Bessel, exponential integral, Airy and Lambert W | Use Arb around branch points, zeros, singularities and asymptotic transitions |
