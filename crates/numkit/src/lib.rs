@@ -77,6 +77,8 @@ pub mod fixed;
 pub mod json_number;
 #[cfg(feature = "alloc")]
 mod math;
+#[cfg(feature = "alloc")]
+pub use math::tanh_sinh::{TanhSinhReport, TanhSinhStop};
 mod midpoint;
 mod operators;
 #[cfg(feature = "serde")]

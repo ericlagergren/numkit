@@ -1455,6 +1455,11 @@ Normalization uses exact rational products even when these exceed `i128`.
   takes at least two and `Simpson` takes an odd count of at least three.
   Negative spacing reverses direction. One final rounding applies to the
   weighted formula. The sampling error remains.
+- With `alloc`, [`Decimal::tanh_sinh`](docs/math/tanh-sinh.md) samples
+  strictly inside finite bounds. It accepts reversed limits, a working
+  precision, an absolute tolerance and separate limits on refinements
+  and evaluations. Inspect the stopping reason and the last complete
+  estimate. The tail, grid change and roundoff indicators are heuristic.
 - With `alloc`, [`Interval<Decimal>::integrate_range`](crates/numkit/src/adaptive.rs)
   uses a caller-supplied range bound over each entire subinterval. It sums
   panel lengths times those bounds exactly. Both stopping reasons retain
