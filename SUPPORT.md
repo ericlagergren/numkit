@@ -376,6 +376,27 @@ space and up to 768 KiB of transform tables for repeated large products.
 `into_inner` takes the last result and releases spare storage.
 See [destination measurements](tools/destination/README.md).
 
+## IEEE minimum and maximum
+
+All BID and DPD words provide `minimum`, `maximum`, `minimum_number` and
+`maximum_number`. Their magnitude forms (`minimum_magnitude` through
+`maximum_magnitude_number`) compare absolute values first and break ties
+by signed value. The methods order −0 below +0. Equal values of the same
+sign follow the decimal total order, preserving the selected quantum.
+
+| Operation | One quiet NaN | One signaling NaN |
+| --- | --- | --- |
+| IEEE minimum and maximum | NaN | NaN |
+| IEEE Number variants | Number | Number |
+| GDA min and max | Number | NaN |
+
+Every signaling NaN raises `INVALID_OPERATION`, even when a number wins.
+Two NaNs always produce a quiet NaN. Propagated NaNs retain the sign and
+payload of the first signaling NaN, or the first quiet NaN if neither
+signals. A selected subnormal raises `SUBNORMAL` without underflow.
+For flags, use the word's `_with_status` method or the corresponding
+`InterchangeContext` operation. See the [extrema tests](crates/numkit/tests/extrema.rs).
+
 ## General Decimal Arithmetic
 
 [General Decimal Arithmetic 1.70](https://speleotrove.com/decimal/decarith.html)
