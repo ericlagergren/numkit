@@ -15,6 +15,7 @@ use crate::{
 mod roots;
 
 mod certified_exp;
+mod compound;
 mod extended;
 mod gamma;
 mod gaussian;
