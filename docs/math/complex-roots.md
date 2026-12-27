@@ -56,3 +56,51 @@ Sweep costs differ between methods. These counts describe this input.
 ```sh
 cargo test --locked -p numkit --features alloc --test complex_roots -- --nocapture
 ```
+
+## Certifying the number of roots in a disk
+
+Use [`RationalPolynomial::count_roots_in_disk`](../../crates/numkit/src/polynomial/rational/sturm/disk.rs)
+with a rational center in each coordinate and a positive rational radius.
+The result `Certified(k)` proves there are exactly k roots inside, counted
+with multiplicity, and none on the circle. `BoundaryRoot` means at least
+one root lies on the circle. Choose another radius to obtain a count.
+
+For example, use a rational approximation to an estimated root as the
+center. A count of one isolates a simple root. To certify a complete
+set of isolating disks, check that they are pairwise disjoint and that
+their counts sum to the degree. A count above one alone cannot distinguish
+repeated roots from several nearby simple roots.
+
+### Why the count is exact
+
+As real t increases from −∞ to +∞, the point
+`z(t) = c + r (1 + it)/(1 − it)` traverses the circle counterclockwise,
+omitting only c − r. For degree n, form the polynomial
+`H(t) = (1 − it)^n P(z(t))` by homogeneous Horner steps. Its coefficient
+of degree n is `(−i)^n P(c − r)`. If that coefficient vanishes, the
+omitted point is a root.
+
+Otherwise multiply H by the conjugate of its leading coefficient.
+This constant preserves winding and gives real and imaginary polynomials
+U and V with deg U = n and deg V < n. A finite point of the contour is
+a root precisely when U and V have a common real zero. The last nonzero
+signed remainder is a scalar multiple of their gcd. Sturm variations at
+both infinities test that gcd for real roots. For example, reciprocal
+roots 1/2 and 2 yield a common factor without any real zero for the
+unit circle, so rejecting every nonconstant gcd would miss a valid count.
+
+Let S₋ and S₊ be the sign variations at −∞ and +∞ in the signed
+remainder sequence starting with U and V, skipping zeros. At an
+intermediate zero the two neighbors have opposite signs. The net drop
+S₋ − S₊ thus counts jumps of V/U from −∞ to +∞ minus jumps in the
+other direction. Even-order poles give no jump. Since V/U tends to
+zero at both ends, a continuous argument of H changes by
+`π (S₊ − S₋)`. Dividing by `(1 − it)^n` adds nπ. By the argument
+principle the root count is `(n − S₋ + S₊)/2`.
+
+All computations use exact rational or integer arithmetic. The chain
+can store quadratically many coefficients and large integers can make
+a single query expensive. Bound input degree and sizes before accepting
+untrusted queries. The [tests](../../crates/numkit/tests/disk_counts.rs)
+cover roots on the circle, a cluster at separation 10⁻¹²⁰, the
+perturbed Wilkinson polynomial and 486 disks with known root distances.

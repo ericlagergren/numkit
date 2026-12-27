@@ -651,9 +651,11 @@ impl<'a> Product<&'a Self> for Real {
     }
 }
 
+mod complex_polynomial;
 mod erf;
 mod polynomial;
 mod sets;
+pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{PartialRange, RealSet, SetImage};
 
