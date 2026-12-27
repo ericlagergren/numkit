@@ -13,6 +13,8 @@ use crate::{
     },
 };
 
+mod half_turn;
+
 /// A large radian argument reduced once for all three functions.
 pub(crate) struct Reduced {
     /// Fractional digits, independent of the argument's exponent.
