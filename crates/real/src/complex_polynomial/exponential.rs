@@ -1,4 +1,4 @@
-//! Analytic exponential remainder on a closed complex argument box.
+//! Analytic exponential, sine and cosine remainders on a closed complex argument box.
 
 use alloc::vec::Vec;
 
@@ -45,15 +45,36 @@ impl ComplexBallPolynomial {
         domain: &Coefficient,
         precision: usize,
     ) -> Result<(Self, Decimal), RealError> {
-        let mut out = context(precision, order)?;
         let q = self.exp_series_at(order, precision)?;
-        if self.degree_bound() == 0 || is_zero(domain) {
-            return Ok((q, Decimal::ZERO));
-        }
-        let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
-        let r = magnitude(domain, &mut work)?;
-        let bound = residual(self, &q, order, &r, &mut work, &mut out)?;
+        let bound = residual(self, &[&q], order, domain, precision)?;
         Ok((q, bound))
+    }
+
+    /// Return the sine and cosine series in radians through degree `order`
+    /// and a uniform bound on the joint Euclidean norm of their tails.
+    ///
+    /// For each choice of input coefficients and z in `domain`, the
+    /// returned bound covers sqrt(|sin(P(z)) − S(z)|² + |cos(P(z)) − C(z)|²)
+    /// for the corresponding exact Taylor polynomials S and C. Their
+    /// coefficients are enclosed by the first two results, respectively.
+    /// As for [`Self::truncated_exp_on`], keep the original domain.
+    /// Enlarge **both** components of either polynomial image by the
+    /// full bound when enclosing values on a sub-box.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Limit`] for orders above 64 or precision
+    /// outside 1 through 4096 digits. Propagates [`Self::sin_cos_series_at`]
+    /// failures, uncertified exponentials and unrepresentable bounds.
+    pub fn truncated_sin_cos_on(
+        &self,
+        order: usize,
+        domain: &Coefficient,
+        precision: usize,
+    ) -> Result<(Self, Self, Decimal), RealError> {
+        let (sin, cos) = self.sin_cos_series_at(order, precision)?;
+        let bound = residual(self, &[&sin, &cos], order, domain, precision)?;
+        Ok((sin, cos, bound))
     }
 }
 
@@ -62,25 +83,43 @@ fn magnitude(z: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(upper)?)
 }
 
-// Let E = exp(P) − Q. Then E' = P'E + (P'Q − Q') and E(0) = 0.
-// For a fixed choice of coefficients, the residual vanishes through
-// degree n−1. Integrate the remaining powers along t ↦ tz.
+// Write J for the identity (exponential) or (u,v) ↦ (v,−u) (sine/cosine).
+// For the exact Taylor prefix Q, E' = P' J E + (P' J Q − Q') and E(0) = 0.
+// The residual vanishes through degree n−1. Integrate along t ↦ tz.
 fn residual(
     p: &ComplexBallPolynomial,
-    q: &ComplexBallPolynomial,
+    series: &[&ComplexBallPolynomial],
     order: usize,
-    r: &Bounds,
-    work: &mut Context,
-    out: &mut Context,
+    domain: &Coefficient,
+    precision: usize,
 ) -> Result<Decimal, RealError> {
+    let out = &mut context(precision, order)?;
+    if p.degree_bound() == 0 || is_zero(domain) {
+        return Ok(Decimal::ZERO);
+    }
+    let work = &mut Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+    let r = &magnitude(domain, work)?;
     let one = Bounds::singleton(Decimal::ONE)?;
     let mut power = one.clone();
-    let mut weighted = Vec::with_capacity(q.coefficients.len());
-    for (j, c) in q.coefficients.iter().rev().enumerate() {
+    let len = series
+        .iter()
+        .map(|q| q.coefficients.len())
+        .max()
+        .unwrap_or(0);
+    let mut weighted = Vec::with_capacity(len);
+    for j in 0..len {
         if j != 0 {
             power = power.mul_with(r, work)?;
         }
-        weighted.push(magnitude(c, work)?.mul_with(&power, work)?);
+        // The two series may have different degrees. Align by power
+        // and bound the vector norm by the sum of component moduli.
+        let mut bound = Bounds::singleton(Decimal::ZERO)?;
+        for q in series {
+            if let Some(c) = q.coefficients.iter().nth_back(j) {
+                bound = bound.add_with(&magnitude(c, work)?, work)?;
+            }
+        }
+        weighted.push(bound.mul_with(&power, work)?);
     }
 
     let mut growth = Bounds::singleton(Decimal::ZERO)?;
@@ -106,7 +145,7 @@ fn residual(
     if sum.as_bounds().1.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    // |exp(P(z) − P(tz))| ≤ exp(Σ |aᵢ| rⁱ) for 0 ≤ t ≤ 1, i ≥ 1.
+    // ||exp((P(z) − P(tz)) J)||₂ ≤ exp(Σ |aᵢ| rⁱ) as ||J||₂ = 1.
     let amplification = growth.exp_with(work)?;
     Ok(amplification.mul_with(&sum, out)?.into_bounds().1)
 }

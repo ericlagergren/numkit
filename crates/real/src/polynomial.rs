@@ -6,8 +6,10 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
-mod exponential;
 mod formal;
+mod integral;
+mod quotient;
+mod remainder;
 
 pub(super) const DEGREE: usize = 64;
 
