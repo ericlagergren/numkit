@@ -235,6 +235,33 @@ assert!(!tenth.is_exact());
 # Ok::<(), numkit::ConversionError>(())
 ```
 
+For 16-bit binary interchange, choose `HalfFormat::Binary16` (IEEE
+binary16) or `HalfFormat::BFloat16`. All bounded decimal formats,
+`Decimal` and the five rational types support `from_half_bits(bits, format)`,
+`to_half_bits(format)` and `to_half_bits_round(format, mode)`. Bounded
+decimals also support `from_half_bits_round(bits, format, mode)`.
+The bounded conversions work in constant expressions.
+
+```rust
+use core::cmp::Ordering;
+use numkit::{HalfFormat, Rational32, Rounding};
+
+let layout = HalfFormat::Binary16;
+let x = Rational32::new(1, 3)?;
+let (bits, direction) = x.to_half_bits_round(layout, Rounding::Ceiling);
+assert_eq!((bits, direction), (0x3556, Ordering::Greater));
+assert_eq!(bits.to_le_bytes(), [0x56, 0x35]);
+# Ok::<(), numkit::ConversionError>(())
+```
+
+Load and store the raw `u16` in the byte order of your data source.
+Widening to binary32 on input is exact for all finite values, including
+bfloat16 subnormals. Output is rounded directly to the chosen layout.
+For example, 1.000488281250000000000000000000001 rounds to binary16
+0x3c01. A binary64 intermediate would lose the last digit and give
+0x3c00 under ties-to-even. Decimal NaNs keep only their sign in formats
+that support them. Rationals reject nonfinite input and have one zero.
+
 All 21 bounded decimal formats and `Decimal` also provide
 `to_f32_round(mode)` and `to_f64_round(mode)`. The second result compares
 the signed binary value with the exact decimal input. It is `None` for
