@@ -20,6 +20,12 @@ class Real(c.Structure):
     ]
 
 
+def set_decimal(x, value, direction):
+    """Load a decimal operand even when Python optimizes away assertions."""
+    if lib.mpfr_set_str(c.byref(x), str(value).encode(), 10, direction) != 0:
+        raise ValueError(f"invalid MPFR input {value!r}")
+
+
 def endpoint(op, x, direction):
     """Round outwards at both the binary and decimal conversions."""
     y = Real()
@@ -29,13 +35,14 @@ def endpoint(op, x, direction):
             other = Real()
             lib.mpfr_init2(c.byref(other), 1024)
             try:
-                assert lib.mpfr_set_str(c.byref(other), op.split("/")[1].encode(), 10, DOWN) == 0
+                set_decimal(other, op.split("/")[1], DOWN)
                 lib.mpfr_atan2(c.byref(y), c.byref(x), c.byref(other), direction)
             finally:
                 lib.mpfr_clear(c.byref(other))
         else:
             getattr(lib, "mpfr_" + op)(c.byref(y), c.byref(x), direction)
-        assert lib.mpfr_number_p(c.byref(y))
+        if not lib.mpfr_number_p(c.byref(y)):
+            raise ArithmeticError(f"nonfinite MPFR result for {op}")
         digits = c.create_string_buffer(170)
         exponent = c.c_long()
         lib.mpfr_get_str(digits, c.byref(exponent), 10, 160, c.byref(y), direction)
@@ -74,7 +81,7 @@ def vector(ctx, op, value):
         # The largest input, 10^6144, occupies fewer than 21000 bits.
         lib.mpfr_init2(c.byref(x), 22000)
         try:
-            assert lib.mpfr_set_str(c.byref(x), str(value).encode(), 10, rounding) == 0
+            set_decimal(x, value, rounding)
             bounds += [endpoint(op, x, DOWN), endpoint(op, x, UP)]
         finally:
             lib.mpfr_clear(c.byref(x))
@@ -82,7 +89,8 @@ def vector(ctx, op, value):
     lo, hi = min(bounds), max(bounds)
     if op == "log10" and value == d.Decimal((0, (1,), value.adjusted())):
         # A negative power of ten is exact in decimal but not in binary.
-        assert lo <= value.adjusted() <= hi
+        if not lo <= value.adjusted() <= hi:
+            raise ArithmeticError(f"log10 bounds exclude exact exponent of {value}")
         lo = hi = d.Decimal(value.adjusted())
     if lo == hi:
         # Remove conversion padding from exact dyadic results.
@@ -91,7 +99,8 @@ def vector(ctx, op, value):
     fields = []
     for mode in modes:
         a, b = finish(ctx, mode, lo), finish(ctx, mode, hi)
-        assert a == b, (op, value, mode, a, b)
+        if a != b:
+            raise ArithmeticError((op, value, mode, a, b))
         fields.append(a)
     print(ctx.prec, op, value, *fields)
 

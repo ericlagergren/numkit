@@ -9,6 +9,8 @@ use crate::{
     },
 };
 
+mod stable;
+
 impl Context {
     /// Square root with explicit directed rounding. The ordinary
     /// GDA square root always uses nearest-even.
