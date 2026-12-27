@@ -21,7 +21,9 @@ use crate::{
 };
 
 mod gradient;
+mod hyperdual;
 pub use gradient::DualN;
+pub use hyperdual::HyperDual;
 
 /// Scalars for [`Dual`], [`DualN`] and [`Complex`]. IEEE decimals fuse each pair
 /// of products before rounding. With `alloc`, both `Decimal` and
