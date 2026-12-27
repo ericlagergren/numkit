@@ -45,6 +45,10 @@ fn widths() {
         });
         bench(&format!("display {n} digits"), || black_box(&x).to_string());
     }
+    let y: Decimal = format!("2.{}", "3".repeat(100_000)).parse().unwrap();
+    bench("compare 100000 places", || {
+        black_box(&Decimal::ONE) < black_box(&y)
+    });
     let mut c = Context::new(34).unwrap();
     let a = "7".repeat(34).parse::<Decimal>().unwrap();
     bench("34 × 34 digits mul", || {
