@@ -16,6 +16,14 @@ impl<const L: usize> Total<L> {
     /// No terms.
     pub(super) const ZERO: Self = Self::new();
 
+    /// Combine two independently summed limbs at one exponent. Each
+    /// subtotal is at most (2^64 - 1)^2, leaving room for the carry.
+    pub(super) const fn add_pair(&mut self, (lo, hi): (u128, u128), e: i64, neg: bool) -> bool {
+        let hi = hi + (lo >> 64);
+        let m = [lo as u64, hi as u64, (hi >> 64) as u64, 0, 0, 0, 0, 0];
+        self.add_limbs(&m, e, neg)
+    }
+
     /// Add an exact term. Return false if the buffer is too short.
     #[cfg_attr(not(debug_assertions), inline(always))]
     pub(super) const fn add(&mut self, x: &Value) -> bool {

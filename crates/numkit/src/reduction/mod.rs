@@ -11,8 +11,8 @@ mod big;
 pub(crate) use big::sum;
 mod bins;
 
-use bins::Bins;
 pub(crate) use bins::stream_mean;
+use bins::{Bins, MeanWindow};
 use total::{Total, ratio};
 
 #[cfg(feature = "alloc")]
@@ -106,6 +106,23 @@ macro_rules! bounded {
                 let mut sum=Total::<L>::ZERO;
                 let (mut low,mut signs)=(i64::MAX,0);
                 let mut rest=xs;
+                // Sum the first run of one exponent a limb at a time.
+                // Keep both signs so cancellation preserves the exponent.
+                let mut pos=(0u128,0u128);
+                let mut neg=(0u128,0u128);
+                while let [x,tail @ ..]=rest {
+                    let Some(x)=x.finite_value() else {return Some(Err(ConversionError::NonFinite))};
+                    let [a,b,0,0,0,0,0,0]=*x.m.as_limbs() else {break};
+                    if low!=i64::MAX && x.e!=low {break;}
+                    low=x.e;
+                    signs |= if x.neg {2}else{1};
+                    let side=if x.neg {&mut neg}else{&mut pos};
+                    side.0+=a as u128;
+                    side.1+=b as u128;
+                    rest=tail;
+                }
+                if signs&1!=0 && !sum.add_pair(pos,low,false) {return None;}
+                if signs&2!=0 && !sum.add_pair(neg,low,true) {return None;}
                 while let [x,tail @ ..]=rest {
                     rest=tail;
                     let Some(x)=x.finite_value() else {return Some(Err(ConversionError::NonFinite))};
@@ -139,28 +156,65 @@ macro_rules! bounded {
                     None=>Self::mean_far(xs,mode),
                 }
             }
-            /// Replay the inputs in windows, whatever their exponents.
+            /// Try the leading window first. When cancellation or a rounding
+            /// boundary needs lower digits, consume ordered samples from
+            /// the lowest exponent up and replay only unordered samples.
             const fn mean_far(xs:&[Self],mode:Rounding)->Rounded<Self>{
-                let mut low=i64::MAX;
+                let (mut low,mut high)=(i64::MAX,i64::MIN);
+                let (mut ascending,mut descending)=(true,true);
                 let mut signs=0;
                 let mut rest=xs;
                 while let [x,tail @ ..]=rest {
                     let Some(v)=x.finite_value() else {return Err(ConversionError::NonFinite)};
+                    ascending &= v.e >= high;
+                    descending &= v.e <= low;
                     if v.e<low {low=v.e;}
+                    if v.e>high {high=v.e;}
                     signs |= if v.neg {2} else {1};
                     rest=tail;
+                }
+                let count=xs.len() as u64;
+                // Normalizing two bounds costs more than direct addition
+                // for a handful of terms, even when the exponents are far apart.
+                while count >= 8 && high-low >= bins::WINDOW_DIGITS {
+                    let mut window=MeanWindow::new(high);
+                    let mut rest=xs;
+                    while let [x,tail @ ..]=rest {
+                        if let Some(v)=x.finite_value() && v.e<=high {window.add(v);}
+                        rest=tail;
+                    }
+                    if let Some((head,neg))=window.finish(){
+                        return Self::finish_reduction(head.divide(count).value(neg,low),mode);
+                    }
+                    // Ordered inputs have a linear fallback even if many
+                    // consecutive windows cancel. For unordered samples,
+                    // drop a cancelled prefix before trying lower terms.
+                    if ascending || descending {break;}
+                    let Some(next)=window.after_cancellation() else {break};
+                    high=next;
+                }
+                if ascending || descending {
+                    let mut bins=Bins::new(low);
+                    let mut rest=xs;
+                    while let Some((x,tail))=if ascending {rest.split_first()} else {rest.split_last()} {
+                        if let Some(v)=x.finite_value(){bins.add_ordered(v);}
+                        rest=tail;
+                    }
+                    bins.advance();
+                    let (head,neg)=bins.finish(signs,mode);
+                    return Self::finish_reduction(head.divide(count).value(neg,low),mode);
                 }
                 let mut bins=Bins::new(low);
                 loop {
                     let mut rest=xs;
                     while let [x,tail @ ..]=rest {
-                        if let Some(v)=x.finite_value(){bins.add(v);}
+                        if let Some(v)=x.finite_value() && v.e<=high {bins.add(v);}
                         rest=tail;
                     }
                     if !bins.advance(){break;}
                 }
                 let (head,neg)=bins.finish(signs,mode);
-                Self::finish_reduction(head.divide(xs.len() as u64).value(neg,low),mode)
+                Self::finish_reduction(head.divide(count).value(neg,low),mode)
             }
         }
         forward!($t$(<$($s),+>)? $(where $prec)?);
