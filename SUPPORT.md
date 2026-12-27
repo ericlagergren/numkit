@@ -60,9 +60,11 @@ See the [word tests](crates/numkit/tests/nan_payload.rs).
 ### Binary fixed point
 
 The [binary fixed-point module](crates/numkit/src/binary_fixed.rs) provides
-signed `Q64<F>` and unsigned `UQ64<F>`. One raw unit is `2^(-F)` with
-0 to 64 fractional bits. Both support checked arithmetic, rescaling and
-exact exchange with `Rational128` using only `core`. See the
+signed `Q64<F>` and `Q128<F>` and unsigned `UQ64<F>` and `UQ128<F>`.
+One raw unit is `2^(-F)`, with F ranging from zero to the word width.
+All support checked arithmetic and rescaling using only `core`. The
+64-bit types embed exactly into `Rational128` and the 128-bit types
+into `Rational256`. See the
 [ranges and rounding rules](docs/math/binary-fixed.md).
 
 ### Fixed point
