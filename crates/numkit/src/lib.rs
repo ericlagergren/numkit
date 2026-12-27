@@ -66,6 +66,8 @@ pub mod fixed;
 pub mod json_number;
 #[cfg(feature = "alloc")]
 mod math;
+#[cfg(feature = "alloc")]
+pub use math::tanh_sinh::{TanhSinhReport, TanhSinhStop};
 mod midpoint;
 mod operators;
 #[cfg(feature = "serde")]
@@ -132,8 +134,6 @@ pub use interchange::{
     context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
-#[cfg(feature = "alloc")]
-pub use math::tanh_sinh::{TanhSinhReport, TanhSinhStop};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
