@@ -518,12 +518,15 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat + Dec
     }
 }
 
-impl<T: PairScalar> Complex<T> {
-    /// Complex conjugate.
+impl<T: Neg<Output = T>> Complex<T> {
+    /// Complex conjugate. For Cartesian boxes this reflects the imaginary
+    /// center and preserves both radii.
     pub fn conj(self) -> Self {
         Self::new(self.re, -self.im)
     }
+}
 
+impl<T: PairScalar> Complex<T> {
     /// Squared modulus. Use [`Complex::try_abs`] to avoid overflowing
     /// the square when only the modulus is needed.
     pub fn norm_sqr(&self) -> T {

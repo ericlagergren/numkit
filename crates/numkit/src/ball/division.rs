@@ -10,10 +10,10 @@ use crate::{MAX_PRECISION, Status};
 /// Temporary exponents use the full decimal range, so a small residual
 /// survives even when its unscaled value would underflow in the destination.
 /// Guard digits reduce excess width only. Directed rounding proves the bounds.
-fn guarded(
+pub(super) fn guarded<T>(
     cx: &mut Context,
-    f: impl FnOnce(&mut Context, &mut Context) -> Result<Ball<Decimal>, ConversionError>,
-) -> Result<Ball<Decimal>, ConversionError> {
+    f: impl FnOnce(&mut Context, &mut Context) -> Result<T, ConversionError>,
+) -> Result<T, ConversionError> {
     let mut work = if cx.exact {
         Context::UNLIMITED
     } else {
