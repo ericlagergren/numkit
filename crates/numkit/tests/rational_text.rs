@@ -177,3 +177,17 @@ fn long_operands() -> Result<(), ConversionError> {
     assert!(long.parse::<R>()?.is_integer());
     Ok(())
 }
+
+#[test]
+fn fractional_part_preserves_reduced_denominator() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{BigInt, BigUint, Rational};
+    for bits in [50usize, 200, 1000, 2000, 4000] {
+        let d = (BigUint::from(1u8) << bits) + 1u8;
+        let x = Rational::from_ratio(BigInt::from(&d * 3u8 + 1u8), d.clone())?;
+        let rem = Rational::from_ratio(BigInt::from(1), d)?;
+        assert_eq!(x.fract(), rem);
+        assert_eq!((-x).fract(), -rem);
+    }
+    assert_eq!(Rational::from_integer(-1).fract(), Rational::ZERO);
+    Ok(())
+}
