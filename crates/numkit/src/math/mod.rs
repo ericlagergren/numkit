@@ -369,42 +369,45 @@ impl Context {
         self.refined(0, &[x], true, |w| Some(w.exp(&w.fixed(x))))
     }
 
-    /// For |x| < 0.1, 0 < exp(x) - (1 + x) < x². If that remainder
-    /// fits below both the last digit of x and a guard digit of 1+x,
-    /// it is exactly the sticky bit. Even at the workspace limit this
-    /// distinguishes a midpoint from a value just above it.
+    /// Near a midpoint, x²/2 can decide the result even when it falls
+    /// beyond the last workspace place. Bound exp(x)-1 at the scale of x
+    /// before adding one, so that the quadratic term survives.
     fn exp_near_one(&mut self, x: &Decimal) -> Option<Decimal> {
-        // Below one the leading digit is at -1, so keep through -p-1.
-        let guard = -(self.p as i64) - 1;
-        let bound = 2 * (x.adjusted() + 1);
-        if bound > guard || self.exact {
+        let adj = x.adjusted();
+        // Restrict this path to corrections smaller than a unit at
+        // precision p. Further below the midpoint, x itself is negligible.
+        let p = self.p as i64;
+        if adj < -p - 1 || adj > -2 || 2 * (adj + 1) > -p {
             return None;
         }
-        // Ignore insignificant zeros, even if they extend past the cap.
-        let exp = guard.min(x.exp + x.coeff.trailing() as i64);
-        if exp < bound || exp < -(MATH_PLACES as i64) {
+        let w = self.math_work(0)?;
+        // For |x| < 0.1 the Taylor remainder after x²/2 is less
+        // than |x|³. Thus x + x² (1/2 ± 10^(adj+1)) brackets exp(x)-1.
+        // Round the factors outward at short precision. Only the sum
+        // with x needs the full precision, especially just below a tie.
+        let end = |mode| {
+            let mut short = Self::DEFAULT.with_rounding(mode);
+            let m = short.round(&x.abs());
+            let square = short.mul(&m, &m);
+            let radius = Decimal::raw(mode == Rounding::Floor, Small(1), adj + 1);
+            let factor = short.add(&Decimal::new(5, 1), &radius);
+            let mut work = Self {
+                p: w.places,
+                ..short
+            };
+            let delta = work.fma(&square, &factor, x);
+            let mut dest = self.with_rounding(Rounding::HalfEven);
+            dest.clear_status();
+            let z = dest.add(&Decimal::ONE, &delta);
+            (z, dest.status())
+        };
+        let (lo, flags) = end(Rounding::Floor);
+        let (hi, other) = end(Rounding::Ceiling);
+        if flags != other || !flags.contains(Status::INEXACT) || !lo.total_cmp(&hi).is_eq() {
             return None;
         }
-        // Respect the same initial workspace budget as refined().
-        if self.math_work(0).is_none() {
-            return Some(Decimal::NAN);
-        }
-        let delta = if x.exp < exp {
-            x.coeff.discard(exp - x.exp, false).0
-        } else {
-            x.coeff.scale((x.exp - exp) as usize)
-        };
-        let one = Small(1).scale((-exp) as usize);
-        let sum = if x.neg {
-            one.sub(&delta)
-        } else {
-            one.add(&delta)
-        };
-        let old = self.rounding;
-        self.rounding = Rounding::HalfEven;
-        let z = self.finish(Decimal::raw(false, sum, exp), true);
-        self.rounding = old;
-        Some(z)
+        self.raise(flags);
+        Some(lo)
     }
 
     /// Euler's number.
