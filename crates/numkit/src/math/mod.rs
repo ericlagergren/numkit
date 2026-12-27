@@ -33,6 +33,7 @@ mod means;
 mod phase;
 pub(crate) mod tanh_sinh;
 mod trig;
+mod trig_integrals;
 pub(crate) mod window;
 mod work;
 mod zeta;
