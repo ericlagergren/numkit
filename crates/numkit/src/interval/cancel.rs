@@ -14,8 +14,6 @@ impl<T: IntervalEndpoint + DecimalMean> Interval<T> {
     ///
     /// Returns [`ConversionError::Invalid`] if `b` is wider than `self`,
     /// comparing the exact widths. Both outward bounds must fit.
-    /// Two unequal lower endpoints that both store the minimum coefficient
-    /// of a runtime scale return [`ConversionError::Range`].
     ///
     /// ```
     /// use numkit::{ConversionError, Fixed64, Interval};
@@ -38,8 +36,6 @@ impl<T: IntervalEndpoint + DecimalMean> Interval<T> {
     ///
     /// Returns [`ConversionError::Invalid`] if `b` is wider than `self`,
     /// comparing the exact widths. Both outward bounds must fit.
-    /// Two unequal lower endpoints that both store the minimum coefficient
-    /// of a runtime scale return [`ConversionError::Range`].
     pub fn try_cancel_add(self, b: Self) -> Result<Self, ConversionError> {
         self.cancel_add(b)?.ok_or(ConversionError::Invalid)
     }
@@ -68,9 +64,8 @@ impl<T: IntervalEndpoint + DecimalMean> Interval<T> {
         .map(Some)
     }
 
-    /// Compare exact widths. The mean of the four signed endpoints is a
-    /// quarter of the difference. It accumulates exactly, cannot overflow
-    /// and keeps its sign when a nonzero value rounds away from zero.
+    /// The signed sum is the exact width difference. Taking its mean
+    /// avoids overflow, and rounding away from zero preserves its sign.
     fn narrower(self, b: Self) -> Result<bool, ConversionError> {
         if self.is_singleton() || b.is_singleton() {
             return Ok(!b.is_singleton());
@@ -78,15 +73,22 @@ impl<T: IntervalEndpoint + DecimalMean> Interval<T> {
         if self.lo == b.lo {
             return Ok(self.hi < b.hi);
         }
-        // A signed fixed-point minimum has no negation. Negate the other
-        // pair if one of the lower endpoints is that minimum. Both can be
-        // minima only for runtime scales, which then report the overflow.
-        let difference = |a: Self, b: Self| {
-            let terms = [a.hi, b.lo, a.lo.try_neg()?, b.hi.try_neg()?];
-            Ok(T::try_mean_round(&terms, Rounding::Up)?.0)
+        if self.hi == b.hi {
+            return Ok(self.lo > b.lo);
+        }
+        // A signed minimum has no negation, even at an upper endpoint
+        // when scales differ. Its even coefficient can be halved exactly
+        // at the same scale. Negate the two halves separately.
+        let negate = |x: T| -> Result<_, ConversionError> {
+            if let Ok(y) = x.try_neg() {
+                return Ok((y, T::ORIGIN));
+            }
+            let half = T::try_mean_exact(&[x, T::ORIGIN])?.try_neg()?;
+            Ok((half, half))
         };
-        difference(self, b)
-            .map(|x| x < T::ORIGIN)
-            .or_else(|_: ConversionError| Ok(difference(b, self)? > T::ORIGIN))
+        let (a1, a2) = negate(self.lo)?;
+        let (b1, b2) = negate(b.hi)?;
+        let terms = [self.hi, b.lo, a1, a2, b1, b2];
+        Ok(T::try_mean_round(&terms, Rounding::Up)?.0 < T::ORIGIN)
     }
 }

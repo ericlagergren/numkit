@@ -152,3 +152,27 @@ fn exact_widths() {
     let y: Interval<Compact64> = "[0.001, 4.9]".parse().unwrap();
     assert_eq!(x.try_cancel_sub(y).unwrap().to_string(), "[0.099, 0.1]");
 }
+
+#[test]
+fn runtime_minimum_widths() {
+    let n = numkit::Scaled128::new;
+    let h = n(i128::MIN, 0);
+    let x = Interval::new(n(-3, -38), h).unwrap();
+    let y = Interval::new(n(-2, -38), h).unwrap();
+    let z = Interval::new(n(-2, -38), n(i128::MIN, 1)).unwrap();
+    assert_eq!(x.try_cancel_sub(y).unwrap().bounds(), (n(-1, -38), n(0, 0)));
+    for (a, b) in [(y, x), (x, z)] {
+        assert_eq!(a.try_cancel_sub(b), Err(ConversionError::Invalid));
+        assert_eq!(a.try_cancel_add(b), Err(ConversionError::Invalid));
+        assert_eq!(
+            ExtendedInterval::from(a)
+                .try_cancel_sub(ExtendedInterval::from(b))
+                .unwrap()
+                .bounds(),
+            Some((None, None))
+        );
+    }
+    let u = Interval::new(h, n(0, 0)).unwrap();
+    let v = Interval::new(n(i128::MIN, 1), n(1, 0)).unwrap();
+    assert_eq!(v.try_cancel_sub(u), Err(ConversionError::Invalid));
+}
