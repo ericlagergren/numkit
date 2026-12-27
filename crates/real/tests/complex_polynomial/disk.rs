@@ -121,3 +121,106 @@ fn invalid_inputs_checked_even_for_zero() -> Test {
     }
     Ok(())
 }
+
+fn disk(x: i32, y: i32, radius: i32) -> (Complex<D>, D) {
+    (center(x, y), D::from(radius))
+}
+
+#[test]
+fn complete_and_partial_quartic_covers() -> Test {
+    let mut a = coefficients(&[(2, -2), (3, -1), (131, 254), (-125, -2)])?;
+    a[4] = rect("-319564", "1", "-1112", "1")?;
+    let f = P::new(&a)?;
+    let disks = [disk(3, -2, 8), disk(131, 254, 1), disk(-125, -2, 1)];
+    let full = f.certify_root_cover_at(&disks, 24)?;
+    assert_eq!(full.counts, [Some(2), Some(1), Some(1)]);
+    assert!(full.disjoint && full.complete);
+    let partial = f.certify_root_cover_at(&disks[..2], 24)?;
+    assert_eq!(partial.counts, [Some(2), Some(1)]);
+    assert!(partial.disjoint && !partial.complete);
+    Ok(())
+}
+
+#[test]
+fn overlaps_and_boundary_preserve_individual_results() -> Test {
+    let f = P::new(&coefficients(&[(-2, 0), (2, 0)])?)?;
+    // Even though each sum is two, the closed disks coincide, touch
+    // or overlap. Duplicate disks would count one root twice.
+    for disks in [
+        [disk(-2, 0, 1), disk(-2, 0, 1)],
+        [disk(-2, 0, 2), disk(2, 0, 2)],
+        [disk(-2, 0, 3), disk(2, 0, 3)],
+    ] {
+        let report = f.certify_root_cover_at(&disks, 16)?;
+        assert_eq!(report.counts, [Some(1), Some(1)]);
+        assert!(!report.disjoint && !report.complete);
+    }
+    let unit = P::new(&coefficients(&[(-1, 0), (1, 0)])?)?;
+    let touching = [disk(-1, 0, 1), disk(1, 0, 1)];
+    let report = unit.certify_root_cover_at(&touching, 16)?;
+    assert_eq!(report.counts, [Some(1), Some(1)]);
+    assert!(!report.disjoint && !report.complete);
+
+    let boundary = [disk(0, 0, 2), disk(10, 0, 1)];
+    let report = f.certify_root_cover_at(&boundary, 16)?;
+    assert_eq!(report.counts, [None, Some(0)]);
+    assert!(report.disjoint && !report.complete);
+
+    let r = "1.99999999999999999999999999".parse::<D>()?;
+    let close = [(center(-2, 0), r.clone()), (center(2, 0), r)];
+    let coarse = f.certify_root_cover_at(&close, 8)?;
+    assert_eq!(coarse.counts, [Some(1), Some(1)]);
+    assert!(!coarse.disjoint && !coarse.complete);
+    assert!(f.certify_root_cover_at(&close, 40)?.complete);
+    Ok(())
+}
+
+#[test]
+fn repeated_roots_empty_disks_and_uncertain_degree() -> Test {
+    let f = P::new(&coefficients(&[(1, 0), (1, 0), (-2, 0)])?)?;
+    let disks = [disk(1, 0, 1), disk(-2, 0, 1), disk(10, 0, 1)];
+    let report = f.certify_root_cover_at(&disks, 24)?;
+    assert_eq!(report.counts, [Some(2), Some(1), Some(0)]);
+    assert!(report.disjoint && report.complete);
+    let touching = (Complex::new(D::new(225, 2), D::ZERO), D::new(25, 2));
+    let overlap = [disk(1, 0, 1), disk(-2, 0, 1), touching];
+    let report = f.certify_root_cover_at(&overlap, 24)?;
+    assert_eq!(report.counts, [Some(2), Some(1), Some(0)]);
+    assert!(!report.disjoint && !report.complete);
+
+    // The leading box permits a linear or a quadratic polynomial.
+    let a = rect("0", "1", "0", "1")?;
+    let uncertain = P::new(&[a, point(1, 0)?, point(0, 0)?])?;
+    let small = [(center(0, 0), D::new(25, 2))];
+    let report = uncertain.certify_root_cover_at(&small, 16)?;
+    assert_eq!(report.counts, [Some(1)]);
+    assert!(report.disjoint && !report.complete);
+    Ok(())
+}
+
+#[test]
+fn cover_limits_and_empty_inputs() -> Test {
+    let constant = P::new(&[point(1, 0)?])?;
+    let empty = P::new(&[])?;
+    assert!(constant.certify_root_cover_at(&[], 16)?.complete);
+    assert!(!empty.certify_root_cover_at(&[], 16)?.complete);
+    let maybe_zero = P::new(&[rect("1", "1", "0", "0")?])?;
+    assert!(!maybe_zero.certify_root_cover_at(&[], 16)?.complete);
+    let report = empty.certify_root_cover_at(&[disk(0, 0, 1)], 16)?;
+    assert_eq!(report.counts, [None]);
+    assert!(!report.complete);
+
+    let mut disks: Vec<_> = (0..64).map(|i| disk(4 * i, 0, 1)).collect();
+    let report = constant.certify_root_cover_at(&disks, 16)?;
+    assert_eq!(report.counts, [Some(0); 64]);
+    assert!(report.disjoint && report.complete);
+    disks.push(disk(260, 0, 1));
+    let limit = Err(RealError::Limit);
+    assert_eq!(constant.certify_root_cover_at(&disks, 16), limit);
+    assert_eq!(constant.certify_root_cover_at(&[], 0), limit);
+    assert_eq!(constant.certify_root_cover_at(&[], 4097), limit);
+    let invalid = [disk(0, 0, 1), disk(2, 0, 0)];
+    let domain = Err(RealError::Domain);
+    assert_eq!(constant.certify_root_cover_at(&invalid, 16), domain);
+    Ok(())
+}

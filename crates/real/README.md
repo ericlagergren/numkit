@@ -314,6 +314,14 @@ counted with multiplicity in the open disk and no boundary roots.
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
 
+To check a proposed cover of all roots, pass up to 64 exact
+`(center, radius)` pairs to `certify_root_cover_at(&disks, p)`.
+The [report](EVIDENCE.md#complete-complex-root-covers) retains
+individual counts in order, flags certified pairwise disjointness
+and separately flags complete coverage. A disk with count zero
+still participates in the disjointness check. Only a complete
+cover accounts for every root of every polynomial in the family.
+
 ## Certify a scalar root
 
 Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
