@@ -234,16 +234,24 @@ pub(crate) fn tan(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
     crate::quotient(&s, &c, cx, meter)
 }
 
+pub(crate) fn sinh_cosh(
+    x: &Bounds,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<(Bounds, Bounds), RealError> {
+    pair(x, false, cx, meter)
+}
+
 pub(crate) fn sinh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    Ok(pair(x, false, cx, meter)?.0)
+    Ok(sinh_cosh(x, cx, meter)?.0)
 }
 
 pub(crate) fn cosh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    Ok(pair(x, false, cx, meter)?.1)
+    Ok(sinh_cosh(x, cx, meter)?.1)
 }
 
 pub(crate) fn tanh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let (s, c) = pair(x, false, cx, meter)?;
+    let (s, c) = sinh_cosh(x, cx, meter)?;
     let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
     s.div_with(&c, cx)?
         .intersection(unit)

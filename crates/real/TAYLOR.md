@@ -49,6 +49,18 @@ arithmetic on bounds uses outward rounding.
   using the full range of D including input error. The center evaluation
   and final power bound use 24 extra digits. The center must reduce to
   magnitude at most 1/2 within 32 halvings. Arithmetic limits still apply.
+- The same recurrence handles `sinh_cosh()`, `sinh()` and `cosh()`.
+  Use the derivative map (s, c) ↦ (c, s), adding the scaled sine term
+  to c₀. The derivatives of order m = n + 1 are (sinh, cosh) for even m
+  and (cosh, sinh) for odd m. Bound each derivative on the hull of a and
+  the full range of Y. Sinh increases throughout the hull. Cosh has its
+  minimum at zero if the hull includes zero. Enclose the endpoint values
+  and include one in the cosh enclosure in that case. This covers every
+  possible Lagrange point, even if the uniform input error shifts the
+  whole image to one side of a. Multiply each derivative bound by
+  D^m/m! and add it to the corresponding uniform remainder.
+  The paired point kernel is used once at a and once at each distinct
+  remaining endpoint. All these points must reduce within 32 halvings.
 - For exp(Y), choose a finite point a in the constant coefficient
   and put D = Y − a. Evaluate exp(a) times the first n + 1 terms of
   the exponential series in D, enclosing truncation after each
@@ -84,6 +96,17 @@ coefficient and failure above the reduction limit.
 
 ```sh
 cargo test --locked -p numkit-real --test taylor_trigonometric
+```
+
+The [hyperbolic tests](tests/taylor_hyperbolic.rs) use the imaginary
+axis of the same Acb fixture, since sin(ik) = i sinh(k) and cos(ik) =
+cosh(k). They check the coefficient and remainder signs, nonlinear
+substitution, cosh²(x) − sinh²(x), integration and the reduction limit
+on the derivative hull. A separate unit test shifts a singleton across
+zero to check the minimum of cosh between equal endpoint values.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_hyperbolic
 ```
 
 The [tests](tests/taylor.rs) check the two ranges above, independent
