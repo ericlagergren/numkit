@@ -25,6 +25,7 @@ pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
 mod affine;
 pub use affine::Affine;
 mod decision;
+mod hypergeometric;
 mod newton;
 mod series;
 mod taylor;
