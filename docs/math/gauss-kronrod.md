@@ -1,6 +1,6 @@
 # Adaptive Gauss–Kronrod quadrature
 
-Use [`Decimal::gauss_kronrod`](../../crates/numkit/src/kronrod.rs)
+Use [`Decimal::gauss_kronrod`](../../crates/numkit/src/gauss_kronrod.rs)
 for finite intervals, particularly when the integrand is smooth and
 expensive to evaluate. Reversing the limits negates the answer. Equal
 limits give exact zero without calling the integrand.

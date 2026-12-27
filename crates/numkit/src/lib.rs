@@ -42,12 +42,12 @@ mod elementary;
 mod errors;
 mod extended;
 mod fraction;
+#[cfg(feature = "alloc")]
+mod gauss_kronrod;
 mod grouping;
 mod integrations;
 mod interchange;
 mod interval;
-#[cfg(feature = "alloc")]
-mod kronrod;
 mod limbs;
 mod literal;
 mod ordered;
@@ -134,14 +134,14 @@ pub use fixed::{
     write_cbor_decimal,
 };
 pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
+#[cfg(feature = "alloc")]
+pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
 pub use interchange::{
     Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
     context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
-#[cfg(feature = "alloc")]
-pub use kronrod::{KronrodReport, KronrodStop};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
