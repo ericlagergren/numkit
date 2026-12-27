@@ -195,7 +195,7 @@ pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 pub use pairs::{DualN, HyperDual};
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
-pub use polynomial::{RationalPolynomial, SquareFreeFactorization};
+pub use polynomial::{RationalPolynomial, RealRootCount, RealRootCounter, SquareFreeFactorization};
 #[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 #[cfg(feature = "alloc")]
