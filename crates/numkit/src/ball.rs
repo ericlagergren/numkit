@@ -282,6 +282,26 @@ impl Ball<Decimal> {
         )
     }
 
+    /// Enclose the natural exponential of every value in the ball.
+    /// The radius covers the directed [`Interval::exp_with`] bounds,
+    /// including any rounding error in the new midpoint.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unrepresentable values or uncertified bounds.
+    ///
+    /// ```
+    /// use numkit::{Ball, Context, Decimal};
+    /// let mut cx = Context::new(3)?;
+    /// let one = Ball::new(Decimal::ONE, Decimal::ZERO)?;
+    /// let e = one.exp_with(&mut cx)?;
+    /// assert_eq!(e.into_parts(), (Decimal::new(272, 2), Decimal::new(1, 2)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.exp_with(cx)?, cx)
+    }
+
     /// Enclose nonnegative square roots.
     ///
     /// # Errors

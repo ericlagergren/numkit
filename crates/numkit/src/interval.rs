@@ -806,6 +806,29 @@ impl Interval<Decimal> {
         )
     }
 
+    /// Enclose the natural exponential. Since it is increasing, round
+    /// the exponential of the lower endpoint down and the upper one up
+    /// using [`Context::exp_certified`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] on overflow or if either
+    /// endpoint cannot be certified within the working precision limit.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Interval};
+    /// let mut cx = Context::new(5)?;
+    /// let unit = Interval::new(Decimal::ZERO, Decimal::ONE)?;
+    /// assert_eq!(unit.exp_with(&mut cx)?.to_string(), "[1, 2.7183]");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::new(
+            directed(cx, Floor, |c| c.exp_certified(&self.lo))?,
+            directed(cx, Ceiling, |c| c.exp_certified(&self.hi))?,
+        )
+    }
+
     /// Enclose square roots, overriding the ordinary nearest-even rule.
     ///
     /// # Errors
