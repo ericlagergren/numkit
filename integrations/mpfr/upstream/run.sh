@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Build all sources and run every test, even if an earlier test failed.
+set -euo pipefail
+ulimit -c 0
+here=$(cd "$(dirname "$0")" && pwd)
+package=${1:?mpc, mpfi or flint}
+backend=${2:?reference or numkit}
+mkdir "${3:?new build directory}"
+work=$(realpath "$3")
+out=$work/results
+mkdir "$out" "$work/src"
+cd "$work"
+export LC_ALL=C
+case $package in
+    mpc|mpfi)
+        source_package=mpclib3
+        if [[ $package = mpfi ]]; then source_package=mpfi; fi
+        apt-get source --download-only --only-source "$source_package"
+        archive=$(echo "$source_package"_*.orig.tar.*)
+        sha256sum "$archive"
+        tar -xf "$archive" --strip-components=1 -C src
+        ;;
+    flint)
+        curl -fsSL --retry 3 https://codeload.github.com/flintlib/flint/tar.gz/e143df4b0f19d2f841e36234a12b69f48c4359b9 -o flint.tar.gz
+        tar -xf flint.tar.gz --strip-components=1 -C src
+        ;;
+    *) exit 2 ;;
+esac
+
+prefix=/usr
+if [[ $backend = numkit ]]; then
+    prefix=$work/prefix
+    "$here/build.sh" "$prefix"
+    export LD_LIBRARY_PATH="$prefix/lib"
+elif [[ $backend != reference ]]; then
+    exit 2
+fi
+
+cd src
+log() {
+    local path=$out/$1.log
+    shift
+    if ! "$@" > "$path" 2>&1; then
+        tail -60 "$path"
+        exit 1
+    fi
+}
+jobs=${JOBS:-4}
+if [[ $package = flint ]]; then
+    log configure ./configure --with-gmp=/usr --with-mpfr="$prefix" --disable-static --disable-dependency-tracking
+    export LD_LIBRARY_PATH="$PWD:${LD_LIBRARY_PATH:-}"
+else
+    if [[ ! -x configure ]]; then log autoreconf autoreconf -fi; fi
+    log configure ./configure --disable-static --with-mpfr="$prefix"
+fi
+log build make -j"$jobs"
+library=$(find . -name "lib$package.so" -print -quit)
+test -n "$library"
+ldd "$library" | tee "$out/dependencies.txt"
+if [[ $backend = numkit ]]; then
+    grep -q libnumkit_capi "$out/dependencies.txt"
+    if grep -q 'libmpfr\.' "$out/dependencies.txt"; then exit 1; fi
+else
+    grep -q 'libmpfr\.' "$out/dependencies.txt"
+fi
+nm -Du "$library" | awk '$NF ~ /mpfr/ {print $NF}' | sort -u | tee "$out/imports.txt"
+if [[ $package = flint ]]; then
+    log tests make -j"$jobs" tests
+    python3 "$here/flint.py" "$out" "$jobs"
+else
+    rc=0
+    make -k -j"$jobs" check LOG_COMPILER='timeout -k 5 90' > "$out/check.log" 2>&1 || rc=$?
+    grep -E '^(FAIL|ERROR|SKIP|XPASS|XFAIL):|^# (TOTAL|PASS|SKIP|XFAIL|FAIL|XPASS|ERROR):' "$out/check.log" || true
+    cp tests/*.trs tests/*.log "$out/"
+    if ((rc)); then tail -30 "$out/check.log"; fi
+    exit "$rc"
+fi
