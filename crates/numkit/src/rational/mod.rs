@@ -1114,6 +1114,9 @@ impl Rational256 {
     }
 }
 
+#[cfg(feature = "alloc")]
+pub use big::RationalWeightedMoments;
+
 mod decimal;
 mod fused;
 

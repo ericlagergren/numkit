@@ -249,6 +249,9 @@ pub use traits::{
 
 #[doc(inline)]
 pub use crate::interchange::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, ExactSum};
+#[cfg(feature = "alloc")]
+#[doc(inline)]
+pub use crate::rational::RationalWeightedMoments;
 
 /// Decimal types, literals, rounding policies and the traits for method calls.
 ///

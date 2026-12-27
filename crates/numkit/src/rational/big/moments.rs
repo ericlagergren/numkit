@@ -416,3 +416,6 @@ impl RationalRegression {
         Ok(if xy.is_sign_negative() { -root } else { root })
     }
 }
+
+mod weighted;
+pub use weighted::RationalWeightedMoments;

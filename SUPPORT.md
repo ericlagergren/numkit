@@ -1394,6 +1394,25 @@ partitions can encounter different intermediate limits. Successful
 reductions agree. Size violations and counts above `u64::MAX` give
 `Range`. Every failed update preserves the entire state.
 
+For nonnegative weights, [`RationalWeightedMoments`](crates/numkit/src/rational/big/moments/weighted.rs)
+accepts a value and a weight per row. A zero weight counts toward `len()`
+and both inputs still undergo validation. With W = Σw and Q = Σw², use
+`mean()`, `variance()`, `third()` and `fourth()` for the weighted mean
+and the next three population central moments. These require W > 0.
+The two sample variance conventions divide Σw(x − μ)² differently.
+
+- `frequency_variance()` divides by W − 1. Each weight must be an
+  integer repetition count and W must be at least two.
+- `reliability_variance()` divides by W − Q/W. Use this for fixed
+  relative weights on independent, identically distributed observations.
+  At least two rows must have positive weight. Scaling all weights by
+  the same positive factor preserves this answer and the Kish effective
+  sample size W²/Q.
+
+The same input and growth limits apply to both fields and all six
+stored sums. [Tests](crates/numkit/tests/weighted_moments.rs) compare
+explicit replication and two-pass centering across partitions.
+
 [Tests](crates/numkit/tests/rational_moments.rs) compare partitions
 against [Python Fraction references](tools/rational_moments.py) computed
 by subtracting the means in a separate pass.
