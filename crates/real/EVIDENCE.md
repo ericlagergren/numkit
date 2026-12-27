@@ -186,6 +186,57 @@ python-flint environment described below, run
 cmp crates/real/tests/erf.txt "$work/erf.txt"
 ```
 
+### Standard normal probabilities
+
+The [probability kernel](src/erf/normal.rs) computes the survival
+function Q(x) = Φ(−x). Reflect the argument for the CDF. Q decreases,
+so its value at the upper input endpoint supplies a lower bound and
+conversely. For |x| ≤ 10 use Q(x) = erfc(x/√2)/2. All operations
+including argument reduction round outward. At low precision the
+reduced enclosure may still cross the error function's limit, in
+which case the lazy evaluator needs to refine it.
+
+For 10 < x ≤ 64 substitute u = x + t in the Gaussian tail integral.
+Writing φ(x) = exp(−x²/2)/√(2π), the result is Q(x) = φ(x) J₀, where
+
+```text
+Jₙ = ∫₀^∞ tⁿ exp(−x t − t²/2) dt.
+```
+
+These moments are positive and finite. Integrating the derivative of
+the integrand gives x J₀ + J₁ = 1 and x Jₙ + Jₙ₊₁ = n Jₙ₋₁ for n ≥ 1.
+Thus Rₙ = Jₙ/Jₙ₋₁ satisfies Rₙ = n/(x + Rₙ₊₁), and J₀ = 1/(x + R₁).
+At any depth d, 0 < R_d < d/x. Start with the interval [0, d/x] and
+work backwards using directed interval operations with positive
+denominators. This encloses the complete continued fraction even
+when the initial tail interval is wide. Multiply by the outward
+density and intersect with [0, 1/2]. For x < −10 use 1 − Q(−x).
+
+The fraction starts at depth 8 and doubles up to 4p + 512 for working
+precision p. Each attempt charges one term for the initial bound,
+one for each backward step and one for J₀. A width below
+10^(−max(1, p − 8)) for J₀ ends refinement early. At the cap the
+current rigorous enclosure is used. Precision controls the output
+grid, without guaranteeing a tight interval. The π and exponential
+series also charge the shared term budget. Measured sets use 72 guard
+digits and require the full outward input in [−64, 64]. A lazy
+enclosure crossing a limit needs refinement. If the argument is
+proved outside, evaluation returns `RealError::Limit`.
+
+The [tests](tests/normal.rs) compare both tails at 25 inputs against
+[Arb enclosures](tests/normal.txt) from direct erfc at 3840 bits,
+including both sides of the switch at ±10. The lazy evaluations
+meet relative width 10⁻⁴⁸. Measured points match the outward reference
+grids at 1, 16 and 70 significant digits. Six intervals and matching
+balls cover both tails, zero and the full allowed range. At 64 the
+upper tail is about 2.28836 × 10⁻⁸⁹². The tests also force precision
+and term limits. Regenerate using the same environment as above.
+
+```sh
+"$work/venv/bin/python" -B crates/real/tools/normal.py > "$work/normal.txt"
+cmp crates/real/tests/normal.txt "$work/normal.txt"
+```
+
 ## Ranges of measured inputs
 
 The [range implementation](src/sets/trig.rs) covers each sine or cosine

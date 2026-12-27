@@ -1,4 +1,6 @@
 //! Gaussian error functions with a signed alternating-series remainder.
+mod normal;
+
 use numkit::{Context, ConversionError, Decimal};
 
 use crate::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series};
@@ -36,7 +38,7 @@ impl RealSet {
     /// Requires 1 to 4096 output digits and an input enclosure in [−8, 8].
     /// Arithmetic and series limits also propagate.
     pub fn erf_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, erf)
+        self.gaussian(precision, &MAX, erf)
     }
 
     /// Enclose the complementary error function over the measurement.
@@ -46,10 +48,15 @@ impl RealSet {
     ///
     /// The precision and argument limits are the same as for [Self::erf_at].
     pub fn erfc_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, erfc)
+        self.gaussian(precision, &MAX, erfc)
     }
 
-    fn gaussian(&self, precision: usize, op: crate::Unary) -> Result<SetImage, RealError> {
+    fn gaussian(
+        &self,
+        precision: usize,
+        limit: &Decimal,
+        op: crate::Unary,
+    ) -> Result<SetImage, RealError> {
         if !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
         }
@@ -60,7 +67,7 @@ impl RealSet {
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        if x.as_bounds().0 < &MIN || x.as_bounds().1 > &MAX {
+        if x.as_bounds().0 < &-limit || x.as_bounds().1 > limit {
             return Err(RealError::Limit);
         }
         let mut meter = Meter::new(Limits::new(work));
