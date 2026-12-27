@@ -88,6 +88,8 @@ fn evaluate(
     Ok(sum)
 }
 
+mod positive;
+
 impl TaylorModel {
     /// Outward-rounded domain of the original measurement.
     pub fn domain(&self) -> &Bounds {
