@@ -206,3 +206,36 @@ fn promoted_addition_preserves_context_limits() {
         }
     }
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn signed_unary_rounding() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Context, Rounding};
+    for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+        for text in [
+            "0.00",
+            "-0.00",
+            "-99999999999999999999999999999999999999991",
+            "sNaN47",
+        ] {
+            let x = text.parse::<Decimal>()?;
+            let mut a = Context::new(8)?.with_rounding(mode);
+            let mut b = a;
+            let expected = if x.is_nan() {
+                b.round(&x)
+            } else {
+                b.plus(&-&x)
+            };
+            assert!(a.minus(&x).total_cmp(&expected).is_eq());
+            assert_eq!(a.status(), b.status());
+            let expected = if x.is_nan() {
+                b.round(&x)
+            } else {
+                b.round(&x.abs())
+            };
+            assert!(a.abs(&x).total_cmp(&expected).is_eq());
+            assert_eq!(a.status(), b.status());
+        }
+    }
+    Ok(())
+}
