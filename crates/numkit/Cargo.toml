@@ -350,6 +350,10 @@ name = "num_traits"
 required-features = ["num-traits"]
 
 [[test]]
+name = "num_traits_ops"
+required-features = ["num-traits"]
+
+[[test]]
 name = "postgres_types"
 required-features = ["postgres-types"]
 
