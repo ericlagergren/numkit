@@ -75,6 +75,24 @@ UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
 
+## Propagate measurement uncertainty
+
+```sh
+cargo run --locked --quiet --example impedance
+```
+
+[impedance.rs](impedance.rs) turns repeated [readings](data/impedance.txt)
+of voltage, current and phase into resistance, reactance and impedance.
+In the [report](data/impedance.tsv) the resistance is **127.732 Ω** with a
+standard uncertainty of 0.071 Ω. Treating the inputs as independent would
+give 0.195 Ω, since voltage and phase errors largely cancel.
+
+The readings come from example H.2 of the *Guide to the Expression of
+Uncertainty in Measurement* (JCGM 100:2008). `Dual` supplies the partial
+derivatives and `d128::covariance` the covariances of the means. Each row needs volts, amperes and radians. Supply at least
+two rows. This is first-order propagation, so keep the uncertainties
+small compared with the curvature of the formulas.
+
 ## Audit Treasury bill auctions
 
 ```sh

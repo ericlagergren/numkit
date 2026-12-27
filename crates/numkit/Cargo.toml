@@ -162,6 +162,10 @@ name = "fx_close"
 test = true
 
 [[example]]
+name = "impedance"
+test = true
+
+[[example]]
 name = "json_import"
 test = true
 harness = false
