@@ -33,6 +33,9 @@ pub enum Error {
     },
 }
 
+mod svd;
+pub use svd::{DecimalSvd, Svd, SvdError};
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
