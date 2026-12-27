@@ -91,7 +91,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
 | `num-traits` | Identities, signs and fused multiply-add on floats, bounds on bounded decimals and primitive conversions |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
-| `rand` | Uniform unit intervals for BID/DPD and ranges for `Fixed*` and `Numeric` |
+| `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric` |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
 
 ## Auditing decimal input
@@ -940,6 +940,18 @@ special values.
   of ten, trailing zeros and exceptional encodings. Generated `Decimal`
   exponents stay within ±6,200. `rand` samples floating words in [0, 1)
   at steps of `10^(-DIGITS)` and fixed ranges uniformly by coefficient.
+- [Rational generators](crates/numkit/src/integrations/rational.rs) use
+  component widths W of 32, 64, 128 and 256 bits. With `alloc`, `Rational`
+  uses W = 512, reaching heap-backed values. Both `arbitrary` and
+  `proptest` reduce each generated pair. They cover raw full-width bits,
+  shared factors, small integers, signed minima, large denominators and
+  neighboring coprime components. The fuzzer consumes one class byte and
+  two W-bit components, padding exhausted input with zeros. Property
+  strategies can shrink to zero.
+- For rationals, `rand`'s `StandardUniform` draws k / 2^(W−1) with k uniform
+  from 0 through 2^(W−1) − 1. Each point in this dyadic grid in [0, 1)
+  has two source bit patterns because the sign bit is cleared. Reduction
+  preserves distinct grid points and their probabilities.
 - `bytemuck` provides `Pod` on BID/DPD words, `Fixed*`, `Compact64`,
   raw `Dpd` and `Bits96`. Casts use native byte order. `DotNetDecimal`
   supports `NoUninit` and `Zeroable`. Both it and `Numeric` have invalid

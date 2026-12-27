@@ -19,6 +19,8 @@ mod postgres_types;
 mod proptest;
 #[cfg(feature = "rand")]
 mod rand;
+#[cfg(any(feature = "arbitrary", feature = "proptest", feature = "rand"))]
+mod rational;
 #[cfg(any(feature = "arbitrary", feature = "proptest"))]
 mod sample;
 #[cfg(feature = "sqlx")]

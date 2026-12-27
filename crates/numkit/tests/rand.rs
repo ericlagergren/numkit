@@ -144,3 +144,57 @@ fn draws() {
     fn is_rng<R: Rng>(_: &R) {}
     is_rng(&SplitMix(0));
 }
+
+/// Supply one repeated byte to test exact endpoints of the dyadic grids.
+struct Repeated(u8);
+
+impl rand::TryRng for Repeated {
+    type Error = core::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        Ok(u32::from_le_bytes([self.0; 4]))
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        Ok(u64::from_le_bytes([self.0; 8]))
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        dst.fill(self.0);
+        Ok(())
+    }
+}
+
+#[test]
+fn rational_grids() {
+    use numkit::{Rational32, Rational64, Rational128, Rational256};
+    use ruint::aliases::U512;
+    fn check<T: ToString + Ord>(bits: usize)
+    where
+        StandardUniform: Distribution<T>,
+    {
+        let d = U512::ONE << (bits - 1);
+        let zero = Repeated(0).random::<T>();
+        let top = Repeated(255).random::<T>();
+        assert_eq!(zero.to_string(), "0");
+        assert_eq!(top.to_string(), format!("{}/{d}", d - U512::ONE));
+        let mut rng = SplitMix(19);
+        for _ in 0..64 {
+            let x = rng.random::<T>();
+            assert!(zero <= x && x <= top);
+        }
+    }
+    check::<Rational32>(32);
+    check::<Rational64>(64);
+    check::<Rational128>(128);
+    check::<Rational256>(256);
+    #[cfg(feature = "alloc")]
+    check::<numkit::Rational>(512);
+    // Count exact eighths on the unit grid after reduction.
+    let mut counts = [0u32; 8];
+    let mut rng = SplitMix(27);
+    for _ in 0..8192 {
+        let (n, d) = rng.random::<Rational32>().into_parts();
+        let k = 8 * u64::from(n.unsigned_abs()) / u64::from(d);
+        counts[k as usize] += 1;
+        assert!(d.is_power_of_two() && (n == 0 || n % 2 == 1));
+    }
+    assert!(counts.iter().all(|k| (850..1200).contains(k)), "{counts:?}");
+}
