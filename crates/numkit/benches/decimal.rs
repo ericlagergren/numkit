@@ -173,8 +173,8 @@ fn main() {
     bench("4096 digit sum + 999 ones", || {
         black_box(&xs).iter().sum::<Decimal>()
     });
-    // Only a divisor that is a multiple of five can leave a terminating
-    // quotient without being a power of two or a factor of the dividend.
+    // Both divisor coefficients are odd. If the coefficient ratio is
+    // nonintegral, only the one ending in five can terminate.
     for p in [16, 34] {
         for last in [3u8, 5] {
             let pairs = (0..256)
