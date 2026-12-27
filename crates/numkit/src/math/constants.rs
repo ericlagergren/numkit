@@ -6,11 +6,11 @@ use super::{MATH_PLACES, certified_log};
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
 /// Both endpoints are integers in units of 10^-places.
-struct Bounds {
+pub(super) struct Bounds {
     /// Lower bound, rounded down.
-    lo: BigUint,
+    pub(super) lo: BigUint,
     /// Upper bound, rounded up.
-    hi: BigUint,
+    pub(super) hi: BigUint,
 }
 
 impl Bounds {
@@ -45,7 +45,7 @@ impl Bounds {
 }
 
 /// Expand exp(n) Ein(n) as a positive series with harmonic weights.
-fn euler(places: usize) -> Bounds {
+pub(super) fn euler(places: usize) -> Bounds {
     let scale = ten(places);
     let n = 3 * places as u64;
     let mut a = Bounds::point(scale.clone());
@@ -116,7 +116,7 @@ fn apery(places: usize) -> Bounds {
 }
 
 /// Machin's identity, with the requested factor inside the enclosure.
-fn circle(places: usize, numerator: u64, denominator: u64) -> Bounds {
+pub(super) fn circle(places: usize, numerator: u64, denominator: u64) -> Bounds {
     let scale = Bounds::point(ten(places));
     let atan = |q| alternating(scale.scaled(1, q), |k| (2 * k + 1, (2 * k + 3) * q * q));
     let a = atan(5);

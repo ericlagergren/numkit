@@ -83,10 +83,9 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     const fn approximate_power(self, x: Word, y: Word, neg: bool, r: Rounding) -> Answer {
         let e = order(x);
         let below = (e < 0) ^ y.neg;
-        let extreme = Value::new(neg, Wide::ONE, if below { -2_000_000 } else { 2_000_000 });
         // |ln |x|| > 10^-71 for any nonunit word, and < 4,000,000.
         if order(y) > 78 {
-            return self.round(&extreme, r);
+            return self.round(&extreme(neg, below), r);
         }
         if order(y) < -90 {
             return self.beside(Word::finite(neg, 1, 0), !below, r);
@@ -98,12 +97,35 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
             hi: product(l.hi, m),
         }
         .shift(y.exp);
+        if let Some(answer) = self.bounded_power(neg, below, v, r) {
+            return answer;
+        }
+        let log = log_abs(extend(x.coeff), x.precision() as i64, e);
+        let c = extend(y.coeff);
+        let arg = if y.exp < 0 {
+            ratio(log, c, ten(-y.exp))
+        } else {
+            product(product(log, c), ten(y.exp))
+        };
+        let scale = ten(if order(y) < 0 { 0 } else { order(y) + 1 });
+        self.refined_power(neg, below, arg, scale, r)
+    }
+
+    /// Round exp(v), or its reciprocal, when the 128-place window decides.
+    /// The value has to be irrational or too long for a tie.
+    pub(super) const fn bounded_power(
+        self,
+        neg: bool,
+        below: bool,
+        v: Bounds,
+        r: Rounding,
+    ) -> Option<Answer> {
         let limit = product(word(6_000_000), super::ONE);
         if lt(limit, v.lo) {
-            return self.round(&extreme, r);
+            return Some(self.round(&extreme(neg, below), r));
         }
         if lt(v.hi, ten(48)) {
-            return self.beside(Word::finite(neg, 1, 0), !below, r);
+            return Some(self.beside(Word::finite(neg, 1, 0), !below, r));
         }
         // Even after scaling by y the width is below 10^-40.
         let (mut z, mut k) = v.exp();
@@ -112,12 +134,30 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
             k = -k;
         }
         let answer = self.decide(neg, z, k, r);
-        if !answer.1.contains(Status::INSUFFICIENT_STORAGE) {
-            return answer;
+        if answer.1.contains(Status::INSUFFICIENT_STORAGE) {
+            return None;
         }
-        let (lo, hi) = refine(x, y, neg, below);
+        Some(answer)
+    }
+
+    /// Round exp(arg / Q), or its reciprocal, in the second workspace. The
+    /// argument errs by less than 2^34 units times a scale of at least one.
+    pub(super) const fn refined_power(
+        self,
+        neg: bool,
+        below: bool,
+        arg: Int,
+        scale: Int,
+        r: Rounding,
+    ) -> Answer {
+        let (lo, hi) = refine(arg, scale, neg, below);
         self.agree(lo, hi, r)
     }
+}
+
+/// A magnitude beyond the range of every word.
+const fn extreme(neg: bool, below: bool) -> Value {
+    Value::new(neg, Wide::ONE, if below { -2_000_000 } else { 2_000_000 })
 }
 
 /// One at the second working precision, just under 289 decimal places.
@@ -154,10 +194,10 @@ const TWO: Int = constant(3);
 /// ln(10) = 3 ln(2) + ln(5/4).
 const TEN: Int = product(word(3), TWO).wrapping_add(constant(9));
 
-/// Magnitude of the logarithm in units of 2^-960.
-const fn log_abs(x: Word) -> Int {
-    let n = extend(x.coeff);
-    let mut d = ten(x.precision() as i64 - 1);
+/// Magnitude of the logarithm in units of 2^-960, for a coefficient of up to
+/// 282 digits and the exponent of its first digit.
+pub(super) const fn log_abs(n: Int, digits: i64, e: i64) -> Int {
+    let mut d = ten(digits - 1);
     let mut log = Int::ZERO;
     while !lt(n, d.wrapping_shl(1)) {
         d = d.wrapping_shl(1);
@@ -171,7 +211,6 @@ const fn log_abs(x: Word) -> Int {
         p = times(p, square);
         k += 2;
     }
-    let e = order(x);
     let decades = product(word(e.unsigned_abs()), TEN);
     if e < 0 {
         decades.wrapping_sub(log)
@@ -191,14 +230,7 @@ const fn endpoint(m: Int, e: i64, neg: bool) -> Value {
 }
 
 /// Recompute a difficult rounding independently of the 128-place window.
-const fn refine(x: Word, y: Word, neg: bool, below: bool) -> (Value, Value) {
-    let log = log_abs(x);
-    let c = extend(y.coeff);
-    let arg = if y.exp < 0 {
-        ratio(log, c, ten(-y.exp))
-    } else {
-        product(product(log, c), ten(y.exp))
-    };
+const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) {
     let (q, mut rem) = div_rem(arg, TEN);
     let mut e = q.as_limbs()[0] as i64;
     if below {
@@ -219,10 +251,7 @@ const fn refine(x: Word, y: Word, neg: bool, below: bool) -> (Value, Value) {
         m = times(m, m);
         i += 1;
     }
-    let error = product(
-        word(1 << 41),
-        ten(if order(y) < 0 { 0 } else { order(y) + 1 }),
-    );
+    let error = product(word(1 << 41), scale);
     (
         endpoint(m.wrapping_sub(error), e, neg),
         endpoint(m.wrapping_add(error), e, neg),

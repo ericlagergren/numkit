@@ -1,0 +1,193 @@
+//! Exact Schur complements, followed by decimal roots and substitution.
+
+use core::ops::Index;
+
+use numkit::{Context, Decimal, DecimalDot, Rational, Rounding, Status};
+
+use super::{CholeskyError as Error, SolveError};
+
+fn input(x: &Decimal) -> Result<(), Error> {
+    if !x.is_finite() {
+        return Err(Error::NonFinite);
+    }
+    if !x.is_zero() && (x.precision() > 1024 || x.adjusted().unsigned_abs() > 1024) {
+        return Err(Error::Limit);
+    }
+    Ok(())
+}
+
+fn bounded(x: Rational) -> Result<Rational, Error> {
+    if x.numerator().bits() > 8192 || x.denominator().bits() > 8192 {
+        return Err(Error::Limit);
+    }
+    Ok(x)
+}
+
+// Keep only the lower triangle. At step k the active column is v and
+// d = v[k]. The entries below it contribute v[i] v[j] / d to the trailing
+// block. Once consumed, store sign(v[i]) v[i]^2 / d for the root step.
+fn squares(
+    n: usize,
+    matrix: &impl Index<(usize, usize), Output = Decimal>,
+) -> Result<Vec<Vec<Rational>>, Error> {
+    for i in 0..n {
+        for j in 0..n {
+            input(&matrix[(i, j)])?;
+        }
+    }
+    let mut a = Vec::with_capacity(n);
+    for i in 0..n {
+        let mut row = Vec::with_capacity(i + 1);
+        for j in 0..=i {
+            let x = &matrix[(i, j)];
+            if *x != matrix[(j, i)] {
+                return Err(Error::NotSymmetric { row: i, column: j });
+            }
+            row.push(if x.is_zero() {
+                Rational::ZERO
+            } else {
+                bounded(x.to_rational().map_err(|_| Error::Limit)?)?
+            });
+        }
+        a.push(row);
+    }
+    for k in 0..n {
+        let (head, tail) = a.split_at_mut(k + 1);
+        let d = &head[k][k];
+        if d <= &Rational::ZERO {
+            return Err(Error::NotPositiveDefinite { column: k });
+        }
+        let column: Vec<_> = tail.iter().map(|row| row[k].clone()).collect();
+        for row in tail {
+            if row[k] == Rational::ZERO {
+                continue;
+            }
+            let multiplier = bounded(&row[k] / d)?;
+            for (entry, v) in row[k + 1..].iter_mut().zip(&column) {
+                *entry = bounded(&*entry - &multiplier * v)?;
+            }
+            let magnitude = if multiplier < Rational::ZERO {
+                -multiplier
+            } else {
+                multiplier
+            };
+            row[k] = bounded(magnitude * &row[k])?;
+        }
+    }
+    Ok(a)
+}
+
+// Preserve sticky flags but do not let earlier conditions look like a
+// new arithmetic failure. The caller decides when to check deferred traps.
+fn operation<T>(
+    cx: &mut Context,
+    f: impl FnOnce(&mut Context) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let mut work = *cx;
+    work.clear_status();
+    let result = f(&mut work);
+    cx.raise(work.status());
+    result
+}
+
+fn check(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
+    if !x.is_finite() || cx.status().intersects(Status::UNDERFLOW | Status::OVERFLOW) {
+        return Err(Error::Arithmetic(cx.status()));
+    }
+    Ok(x)
+}
+
+// A p-digit root rounding boundary or midpoint has a square with at most
+// 2p+2 significant decimal digits. Keep two more places and use ZeroFiveUp
+// so an inexact radicand cannot land on a boundary by rounding to a tail of
+// zeros. This also avoids applying the caller's exponent limits before sqrt.
+fn root(x: &Rational, guard: &mut Context, cx: &mut Context) -> Result<Decimal, Error> {
+    if x == &Rational::ZERO {
+        return Ok(Decimal::ZERO);
+    }
+    let negative = x < &Rational::ZERO;
+    let mode = match (negative, cx.rounding) {
+        (true, Rounding::Ceiling) => Rounding::Floor,
+        (true, Rounding::Floor) => Rounding::Ceiling,
+        (true, Rounding::HalfCeiling) => Rounding::HalfFloor,
+        (true, Rounding::HalfFloor) => Rounding::HalfCeiling,
+        (_, mode) => mode,
+    };
+    let square = x.to_decimal(guard).abs();
+    let value = cx.sqrt_round(&square, mode).with_sign(negative);
+    check(value, cx)
+}
+
+pub(super) fn factor(
+    (rows, columns): (usize, usize),
+    matrix: &impl Index<(usize, usize), Output = Decimal>,
+    cx: &mut Context,
+) -> Result<Vec<Decimal>, Error> {
+    if rows != columns {
+        return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
+    }
+    if rows > 32 || cx.precision() > 1024 {
+        return Err(Error::Limit);
+    }
+    let squares = squares(rows, matrix)?;
+    let mut guard = Context::new(2 * cx.precision() + 4)
+        .map_err(|_| Error::Limit)?
+        .with_rounding(Rounding::ZeroFiveUp);
+    operation(cx, |work| {
+        let mut lower = vec![Decimal::ZERO; rows * rows];
+        for (i, row) in squares.iter().enumerate() {
+            for (j, square) in row.iter().enumerate() {
+                lower[i * rows + j] = root(square, &mut guard, work)?;
+            }
+        }
+        Ok(lower)
+    })
+}
+
+pub(super) fn solve<'a>(
+    n: usize,
+    lower: &impl Index<(usize, usize), Output = Decimal>,
+    rhs: impl ExactSizeIterator<Item = &'a Decimal>,
+    cx: &mut Context,
+) -> Result<Vec<Decimal>, Error> {
+    if rhs.len() != n {
+        return Err(Error::Shape(SolveError::Length {
+            expected: n,
+            actual: rhs.len(),
+        }));
+    }
+    if cx.precision() > 1024 {
+        return Err(Error::Limit);
+    }
+    let mut x = Vec::with_capacity(n);
+    for value in rhs {
+        input(value)?;
+        x.push(if value.is_zero() {
+            Decimal::ZERO
+        } else {
+            value.clone()
+        });
+    }
+    operation(cx, |work| {
+        for transpose in [false, true] {
+            for step in 0..n {
+                let i = if transpose { n - 1 - step } else { step };
+                let known = if transpose { i + 1..n } else { 0..i };
+                let mut residual =
+                    DecimalDot::with_limits(32768, n + 1).map_err(|_| Error::Limit)?;
+                residual
+                    .add_product(&Decimal::ONE, &x[i])
+                    .map_err(|_| Error::Limit)?;
+                for j in known {
+                    let pos = if transpose { (j, i) } else { (i, j) };
+                    residual
+                        .add_product(&-&lower[pos], &x[j])
+                        .map_err(|_| Error::Limit)?;
+                }
+                let sum = check(residual.finish_round(work), work)?;
+                x[i] = check(work.div(&sum, &lower[(i, i)]), work)?;
+            }
+        }
+        Ok(x)
+    })
+}

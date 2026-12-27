@@ -3,7 +3,8 @@
 Use the libmpfr6 ABI (MPFR 4.2) and the decimal rounding of transcendental.py.
 Each row holds the precision, the operation, its operands, the distinct
 rounded results with their libmpdec conditions, and for every rounding mode
-the index of its result. With --full the same families get more inputs.
+the index of its result. The committed file has every second case. With --full
+the same families get more inputs.
 """
 
 import ctypes as c
@@ -16,9 +17,14 @@ from mpmath import mp
 from transcendental import DOWN, UP, Real, finish, lib, modes, set_decimal
 
 mp.dps = 400
+# Growth over 2^31 periods exceeds the default exponent range.
+for name in ("mpfr_set_emin", "mpfr_set_emax"):
+    if getattr(lib, name)(c.c_long((1 if name.endswith("x") else -1) * 2**60)):
+        raise ArithmeticError(name)
 d.setcontext(d.Context(prec=400, Emin=-9999999, Emax=9999999))
 FORMATS = [(7, 96), (16, 384), (25, 1536), (34, 6144), (70, 1572864)]
 FULL = "--full" in sys.argv
+rows = 0
 
 
 class Float:
@@ -55,6 +61,50 @@ def evaluate(op, args, inputs, direction):
     return decimal(z, direction)
 
 
+def rational(op, x, n):
+    """A rational result, or one directly above or below a rational number."""
+    with d.localcontext(prec=6000) as ctx:
+        ctx.clear_flags()
+        if op != "compound":
+            return None
+        # Far from x = 1 the smaller term only decides the side.
+        if x.adjusted() > 300:
+            z = x**n if n > 0 else 1 / x**-n
+            return z.next_plus() if n > 0 else z.next_minus()
+        if x.adjusted() < -1000:
+            z = d.Decimal(1)
+            return z.next_plus() if (x > 0) == (n > 0) else z.next_minus()
+        if abs(n) > 200:
+            return None
+        z = (1 + x) ** abs(n)
+        if ctx.flags[d.Inexact]:
+            return None
+        if n > 0:
+            return z
+        z = 1 / z
+        return None if ctx.flags[d.Inexact] else z
+
+
+def powers(ctx, op, x, n):
+    """Roots and compound growth, with an integer as the second operand."""
+    x = d.Decimal(x)
+    z = rational(op, x, n)
+    if z is not None:
+        return emit(ctx, op, (x, n), z, z)
+    name, count = {
+        "root": ("mpfr_rootn_ui", c.c_ulong(n)),
+        "rroot": ("mpfr_rootn_si", c.c_long(-n)),
+        "compound": ("mpfr_compound_si", c.c_long(n)),
+    }[op]
+    ends = []
+    for direction in (DOWN, UP):
+        for side in (DOWN, UP):
+            y, z = load(x, side), Float()
+            getattr(lib, name)(z.ref, y.ref, count, direction)
+            ends.append(decimal(z, direction))
+    emit(ctx, op, (x, n), min(ends), max(ends))
+
+
 def vector(ctx, op, *args):
     """Evaluate every corner of the input box, rounding outwards."""
     boxes = [[]]
@@ -65,10 +115,21 @@ def vector(ctx, op, *args):
     if lo == hi:
         # Remove conversion padding from exact dyadic results.
         lo = hi = lo.normalize()
-    elif op.startswith("exp") and 1 in (lo.copy_abs(), hi.copy_abs()):
-        # A power is one only at zero, and a shifted power never reaches -1.
-        # Neither endpoint of magnitude one belongs to the answer.
-        lo = hi = lo if hi.copy_abs() == 1 else hi
+    elif op.startswith("exp") or op.endswith("pi"):
+        # The answer approaches these values but never equals them here,
+        # since the inputs that give exact results are not in the vectors.
+        limits = {d.Decimal(s) for s in ("0.25", "0.5", "0.75", "1")}
+        if {lo.copy_abs(), hi.copy_abs()} & limits:
+            lo = hi = lo if hi.copy_abs() in limits else hi
+    emit(ctx, op, args, lo, hi)
+
+
+def emit(ctx, op, args, lo, hi):
+    """Print one row if both bounds round alike in every mode."""
+    global rows
+    rows += 1
+    if not FULL and rows % 2:
+        return
     results, choices = [], ""
     for mode in modes:
         a, b = finish(ctx, mode, lo), finish(ctx, mode, hi)
@@ -162,10 +223,133 @@ def shifted(ctx, rng):
                 vector(ctx, op, x)
 
 
+def distances(p):
+    """Offsets from a zero, a pole or the end of a domain."""
+    return [d.Decimal(s) for s in ("0.0072", "-3.1e-12", "6e-18")] + [
+        d.Decimal(10) ** (1 - p), -3 * d.Decimal(10) ** -p, 7 * d.Decimal(10) ** (-p // 2)
+    ]
+
+
+def half_turns(ctx, rng):
+    """Tangent and inverse functions measured in half turns."""
+    p, emax = ctx.prec, ctx.Emax
+    tiny = d.Decimal((0, (1,), 2 - emax - p))
+    count = 60 if FULL else 2
+
+    def fit(x):
+        with d.localcontext(prec=p):
+            return +x
+
+    def random_word(low, high):
+        n = rng.randrange(1, 10**p)
+        return d.Decimal((0, tuple(map(int, str(n))), rng.randrange(low, high) - len(str(n))))
+
+    for op in ("tanpi", "asinpi", "acospi", "atanpi"):
+        values = [d.Decimal(s) for s in ("0.3", "-0.7", "-2e-5", "3.7e-17", "-6e-24")]
+        values += [tiny, -9 * tiny]
+        values += [fit(-abs(x) if i % 2 else x) for i, x in enumerate(distances(p))]
+        if op == "tanpi":
+            anchors = ("0.25", "0.5", "-1", "1.5", "2.75", "1024")
+            values += [fit(d.Decimal(n) + x) for n in anchors for x in distances(p)[1:]]
+            back = lambda y: mp.atan(y) / mp.pi
+        elif op == "atanpi":
+            values += [fit(1 + x) for x in distances(p)]
+            values += [d.Decimal("9.7e5"), d.Decimal(f"-3e{p}"), d.Decimal(f"8e{emax}")]
+            back = lambda y: mp.tan(mp.pi * y / 2)
+        else:
+            values += [d.Decimal("0.5"), d.Decimal("-0.5")]
+            values += [fit(s * (1 - abs(x))) for x in distances(p) for s in (1, -1)]
+            values = [x for x in values if x.copy_abs() < 1]
+            back = (lambda y: mp.sinpi(y / 2)) if op == "asinpi" else mp.cospi
+        for y in boundaries(p, rng, count):
+            values += inverse(back, y, p)
+        if op != "acospi":
+            m = close(mp.pi if op == "tanpi" else 1 / mp.pi, p)
+            values += [d.Decimal((0, tuple(map(int, str(m))), e)) for e in (-3 * p, -p - 40)]
+        values += [random_word(-p - 6, 3 if op in ("tanpi", "atanpi") else 1) for _ in range(count)]
+        for x in dict.fromkeys(values):
+            # Multiples of a quarter are tested without the oracle.
+            if op != "tanpi" or 4 * x != (4 * x).to_integral_value():
+                vector(ctx, op, x)
+
+    pairs = [("1", "3"), ("-2", "7"), ("5", "-4"), ("-1", "-1e9"), ("1", "-2e-30")]
+    pairs += [("3e-20", "7"), ("-1e-90", "3"), (tiny, "7"), (tiny, d.Decimal(f"3e{emax}"))]
+    pairs += [(d.Decimal(f"7e{emax}"), -tiny), (tiny, -1), (1, tiny)]
+    pairs += [(d.Decimal(f"7e{-p - 1}"), "-9"), (d.Decimal(f"2e{p + 1}"), "9")]
+    for x in distances(p):
+        pairs += [(fit(3 + x), d.Decimal(3)), (d.Decimal(-3), fit(-3 + x))]
+    for _ in range(4 * count):
+        s, t = (rng.choice((1, -1)) for _ in range(2))
+        pairs.append((s * random_word(-9, 9), t * random_word(-9, 9)))
+        pairs.append((s * random_word(-p - 9, 9), t * random_word(-9, p + 9)))
+    for y, x in dict.fromkeys(pairs):
+        vector(ctx, "atan2pi", d.Decimal(y), d.Decimal(x))
+
+
+def roots(ctx, rng):
+    """Irrational roots and their reciprocals, and compound growth."""
+    p, emax = ctx.prec, ctx.Emax
+    tiny = d.Decimal((0, (1,), 2 - emax - p))
+    top = d.Decimal(f"7e{emax}")
+    ulp = d.Decimal(10) ** (1 - p)
+    count = 40 if FULL else 1
+
+    def draw(low, high):
+        n = rng.randrange(1, 10**p)
+        return d.Decimal((0, tuple(map(int, str(n))), rng.randrange(low, high) - len(str(n))))
+
+    for op in ("root", "rroot"):
+        values = [("2", 2), ("-3", 3), ("10", 7), ("0.9", 1024), ("-7e-9", 4294967295)]
+        values += [(top, 2), (top, 3), (tiny * 3, 4), (-tiny * 7, 5), (3, 10**6 + 3)]
+        # The root of 1 + nu lies next to 1 + u, by about (n - 1) u^2 / 2.
+        # Here that is a midpoint, or the middle of a midpoint and a number.
+        values += [(1 + ulp, 2), (1 - ulp / 10, 2), (1 + 3 * ulp, 2), (1 + 5 * ulp, 10)]
+        values += [(1 + 2 * ulp, 4), (1 - ulp / 5, 4), (1 + ulp, 4294967294)]
+        for y in boundaries(p, rng, 2 * count):
+            n = rng.choice((2, 3, 5, 6, 13))
+            back = lambda y: y ** (n if op == "root" else -n)
+            values += [(x, n) for x in inverse(back, y, p)]
+        for _ in range(3 * count):
+            values.append((draw(-p - 9, p + 9), rng.randrange(2, 60)))
+            values.append((draw(-emax // 2, emax // 2), rng.randrange(2, 10**5)))
+        for x, n in values:
+            powers(ctx, op, x, n)
+
+    values = [("0.05", 12), ("0.0125", 360), ("-0.3", 7), ("0.1", 3), ("0.25", -9), ("1e-8", 10**8)]
+    values += [("-0.5", -20), ("1", 2**31 - 1), ("-0.5", 2**31 - 1), ("3e-9", -(2**31))]
+    values += [("7", -1), ("-0.75", -3), (top, 2), (top, -1), (top, 1), (tiny, 9), (-tiny, -9)]
+    # Midpoints, their neighbors, and corrections of every length.
+    values += [(ulp / 2, 1), (ulp / 4, 2), (-ulp / 20, 1), (-ulp / 40, 2), (ulp / 4, -2)]
+    values += [(ulp / 1000, 500), (-ulp / 10000, 499), (ulp / 10**10, 2 * 10**9)]
+    for e in (20, 41, 90, 95, 120, 170, 279, 280, 281, 600, 5000):
+        for m, n in (("1", 2), ("2", -2), ("5", -1), ("3", 1), ("1.5", 3), ("7", -4)):
+            if (FULL or n != -4 and e in (41, 95, 280, 5000)) and e * abs(n) < emax:
+                values.append((d.Decimal(f"{m}e{e}"), n))
+    for y in boundaries(p, rng, 2 * count):
+        n = rng.choice((2, 3, 5, 12, 360, -1, -2, -7, -120))
+        scale = rng.choice((1, 10, 1000))
+        if n < 0:
+            back = lambda y: y ** (mp.mpf(1) / n) - 1
+        else:
+            back = lambda y: (scale * y) ** (mp.mpf(1) / n) - 1
+        values += [(x, n) for x in inverse(back, y, p)]
+    for _ in range(3 * count):
+        values.append((draw(-p - 9, 0), rng.randrange(-400, 400)))
+        values.append((-draw(-p // 2, 0), rng.randrange(-(2**31), 2**31)))
+        values.append((draw(0, emax // 9), rng.randrange(-9, 9)))
+    for x, n in values:
+        if n != 0:
+            powers(ctx, "compound", x, n)
+
+
 def cases():
-    for p, emax in FORMATS:
+    global rows
+    for i, (p, emax) in enumerate(FORMATS):
+        rows = i  # Neighboring formats keep opposite halves.
         ctx = d.Context(prec=p, Emin=1 - emax, Emax=emax, clamp=1, traps=[])
         shifted(ctx, random.Random(p))
+        half_turns(ctx, random.Random(p + 1))
+        roots(ctx, random.Random(p + 2))
 
 
 if __name__ == "__main__":

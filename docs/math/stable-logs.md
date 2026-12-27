@@ -20,6 +20,9 @@ All unary methods map positive infinity to positive infinity. At negative
 infinity `exp10` gives positive zero and the shifted exponentials give −1.
 The four shifted functions preserve both signs of zero.
 
+The [real polylogarithms](polylog.md) include Li₁(x) = −ln(1−x)
+for x < 1, with their own series and work limits.
+
 ## Accuracy and resource limits
 
 Exact cases round in the destination context, including its exponent

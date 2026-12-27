@@ -1,0 +1,219 @@
+//! Integer-order Bessel functions of the second kind on the positive real axis.
+
+use super::{certified_log, constants};
+use crate::{BigInt, Context, ConversionError, Decimal, DecimalOperand, Interval, Status};
+
+/// Maximum absolute order evaluated by the recurrence.
+const ORDER: u32 = 64;
+/// Maximum requested significant digits.
+const PRECISION: usize = 256;
+/// Maximum working precision after cancellation retries.
+const WORK: usize = 640;
+/// Maximum power series index per evaluation.
+const TERMS: u32 = 1024;
+
+/// Finite interval at the current working precision.
+type Bounds = Interval<Decimal>;
+/// An enclosed result or an arithmetic failure.
+type Evaluation = Result<Bounds, ConversionError>;
+
+/// Exact small integer.
+fn point(n: u32) -> Evaluation {
+    Bounds::singleton(Decimal::from(n))
+}
+
+/// Interpret integer endpoints in units of 10^(-w).
+fn interval(lo: BigInt, hi: BigInt, w: usize) -> Evaluation {
+    let endpoint = |n| {
+        let mut y = Decimal::from(n);
+        y.exp = -(w as i64);
+        y
+    };
+    Bounds::new(endpoint(lo), endpoint(hi))
+}
+
+/// L = γ + ln(x/2), using the original input to enclose ln(x).
+fn logarithm(x: &Decimal, w: usize) -> Evaluation {
+    let gamma = constants::euler(w);
+    let (lo, hi) = certified_log::bounds(x, w, false);
+    let (a, b) = certified_log::bounds(&Decimal::from(2), w, false);
+    interval(
+        lo - b + BigInt::from(gamma.lo),
+        hi - a + BigInt::from(gamma.hi),
+        w,
+    )
+}
+
+/// Enclose F = sum (±1)^k (L−H_k) (x/2)^(2k)/(k!)² and G = x F'(x).
+/// Use the alternating sign for Y and the positive sign for K.
+fn series(
+    x: &Decimal,
+    u: &Bounds,
+    modified: bool,
+    c: &mut Context,
+) -> Result<(Bounds, Bounds), ConversionError> {
+    let ratio = u.square_with(c)?.div_with(&point(4)?, c)?;
+    let one = point(1)?;
+    let mut magnitude = one.clone();
+    let mut weight = logarithm(x, c.p + 8)?;
+    let mut f = weight.clone();
+    let mut g = one.clone();
+    for k in 1..=TERMS {
+        magnitude = magnitude.mul_with(&ratio, c)?.div_with(&point(k * k)?, c)?;
+        let upper = magnitude.as_bounds().1;
+        if *x <= Decimal::from(k + 1) && upper.adjusted() < -(c.p as i64 + 8) {
+            // The magnitudes now decrease by at least a factor of four.
+            // For |L−H_k| < 4000 and k ≤ 1024, both omitted tails are
+            // strictly smaller than 10^8 times this magnitude.
+            let mut error = upper.clone();
+            error.exp += 8;
+            let tail = Bounds::new(-&error, error)?;
+            return Ok((f.add_with(&tail, c)?, g.add_with(&tail, c)?));
+        }
+        weight = weight.sub_with(&one.div_with(&point(k)?, c)?, c)?;
+        let signed = if !modified && k % 2 == 1 {
+            magnitude.clone().try_neg()?
+        } else {
+            magnitude.clone()
+        };
+        let term = weight.mul_with(&signed, c)?;
+        f = f.add_with(&term, c)?;
+        // x d/dx brings down 2k and differentiates L once.
+        let slope = term.mul_add_with(&point(2 * k)?, &signed, c)?;
+        g = g.add_with(&slope, c)?;
+    }
+    Err(ConversionError::Range)
+}
+
+/// Y₀ = 2F/π, K₀ = −F. The negative derivative gives order one.
+/// Propagate intervals through the full forward order recurrence.
+fn evaluate(x: &Decimal, n: u32, modified: bool, p: usize) -> Evaluation {
+    let c = &mut Context {
+        p,
+        ..Context::DEFAULT
+    };
+    let u = Bounds::singleton(x.clone())?.round_with(c)?;
+    if modified && n != 0 && x.adjusted() < -(p as i64 + 4) {
+        // K_n lies strictly below A = 2^(n−1) (n−1)! / x^n.
+        // The integral representation gives (A−K_n)/A < x for n≥1.
+        let mut leading = point(1)?.div_with(&u, c)?;
+        for j in 1..n {
+            leading = leading.mul_with(&point(2 * j)?, c)?.div_with(&u, c)?;
+        }
+        let lower = leading.mul_with(&point(1)?.sub_with(&u, c)?, c)?;
+        return Ok(lower.hull(leading));
+    }
+    let (f, g) = series(x, &u, modified, c)?;
+    let (mut previous, mut current) = if modified {
+        (f.try_neg()?, g.div_with(&u, c)?)
+    } else {
+        let half = constants::circle(p + 8, 1, 2);
+        let half = interval(BigInt::from(half.lo), BigInt::from(half.hi), p + 8)?;
+        (
+            f.div_with(&half, c)?,
+            g.try_neg()?.div_with(&u, c)?.div_with(&half, c)?,
+        )
+    };
+    if n == 0 {
+        return Ok(previous);
+    }
+    for j in 1..n {
+        let scaled = current.mul_with(&point(2 * j)?, c)?.div_with(&u, c)?;
+        let next = if modified {
+            scaled.add_with(&previous, c)?
+        } else {
+            scaled.sub_with(&previous, c)?
+        };
+        previous = current;
+        current = next;
+    }
+    Ok(current)
+}
+
+impl Context {
+    /// Integer-order Bessel function of the second kind Yₙ(x), for x > 0.
+    /// Y₋ₙ(x) = (−1)ⁿ Yₙ(x). Negative nonzero x signals invalid operation.
+    /// At either zero, return the right-hand limit with
+    /// [`Status::DIVISION_BY_ZERO`]. At positive infinity, return zero
+    /// with the sign given by the order parity rule.
+    ///
+    /// For nonzero finite x the computation supports 10⁻¹⁰⁰⁰ ≤ x ≤ 64,
+    /// |n| ≤ 64 and 1 to 256 requested digits. Exceeded limits and
+    /// unresolved evaluations give NaN with [`Status::INSUFFICIENT_STORAGE`].
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal};
+    /// let mut c = Context::new(10)?;
+    /// assert_eq!(c.bessel_y(0, &Decimal::ONE).to_string(), "0.08825696422");
+    /// assert_eq!(c.bessel_k(0, &Decimal::ONE).to_string(), "0.4210244382");
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn bessel_y(&mut self, n: i32, x: &impl DecimalOperand) -> Decimal {
+        self.second_kind(n, &x.as_decimal(), false)
+    }
+
+    /// Integer-order modified Bessel function of the second kind Kₙ(x).
+    /// K₋ₙ(x) = Kₙ(x). Either zero gives +∞ with division by zero.
+    /// Positive infinity gives +0. The domain and work limits otherwise
+    /// match [`Self::bessel_y`].
+    pub fn bessel_k(&mut self, n: i32, x: &impl DecimalOperand) -> Decimal {
+        self.second_kind(n, &x.as_decimal(), true)
+    }
+
+    /// Apply order parity before checking both one-sided rounding limits.
+    fn second_kind(&mut self, n: i32, x: &Decimal, modified: bool) -> Decimal {
+        if let Some(nan) = self.nan(&[x]) {
+            return nan;
+        }
+        let order = n.unsigned_abs();
+        let reflect = !modified && n < 0 && order % 2 == 1;
+        if x.is_zero() {
+            self.raise(Status::DIVISION_BY_ZERO);
+            return Decimal::INFINITY.with_sign(!modified && !reflect);
+        }
+        if x.neg {
+            return self.invalid();
+        }
+        if x.is_infinite() {
+            return self.round(&Decimal::ZERO.with_sign(reflect));
+        }
+        if self.exact
+            || self.p > PRECISION
+            || order > ORDER
+            || x.adjusted() < -1000
+            || *x > Decimal::from(64)
+        {
+            return self.limit();
+        }
+        let mut p = self.p + 48;
+        loop {
+            let Ok(bounds) = evaluate(x, order, modified, p) else {
+                return self.limit();
+            };
+            if !bounds.contains_zero() {
+                let (lo, hi) = bounds.into_bounds();
+                let (lo, hi) = if reflect { (-hi, -lo) } else { (lo, hi) };
+                let round = |v, upper| {
+                    let mut scratch = *self;
+                    scratch.clear_status();
+                    let z = scratch.near(v, upper);
+                    (z, scratch.status())
+                };
+                let (a, flags) = round(&lo, false);
+                let (b, other) = round(&hi, true);
+                if (a <= lo || a >= hi)
+                    && a.total_cmp(&b).is_eq()
+                    && flags == other
+                    && flags.contains(Status::INEXACT)
+                {
+                    self.raise(flags);
+                    return a;
+                }
+            }
+            if p == WORK {
+                return self.limit();
+            }
+            p = (2 * p).min(WORK);
+        }
+    }
+}

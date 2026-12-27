@@ -1,7 +1,7 @@
 //! The interval path decides few roundings that the fast kernels leave open.
 //! Compare both on operands where either one can decide.
 
-use super::{Answer, Bits256, Exp, Layout, Log, Math, Op, Status, Word, regular};
+use super::{Answer, Bits256, Exp, Inverse, Layout, Log, Math, Op, Status, Trig, Word, regular};
 use crate::interchange::{
     kernel::{K32, K64, K96, K128, K256},
     reference::MODES,
@@ -90,6 +90,30 @@ fn compare<T: Layout<N>, const N: usize>() {
             let fast = f.attempt(Op::Log(op, x.arg()), r);
             let wide = f.log_interval(x, op, r);
             decided += u32::from(agree(fast, wide, &|| format!("{op:?} {x:?} {r:?}")));
+            total += 1;
+        }
+        for op in [Trig::Sin, Trig::Cos, Trig::Tan] {
+            let fast = f.attempt(Op::HalfTurns(op, x.arg()), r);
+            let wide = f.trig_interval::<true>(x, op, r, None);
+            decided += u32::from(agree(fast, wide, &|| format!("{op:?} {x:?} {r:?}")));
+            total += 1;
+        }
+        let one = Word::finite(false, 1, 0);
+        for op in [Inverse::Asin, Inverse::Acos, Inverse::Atan] {
+            let cmp = x.magnitude(one);
+            if cmp.is_eq() || cmp.is_gt() && !matches!(op, Inverse::Atan) {
+                continue;
+            }
+            let fast = f.attempt(Op::InverseTurns(op, x.arg()), r);
+            let wide = f.inverse_turns_interval(x, op, r);
+            decided += u32::from(agree(fast, wide, &|| format!("{op:?} {x:?} {r:?}")));
+            total += 1;
+        }
+        let y = rng.word(T::P, -p - 12, 2);
+        if y.magnitude(x).is_ne() {
+            let fast = f.attempt(Op::PolarTurns(y.arg(), x.arg()), r);
+            let wide = f.polar_turns_interval(y, x, r);
+            decided += u32::from(agree(fast, wide, &|| format!("{y:?} {x:?} {r:?}")));
             total += 1;
         }
     }

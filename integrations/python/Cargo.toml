@@ -3,7 +3,7 @@
 [package]
 name = "numkit-py"
 version = "0.1.0"
-description = "Exact interchange with Python decimals and fractions"
+description = "Decimal and rational arithmetic with exact Python interchange"
 edition = "2024"
 rust-version = "1.94"
 license = "BSD-3-Clause"

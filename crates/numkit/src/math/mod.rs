@@ -8,6 +8,7 @@
 
 mod bessel;
 mod beta;
+mod elliptic;
 
 use self::work::Work;
 use crate::{
@@ -20,23 +21,36 @@ mod roots;
 
 mod cauchy;
 mod certified_exp;
+pub(crate) mod clenshaw_curtis;
 mod compound;
+mod exp_integral;
+
 mod constants;
 mod distributions;
 mod extended;
 mod fresnel;
 pub(crate) mod gamma;
 mod gaussian;
+mod jacobi;
 mod lambert;
 mod long;
+mod polylog;
+
 mod means;
+mod neumann;
 mod phase;
 pub(crate) mod tanh_sinh;
+
+mod legendre;
 mod trig;
+mod trig_integrals;
 pub(crate) mod window;
 mod work;
 mod zeta;
 pub(crate) use trig::Reduced;
+
+// The Hurwitz series uses interval arithmetic throughout.
+mod hurwitz;
 
 // Opt-in logarithms use rigorous integer intervals independently of Work.
 mod certified_log;

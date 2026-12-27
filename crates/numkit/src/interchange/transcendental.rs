@@ -86,6 +86,17 @@ const fn quiet(x: Word) -> Answer {
     )
 }
 
+/// Quiet the first signaling NaN, or else return the first quiet NaN.
+const fn diagnostic(y: Word, x: Word) -> Option<Answer> {
+    match (y.kind, x.kind) {
+        (Kind::Signaling, _) => Some(quiet(y)),
+        (_, Kind::Signaling) => Some(quiet(x)),
+        (Kind::Quiet, _) => Some(quiet(y)),
+        (_, Kind::Quiet) => Some(quiet(x)),
+        _ => None,
+    }
+}
+
 /// Most significant exponent of a nonzero finite word.
 const fn order(x: Word) -> i64 {
     x.wide().adjusted()
@@ -531,7 +542,10 @@ const fn shifted_power(x: Word, op: Log) -> Option<i64> {
     }
 }
 
+mod compound;
+mod half_turn;
 mod log_base;
+mod root;
 
 /// Split an exact logarithm into a significand and a signed decade.
 const fn logarithm(m: Bounds, e: i64) -> (bool, Bounds) {
@@ -875,6 +889,19 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     }
 }
 
+/// A function of q quarter turns, for q modulo four. The sign is that of the
+/// operand. An odd number of half turns reverses the sign of the tangent,
+/// both at its zeros and at its poles.
+const fn quarter_turn(neg: bool, q: u8, op: Trig) -> Answer {
+    let axis = q & 1 != 0;
+    match op {
+        Trig::Sin => integer(neg ^ (q == 3), axis as u128),
+        Trig::Cos => integer(q == 2, !axis as u128),
+        Trig::Tan if axis => infinity(neg ^ (q == 3), Status::DIVISION_BY_ZERO),
+        Trig::Tan => integer(neg ^ (q == 2), 0),
+    }
+}
+
 /// Enclose atan(a/b) for a right triangle with a hypotenuse of
 /// at least one. One leg has magnitude >= 1/sqrt(2), so errors in
 /// the legs perturb the angle by at most twice their sum. Each of
@@ -939,6 +966,21 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         if let Some(answer) = self.attempt(fast, r) {
             return answer;
         }
+        self.trig_interval::<HALF_TURNS>(x, op, r, large)
+    }
+
+    /// Enclose a component of a finite nonzero angle in the wide workspace.
+    const fn trig_interval<const HALF_TURNS: bool>(
+        self,
+        x: Word,
+        op: Trig,
+        r: Rounding,
+        large: Option<Int>,
+    ) -> Answer {
+        let e = order(x);
+        if HALF_TURNS && matches!(op, Trig::Tan) && e < -16 {
+            return self.tiny_tan_pi(x, r);
+        }
         if e < -(T::P as i64 / 2 + 3) && (!HALF_TURNS || matches!(op, Trig::Cos) || e < -40) {
             if matches!(op, Trig::Cos) {
                 return self.beside(Word::finite(false, 1, 0), false, r);
@@ -973,21 +1015,17 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         }
         let (q, a) = if HALF_TURNS {
             if x.exp >= 0 {
-                return if matches!(op, Trig::Cos) {
-                    integer(x.exp == 0 && x.coeff.as_limbs()[0] & 1 != 0, 1)
-                } else {
-                    integer(x.neg, 0)
-                };
+                let odd = x.exp == 0 && x.coeff.as_limbs()[0] & 1 != 0;
+                return quarter_turn(x.neg, if odd { 2 } else { 0 }, op);
             }
             let twice = Bounds::decimal(x, 0).lo.wrapping_shl(1);
             let (n, fraction) = div_rem(twice, ONE);
             let q = n.as_limbs()[0] as u8 & 3;
             if fraction.const_is_zero() {
-                return if matches!(op, Trig::Cos) {
-                    integer(q == 2, (q & 1 == 0) as u128)
-                } else {
-                    integer(x.neg ^ (q == 3), (q & 1 != 0) as u128)
-                };
+                return quarter_turn(x.neg, q, op);
+            }
+            if matches!(op, Trig::Tan) && fraction.const_eq(&ONE.wrapping_shr(1)) {
+                return integer(x.neg ^ (q & 1 != 0), 1);
             }
             let distance = elementary::nearer(fraction, ONE);
             if lt(distance, ten(112)) {
@@ -1283,6 +1321,12 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// With z = sqrt(2d), both equal z times the normalized odd series at
     /// the exact square d/2. The root and its scale cost <2 units.
     const fn near_unit(self, d: Wide, e: i64, op: Inverse, r: Rounding) -> Answer {
+        let (v, k) = Self::unit_angle(d, e, op);
+        self.decide(false, v, k - small::EXTRA, r)
+    }
+
+    /// The same value as a fine significand and its decimal exponent.
+    const fn unit_angle(d: Wide, e: i64, op: Inverse) -> (Bounds, i64) {
         let order = crate::bounded::digits(d) - 1 + e;
         let k = order.div_euclid(2);
         // 2d = m * 10^(2k) with 2 <= m < 200.
@@ -1298,8 +1342,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         };
         let v = small::mul(root, f.at(small::fixed(d, e).wrapping_shr(1)));
         // The root is below 15.
-        let v = Bounds::around(v, word(16 * small::ERROR));
-        self.decide(false, v, k - small::EXTRA, r)
+        (Bounds::around(v, word(16 * small::ERROR)), k)
     }
 
     /// Choose the quadrant before division. Tiny positive ratios need
@@ -1311,18 +1354,8 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         {
             return answer;
         }
-        if matches!(y.kind, Kind::Quiet | Kind::Signaling)
-            || matches!(x.kind, Kind::Quiet | Kind::Signaling)
-        {
-            return quiet(
-                if matches!(y.kind, Kind::Signaling)
-                    || (matches!(y.kind, Kind::Quiet) && !matches!(x.kind, Kind::Signaling))
-                {
-                    y
-                } else {
-                    x
-                },
-            );
+        if let Some(answer) = diagnostic(y, x) {
+            return answer;
         }
         let pi = Bounds::constant(PI);
         let xi = matches!(x.kind, Kind::Infinite);
@@ -1414,6 +1447,8 @@ macro_rules! operations {
         fn tan_round(self, mode:Rounding)->(Self,Status);
         /// Polar angle of (x, self), in radians.
         fn atan2_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status);
+        /// Polar angle of (x, self) in half turns.
+        fn atan2_pi_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status);
         /// Sine and cosine, each with its own status.
         fn sin_cos_round(self, mode: Rounding) -> ((Self, Status), (Self, Status));
     };
@@ -1429,6 +1464,9 @@ macro_rules! operations {
         fn tan_round(self,mode:Rounding)->(Self,Status){ self.tan_round(mode) }
         fn atan2_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status) {
             self.atan2_round(x, mode)
+        }
+        fn atan2_pi_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status) {
+            self.atan2_pi_round(x, mode)
         }
 
         fn sin_cos_round(self, mode: Rounding) -> ((Self, Status), (Self, Status)) {
@@ -1552,12 +1590,22 @@ operations! {
         sin_pi_round => half_turn(Trig::Sin);
         /// Cosine in half turns with exact reduction of multiples of one half.
         cos_pi_round => half_turn(Trig::Cos);
+        /// Tangent in half turns. Integers give a zero and half-integers an
+        /// infinity with [`Status::DIVISION_BY_ZERO`]. The sign is that of the
+        /// operand, reversed when the integer part of its magnitude is odd.
+        tan_pi_round => half_turn(Trig::Tan);
         /// Inverse sine in radians.
         asin_round => inverse(Inverse::Asin);
         /// Inverse cosine in radians.
         acos_round => inverse(Inverse::Acos);
         /// Inverse tangent in radians.
         atan_round => inverse(Inverse::Atan);
+        /// Inverse sine in half turns, between −½ and ½.
+        asin_pi_round => inverse_turns(Inverse::Asin);
+        /// Inverse cosine in half turns, between 0 and 1.
+        acos_pi_round => inverse_turns(Inverse::Acos);
+        /// Inverse tangent in half turns. Infinities give ±½ exactly.
+        atan_pi_round => inverse_turns(Inverse::Atan);
     }
 }
 

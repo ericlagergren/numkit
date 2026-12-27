@@ -216,6 +216,15 @@ O(n³) rational operations and O(n²) rational entries of working storage.
 Intermediate numerators and denominators can grow substantially, so the
 time and memory per entry depend on the input.
 
+The [longley](examples/longley.rs) example fits a regression with nearly
+collinear columns by solving its normal equations exactly. Every coefficient
+and standard error matches the 15 digits certified by NIST. Solving the same
+equations in `f64` leaves about eight correct digits.
+
+```sh
+cargo run --locked --features nalgebra --example longley
+```
+
 ## Verified interval linear systems
 
 Use `VerifiedSolve` with the same shapes as `ExactSolve` and entries of
@@ -287,6 +296,56 @@ mode or context using the returned numkit accumulator.
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
+## Decimal Cholesky factorization
+
+Use `DecimalCholesky` for a real symmetric positive definite matrix.
+The factor owns its lower triangle, including explicit zeros above the
+diagonal. Reuse it with several right-hand sides. Both methods respect
+input strides. An empty square matrix and vector are valid.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalCholesky;
+
+let a = arr2(&[[4, 2], [2, 5]]).mapv(Decimal::from);
+let b = arr1(&[6, 7]).mapv(Decimal::from);
+let mut cx = Context::new(24)?;
+let factor = a.decimal_cholesky(&mut cx)?;
+assert_eq!(factor.lower()[(1, 0)], Decimal::ONE);
+assert_eq!(factor.solve(&b, &mut cx)?, arr1(&[Decimal::ONE, Decimal::ONE]));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The factorization checks both triangles and computes exact rational
+Schur complements. A nonpositive pivot rejects the matrix before any
+rounding. For a positive pivot d and active column v, the corresponding
+factor entry is vᵢ/√d. The implementation takes the signed square root
+of vᵢ²/d. Before the root, it keeps 2p+4 significant places with
+`ZeroFiveUp` to distinguish values just above or below a squared
+rounding boundary. Roots use the caller's rounding mode and precision p.
+
+Solving uses the **stored decimal factor**. Forward and backward
+substitution accumulate each residual with `DecimalDot`, round it once
+and then divide in the supplied context. Ill conditioning can amplify
+rounding errors. Check residuals against the original matrix. Increasing
+only the solve precision cannot recover discarded factor digits.
+
+The limits are order 32, precision 1024, and at most 1024 coefficient
+digits and absolute adjusted exponent 1024 for each nonzero input.
+Stored rational numerators and denominators are limited to 8192 bits
+each. Temporary products can be wider. Each substitution residual has a
+32,768-place span limit. Exceeding these budgets returns
+`CholeskyError::Limit` without a partial output. Status flags raised
+before an error remain set. Overflows and underflows return an arithmetic
+error, including a directed overflow to a finite value. Traps remain
+deferred until checked by the caller.
+
+Factorization takes O(n³) rational operations and O(n²) stored entries.
+Each subsequent solve takes O(n²) decimal operations.
+
 ## Matrix products with scaling and addition
 
 `CheckedGemm` evaluates αAB + βC. A is m × k, B is k × n and C is
@@ -320,6 +379,52 @@ requires finite, convertible entries. Shape checks precede arithmetic and
 `Error::Element` indexes the result in storage order. Conversions discard
 signed zeros and decimal quantum. The exact rational path can expand large
 decimal exponents and rejects values beyond the scalar conversion limits.
+
+## Decimal LU factorization
+
+Use `DecimalLu` for a square matrix with partial row pivoting. The
+factor owns its packed matrix and row permutation, so it can solve
+several systems with different right-hand sides.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::{Matrix2, Vector2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalLu;
+
+let a = Matrix2::new(0, 2, 4, 1).map(Decimal::from);
+let b = Vector2::new(6, 7).map(Decimal::from);
+let mut cx = Context::new(24)?;
+let lu = a.decimal_lu(&mut cx)?;
+assert_eq!(lu.permutation(), &[1, 0]);
+assert_eq!(lu.solve(&b, &mut cx)?, Vector2::new(1, 3).map(Decimal::from));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The packed matrix holds U on and above the diagonal and the strict
+lower part of L below it. L has a unit diagonal. When reconstructing
+L U, compare row i to row `permutation()[i]` of the original matrix.
+Factorization rounds the input into the supplied context, takes the first
+largest-magnitude pivot in each active column and swaps whole rows,
+including earlier multipliers. Each trailing update uses a fused
+multiply-add. Substitution permutes the right-hand side, then rounds
+each `DecimalDot` residual once before any division.
+
+`LuError::ZeroPivot` means the active column vanished at the working
+precision. This can happen to a nonsingular input, and rounding can
+also leave a nonzero pivot on a singular system. For exact decisions,
+use `ExactDeterminant` over rational values. Check the solution residual
+against the original inputs, particularly for ill-conditioned systems.
+A higher solve precision cannot restore digits lost during factorization.
+
+Both adapters accept strided views and the empty square system.
+The limits are order 128, precision 1024, at most 1024 significant digits
+and absolute adjusted exponent 1024 per nonzero input, and 32,768 places
+per substitution residual. A limit error returns no partial result.
+Arithmetic flags remain sticky, including on errors. Overflow and underflow
+return `LuError::Arithmetic`. Traps remain deferred. Factorization takes
+O(n³) decimal operations and O(n²) entries. Solving takes O(n²) operations.
 
 ## Matrix products
 

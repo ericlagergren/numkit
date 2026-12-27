@@ -1,0 +1,173 @@
+//! Real Hurwitz zeta with independent Arb enclosures.
+#![cfg(feature = "alloc")]
+
+use numkit::{Context, Decimal, Rounding, Status};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+const MODES: [Rounding; 10] = [
+    Rounding::HalfEven,
+    Rounding::HalfUp,
+    Rounding::HalfDown,
+    Rounding::HalfCeiling,
+    Rounding::HalfFloor,
+    Rounding::Up,
+    Rounding::Down,
+    Rounding::Ceiling,
+    Rounding::Floor,
+    Rounding::ZeroFiveUp,
+];
+
+#[test]
+fn independent_arb_bounds() -> Test {
+    let mut count = 0;
+    for line in include_str!("hurwitz_zeta.txt").lines() {
+        let [s, a, lo, hi]: [Decimal; 4] = line
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<Vec<_>, _>>()?
+            .try_into()
+            .map_err(|_| "invalid fixture")?;
+        let modes = if s.is_integer() {
+            &MODES[..]
+        } else {
+            &[Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling]
+        };
+        for &mode in modes {
+            let p = if s == Decimal::new(15, 1) || s == Decimal::from(64) {
+                96
+            } else {
+                34
+            };
+            let mut c = Context::new(p)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&lo);
+            assert!(expected.total_cmp(&oracle.round(&hi)).is_eq());
+            let got = c.hurwitz_zeta(&s, &a);
+            assert!(
+                got.total_cmp(&expected).is_eq(),
+                "ζ({s},{a}) {mode:?} got {got} expected {expected} {:?}",
+                c.status()
+            );
+            assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+            count += 1;
+        }
+    }
+    assert_eq!(count, 106);
+    Ok(())
+}
+
+#[test]
+fn special_values_and_limits() -> Test {
+    let one = Decimal::ONE;
+    let mut c = Context::UNLIMITED;
+    let half = Decimal::new(5, 1);
+    for zero in [Decimal::ZERO, -Decimal::ZERO] {
+        assert_eq!(c.hurwitz_zeta(&zero, &half), Decimal::ZERO);
+        assert_eq!(c.hurwitz_zeta(&zero, &one), -&half);
+    }
+    assert_eq!(
+        c.hurwitz_zeta(&one, &"-NaN3".parse::<Decimal>()?)
+            .to_string(),
+        "-NaN3"
+    );
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    assert_eq!(c.hurwitz_zeta(&one, &half), Decimal::INFINITY);
+    assert_eq!(c.clear_status(), Status::DIVISION_BY_ZERO);
+    for (s, a) in [
+        (-&one, one.clone()),
+        (one.clone(), Decimal::ZERO),
+        (half.clone(), -&half),
+        (half.clone(), Decimal::INFINITY),
+        (Decimal::INFINITY, one.clone()),
+        ("sNaN3".parse()?, one.clone()),
+    ] {
+        assert!(c.hurwitz_zeta(&s, &a).is_nan());
+        assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    }
+    for mut c in [Context::UNLIMITED, Context::new(97)?] {
+        assert!(c.hurwitz_zeta(&half, &one).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    let mut c = Context::new(20)?;
+    for (s, a) in [
+        (Decimal::new(6401, 2), one.clone()),
+        ("1e-1001".parse()?, one.clone()),
+        (half.clone(), "1e1001".parse()?),
+        (half, "1e-1001".parse()?),
+    ] {
+        assert!(c.hurwitz_zeta(&s, &a).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    Ok(())
+}
+
+#[test]
+fn extreme_shifts_and_rounding() -> Test {
+    let mut c = Context::new(21)?;
+    let s = Decimal::from(2);
+    for (shift, leading) in [("1e-1000", "1e2000"), ("1e1000", "1e-1000")] {
+        let a: Decimal = shift.parse()?;
+        let y: Decimal = leading.parse()?;
+        c.rounding = Rounding::Floor;
+        assert_eq!(c.hurwitz_zeta(&s, &a), y);
+        c.rounding = Rounding::Ceiling;
+        assert_eq!(c.hurwitz_zeta(&s, &a), c.next_plus(&y));
+        assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
+    let mut narrow = c.with_exponents(-4, 4)?.with_traps(Status::INEXACT);
+    narrow.raise(Status::DIVISION_BY_ZERO);
+    assert_eq!(
+        narrow.hurwitz_zeta(&s, &"1e-1000".parse::<Decimal>()?),
+        Decimal::INFINITY
+    );
+    assert_eq!(narrow.check(), Err(Status::INEXACT));
+    assert!(
+        narrow
+            .clear_status()
+            .contains(Status::DIVISION_BY_ZERO | Status::OVERFLOW)
+    );
+    assert_eq!(
+        narrow.hurwitz_zeta(&s, &"1e1000".parse::<Decimal>()?),
+        narrow.next_plus(&Decimal::ZERO)
+    );
+    assert!(
+        narrow
+            .status()
+            .contains(Status::SUBNORMAL | Status::UNDERFLOW)
+    );
+    Ok(())
+}
+
+#[test]
+fn pi_identity_and_shift_recurrence() -> Test {
+    let half = Decimal::new(5, 1);
+    let mut c = Context::new(96)?;
+    let mut work = Context::new(180)?;
+    let pi = work.frac_pi_2();
+    let square = work.mul(&pi, &pi);
+    assert_eq!(
+        c.hurwitz_zeta(&Decimal::from(2), &half),
+        c.mul(&square, &Decimal::from(2))
+    );
+    // ζ(1/2,1/4) − ζ(1/2,5/4) = 2.
+    let s = half;
+    let mut work = Context::new(52)?;
+    let a = work.hurwitz_zeta(&s, &Decimal::new(25, 2));
+    let b = work.hurwitz_zeta(&s, &Decimal::new(125, 2));
+    assert_eq!(Context::new(45)?.sub(&a, &b), Decimal::from(2));
+    Ok(())
+}
+
+#[test]
+fn unresolved_input_returns_only_the_limit_flag() -> Test {
+    // The first summand is just below 10^800. Its tiny displacement
+    // cannot be resolved at 256 places, even though nearest is clear.
+    let shift: Decimal = format!("1.{}1e-400", "0".repeat(299)).parse()?;
+    for mode in [Rounding::HalfEven, Rounding::Floor] {
+        let mut c = Context::new(34)?.with_rounding(mode);
+        assert!(c.hurwitz_zeta(&Decimal::from(2), &shift).is_nan());
+        assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    }
+    Ok(())
+}

@@ -3,7 +3,7 @@
 
 use core::mem;
 
-use super::{binomial, direct, normalization};
+use super::{binomial, direct, normalization, separated};
 use crate::{Context, Decimal, DecimalOperand, Status};
 
 /// The interval on which the endpoint distance is searched ends at 1/2.
@@ -204,7 +204,13 @@ impl Context {
     }
 
     /// Keep the caller's rounding mode and exponent bounds out of the search.
-    fn inverse_beta(&mut self, p: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Decimal {
+    pub(super) fn inverse_beta(
+        &mut self,
+        p: &Decimal,
+        a: &Decimal,
+        b: &Decimal,
+        upper: bool,
+    ) -> Decimal {
         if let Some(nan) = self.nan(&[p, a, b]) {
             return nan;
         }
@@ -310,7 +316,7 @@ impl Context {
                 // in both logarithm evaluations.
                 work.near(&HALF, !tail)
             } else {
-                if previous.is_some() && (x == HALF || !work.certain(&x)) {
+                if previous.is_some() && (x == HALF || !separated(&work, &x)) {
                     return self.limit();
                 }
                 work.approximate(x, false)

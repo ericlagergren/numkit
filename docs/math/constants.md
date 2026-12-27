@@ -15,6 +15,9 @@ can lose a digit.
 | `catalan` | G | Integral of a geometric series |
 | `apery` | ζ(3) | Alternating binomial series |
 
+The [second-kind Bessel functions](bessel-second.md) use bounds on
+γ and π/2 before rounding their final values.
+
 ## Rounding and work limits
 
 The [integer enclosures](../../crates/numkit/src/math/constants.rs)

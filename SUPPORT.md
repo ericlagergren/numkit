@@ -240,6 +240,33 @@ assert!(!tenth.is_exact());
 # Ok::<(), numkit::ConversionError>(())
 ```
 
+For 16-bit binary interchange, choose `HalfFormat::Binary16` (IEEE
+binary16) or `HalfFormat::BFloat16`. The 21 signed bounded decimal formats,
+`Decimal` and the five rational types support `from_half_bits(bits, format)`,
+`to_half_bits(format)` and `to_half_bits_round(format, mode)`. Bounded
+decimals also support `from_half_bits_round(bits, format, mode)`.
+The bounded conversions work in constant expressions.
+
+```rust
+use core::cmp::Ordering;
+use numkit::{HalfFormat, Rational32, Rounding};
+
+let layout = HalfFormat::Binary16;
+let x = Rational32::new(1, 3)?;
+let (bits, direction) = x.to_half_bits_round(layout, Rounding::Ceiling);
+assert_eq!((bits, direction), (0x3556, Ordering::Greater));
+assert_eq!(bits.to_le_bytes(), [0x56, 0x35]);
+# Ok::<(), numkit::ConversionError>(())
+```
+
+Load and store the raw `u16` in the byte order of your data source.
+Widening to binary32 on input is exact for all finite values, including
+bfloat16 subnormals. Output is rounded directly to the chosen layout.
+For example, 1.000488281250000000000000000000001 rounds to binary16
+0x3c01. A binary64 intermediate would lose the last digit and give
+0x3c00 under ties-to-even. Decimal NaNs keep only their sign in formats
+that support them. Rationals reject nonfinite input and have one zero.
+
 All 21 bounded decimal formats and `Decimal` also provide
 `to_f32_round(mode)` and `to_f64_round(mode)`. The second result compares
 the signed binary value with the exact decimal input. It is `None` for
@@ -585,6 +612,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | Choose a scale | `round`, `quantize`, `quantize_like`, `rescale`, `reduce`, `round_to_int`, `integral_value` |
 | [Real hypergeometric series](docs/math/hypergeometric.md) | `hyp0f1`, `hyp1f1`, `hyp2f1` |
 | Compare and step | `compare`, `compare_signal`, `min`, `max`, `min_mag`, `max_mag`, `next_plus`, `next_minus`, `next_toward` |
+| [Complete elliptic integrals](docs/math/elliptic-integrals.md) | `elliptic_k`, `elliptic_e` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
 | [Integer-order Bessel functions](docs/math/bessel.md) | `bessel_j`, `bessel_i` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
@@ -836,6 +864,10 @@ and `try_mignitude` return the largest and smallest absolute values.
 - Operators on both types round outward. They panic on overflow and when the
   divisor contains zero. For `Decimal`, sums and products are exact and
   quotients use `Context::DEFAULT`.
+- With `alloc`, [`CompactBall`](crates/numkit/src/ball/compact.rs) keeps
+  a decimal center and an upward radius of up to 18 significant digits.
+  Its direct sums, differences, products and FMA apply the caller's
+  context and flags to the center only.
 
 ### Complex enclosures
 
@@ -1482,6 +1514,29 @@ with O(N²) work to refill a window for N occupied positions per column.
 The resulting O(W B² N²) worst case can be expensive for widely scattered
 samples. Large empty exponent gaps are skipped.
 
+### Exact hypothesis tests
+
+With `alloc`, [`inference`](crates/numkit/src/inference.rs) computes
+rational p-values without rounding individual probabilities. Choose
+`Alternative::Less`, `Greater` or `TwoSided`. One-sided tails include
+the observed count. The two-sided test adds all outcomes whose null
+probability is at most the probability of the observed count, including
+ties.
+
+- `fisher_exact([[a,b],[c,d]], alternative)` conditions on both margins
+  of a 2 × 2 count table and tests independence. `Greater` uses the
+  upper tail of a. For `[[6,2],[1,4]]`, the upper tail is 37/429 and the
+  two-sided probability is 4/39. Doubling the upper tail would give
+  a different result.
+- `sign_test(&x, &y, alternative)` compares paired observations, discards
+  ties and counts the positive and negative differences. Under the null
+  each untied sign is independent and equally likely. `Greater` uses the
+  upper tail of the positive count. No untied pairs gives `Invalid`.
+
+The limit is 20,000 observations in a table or 20,000 untied pairs.
+The [tests](crates/numkit/tests/inference.rs) include exhaustive small
+samples and exact reference fractions checked against SciPy.
+
 ### Rank correlation
 
 With `alloc`, [`rank::spearman` and `rank::kendall_tau_b`](crates/numkit/src/rank.rs)
@@ -1572,13 +1627,23 @@ heuristic.
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit
   leaves a bracket. It can contain multiple roots.
+- With `alloc`, [`Polynomial<Decimal>::complex_roots`](crates/numkit/src/complex_roots.rs)
+  estimates all roots of real polynomials of degree up to 64. Choose
+  simultaneous Aberth–Ehrlich or Durand–Kerner iteration. The [comparison
+  and limits](docs/math/complex-roots.md) explain why small residuals
+  alone cannot certify a root count.
 - With `alloc`, [`Polynomial<Decimal>::isolate_roots`](crates/numkit/src/roots/isolate.rs)
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
   possible multiple roots and regions left over at the subdivision limit.
-- With `alloc`, [`Decimal::brent`](crates/numkit/src/brent.rs) accepts a
-  continuous function, a sign bracket, working precision, an absolute
-  width tolerance and a budget for interior evaluations. Interpolation
+- With `alloc`, [`Decimal::brent` and `Decimal::chandrupatla`](crates/numkit/src/brent.rs)
+  accept a continuous function, a sign bracket, working precision, an
+  absolute width tolerance and a budget for interior evaluations.
+  Brent uses step-size tests. Chandrupatla checks the shape of the last
+  three samples before inverse quadratic interpolation. The
+  [trial sequence tests](crates/numkit/tests/chandrupatla.rs) include
+  a comparison with SciPy. Both return `BracketedRoot` with a
+  `BracketStop` reason, aliases of `BrentRoot` and `BrentStop`. Interpolation
   falls back to bisection. The result includes the final bracket, the
   better endpoint and its signed residual. `BrentStop::Zero` reports a
   callback zero, which can arise from rounding. Root containment depends
@@ -1590,7 +1655,14 @@ heuristic.
   The [method and examples](docs/math/ode.md) distinguish the local error
   estimate from the accumulated error at the target.
 - `try_interpolate` evaluates or extrapolates a line through two points.
-  For repeated queries use `LinearTable::new` on ordered points. `at`
+  For multidimensional grids with `alloc`, [`MultilinearTable`](crates/numkit/src/reduction/grid.rs)
+  borrows rational axes and a flat row-major array of values. Each axis
+  may increase or decrease independently. `at` rejects out-of-domain
+  queries, `extrapolate` extends the boundary cell, and `at_decimal`
+  rounds only the final value. `at_with_gradient` uses the increasing
+  side at interior knots. The [tests](crates/numkit/tests/multilinear.rs)
+  cover mixed axis order, eight dimensions and one-sided gradients.
+  For repeated one-dimensional queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
 - With `alloc`, [`CubicSpline`](crates/numkit/src/reduction/pchip/spline.rs)
   interpolates ordered rational points. Use `natural` for zero endpoint
@@ -1638,6 +1710,18 @@ evaluates both endpoints, once for a singleton, plus at most the given
 number of interior trials. See the [algorithm and assumptions](docs/math/minimum.md)
 before interpreting the interval as a bound on a minimizer.
 
+### Safeguarded root finding
+
+With `alloc`, [`Decimal::secant`, `Decimal::newton` and
+`Decimal::halley`](crates/numkit/src/brent/safeguarded.rs) use the same
+sign bracket and interior trial budget as [Brent's method](crates/numkit/src/brent.rs).
+Supply a function value, a pair with the first derivative, or a triple
+with both derivatives, respectively. Unusable steps and two consecutive
+slow interpolations trigger bisection. Root containment requires continuity
+and reliable callback signs. The [tests](crates/numkit/tests/safeguarded.rs)
+check trial locations, progress safeguards and exact squares at the final
+endpoints.
+
 ## Directed elementary functions
 
 On BID and DPD, append `_round` and pass the mode last to receive
@@ -1648,16 +1732,21 @@ as `x.ln()`, discard them.
 | Bound | Operations |
 | --- | --- |
 | `DecimalExpRound` | `exp`, `exp2`, `exp10`, `exp_m1`, `exp2m1`, `exp10m1`, `ln`, `ln_1p`, `log2`, `log10`, `log2p1`, `log10p1` |
-| `DecimalTrigRound` | `sin`, `cos`, `tan`, `sin_cos`, `sin_pi`, `cos_pi`, `asin`, `acos`, `atan`, `atan2` |
+| `DecimalTrigRound` | `sin`, `cos`, `tan`, `sin_cos`, `sin_pi`, `cos_pi`, `tan_pi`, `asin`, `acos`, `atan`, `atan2`, `asin_pi`, `acos_pi`, `atan_pi`, `atan2_pi` |
 | `DecimalHyperbolicRound` | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
 
 For the [IEEE real power](docs/power.md#ieee-754-powr), use `powr_round`
 or `InterchangeContext::powr`. The operation rejects negative nonzero bases
 even for integer exponents. Exact roots such as 4^0.5 carry no inexact flag.
 
+`DecimalInterchange` and `InterchangeContext` also have
+[real roots](docs/math/roots.md#interchange-words) of any nonzero `u32` degree,
+`nth_root` and `recip_nth_root`, and [`compound`](docs/math/compound.md#interchange-words),
+(1 + x)^n for an `i32` count. These also append `_round` on the words.
+
 The [word kernels](crates/numkit/src/interchange/transcendental.rs) check error intervals
 against rounding boundaries. Domain violations and signaling NaNs raise
-`INVALID_OPERATION`. Logarithmic poles raise `DIVISION_BY_ZERO`. Unresolved
+`INVALID_OPERATION`. Poles of logarithms and `tan_pi` raise `DIVISION_BY_ZERO`. Unresolved
 rounding gives a quiet NaN with `INSUFFICIENT_STORAGE` or `Range` from the
 nearest-even `try_*` method. The bounds lack a formal proof.
 
@@ -1688,8 +1777,8 @@ checks signal `INSUFFICIENT_STORAGE`.
 
 ### Large radian arguments
 
-`sin`, `cos`, `tan` and `sin_cos` use radians. `sin_pi` and `cos_pi` reduce
-half-turns directly. For enormous integer half-turns this avoids large
+`sin`, `cos`, `tan` and `sin_cos` use radians. `sin_pi`, `cos_pi` and
+`tan_pi` reduce half-turns directly. For enormous integer half-turns this avoids large
 radian reduction entirely.
 
 | Path | Budget |
@@ -1760,6 +1849,14 @@ bytes and can render longer rows twice.
 
 ### Vector instructions
 
+For WebAssembly targets with SIMD128, enable `-Ctarget-feature=+simd128`
+at compile time. The [vector scanner](crates/numkit/src/simd_wasm.rs)
+handles an optional sign followed by exactly 16 or 32 ASCII bytes of
+digits and at most one decimal point. Exponent syntax and other lengths
+use the scalar parser. Without this flag the WebAssembly module can run
+on engines without SIMD128. See the [comparison](docs/wasm-parser.md)
+for input coverage and timings.
+
 On x86-64, [the SIMD module](crates/numkit/src/simd.rs) isolates the library's unsafe
 intrinsics. Parsing prefers AVX-512 VBMI2 for up to 32 bytes after
 the sign. On machines with AVX2 and without the full VBMI2 feature set,
@@ -1810,6 +1907,9 @@ special values.
 - [numkit-bson](integrations/bson/README.md) copies `Bid128` to and from
   BSON Decimal128 without changing a bit. Its `serde` feature supports
   fields in typed documents.
+- [numkit-py](integrations/python/README.md) gives Python `Decimal` and
+  `Rational` operators, comparisons and elementary functions. Its contexts
+  keep the flags and traps of Python's `decimal`.
 - PostgreSQL codecs require exact conversion. Fixed point rejects infinity
   and NaN. PostgreSQL loses NaN sign and payload. `postgres-types` and
   `diesel` provide `ToSql` and `FromSql`. `sqlx` supports columns and arrays.
