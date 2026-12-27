@@ -57,6 +57,14 @@ the encoding and preserves the sign and signaling bit. It rejects non-NaNs
 and values above `MAX_PAYLOAD` (one fewer digit than the format precision).
 See the [word tests](crates/numkit/tests/nan_payload.rs).
 
+### Binary fixed point
+
+The [binary fixed-point module](crates/numkit/src/binary_fixed.rs) provides
+signed `Q64<F>` and unsigned `UQ64<F>`. One raw unit is `2^(-F)` with
+0 to 64 fractional bits. Both support checked arithmetic, rescaling and
+exact exchange with `Rational128` using only `core`. See the
+[ranges and rounding rules](docs/math/binary-fixed.md).
+
 ### Fixed point
 
 The stored integer `n` stands for `n × 10^(-S)`. At scale −3 each unit is a
