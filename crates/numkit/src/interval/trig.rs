@@ -9,6 +9,9 @@ use crate::{
     elementary::Trig,
 };
 
+#[cfg(feature = "alloc")]
+mod decimal;
+
 /// Each endpoint supplies both the quadrant and two outward enclosures.
 #[derive(Clone, Copy)]
 struct Point<T> {
