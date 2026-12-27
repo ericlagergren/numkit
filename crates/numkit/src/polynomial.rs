@@ -11,7 +11,7 @@ use crate::{
 #[cfg(feature = "alloc")]
 mod rational;
 #[cfg(feature = "alloc")]
-pub use rational::RationalPolynomial;
+pub use rational::{RationalPolynomial, SquareFreeFactorization};
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].
 /// All [`DecimalClassify`] types support this, as does `Rational` with `alloc`.

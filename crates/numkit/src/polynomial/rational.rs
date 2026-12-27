@@ -1,11 +1,16 @@
 //! Dense exact polynomials over the rationals.
 
-use alloc::{vec, vec::Vec};
+mod product;
+mod subresultant;
+
+use alloc::vec::Vec;
 use core::iter::{once, repeat_n};
+
+use num_integer::Integer;
 
 use super::{Polynomial, PolynomialCoefficient};
 use crate::{
-    ConversionError, DecimalOperand, Rational,
+    BigInt, BigUint, ConversionError, DecimalOperand, Rational,
     operators::{check, negate, operators},
     traits::polynomial::rational_horner,
 };
@@ -20,11 +25,12 @@ impl PolynomialCoefficient for Rational {
 /// order. Leading zeros are removed. The empty vector represents zero.
 ///
 /// Arithmetic, differentiation, integration and Horner evaluation are exact.
-/// Multiplication uses schoolbook convolution. Division and remainder use
-/// polynomial long division. The `/` and `%` operators panic for a zero
-/// divisor. Use [`Self::checked_div_rem`] to handle this case explicitly.
-/// Exact coefficients can grow in both numerator and denominator. Limit
-/// the degree and coefficient sizes when working with untrusted inputs.
+/// Dense products can use packed integer multiplication. Division and
+/// remainder use polynomial long division. The `/` and `%` operators panic
+/// for a zero divisor. Use [`Self::checked_div_rem`] to handle this case.
+/// For a cap on coefficient growth, see [`Self::checked_mul_with_max_bits`]
+/// and [`Self::checked_div_rem_with_max_bits`]. Limit the degree separately
+/// when working with untrusted inputs.
 ///
 /// ```
 /// use numkit::{Rational as R, RationalPolynomial as P};
@@ -43,6 +49,42 @@ impl PolynomialCoefficient for Rational {
 pub struct RationalPolynomial {
     /// Empty or starting with a nonzero leading coefficient.
     coefficients: Vec<Rational>,
+}
+
+/// The leading coefficient and monic square-free factors of a nonzero
+/// polynomial. See [`RationalPolynomial::square_free_factorization`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub struct SquareFreeFactorization {
+    /// The scalar multiplying the product of the factor powers.
+    pub unit: Rational,
+    /// Pairs of (factor, multiplicity), in increasing order of multiplicity.
+    pub factors: Vec<(RationalPolynomial, usize)>,
+}
+
+/// Least common denominator. Stop early if it already exceeds the
+/// packing budget. Callers needing the exact value pass u64::MAX.
+fn common_denominator(a: &[Rational], max_bits: u64) -> BigUint {
+    let mut d = BigUint::ONE;
+    for x in a {
+        if !x.denominator_limbs().eq([1]) {
+            d = d.lcm(&x.denominator());
+            if d.bits() > max_bits {
+                break;
+            }
+        }
+    }
+    d
+}
+
+/// Scale just once per input coefficient before integer arithmetic.
+fn clear_denominators(a: &[Rational], d: &BigUint) -> Vec<BigInt> {
+    if *d == BigUint::ONE {
+        return a.iter().map(Rational::numerator).collect();
+    }
+    a.iter()
+        .map(|x| x.numerator() * BigInt::from(d / x.denominator()))
+        .collect()
 }
 
 impl RationalPolynomial {
@@ -137,22 +179,22 @@ impl RationalPolynomial {
         )
     }
 
-    /// Terms at offsets i and j from the leading terms contribute at i+j.
-    fn product(&self, rhs: &Self) -> Self {
-        if self.is_zero() || rhs.is_zero() {
-            return Self::ZERO;
-        }
-        let mut coefficients =
-            vec![Rational::ZERO; self.coefficients.len() + rhs.coefficients.len() - 1];
-        for (i, a) in self.coefficients.iter().enumerate() {
-            if !a.is_zero_coefficient() {
-                for (slot, b) in coefficients.iter_mut().skip(i).zip(rhs.coefficients()) {
-                    *slot += a * b;
-                }
-            }
-        }
-        // The product of nonzero leading terms is nonzero over the rationals.
-        Self { coefficients }
+    /// Polynomial quotient, discarding the remainder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::DivisionByZero`] for the zero polynomial.
+    pub fn checked_div(&self, divisor: &Self) -> Result<Self, ConversionError> {
+        self.checked_div_rem(divisor).map(|(q, _)| q)
+    }
+
+    /// Polynomial remainder, discarding the quotient.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::DivisionByZero`] for the zero polynomial.
+    pub fn checked_rem(&self, divisor: &Self) -> Result<Self, ConversionError> {
+        self.checked_div_rem(divisor).map(|(_, r)| r)
     }
 
     /// Exact quotient and remainder satisfying `self = divisor * q + r`.
@@ -162,53 +204,127 @@ impl RationalPolynomial {
     ///
     /// Returns [`ConversionError::DivisionByZero`] for the zero polynomial.
     pub fn checked_div_rem(&self, divisor: &Self) -> Result<(Self, Self), ConversionError> {
+        self.divide(divisor, None)
+    }
+
+    /// Long division with a bit limit on the absolute numerator and
+    /// denominator of each input, quotient and running remainder coefficient.
+    /// The limit applies after reduction, including before later cancellations.
+    /// Individual arithmetic operations may need more temporary space.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::DivisionByZero`] for a zero divisor,
+    /// [`ConversionError::Invalid`] for a zero limit and
+    /// [`ConversionError::Range`] if a component exceeds the limit.
+    pub fn checked_div_rem_with_max_bits(
+        &self,
+        divisor: &Self,
+        limit: u64,
+    ) -> Result<(Self, Self), ConversionError> {
+        self.divide(divisor, Some(limit))
+    }
+
+    /// Reject oversized inputs before allocating the output.
+    fn check_inputs(&self, rhs: &Self, limit: u64) -> Result<(), ConversionError> {
+        if limit == 0 {
+            return Err(ConversionError::Invalid);
+        }
+        for x in self.coefficients.iter().chain(rhs.coefficients()) {
+            x.check_bits(limit)?;
+        }
+        Ok(())
+    }
+
+    /// Replace each canceled term with its quotient coefficient.
+    /// The suffix of length deg(divisor) holds the remainder.
+    fn divide(&self, divisor: &Self, limit: Option<u64>) -> Result<(Self, Self), ConversionError> {
         let (lead, tail) = divisor
             .coefficients
             .split_first()
             .ok_or(ConversionError::DivisionByZero)?;
-        Ok(self.clone().divide(lead, tail))
-    }
-
-    /// Divide by a polynomial with nonzero leading coefficient. Each step
-    /// replaces one canceled term with its quotient coefficient. The final
-    /// suffix, whose length is the divisor degree, contains the remainder.
-    fn divide(mut self, lead: &Rational, tail: &[Rational]) -> (Self, Self) {
+        if let Some(bits) = limit {
+            self.check_inputs(divisor, bits)?;
+        }
         let n = self.coefficients.len().saturating_sub(tail.len());
         if n == 0 {
-            return (Self::ZERO, self);
+            return Ok((Self::ZERO, self.clone()));
         }
-        let mut rest = self.coefficients.as_mut_slice();
+        let mut coefficients = self.coefficients.clone();
+        let mut rest = coefficients.as_mut_slice();
         while let [head, next @ ..] = rest {
             if next.len() < tail.len() {
                 break;
             }
             if !head.is_zero_coefficient() {
                 *head /= lead;
+                if let Some(bits) = limit {
+                    head.check_bits(bits)?;
+                }
                 for (slot, b) in next.iter_mut().zip(tail) {
+                    if b.is_zero_coefficient() {
+                        continue;
+                    }
                     *slot -= &*head * b;
+                    if let Some(bits) = limit {
+                        slot.check_bits(bits)?;
+                    }
                 }
             }
             rest = next;
         }
-        let remainder = self.coefficients.split_off(n);
-        (self, Self::new(remainder))
+        let remainder = coefficients.split_off(n);
+        Ok((Self { coefficients }, Self::new(remainder)))
     }
 
-    /// Monic greatest common divisor. The gcd of two zeros is zero.
-    pub fn gcd(&self, rhs: &Self) -> Self {
-        let (mut a, mut b) = (self.clone(), rhs.clone());
-        while let Some((lead, tail)) = b.coefficients.split_first() {
-            let (_, remainder) = a.divide(lead, tail);
-            a = b;
-            b = remainder;
-        }
-        if let Some((lead, tail)) = a.coefficients.split_first_mut() {
+    /// Divide a nonzero polynomial by its leading coefficient. Leave zero alone.
+    fn monic(mut self) -> Self {
+        if let Some((lead, tail)) = self.coefficients.split_first_mut()
+            && *lead != Rational::ONE
+        {
             for c in tail {
                 *c /= &*lead;
             }
             *lead = Rational::ONE;
         }
-        a
+        self
+    }
+
+    /// Group the monic factors of equal multiplicity. Each returned factor
+    /// is square-free and coprime to every other factor. Multiplying their
+    /// powers by the unit reconstructs the input. A nonzero constant gives
+    /// an empty factor list. Zero has no such factorization and gives `None`.
+    ///
+    /// ```
+    /// use numkit::{Rational as R, RationalPolynomial as P};
+    ///
+    /// let a = P::new([R::ONE, -R::ONE]);
+    /// let b = P::new([R::ONE, R::ONE]);
+    /// let p = -&a * &b * &b;
+    /// let decomposition = p.square_free_factorization().unwrap();
+    /// assert_eq!(decomposition.unit, -R::ONE);
+    /// assert_eq!(decomposition.factors, [(a, 1), (b, 2)]);
+    /// ```
+    pub fn square_free_factorization(&self) -> Option<SquareFreeFactorization> {
+        let unit = self.coefficients.first()?.clone();
+        let mut factors = Vec::new();
+        let f = self.clone().monic();
+        let mut repeated = f.gcd(&f.derivative());
+        let mut layer = &f / &repeated;
+        let mut multiplicity = 1;
+        // The layer contains each factor of multiplicity >= i once.
+        // Intersect it with the remaining powers to get layer i+1.
+        while layer.degree() > Some(0) {
+            let next = layer.gcd(&repeated);
+            let factor = &layer / &next;
+            if factor.degree() > Some(0) {
+                factors.push((factor, multiplicity));
+            }
+            repeated /= &next;
+            layer = next;
+            multiplicity += 1;
+        }
+        Some(SquareFreeFactorization { unit, factors })
     }
 }
 
@@ -239,8 +355,8 @@ operators! {
     + |a, b| a.combine(b, false);
     - |a, b| a.combine(b, true);
     * |a, b| a.product(b);
-    / |a, b| check(a.checked_div_rem(b)).0;
-    % |a, b| check(a.checked_div_rem(b)).1;
+    / |a, b| check(a.checked_div(b));
+    % |a, b| check(a.checked_rem(b));
 }
 
 negate!([] RationalPolynomial, []; |a| RationalPolynomial {
