@@ -60,9 +60,11 @@ all ten modes against `Rational` at the component limits.
 **Available.** `rat!(-2 / 3 as Rational64)` checks both components at
 compile time before reduction. The four bounded types use only `core`.
 With `alloc`, `Rational` literals accept an `i128` numerator and positive
-`u128` denominator. Enable `num-traits` as well for `Zero` and `One` on
-`Rational`. [Tests](../../crates/numkit/tests/rational_literal.rs) cover
-signed minima, promoted operands and generic arithmetic.
+`u128` denominator. Enable `num-traits` as well for `Zero`, `One`,
+`ConstZero`, `ConstOne` and exact `MulAdd` on `Rational`.
+[Tests](../../crates/numkit/tests/rational_literal.rs) cover signed
+minima, constant identities and cancellation of large products with
+owned and borrowed operands.
 
 Binary serialization uses [R2](ratios.md) component views to avoid
 cloning promoted integers. The allocation counter compares component

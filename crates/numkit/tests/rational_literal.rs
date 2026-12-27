@@ -66,3 +66,50 @@ fn generic_identities() -> Result<(), ConversionError> {
     assert_eq!(Rational256::try_from(big), Err(ConversionError::Range));
     Ok(())
 }
+
+#[cfg(all(feature = "alloc", feature = "num-traits"))]
+#[test]
+fn generic_constant_identities() -> Result<(), ConversionError> {
+    use num_traits::{ConstOne, ConstZero};
+    use numkit::Rational;
+
+    const fn identities<T: ConstZero + ConstOne>() -> (T, T) {
+        (T::ZERO, T::ONE)
+    }
+
+    const PAIR: (Rational, Rational) = identities();
+    let (zero, one) = PAIR;
+    assert_eq!(zero, Rational::ZERO);
+    assert_eq!(one, Rational::ONE);
+    let x = Rational::new(-2, 3)?;
+    assert_eq!(x.mul_add(&one, &zero), x);
+    Ok(())
+}
+
+#[cfg(all(feature = "alloc", feature = "num-traits"))]
+#[test]
+fn generic_exact_mul_add() -> Result<(), ConversionError> {
+    use num_traits::MulAdd;
+    use numkit::{BigInt, Rational};
+
+    fn fused<X: MulAdd<Y, Z>, Y, Z>(x: X, y: Y, z: Z) -> X::Output {
+        x.mul_add(y, z)
+    }
+
+    // (2^1024 + 1) / 3 * (−3 / 5) + 2^1024 / 5 = −1 / 5.
+    // Cancellation returns a bounded result after a promoted product.
+    let n = BigInt::from(1u8) << 1024usize;
+    let x = Rational::from_ratio(&n + 1u8, 3u8.into())?;
+    let y = Rational::new(-3, 5)?;
+    let z = Rational::from_ratio(n, 5u8.into())?;
+    let expected = Rational::new(-1, 5)?;
+    assert_eq!(fused(&x, &y, &z), expected);
+    assert_eq!(fused(&x, &y, z.clone()), expected);
+    assert_eq!(fused(&x, y.clone(), &z), expected);
+    assert_eq!(fused(&x, y.clone(), z.clone()), expected);
+    assert_eq!(fused(x.clone(), &y, &z), expected);
+    assert_eq!(fused(x.clone(), &y, z.clone()), expected);
+    assert_eq!(fused(x.clone(), y.clone(), &z), expected);
+    assert_eq!(fused(x, y, z), expected);
+    Ok(())
+}
