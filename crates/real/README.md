@@ -221,6 +221,12 @@ Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
 returns one or two Cartesian rectangles. Each side of the cut has
 its own real and imaginary bounds.
 
+## Gamma probabilities for measurements
+
+Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
+[regularized gamma probabilities](GAMMA.md) on the nonnegative part
+of a measurement. Both support positive integer shapes through 64.
+
 ## Gaussian error functions
 
 For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
