@@ -595,6 +595,7 @@ assert_eq!(distance(&dec!(3 as d64), &dec!(4 as d64))?, dec!(5 as d64));
 | `DecimalFused` | `cmp_products`, `try_mul_add_mul`, `try_mul_sub_mul` and both arithmetic methods with a `_round` suffix |
 | `DecimalFraction` | `try_continued_fraction`, `try_convergents`, `try_limit_denominator` |
 | `DecimalPolynomial` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
+| `DecimalQuantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
 | `DecimalMean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
 | `DecimalMoments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
 | `DecimalWeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
@@ -633,6 +634,28 @@ for rounding. Otherwise it processes inputs ordered by exponent in either
 direction in one more pass. Unordered inputs can take one pass per occupied
 window when cancellation or rounding leaves the bounds inconclusive.
 `Decimal` alignment can return `Range` beyond `MAX_PRECISION`.
+
+### Median and quantiles
+
+[`T::quantile(&mut xs, p, q)`](crates/numkit/src/reduction/quantile.rs)
+uses Hyndman–Fan type 7. In a sample of length n, the zero-based rank is
+(n − 1) × p/q. For rank i + r/q, interpolate between the observations at
+i and i + 1 with weights q − r and r. At an integral rank select just
+that observation. `T::median(&mut xs)` uses 1/2. For 1, 2, 3, 4 the median
+is 2.5 and the first quartile is 1.75 before rounding.
+
+Pass two `u64` values with p ≤ q and q > 0. An invalid fraction or empty
+sample gives `Invalid`. A NaN or infinity anywhere gives `NonFinite`.
+Validation precedes mutation. Selection partitions the slice in place
+using `total_cmp`, which orders signed zeros and equal values with
+different exponents. Input order may change even if arithmetic fails.
+
+Selection takes linear time. Bounded formats need no heap allocation.
+The rank product fits `u128`, and the exact weighted sum is divided
+before the only rounding. Bounded formats preserve a selected integral
+rank and raise no flags for it. For `Decimal`, the context also applies
+to a single selected value. Interpolating two observations uses the
+weighted mean's `MAX_PRECISION` limit on the digit span of the products.
 
 ## Streaming accumulation
 
