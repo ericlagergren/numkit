@@ -283,6 +283,54 @@ indexes the output in row-major order for ndarray and column-major order
 for nalgebra. No partial matrix is returned. Changes made by earlier calls,
 such as flags set in a captured context, remain visible.
 
+## Verified interval matrix products
+
+For matrices of `Interval<Decimal>`, import `VerifiedMatMul` and pass a
+decimal context to `verified_matmul`. It uses the same layout, shape,
+capacity and error index rules as `checked_matmul`. It rounds each
+exact lower endpoint down and upper endpoint up at the very end.
+Directed underflow remains valid, while overflow fails even if one
+direction saturates to a finite value. Context flags accumulate across
+entries, including on failure. The rounding mode and trap mask stay
+unchanged. Use `Context::check` to inspect enabled traps.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal, Interval};
+use numkit_arrays::VerifiedMatMul;
+
+let x = Interval::new(Decimal::from(-2), Decimal::from(3))?;
+let one = Interval::singleton(Decimal::ONE)?;
+let a = arr2(&[[x.clone(), one.clone()]]);
+let b = arr2(&[[x], [one]]);
+let mut cx = Context::new(4)?;
+let product = a.verified_matmul(&b, &mut cx)?;
+assert_eq!(product[(0, 0)], Interval::new(Decimal::from(-5), Decimal::from(10))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+An entry is a sum of products. The minimum and maximum of a product
+over two closed intervals occur at corners of their rectangle. For
+independent input occurrences, the extrema of each term can be chosen
+simultaneously within that entry. Summing the term extrema therefore
+gives its exact range. Different output entries may share inputs, so
+the returned bounds do not describe correlations. Passing overlapping
+views is safe. If repeated input values are meant to represent a single
+variable, independent choices can widen the enclosure.
+
+The `IntervalDot` accumulator uses exact decimal interval products and
+fused multiply-adds before `finish_round`. Use it directly, through
+`CheckedArray::exact_dot` or in a `checked_matmul` finalizer. An empty
+inner dimension yields point zeros. Nonzero endpoints must have at
+most 4096 digits and adjusted exponents from −4096 to 4096. This
+bounds coefficient alignment even under extreme cancellation. A
+product has no place below 10⁻¹⁶³⁸² or adjusted exponent above 8193.
+An array dot product needs at most 20 additional carry digits on
+64-bit platforms. These totals fit the exact decimal precision limit.
+Extreme zero scales are normalized before arithmetic.
+
 Run `cargo test --locked --features ndarray`,
 `cargo test --locked --features nalgebra` and
 `cargo test --locked --all-features` in this directory.

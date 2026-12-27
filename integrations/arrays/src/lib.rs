@@ -186,6 +186,9 @@ pub trait CheckedArray<Rhs = Self> {
     }
 }
 
+mod interval_product;
+pub use interval_product::{IntervalDot, VerifiedMatMul};
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
 
