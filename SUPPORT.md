@@ -212,6 +212,21 @@ assert!(!tenth.is_exact());
 # Ok::<(), numkit::ConversionError>(())
 ```
 
+All 21 bounded decimal formats and `Decimal` also provide
+`to_f32_round(mode)` and `to_f64_round(mode)`. The second result compares
+the signed binary value with the exact decimal input. It is `None` for
+NaNs and `Some(Ordering::Equal)` for signed zeros and infinities.
+Overflow may produce a finite value or infinity depending on the mode.
+
+```rust
+use core::cmp::Ordering;
+use numkit::{Fixed64, Rounding};
+
+let x = Fixed64::<1>::from_raw(-1);
+assert_eq!(x.to_f64_round(Rounding::Floor), (-0.1, Some(Ordering::Less)));
+assert_eq!(x.to_f64_round(Rounding::Ceiling), ((-0.1f64).next_up(), Some(Ordering::Greater)));
+```
+
 All five rational types also provide `to_f32_round(mode)` and
 `to_f64_round(mode)`. The returned `Ordering` compares the signed binary
 result with the exact fraction. `Equal` means exact. Bounded ratios can
