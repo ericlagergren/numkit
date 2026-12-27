@@ -15,7 +15,7 @@ mod log_gamma;
 const GAMMA_PRECISION: usize = 4096;
 
 /// Balanced integer product of [lo, hi).
-fn factorial(lo: u32, hi: u32) -> BigUint {
+pub(crate) fn factorial(lo: u32, hi: u32) -> BigUint {
     if hi - lo <= 16 {
         return (lo..hi).map(BigUint::from).product();
     }

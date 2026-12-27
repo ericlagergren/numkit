@@ -16,7 +16,7 @@ mod roots;
 
 mod certified_exp;
 mod extended;
-mod gamma;
+pub(crate) mod gamma;
 mod gaussian;
 mod long;
 mod means;

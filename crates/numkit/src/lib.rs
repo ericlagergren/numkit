@@ -54,6 +54,8 @@ pub mod bid;
 mod coeff;
 #[cfg(feature = "alloc")]
 mod decimal;
+#[cfg(feature = "alloc")]
+pub mod discrete;
 pub mod dpd;
 pub mod fixed;
 #[cfg(feature = "serde_json")]
