@@ -137,6 +137,10 @@ harness = false
 required-features = ["alloc"]
 
 [[example]]
+name = "cable_sag"
+test = true
+
+[[example]]
 name = "calibration"
 test = true
 harness = false
