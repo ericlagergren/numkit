@@ -5,8 +5,11 @@ use crate::{Ball, MAX_PRECISION, Status};
 
 /// Increasing on the positive half-line.
 enum Hyperbolic {
+    /// (exp(x) − exp(−x))/2.
     Sinh,
+    /// (exp(x) + exp(−x))/2 on nonnegative arguments.
     Cosh,
+    /// sinh(x)/cosh(x).
     Tanh,
 }
 
