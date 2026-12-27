@@ -102,9 +102,19 @@ cargo test --locked --features alloc --test certified_exp
 With `alloc`, [`exp_m1_with` and `ln_1p_with`](../../crates/numkit/src/interval/functions/shifted.rs)
 enclose exp(x) − 1 and ln(1 + x). Both increase, so evaluate the lower
 endpoint downward and the upper endpoint upward. For the logarithm,
-reject any interval reaching −1 before arithmetic. Balls use the outward
+reject a finite interval reaching −1 before arithmetic. Balls use the outward
 input interval and cover both result endpoints after recentering. A ball
 can fail the domain test when rounding alone introduces −1.
+
+On `ExtendedInterval<Decimal>`, `exp_m1_with` maps a missing lower bound
+to −1 and leaves a missing upper bound unbounded. A finite image of
+an unbounded input retains at most `Dac`. For `ln_1p_with` intersect
+the original domain with (−1, +∞) before computing endpoints. An input
+ending at or below −1 gives the empty set. Approaching −1 from above
+with invalid values present gives an unbounded lower end and `Trv`.
+The [decorated tests](../../crates/numkit/tests/extended_decimal_shifted.rs)
+exercise MPFR images, both rays, clamped limits and saturation. Neither
+operation strengthens a decoration. Both preserve empty inputs and NaI.
 
 Both functions preserve signed zero. For nonzero inputs at precision p,
 the following two shortcuts avoid subtracting nearly equal quantities or
