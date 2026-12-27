@@ -19,9 +19,13 @@ gmp-mpfr-sys = { version = "1.6", default-features = false, optional = true }
 numkit = { path = "../../crates/numkit", features = ["alloc"] }
 
 [features]
-compare = ["dep:rug", "dep:dashu-float"]
+compare = ["dep:rug", "rug/std", "dep:dashu-float"]
 system-libs = ["compare", "dep:gmp-mpfr-sys", "gmp-mpfr-sys/use-system-libs"]
 
 [[bin]]
 name = "compare"
+required-features = ["compare"]
+
+[[example]]
+name = "transcendental_cost"
 required-features = ["compare"]

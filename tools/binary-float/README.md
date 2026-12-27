@@ -4,8 +4,8 @@
 representation for [the numeric roadmap](https://github.com/ericlagergren/numkit/issues/435).
 It leaves the main workspace, public API and dependencies unchanged.
 The default library uses `no_std`, `num-bigint`, `num-integer` and
-`num-traits`. Tests use numkit's exact rationals. Only the optional
-comparison program uses Rug, MPFR and Dashu.
+`num-traits`. Tests use numkit's exact rationals. The optional host
+comparisons use Rug and MPFR, with Dashu for arithmetic.
 
 ## Arithmetic and limits
 
@@ -86,6 +86,9 @@ ones, domain errors, exponent limits and tiny perturbations of one.
 The optional `compare` test checks 3,450 values and directions against
 MPFR at 15 precisions from 1 to 1,024 bits and all five modes, including
 inputs on both sides of one and at the extreme exponents.
+
+The [exp and ln comparison](transcendental-cost.md) verifies a common
+binary rounding target before timing this lab, MPFR and numkit Decimal.
 
 ## Verification and reproduction
 
