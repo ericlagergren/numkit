@@ -1,5 +1,6 @@
 """Compare operators and contexts with Python's decimal and fractions modules."""
 import asyncio
+import contextvars
 import copy
 import decimal as d
 import math
@@ -343,8 +344,7 @@ class Conversions(Contextual):
         rng = random.Random(443)
         for _ in range(500):
             x = math.ldexp(rng.random() + 1, rng.randrange(-1070, 1000))
-            midpoint = (Fraction(x) + Fraction(math.nextafter(x, math.inf))) / 2 \
-                if hasattr(math, "nextafter") else Fraction(x)
+            midpoint = (Fraction(x) + Fraction(math.nextafter(x, math.inf))) / 2
             with d.localcontext(d.Context(prec=1200)):
                 a = d.Decimal(midpoint.numerator) / midpoint.denominator
             for y in (a, a.next_plus(d.Context(prec=1200)), a.next_minus(d.Context(prec=1200))):
@@ -538,7 +538,8 @@ class CurrentContext(Contextual):
         def read(out):
             out.append(nk.getcontext())
         found = []
-        thread = threading.Thread(target=read, args=(found,))
+        # Free-threaded Python passes the variables of the caller by default.
+        thread = threading.Thread(target=contextvars.Context().run, args=(read, found))
         thread.start()
         thread.join()
         ctx, default = found[0].to_decimal_context(), d.DefaultContext

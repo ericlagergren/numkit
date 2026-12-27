@@ -146,8 +146,8 @@ It is independent of `decimal.getcontext()`.
 The current context is a [context variable](https://docs.python.org/3/library/contextvars.html).
 An asyncio task starts with the context object of the code that created it.
 Use `localcontext()` inside each task or thread to separate their flags.
-Python 3.14 can also pass the context object to new threads, if
-`sys.flags.thread_inherit_context` is set.
+Python 3.14 also passes the context object to new threads if
+`sys.flags.thread_inherit_context` is set, as in free-threaded builds.
 
 The extension accepts context precision from 1 to 10,000,000 and at most
 10,000,000 input decimal digits. Context exponent limits must be within
