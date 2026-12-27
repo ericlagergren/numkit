@@ -1,13 +1,19 @@
 //! Finite polynomials with independent Cartesian complex coefficients.
 
+mod product;
 use alloc::vec::Vec;
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};
+pub use product::TruncatedComplexPolynomial;
 
 use crate::{
     RealError,
     polynomial::{DEGREE, context},
 };
+
+mod exponential;
+mod formal;
+mod guarded;
 
 type Coefficient = Complex<Ball<Decimal>>;
 
