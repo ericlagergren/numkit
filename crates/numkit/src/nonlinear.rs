@@ -176,8 +176,9 @@ impl Options {
     /// Solve F(x) = 0 using the supplied Jacobian at every accepted point.
     /// Supply 1 to 16 components and one row per equation. The trial step
     /// solves J d = −F with partial pivoting. A failed decrease halves
-    /// the step until the budget is exhausted. Rejected points never
-    /// replace the last accepted solution. Each callback receives a fresh
+    /// the step until the budget is exhausted. Each factor 2⁻ᵏ is exact.
+    /// A fused multiply-add rounds the trial coordinate once. Rejected
+    /// points never replace the last accepted solution. Each callback receives a fresh
     /// nearest-even context. Callback errors abort immediately.
     ///
     /// ```
@@ -326,7 +327,10 @@ impl Options {
                 if attempt == self.max_halvings {
                     break 'search Stop::NoDecrease;
                 }
-                scale = cx.mul(&scale, &Decimal::new(5, 1));
+                // Through 64 halvings the coefficient 5^k has at most 45
+                // digits. Even at one working digit, retain the exact
+                // factor until the trial coordinate is rounded by fma.
+                scale = finite({ Context::UNLIMITED }.mul(&scale, &Decimal::new(5, 1)))?;
             }
         };
         Ok(r)

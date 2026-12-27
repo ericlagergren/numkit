@@ -232,3 +232,24 @@ fn update_after_a_shortened_step_and_largest_order() -> Test {
     assert_eq!(bad, Err(ConversionError::Range));
     Ok(())
 }
+
+#[test]
+fn one_digit_backtracking_keeps_the_exact_halves() -> Test {
+    let cfg = Options {
+        precision: 1,
+        max_iterations: 1,
+        max_halvings: 2,
+        tolerance: D::ZERO,
+    };
+    // At one digit the factor 1/4 rounds to 0.2. Preserve it through
+    // the fused trial calculation so the third trial lands on 1.
+    let r = cfg.newton(
+        [D::ZERO],
+        |cx, [x]| Ok([cx.sub(x, &D::ONE)]),
+        |_, _| Ok([[D::new(25, 2)]]),
+    )?;
+    assert_eq!(r.point, [D::ONE]);
+    assert_eq!(r.stop, Stop::Zero);
+    assert_eq!(r.evaluations, 4);
+    Ok(())
+}
