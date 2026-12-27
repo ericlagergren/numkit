@@ -1,7 +1,9 @@
 //! Direct Taylor witnesses for complex exponential tails.
 use numkit::Context;
 
-use super::{Ball, D, P, RealError, Test, Z, check_value, corners, factorial, g, point, power, rect};
+use super::{
+    Ball, D, P, RealError, Test, Z, check_value, corners, factorial, g, point, power, rect,
+};
 
 #[test]
 fn gaussian_quadratic_and_acb_values() -> Test {
