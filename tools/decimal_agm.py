@@ -15,10 +15,12 @@ def endpoint(x, y, direction):
     for v in (a, b):
         lib.mpfr_init2(c.byref(v), 1024)
     try:
-        assert lib.mpfr_set_str(c.byref(a), str(x).encode(), 10, direction) == 0
-        assert lib.mpfr_set_str(c.byref(b), str(y).encode(), 10, direction) == 0
+        for dest, value in ((a, x), (b, y)):
+            if lib.mpfr_set_str(c.byref(dest), str(value).encode(), 10, direction):
+                raise ValueError(f"Invalid AGM operand {value!r}")
         lib.mpfr_agm(c.byref(a), c.byref(a), c.byref(b), direction)
-        assert lib.mpfr_number_p(c.byref(a))
+        if not lib.mpfr_number_p(c.byref(a)):
+            raise ArithmeticError(f"Nonfinite AGM for {x}, {y}")
         digits = c.create_string_buffer(170)
         exponent = c.c_long()
         lib.mpfr_get_str(digits, c.byref(exponent), 10, 160, c.byref(a), direction)
@@ -32,11 +34,13 @@ def cases(precision, emin, emax, pairs):
     ctx = d.Context(prec=precision, Emin=emin, Emax=emax, clamp=1, traps=[])
     for x, y in pairs:
         lo, hi = (endpoint(x, y, direction) for direction in (DOWN, UP))
-        assert lo <= hi
+        if lo > hi:
+            raise ArithmeticError(f"Reversed AGM bounds for {x}, {y}")
         fields = []
         for mode in modes:
             left, right = finish(ctx, mode, lo), finish(ctx, mode, hi)
-            assert left == right, (x, y, mode, left, right)
+            if left != right:
+                raise ArithmeticError((x, y, mode, left, right))
             fields.append(left)
         print(precision, emin, emax, x, y, *fields)
 
