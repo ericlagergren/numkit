@@ -4,7 +4,10 @@
 //! imaginary components. Keep the product rule and complex product distinct
 //! when sharing fused scalar operations between the two representations.
 
+mod text;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
+
+pub use text::ComplexParseError;
 
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rational};
@@ -136,6 +139,19 @@ pub struct Dual<T> {
 }
 
 /// Cartesian complex number `re + im * i` with `i² = -1`.
+///
+/// Text uses `(real, imaginary)` with each component formatted by
+/// `Display`. Parsing accepts whitespace around the pair and each
+/// component, then calls the scalar parser. Its rounding rules apply.
+/// Round trips require scalar text that contains no commas and can be
+/// read back by that parser. Formatting writes directly to the output.
+///
+/// ```
+/// use numkit::{Complex, d64};
+/// let z = "(1.25, -0.00)".parse::<Complex<d64>>()?;
+/// assert_eq!(z.to_string(), "(1.25, -0.00)");
+/// # Ok::<(), numkit::ComplexParseError<numkit::ParseError>>(())
+/// ```
 ///
 /// Multiplication fuses each pair of products for IEEE components.
 /// Division rescales finite IEEE operands before squaring. Elementary
