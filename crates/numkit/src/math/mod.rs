@@ -23,6 +23,8 @@ mod extended;
 pub(crate) mod gamma;
 mod gaussian;
 mod long;
+mod polylog;
+
 mod means;
 mod phase;
 mod trig;
