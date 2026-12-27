@@ -78,7 +78,7 @@ fn check<const N: usize>() {
         };
         for i in 0..400 {
             let (a, b) = (magnitude::<N>(&mut state), magnitude::<N>(&mut state));
-            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % 8]);
+            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % MODES.len()]);
             let (x, y) = (wide(a), wide(b));
             let z = product(neg, a, b, places, &shift, mode).map(wide);
             let want = reference::<N>(neg, x * y * up, down, mode);
@@ -113,14 +113,20 @@ where
         let (up, down) = if places < 0 { (ten, one) } else { (one, ten) };
         for i in 0..400 {
             let mut a = magnitude::<N>(&mut state);
-            if i % 5 == 0 && wide(a) >= down {
+            // Cycle through both signs and all modes before varying the input class.
+            let group = i / (2 * MODES.len());
+            if group.is_multiple_of(5) && wide(a) >= down {
                 // An exact multiple or an exact half.
-                let half = if i % 2 == 0 { down >> 1 } else { U1024::ZERO };
+                let half = if group.is_multiple_of(2) {
+                    down >> 1
+                } else {
+                    U1024::ZERO
+                };
                 let m = wide(a) / down * down;
                 let m = if m >= down { m - half } else { m };
                 a.copy_from_slice(&m.as_limbs()[..N]);
             }
-            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % 8]);
+            let (neg, mode) = (i % 2 == 0, MODES[i / 2 % MODES.len()]);
             let want = reference::<N>(neg, wide(a) * up, down, mode);
             let z = rescaled(neg, a, places, Some(mode)).map(wide);
             assert_eq!(z, want, "{a:?} / 10^{places} {mode:?}");
@@ -166,7 +172,7 @@ fn check_fused<const N: usize>() {
                 c.copy_from_slice(&(p / ten).as_limbs()[..N]);
             }
             let (neg, minus) = (i % 2 == 0, i / 2 % 2 == 0);
-            let mode = MODES[i / 4 % 8];
+            let mode = MODES[i / 4 % MODES.len()];
             let z = fused((neg, a, b), (minus, c), &shift, mode);
             assert_eq!(z.is_some(), covered);
             let Some((sign, z)) = z else { continue };
@@ -238,9 +244,14 @@ where
         let ten = U1024::from(10).pow(U1024::from(places.max(0) as u64));
         for i in 0..600 {
             let mut m = (magnitude::<N>(&mut state), magnitude::<N>(&mut state));
-            if i % 3 == 0 {
+            let group = i / (4 * MODES.len());
+            if group.is_multiple_of(3) {
                 // An exact multiple or an exact half of a small quotient.
-                let half = if i % 2 == 0 { ten >> 1 } else { U1024::ZERO };
+                let half = if group.is_multiple_of(2) {
+                    ten >> 1
+                } else {
+                    U1024::ZERO
+                };
                 let z = wide(m.0) / U1024::from(10) * ten + half;
                 if z.bit_len() > 128 * N {
                     continue;
@@ -249,7 +260,7 @@ where
                 m.1.copy_from_slice(&z.as_limbs()[N..2 * N]);
             }
             let (neg, tail) = (i % 2 == 0, i / 2 % 2 == 0);
-            let mode = MODES[i / 4 % 8];
+            let mode = MODES[i / 4 % MODES.len()];
             let n = wide(m.0) + (wide(m.1) << (64 * N));
             let seven = U1024::from(7);
             let want = reference::<N>(neg, n * seven + U1024::from(tail), ten * seven, mode);

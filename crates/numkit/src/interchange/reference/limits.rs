@@ -27,7 +27,7 @@ macro_rules! limits {
             let m = $a::model();
             let some = if cfg!(debug_assertions) { 1_500 } else { 100_000 };
             for (i, args) in m.edges().take(some).enumerate() {
-                let (minus, r) = (i % 2 == 0, MODES[(i / 2) % 8]);
+                let (minus, r) = (i % 2 == 0, MODES[(i / 2) % MODES.len()]);
                 let [x, y, z, _] = args;
                 let (a, [b, c, d]) = (m.write::<$a>(x), [1, 2, 3].map(|i| m.write::<$b>(args[i])));
                 let [e, f, g] = [b, c, d].map(|x| x.tag_bits());

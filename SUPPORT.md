@@ -186,11 +186,17 @@ to canonical BID. The word types are `u32`, `u64`, `Bits96`, `u128` and `Bits256
 
 Every numeric type implements `+`, `-`, `*`, `/`, their assignments, `Sum`
 and `Product` for owned and borrowed values. Signed types also implement
-negation. Integer coefficients, decimals and rationals add `%`. Types that
-cannot store infinities or NaNs panic where the checked method returns an
-error, in release builds too. A sum can overflow in an intermediate step even
-if the total fits. [`ExactSum`](#streaming-accumulation) checks only the
-total. An empty product panics if the scale cannot represent one.
+negation. Integer coefficients, decimals and rationals add `%`. For types
+without infinities or NaNs, eager arithmetic operators panic where the
+checked method returns an error, even in release builds. The operators on
+[`numkit_real::Real`](crates/real/src/lib.rs) build an expression and defer
+arithmetic errors until you request an enclosure.
+
+A sum can overflow in an intermediate step even if the total fits.
+[`ExactSum`](#streaming-accumulation) checks only the total. An empty
+fixed-point product panics if the scale cannot represent one. An interval
+only needs to enclose one. For example, an empty product of
+`Interval<Fixed64<-3>>` returns `[0, 1000]`.
 
 For BID and DPD at the same width, the left operand
 selects the result encoding. For mixed fixed scales use `checked_mul_to`
