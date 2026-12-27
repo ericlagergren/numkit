@@ -25,8 +25,10 @@ pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
 mod decision;
 mod newton;
 mod series;
+mod taylor;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
+pub use taylor::TaylorModel;
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
@@ -576,6 +578,4 @@ impl<'a> Product<&'a Self> for Real {
 
 mod erf;
 mod sets;
-mod taylor;
 pub use sets::{PartialRange, RealSet, SetImage};
-pub use taylor::TaylorModel;
