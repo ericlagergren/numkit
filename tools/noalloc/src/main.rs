@@ -203,6 +203,15 @@ fn exercise<T: DecimalMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>(
     }
 }
 
+/// Select the destination without importing a carrier or enabling alloc.
+fn finish_accumulators<D: numkit::DecimalInterchange>(
+    sum: &numkit::ExactSum<d64>,
+    dot: &numkit::ExactDot<Dpd128>,
+) {
+    let _ = black_box(sum.finish_to::<D>(numkit::Rounding::HalfEven));
+    let _ = black_box(dot.finish_to::<D>(numkit::Rounding::Floor));
+}
+
 /// Exercise all fixed-width representations without heap storage.
 // SAFETY: This standalone wasm executable defines its only entry point here.
 #[cfg_attr(not(feature = "count"), unsafe(no_mangle))]
@@ -516,6 +525,8 @@ pub extern "C" fn exercise_decimals() {
     let mut dot = numkit::ExactDot::<Dpd128>::new();
     let _ = black_box(dot.add_product(black_box(Dpd128::ONE), black_box(Dpd128::ONE)));
     let _ = black_box(dot.finish_round(numkit::Rounding::HalfEven));
+    finish_accumulators::<Dpd32>(&sum, &dot);
+    finish_accumulators::<numkit::Bid256>(&sum, &dot);
     let mut fixed = numkit::ExactDot::<Fixed256<2>>::new();
     let _ = black_box(fixed.add_product(black_box(Fixed256::MIN), black_box(Fixed256::MAX)));
     let _ = black_box(fixed.finish_round::<2>(numkit::Rounding::HalfEven));

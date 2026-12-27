@@ -1494,6 +1494,28 @@ pairs. `merge` combines partial results before rounding. `mean_round`
 divides the sum by its count before rounding. `ExactDot::finish_round::<OUT>`
 selects a destination scale for fixed-scale products.
 
+For BID and DPD inputs, `finish_to::<D>(mode)` rounds the exact sum or
+dot product directly to any of the ten interchange formats. It returns
+the destination value and flags and leaves the accumulator available
+for another rounding. This works on `ExactSum`, `ExactDot`, `BorrowedSum`
+and `BorrowedDot`. Any destination is available in core builds, including
+decimal256. The choice of input storage still follows the table below.
+
+For example, 1.0000000000000005 + 10⁻³⁰⁰⁰ is just above a decimal64
+midpoint. With BID128 inputs, `finish_to::<Dpd64>(Rounding::HalfEven)`
+gives 1.000000000000001. Rounding first to BID128 would lose the
+deciding digit. After cancellation, the accumulator retains six leading
+base-10¹⁸ bins plus a sticky bit. Whenever it discards any bins, it has
+at least 1 + 5 × 18 = 91 significant digits, enough for the widest
+70-digit destination and its guard digit.
+
+The preferred exponent is the lowest input exponent, including zeros,
+or the lowest sum of factor exponents for a dot product. Destination
+limits can change it. The empty result is +0. All-negative zero terms
+give −0 in every mode. Cancellation across signs gives −0 under
+`Floor` and +0 otherwise. The [tests](crates/numkit/tests/accumulator_destinations.rs)
+check encoded words as well as values and flags.
+
 | Inputs | Available storage |
 | --- | --- |
 | `Fixed*`, `Numeric`, BID/DPD32 and 64 | Inline `ExactSum` and `ExactDot` |

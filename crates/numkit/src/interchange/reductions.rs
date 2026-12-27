@@ -24,8 +24,8 @@ use self::window::Window as AdaptiveBins;
 /// Allocator-free builds retain full inline capacity.
 type AdaptiveBins<const N: usize> = [i64; N];
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, ConversionError, Dpd32, Dpd64, Dpd96, Dpd128, Fixed32, Fixed64,
-    Fixed96, Fixed128, Fixed256, Numeric, Rounding, Status,
+    Bid32, Bid64, Bid96, Bid128, ConversionError, DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128,
+    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Rounding, Status,
     bounded::{Value, Wide},
 };
 
@@ -102,6 +102,11 @@ impl<N: crate::fixed::BinCount> Owned for Array<i64, N> {
 /// A fixed-scale or IEEE type with bounded exact accumulation storage.
 pub trait Accumulate: Layout {}
 impl<T: Layout> Accumulate for T {}
+
+/// Opaque carrier for the sealed interchange finalizer. Only an
+/// accumulator may supply a guarded magnitude and preferred exponent.
+#[derive(Debug)]
+pub struct Accumulated(pub(super) Value);
 
 /// Signed bins, term count and preferred quantum. The sign mask records
 /// even zero inputs so signed zero is independent of the order of merging.
@@ -262,6 +267,11 @@ impl<B: Bins> State<B> {
         Ok(())
     }
 
+    /// Pass the unrounded magnitude directly to the destination kernel.
+    fn finish_to<D: DecimalInterchange>(&self, low: i64, mode: Rounding) -> (D, Status) {
+        D::finish_accumulated(Accumulated(self.finish(low, mode)), mode)
+    }
+
     /// Read signed digits as a magnitude without touching the bins, since
     /// a dense decimal256 state is too large to copy. Keep six leading bins
     /// (at least 91 digits when a bin is discarded) and a sticky bit.
@@ -383,6 +393,36 @@ accumulator!(
     ExactDot, Dot
 );
 
+impl<S: Accumulate + DecimalInterchange> ExactSum<S> {
+    /// Round the exact sum once to any BID or DPD destination. Report
+    /// only destination flags and retain the accumulator for reuse.
+    /// The least input exponent, including zeros, is the preferred quantum.
+    ///
+    /// ```
+    /// use numkit::{Bid128, Dpd64, ExactSum, Rounding, Status};
+    /// let mut sum = ExactSum::<Bid128>::new();
+    /// sum.push("1.0000000000000005".parse()?)?;
+    /// sum.push("1e-40".parse()?)?;
+    /// let (value, flags) = sum.finish_to::<Dpd64>(Rounding::HalfEven);
+    /// assert_eq!(value, "1.000000000000001".parse()?);
+    /// assert_eq!(flags, Status::ROUNDED | Status::INEXACT);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn finish_to<D: DecimalInterchange>(&self, mode: Rounding) -> (D, Status) {
+        self.0.finish_to(S::LOW, mode)
+    }
+}
+
+impl<S: Accumulate + DecimalInterchange> ExactDot<S> {
+    /// Round the exact dot product once to any BID or DPD destination.
+    /// The smallest sum of factor exponents is the preferred quantum.
+    /// Neither individual products nor the total need fit the input format.
+    /// Returns destination flags without consuming the accumulator.
+    pub fn finish_to<D: DecimalInterchange>(&self, mode: Rounding) -> (D, Status) {
+        self.0.finish_to(2 * S::LOW, mode)
+    }
+}
+
 /// Choose capacity for the entire exponent span and 20 extra count digits.
 macro_rules! layout {
     (@bins ($n:ident<$p:ident>)) => { Array<i64, <() as crate::NumericPrecision<$p>>::$n> };
@@ -445,7 +485,7 @@ macro_rules! ieee {
             }
             /// Round the exact sum to the input format and report final flags.
             pub fn finish_round(&self, mode: Rounding) -> ($t, Status) {
-                $t::reduction_round(self.0.finish($t::LOW, mode), mode)
+                self.finish_to(mode)
             }
         }
         impl ExactDot<$t> {
@@ -462,7 +502,7 @@ macro_rules! ieee {
             }
             /// Round the exact dot product and report final flags.
             pub fn finish_round(&self, mode: Rounding) -> ($t, Status) {
-                $t::reduction_round(self.0.finish(2 * $t::LOW, mode), mode)
+                self.finish_to(mode)
             }
         }
     };
