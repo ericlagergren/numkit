@@ -28,6 +28,7 @@ mod gaussian;
 mod lambert;
 mod long;
 mod means;
+mod neumann;
 mod phase;
 pub(crate) mod tanh_sinh;
 mod trig;
