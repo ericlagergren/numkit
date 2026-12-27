@@ -3,10 +3,11 @@
 //! arithmetic, without a claim of IEEE 1788 conformance.
 
 use crate::{
-    ConversionError, Interval, IntervalEndpoint,
+    ConversionError, Interval, IntervalEndpoint, Rounding,
     Rounding::{Ceiling, Floor},
 };
 
+mod arithmetic;
 mod relations;
 
 /// Guarantee retained by an interval operation. Combining operands retains

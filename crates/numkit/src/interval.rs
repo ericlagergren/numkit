@@ -80,7 +80,9 @@ impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEn
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+mod cancel;
 mod functions;
+pub(crate) use functions::reciprocal;
 mod relations;
 mod text;
 mod trig;
@@ -242,12 +244,12 @@ fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionErr
 mod inverse;
 
 /// Smaller of two comparable finite values.
-fn min<T: PartialOrd>(a: T, b: T) -> T {
+pub(crate) fn min<T: PartialOrd>(a: T, b: T) -> T {
     if b < a { b } else { a }
 }
 
 /// Larger of two comparable finite values.
-fn max<T: PartialOrd>(a: T, b: T) -> T {
+pub(crate) fn max<T: PartialOrd>(a: T, b: T) -> T {
     if b > a { b } else { a }
 }
 
