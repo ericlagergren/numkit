@@ -73,6 +73,7 @@ accuracy per function. The last row remains proposed.
 
 | Family | Scope | Critical cases |
 | --- | --- | --- |
+| [Dirichlet beta](../math/dirichlet-beta.md) | Nonprincipal character modulo four on positive real arguments and selected integers | Tiny and large arguments, Euler numbers and rounding midpoints |
 | [Roots](../math/roots.md) | nth roots, reciprocal root and rational powers using exact perfect-power detection | Negative odd roots, even-root domain, zero and ties |
 | [Logs and exponentials](../math/stable-logs.md) | `log2p1`, `log10p1`, `exp2m1`, `exp10`, `exp10m1` and `logaddexp` | Tiny arguments, separated operands, cancellation and overflow |
 | [Trigonometry](../math/half-turn.md) | `tan_pi`, inverse half-turn calls and normalized sinc | Integers, half-integers, quadrants, signed zeros and large arguments |

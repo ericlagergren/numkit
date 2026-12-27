@@ -118,6 +118,7 @@ impl Context {
     }
 }
 
+mod dirichlet;
 mod incomplete_gamma;
 
 /// Largest workspace, in decimal places including guard digits.
