@@ -5,7 +5,46 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from inventory import public
 from run import compare, pairs, read
+
+
+class Inventory(unittest.TestCase):
+    def entries(self, name, markup):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / name).write_text(
+                '<section id="main-content"><pre class="rust item-decl">item</pre>'
+                + markup + '</section>')
+            return [row[2:] for row in public(temp, "core") if row[3]]
+
+    def test_first_member_inside_main_content(self):
+        for page, tag, signature in [
+            ("enum.Rounding.html", "variant.HalfEven", "HalfEven"),
+            ("trait.DecimalArithmetic.html", "tymethod.try_neg", "fn try_neg(&amp;self)"),
+            ("struct.Bid64.html", "impl-Bid64", "impl Bid64"),
+        ]:
+            with self.subTest(page=page):
+                rows = self.entries(page, f'<section id="{tag}"><h3 class="code-header">'
+                                    f'{signature}</h3></section>'
+                                    '<h2 id="blanket-implementations"></h2>'
+                                    '<section id="impl-Other"><h3 class="code-header">'
+                                    'impl Other</h3></section>')
+                self.assertEqual([(anchor, sig) for _, anchor, sig in rows],
+                                 [(tag, signature.replace("&amp;", "&"))])
+
+    def test_fields_and_methods(self):
+        rows = self.entries("struct.Complex.html", """
+            <span id="structfield.re" class="structfield section-header">
+                <a href="#structfield.re">§</a><code>re: <a href="#">T</a></code></span>
+            <span id="structfield.im" class="structfield section-header"><code>im: T</code></span>
+            <section id="method.empty"></section>
+            <section id="method.conj"><h4 class="code-header">pub fn conj(self)</h4></section>
+        """)
+        self.assertCountEqual(rows, [
+            ("structfield", "structfield.re", "re: T"),
+            ("structfield", "structfield.im", "im: T"),
+            ("method", "method.conj", "pub fn conj(self)"),
+        ])
 
 
 class Comparison(unittest.TestCase):

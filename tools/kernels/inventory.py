@@ -38,14 +38,21 @@ def public(directory, build):
         # Exclude synthetic auto traits and blanket implementations. A section
         # ends at its own closing tag, not the next available signature.
         source = re.split(r'<h2 id="(?:synthetic-implementations|blanket-implementations)"', source)[0]
-        for tag, body in re.findall(r'<section id="([^"]+)"[^>]*>(.*?)</section>', source, re.S):
+        # Match member IDs before consuming a section. Matching the outer
+        # main-content section would swallow the first member of every page.
+        members = (r'<section id="((?:impl-|(?:method|tymethod|associatedconstant|'
+                   r'associatedtype|variant|structfield)\.)[^"]+)"[^>]*>(.*?)</section>')
+        for tag, body in re.findall(members, source, re.S):
             kind = "impl" if tag.startswith("impl-") else tag.partition(".")[0]
-            if kind not in {"impl", "method", "tymethod", "associatedconstant",
-                            "associatedtype", "variant", "structfield"}:
-                continue
             signature = re.search(r'<h[34] class="code-header">(.*?)</h[34]>', body, re.S)
             if signature:
                 yield build, path, kind, tag, plain(signature[1])
+        # Rustdoc also uses span/code instead of section/heading for fields.
+        fields = r'<span id="(structfield\.[^"]+)"[^>]*>(.*?)</span>'
+        for tag, body in re.findall(fields, source, re.S):
+            signature = re.search(r'<code>(.*?)</code>', body, re.S)
+            if signature:
+                yield build, path, "structfield", tag, plain(signature[1])
 
 
 def full(directories):
