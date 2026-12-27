@@ -104,11 +104,12 @@ on them do not.
 
 ## E9 · Conversions with Rust numbers
 
-**Proposed.** Bounded decimals need the `num-traits` feature to convert
-`f32` and `f64`, apart from `DotNetDecimal::from_f64_digits`. Add
-core-only conversions that report exactness and take a rounding mode.
-Distinguish the exact binary value from its shortest decimal, as
-[R5](ratios.md) does for fractions.
+**Available for `f32` and `f64`.** Every format has
+[core-only conversions](../../SUPPORT.md#converting-binary-floating-point-values)
+that start from the exact binary value, round to nearest with ties to even
+and report exactness. Proposed additions take a rounding mode and convert
+from the shortest decimal that round-trips, as [R5](ratios.md) does for
+fractions.
 
 Offer optional conversions with `rust_decimal` and `bigdecimal` to ease
 migration. `rust_decimal` shares the 96-bit coefficient and 0 to 28 scale of

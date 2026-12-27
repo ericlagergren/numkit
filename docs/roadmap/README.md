@@ -14,9 +14,9 @@ caller that the answer is still uncertain.
 
 | Area | Available now | Proposed work |
 | --- | --- | --- |
-| [Rational arithmetic](ratios.md) | R1–R3 cover decimal rounding, components, width changes and bounded destinations | R4–R7 cover approximation, binary floats, fused arithmetic and streaming |
+| [Rational arithmetic](ratios.md) | R1–R3 cover decimal rounding, components, width changes and bounded destinations. R5 covers exact binary floats | R4–R7 cover approximation, simplest round-trip fractions, fused arithmetic and streaming |
 | [Decimal formats](decimal.md) | D1 engineering display, D6 directed ties, fixed-scale increments and product division | D2–D5 extend status reporting, scale selection and streaming. D7 adds IEEE operations |
-| [Rust and external systems](ecosystem.md) | E1 Serde and reductions, E2 recurring text for `Rational`, E4 `Finite` and `Total` | Bounded recurring text, E3 literals and traits, E5–E7 integrations, E8 trait coverage and E9 conversions |
+| [Rust and external systems](ecosystem.md) | E1 Serde and reductions, E2 recurring text for `Rational`, E4 `Finite` and `Total`, E9 binary floats | Bounded recurring text, E3 literals and traits, E5–E7 integrations, E8 trait coverage and E9 migration conversions |
 | [Numerical guarantees](enclosures.md) | Unique rounding, N1 subdivision, N2 decimal bounds, N4 balls and parts of N7 | Extended domains, error bounds and validated algorithms |
 | [Algorithms](algorithms.md) | Means, norms, variance, covariance, `Dual` and `Complex` | A1 compound growth and cash flows, A2 order statistics and regression, A3 pair functions |
 

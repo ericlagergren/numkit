@@ -54,12 +54,14 @@ denominators. Enumerate small ranges to validate minimality and ties.
 
 ## R5 · Binary floating point
 
-**Proposed after R4.** Distinguish three conversions for binary32 and
-binary64. Decode the exact finite value, find the simplest fraction that
-round-trips, or round an exact fraction directly to a binary significand.
-The first maps both zeros to 0/1 and rejects nonfinite inputs. The second
-includes a midpoint only when the target wins that tie. The third should
-report rounding direction and exactness.
+**Available for exact input and rounded output.** `from_f32` and `from_f64`
+decode the exact finite value, map both zeros to 0/1 and reject nonfinite
+inputs. `to_f32` and `to_f64` round an exact fraction directly to a binary
+significand and report exactness.
+
+**Proposed after R4.** Find the simplest fraction that round-trips. Include
+a midpoint only when the target wins that tie. Rounded output could also
+report its direction.
 
 Test both interpretations of `0.1_f64`, powers of two, subnormals,
 overflow thresholds and finite bit-pattern round trips. Use MPFR for
