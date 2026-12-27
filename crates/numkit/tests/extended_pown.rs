@@ -160,7 +160,7 @@ fn only_selected_bounds_must_fit() -> Test {
 mod decimal {
     use numkit::{Context, Decimal as D, DecimalOperand, Rational, Rounding, Status};
 
-    use super::*;
+    use super::{Bid32, ConversionError, Debug, Decoration, E, Test};
 
     fn enclosure<T: DecimalOperand + numkit::DecimalArithmetic + numkit::DecimalConvert + Debug>(
         y: E<T>,
