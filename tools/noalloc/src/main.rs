@@ -480,13 +480,6 @@ fn main() {
     let _ = black_box(black_box(&acc).denominator_limbs().next());
     assert_eq!(counter::calls(), before, "rational conversion allocated");
 
-    let one = numkit::Rational::ONE;
-    let before = counter::calls();
-    acc += black_box(&one);
-    acc -= black_box(&one);
-    black_box(&acc);
-    assert_eq!(counter::calls(), before, "integer accumulator reallocated");
-
     // Repeated first terms should use the destination retained by clear.
     for bits in [257usize, 1024, 2048, 4096] {
         let n = numkit::BigUint::from(1u8) << (bits - 1);
@@ -507,4 +500,11 @@ fn main() {
             "destination copied at {bits} bits"
         );
     }
+
+    let one = numkit::Rational::ONE;
+    let before = counter::calls();
+    acc += black_box(&one);
+    acc -= black_box(&one);
+    black_box(&acc);
+    assert_eq!(counter::calls(), before, "integer accumulator reallocated");
 }
