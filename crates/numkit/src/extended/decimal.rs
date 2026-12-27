@@ -169,7 +169,9 @@ impl ExtendedInterval<Decimal> {
         let mut bound = |mode| {
             super::arithmetic::product_extremum(x, y, &Decimal::ZERO, mode, |a, b| match (a, b) {
                 (Some(a), Some(b)) => directed(cx, mode, |c| c.mul(a, b)).map(Some),
-                (Some(z), None) | (None, Some(z)) if z.is_zero() => Ok(Some(Decimal::ZERO)),
+                (Some(z), None) | (None, Some(z)) if z.is_zero() => {
+                    Ok(Some(cx.round(&Decimal::ZERO)))
+                }
                 _ => Ok(None),
             })
         };
@@ -191,7 +193,7 @@ impl ExtendedInterval<Decimal> {
             .or_else(|| hi.filter(|x| **x < Decimal::ZERO));
         let lower = match near {
             Some(x) => directed(cx, Floor, |c| c.mul(x, x))?,
-            None => Decimal::ZERO,
+            None => cx.round(&Decimal::ZERO),
         };
         let upper = match (lo, hi) {
             (Some(a), Some(b)) => {
