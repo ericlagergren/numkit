@@ -423,6 +423,63 @@ macro_rules! numeric {
                 numeric!(@same_product $storage, self, b, mode)
             }
 
+            /// Round `self × b` once to nearest, ties to even.
+            /// Returns a significand and a separate power of ten.
+            /// See [`Self::scaled_prod_round`].
+            pub const fn scaled_prod(self, b: Self) -> (Self, i64) {
+                self.scaled_prod_round(b, Rounding::HalfEven).0
+            }
+
+            /// Round `self × b` once with an unbounded result exponent.
+            /// Returns `((s, e), flags)` for the rounded value s × 10^e.
+            /// Finite nonzero results have 1 ≤ |s| < 10. Zeros and special
+            /// values have exponent zero.
+            pub const fn scaled_prod_round(self, b: Self, mode: Rounding) -> ((Self, i64), Status) {
+                let (result, e) = kernel::edge::scaled_products::<layout!($storage), _>(
+                    self.tagged(), b.tagged(), None, mode,
+                );
+                let (s, flags) = Self::native(result);
+                ((s, e), flags)
+            }
+
+            /// Round `self × b + c × d` once to nearest, ties to even.
+            /// Returns a significand and a separate power of ten.
+            /// See [`Self::scaled_prod_sum_round`].
+            pub const fn scaled_prod_sum(self, b: Self, c: Self, d: Self) -> (Self, i64) {
+                self.scaled_prod_sum_round(b, c, d, Rounding::HalfEven).0
+            }
+
+            /// Round `self × b + c × d` once with an unbounded result exponent.
+            /// Returns `((s, e), flags)` for the rounded value s × 10^e.
+            /// Finite nonzero results have 1 ≤ |s| < 10. Zeros and special
+            /// values have exponent zero.
+            pub const fn scaled_prod_sum_round(self, b: Self, c: Self, d: Self, mode: Rounding) -> ((Self, i64), Status) {
+                let (result, e) = kernel::edge::scaled_products::<layout!($storage), _>(
+                    self.tagged(), b.tagged(), Some((c.tagged(), d.tagged(), false)), mode,
+                );
+                let (s, flags) = Self::native(result);
+                ((s, e), flags)
+            }
+
+            /// Round `self × b − c × d` once to nearest, ties to even.
+            /// Returns a significand and a separate power of ten.
+            /// See [`Self::scaled_prod_diff_round`].
+            pub const fn scaled_prod_diff(self, b: Self, c: Self, d: Self) -> (Self, i64) {
+                self.scaled_prod_diff_round(b, c, d, Rounding::HalfEven).0
+            }
+
+            /// Round `self × b − c × d` once with an unbounded result exponent.
+            /// Returns `((s, e), flags)` for the rounded value s × 10^e.
+            /// Finite nonzero results have 1 ≤ |s| < 10. Zeros and special
+            /// values have exponent zero.
+            pub const fn scaled_prod_diff_round(self, b: Self, c: Self, d: Self, mode: Rounding) -> ((Self, i64), Status) {
+                let (result, e) = kernel::edge::scaled_products::<layout!($storage), _>(
+                    self.tagged(), b.tagged(), Some((c.tagged(), d.tagged(), true)), mode,
+                );
+                let (s, flags) = Self::native(result);
+                ((s, e), flags)
+            }
+
             /// Same-encoding `mul_add_round` with ties to even in constant expressions.
             pub const fn const_mul_add(self, b: Self, c: Self) -> Self {
                 self.const_mul_add_round(b, c, Rounding::HalfEven).0
