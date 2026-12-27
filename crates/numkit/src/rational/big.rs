@@ -1,6 +1,7 @@
 //! Allocation-backed rationals with inline pairs through 256 bits.
 mod components;
 mod moments;
+pub use moments::RationalWeightedMoments;
 mod reductions;
 use alloc::{borrow::Cow, boxed::Box};
 use core::{
