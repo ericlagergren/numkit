@@ -11,7 +11,7 @@ use pyo3::{
 
 use crate::{
     CONTEXT, Class,
-    decimal::{PyDecimal, div_rem, quotient},
+    decimal::{PyDecimal, div_rem, log10, quotient},
     operand,
 };
 
@@ -263,6 +263,147 @@ impl PyContext {
     /// Round the first operand to the exponent of the second.
     fn quantize(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
         self.binary(a, b, Context::quantize_like)
+    }
+
+    /// Compute a * b + c with one rounding.
+    pub(crate) fn fma(
+        &self,
+        a: &Bound<'_, PyAny>,
+        b: &Bound<'_, PyAny>,
+        c: &Bound<'_, PyAny>,
+    ) -> PyResult<PyDecimal> {
+        let (x, y, z) = (
+            operand::require(a)?,
+            operand::require(b)?,
+            operand::require(c)?,
+        );
+        let digits = x.precision().max(y.precision()).max(z.precision());
+        self.compute(a.py(), digits, |cx| cx.fma(&*x, &*y, &*z))
+            .map(PyDecimal)
+    }
+
+    /// Return the square root, rounded half to even.
+    fn sqrt(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.sqrt(a))
+    }
+
+    /// Return the natural exponential, rounded half to even.
+    fn exp(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.exp(a))
+    }
+
+    /// Return the natural logarithm, rounded half to even.
+    fn ln(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.ln(a))
+    }
+
+    /// Return the base-ten logarithm, rounded half to even.
+    fn log10(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, log10)
+    }
+
+    /// Return the Euclidean norm, rounded half to even.
+    fn hypot(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, |cx, a, b| {
+            // The core uses the context mode if an operand is zero.
+            cx.rounding = Rounding::HalfEven;
+            cx.hypot(a, b)
+        })
+    }
+
+    /// Return the real cube root.
+    fn cbrt(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.cbrt(a))
+    }
+
+    /// Raise two to a power.
+    fn exp2(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.exp2(a))
+    }
+
+    /// Return exp(a) - 1 without cancellation.
+    fn expm1(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.exp_m1(a))
+    }
+
+    /// Return the base-two logarithm.
+    fn log2(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.log2(a))
+    }
+
+    /// Return ln(1 + a) without cancellation.
+    fn log1p(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.ln_1p(a))
+    }
+
+    /// Return the sine of an angle in radians.
+    fn sin(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.sin(a))
+    }
+
+    /// Return the cosine of an angle in radians.
+    fn cos(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.cos(a))
+    }
+
+    /// Return the tangent of an angle in radians.
+    fn tan(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.tan(a))
+    }
+
+    /// Return the inverse sine in radians.
+    fn asin(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.asin(a))
+    }
+
+    /// Return the inverse cosine in radians.
+    fn acos(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.acos(a))
+    }
+
+    /// Return the inverse tangent in radians.
+    fn atan(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.atan(a))
+    }
+
+    /// Return the angle of the point (x, y) in radians.
+    fn atan2(&self, y: &Bound<'_, PyAny>, x: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(y, x, |cx, y, x| cx.atan2(y, x))
+    }
+
+    /// Return the hyperbolic sine.
+    fn sinh(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.sinh(a))
+    }
+
+    /// Return the hyperbolic cosine.
+    fn cosh(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.cosh(a))
+    }
+
+    /// Return the hyperbolic tangent.
+    fn tanh(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.tanh(a))
+    }
+
+    /// Return the inverse hyperbolic sine.
+    fn asinh(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.asinh(a))
+    }
+
+    /// Return the inverse hyperbolic cosine.
+    fn acosh(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.acosh(a))
+    }
+
+    /// Return the inverse hyperbolic tangent.
+    fn atanh(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, |cx, a| cx.atanh(a))
+    }
+
+    /// Return the circle constant.
+    fn pi(&self, py: Python<'_>) -> PyResult<PyDecimal> {
+        self.compute(py, 0, Context::pi).map(PyDecimal)
     }
 }
 

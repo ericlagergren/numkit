@@ -38,6 +38,14 @@ pub(crate) fn get(py: Python<'_>) -> PyResult<Bound<'_, PyContext>> {
     Ok(context)
 }
 
+/// Choose an explicit context, or else the current one.
+pub(crate) fn or_current<'py>(
+    py: Python<'py>,
+    context: Option<Bound<'py, PyContext>>,
+) -> PyResult<Bound<'py, PyContext>> {
+    context.map_or_else(|| get(py), Ok)
+}
+
 /// Return the context that operators use in this thread or task.
 #[pyfunction]
 pub(crate) fn getcontext(py: Python<'_>) -> PyResult<Bound<'_, PyContext>> {

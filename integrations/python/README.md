@@ -68,11 +68,38 @@ Both types are immutable. They support arithmetic, comparisons, `hash()`,
 - `str()` gives the text of the standard type. `repr()` shows the
   constructor call.
 
-### Differences from the standard types
+## Functions
+
+`Decimal` has the methods `sqrt`, `exp`, `ln`, `log10` and `fma`. They take
+an optional numkit context and use the current one by default. `Context` has
+the same functions, which also accept an `int` or `decimal.Decimal`:
+
+```python
+ctx = nk.Context(decimal.Context(prec=30))
+assert str(ctx.pi()) == "3.14159265358979323846264338328"
+assert str(ctx.sin(1)) == "0.841470984807896506652502321630"
+```
+
+| Context methods | Rounding |
+| --- | --- |
+| `sqrt`, `exp`, `ln`, `log10`, `hypot` | Half to even, like `decimal` |
+| `fma`, `pi`, `cbrt`, `exp2`, `expm1`, `log2`, `log1p` | Context mode |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` | Context mode, in radians |
+| `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | Context mode |
+
+Functions outside of `decimal` use the names of the `math` module. They
+signal the conditions of the context instead of raising `ValueError`.
+`log1p(-1)` signals `DivisionByZero`. `log2(0)` returns `-Infinity` without
+a signal, like `ln(0)` in `decimal`. A transcendental
+function that needs more than 100,000 working digits raises `OverflowError`.
+
+## Differences from the standard types
 
 - `Decimal ** x` rounds in the direction of the context. Python rounds some
   powers twice, and can return zero for an underflow that rounds up.
   A power of one respects the exponent limits of a clamped context.
+- An `exp` or `ln` that rounds up from a subnormal to the least normal number
+  signals `Subnormal` and `Underflow`. Python can miss this next to one.
 - `pow()` with three arguments raises `TypeError`.
 - `Rational ** x` needs an integral exponent. `Fraction` returns a `float`
   for others.
@@ -90,8 +117,8 @@ including exponent bounds, clamp, capitals, flags and traps.
 
 The adapter supports all eight Python rounding modes. Operations update
 all raised flags before throwing the highest-priority enabled decimal
-exception. A prior flag alone cannot trigger a trap. Python's
-`FloatOperation` setting round-trips unchanged until flags are cleared.
+exception. A prior flag alone cannot trigger a trap. Only
+comparisons with a `float` set `FloatOperation`.
 No operation changes the ambient Python decimal context.
 
 `add`, `subtract`, `multiply`, `divide`, `divide_int`, `remainder`,

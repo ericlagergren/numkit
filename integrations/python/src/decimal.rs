@@ -102,6 +102,12 @@ pub(crate) fn div_rem(cx: &mut Context, x: &Decimal, y: &Decimal) -> (Decimal, D
     (limit(cx, q, y), r)
 }
 
+/// Take a logarithm. Like Python, apply the exponent limits to an exact zero.
+pub(crate) fn log10(cx: &mut Context, x: &Decimal) -> Decimal {
+    let z = cx.log10(x);
+    cx.round(&z)
+}
+
 /// Compute the integer quotient and remainder in the current context.
 fn divmod(a: &Decimal, b: &Bound<'_, PyAny>, reflected: bool) -> PyResult<Py<PyAny>> {
     let py = b.py();
@@ -183,6 +189,49 @@ impl PyDecimal {
     /// Round once using the supplied numkit context.
     fn round(&self, py: Python<'_>, context: &PyContext) -> PyResult<Self> {
         self.unary(py, context, |cx, x| cx.round(x))
+    }
+
+    /// Return the square root, rounded half to even.
+    #[pyo3(signature = (context=None))]
+    fn sqrt(&self, py: Python<'_>, context: Option<Bound<'_, PyContext>>) -> PyResult<Self> {
+        self.unary(py, current::or_current(py, context)?.get(), |cx, x| {
+            cx.sqrt(x)
+        })
+    }
+
+    /// Return the natural exponential, rounded half to even.
+    #[pyo3(signature = (context=None))]
+    fn exp(&self, py: Python<'_>, context: Option<Bound<'_, PyContext>>) -> PyResult<Self> {
+        self.unary(py, current::or_current(py, context)?.get(), |cx, x| {
+            cx.exp(x)
+        })
+    }
+
+    /// Return the natural logarithm, rounded half to even.
+    #[pyo3(signature = (context=None))]
+    fn ln(&self, py: Python<'_>, context: Option<Bound<'_, PyContext>>) -> PyResult<Self> {
+        self.unary(py, current::or_current(py, context)?.get(), |cx, x| {
+            cx.ln(x)
+        })
+    }
+
+    /// Return the base-ten logarithm, rounded half to even.
+    #[pyo3(signature = (context=None))]
+    fn log10(&self, py: Python<'_>, context: Option<Bound<'_, PyContext>>) -> PyResult<Self> {
+        self.unary(py, current::or_current(py, context)?.get(), log10)
+    }
+
+    /// Compute self * other + third with one rounding.
+    #[pyo3(signature = (other, third, context=None))]
+    fn fma(
+        slf: &Bound<'_, Self>,
+        other: &Bound<'_, PyAny>,
+        third: &Bound<'_, PyAny>,
+        context: Option<Bound<'_, PyContext>>,
+    ) -> PyResult<Self> {
+        current::or_current(slf.py(), context)?
+            .get()
+            .fma(slf.as_any(), other, third)
     }
 
     fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
