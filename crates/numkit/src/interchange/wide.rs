@@ -198,7 +198,7 @@ impl Fields {
     }
 }
 impl Fields {
-    /// Widen before multiplying. Both coefficients fit in 233 bits.
+    /// Widen before multiplying. Mixed-format inputs can use all four limbs.
     pub(super) const fn product(self, b: Self) -> Value {
         Value::new(
             self.neg ^ b.neg,

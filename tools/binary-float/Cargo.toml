@@ -15,6 +15,10 @@ rug = { version = "1.28", default-features = false, features = ["float", "intege
 dashu-float = { version = "0.6", optional = true }
 gmp-mpfr-sys = { version = "1.6", default-features = false, optional = true }
 
+[[example]]
+name = "series_cost"
+required-features = ["compare"]
+
 [dev-dependencies]
 numkit = { path = "../../crates/numkit", features = ["alloc"] }
 

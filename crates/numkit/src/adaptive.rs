@@ -1,5 +1,6 @@
 //! Adaptive integration from certified ranges on closed subintervals.
 
+mod boole;
 mod simpson;
 
 use alloc::collections::BTreeMap;
