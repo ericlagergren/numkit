@@ -243,6 +243,7 @@ pub(crate) fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, Co
 }
 
 mod inverse;
+mod logarithm;
 
 /// Opposite zeros compare equal numerically, but a rounding decision
 /// needs both signs. Keep the first quantum on all other ties.
