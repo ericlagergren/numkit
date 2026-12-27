@@ -232,6 +232,15 @@ Clones share work during each evaluation pass. The
 [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
+## Complex segment integrals
+
+For a finite [`ComplexBallPolynomial`](src/complex_polynomial.rs),
+`integral_between(&a, &b, p)` encloses the
+[line integral](EVIDENCE.md#complex-segment-integrals) of f(z) dz
+from a to b. Both endpoints are exact `Complex<Decimal>` points.
+The result is a Cartesian complex box. Use 1 through 4096 significant
+digits. Reversing the path negates the integral.
+
 ## Complex arguments
 
 Import [`ComplexBoxArgument`](src/argument.rs) for angles of a

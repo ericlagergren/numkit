@@ -822,6 +822,52 @@ including for negative values. The generator parses the exported strings
 back as fractions, verifies both inequalities and rejects a width above
 10⁻¹⁴⁰. No binary64 conversion or midpoint formatting enters this path.
 
+## Complex segment integrals
+
+The [segment integrator](src/complex_polynomial/integral.rs) applies to
+finite polynomials f(z) = Σ cₖ zᵏ with complex box coefficients.
+Fix one choice of all coefficients throughout the segment. Every such
+polynomial is entire and has the global primitive Σ cₖ z^(k+1)/(k+1).
+This avoids any hypothesis about analyticity of a user callback.
+
+For exact finite complex endpoints a and b use the identity
+
+    ∫ₐᵇ f(z) dz = (b − a) Σ cₖ Dₖ/(k+1),
+    Dₖ = Σ_{j=0}^k aʲ b^(k−j).
+
+This follows by factoring b^(k+1) − a^(k+1). The complex displacement
+b − a includes the orientation and is formed directly from the given
+points. The computation never subtracts two rounded primitive values.
+If the endpoints coincide the result is zero.
+
+To use the same arithmetic for either orientation, order the endpoints
+lexicographically by real and then imaginary part, calling them u and v.
+Each Dₖ is symmetric in its arguments. Group even and odd powers of u
+with G₁ = 1 to obtain
+
+    D₂ₘ₋₁ = (u + v) Gₘ,
+    D₂ₘ = v D₂ₘ₋₁ + u^(2m),
+    Gₘ₊₁ = v² Gₘ + u^(2m).
+
+Here Gₘ = Σ_{j=0}^{m−1} u^(2j) v^(2m−2−2j). These polynomial identities
+hold over the complex numbers. Opposite endpoints give D₂ₘ₋₁ = 0 even
+at finite precision. Each operation uses outward complex boxes, with
+positive real integer division on the individual components. The method
+uses 24 extra digits and rounds outward to the requested precision.
+It requires linear work in the degree and constant additional boxes.
+Cancellation and repeated use of boxes may widen the result. Intermediate
+powers can still exhaust arithmetic limits.
+
+The [tests](tests/complex_polynomial/integral.rs) use direct Gaussian
+rational differences of primitive values for all degrees through 64
+in both orientations. They also include 125 choices of independent
+quadratic coefficients, exact odd cancellation, a short translated
+segment, invalid precision and nonfinite coordinates.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial integral::
+```
+
 ## Scalar interval Newton certificates
 
 The [solver](src/newton.rs) assumes a continuously differentiable real

@@ -250,3 +250,5 @@ fn convolve(
     }
     Ok(result)
 }
+
+mod integral;
