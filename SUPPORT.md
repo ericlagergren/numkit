@@ -1137,7 +1137,8 @@ special values.
 - `Euclid` and `CheckedEuclid` cover every decimal type. On fixed point the
   quotient must fit the scale, so most quotients of a type like
   `Fixed64<-3>` are errors. On floats, `CheckedEuclid` requires exact finite
-  results and `Euclid` otherwise rounds or follows the special cases of `f64`.
+  results and a quotient that fits at scale zero. `Euclid` otherwise rounds or
+  follows the special cases of `f64`.
 - `Zero` covers every decimal and rational type. `One` excludes `Fixed*` and `Numeric`,
   which cannot represent one at every scale, so they also lack `Num` and
   `Signed`.

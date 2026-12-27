@@ -14,8 +14,9 @@ use crate::{
 };
 
 /// A missing result means a nonfinite operand, a zero divisor or an output
-/// without an exact representation. Quotient and remainder narrow
-/// independently, so one can exist without the other.
+/// that does not fit exactly. On floats and runtime scales the quotient must
+/// fit at scale zero. Quotient and remainder narrow independently, so one
+/// can exist without the other.
 macro_rules! checked_euclid {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?) => {
         impl$(<$(const $s: i16),+>)? CheckedEuclid for $t$(<$($s),+>)? $(where (): NumericPrecision<$prec>)? {
