@@ -741,6 +741,50 @@ give at least 91 significant digits, enough for a single final rounding.
 maximum counts, sparse cancellation and independently centered
 [Python fractions](tools/higher_moments.py).
 
+### Skewness and excess kurtosis
+
+On `ExactHigherMoments`, pass `Population::Entire` or `Population::Sample`
+to `skewness` and `excess_kurtosis`. The `_round` forms take the rounding
+mode last and report final flags. The `_exact` forms reject loss of
+precision. The result retains the input format and scale. Empty input or
+insufficient sample size gives `Invalid`. A constant series then gives
+`DivisionByZero`.
+
+Let mₖ be the population mean of the kth powers of the deviations, and
+Tₖ = nᵏmₖ as in [higher central moments](#higher-central-moments).
+
+- Population skewness g₁ = m₃ / m₂^(3/2). Adjusted Fisher–Pearson
+  sample skewness is √(n(n−1)) g₁ / (n−2) for n ≥ 3.
+- Population excess kurtosis g₂ = m₄ / m₂² − 3. Bias-corrected sample
+  excess kurtosis is (n−1)((n+1)g₂ + 6) / ((n−2)(n−3)) for n ≥ 4.
+
+[Standardization](crates/numkit/src/reduction/moments/stream/higher/shape.rs)
+uses T₂, T₃ and T₄ without rounding. Skewness has the sign of T₃ and
+squared magnitude T₃² / T₂³ before sample correction. The excess numerator
+is T₄ − 3T₂² over T₂². For sample excess it becomes
+(n−1)((n+1)T₄ − 3(n−1)T₂²) over (n−2)(n−3)T₂². The count is widened
+before adding one. Even summing absolute contributions, the largest
+fixed-scale polynomials occupy at most 8 × 20 count digits, 6 × 77
+coefficient digits, two extra digits for small factors, and 6 × 17
+alignment places. This fits 41 radix positions.
+
+Estimate the quotient from below. For skewness take integer square roots
+of the two leading prefixes separately. Each truncated root retains at
+least 82 significant digits. Normalizing each operand to [1, 10) before
+division gives absolute errors below 10⁻⁸¹ for either truncation or upward
+rounding. The normalized quotient error is below 11 × 10⁻⁸¹, so flooring
+to 80 decimal places can miss at most two units. Certify the last digit
+and exactness by comparing the original polynomials against the candidate
+and its successors. Square the trial for skewness. It and its square fit
+20 radix positions. At one residual position each trial digit pairs
+with at most two denominator digits. Hence fewer than 42 digits below
+10¹⁸ contribute to any signed 128-bit bin.
+
+[Tests](crates/numkit/tests/standardized_moments.rs) check the corrections
+and rounding against independently centered [Python fractions](tools/standardized_moments.py)
+and exact midpoint comparisons, including series whose variance or fourth
+moment would round to zero or infinity.
+
 ### Linear regression
 
 For least squares on bounded formats, use `ExactRegression<T, N>` and

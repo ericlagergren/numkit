@@ -11,12 +11,13 @@ use crate::{
     bounded::{Value, product_128, product_256},
 };
 
-/// Choose the denominator of a centered second moment.
+/// Choose a population or sample convention for centered statistics.
+/// For standardized moments see [ExactHigherMoments].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Population {
-    /// All observations. Divide by n.
+    /// All observations. Divide second moments by n.
     Entire,
-    /// Estimate from a sample. Divide by n − 1.
+    /// Estimate from a sample. Divide second moments by n − 1.
     Sample,
 }
 

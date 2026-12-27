@@ -227,8 +227,11 @@ pub extern "C" fn exercise_decimals() {
     }
     let _ = black_box(state.merge(&state.clone()));
     let _ = black_box(state.std_dev(numkit::Population::Entire));
+    let _ = black_box(higher.push(Fixed64::ZERO));
     let _ = black_box(higher.third());
     let _ = black_box(higher.fourth());
+    let _ = black_box(higher.skewness(numkit::Population::Sample));
+    let _ = black_box(higher.excess_kurtosis(numkit::Population::Entire));
     let _ = black_box(pairs.covariance(numkit::Population::Sample));
     let mut fit = numkit::ExactRegression::<Fixed64<3>>::new();
     let _ = black_box(fit.push(Fixed64::ZERO, Fixed64::ZERO));
