@@ -322,3 +322,25 @@ fn decimal_binary_last_byte() {
     digits.push('0');
     assert!(postcard::to_allocvec(&digits.parse::<Decimal>().unwrap()).is_err());
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn coefficient_stack_boundary() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{BigUint, Decimal};
+    for k in [0usize, 63, 127, 128, 255, 256] {
+        let n = BigUint::from(1u8) << k;
+        let x = Decimal::from_parts(false, n.clone(), 0)?;
+        let mut expected = vec![0];
+        expected.extend(n.to_bytes_be());
+        assert_eq!(bytes(&x), expected);
+        round_trip(&x);
+    }
+    for text in [
+        "-0.000",
+        "-sNaN1234567890123456789012345678901234567890",
+        "Infinity",
+    ] {
+        round_trip(&text.parse::<Decimal>()?);
+    }
+    Ok(())
+}
