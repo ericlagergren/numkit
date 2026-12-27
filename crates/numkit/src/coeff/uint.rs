@@ -94,6 +94,43 @@ impl DecimalUint {
     pub const fn digits(&self) -> usize {
         self.0.digits()
     }
+    /// Convert a nonnegative binary32 integer exactly.
+    ///
+    /// # Errors
+    /// Rejects nonfinite, negative or fractional values.
+    pub fn from_f32(x: f32) -> Result<Self, ConversionError> {
+        Self::from_f64(x.into())
+    }
+    /// Convert a nonnegative binary64 integer exactly.
+    ///
+    /// # Errors
+    /// Rejects nonfinite, negative or fractional values.
+    pub fn from_f64(x: f64) -> Result<Self, ConversionError> {
+        if !x.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        if x < 0.0 {
+            return Err(ConversionError::Range);
+        }
+        let (m, e) = crate::binary::finite_parts(x);
+        if e < 0 {
+            return Err(ConversionError::Inexact);
+        }
+        if e <= 128 - 53 {
+            return Ok(Self::new(u128::from(m) << e));
+        }
+        Ok(Self::from(BigUint::from(m) << e as usize))
+    }
+    /// Round to the nearest binary32 value, breaking ties to even.
+    /// Returns [`crate::Conversion::Exact`] if the integer is representable.
+    pub fn to_f32(&self) -> crate::Conversion<f32> {
+        crate::binary::signed32(false, crate::binary::F32.decimal(&self.0, 0))
+    }
+    /// Round to the nearest binary64 value, breaking ties to even.
+    /// Returns [`crate::Conversion::Exact`] if the integer is representable.
+    pub fn to_f64(&self) -> crate::Conversion<f64> {
+        crate::binary::signed64(false, crate::binary::F64.decimal(&self.0, 0))
+    }
     /// Exact sum.
     pub fn add(&self, b: &Self) -> Self {
         Self(self.0.add(&b.0))

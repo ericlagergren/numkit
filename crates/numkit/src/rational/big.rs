@@ -222,6 +222,59 @@ impl Rational {
         matches!(self.0, Repr::Native(_, 0, _))
     }
 
+    /// Represent the exact binary32 value as a reduced fraction.
+    ///
+    /// # Errors
+    /// Rejects nonfinite values.
+    pub fn from_f32(x: f32) -> Result<Self, ConversionError> {
+        Self::from_f64(x.into())
+    }
+
+    /// Represent the exact binary64 value as a reduced fraction.
+    ///
+    /// # Errors
+    /// Rejects nonfinite values.
+    pub fn from_f64(x: f64) -> Result<Self, ConversionError> {
+        if !x.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        let (m, e) = crate::binary::finite_parts(x);
+        let (n, d) = match e {
+            ..=-128 => (
+                Small(m.into()),
+                (BigUint::from(1u8) << (-e) as usize).into(),
+            ),
+            -127..=-1 => (Small(m.into()), Small(1 << -e)),
+            0..=75 => (Small(u128::from(m) << e), Small(1)),
+            _ => ((BigUint::from(m) << e as usize).into(), Small(1)),
+        };
+        Ok(Self::reduced(x.is_sign_negative(), n, d))
+    }
+
+    /// Round to the nearest binary32 value, breaking ties to even.
+    /// Returns [`crate::Conversion::Exact`] if the fraction is representable.
+    pub fn to_f32(&self) -> crate::Conversion<f32> {
+        if let Some(p) = self.bounded() {
+            return p.to_f32();
+        }
+        crate::binary::signed32(
+            self.negative(),
+            crate::binary::F32.big_ratio(self.magnitude(), self.denominator(), 0, false),
+        )
+    }
+
+    /// Round to the nearest binary64 value, breaking ties to even.
+    /// Returns [`crate::Conversion::Exact`] if the fraction is representable.
+    pub fn to_f64(&self) -> crate::Conversion<f64> {
+        if let Some(p) = self.bounded() {
+            return p.to_f64();
+        }
+        crate::binary::signed64(
+            self.negative(),
+            crate::binary::F64.big_ratio(self.magnitude(), self.denominator(), 0, false),
+        )
+    }
+
     /// Signed numerator in lowest terms.
     pub fn numerator(&self) -> BigInt {
         let n = self.magnitude();

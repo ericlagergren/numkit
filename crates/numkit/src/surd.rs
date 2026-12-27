@@ -71,6 +71,22 @@ operators! {
 accumulate!([] QuadraticSurd, []; Rational::ZERO.into(), Rational::ONE.into());
 
 impl QuadraticSurd {
+    /// Represent a binary32 value exactly, with zero radical part.
+    ///
+    /// # Errors
+    /// Rejects nonfinite values.
+    pub fn from_f32(x: f32) -> Result<Self, ConversionError> {
+        Rational::from_f32(x).map(Self::from)
+    }
+
+    /// Represent a binary64 value exactly, with zero radical part.
+    ///
+    /// # Errors
+    /// Rejects nonfinite values.
+    pub fn from_f64(x: f64) -> Result<Self, ConversionError> {
+        Rational::from_f64(x).map(Self::from)
+    }
+
     /// Construct `a + b√d`.
     ///
     /// # Errors
@@ -114,6 +130,54 @@ impl QuadraticSurd {
     /// The exact value if this is a rational number.
     pub fn as_rational(&self) -> Option<&Rational> {
         (self.q == Rational::ZERO).then_some(&self.a)
+    }
+
+    /// Round to the nearest binary32 value, breaking ties to even.
+    /// Only a rational value can be exact.
+    pub fn to_f32(&self) -> crate::Conversion<f32> {
+        if let Some(r) = self.as_rational() {
+            return r.to_f32();
+        }
+
+        let (neg, bits) = self.irrational_bits(crate::binary::F32);
+        crate::binary::signed32(neg, bits)
+    }
+
+    /// Round to the nearest binary64 value, breaking ties to even.
+    /// Only a rational value can be exact.
+    pub fn to_f64(&self) -> crate::Conversion<f64> {
+        if let Some(r) = self.as_rational() {
+            return r.to_f64();
+        }
+
+        let (neg, bits) = self.irrational_bits(crate::binary::F64);
+        crate::binary::signed64(neg, bits)
+    }
+
+    /// Scale by d × 2^k to make the rational part and every rounding
+    /// midpoint integral. The radical is irrational, so its discarded
+    /// fraction is nonzero even after cancellation.
+    fn irrational_bits(&self, format: crate::binary::Format) -> (bool, crate::Conversion<u64>) {
+        let k = (-format.midpoint_exponent()) as usize;
+        let d = self.a.denominator();
+        let a = self.a.numerator() << k;
+        let square = (self.q.numerator().into_parts().1 * &d * &d) << (2 * k);
+        let root = crate::BigInt::from((square / self.q.denominator()).sqrt());
+        let floor = if self.subtract {
+            a - root - 1u8
+        } else {
+            a + root
+        };
+        let (sign, mut n) = floor.into_parts();
+        let neg = sign == num_bigint::Sign::Minus;
+        if neg {
+            // For nonintegral y, floor(-y) = -floor(y) - 1.
+            n -= 1u8;
+        }
+        (
+            neg,
+            format.big_ratio(n, d, format.midpoint_exponent(), true),
+        )
     }
 
     /// Change the sign of the irrational part.

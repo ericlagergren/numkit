@@ -189,6 +189,16 @@ impl<T> DecimalMath for T where
 
 /// Exact and rounded conversion from any supported representation.
 pub trait DecimalConvert: DecimalOperand + Sized {
+    /// Round to the nearest binary32 value, breaking ties to even.
+    /// Signed zeros and infinities are exact.
+    /// NaNs always yield [`crate::Conversion::Inexact`].
+    fn to_f32(&self) -> crate::Conversion<f32>;
+
+    /// Round to the nearest binary64 value, breaking ties to even.
+    /// Signed zeros and infinities are exact.
+    /// NaNs always yield [`crate::Conversion::Inexact`].
+    fn to_f64(&self) -> crate::Conversion<f64>;
+
     /// Convert an operand without changing its numerical value.
     ///
     /// The destination may use a different scale. Signed fixed-point
@@ -672,6 +682,14 @@ macro_rules! floating {
         math!(@impl ieee, ieee_root, $t);
 
         impl DecimalConvert for $t {
+            fn to_f32(&self) -> crate::Conversion<f32> {
+                Self::to_f32(self)
+            }
+
+            fn to_f64(&self) -> crate::Conversion<f64> {
+                Self::to_f64(self)
+            }
+
             fn try_from_exact(x: &impl DecimalOperand) -> Result<Self, ConversionError> {
                 if let Some(v) = x.bounded() {
                     return Self::exact(v);
@@ -790,6 +808,14 @@ math!(@impl context, context_root, Decimal);
 
 #[cfg(feature = "alloc")]
 impl DecimalConvert for Decimal {
+    fn to_f32(&self) -> crate::Conversion<f32> {
+        Self::to_f32(self)
+    }
+
+    fn to_f64(&self) -> crate::Conversion<f64> {
+        Self::to_f64(self)
+    }
+
     fn try_from_exact(x: &impl DecimalOperand) -> Result<Self, ConversionError> {
         Ok(x.as_decimal().into_owned())
     }
@@ -993,6 +1019,14 @@ macro_rules! fixed {
         math!(@impl bounded, fixed_root, $t$(<$($scale),+>)? $(where $prec)?);
 
         impl$(<$(const $scale: i16),+>)? DecimalConvert for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            fn to_f32(&self) -> crate::Conversion<f32> {
+                Self::to_f32(self)
+            }
+
+            fn to_f64(&self) -> crate::Conversion<f64> {
+                Self::to_f64(self)
+            }
+
             fn try_from_exact(x: &impl DecimalOperand) -> Result<Self, ConversionError> {
                 Self::from_operand(x, None)
             }

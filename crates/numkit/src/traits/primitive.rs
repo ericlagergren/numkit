@@ -1,11 +1,12 @@
-//! Exact integer conversions and formatting for bounded numbers.
+//! Primitive conversions and formatting for bounded numbers.
 
 use core::fmt;
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
-    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, Numeric, Scaled96,
-    Scaled128, Scaled256, fixed::rescaled, interchange::Decoded, limbs, literal,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError, DotNetDecimal,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind,
+    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, binary, fixed::rescaled,
+    interchange::Decoded, limbs, literal,
 };
 
 impl crate::bounded::Value {
@@ -95,6 +96,30 @@ macro_rules! lossless {
 macro_rules! primitives {
     ($ty:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $family:ident) => {
         impl$(<$(const $s: i16),+>)? $ty$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            primitives!(@from_float $family);
+
+            /// Round to the nearest binary32 value, breaking ties to even.
+            /// Signed zeros and infinities are exact. NaNs, overflow and
+            /// nonzero values rounded to zero are inexact.
+            pub const fn to_f32(&self) -> Conversion<f32> {
+                binary::signed32(self.is_sign_negative(), self.binary(binary::F32))
+            }
+
+            /// Round to the nearest binary64 value, breaking ties to even.
+            /// Signed zeros and infinities are exact. NaNs, overflow and
+            /// nonzero values rounded to zero are inexact.
+            pub const fn to_f64(&self) -> Conversion<f64> {
+                binary::signed64(self.is_sign_negative(), self.binary(binary::F64))
+            }
+
+            /// Round the magnitude once at the requested binary precision.
+            const fn binary(&self, format: binary::Format) -> Conversion<u64> {
+                match self.finite_value() {
+                    Some(v) => format.bounded(v.m, v.e),
+                    None => format.special(self.is_nan()),
+                }
+            }
+
             /// Convert a signed magnitude at exponent zero without rounding.
             const fn from_integer(n: Decoded) -> Result<Self, ConversionError> {
                 primitives!(@convert $family, n)
@@ -112,6 +137,60 @@ macro_rules! primitives {
         impl$(<$(const $s: i16),+>)? fmt::UpperExp for $ty$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 primitives!(@scientific $ty, self.fields(), f, 'E')
+            }
+        }
+    };
+    (@from_float ieee) => {
+        /// Round the exact binary32 value to nearest, breaking ties to even.
+        /// Infinities and signed zeros are exact. NaNs retain only their sign.
+        pub const fn from_f32(x: f32) -> Conversion<Self> {
+            Self::from_f64(binary::widen(x))
+        }
+
+        /// Round the exact binary64 value to nearest, breaking ties to even.
+        /// Infinities and signed zeros are exact. NaNs and overflow are inexact.
+        pub const fn from_f64(x: f64) -> Conversion<Self> {
+            if x.is_nan() {
+                return Conversion::Inexact(Self::NAN.with_sign(x.is_sign_negative()));
+            }
+            if x.is_infinite() {
+                return Conversion::Exact(Self::INFINITY.with_sign(x.is_sign_negative()));
+            }
+            let (value, status) = Self::reduction_round(binary::finite(x), Rounding::HalfEven);
+            if status.contains(Status::INEXACT) {
+                Conversion::Inexact(value)
+            } else {
+                Conversion::Exact(value)
+            }
+        }
+    };
+    (@from_float fixed) => {
+        /// Round the exact binary32 value to nearest, breaking ties to even.
+        ///
+        /// # Errors
+        /// Rejects nonfinite inputs and values outside the destination range.
+        pub const fn from_f32(x: f32) -> Result<Conversion<Self>, ConversionError> {
+            Self::from_f64(x as f64)
+        }
+
+        /// Round the exact binary64 value to nearest, breaking ties to even.
+        /// Losing the sign of negative zero counts as inexact.
+        ///
+        /// # Errors
+        /// Rejects nonfinite inputs and values outside the destination range.
+        pub const fn from_f64(x: f64) -> Result<Conversion<Self>, ConversionError> {
+            if !x.is_finite() {
+                return Err(ConversionError::NonFinite);
+            }
+            match Self::finish_reduction(binary::finite(x), Rounding::HalfEven) {
+                Ok((value, status)) => {
+                    if status.contains(Status::INEXACT) || value.is_sign_negative() != x.is_sign_negative() {
+                        Ok(Conversion::Inexact(value))
+                    } else {
+                        Ok(Conversion::Exact(value))
+                    }
+                }
+                Err(e) => Err(e),
             }
         }
     };
