@@ -16,18 +16,16 @@ format boundaries with `Decimal::to_engineering_string`.
 
 ## D2 · Native power and logarithm conditions
 
-**Proposed after [N6](enclosures.md).** Add `pow_round` and
-`log_base_round` with a result and `Status` for `InterchangeContext::record`.
-Keep `try_pow_round` and `try_log_round` available. Specify GDA power and
-IEEE logarithm rules separately, including signed zero, 0⁰, infinities,
-NaN precedence, base restrictions and integer parity on negative bases.
+**Available.** [Native power](../power.md) and [arbitrary-base logarithms](../log-base.md)
+return a rounded word and `Status`. Use `pow_round` in const expressions
+for the same encoding, or `DecimalInterchange::pow_round` for mixed
+encodings at the same width. The result uses the first operand's encoding.
+`InterchangeContext::pow` and `InterchangeContext::log_base` apply the
+context's rounding mode and record sticky flags.
 
-Reuse exact roots, integer powers and powers of ten. Refine other results
-within bounded storage. If the rounding remains uncertain, return quiet
-NaN and `INSUFFICIENT_STORAGE`. Compare GDA vectors and all ten modes
-with independently rounded directed MPFR bounds. Include bases adjacent
-to one, cancellation, odd negative powers, subnormals, overflow, nested
-traps and mixed encodings. Measure stack use and report unresolved cases.
+Both operations use bounded storage. If a rounding decision remains
+uncertain, they return quiet NaN and `INSUFFICIENT_STORAGE`. The guarded
+`try_pow_round` and `try_log_round` APIs remain available.
 
 ## D3 · Rounding to an increment
 
@@ -123,9 +121,10 @@ other suites and the [rounding proofs](../../proofs/README.md) cover all ten mod
 
 ## D7 · Remaining IEEE 754-2019 operations
 
-**Proposed.** `compound` belongs to [A1](algorithms.md). Roots, `exp10`,
-`log2p1` and half-turn trigonometry belong to the
-[additional packages](enclosures.md#additional-math-packages).
+[A1](algorithms.md) covers compound growth. The
+[additional packages](enclosures.md#additional-math-packages) cover roots,
+`exp10`, `log2p1` and half-turn trigonometry. The following operations
+are proposed for decimal words.
 
 | Operation | Scope and critical cases |
 | --- | --- |

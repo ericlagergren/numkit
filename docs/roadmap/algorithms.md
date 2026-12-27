@@ -10,22 +10,16 @@ functions stay with the [additional math packages](enclosures.md#additional-math
 [Nominal and effective rates](../math/rates.md) use exact powers and
 directed nth roots for equal compounding periods.
 
-**Proposed.** Start with `compound(x, n)`, which is (1 + x)ⁿ for an
-integer n. Forming 1 + x first can discard the low digits of a small rate
-before the power magnifies the loss. Follow IEEE 754-2019 for the domain
-x ≥ −1, n = 0 and the pole at x = −1 with negative n. Add a companion for
-(1 + x)ⁿ − 1, which would otherwise cancel.
+**Available with `alloc`.** [Compound growth](../math/compound.md) uses
+`Context::compound` for (1 + x)ⁿ and `compound_m1` for (1 + x)ⁿ − 1.
+Both start from the rate itself. The [loan example](../../crates/numkit/examples/loan.rs)
+rounds each month's interest separately, which can change the total.
 
-Build annuity payment, present value and future value on those two
-functions, then net present value and internal rate of return. Take evenly
-spaced periods and leave calendars and day counts to the caller. Handle a
-zero rate explicitly. A cash flow with several sign changes can have
-several rates of return, so report a bracket and stopping reason as
-[`try_polyroot`](../../crates/numkit/src/roots.rs) does.
-
-Compare against exact rational powers for small n and directed MPFR bounds
-otherwise. Include rates near zero and −1, long terms, overflow and the
-[loan example](../../crates/numkit/examples/loan.rs).
+[Ordinary annuities](../math/annuities.md) use equal payments at the end
+of each period. For [cash flows](../math/cash-flows.md), `Context::npv`
+takes the first payment at time zero. `Decimal::irr` searches a supplied
+rate bracket. Several sign changes can yield several returns. Inspect
+the stopping reason and use separate brackets to isolate different rates.
 
 ## A2 · Order statistics and regression
 
