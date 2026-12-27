@@ -179,6 +179,53 @@ reduce rounding errors. The working matrix takes O(n²) entries,
 the elimination takes O(n³) interval operations and the minor table
 holds at most 256 entries.
 
+### Complex interval determinants
+
+Use `VerifiedComplexDeterminant` for ndarray and nalgebra matrices of
+`Complex<Interval<Decimal>>`. Each entry ranges independently over a
+Cartesian rectangle. The two returned intervals enclose the real and
+imaginary parts of every admissible determinant. If either interval
+excludes zero, every matrix in the family is nonsingular. A box
+containing the origin may be inconclusive.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Complex, Decimal, Interval};
+use numkit_arrays::VerifiedComplexDeterminant;
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let one = Interval::singleton(Decimal::ONE)?;
+let re = Interval::new(Decimal::ONE, Decimal::from(2))?;
+let z = Complex::new(re, one.clone());
+let i = Complex::new(zero.clone(), one);
+let off = Complex::new(zero.clone(), zero);
+let a = arr2(&[[z, off.clone()], [off, i]]);
+let det = a.verified_complex_determinant(12)?;
+// (x+i)i = −1 + xi for x in [1,2].
+assert_eq!(det.re, Interval::singleton(-Decimal::ONE)?);
+assert_eq!(det.im, Interval::new(Decimal::ONE, Decimal::from(2))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The algorithm uses the same limits, extra precision and elimination
+identity as the real determinant. To select a pivot, take the larger
+of the two component distances from zero. This lower bound on the
+modulus is positive even for a purely imaginary nonzero pivot. Each
+quotient uses `z conj(w) / |w|²`, enclosing the denominator by adding
+the interval squares of the two axes. Division requires the resulting
+lower bound to stay positive. Ordinary complex products use two
+directed fused multiply-adds for each component.
+
+The minor expansion needs no changes to its signs or column order.
+For a larger block with no safe pivot, the complex Hadamard bound
+uses the squared modulus of each entry in the row norm. A modulus
+bound M gives the square [−M,M] on both axes. The [tests](tests/complex_determinant.rs)
+check all 262,144 corners of a three-by-three matrix with two uncertain
+axes per entry and compare five-by-five examples with exact Gaussian
+integer sums over all 120 permutations.
+
 ## Exact rational linear systems
 
 Import `ExactDeterminant` and `ExactSolve` for square matrices of

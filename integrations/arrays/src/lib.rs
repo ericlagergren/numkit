@@ -213,7 +213,7 @@ mod adapters;
 mod faer_adapter;
 
 mod determinant;
-pub use determinant::{DeterminantError, VerifiedDeterminant};
+pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
 
 mod solve;
 pub use solve::{
