@@ -93,6 +93,12 @@ on the omitted terms. Evaluate the polynomial on a sub-box of the
 original domain, then enlarge each component by that bound. Keep the
 domain alongside the result.
 
+For complex sine and cosine in radians, call
+`truncated_sin_cos_on(order, &domain, p)`. The result contains the
+sine and cosine polynomials in that order and a [joint error bound](EVIDENCE.md#complex-sine-and-cosine-remainders).
+Apply the full bound to each Cartesian component of either evaluated
+polynomial inside the original domain.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
 take the highest retained degree (0 to 64) and the precision (1 to

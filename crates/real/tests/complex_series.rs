@@ -216,5 +216,7 @@ fn constant_order_limits_and_geometric_series() -> Test {
     Ok(())
 }
 
+#[path = "complex_series/circular.rs"]
+mod circular;
 #[path = "complex_series/exponential.rs"]
 mod exponential;
