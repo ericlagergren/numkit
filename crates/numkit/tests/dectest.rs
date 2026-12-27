@@ -1,7 +1,7 @@
 //! Run with DEC_TEST_DIR pointing at the extracted GDA test archive.
 #![cfg(test)]
 
-use std::{collections::BTreeMap, env, fmt, fs, ops::Neg};
+use std::{borrow::Cow, collections::BTreeMap, env, fmt, fs, ops::Neg};
 
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, DecimalDivRem,
@@ -347,18 +347,31 @@ fn deliver(c: &mut Context, z: Decimal, op: &str, want: &str) -> Option<String> 
     Some(z.to_string())
 }
 
-fn fields(line: &str) -> Vec<&str> {
+fn fields(line: &str) -> Vec<Cow<'_, str>> {
     let mut s = line.trim();
     let mut v = vec![];
     while !s.is_empty() && !s.starts_with("--") {
         if let Some(q) = s.chars().next().filter(|q| matches!(q, '\'' | '"')) {
             s = &s[1..];
-            let i = s.find(q).expect("unterminated quoted field");
-            v.push(&s[..i]);
-            s = s.get(i + 1..).unwrap_or("").trim_start()
+            // A doubled delimiter represents one literal quote in the operand.
+            let mut i = s.find(q).expect("unterminated quoted field");
+            let mut field = Cow::Borrowed(&s[..i]);
+            while s[i + 1..].starts_with(q) {
+                s = &s[i + 2..];
+                i = s.find(q).expect("unterminated quoted field");
+                field.to_mut().push(q);
+                field.to_mut().push_str(&s[..i]);
+            }
+            v.push(field);
+            s = &s[i + 1..];
+            assert!(
+                s.is_empty() || s.starts_with(char::is_whitespace) || s.starts_with("--"),
+                "missing field separator: {line}"
+            );
+            s = s.trim_start()
         } else {
             let i = s.find(char::is_whitespace).unwrap_or(s.len());
-            v.push(&s[..i]);
+            v.push(Cow::Borrowed(&s[..i]));
             s = s[i..].trim_start()
         }
     }
@@ -535,26 +548,41 @@ fn parse(text: &str, mut f: impl FnMut(&Case<'_>)) {
             }
             continue;
         }
-        let i = v
-            .iter()
-            .position(|s| *s == "->")
-            .unwrap_or_else(|| panic!("missing arrow: {line}"));
-        assert!(
-            (2..=5).contains(&i) && i + 1 < v.len(),
-            "malformed vector: {line}"
-        );
-        assert!(seen.insert(v[0]), "duplicate case ID: {line}");
+        // CPython's additional vectors spell two names differently.
+        let op = match arg.as_str() {
+            "max_mag" => "maxmag".into(),
+            "min_mag" => "minmag".into(),
+            _ => arg,
+        };
+        // The runner pads unused slots with zeros. Never let that supply a
+        // missing operand or let a unary operation ignore an extra argument.
+        let arity = match op.as_str() {
+            "fma" => 3,
+            "add" | "and" | "compare" | "comparesig" | "comparetotal" | "comparetotmag"
+            | "copysign" | "divide" | "divideint" | "max" | "maxmag" | "min" | "minmag"
+            | "multiply" | "nexttoward" | "or" | "power" | "quantize" | "remainder"
+            | "remaindernear" | "rescale" | "rotate" | "samequantum" | "scaleb" | "shift"
+            | "subtract" | "xor" => 2,
+            "abs" | "apply" | "canonical" | "class" | "copy" | "copyabs" | "copynegate" | "exp"
+            | "invert" | "iscanonical" | "isfinite" | "isinfinite" | "isnan" | "isnormal"
+            | "isqnan" | "issigned" | "issnan" | "issubnormal" | "iszero" | "ln" | "log10"
+            | "logb" | "minus" | "nextminus" | "nextplus" | "plus" | "reduce" | "squareroot"
+            | "toeng" | "tointegral" | "tointegralx" | "tosci" | "trim" => 1,
+            _ => panic!("unknown operation: {line}"),
+        };
+        let i = 2 + arity;
+        assert!(i + 1 < v.len() && v[i] == "->", "malformed vector: {line}");
+        assert!(seen.insert(v[0].clone()), "duplicate case ID: {line}");
+        let mut args = [""; 3];
+        for (slot, value) in args.iter_mut().zip(&v[2..i]) {
+            *slot = value;
+        }
         f(&Case {
             line,
-            id: v[0],
-            // CPython's additional vectors spell two names differently.
-            op: match arg.as_str() {
-                "max_mag" => "maxmag".into(),
-                "min_mag" => "minmag".into(),
-                _ => arg,
-            },
-            args: &v[2..i],
-            want: v[i + 1],
+            id: &v[0],
+            op,
+            args: &args[..arity],
+            want: &v[i + 1],
             flags: v[i + 2..]
                 .iter()
                 .fold(Status::EMPTY, |a, s| a | condition(s)),
@@ -576,6 +604,14 @@ fn malformed_vectors_fail() {
         "extended: 1 0",
         "x add 1 2 3",
         "x add 1 2 ->",
+        "x add 1 -> 1",
+        "x add 1 2 3 -> 3",
+        "x fma 2 3 -> 6",
+        "x plus 1 2 -> 1",
+        "x plus -> 0",
+        "x unknown 1 -> 1",
+        "x add '1'2 -> 3",
+        "x toSci '1E'' -> NaN Conversion_syntax",
         "x plus '1 -> 1",
         "x plus 1 -> 1 bogus",
         "x plus 1 -> 1\nx plus 2 -> 2",
@@ -585,6 +621,29 @@ fn malformed_vectors_fail() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn quoted_operands_and_aliases() {
+    let mut seen = 0;
+    parse(
+        r#"x toSci '1E''1' -> NaN Conversion_syntax
+y toSci "1E""""" -> NaN Conversion_syntax
+z min_mag 2 3 -> 2"#,
+        |case| {
+            match case.id {
+                "x" => assert_eq!(case.args, ["1E'1"]),
+                "y" => assert_eq!(case.args, ["1E\"\""]),
+                "z" => {
+                    assert_eq!(case.op, "minmag");
+                    assert_eq!(case.args, ["2", "3"]);
+                }
+                _ => panic!(),
+            }
+            seen += 1;
+        },
+    );
+    assert_eq!(seen, 3);
 }
 
 #[test]
