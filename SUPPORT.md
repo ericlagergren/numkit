@@ -624,6 +624,8 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | [Complete elliptic integrals](docs/math/elliptic-integrals.md) | `elliptic_k`, `elliptic_e` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
 | [Integer-order Bessel functions](docs/math/bessel.md) | `bessel_j`, `bessel_i` |
+| [Second-kind Bessel functions](docs/math/bessel-second.md) | `bessel_y`, `bessel_k` |
+| [Integer-order Hankel functions](docs/math/hankel.md) | `hankel_1`, `hankel_2` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
 | [Real Riemann zeta](docs/math/riemann-zeta.md) | `zeta` |
 
