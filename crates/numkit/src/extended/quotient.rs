@@ -304,7 +304,7 @@ impl Edge<&Decimal> {
     ) -> Result<Option<Decimal>, ConversionError> {
         Ok(match self {
             Self::Infinite => None,
-            Self::OpenZero => Some(Decimal::ZERO),
+            Self::OpenZero => Some(cx.round(&Decimal::ZERO)),
             Self::Closed(x) => Some(directed(cx, mode, |c| c.round(x))?),
             Self::Ratio(n, d) => Some(directed(cx, mode, |c| c.div(n, d))?),
         })

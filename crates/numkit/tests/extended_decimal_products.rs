@@ -234,3 +234,27 @@ fn empty_and_ill_formed_operands() -> Test {
     assert!(cx.status().is_empty());
     Ok(())
 }
+
+#[test]
+fn clamp_zero_bounds() -> Test {
+    let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    let all = I::entire();
+    let positive = set((1, INF));
+    for image in [
+        all.square_with(&mut cx)?,
+        all.mul_with(&set((0, 0)), &mut cx)?,
+        positive.div_with(&positive, &mut cx)?,
+        set((0, 0)).div_with(&positive, &mut cx)?,
+    ] {
+        let (Some(lo), hi) = image.into_bounds().ok_or("missing bounds")? else {
+            return Err("expected a finite lower bound".into());
+        };
+        assert!(lo.is_zero());
+        assert_eq!(lo.exponent(), -2);
+        if let Some(hi) = hi {
+            assert_eq!(hi.exponent(), -2);
+        }
+    }
+    assert_eq!(cx.status(), Status::CLAMPED);
+    Ok(())
+}
