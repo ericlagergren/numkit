@@ -15,8 +15,9 @@ directed nth roots for equal compounding periods.
 Both start from the rate itself. The [loan example](../../crates/numkit/examples/loan.rs)
 rounds each month's interest separately, which can change the total.
 
-[Ordinary annuities](../math/annuities.md) use equal payments at the end
-of each period. For [cash flows](../math/cash-flows.md), `Context::npv`
+[Annuities](../math/annuities.md) use equal payments at the end of each
+period or, for annuities due, at the start.
+For [cash flows](../math/cash-flows.md), `Context::npv`
 takes the first payment at time zero. `Decimal::irr` searches a supplied
 rate bracket. Several sign changes can yield several returns. Inspect
 the stopping reason and use separate brackets to isolate different rates.

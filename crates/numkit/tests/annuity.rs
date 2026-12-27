@@ -1,4 +1,4 @@
-//! End-of-period annuities checked against individual flows and MPFR.
+//! Ordinary annuities and annuities due checked against individual flows and MPFR.
 #![cfg(feature = "alloc")]
 
 use numkit::{Context, Decimal, Rational, Rounding, Status};
@@ -35,6 +35,9 @@ fn independent_directed_powers() -> Test {
                 "fv" => cx.future_value(&rate, n, &amount),
                 "pv" => cx.present_value(&rate, n, &amount),
                 "pay" => cx.payment(&rate, n, &amount),
+                "pv_due" => cx.present_value_due(&rate, n, &amount),
+                "fv_due" => cx.future_value_due(&rate, n, &amount),
+                "pay_due" => cx.payment_due(&rate, n, &amount),
                 _ => unreachable!(),
             };
             assert_eq!(got, expected, "{line} {mode:?}");
@@ -43,7 +46,7 @@ fn independent_directed_powers() -> Test {
         }
         assert!(fields.next().is_none());
     }
-    assert_eq!(count, 150);
+    assert_eq!(count, 300);
     Ok(())
 }
 
@@ -55,9 +58,13 @@ fn independent_cash_flows() -> Test {
         for n in [1, 2, 6, 13] {
             let mut pv = Rational::ZERO;
             let mut fv = Rational::ZERO;
+            let mut pv_due = Rational::ZERO;
+            let mut fv_due = Rational::ZERO;
             for t in 1..=n {
                 pv += growth.checked_powi(-t)?;
                 fv += growth.checked_powi(n - t)?;
+                pv_due += growth.checked_powi(1 - t)?;
+                fv_due += growth.checked_powi(n + 1 - t)?;
             }
             let n = n as u32;
             for cash in [-125, 1000] {
@@ -76,6 +83,18 @@ fn independent_cash_flows() -> Test {
                     assert_eq!(
                         cx.payment(&rate, n, &amount),
                         a.checked_div(&pv)?.to_decimal(&mut cx)
+                    );
+                    assert_eq!(
+                        cx.present_value_due(&rate, n, &amount),
+                        (&a * &pv_due).to_decimal(&mut cx)
+                    );
+                    assert_eq!(
+                        cx.future_value_due(&rate, n, &amount),
+                        (&a * &fv_due).to_decimal(&mut cx)
+                    );
+                    assert_eq!(
+                        cx.payment_due(&rate, n, &amount),
+                        a.checked_div(&pv_due)?.to_decimal(&mut cx)
                     );
                 }
             }
@@ -186,5 +205,135 @@ fn range_and_repeated_traps() -> Test {
             Err(Status::OVERFLOW)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn immediate_first_payment_and_single_rounding() -> Test {
+    let mut cx = Context::new(5)?;
+    let rate = Decimal::new(5, 3);
+    let loan = Decimal::from(1000);
+    let arrears = cx.payment(&rate, 6, &loan);
+    assert_eq!(
+        cx.div(&arrears, &Decimal::new(1005, 3)),
+        Decimal::new(16876, 2)
+    );
+    assert_eq!(cx.payment_due(&rate, 6, &loan), Decimal::new(16875, 2));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+
+    // With one immediate payment, only the future value earns interest.
+    let near_loss = Decimal::new(-9_999_999, 7);
+    let one = Decimal::ONE;
+    assert_eq!(cx.present_value_due(&near_loss, 1, &one), one);
+    assert_eq!(cx.payment_due(&near_loss, 1, &one), one);
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+    let mut narrow = cx.with_exponents(-2, 2)?;
+    let large = Decimal::new(1, -8);
+    assert_eq!(
+        narrow.future_value_due(&near_loss, 1, &large),
+        Decimal::from(10)
+    );
+    assert!(
+        !narrow
+            .status()
+            .intersects(Status::INEXACT | Status::OVERFLOW)
+    );
+
+    let mut exact = Context::UNLIMITED;
+    let rate = Decimal::new(25, 2);
+    assert_eq!(
+        exact.payment_due(&rate, 2, &Decimal::from(180)),
+        Decimal::from(100)
+    );
+    assert_eq!(
+        exact.present_value_due(&rate, 2, &Decimal::from(100)),
+        Decimal::from(180)
+    );
+    assert_eq!(
+        exact.future_value_due(&rate, 2, &Decimal::from(100)),
+        Decimal::new(28125, 2)
+    );
+    assert_eq!(exact.clear_status(), Status::EMPTY);
+    assert!(exact.payment_due(&rate, 2, &one).is_nan());
+    assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
+    assert!(exact.present_value_due(&rate, u32::MAX, &one).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn due_limits_on_both_sides_of_rounding_boundaries() -> Test {
+    let tiny = Decimal::new(1, 1_000_000_000);
+    let huge = Decimal::new(1, -1_000_000_000);
+    let one = Decimal::ONE;
+    let half = Decimal::new(5, 1);
+    let three = Decimal::from(3);
+    let mut cx = Context::new(3)?.with_rounding(Rounding::Floor);
+    assert_eq!(cx.present_value_due(&tiny, 2, &one), Decimal::new(199, 2));
+    assert_eq!(cx.future_value_due(&-&tiny, 2, &one), Decimal::new(199, 2));
+    assert_eq!(cx.payment_due(&-&tiny, 2, &one), Decimal::new(499, 3));
+    // At a 50% rate the infinite discounted sum is exactly 3.
+    assert_eq!(
+        cx.present_value_due(&half, u32::MAX, &one),
+        Decimal::new(299, 2)
+    );
+    assert_eq!(cx.payment_due(&half, u32::MAX, &three), one);
+    assert_eq!(
+        cx.future_value_due(&-&half, u32::MAX, &one),
+        Decimal::new(999, 3)
+    );
+    assert_eq!(cx.payment_due(&huge, 2, &one), Decimal::new(999, 3));
+    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+
+    cx.rounding = Rounding::Ceiling;
+    assert_eq!(cx.present_value_due(&-&tiny, 2, &one), Decimal::new(201, 2));
+    assert_eq!(cx.future_value_due(&tiny, 2, &one), Decimal::new(201, 2));
+    assert_eq!(cx.payment_due(&tiny, 2, &one), Decimal::new(501, 3));
+    assert_eq!(
+        cx.payment_due(&half, u32::MAX, &three),
+        Decimal::new(101, 2)
+    );
+    assert_eq!(cx.future_value_due(&-&half, u32::MAX, &one), one);
+    assert_eq!(
+        cx.present_value_due(&huge, u32::MAX, &one),
+        Decimal::new(101, 2)
+    );
+    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn due_domain_zero_sign_and_range() -> Test {
+    let mut cx = Context::new(3)?.with_exponents(-2, 2)?;
+    let zero = -Decimal::ZERO;
+    let one = Decimal::ONE;
+    assert!(cx.payment_due(&one, 0, &zero).is_nan());
+    assert!(cx.present_value_due(&-Decimal::ONE, 1, &one).is_nan());
+    assert!(cx.future_value_due(&zero, 1, &Decimal::INFINITY).is_nan());
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    let snan: Decimal = "-sNaN4".parse()?;
+    assert_eq!(cx.payment_due(&Decimal::NAN, 0, &snan).to_string(), "-NaN4");
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+
+    for value in [
+        cx.present_value_due(&one, 0, &zero),
+        cx.future_value_due(&one, 0, &zero),
+    ] {
+        assert!(value.is_zero() && !value.is_sign_negative());
+    }
+    for value in [
+        cx.payment_due(&one, 2, &zero),
+        cx.present_value_due(&one, 2, &zero),
+        cx.future_value_due(&one, 2, &zero),
+    ] {
+        assert!(value.is_zero() && value.is_sign_negative());
+    }
+    assert_eq!(cx.payment_due(&zero, 2, &one), Decimal::new(5, 1));
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+    assert_eq!(cx.future_value_due(&one, u32::MAX, &one), Decimal::INFINITY);
+    assert!(cx.clear_status().contains(Status::OVERFLOW));
+    let loss = Decimal::new(-5, 1);
+    assert_eq!(cx.payment_due(&loss, u32::MAX, &one), Decimal::ZERO);
+    assert!(cx.clear_status().contains(Status::UNDERFLOW));
     Ok(())
 }
