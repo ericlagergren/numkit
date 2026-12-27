@@ -518,6 +518,72 @@ inputs, the maximum degree and formal truncation.
 cargo test --locked -p numkit-real --test complex_polynomial
 ```
 
+## Complex reciprocal and logarithm remainders
+
+The [analytic methods](src/complex_polynomial/guarded.rs) take a
+finite complex polynomial P and a closed Cartesian argument box.
+They return the [formal coefficients](#complex-formal-series) through
+order n together with a uniform modulus bound on the omitted terms.
+Keep the original domain. Evaluate the prefix on a sub-box and add
+a zero-centered ball of the returned radius to **each** component
+using outward arithmetic. The bound covers neither an unknown error
+in P nor evaluation outside that domain.
+
+Fix one coefficient choice aᵢ and write Q for the corresponding
+exact Taylor prefix with coefficients qⱼ. Let r bound the modulus
+of every argument, Aᵢ and Bⱼ the respective coefficient moduli.
+Let d be a lower bound on the distance from the constant box to
+zero for a reciprocal or to the closed nonpositive real axis for
+a logarithm. If the box reaches into the left half-plane or touches
+the imaginary axis, its distance to the cut is the distance of its
+imaginary projection to zero. Otherwise the nearest cut point is zero.
+
+Require a strictly positive gap
+
+    g = d − Σ_{i≥1} Aᵢ rⁱ.
+
+By the triangle inequality, this lower bound on the distance to
+the forbidden set holds everywhere on the disk |z| ≤ r. Thus
+|P| ≥ g and the logarithm, when requested, stays on the principal
+branch along every segment from zero. Failure of this test gives
+`Unresolved` even if the original box itself is safe. For example,
+a disk covering −1 also contains the zero of P(z) = 1 − z at 1.
+The formal methods check the constant box first, including for
+a constant P or a domain containing only zero. Those two cases
+have zero tail on success.
+
+For the reciprocal, 1 − P Q has no terms through degree n. Dividing
+the remaining terms by P gives
+
+    |1/P − Q| ≤ (Σ_{i≥1, j≥0, i+j>n} Aᵢ Bⱼ r^(i+j)) / g.
+
+For the logarithm, (log P − Q)′ = (P′ − P Q′)/P. The numerator
+vanishes through degree n−1. Integrating along t ↦ tz yields
+
+    |log P − Q| ≤ (Σ_{i>n} Aᵢ rⁱ
+                 + Σ_{i≥1, j≥1, i+j>n} j/(i+j) Aᵢ Bⱼ r^(i+j)) / g.
+
+The first sum covers P′ itself, even when Q is identically zero.
+The second uses the integral of j t^(i+j−1) from zero to one.
+These bounds hold for each fixed coefficient choice, with all
+coefficient enclosure errors retained in the returned polynomial.
+
+The degree and order limits are 64, with residual terms through
+total degree 128. The methods take 1 to 4,096 digits and use outward
+interval arithmetic with 24 extra digits for the disk test and sums.
+Loose bounds or arithmetic limits can prevent certification.
+
+The [tests](tests/complex_series/guarded.rs) expand geometric and
+logarithmic series independently over Gaussian rationals. At z = i,
+P(z) = c + az² = c(1 − a/c), with c at the four points ±2 ± 2i.
+[Acb bounds](tests/complex_log.txt) supply the logarithms at c and
+c − a. Tests include equality at the cut and pole thresholds and
+P(z) = 1 − z⁶⁴/2 at both extreme orders.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series guarded::
+```
+
 ## Complex formal series
 
 The [complex recurrences](src/complex_polynomial/formal.rs) operate on
@@ -565,6 +631,109 @@ geometric series through degree 64.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_series
+```
+
+## Complex exponential remainders
+
+The [complex exponential method](src/complex_polynomial/exponential.rs)
+takes a finite polynomial P and a Cartesian argument box. Its result
+is a pair consisting of the formal coefficients through order n and
+a uniform upper bound M on the **modulus of the analytic remainder**.
+When evaluating the polynomial, keep its coefficient boxes. Add a
+zero-centered ball of radius M to each component of the evaluated
+box using outward addition. The bound applies only inside the original
+domain and covers no error from replacing a function by the input P.
+
+Fix one choice of aᵢ in each input coefficient box. Let Q have the
+corresponding exact Taylor coefficients qⱼ of exp(P) through degree n.
+For E = exp(P) − Q and R = P′Q − Q′,
+
+    E(0) = 0,      E′ = P′E + R.
+
+The formal recurrence cancels all residual coefficients below degree
+n. Each remaining term in R is a sum of contributions i aᵢ qⱼ z^(i+j−1)
+with i ≥ 1 and i + j > n. Since P and exp(P) are entire, integrating
+along t ↦ tz gives
+
+    E(z) = ∫₀¹ exp(P(z) − P(tz)) R(tz) z dt.
+
+Take r at least the largest modulus of any argument in the box. Let
+Aᵢ and Bⱼ bound the moduli in the input and output coefficient boxes,
+respectively. For 0 ≤ t ≤ 1 the constant term cancels and
+
+    Re(P(z) − P(tz)) ≤ Σ_{i≥1} Aᵢ rⁱ (1 − tⁱ) ≤ L = Σ_{i≥1} Aᵢ rⁱ.
+
+Taking moduli and integrating powers of t now gives
+
+    |E(z)| ≤ M = exp(L) Σ_{i≥1, j≥0, i+j>n} i/(i+j) Aᵢ Bⱼ r^(i+j).
+
+In particular, input powers above n still contribute with j = 0.
+This argument applies to every fixed choice of coefficients. The
+returned coefficient boxes bound the retained polynomial separately.
+An exactly zero argument or constant P has zero analytic tail.
+
+The method permits order and degree up to 64. It uses separate powers
+through degree 64 for the two factors but includes contributions up
+to degree 128. Magnitudes and the residual sum use 24 extra digits,
+with a certified exponential and final outward rounding. Wide boxes
+or large radii may give loose bounds or exhaust arithmetic limits.
+
+The [tests](tests/complex_series/exponential.rs) use P(z) = az² with
+a and z ranging over the square [−1, 1]². They compare exact Gaussian
+rational Taylor prefixes with [Acb exponential values](tests/complex_functions.txt)
+at centers and corners, checking the squared tail and the enlarged
+Cartesian image separately. At unit radius the formula gives e/9!
+for P(z) = z through degree eight and e/2 for P(z) = z⁶⁴ through
+degree 64.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series exponential::
+```
+
+## Complex sine and cosine remainders
+
+The [paired method](src/complex_polynomial/exponential.rs) returns
+the formal sine and cosine prefixes and one uniform upper bound M on
+the joint Euclidean norm of the two analytic tails. Keep the Cartesian
+coefficient enclosures and use the full M for each component of either
+polynomial image. The input is a finite complex polynomial and the
+domain is a closed box, as for complex exponentials.
+
+Fix one polynomial P in the input family. Set Y = (sin P, cos P),
+let Q = (S, C) consist of its exact Taylor prefixes through degree n,
+and write J(u, v) = (v, −u). Then E = Y − Q satisfies
+
+    E(0) = 0,      E′ = P′ J E + R,      R = P′ J Q − Q′.
+
+Since J is constant, the integrating factor exp(−P J) gives
+
+    E(z) = ∫₀¹ exp((P(z) − P(tz)) J) R(tz) z dt.
+
+Even though J preserves the Euclidean norm, the exponential of a
+complex multiple of J can amplify errors. For Δ = P(z) − P(tz), the
+matrix exponential series gives ||exp(Δ J)||₂ ≤ exp(|Δ|) ≤ exp(L).
+Here L is the sum of Aᵢ rⁱ over i ≥ 1 from the exponential proof.
+The recurrence cancels every coefficient of R below degree n.
+Bound ||J qⱼ||₂ by Bⱼ = sup |sⱼ| + sup |cⱼ| over the corresponding
+coefficient boxes. Each missing coefficient of a shorter prefix
+contributes zero. Integrating the remaining powers gives
+
+    sqrt(|sin(P(z)) − S(z)|² + |cos(P(z)) − C(z)|²)
+        ≤ M = exp(L) Σ_{i≥1, j≥0, i+j>n} i/(i+j) Aᵢ Bⱼ r^(i+j).
+
+The method shares the residual sum, certified exponential, outward
+rounding and resource limits of the exponential method. The degree
+and order limits are 64 and the precision range is 1 to 4,096 digits.
+
+The [tests](tests/complex_series/circular.rs) use exact Gaussian
+rational prefixes for P(z) = az² and pairs of [Acb reference boxes](tests/complex_functions.txt).
+They exercise both possible degree orderings for P(z) = z through
+every supported order. For P(z) = i + iz at z = 1 the order-zero
+joint error exceeds e. The formula gives e² because both the
+amplification factor and the coefficient sum B₀ equal e.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series circular::
 ```
 
 ## Formal power series
