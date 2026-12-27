@@ -46,6 +46,8 @@ mod extended;
 mod fft;
 pub use fft::FftDirection;
 mod fraction;
+#[cfg(feature = "alloc")]
+mod gauss_kronrod;
 mod grouping;
 mod integrations;
 mod interchange;
@@ -152,6 +154,8 @@ pub use fixed::{
     read_cbor_decimal, write_cbor_decimal,
 };
 pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
+#[cfg(feature = "alloc")]
+pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
 pub use interchange::{
     Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,

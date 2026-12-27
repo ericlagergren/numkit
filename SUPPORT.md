@@ -1477,6 +1477,12 @@ Normalization uses exact rational products even when these exceed `i128`.
 
 ## Polynomials and samples
 
+With `alloc`, [`Decimal::gauss_kronrod`](docs/math/gauss-kronrod.md)
+integrates a callback over finite limits. Each panel shares its 15
+interior samples between two rules. Inspect the stopping reason, evaluation
+count and error indicators before using the estimate. The indicators are
+heuristic.
+
 - [`Polynomial::new`](crates/numkit/src/polynomial.rs) borrows coefficients in descending
   order and retains leading zeros. `try_polyval_with_derivative` returns the
   value and slope. Decimal Horner steps use fused multiply-add. With
