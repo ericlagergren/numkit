@@ -1,7 +1,11 @@
-//! Two- and four-component binary64 expansions with exact, checked arithmetic.
+//! Binary64 expansions with exact, checked arithmetic.
 
 mod quad;
+#[cfg(feature = "alloc")]
+mod variable;
 pub use quad::QuadDouble;
+#[cfg(feature = "alloc")]
+pub use variable::FloatExpansion;
 
 use crate::{ConversionError, binary::finite_parts};
 

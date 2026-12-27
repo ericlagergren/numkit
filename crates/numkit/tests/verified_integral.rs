@@ -1,4 +1,4 @@
-//! Adaptive Simpson enclosures with exact and independent Arb witnesses.
+//! Adaptive Simpson and Boole enclosures with exact and independent Arb witnesses.
 #![cfg(feature = "alloc")]
 
 use numkit::{Context, ConversionError as Error, Decimal as D, IntegralStop, Interval, Rational};
@@ -275,3 +275,6 @@ fn invalid_inputs_domain_and_callbacks() -> Result {
     assert_eq!(impossible, Err(Error::Invalid));
     Ok(())
 }
+
+#[path = "verified_integral/boole.rs"]
+mod boole;
