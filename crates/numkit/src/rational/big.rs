@@ -1305,6 +1305,20 @@ impl Rational {
     }
     /// Signed fractional part.
     pub fn fract(&self) -> Self {
-        self - self.trunc()
+        // The remainder stays coprime to the denominator. A zero
+        // remainder is possible only for a reduced integer.
+        if self.is_integer() {
+            return Self::ZERO;
+        }
+        if let Repr::Native(neg, n, d) = self.0 {
+            return Self(Repr::Native(neg, n % d, d));
+        }
+        if let Some(mut p) = self.bounded() {
+            p.n = super::divide(p.n, p.d).1;
+            return Self::finish128(p, false);
+        }
+        let p = self.parts();
+        let n = p.n.div_rem(&p.d).1;
+        Self::reduced(p.neg, n, p.d.clone())
     }
 }
