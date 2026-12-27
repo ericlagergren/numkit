@@ -190,6 +190,11 @@ impl Total {
         let Some(mut sum) = sum else {
             return self.zero(mode);
         };
+        // Zeros set the preferred exponent without populating a bin.
+        // Avoid constructing a potentially enormous power of ten for zero.
+        if sum.n == BigInt::ZERO {
+            return self.zero(mode);
+        }
         sum.align(self.e);
         self.pack(sum.n, self.e, mode)
     }
