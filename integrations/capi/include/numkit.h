@@ -707,7 +707,7 @@ numkit_bid128 numkit_bid128_from_bits(uint64_t lo, uint64_t hi);
 
 // Round `x`.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
@@ -721,7 +721,7 @@ numkit_decimal_result numkit_decimal_round(const numkit_decimal *x,
 
 // Compute `x + y`.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
@@ -736,7 +736,7 @@ numkit_decimal_result numkit_decimal_add(const numkit_decimal *x,
 
 // Compute `x - y`.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
@@ -751,7 +751,7 @@ numkit_decimal_result numkit_decimal_sub(const numkit_decimal *x,
 
 // Compute `x * y`.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
@@ -766,7 +766,7 @@ numkit_decimal_result numkit_decimal_mul(const numkit_decimal *x,
 
 // Compute `x / y`.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
@@ -781,7 +781,7 @@ numkit_decimal_result numkit_decimal_div(const numkit_decimal *x,
 
 // Compute `x * y + z`.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
@@ -797,7 +797,7 @@ numkit_decimal_result numkit_decimal_fma(const numkit_decimal *x,
 
 // Compute the square root of `x`.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
@@ -809,10 +809,111 @@ numkit_decimal_result numkit_decimal_sqrt(const numkit_decimal *x,
                                           uint32_t precision,
                                           int32_t mode);
 
+// Remainder after division with the quotient truncated toward zero.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_rem(const numkit_decimal *x,
+                                         const numkit_decimal *y,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Raise `x` to the power `y`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_pow(const numkit_decimal *x,
+                                         const numkit_decimal *y,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Compute the exponential of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_exp(const numkit_decimal *x,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Compute the natural logarithm of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_log(const numkit_decimal *x,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Compute the sine of `x` radians.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_sin(const numkit_decimal *x,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Compute the cosine of `x` radians.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_cos(const numkit_decimal *x,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Compute the angle in radians of the point (x, y).
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_atan2(const numkit_decimal *y,
+                                           const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
+
 // Round `x` to the exponent of `y`. A result that needs more digits than
 // `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
 //
-// Rounds once to `precision` digits, from 1 to
+// Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
 //
 // # Safety
