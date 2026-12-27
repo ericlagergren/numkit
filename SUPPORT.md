@@ -1366,6 +1366,17 @@ Normalization uses exact rational products even when these exceed `i128`.
   Arithmetic includes `derivative`, `integral(constant)` and long division.
   The zero polynomial as divisor gives `DivisionByZero` through `checked_div`,
   `checked_rem` and `checked_div_rem`. The `/` and `%` operators panic.
+- [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
+  use `to_lagrange` and `from_lagrange` for values in caller node order.
+  `to_newton` and `from_newton` use the same n distinct rational nodes,
+  with n coefficients in descending degree including leading zeros.
+  The degree-k basis element uses the first k linear factors `(x − node)`.
+  Both conversions reject repeated nodes, mismatched lengths or fewer
+  nodes than power coefficients with `Invalid`. Empty grids represent zero.
+  `to_chebyshev` and `from_chebyshev` use descending first-kind coefficients
+  with a full constant term. Conversions use at most quadratic work and
+  linear storage in rational numbers. Limit degree and bit lengths for
+  untrusted input.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
