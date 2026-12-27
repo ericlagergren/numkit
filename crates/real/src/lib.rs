@@ -243,7 +243,7 @@ impl Real {
         // A power of ten is representable even at one digit. Comparing
         // an upward-rounded width against it needs no extra guard digits.
         let mut test = Context::new(limits.initial_precision).map_err(|_| RealError::Limit)?;
-        let report = self.refine(limits, |bounds| {
+        let report = self.node.refine(limits, |bounds| {
             Ok(bounds.is_singleton() || bounds.width_with(&mut test)? <= tolerance)
         });
         let precision = report.precision;
@@ -283,10 +283,14 @@ impl Add for Real {
     }
 }
 
+fn subtract(a: &Bounds, b: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    Ok(a.sub_with(b, cx)?)
+}
+
 impl Sub for Real {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx| Ok(a.sub_with(b, cx)?))
+        self.binary(rhs, subtract)
     }
 }
 

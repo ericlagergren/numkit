@@ -105,7 +105,13 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Boun
             return Ok(result);
         }
         if n < 64 {
-            y = y.sqrt_with(cx)?;
+            let next = y.sqrt_with(cx)?;
+            // At one digit the upper bound of sqrt(2) is 2 again.
+            // Repeating the same step cannot improve either endpoint.
+            if next == y {
+                return Err(RealError::Unresolved);
+            }
+            y = next;
         }
     }
     Err(RealError::Limit)

@@ -4,7 +4,7 @@ use core::cmp::Ordering;
 
 use numkit::{Context, ConversionError, Decimal, IntervalTarget, Rounding};
 
-use crate::{Bounds, Evaluation, Limits, Real, RealError, Stop};
+use crate::{Bounds, Evaluation, Limits, Node, Real, RealError, Stop, subtract};
 
 /// A decision with the closed interval that established it.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,7 +41,7 @@ impl<T> Decision<T> {
     }
 }
 
-impl Real {
+impl Node {
     /// Stop as soon as the raw enclosure proves a single answer.
     fn decide<T>(
         &self,
@@ -59,6 +59,23 @@ impl Real {
         Decision { value, evaluation }
     }
 
+    fn decide_sign(&self, limits: Limits) -> Decision<Ordering> {
+        self.decide(limits, |x| {
+            let (lo, hi) = x.as_bounds();
+            Ok(if lo > &Decimal::ZERO {
+                Some(Ordering::Greater)
+            } else if hi < &Decimal::ZERO {
+                Some(Ordering::Less)
+            } else if x.is_singleton() {
+                Some(Ordering::Equal)
+            } else {
+                None
+            })
+        })
+    }
+}
+
+impl Real {
     /// Round directly to a compile-time fixed scale, Numeric, BID or DPD
     /// destination. The limit counts significant digits of working precision.
     ///
@@ -99,7 +116,8 @@ impl Real {
         mode: Rounding,
         limits: Limits,
     ) -> Decision<D> {
-        self.decide(limits, |x| rounding(x, x.clone().try_round_to(mode)))
+        self.node
+            .decide(limits, |x| rounding(x, x.clone().try_round_to(mode)))
     }
 
     /// Certify a finite decimal in the destination context. The context
@@ -121,7 +139,8 @@ impl Real {
 
     /// Like [`Self::round_with`], retaining the last bounds and work report.
     pub fn decide_round_with(&self, target: &Context, limits: Limits) -> Decision<Decimal> {
-        self.decide(limits, |x| rounding(x, x.try_round_with(target)))
+        self.node
+            .decide(limits, |x| rounding(x, x.try_round_with(target)))
     }
 
     /// Compare the expression with zero. Either sign of zero is equal.
@@ -136,18 +155,7 @@ impl Real {
 
     /// Like [`Self::sign`], retaining the last bounds and work report.
     pub fn decide_sign(&self, limits: Limits) -> Decision<Ordering> {
-        self.decide(limits, |x| {
-            let (lo, hi) = x.as_bounds();
-            Ok(if lo > &Decimal::ZERO {
-                Some(Ordering::Greater)
-            } else if hi < &Decimal::ZERO {
-                Some(Ordering::Less)
-            } else if x.is_singleton() {
-                Some(Ordering::Equal)
-            } else {
-                None
-            })
-        })
+        self.node.decide_sign(limits)
     }
 
     /// Compare two expressions. The deciding bounds enclose `self - rhs`.
@@ -163,11 +171,13 @@ impl Real {
     /// Like [`Self::compare`], retaining diagnostics even for an undecided order.
     pub fn decide_compare(&self, rhs: &Self, limits: Limits) -> Decision<Ordering> {
         if !Rc::ptr_eq(&self.node, &rhs.node) {
-            return (self - rhs).decide_sign(limits);
+            // Evaluate a temporary root. Both operands may use all 256
+            // levels. The subtraction still shares the cache and budget.
+            return Node::Combine(subtract, self.clone(), rhs.clone()).decide_sign(limits);
         }
         // Identity proves equality only after establishing that the common
         // expression is defined. Report the exact difference in that case.
-        let mut decision = self.decide(limits, |_| Ok(Some(Ordering::Equal)));
+        let mut decision = self.node.decide(limits, |_| Ok(Some(Ordering::Equal)));
         decision.evaluation.bounds = decision
             .value
             .and_then(|_| Bounds::singleton(Decimal::ZERO).ok());
