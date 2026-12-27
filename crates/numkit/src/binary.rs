@@ -62,6 +62,22 @@ pub(crate) const fn widen(x: f32) -> f64 {
     }
 }
 
+/// Rust formats f32 and f64 with the shortest round-tripping decimal
+/// significand when no precision is given. Scientific notation bounds
+/// the output to 17 significant digits and a three-digit exponent.
+/// Keep the original binary width when selecting the decimal.
+pub(crate) fn shortest(
+    x: impl core::fmt::LowerExp,
+) -> Result<(bool, u128, i64), crate::ConversionError> {
+    use core::fmt::Write;
+
+    let mut buf = crate::literal::Buffer::default();
+    write!(buf, "{x:e}").map_err(|_| crate::ConversionError::Range)?;
+    let s = buf.text().map_err(|_| crate::ConversionError::Invalid)?;
+    // Only NaN and infinity lack a finite significand here.
+    crate::literal::short_runtime(s).ok_or(crate::ConversionError::NonFinite)
+}
+
 /// Decompose a finite magnitude as m × 2^e. Cancel factors of two
 /// only up to exponent zero, so integers retain their preferred scale.
 pub(crate) const fn finite_parts(x: f64) -> (u64, i32) {

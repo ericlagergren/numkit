@@ -258,6 +258,31 @@ sign of zero report an inexact conversion. `DotNetDecimal::from_f64_digits`
 first rounds to the requested number of significant digits, then fits the
 result to the .NET scale.
 
+The 21 bounded formats also provide `from_f32_round(x, mode)` and
+`from_f64_round(x, mode)` as constant functions. Each applies the chosen
+decimal rounding mode once to the exact binary value. The original
+methods use `Rounding::HalfEven`.
+
+For a decimal intended to round-trip to the same finite binary value,
+use `from_f32_shortest` or `from_f64_shortest` on a bounded format or
+`Decimal`. These methods use Rust's shortest scientific formatting at
+the original binary width and parse the significand on the stack.
+The destination must hold that decimal exactly, including the sign of
+zero. Otherwise the conversion returns `Inexact` or `Range`. Nonfinite
+inputs return `NonFinite`. This recovers a round-tripping value, which
+can differ from the decimal literal that produced the float.
+
+```rust
+use numkit::{Conversion, Fixed64, Rounding};
+
+type Cents = Fixed64<2>;
+// The binary value is slightly greater than one tenth.
+assert_eq!(Cents::from_f64_round(0.1, Rounding::Ceiling)?,
+           Conversion::Inexact(Cents::from_raw(11)));
+assert_eq!(Cents::from_f64_shortest(0.1)?, Cents::from_raw(10));
+# Ok::<(), numkit::ConversionError>(())
+```
+
 For generic decimal code, `DecimalConvert::to_f32(&x)` and
 `DecimalConvert::to_f64(&x)` retain the exactness information.
 The optional `num-traits` interfaces return `Option` as required by that crate.
@@ -695,6 +720,7 @@ format precision or the default context precision for `Decimal`.
 | A numerical key | [`Finite<T>`](crates/numkit/src/ordered.rs) rejects nonfinite floats and equates both zero signs. |
 | An order including NaNs | `Total<T>` follows `total_cmp`. Redundant bits do not affect equality. Both wrappers return the original input via `into_inner`. |
 | A value and first derivative | [`Dual<T>`](crates/numkit/src/pairs.rs) differentiates the underlying function before rounding. Seed the input with `variable`. |
+| Gradients and Jacobians | [`DualN<T, N>`](crates/numkit/src/pairs/gradient.rs) carries `N` first derivatives in an inline array. Seed the inputs with `variables` and read each output's `gradient` as a Jacobian row. |
 | Real and imaginary parts | `Complex<T>` uses principal branches for square root and logarithm. Both pair types support decimal floats and, with `alloc`, `Rational`. Use `checked_div` for rational components. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
@@ -719,6 +745,19 @@ including NaNs and infinities. Enclosures replace nonfinite inputs with
 zero. `Interval` sorts its endpoints without changing equal-value quanta.
 `Ball` takes the magnitude of the second input as its radius, using zero
 if that magnitude is unrepresentable. Shrinking repeats these checks.
+
+`DualN::new` accepts arbitrary seed rows. For an input seed matrix `S`,
+the output rows form `J S`, where `J` is the Jacobian. `N = 0` stores
+only the value. Each arithmetic operation uses linear work in `N` and
+the scalar arithmetic can round in stages. The [gradient tests](crates/numkit/tests/gradient.rs)
+compare each column with a separate `Dual` pass.
+
+For BID, DPD and allocating `Decimal` scalars, `DualN` supports `exp`,
+`ln`, `sqrt`, circular trigonometry and its inverses through `try_*`.
+Singular derivatives can be infinite or NaN. `checked_add`, `checked_sub`,
+`checked_mul` and `checked_div` require finite inputs and results, including
+every derivative. With `alloc`, `DualN<Rational, N>` has exact arithmetic.
+Use `checked_div` to reject a zero denominator without panicking.
 
 ## Shared arithmetic
 
@@ -908,6 +947,60 @@ bytes per position plus metadata and padding. The default 16 positions
 cover fixed scales. Varying exponents may need more. Exhaustion or a count
 above `u64::MAX` gives `Range` before mutation. Merge into a larger state
 to retry. For replayable inputs, slice methods use bounded workspace.
+
+### Rational and decimal statistics
+
+With `alloc`, use [`RationalVariance` or `RationalRegression`](crates/numkit/src/rational/big/moments.rs).
+Both accept borrowed `Rational` values with `push` and borrowed `Decimal`
+values with `push_decimal`. Finite decimals contribute their exact values.
+Either zero sign contributes zero and counts as an observation. A pair
+always enters the regression together. Use `merge` to combine partitions
+and `clear` to reset the observations while preserving the bit limit.
+
+- `RationalVariance` stores Σx and Σx². Query `mean()`, `variance(population)`
+  and `std_dev(population)`.
+- `RationalRegression` adds Σy, Σy² and Σxy. The `x()` and `y()` views
+  expose each column's statistics. Query `covariance(population)`,
+  `slope()`, `intercept()` and `correlation()` on the paired stream.
+- Standard deviation and Pearson correlation return exact `QuadraticSurd`
+  values. Use `as_rational()` to detect a rational answer. All other
+  statistics return `Rational`. Use `to_decimal` with a context to round
+  a rational result once.
+
+The covariance numerator Dxy = n Σxy − Σx Σy divides by n² for the
+population and n(n − 1) for a sample. Repeating an axis gives Dxx or
+Dyy. The slope is Dxy / Dxx, the intercept is (Σx² Σy − Σx Σxy) / Dxx
+and the correlation is Dxy / √(Dxx Dyy). All operations are exact.
+Empty input and a sample correction with one row give `Invalid`. A
+constant x gives `DivisionByZero` for the fit. Correlation needs both
+columns to vary. Constant columns still have a defined covariance.
+
+Nonfinite observations give `NonFinite`. A nonzero decimal can require
+a large power of ten even with a short coefficient. The number of
+integral digits and positive scale must each fit `MAX_PRECISION`.
+The default state leaves rational component sizes unbounded. In
+particular, coprime input denominators can multiply, and the square
+sums can require twice as many denominator bits as the sums.
+
+For untrusted inputs, choose `with_max_bits(b)` with b > 0. A nonzero
+fraction whose components fit b bits lies in magnitude between 2⁻ᵇ and
+2ᵇ. A decimal with adjusted exponent outside [−b, b] therefore fails
+before power-of-ten expansion. The exact bit check applies to each
+reduced input and to each reduced stored sum. A merge checks its new
+sums against the receiving state's limit. Scratch arithmetic, existing
+input coefficients and final answers can exceed this limit. Different
+partitions can encounter different intermediate limits. Successful
+reductions agree. Size violations and counts above `u64::MAX` give
+`Range`. Every failed update preserves the entire state.
+
+[Tests](crates/numkit/tests/rational_moments.rs) compare partitions
+against [Python Fraction references](tools/rational_moments.py) computed
+by subtracting the means in a separate pass.
+
+```sh
+python3 -B tools/rational_moments.py > crates/numkit/tests/rational_moments.txt
+cargo test --locked --features alloc --test rational_moments
+```
 
 ### Higher central moments
 
@@ -1309,10 +1402,16 @@ special values.
 - The standalone [MySQL adapter](integrations/mysql/README.md) provides
   exact signed DECIMAL(P,S) columns for SQLx and Diesel. It checks scale
   and precision on both binding and decoding. Use Option for NULL.
+- [numkit-bson](integrations/bson/README.md) copies `Bid128` to and from
+  BSON Decimal128 without changing a bit. Its `serde` feature supports
+  fields in typed documents.
 - PostgreSQL codecs require exact conversion. Fixed point rejects infinity
   and NaN. PostgreSQL loses NaN sign and payload. `postgres-types` and
   `diesel` provide `ToSql` and `FromSql`. `sqlx` supports columns and arrays.
   For query macros name the Rust type, e.g. `SELECT price AS "price: Fixed64<2>" FROM items`.
+- [numkit-protobuf](integrations/protobuf/README.md) reads and writes the
+  text in `google.type.Decimal` messages for prost. Reading is exact unless
+  you pass a rounding mode. The message has no infinities or NaNs.
 - `num-traits` integer output truncates. Integer input rounds for floats
   and must fit fixed point exactly. Binary float input rounds the exact
   binary value to nearest even. Rationals accept integers and binary floats

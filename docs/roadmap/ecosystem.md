@@ -105,6 +105,10 @@ The [benchmark](../../integrations/arrow/benches/columns.rs) includes allocation
 `MysqlDecimal<P, S>` enforces the column precision and scale for SQLx
 and Diesel. Rescaling must be exact. Use `Option` for nullable columns.
 
+**Available in [numkit-bson](../../integrations/bson/README.md).**
+`BsonDecimal` stores a `Bid128` as BSON Decimal128 with every bit intact.
+[Tests](../../integrations/bson/tests/corpus.rs) run the MongoDB corpus.
+
 **Available.** [DataFusion](../../integrations/datafusion/README.md)
 and [Polars](../../integrations/polars/README.md) expose `round_to` and
 `divide_to` with explicit output metadata and rounding. DataFusion uses
@@ -132,6 +136,11 @@ the numeric field to validate its value after checking the rkyv layout.
 [numkit-schemars](../../integrations/schemars/README.md) generates
 schemas for quoted decimal and rational strings. The parser still
 checks numerical range and exactness.
+
+**Available in [numkit-protobuf](../../integrations/protobuf/README.md).**
+`GoogleDecimal` is the `google.type.Decimal` message for prost.
+[Tests](../../integrations/protobuf/tests/message.rs) compare it with
+Python protobuf and check the documented grammar.
 
 ## E7 · Python
 
