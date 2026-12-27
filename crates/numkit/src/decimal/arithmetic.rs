@@ -2,6 +2,7 @@
 
 pub(crate) mod assign;
 pub(crate) mod destination;
+mod product_division;
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -753,22 +754,7 @@ impl Context {
             (Decimal::raw(x.neg, m, step.exp), true)
         } else {
             // Alignment now grows only with input or destination precision.
-            let scaled;
-            let divisor = if gap < 0 {
-                scaled = step.coeff.scale((-gap) as usize);
-                &scaled
-            } else {
-                &step.coeff
-            };
-            let (mut count, r) = x.coeff.scaled_div(divisor, gap.max(0) as usize);
-            let changed = r != Small(0);
-            if changed
-                && self
-                    .rounding
-                    .increment(x.neg, count.last(), r.cmp(&divisor.sub(&r)))
-            {
-                count.increment();
-            }
+            let (count, changed) = self.round_ratio(&x.coeff, &step.coeff, gap, x.neg);
             (
                 Decimal::raw(x.neg, count.mul(&step.coeff), step.exp),
                 changed,

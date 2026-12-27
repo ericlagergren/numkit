@@ -408,6 +408,17 @@ pub extern "C" fn exercise_decimals() {
         black_box(numkit::Dpd256::MIN_POSITIVE_SUBNORMAL),
         numkit::Rounding::HalfFloor,
     ));
+    let _ = black_box(black_box(numkit::Bid256::MAX).mul_div_round(
+        black_box(numkit::Dpd256::MAX),
+        black_box(numkit::Bid256::MAX),
+        numkit::Rounding::HalfEven,
+    ));
+    let _ = black_box(black_box(Scaled256::MAX).checked_mul_div_to(
+        black_box(Scaled256::MAX),
+        black_box(Scaled256::MAX),
+        i32::MIN,
+        numkit::Rounding::HalfEven,
+    ));
     let mut sum = numkit::ExactSum::<d64>::new();
     let _ = black_box(sum.push(black_box(d64::ONE)));
     let _ = black_box(sum.finish_round(numkit::Rounding::HalfEven));

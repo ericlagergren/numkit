@@ -445,6 +445,21 @@ macro_rules! numeric {
                 layout!(divide $storage, Self, self, b, r)
             }
 
+            /// Compute `self * factor / divisor`, rounding only the quotient.
+            /// The preferred exponent is the sum of the factor exponents
+            /// minus the divisor exponent. Zero times infinity is invalid.
+            /// Otherwise NaNs propagate and division rules apply.
+            pub fn mul_div_round(
+                self,
+                factor: impl DecimalEncoding<Bits = $storage>,
+                divisor: impl DecimalEncoding<Bits = $storage>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                Self::math_result(product_division::quotient::<layout!($storage), _>(
+                    self.fields().math_word(), factor.unpack(), divisor.unpack(), mode,
+                ))
+            }
+
             /// Encode fields which have already been rounded once.
             #[inline]
             const fn result((x, flags): ($fields, Status)) -> (Self, Status) {

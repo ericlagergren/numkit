@@ -364,6 +364,26 @@ macro_rules! runtime {
                 }
             }
 
+            /// Evaluate `self * factor / divisor` with one rounding at `scale`.
+            /// The product need not fit this type.
+            ///
+            /// # Errors
+            ///
+            /// Rejects a zero divisor, unsupported scale or coefficient overflow.
+            pub const fn checked_mul_div_to(
+                self,
+                factor: Self,
+                divisor: Self,
+                scale: i32,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                let product = $crate::fixed::products::product(self.term(), factor.term());
+                match $crate::fixed::kernel::ratio(product, divisor.term(), scale, Some(mode)) {
+                    Ok(q) => Self::narrow_limbs(q.m.into_limbs(), q.neg, scale),
+                    Err(e) => Err(e),
+                }
+            }
+
             /// Round to a multiple of a positive step. Half-even and
             /// zero-five-up use the integer step count.
             /// Prefer the step's scale, dropping only trailing zeros if needed.

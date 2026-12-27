@@ -296,6 +296,13 @@ pub trait DecimalInterchange:
         b: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// Compute `self * factor / divisor` with a single rounding and flags.
+    fn mul_div_round(
+        self,
+        factor: impl DecimalEncoding<Bits = Self::Bits>,
+        divisor: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
     /// Truncating remainder with flags.
     fn rem_round(
         self,
@@ -606,6 +613,15 @@ macro_rules! floating {
                 mode: Rounding,
             ) -> (Self, Status) {
                 self.div_round(b, mode)
+            }
+
+            fn mul_div_round(
+                self,
+                factor: impl DecimalEncoding<Bits = Self::Bits>,
+                divisor: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.mul_div_round(factor, divisor, mode)
             }
 
             fn rem_round(

@@ -17,10 +17,11 @@ pub(crate) const fn truncating(a: Value, b: Value) -> Pair<Value> {
 }
 
 impl Value {
-    /// Quotient with at least p digits and a sticky tail, for nonzero
-    /// four-word inputs.
-    /// Append at most 19 digits to the remainder at a time. Each numerator
-    /// is below 2^255 * 10^19. The quotient has at most p+2 digits (p <= 77).
+    /// Exact quotient or at least p+1 digits and a sticky tail. The
+    /// dividend may be a full eight-word product. The nonzero divisor has
+    /// at most four words. Append at most 19 digits per step, keeping each
+    /// scaled remainder below 2^256 * 10^19. Only append digits if the
+    /// quotient would have at most p+2 digits (p <= 84).
     pub(crate) const fn guarded_quotient(a: Self, b: Self, p: i64) -> Self {
         use crate::bounded::{digits, div_small, mul_digit};
         let (mut q, mut r) = divide(a.m, b.m);
