@@ -15,11 +15,13 @@ def endpoint(rate, n, minus_one, direction):
     lib.mpfr_init2(c.byref(a), 2048)
     try:
         start = direction if n > 0 else (UP if direction == DOWN else DOWN)
-        assert lib.mpfr_set_str(c.byref(a), rate.encode(), 10, start) == 0
+        if lib.mpfr_set_str(c.byref(a), rate.encode(), 10, start) != 0:
+            raise ValueError(f"invalid rate: {rate}")
         lib.mpfr_compound_si(c.byref(a), c.byref(a), c.c_long(n), direction)
         if minus_one:
             lib.mpfr_sub_ui(c.byref(a), c.byref(a), c.c_ulong(1), direction)
-        assert lib.mpfr_number_p(c.byref(a))
+        if not lib.mpfr_number_p(c.byref(a)):
+            raise ArithmeticError(f"nonfinite MPFR result at {rate}, {n}")
         digits = c.create_string_buffer(390)
         exponent = c.c_long()
         lib.mpfr_get_str(digits, c.byref(exponent), 10, 360, c.byref(a), direction)
@@ -52,16 +54,19 @@ if __name__ == "__main__":
         ctx = d.Context(prec=p, Emin=emin, Emax=emax, clamp=1, traps=[])
         for minus_one in (0, 1):
             lo, hi = (endpoint(rate, n, minus_one, r) for r in (DOWN, UP))
-            assert lo <= hi
+            if lo > hi:
+                raise ArithmeticError(f"reversed bounds at {rate}, {n}")
             if n == 6:
                 # The loan increment is an exact decimal midpoint at p=16.
                 with d.localcontext(prec=64):
                     value = (1 + d.Decimal(rate)) ** n - minus_one
-                    assert lo <= value <= hi
+                    if not lo <= value <= hi:
+                        raise ArithmeticError(f"loan midpoint outside {lo}, {hi}")
                     lo = hi = value
             fields = []
             for mode in modes:
                 left, right = finish(ctx, mode, lo), finish(ctx, mode, hi)
-                assert left == right, (p, rate, n, mode, left, right)
+                if left != right:
+                    raise ArithmeticError((p, rate, n, mode, left, right))
                 fields.append(left)
             print(p, emin, emax, rate, n, minus_one, *fields)
