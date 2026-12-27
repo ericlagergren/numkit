@@ -114,3 +114,22 @@ fn rounded_one_and_tiny_survival() -> Test {
     assert_eq!(cx.rounding, Rounding::Floor);
     Ok(())
 }
+
+#[test]
+fn tiny_exponential_tail_direction_survives_scaling() -> Test {
+    let p = Decimal::new(1, 200);
+    let (one, two) = (Decimal::ONE, Decimal::from(2));
+    let mut cx = Context::new(8)?.with_rounding(Rounding::Floor);
+    let twice = Decimal::new(2, 200);
+    // 1 - exp(-p) is just below p. Its inverse is just above p.
+    assert_eq!(cx.gamma_cdf(&p, &one, &one), cx.next_minus(&p));
+    assert_eq!(cx.chi_square_cdf(&twice, &two), cx.next_minus(&p));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    cx.rounding = Rounding::Ceiling;
+    assert_eq!(cx.gamma_inv(&p, &one, &one), cx.next_plus(&p));
+    assert_eq!(cx.chi_square_inv(&p, &two), cx.next_plus(&twice));
+    let q: Decimal = format!("0.{}", "9".repeat(200)).parse()?;
+    assert_eq!(cx.chi_square_isf(&q, &two), cx.next_plus(&twice));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}

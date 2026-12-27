@@ -146,6 +146,15 @@ impl Context {
         };
         let value = match op {
             Request::Inv | Request::Isf => {
+                // Preserve one-sided corrections that would disappear on
+                // rounding to nearest in the work context.
+                if *scale == Decimal::ONE {
+                    return if op == Request::Inv {
+                        self.gamma_p_inv(a, x)
+                    } else {
+                        self.gamma_q_inv(a, x)
+                    };
+                }
                 let unit = if op == Request::Inv {
                     w.gamma_p_inv(a, x)
                 } else {
@@ -156,14 +165,38 @@ impl Context {
                 if !unit.is_finite() || unit.is_zero() {
                     return self.limit();
                 }
-                w.mul(&unit, scale)
+                w.clear_status();
+                let result = w.mul(&unit, scale);
+                // At small integer shape k, if unit^k/k! is exactly the
+                // lower probability, the true quantile lies between unit
+                // and unit + 2 unit². Scaling exactly preserves the side.
+                if unit.adjusted() < -(w.p as i64 + 8)
+                    && !w.status().contains(Status::INEXACT)
+                    && result.is_finite()
+                    && !result.is_zero()
+                    && let Some(lead) = w.gamma_leading_term(a, &unit)
+                {
+                    let lower = if op == Request::Inv {
+                        x.clone()
+                    } else {
+                        { Self::UNLIMITED }.sub(&Decimal::ONE, x)
+                    };
+                    if lead == lower {
+                        return self.near(&result, false);
+                    }
+                }
+                result
             }
             _ => {
                 let z = w.div(x, scale);
                 if z.is_zero() || !z.is_finite() {
                     return self.limit();
                 }
+                // An exact argument requires no intermediate tail rounding.
+                let exact = !w.status().contains(Status::INEXACT);
                 match op {
+                    Request::Cdf if exact => return self.gamma_p(a, &z),
+                    Request::Sf if exact => return self.gamma_q(a, &z),
                     Request::Cdf => w.gamma_p(a, &z),
                     Request::Sf => w.gamma_q(a, &z),
                     _ => {
