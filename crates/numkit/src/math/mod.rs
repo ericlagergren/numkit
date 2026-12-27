@@ -6,6 +6,7 @@
 //! precision and argument reduction budgets are separate from the result's
 //! decimal precision.
 
+mod bessel;
 mod beta;
 
 use self::work::Work;
