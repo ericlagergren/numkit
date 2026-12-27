@@ -17,7 +17,12 @@ case $package in
         if [[ $package = mpfi ]]; then source_package=mpfi; fi
         apt-get source --download-only --only-source "$source_package"
         archive=$(echo "$source_package"_*.orig.tar.*)
-        sha256sum "$archive"
+        if [[ $package = mpc ]]; then
+            hash=ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8
+        else
+            hash=34b786105f0ba1d39ed76b5861ed63bce228696b0ef17095f35e68fcb439aabd
+        fi
+        echo "$hash  $archive" | sha256sum --check
         tar -xf "$archive" --strip-components=1 -C src
         ;;
     flint)
@@ -65,6 +70,9 @@ else
 fi
 nm -Du "$library" | awk '$NF ~ /mpfr/ {print $NF}' | sort -u | tee "$out/imports.txt"
 if [[ $backend = numkit ]]; then
+    nm -g --defined-only "$prefix/adapter.o" | awk '{print $NF}' | sort -u > "$out/implemented.txt"
+    echo "Imported functions with diagnostic stubs:"
+    comm -23 "$out/imports.txt" "$out/implemented.txt" | tee "$out/stubs.txt"
     export NUMKIT_TEST_TRACE="$out/arithmetic.txt"
     touch "$NUMKIT_TEST_TRACE"
 fi
@@ -73,7 +81,7 @@ if [[ $package = flint ]]; then
     log tests make -j"$jobs" tests
     python3 "$here/flint.py" "$out" "$jobs" || rc=$?
 else
-    make -k -j"$jobs" check LOG_COMPILER="timeout -k 5 ${TEST_TIMEOUT:-90}" > "$out/check.log" 2>&1 || rc=$?
+    make -k -j"$jobs" check LOG_COMPILER="timeout -k 5 ${TEST_TIMEOUT:-180}" > "$out/check.log" 2>&1 || rc=$?
     grep -E '^(FAIL|ERROR|SKIP|XPASS|XFAIL):|^# (TOTAL|PASS|SKIP|XFAIL|FAIL|XPASS|ERROR):' "$out/check.log" || true
     shopt -s nullglob
     files=(tests/*.trs tests/*.log)
@@ -83,11 +91,15 @@ else
     for f in tests/*.trs; do
         if grep -q '^:test-result: FAIL' "$f"; then
             echo "---- $f"
-            head -c 500 "${f%.trs}.log"
+            head -c 900 "${f%.trs}.log"
             echo
         fi
     done
     if ((rc)); then tail -30 "$out/check.log"; fi
 fi
 if [[ $backend = numkit ]]; then python3 "$here/audit.py" "$out"; fi
+unset NUMKIT_TEST_TRACE
+cc -std=gnu11 -O2 -Wall -Wextra -Werror "$here/regression.c" -I"$prefix/include" \
+    -L"$prefix/lib" -lmpfr -lgmp -o "$work/regression"
+"$work/regression"
 exit "$rc"

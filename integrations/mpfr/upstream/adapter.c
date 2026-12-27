@@ -553,6 +553,58 @@ void mpfr_clears(mpfr_ptr x, ...) {
 
 /* Parse the integer significand once, then round in the destination
  * radix. The tests use base 2, base 10, and hexadecimal data files. */
+/* Bound base^scale by two integers times a common power of two. Round
+ * both endpoints of the resulting interval. For huge decimal inputs
+ * this uses space proportional to precision instead of the exponent. */
+static int large_input(mpfr_ptr x, mpz_srcptr n, unsigned base, long scale,
+                       int sign, mpfr_rnd_t r) {
+    if (!mpz_sgn(n)) { mpfr_set_zero(x, sign); return 0; }
+    if (scale < -4294967295L || scale > 4294967295L) unsupported("input exponent");
+    unsigned long power = labs(scale);
+    long shift = 0, p = x->_mpfr_prec + 128;
+    mpz_t lo, hi, u, v;
+    mpz_inits(lo, hi, u, v, NULL);
+    mpz_set_ui(lo, 1);
+    mpz_set_ui(hi, 1);
+    for (unsigned long bit = 1UL << 31; bit; bit >>= 1) {
+        mpz_mul(lo, lo, lo);
+        mpz_mul(hi, hi, hi);
+        shift *= 2;
+        if (power & bit) {
+            mpz_mul_ui(lo, lo, base);
+            mpz_mul_ui(hi, hi, base);
+        }
+        long excess = (long)mpz_sizeinbase(hi, 2) - p;
+        if (excess > 0) {
+            mpz_fdiv_q_2exp(lo, lo, excess);
+            mpz_cdiv_q_2exp(hi, hi, excess);
+            shift += excess;
+        }
+    }
+    if (scale > 0) {
+        mpz_mul(u, n, lo);
+        mpz_mul(v, n, hi);
+        mpz_set_ui(lo, 1);
+        mpz_set_ui(hi, 1);
+    } else {
+        mpz_set(u, n);
+        mpz_set(v, n);
+        shift = -shift;
+    }
+    mpfr_t check;
+    mpfr_init2(check, x->_mpfr_prec);
+    mpfr_flags_t saved = flags;
+    int left = store(check, u, hi, shift, sign, r);
+    mpfr_flags_t first = flags;
+    flags = saved;
+    int right = store(x, v, lo, shift, sign, r);
+    if (left != right || flags != first || !mpfr_equal_p(check, x))
+        unsupported("input rounding ambiguity");
+    mpfr_clear(check);
+    mpz_clears(lo, hi, u, v, NULL);
+    return right;
+}
+
 int mpfr_strtofr(mpfr_ptr x, const char *s, char **end, int base, mpfr_rnd_t r) {
     if (end) *end = (char *)s;
     while (isspace((unsigned char)*s)) ++s;
@@ -610,7 +662,11 @@ int mpfr_strtofr(mpfr_ptr x, const char *s, char **end, int base, mpfr_rnd_t r) 
         if (base == 16 && __builtin_mul_overflow(scale, 4L, &scale)) unsupported("input exponent");
         if (__builtin_add_overflow(binary, scale, &binary)) unsupported("binary exponent");
     } else {
-        if (scale < -100000 || scale > 100000) unsupported("input exponent");
+        if (scale < -100000 || scale > 100000) {
+            int t = large_input(x, n, base, scale, sign, r);
+            mpz_clears(n, d, NULL);
+            return t;
+        }
         mpz_ui_pow_ui(d, base, labs(scale));
         if (scale > 0) {
             mpz_mul(n, n, d);
@@ -724,13 +780,6 @@ static uint32_t work(mpfr_srcptr x) {
     return (uint32_t)((x->_mpfr_prec * 30103 + 99999) / 100000 + 32);
 }
 
-#define UNARY(name, digits) \
-    int mpfr_##name(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { \
-        numkit_decimal *a = decimal(y); \
-        numkit_decimal_result z = numkit_decimal_##name(a, digits, mode(r)); \
-        numkit_decimal_free(a); \
-        return finish(x, z, r); \
-    }
 #define BINARY(name, op, digits) \
     int mpfr_##name(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) { \
         numkit_decimal *a = decimal(y), *b = decimal(w); \
@@ -918,9 +967,24 @@ int mpfr_exp(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 int mpfr_atan2(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
     __mpfr_struct a = *y, b = *w;
     if (mpfr_regular_p(y) && mpfr_regular_p(w)) {
-        long shift = a._mpfr_exp > b._mpfr_exp ? a._mpfr_exp : b._mpfr_exp;
-        a._mpfr_exp -= shift;
-        b._mpfr_exp -= shift;
+        long gap = a._mpfr_exp - b._mpfr_exp;
+        long guard = x->_mpfr_prec + y->_mpfr_prec + w->_mpfr_prec + 32;
+        if (gap < -guard && !mpfr_signbit(w)) {
+            /* atan(t) differs from t by -t^3/3 + O(t^5). Keep the
+             * correction direction for exact dyadic ratios. */
+            mpfr_t t;
+            mpfr_init2(t, guard);
+            mpfr_flags_t saved = flags;
+            int inexact = mpfr_div(t, y, w, MPFR_RNDN);
+            int value;
+            if (!mpfr_regular_p(t) || inexact) {
+                flags = saved;
+                value = mpfr_div(x, y, w, r);
+            } else value = near_value(x, t, -t->_mpfr_sign, r);
+            mpfr_clear(t);
+            return value;
+        }
+        align_pair(&a, &b, guard);
     } else {
         normalized(&a);
         normalized(&b);
@@ -932,20 +996,90 @@ int mpfr_atan2(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
     return finish(x, z, r);
 }
 
-UNARY(sin, work(x))
-UNARY(cos, work(x))
+int mpfr_sin(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (tiny(x, y)) return near_value(x, y, -y->_mpfr_sign, r);
+    numkit_decimal *a = decimal(y);
+    numkit_decimal_result z = numkit_decimal_sin(a, work(x), mode(r));
+    numkit_decimal_free(a);
+    return finish(x, z, r);
+}
+int mpfr_cos(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (tiny(x, y)) return near_one(x, -1, r);
+    numkit_decimal *a = decimal(y);
+    numkit_decimal_result z = numkit_decimal_cos(a, work(x), mode(r));
+    numkit_decimal_free(a);
+    return finish(x, z, r);
+}
 BINARY(fmod, rem, NUMKIT_MAX_PRECISION)
-BINARY(pow, pow, 2 * x->_mpfr_prec + 32)
+int mpfr_pow(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
+    if (mpfr_zero_p(w) || (!mpfr_nan_p(y) && mpfr_cmp_ui(y, 1) == 0))
+        return mpfr_set_ui(x, 1, r);
+    __mpfr_struct base = *y;
+    long shift = 0;
+    if (mpfr_regular_p(y) && mpfr_regular_p(w)) {
+        if (mpfr_integer_p(w) && w->_mpfr_exp <= 16) {
+            /* Raise a significand in [1,2) to an integer power. */
+            long n = mpfr_get_si(w, MPFR_RNDN);
+            shift = (base._mpfr_exp - 1) * n;
+            base._mpfr_exp = 1;
+        } else if (labs(y->_mpfr_exp) > 1024 || w->_mpfr_exp > 16 || tiny(x, w)) {
+            if (mpfr_signbit(y) && !mpfr_integer_p(w)) {
+                mpfr_set_nan(x);
+                return 0;
+            }
+            int neg = mpfr_signbit(y) && w->_mpfr_exp == mpfr_min_prec(w);
+            base._mpfr_sign = 1;
+            if (mpfr_cmp_ui(&base, 1) == 0) return mpfr_set_si(x, neg ? -1 : 1, r);
+            mpfr_t exponent;
+            mpfr_flags_t saved = flags;
+            mpfr_init2(exponent, x->_mpfr_prec + y->_mpfr_prec + 96);
+            mpfr_log(exponent, &base, MPFR_RNDN);
+            mpfr_mul(exponent, exponent, w, MPFR_RNDN);
+            flags = saved;
+            int t;
+            if (tiny(x, exponent)) t = near_one(x, exponent->_mpfr_sign, r);
+            else t = exp_scaled(x, exponent, r, 0, neg ? -1 : 1);
+            mpfr_clear(exponent);
+            return t;
+        }
+    }
+    numkit_decimal *a = decimal(&base), *b = decimal(w);
+    numkit_decimal_result z = numkit_decimal_pow(a, b, 2 * x->_mpfr_prec + 32, mode(r));
+    numkit_decimal_free(a);
+    numkit_decimal_free(b);
+    return finish_scaled(x, z, r, shift);
+}
 
 int mpfr_sqr(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return mpfr_mul(x, y, y, r); }
 
+/* Normalize each product, then put the common binary exponent back
+ * after the fused addition. The precision of each product bounds how
+ * far away a sticky contribution can affect a rounding decision. */
+static long scale_products(__mpfr_struct *a, __mpfr_struct *b, __mpfr_struct *c,
+                           __mpfr_struct *d, long p) {
+    long lhs = normalized(a) + normalized(b);
+    long rhs = normalized(c) + (d ? normalized(d) : 0);
+    int l = mpfr_regular_p(a) && mpfr_regular_p(b);
+    int h = mpfr_regular_p(c) && (!d || mpfr_regular_p(d));
+    long shift = !l || (h && rhs > lhs) ? rhs : lhs;
+    long bits = a->_mpfr_prec + b->_mpfr_prec;
+    long other = c->_mpfr_prec + (d ? d->_mpfr_prec : 0);
+    if (other > bits) bits = other;
+    if (p > bits) bits = p;
+    if (l) a->_mpfr_exp = lhs - shift < -bits - 6 ? -bits - 6 : lhs - shift;
+    if (h) c->_mpfr_exp = rhs - shift < -bits - 6 ? -bits - 6 : rhs - shift;
+    return shift;
+}
+
 int mpfr_fma(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_srcptr u, mpfr_rnd_t r) {
-    numkit_decimal *a = decimal(y), *b = decimal(w), *c = decimal(u);
+    __mpfr_struct left = *y, right = *w, addend = *u;
+    long shift = scale_products(&left, &right, &addend, NULL, x->_mpfr_prec);
+    numkit_decimal *a = decimal(&left), *b = decimal(&right), *c = decimal(&addend);
     numkit_decimal_result z = numkit_decimal_fma(a, b, c, NUMKIT_MAX_PRECISION, mode(r));
     numkit_decimal_free(a);
     numkit_decimal_free(b);
     numkit_decimal_free(c);
-    return finish(x, z, r);
+    return finish_scaled(x, z, r, shift);
 }
 
 int mpfr_sin_cos(mpfr_ptr s, mpfr_ptr c, mpfr_srcptr y, mpfr_rnd_t r) {
@@ -1121,22 +1255,35 @@ int mpfr_cmp_ld(mpfr_srcptr x, long double y) {
     return cmp;
 }
 
+/* Round once to an integral value representable at the target precision.
+ * If the destination is narrow, rounding to units first can introduce
+ * a false binary midpoint. MPFR_RNDNA is special to mpfr_round. */
 int mpfr_rint(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
-    if (!mpfr_regular_p(y) || mpfr_integer_p(y)) return mpfr_set(x, y, r);
-    if (r == MPFR_RNDNA) unsupported("ties away");
+    if (!mpfr_regular_p(y)) return mpfr_set(x, y, r);
+    int sign = y->_mpfr_sign;
+    int integral = mpfr_integer_p(y);
+    long step = y->_mpfr_exp > x->_mpfr_prec ? y->_mpfr_exp - x->_mpfr_prec : 0;
     mpz_t n;
     mpz_init(n);
-    int sign = y->_mpfr_sign;
-    int t = mpfr_get_z(n, y, r);
-    if (!mpz_sgn(n)) mpfr_set_zero(x, sign);
-    else {
-        int changed = mpfr_set_z(x, n, r);
-        if (changed) t = changed;
-    }
+    long bits = step - unpack(n, y);
+    int t = 0;
+    if (bits > 0) {
+        if (bits > y->_mpfr_prec + 1) bits = y->_mpfr_prec + 1;
+        if (r == MPFR_RNDNA)
+            r = mpz_scan1(n, 0) == (unsigned long)(bits - 1) ? MPFR_RNDA : MPFR_RNDN;
+        mpz_t d;
+        mpz_init(d);
+        mpz_setbit(d, bits);
+        t = quotient(n, d, sign < 0, r, 0);
+        mpz_clear(d);
+    } else step -= bits;
+    int range = store_integer(x, n, step, sign, r);
     mpz_clear(n);
+    if (range) return range;
     if (t) flags |= MPFR_FLAGS_INEXACT;
-    return 2 * t;
+    return integral ? t : 2 * t;
 }
+int mpfr_round(mpfr_ptr x, mpfr_srcptr y) { return mpfr_rint(x, y, MPFR_RNDNA); }
 int mpfr_floor(mpfr_ptr x, mpfr_srcptr y) { return mpfr_rint(x, y, MPFR_RNDD); }
 int mpfr_ceil(mpfr_ptr x, mpfr_srcptr y) { return mpfr_rint(x, y, MPFR_RNDU); }
 int mpfr_trunc(mpfr_ptr x, mpfr_srcptr y) { return mpfr_rint(x, y, MPFR_RNDZ); }
@@ -1296,6 +1443,7 @@ int mpfr_atan(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 }
 
 int mpfr_tan(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (tiny(x, y)) return near_value(x, y, y->_mpfr_sign, r);
     numkit_decimal *a = decimal(y);
     numkit_decimal_result s = numkit_decimal_sin(a, work(x), mode(r));
     numkit_decimal_result c = numkit_decimal_cos(a, work(x), mode(r));
@@ -1326,8 +1474,11 @@ int mpfr_hypot(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
 
 static int products(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_srcptr u, mpfr_srcptr v,
                     mpfr_rnd_t r, int subtract) {
-    numkit_decimal *a = decimal(y), *b = decimal(w), *c = decimal(u);
-    numkit_decimal *d = v ? decimal(v) : parse("1");
+    __mpfr_struct lhs = *y, rhs = *w, other = *u, last;
+    if (v) last = *v;
+    long shift = scale_products(&lhs, &rhs, &other, v ? &last : NULL, x->_mpfr_prec);
+    numkit_decimal *a = decimal(&lhs), *b = decimal(&rhs), *c = decimal(&other);
+    numkit_decimal *d = v ? decimal(&last) : parse("1");
     numkit_decimal_result first = numkit_decimal_mul(a, b, NUMKIT_MAX_PRECISION, mode(r));
     numkit_decimal_result second = numkit_decimal_mul(c, d, NUMKIT_MAX_PRECISION, mode(r));
     numkit_decimal_result z = (subtract ? numkit_decimal_sub : numkit_decimal_add)(
@@ -1338,7 +1489,7 @@ static int products(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_srcptr u, mpf
     numkit_decimal_free(d);
     numkit_decimal_free(first.value);
     numkit_decimal_free(second.value);
-    return finish(x, z, r);
+    return finish_scaled(x, z, r, shift);
 }
 
 int mpfr_fms(mpfr_ptr x, mpfr_srcptr a, mpfr_srcptr b, mpfr_srcptr c, mpfr_rnd_t r) {
@@ -1354,6 +1505,8 @@ int mpfr_fmms(mpfr_ptr x, mpfr_srcptr a, mpfr_srcptr b, mpfr_srcptr c, mpfr_srcp
 }
 int mpfr_sum(mpfr_ptr x, const mpfr_ptr *a, unsigned long count, mpfr_rnd_t r) {
     if (!count) { mpfr_set_zero(x, 1); return 0; }
+    if (count == 1) return mpfr_set(x, a[0], r);
+    if (count == 2) return mpfr_add(x, a[0], a[1], r);
     numkit_decimal_result sum = {decimal(a[0]), 0};
     for (unsigned long i = 1; i < count; ++i) {
         numkit_decimal *v = decimal(a[i]), *prev = sum.value;
@@ -1448,13 +1601,26 @@ int mpfr_log10(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return log_base(x, y, 
 
 int mpfr_exp2(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     if (tiny(x, y)) return near_one(x, y->_mpfr_sign, r);
+    if (mpfr_regular_p(y) && y->_mpfr_exp > 31) {
+        int overflow = !mpfr_signbit(y);
+        return extreme(x, 1, overflow, (overflow && r == MPFR_RNDN) || away(1, r));
+    }
     if (mpfr_integer_p(y) && fits(y, r, 0))
         return mpfr_set_ui_2exp(x, 1, mpfr_get_si(y, r), r);
+    long k = 0;
+    mpfr_t fraction;
+    mpfr_init2(fraction, y->_mpfr_prec);
+    if (mpfr_regular_p(y) && y->_mpfr_exp > 10) {
+        k = mpfr_get_si(y, MPFR_RNDZ);
+        mpfr_sub_si(fraction, y, k, MPFR_RNDN);
+        y = fraction;
+    }
     numkit_decimal *a = decimal(y), *two = parse("2");
+    mpfr_clear(fraction);
     numkit_decimal_result z = numkit_decimal_pow(two, a, work(x), mode(r));
     numkit_decimal_free(two);
     numkit_decimal_free(a);
-    return finish(x, z, r);
+    return finish_scaled(x, z, r, k);
 }
 
 /* Guard the subtraction near zero. Use exp(-|x|) so tanh avoids inf/inf. */
@@ -1601,6 +1767,15 @@ int mpfr_cbrt(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return mpfr_rootn_ui(x,
 
 static int inverse(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r, int cosine) {
     if (mpfr_zero_p(y) && !cosine) return mpfr_set(x, y, r);
+    if (tiny(x, y)) {
+        if (!cosine) return near_value(x, y, y->_mpfr_sign, r);
+        mpfr_t zero;
+        mpfr_init2(zero, 2);
+        mpfr_set_zero(zero, 1);
+        int t = inverse(x, zero, r, 1);
+        mpfr_clear(zero);
+        return t;
+    }
     if (mpfr_inf_p(y) || mpfr_nan_p(y) || mpfr_cmp_si(y, -1) < 0 || mpfr_cmp_ui(y, 1) > 0) {
         mpfr_set_nan(x);
         return 0;
@@ -1717,5 +1892,71 @@ int mpfr_agm(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr z, mpfr_rnd_t r) {
     flags = saved;
     int t = mpfr_set(x, next, r);
     mpfr_clears(a, b, next, (mpfr_ptr)0);
+    return t;
+}
+
+/* Guarded series for constants absent from the decimal C API. These are
+ * finite approximations, without MPFR's correct-rounding guarantee. */
+int mpfr_const_euler(mpfr_ptr x, mpfr_rnd_t r) {
+    if (x->_mpfr_prec > 4096) unsupported("Euler constant precision");
+    mpfr_flags_t saved = flags;
+    const mpfr_rnd_t m = MPFR_RNDN;
+    long p = x->_mpfr_prec + 96;
+    unsigned long n = (p + 4) / 5;
+    /* Brent and McMillan's B1 formula: weight the harmonic numbers by
+     * (n^k/k!)^2 and subtract log(n). The residual is O(exp(-4n)). */
+    mpfr_t term, h, num, den, v;
+    mpfr_inits2(p, term, h, num, den, v, (mpfr_ptr)0);
+    mpfr_set_ui(term, 1, m);
+    mpfr_set_ui(den, 1, m);
+    mpfr_set_zero(num, 1);
+    mpfr_set_zero(h, 1);
+    for (unsigned long k = 1; k <= 5 * n; ++k) {
+        mpfr_mul_ui(term, term, n * n, m);
+        mpfr_div_ui(term, term, k * k, m);
+        mpfr_add(den, den, term, m);
+        mpfr_set_ui(v, 1, m);
+        mpfr_div_ui(v, v, k, m);
+        mpfr_add(h, h, v, m);
+        mpfr_fma(num, h, term, num, m);
+    }
+    mpfr_div(num, num, den, m);
+    mpfr_set_ui(v, n, m);
+    mpfr_log(v, v, m);
+    mpfr_sub(num, num, v, m);
+    flags = saved;
+    int t = mpfr_set(x, num, r);
+    mpfr_clears(term, h, num, den, v, (mpfr_ptr)0);
+    return t;
+}
+
+int mpfr_const_catalan(mpfr_ptr x, mpfr_rnd_t r) {
+    if (x->_mpfr_prec > 4096) unsupported("Catalan constant precision");
+    mpfr_flags_t saved = flags;
+    const mpfr_rnd_t m = MPFR_RNDN;
+    long p = x->_mpfr_prec + 96;
+    /* Ramanujan: 8G = pi log(2+sqrt(3)) +
+     * 3 sum_{k>=0} 1 / (binom(2k,k) (2k+1)^2). */
+    mpfr_t term, sum, a, b;
+    mpfr_inits2(p, term, sum, a, b, (mpfr_ptr)0);
+    mpfr_set_ui(term, 1, m);
+    mpfr_set_ui(sum, 1, m);
+    for (long k = 1; k <= p / 2; ++k) {
+        long j = 2 * k + 1;
+        mpfr_mul_ui(term, term, k, m);
+        mpfr_div_ui(term, term, 2 * (2 * k - 1), m);
+        mpfr_div_ui(a, term, j * j, m);
+        mpfr_add(sum, sum, a, m);
+    }
+    mpfr_mul_ui(sum, sum, 3, m);
+    mpfr_sqrt_ui(a, 3, m);
+    mpfr_add_ui(a, a, 2, m);
+    mpfr_log(a, a, m);
+    mpfr_const_pi(b, m);
+    mpfr_fma(sum, a, b, sum, m);
+    mpfr_div_2ui(sum, sum, 3, m);
+    flags = saved;
+    int t = mpfr_set(x, sum, r);
+    mpfr_clears(term, sum, a, b, (mpfr_ptr)0);
     return t;
 }

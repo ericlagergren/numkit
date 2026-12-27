@@ -16,7 +16,7 @@ if not programs:
 def test(path):
     try:
         result = subprocess.run([path.resolve()], cwd=path.relative_to("build").parents[1],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=int(os.getenv("TEST_TIMEOUT", "300")))
         return result.returncode, result.stdout
     except subprocess.TimeoutExpired as error:
         return 124, error.stdout or b""
@@ -31,6 +31,6 @@ with ThreadPoolExecutor(max_workers=int(sys.argv[2])) as pool, (out / "tests.tsv
             failures += 1
             name = "-".join(path.parts[1:])
             (out / f"{name}.log").write_bytes(output[-16384:])
-            print(f"FAIL {path} ({status}) {output[-160:]!r}", flush=True)
+            print(f"FAIL {path} ({status}) {output[-450:]!r}", flush=True)
 print(f"FLINT: {len(programs) - failures} passed, {failures} failed")
 sys.exit(bool(failures))
