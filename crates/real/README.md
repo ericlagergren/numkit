@@ -304,6 +304,13 @@ rounding and the sign and decimal128 value of e^π − π^e.
 
 ## Count complex roots in a disk
 
+For [fixed-center refinement](EVIDENCE.md#fixed-center-disk-refinement),
+call `refine_root_disk_at(&center, &radius, budget, p)` with up to
+64 halvings. The report retains the last positive radius certified
+to contain the same roots with the same multiplicities. A rejected
+trial records the stopping reason. An inconclusive initial circle
+gives `None`.
+
 For a finite complex polynomial, call
 `count_roots_in_disk_at(&center, &radius, p)` with an exact
 `Complex<Decimal>` center and a positive finite decimal radius.

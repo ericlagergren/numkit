@@ -658,3 +658,5 @@ pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{PartialRange, RealSet, SetImage};
 
 pub mod krawczyk;
+
+pub use complex_polynomial::{DiskRefinement, DiskRefinementStop};

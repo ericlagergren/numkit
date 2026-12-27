@@ -218,6 +218,7 @@ impl ComplexBallPolynomial {
 }
 
 mod disk;
+pub use disk::{DiskRefinement, DiskRefinementStop};
 
 fn is_zero(z: &Coefficient) -> bool {
     z.re.is_singleton() && z.im.is_singleton() && z.contains_zero()
