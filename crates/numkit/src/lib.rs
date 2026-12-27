@@ -165,7 +165,7 @@ pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
 pub use jet::Jet;
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
-pub use minimum::{BrentMinimum, MinimumStop};
+pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
