@@ -72,8 +72,9 @@ component extraction and serialization allocations across promotion.
 rejects nonfinite values and treats 1 and 1.00 as equal. The second
 uses representation order, including zero signs and NaN diagnostics.
 [Key tests](../../crates/numkit/tests/ordered.rs) cover equality, order, hashes and
-redundant encodings. Further integration checks should cover map lookups
-and validation at any deserialization boundary.
+redundant encodings. Both wrappers support `HashMap` and `BTreeMap` lookup.
+With `serde`, both use the underlying decimal wire format. Decoding a
+`Finite<T>` rejects infinities and NaNs in both text and binary input.
 
 ## E5 · Databases and columns
 

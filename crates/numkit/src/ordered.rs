@@ -298,3 +298,35 @@ impl Hash for Total<crate::Decimal> {
         self.0.coefficient_limbs().as_slice().hash(state);
     }
 }
+
+/// Delegate the wire format to the decimal and check the key invariant on input.
+#[cfg(feature = "serde")]
+mod wire {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+
+    use super::{DecimalFloat, Finite, Total};
+
+    impl<T: DecimalFloat + Serialize> Serialize for Finite<T> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.0.serialize(serializer)
+        }
+    }
+
+    impl<'de, T: DecimalFloat + Deserialize<'de>> Deserialize<'de> for Finite<T> {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            Self::new(T::deserialize(deserializer)?).map_err(de::Error::custom)
+        }
+    }
+
+    impl<T: DecimalFloat + Serialize> Serialize for Total<T> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.0.serialize(serializer)
+        }
+    }
+
+    impl<'de, T: DecimalFloat + Deserialize<'de>> Deserialize<'de> for Total<T> {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            T::deserialize(deserializer).map(Self::new)
+        }
+    }
+}

@@ -124,3 +124,52 @@ fn promoted_coefficients() -> Result<(), ConversionError> {
     assert_eq!(a.try_div(&b)?.into_inner(), numkit::Decimal::ONE);
     Ok(())
 }
+
+#[test]
+fn collection_keys() -> Result<(), ConversionError> {
+    use std::collections::{BTreeMap, HashMap};
+
+    for (x, y) in [("1", "1.00"), ("-0.00", "0")] {
+        let a = x.parse::<Finite<d64>>()?;
+        let b = y.parse::<Finite<d64>>()?;
+        assert_eq!(HashMap::from([(a, 7)]).get(&b), Some(&7));
+        assert_eq!(BTreeMap::from([(a, 7)]).get(&b), Some(&7));
+        let a = Total::new(a.into_inner());
+        let b = Total::new(b.into_inner());
+        assert_eq!(HashMap::from([(a, 7), (b, 8)]).len(), 2);
+        assert_eq!(BTreeMap::from([(a, 7), (b, 8)]).len(), 2);
+    }
+    let raw = Dpd64::from_bits(Dpd64::ZERO.to_bits() | 0x3ff);
+    let a = Total::new(raw);
+    let b = Total::new(raw.canonical());
+    assert_eq!(HashMap::from([(a, 1)]).get(&b), Some(&1));
+    assert_eq!(BTreeMap::from([(a, 1)]).get(&b), Some(&1));
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn key_wire_format() -> Result<(), Box<dyn std::error::Error>> {
+    for s in ["-Infinity", "Infinity", "-NaN12", "sNaN3", "1.00", "-0.00"] {
+        let x = s.parse::<d64>()?;
+        let bytes = postcard::to_allocvec(&x)?;
+        let text = serde_json::to_string(&x)?;
+        let key = Total::new(x);
+        assert_eq!(postcard::to_allocvec(&key)?, bytes);
+        assert_eq!(serde_json::to_string(&key)?, text);
+        assert_eq!(postcard::from_bytes::<Total<d64>>(&bytes)?, key);
+        assert_eq!(serde_json::from_str::<Total<d64>>(&text)?, key);
+        let binary = postcard::from_bytes::<Finite<d64>>(&bytes);
+        let json = serde_json::from_str::<Finite<d64>>(&text);
+        if let Ok(finite) = Finite::new(x) {
+            assert_eq!(postcard::to_allocvec(&finite)?, bytes);
+            assert_eq!(serde_json::to_string(&finite)?, text);
+            assert_eq!(Total::new(binary?.into_inner()), key);
+            assert_eq!(Total::new(json?.into_inner()), key);
+        } else {
+            assert!(binary.is_err());
+            assert!(json.is_err());
+        }
+    }
+    Ok(())
+}
