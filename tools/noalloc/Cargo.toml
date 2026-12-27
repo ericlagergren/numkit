@@ -22,13 +22,13 @@ serde = ["numkit/serde", "dep:serde", "numkit/num-traits"]
 count = ["numkit/alloc"]
 
 [[example]]
+name = "exp_series"
+required-features = ["count"]
+
+[[example]]
 name = "rational_reductions"
 required-features = ["count"]
 
 [[example]]
 name = "ball_cost"
-required-features = ["count"]
-
-[[example]]
-name = "exp_series"
 required-features = ["count"]
