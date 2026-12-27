@@ -331,6 +331,66 @@ The cost is O(n³) rational operations and O(n²) rational entries.
 Large intermediate integers can still make a small system expensive.
 The empty system returns empty bounds with both diagnostics zero.
 
+## Symmetric decimal eigenpairs
+
+Import `DecimalSymmetricEigen` to compute the spectrum of a small,
+real symmetric matrix of `Decimal` entries. The input is borrowed and
+may be a view. The result owns eigenvalues in nondecreasing order and
+a matrix with the corresponding eigenvectors as columns. Signs and
+bases of repeated eigenspaces are arbitrary.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalSymmetricEigen;
+
+let a = Matrix2::new(2, -1, -1, 2).map(Decimal::from);
+let mut cx = Context::new(24)?;
+let result = a.decimal_symmetric_eigen(&Decimal::new(1, 25), 8, &mut cx)?;
+assert_eq!(result.values, [Decimal::ONE, Decimal::from(3)]);
+assert_eq!(result.rotations, 1);
+assert!(result.max_residual < Decimal::new(1, 22));
+assert!(result.max_orthogonality_error < Decimal::new(1, 22));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Cyclic Jacobi sweeps visit each pair p < q in row order. A rotation
+eliminates the current off-diagonal entry if its magnitude exceeds the
+absolute tolerance. For `d = A[q,q] − A[p,p]` and `b = 2 A[p,q]`, compute
+the tangent as b / (d + sign(d) hypot(d, b)), taking sign(0) = 1. The
+denominator adds magnitudes. Each rotation updates both triangles
+symmetrically and accumulates the same change of basis in the vectors.
+Rotations use half-even rounding at 12 extra digits with wide exponent
+limits. The caller's context rounds the final values and vectors.
+Status includes both stages with traps deferred.
+
+The largest off-diagonal magnitude is checked initially and after every
+sweep. A zero budget only checks the initial matrix. A zero tolerance
+requires all working off-diagonal entries to vanish and can exhaust the
+budget or reach an arithmetic limit. `EigenError::NoConvergence` reports
+the number of completed sweeps and the remaining maximum.
+
+Use the diagnostics to assess the returned approximation separately
+from the stopping criterion. For the original input A, returned vectors
+V and diagonal D of returned values, the diagnostics give the largest
+absolute entries of A V − V D and Vᵀ V − I. Each diagnostic uses exact
+decimal dot products with room for carry digits and rejects any inexact
+finalization. A small residual can coexist with poor accuracy in individual
+eigenvectors, particularly for clustered eigenvalues. The solver provides
+no certified enclosures.
+
+Symmetry is checked before rounding. Order is limited to 16, sweeps to
+64 and context precision to 512 digits. Nonzero inputs including the
+tolerance require at most 512 digits and absolute adjusted exponent at
+most 512. Zero entries are normalized. Intermediate rotation results
+and returned eigenpairs have an absolute adjusted exponent limit of
+4,096. Exact dot products admit up to 32,768 decimal places of span.
+Overflow and underflow are errors. The empty matrix has no eigenpairs
+and both error measures are zero. Each sweep and the final diagnostics
+cost O(n³) arithmetic with O(n²) storage.
+
 ## Exact products
 
 `exact_dot` sums the products at corresponding coordinates, including

@@ -79,6 +79,9 @@ pub trait CheckedGemm<Rhs, Addend, U> {
     ) -> Result<Self::Output, Error>;
 }
 
+mod eigen;
+pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
+
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
 /// Implemented for two-dimensional ndarray arrays, nalgebra and faer matrices,
