@@ -75,6 +75,47 @@ arguments and recentering. To verify a positive candidate y ≤ 2
 independently, the sign of sin(y) − t cos(y) is the sign of y − atan(t)
 because their difference lies in (−π, π).
 
+## Decimal inverse sine and cosine
+
+With `alloc`, [`asin_with` and `acos_with`](../crates/numkit/src/interval/atan/asin_acos.rs)
+enclose principal angles in radians. Finite intervals require both
+endpoints in [−1, 1]. Extended intervals intersect the original input
+with [−1, 1] before rounding and weaken a clipped image to `Trv`.
+An empty intersection gives the empty interval. NaI propagates.
+Balls use their outward input interval and include the rounding of the
+output center in the radius. Inverse cosine decreases, so evaluate the
+right endpoint for the lower bound and the left for the upper.
+
+For t = |x| in (0, 1), the two half-angle identities give
+
+```text
+asin(t) = 2 atan(t / (1 + sqrt((1 − t)(1 + t))))
+acos(t) = 2 atan(sqrt((1 − t)/(1 + t)))
+```
+
+Form both factors directly from the original t. Rounding t before
+subtraction could change a small positive difference to zero. Both
+arctangent arguments lie in [0, 1], including after outward rounding.
+For inverse sine the denominator is at least one. For inverse cosine
+the numerator is at most one and the denominator is at least one.
+For negative inputs reflect the sine angle about zero and subtract the
+cosine angle from π. This subtraction leaves a result at least π/2.
+
+At the boundaries, asin(±0) and acos(1) are exact signed and positive
+zeros respectively. Other angles there use the shared π/2 enclosure.
+For adjusted(t) < −p − 1, bound asin(t) between t and t + t² using
+a directed fused multiply-add. Indeed, for 0 ≤ u ≤ t ≤ 1/2,
+
+```text
+1 ≤ 1/sqrt(1 − u²) ≤ 1/(1 − u²) ≤ 1 + 2u².
+```
+
+Integration bounds the excess by 2t³/3 ≤ t². The precision, iteration
+and flag rules for decimal arctangent also apply to nonzero angles here.
+The [tests](../crates/numkit/tests/interval_decimal_asin_acos.rs) check
+MPFR images, clipped and exact boundaries, a point 10⁻⁵⁰⁰ below one,
+and a ball whose outward upper endpoint rounds to one.
+
 ## Polar angles
 
 `y.try_atan2(x)` encloses the principal angles of all pairs in the
