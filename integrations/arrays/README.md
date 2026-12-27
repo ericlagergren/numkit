@@ -92,6 +92,63 @@ O(n³) rational operations and O(n²) rational entries of working storage.
 Intermediate numerators and denominators can grow substantially, so the
 time and memory per entry depend on the input.
 
+## Verified interval linear systems
+
+Use `VerifiedSolve` with the same shapes as `ExactSolve` and entries of
+type `Interval<Decimal>`. Each matrix and right-hand side entry may vary
+independently. A certificate encloses the unique solution of **every**
+admissible system in one vector of intervals. This includes uncertainty
+in the coefficients as well as outward rounding of the final endpoints.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedSolve};
+
+let a = arr2(&[[Interval::new(Decimal::from(3), Decimal::from(5))?]]);
+let b = arr1(&[Interval::singleton(Decimal::from(1))?]);
+let Verification::Certified { bounds, defect, radius } = a.verified_solve(&b, 4)? else {
+    panic!("the coefficient stays strictly positive");
+};
+assert_eq!(defect, Rational::new(1, 4)?);
+assert_eq!(radius, Rational::new(1, 12)?);
+assert_eq!(bounds[0].to_string(), "[0.1666, 0.3334]");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Write the input as `A = M ± Δ` and `b = c ± δ`, using exact rational
+midpoints and radii. Gaussian elimination on the augmented matrix
+`[M | I]` gives `R = M⁻¹`. A missing pivot returns
+`Verification::SingularMidpoint` because the family contains at least
+one singular matrix.
+
+For any admissible A and b, consider the map `T(y) = y + R(b − Ay)`.
+Its fixed points solve the system since R is invertible. The entrywise
+bound `|I − RA| = |R(M − A)| ≤ |R|Δ` bounds the absolute row sums by
+the vector `g = |R|Δ1`, where 1 is a column of ones. If
+`q = max(g) < 1`, T is a contraction in the infinity norm. It has a
+unique fixed point y, so A is nonsingular. If q is at least one, the
+result is `Verification::Unresolved`. This sufficient test can fail
+even for a family of invertible matrices.
+
+At `x = Rc`, the residual satisfies `|T(x) − x| ≤ z = |R|(δ + Δ|x|)`.
+The triangle inequality gives `‖y − x‖∞ ≤ q ‖y − x‖∞ + max(z)`, hence
+`ρ = max(z)/(1 − q)` bounds the displacement. Applying the entrywise
+bound once more gives `|y − x| ≤ z + gρ`. The solver returns these
+component intervals rounded outward, along with exact `defect = q` and
+`radius = ρ`. Thus a zero radius can still yield an interval of positive
+width if a point solution has a repeating decimal expansion.
+
+The order is limited to 32 and the output precision to 1 through 4096
+significant digits. Every nonzero endpoint must have at most 1024
+coefficient digits, adjusted exponent below 1024 and scale at most
+1024. These limits bound powers of ten before exact conversion.
+The cost is O(n³) rational operations and O(n²) rational entries.
+Large intermediate integers can still make a small system expensive.
+The empty system returns empty bounds with both diagnostics zero.
+
 ## Exact products
 
 `exact_dot` sums the products at corresponding coordinates, including

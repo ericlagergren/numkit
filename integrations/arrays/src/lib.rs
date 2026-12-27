@@ -188,4 +188,6 @@ pub trait CheckedArray<Rhs = Self> {
 mod adapters;
 
 mod solve;
-pub use solve::{ExactDeterminant, ExactSolve, SolveError};
+pub use solve::{
+    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedSolve,
+};

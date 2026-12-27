@@ -1493,9 +1493,19 @@ Normalization uses exact rational products even when these exceed `i128`.
   callback zero, which can arise from rounding. Root containment depends
   on reliable callback signs. The [tests](crates/numkit/tests/brent.rs)
   check uniqueness separately for `cos(x) − x` on [0, 1].
+- With `alloc`, [`ode::solve`](crates/numkit/src/ode.rs) integrates nonstiff
+  decimal systems forward or backward using the Bogacki–Shampine 3(2)
+  pair. Inspect the stopping reason before using the last accepted state.
+  The [method and examples](docs/math/ode.md) distinguish the local error
+  estimate from the accumulated error at the target.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For repeated queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
+- With `alloc`, [`CubicSpline`](crates/numkit/src/reduction/pchip/spline.rs)
+  interpolates ordered rational points. Use `natural` for zero endpoint
+  curvature or `clamped` to specify endpoint derivatives. Both give continuous
+  second derivatives. The `akima` constructor uses local secants and shares
+  first derivatives. All three reject extrapolation and can overshoot.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
   pieces preserve monotonicity and share a first derivative at each knot.

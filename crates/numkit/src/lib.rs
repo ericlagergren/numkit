@@ -84,6 +84,8 @@ mod math;
 #[cfg(feature = "alloc")]
 pub use math::tanh_sinh::{TanhSinhReport, TanhSinhStop};
 mod midpoint;
+#[cfg(feature = "alloc")]
+pub mod ode;
 mod operators;
 #[cfg(feature = "serde")]
 mod serialization;
@@ -176,6 +178,8 @@ pub use rational::{
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
+#[cfg(feature = "alloc")]
+pub use reduction::CubicSpline;
 #[doc(inline)]
 pub use reduction::ExactHigherMoments;
 #[doc(inline)]
