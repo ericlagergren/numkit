@@ -24,6 +24,8 @@ fn guarded<T>(cx: &mut Context, f: impl FnOnce(&mut Context) -> T) -> Result<T, 
     Ok(value)
 }
 
+mod inverse;
+
 /// Reflect the directional modes when a root will be negated.
 fn signed_root(cx: &mut Context, x: &Decimal, negative: bool) -> Decimal {
     if !negative {
