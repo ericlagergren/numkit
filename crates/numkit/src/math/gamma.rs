@@ -82,7 +82,7 @@ impl Work {
 
     /// Raise the argument by integer steps. Normalize the accumulated
     /// recurrence factor so its allocation remains proportional to precision.
-    fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
+    pub(super) fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
         let unit = self.one();
         let mut z = a + &unit;
         let mut product = unit.clone();

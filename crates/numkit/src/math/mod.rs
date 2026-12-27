@@ -111,6 +111,8 @@ impl Context {
     }
 }
 
+mod incomplete_gamma;
+
 /// Largest workspace, in decimal places including guard digits.
 const MATH_PLACES: usize = 100_000;
 
