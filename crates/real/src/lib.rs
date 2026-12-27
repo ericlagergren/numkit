@@ -576,4 +576,6 @@ impl<'a> Product<&'a Self> for Real {
 
 mod erf;
 mod sets;
+mod taylor;
 pub use sets::{PartialRange, RealSet, SetImage};
+pub use taylor::TaylorModel;
