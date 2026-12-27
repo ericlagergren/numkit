@@ -994,6 +994,15 @@ The operations round in stages and do not guarantee correct rounding.
 If a finite argument overflows scalar `sinh` or `cosh`, the complex
 functions split `exp(|x|)/2` into factors and omit the exponentially
 small relative correction. This can preserve a finite component.
+
+[Polar forms and powers](crates/numkit/src/pairs/complex_power.rs)
+use finite Cartesian inputs and angles in radians. Use `try_to_polar` and
+`try_from_polar` with a nonnegative radius. `try_powi` uses repeated
+squaring. `try_powf` and `try_powc` follow the principal logarithm, with
+signed zeros selecting the side of the negative real axis. Only positive
+real powers of zero are supported. The [power tests](crates/numkit/tests/complex_power.rs)
+cover both sides, integer extrema and the default decimal working precision.
+
 The [complex tests](crates/numkit/tests/complex_trig.rs) allow for
 rounding at intermediate steps. Correct rounding is not guaranteed.
 
