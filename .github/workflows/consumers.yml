@@ -1,0 +1,31 @@
+name: Numeric C consumers
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/consumers.yml"
+      - "integrations/capi/**"
+      - "integrations/mpfr/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup default 1.94.0
+      - run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libgmp-dev
+      - run: cargo build --manifest-path integrations/capi/Cargo.toml --release --locked
+      - name: Check every exported C function is exercised
+        run: python3 integrations/capi/tests/calls.py integrations/capi/target/release
+      - name: Test the MPFR adapter
+        working-directory: integrations/mpfr
+        run: |
+          lib="$PWD/../capi/target/release"
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -O1 \
+             -I../capi/include number.c format.c test.c -L"$lib" -Wl,-rpath,"$lib" \
+             -lnumkit_capi -lgmp -lm -o "$RUNNER_TEMP/check"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/check"
