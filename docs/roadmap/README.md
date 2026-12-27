@@ -18,7 +18,7 @@ caller that the answer is still uncertain.
 | [Decimal formats](decimal.md) | D1–D6 cover engineering notation, native power and logarithm flags, increments, product division, streaming and directed ties | D7 includes narrowing arithmetic, extrema, `powr`, scaled products and NaN payloads |
 | [Rust and external systems](ecosystem.md) | E1–E4 include Serde, recurring text, literals and ordered keys. E5–E7 include Arrow, MySQL, arrays and Python. E9 covers binary floats | Additional E3 traits, E5 query engines, E6 archives and schemas, E8 trait coverage and E9 conversions |
 | [Numerical guarantees](enclosures.md) | N1–N4 include extended intervals and balls. N5–N6 provide operation-specific bounds. N7 covers root isolation and integration with a range bound | Extend coverage as independent bounds and reference tests become available |
-| [Algorithms](algorithms.md) | A1 compound growth and cash flows, A2 quantiles and linear regression, basic `Dual` and `Complex` functions | A2 correlation and higher moments, A3 additional pair functions |
+| [Algorithms](algorithms.md) | A1 compound growth and cash flows, A2 quantiles, correlation and linear regression, basic `Dual` and `Complex` functions | A2 higher moments, A3 additional pair functions |
 
 [Issue #246](https://github.com/ericlagergren/numkit/issues/246) tracks
 kernel performance separately, including squares, transform plans, prepared
@@ -38,12 +38,17 @@ and describe the limits of each implementation.
    [math families](enclosures.md#additional-math-packages). Leave Bessel,
    zeta, Airy and similar functions until a caller needs them.
 
-E5–E7 run alongside these milestones. The following pull requests track
-individual extensions separately from the APIs listed as available above.
+E5–E7 run alongside these milestones. Use the pull requests below
+to check the review and merge status of individual extensions.
 
 - A2 builds on exact accumulators for [correlation](https://github.com/ericlagergren/numkit/pull/409),
   [higher moments](https://github.com/ericlagergren/numkit/pull/430)
   and [skewness and kurtosis](https://github.com/ericlagergren/numkit/pull/437).
+- A3 adds [dual tangent and inverse trigonometric functions](https://github.com/ericlagergren/numkit/pull/450).
+- D7 adds [NaN payloads](https://github.com/ericlagergren/numkit/pull/446),
+  [extrema](https://github.com/ericlagergren/numkit/pull/447)
+  and [`powr`](https://github.com/ericlagergren/numkit/pull/448).
+- E3 extends [rational arithmetic traits](https://github.com/ericlagergren/numkit/pull/449).
 - E5 and E6 cover query engines, archives and schemas in the
   [integration plan](ecosystem.md#e5--databases-and-columns).
 - E8 covers [word widening](https://github.com/ericlagergren/numkit/pull/434),
