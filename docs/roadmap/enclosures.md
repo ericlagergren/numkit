@@ -60,6 +60,12 @@ and stopping reason. [Root isolation](../../crates/numkit/tests/isolation.rs)
 uses `isolate_roots` to separate simple roots. Multiple roots and exhausted
 subdivision can leave uncertain regions.
 
+With `alloc`, [Clenshaw–Curtis quadrature](../math/clenshaw-curtis.md)
+samples both endpoints and reuses each earlier sample on a finer
+Chebyshev grid. The stopping test is heuristic. The
+[aliasing test](../../crates/numkit/tests/clenshaw_curtis.rs) shows
+how three grids can agree on the wrong result.
+
 [Sample integration](../../crates/numkit/tests/quadrature.rs) rounds a
 weighted expression. [Adaptive integration](../../crates/numkit/tests/adaptive.rs)
 uses `integrate_range` with a caller-supplied enclosure of the integrand

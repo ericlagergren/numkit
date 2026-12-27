@@ -78,6 +78,8 @@ pub mod json_number;
 mod math;
 mod midpoint;
 mod operators;
+#[cfg(feature = "alloc")]
+pub use math::clenshaw_curtis::{ClenshawCurtisReport, ClenshawCurtisStop};
 #[cfg(feature = "serde")]
 mod serialization;
 #[cfg(feature = "serde")]

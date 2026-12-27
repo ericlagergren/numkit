@@ -17,6 +17,7 @@ use crate::{
 mod roots;
 
 mod certified_exp;
+pub(crate) mod clenshaw_curtis;
 mod compound;
 mod constants;
 mod extended;
