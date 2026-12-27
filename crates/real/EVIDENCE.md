@@ -70,6 +70,57 @@ Invalid budgets, depth and reduction limits can yield `Limit`. Underlying
 conversion errors are reported as `Arithmetic`. See also the existing
 [evaluator](tests/evaluation.rs) and [series](tests/series.rs) tests.
 
+## Gaussian error functions
+
+The [error function kernel](src/erf.rs) covers real inputs in [−8, 8].
+The restriction limits series work. The functions themselves exist
+on the whole real line. For t = |x|, integrate the uniformly convergent
+series for exp(−u²) from 0 to t to obtain
+
+```text
+erf(t) = 2t / √π · Σ (−1)ⁿ aₙ
+aₙ = t²ⁿ / (n! (2n + 1))
+aₙ₊₁ / aₙ = t² (2n + 1) / ((n + 1)(2n + 3)) ≤ t² / (n + 1).
+```
+
+Handle zero exactly. For t > 0, compute t²ⁿ/n! by recurrence, dividing
+by 2n + 1 only for the term itself. At the first omitted index n,
+require an **upper** bound on t² no greater than n + 1. All subsequent
+terms then decrease to zero. Given an upper bound b on aₙ, the omitted
+sum lies in [0, b] for even n or [−b, 0] for odd n. Adding this signed
+interval accounts for truncation. The additional check b < 10⁻ᵖ at
+working precision p controls when to stop. All arithmetic, including
+Machin's formula for π, square root and division, uses outward intervals.
+
+Intersect the result for positive inputs with [0, 1] and use odd
+symmetry at negative arguments. Since erf′(x) = 2 exp(−x²)/√π > 0,
+the lower endpoint provides a lower bound and the upper endpoint an
+upper bound over the full input. Subtract the resulting interval from
+one for erfc. Measured inputs get 72 guard digits to reduce cancellation
+near 8. The remainder argument holds independently of this choice and
+does not guarantee a tight enclosure at every precision.
+
+The maximum omitted index is 4p + 512 at each nonzero endpoint.
+The lazy evaluator charges the seed, each new term including the first
+omitted one, and the π series to the shared work budget. It retries a
+point enclosure crossing an argument limit, reports `Limit` once the
+argument is proved outside and can return `Unresolved` at the precision
+ceiling. Measured sets require the entire outward input enclosure to
+lie in [−8, 8]. A failed limit check never clips the measurement.
+
+The [tests](tests/erf.rs) compare both functions on 15 inputs against
+[Arb endpoints](tests/erf.txt). They check a width of at most 10⁻⁶⁰
+for lazy points and the outward grid at 1, 16 and 70 significant digits
+for measured points. Three intervals and matching balls include
+interior witnesses. The positive tail at 8 exercises cancellation and
+precision exhaustion. To regenerate the independent bounds using the
+python-flint environment described below, run
+
+```sh
+"$work/venv/bin/python" -B crates/real/tools/erf.py > "$work/erf.txt"
+cmp crates/real/tests/erf.txt "$work/erf.txt"
+```
+
 ## Ranges of measured inputs
 
 The [range implementation](src/sets/trig.rs) covers each sine or cosine

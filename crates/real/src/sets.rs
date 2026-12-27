@@ -183,7 +183,7 @@ impl RealSet {
         }
     }
 
-    fn bounds(&self, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
+    pub(crate) fn bounds(&self, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
         Ok(Some(match self {
             Self::Empty => return Ok(None),
             Self::Interval(x) => x.round_with(cx)?,
