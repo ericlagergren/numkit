@@ -180,7 +180,15 @@ impl<const S: i16> Fixed32<S> {
     /// Zero with the specified scale.
     pub const ZERO: Self = Self(0);
 
-    /// Constructs from a scaled integer, without rounding.
+    /// Store `x` as the coefficient of `x × 10^(-S)` without rounding.
+    /// A negative scale makes each unit worth a power of ten.
+    ///
+    /// ```
+    /// use numkit::Fixed32;
+    ///
+    /// assert_eq!(Fixed32::<2>::from_raw(123).to_string(), "1.23");
+    /// assert_eq!(Fixed32::<-2>::from_raw(123).to_string(), "12300");
+    /// ```
     pub const fn from_raw(x: i32) -> Self {
         Self(x)
     }
@@ -208,7 +216,16 @@ impl<const S: i16> Fixed64<S> {
     /// Zero with the specified scale.
     pub const ZERO: Self = Self(0);
 
-    /// Constructs from a scaled integer, without rounding.
+    /// Store `x` as the coefficient of `x × 10^(-S)` without rounding.
+    /// At scale two, supply the amount in cents.
+    ///
+    /// ```
+    /// use numkit::Fixed64;
+    ///
+    /// let amount = Fixed64::<2>::from_raw(125);
+    /// assert_eq!(amount.to_string(), "1.25");
+    /// assert_eq!(amount.raw(), 125);
+    /// ```
     pub const fn from_raw(x: i64) -> Self {
         Self(x)
     }
@@ -236,11 +253,21 @@ impl<const S: i16> Fixed96<S> {
     /// Zero with the specified scale.
     pub const ZERO: Self = Self([0; 3]);
 
-    /// Constructs from a scaled integer, checking the signed 96-bit range.
+    /// Store `x` as the coefficient of `x × 10^(-S)` without rounding.
+    /// The input is an `i128` because Rust has no signed 96-bit primitive.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] outside the signed 96-bit range.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, Fixed96};
+    ///
+    /// type Cents = Fixed96<2>;
+    /// assert_eq!(Cents::from_raw(-125)?.raw(), -125);
+    /// assert_eq!(Cents::from_raw(1_i128 << 95), Err(ConversionError::Range));
+    /// # Ok::<(), ConversionError>(())
+    /// ```
     pub const fn from_raw(x: i128) -> Result<Self, ConversionError> {
         if x < -(1 << 95) || x >= 1 << 95 {
             return Err(ConversionError::Range);
@@ -272,7 +299,15 @@ impl<const S: i16> Fixed128<S> {
     /// Zero with the specified scale.
     pub const ZERO: Self = Self(0);
 
-    /// Constructs from a scaled integer, without rounding.
+    /// Store `x` as the coefficient of `x × 10^(-S)` without rounding.
+    /// The entire signed 128-bit range is available at every scale.
+    ///
+    /// ```
+    /// use numkit::Fixed128;
+    ///
+    /// let tick = Fixed128::<18>::from_raw(1);
+    /// assert_eq!(tick.to_string(), "0.000000000000000001");
+    /// ```
     pub const fn from_raw(x: i128) -> Self {
         Self(x)
     }
@@ -374,11 +409,17 @@ macro_rules! fixed {
                 Self::narrow(signed(rescale(x, i32::from(S), Some(mode))?, x.neg)?)
             }
 
-            /// Reverses the sign, checking the asymmetric signed range.
+            /// Reverse the sign without changing the scale. The smallest
+            /// coefficient has no positive counterpart.
             ///
             /// # Errors
             ///
             /// Returns [`ConversionError::Range`] for the most negative coefficient.
+            ///
+            /// ```
+            #[doc = concat!("type Cents = numkit::", stringify!($name), "<2>;")]
+            /// assert_eq!(Cents::MIN.checked_neg(), Err(numkit::ConversionError::Range));
+            /// ```
             pub const fn checked_neg(self) -> Result<Self, ConversionError> {
                 match (self.raw() as i128).checked_neg() {
                     Some(n) => Self::narrow(n),
@@ -468,12 +509,23 @@ macro_rules! fixed {
                 Self::close(m, a < 0)
             }
 
-            /// Exact checked addition.
+            /// Add two amounts at the same scale. The sum is exact when
+            /// it fits and never wraps around on overflow.
             ///
             /// # Errors
             ///
             /// Returns [`ConversionError::Range`] if the sum exceeds the
             /// signed range.
+            ///
+            /// ```
+            /// use numkit::{ConversionError, dec};
+            #[doc = concat!("type Cents = numkit::", stringify!($name), "<2>;")]
+            ///
+            /// let cent = dec!(0.01 as Cents);
+            /// assert_eq!(dec!(1.99 as Cents).checked_add(cent)?.raw(), 200);
+            /// assert_eq!(Cents::MAX.checked_add(cent), Err(ConversionError::Range));
+            /// # Ok::<(), ConversionError>(())
+            /// ```
             pub const fn checked_add(self, rhs: Self) -> Result<Self, ConversionError> {
                 match (self.raw() as i128).checked_add(rhs.raw() as i128) {
                     Some(n) => Self::narrow(n),
@@ -481,12 +533,19 @@ macro_rules! fixed {
                 }
             }
 
-            /// Exact checked subtraction.
+            /// Subtract `rhs` at the common scale. Only the difference must
+            /// fit, so subtracting the minimum from itself is valid.
             ///
             /// # Errors
             ///
             /// Returns [`ConversionError::Range`] if the difference exceeds
             /// the signed range.
+            ///
+            /// ```
+            #[doc = concat!("type Cents = numkit::", stringify!($name), "<2>;")]
+            /// assert_eq!(Cents::MIN.checked_sub(Cents::MIN)?, Cents::ZERO);
+            /// # Ok::<(), numkit::ConversionError>(())
+            /// ```
             pub const fn checked_sub(self, rhs: Self) -> Result<Self, ConversionError> {
                 match (self.raw() as i128).checked_sub(rhs.raw() as i128) {
                     Some(n) => Self::narrow(n),
@@ -510,9 +569,20 @@ macro_rules! fixed {
                 }
             }
 
-            /// Multiplies and rounds the product back to scale `S`.
+            /// Multiply and round the product back to scale `S`.
+            /// The full product stays in fixed-size storage until the final
+            /// rounding. Use [`Self::checked_mul_to`] for a different scale.
             ///
-            /// Wide products stay in fixed-size storage.
+            /// ```
+            /// use numkit::{Rounding, dec};
+            #[doc = concat!("type Cents = numkit::", stringify!($name), "<2>;")]
+            ///
+            /// let price = dec!(1.25 as Cents);
+            /// let half = dec!(0.50 as Cents);
+            /// assert_eq!(price.checked_mul(half, Rounding::HalfEven)?.raw(), 62);
+            /// assert_eq!(price.checked_mul(half, Rounding::HalfUp)?.raw(), 63);
+            /// # Ok::<(), numkit::ConversionError>(())
+            /// ```
             ///
             /// # Errors
             ///
@@ -527,7 +597,20 @@ macro_rules! fixed {
                 self.checked_mul_to(rhs, r)
             }
 
-            /// Multiply at full width, rounding once to the requested scale.
+            /// Multiply values with scales `S` and `B` at full width.
+            /// The result type selects `OUT`, so a finer result can retain
+            /// digits that [`Self::checked_mul`] would have discarded.
+            ///
+            /// ```
+            /// use numkit::{Rounding, dec};
+            #[doc = concat!("use numkit::", stringify!($name), " as Fixed;")]
+            ///
+            /// let price = dec!(1.25 as Fixed<2>);
+            /// let half = dec!(0.5 as Fixed<1>);
+            /// let cost: Fixed<3> = price.checked_mul_to(half, Rounding::HalfEven)?;
+            /// assert_eq!(cost.raw(), 625);
+            /// # Ok::<(), numkit::ConversionError>(())
+            /// ```
             ///
             /// # Errors
             ///
@@ -557,7 +640,20 @@ macro_rules! fixed {
                 $name::<OUT>::close(kernel::product(neg, a, b, cut, shift, r), neg)
             }
 
-            /// Divides two values of the same scale and rounds once.
+            /// Divide by `rhs` and round once to the common scale.
+            /// Use [`Self::checked_div_exact`] to reject a quotient
+            /// that would need rounding.
+            ///
+            /// ```
+            /// use numkit::{ConversionError, Rounding, dec};
+            #[doc = concat!("type Cents = numkit::", stringify!($name), "<2>;")]
+            ///
+            /// let dollar = dec!(1 as Cents);
+            /// let three = dec!(3 as Cents);
+            /// assert_eq!(dollar.checked_div(three, Rounding::Ceiling)?.raw(), 34);
+            /// assert_eq!(dollar.checked_div_exact(three), Err(ConversionError::Inexact));
+            /// # Ok::<(), ConversionError>(())
+            /// ```
             ///
             /// # Errors
             ///
@@ -573,7 +669,19 @@ macro_rules! fixed {
                 self.checked_div_to(rhs, r)
             }
 
-            /// Divide and round once to the output scale.
+            /// Divide values with scales `S` and `B`. Round directly to
+            /// the output scale `OUT`, even if neither input has that scale.
+            ///
+            /// ```
+            /// use numkit::{Rounding, dec};
+            #[doc = concat!("use numkit::", stringify!($name), " as Fixed;")]
+            ///
+            /// let total = dec!(10 as Fixed<0>);
+            /// let quantity = dec!(1.5 as Fixed<1>);
+            /// let price: Fixed<2> = total.checked_div_to(quantity, Rounding::HalfEven)?;
+            /// assert_eq!(price.raw(), 667);
+            /// # Ok::<(), numkit::ConversionError>(())
+            /// ```
             ///
             /// # Errors
             ///
@@ -592,7 +700,18 @@ macro_rules! fixed {
                 $name::<OUT>::close(kernel::quotient(neg, a, b, places, shift, r), neg)
             }
 
-            /// Exact remainder with the sign of the dividend.
+            /// Return the exact remainder after truncating the quotient
+            /// toward zero. The remainder has the dividend's sign and
+            /// can be computed even if the quotient would overflow.
+            ///
+            /// ```
+            /// use numkit::dec;
+            #[doc = concat!("type Cents = numkit::", stringify!($name), "<2>;")]
+            ///
+            /// let amount = dec!(-1.05 as Cents);
+            /// assert_eq!(amount.checked_rem(dec!(0.25 as Cents))?.raw(), -5);
+            /// # Ok::<(), numkit::ConversionError>(())
+            /// ```
             ///
             /// # Errors
             ///
