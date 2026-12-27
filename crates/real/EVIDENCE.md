@@ -429,6 +429,59 @@ orders, 12 rational arguments per corner on [−3/2, 5/4] check both
 the discarded terms and full product. Other cases exercise constant
 and vanishing terms, asymmetric degrees, degree 128 and overflow.
 
+## Formal power series
+
+The [formal operations](src/polynomial/formal.rs) return polynomials
+modulo xⁿ⁺¹ for n from 0 through 64. The order is inclusive. For example,
+the reciprocal of 1 − x through degree two gives 1 + x + x². Its value
+at x = 1/2 is 7/4, whereas the function value is 2. The difference
+belongs to the analytic tail and is outside the coefficient guarantee.
+
+Write P = Σ aₖ xᵏ. For a constant interval excluding zero, the
+reciprocal Q has q₀ = 1/a₀. Matching coefficients of P Q = 1 gives
+
+    qₖ = −(Σ_{j=1}^k aⱼ q_{k−j}) / a₀.
+
+For the remaining operations, start with the constant enclosure on the
+whole interval for a₀. The exponential and logarithm use certified
+directed endpoints. The logarithm requires the constant interval to be
+strictly positive. An input provably outside a domain gives `Domain`.
+A constant interval admitting both valid and invalid values gives
+`Unresolved`. The sine and cosine use measured ranges including interior
+extrema and inherit the circular argument reduction limits.
+
+With D = P′, use the ordinary chain rule to get successive coefficients.
+
+| Series | Derivative |
+| --- | --- |
+| E = exp(P) | D E |
+| L = ln(P) | D Q |
+| S = sin(P) | D C |
+| C = cos(P) | −D S |
+
+For coefficient k ≥ 1, divide coefficient k − 1 of the derivative by
+k. Each convolution uses input degrees at most k and output degrees
+strictly below k. Induction therefore gives containment for any fixed
+choice of the ball coefficients. Repeated uses can widen the result.
+Interval products, fused sums and divisions use outward rounding with
+24 guard digits. Final balls cover both interval endpoints at the
+requested 1 to 4,096 digits. The recurrences use quadratic work and
+linear storage in n, with arithmetic limits propagated on failure.
+
+The [tests](tests/ball_series.rs) independently expand integer powers
+of a cubic T with zero constant term. Scaling by 12! makes every
+coefficient through degree 12 integral for 1/(1+T), exp(T), ln(1+T),
+sin(T) and cos(T). The 27 endpoint and center combinations at three
+precisions supply 5,265 rational witnesses. For a cubic with nonzero
+constant term, the [Arb fixtures](tests/ball_series.txt) cover all five
+series through degree 12 at one, 16 and 80 digits. To regenerate with
+python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/ball_series.py > crates/real/tests/ball_series.txt
+cargo test --locked -p numkit-real --test ball_series
+```
+
 ## Reproduce the endpoints
 
 Run from the workspace root. Rust tests read [committed decimal
