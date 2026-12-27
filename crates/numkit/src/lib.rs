@@ -137,8 +137,8 @@ pub use rational::{
 pub use reduction::{DecimalDot, DecimalSum};
 pub use reduction::{
     DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
-    DecimalWeightedMean, ExactCovariance, ExactVariance, LinearTable, Population, Quadrature,
-    SparseDot, SparseSum,
+    DecimalQuantile, DecimalWeightedMean, ExactCovariance, ExactVariance, LinearTable, Population,
+    Quadrature, SparseDot, SparseSum,
 };
 pub use roots::{DecimalPolynomialRoot, RootBracket, RootStop};
 #[cfg(feature = "alloc")]
@@ -197,12 +197,12 @@ pub mod prelude {
         DecimalFused, DecimalHyperbolic, DecimalHyperbolicRound, DecimalInspect,
         DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean, DecimalMoments,
         DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot, DecimalQuadrature,
-        DecimalRoots, DecimalRound, DecimalSpacing, DecimalSpecial, DecimalTrig, DecimalTrigRound,
-        DecimalWeightedMean, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32,
-        Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval, IntervalEndpoint,
-        IntervalTarget, Numeric, NumericPrecision, Population, Rational32, Rational64, Rational128,
-        Rational256, RationalContext, RationalRounding, Rounding, Scaled96, Scaled128, Scaled256,
-        Status, Ulps, d32, d64, d96, d128, d256, dec,
+        DecimalQuantile, DecimalRoots, DecimalRound, DecimalSpacing, DecimalSpecial, DecimalTrig,
+        DecimalTrigRound, DecimalWeightedMean, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128,
+        Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval,
+        IntervalEndpoint, IntervalTarget, Numeric, NumericPrecision, Population, Rational32,
+        Rational64, Rational128, Rational256, RationalContext, RationalRounding, Rounding,
+        Scaled96, Scaled128, Scaled256, Status, Ulps, d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{Context, Decimal, Rational};

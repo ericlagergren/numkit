@@ -27,13 +27,13 @@ otherwise. Include rates near zero and −1, long terms, overflow and the
 
 ## A2 · Order statistics and regression
 
-**Proposed.** [Centered statistics](../../SUPPORT.md#centered-statistics)
-stop at variance, standard deviation and covariance.
+[Median and quantiles](../../SUPPORT.md#median-and-quantiles) use
+Hyndman–Fan type 7 with a single final rounding. Selection partitions
+caller-owned storage. Bounded formats need no allocation.
 
-- **Median and quantiles.** Select from caller-owned storage so core builds
-  need no allocation. Name the interpolation rule for each quantile, since
-  common definitions disagree on small samples. Round the interpolated
-  value once. Reject NaNs and empty input.
+**Proposed.** Extend [centered statistics](../../SUPPORT.md#centered-statistics)
+beyond variance, standard deviation and covariance.
+
 - **Correlation and linear regression.** Derive both from the exact state
   in `ExactCovariance`. Round correlation, slope and intercept from exact
   ratios rather than from a rounded variance. Zero variance gives

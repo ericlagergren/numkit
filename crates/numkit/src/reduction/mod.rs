@@ -285,6 +285,9 @@ pub(crate) use norms::length;
 mod quadrature;
 pub use quadrature::{DecimalQuadrature, Quadrature};
 
+mod quantile;
+pub use quantile::DecimalQuantile;
+
 mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
 
