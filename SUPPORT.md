@@ -1773,6 +1773,13 @@ heuristic.
   Arithmetic includes `derivative`, `integral(constant)` and long division.
   The zero polynomial as divisor gives `DivisionByZero` through `checked_div`,
   `checked_rem` and `checked_div_rem`. The `/` and `%` operators panic.
+- [Exact real root counts](crates/numkit/src/polynomial/rational/sturm.rs)
+  use `real_root_counter()` on a nonzero rational polynomial. Reuse its
+  signed integer Sturm chains for open, closed and unbounded rational
+  ranges. The result gives both distinct and multiplicity-weighted counts.
+  Construction can store quadratically many integers of growing size.
+  [Tests](crates/numkit/tests/sturm_counts.rs) cover repeated endpoints,
+  clusters separated by 10⁻²⁵⁰ and the Wilkinson perturbation.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,

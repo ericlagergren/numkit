@@ -1,0 +1,177 @@
+//! Reusable exact real root counts on rational intervals.
+use alloc::{vec, vec::Vec};
+use core::{
+    cmp::Ordering,
+    ops::{Bound, RangeBounds},
+};
+
+use super::{
+    RationalPolynomial,
+    subresultant::{integer_content, primitive, pseudo_remainder},
+};
+use crate::{BigInt, Rational};
+
+/// Integer coefficient lists for a square-free factor and its Sturm remainders.
+type Chain = Vec<Vec<BigInt>>;
+
+/// Number of real zeros of a nonzero polynomial in a given range.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RealRootCount {
+    /// Count each distinct real root once.
+    pub distinct: usize,
+    /// Count each root according to its multiplicity.
+    pub with_multiplicity: usize,
+}
+
+/// Exact Sturm chains grouped by root multiplicity. Build once with
+/// [`RationalPolynomial::real_root_counter`] and query multiple ranges.
+#[derive(Clone, Debug)]
+pub struct RealRootCounter {
+    /// Each chain starts with a square-free polynomial and its derivative.
+    chains: Vec<(Chain, usize)>,
+}
+
+impl RationalPolynomial {
+    /// Prepare a real root counter for any nonzero polynomial. Returns
+    /// `None` for the zero polynomial, which vanishes everywhere.
+    ///
+    /// Construction uses exact square-free factorization and primitive
+    /// integer pseudo-remainders. Storage can grow quadratically in the
+    /// degree, and coefficient sizes can grow substantially. Limit the
+    /// degree and coefficient sizes separately for untrusted inputs.
+    ///
+    /// ```
+    /// use numkit::{Rational as Q, RationalPolynomial as P, RealRootCount};
+    ///
+    /// // (x − 1)² (x + 1)
+    /// let a = P::new([Q::ONE, -Q::ONE]);
+    /// let b = P::new([Q::ONE, Q::ONE]);
+    /// let counter = (&a * &a * b).real_root_counter().unwrap();
+    /// assert_eq!(counter.count(..), RealRootCount { distinct: 2, with_multiplicity: 3 });
+    /// assert_eq!(counter.count(..Q::ONE).distinct, 1);
+    /// assert_eq!(counter.count(Q::ONE..=Q::ONE).with_multiplicity, 2);
+    /// ```
+    pub fn real_root_counter(&self) -> Option<RealRootCounter> {
+        let chains = self
+            .square_free_factorization()?
+            .factors
+            .into_iter()
+            .map(|(p, m)| (chain(&p), m))
+            .collect();
+        Some(RealRootCounter { chains })
+    }
+}
+
+/// Divide by positive contents to keep every sign. The sign of the
+/// pseudo-division multiplier must be removed before negating a remainder.
+fn chain(p: &RationalPolynomial) -> Chain {
+    let mut polys = vec![
+        primitive(p.coefficients()).0,
+        primitive(p.derivative().coefficients()).0,
+    ];
+    while let [.., f, g] = polys.as_slice() {
+        let Some((lead, tail)) = g.split_first().filter(|(_, tail)| !tail.is_empty()) else {
+            break;
+        };
+        let mut r = pseudo_remainder(f.clone(), lead, tail);
+        // The pseudo-remainder equals lead^(deg(f)-deg(g)+1) times
+        // the ordinary remainder. Sturm needs a negative multiple.
+        let flip = lead > &BigInt::ZERO || !(f.len() - g.len()).is_multiple_of(2);
+        let scale = integer_content(&r);
+        debug_assert_ne!(scale, BigInt::ZERO, "square-free input");
+        let scale = if flip { -scale } else { scale };
+        if scale != BigInt::ONE {
+            for c in &mut r {
+                *c /= &scale;
+            }
+        }
+        polys.push(r);
+    }
+    polys
+}
+
+/// The sign of d^degree p(n/d), computed without rational reductions.
+fn sign(lead: &BigInt, tail: &[BigInt], n: &BigInt, d: &BigInt) -> Ordering {
+    if n == &BigInt::ZERO {
+        return tail.last().unwrap_or(lead).cmp(&BigInt::ZERO);
+    }
+    let mut y = lead.clone();
+    if d == &BigInt::ONE {
+        for c in tail {
+            y *= n;
+            y += c;
+        }
+    } else {
+        let mut power = BigInt::ONE;
+        for c in tail {
+            power *= d;
+            y *= n;
+            y += c * &power;
+        }
+    }
+    y.cmp(&BigInt::ZERO)
+}
+
+/// Count sign changes at an endpoint, skipping zeros. For a square-free
+/// polynomial, V(x) is continuous from the right. Add one at a root
+/// when the left limit is needed.
+fn variations(chain: &[Vec<BigInt>], bound: Bound<&Rational>, start: bool) -> usize {
+    let x = match bound {
+        Bound::Included(x) | Bound::Excluded(x) => {
+            Some((x.numerator(), BigInt::from(x.denominator())))
+        }
+        Bound::Unbounded => None,
+    };
+    let left_limit = matches!(bound, Bound::Included(_)) == start;
+    let mut previous = Ordering::Equal;
+    let mut total = 0;
+    for (i, p) in chain.iter().enumerate() {
+        let Some((lead, tail)) = p.split_first() else {
+            continue;
+        };
+        let s = if let Some((n, d)) = &x {
+            sign(lead, tail, n, d)
+        } else {
+            let leading = lead.cmp(&BigInt::ZERO);
+            if start && p.len().is_multiple_of(2) {
+                leading.reverse()
+            } else {
+                leading
+            }
+        };
+        if s.is_eq() {
+            if i == 0 && left_limit {
+                total += 1;
+            }
+        } else {
+            total += usize::from(previous.is_ne() && s != previous);
+            previous = s;
+        }
+    }
+    total
+}
+
+impl RealRootCounter {
+    /// Count the distinct and repeated real roots in a rational range.
+    /// Rust's open, closed and unbounded ends are honored exactly.
+    /// Empty and reversed ranges contain no roots. Use `..` for the
+    /// entire real line. Endpoint evaluation uses exact integer arithmetic.
+    pub fn count(&self, range: impl RangeBounds<Rational>) -> RealRootCount {
+        let lo = range.start_bound();
+        let hi = range.end_bound();
+        let mut result = RealRootCount::default();
+        match (lo, hi) {
+            (Bound::Unbounded, _) | (_, Bound::Unbounded) => {}
+            (Bound::Included(a), Bound::Included(b)) if a <= b => {}
+            (Bound::Included(a) | Bound::Excluded(a), Bound::Included(b) | Bound::Excluded(b))
+                if a < b => {}
+            _ => return result,
+        }
+        for (chain, multiplicity) in &self.chains {
+            let count = variations(chain, lo, true) - variations(chain, hi, false);
+            result.distinct += count;
+            result.with_multiplicity += count * multiplicity;
+        }
+        result
+    }
+}
