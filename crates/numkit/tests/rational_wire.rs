@@ -1,6 +1,7 @@
 //! Independent Postcard and CBOR rational wire vectors.
 //! Regenerate with `node tools/rational_wire.mjs`.
-#![cfg(all(test, feature = "serde"))]
+#![cfg(test)]
+#![cfg(feature = "serde")]
 
 use numkit::{Rational32, Rational64, Rational128, Rational256};
 use serde::{Serialize, de::DeserializeOwned};
@@ -8,7 +9,9 @@ use serde::{Serialize, de::DeserializeOwned};
 fn hex(s: &str) -> Vec<u8> {
     assert!(s.len().is_multiple_of(2));
     s.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
         .collect()
 }
