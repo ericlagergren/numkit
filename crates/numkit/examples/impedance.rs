@@ -38,16 +38,13 @@ fn circuit([v, i, phase]: [Dual<d128>; 3]) -> Result<[Dual<d128>; 3]> {
 
 fn report(input: &str) -> Result<String> {
     let columns = readings(input)?;
-    let n: d128 = columns[0].len().to_string().parse()?;
+    let count = columns[0].len();
+    let n: d128 = count.to_string().parse()?;
     let mut means = [d128::ZERO; 3];
-    let mut covariance = [[d128::ZERO; 3]; 3];
+    let mut variances = [d128::ZERO; 3];
     for (i, x) in columns.iter().enumerate() {
         means[i] = d128::mean(x)?;
-        for (j, y) in columns.iter().enumerate() {
-            // Dividing by n turns the scatter of single readings into the
-            // covariance of their means.
-            covariance[i][j] = d128::covariance(x, y, Population::Sample)? / n;
-        }
+        variances[i] = d128::variance(x, Population::Sample)? / n;
     }
 
     // Seed one input at a time to read off its partial derivatives.
@@ -64,25 +61,25 @@ fn report(input: &str) -> Result<String> {
         }
     }
 
-    // First-order propagation: cov(p, q) = Σᵢⱼ (∂p/∂xᵢ) (∂q/∂xⱼ) cov(xᵢ, xⱼ).
-    let propagate = |p: usize, q: usize, independent: bool| {
-        let mut sum = d128::ZERO;
-        for i in 0..3 {
-            for j in 0..3 {
-                if i == j || !independent {
-                    sum += slopes[p][i] * slopes[q][j] * covariance[i][j];
-                }
-            }
-        }
-        sum
-    };
-
     let ohms = |x: d128| x.try_quantize(3, Rounding::HalfEven);
     let mut output = String::from("quantity\tohms\tuncertainty\tif_independent\n");
+    let mut changes = vec![d128::ZERO; count];
     for (k, name) in NAMES.iter().enumerate() {
+        // Project each centered reading onto the gradient before taking
+        // its variance. This keeps the covariance terms without rounding
+        // them separately, which can give a negative variance at cancellation.
+        changes.fill(d128::ZERO);
+        let mut diagonal = d128::ZERO;
+        for (i, &slope) in slopes[k].iter().enumerate() {
+            for (change, &x) in changes.iter_mut().zip(&columns[i]) {
+                *change += slope * (x - means[i]);
+            }
+            diagonal += slope * slope * variances[i];
+        }
+        let variance = d128::variance(&changes, Population::Sample)? / n;
         let value = ohms(values[k])?;
-        let correlated = ohms(propagate(k, k, false).try_sqrt()?)?;
-        let independent = ohms(propagate(k, k, true).try_sqrt()?)?;
+        let correlated = ohms(variance.try_sqrt()?)?;
+        let independent = ohms(diagonal.try_sqrt()?)?;
         output += &format!("{name}\t{value}\t{correlated}\t{independent}\n");
     }
     Ok(output)
@@ -113,6 +110,15 @@ mod tests {
         let output = report("10 2 0\n20 4 0\n30 6 0")?;
         assert!(output.contains("impedance\t5.000\t0.000\t"));
         assert!(!output.contains("impedance\t5.000\t0.000\t0.000"));
+        Ok(())
+    }
+
+    #[test]
+    fn repeating_covariances_cancel_without_a_negative_variance() -> Result<()> {
+        // Rounding 4/3, 2/3 and 1/3 separately gave a variance of -3e-34.
+        let output = report("2 1 0\n4 2 0\n6 3 0")?;
+        assert!(output.contains("impedance\t2.000\t0.000\t0.816\n"));
+        assert!(output.contains("resistance\t2.000\t0.000\t0.816\n"));
         Ok(())
     }
 

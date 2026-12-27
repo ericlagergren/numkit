@@ -89,7 +89,10 @@ give 0.195 Ω, since voltage and phase errors largely cancel.
 
 The readings come from example H.2 of the *Guide to the Expression of
 Uncertainty in Measurement* (JCGM 100:2008). `Dual` supplies the partial
-derivatives and `d128::covariance` the covariances of the means. Each row needs volts, amperes and radians. Supply at least
+derivatives. Projecting each row's deviations onto those derivatives
+preserves correlations. Dividing the sample variance of these changes
+by the number of readings gives the variance of the mean.
+Each row needs volts, amperes and radians. Supply at least
 two rows. This is first-order propagation, so keep the uncertainties
 small compared with the curvature of the formulas.
 
