@@ -842,6 +842,23 @@ For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
 positive zero. The inverse cosine derivative has the opposite sign. A zero
 seed gives NaN at either endpoint. See the [derivative tests](crates/numkit/tests/dual_trig.rs).
 
+For decimal floats [`Dual::try_pow` and `Dual::try_powi`](crates/numkit/src/pairs/power.rs)
+keep the scalar power as the value. At a positive base the derivative of
+`x^y` is `x^y (y x′ / x + y′ ln x)`. For a negative base the derivative
+requires an integer exponent with zero seed. A varying exponent gives
+a NaN derivative even when the value is real. At zero, positive powers
+use the right derivative for the base and a zero contribution from the
+exponent. A zero base seed keeps that branch constant. Nonpositive powers
+of zero and nonfinite inputs have a NaN derivative.
+
+The derivative rounds in stages. The integer power retains the full
+`i32` exponent, though its multiplier may round at scalar precision. The
+calculation can drop a derivative term far below working precision. For
+an overflowing or underflowing value, smaller powers can recover a
+[finite derivative](crates/numkit/tests/dual_powers.rs). With `alloc`,
+`Dual<Rational>::checked_powi` gives an exact rational derivative and
+follows the rational convention that the zeroth power is one.
+
 [`Dual` hyperbolic functions](crates/numkit/src/pairs/hyperbolic.rs) include
 `try_sinh`, `try_cosh`, `try_tanh`, `try_asinh`, `try_acosh` and `try_atanh`.
 At one for acosh and ±1 for atanh, the derivative divides the seed by
