@@ -9,6 +9,8 @@ use crate::{
     polynomial::{DEGREE, context},
 };
 
+mod formal;
+
 type Coefficient = Complex<Ball<Decimal>>;
 
 /// A univariate polynomial of degree at most 64 with complex box coefficients.

@@ -83,6 +83,14 @@ over an entire Cartesian box. Products, sums, differences, composition
 and Taylor shifts enclose each resulting coefficient. A truncated
 complex product is formal and supplies no bound on discarded terms.
 
+On a complex polynomial, call `recip_series_at(order, p)`,
+`exp_series_at(order, p)`, `ln_series_at(order, p)` or
+`sin_cos_series_at(order, p)` for formal coefficients through degree
+`order` (0 to 64). The reciprocal requires a constant box excluding
+zero. The logarithm requires a constant box avoiding the closed
+nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
+guarantee coefficients only, even at order zero.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
 take the highest retained degree (0 to 64) and the precision (1 to
