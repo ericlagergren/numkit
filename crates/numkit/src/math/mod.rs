@@ -20,6 +20,7 @@ mod roots;
 mod certified_exp;
 mod compound;
 mod constants;
+mod distributions;
 mod extended;
 pub(crate) mod gamma;
 mod gaussian;

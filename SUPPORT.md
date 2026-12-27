@@ -1582,6 +1582,11 @@ small Gaussian tails. With `alloc`, [`Context::normal_sf`](docs/math/normal.md)
 computes the standard normal upper tail directly and `normal_pdf` gives
 the density. Both use guard digits and support up to 1,024 requested digits.
 
+The [log-normal and Weibull methods](docs/math/positive-distributions.md)
+provide densities, lower and upper probabilities, quantiles and inverse
+survival probabilities. They use up to 960 requested digits and evaluate
+small tails directly.
+
 Gamma has poles at nonpositive integers. Its arbitrary
 precision series path supports up to 4,096 requested digits.
 
