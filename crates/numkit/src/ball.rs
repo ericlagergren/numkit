@@ -108,6 +108,76 @@ impl<T: DecimalArithmetic> Ball<T> {
     }
 }
 
+impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
+    /// Whether the point lies in the closed ball. The comparison is exact
+    /// even when a rounded endpoint would overflow or widen the ball.
+    /// Infinities and NaNs are outside every finite ball.
+    pub fn contains(&self, point: &T) -> bool {
+        if !point.is_finite() {
+            return false;
+        }
+        // Compare larger - smaller - radius to zero. Each omitted suffix
+        // has magnitude strictly less than one unit of the current place.
+        // A prefix of magnitude three therefore settles the sign. Skip
+        // gaps between occupied positions without expanding powers of ten.
+        let (large, small) = if point >= &self.center {
+            (point, &self.center)
+        } else {
+            (&self.center, point)
+        };
+        let mut terms = [(large, 1), (small, -1), (&self.radius, -1)].map(|(x, sign)| {
+            let sign: i32 = if x.is_sign_negative() { -sign } else { sign };
+            (x.adjusted(), x.digits(), sign)
+        });
+        let mut prefix = 0i32;
+        let mut previous = None;
+        while let Some(pos) = terms
+            .iter()
+            .filter(|(_, digits, _)| digits.len() != 0)
+            .map(|(pos, _, _)| *pos)
+            .max()
+        {
+            if prefix != 0 && previous != Some(pos + 1) {
+                break;
+            }
+            prefix *= 10;
+            for (place, digits, sign) in &mut terms {
+                if *place == pos
+                    && let Some(digit) = digits.next()
+                {
+                    prefix += i32::from(digit) * *sign;
+                    *place -= 1;
+                }
+            }
+            if prefix.abs() >= 3 {
+                break;
+            }
+            previous = Some(pos);
+        }
+        prefix <= 0
+    }
+
+    /// Number of full decimal orders by which the magnitude of the center
+    /// exceeds the radius, or `None` for an exact point (even exact zero).
+    ///
+    /// For a positive radius this is the largest positive integer `k` with
+    /// `radius * 10^k <= |center|`, or zero if no such integer exists.
+    /// It measures relative radius, not the common digits of the endpoints.
+    pub fn relative_accuracy_digits(&self) -> Option<u64> {
+        if self.is_singleton() {
+            return None;
+        }
+        let gap = self.center.adjusted() - self.radius.adjusted();
+        if self.center.is_zero() || gap <= 0 {
+            return Some(0);
+        }
+        // Compare normalized significands, ignoring redundant trailing zeros.
+        let a = self.center.digits().take(self.center.significant_digits());
+        let b = self.radius.digits().take(self.radius.significant_digits());
+        Some(gap as u64 - u64::from(a.cmp(b).is_lt()))
+    }
+}
+
 impl<T: IntervalEndpoint> Ball<T> {
     /// Enclose the ball in a closed interval.
     ///
