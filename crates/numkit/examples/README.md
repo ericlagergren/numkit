@@ -163,6 +163,23 @@ curl -fsSL "$api?fields=$fields&filter=$filter&sort=auction_date,maturity_date&f
 cargo run --quiet --features alloc --example treasury_bills -- bills.csv
 ```
 
+## Recover a volatility from a tiny time value
+
+```sh
+cargo run --locked --quiet --features alloc --example implied_vol
+```
+
+[implied_vol.rs](implied_vol.rs) prices an option about a week from
+expiry with the stock at 100, the strike at 70 and a volatility of 25%.
+The call is worth 30 plus 9 × 10⁻²⁵. At 16 digits, and in `f64`, that
+rounds to 30 and the volatility is lost. At 34 digits enough remains to
+recover it to at least eight places.
+
+By parity the put is worth just the time value. `Context::normal_sf`
+evaluates its small tail probabilities directly, so 16 digits suffice.
+`Decimal::brent` searches for the volatility from 1% through 200%. The
+contract is synthetic, with no interest or dividends.
+
 ## Close foreign receivables in euros
 
 ```sh
