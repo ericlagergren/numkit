@@ -145,6 +145,66 @@ python3 -B crates/real/tools/complex_log.py > crates/real/tests/complex_log.txt
 cargo test --locked -p numkit-real --test complex_log
 ```
 
+## Complex powers
+
+Import [`numkit_real::ComplexBoxPower`](../crates/real/src/complex_power.rs)
+for `z.pow_at(&w, p)` and `z.pow_lower_at(&w, p)`. Each input is an
+independent Cartesian box. Use 1 through 4096 significant digits for
+the endpoints of the returned rectangles.
+
+For nonzero z, compute exp(w ln z) with the corresponding
+[logarithm convention](#natural-logarithm). Convert each logarithm
+rectangle to balls with outward radii, multiply by w and apply the
+[complex exponential](#entire-functions). The intermediate precision
+uses up to 16 additional digits, capped at 4096. The logarithm and
+exponential retain their own arithmetic limits, including at most
+32 halvings for circular argument reduction. A large exponent or a
+wide box can exhaust these limits.
+
+`PowerRange::Single` contains one rectangle. In `PowerRange::Split`,
+`lower` and `upper` refer to the **input logarithm branches** near −π
+and π respectively. Their images may overlap or exchange vertical
+order. For example, a vertical segment from −4 − i to −4 raised to
+the power 1/2 has a lower image approaching −2i and an upper image
+containing 2i under the principal convention. Calling `hull()` fills
+the gap between their bounds. Exact identities for exponents 0 or 1
+and base 1 need only one rectangle.
+
+### Powers at zero
+
+The box convention extends 0ʷ continuously to zero for Re(w) > 0,
+including complex exponents. This extension covers more exponents
+than the scalar [`try_powc`](../crates/numkit/src/pairs/complex_power.rs).
+If the base contains zero, any exponent with nonpositive real part
+returns `RealError::Domain`, including 0⁰. The exact real center and
+radius determine this test before rounding.
+
+For a nontrivial box containing zero, let R be its largest modulus.
+The logarithm of R comes from the farthest corner using the scaled
+modulus calculation above. For w = a + ib with a > 0 and z ≠ 0,
+
+```text
+ln |zʷ| = a ln |z| − b arg z ≤ a ln R + π |b|.
+```
+
+Enclose the right side over the entire exponent box. When R < 1,
+the smallest a maximizes the first term. Exponentiating the upper
+bound gives a radius M that also covers the zero limit. The single
+rectangle [−M, M]² loses angular information but avoids evaluating
+the logarithm at zero. An exactly zero base returns zero directly.
+
+The [tests](../crates/real/tests/complex_power.rs) check 53
+[640-bit Acb samples](../crates/real/tests/complex_power.txt) at
+1, 16 and 60 significant digits under both branch conventions.
+Forty-five samples also check independent base and exponent boxes.
+Regenerate with the [fixture script](../crates/real/tools/complex_power.py)
+and python-flint 0.9.0.
+
+```sh
+python3 -B crates/real/tools/complex_power.py > crates/real/tests/complex_power.txt
+cargo test --locked -p numkit-real --test complex_power
+```
+
 ## Geometry
 
 - `contains`, `contains_zero`, `contains_box` and `overlaps` compare

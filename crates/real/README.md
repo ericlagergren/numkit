@@ -214,6 +214,13 @@ Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
 returns one or two Cartesian rectangles. Each side of the cut has
 its own real and imaginary bounds.
 
+Import [`ComplexBoxPower`](src/complex_power.rs) for `pow_at(&w, p)` and
+`pow_lower_at(&w, p)` with an independent complex exponent box.
+[Complex powers](../../docs/complex-boxes.md#complex-powers) preserve
+separate logarithm branches in `PowerRange::Split`. A box containing
+zero requires strictly positive real parts for every exponent and
+uses a single modulus bound.
+
 ## Gaussian error functions
 
 For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
