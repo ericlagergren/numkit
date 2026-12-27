@@ -127,6 +127,7 @@ macro_rules! layout {
 mod define;
 mod codec;
 pub(crate) mod context;
+mod destination;
 mod divide;
 mod encoding;
 mod extrema;

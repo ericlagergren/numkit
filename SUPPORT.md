@@ -360,6 +360,36 @@ divisor nonzero. The integer quotient must fit at scale zero for floating
 words and runtime scales, or at the declared scale for `Fixed*` and
 `Numeric`. Request only the remainder if the quotient might overflow.
 
+### Choosing a floating-point destination
+
+Use `const_add_from`, `const_sub_from` and `const_mul_from` on the
+destination BID or DPD type. Each `const_operand()` preserves the exact
+value of any bounded source, so inputs may differ in width, encoding or
+scale. The result and flags come from one rounding in the chosen format.
+The methods work with `core` alone, including in constant expressions.
+
+```rust
+use numkit::{Bid64, Bid128, Dpd128, Rounding, Status};
+
+let x = "1.0000000000000005".parse::<Bid128>()?;
+let y = "1e-40".parse::<Dpd128>()?;
+let (sum, flags) = Bid64::const_add_from(
+    x.const_operand(), y.const_operand(), Rounding::HalfEven);
+assert_eq!(sum, "1.000000000000001".parse::<Bid64>()?);
+assert!(flags.contains(Status::INEXACT));
+# Ok::<(), numkit::ParseError>(())
+```
+
+Rounding to decimal128 first would remove the deciding digit and leave
+an exact halfway case for decimal64. The [destination kernels](crates/numkit/src/interchange/destination.rs)
+align finite operands with a sticky remainder or form an exact 512-bit
+product. Special arithmetic uses the destination's NaN and infinity
+rules, retaining the low diagnostic digits. A finite operand paired
+with an infinity keeps its original sign and zero classification even
+when its magnitude alone would overflow or underflow the destination.
+[Tests](crates/numkit/tests/destination.rs) compare all ten modes with
+the same-width kernels and, with `alloc`, a decimal64 context.
+
 ### Dividing an amount
 
 For `Fixed*` and `Numeric`, `allocate_evenly(count)` iterates over equal
