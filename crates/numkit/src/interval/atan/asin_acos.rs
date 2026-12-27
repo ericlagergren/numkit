@@ -1,6 +1,8 @@
 //! Inverse sine and cosine through a bounded half-angle tangent.
 
-use super::{Bounds, Ceiling, Context, Floor, MAX_DIGITS, Rounding, cached_half_pi, directed, unit};
+use super::{
+    Bounds, Ceiling, Context, Floor, MAX_DIGITS, Rounding, cached_half_pi, directed, unit,
+};
 use crate::{Ball, ConversionError, Decimal, Decoration, ExtendedInterval, Interval, Status};
 
 /// Which principal angle to enclose.

@@ -86,7 +86,10 @@ fn principal_limits_and_flags() -> Test {
         }
         assert_eq!(cx.rounding, Rounding::Down);
         assert_eq!(cx.check(), Err(Status::INEXACT));
-        assert!(cx.clear_status().contains(Status::OVERFLOW | Status::ROUNDED));
+        assert!(
+            cx.clear_status()
+                .contains(Status::OVERFLOW | Status::ROUNDED)
+        );
     }
     Ok(())
 }
@@ -147,7 +150,10 @@ fn clip_exact_endpoints_and_reverse_extrema() -> Test {
     assert_eq!(unit.acos_with(&mut cx)?, expected.weaken(Decoration::Def));
     let clipped = E::new(Some(D::ZERO), None);
     let expected = E::new(Some(D::ZERO), Some(D::new(15708, 4)));
-    assert_eq!(clipped.asin_with(&mut cx)?, expected.weaken(Decoration::Trv));
+    assert_eq!(
+        clipped.asin_with(&mut cx)?,
+        expected.weaken(Decoration::Trv)
+    );
     Ok(())
 }
 
