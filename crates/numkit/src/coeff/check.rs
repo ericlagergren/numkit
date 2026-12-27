@@ -510,3 +510,35 @@ fn decimal_shifts_across_words() {
         assert_eq!(side, (rem * 2u8).cmp(&power));
     }
 }
+
+#[test]
+fn binary_prefix_matches_integer_division() {
+    fn check<const N: usize>() {
+        let limit = BigUint::from(1u8) << (64 * N);
+        for n in [
+            &limit - 1u8,
+            limit.clone(),
+            &limit + 1u8,
+            BigUint::from(7u8),
+        ] {
+            for places in 0..=59 {
+                let d = ten(places);
+                for suffix in [BigUint::ZERO, &d / 2u8, &d - 1u8] {
+                    let value = &n * &d + &suffix;
+                    let coeff = Coeff::from(value);
+                    let (words, lost) = coeff.binary_prefix::<N>(places as i64);
+                    assert_eq!(lost, suffix != BigUint::ZERO);
+                    assert_eq!(words.is_some(), n < limit);
+                    if let Some(words) = words {
+                        let bytes = words.map(u64::to_le_bytes);
+                        assert_eq!(BigUint::from_bytes_le(bytes.as_flattened()), n);
+                        assert_eq!(super::leaf(&words), Coeff::from(n.clone()));
+                    }
+                }
+            }
+        }
+    }
+    check::<2>();
+    check::<4>();
+    check::<8>();
+}

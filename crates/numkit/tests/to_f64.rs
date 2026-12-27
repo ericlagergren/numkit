@@ -116,6 +116,31 @@ fn halfway_and_carry() {
 }
 
 #[test]
+fn native_scale_boundaries() {
+    const TINY: Conversion<f64> = Fixed64::<30>::from_raw(1).to_f64();
+    assert_eq!(TINY, Inexact(1e-30));
+
+    // (2^53 + 1) × 2^-k is halfway between adjacent binary64
+    // values. One coefficient unit on either side must break the tie.
+    for k in [22, 23, 27, 28, 30, 31, 32] {
+        let five = 5u128.pow(k);
+        let scale = k as i32;
+        let step = 2f64.powi(-scale);
+        let at = |n: u128| Scaled256::new([n as u64, (n >> 64) as u64, 0, 0], scale).to_f64();
+        assert_eq!(at(five), Exact(step));
+        for offset in [1, 3] {
+            let odd = (1u128 << 53) + offset;
+            let mid = odd * five;
+            let lo = (odd - 1) as f64 * step;
+            let hi = (odd + 1) as f64 * step;
+            assert_eq!(at(mid - 1), Inexact(lo));
+            assert_eq!(at(mid), Inexact(if offset == 1 { lo } else { hi }));
+            assert_eq!(at(mid + 1), Inexact(hi));
+        }
+    }
+}
+
+#[test]
 fn compare_with_standard_parser() {
     // Exercise both native and wide scaling across the entire output range.
     let mut state = 0xa716_0c58_4912_3357u64;
@@ -240,6 +265,56 @@ mod arbitrary {
             n.add(&DecimalUint::new(1)).to_f64(),
             Inexact(2.0f64.powi(700))
         );
+    }
+
+    #[test]
+    fn decimal_at_binary_limb_boundaries() {
+        for bits in [128, 192, 255, 256] {
+            let power = BigUint::from(1u8) << bits as usize;
+            for n in [&power - 1u8, power.clone(), &power + 1u8] {
+                for exp in [-401, -400, -123, -122, -55, -27, 0, 27, 230, 231, 232] {
+                    let d = Decimal::from_parts(true, n.clone(), exp).unwrap();
+                    let text = format!("-{n}e{exp}");
+                    let f = d.to_f64();
+                    let g = d.to_f32();
+                    assert_eq!(f.value().to_bits(), text.parse::<f64>().unwrap().to_bits());
+                    assert_eq!(g.value().to_bits(), text.parse::<f32>().unwrap().to_bits());
+                    assert_eq!(f.is_exact(), Decimal::from(f.value()) == d);
+                    assert_eq!(g.is_exact(), Decimal::from(g.value()) == d);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn distant_tails_at_local_midpoints() {
+        // Start at 2^e or halfway to the next float. Perturb by a
+        // single decimal unit far below the last binary digit.
+        for precision in [24, 53] {
+            for e in [-130, -40, -25, -24, -23, -1, 0, 1, 23, 52, 53, 80, 128] {
+                let scale = 250;
+                let unit = BigUint::from(10u8).pow(scale);
+                // Build the exact midpoint in units of 10^-250.
+                let half = if e > precision {
+                    &unit << (e - precision) as usize
+                } else {
+                    &unit >> (precision - e) as usize
+                };
+                for offset in [0u8, 1, 3] {
+                    let center = (&half << precision as usize) + &half * offset;
+                    for value in [&center - 1u8, center.clone(), &center + 1u8] {
+                        let text = format!("{value}e-{scale}");
+                        let d = text.parse::<Decimal>().unwrap();
+                        let f = d.to_f64();
+                        let g = d.to_f32();
+                        assert_eq!(f.value(), text.parse::<f64>().unwrap());
+                        assert_eq!(g.value(), text.parse::<f32>().unwrap());
+                        assert_eq!(f.is_exact(), Decimal::from(f.value()) == d);
+                        assert_eq!(g.is_exact(), Decimal::from(g.value()) == d);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

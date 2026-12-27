@@ -1375,12 +1375,12 @@ fn large_output(pair: &crate::math::Reduced, op: Trig) -> Output {
     if !v.is_finite() || v.is_zero() {
         return Output::Range;
     }
-    let Some(m) = Wide::try_from_le_slice(&v.coefficient().to_bytes_le()) else {
+    let Some(words) = v.coeff.binary_limbs() else {
         return Output::Range;
     };
     Output::Finite(Value {
         neg: v.neg,
-        m,
+        m: Wide::from_limbs(words),
         e: v.exp,
         tail: true,
     })

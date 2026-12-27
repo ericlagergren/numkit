@@ -116,10 +116,7 @@ impl DecimalUint {
         if e < 0 {
             return Err(ConversionError::Inexact);
         }
-        if e <= 128 - 53 {
-            return Ok(Self::new(u128::from(m) << e));
-        }
-        Ok(Self::from(BigUint::from(m) << e as usize))
+        Ok(Self(Coeff::float_coefficient(m, e)))
     }
     /// Round to the nearest binary32 value, breaking ties to even.
     /// Returns [`crate::Conversion::Exact`] if the integer is representable.

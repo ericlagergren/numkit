@@ -105,6 +105,41 @@ fn truncate(a: &mut Vec<u64>, places: usize) -> bool {
 }
 
 impl Coeff {
+    /// Exact coefficient for m × 2^e after finite_parts has cancelled
+    /// common factors. Negative e contributes 5^(-e) at decimal exponent e.
+    pub(crate) fn float_coefficient(m: u64, e: i32) -> Self {
+        debug_assert!(m < 1 << 53);
+        let mut k = e.unsigned_abs();
+        let (base, chunk) = if e >= 0 {
+            if e <= 128 - 53 {
+                return Self::Small(u128::from(m) << e);
+            }
+            (2u64, 63)
+        } else {
+            // 5^56 exceeds u128, even for a one-bit significand.
+            if k <= 55
+                && let Some(n) = 5u128.pow(k).checked_mul(u128::from(m))
+            {
+                return Self::Small(n);
+            }
+            (5u64, 27)
+        };
+
+        // Both 2^63 and 5^27 are below the decimal radix. Each
+        // multiplication can add at most one word to the final buffer.
+        let mut words = Vec::with_capacity(1 + k.div_ceil(chunk) as usize);
+        words.push(m);
+        let factor = base.pow(chunk);
+        while k >= chunk {
+            multiply_word(&mut words, factor);
+            k -= chunk;
+        }
+        if k != 0 {
+            multiply_word(&mut words, base.pow(k));
+        }
+        Self::pack(words)
+    }
+
     /// Align and combine two magnitudes. A final borrow leaves the
     /// complement of the result in a, so reverse its sign and negate it.
     pub(crate) fn accumulate(mut a: Vec<u64>, b: &Self, gap: i64, subtract: bool) -> (Self, bool) {

@@ -260,3 +260,38 @@ fn exact_interchange_quantum() -> Result<(), ConversionError> {
     );
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn wide_decimal_rounding_preserves_distant_digits() {
+    use numkit::{Decimal, Numeric, Scaled256};
+    let even = Fixed256::<0>::from_raw([0, 0, 0, 1]);
+    let odd = Fixed256::<0>::from_raw([1, 0, 0, 1]);
+    for n in [0, 1, 18, 19, 20, 38, 39, 1024] {
+        let zeros = "0".repeat(n);
+        for sign in ["", "-"] {
+            let signed = |x: Fixed256<0>| {
+                if sign.is_empty() {
+                    x
+                } else {
+                    x.checked_neg().unwrap()
+                }
+            };
+            let decimal = |tail: &str| {
+                format!("{sign}{even}.5{zeros}{tail}")
+                    .parse::<Decimal>()
+                    .unwrap()
+            };
+            let round = |x: Decimal| Fixed256::<0>::round_from(&x, Rounding::HalfEven).unwrap();
+            assert_eq!(round(decimal("0")), signed(even));
+            assert_eq!(round(decimal("1")), signed(odd));
+            assert_eq!(
+                Fixed256::<0>::try_from(&decimal("1")),
+                Err(ConversionError::Inexact)
+            );
+        }
+    }
+    let x = Decimal::from(even);
+    assert_eq!(Scaled256::try_from(&x).unwrap().raw(), even.raw());
+    assert_eq!(Numeric::<76, 0>::try_from(&x).unwrap().raw(), even.raw());
+}

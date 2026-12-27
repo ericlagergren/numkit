@@ -113,3 +113,40 @@ fn arbitrary_precision() {
         Exact(f64::MAX)
     );
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn exact_coefficients_across_binary_exponents() {
+    use numkit::{BigUint, Decimal, DecimalUint, Rational};
+
+    // Exercise each binary exponent with a power of two, an odd
+    // significand, and the largest significand in the binade.
+    for biased in 0..2047u64 {
+        for fraction in [0, 1, (1 << 52) - 1] {
+            let x = f64::from_bits((biased << 52) | fraction);
+            let mut m = fraction | (u64::from(biased != 0) << 52);
+            let mut e = biased.max(1) as i32 - 1075;
+            if m == 0 {
+                continue;
+            }
+            while e < 0 && m.is_multiple_of(2) {
+                e += 1;
+                m /= 2;
+            }
+            let n = BigUint::from(m) << e.max(0) as usize;
+            let d = BigUint::from(1u8) << (-e).max(0) as usize;
+            let expected = &n * BigUint::from(5u8).pow((-e).max(0) as u32);
+            let decimal = Decimal::from(-x);
+            assert!(decimal.is_sign_negative());
+            assert_eq!(decimal.exponent(), i64::from(e.min(0)));
+            assert_eq!(decimal.coefficient(), expected);
+            assert_eq!(decimal.mantissa().is_some(), expected.bits() <= 128);
+            if e >= 0 {
+                assert_eq!(DecimalUint::from_f64(x), Ok(DecimalUint::from(n.clone())));
+            }
+            let r = Rational::from_f64(-x).unwrap();
+            assert_eq!(r.numerator(), -numkit::BigInt::from(n));
+            assert_eq!(r.denominator(), d);
+        }
+    }
+}

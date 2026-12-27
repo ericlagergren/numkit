@@ -119,10 +119,8 @@ impl Rational {
         if !prefix.is_finite() || cx.status().intersects(Status::OVERFLOW | Status::UNDERFLOW) {
             return Err(ConversionError::Range);
         }
-        let m = match prefix.coeff {
-            Small(n) => Wide::from(n),
-            c => Wide::try_from_le_slice(&c.big().to_bytes_le()).ok_or(ConversionError::Range)?,
-        };
+        let words = prefix.coeff.binary_limbs().ok_or(ConversionError::Range)?;
+        let m = Wide::from_limbs(words);
         Ok(Value {
             neg: prefix.neg,
             m,

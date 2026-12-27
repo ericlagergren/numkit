@@ -6,19 +6,61 @@ use alloc::{
 };
 
 use num_bigint::Sign;
-use num_traits::ToPrimitive;
 
 use crate::{
     BigInt, BigUint, Context, ConversionError, Decimal, MAX_PRECISION, Small, coeff::fives,
 };
 
+impl Decimal {
+    /// Use the same magnitude for exact TryFrom and truncating ToPrimitive.
+    /// Check discarded digits before range, including for huge fractions.
+    fn integer_magnitude(&self, exact: bool) -> Result<u128, ConversionError> {
+        if !self.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        if self.exp >= 0 {
+            let Small(n) = self.coeff else {
+                return Err(ConversionError::Range);
+            };
+            if self.exp == 0 || n == 0 {
+                return Ok(n);
+            }
+            if self.exp > 38 {
+                return Err(ConversionError::Range);
+            }
+            return n
+                .checked_mul(10u128.pow(self.exp as u32))
+                .ok_or(ConversionError::Range);
+        }
+        let (words, lost) = self.coeff.binary_prefix::<2>(-self.exp);
+        if exact && lost {
+            return Err(ConversionError::Inexact);
+        }
+        words.map(crate::limbs::pair).ok_or(ConversionError::Range)
+    }
+
+    /// Apply the sign after truncation, including at i128::MIN.
+    pub(crate) fn signed_integer(&self, exact: bool) -> Result<i128, ConversionError> {
+        crate::fixed::signed(self.integer_magnitude(exact)?, self.neg)
+    }
+
+    /// Both signs of zero fit an unsigned destination.
+    pub(crate) fn unsigned_integer(&self, exact: bool) -> Result<u128, ConversionError> {
+        let n = self.integer_magnitude(exact)?;
+        if self.neg && n != 0 {
+            return Err(ConversionError::Range);
+        }
+        Ok(n)
+    }
+}
+
 /// Implement primitive integer conversions that reject fractional inputs.
 macro_rules! integers {
-    ($($t:ty),*) => {
+    ($method:ident; $($t:ty),*) => {
         $(
             impl From<$t> for Decimal {
                 fn from(n: $t) -> Self {
-                    Self::new(n as i128, 0)
+                    integers!(@from $method, n)
                 }
             }
 
@@ -26,45 +68,17 @@ macro_rules! integers {
                 type Error = ConversionError;
 
                 fn try_from(x: &Decimal) -> Result<Self, ConversionError> {
-                    if !x.is_finite() {
-                        return Err(ConversionError::NonFinite);
-                    }
-                    if !x.is_integer() {
-                        return Err(ConversionError::Inexact);
-                    }
-                    if x.adjusted() > 38 && !x.is_zero() {
-                        return Err(ConversionError::Range);
-                    }
-                    x.to_bigint()?.try_into().map_err(|_| ConversionError::Range)
+                    x.$method(true)?.try_into().map_err(|_| ConversionError::Range)
                 }
             }
         )*
     };
+    (@from signed_integer, $n:ident) => { Self::new($n as i128, 0) };
+    (@from unsigned_integer, $n:ident) => { Self::raw(false, Small($n as u128), 0) };
 }
 
-integers!(u8, u16, u32, u64, usize, i8, i16, i32, i64, i128, isize);
-impl From<u128> for Decimal {
-    fn from(v: u128) -> Self {
-        Self::raw(false, Small(v), 0)
-    }
-}
-
-impl TryFrom<&Decimal> for u128 {
-    type Error = ConversionError;
-
-    fn try_from(x: &Decimal) -> Result<Self, ConversionError> {
-        if !x.is_finite() {
-            return Err(ConversionError::NonFinite);
-        }
-        if !x.is_integer() {
-            return Err(ConversionError::Inexact);
-        }
-        if x.adjusted() > 38 && !x.is_zero() {
-            return Err(ConversionError::Range);
-        }
-        x.to_bigint()?.to_u128().ok_or(ConversionError::Range)
-    }
-}
+integers!(signed_integer; i8, i16, i32, i64, i128, isize);
+integers!(unsigned_integer; u8, u16, u32, u64, u128, usize);
 
 impl From<BigUint> for Decimal {
     fn from(v: BigUint) -> Self {
@@ -125,18 +139,8 @@ impl Decimal {
             return Exact(Self::INFINITY.with_sign(neg));
         }
         let (m, e) = crate::binary::finite_parts(x);
-        if m == 0 {
-            return Exact(Self::ZERO.with_sign(neg));
-        }
-        if e >= 0 {
-            Exact(Self::raw(neg, (BigUint::from(m) << e as usize).into(), 0))
-        } else {
-            Exact(Self::raw(
-                neg,
-                (BigUint::from(5u8).pow((-e) as u32) * m).into(),
-                i64::from(e),
-            ))
-        }
+        let coeff = crate::Coeff::float_coefficient(m, e);
+        Exact(Self::raw(neg, coeff, i64::from(e.min(0))))
     }
 
     /// Returns the integer part, truncating toward zero.
@@ -215,6 +219,7 @@ impl Decimal {
     }
 
     /// Round the magnitude directly at the target precision.
+    #[inline]
     fn binary(&self, format: crate::binary::Format) -> crate::Conversion<u64> {
         if self.is_finite() {
             format.decimal(&self.coeff, self.exp)

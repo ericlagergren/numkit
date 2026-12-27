@@ -237,8 +237,9 @@ impl Decimal {
     }
 
     /// Tests whether the value is finite and integral.
-    pub fn is_integer(&self) -> bool {
-        self.is_finite() && (self.exp >= 0 || !self.coeff.discard(-self.exp, false).1)
+    pub const fn is_integer(&self) -> bool {
+        self.is_finite()
+            && (self.exp >= 0 || self.is_zero() || self.coeff.trailing() as i64 >= -self.exp)
     }
 
     /// Returns the magnitude, preserving NaN signaling state.

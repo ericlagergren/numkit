@@ -520,6 +520,26 @@ fn main() {
         "fixed-width operations allocated"
     );
 
+    let long = format!("1.{}5", "0".repeat(1000))
+        .parse::<numkit::Decimal>()
+        .unwrap();
+    let tenth = numkit::Decimal::from(black_box(0.1_f64));
+    let before = counter::calls();
+    assert_eq!(black_box(&long).to_f64(), numkit::Conversion::Inexact(1.0));
+    assert_eq!(black_box(&long).to_f32(), numkit::Conversion::Inexact(1.0));
+    assert_eq!(black_box(&tenth).to_f64(), numkit::Conversion::Exact(0.1));
+    assert_eq!(black_box(&tenth).to_f32(), numkit::Conversion::Inexact(0.1));
+    let _ = black_box(numkit::Decimal::from(black_box(0.1_f32)));
+    let _ = black_box(numkit::Decimal::from(black_box(2.0_f64.powi(-55))));
+    let _ = black_box(numkit::DecimalUint::from_f64(black_box(2.0_f64.powi(127))).unwrap());
+    let _ = black_box(numkit::Rational::from_f64(black_box(2.0_f64.powi(-255))).unwrap());
+    let _ = black_box(numkit::Rational::from_f64(black_box(2.0_f64.powi(255))).unwrap());
+    assert_eq!(
+        counter::calls(),
+        before,
+        "inline float conversion allocated"
+    );
+
     let before = counter::calls();
     let price = numkit::Decimal::new(-125625, 4);
     let _ = black_box(black_box(&price).to_rational().unwrap());
@@ -528,6 +548,20 @@ fn main() {
         before,
         "compact decimal conversion allocated"
     );
+
+    // Include a promoted input with a long fractional tail. The
+    // destinations all fit in their own storage.
+    let padded = format!("{}.{}", u128::MAX, "0".repeat(100))
+        .parse::<numkit::Decimal>()
+        .unwrap();
+    let before = counter::calls();
+    let _ = black_box(u128::try_from(black_box(&padded)).unwrap());
+    let _ = black_box(Fixed256::<0>::try_from(black_box(&padded)).unwrap());
+    let fixed = Fixed256::<4>::try_from(black_box(&price)).unwrap();
+    let _ = black_box(numkit::Decimal::from(black_box(fixed)));
+    let _ = black_box(Numeric::<15, 4>::try_from(black_box(&price)).unwrap());
+    let _ = black_box(Scaled256::try_from(black_box(&price)).unwrap());
+    assert_eq!(counter::calls(), before, "decimal conversion allocated");
 
     // Construct the inputs before measuring. Reusing a four-word pair
     // must not allocate scratch buffers, even with a mixed-width operand.

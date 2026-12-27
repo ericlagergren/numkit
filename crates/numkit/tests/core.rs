@@ -273,11 +273,14 @@ fn inline_binary64_rounding_and_exactness() {
         1 << 53,
         (1 << 53) + 1,
         5u128.pow(22),
+        5u128.pow(30),
+        5u128.pow(31),
+        5u128.pow(32),
         5u128.pow(55),
         1 << 127,
         u128::MAX,
     ] {
-        for e in (-56..=23).chain([-400, -324, -308, 270, 308, 309]) {
+        for e in (-56..=32).chain([-400, -324, -308, 270, 308, 309]) {
             for sign in ["", "-"] {
                 let s = format!("{sign}{n}e{e}");
                 let x = d(&s);
@@ -845,5 +848,46 @@ fn text_at_word_boundaries() {
             }
         }
         assert!(format!("{digits}.1.").parse::<Decimal>().is_err());
+    }
+}
+
+#[test]
+fn primitive_conversion_checks_fraction_before_range() {
+    use ConversionError::{Inexact, NonFinite, Range};
+
+    assert_eq!(i128::try_from(&Decimal::INFINITY), Err(NonFinite));
+    assert_eq!(u128::try_from(&d("-0e9999999999")), Ok(0));
+    assert_eq!(u128::try_from(&d("1e9999999999")), Err(Range));
+    assert_eq!(u128::try_from(&d("1e-9999999999")), Err(Inexact));
+    assert_eq!(u128::try_from(&d("3e38")), Ok(3 * 10u128.pow(38)));
+    assert_eq!(u128::try_from(&d("4e38")), Err(Range));
+    assert_eq!(i8::try_from(&d("-128.00")), Ok(i8::MIN));
+    assert_eq!(u8::try_from(&d("-1")), Err(Range));
+    for count in [0, 1, 18, 19, 20, 38, 39, 1000] {
+        let zeros = "0".repeat(count);
+        let max = d(&format!("{}.{zeros}0", u128::MAX));
+        let min = d(&format!("{}.{zeros}0", i128::MIN));
+        assert!(max.is_integer() && min.is_integer());
+        assert_eq!(u128::try_from(&max), Ok(u128::MAX));
+        assert_eq!(i128::try_from(&min), Ok(i128::MIN));
+        assert_eq!(i128::try_from(&max), Err(Range));
+        let fraction = d(&format!("{}.{zeros}1", u128::MAX));
+        assert!(!fraction.is_integer());
+        assert_eq!(u128::try_from(&fraction), Err(Inexact));
+        assert_eq!(i8::try_from(&fraction), Err(Inexact));
+        assert_eq!(
+            u128::try_from(&d(&format!("{}0.{zeros}1", u128::MAX))),
+            Err(Inexact)
+        );
+        #[cfg(feature = "num-traits")]
+        {
+            use num_traits::ToPrimitive;
+            assert_eq!(fraction.to_u128(), Some(u128::MAX));
+            assert_eq!(
+                d(&format!("{}.{zeros}9", i128::MIN)).to_i128(),
+                Some(i128::MIN)
+            );
+            assert_eq!(d(&format!("-0.{zeros}1")).to_u128(), Some(0));
+        }
     }
 }

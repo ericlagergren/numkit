@@ -71,6 +71,13 @@ pub(super) fn export(words: &[u64]) -> BigUint {
 /// Convert at most LEAF binary words by appending one binary word at
 /// a time. Each temporary is below B*2^64, the reciprocal divider bound.
 pub(crate) fn leaf(words: &[u64]) -> Coeff {
+    let words = words.split_at(super::words::len(words)).0;
+    match words {
+        [] => return Coeff::Small(0),
+        [lo] => return Coeff::Small(u128::from(*lo)),
+        [lo, hi] => return Coeff::Small(u128::from(*lo) | (u128::from(*hi) << 64)),
+        _ => {}
+    }
     let mut out = Vec::with_capacity(words.len() + 1);
     for &digit in words.iter().rev() {
         let mut carry = digit;

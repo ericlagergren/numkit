@@ -8,7 +8,7 @@ use std::{hint::black_box, time::Instant};
 
 use numkit::{
     Bid64, Bid128, Bid256, Context, Decimal, DecimalBuffer, DotNetDecimal, Fixed64, Fixed96,
-    Fixed128, Rounding,
+    Fixed128, Fixed256, Rounding,
 };
 
 fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
@@ -115,6 +115,19 @@ fn main() {
     let y = Decimal::new(6789, 2);
     let mut c = Context::default();
     bench("123.45 to f64", || black_box(&x).to_f64());
+    let tiny = Decimal::new(1, 30);
+    bench("1e-30 to f64", || black_box(&tiny).to_f64());
+    let tenth = Decimal::from(0.1_f64);
+    let integer = Decimal::from(u128::MAX);
+    bench("0.1_f64 back to f64", || black_box(&tenth).to_f64());
+    bench("f32 to Decimal", || Decimal::from(black_box(0.1_f32)));
+    bench("f64 to Decimal", || Decimal::from(black_box(0.1_f64)));
+    bench("Decimal to u128", || {
+        u128::try_from(black_box(&integer)).unwrap()
+    });
+    bench("Decimal to Fixed256", || {
+        Fixed256::<2>::try_from(black_box(&x)).unwrap()
+    });
     bench("Decimal add", || c.add(black_box(&x), black_box(&y)));
     bench("Decimal mul", || c.mul(black_box(&x), black_box(&y)));
     bench("Decimal div", || c.div(black_box(&x), black_box(&y)));
