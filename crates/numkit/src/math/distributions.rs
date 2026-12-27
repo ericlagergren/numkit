@@ -320,6 +320,18 @@ impl Context {
         self.distribution_finish(w.div(&density, &denominator))
     }
 
+    /// Recover an exact small integer power when the logarithmic estimate
+    /// alone cannot tell which side of a rounding boundary contains a tail.
+    fn weibull_power(mut w: Self, x: &Decimal, k: &Decimal, scale: &Decimal) -> Option<Decimal> {
+        if !k.is_integer() || *k > Decimal::from(64) {
+            return None;
+        }
+        w.clear_status();
+        let ratio = w.div(x, scale);
+        let t = w.pow(&ratio, k);
+        (t.is_finite() && !t.is_zero() && !w.status().contains(Status::INEXACT)).then_some(t)
+    }
+
     /// Evaluate the cumulative hazard and its logarithm. Near x = scale
     /// the relative difference retains digits that x / scale would lose.
     fn weibull(
@@ -343,10 +355,22 @@ impl Context {
                     -c.ln(&q)
                 }
             };
+            // Reflect only the upper half, so a tiny survival probability
+            // never requires expanding the whole difference from one.
+            let reflected;
+            let lower = if op == Request::Inv {
+                x
+            } else if x > &Decimal::new(5, 1) {
+                reflected = { Self::UNLIMITED }.sub(&Decimal::ONE, x);
+                &reflected
+            } else {
+                &Decimal::ONE
+            };
+            let tiny = lower.adjusted() < -(w.p as i64);
             if k == &Decimal::ONE {
-                if op == Request::Inv && x.adjusted() < -(w.p as i64) {
+                if tiny {
                     // −ln(1−p) is just above p even when it rounds to p.
-                    return self.near(&w.product(scale, x), false);
+                    return self.near(&w.product(scale, lower), false);
                 }
                 let t = hazard(w);
                 return self.distribution_finish(w.mul(scale, &t));
@@ -362,6 +386,19 @@ impl Context {
             let power = w.div(&log, k);
             let base = w.ln(scale);
             let result = w.add(&base, &power);
+            // For tiny p, p < -ln(1-p) < p+p². At integer k ≥ 1
+            // the relative correction after taking the root is below p.
+            // Test the closest short candidate, including midpoints.
+            if tiny && k.is_integer() && *k <= Decimal::from(64) {
+                let mut short = Self {
+                    p: self.p + 1,
+                    ..Self::DEFAULT
+                };
+                let lead = short.round(&w.exp(&result));
+                if Self::weibull_power(*w, &lead, k, scale).as_ref() == Some(lower) {
+                    return self.near(&lead, false);
+                }
+            }
             return self.distribution_exp(w, &result);
         }
         let ratio = if (x.adjusted() - scale.adjusted()).abs() <= 1 {
@@ -381,6 +418,28 @@ impl Context {
         };
         if t.is_nan() {
             return self.limit();
+        }
+        // Both 1-exp(-t) and t exp(-t) are just below t. Recover
+        // the exact leading term before applying the tiny correction.
+        if op != Request::Sf
+            && t.is_finite()
+            && !t.is_zero()
+            && t.adjusted() < -(w.p as i64)
+            && let Some(lead) = Self::weibull_power(*w, x, k, scale)
+        {
+            if op == Request::Cdf {
+                return self.near(&lead, true);
+            }
+            if op == Request::Pdf {
+                w.clear_status();
+                let density = w.mul_div(k, &lead, x);
+                if density.is_finite()
+                    && !density.is_zero()
+                    && !w.status().contains(Status::INEXACT)
+                {
+                    return self.near(&density, true);
+                }
+            }
         }
         if op == Request::Cdf {
             if t.is_infinite() || t > Decimal::from(3 * (self.p + 8)) {

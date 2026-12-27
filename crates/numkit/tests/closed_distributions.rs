@@ -212,3 +212,25 @@ fn tiny_exponential_limits_retain_direction() -> Test {
     assert_eq!(cx.weibull_sf(&p, &one, &one), cx.next_minus(&one));
     Ok(())
 }
+
+#[test]
+fn tiny_weibull_integer_powers_retain_direction() -> Test {
+    let x = Decimal::new(1, 200);
+    let k = Decimal::from(6);
+    let scale = Decimal::ONE;
+    let hazard = Decimal::new(1, 1200);
+    let mut cx = Context::new(8)?.with_rounding(Rounding::Floor);
+    assert_eq!(cx.weibull_cdf(&x, &k, &scale), cx.next_minus(&hazard));
+    assert_eq!(
+        cx.weibull_pdf(&x, &k, &scale),
+        cx.next_minus(&Decimal::new(6, 1000))
+    );
+    assert_eq!(
+        cx.weibull_pdf(&x, &scale, &Decimal::from(4)),
+        cx.next_minus(&Decimal::new(25, 2))
+    );
+    cx.rounding = Rounding::Ceiling;
+    assert_eq!(cx.weibull_inv(&hazard, &k, &scale), cx.next_plus(&x));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
