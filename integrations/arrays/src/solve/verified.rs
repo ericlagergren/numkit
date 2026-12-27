@@ -275,7 +275,7 @@ mod kernel {
                 split(&z.re)
             } else {
                 let (m, r) = split(&z.im)?;
-                Ok((if i % 2 == 0 { -m } else { m }, r))
+                Ok((if i.is_multiple_of(2) { -m } else { m }, r))
             }
         };
         let result = enclose(entry, n, rhs, cx, |data| {
