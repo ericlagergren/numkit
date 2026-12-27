@@ -88,6 +88,25 @@ fn signed_origins_and_poles() -> Test {
 }
 
 #[test]
+fn signed_origin_obeys_exponent_limits() -> Test {
+    let mut cx = Context::new(3)?.with_exponents(-2, 2)?;
+    for (input, exponent) in [("-0e-99", -4), ("-0e99", 2)] {
+        let zero: Decimal = input.parse()?;
+        let z = Z::new(Decimal::ZERO, zero.clone());
+        let w = Z::new(zero, Decimal::ZERO);
+        let im = z.atanh_with(&mut cx)?.im;
+        assert_eq!(cx.clear_status(), Status::CLAMPED);
+        let re = w.atan_with(&mut cx)?.re;
+        assert_eq!(cx.clear_status(), Status::CLAMPED);
+        for value in [im, re] {
+            assert!(value.is_zero() && value.is_sign_negative());
+            assert_eq!(value.exponent(), exponent);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn scaling_and_status() -> Test {
     let mut cx = Context::new(30)?;
     let large: Decimal = format!("1e{}", MAX_EXPONENT - 1).parse()?;
