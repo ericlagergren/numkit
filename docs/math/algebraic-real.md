@@ -161,11 +161,73 @@ endpoints must respect the 4,096-bit component bound. Exceeding
 a size limit returns `ConversionError::Range`, even when a smaller
 defining polynomial could describe the same value.
 
+## Integer powers and real roots
+
+[`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
+use the same exact `Some` and unresolved `None` results as binary
+arithmetic. The budget counts input bisections for a power and
+output bisections for a root. Excessive budgets or exponent magnitudes
+return `ConversionError::Range` even for rational inputs.
+
+```rust
+use numkit::{AlgebraicReal as A, Rational as Q, RationalPolynomial as P};
+
+let neg = A::new(
+    P::new([1, 0, -2].map(Q::from_integer)),
+    Q::from_integer(-2)..=Q::ONE,
+)?;
+let cube = neg.checked_nth_root(3, 0)?.unwrap();
+assert_eq!(cube.checked_powi(3, 0)?, Some(neg));
+let reciprocal_square = cube.checked_powi(-2, 4)?.unwrap();
+let half = A::try_from(Q::new(1, 2)?)?;
+assert_eq!(reciprocal_square.checked_powi(3, 4)?, Some(half));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+### Raising a root to a power
+
+Zero to zero is one. A negative exponent first takes the reciprocal,
+so a zero base gives `ConversionError::DivisionByZero`. For a positive
+power k of a general input, use the resultant of monic p(x) and
+t−xᵏ. The product of t−αᵏ over all roots α of p has the original
+degree. Different roots can produce the same power, which increases
+its multiplicity. For example, cubing a root of x³−2 gives a root
+of (t−2)³.
+
+First clip the input interval to the sign of the selected root.
+The power is monotone on this interval. Compute the two endpoint
+powers and order them before counting distinct roots. If several
+candidates remain, bisect the input and repeat.
+
+### Selecting a real nth root
+
+Zero degree and even roots of negative numbers give
+`ConversionError::Invalid`. An even root is nonnegative. An odd root
+has the sign of its input. Recognized rational points with an exact
+rational root can be returned directly. Otherwise substitute tⁿ
+into p. Check n times the original degree against the degree limit
+before constructing the polynomial.
+
+On the chosen side of zero, map the endpoints to integer root
+bounds rounded outward. For a nonnegative rational a/b, the integer
+floor of its nth root equals the integer nth root of ⌊a/b⌋. For the
+ceiling, compare the floor's nth power times b with a to decide
+whether to add one. For a negative branch, reflect the bounds and
+reverse their order.
+
+The map t ↦ tⁿ increases strictly on the selected branch. Compare
+each midpoint's exact nth power with the original number to choose
+the next half interval. Both this comparison and powers of input
+endpoints use the 4,096-bit component limit. A b-bit integer has
+an nth power of at least n(b−1)+1 bits, so some oversize powers
+can be rejected before exponentiation.
+
 ## Limits and checks
 
 | Input or operation | Maximum |
 | --- | ---: |
 | Defining polynomial degree | 32 |
+| Absolute exponent or root degree | 32 |
 | Bits of a reduced coefficient numerator or denominator | 512 |
 | Bits of the common denominator of all coefficients | 1,024 |
 | Bits of a reduced endpoint or comparison component | 4,096 |
@@ -182,9 +244,12 @@ roots, shared factors outside the overlap, narrow separation, failure
 without partial refinement, and integer polynomial checks of 225
 rational maps. The [arithmetic tests](../../crates/numkit/tests/algebraic_arithmetic.rs)
 also check independent quadratic and cubic polynomials, zero factors,
-99 pairs of hidden rational roots and budget failures.
+99 pairs of hidden rational roots and budget failures. The
+[power and root tests](../../crates/numkit/tests/algebraic_powers.rs)
+cover nested radicals, signed rational inputs, conjugates that
+coincide after powering and exact budget boundaries.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
-cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test polynomial_bases
+cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
 ```
