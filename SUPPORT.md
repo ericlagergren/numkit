@@ -586,6 +586,34 @@ assert_eq!(x.checked_mul_add_mul(y, x, y, mode)?.raw(), 1);
 # Ok::<(), ConversionError>(())
 ```
 
+Use `const_mul_add_mul_from` or `const_mul_sub_mul_from` on any BID or
+DPD destination to mix four bounded operands. These methods work with
+`core` alone and round only the final sum or difference. For example,
+each product below exceeds the decimal32 range but their difference fits.
+
+```rust
+use numkit::{Bid32, Bid128, Dpd128, Rounding, Status};
+
+let a = "1000000000000000000000000000000001".parse::<Bid128>()?;
+let b = "1e64".parse::<Dpd128>()?;
+let c = "1e50".parse::<Bid128>()?;
+let d = "1e47".parse::<Dpd128>()?;
+let (z, flags) = Bid32::const_mul_sub_mul_from(
+    a.const_operand(), b.const_operand(), c.const_operand(), d.const_operand(),
+    Rounding::HalfEven);
+assert_eq!(z, "1e64".parse::<Bid32>()?);
+assert!(!flags.contains(Status::OVERFLOW));
+# Ok::<(), numkit::ParseError>(())
+```
+
+Each exact product fits in 512 bits and has at most 154 decimal digits.
+[Wide alignment](crates/numkit/src/fixed/scaled256.rs) retains 157 positions.
+If either product loses nonzero digits, its retained part has at most 153
+positions against the other term's 157. Cancellation then leaves ample
+guard digits even at the largest destination precision of 70. Subtraction
+borrows for a discarded fraction before the final rounding.
+[Tests](crates/numkit/tests/destination_products.rs) check all ten modes.
+
 ### Checked integer division
 
 `checked_div_rem` returns a truncating quotient and remainder. For −10
