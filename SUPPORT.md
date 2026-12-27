@@ -788,6 +788,24 @@ Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary
 base. `sqrt` always rounds half-even. `sqrt_round` takes a direction.
 
+### Limits on decimal input
+
+`Decimal::parse_with_limits(text, max_bytes, max_digits, max_abs_exponent)`
+checks the complete byte length first. It counts all coefficient or NaN
+payload digits, including zeros, before allocating coefficient storage.
+Signed infinities and payload-free NaNs use no digits. Exponent digits
+use the byte budget. The exponent bound applies both to the written
+exponent and to the stored exponent after subtracting the fractional
+digit count, even for zero. For example, `-0.00e-3` needs eight bytes,
+three digits and an exponent limit of five. Both exponents must also fit
+within ±(`MAX_EXPONENT` + `MAX_PRECISION`).
+
+Limits are inclusive. Exceeding one returns `ConversionError::Range`
+without rounding. The adjusted exponent can still be larger, as in
+`100` with a stored exponent of zero. Choose budgets for subsequent
+arithmetic separately. Ordinary parsing and `Context::parse` keep their
+existing behavior.
+
 ### Working storage
 
 `Context::new` accepts 1 through `MAX_PRECISION` (10,000,000) digits.
@@ -928,6 +946,27 @@ assert!(flags.contains(Status::INEXACT));
   or `Context::lentz`.
 
 ### Repeating decimals and width changes
+
+On `Rational32` through `Rational256`, use
+[`write_repeating_decimal`](crates/numkit/src/rational/decimal/repeating.rs)
+to write exact text into a byte slice without allocation. A short
+buffer returns `Range` and stays unchanged. Its length bounds work
+and counts every byte, including the sign, point and parentheses.
+`decimal_places` gives the number of fractional digits before the
+period and a flag for termination. The writer can emit more than the
+bounded parser's 154-digit work limit. With `alloc`, use
+`Rational::parse_decimal` to read longer periods within its own limit.
+The [long-period tests](crates/numkit/tests/bounded_repeating.rs) include
+a 200-digit prefix followed by a 982-digit period.
+
+```rust
+use numkit::Rational64;
+
+let x = Rational64::new(-1, 28)?;
+let mut out = [0; 13];
+assert_eq!(x.write_repeating_decimal(&mut out)?, "-0.03(571428)");
+# Ok::<(), numkit::ConversionError>(())
+```
 
 With `alloc`, `Rational::parse_decimal` accepts decimal exponents and
 repeating blocks. Use `parse_decimal_with_limit` to bound input digits
@@ -1824,6 +1863,13 @@ heuristic.
   Arithmetic includes `derivative`, `integral(constant)` and long division.
   The zero polynomial as divisor gives `DivisionByZero` through `checked_div`,
   `checked_rem` and `checked_div_rem`. The `/` and `%` operators panic.
+- [Rational root isolation](docs/math/rational-isolation.md) uses
+  `RationalPolynomial::isolate_real_roots` or a reusable
+  `RealRootCounter::isolate`. Supply a closed rational range, a
+  nonnegative target width and a bisection budget. Every returned point
+  or open interval has exact counts, including unresolved clusters.
+  Use `isolate_all_real_roots` to derive a search interval from the
+  coefficients.
 - [Exact real root counts](crates/numkit/src/polynomial/rational/sturm.rs)
   use `real_root_counter()` on a nonzero rational polynomial. Reuse its
   signed integer Sturm chains for open, closed and unbounded rational
@@ -1831,6 +1877,10 @@ heuristic.
   Construction can store quadratically many integers of growing size.
   [Tests](crates/numkit/tests/sturm_counts.rs) cover repeated endpoints,
   clusters separated by 10⁻²⁵⁰ and the Wilkinson perturbation.
+- [Exact disk counts](docs/math/complex-roots.md#certifying-the-number-of-roots-in-a-disk)
+  use `RationalPolynomial::count_roots_in_disk` with a rational center
+  and radius. `Certified(k)` counts multiplicities and excludes boundary
+  roots. `BoundaryRoot` reports a root on the contour.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,
@@ -1945,6 +1995,10 @@ heuristic.
   continuous fourth derivative over each closed panel. It reuses samples,
   bisects the widest contribution first and retains certified bounds even
   on a split budget stop.
+- With `alloc`, [`Decimal::integrate_boole`](docs/math/verified-boole.md)
+  uses five samples and a bound on the continuous sixth derivative
+  over each closed panel. It retains the signed remainder and reuses
+  parent samples. Each split adds four value and two derivative calls.
 
 ### Small nonlinear systems
 
