@@ -13,6 +13,9 @@ propagation rules. Invalid arguments raise `INVALID_OPERATION`.
 The exact endpoint pairs are (0, 1) at zero and (1, 0) at +∞.
 Both zero and one respect exponent clamping.
 
+See [Poisson probabilities and quantiles](poisson.md) for integer-count
+applications of the two direct tails.
+
 ## Choosing a tail
 
 Let `L = a ln x − ln Γ(a+1)`. The [gamma recurrence and Stirling correction](../../crates/numkit/src/math/gamma.rs)
