@@ -310,6 +310,9 @@ For a finite complex polynomial, call
 The [dominance test](EVIDENCE.md#complex-disk-root-counts) returns
 `Some(k)` only when every allowed coefficient choice gives k roots
 counted with multiplicity in the open disk and no boundary roots.
+A second test, `count_roots_with_graeffe_at(&center, &radius, steps, p)`,
+allows [root squaring](EVIDENCE.md#graeffe-root-squaring) when the direct
+test is inconclusive. Supply 0 through 8 steps. For both methods,
 `Some(0)` excludes all roots from the closed disk. `None` leaves both
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
