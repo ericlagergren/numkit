@@ -38,6 +38,8 @@ mod means;
 mod neumann;
 mod phase;
 pub(crate) mod tanh_sinh;
+
+mod legendre;
 mod trig;
 mod trig_integrals;
 pub(crate) mod window;

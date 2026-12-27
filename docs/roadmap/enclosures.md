@@ -84,5 +84,6 @@ accuracy per function. The last row remains proposed.
 | [Trigonometry](../math/half-turn.md) | `tan_pi`, inverse half-turn calls and normalized sinc | Integers, half-integers, quadrants, signed zeros and large arguments |
 | [Fresnel integrals](../math/fresnel.md) | Normalized C and S for decimal arguments through magnitude 16 | Cancellation, signed zeros and tiny cubic terms |
 | [Discrete functions](../math/discrete.md) and [means](../math/means.md) | Factorial, binomial, Fibonacci, harmonic and Bernoulli values, geometric, harmonic and arithmetic-geometric means | Size limits, first Bernoulli sign, scale invariance and intermediate overflow |
+| [Incomplete elliptic integrals](../math/elliptic-incomplete.md) | Legendre F, E and Π for amplitudes up to one radian in magnitude | Negative parameters, tiny amplitudes and cancellation of the cubic term |
 | [Gamma](../math/log-gamma.md) and [probability](../math/normal.md) | Signed log-gamma, [digamma](../math/digamma.md), [incomplete gamma](../math/incomplete-gamma.md) and [beta](../math/beta.md), inverse erf and erfc, normal CDF and inverse | Reflection, poles, tail probabilities and endpoints |
 | Other functions | Separate designs for zeta, Bessel, exponential integral, Airy and Lambert W | Use Arb around branch points, zeros, singularities and asymptotic transitions |
