@@ -124,6 +124,20 @@ lazy evaluation, use `Accuracy::relative` and allow enough working
 digits to resolve cancellation. A precision stop can leave the result
 undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
 
+### Standard normal probabilities
+
+Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
+tail Φ(−x). On a measured interval or ball use `RealSet::normal_cdf_at`
+and `RealSet::normal_sf_at` with 1 through 4096 significant digits.
+All four methods support [−64, 64]. This is an implementation limit.
+
+At x = 40, the upper tail is about 3.65589 × 10⁻³⁵⁰. Subtracting a
+16-digit CDF enclosure from one leaves zero as a possible answer.
+Use `normal_sf_at` directly for measurements. For lazy points,
+try a relative accuracy goal as in the
+[example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
+cover the transition from the error function to a continued fraction.
+
 ## Certify a rounded result
 
 Run the [balance example](examples/balance.rs) from the workspace root.
