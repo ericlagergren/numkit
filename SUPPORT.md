@@ -236,6 +236,31 @@ sign of zero report an inexact conversion. `DotNetDecimal::from_f64_digits`
 first rounds to the requested number of significant digits, then fits the
 result to the .NET scale.
 
+The 21 bounded formats also provide `from_f32_round(x, mode)` and
+`from_f64_round(x, mode)` as constant functions. Each applies the chosen
+decimal rounding mode once to the exact binary value. The original
+methods use `Rounding::HalfEven`.
+
+For a decimal intended to round-trip to the same finite binary value,
+use `from_f32_shortest` or `from_f64_shortest` on a bounded format or
+`Decimal`. These methods use Rust's shortest scientific formatting at
+the original binary width and parse the significand on the stack.
+The destination must hold that decimal exactly, including the sign of
+zero. Otherwise the conversion returns `Inexact` or `Range`. Nonfinite
+inputs return `NonFinite`. This recovers a round-tripping value, which
+can differ from the decimal literal that produced the float.
+
+```rust
+use numkit::{Conversion, Fixed64, Rounding};
+
+type Cents = Fixed64<2>;
+// The binary value is slightly greater than one tenth.
+assert_eq!(Cents::from_f64_round(0.1, Rounding::Ceiling)?,
+           Conversion::Inexact(Cents::from_raw(11)));
+assert_eq!(Cents::from_f64_shortest(0.1)?, Cents::from_raw(10));
+# Ok::<(), numkit::ConversionError>(())
+```
+
 For generic decimal code, `DecimalConvert::to_f32(&x)` and
 `DecimalConvert::to_f64(&x)` retain the exactness information.
 The optional `num-traits` interfaces return `Option` as required by that crate.

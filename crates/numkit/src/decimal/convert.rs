@@ -143,6 +143,26 @@ impl Decimal {
         Exact(Self::raw(neg, coeff, i64::from(e.min(0))))
     }
 
+    /// Shortest decimal significand that round-trips to the same binary32
+    /// bits. In particular, 0.1_f32 becomes exactly one tenth.
+    ///
+    /// # Errors
+    /// Returns [`ConversionError::NonFinite`] for NaNs and infinities.
+    pub fn from_f32_shortest(x: f32) -> Result<Self, ConversionError> {
+        let (neg, coeff, exp) = crate::binary::shortest(x)?;
+        Ok(Self::raw(neg, Small(coeff), exp))
+    }
+
+    /// Shortest decimal significand that round-trips to the same binary64
+    /// bits. Use [`Self::from_f64`] for the exact binary value.
+    ///
+    /// # Errors
+    /// Returns [`ConversionError::NonFinite`] for NaNs and infinities.
+    pub fn from_f64_shortest(x: f64) -> Result<Self, ConversionError> {
+        let (neg, coeff, exp) = crate::binary::shortest(x)?;
+        Ok(Self::raw(neg, Small(coeff), exp))
+    }
+
     /// Returns the integer part, truncating toward zero.
     ///
     /// Use `TryFrom<&Decimal>` on a primitive integer type to
