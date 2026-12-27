@@ -41,7 +41,7 @@ fn copy_value(dst: &mut Rational, src: &Rational) {
 }
 
 /// Count the significant bits without allocating a big integer.
-fn bits(mut words: impl DoubleEndedIterator<Item = u64> + ExactSizeIterator) -> u64 {
+pub(super) fn bits(mut words: impl DoubleEndedIterator<Item = u64> + ExactSizeIterator) -> u64 {
     match words.next_back() {
         Some(high) => words.len() as u64 * 64 + u64::from(64 - high.leading_zeros()),
         None => 0,
