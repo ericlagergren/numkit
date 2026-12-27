@@ -65,10 +65,12 @@ def vector(ctx, op, *args):
     if lo == hi:
         # Remove conversion padding from exact dyadic results.
         lo = hi = lo.normalize()
-    elif op.startswith("exp") and 1 in (lo.copy_abs(), hi.copy_abs()):
-        # A power is one only at zero, and a shifted power never reaches -1.
-        # Neither endpoint of magnitude one belongs to the answer.
-        lo = hi = lo if hi.copy_abs() == 1 else hi
+    elif op.startswith("exp") or op.endswith("pi"):
+        # The answer approaches these values but never equals them here,
+        # since the inputs that give exact results are not in the vectors.
+        limits = {d.Decimal(s) for s in ("0.25", "0.5", "0.75", "1")}
+        if {lo.copy_abs(), hi.copy_abs()} & limits:
+            lo = hi = lo if hi.copy_abs() in limits else hi
     results, choices = [], ""
     for mode in modes:
         a, b = finish(ctx, mode, lo), finish(ctx, mode, hi)
@@ -162,10 +164,74 @@ def shifted(ctx, rng):
                 vector(ctx, op, x)
 
 
+def distances(p):
+    """Offsets from a zero, a pole or the end of a domain."""
+    return [d.Decimal(s) for s in ("0.0072", "-3.1e-12", "6e-18")] + [
+        d.Decimal(10) ** (1 - p), -3 * d.Decimal(10) ** -p, 7 * d.Decimal(10) ** (-p // 2)
+    ]
+
+
+def half_turns(ctx, rng):
+    """Tangent and inverse functions measured in half turns."""
+    p, emax = ctx.prec, ctx.Emax
+    tiny = d.Decimal((0, (1,), 2 - emax - p))
+    count = 60 if FULL else 2
+
+    def fit(x):
+        with d.localcontext(prec=p):
+            return +x
+
+    def random_word(low, high):
+        n = rng.randrange(1, 10**p)
+        return d.Decimal((0, tuple(map(int, str(n))), rng.randrange(low, high) - len(str(n))))
+
+    for op in ("tanpi", "asinpi", "acospi", "atanpi"):
+        values = [d.Decimal(s) for s in ("0.3", "-0.7", "-2e-5", "3.7e-17", "-6e-24")]
+        values += [tiny, -9 * tiny]
+        values += [fit(-abs(x) if i % 2 else x) for i, x in enumerate(distances(p))]
+        if op == "tanpi":
+            anchors = ("0.25", "0.5", "-1", "1.5", "2.75", "1024")
+            values += [fit(d.Decimal(n) + x) for n in anchors for x in distances(p)[1:]]
+            back = lambda y: mp.atan(y) / mp.pi
+        elif op == "atanpi":
+            values += [fit(1 + x) for x in distances(p)]
+            values += [d.Decimal("9.7e5"), d.Decimal(f"-3e{p}"), d.Decimal(f"8e{emax}")]
+            back = lambda y: mp.tan(mp.pi * y / 2)
+        else:
+            values += [d.Decimal("0.5"), d.Decimal("-0.5")]
+            values += [fit(s * (1 - abs(x))) for x in distances(p) for s in (1, -1)]
+            values = [x for x in values if x.copy_abs() < 1]
+            back = (lambda y: mp.sinpi(y / 2)) if op == "asinpi" else mp.cospi
+        for y in boundaries(p, rng, count):
+            values += inverse(back, y, p)
+        if op != "acospi":
+            m = close(mp.pi if op == "tanpi" else 1 / mp.pi, p)
+            values += [d.Decimal((0, tuple(map(int, str(m))), e)) for e in (-3 * p, -p - 40)]
+        values += [random_word(-p - 6, 3 if op in ("tanpi", "atanpi") else 1) for _ in range(count)]
+        for x in dict.fromkeys(values):
+            # Multiples of a quarter are tested without the oracle.
+            if op != "tanpi" or 4 * x != (4 * x).to_integral_value():
+                vector(ctx, op, x)
+
+    pairs = [("1", "3"), ("-2", "7"), ("5", "-4"), ("-1", "-1e9"), ("1", "-2e-30")]
+    pairs += [("3e-20", "7"), ("-1e-90", "3"), (tiny, "7"), (tiny, d.Decimal(f"3e{emax}"))]
+    pairs += [(d.Decimal(f"7e{emax}"), -tiny), (tiny, -1), (1, tiny)]
+    pairs += [(d.Decimal(f"7e{-p - 1}"), "-9"), (d.Decimal(f"2e{p + 1}"), "9")]
+    for x in distances(p):
+        pairs += [(fit(3 + x), d.Decimal(3)), (d.Decimal(-3), fit(-3 + x))]
+    for _ in range(4 * count):
+        s, t = (rng.choice((1, -1)) for _ in range(2))
+        pairs.append((s * random_word(-9, 9), t * random_word(-9, 9)))
+        pairs.append((s * random_word(-p - 9, 9), t * random_word(-9, p + 9)))
+    for y, x in dict.fromkeys(pairs):
+        vector(ctx, "atan2pi", d.Decimal(y), d.Decimal(x))
+
+
 def cases():
     for p, emax in FORMATS:
         ctx = d.Context(prec=p, Emin=1 - emax, Emax=emax, clamp=1, traps=[])
         shifted(ctx, random.Random(p))
+        half_turns(ctx, random.Random(p + 1))
 
 
 if __name__ == "__main__":

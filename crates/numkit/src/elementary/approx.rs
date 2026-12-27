@@ -138,6 +138,10 @@ pub(crate) enum Op {
     Inverse(Inverse, Arg),
     /// Angle of the point (x, y), given as (y, x).
     Polar(Arg, Arg),
+    /// Inverse trigonometric function in half turns, inside its domain.
+    InverseTurns(Inverse, Arg),
+    /// Angle of the point (x, y) in half turns, given as (y, x).
+    PolarTurns(Arg, Arg),
     /// Function of an angle in radians.
     Radians(Trig, Arg),
     /// Function of an angle in half turns.
@@ -158,6 +162,8 @@ impl Op {
             Self::Pow(neg, x, y) => Approx::pow(neg, x, y),
             Self::Inverse(op, x) => Approx::inverse(x, op),
             Self::Polar(y, x) => Approx::polar(y, x),
+            Self::InverseTurns(op, x) => Some(some!(Approx::inverse(x, op)).turns()),
+            Self::PolarTurns(y, x) => Some(some!(Approx::polar(y, x)).turns()),
             Self::Radians(op, x) => Approx::trig(op, some!(Turns::radians(x))),
             Self::HalfTurns(op, x) => Approx::trig(op, some!(Turns::half_turns(x))),
             #[cfg(feature = "alloc")]
@@ -426,6 +432,13 @@ impl<const N: usize> Approx<N> {
             return sinh.over(cosh).atan_small::<true>();
         }
         sinh.plus(cosh).ln(0).1
+    }
+
+    /// Convert an angle from radians to half turns.
+    #[inline(always)]
+    const fn turns(self) -> Self {
+        let v = self.v.times(constant(&super::tables::INV_PI, 0));
+        Self { v, ..self }
     }
 
     /// Circle constant.

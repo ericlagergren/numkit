@@ -9,8 +9,8 @@ use core::{
 };
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, DecimalExpRound, DecimalInterchange, Dpd32, Dpd64, Dpd96,
-    Dpd128, Dpd256, Rounding, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, DecimalExpRound, DecimalInterchange, DecimalTrigRound,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Rounding, Status,
 };
 
 const MODES: [Rounding; 10] = [
@@ -33,12 +33,19 @@ fn inexact() -> Status {
 
 /// Everything that a word needs in these tests.
 trait Word:
-    DecimalInterchange + DecimalExpRound + FromStr<Err: Debug> + Neg<Output = Self> + Debug + Display
+    DecimalInterchange
+    + DecimalExpRound
+    + DecimalTrigRound
+    + FromStr<Err: Debug>
+    + Neg<Output = Self>
+    + Debug
+    + Display
 {
 }
 impl<T> Word for T where
     T: DecimalInterchange
         + DecimalExpRound
+        + DecimalTrigRound
         + FromStr<Err: Debug>
         + Neg<Output = Self>
         + Debug
@@ -80,6 +87,10 @@ fn unary<T: Word>(op: &str) -> Option<Unary<T>> {
         "exp10m1" => T::exp10m1_round,
         "log2p1" => T::log2p1_round,
         "log10p1" => T::log10p1_round,
+        "tanpi" => T::tan_pi_round,
+        "asinpi" => T::asin_pi_round,
+        "acospi" => T::acos_pi_round,
+        "atanpi" => T::atan_pi_round,
         _ => return None,
     })
 }
@@ -124,7 +135,10 @@ fn row<T: Word>(op: &str, args: &[&str], results: &[&str], choices: &str) {
     let results: Vec<_> = results.iter().map(|s| expected::<T>(s)).collect();
     for (mode, i) in MODES.into_iter().zip(choices.bytes()) {
         let x = word::<T>(args[0]);
-        let got = apply(op, x, mode);
+        let got = match (op, args) {
+            ("atan2pi", [_, b]) => x.atan2_pi_round(word::<T>(b), mode),
+            _ => apply(op, x, mode),
+        };
         same(got, results[usize::from(i - b'0')], &|| {
             format!("{op}{args:?} at {} digits {mode:?}", T::DIGITS)
         });
@@ -342,6 +356,131 @@ fn constant_evaluation() {
     assert_eq!(NEAR, "2".parse::<Dpd256>().unwrap().log10());
 }
 
+/// Poles, axes, diagonals and domain errors in half turns.
+fn half_turns<T: Word>() {
+    let (zero, one, inf) = (T::ZERO, T::ONE, T::INFINITY);
+    let [quarter, half, most] = ["0.25", "0.5", "0.75"].map(word::<T>);
+    let empty = Status::EMPTY;
+    for mode in MODES {
+        let check = |op: &str, x: T, z: T, flags| {
+            // Every function here is odd except for the inverse cosine.
+            let signs = if op == "acospi" { 1 } else { 2 };
+            for (x, z) in [(x, z), (-x, -z)].into_iter().take(signs) {
+                same(apply(op, x, mode), (z, flags), &|| {
+                    format!("{op}({x:?}) {mode:?}")
+                });
+            }
+        };
+        for (x, z) in [
+            ("0", zero),
+            ("1", -zero),
+            ("2", zero),
+            ("3.0", -zero),
+            ("20", zero),
+            ("1e1", zero),
+            ("4.00", zero),
+        ] {
+            check("tanpi", word(x), z, empty);
+        }
+        check("tanpi", T::MAX, zero, empty);
+        for (x, z) in [
+            ("0.5", inf),
+            ("1.5", -inf),
+            ("2.500", inf),
+            ("1023.5", -inf),
+        ] {
+            check("tanpi", word(x), z, Status::DIVISION_BY_ZERO);
+        }
+        for (x, z) in [
+            ("0.25", one),
+            ("0.75", -one),
+            ("1.250", one),
+            ("1.75", -one),
+            ("999.25", one),
+        ] {
+            check("tanpi", word(x), z, empty);
+        }
+        check("asinpi", one, half, empty);
+        check("asinpi", word("1.000"), half, empty);
+        check("atanpi", one, quarter, empty);
+        check("atanpi", inf, half, empty);
+        for (x, z) in [("0", half), ("-0.0", half), ("1.0", zero), ("-1", one)] {
+            check("acospi", word(x), z, empty);
+        }
+        for op in ["tanpi", "asinpi", "atanpi"] {
+            let padded = word::<T>("0.000");
+            check(op, padded, padded, empty);
+        }
+        let quiet = word::<T>("-NaN42");
+        for op in ["tanpi", "asinpi", "acospi", "atanpi"] {
+            let f = |x| apply(op, x, mode);
+            same(f(quiet), (quiet, empty), &|| op.to_string());
+            let raised = (quiet, Status::INVALID_OPERATION);
+            same(f(word("-sNaN42")), raised, &|| op.to_string());
+            for x in [one.next_up(), T::MIN, inf, -inf] {
+                if op == "atanpi" || op == "tanpi" && x.is_finite() {
+                    continue;
+                }
+                let (z, flags) = f(x);
+                assert!(z.is_nan() && !z.is_signaling(), "{op}({x:?})");
+                assert_eq!(flags, Status::INVALID_OPERATION);
+            }
+        }
+
+        let polar = |y: T, x: T, z: T| {
+            for (y, z) in [(y, z), (-y, -z)] {
+                same(y.atan2_pi_round(x, mode), (z, empty), &|| {
+                    format!("atan2_pi({y:?}, {x:?}) {mode:?}")
+                });
+            }
+        };
+        let tiny = T::MIN_POSITIVE_SUBNORMAL;
+        for x in [zero, tiny, one, T::MAX, inf] {
+            polar(zero, x, zero);
+            polar(zero, -x, one);
+            polar(word("0.000"), x, zero);
+        }
+        for y in [tiny, one, T::MAX] {
+            polar(y, inf, zero);
+            polar(y, -inf, one);
+            polar(y, zero, half);
+            polar(y, -zero, half);
+            polar(y, y, quarter);
+            polar(y, -y, most);
+            polar(inf, y, half);
+            polar(inf, -y, half);
+        }
+        polar(word("2.00"), word("2"), quarter);
+        polar(word("2"), word("-2.0"), most);
+        polar(inf, inf, quarter);
+        polar(inf, -inf, most);
+        polar(inf, zero, half);
+        let other = word::<T>("NaN7");
+        for (y, x, z, flags) in [
+            (quiet, word("sNaN7"), other, Status::INVALID_OPERATION),
+            (one, quiet, quiet, empty),
+            (other, quiet, other, empty),
+        ] {
+            let got = y.atan2_pi_round(x, mode);
+            same(got, (z, flags), &|| format!("atan2_pi({y:?}, {x:?})"));
+        }
+    }
+}
+
+#[test]
+fn half_turn_functions() {
+    words!(half_turns);
+}
+
+#[test]
+fn mixed_encodings() {
+    let y = Bid64::ONE;
+    let x = "-3".parse::<Dpd64>().unwrap();
+    let want = y.atan2_pi_round(Bid64::from(x), Rounding::Floor);
+    assert_eq!(y.atan2_pi_round(x, Rounding::Floor), want);
+    assert_eq!(y.atan2_pi(-y).to_string(), "0.75");
+}
+
 /// The arbitrary precision methods are independent of the word kernels.
 #[cfg(feature = "alloc")]
 mod context {
@@ -405,6 +544,48 @@ mod context {
                 }
             }
         }
+    }
+
+    fn turns<T: Word>()
+    where
+        Decimal: From<T>,
+    {
+        let inputs = [
+            "0", "-0", "1", "-1", "0.5", "-0.5", "0.25", "-0.25", "0.75", "1.5", "2.5", "3", "-20",
+            "0.3", "-0.9999", "0.99999", "1.001", "1e-9", "-1e-50", "1e60", "123.4567", "inf",
+            "-inf", "NaN7", "sNaN7",
+        ];
+        for mode in MODES {
+            for s in inputs {
+                let x = word::<T>(s);
+                let d = Decimal::from(x);
+                for op in ["tanpi", "asinpi", "acospi", "atanpi"] {
+                    let mut cx = matching::<T>(mode);
+                    let want = match op {
+                        "tanpi" => cx.tan_pi(&d),
+                        "asinpi" => cx.asin_pi(&d),
+                        "acospi" => cx.acos_pi(&d),
+                        _ => cx.atan_pi(&d),
+                    };
+                    agree(apply(op, x, mode), &want, &cx, &|| {
+                        format!("{op}({s}) at {} digits {mode:?}", T::DIGITS)
+                    });
+                }
+                for t in inputs {
+                    let mut cx = matching::<T>(mode);
+                    let y = word::<T>(t);
+                    let want = cx.atan2_pi(&d, &Decimal::from(y));
+                    agree(x.atan2_pi_round(y, mode), &want, &cx, &|| {
+                        format!("atan2_pi({s}, {t}) at {} digits {mode:?}", T::DIGITS)
+                    });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn half_turn_functions() {
+        words!(turns);
     }
 
     #[test]

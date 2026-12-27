@@ -1648,7 +1648,7 @@ as `x.ln()`, discard them.
 | Bound | Operations |
 | --- | --- |
 | `DecimalExpRound` | `exp`, `exp2`, `exp10`, `exp_m1`, `exp2m1`, `exp10m1`, `ln`, `ln_1p`, `log2`, `log10`, `log2p1`, `log10p1` |
-| `DecimalTrigRound` | `sin`, `cos`, `tan`, `sin_cos`, `sin_pi`, `cos_pi`, `asin`, `acos`, `atan`, `atan2` |
+| `DecimalTrigRound` | `sin`, `cos`, `tan`, `sin_cos`, `sin_pi`, `cos_pi`, `tan_pi`, `asin`, `acos`, `atan`, `atan2`, `asin_pi`, `acos_pi`, `atan_pi`, `atan2_pi` |
 | `DecimalHyperbolicRound` | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
 
 For the [IEEE real power](docs/power.md#ieee-754-powr), use `powr_round`
@@ -1657,7 +1657,7 @@ even for integer exponents. Exact roots such as 4^0.5 carry no inexact flag.
 
 The [word kernels](crates/numkit/src/interchange/transcendental.rs) check error intervals
 against rounding boundaries. Domain violations and signaling NaNs raise
-`INVALID_OPERATION`. Logarithmic poles raise `DIVISION_BY_ZERO`. Unresolved
+`INVALID_OPERATION`. Poles of logarithms and `tan_pi` raise `DIVISION_BY_ZERO`. Unresolved
 rounding gives a quiet NaN with `INSUFFICIENT_STORAGE` or `Range` from the
 nearest-even `try_*` method. The bounds lack a formal proof.
 
@@ -1688,8 +1688,8 @@ checks signal `INSUFFICIENT_STORAGE`.
 
 ### Large radian arguments
 
-`sin`, `cos`, `tan` and `sin_cos` use radians. `sin_pi` and `cos_pi` reduce
-half-turns directly. For enormous integer half-turns this avoids large
+`sin`, `cos`, `tan` and `sin_cos` use radians. `sin_pi`, `cos_pi` and
+`tan_pi` reduce half-turns directly. For enormous integer half-turns this avoids large
 radian reduction entirely.
 
 | Path | Budget |
