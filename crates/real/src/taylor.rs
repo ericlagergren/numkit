@@ -110,7 +110,11 @@ impl TaylorModel {
     pub const fn remainder(&self) -> &Bounds {
         &self.remainder
     }
+}
 
+mod tangents;
+
+impl TaylorModel {
     /// Construct a constant on the same measurement.
     ///
     /// # Errors

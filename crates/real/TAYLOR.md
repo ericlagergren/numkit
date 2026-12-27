@@ -52,6 +52,48 @@ arithmetic on bounds uses outward rounding.
 
 ## Limits and evidence
 
+### Tangent and hyperbolic tangent
+
+Use [`tan()` in radians and `tanh()`](src/taylor/tangents.rs).
+Tangent first checks that the width of the entire argument range
+including the remainder is strictly less than a certified lower bound
+for π. Both endpoint cosines must have the same strict sign. Consecutive
+zeros of cosine are π apart and each changes the sign, so the two tests
+exclude every pole. Either check by itself can miss a pole. Report
+`RealError::Unresolved` if a possible pole remains, since a model's
+range may include values its argument never takes. The existing circular
+reduction limit of 32 halvings to magnitude at most 1/2 still applies.
+
+Both functions increase on the certified range. Enclose their values
+at the endpoints and take the hull. Let σ = 1 for tan and −1 for tanh.
+From f′ = 1 + σ f², the Taylor coefficients at any point satisfy
+
+    c₀ = f(x)
+    c₁ = 1 + σ c₀²
+    (k+1)cₖ₊₁ = σ sum_{j=0}^k cⱼ cₖ₋ⱼ    for k ≥ 1.
+
+Apply this recurrence at a point inside the range and substitute the
+full displacement model by Horner evaluation. Repeat the recurrence
+over the hull of function values to bound the first omitted coefficient
+at every possible Lagrange point. Multiply by the corresponding power
+of the displacement range and add to the polynomial error. Wide ranges
+or arguments close to a pole can give broad bounds or arithmetic errors.
+
+With p equal to the working precision plus 24 guard digits, for x ≥ 2p
+we have 0 < 1 − tanh(x) < 2 exp(−4p) < 2 × 10⁻ᵖ. Use odd symmetry
+for negative x. If the full range lies on one such side the model keeps
+the limiting constant and a signed remainder, avoiding large powers.
+
+The [tests](tests/taylor_tangents.rs) compare rational coefficients and
+Arb values and check nonlinear inputs, one or two poles, both sides
+of π/2 at very short distances and the signed limits at large magnitude.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_tangents
+```
+
+### General limits
+
 Orders range from 1 to 16, precision from 1 to 4,096 significant
 digits and polynomial inputs from 0 to 65 coefficients. Decimal
 arithmetic and exponential certification can impose further limits.
