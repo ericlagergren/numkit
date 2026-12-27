@@ -127,6 +127,10 @@ Python's decimal module in an isolated environment.
 
 ## E8 · Trait coverage
 
+[`From` widens BID and DPD words](../../SUPPORT.md#conversion) to every
+larger width in either encoding. [Tests](../../crates/numkit/tests/widen_words.rs)
+cover all forty combinations, including zero signs and NaN diagnostics.
+
 **Proposed.** The scalar decimals have most integrations. The types built
 on them do not.
 
@@ -134,7 +138,6 @@ on them do not.
 | --- | --- | --- |
 | Serde | `Status`, `Rounding`, `Context` | Validate masks, modes and context limits on input. |
 | `arbitrary`, `proptest`, `rand` | All five rational widths. The first two also on intervals and pairs | Generate reduced fractions with wide, shared and extreme components. Define the distribution before adding `rand`. |
-| `From` between word widths | Every widening BID and DPD pair, such as `d64` to `d128` | Keep the quantum, zero sign and NaN diagnostics. Leave narrowing to `DecimalConvert`. |
 | `Display` | `Complex` | Agree with a parser before fixing the format. |
 
 [Serde tuples](../../SUPPORT.md#serde-representation) cover `Interval`,
