@@ -7,6 +7,7 @@ use crate::{
     Rounding::{Ceiling, Floor},
 };
 
+mod analytic;
 mod arithmetic;
 mod quotient;
 mod relations;
