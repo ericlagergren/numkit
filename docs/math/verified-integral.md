@@ -10,10 +10,13 @@ precision. A rounded scalar value alone may miss the exact value.
 The [tests](../../crates/numkit/tests/verified_integral.rs) construct both
 callbacks using outward decimal intervals.
 
-If only an enclosure of the function over each panel is available, use
+When a sixth derivative bound is available, [verified Boole
+integration](verified-boole.md) uses the same subdivision and stopping
+rules with five samples per panel. If only an enclosure of the function
+over each panel is available, use
 [`Interval<Decimal>::integrate_range`](../../crates/numkit/src/adaptive.rs).
 Integrable singularities, improper tails and complex paths need separate
-bounds. Neither routine can verify a caller's mathematical assumptions.
+bounds. These methods rely on the caller's mathematical assumptions.
 A missed pole or an underestimated derivative can invalidate the result.
 
 ## Why the enclosure works

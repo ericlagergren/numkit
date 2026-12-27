@@ -10,17 +10,10 @@ use crate::{BigInt, BigUint, Rational, operators::check};
 
 /// Split a nonzero polynomial into a primitive integer polynomial and
 /// a positive rational content. Keep the sign on the leading coefficient.
-fn primitive(a: &[Rational]) -> (Vec<BigInt>, BigInt, BigUint) {
+pub(super) fn primitive(a: &[Rational]) -> (Vec<BigInt>, BigInt, BigUint) {
     let d = common_denominator(a, u64::MAX);
     let mut p = clear_denominators(a, &d);
-    let mut content = BigUint::ZERO;
-    for x in &p {
-        content = content.gcd(x.magnitude());
-        if content == BigUint::ONE {
-            break;
-        }
-    }
-    let content = BigInt::from(content);
+    let content = integer_content(&p);
     if content != BigInt::ONE {
         for x in &mut p {
             *x /= &content;
@@ -29,11 +22,23 @@ fn primitive(a: &[Rational]) -> (Vec<BigInt>, BigInt, BigUint) {
     (p, content, d)
 }
 
+/// Nonnegative gcd of the coefficients, ignoring signs.
+pub(super) fn integer_content(p: &[BigInt]) -> BigInt {
+    let mut content = BigUint::ZERO;
+    for x in p {
+        content = content.gcd(x.magnitude());
+        if content == BigUint::ONE {
+            break;
+        }
+    }
+    BigInt::from(content)
+}
+
 /// Pseudo-division multiplies the ordinary remainder by
 /// lc(g)^(deg(f) - deg(g) + 1). Each step only touches the window
 /// overlapping g. Bring the next untouched coefficient up to scale
 /// when it enters the window, even when the canceled term was zero.
-fn pseudo_remainder(mut f: Vec<BigInt>, lead: &BigInt, tail: &[BigInt]) -> Vec<BigInt> {
+pub(super) fn pseudo_remainder(mut f: Vec<BigInt>, lead: &BigInt, tail: &[BigInt]) -> Vec<BigInt> {
     let mut rest = f.as_mut_slice();
     let mut scale = BigInt::ONE;
     while let [head, next @ ..] = rest {
