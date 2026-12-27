@@ -216,6 +216,8 @@ fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionErr
     Ok(x)
 }
 
+mod inverse;
+
 /// Smaller of two comparable finite values.
 fn min<T: PartialOrd>(a: T, b: T) -> T {
     if b < a { b } else { a }
