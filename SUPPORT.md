@@ -911,6 +911,12 @@ aligned digits. Exceeding that budget returns `Range` and raises
 `INSUFFICIENT_STORAGE`. Zero products do not extend a nonzero term with
 trailing zeros.
 
+[Complex Decimal elementary functions](docs/math/complex-decimal.md)
+include `arg_with`, `exp_with`, `ln_with` and `sqrt_with`. A signed
+imaginary zero selects the side of the negative real axis. Composite
+formulas round in stages, with up to 24 extra working digits before
+the final rounding in the caller's mode.
+
 For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
 `try_atan` in radians. At ±1 the inverse sine derivative divides the seed by
 positive zero. The inverse cosine derivative has the opposite sign. A zero
