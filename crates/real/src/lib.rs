@@ -249,6 +249,29 @@ impl Real {
         self.unary(series::ln)
     }
 
+    /// Raise a strictly positive real to a real power by evaluating
+    /// `exp(exponent * ln(self))`. Both operands share the evaluation
+    /// budget. Zero and negative bases are outside this operation's
+    /// domain even for integral exponents.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::Real;
+    /// let x = Real::from(9).pow(Real::from(1) / Real::from(2));
+    /// assert!(x.enclose(20)?.contains(Decimal::from(3)));
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    pub fn pow(self, exponent: Self) -> Self {
+        (self.ln() * exponent).exp()
+    }
+
+    /// Logarithm of a positive real to a positive base other than one.
+    /// The quotient of natural logarithms can require refinement near
+    /// these boundaries.
+    pub fn log(self, base: Self) -> Self {
+        self.ln() / base.ln()
+    }
+
     /// Build the sine of an angle in radians. Using [`Self::pi`] in
     /// the angle lets the evaluator refine π along with the sine.
     ///
