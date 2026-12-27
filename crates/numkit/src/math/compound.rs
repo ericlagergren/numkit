@@ -3,6 +3,8 @@
 use super::MATH_PLACES;
 use crate::{Context, Decimal, DecimalOperand, MAX_EXPONENT, Rounding, Small, Status};
 
+mod annuity;
+
 /// Leave headroom for growth outside the destination range, including
 /// a reciprocal close to the global exponent boundary. Twice these
 /// limits still fits an i64 during multiplication.
@@ -16,11 +18,10 @@ const fn workspace(p: usize, rounding: Rounding) -> Context {
     }
 }
 
-/// One outward power. For a negative exponent reverse the initial
-/// direction at the denominator, then raise the reciprocal to |n|.
-fn power(x: &Decimal, mut n: u32, inverse: bool, p: usize, mode: Rounding) -> Decimal {
+/// Reverse the initial rounding at a reciprocal denominator.
+fn factor(x: &Decimal, inverse: bool, p: usize, mode: Rounding) -> Decimal {
     let mut cx = workspace(p, mode);
-    let mut base = if inverse {
+    if inverse {
         let opposite = if mode == Rounding::Floor {
             Rounding::Ceiling
         } else {
@@ -30,7 +31,14 @@ fn power(x: &Decimal, mut n: u32, inverse: bool, p: usize, mode: Rounding) -> De
         cx.div(&Decimal::ONE, &denominator)
     } else {
         cx.add(&Decimal::ONE, x)
-    };
+    }
+}
+
+/// One outward power. For a negative exponent raise the reciprocal
+/// to |n| instead of rounding a large positive power first.
+fn power(x: &Decimal, mut n: u32, inverse: bool, p: usize, mode: Rounding) -> Decimal {
+    let mut cx = workspace(p, mode);
+    let mut base = factor(x, inverse, p, mode);
     let mut result = Decimal::ONE;
     while n != 0 {
         if n & 1 != 0 {
