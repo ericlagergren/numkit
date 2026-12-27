@@ -48,7 +48,7 @@ fn reference_components_and_signed_cuts() -> Test {
             }
         }
     }
-    assert_eq!(count, 44 * 8 * 3 * 4);
+    assert_eq!(count, 48 * 8 * 3 * 4);
     Ok(())
 }
 
@@ -66,5 +66,25 @@ fn rejects_nonfinite_coordinates_before_evaluation() -> Test {
         }
     }
     assert_eq!(cx.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn caller_limits_and_sticky_flags() -> Test {
+    let mut cx = Context::new(8)?
+        .with_exponents(-2, 2)?
+        .with_rounding(Rounding::Floor);
+    cx.raise(Status::DIVISION_BY_ZERO);
+    // asin(x+i) has real part x/sqrt(2) + O(x³) near x = 0.
+    // At this exponent the caller's least positive quantum is 10⁻⁹.
+    let z = Z::new(Decimal::new(-1, 60), Decimal::ONE);
+    let value = z.asin_with(&mut cx)?;
+    assert_eq!(value.re, Decimal::new(-1, 9));
+    assert!(value.im > Decimal::ZERO && value.im < Decimal::ONE);
+    let flags = Status::DIVISION_BY_ZERO | Status::UNDERFLOW | Status::INEXACT;
+    assert!(cx.status().contains(flags));
+    assert_eq!(cx.precision(), 8);
+    assert_eq!(cx.exponents(), (-2, 2));
+    assert_eq!(cx.rounding, Rounding::Floor);
     Ok(())
 }
