@@ -69,6 +69,8 @@ impl RealSet {
     }
 }
 
+mod reciprocal;
+
 /// Enclose the sum of c[k] h^k for k at least `first`. Power ranges
 /// preserve nonnegativity of even powers when h straddles zero.
 fn evaluate(
