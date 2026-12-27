@@ -9,6 +9,7 @@ use crate::{
     polynomial::{DEGREE, context},
 };
 
+mod exponential;
 mod formal;
 
 type Coefficient = Complex<Ball<Decimal>>;
