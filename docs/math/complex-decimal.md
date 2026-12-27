@@ -23,11 +23,37 @@ the imaginary zero sign. The logarithm fails with `DivisionByZero`.
 Nonfinite components and the logarithm of zero are rejected before
 updating the context.
 
+## Circular and hyperbolic functions
+
+The [Cartesian formulas](../../crates/numkit/src/pairs/decimal/functions/trig.rs)
+use radians. Write s = sin(x), c = cos(x), h = sinh(y) and k = cosh(y).
+Then `sin_with` gives sk + i ch and `cos_with` gives ck − i sh.
+The imaginary product of the cosine has its final sign before rounding.
+On either axis, scalar functions handle the nonzero component directly.
+The zero component retains the sign of the corresponding product.
+
+For `tan_with`, use (sc + i hk)/(c² + h²). Divide numerator and
+denominator by the larger of c and h in magnitude, retaining its sign.
+This avoids cancellation near a pole and avoids forming h² for large y.
+If the smaller factor divided by the larger has adjusted exponent below
+minus the working precision, omit its squared ratio in the denominator.
+A tiny imaginary perturbation can still affect the numerator.
+
+Exchanging x and y and then swapping the output coordinates gives
+`sinh_with` from sine and `tanh_with` from tangent. For `cosh_with`,
+exchange x and y and reverse the sign of the imaginary cosine product
+before rounding. At large magnitudes the small difference between a
+tangent component and ±1 can be lost in the intermediate rounding.
+
 ## Intermediate precision
 
-Composite formulas use nearest-even working precision with 24 extra
-significant digits, capped at `MAX_PRECISION`, over the full Decimal
-exponent range. The final components round in the caller's mode and
+Composite formulas use nearest-even working precision over the full
+Decimal exponent range, capped at `MAX_PRECISION`. They start with
+24 extra significant digits. Off the axes, sine and cosine add up to
+128 more when the hyperbolic argument y is small. The allowance is
+twice the absolute value of its negative adjusted exponent. This keeps
+corrections of relative size y² in cosh(y) and sinh(y)/y near a circular
+extremum. Hyperbolic sine and cosine use x for this purpose. The final components round in the caller's mode and
 range. A small term below working precision can still decide the exact
 rounding direction. Treat these staged results as approximations,
 including when the final mode is directed.
@@ -70,4 +96,14 @@ the repository root.
 
 ```sh
 python3 tools/complex_decimal_functions.py > crates/numkit/tests/complex_decimal_functions.txt
+```
+
+The [circular and hyperbolic tests](../../crates/numkit/tests/complex_decimal_trig.rs)
+use a [second Acb table](../../crates/numkit/tests/complex_decimal_trig.txt)
+at the same precisions and rounding modes. The 22 cases include both
+axes and perturbations near the first poles of tangent and hyperbolic
+tangent. Regenerate with the same FLINT versions.
+
+```sh
+python3 tools/complex_decimal_trig.py > crates/numkit/tests/complex_decimal_trig.txt
 ```
