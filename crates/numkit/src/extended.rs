@@ -9,6 +9,7 @@ use crate::{
 
 mod arithmetic;
 mod relations;
+mod rounding;
 
 /// Guarantee retained by an interval operation. Combining operands retains
 /// at most the weaker guarantee. The ordering goes from weakest to strongest.
@@ -18,6 +19,8 @@ pub enum Decoration {
     Ill,
     /// A valid enclosure, possibly empty or computed over a partial domain.
     Trv,
+    /// Defined everywhere on the input, possibly discontinuous.
+    Def,
     /// Defined and continuous, possibly unbounded.
     Dac,
     /// Defined and continuous with bounded inputs and result.
@@ -89,6 +92,26 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
         Self {
             bounds: None,
             decoration: Decoration::Ill,
+        }
+    }
+
+    /// Not an Interval (NaI). This is the same invalid datum as [`Self::ill`].
+    pub const fn nai() -> Self {
+        Self::ill()
+    }
+
+    /// Whether this datum is NaI. The empty set is a valid interval.
+    pub const fn is_nai(self) -> bool {
+        self.is_ill()
+    }
+
+    /// Retain at most the requested guarantee. A stronger request leaves
+    /// the input unchanged. Requesting [`Decoration::Ill`] produces NaI.
+    pub fn weaken(self, decoration: Decoration) -> Self {
+        if decoration == Decoration::Ill {
+            Self::nai()
+        } else {
+            self.capped(decoration)
         }
     }
 
