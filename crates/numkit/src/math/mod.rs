@@ -6,6 +6,8 @@
 //! precision and argument reduction budgets are separate from the result's
 //! decimal precision.
 
+mod beta;
+
 use self::work::Work;
 use crate::{
     BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Rounding, Small, Status,
