@@ -171,10 +171,20 @@ fn merge_full_width_cross_products() -> Test {
     // Four copies cannot cancel a factor of two.
     let mut triple = s;
     triple.merge(&t)?;
+    // The exact triple is just below 0.75. Finalize without narrowing
+    // the reduced denominator to a Rational256.
+    assert_eq!(triple.value(), Err(ConversionError::Range));
+    for (mode, cents) in [(Rounding::Floor, 74), (Rounding::Ceiling, 75)] {
+        let (rounded, flags) = Fixed64::<2>::from_rational_sum_round(&triple, mode)?;
+        assert_eq!(rounded, Fixed64::from_raw(cents));
+        assert!(flags.contains(Status::INEXACT));
+    }
     assert_eq!(s.merge(&saved), Err(ConversionError::Range));
     assert_eq!(s, saved);
     t.clear();
     t.add_product(half, Rational256::ZERO.checked_sub(half)?)?;
+    triple.merge(&t)?;
+    assert_eq!(triple, saved);
     s.merge(&t)?;
     s.merge(&t)?;
     assert_eq!(s, Sum::new());
