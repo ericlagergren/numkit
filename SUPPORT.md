@@ -1127,6 +1127,11 @@ Normalization uses exact rational products even when these exceed `i128`.
   takes at least two and `Simpson` takes an odd count of at least three.
   Negative spacing reverses direction. One final rounding applies to the
   weighted formula. The sampling error remains.
+- With `alloc`, [`ode::solve`](crates/numkit/src/ode.rs) integrates nonstiff
+  decimal systems forward or backward using the Bogacki–Shampine 3(2)
+  pair. Inspect the stopping reason before using the last accepted state.
+  The [method and examples](docs/math/ode.md) distinguish the local error
+  estimate from the accumulated error at the target.
 - With `alloc`, [`Interval<Decimal>::integrate_range`](crates/numkit/src/adaptive.rs)
   uses a caller-supplied range bound over each entire subinterval. It sums
   panel lengths times those bounds exactly. Both stopping reasons retain

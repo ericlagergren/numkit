@@ -71,6 +71,8 @@ pub mod json_number;
 #[cfg(feature = "alloc")]
 mod math;
 mod midpoint;
+#[cfg(feature = "alloc")]
+pub mod ode;
 mod operators;
 #[cfg(feature = "serde")]
 mod serialization;
