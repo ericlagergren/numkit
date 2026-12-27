@@ -774,6 +774,14 @@ fn logical_width_and_validation() {
     );
     assert_eq!(c.and(&large, &d("111")), d("101"));
     assert_eq!(c.xor(&large, &large), Decimal::ZERO);
+    for p in [1, 18, 19, 20, 38, 39, 40, 57, 58, 77] {
+        let mut c = Context::new(p).unwrap();
+        let all = d(&"1".repeat(p));
+        let low = c.and(&large, &all);
+        let inverse = c.invert(&large);
+        assert_eq!(c.or(&low, &inverse), all);
+        assert_eq!(c.xor(&large, &low), Decimal::ZERO);
+    }
     let mut c = Context::new(2).unwrap();
     for bad in [
         "211",
