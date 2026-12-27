@@ -33,6 +33,10 @@ fn main() -> Result<(), RealError> {
   point in the input remains possible. Retain that source for each retry.
   `bounds_at(p)` rounds outward at **p significant digits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
+- Import [`ComplexBoxHyperbolic`](src/complex_hyperbolic.rs) for
+  `sinh_at(p)`, `cosh_at(p)` and `sinh_cosh_at(p)` on
+  `Complex<Ball<Decimal>>`. The [paired method](../../docs/complex-boxes.md#hyperbolic-sine-and-cosine)
+  shares real range calculations.
 - Import [`ComplexBoxFunctions`](src/complex.rs) for `exp_at(p)`, `sin_at(p)`,
   `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
   of type `Complex<Ball<Decimal>>`. The output covers the whole input at
