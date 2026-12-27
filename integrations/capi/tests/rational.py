@@ -34,7 +34,8 @@ def cases(bits):
     yield Fraction(-half), Fraction(-1)
     yield Fraction(half - 1, limit), Fraction(half - 1, limit)
     yield Fraction(-half, limit), Fraction(-half, limit)
-    yield Fraction(1, limit), Fraction(limit - 1, limit)
+    # Every width is even, so 3 divides limit and the sum cancels.
+    yield Fraction(1, limit), Fraction(2, limit)
     for size in (8, bits // 2, bits):
         def value():
             n = rng.randrange(-(1 << (size - 1)), 1 << (size - 1))

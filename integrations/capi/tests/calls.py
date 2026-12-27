@@ -15,6 +15,7 @@ suites = {
     "bid": ["bid.txt", "elementary.txt"],
     "scaled": ["scaled.txt"],
     "decimal": ["decimal.txt"],
+    "rational": [],
 }
 
 

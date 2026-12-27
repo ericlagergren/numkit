@@ -215,12 +215,10 @@ mod big {
     ) -> usize {
         // SAFETY: the caller holds a live reference for this call or passes null.
         let x = unsafe { x.as_ref() };
-        let text = catch_unwind(|| {
-            x.map(|x| format!("{}/{}", x.0.numerator(), x.0.denominator()))
-        })
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+        let text = catch_unwind(|| x.map(|x| format!("{}/{}", x.0.numerator(), x.0.denominator())))
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         // SAFETY: the caller supplies a writable buffer separate from this text.
         unsafe { copy(text.as_bytes(), buf, size) }
     }
