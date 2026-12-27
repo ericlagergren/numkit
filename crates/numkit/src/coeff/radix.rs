@@ -781,7 +781,11 @@ pub(super) const fn inverse(d: u64) -> u64 {
     ((u128::MAX - ((d as u128) << 64)) / d as u128) as u64
 }
 
-/// Möller and Granlund, Algorithm 4. x < 2^64 d.
+/// Divide `x < 2^64 d` by a normalized word using its precomputed inverse.
+/// Möller and Granlund, [Algorithm 4](https://gmplib.org/~tege/division-paper.pdf),
+/// compute “the candidate remainder as a single word rather than a double
+/// word, even though it does not quite fit” (§I). The low half of `a`
+/// plays the role of q₀ in line 5. See also `limbs::steps::two_by_one`.
 #[inline(always)]
 pub(super) const fn divide(x: u128, d: u64, inv: u64) -> (u64, u64) {
     let a = x.wrapping_add(mul((x >> 64) as u64, inv));

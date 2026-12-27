@@ -19,6 +19,7 @@ cargo test --locked --features alloc --examples
 | [dotnet](dotnet.rs) | Default | Which four-word .NET values fit exactly in cents? |
 | [calibration](calibration.rs) | Default | How can a fused multiply-add recover a small sensor residual? |
 | [toolpath](toolpath.rs) | Default | How can one function measure a 3D move in fixed or floating point? |
+| [cable_sag](cable_sag.rs) | Default | How do you prove that Newton's method found the only root nearby? |
 | [decimal_context](decimal_context.rs) | `alloc` | How do you round a quotient, check the result and trap inexact division? |
 | [amount](amount.rs) | `alloc` | How do you calculate tax on a subtotal before storing cents? |
 | [json_import](json_import.rs) | `alloc` | How do you reject rounding when importing nullable JSON for `NUMERIC(20, 2)`? |
@@ -75,24 +76,18 @@ UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
 
-## Compare definitions of p95
+## Zoom past the limits of `f64`
 
 ```sh
-cargo run --locked --quiet --features alloc --example latency_report
+cargo run --locked --quiet --release --example deep_zoom
 ```
 
-The same 20 [requests](data/requests.txt) have a p95 latency from
-**98.700 to 233.220 ms** depending on the method. The
-[report](data/latency.tsv) lists all nine Hyndman–Fan types. Python's
-`statistics.quantiles` uses type 6 by default and NumPy type 7.
-
-[latency_report.rs](latency_report.rs) splits the rows between threads
-and merges their exact totals, so neither the split nor the order changes
-a digit. It also compares Pearson, Spearman and Kendall correlation between
-payload and latency. A few slow requests pull Pearson down to 0.749 while
-the ranks still agree at 0.970. Each row needs kilobytes and milliseconds
-with at most three decimal places. Pass a file path or `-` as for the
-reports above.
+[deep_zoom.rs](deep_zoom.rs) draws the Mandelbrot set around c = i with
+5 × 10⁻²⁰ between samples. `Complex<d128>` finds 20 escape times. In
+`f64` every orbit rounds to that of i, which never escapes. Pass
+`-- 1e-28` for another step from 10⁻³⁰ through 0.05. At small steps the
+picture repeats every factor of 2²⁰, with points taking exactly 16 more
+iterations to escape. The tests use this to check the arithmetic.
 
 ## Audit Treasury bill auctions
 
@@ -164,3 +159,22 @@ curl -fsSL https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip -o ecb.z
 unzip -p ecb.zip eurofxref-hist.csv > rates.csv
 cargo run --quiet --example fx_close -- rates.csv crates/numkit/examples/data/receivables.txt 2025-12-31
 ```
+
+## Compare definitions of p95
+
+```sh
+cargo run --locked --quiet --features alloc --example latency_report
+```
+
+The same 20 [requests](data/requests.txt) have a p95 latency from
+**98.700 to 233.220 ms** depending on the method. The
+[report](data/latency.tsv) lists all nine Hyndman–Fan types. Python's
+`statistics.quantiles` uses type 6 by default and NumPy type 7.
+
+[latency_report.rs](latency_report.rs) splits the rows between threads
+and merges their exact totals, so neither the split nor the order changes
+a digit. It also compares Pearson, Spearman and Kendall correlation between
+payload and latency. A few slow requests pull Pearson down to 0.749 while
+the ranks still agree at 0.970. Each row needs kilobytes and milliseconds
+with at most three decimal places. Pass a file path or `-` as for the
+reports above.

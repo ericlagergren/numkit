@@ -34,12 +34,40 @@ fn main() -> Result<(), RealError> {
   `bounds_at(p)` rounds outward at **p significant digits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
 
+### Shared measurements
+
+For repeated measurements, call [`affine()`](src/affine.rs) once per
+independent input. Reuse the returned form or a clone in each occurrence.
+For example, if `x` represents [0, 1], the affine product of `x` and
+`1 − x` encloses [0, 1/4]. Independent interval multiplication gives
+[0, 1]. Calling `affine()` twice on the same interval creates two
+independent variables.
+
+Affine addition and subtraction combine exact rational coefficients.
+Multiplication keeps the linear terms and adds a new uncertainty for the
+quadratic terms. Clone the computed product to reuse that uncertainty.
+The [tests](tests/affine.rs) exercise cancellation, independent inputs
+and outward rounding. The result can overestimate the true range.
+`exact_bounds()` returns the rational endpoints of the enclosure and
+`bounds_at(p)` rounds them outward. Empty inputs propagate. Each stored
+form allows up to 64 noise symbols and 4096 bits per numerator or
+denominator. Exceeding either limit returns `RealError::Limit`.
+
 ### Measured sets
 
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
 `product_at(&other, p)` takes independent values and can give [−6, 9]
 even when both inputs refer to the same object. Cloning or sharing a point
 expression does not establish dependency in interval arithmetic either.
+
+For a [polynomial in one variable](src/sets/polynomial.rs), pass
+independent `Ball<Decimal>` coefficients in descending power order to
+`polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
+coefficient. `polynomial_derivative_at` bounds the first derivative.
+Both methods use Bernstein control points and optional subdivision.
+For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
+[0, 0.25], the exact range. The methods support up to 65 coefficients,
+with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
@@ -69,6 +97,16 @@ intersect the original interval or ball with [−1, 1] before rounding.
 For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
+
+For the principal angle of (x, y), use `y.atan2(x)` on lazy points
+or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
+radians. The origin is undefined. A measured rectangle containing
+both the origin and other points gives a partial bounded image.
+When the rectangle spans the negative x-axis cut, the interval
+covers both limiting angles. A signed zero y selects −π or +π there.
+A ball tangent to the axis uses its center’s sign at zero. A point
+evaluation can remain unresolved if refinement cannot establish a
+side of the cut. See the [angle bounds and checks](EVIDENCE.md#polar-angles).
 
 These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
@@ -100,6 +138,20 @@ outside the domain gives `RealError::Domain`.
 Clones share work during each evaluation pass. The
 [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
+
+## Gaussian error functions
+
+For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
+evaluation. For a measured interval or ball use `RealSet::erf_at(p)`
+or `RealSet::erfc_at(p)` with 1 through 4096 output digits. The measured
+operations use 72 additional working digits before rounding outward.
+
+For a small tail, evaluate the complement directly through `erfc_at`.
+At x = 8 it encloses a value near 1.12243 × 10⁻²⁹. Subtracting the
+16-digit interval for erf from one would lose this resolution. For
+lazy evaluation, use `Accuracy::relative` and allow enough working
+digits to resolve cancellation. A precision stop can leave the result
+undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
 
 ## Certify a rounded result
 
@@ -137,6 +189,30 @@ bounds on the difference and can prove equality of a shared expression
 once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
+
+## Certify a scalar root
+
+Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
+a continuously differentiable function. Supply two callbacks covering
+the entire range of the function and its derivative on each requested
+subinterval, including singletons. Each callback gets a fresh decimal
+context at the chosen precision. The caller must ensure these are valid
+enclosures for the same function. An invalid callback can give a false
+certificate.
+
+The [root tests](tests/newton.rs) solve cos(x) − x on [0, 1] using
+`RealSet::cos_at` and `RealSet::sin_at` followed by outward interval
+arithmetic. The derivative enclosure must exclude zero for a Newton
+division. The solver performs at most two function calls and one
+derivative call per step. It uses fixed precision and no subdivision.
+
+Check both fields of the report. `NewtonOutcome::Certified(bounds)`
+proves exactly one root in the original domain, `Excluded` proves none,
+and `Unresolved(bounds)` retains all candidates without asserting that
+any exist. Only `NewtonStop::Tolerance` guarantees the requested width
+around a unique root. For example, the first step can already prove
+uniqueness without yet meeting the width goal. A later precision stall
+or step limit preserves that certificate.
 
 ## Handle an unsuccessful evaluation
 

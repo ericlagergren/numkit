@@ -4,7 +4,9 @@
 use super::Work;
 use crate::{BigInt, Context, Decimal, DecimalOperand, Status};
 
+mod distribution;
 mod inverse;
+mod poisson;
 
 /// Stop a slow series or continued fraction explicitly.
 const STEP_LIMIT: usize = 65_536;

@@ -75,7 +75,18 @@ impl InterchangeContext {
         self.flags.0 |= status.0;
     }
 
-    /// Record the flags of a stateless operation and return its value.
+    /// Merge a stateless operation's flags into this context and return
+    /// its value. The operation has already rounded, so pass the context's
+    /// rounding mode to the operation itself.
+    ///
+    /// ```
+    /// use numkit::{InterchangeContext, Rounding, Status, d64};
+    ///
+    /// let mut ctx = InterchangeContext::new(Rounding::Floor);
+    /// let x = ctx.record(d64::ZERO.ln_round(ctx.rounding));
+    /// assert_eq!(x, d64::NEG_INFINITY);
+    /// assert_eq!(ctx.status(), Status::DIVISION_BY_ZERO);
+    /// ```
     pub fn record<T>(&mut self, (value, flags): (T, Status)) -> T {
         self.raise(flags);
         value
@@ -104,6 +115,21 @@ impl InterchangeContext {
     /// On normal return, merge its remaining flags and return them separately.
     /// A repeated condition is observable even if the parent already raised it.
     /// Changes to the child's settings stay local.
+    ///
+    /// ```
+    /// use numkit::{InterchangeContext, Rounding, Status, d64};
+    ///
+    /// let mut ctx = InterchangeContext::new(Rounding::Floor);
+    /// ctx.raise(Status::INEXACT);
+    /// let (value, flags) = ctx.scope(|child| {
+    ///     child.rounding = Rounding::Ceiling;
+    ///     child.div(d64::ONE, d64::ZERO)
+    /// });
+    /// assert_eq!(value, d64::INFINITY);
+    /// assert_eq!(flags, Status::DIVISION_BY_ZERO);
+    /// assert_eq!(ctx.status(), Status::INEXACT | flags);
+    /// assert_eq!(ctx.rounding, Rounding::Floor);
+    /// ```
     pub fn scope<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, Status) {
         let mut child = Self {
             flags: Status::EMPTY,
@@ -151,7 +177,19 @@ impl InterchangeContext {
         sub(y:T) => sub_round;
         /// Multiply two values.
         mul(y:T) => mul_round;
-        /// Divide by the second value.
+        /// Divide `x` by `y` with the context's rounding direction and record
+        /// the conditions. A zero divisor can produce infinity or NaN. Check
+        /// [`Self::status`] to distinguish the cases.
+        ///
+        /// ```
+        /// use numkit::{InterchangeContext, Status, d64};
+        ///
+        /// let mut ctx = InterchangeContext::default();
+        /// assert_eq!(ctx.div(d64::ONE, d64::ZERO), d64::INFINITY);
+        /// assert_eq!(ctx.clear_status(), Status::DIVISION_BY_ZERO);
+        /// assert!(ctx.div(d64::ZERO, d64::ZERO).is_nan());
+        /// assert!(ctx.status().contains(Status::INVALID_OPERATION));
+        /// ```
         div(y:T) => div_round;
         /// Remainder using a truncating quotient.
         rem(y:T) => rem_round;
@@ -165,7 +203,19 @@ impl InterchangeContext {
         sqrt() => sqrt_round;
         /// Scale by a power of ten.
         scaleb(power:i32) => scaleb_round;
-        /// Round to the requested number of fractional digits.
+        /// Round `x` to exponent `-scale`, appending zeros when needed.
+        /// If the resulting coefficient would exceed the format precision,
+        /// return NaN and signal [`Status::INVALID_OPERATION`].
+        ///
+        /// ```
+        /// use numkit::{InterchangeContext, Status, d32, dec};
+        ///
+        /// let mut ctx = InterchangeContext::default();
+        /// assert_eq!(ctx.quantize(dec!(1.245 as d32), 2), dec!(1.24 as d32));
+        /// assert!(ctx.clear_status().contains(Status::INEXACT));
+        /// assert!(ctx.quantize(d32::ONE, 7).is_nan());
+        /// assert!(ctx.status().contains(Status::INVALID_OPERATION));
+        /// ```
         quantize(scale:i64) => quantize_round;
         /// Round to a whole number.
         round_to_int() => round_to_int;

@@ -313,3 +313,118 @@ fn functions_ignore_the_length_of_trailing_zeros() {
     assert_eq!(a.erf(&long), b.erf(&half));
     assert_eq!(a.acos(&long), b.acos(&half));
 }
+
+#[test]
+fn exp_above_midpoint_at_workspace_limit() {
+    let mut cx = Context::new(50_001).unwrap();
+    let z = cx.exp(&d("5e-50001"));
+    assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+    assert_eq!(z.scale(), 50_000);
+    assert_eq!(&z - Decimal::ONE, d("1e-50000"));
+}
+
+#[test]
+fn exp_midpoints_across_precision_boundaries() {
+    // The spacing above one is 10^(1-p), below it is 10^-p.
+    // Each input is in hundredths of that side's spacing. At p >= 7
+    // the positive remainder is < x² < 0.01 spacing, even for x < 0.
+    // Check word-kernel switches, loss of x² and the final legal budget.
+    for p in [
+        7, 16, 17, 34, 35, 70, 71, 49_999, 50_000, 50_001, 99_967, 99_968,
+    ] {
+        for (n, steps) in [
+            (49, 0),
+            (50, 1),
+            (51, 1),
+            (150, 2),
+            (250, 3),
+            (-49, 0),
+            (-50, 0),
+            (-51, -1),
+            (-149, -1),
+            (-150, -1),
+            (-151, -2),
+        ] {
+            let scale = if n > 0 { p - 1 } else { p };
+            let x = Decimal::new(n, scale + 2);
+            let mode = if n > 0 {
+                Rounding::Floor
+            } else {
+                Rounding::Ceiling
+            };
+            let mut cx = Context::new(p as usize).unwrap().with_rounding(mode);
+            cx.raise(Status::DIVISION_BY_ZERO);
+            let z = cx.exp(&x);
+            assert_eq!(cx.rounding, mode);
+            assert_eq!(
+                cx.status(),
+                Status::DIVISION_BY_ZERO | Status::ROUNDED | Status::INEXACT
+            );
+            assert_eq!(
+                z.scale(),
+                i64::from(if steps == 0 { p - 1 } else { scale }),
+                "{x}, p={p}"
+            );
+            assert_eq!(&z - Decimal::ONE, Decimal::new(steps, scale), "{x}, p={p}");
+        }
+    }
+}
+
+#[test]
+fn exp_initial_workspace_and_special_cases() {
+    // The 32 initial guard places must fit even for a short input.
+    let mut cx = Context::new(99_969).unwrap();
+    assert!(cx.exp(&d("5e-99969")).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(cx.exp(&d("-0")), Decimal::ONE);
+    assert_eq!(cx.status(), Status::EMPTY);
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.exp(&d("5e-50001")).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+}
+
+#[test]
+fn exp_quadratic_term_can_cross_a_midpoint() {
+    // For x just below 5e-p, x²/2 is about 1.25 times 10^(1-2p).
+    // The remainder after it is smaller than x³. Subtracting one such
+    // unit still rounds up, subtracting two rounds down. A sticky bit
+    // alone cannot represent the correction at this input quantum.
+    for p in [7, 71, 256, 50_001, 99_968] {
+        let mut cx = Context::new(p).unwrap();
+        let p = p as i32;
+        for (gap, steps) in [(1, 1), (2, 0)] {
+            let x = Decimal::new(5, p) - Decimal::new(gap, 2 * p - 1);
+            let z = cx.exp(&x);
+            assert_eq!(z.scale(), i64::from(p - 1));
+            assert_eq!(z - Decimal::ONE, Decimal::new(steps, p - 1));
+            assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+
+            // Below one, start 1.5 ulps below one. Here x²/2 is about
+            // 1.125 times 10^(-2p), and is still positive.
+            let x = Decimal::new(-15, p + 1) - Decimal::new(gap, 2 * p);
+            let z = cx.exp(&x);
+            assert_eq!(z.scale(), i64::from(p));
+            assert_eq!(z - Decimal::ONE, Decimal::new(steps - 2, p));
+            assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+        }
+    }
+}
+
+#[test]
+fn exp_tiny_before_rounding_traps_at_the_normal_boundary() {
+    // With Emin = 0, the negative input gives a tiny result even though
+    // exp(x) rounds back to the smallest normal number.
+    let mut cx = Context::new(50_001).unwrap().with_exponents(0, 0).unwrap();
+    cx.traps = Status::UNDERFLOW;
+    let z = cx.exp(&d("-5e-50002"));
+    assert_eq!(z, Decimal::ONE);
+    assert_eq!(z.scale(), 50_000);
+    assert_eq!(cx.check(), Err(Status::UNDERFLOW));
+    assert_eq!(
+        cx.clear_status(),
+        Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    let z = cx.exp(&d("5e-50001"));
+    assert_eq!(z - Decimal::ONE, d("1e-50000"));
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+}
