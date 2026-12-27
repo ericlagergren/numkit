@@ -193,47 +193,47 @@ extern "C" {
 /*
  Parse without changing the decimal value, sign or quantum.
  */
-NumkitBid64Result numkit_bid64_parse_exact(NumkitBid64Text input);
+NumkitBid64Result numkit_value_bid64_parse_exact(NumkitBid64Text input);
 
 /*
  Round text once to decimal64. Validate the mode before reading the text.
  */
-NumkitBid64Result numkit_bid64_parse_round(NumkitBid64Text input, uint8_t rounding);
+NumkitBid64Result numkit_value_bid64_parse_round(NumkitBid64Text input, uint8_t rounding);
 
 /*
  Return decimal text including the sign, stored quantum or NaN diagnostic.
  */
-NumkitBid64Text numkit_bid64_format(uint64_t bits);
+NumkitBid64Text numkit_value_bid64_format(uint64_t bits);
 
 /*
  Add a and b with the requested rounding.
  */
-NumkitBid64Result numkit_bid64_add(uint64_t a, uint64_t b, uint8_t mode);
+NumkitBid64Result numkit_value_bid64_add(uint64_t a, uint64_t b, uint8_t mode);
 
 /*
  Subtract b from a with the requested rounding.
  */
-NumkitBid64Result numkit_bid64_sub(uint64_t a, uint64_t b, uint8_t mode);
+NumkitBid64Result numkit_value_bid64_sub(uint64_t a, uint64_t b, uint8_t mode);
 
 /*
  Multiply a and b with the requested rounding.
  */
-NumkitBid64Result numkit_bid64_mul(uint64_t a, uint64_t b, uint8_t mode);
+NumkitBid64Result numkit_value_bid64_mul(uint64_t a, uint64_t b, uint8_t mode);
 
 /*
  Divide a by b with the requested rounding.
  */
-NumkitBid64Result numkit_bid64_div(uint64_t a, uint64_t b, uint8_t mode);
+NumkitBid64Result numkit_value_bid64_div(uint64_t a, uint64_t b, uint8_t mode);
 
 /*
  Compute a times b plus c with a single rounding.
  */
-NumkitBid64Result numkit_bid64_fma(uint64_t a, uint64_t b, uint64_t c, uint8_t mode);
+NumkitBid64Result numkit_value_bid64_fma(uint64_t a, uint64_t b, uint64_t c, uint8_t mode);
 
 /*
  Round to scale fractional digits. Negative scales select tens and above.
  */
-NumkitBid64Result numkit_bid64_quantize(uint64_t bits, int32_t scale, uint8_t mode);
+NumkitBid64Result numkit_value_bid64_quantize(uint64_t bits, int32_t scale, uint8_t mode);
 
 #ifdef __cplusplus
 }  // extern "C"

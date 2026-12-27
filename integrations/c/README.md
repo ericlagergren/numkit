@@ -4,7 +4,8 @@ This standalone crate exports nine functions for BID decimal64. It builds
 against numkit with default features disabled and uses Rust's standard library
 in the adapter. It has no runtime dependency on a header generator. The ABI
 is experimental. Use the [header](include/numkit_bid64.h) and the library
-from the same revision and link exactly one provider of `numkit_bid64_*`.
+from the same revision. The `numkit_value_bid64_*` prefix distinguishes this
+by-value interface from functions that receive pointers to status flags.
 
 ## Round a payment
 
@@ -14,13 +15,13 @@ from the same revision and link exactly one provider of `numkit_bid64_*`.
 
 int main(void) {
     NumkitBid64Text input = { .bytes = "12.345" };
-    NumkitBid64Result price = numkit_bid64_parse_exact(input);
+    NumkitBid64Result price = numkit_value_bid64_parse_exact(input);
     if (price.error != NUMKIT_OK) return 1;
     NumkitBid64Result paid =
-        numkit_bid64_quantize(price.bits, 2, NUMKIT_ROUND_HALF_EVEN);
+        numkit_value_bid64_quantize(price.bits, 2, NUMKIT_ROUND_HALF_EVEN);
     if (paid.error != NUMKIT_OK) return 1;
     if (paid.flags & NUMKIT_STATUS_INVALID_OPERATION) return 1;
-    NumkitBid64Text amount = numkit_bid64_format(paid.bits);
+    NumkitBid64Text amount = numkit_value_bid64_format(paid.bits);
     puts((const char *)amount.bytes);  /* 12.34 */
     return 0;
 }

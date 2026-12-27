@@ -173,10 +173,10 @@ fn arithmetic(code: u8, op: impl FnOnce(Rounding) -> (Bid64, Status)) -> NumkitB
 }
 
 /// Parse without changing the decimal value, sign or quantum.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_parse_exact(input: NumkitBid64Text) -> NumkitBid64Result {
+pub extern "C" fn numkit_value_bid64_parse_exact(input: NumkitBid64Text) -> NumkitBid64Result {
     let Some(s) = input.text() else {
         return NumkitBid64Result::failure(NUMKIT_BAD_TEXT);
     };
@@ -189,10 +189,10 @@ pub extern "C" fn numkit_bid64_parse_exact(input: NumkitBid64Text) -> NumkitBid6
 }
 
 /// Round text once to decimal64. Validate the mode before reading the text.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_parse_round(
+pub extern "C" fn numkit_value_bid64_parse_round(
     input: NumkitBid64Text,
     rounding: u8,
 ) -> NumkitBid64Result {
@@ -206,10 +206,10 @@ pub extern "C" fn numkit_bid64_parse_round(
 }
 
 /// Return decimal text including the sign, stored quantum or NaN diagnostic.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_format(bits: u64) -> NumkitBid64Text {
+pub extern "C" fn numkit_value_bid64_format(bits: u64) -> NumkitBid64Text {
     // Decimal64 has at most 16 digits. Its general format switches to
     // scientific notation below 1e-6. Reserve the final null explicitly.
     let mut bytes = [0; 64];
@@ -220,60 +220,64 @@ pub extern "C" fn numkit_bid64_format(bits: u64) -> NumkitBid64Text {
 }
 
 /// Add a and b with the requested rounding.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_add(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
+pub extern "C" fn numkit_value_bid64_add(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
     arithmetic(mode, |r| {
         Bid64::from_bits(a).add_round(Bid64::from_bits(b), r)
     })
 }
 
 /// Subtract b from a with the requested rounding.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_sub(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
+pub extern "C" fn numkit_value_bid64_sub(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
     arithmetic(mode, |r| {
         Bid64::from_bits(a).sub_round(Bid64::from_bits(b), r)
     })
 }
 
 /// Multiply a and b with the requested rounding.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_mul(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
+pub extern "C" fn numkit_value_bid64_mul(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
     arithmetic(mode, |r| {
         Bid64::from_bits(a).mul_round(Bid64::from_bits(b), r)
     })
 }
 
 /// Divide a by b with the requested rounding.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_div(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
+pub extern "C" fn numkit_value_bid64_div(a: u64, b: u64, mode: u8) -> NumkitBid64Result {
     arithmetic(mode, |r| {
         Bid64::from_bits(a).div_round(Bid64::from_bits(b), r)
     })
 }
 
 /// Compute a times b plus c with a single rounding.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_fma(a: u64, b: u64, c: u64, mode: u8) -> NumkitBid64Result {
+pub extern "C" fn numkit_value_bid64_fma(a: u64, b: u64, c: u64, mode: u8) -> NumkitBid64Result {
     arithmetic(mode, |r| {
         Bid64::from_bits(a).mul_add_round(Bid64::from_bits(b), Bid64::from_bits(c), r)
     })
 }
 
 /// Round to scale fractional digits. Negative scales select tens and above.
-// SAFETY: This crate owns the unique numkit_bid64_ symbol below.
+// SAFETY: This crate owns the unique numkit_value_bid64_ symbol below.
 #[expect(unsafe_code, reason = "export this symbol using its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn numkit_bid64_quantize(bits: u64, scale: i32, mode: u8) -> NumkitBid64Result {
+pub extern "C" fn numkit_value_bid64_quantize(
+    bits: u64,
+    scale: i32,
+    mode: u8,
+) -> NumkitBid64Result {
     arithmetic(mode, |r| {
         Bid64::from_bits(bits).quantize_round(i64::from(scale), r)
     })
@@ -282,8 +286,9 @@ pub extern "C" fn numkit_bid64_quantize(bits: u64, scale: i32, mode: u8) -> Numk
 #[cfg(test)]
 mod tests {
     use super::{
-        Bid64, CONDITIONS, NUMKIT_BAD_MODE, NUMKIT_OK, NumkitBid64Result, Status, numkit_bid64_div,
-        numkit_bid64_format, numkit_bid64_parse_exact, numkit_bid64_parse_round,
+        Bid64, CONDITIONS, NUMKIT_BAD_MODE, NUMKIT_OK, NumkitBid64Result, Status,
+        numkit_value_bid64_div, numkit_value_bid64_format, numkit_value_bid64_parse_exact,
+        numkit_value_bid64_parse_round,
     };
 
     #[test]
@@ -310,15 +315,15 @@ mod tests {
 
     #[test]
     fn check_every_possible_mode_byte() {
-        let text = numkit_bid64_format(0);
+        let text = numkit_value_bid64_format(0);
         for code in u8::MIN..=u8::MAX {
             let expected = if code < 10 {
                 NUMKIT_OK
             } else {
                 NUMKIT_BAD_MODE
             };
-            assert_eq!(numkit_bid64_parse_round(text, code).error, expected);
-            assert_eq!(numkit_bid64_div(0, 0, code).error, expected);
+            assert_eq!(numkit_value_bid64_parse_round(text, code).error, expected);
+            assert_eq!(numkit_value_bid64_div(0, 0, code).error, expected);
         }
     }
 
@@ -329,7 +334,7 @@ mod tests {
         for prefix in 0..(1_u64 << 14) {
             for low in [0, 0x2_abcd_1234_5678, (1 << 50) - 1] {
                 let bits = (prefix << 50) | low;
-                let result = numkit_bid64_parse_exact(numkit_bid64_format(bits));
+                let result = numkit_value_bid64_parse_exact(numkit_value_bid64_format(bits));
                 assert_eq!(result.error, NUMKIT_OK, "{bits:016x}");
                 assert_eq!(
                     result.bits,

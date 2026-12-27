@@ -2,6 +2,11 @@
 # Native release check on Linux.
 set -eu
 cd "$(dirname "$0")/.."
+# Both interfaces must be usable from a single translation unit.
+if test -f ../capi/include/numkit.h; then
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude \
+        -include ../capi/include/numkit.h -fsyntax-only tests/caller.c
+fi
 cargo build --locked --release
 cbindgen --quiet --verify --config cbindgen.toml --output include/numkit_bid64.h
 lib="$(cd "${CARGO_TARGET_DIR:-target}/release" && pwd)"
