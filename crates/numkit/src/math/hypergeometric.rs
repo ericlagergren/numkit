@@ -108,21 +108,28 @@ impl Series<'_> {
         let cb = exact.sub(self.c, *b);
         let upper = [&ca, &cb];
         let last = termination(&upper)?;
-        let exponent = exact.sub(&ca, *b);
-        if !exponent.is_integer() {
-            return None;
-        }
-        let base = exact.sub(&Decimal::ONE, self.x);
-        let power = base
-            .to_rational()
-            .ok()?
-            .checked_powi(i32::try_from(&exponent).ok()?)
-            .ok()?;
         let series = Series {
             upper: &upper,
             ..*self
         };
         let poly = series.polynomial(u32::try_from(&last.abs()).ok()?).ok()?;
+        if poly == Rational::ZERO {
+            return Some(poly);
+        }
+        // For a reduced exponent n/d, take the exact d-th root first.
+        // The base is positive and unequal to one. A rational root requires
+        // d below the bit length of the largest component, so |n| <= 48d
+        // also bounds the power even for a long decimal exponent.
+        let exponent = exact.sub(&ca, *b);
+        let (n, d) = exponent.to_rational().ok()?.into_parts();
+        let base = exact.sub(&Decimal::ONE, self.x);
+        let power = base
+            .to_rational()
+            .ok()?
+            .nth_root_exact(u32::try_from(d).ok()?)
+            .ok()?
+            .checked_powi(i32::try_from(n).ok()?)
+            .ok()?;
         Some(power * poly)
     }
 }

@@ -36,14 +36,17 @@ equals 1 + 2 in this convention. The method forms the exact rational sum
 and converts it once with the caller's context.
 
 For a nonterminating ₂F₁ in range, Euler's transformation can also yield
-a rational result. If c − a or c − b is a nonpositive integer and
-c − a − b is integral, the implementation evaluates
+a rational result. If c − a or c − b is a nonpositive integer, the
+implementation evaluates the terminating polynomial in
 
 ```text
 (1−x)^(c−a−b) ₂F₁(c−a, c−b; c; x)
 ```
 
-as a rational power times an exact polynomial. Rational conversions
+using exact fractions. A zero polynomial value gives zero immediately.
+For a reduced exponent n/d, an exact rational d-th root of 1−x allows
+the power to be evaluated exactly as well. Otherwise the solver returns
+to the original series. Rational conversions
 follow the usual rules, including invalid operation for a repeating
 quotient under unlimited precision.
 

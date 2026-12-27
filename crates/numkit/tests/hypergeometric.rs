@@ -68,6 +68,36 @@ fn polynomial_before_a_pole_and_euler_transformation() -> Test {
 }
 
 #[test]
+fn rational_euler_powers_and_zero_polynomial() -> Test {
+    let one = Decimal::ONE;
+    let half = Decimal::new(5, 1);
+    let x = Decimal::new(36, 2);
+    for mut c in [
+        Context::UNLIMITED,
+        Context::new(10)?,
+        Context::new(10)?.with_rounding(Rounding::Floor),
+        Context::new(10)?.with_rounding(Rounding::Ceiling),
+    ] {
+        // The binomial powers of 1 - x = 16/25 are exactly representable.
+        assert_eq!(c.hyp2f1(&half, &one, &one, &x), Decimal::new(125, 2));
+        assert_eq!(c.hyp2f1(&(-&half), &one, &one, &x), Decimal::new(8, 1));
+        // The Euler polynomial 1 - 5x/2 vanishes even though sqrt(3/5)
+        // is irrational.
+        assert_eq!(
+            c.hyp2f1(
+                &Decimal::from(2),
+                &Decimal::new(-15, 1),
+                &one,
+                &Decimal::new(4, 1)
+            ),
+            Decimal::ZERO
+        );
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    Ok(())
+}
+
+#[test]
 fn poles_zero_and_nonfinite_inputs() -> Test {
     let (z, o, t) = (Decimal::ZERO, Decimal::ONE, Decimal::from(2));
     let mut c = Context::new(20)?;
