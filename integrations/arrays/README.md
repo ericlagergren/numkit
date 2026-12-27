@@ -437,6 +437,53 @@ The cost is O(n³) rational operations and O(n²) rational entries.
 Large intermediate integers can still make a small system expensive.
 The empty system returns empty bounds with both diagnostics zero.
 
+## Verified complex linear systems
+
+Use `VerifiedComplexSolve` and `VerifiedComplexInverse` for independent
+Cartesian rectangles of type `Complex<Interval<Decimal>>`. The output
+encloses both coordinates of every solution or inverse entry. A single
+exact elimination serves all columns of an inverse.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Complex, Decimal, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedComplexSolve};
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let y = Interval::new(Decimal::from(2), Decimal::from(4))?;
+let a = arr2(&[[Complex::new(zero.clone(), y)]]);
+let b = arr1(&[Complex::new(Interval::singleton(Decimal::ONE)?, zero)]);
+let Verification::Certified { bounds, defect, radius } = a.verified_complex_solve(&b, 4)? else {
+    panic!("the imaginary coefficient stays away from zero");
+};
+assert_eq!(defect, Rational::new(1, 3)?);
+assert_eq!(radius, Rational::new(1, 6)?);
+assert!(bounds[0].re.contains_zero());
+assert_eq!(bounds[0].im.as_bounds(), (&Decimal::new(-5, 1), &Decimal::new(-1666, 4)));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Replace each entry `a + bi` by the real block `[[a, −b], [b, a]]` and
+interleave real and imaginary coordinates. Every admissible complex
+system has a real representation in this family. Treating the copies
+of each interval independently can widen the bound or leave the test
+unresolved. The midpoint has exactly the block structure, so a singular
+real midpoint also witnesses a singular complex matrix. A missing pivot
+reports the original complex column index.
+
+The order limit is 16 complex equations, or 32 real equations. The real
+solver's precision and endpoint limits apply to each axis. The defect
+and radius use the maximum absolute **coordinate** over both axes.
+To bound displacement in complex modulus before decimal rounding,
+multiply the reported radius by √2. For an inverse the reported radius
+is the maximum over columns.
+
+[Exact corner checks](tests/verified_complex.rs) compare both adapters
+with Cramer's rule and the adjugate over Gaussian integers, covering
+4,096 systems and 256 matrices at two output precisions.
+
 ## Symmetric decimal eigenpairs
 
 Import `DecimalSymmetricEigen` to compute the spectrum of a small,

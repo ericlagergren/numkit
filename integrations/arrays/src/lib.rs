@@ -217,6 +217,6 @@ pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDete
 
 mod solve;
 pub use solve::{
-    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedInverse,
-    VerifiedSolve,
+    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
+    VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
 };

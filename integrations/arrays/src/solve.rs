@@ -4,7 +4,10 @@ use core::fmt;
 use numkit::Rational;
 
 mod verified;
-pub use verified::{Verification, VerificationError, VerifiedInverse, VerifiedSolve};
+pub use verified::{
+    Verification, VerificationError, VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse,
+    VerifiedSolve,
+};
 
 /// Failure to compute a determinant or solve a square system.
 #[derive(Debug, Clone, PartialEq, Eq)]
