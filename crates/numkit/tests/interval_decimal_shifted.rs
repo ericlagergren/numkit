@@ -127,6 +127,20 @@ fn domain_zeros_and_budgets() -> Test {
 }
 
 #[test]
+fn point_balls_keep_the_sign_of_zero() -> Test {
+    let mut cx = Context::new(4)?;
+    for x in [D::ZERO, -D::ZERO] {
+        let point = Ball::new(x.clone(), D::ZERO)?;
+        for y in [point.exp_m1_with(&mut cx)?, point.ln_1p_with(&mut cx)?] {
+            assert!(y.is_singleton() && y.center().is_zero());
+            assert_eq!(y.center().is_sign_negative(), x.is_sign_negative());
+        }
+    }
+    assert!(cx.status().is_empty());
+    Ok(())
+}
+
+#[test]
 fn recenter_at_ties_and_check_the_outward_domain() -> Test {
     let mut cx = Context::new(4)?.with_rounding(Rounding::Floor);
     let one = Ball::new(D::ONE, D::ZERO)?;

@@ -127,6 +127,10 @@ impl Ball<Decimal> {
     ///
     /// Propagates [`Interval::exp_m1_with`] and ball conversion errors.
     pub fn exp_m1_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering the endpoints −0 and +0 would lose a negative center.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), Decimal::ZERO);
+        }
         Self::from_interval_with(self.interval_with(cx)?.exp_m1_with(cx)?, cx)
     }
 
@@ -137,6 +141,10 @@ impl Ball<Decimal> {
     /// The outward input interval must lie strictly above −1.
     /// Propagates [`Interval::ln_1p_with`] and ball conversion errors.
     pub fn ln_1p_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering the endpoints −0 and +0 would lose a negative center.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), Decimal::ZERO);
+        }
         Self::from_interval_with(self.interval_with(cx)?.ln_1p_with(cx)?, cx)
     }
 }
