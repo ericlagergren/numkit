@@ -184,6 +184,8 @@ pub trait DecimalInterchange:
     const EMAX: i64;
     /// Largest canonical finite coefficient.
     const MAX_COEFFICIENT: Self::Bits;
+    /// Largest unsigned NaN diagnostic, with one fewer digit than [Self::DIGITS].
+    const MAX_PAYLOAD: Self::Bits;
     /// Positive zero with exponent zero.
     const ZERO: Self;
     /// One with exponent zero.
@@ -206,6 +208,23 @@ pub trait DecimalInterchange:
     const NAN: Self;
     /// Signaling NaN.
     const SNAN: Self;
+    /// Unsigned diagnostic integer for either kind of NaN, otherwise `None`.
+    fn payload(self) -> Option<Self::Bits>;
+    /// Replace a NaN diagnostic, retaining the sign and signaling bit.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, DecimalInterchange, Dpd64};
+    /// fn diagnostic<T: DecimalInterchange>() -> Result<T, ConversionError> {
+    ///     T::SNAN.with_payload(T::MAX_PAYLOAD)
+    /// }
+    /// assert_eq!(diagnostic::<Dpd64>()?.payload(), Some(999_999_999_999_999));
+    /// # Ok::<(), ConversionError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-NaNs and payloads above [Self::MAX_PAYLOAD].
+    fn with_payload(self, payload: Self::Bits) -> Result<Self, ConversionError>;
     /// True for a nonzero finite number whose adjusted exponent is at least
     /// [`Self::EMIN`].
     fn is_normal(&self) -> bool {
@@ -560,6 +579,7 @@ macro_rules! floating {
             const EMIN: i64 = $t::EMIN;
             const EMAX: i64 = $t::EMAX;
             const MAX_COEFFICIENT: Self::Bits = $t::MAX_COEFFICIENT;
+            const MAX_PAYLOAD: Self::Bits = $t::MAX_PAYLOAD;
             const ZERO: Self = $t::ZERO;
             const ONE: Self = $t::ONE;
             const MIN: Self = $t::MIN;
@@ -571,6 +591,13 @@ macro_rules! floating {
             const NEG_INFINITY: Self = $t::NEG_INFINITY;
             const NAN: Self = $t::NAN;
             const SNAN: Self = $t::SNAN;
+
+            fn payload(self) -> Option<Self::Bits> {
+                self.payload()
+            }
+            fn with_payload(self, payload: Self::Bits) -> Result<Self, ConversionError> {
+                self.with_payload(payload)
+            }
 
             fn try_from_with_status(
                 x: &impl DecimalOperand,

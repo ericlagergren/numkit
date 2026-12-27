@@ -49,6 +49,14 @@ All decimal floats admit signed zero, infinities and quiet or signaling
 NaNs. Numerical comparison ignores trailing zeros and leaves NaNs unordered.
 Use `total_cmp` to distinguish signs of zero, exponents and NaN diagnostics.
 
+On BID and DPD words, `payload()` returns the NaN diagnostic as an unsigned
+integer in the format's native word type, including `Bits96` and `Bits256`.
+It returns `None` for finite values and infinities. Use `NAN.with_payload(n)`
+or `SNAN.with_payload(n)` to set a diagnostic. This operation canonicalizes
+the encoding and preserves the sign and signaling bit. It rejects non-NaNs
+and values above `MAX_PAYLOAD` (one fewer digit than the format precision).
+See the [word tests](crates/numkit/tests/nan_payload.rs).
+
 ### Fixed point
 
 The stored integer `n` stands for `n × 10^(-S)`. At scale −3 each unit is a
