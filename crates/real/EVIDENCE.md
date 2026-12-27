@@ -633,6 +633,63 @@ geometric series through degree 64.
 cargo test --locked -p numkit-real --test complex_series
 ```
 
+## Complex exponential remainders
+
+The [complex exponential method](src/complex_polynomial/exponential.rs)
+takes a finite polynomial P and a Cartesian argument box. Its result
+is a pair consisting of the formal coefficients through order n and
+a uniform upper bound M on the **modulus of the analytic remainder**.
+When evaluating the polynomial, keep its coefficient boxes. Add a
+zero-centered ball of radius M to each component of the evaluated
+box using outward addition. The bound applies only inside the original
+domain and covers no error from replacing a function by the input P.
+
+Fix one choice of aᵢ in each input coefficient box. Let Q have the
+corresponding exact Taylor coefficients qⱼ of exp(P) through degree n.
+For E = exp(P) − Q and R = P′Q − Q′,
+
+    E(0) = 0,      E′ = P′E + R.
+
+The formal recurrence cancels all residual coefficients below degree
+n. Each remaining term in R is a sum of contributions i aᵢ qⱼ z^(i+j−1)
+with i ≥ 1 and i + j > n. Since P and exp(P) are entire, integrating
+along t ↦ tz gives
+
+    E(z) = ∫₀¹ exp(P(z) − P(tz)) R(tz) z dt.
+
+Take r at least the largest modulus of any argument in the box. Let
+Aᵢ and Bⱼ bound the moduli in the input and output coefficient boxes,
+respectively. For 0 ≤ t ≤ 1 the constant term cancels and
+
+    Re(P(z) − P(tz)) ≤ Σ_{i≥1} Aᵢ rⁱ (1 − tⁱ) ≤ L = Σ_{i≥1} Aᵢ rⁱ.
+
+Taking moduli and integrating powers of t now gives
+
+    |E(z)| ≤ M = exp(L) Σ_{i≥1, j≥0, i+j>n} i/(i+j) Aᵢ Bⱼ r^(i+j).
+
+In particular, input powers above n still contribute with j = 0.
+This argument applies to every fixed choice of coefficients. The
+returned coefficient boxes bound the retained polynomial separately.
+An exactly zero argument or constant P has zero analytic tail.
+
+The method permits order and degree up to 64. It uses separate powers
+through degree 64 for the two factors but includes contributions up
+to degree 128. Magnitudes and the residual sum use 24 extra digits,
+with a certified exponential and final outward rounding. Wide boxes
+or large radii may give loose bounds or exhaust arithmetic limits.
+
+The [tests](tests/complex_series/exponential.rs) use P(z) = az² with
+a and z ranging over the square [−1, 1]². They compare exact Gaussian
+rational Taylor prefixes with [Acb exponential values](tests/complex_functions.txt)
+at centers and corners, checking the squared tail and the enlarged
+Cartesian image separately. At unit radius the formula gives e/9!
+for P(z) = z through degree eight and e/2 for P(z) = z⁶⁴ through
+degree 64.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series exponential::
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials

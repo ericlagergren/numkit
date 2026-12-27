@@ -103,6 +103,13 @@ zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
 guarantee coefficients only, even at order zero.
 
+For the exponential of a finite complex polynomial, use
+`truncated_exp_on(order, &domain, p)`. The result pairs the retained
+polynomial with a [uniform modulus bound](EVIDENCE.md#complex-exponential-remainders)
+on the omitted terms. Evaluate the polynomial on a sub-box of the
+original domain, then enlarge each component by that bound. Keep the
+domain alongside the result.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
 take the highest retained degree (0 to 64) and the precision (1 to
