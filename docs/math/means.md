@@ -56,3 +56,63 @@ and final context clamping can require additional space.
 [Tests](../../crates/numkit/tests/decimal_means.rs) check exact rational
 harmonic means, square inequalities, ties in all ten modes, signed
 zeros, traps, and operands at opposite global exponent limits.
+
+## Arithmetic-geometric mean
+
+[`Context::arithmetic_geometric_mean`](../../crates/numkit/src/math/means/agm.rs)
+takes two operands with the same domain and positive zero rule. Equal
+positive inputs return their common value rounded in the destination,
+preferring the finer input exponent. These cases bypass iteration.
+
+For distinct positive inputs let g be the smaller and a the larger.
+Update both simultaneously to √(ga) and (g+a)/2. The geometric sequence
+increases, the arithmetic sequence decreases and neither crosses the
+other. Their difference at least halves each step because the new
+geometric value is at least g. Thus their common limit is enclosed by
+every pair.
+
+Use a fixed decimal grid at each working width w. Its unit is
+10^(adjusted(a)+1−w), so multiplying both inputs by the same power of
+ten merely shifts the unit. Enclose each input by integer floor and
+ceiling in grid units. Maintain two complete pairs of integers.
+
+1. For the lower pair use the integer square root of the product and
+   floor the sum divided by two.
+2. For the upper pair increment the root when the product is not a
+   perfect square and increment the quotient when the sum is odd.
+
+The update is increasing in each coordinate. Hence both exact iterates
+stay between their respective bounds. The lower geometric and upper
+arithmetic coordinates enclose the common limit after any number of
+steps. Each grid uses at most 64 steps and may stop when both pairs
+are stationary.
+
+Round the outer bounds in copies of the caller's context with fresh
+flags. Accept only matching representations and conditions, including
+`INEXACT`, with the rounded result strictly outside the enclosure.
+This last check proves inexactness. All ten rounding modes are monotone
+on positive numbers. Pre-rounding tininess and overflow each have a
+single threshold, so matching endpoint conditions apply throughout.
+Only agreed conditions reach the caller.
+
+Start with the requested precision plus the adjusted exponent gap plus
+16 digits, capped by the budget. On disagreement double the width up to
+the budget and restart from the inputs. The explicit
+`arithmetic_geometric_mean_with_limit` budget is capped at 100,000 grid
+digits. Products may need twice that width, plus scratch space. Distinct
+positive inputs require finite precision, a budget at least as large as
+the requested precision and a gap strictly below the budget. Otherwise,
+or if the bounds remain undecided, return a quiet NaN and signal
+`INSUFFICIENT_STORAGE`.
+
+[The MPFR generator](../../tools/decimal_agm.py) rounds both inputs, the
+AGM and decimal conversion outwards. Both ends must agree on the libmpdec
+result and conditions. [The tests](../../crates/numkit/tests/decimal_agm.rs)
+exercise all ten rounding modes, inputs close to decision boundaries,
+extreme common scales, exhaustion and traps. Regenerate on GNU/Linux
+with `libmpfr.so.6` installed.
+
+```sh
+python3 -B tools/decimal_agm.py > crates/numkit/tests/decimal_agm.txt
+cargo test --locked --features alloc --test decimal_agm
+```

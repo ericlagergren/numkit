@@ -3,6 +3,8 @@
 use super::MATH_PLACES;
 use crate::{Context, Decimal, DecimalOperand, Small};
 
+mod agm;
+
 impl Context {
     /// Correctly round the geometric mean of two finite nonnegative
     /// operands, using the context's rounding mode. The exact product
