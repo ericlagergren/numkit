@@ -46,6 +46,71 @@ each of 16 complex corner combinations for five rounding modes at nine
 precisions. These formulas are affine in each independent coordinate
 with the others fixed, so extrema over the input boxes occur at corners.
 
+## Square roots, norms and fused products
+
+The [ball kernels](src/ball/roots.rs) use `Context::sqrt`,
+`Context::hypot` and `Context::mul_add` for a single midpoint rounding.
+They add its local error as above. The radius calculation uses fixed-size
+integers even for an 8,192-bit midpoint. A positive radius underflow
+rounds up to 2⁻⁶⁵⁵³⁶. A radius overflow or an out-of-range final
+midpoint returns `Error::Range`. A symmetric enclosure for a
+nonnegative function may extend below zero.
+
+### Square root
+
+`x.sqrt(cx)` requires the entire input [m−r, m+r] to be nonnegative.
+If any part is negative it returns `Error::Domain`. Handle an exact
+zero radius separately. Otherwise, for a nonnegative midpoint m,
+truncate m down to a compact value M × 2^e. This is the predecessor
+of the upward conversion whenever its odd significand had more than
+30 bits. Since r is representable on the same compact lattice,
+r ≤ m exactly when r ≤ M × 2^e. This accepts contact at zero.
+
+The largest distance from √m occurs at m−r by concavity. Bound it
+without subtracting nearly equal roots, using
+
+    √m − √(m−r) = r / (√m + √(m−r)).
+
+Let L = M − ceil(r / 2^e), a nonnegative integer. Choose s = 29 or 30
+so that e−s is even. A lower bound on the denominator in units of
+2^((e−s)/2) is
+
+    floor(√(M × 2^s)) + floor(√(L × 2^s)).
+
+Both radicands fit in 60 bits. This sum is at least 2²⁹ and less than
+2³¹. Shift the 30-bit radius significand left 31 places and divide by
+the sum with ceiling. Rescale the result and round upward to a compact
+bound. This also works at L = 0.
+
+### Norm and absolute value
+
+For `x.hypot(&y, cx)` the reverse triangle inequality bounds variation
+by √(r²+s²), where r and s are the input radii. `ComplexBox::abs` uses
+the same operation on the two coordinate balls. The bound covers the
+whole rectangle, including edges and interior points closer to zero
+than any corner.
+
+For two nonzero radii, align the smaller squared significand upward
+at the larger square's exponent. Each square fits in 60 bits, and
+their sum fits in 61. Take the integer ceiling square root of that
+sum. Rounding the sum upward first preserves the answer because any
+integer candidate has an integer square. A carry moves the result
+to a coarser nested grid. Rounding upward there gives the least
+compact upper bound on the norm of the radii.
+
+### Fused multiply-add
+
+For `x.mul_add(&y, &z, cx)`, add the independent radius of z to the
+product variation. The midpoint product may exceed the binary range
+before cancellation with z. Only the fused midpoint is rounded.
+
+The [exact tests](tests/ball/roots.rs) check square-root endpoints,
+squared nearest and farthest distances on rectangles, all eight
+fused corners, wide exponent gaps and overflow for all five rounding
+modes. They also check 1,089 pairs of radii against exact squared
+predecessors or zero, and the domain decision for 128 midpoints
+strictly between adjacent compact values.
+
 ## Radius update comparison
 
 The [host example](examples/radius_cost.rs) starts at one and multiplies
