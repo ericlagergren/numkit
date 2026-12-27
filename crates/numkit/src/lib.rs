@@ -44,6 +44,7 @@ mod grouping;
 mod integrations;
 mod interchange;
 mod interval;
+mod jet;
 mod limbs;
 mod literal;
 mod ordered;
@@ -132,6 +133,7 @@ pub use interchange::{
     context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
+pub use jet::Jet;
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};

@@ -657,8 +657,17 @@ format precision or the default context precision for `Decimal`.
 | An order including NaNs | `Total<T>` follows `total_cmp`. Redundant bits do not affect equality. Both wrappers return the original input via `into_inner`. |
 | A value and first derivative | [`Dual<T>`](crates/numkit/src/pairs.rs) differentiates the underlying function before rounding. Seed the input with `variable`. |
 | Real and imaginary parts | `Complex<T>` uses principal branches for square root and logarithm. Both pair types support decimal floats and, with `alloc`, `Rational`. Use `checked_div` for rational components. |
+| Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
+
+`Jet::variable(a)` seeds the expansion at `a`. Multiplication truncates at
+degree N. `try_div` requires a nonzero denominator at the expansion point.
+For composition, expand the outer function at the value of the inner
+function and pass the inner increment with constant term zero to
+`try_compose`. Decimal scalars with the corresponding elementary operations
+also support `try_exp` and `try_sin_cos`. Use `Rational` for exact polynomial
+coefficients. A jet alone provides no bound on the discarded remainder.
 
 With `arbitrary` or `proptest`, [composite generators](crates/numkit/src/integrations/composite.rs)
 draw two scalar inputs. `Complex` and `Dual` retain both components,
