@@ -1,5 +1,7 @@
 //! Outward arithmetic for closed Cartesian products of two real balls.
 
+mod sqrt;
+
 use super::{Ball, Context, ConversionError, Decimal, Interval, division::guarded};
 use crate::{Complex, Status};
 
