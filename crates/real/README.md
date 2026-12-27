@@ -82,10 +82,12 @@ does not bound the analytic function without a separate remainder.
 
 For the exponential of a finite ball polynomial, use
 `truncated_exp_on(order, &domain, p)` to add a [uniform analytic
-tail](EVIDENCE.md#exponential-remainder). Both this operation and
-`truncated_product_on` return a `TruncatedPolynomial`. The original
-`TruncatedProduct` name remains an alias. Use `bounds_at` for the whole
-domain or `bounds_on` to evaluate on a subinterval with the same tail.
+tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
+`truncated_sin_cos_on(order, &domain, p)` returns a pair with a [shared
+bound on the joint error](EVIDENCE.md#sine-and-cosine-remainders).
+Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
+The original `TruncatedProduct` name remains an alias. Use `bounds_at`
+for the whole domain or `bounds_on` for a subinterval with the same tail.
 
 For a [polynomial in one variable](src/sets/polynomial.rs), pass
 independent `Ball<Decimal>` coefficients in descending power order to
