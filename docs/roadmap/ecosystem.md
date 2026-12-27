@@ -101,6 +101,10 @@ The [benchmark](../../integrations/arrow/benches/columns.rs) includes allocation
 `MysqlDecimal<P, S>` enforces the column precision and scale for SQLx
 and Diesel. Rescaling must be exact. Use `Option` for nullable columns.
 
+**Available in [numkit-bson](../../integrations/bson/README.md).**
+`BsonDecimal` stores a `Bid128` as BSON Decimal128 with every bit intact.
+[Tests](../../integrations/bson/tests/corpus.rs) run the MongoDB corpus.
+
 **Available.** [DataFusion](../../integrations/datafusion/README.md)
 and [Polars](../../integrations/polars/README.md) expose `round_to` and
 `divide_to` with explicit output metadata and rounding. DataFusion uses

@@ -1140,6 +1140,9 @@ special values.
 - The standalone [MySQL adapter](integrations/mysql/README.md) provides
   exact signed DECIMAL(P,S) columns for SQLx and Diesel. It checks scale
   and precision on both binding and decoding. Use Option for NULL.
+- [numkit-bson](integrations/bson/README.md) copies `Bid128` to and from
+  BSON Decimal128 without changing a bit. Its `serde` feature supports
+  fields in typed documents.
 - PostgreSQL codecs require exact conversion. Fixed point rejects infinity
   and NaN. PostgreSQL loses NaN sign and payload. `postgres-types` and
   `diesel` provide `ToSql` and `FromSql`. `sqlx` supports columns and arrays.
