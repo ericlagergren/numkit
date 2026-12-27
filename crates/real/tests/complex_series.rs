@@ -2,6 +2,9 @@
 use numkit::{Ball, Complex, Decimal as D, Rational as Q};
 use numkit_real::{ComplexBallPolynomial as P, RealError};
 
+#[path = "complex_series/guarded.rs"]
+mod guarded;
+
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;
 type G = Complex<Q>;
@@ -219,5 +222,7 @@ fn constant_order_limits_and_geometric_series() -> Test {
     Ok(())
 }
 
+#[path = "complex_series/circular.rs"]
+mod circular;
 #[path = "complex_series/exponential.rs"]
 mod exponential;
