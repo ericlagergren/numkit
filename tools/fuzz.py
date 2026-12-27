@@ -9,6 +9,8 @@ pick = rng.choice
 ops = """add subtract multiply divide divideint remainder remaindernear
 quantize fma plus minus reduce squareroot nextplus nextminus nexttoward
 max min tointegral tointegralx exp ln log10 power""".split()
+# In the order of tools/decnumber.c, which reads the index.
+modes = "ceiling up half_up half_even half_down down floor 05up".split()
 
 
 def operand(p, e):
@@ -38,7 +40,8 @@ for i in range(count):
         if op in ("exp", "ln", "log10", "power"):
             x = f"{rng.randint(-100000,100000)}E-4"
             y = str(rng.randint(-9,9))
-        mode = 3 if op in ("exp", "ln", "log10", "squareroot") else rng.randrange(8)
+        nearest = op in ("exp", "ln", "log10", "squareroot")
+        mode = modes.index("half_even") if nearest else rng.randrange(len(modes))
         print(p, 384, mode, rng.randrange(2), op, x, y, z)
         continue
     p = pick([1, 2, 7, 16, 34, 38, 50])
@@ -52,4 +55,4 @@ for i in range(count):
         y = "1"
     if op == "fma" and rng.randrange(4) == 0:
         x, y, z = "1." + "0" * p + "1", "1", "-1"
-    print(p, e, rng.randrange(8), rng.randrange(2), op, x, y, z)
+    print(p, e, rng.randrange(len(modes)), rng.randrange(2), op, x, y, z)

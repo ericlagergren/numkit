@@ -445,7 +445,7 @@ mod tests {
                 let (Some(xs), Some(ws)) = (xs, ws) else {
                     continue;
                 };
-                let mode = *MODES.get(i % 4).unwrap();
+                let mode = *MODES.get(i % MODES.len()).unwrap();
                 total += 1;
                 let mut check = |z: Option<_>, want| {
                     if let Some(z) = z {
