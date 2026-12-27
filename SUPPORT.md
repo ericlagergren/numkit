@@ -891,7 +891,8 @@ A divisor containing the origin gives `DivisionByZero`. The methods
 
 ## Extended intervals
 
-`ExtendedInterval<T>` supports the 21 bounded endpoint formats. Pass
+`ExtendedInterval<T>` supports the 21 bounded endpoint formats and, with
+`alloc`, arbitrary-precision `Decimal`. For either representation, pass
 `None` for a missing endpoint. Use `empty()` for the empty set and
 `entire()` for all real numbers. A reversed pair or nonfinite endpoint
 produces an ill-formed interval. The original `Interval<T>` API still
@@ -911,6 +912,21 @@ cannot cause one.
 closed components in increasing order. `try_div` gives their hull and
 `try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative
 part of the input. Use `hull` and `intersection` for set operations.
+
+With [decimal endpoints](crates/numkit/src/extended/decimal.rs), use
+`as_bounds()` to borrow the optional endpoints or `into_bounds()` to
+take ownership. Construction, membership, set relations, hull,
+intersection and decoration handling work without a context.
+`add_with`, `sub_with`, `sqrt_with`, `ln_with` and `exp_with` take a
+mutable `Context`. Finite results round outward and contribute status
+flags. An unbounded side requires no finite endpoint calculation.
+For example, the exponential of all real numbers gives [0, +∞) with
+`Dac`. Applying the logarithm to that result gives all real numbers
+with `Trv` because the logarithm excludes zero. The `try_*` arithmetic
+methods here require bounded endpoint formats.
+[Tests](crates/numkit/tests/extended_decimal.rs) compare set operations
+with fixed-point intervals and directed arithmetic with finite decimal
+intervals in every rounding mode.
 
 For [reverse multiplication](docs/interval-reverse.md),
 `b.try_mul_rev_to_pair(c)` encloses the possible missing factors x
