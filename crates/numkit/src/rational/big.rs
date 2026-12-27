@@ -1235,6 +1235,11 @@ impl Rational {
 
     /// Round to an integer with an exact midpoint comparison.
     pub fn round(&self, mode: crate::Rounding) -> Self {
+        if let Repr::Double(..) = self.0
+            && let Some(p) = self.bounded()
+        {
+            return Self::finish128(p.integer(mode), false);
+        }
         let p = self.parts();
         let (mut n, r) = p.n.div_rem(&p.d);
         if r != Small(0) && mode.increment(self.negative(), n.last(), r.add(&r).cmp(&p.d)) {

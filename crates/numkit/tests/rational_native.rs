@@ -366,3 +366,22 @@ fn rounds_once_to_ieee() -> Result<(), Box<dyn std::error::Error>> {
     ieee! { Bid32, 7; Bid64, 16; Bid96, 25; Bid128, 34; Bid256, 70; }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn inline_wide_rounding() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{BigInt, BigUint, Rational};
+    let d = BigUint::from(1u8) << 212usize;
+    for sign in [-1, 1] {
+        for delta in [-1, 1] {
+            let n = BigInt::from(&d * 3u8 + (&d >> 1usize)) + delta;
+            let x = Rational::from_ratio(n * sign, d.clone())?;
+            assert_eq!(x.trunc(), Rational::from_integer(3 * sign));
+            assert_eq!(
+                x.round(Rounding::HalfEven),
+                Rational::from_integer(if delta > 0 { 4 * sign } else { 3 * sign })
+            );
+        }
+    }
+    Ok(())
+}
