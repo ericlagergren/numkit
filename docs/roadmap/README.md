@@ -10,6 +10,24 @@ to 1.25 in cents, even when an intermediate decimal would lose the small
 excess. An interval that crosses a rounding boundary should tell the
 caller that the answer is still uncertain.
 
+## Current roadmap
+
+[Issue #435](https://github.com/ericlagergren/numkit/issues/435) tracks
+remaining library work and the validated arithmetic plan for
+[`numkit-real`](../../crates/real/README.md). Its first milestone is to
+certify that 100 × exp(1/20) rounds half-even to 105.13, return the
+deciding interval and report an exhausted budget explicitly.
+
+- V1–V3 define input sets, adaptive evaluation and certified decisions.
+  V12 starts alongside them with reproducible reference cases.
+- V4–V7 build real balls, elementary functions, complex balls and
+  special functions on those contracts.
+- V8–V11 cover polynomials and series, root certification, integration
+  and verified matrices.
+
+Use the issue for acceptance tests and completion evidence. The area
+pages below give the earlier milestone history and individual API limits.
+
 ## Status by area
 
 | Area | Available now | Proposed work |
