@@ -101,6 +101,47 @@ impl RealRootIsolation {
 }
 
 impl RationalPolynomial {
+    /// Isolate all real roots using an exact Cauchy bound. For leading
+    /// coefficient a and maximum magnitude M of the remaining coefficients,
+    /// every root lies within radius 1 + M/|a|. The returned total therefore
+    /// covers the entire real line, including when the split budget runs out.
+    /// A large coefficient ratio may require many bisections.
+    ///
+    /// ```
+    /// use numkit::{Rational as Q, RationalPolynomial as P};
+    /// let p = P::new([Q::ONE, Q::ZERO, -Q::ONE]);
+    /// let report = p.isolate_all_real_roots(&Q::ZERO, 3)?;
+    /// assert!(report.is_complete());
+    /// assert_eq!(report.count.distinct, 2);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Invalid`] for the zero polynomial
+    /// or a negative width target.
+    pub fn isolate_all_real_roots(
+        &self,
+        max_width: &Rational,
+        limit: u32,
+    ) -> Result<RealRootIsolation, ConversionError> {
+        let Some((lead, rest)) = self.coefficients().split_first() else {
+            return Err(ConversionError::Invalid);
+        };
+        let largest = rest
+            .iter()
+            .map(|c| if *c < Rational::ZERO { -c } else { c.clone() })
+            .max()
+            .unwrap_or(Rational::ZERO);
+        let ratio = largest.checked_div(lead)?;
+        let radius = if ratio < Rational::ZERO {
+            Rational::ONE - ratio
+        } else {
+            Rational::ONE + ratio
+        };
+        self.isolate_real_roots(-&radius..=radius, max_width, limit)
+    }
+
     /// Isolate real roots on a closed interval using exact rational
     /// subdivision. See [`RealRootCounter::isolate`] to reuse the Sturm
     /// chains for multiple queries.

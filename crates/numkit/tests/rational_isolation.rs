@@ -239,3 +239,53 @@ fn singleton_width_and_input_checks() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn cauchy_radius_and_all_real_roots() -> Test {
+    let a = P::new([Q::new(-3, 7)?, Q::new(17, 7)?]);
+    let b = poly([1, 20]);
+    let p = a * &b * &b * poly([1, 0, 1]);
+    let counter = p.real_root_counter().unwrap();
+    let roots = [(Q::from_integer(-20), 2), (Q::new(17, 3)?, 1)];
+    for limit in [0, 1, 4, 128] {
+        let report = p.isolate_all_real_roots(&Q::new(1, 64)?, limit)?;
+        assert_eq!(report.count, counter.count(..));
+        coverage(&report, &counter, &roots);
+        if limit == 128 {
+            assert!(report.is_complete());
+        }
+    }
+    let huge = Q::from_integer(10).checked_powi(200)?;
+    let linear = P::new([Q::new(-1, 7)?, &huge * Q::new(1, 7)?]);
+    let coarse = linear.isolate_all_real_roots(&Q::ONE, 0)?;
+    let radius = huge + Q::ONE;
+    assert_eq!(
+        coarse.regions,
+        [Region::Unresolved {
+            lower: -&radius,
+            upper: radius,
+            count: count(1, 1)
+        }]
+    );
+    assert!(
+        poly([1, 0, 1])
+            .isolate_all_real_roots(&Q::ZERO, 0)?
+            .regions
+            .is_empty()
+    );
+    assert!(poly([3]).isolate_all_real_roots(&Q::ZERO, 0)?.is_complete());
+    assert!(
+        poly([1, 0, 0])
+            .isolate_all_real_roots(&Q::ZERO, 1)?
+            .is_complete()
+    );
+    assert_eq!(
+        p.isolate_all_real_roots(&-Q::ONE, 0),
+        Err(ConversionError::Invalid)
+    );
+    assert_eq!(
+        P::ZERO.isolate_all_real_roots(&Q::ZERO, 0),
+        Err(ConversionError::Invalid)
+    );
+    Ok(())
+}

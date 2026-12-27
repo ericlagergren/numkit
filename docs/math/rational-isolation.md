@@ -29,6 +29,19 @@ The example encloses the double root √2 in (11/8, 3/2). The
 polynomial is positive at both endpoints. Uniqueness follows from
 the Sturm count even without a sign change.
 
+## Searching the whole real line
+
+Use `RationalPolynomial::isolate_all_real_roots` with the same width
+target and budget to search the entire real line. For leading
+coefficient a let M be the largest magnitude of any remaining
+coefficient, or zero for a constant. The exact rational Cauchy radius
+R = 1 + M/|a| provides a finite search interval [−R,R].
+
+Indeed, if t = |x| > R then the sum of the magnitudes of all lower
+terms is at most M(tⁿ − 1)/(t − 1), strictly less than |a|tⁿ.
+The leading term cannot cancel. This bound can be conservative,
+so a known smaller domain may reduce the number of splits.
+
 ## Interpreting the result
 
 The input is a closed rational interval [a,b]. The output regions
