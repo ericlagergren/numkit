@@ -121,7 +121,7 @@ pub use ball::Ball;
 pub use ball::CompactBall;
 #[doc(inline)]
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
-pub use binary::Conversion;
+pub use binary::{Conversion, HalfFormat};
 #[cfg(feature = "alloc")]
 pub use brent::{BrentRoot, BrentStop};
 #[cfg(feature = "alloc")]
