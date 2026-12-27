@@ -7,8 +7,7 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{
-    Bid64, Bid128, Context, Decimal, DecimalBuffer, DotNetDecimal, Fixed64, Fixed96, Fixed128,
-    Rounding,
+    Bid64, Bid128, Context, Decimal, DotNetDecimal, Fixed64, Fixed96, Fixed128, Rounding,
 };
 
 fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
@@ -135,7 +134,7 @@ fn main() {
             let (a, b) = inputs.next().unwrap();
             ctx.add(black_box(a), black_box(b))
         });
-        let mut out = DecimalBuffer::default();
+        let mut out = Decimal::ZERO;
         let mut inputs = pairs.iter().cycle();
         bench(&format!("{name} into"), || {
             let (a, b) = inputs.next().unwrap();

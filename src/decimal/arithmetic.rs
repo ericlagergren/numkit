@@ -1,7 +1,7 @@
 //! Basic arithmetic, quantization and adjacent representable values.
 
 pub(crate) mod assign;
-pub(crate) mod destination;
+mod destination;
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -148,7 +148,7 @@ impl Context {
                 let (q, reversed, drop, sticky) =
                     b.coeff.aligned_sum(n, places, sub, self.p, out)?;
                 let z = Decimal::raw(neg ^ reversed, q, b.exp + drop as i64);
-                return Some(self.finish_into(z, sticky, out));
+                return Some(self.finish_into(z, sticky));
             }
             return None;
         }
@@ -164,7 +164,7 @@ impl Context {
         }
         if digits > self.p {
             // The extra leading digit leaves an explicit guard digit.
-            return Some(self.finish_into(Decimal::raw(neg, q, a.exp), r != 0, out));
+            return Some(self.finish_into(Decimal::raw(neg, q, a.exp), r != 0));
         }
         self.flags |= Status::ROUNDED;
         if r != 0 {
@@ -173,7 +173,7 @@ impl Context {
             if self.rounding.increment(neg, q.last(), half) {
                 q.increment();
                 if q.digits() > self.p {
-                    return Some(self.finish_into(Decimal::raw(neg, q, a.exp), false, out));
+                    return Some(self.finish_into(Decimal::raw(neg, q, a.exp), false));
                 }
             }
         }

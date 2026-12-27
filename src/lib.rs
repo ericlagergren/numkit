@@ -98,8 +98,6 @@ use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
 pub use coeff::uint::{CoefficientLimbs, DecimalUint};
 #[cfg(feature = "alloc")]
-pub use decimal::arithmetic::destination::{DecimalBuffer, DecimalDestination};
-#[cfg(feature = "alloc")]
 pub use decimal::convert::Parts;
 #[cfg(feature = "alloc")]
 pub use decimal::expression::{EvalInputs, Expression};

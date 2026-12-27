@@ -119,7 +119,8 @@ After R6, extend [E1's iterator reductions](ecosystem.md) with mergeable
 accumulators for exact sums, products and dot products. Start with arbitrary
 precision. Specify a capacity error for bounded workspaces and ensure a
 failed update leaves the prior state intact.
-Reuse buffers through destination methods modeled on `DecimalBuffer`.
+Reuse coefficient storage through mutable destinations as in
+`Context::add_into`.
 Test empty identities, mismatched lengths, partition and merge invariance,
 permutations and cancellation across partitions. Compare allocations and
 time for owned, borrowed and reused destinations on the

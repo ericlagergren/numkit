@@ -222,13 +222,12 @@ impl Coeff {
 
 impl Coeff {
     /// The result already owns its coefficient. Classify the tail before
-    /// overwriting it and retain any storage released by demotion.
+    /// overwriting it in place.
     pub(crate) fn discard_owned(
         self,
         cut: i64,
         sticky: bool,
         digits: i64,
-        spare: &mut Vec<u64>,
     ) -> (Self, bool, core::cmp::Ordering) {
         use core::cmp::Ordering;
         if cut == 0 {
@@ -238,42 +237,27 @@ impl Coeff {
             return self.discard_known(cut, sticky, digits);
         };
         if cut > digits {
-            *spare = a;
             return (Self::Small(0), true, Ordering::Less);
         }
         let (lost, half) = super::discarded(&a, cut as usize);
         truncate(&mut a, cut as usize);
         let q = Self::pack_reusing(&mut a);
-        if a.capacity() > spare.capacity() {
-            *spare = a;
-        }
         (q, lost || sticky, half.then(sticky.cmp(&false)))
     }
 }
 
-/// Storage shared by successive destination operations. The result may
-/// temporarily take ownership of words until the next call.
-#[derive(Debug, Default)]
-pub struct Workspace {
-    /// Result coefficient or spare capacity behind an inline result.
+/// Temporary storage for one operation with a caller-owned destination.
+#[derive(Default)]
+pub(crate) struct Workspace {
+    /// Reuse the previous coefficient until the new result takes ownership.
     pub(crate) words: Vec<u64>,
     /// Scaled dividend or modulus.
     temp: Vec<u64>,
     /// Recursive multiplication and division scratch.
     scratch: Scratch,
-    /// Only persistent destinations can amortize a transform plan.
-    plan: Option<super::ntt::Plan>,
 }
 
 impl Workspace {
-    /// Enable root retention for a caller-owned buffer.
-    pub(crate) fn buffered() -> Self {
-        Self {
-            plan: Some(super::ntt::Plan::default()),
-            ..Self::default()
-        }
-    }
-
     /// Copy the coefficient into the destination without cloning its Vec.
     pub(crate) fn copy(&mut self, a: &Coeff) -> Coeff {
         match a {
@@ -292,7 +276,7 @@ impl Workspace {
         Coeff::accumulate_into(&mut self.words, b, gap, subtract)
     }
 
-    /// Multiply into a cleared output, retaining recursive scratch.
+    /// Multiply into the destination coefficient.
     pub(crate) fn product(&mut self, a: &Coeff, b: &Coeff) -> Coeff {
         self.multiply(a, b);
         Coeff::pack_reusing(&mut self.words)
@@ -318,11 +302,6 @@ impl Workspace {
         let (a, b) = (a.words(&mut left), b.words(&mut right));
         self.words.clear();
         self.words.resize(a.len() + b.len(), 0);
-        if let Some(plan) = &mut self.plan
-            && plan.product(&mut self.words, a, b, &mut self.scratch)
-        {
-            return;
-        }
         write_product(&mut self.words, a, b, &mut self.scratch);
     }
 

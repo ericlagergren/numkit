@@ -4,8 +4,8 @@ use std::{env, fmt::Debug, hint::black_box as bb, mem::size_of, time::Instant};
 #[cfg(count)]
 #[path = "../noalloc/src/counter.rs"]
 mod counter;
-#[cfg(plan_probe)]
-mod plans;
+#[cfg(destination_probe)]
+mod destinations;
 use numkit::{
     Bid128 as D, Bid256 as W, Dpd128 as Packed, ExactDot, ExactSum, ExactVariance, Fixed256,
     Numeric, Population, Rational256, Rounding::HalfEven,
@@ -406,8 +406,8 @@ fn main() {
         "ntt" => transforms(&mut s),
         #[cfg(feature = "alloc")]
         "scratch" => scratch(&mut s),
-        #[cfg(plan_probe)]
-        "plans" => plans::run(&mut s),
+        #[cfg(destination_probe)]
+        "destinations" => destinations::run(&mut s),
         _ => panic!("unknown suite"),
     }
 }

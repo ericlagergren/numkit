@@ -192,7 +192,7 @@ impl Coeff {
         result
     }
 
-    /// Keep spare capacity for the next operation when the value fits inline.
+    /// Leave the vector with the caller when the value fits inline.
     fn pack_reusing(words: &mut Vec<u64>) -> Self {
         while words.last() == Some(&0) {
             words.pop();

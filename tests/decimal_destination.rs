@@ -3,9 +3,9 @@
 
 use core::cmp::Ordering;
 
-use numkit::{Context, Decimal, DecimalBuffer, DecimalDestination, Rounding};
+use numkit::{Context, Decimal, Rounding};
 
-fn check(out: &mut impl DecimalDestination, ctx: Context, x: &Decimal, y: &Decimal, z: &Decimal) {
+fn check(out: &mut Decimal, ctx: Context, x: &Decimal, y: &Decimal, z: &Decimal) {
     macro_rules! compare {
         ($method:ident, $into:ident, $($arg:expr),+) => {{
             let mut a = ctx;
@@ -38,7 +38,6 @@ fn check(out: &mut impl DecimalDestination, ctx: Context, x: &Decimal, y: &Decim
 #[test]
 fn reuse_with_changing_widths_and_rounding() {
     let mut dst = Decimal::ZERO;
-    let mut buf = DecimalBuffer::default();
     let mut state = 526758u64;
     let mut next = || {
         state ^= state << 13;
@@ -74,7 +73,6 @@ fn reuse_with_changing_widths_and_rounding() {
                     let y = operand(n, 0);
                     let z = operand(n, -3);
                     check(&mut dst, ctx, &x, &y, &z);
-                    check(&mut buf, ctx, &x, &y, &z);
                 }
             }
         }
@@ -83,7 +81,7 @@ fn reuse_with_changing_widths_and_rounding() {
 
 #[test]
 fn exact_specials_cancellation_and_tiny_results() {
-    let mut buf = DecimalBuffer::default();
+    let mut out = Decimal::ZERO;
     let big = "9".repeat(96);
     let values = [
         "-0.00",
@@ -112,21 +110,19 @@ fn exact_specials_cancellation_and_tiny_results() {
     ] {
         for x in &values {
             for y in &values {
-                check(&mut buf, ctx, x, y, &-x);
+                check(&mut out, ctx, x, y, &-x);
             }
         }
     }
     let mut ctx = Context::new(100).unwrap();
     let x = big.parse::<Decimal>().unwrap();
-    ctx.add_into(&mut buf, &x, &Decimal::ONE);
-    assert_eq!(buf.value(), &ctx.add(&x, &Decimal::ONE));
-    assert_eq!(buf.into_inner(), ctx.add(&x, &Decimal::ONE));
+    ctx.add_into(&mut out, &x, &Decimal::ONE);
+    assert_eq!(out, ctx.add(&x, &Decimal::ONE));
 }
 
 #[test]
 fn transform_products_with_reused_destinations() {
-    let mut out = DecimalBuffer::default();
-    let mut plain = Decimal::ZERO;
+    let mut out = Decimal::ZERO;
     for n in [512, 1024, 1025, 1281, 1280, 513, 37] {
         let x =
             Decimal::from_decimal_limbs(false, &vec![9_999_999_999_999_999_999; n], -7).unwrap();
@@ -146,30 +142,24 @@ fn transform_products_with_reused_destinations() {
             Rounding::Up,
         ] {
             let mut control = Context::new(43).unwrap().with_rounding(mode);
-            let mut buffered = control;
-            let mut ordinary = control;
+            let mut destination = control;
             let product = control.mul(&x, &y);
             assert_eq!(
-                buffered.mul_into(&mut out, &x, &y).total_cmp(&product),
+                destination.mul_into(&mut out, &x, &y).total_cmp(&product),
                 Ordering::Equal
             );
-            assert_eq!(
-                ordinary.mul_into(&mut plain, &x, &y).total_cmp(&product),
-                Ordering::Equal
-            );
-            assert_eq!(buffered.status(), control.status());
-            assert_eq!(ordinary.status(), control.status());
+            assert_eq!(destination.status(), control.status());
             let mut control = Context::UNLIMITED.with_rounding(mode);
-            let mut buffered = control;
+            let mut destination = control;
             let zero = control.fma(&x, &y, &cancel);
             assert!(zero.is_zero());
             assert_eq!(
-                buffered
+                destination
                     .fma_into(&mut out, &x, &y, &cancel)
                     .total_cmp(&zero),
                 Ordering::Equal
             );
-            assert_eq!(buffered.status(), control.status());
+            assert_eq!(destination.status(), control.status());
         }
     }
 }

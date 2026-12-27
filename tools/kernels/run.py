@@ -12,14 +12,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SAMPLES = 20
-ALLOC_SUITES = {'ntt', 'scratch', 'plans'}
+ALLOC_SUITES = {'ntt', 'scratch', 'destinations'}
 
 
 def run(*cmd, **kwargs):
     return sp.check_output(cmd, text=True, **kwargs).strip()
 
 
-def build(src, root, alloc, plans=False):
+def build(src, root, alloc, destinations=False):
     # The same driver also measures revisions from before the crate rename.
     package = tomllib.loads((src / 'Cargo.toml').read_text())['package']['name']
     lib = root / 'target/release'
@@ -29,8 +29,8 @@ def build(src, root, alloc, plans=False):
            env=dict(os.environ, CARGO_TARGET_DIR=str(root / 'target')))
     paths = {f.parent for ext in ['*.rlib', '*.so'] for f in lib.rglob(ext)}
     flags = ['--cfg', 'feature="alloc"'] if alloc else []
-    if plans:
-        flags += ['--cfg', 'plan_probe']
+    if destinations:
+        flags += ['--cfg', 'destination_probe']
     if not alloc and (src/'src/interchange/reductions/borrowed.rs').exists():
         flags += ['--cfg', 'bounded_storage']
     command = ['rustc', '--edition=2024', '-Dwarnings', '-O', *flags,
@@ -121,8 +121,12 @@ def compare(roots, suite, output):
         with (output/'memory.csv').open('a') as f:
             for k,(n,_,_,calls,peak) in counts.items():
                 print(suite, j, k, n, calls, peak, sep=',', file=f)
-                warm_plan = suite == 'plans' and k.startswith(('warm-', 'cold-', 'mixed-'))
-                if (suite not in ALLOC_SUITES or warm_plan) and calls:
+                # A reused coefficient only needs scratch for each large product.
+                if suite == 'destinations' and k.startswith(('warm-', 'cold-', 'mixed-')):
+                    products = n * (8 if k == 'mixed-fma' else 1)
+                    if calls > products:
+                        raise ValueError(f'{k} allocated {calls} times for {products} products')
+                if suite not in ALLOC_SUITES and calls:
                     raise ValueError(f'{k} allocated {calls} times')
 
 
@@ -147,7 +151,7 @@ def main(base, head, *suites):
                 continue
             commands = []
             for root in roots:
-                commands.append(build(root, root, alloc, 'plans' in selected))
+                commands.append(build(root, root, alloc, 'destinations' in selected))
                 binary = root/'probe'
                 sections = [l for l in run('size','-A',binary).splitlines()
                             if l.startswith(('.text ', '.rodata '))]
