@@ -226,6 +226,16 @@ fn main() {
     bench("Bid256 same scale mean", || {
         Bid256::mean_round(black_box(&same), Rounding::HalfEven).unwrap()
     });
+    let large: Vec<Bid256> = (0..1024)
+        .map(|i| {
+            Bid256::parse_quantum(&format!("{}e-2", u128::MAX - i * 17))
+                .unwrap()
+                .with_sign(i % 3 == 1)
+        })
+        .collect();
+    bench("Bid256 128-bit mean", || {
+        Bid256::mean_round(black_box(&large), Rounding::HalfEven).unwrap()
+    });
     let mut wide: Vec<Bid256> = (0..1024)
         .map(|i| format!("1e{}", i * 600).parse().unwrap())
         .collect();

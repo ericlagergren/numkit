@@ -242,17 +242,17 @@ fn multiple_cancelled_windows_preserve_low_terms() -> Result {
 }
 
 #[test]
-fn same_scale_word_means() -> Result {
+fn same_scale_means_with_carries() -> Result {
     use numkit::Bid256 as B;
 
-    // Both subtotals need a carry, then a two-word term ends the prefix.
-    let x = B::parse_quantum("18446744073709551615")?;
-    let y = B::parse_quantum("18446744073709551620")?;
+    // Both signs carry into a third limb, then a three-limb term ends the prefix.
+    let x = B::parse_quantum("340282366920938463463374607431768211455")?;
+    let y = B::parse_quantum("340282366920938463463374607431768211460")?;
     assert_eq!(B::mean_exact(&[x; 1024])?.to_bits(), x.to_bits());
     assert_eq!(B::mean_exact(&[-x; 1024])?.to_bits(), (-x).to_bits());
     assert_eq!(
         B::mean_exact(&[x, x, -x, -x, y])?.to_bits(),
-        B::parse_quantum("3689348814741910324")?.to_bits()
+        B::parse_quantum("68056473384187692692674921486353642292")?.to_bits()
     );
 
     // A cancelled prefix still sets the preferred exponent and zero sign.
