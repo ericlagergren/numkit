@@ -46,6 +46,8 @@ mod grouping;
 mod integrations;
 mod interchange;
 mod interval;
+#[cfg(feature = "alloc")]
+mod kronrod;
 mod limbs;
 mod literal;
 mod ordered;
@@ -138,6 +140,8 @@ pub use interchange::{
     context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
+#[cfg(feature = "alloc")]
+pub use kronrod::{KronrodReport, KronrodStop};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
