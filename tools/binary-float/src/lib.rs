@@ -15,11 +15,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod transcendental;
 use core::cmp::Ordering;
 
 use num_bigint::{BigInt, BigUint, Sign};
 use num_integer::Integer;
 use num_traits::{One, Zero};
+pub use transcendental::MAX_WORK_BITS;
 
 /// Largest requested precision in bits.
 pub const MAX_PRECISION: u32 = 8192;
@@ -31,12 +33,14 @@ pub const MAX_INPUT_BITS: u64 = 131_072;
 /// An operation never silently clips a result or substitutes a special value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// Precision must be in 1..=MAX_PRECISION.
+    /// Invalid output precision or transcendental grid budget.
     Precision,
     /// An input component or rounded result exceeded a resource bound.
     Range,
     /// Zero denominator, including zero divided by zero.
     DivisionByZero,
+    /// The input is outside the real domain of this operation.
+    Domain,
 }
 
 /// The direction is applied to the signed result.
@@ -288,3 +292,5 @@ fn zero() -> Rounded {
         relation: Ordering::Equal,
     }
 }
+
+pub mod ball;

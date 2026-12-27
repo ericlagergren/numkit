@@ -179,6 +179,53 @@ reduce rounding errors. The working matrix takes O(n²) entries,
 the elimination takes O(n³) interval operations and the minor table
 holds at most 256 entries.
 
+### Complex interval determinants
+
+Use `VerifiedComplexDeterminant` for ndarray and nalgebra matrices of
+`Complex<Interval<Decimal>>`. Each entry ranges independently over a
+Cartesian rectangle. The two returned intervals enclose the real and
+imaginary parts of every admissible determinant. If either interval
+excludes zero, every matrix in the family is nonsingular. A box
+containing the origin may be inconclusive.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Complex, Decimal, Interval};
+use numkit_arrays::VerifiedComplexDeterminant;
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let one = Interval::singleton(Decimal::ONE)?;
+let re = Interval::new(Decimal::ONE, Decimal::from(2))?;
+let z = Complex::new(re, one.clone());
+let i = Complex::new(zero.clone(), one);
+let off = Complex::new(zero.clone(), zero);
+let a = arr2(&[[z, off.clone()], [off, i]]);
+let det = a.verified_complex_determinant(12)?;
+// (x+i)i = −1 + xi for x in [1,2].
+assert_eq!(det.re, Interval::singleton(-Decimal::ONE)?);
+assert_eq!(det.im, Interval::new(Decimal::ONE, Decimal::from(2))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The algorithm uses the same limits, extra precision and elimination
+identity as the real determinant. To select a pivot, take the larger
+of the two component distances from zero. This lower bound on the
+modulus is positive even for a purely imaginary nonzero pivot. Each
+quotient uses `z conj(w) / |w|²`, enclosing the denominator by adding
+the interval squares of the two axes. Division requires the resulting
+lower bound to stay positive. Ordinary complex products use two
+directed fused multiply-adds for each component.
+
+The minor expansion needs no changes to its signs or column order.
+For a larger block with no safe pivot, the complex Hadamard bound
+uses the squared modulus of each entry in the row norm. A modulus
+bound M gives the square [−M,M] on both axes. The [tests](tests/complex_determinant.rs)
+check all 262,144 corners of a three-by-three matrix with two uncertain
+axes per entry and compare five-by-five examples with exact Gaussian
+integer sums over all 120 permutations.
+
 ## Exact rational linear systems
 
 Import `ExactDeterminant` and `ExactSolve` for square matrices of
@@ -333,6 +380,68 @@ component intervals rounded outward, along with exact `defect = q` and
 `radius = ρ`. Thus a zero radius can still yield an interval of positive
 width if a point solution has a repeating decimal expansion.
 
+### Componentwise verification
+
+Use `VerifiedComponentSolve` if the uniform contraction test fails or
+the coordinates have very different scales. This optional method
+retains separate bounds throughout verification. It returns the
+midpoint solution, a strict inclusion certificate and a tighter
+solution box. The ordinary `verified_solve` keeps its existing cost.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{ComponentVerification, VerifiedComponentSolve, Verification, VerifiedSolve};
+
+let one = Interval::singleton(Decimal::ONE)?;
+let two = Interval::singleton(Decimal::from(2))?;
+let large = Interval::new(Decimal::from(-2), Decimal::from(2))?;
+let small = Interval::new(Decimal::new(-125, 3), Decimal::new(125, 3))?;
+let a = arr2(&[[one.clone(), large], [small, one.clone()]]);
+let b = arr1(&[one, two]);
+assert!(matches!(a.verified_solve(&b, 8)?, Verification::Unresolved { .. }));
+let ComponentVerification::Certified { certificate, bounds } =
+    a.verified_component_solve(&b, 8)? else {
+    panic!("the comparison system contracts");
+};
+assert_eq!(certificate.radii, [Rational::new(17, 3)?, Rational::new(5, 6)?]);
+assert!(!bounds[1].contains_zero());
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+With the same midpoint solution x and residual bound z as above, let
+B = |R|Δ. In the example, the maximum row sum of B is two, but B²
+is the identity divided by four. A different scale on each axis
+allows a strict contraction.
+
+For a nonnegative vector X, the error map sends the box x ± X into
+x ± (z + B X). Solve `(I − B) X = z + 1` over the rationals, where
+1 is the vector of ones. Verify that every Xᵢ is positive and every
+component of `image_radii = z + B X` is strictly less than the
+corresponding `test_radii = X`. Then B X < X, so T is a contraction
+in the weighted norm maxᵢ |vᵢ|/Xᵢ. Every admissible system has a
+unique solution. A singular comparison system or failed inclusion
+returns `ComponentVerification::Unresolved`. A singular midpoint
+still supplies a witness of singularity in the original family.
+
+The added unit is only for the strict test. Using the same inverse,
+solve `(I − B) r = z` and verify r ≥ 0 and z + B r = r. The box x ± r
+maps into itself and contains the unique fixed point. Only these
+tighter bounds are rounded outward. When the uniform test also
+succeeds, its constant vector ρ bounds z + B(ρ1) componentwise.
+Iteration from ρ1 decreases to r, so the componentwise result fits
+inside the ordinary solver's bounds at equal precision.
+
+The real solver's shape and input limits apply. This method adds a
+matrix product and up to one more exact inverse. It takes O(n³)
+rational operations and O(n²) rational entries. A point matrix skips
+both extra operations. Large rational numerators and denominators
+can still increase memory and time. The [tests](tests/verified_component.rs)
+compare both methods on exact solutions over a 729-system grid, on
+a badly scaled system and on families with no strict inclusion.
+
 ### Inverse matrices
 
 Use `VerifiedInverse` to enclose every entry of A⁻¹ in one call. An
@@ -389,6 +498,53 @@ coefficient digits, adjusted exponent below 1024 and scale at most
 The cost is O(n³) rational operations and O(n²) rational entries.
 Large intermediate integers can still make a small system expensive.
 The empty system returns empty bounds with both diagnostics zero.
+
+## Verified complex linear systems
+
+Use `VerifiedComplexSolve` and `VerifiedComplexInverse` for independent
+Cartesian rectangles of type `Complex<Interval<Decimal>>`. The output
+encloses both coordinates of every solution or inverse entry. A single
+exact elimination serves all columns of an inverse.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Complex, Decimal, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedComplexSolve};
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let y = Interval::new(Decimal::from(2), Decimal::from(4))?;
+let a = arr2(&[[Complex::new(zero.clone(), y)]]);
+let b = arr1(&[Complex::new(Interval::singleton(Decimal::ONE)?, zero)]);
+let Verification::Certified { bounds, defect, radius } = a.verified_complex_solve(&b, 4)? else {
+    panic!("the imaginary coefficient stays away from zero");
+};
+assert_eq!(defect, Rational::new(1, 3)?);
+assert_eq!(radius, Rational::new(1, 6)?);
+assert!(bounds[0].re.contains_zero());
+assert_eq!(bounds[0].im.as_bounds(), (&Decimal::new(-5, 1), &Decimal::new(-1666, 4)));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Replace each entry `a + bi` by the real block `[[a, −b], [b, a]]` and
+interleave real and imaginary coordinates. Every admissible complex
+system has a real representation in this family. Treating the copies
+of each interval independently can widen the bound or leave the test
+unresolved. The midpoint has exactly the block structure, so a singular
+real midpoint also witnesses a singular complex matrix. A missing pivot
+reports the original complex column index.
+
+The order limit is 16 complex equations, or 32 real equations. The real
+solver's precision and endpoint limits apply to each axis. The defect
+and radius use the maximum absolute **coordinate** over both axes.
+To bound displacement in complex modulus before decimal rounding,
+multiply the reported radius by √2. For an inverse the reported radius
+is the maximum over columns.
+
+[Exact corner checks](tests/verified_complex.rs) compare both adapters
+with Cramer's rule and the adjugate over Gaussian integers, covering
+4,096 systems and 256 matrices at two output precisions.
 
 ## Symmetric decimal eigenpairs
 

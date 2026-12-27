@@ -88,9 +88,11 @@ pub struct Report<const N: usize> {
 /// # Errors
 ///
 /// Returns [`RealError::Limit`] for dimensions outside 1 through 8 or
-/// precisions outside 1 through 4096 significant digits. Rejects nonfinite
-/// points or matrices and points outside the box. Propagates errors from
-/// callbacks and outward arithmetic, including intermediate overflow.
+/// precisions outside 1 through 4096 significant digits. These limits
+/// are checked before reserving the Jacobian or invoking either callback.
+/// Rejects nonfinite points or matrices and points outside the box.
+/// Propagates errors from callbacks and outward arithmetic, including
+/// intermediate overflow.
 pub fn certify<const N: usize>(
     domain: &[Bounds; N],
     point: &[Decimal; N],
@@ -110,6 +112,20 @@ pub fn certify<const N: usize>(
         return Err(ConversionError::NonFinite.into());
     }
     let context = Context::new(precision).map_err(|_| RealError::Limit)?;
+    certify_bounded(domain, point, preconditioner, context, function, jacobian)
+}
+
+// Reserve the quadratic callback result only in the checked path. A guard
+// inside this function would run after its stack frame was allocated.
+#[inline(never)]
+fn certify_bounded<const N: usize>(
+    domain: &[Bounds; N],
+    point: &[Decimal; N],
+    preconditioner: &[[Decimal; N]; N],
+    context: Context,
+    function: impl FnOnce(&[Decimal; N], Context) -> Result<[Bounds; N], RealError>,
+    jacobian: impl FnOnce(&[Bounds; N], Context) -> Result<[[Bounds; N]; N], RealError>,
+) -> Result<Report<N>, RealError> {
     let mut cx = context;
     let zero = Bounds::singleton(Decimal::ZERO)?;
     let one = Bounds::singleton(Decimal::ONE)?;

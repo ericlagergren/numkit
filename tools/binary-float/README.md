@@ -4,8 +4,8 @@
 representation for [the numeric roadmap](https://github.com/ericlagergren/numkit/issues/435).
 It leaves the main workspace, public API and dependencies unchanged.
 The default library uses `no_std`, `num-bigint`, `num-integer` and
-`num-traits`. Tests use numkit's exact rationals. Only the optional
-comparison program uses Rug, MPFR and Dashu.
+`num-traits`. Tests use numkit's exact rationals. The optional host
+comparisons use Rug and MPFR, with Dashu for arithmetic.
 
 ## Arithmetic and limits
 
@@ -38,8 +38,57 @@ including any carry. These limits bound exact alignment to 73,728 bits
 before addition, products to 16,384 bits and scaled ratio operands to
 139,264 bits. Lower-level integer kernels may use more temporary space.
 Out-of-range results and division by zero return errors. Large exponent
-gaps can still be expensive. Transcendentals and enclosures remain separate
-work.
+gaps can still be expensive.
+
+## Exponential and logarithm
+
+The [native implementation](src/transcendental.rs) accepts a grid budget
+of 1–16,448 fractional bits. `cx.exp(&x, budget)` and `cx.ln(&x, budget)`
+return `Ok(Some(result))` for a decided value and direction, or
+`Ok(None)` when the budget leaves either uncertain. A nonpositive
+logarithm argument gives `Error::Domain`. The same finite result limits
+apply as for arithmetic. The budget measures the grid precision.
+Multiplication temporaries and integer parts can be wider.
+
+After the exact cases exp(0) and ln(1), use an initial grid with the
+smaller of the budget or the output precision plus 24 fractional bits.
+Enclose each nonnegative intermediate between two integers times 2⁻ʷ
+using floor and ceiling at every division or shift.
+
+* For exp, reduce the magnitude by h ≤ 16 halvings to z ≤ 1/2. After
+  a positive term the remaining tail is strictly smaller than that
+  term, since subsequent ratios are at most 1/4. Add the last upper
+  term once more to the upper sum. Square the bounds h times and
+  reciprocate in reverse order for negative inputs. Magnitudes at
+  least 32,768 exceed the result exponent range in either direction.
+  For |x| < 2^(-p-2) at output precision p, |exp(x) − 1| < 2|x|.
+  This puts the answer strictly between 1 and the nearest midpoint on
+  the indicated side. Rounding any interior point there gives the same
+  value and direction. This shortcut uses no series.
+* For ln below one, take the exact reciprocal and negate at the end.
+  Write the magnitude as k ln(2) + 2 atanh((a−b)/(a+b)) with
+  1 ≤ a/b < 2 and k ≥ 0. Use 2 atanh(1/3) for ln(2). The remaining
+  odd powers after the current one sum to at most 1/8 of its magnitude
+  before division by the odd denominators. A zero argument contributes
+  exactly zero.
+
+Stop each series when the upper term (the upper power for atanh)
+is at most one grid unit. At each step the upper integer is at most
+half its predecessor rounded up. This needs at most w+1 terms.
+The positive omitted tails and strict upper estimates put the exact
+nontrivial result strictly inside the bounds. Only accept a common
+rounded endpoint value at or outside this open interval. A rounded
+value strictly between the bounds leaves the direction undecided.
+Double w up to the budget and retry when needed.
+
+[Tests](tests/transcendental.rs) check limited grids against wider
+ones, domain errors, exponent limits and tiny perturbations of one.
+The optional `compare` test checks 3,450 values and directions against
+MPFR at 15 precisions from 1 to 1,024 bits and all five modes, including
+inputs on both sides of one and at the extreme exponents.
+
+The [exp and ln comparison](transcendental-cost.md) verifies a common
+binary rounding target before timing this lab, MPFR and numkit Decimal.
 
 ## Verification and reproduction
 
@@ -82,6 +131,12 @@ bits. The timed Dashu adapter uses unlimited precision for each sum or
 difference and then calls `with_precision` once. The other operations
 use the requested precision directly.
 
+## Binary balls and boxes
+
+The [compact radius experiment](radius.md) pairs a binary midpoint with
+an upward-rounded 30-bit radius. It covers real sums, differences and
+products, and products of Cartesian complex boxes.
+
 ## Measurements
 
 The [full table](results.csv) reports nanoseconds per operation, rounded
@@ -109,3 +164,9 @@ caches. Virtual CPU scheduling, allocator behavior and backend-specific
 return types affect the results. MPFR was faster throughout this sample.
 The increase in division time around the first limb boundary warrants
 a wider operand study before selecting a production representation.
+
+## Finite Taylor series
+
+The [directed series comparison](series-cost.md) uses independent exact
+sums to check both endpoints at a common binary target before measuring
+the lab, Rug/MPFR and numkit Decimal.
