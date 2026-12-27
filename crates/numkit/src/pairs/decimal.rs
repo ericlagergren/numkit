@@ -1,5 +1,7 @@
 //! Finite complex arithmetic at an explicit decimal precision.
 
+mod functions;
+
 use crate::{
     Complex, Context, ConversionError, Decimal, MAX_PRECISION, Status, interval::directed,
 };
