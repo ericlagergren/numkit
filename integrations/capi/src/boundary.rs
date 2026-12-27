@@ -200,7 +200,7 @@ pub unsafe fn copy(text: &[u8], buf: *mut c_char, size: usize) -> usize {
 mod tests {
     use numkit::{Bid64, ConversionError};
 
-    use super::*;
+    use super::{Error, NUMKIT_STATUS_INTERNAL, attempt, evaluate, fmt, format, render};
 
     #[test]
     fn panics_are_contained() {
