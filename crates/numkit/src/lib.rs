@@ -43,6 +43,8 @@ mod elementary;
 mod errors;
 mod expansion;
 mod extended;
+mod fft;
+pub use fft::FftDirection;
 mod fraction;
 mod grouping;
 mod integrations;

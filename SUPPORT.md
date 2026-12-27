@@ -853,6 +853,24 @@ and `Ill` for ill-formed input. Operations propagate the weakest guarantee.
 This includes `hull` and `intersection`, where IEEE 1788 always assigns `Trv`.
 These operations do not establish full IEEE 1788 conformance.
 
+## Discrete Fourier transforms
+
+Use [`Complex::try_fft`](crates/numkit/src/fft.rs) on a mutable slice of
+BID or DPD complex samples. Supply a positive power of two that fits
+exactly in the component format. No extra sample buffer is allocated.
+The input and output are in natural order.
+
+`FftDirection::Forward` uses exp(−2πijk/N) without scaling, so bin zero
+is the sum of the inputs. `Inverse` uses the opposite sign and divides
+each butterfly by two for an overall 1/N normalization. Fused pairs of
+half-products avoid losing a small component before a sum. Each rotation
+and butterfly rounds in the component format. A round trip can lose digits.
+
+Invalid lengths and nonfinite inputs leave the slice unchanged. An
+arithmetic failure during the transform can leave partially transformed
+data. The [tests](crates/numkit/tests/fft.rs) compare all ten formats
+against a [direct Acb sum](tools/fft.py).
+
 ## Composite types
 
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
