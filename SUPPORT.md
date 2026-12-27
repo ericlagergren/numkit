@@ -601,6 +601,13 @@ These operations do not establish full IEEE 1788 conformance.
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
 
+With `arbitrary` or `proptest`, [composite generators](crates/numkit/src/integrations/composite.rs)
+draw two scalar inputs. `Complex` and `Dual` retain both components,
+including NaNs and infinities. Enclosures replace nonfinite inputs with
+zero. `Interval` sorts its endpoints without changing equal-value quanta.
+`Ball` takes the magnitude of the second input as its radius, using zero
+if that magnitude is unrepresentable. Shrinking repeats these checks.
+
 ## Shared arithmetic
 
 Use the defining trait for a concrete method call. A generic function
