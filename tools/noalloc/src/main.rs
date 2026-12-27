@@ -356,6 +356,8 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(u.checked_mul(u, numkit::Rounding::HalfEven));
     let _ = black_box(u.checked_div(u, numkit::Rounding::Floor));
     let _ = black_box(numkit::Rational256::from(u));
+    let _ = black_box(d128::from_uq128_round(u, numkit::Rounding::HalfEven));
+    let _ = black_box(black_box(d64::ONE).to_q128_round::<96>(numkit::Rounding::Floor));
     let _ = black_box(numkit::binary_fixed::Q128::<128>::from_rational_round(
         edge,
         numkit::Rounding::HalfEven,

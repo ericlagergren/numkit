@@ -86,13 +86,15 @@ to check that the original raw word fits a narrower destination.
 
 ## Decimal conversion
 
-The 21 signed bounded decimal formats have `to_q64_round::<F>` and
-`to_uq64_round::<F>`. Both return the binary result and its status.
-Use `to_q64_exact` or `to_uq64_exact` to reject rounding. Signed zeros
+All 21 bounded decimal formats convert to both binary word widths.
+Use `to_q64_round::<F>`, `to_uq64_round::<F>`, `to_q128_round::<F>` or
+`to_uq128_round::<F>` for the binary result and its status. The matching
+`_exact` methods reject rounding. Signed zeros
 map to one raw zero. Converting 0.1 to `Q64<8>` with `HalfEven`
 returns raw 26 because 0.1 × 256 = 25.6. Its exact decimal value is
-0.1015625. Use `from_q64_round` or `from_uq64_round` on the destination
-decimal type to select decimal rounding. These conversions work in
+0.1015625. Use `from_q64_round`, `from_uq64_round`, `from_q128_round` or
+`from_uq128_round` on the destination decimal type to select decimal
+rounding. These conversions work in
 constant expressions and require only `core`.
 
 The [conversion code](../../crates/numkit/src/binary_fixed/decimal.rs)
@@ -101,8 +103,9 @@ nearest or directed integer. All modes use the binary low bit. The
 range check uses the rounded integer. This lets a negative value round
 to unsigned zero. In the opposite direction first cancel powers of two
 until an integer or an odd numerator remains. For k remaining fractional
-bits, multiply by 5ᵏ at decimal exponent −k. The result fits in 213 bits
-before decimal rounding even for a full-width unsigned word.
+bits, multiply by 5ᵏ at decimal exponent −k. Even the largest unsigned
+input needs at most 213 bits for a 64-bit word or 426 bits for a 128-bit
+word before decimal rounding.
 
 With `alloc`, use the same `to_*` methods on `Decimal` and
 `Decimal::from(q)` to recover the exact terminating decimal. All binary
@@ -111,3 +114,67 @@ Keeping 65 fractional decimal digits and a flag for any nonzero tail
 therefore suffices even for long inputs. The [tests](../../crates/numkit/tests/q_decimal.rs)
 exercise all ten rounding modes against rational arithmetic and check
 the midpoint 2⁻⁶⁵ with perturbations of ±10⁻¹⁰⁰⁰⁰.
+
+### Longer decimals and 128-bit words
+
+The [128-bit path](../../crates/numkit/src/binary_fixed/decimal128.rs)
+shifts short coefficients directly. A 115-digit decimal coefficient
+fits 383 bits, leaving room to shift by 128 in the 512-bit workspace.
+For longer inputs write a nonzero magnitude as
+
+    |x| × 10^(F+1) = P + t,  with P integral and 0 ≤ t < 1.
+    |x| × 2^F = (P + t) / (2 × 5^(F+1)).
+
+If the adjusted decimal exponent a is at least 128 − F, the scaled
+magnitude is at least 2^128 and cannot fit. Otherwise a nonzero P has
+a + F + 2 ≤ 129 digits. Keep P and a flag indicating t > 0. Division
+by the even integer 2 × 5^(F+1) puts every grid point and every
+midpoint at an integral boundary in P. The discarded t can change
+exactness or break a tie toward the larger magnitude. It cannot
+cross another boundary.
+
+The [conversion tests](../../crates/numkit/tests/q_decimal128.rs)
+compare all ten modes to full integer and rational arithmetic. They
+include the first and last midpoint at F = 128 perturbed by ±10⁻¹⁰⁰⁰⁰,
+and a tail above the last representable unsigned integer at F = 0.
+
+### Conversion cost
+
+At F = 32, both signed formats have spacing 2⁻³². The signed range
+grows from [−2³¹, 2³¹) to [−2⁹⁵, 2⁹⁵) and the raw word size grows from
+8 to 16 bytes. The unsigned range grows from [0, 2³²) to [0, 2⁹⁶).
+With F = 64 the signed ranges are [−1/2, 1/2) and [−2⁶³, 2⁶³).
+
+The [timing harness](../../tools/noalloc/examples/q_conversion.rs)
+uses the same inputs and half-even rounding for both widths. It warms
+each path and alternates which width runs first in 20 pairs of 20,000
+conversions. Reproduce the run on Linux with an available CPU number.
+
+```sh
+cargo +1.94.0 build --locked --release --manifest-path tools/noalloc/Cargo.toml --features count --example q_conversion
+taskset -c 4 tools/noalloc/target/release/examples/q_conversion
+```
+
+On a shared x86-64 Linux host with an AMD EPYC 9V74, Rust 1.94.0 and
+the standalone release profile, the following values are medians of
+ten process medians in nanoseconds per conversion. The process was
+pinned to logical CPU 4. Other builds ran on this host, whose one-minute
+load average ranged from 2.74 to 2.90 at the measurement endpoints.
+Timings include returning and consuming the result. They exclude input
+construction and parsing.
+
+| Conversion | F | Q64 (ns) | Q128 (ns) |
+| --- | ---: | ---: | ---: |
+| BID128 to Q | 32 | 51.10 | 43.85 |
+| Q to BID128 | 32 | 19.07 | 21.53 |
+| Decimal to Q | 32 | 54.80 | 57.05 |
+| Q to Decimal | 32 | 24.64 | 25.41 |
+| Long Decimal to Q | 64 | 118.23 | 201.42 |
+| Q to BID128 | 64 | 46.77 | 50.76 |
+
+For F = 32 the input is 12345.67890123456789 and the reverse direction
+starts with the nearest raw word. For F = 64 the long input is 0.25
+plus 10⁻¹⁰⁰³ and the reverse conversion uses 0.25 plus 2⁻⁶⁴. The wider
+prefix division costs more on the long input. These measurements
+describe the listed values on one host and can vary with the coefficient,
+scale, compiler and machine.
