@@ -380,6 +380,68 @@ component intervals rounded outward, along with exact `defect = q` and
 `radius = ρ`. Thus a zero radius can still yield an interval of positive
 width if a point solution has a repeating decimal expansion.
 
+### Componentwise verification
+
+Use `VerifiedComponentSolve` if the uniform contraction test fails or
+the coordinates have very different scales. This optional method
+retains separate bounds throughout verification. It returns the
+midpoint solution, a strict inclusion certificate and a tighter
+solution box. The ordinary `verified_solve` keeps its existing cost.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{ComponentVerification, VerifiedComponentSolve, Verification, VerifiedSolve};
+
+let one = Interval::singleton(Decimal::ONE)?;
+let two = Interval::singleton(Decimal::from(2))?;
+let large = Interval::new(Decimal::from(-2), Decimal::from(2))?;
+let small = Interval::new(Decimal::new(-125, 3), Decimal::new(125, 3))?;
+let a = arr2(&[[one.clone(), large], [small, one.clone()]]);
+let b = arr1(&[one, two]);
+assert!(matches!(a.verified_solve(&b, 8)?, Verification::Unresolved { .. }));
+let ComponentVerification::Certified { certificate, bounds } =
+    a.verified_component_solve(&b, 8)? else {
+    panic!("the comparison system contracts");
+};
+assert_eq!(certificate.radii, [Rational::new(17, 3)?, Rational::new(5, 6)?]);
+assert!(!bounds[1].contains_zero());
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+With the same midpoint solution x and residual bound z as above, let
+B = |R|Δ. In the example, the maximum row sum of B is two, but B²
+is the identity divided by four. A different scale on each axis
+allows a strict contraction.
+
+For a nonnegative vector X, the error map sends the box x ± X into
+x ± (z + B X). Solve `(I − B) X = z + 1` over the rationals, where
+1 is the vector of ones. Verify that every Xᵢ is positive and every
+component of `image_radii = z + B X` is strictly less than the
+corresponding `test_radii = X`. Then B X < X, so T is a contraction
+in the weighted norm maxᵢ |vᵢ|/Xᵢ. Every admissible system has a
+unique solution. A singular comparison system or failed inclusion
+returns `ComponentVerification::Unresolved`. A singular midpoint
+still supplies a witness of singularity in the original family.
+
+The added unit is only for the strict test. Using the same inverse,
+solve `(I − B) r = z` and verify r ≥ 0 and z + B r = r. The box x ± r
+maps into itself and contains the unique fixed point. Only these
+tighter bounds are rounded outward. When the uniform test also
+succeeds, its constant vector ρ bounds z + B(ρ1) componentwise.
+Iteration from ρ1 decreases to r, so the componentwise result fits
+inside the ordinary solver's bounds at equal precision.
+
+The real solver's shape and input limits apply. This method adds a
+matrix product and up to one more exact inverse. It takes O(n³)
+rational operations and O(n²) rational entries. A point matrix skips
+both extra operations. Large rational numerators and denominators
+can still increase memory and time. The [tests](tests/verified_component.rs)
+compare both methods on exact solutions over a 729-system grid, on
+a badly scaled system and on families with no strict inclusion.
+
 ### Inverse matrices
 
 Use `VerifiedInverse` to enclose every entry of A⁻¹ in one call. An
