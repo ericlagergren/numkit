@@ -42,7 +42,10 @@ The caller can limit the work. Check exhaustion, exactness, tininess,
 flags and traps separately from the rounded value.
 
 N6 covers [native powers and arbitrary-base logarithms](decimal.md#d2--native-power-and-logarithm-conditions).
-Bounded floating-point intervals and balls have `try_exp` and `try_ln`.
+Bounded floating-point intervals and balls have `try_exp`, `try_ln`,
+circular and hyperbolic functions and their inverses. The
+[ball tests](../../crates/numkit/tests/ball_functions.rs) cover recentering,
+poles and signed zeros on the negative real axis.
 For `Interval<Decimal>` and `Ball<Decimal>`, use `exp_with` and `ln_with`.
 See [interval trigonometry](../interval-trig.md) and
 [inverse functions](../interval-inverse.md) for extrema and poles.

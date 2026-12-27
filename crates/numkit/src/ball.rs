@@ -6,6 +6,7 @@
 
 use core::fmt;
 
+mod functions;
 #[cfg(feature = "alloc")]
 mod geometry;
 
