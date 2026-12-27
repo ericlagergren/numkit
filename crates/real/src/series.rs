@@ -1,10 +1,13 @@
 //! Series enclosures include both truncation and arithmetic error.
 //!
-//! Reduce exponential, trigonometric and hyperbolic arguments to magnitude
+//! Reduce exponential, sine, cosine and hyperbolic arguments to magnitude
 //! at most one half with up to 32 halvings. Logarithms allow up to 64 square roots.
+//! Inverse circular functions use reciprocals and half angles.
 //! Account for the remainder before undoing reduction so the restored
 //! interval still encloses the exact value.
 
+mod inverse;
+pub(crate) use inverse::Inverse;
 use numkit::{Context, Decimal};
 
 use crate::{Bounds, RealError, adaptive::Meter};
