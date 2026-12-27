@@ -7,6 +7,9 @@ working decimal places to the smaller of `w` and 100,000. Both methods
 report a quiet NaN and `INSUFFICIENT_STORAGE` if the result cannot be
 certified in that budget.
 
+The [real exponential integrals](exp-integrals.md) use directed
+exponential evaluations to enclose E₀ and the recurrence for Eₙ.
+
 ## Special and extreme inputs
 
 - Both signs of zero give one. Positive infinity gives infinity, and

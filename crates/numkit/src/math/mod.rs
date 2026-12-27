@@ -21,6 +21,8 @@ mod roots;
 mod cauchy;
 mod certified_exp;
 mod compound;
+mod exp_integral;
+
 mod constants;
 mod distributions;
 mod extended;
