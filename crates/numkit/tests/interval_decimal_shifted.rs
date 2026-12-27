@@ -127,6 +127,20 @@ fn domain_zeros_and_budgets() -> Test {
 }
 
 #[test]
+fn point_balls_keep_the_sign_of_zero() -> Test {
+    let mut cx = Context::new(4)?;
+    for x in [D::ZERO, -D::ZERO] {
+        let point = Ball::new(x.clone(), D::ZERO)?;
+        for y in [point.exp_m1_with(&mut cx)?, point.ln_1p_with(&mut cx)?] {
+            assert!(y.is_singleton() && y.center().is_zero());
+            assert_eq!(y.center().is_sign_negative(), x.is_sign_negative());
+        }
+    }
+    assert!(cx.status().is_empty());
+    Ok(())
+}
+
+#[test]
 fn recenter_at_ties_and_check_the_outward_domain() -> Test {
     let mut cx = Context::new(4)?.with_rounding(Rounding::Floor);
     let one = Ball::new(D::ONE, D::ZERO)?;
@@ -144,5 +158,25 @@ fn recenter_at_ties_and_check_the_outward_domain() -> Test {
     let tiny = Ball::new(D::new(1, 500), D::ZERO)?;
     assert_eq!(tiny.exp_m1_with(&mut cx)?.radius(), &D::new(1, 504));
     assert_eq!(tiny.ln_1p_with(&mut cx)?.radius(), &D::new(1, 505));
+    Ok(())
+}
+
+#[test]
+fn clamp_zero_radii_on_point_balls() -> Test {
+    // For a center at exponent −2 only the radius needs clamping.
+    for x in [D::ZERO, -D::ZERO, D::new(0, 2), -D::new(0, 2)] {
+        for r in [D::ZERO, -D::ZERO] {
+            let point = Ball::new(x.clone(), r)?;
+            for f in [Ball::<D>::exp_m1_with, Ball::<D>::ln_1p_with] {
+                let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+                let (center, radius) = f(&point, &mut cx)?.into_parts();
+                assert!(center.is_zero() && radius.is_zero());
+                assert_eq!(center.is_sign_negative(), x.is_sign_negative());
+                assert!(!radius.is_sign_negative());
+                assert_eq!((center.exponent(), radius.exponent()), (-2, -2));
+                assert_eq!(cx.status(), Status::CLAMPED);
+            }
+        }
+    }
     Ok(())
 }
