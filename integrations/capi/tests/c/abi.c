@@ -34,6 +34,9 @@ static void constants(void) {
     CHECK(NUMKIT_STATUS_INVALID_CONTEXT == 0x1000);
     CHECK(NUMKIT_STATUS_LOST_DIGITS == 0x2000);
     CHECK(NUMKIT_STATUS_INTERNAL == 0x80000000);
+    /* The complement warns if the constant is wider than the flags. */
+    const uint32_t others = ~NUMKIT_STATUS_INTERNAL;
+    CHECK(others == 0x7fffffff);
 
     CHECK(NUMKIT_ROUNDING_HALF_EVEN == 0);
     CHECK(NUMKIT_ROUNDING_HALF_UP == 1);

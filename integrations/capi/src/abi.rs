@@ -292,7 +292,7 @@ pub const NUMKIT_STATUS_INVALID_CONTEXT: u32 = 0x1000;
 pub const NUMKIT_STATUS_LOST_DIGITS: u32 = 0x2000;
 /// A defect in numkit was contained and the result is a NaN. Please
 /// report it.
-pub const NUMKIT_STATUS_INTERNAL: u32 = 0x8000_0000;
+pub const NUMKIT_STATUS_INTERNAL: u32 = 0x8000_0000_u32;
 
 /// Translate each condition to its published bit.
 pub fn status_bits(status: Status) -> u32 {

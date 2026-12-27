@@ -63,7 +63,7 @@
 
 // A defect in numkit was contained and the result is a NaN. Please
 // report it.
-#define NUMKIT_STATUS_INTERNAL 2147483648
+#define NUMKIT_STATUS_INTERNAL 2147483648u
 
 // Bytes that hold any formatted decimal32, including the terminator.
 #define NUMKIT_BID32_TEXT_SIZE 16
