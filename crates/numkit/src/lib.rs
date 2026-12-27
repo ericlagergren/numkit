@@ -164,7 +164,7 @@ pub use dpd::{Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};
 #[cfg(feature = "alloc")]
 pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
-pub use expansion::DoubleDouble;
+pub use expansion::{DoubleDouble, QuadDouble};
 pub use extended::{Decoration, ExtendedInterval};
 #[cfg(feature = "alloc")]
 pub use fixed::BigFixed;

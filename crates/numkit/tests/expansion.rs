@@ -2,7 +2,7 @@
 
 use numkit::{
     ConversionError::{self, Inexact, NonFinite, Range},
-    DoubleDouble,
+    DoubleDouble, QuadDouble,
 };
 
 const U: f64 = f64::from_bits(1);
@@ -111,11 +111,95 @@ fn midpoint_with_a_third_term() {
     assert_eq!(x.try_mul(x), Err(Inexact));
 }
 
+#[test]
+fn four_components_and_checked_narrowing() -> Result<(), ConversionError> {
+    let d = f64::EPSILON * f64::EPSILON;
+    let pair = DoubleDouble::two_sum(1.0, d)?;
+    let x = QuadDouble::from(pair);
+    assert_eq!(DoubleDouble::try_from(x)?, pair);
+    let square = x.try_mul(x)?;
+    assert_eq!(pair.try_mul(pair), Err(Inexact));
+    assert_eq!(square.components(), [1.0, 2.0 * d, d * d, 0.0]);
+    assert_eq!(DoubleDouble::try_from(square), Err(Inexact));
+    let cube = square.try_mul(x)?;
+    assert_eq!(cube.components(), [1.0, 3.0 * d, 3.0 * d * d, d * d * d]);
+    assert_eq!(cube.try_mul(x), Err(Inexact));
+    assert_eq!(cube.try_add(QuadDouble::from_f64(U)?), Err(Inexact));
+    assert_eq!(cube.try_sub(cube)?.components().map(f64::to_bits), [0; 4]);
+    assert_eq!(cube.try_sub(x)?.try_add(x)?, cube);
+    Ok(())
+}
+
+#[test]
+fn four_component_normalization_and_midpoints() -> Result<(), ConversionError> {
+    let gap = f64::EPSILON * f64::EPSILON;
+    let low = gap * gap;
+    let terms = [1.0, gap, low, U];
+    for a in 0..4 {
+        for b in 0..3 {
+            let mut p = terms;
+            p.swap(a, 3);
+            p.swap(b, 2);
+            assert_eq!(QuadDouble::from_components(p)?.components(), terms);
+            p.swap(0, 1);
+            assert_eq!(QuadDouble::from_components(p)?.components(), terms);
+        }
+    }
+    for sign in [-1.0, 1.0] {
+        // Only the smallest subnormal decides which side of the
+        // midpoint the result falls on.
+        let x = QuadDouble::from_components([U, HALF, 1.0, 0.0].map(|v| sign * v))?;
+        assert_eq!(
+            x.components(),
+            [sign * 1.0f64.next_up(), -sign * HALF, sign * U, 0.0]
+        );
+        let y = QuadDouble::from_components([sign, -sign * U, sign * HALF, 0.0])?;
+        assert_eq!(y.components(), [sign, sign * HALF, -sign * U, 0.0]);
+    }
+    let a = QuadDouble::from_components([1.0, gap, low, low * HALF])?;
+    assert_eq!(a.try_add(QuadDouble::from_f64(U)?), Err(Inexact));
+    let x = QuadDouble::from_components([1.0, 1.0, -2.0, U])?;
+    assert_eq!(x.components(), [U, 0.0, 0.0, 0.0]);
+    Ok(())
+}
+
+#[test]
+fn four_component_range_and_zero() -> Result<(), ConversionError> {
+    for x in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert_eq!(QuadDouble::from_f64(x), Err(NonFinite));
+        assert_eq!(
+            QuadDouble::from_components([0.0, U, 0.0, x]),
+            Err(NonFinite)
+        );
+    }
+    let wide = QuadDouble::from_components([f64::MAX, 1.0, f64::EPSILON, U])?;
+    assert_eq!(wide.try_add(wide), Err(Range));
+    assert_eq!(wide.try_mul(wide), Err(Range));
+    let z = QuadDouble::from_f64(-0.0)?;
+    assert_eq!(wide.try_mul(z)?.hi().to_bits(), (-0.0f64).to_bits());
+    assert_eq!(
+        DoubleDouble::try_from(z)?.hi().to_bits(),
+        (-0.0f64).to_bits()
+    );
+    let x = QuadDouble::from_components([1.0, HALF, HALF * HALF, U])?;
+    assert_eq!(x.try_mul(QuadDouble::from_f64(0.5)?), Err(Inexact));
+    assert_eq!(
+        x.try_mul(QuadDouble::from_f64(2.0)?)?
+            .try_mul(QuadDouble::from_f64(0.5)?)?,
+        x
+    );
+    let tail = f64::from_bits((1023 + 969) << 52);
+    let a = QuadDouble::from_components([f64::MAX, tail, 1.0, U])?;
+    let b = QuadDouble::from_components([-f64::MAX, tail, -1.0, U])?;
+    assert_eq!(a.try_add(b)?.components(), [2.0 * tail, 2.0 * U, 0.0, 0.0]);
+    Ok(())
+}
+
 #[cfg(feature = "alloc")]
 mod reference {
     use numkit::{BigInt, BigUint, Rational};
 
-    use super::{ConversionError, DoubleDouble, Inexact, Range, parts};
+    use super::{ConversionError, DoubleDouble, Inexact, QuadDouble, Range, parts};
 
     // Decode the significand directly so the oracle does not use the
     // binary decomposition helper shared by Rational and DoubleDouble.
@@ -201,6 +285,74 @@ mod reference {
             check(x.try_add(y), &m + &n)?;
             check(x.try_sub(y), &m - &n)?;
             check(x.try_mul(y), &m * &n)?;
+        }
+        Ok(())
+    }
+
+    // Greedily round the exact rational residual after each component.
+    // This checks the normalization, not only the reconstructed sum.
+    fn check_quad(
+        result: Result<QuadDouble, ConversionError>,
+        mut exact_sum: Rational,
+    ) -> Result<(), ConversionError> {
+        let mut expected = [0.0; 4];
+        for slot in &mut expected {
+            *slot = exact_sum.to_f64().value();
+            if !slot.is_finite() {
+                assert_eq!(result, Err(Range));
+                return Ok(());
+            }
+            exact_sum -= exact(*slot)?;
+        }
+        if exact_sum == Rational::ZERO {
+            assert_eq!(result.map(QuadDouble::components), Ok(expected));
+            assert_eq!(QuadDouble::from_components(expected), result);
+        } else {
+            assert_eq!(result, Err(Inexact));
+        }
+        Ok(())
+    }
+
+    fn quad_value(p: [f64; 4]) -> Result<Rational, ConversionError> {
+        let [a, b, c, d] = p;
+        Ok(exact(a)? + exact(b)? + exact(c)? + exact(d)?)
+    }
+
+    #[test]
+    fn four_components_against_exact_fractions() -> Result<(), ConversionError> {
+        let mut state = 721;
+        for i in 0..600 {
+            let mut sample = |e: u64| {
+                let mask = if i % 2 == 0 {
+                    0x800f_ffff_ffff_ffff
+                } else {
+                    0x8000_0000_0000_0000
+                };
+                f64::from_bits((e << 52) | (word(&mut state) & mask))
+            };
+            let gap = 43 + i % 62;
+            let x = [
+                sample(1023),
+                sample(1023 - gap),
+                sample(1023 - 2 * gap),
+                sample(1023 - 3 * gap),
+            ];
+            let mut y = [sample(1027 - i % 10), sample(960), sample(870), sample(800)];
+            match i % 5 {
+                0 => y[0] = x[0],
+                1 => y[0] = -x[0],
+                2 => y[2..].fill(0.0),
+                3 => y[1..].fill(0.0),
+                _ => (),
+            }
+            let (a, b) = (quad_value(x)?, quad_value(y)?);
+            let x = QuadDouble::from_components(x)?;
+            let y = QuadDouble::from_components(y)?;
+            check_quad(Ok(x), a.clone())?;
+            check_quad(Ok(y), b.clone())?;
+            check_quad(x.try_add(y), &a + &b)?;
+            check_quad(x.try_sub(y), &a - &b)?;
+            check_quad(x.try_mul(y), &a * &b)?;
         }
         Ok(())
     }
