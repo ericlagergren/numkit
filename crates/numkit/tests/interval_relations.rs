@@ -138,3 +138,15 @@ fn arbitrary_precision() {
     assert_eq!(x.clone().min(y.clone()), x);
     assert_eq!(x.max(y.clone()), y);
 }
+
+#[test]
+fn extrema_keep_both_signs_of_zero() -> Result<(), numkit::ConversionError> {
+    use numkit::DecimalArithmetic;
+    let negative = Interval::singleton(Bid32::ZERO.try_neg()?)?;
+    let positive = Interval::singleton(Bid32::ZERO)?;
+    for (a, b) in [(negative, positive), (positive, negative)] {
+        assert!(a.min(b).into_bounds().0.is_sign_negative());
+        assert!(!a.max(b).into_bounds().1.is_sign_negative());
+    }
+    Ok(())
+}
