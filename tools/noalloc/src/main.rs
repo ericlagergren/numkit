@@ -230,6 +230,11 @@ pub extern "C" fn exercise_decimals() {
         numkit::Rounding::HalfEven,
     ));
     black_box((bytes, offsets));
+    let bill = black_box(numkit::money::Money::<_, 2>::from_minor(*b"USD", 1000));
+    let mut shares = [bill; 3];
+    let _ = black_box(bill.allocate_into(&[1_u32, 3, 2], &mut shares));
+    let _ = black_box(bill.checked_add(black_box(shares)[0]));
+    let _ = black_box(bill.checked_mul(Fixed128::<3>::from_raw(125), numkit::Rounding::HalfEven));
     let mut state = numkit::ExactVariance::<Fixed64<3>>::new();
     let mut higher = numkit::ExactHigherMoments::<Fixed64<3>>::new();
     let mut pairs = numkit::ExactCovariance::<Fixed64<3>>::new();

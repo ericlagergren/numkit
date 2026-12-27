@@ -732,6 +732,18 @@ unsigned or fixed-point weights. The largest discarded fractions receive
 the leftover units, with earlier entries winning ties. With `alloc`,
 `allocate` returns a vector. See [split_bill](crates/numkit/examples/split_bill.rs).
 
+### Currency tags and minor units
+
+[`money::Money<C, S>`](crates/numkit/src/money.rs) pairs a caller-defined
+currency tag with `Fixed128<S>` in the core build. A minor unit is
+`10^(-S)` major units. The caller chooses the scale and tag, including
+whether a negative scale (e.g. whole hundreds at `-2`) is appropriate.
+Distinct marker types and scales cannot be added. For runtime tags, both
+addition and subtraction check equality before arithmetic, even for zero.
+Use exact conversion or pass a rounding mode for fractional minor units.
+Equal and weighted shares keep the tag and sum to the original amount.
+The module has no currency table, exchange rates or date dependency.
+
 ## Arbitrary precision and Context
 
 Enable `alloc`. `Decimal` keeps the input's digits. A [`Context`](crates/numkit/src/decimal/context.rs)
