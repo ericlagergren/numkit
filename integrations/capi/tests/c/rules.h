@@ -13,34 +13,55 @@ static void EXPAND(rules, N, )(void) {
     static const int32_t bad[] = {-1, 10, INT32_MIN, INT32_MAX};
     const uint32_t invalid = NUMKIT_STATUS_INVALID_CONTEXT | NUMKIT_STATUS_INVALID_OPERATION;
     const uint32_t syntax = NUMKIT_STATUS_CONVERSION_SYNTAX | NUMKIT_STATUS_INVALID_OPERATION;
+    WORD (*const unary[])(WORD, int32_t, uint32_t *) = {
+        FN(sqrt), FN(cbrt), FN(exp), FN(exp2), FN(expm1), FN(log), FN(log1p), FN(log2),
+        FN(log10), FN(sin), FN(cos), FN(tan), FN(sinpi), FN(cospi), FN(asin), FN(acos),
+        FN(atan), FN(sinh), FN(cosh), FN(tanh), FN(asinh), FN(acosh), FN(atanh),
+    };
+    WORD (*const binary[])(WORD, WORD, int32_t, uint32_t *) = {
+        FN(add), FN(sub), FN(mul), FN(div), FN(quantize), FN(log_base), FN(pow), FN(powr),
+        FN(atan2),
+    };
     WORD one = EXPAND(read, N, )("1");
     WORD nan = EXPAND(read, N, )("NaN");
+    WORD payload = EXPAND(read, N, )("-NaN5");
     uint32_t flags = 0;
 
     /* A mode is checked before anything else, even for a NaN operand. */
     for (size_t i = 0; i < COUNT(bad); i++) {
         int32_t mode = bad[i];
-        WORD z[9];
-        uint32_t raised[COUNT(z)];
-        memset(raised, 0, sizeof raised);
-        z[0] = FN(add)(one, one, mode, &raised[0]);
-        z[1] = FN(sub)(one, one, mode, &raised[1]);
-        z[2] = FN(mul)(one, one, mode, &raised[2]);
-        z[3] = FN(div)(one, one, mode, &raised[3]);
-        z[4] = FN(fma)(one, one, one, mode, &raised[4]);
-        z[5] = FN(sqrt)(one, mode, &raised[5]);
-        z[6] = FN(quantize)(one, one, mode, &raised[6]);
-        z[7] = FN(parse)("1", 1, mode, &raised[7]);
-        z[8] = FN(sqrt)(EXPAND(read, N, )("-NaN5"), mode, &raised[8]);
-        for (size_t j = 0; j < COUNT(z); j++) {
-            CHECK_SAME(z[j], nan);
-            CHECK(raised[j] == invalid);
+        WORD z;
+        for (size_t j = 0; j < COUNT(unary) + COUNT(binary); j++) {
+            for (int k = 0; k < 2; k++) {
+                WORD x = k == 0 ? one : payload;
+                flags = 0;
+                z = j < COUNT(unary) ? unary[j](x, mode, &flags)
+                                     : binary[j - COUNT(unary)](x, one, mode, &flags);
+                CHECK_SAME(z, nan);
+                CHECK(flags == invalid);
+            }
         }
-        WORD z0 = FN(add)(one, one, mode, NULL);
-        CHECK_SAME(z0, nan);
+        flags = 0;
+        z = FN(fma)(one, one, one, mode, &flags);
+        CHECK_SAME(z, nan);
+        CHECK(flags == invalid);
+        flags = 0;
+        z = FN(parse)("1", 1, mode, &flags);
+        CHECK_SAME(z, nan);
+        CHECK(flags == invalid);
+        WORD other = one;
+        z = one;
+        flags = 0;
+        FN(sincos)(one, mode, &z, &other, &flags);
+        CHECK_SAME(z, nan);
+        CHECK_SAME(other, nan);
+        CHECK(flags == invalid);
+        z = FN(add)(one, one, mode, NULL);
+        CHECK_SAME(z, nan);
     }
 
     /* Text has an explicit length. */
+    flags = 0;
     WORD twelve = FN(parse)("1234", 2, NUMKIT_ROUNDING_HALF_EVEN, &flags);
     CHECK(FN(compare)(twelve, EXPAND(read, N, )("12"), NULL) == NUMKIT_ORDER_EQUAL);
     CHECK(flags == 0);

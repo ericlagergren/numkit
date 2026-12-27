@@ -3,4 +3,5 @@
 pub mod abi;
 pub mod bid;
 mod boundary;
+pub mod elementary;
 pub mod scaled;

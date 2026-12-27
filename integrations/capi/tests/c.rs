@@ -130,7 +130,11 @@ fn layouts_constants_and_pointers() {
 
 #[test]
 fn floating_point() {
-    check(&source("bid.c"), &["c99", "c++17"], &["bid.txt"]);
+    check(
+        &source("bid.c"),
+        &["c99", "c++17"],
+        &["bid.txt", "elementary.txt"],
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 """Expected results for the C tests, independent of numkit.
 
-Python's decimal module (libmpdec) computes the arithmetic and mpmath the
+Python's decimal module (libmpdec) computes the arithmetic and mpmath 1.3 the
 elementary functions. This file encodes the BID words itself. Run it to
 rewrite the vector files, or with --check to compare them.
 
@@ -21,6 +21,8 @@ from decimal import (
 from fractions import Fraction
 from math import isqrt
 from pathlib import Path
+
+from mpmath import mp
 
 MODES = [ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_HALF_DOWN, 'half ceiling', 'half floor',
          ROUND_DOWN, ROUND_UP, ROUND_CEILING, ROUND_FLOOR, ROUND_05UP]
@@ -221,6 +223,92 @@ def bid():
 
 
 
+def exact(text):
+    return lambda cx: cx.create_decimal(text)
+
+
+def signals(text, signal):
+    """A special result that raises one condition."""
+    def f(cx):
+        cx.flags[signal] = True
+        return Decimal(text)
+    return f
+
+
+def irrational(f):
+    """Round a value computed to 120 digits, none of which is a tie."""
+    def g(cx):
+        with mp.workdps(120):
+            text = mp.nstr(f(), 80, min_fixed=1, max_fixed=0)
+        x = Decimal(text)
+        tail = x.as_tuple().digits[cx.prec:70]
+        assert len(set(tail)) > 5, f'{text} is too close to a boundary'
+        return cx.plus(x)
+    return g
+
+
+# The arguments suit all three formats.
+FUNCTIONS = {
+    'cbrt': (mp.cbrt, ['2', '1234.5E-30']),
+    'exp': (mp.exp, ['1', '-12.5', '1E+5', '-1E+5']),
+    'exp2': (lambda x: mp.power(2, x), ['0.5', '-3.25']),
+    'expm1': (mp.expm1, ['0.001', '-2']),
+    'log': (mp.log, ['2', '0.0123']),
+    'log1p': (mp.log1p, ['0.001', '-0.5']),
+    'log2': (lambda x: mp.log(x, 2), ['3', '0.7']),
+    'log10': (mp.log10, ['2', '0.0123']),
+    'log_base': (mp.log, ['2 3', '0.7 10']),
+    'pow': (mp.power, ['2 0.5', '-1.7 77', '1.1 -3.3']),
+    'powr': (mp.power, ['2 0.5', '1.1 -3.3']),
+    'sin': (mp.sin, ['1', '-100', '1E+20']),
+    'cos': (mp.cos, ['1', '-100', '1E+20']),
+    'tan': (mp.tan, ['1', '-100', '1E+20']),
+    'sinpi': (lambda x: mp.sin(mp.pi * x), ['0.1', '-7.3']),
+    'cospi': (lambda x: mp.cos(mp.pi * x), ['0.1', '-7.3']),
+    'asin': (mp.asin, ['0.3', '-1']),
+    'acos': (mp.acos, ['0.3', '-1']),
+    'atan': (mp.atan, ['0.3', '-1E+9']),
+    'atan2': (mp.atan2, ['1 2', '-3 -4', '1 0']),
+    'sinh': (mp.sinh, ['1', '-20']),
+    'cosh': (mp.cosh, ['1', '-20']),
+    'tanh': (mp.tanh, ['1', '-0.02']),
+    'asinh': (mp.asinh, ['1', '-20']),
+    'acosh': (mp.acosh, ['1.5', '20']),
+    'atanh': (mp.atanh, ['0.3', '-0.9']),
+}
+# Exact results, domain errors and poles.
+SPECIAL = [
+    ('cbrt', '-0', exact('-0')), ('cbrt', '-Infinity', exact('-Infinity')),
+    ('exp', '0', exact('1')), ('exp', '-Infinity', exact('0')), ('exp', 'NaN5', exact('NaN5')),
+    ('expm1', '-0', exact('-0')), ('expm1', '-Infinity', exact('-1')),
+    ('log', '1', exact('0')), ('log', '-1', signals('NaN', InvalidOperation)),
+    ('log', '0', signals('-Infinity', DivisionByZero)),
+    ('log', '-sNaN9', signals('-NaN9', InvalidOperation)),
+    ('log1p', '-1', signals('-Infinity', DivisionByZero)), ('log10', '1000', exact('3')),
+    ('log2', '8', exact('3')), ('log_base', '9 3', exact('2')),
+    ('log_base', '9 1', signals('NaN', InvalidOperation)),
+    ('pow', '-2 0.5', signals('NaN', InvalidOperation)), ('pow', '-3 3', exact('-27')),
+    ('powr', '-2 2', signals('NaN', InvalidOperation)),
+    ('sin', 'Infinity', signals('NaN', InvalidOperation)), ('sin', '-0', exact('-0')),
+    ('cos', '0', exact('1')), ('sinpi', '0.5', exact('1')), ('cospi', '1', exact('-1')),
+    ('asin', '1.1', signals('NaN', InvalidOperation)), ('acos', '1', exact('0')),
+    ('atan2', '-0 1', exact('-0')), ('sinh', '-Infinity', exact('-Infinity')),
+    ('cosh', '-Infinity', exact('Infinity')), ('tanh', 'Infinity', exact('1')),
+    ('acosh', '0.5', signals('NaN', InvalidOperation)), ('acosh', '1', exact('0')),
+    ('atanh', '-1', signals('-Infinity', DivisionByZero)),
+]
+
+
+def elementary():
+    for form in FORMATS:
+        cases = [(name, args, irrational(lambda f=f, args=args: f(*map(mp.mpf, args.split()))))
+                 for name, (f, points) in FUNCTIONS.items() for args in points]
+        for name, args, f in cases + SPECIAL:
+            results = [form.run(mode, f) for mode in MODES]
+            words = [form.word(Decimal(x)) for x in args.split()]
+            yield from grouped(f'{form.name}_{name}', words, results, form.word)
+
+
 def rounded(value, mode):
     """Round a fraction to an integer."""
     sign = -1 if value < 0 else 1
@@ -369,7 +457,7 @@ def scaled():
         yield from line('parse_exact', (), (word,), lambda _: (error, None), False)
 
 
-FILES = {'bid.txt': bid, 'scaled.txt': scaled}
+FILES = {'bid.txt': bid, 'elementary.txt': elementary, 'scaled.txt': scaled}
 
 
 def main():

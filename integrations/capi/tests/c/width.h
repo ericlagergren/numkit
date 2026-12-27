@@ -24,7 +24,33 @@ typedef struct {
 
 static ENTRY TABLE[] = {
     BINARY(add), BINARY(sub), BINARY(mul), BINARY(div), TERNARY(fma), UNARY(sqrt), BINARY(quantize),
+    UNARY(cbrt), UNARY(exp), UNARY(exp2), UNARY(expm1), UNARY(log), UNARY(log1p), UNARY(log2),
+    UNARY(log10), BINARY(log_base), BINARY(pow), BINARY(powr), UNARY(sin), UNARY(cos), UNARY(tan),
+    UNARY(sinpi), UNARY(cospi), UNARY(asin), UNARY(acos), UNARY(atan), BINARY(atan2), UNARY(sinh),
+    UNARY(cosh), UNARY(tanh), UNARY(asinh), UNARY(acosh), UNARY(atanh),
 };
+
+/* The pair must match the separate functions. Null skips a result but not
+ * its conditions. */
+static void EXPAND(check_sincos, N, )(WORD x, int32_t mode) {
+    uint32_t flags[4] = {0, 0, 0, 0};
+    WORD s = FN(sin)(x, mode, &flags[0]);
+    WORD c = FN(cos)(x, mode, &flags[0]);
+    WORD sin, cos;
+    FN(sincos)(x, mode, &sin, &cos, &flags[1]);
+    CHECK_SAME(sin, s);
+    CHECK_SAME(cos, c);
+    memset(&sin, 0xa5, sizeof sin);
+    memset(&cos, 0xa5, sizeof cos);
+    FN(sincos)(x, mode, &sin, NULL, &flags[2]);
+    FN(sincos)(x, mode, NULL, &cos, &flags[3]);
+    CHECK_SAME(sin, s);
+    CHECK_SAME(cos, c);
+    FN(sincos)(x, mode, NULL, NULL, NULL);
+    for (size_t i = 1; i < COUNT(flags); i++) {
+        CHECK(flags[i] == flags[0]);
+    }
+}
 
 /* Call the function in every listed mode, with and without flags. */
 static void EXPAND(arithmetic, N, )(const char *name, char **field, size_t fields) {
@@ -68,6 +94,9 @@ static void EXPAND(arithmetic, N, )(const char *name, char **field, size_t field
             CHECK_SAME(z, expected);
         }
         CHECK_SAME(flags, raised);
+        if (strcmp(name, "sin") == 0) {
+            EXPAND(check_sincos, N, )(x[0], mode);
+        }
     }
 }
 

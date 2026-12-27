@@ -696,6 +696,676 @@ numkit_bid128 numkit_bid128_from_bits(uint64_t lo, uint64_t hi);
 // writable `uint64_t`.
 void numkit_bid128_to_bits(numkit_bid128 x, uint64_t *lo, uint64_t *hi);
 
+// Compute the real cube root of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_cbrt(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the real cube root of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_cbrt(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the real cube root of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_cbrt(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute `e^x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_exp(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute `e^x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_exp(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute `e^x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_exp(numkit_bid128 x, int32_t mode, uint32_t *flags);
+
+// Compute `2^x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_exp2(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute `2^x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_exp2(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute `2^x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_exp2(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute `e^x - 1` without cancellation near zero.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_expm1(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute `e^x - 1` without cancellation near zero.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_expm1(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute `e^x - 1` without cancellation near zero.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_expm1(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the natural logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_log(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the natural logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_log(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the natural logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_log(numkit_bid128 x, int32_t mode, uint32_t *flags);
+
+// Compute the natural logarithm of `1 + x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_log1p(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the natural logarithm of `1 + x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_log1p(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the natural logarithm of `1 + x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_log1p(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the base-two logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_log2(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the base-two logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_log2(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the base-two logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_log2(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the base-ten logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_log10(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the base-ten logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_log10(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the base-ten logarithm of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_log10(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the logarithm of `x` to the base `y`, which must be positive,
+// finite and other than one.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_log_base(numkit_bid32 x,
+                                   numkit_bid32 y,
+                                   int32_t mode,
+                                   uint32_t *flags);
+
+// Compute the logarithm of `x` to the base `y`, which must be positive,
+// finite and other than one.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_log_base(numkit_bid64 x,
+                                   numkit_bid64 y,
+                                   int32_t mode,
+                                   uint32_t *flags);
+
+// Compute the logarithm of `x` to the base `y`, which must be positive,
+// finite and other than one.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_log_base(numkit_bid128 x,
+                                     numkit_bid128 y,
+                                     int32_t mode,
+                                     uint32_t *flags);
+
+// Compute `x^y` as defined by General Decimal Arithmetic. A negative
+// base needs an integral exponent.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_pow(numkit_bid32 x,
+                              numkit_bid32 y,
+                              int32_t mode,
+                              uint32_t *flags);
+
+// Compute `x^y` as defined by General Decimal Arithmetic. A negative
+// base needs an integral exponent.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_pow(numkit_bid64 x,
+                              numkit_bid64 y,
+                              int32_t mode,
+                              uint32_t *flags);
+
+// Compute `x^y` as defined by General Decimal Arithmetic. A negative
+// base needs an integral exponent.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_pow(numkit_bid128 x,
+                                numkit_bid128 y,
+                                int32_t mode,
+                                uint32_t *flags);
+
+// Compute `e^(y ln x)`, the IEEE 754 `powr`. Negative bases, `0^0`,
+// `inf^0` and `1^inf` are invalid.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_powr(numkit_bid32 x,
+                               numkit_bid32 y,
+                               int32_t mode,
+                               uint32_t *flags);
+
+// Compute `e^(y ln x)`, the IEEE 754 `powr`. Negative bases, `0^0`,
+// `inf^0` and `1^inf` are invalid.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_powr(numkit_bid64 x,
+                               numkit_bid64 y,
+                               int32_t mode,
+                               uint32_t *flags);
+
+// Compute `e^(y ln x)`, the IEEE 754 `powr`. Negative bases, `0^0`,
+// `inf^0` and `1^inf` are invalid.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_powr(numkit_bid128 x,
+                                 numkit_bid128 y,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the sine of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_sin(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the sine of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_sin(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the sine of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_sin(numkit_bid128 x, int32_t mode, uint32_t *flags);
+
+// Compute the cosine of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_cos(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the cosine of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_cos(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the cosine of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_cos(numkit_bid128 x, int32_t mode, uint32_t *flags);
+
+// Compute the tangent of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_tan(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the tangent of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_tan(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the tangent of `x` radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_tan(numkit_bid128 x, int32_t mode, uint32_t *flags);
+
+// Compute the sine of `x` half turns, `sin(pi x)`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_sinpi(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the sine of `x` half turns, `sin(pi x)`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_sinpi(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the sine of `x` half turns, `sin(pi x)`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_sinpi(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the cosine of `x` half turns, `cos(pi x)`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_cospi(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the cosine of `x` half turns, `cos(pi x)`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_cospi(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the cosine of `x` half turns, `cos(pi x)`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_cospi(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the inverse sine of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_asin(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse sine of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_asin(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse sine of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_asin(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the inverse cosine of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_acos(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse cosine of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_acos(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse cosine of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_acos(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the inverse tangent of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_atan(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse tangent of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_atan(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse tangent of `x` in radians.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_atan(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the angle in radians of the point with ordinate `y` and
+// abscissa `x`. The arguments have the order of `atan2` in C.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_atan2(numkit_bid32 y,
+                                numkit_bid32 x,
+                                int32_t mode,
+                                uint32_t *flags);
+
+// Compute the angle in radians of the point with ordinate `y` and
+// abscissa `x`. The arguments have the order of `atan2` in C.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_atan2(numkit_bid64 y,
+                                numkit_bid64 x,
+                                int32_t mode,
+                                uint32_t *flags);
+
+// Compute the angle in radians of the point with ordinate `y` and
+// abscissa `x`. The arguments have the order of `atan2` in C.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_atan2(numkit_bid128 y,
+                                  numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the hyperbolic sine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_sinh(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the hyperbolic sine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_sinh(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the hyperbolic sine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_sinh(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the hyperbolic cosine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_cosh(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the hyperbolic cosine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_cosh(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the hyperbolic cosine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_cosh(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the hyperbolic tangent of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_tanh(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the hyperbolic tangent of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_tanh(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the hyperbolic tangent of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_tanh(numkit_bid128 x,
+                                 int32_t mode,
+                                 uint32_t *flags);
+
+// Compute the inverse hyperbolic sine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_asinh(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse hyperbolic sine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_asinh(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse hyperbolic sine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_asinh(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the inverse hyperbolic cosine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_acosh(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse hyperbolic cosine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_acosh(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse hyperbolic cosine of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_acosh(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the inverse hyperbolic tangent of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid32 numkit_bid32_atanh(numkit_bid32 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse hyperbolic tangent of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid64 numkit_bid64_atanh(numkit_bid64 x, int32_t mode, uint32_t *flags);
+
+// Compute the inverse hyperbolic tangent of `x`.
+//
+// # Safety
+//
+// `flags` must be null or point to an initialized `uint32_t`.
+numkit_bid128 numkit_bid128_atanh(numkit_bid128 x,
+                                  int32_t mode,
+                                  uint32_t *flags);
+
+// Compute the sine and the cosine of `x` radians together.
+// `flags` receives the conditions of both.
+//
+// # Safety
+//
+// `sin` and `cos` must each be null, which skips that result, or
+// point to a writable value. `flags` must be null or point to an
+// initialized `uint32_t`.
+void numkit_bid32_sincos(numkit_bid32 x,
+                         int32_t mode,
+                         numkit_bid32 *sin,
+                         numkit_bid32 *cos,
+                         uint32_t *flags);
+
+// Compute the sine and the cosine of `x` radians together.
+// `flags` receives the conditions of both.
+//
+// # Safety
+//
+// `sin` and `cos` must each be null, which skips that result, or
+// point to a writable value. `flags` must be null or point to an
+// initialized `uint32_t`.
+void numkit_bid64_sincos(numkit_bid64 x,
+                         int32_t mode,
+                         numkit_bid64 *sin,
+                         numkit_bid64 *cos,
+                         uint32_t *flags);
+
+// Compute the sine and the cosine of `x` radians together.
+// `flags` receives the conditions of both.
+//
+// # Safety
+//
+// `sin` and `cos` must each be null, which skips that result, or
+// point to a writable value. `flags` must be null or point to an
+// initialized `uint32_t`.
+void numkit_bid128_sincos(numkit_bid128 x,
+                          int32_t mode,
+                          numkit_bid128 *sin,
+                          numkit_bid128 *cos,
+                          uint32_t *flags);
+
 // Compute `x + y` exactly at the finer scale. Trailing zeros are dropped
 // only if the coefficient would not fit.
 //

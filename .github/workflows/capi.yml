@@ -39,6 +39,7 @@ jobs:
         run: cargo test --locked
         env:
           NUMKIT_CAPI_RUNNER: valgrind -q --error-exitcode=1
+      - run: python3 -m pip install mpmath==1.3.0
       - name: Compare the vectors with their generator
         run: python3 tests/c/vectors.py --check
       - run: cargo install cbindgen --version 0.29.4 --locked

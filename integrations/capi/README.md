@@ -71,6 +71,9 @@ portable 128-bit integer.
 | `from_bits`, `to_bits` | The word unchanged. The struct members hold the same bits. |
 | `parse`, `format` | Text with an explicit length. Parsing rounds once. |
 | `add`, `sub`, `mul`, `div`, `fma`, `sqrt`, `quantize` | The value, with conditions added to `flags` |
+| `cbrt`, `exp`, `exp2`, `expm1`, `log`, `log1p`, `log2`, `log10`, `log_base`, `pow`, `powr` | The same |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` in radians, `sinpi`, `cospi` in half turns | The same. `sincos` stores two values. |
+| `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | The same |
 | `compare`, `compare_signaling`, `total_order` | A `numkit_order`. A NaN is `NUMKIT_ORDER_UNORDERED` except in the total order. |
 | `class`, `is_negative`, `is_canonical`, `canonical` | A `numkit_class`, a `bool` or a word |
 
@@ -83,6 +86,11 @@ portable 128-bit integer.
 - **Rounding.** A mode is an `int32_t`. A number outside `numkit_rounding`
   gives a quiet NaN with `NUMKIT_STATUS_INVALID_CONTEXT` and
   `NUMKIT_STATUS_INVALID_OPERATION`.
+- **Elementary functions** check their error bound against the rounding
+  boundary. In the rare case that they cannot decide, they return a NaN with
+  `NUMKIT_STATUS_INSUFFICIENT_STORAGE`. See the
+  [guarantees](../../SUPPORT.md#directed-elementary-functions) in the
+  reference.
 - **Null pointers.** `flags` may always be null, which discards the
   conditions. The header states the rule for every other pointer.
 - **Buffers.** `format` returns the length of the text without its
@@ -119,11 +127,11 @@ destination keeps its value. A null destination is an error. `compare` and
 
 numkit reports errors as values. If a defect causes a panic, the library
 catches it, so that a server or a language runtime survives. The call then
-returns a NaN with `NUMKIT_STATUS_INTERNAL`, `NUMKIT_ERROR_INTERNAL`, or an
-empty string from `format`. Rust still prints the panic message to standard error. Comparison,
-classification and bit access cannot report a condition of this kind. There
-Rust aborts the process at the boundary. Building with `panic = "abort"`
-turns every panic into an abort.
+returns a NaN with `NUMKIT_STATUS_INTERNAL`, or `NUMKIT_ERROR_INTERNAL`, or
+an empty string from `format`. Rust still prints the panic message to
+standard error. Comparison, classification and bit access cannot report a
+condition of this kind. There Rust aborts the process at the boundary.
+Building with `panic = "abort"` turns every panic into an abort.
 
 ## Stability
 
@@ -149,6 +157,7 @@ RUSTC_BOOTSTRAP=1 cbindgen --output include/numkit.h
 cargo test --locked
 CC=clang CXX=clang++ cargo test --locked --release
 NUMKIT_CAPI_RUNNER="valgrind -q --error-exitcode=1" cargo test --locked
+python3 -m pip install mpmath==1.3.0
 python3 tests/c/vectors.py --check
 ```
 
@@ -159,5 +168,7 @@ also run the example above and compare the exported symbols with the header.
 [A script](tests/c/vectors.py) generates the expected words, text and
 conditions with Python's `decimal` module and its own BID encoder. They cover
 all ten rounding modes, signed zeros, NaN payloads and both ends of the
-exponent range. A model on Python fractions checks fixed point. [Hand-written checks](tests/c/abi.c) cover published numbers,
-known IEEE 754 encodings, null pointers and invalid modes.
+exponent range. mpmath checks a few points of each elementary function and a
+model on Python fractions checks fixed point. [Hand-written
+checks](tests/c/abi.c) cover published numbers, known IEEE 754 encodings,
+null pointers and invalid modes.
