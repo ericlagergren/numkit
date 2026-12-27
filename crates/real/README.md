@@ -82,7 +82,9 @@ finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
 evaluation. Angles use radians. Tangent needs a cosine enclosure that
 excludes zero. For a computed π/2 the result can remain unresolved.
-Clones share work during each evaluation pass. The [series](src/series.rs)
+Hyperbolic functions use the same 32-halving limit as trigonometric
+functions. Clones share work during each evaluation pass. The
+[series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
 ## Certify a rounded result
@@ -131,8 +133,8 @@ digits. Precision doubles as needed up to that limit, 4,096 by default.
 Repeated variables can widen the bounds even with shared evaluation.
 A larger budget can help, but the evaluator cannot decide general equality.
 
-Expressions allow 256 nested operations. Exponential, trigonometric and
-hyperbolic reduction must reach magnitude at most 1/2 in 32 halvings. Logarithm
+Expressions allow 256 nested operations. Exponential and trigonometric
+reduction must reach magnitude at most 1/2 in 32 halvings. Logarithm
 reduction permits 64 square roots.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
