@@ -168,6 +168,11 @@ harness = false
 required-features = ["alloc"]
 
 [[example]]
+name = "latency_report"
+test = true
+required-features = ["alloc"]
+
+[[example]]
 name = "loan"
 test = true
 harness = false
