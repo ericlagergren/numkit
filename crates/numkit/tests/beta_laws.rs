@@ -153,3 +153,22 @@ fn terminating_probabilities() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn directed_fisher_two_tails() -> Test {
+    let two = D::from(2);
+    let mut cx = Context::new(8)?;
+    for k in [80, 400_000] {
+        let x = D::new(1, k);
+        let reciprocal = D::new(1, -k);
+        cx.rounding = Rounding::Floor;
+        assert_eq!(cx.f_cdf(&x, &two, &two), cx.next_minus(&x));
+        assert_eq!(cx.f_sf(&reciprocal, &two, &two), cx.next_minus(&x));
+        assert_eq!(cx.f_pdf(&x, &two, &two), cx.next_minus(&D::ONE));
+        assert_eq!(cx.f_isf(&x, &two, &two), cx.next_minus(&reciprocal));
+        cx.rounding = Rounding::Ceiling;
+        assert_eq!(cx.f_inv(&x, &two, &two), cx.next_plus(&x));
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
+    Ok(())
+}

@@ -203,6 +203,9 @@ impl Context {
         {
             return self.limit();
         }
+        if law == Law::Fisher && *d == Decimal::from(2) && d == e {
+            return self.fisher_two(op, x);
+        }
         let mut work = Self {
             p: self.p + 32,
             ..Self::DEFAULT
@@ -239,6 +242,36 @@ impl Context {
             return self.limit();
         }
         self.approximate(value, false)
+    }
+
+    /// For F(2,2) the beta coordinate is uniform. Keep the one-sided
+    /// corrections in x/(1+x) and its inverses through the final division.
+    fn fisher_two(&mut self, op: Op, x: &Decimal) -> Decimal {
+        let one = Decimal::ONE;
+        // An adjusted exponent of magnitude ≤1024 needs ≤1281 digits for
+        // 1±x and 2562 for its square. For larger gaps, round the sum
+        // away from its leading term so a tiny correction cannot vanish.
+        // The leading terms are 1, x, 1/x or 1/x². With at most 256
+        // input digits their reduced denominators (apart from powers of
+        // ten) have at most 512 digits. A correction below 10^-1023
+        // relative cannot cross any distinct 96-digit grid point or tie.
+        let mut up = Self {
+            p: 1282,
+            rounding: crate::Rounding::Ceiling,
+            ..Self::DEFAULT
+        };
+        let mut down = up.with_rounding(crate::Rounding::Floor);
+        match op {
+            Op::Inv => self.div(x, &down.sub(&one, x)),
+            Op::Isf => self.div(&down.sub(&one, x), x),
+            Op::Cdf => self.div(x, &up.add(&one, x)),
+            Op::Sf => self.div(&one, &up.add(&one, x)),
+            Op::Pdf => {
+                let sum = up.add(&one, x);
+                let square = { Self::UNLIMITED }.mul(&sum, &sum);
+                self.div(&one, &square)
+            }
+        }
     }
 }
 
