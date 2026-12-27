@@ -1,7 +1,14 @@
-//! Identities, bounds, signs and primitive conversions. Most `num-traits`
-//! operations require infallible `Add` and `Mul`. The scale of a fixed-point
-//! type can even rule out one, so those types only have bounds and
-//! conversions.
+//! Identities, bounds, signs, arithmetic and primitive conversions. A
+//! method without an error channel behaves like the operators of its type:
+//! BID, DPD and `Decimal` return IEEE results, and the finite types panic on
+//! overflow in every build profile.
+//!
+//! `Fixed*` and `Numeric` have a zero at every scale but no `One`. Their
+//! scale can rule out one, and a constant that fails for some parameters is
+//! worse than a missing trait. That also leaves out `Num` and `Signed`.
+
+mod arithmetic;
+mod rational;
 
 use ::num_traits::{
     Bounded, ConstOne, ConstZero, FromPrimitive, MulAdd, Num, One, Signed, ToPrimitive, Zero,
@@ -135,7 +142,7 @@ impl MulAdd for Decimal {
     }
 }
 
-/// All finite formats have a largest positive and negative value.
+/// All finite formats have zero and a largest positive and negative value.
 macro_rules! bounds {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?) => {
         impl$(<$(const $s: i16),+>)? Bounded for $t$(<$($s),+>)? $(where (): NumericPrecision<$prec>)? {
@@ -146,6 +153,20 @@ macro_rules! bounds {
             fn max_value() -> Self {
                 Self::MAX
             }
+        }
+
+        impl$(<$(const $s: i16),+>)? Zero for $t$(<$($s),+>)? $(where (): NumericPrecision<$prec>)? {
+            fn zero() -> Self {
+                Self::ZERO
+            }
+
+            fn is_zero(&self) -> bool {
+                DecimalClassify::is_zero(self)
+            }
+        }
+
+        impl$(<$(const $s: i16),+>)? ConstZero for $t$(<$($s),+>)? $(where (): NumericPrecision<$prec>)? {
+            const ZERO: Self = Self::ZERO;
         }
     };
 }
@@ -161,6 +182,27 @@ bounds!(Scaled128);
 bounds!(Compact64);
 bounds!(Scaled256);
 bounds!(DotNetDecimal);
+
+/// Every type with a runtime scale stores one at scale zero.
+macro_rules! unit {
+    ($t:ident, $one:expr) => {
+        impl One for $t {
+            fn one() -> Self {
+                <Self as ConstOne>::ONE
+            }
+        }
+
+        impl ConstOne for $t {
+            const ONE: Self = $one;
+        }
+    };
+}
+
+unit!(Compact64, Self::pack(1, 0));
+unit!(Scaled96, Self::pack(1, 0));
+unit!(Scaled128, Self::new(1, 0));
+unit!(Scaled256, Self::from_i128(1, 0));
+unit!(DotNetDecimal, Self::ONE);
 
 /// Discard any fraction, as `as` does for `f64`.
 fn truncate(kind: Kind, v: Value) -> Option<(bool, u128)> {

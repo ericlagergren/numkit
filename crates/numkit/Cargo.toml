@@ -77,7 +77,7 @@ zeroize = [
 	"ruint/zeroize",
 ]
 
-# Implement num-traits identities, signs, bounds, fused arithmetic and conversions.
+# Implement num-traits identities, signs, bounds, arithmetic and conversions.
 num-traits = ["dep:num-traits"]
 
 # Serialize decimal values as strings in human-readable formats, otherwise as bytes.
@@ -322,6 +322,10 @@ name = "rational_small"
 required-features = ["alloc"]
 
 [[test]]
+name = "rational_num_traits"
+required-features = ["num-traits"]
+
+[[test]]
 name = "review_regressions"
 required-features = ["alloc"]
 
@@ -347,6 +351,10 @@ required-features = ["serde_json"]
 
 [[test]]
 name = "num_traits"
+required-features = ["num-traits"]
+
+[[test]]
+name = "num_traits_ops"
 required-features = ["num-traits"]
 
 [[test]]
