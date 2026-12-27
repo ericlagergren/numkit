@@ -159,5 +159,8 @@ pub trait CheckedArray<Rhs = Self> {
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
 
+mod determinant;
+pub use determinant::{DeterminantError, VerifiedDeterminant};
+
 mod solve;
 pub use solve::{ExactDeterminant, ExactSolve, SolveError};
