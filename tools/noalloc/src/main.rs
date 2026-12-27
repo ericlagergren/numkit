@@ -308,6 +308,10 @@ pub extern "C" fn exercise_decimals() {
         let _ = black_box(x.try_div(x));
         let _ = black_box(x.try_mul_add(x, x));
     }
+    if let Ok(x) = numkit::Ball::new(black_box(d64::ONE), black_box(d64::EPSILON)) {
+        let _ = black_box(x.try_exp());
+        let _ = black_box(x.try_ln());
+    }
     if let Ok(x) = numkit::Interval::singleton(black_box(Fixed64::<2>::from_raw(123))) {
         let _ = black_box(x.try_square());
         let _ = black_box(x.try_sqrt());

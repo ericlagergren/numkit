@@ -509,6 +509,11 @@ assert_eq!(square.try_round_to::<Cents>(Rounding::HalfEven)?, None);
 independent copies could give a negative lower bound. `try_magnitude`
 and `try_mignitude` return the largest and smallest absolute values.
 
+- For BID and DPD words, `Interval` and `Ball` provide `try_exp` and
+  `try_ln`. Logarithms require a strictly positive input enclosure.
+  Unresolved rounding and overflow return `ConversionError::Range`,
+  including when an input ball's endpoints exceed the finite range.
+  Symmetric output balls can extend below zero near exponential underflow.
 - `try_round_to::<D>` answers whether every value rounds to a single
   signed result. Disagreement gives `Ok(None)` and overflow gives an error.
   Destinations are BID, DPD, `Fixed*` or `Numeric`. Agreement alone

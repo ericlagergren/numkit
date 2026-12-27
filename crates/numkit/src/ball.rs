@@ -9,7 +9,7 @@ use core::fmt;
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rounding, interval::directed};
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalMean, Interval, IntervalEndpoint,
+    ConversionError, DecimalArithmetic, DecimalExpRound, DecimalMean, Interval, IntervalEndpoint,
     Rounding::{Ceiling, Floor},
     operators::{accumulate, check, negate, one, operators},
 };
@@ -181,6 +181,47 @@ impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
     /// Rejects a negative lower endpoint or unrepresentable values.
     pub fn try_sqrt(self) -> Result<Self, ConversionError> {
         Self::try_from_interval(self.try_interval()?.try_sqrt()?)
+    }
+}
+
+impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
+    /// Enclose the natural exponential of every value in this ball.
+    /// The radius includes the spread across the input interval and
+    /// any rounding error in the output midpoint. Near underflow this
+    /// symmetric enclosure can extend below zero.
+    ///
+    /// # Errors
+    ///
+    /// Rejects overflow and undecidable endpoint rounding.
+    ///
+    /// ```
+    /// use numkit::{Ball, Bid32};
+    /// let one = Ball::new(Bid32::ONE, Bid32::ZERO)?;
+    /// let e = one.try_exp()?;
+    /// assert_eq!(e.center().to_string(), "2.718282");
+    /// assert_eq!(e.radius(), &Bid32::EPSILON);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn try_exp(self) -> Result<Self, ConversionError> {
+        Self::try_from_interval(self.try_interval()?.try_exp()?)
+    }
+
+    /// Enclose the natural logarithm of every value in this ball.
+    /// The entire outward-rounded input interval must be positive.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a nonpositive lower endpoint, overflow and undecidable
+    /// endpoint rounding.
+    ///
+    /// ```
+    /// use numkit::{Ball, ConversionError, Dpd64};
+    /// let x = Ball::new(Dpd64::ONE, Dpd64::ONE)?;
+    /// assert_eq!(x.try_ln(), Err(ConversionError::Invalid));
+    /// # Ok::<(), ConversionError>(())
+    /// ```
+    pub fn try_ln(self) -> Result<Self, ConversionError> {
+        Self::try_from_interval(self.try_interval()?.try_ln()?)
     }
 }
 
