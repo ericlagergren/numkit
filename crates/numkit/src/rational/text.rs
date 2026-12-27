@@ -1,4 +1,4 @@
-//! Integer or signed numerator and unsigned denominator, in decimal.
+//! Exact rational text, decimal parsing, and rounded display adapters.
 use core::{fmt, str::FromStr};
 
 use super::{Parts, Rational32, Rational64, Rational128, Rational256, Wide};
@@ -28,6 +28,38 @@ fn read(s: &str) -> Result<Parts, ConversionError> {
 /// Format directly from unsigned magnitudes, including the negative endpoint.
 macro_rules! text {
     ($name:ident) => {
+        impl $name {
+            /// Parse an exact decimal without allocation. An optional sign,
+            /// point, repeating block after the point and signed exponent
+            /// are accepted. For example, `-0.1(6)` represents −1/6.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Invalid`] for malformed input and
+            /// [`ConversionError::Range`] for values outside the reduced
+            /// component range or the 154-digit work budget described by
+            /// [`Self::parse_decimal_with_limit`].
+            pub fn parse_decimal(s: &str) -> Result<Self, ConversionError> {
+                Self::parse_decimal_with_limit(s, parse::LIMIT)
+            }
+
+            /// Parse a decimal with a work limit capped at 154 digits.
+            /// Both the total count of digits (including leading zeros,
+            /// repeating block and exponent digits) and the mantissa
+            /// digit count plus the absolute exponent must fit the limit.
+            /// Reduction uses 512-bit intermediates before narrowing.
+            ///
+            /// # Errors
+            ///
+            /// As for [`Self::parse_decimal`]. A length check can reject
+            /// oversized input before validating its syntax.
+            pub fn parse_decimal_with_limit(
+                s: &str,
+                max_digits: usize,
+            ) -> Result<Self, ConversionError> {
+                Self::fit(parse::bounded(s, max_digits)?)
+            }
+        }
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 let p = self.parts();
@@ -88,3 +120,6 @@ impl FromStr for super::Rational {
 
 #[cfg(feature = "alloc")]
 mod decimal;
+
+mod format;
+mod parse;

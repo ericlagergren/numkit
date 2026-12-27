@@ -665,6 +665,15 @@ impl Coeff {
             if !d.is_multiple_of(5) {
                 return None;
             }
+            // A finite expansion needs the part of the divisor coprime to ten
+            // to divide the numerator. Few do, so test it before the gcd.
+            let mut rest = d >> k;
+            while rest.is_multiple_of(5) {
+                rest /= 5;
+            }
+            if !(*n).is_multiple_of(rest) {
+                return None;
+            }
             let (numerator, denominator, _) = crate::cancel::cancel(*n, d);
             let twos = denominator.trailing_zeros();
             let mut odd = denominator >> twos;
@@ -673,9 +682,7 @@ impl Coeff {
                 odd /= 5;
                 fives += 1;
             }
-            if odd != 1 {
-                return None;
-            }
+            debug_assert_eq!(odd, 1);
             let places = twos.max(fives);
             let factor = 5u128
                 .checked_pow(places - fives)?
@@ -933,6 +940,36 @@ mod tests {
         let mut x = Coeff::from(ten(175));
         assert_eq!(x.strip(usize::MAX), 175);
         assert_eq!(x, Small(1));
+    }
+
+    /// The least power of ten that makes a quotient integral, for divisors
+    /// with every mix of twos, fives and a factor coprime to ten.
+    #[test]
+    fn terminating_matches_scaled_remainder() {
+        let mut seed = 40487u64;
+        let mut sample = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            u128::from(seed)
+        };
+        for rest in [1u128, 3, 7, 49, 1_000_000_007, (1 << 61) - 1] {
+            for fives in 1..=20 {
+                for twos in [0, 1, 2, 7, 19] {
+                    let d = (rest * 5u128.pow(fives)) << twos;
+                    let near = [0, 1, rest - 1, rest, 3 * rest, d - 1, d, d + rest];
+                    for n in near.into_iter().chain([sample(), rest * sample()]) {
+                        // The divisor has at most 20 factors of each prime.
+                        let want = (0..=20u32).find_map(|k| {
+                            let m = BigUint::from(n) * ten(k as usize);
+                            (&m % d == BigUint::ZERO).then(|| (m / d, k))
+                        });
+                        let want = want.and_then(|(q, k)| Some((Small(q.try_into().ok()?), k)));
+                        assert_eq!(Small(n).terminating(d), want, "{n} / {d}");
+                    }
+                }
+            }
+        }
     }
 
     /// Quotient, inexactness and midpoint against the defining division.

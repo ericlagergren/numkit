@@ -31,30 +31,56 @@ traps and mixed encodings. Measure stack use and report unresolved cases.
 
 ## D3 · Rounding to an increment
 
-**Available for fixed scales.** [`checked_round_to_increment`](../../crates/numkit/src/fixed/mixed.rs)
-rounds to a positive step. Half-even uses the parity of the number of steps.
-At a step of 0.05, 1.025 rounds to 1.00 and 1.075 to 1.10.
+**Available.** `checked_round_to_increment` supports fixed and runtime
+scales, `Numeric` and `DotNetDecimal`. All ten BID and DPD words expose
+`round_to_increment_round`, including mixed encodings of the same width.
+Both `InterchangeContext` and `Context` have `round_to_increment`.
 
-**Proposed.** Share the quotient decision with runtime scales, .NET,
-floating words and both contexts. A large quotient needs only its relevant
-low digits, including the final step digit for `ZeroFiveUp`. Specify the
-preferred exponent and report an error or invalid operation if the chosen
-multiple cannot fit exactly. Check 0.05, 0.25, 2.5, negative ties, tiny
-steps, signed zeros, invalid steps and overflow against integer remainders.
+The step must be finite and positive. Half-even uses the parity of the
+step count. At a step of 0.05, 1.025 rounds to 1.00 and 1.075 to 1.10.
+`ZeroFiveUp` uses the units digit of the truncated count. For very large
+quotients, [the shared kernel](../../crates/numkit/src/fixed/kernel.rs)
+checks divisibility by modular reduction when no other multiple can fit.
+
+Prefer the step's exponent and preserve the input sign, including a
+signed zero where supported. The result can lose trailing zeros to fit.
+Any further loss returns `ConversionError::Inexact` or
+`ConversionError::Range` on fixed and runtime types. Floating operations
+return quiet NaN with `INVALID_OPERATION` for an unrepresentable multiple,
+an invalid step or an infinite input. NaNs propagate as in other arithmetic.
+A changed value raises `INEXACT` and `ROUNDED`. Discarding only zeros
+raises `ROUNDED`. Nonzero subnormal results raise `SUBNORMAL`.
+
+Run `cargo test --locked --test runtime_increment --test decimal_increment`
+with and without `--features alloc`. The [integer oracle](../../crates/numkit/tests/runtime_increment.rs)
+covers all ten modes. The [floating tests](../../crates/numkit/tests/decimal_increment.rs)
+cover exponent extremes, mixed encodings, status, traps and agreement
+between contexts.
 
 ## D4 · Product division at a target scale
 
-**Available for fixed scales.** `checked_mul_div_to` retains the product
-through division. [Mixed-scale tests](../../crates/numkit/tests/mixed_scale.rs) cover the
-existing implementation.
+**Available.** `checked_mul_div_to` on fixed and runtime scales keeps the
+full product through division and rounds once at the requested scale.
+Runtime scales take an explicit `i32`, or `u8` for `DotNetDecimal`. A zero
+divisor returns `DivisionByZero`. An unsupported scale or a rounded
+coefficient that cannot fit returns `Range`.
 
-**Proposed after D3.** Extend the operation to runtime scales and add
-`mul_div_round` on words. Add `mul_div`, `div_to_scale` and
-`mul_div_to_scale` on `Context`. Combine exponents before expansion and
-round from the final remainder. Specify zero divisors, nonfinite values
-and impossible destination quantum. Compare against exact fractions
-when products overflow but quotients fit, near subnormal limits and at
-a carry. Include [R1's midpoint regression](ratios.md).
+`mul_div_round` on IEEE words and `mul_div` on both contexts prefer the sum
+of the factor exponents minus the divisor exponent. Zero times infinity
+is invalid. Otherwise NaNs propagate, and division determines special
+results and flags. Finite nonzero products divided by zero give signed
+infinity and `DIVISION_BY_ZERO`. Zero over zero signals `DIVISION_UNDEFINED`
+and `INVALID_OPERATION`.
+
+`Context::div_to_scale` and `Context::mul_div_to_scale` use an explicit
+signed scale. A finite dividend over infinity gives signed zero at that
+scale. Impossible quanta and coefficients return NaN with
+`INVALID_OPERATION`. As for quantize, tiny results never signal underflow.
+
+Run `cargo test --locked --test product_division --test mixed_scale`.
+With `--features alloc`, the [tests](../../crates/numkit/tests/product_division.rs)
+also compare with exact fractions in all ten modes and reproduce
+[R1's midpoint regression](ratios.md).
 
 ## D5 · More streaming formats
 
@@ -68,6 +94,13 @@ Check `push`, `add_product`, `merge` and `finish_round` against integer
 sums and slice results. Test empty input, permutations, partitions, distant
 exponents and cancellation. Failed updates should preserve state, including
 on count overflow. Measure memory against input size and occupied positions.
+
+**Available with `alloc`.** [DecimalSum and DecimalDot](../../crates/numkit/src/reduction/big/stream.rs)
+borrow terms or pairs, merge exact partial results, and finish once with a
+context. Use `finish_to` to quantize directly. The [stream tests](../../crates/numkit/tests/decimal_stream.rs)
+cover all ten modes, cancellation, partitions and atomic rejection. The
+[allocation probe](../../tools/noalloc/src/main.rs) measures peak storage
+for repeated products at sparse exponents.
 
 ## D6 · Directed ties
 

@@ -6,7 +6,7 @@
 //! [elementary functions](DecimalMath), and [statistics](DecimalMoments).
 //!
 //! The default build uses only `core`. The `alloc` feature adds arbitrary-precision
-//! decimals and rationals. The `std` feature includes `alloc`.
+//! `Decimal` and `Rational`. The `std` feature includes `alloc`.
 //!
 //! [Examples](https://github.com/ericlagergren/numkit/tree/main/crates/numkit/examples) ·
 //! [Reference](https://github.com/ericlagergren/numkit/blob/main/SUPPORT.md) ·
@@ -34,6 +34,7 @@ mod bounded;
 mod cancel;
 mod elementary;
 mod errors;
+mod extended;
 mod fraction;
 mod grouping;
 mod integrations;
@@ -107,6 +108,7 @@ pub use dpd::{Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};
 #[cfg(feature = "alloc")]
 pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
+pub use extended::{Decoration, ExtendedInterval};
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
@@ -131,6 +133,8 @@ pub use rational::Rational;
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
+#[cfg(feature = "alloc")]
+pub use reduction::{DecimalDot, DecimalSum};
 pub use reduction::{
     DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
     DecimalWeightedMean, ExactCovariance, ExactVariance, LinearTable, Population, Quadrature,

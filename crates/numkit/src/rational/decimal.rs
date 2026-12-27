@@ -1,4 +1,4 @@
-//! Long division that precedes the rounding to a decimal type.
+//! Long division for fractional digit streams and rounded decimal conversions.
 
 use super::{Parts, Wide, extend, join, product_256, short, words};
 use crate::{
@@ -42,10 +42,58 @@ const fn raise([a, b, c, d]: [u64; 4]) -> Wide {
 
 /// Divide r × 10^k by d of up to 256 bits, for r < d and k <= 76.
 #[expect(clippy::indexing_slicing, reason = "the caller bounds k")]
-const fn wide(r: Wide, k: i64, d: Wide) -> (Wide, Wide) {
+pub(super) const fn wide(r: Wide, k: i64, d: Wide) -> (Wide, Wide) {
     let z = limbs::divide(limbs::mul(low(r), low(POWERS[k as usize])), low(d));
     (raise(z.quotient), raise(limbs::unshift(z.rem, z.shift)))
 }
+
+/// Keep native remainders for the three smaller widths. Only the product
+/// of the remainder and ten can require more than 128 bits.
+fn compact_fraction(x: Parts) -> impl Iterator<Item = u8> {
+    let d = short(x.d);
+    let mut r = short(x.n) % d;
+    core::iter::from_fn(move || {
+        if r == 0 {
+            return None;
+        }
+        let (digit, rest) = compact(r, 1, d);
+        r = rest;
+        Some(digit as u8)
+    })
+}
+
+/// Keep just the four low limbs of each component between steps.
+fn wide_fraction(x: Parts) -> impl Iterator<Item = u8> {
+    let d = low(x.d);
+    let mut r = low(divide(x.n, x.d).1);
+    core::iter::from_fn(move || {
+        if r == [0; 4] {
+            return None;
+        }
+        let (digit, rest) = wide(raise(r), 1, raise(d));
+        r = low(rest);
+        Some(short(digit) as u8)
+    })
+}
+
+/// Select the long division kernel by component width.
+macro_rules! stream {
+    ($name:ident, $fraction:ident) => {
+        impl super::$name {
+            /// Stream fractional digits of the absolute value without allocation.
+            /// Each digit is an integer from 0 through 9. Integers yield no digits.
+            /// Terminating expansions end at the last nonzero digit. Use
+            /// [`Iterator::take`] to bound a recurring expansion.
+            pub fn decimal_digits(self) -> impl Iterator<Item = u8> {
+                $fraction(self.parts())
+            }
+        }
+    };
+}
+stream!(Rational32, compact_fraction);
+stream!(Rational64, compact_fraction);
+stream!(Rational128, compact_fraction);
+stream!(Rational256, wide_fraction);
 
 impl Parts {
     /// Quotient of components of up to 256 bits. Stop after the given number

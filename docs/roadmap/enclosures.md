@@ -21,9 +21,9 @@ each coefficient limit.
 | Step | Status | Contract and checks |
 | --- | --- | --- |
 | N1 · Subdivision | Available | [Midpoint, radius and bisection](../../crates/numkit/tests/interval_subdivision.rs) use bounded storage. The outward radius can overflow even when the midpoint fits. Return children only if both shrink. |
-| N2 · Decimal endpoints | Available with `alloc` | [Directed arithmetic](../../crates/numkit/tests/enclosures.rs) uses the caller's precision and exponent limits. Check exact rational containment, square inequalities, clamping, subnormals, large exponent gaps and flags. Unique rounding with a configurable destination context remains a proposal. |
+| N2 · Decimal endpoints | Available with `alloc` | [Directed arithmetic](../../crates/numkit/tests/enclosures.rs) uses the caller's precision and exponent limits. Check exact rational containment, square inequalities, clamping, subnormals, large exponent gaps and flags. `try_round_with(&target)` checks for agreement on a finite rounded value and its sign without changing the target flags. [Tests](../../crates/numkit/tests/interval_context.rs) cover all ten rounding modes. |
 | N3 · Extended intervals | Proposed | Keep empty and unbounded sets separate from finite intervals. Specify decorations for validity and continuity, hulls, split division across zero and partial-domain roots. Define the tested IEEE 1788 subset explicitly. |
-| N4 · Balls | Available | [`Ball`](../../crates/numkit/src/ball.rs) includes midpoint rounding error in its radius. Check containment through both conversions, cancellation, intervals spanning zero and narrow balls at large exponents. Relative accuracy queries remain a proposal. |
+| N4 · Balls | Available | [`Ball`](../../crates/numkit/src/ball.rs) includes midpoint rounding error in its radius. Check containment through both conversions, cancellation, intervals spanning zero and narrow balls at large exponents. `contains` compares points exactly without rounding the endpoints. `relative_accuracy_digits` counts full decimal orders between the center magnitude and radius, returning `None` for an exact point. |
 
 ## Accuracy contract for N5 and N6
 

@@ -550,6 +550,55 @@ impl DotNetDecimal {
         self.checked_div_round(b, mode)
     }
 
+    /// Evaluate `self * factor / divisor` with one rounding at `scale`.
+    /// A zero result retains the sign of the quotient.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a zero divisor, scale above 28 or coefficient overflow.
+    pub const fn checked_mul_div_to(
+        self,
+        factor: Self,
+        divisor: Self,
+        scale: u8,
+        mode: Rounding,
+    ) -> Result<Self, ConversionError> {
+        let product = Value::product(self.fields(), factor.fields());
+        let q = match super::kernel::ratio(
+            product,
+            divisor.fields().wide(),
+            scale as i32,
+            Some(mode),
+        ) {
+            Ok(q) => q,
+            Err(e) => return Err(e),
+        };
+        match q.scaled(scale as i32, None) {
+            Ok(m) => Self::new(q.neg, m, scale),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Round to a multiple of a positive step. Half-even and zero-five-up
+    /// use the integer step count. Prefer the step's scale, dropping only
+    /// trailing zeros if needed. Zero retains the sign of the input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Invalid`] for a nonpositive step, or
+    /// [`ConversionError::Range`] or [`ConversionError::Inexact`] if the
+    /// selected multiple cannot be stored exactly.
+    pub const fn checked_round_to_increment(
+        self,
+        step: Self,
+        mode: Rounding,
+    ) -> Result<Self, ConversionError> {
+        match super::kernel::round_to_increment(self.fields().wide(), step.fields().wide(), mode) {
+            Ok(v) => Self::fit(v, None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Exact signed remainder in a constant expression.
     ///
     /// # Errors

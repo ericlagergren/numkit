@@ -45,12 +45,24 @@ and contexts, including subnormals, carries and 256-bit endpoints.
 
 ## R4 · Approximation
 
-**Proposed.** Reconstruct a fraction from a signed first term and positive
-continued-fraction tail. Reject empty or invalid input and offer a term
-limit for untrusted iterators. Extend denominator caps to `BigUint` and
-allow open endpoints in `simplest_between`. Check signed round trips,
-alternative final-one expansions, caps over 64 bits and full unsigned
-denominators. Enumerate small ranges to validate minimality and ties.
+**Available.** All widths accept finite `core::ops::Bound::Included` or
+`Excluded` endpoints in `simplest_between_bounds`. Empty and unbounded
+intervals return `ConversionError::Invalid`. Excluding an endpoint can
+push the simplest fraction outside a bounded type's range. The original
+`simplest_between` still takes two closed endpoints.
+
+With `alloc`, `Rational::from_continued_fraction` evaluates a finite,
+nonempty expansion exactly. The first term can be any integer. Later
+terms must be positive, including an optional final one. For untrusted
+input, `from_continued_fraction_with_limit` caps the term count. Limit
+the size of each term separately. The [reconstruction tests](../../crates/numkit/tests/rational_continued_fraction.rs)
+cover signed round trips, invalid tails and budget exhaustion.
+
+`Rational::limit_denominator_big` takes a positive `BigUint` cap.
+`limit_denominator_big_round` also accepts a `RationalRounding` mode.
+The [approximation tests](../../crates/numkit/tests/rational_approx.rs)
+cover exhaustive small searches, ties, full unsigned denominators and
+caps up to 1,024 bits.
 
 ## R5 · Binary floating point
 
@@ -69,13 +81,31 @@ rounding and exhaustive small-denominator searches for simplicity.
 
 ## R6 · Fused arithmetic
 
-**Proposed after R2.** Start with an allocation-backed reference for
-multiply-add, multiply-subtract, multiply-divide, product comparisons and
-sums or differences of products. Cancel before checking the destination.
-Apply a `RationalContext` budget once. Bound scratch and carry bits before
-specializing to fixed widths. Compare against Python Fraction, including
-twice a signed maximum minus that maximum, shared denominators, zero
-divisors and cancellation. Measure the widest core-only stack use.
+**Available across all five widths.** The [fused kernels](../../crates/numkit/src/rational/fused.rs)
+compute multiply-add, multiply-subtract, multiply-divide, sums and
+differences of products, and exact product comparisons. For example,
+`x.checked_mul_sub(two, x)` returns `x` even when `x.checked_mul(two)`
+overflows. A zero divisor returns `ConversionError::DivisionByZero`.
+
+On bounded values, the `checked_*` methods reduce before narrowing.
+The corresponding `*_round` methods apply a `RationalContext` budget
+once. With `alloc`, use `Rational::mul_add`, `mul_sub`, `checked_mul_div`,
+`mul_add_mul`, `mul_sub_mul` and `cmp_products` for exact results or the
+context methods to approximate the result.
+
+For `Rational256`, each cross term has magnitude below 2^1022, so
+adding two needs at most 1,023 magnitude bits. The denominator needs
+at most 1,024. The budget recurrence widens residual comparisons to
+2,048 bits. A core-only release probe on x86-64 Linux with Rust 1.101
+measured 9,680 bytes of touched thread stack for full-width multiply-add
+and multiply-subtract of products, multiply-divide and comparison,
+including 6,392 bytes for an empty pthread. This is a sample high-water
+mark and can vary across inputs, compilers and targets.
+
+Run `cargo test --locked --test rational_fused` for signed extrema,
+cancellation, zero divisors, shared denominators and Python Fraction
+vectors. Repeat with `--features alloc` for reference comparisons under
+all three rational rounding modes.
 
 ## R7 · Reusable reductions
 

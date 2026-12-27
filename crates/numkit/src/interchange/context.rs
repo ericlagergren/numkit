@@ -115,6 +115,16 @@ impl InterchangeContext {
         Ok(value)
     }
 
+    /// Compute `x * factor / divisor` and record only the final conditions.
+    pub fn mul_div<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        factor: impl crate::DecimalEncoding<Bits = T::Bits>,
+        divisor: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.mul_div_round(factor, divisor, self.rounding))
+    }
+
     operations! {
         /// Add two values.
         add(y:T) => add_round;

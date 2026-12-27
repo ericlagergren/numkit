@@ -38,6 +38,29 @@ impl Write for Sink {
     }
 }
 
+/// Measure occupied storage, including a rounded finish, independently
+/// of the exponent gap and the number of repeated terms.
+#[cfg(feature = "count")]
+fn decimal_stream_peak(positions: usize, repeats: usize) -> usize {
+    use core::sync::atomic::Ordering::Relaxed;
+
+    use numkit::{Context, Decimal, DecimalDot};
+
+    let base = counter::LIVE.load(Relaxed);
+    counter::PEAK.store(base, Relaxed);
+    let mut dot = DecimalDot::new();
+    for _ in 0..repeats {
+        for i in 0..positions {
+            let x = Decimal::new(1, i as i32 * 100_000);
+            dot.add_product(black_box(&x), &Decimal::ONE).unwrap();
+        }
+    }
+    assert_eq!(dot.occupied_bins(), positions);
+    let mut cx = Context::DEFAULT;
+    let _ = black_box(dot.finish_round(&mut cx));
+    counter::PEAK.load(Relaxed) - base
+}
+
 /// Instantiate every generic operation for one numeric type.
 fn exercise<T: DecimalMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>() {
     let (Ok(a), Ok(b)) = (
@@ -256,6 +279,15 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(Dpd128::try_from(black_box(i128::MIN)));
     macro_rules! rational {
         ($t:ty) => {{
+            if let Ok(x) = <$t>::parse_decimal(black_box("-0.1(6)")) {
+                let _ = black_box(x.decimal_digits().take(12).sum::<u8>());
+                let mode = numkit::Rounding::HalfEven;
+                if let (Ok(a), Ok(b), Ok(c)) =
+                    (x.fixed(2, mode), x.scientific(2, mode), x.percent(2, mode))
+                {
+                    let _ = write!(Sink, "{a} {b} {c}");
+                }
+            }
             let r = black_box(<$t>::ONE);
             let _ = black_box((
                 r.checked_add(r),
@@ -273,6 +305,11 @@ pub extern "C" fn exercise_decimals() {
     let q = black_box(numkit::Rational32::from_integer(i32::MIN));
     let wide = numkit::Rational256::from(black_box(numkit::Rational64::from(q)));
     let _ = black_box(numkit::Rational128::try_from(black_box(wide)));
+    let edge = black_box(numkit::Rational256::new(Fixed256::MIN, [u64::MAX; 4]).unwrap());
+    let _ = black_box(edge.checked_mul_sub_mul(edge, edge, edge));
+    if let Ok(cx) = numkit::RationalContext::new(256, 256, numkit::RationalRounding::Nearest) {
+        let _ = black_box(edge.mul_add_mul_round(edge, edge, edge, cx));
+    }
     exercise::<d32>();
     exercise::<d64>();
     exercise::<d96>();
@@ -355,6 +392,33 @@ pub extern "C" fn exercise_decimals() {
     exercise::<Scaled128>();
     exercise::<Compact64>();
     exercise::<Scaled256>();
+    let step = black_box(Scaled256::new([3, 0, 0, 0], i32::MAX));
+    let _ = black_box(
+        black_box(Scaled256::MAX).checked_round_to_increment(step, numkit::Rounding::HalfEven),
+    );
+    if let (Ok(x), Ok(step)) = (
+        DotNetDecimal::new(false, 1025, 3),
+        DotNetDecimal::new(false, 5, 2),
+    ) {
+        let _ = black_box(
+            black_box(x).checked_round_to_increment(black_box(step), numkit::Rounding::HalfEven),
+        );
+    }
+    let _ = black_box(black_box(numkit::Bid256::MAX).round_to_increment_round(
+        black_box(numkit::Dpd256::MIN_POSITIVE_SUBNORMAL),
+        numkit::Rounding::HalfFloor,
+    ));
+    let _ = black_box(black_box(numkit::Bid256::MAX).mul_div_round(
+        black_box(numkit::Dpd256::MAX),
+        black_box(numkit::Bid256::MAX),
+        numkit::Rounding::HalfEven,
+    ));
+    let _ = black_box(black_box(Scaled256::MAX).checked_mul_div_to(
+        black_box(Scaled256::MAX),
+        black_box(Scaled256::MAX),
+        i32::MIN,
+        numkit::Rounding::HalfEven,
+    ));
     let mut sum = numkit::ExactSum::<d64>::new();
     let _ = black_box(sum.push(black_box(d64::ONE)));
     let _ = black_box(sum.finish_round(numkit::Rounding::HalfEven));
@@ -515,4 +579,12 @@ fn main() {
     acc -= black_box(&one);
     black_box(&acc);
     assert_eq!(counter::calls(), before, "integer accumulator reallocated");
+
+    // Even a 3.1-million-place span should use only the occupied bins.
+    // Repeating the stream must not retain a buffer per input.
+    let sparse = decimal_stream_peak(32, 1);
+    let repeated = decimal_stream_peak(32, 128);
+    assert!(sparse < 64 * 1024 && repeated < 64 * 1024);
+    assert!(repeated <= 2 * sparse);
+    assert!(decimal_stream_peak(2, 128) < repeated);
 }

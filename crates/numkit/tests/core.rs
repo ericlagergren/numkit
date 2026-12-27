@@ -244,6 +244,9 @@ fn exact_and_preferred_quotients() {
         ),
         ("1.00", "2", "0.50"),
         ("1", "8", "0.125"),
+        // Cancelling the odd factor leaves only a two or a five.
+        ("3", "6", "0.5"),
+        ("3", "15", "0.2"),
     ] {
         assert_eq!(c.div(&d(a), &d(b)).to_string(), want);
         assert!(c.clear_status().is_empty())

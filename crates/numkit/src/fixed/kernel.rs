@@ -620,24 +620,71 @@ pub(super) const fn ratio_limbs(
     }
 }
 
+/// Select an integral step count before fitting the exact multiple. Both
+/// coefficients have at most 77 digits, and their exponents fit signed scales.
+pub(crate) const fn round_to_increment(
+    a: Value,
+    step: Value,
+    mode: Rounding,
+) -> Result<Value, ConversionError> {
+    if step.neg || step.exact_zero() {
+        return Err(ConversionError::Invalid);
+    }
+    if a.exact_zero() {
+        return Ok(Value::new(a.neg, Wide::ZERO, step.e));
+    }
+    // At 155 or more digits in step-scale units, even the closest distinct
+    // 77-digit neighbor is at least 10^77 units away (including below a
+    // power of ten). Only an unchanged result can fit. Modular reduction
+    // checks divisibility without expanding the dividend across an i32 gap.
+    let gap = a.e - step.e;
+    if gap > 77 && a.adjusted() - step.e >= 154 {
+        return match crate::traits::integer::truncating(a, step).1 {
+            Ok(r) if r.exact_zero() => {
+                // Offer enough trailing zeros to fill any destination.
+                let m = crate::bounded::product_256(a.m, power(77));
+                Ok(Value::new(a.neg, m, a.e - 77))
+            }
+            _ => Err(ConversionError::Inexact),
+        };
+    }
+    // A divisor with 78 appended zeros already exceeds twice the dividend.
+    let places = if gap < -77 { -78 } else { gap as i32 };
+    let unit = step.m.into_limbs();
+    match ratio_limbs(a.neg, a.m.into_limbs(), unit, places, Some(mode)) {
+        Ok(count) => {
+            let m = if gap <= 0 {
+                // At equal or coarser step sizes, the count fits four limbs.
+                crate::bounded::product_256(Wide::from_limbs(count), step.m)
+            } else {
+                // The multiple is below 10^154 + 10^77, within eight limbs.
+                Wide::from_limbs(limbs::mul_low(count, unit))
+            };
+            Ok(Value::new(a.neg, m, step.e))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// The ratio of two terms at the requested scale. The numerator can be a
 /// full product of 510 bits. The denominator has at most 255.
 pub(super) const fn ratio(
     a: Value,
     b: Value,
-    out: i16,
+    out: i32,
     mode: Option<Rounding>,
 ) -> Result<Value, ConversionError> {
     if b.exact_zero() {
         return Err(ConversionError::DivisionByZero);
     }
     let e = -(out as i64);
-    if a.exact_zero() {
-        return Ok(Value::new(false, Wide::ZERO, e));
-    }
     let neg = a.neg ^ b.neg;
-    // The scales are sums of 16-bit integers.
-    let places = (a.e - b.e - e) as i32;
+    if a.exact_zero() {
+        return Ok(Value::new(neg, Wide::ZERO, e));
+    }
+    // Combine runtime exponents before bounding the alignment. A shift
+    // beyond 154 digits cannot fit the eight-limb division workspace.
+    let places = super::scaled::clamp_scale(a.e - b.e - e, -155, 155);
     match ratio_limbs(neg, a.m.into_limbs(), b.m.into_limbs(), places, mode) {
         Ok(q) => Ok(Value::new(neg, Wide::from_limbs(q), e)),
         Err(e) => Err(e),

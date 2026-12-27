@@ -2,6 +2,7 @@
 
 pub(crate) mod assign;
 pub(crate) mod destination;
+mod product_division;
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -698,6 +699,88 @@ impl Context {
                 self.finish(Decimal::raw(sign, r, e), false)
             },
         )
+    }
+
+    /// Round to a multiple of a finite positive step, preferring its
+    /// exponent. Half-even and zero-five-up use the integer step count.
+    /// The sign of `x` is retained even for a zero result.
+    ///
+    /// Changing the value raises [`Status::ROUNDED`] and [`Status::INEXACT`].
+    /// Discarding only zeros raises [`Status::ROUNDED`]. An infinite input,
+    /// invalid step or multiple that cannot be stored exactly returns a quiet
+    /// NaN with [`Status::INVALID_OPERATION`]. NaNs propagate as usual.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal};
+    /// let mut ctx = Context::DEFAULT;
+    /// let step = Decimal::new(5, 2);
+    /// assert_eq!(ctx.round_to_increment(&Decimal::new(1025, 3), &step).to_string(), "1.00");
+    /// assert_eq!(ctx.round_to_increment(&Decimal::new(1075, 3), &step).to_string(), "1.10");
+    /// ```
+    pub fn round_to_increment(&mut self, x: &Decimal, step: &Decimal) -> Decimal {
+        if let Some(n) = self.nan(&[x, step]) {
+            return n;
+        }
+        if !x.is_finite() || !step.is_finite() || step.neg || step.is_zero() {
+            return self.invalid();
+        }
+        if x.is_zero() {
+            return self.finish(Decimal::raw(x.neg, Small(0), step.exp), false);
+        }
+
+        let delta = x.adjusted() - step.adjusted();
+        let gap = x.exp - step.exp;
+        let (mut z, changed) = if delta > self.p.max(x.precision()) as i64 {
+            // At this distance even the nearest distinct p-digit result
+            // differs by more than one step, including at powers of ten.
+            // Test divisibility modulo twice the step in logarithmic work.
+            let r = x.coeff.shifted_residue(&step.coeff, gap as u64);
+            if r != Small(0) && r != step.coeff {
+                return self.invalid();
+            }
+            let pad = self.p.saturating_sub(x.precision()) as i64;
+            let pad = pad.min((x.exp - self.etiny()).max(0));
+            (
+                Decimal::raw(x.neg, x.coeff.scale(pad as usize), x.exp - pad),
+                false,
+            )
+        } else if delta < -1 {
+            // Magnitude below half a step, with a truncated count of zero.
+            let m = if self.rounding.increment(x.neg, 0, Ordering::Less) {
+                step.coeff.clone()
+            } else {
+                Small(0)
+            };
+            (Decimal::raw(x.neg, m, step.exp), true)
+        } else {
+            // Alignment now grows only with input or destination precision.
+            let (count, changed) = self.round_ratio(&x.coeff, &step.coeff, gap, x.neg);
+            (
+                Decimal::raw(x.neg, count.mul(&step.coeff), step.exp),
+                changed,
+            )
+        };
+
+        // Remove only redundant zeros. Never let finish choose another
+        // multiple, even at the subnormal or overflow boundaries.
+        if !z.is_zero() {
+            let cut = (z.precision() as i64 - self.p as i64)
+                .max(self.etiny() - z.exp)
+                .max(0);
+            if z.adjusted() > self.emax
+                || cut >= z.precision() as i64
+                || z.coeff.strip(cut as usize) != cut as usize
+            {
+                return self.invalid();
+            }
+            z.exp += cut;
+        }
+        if changed {
+            self.raise(Status::ROUNDED | Status::INEXACT);
+        } else if z.exp > x.exp.min(step.exp) {
+            self.raise(Status::ROUNDED);
+        }
+        self.finish(z, false)
     }
 
     /// Rounds `x` to the requested number of fractional places.

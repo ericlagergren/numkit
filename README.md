@@ -18,7 +18,8 @@ numkit = { git = "https://github.com/ericlagergren/numkit" }
 ```
 
 The default build uses only `core`. Enable `alloc` for arbitrary-precision
-decimals and rationals. The `std` feature includes `alloc`.
+`Decimal` and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
+includes `alloc`.
 
 ## Guides
 

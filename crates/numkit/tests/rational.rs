@@ -704,7 +704,9 @@ fn promoted_common_denominator_products() -> Result<(), ConversionError> {
 #[test]
 fn promoted_product_edges() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
-    for k in [1856usize, 1857, 2048, 2049, 3712, 3713, 3840, 4096, 4097] {
+    for k in [
+        1664usize, 1665, 1856, 1857, 2048, 2049, 3136, 3137, 3712, 3713, 3840, 4096, 4097,
+    ] {
         let p = BigUint::from(1u8) << k;
         let a = &p - &p / 7919u32;
         let x = Rational::from_ratio(-BigInt::from(a.clone()), 1u8.into())?;

@@ -445,6 +445,21 @@ macro_rules! numeric {
                 layout!(divide $storage, Self, self, b, r)
             }
 
+            /// Compute `self * factor / divisor`, rounding only the quotient.
+            /// The preferred exponent is the sum of the factor exponents
+            /// minus the divisor exponent. Zero times infinity is invalid.
+            /// Otherwise NaNs propagate and division rules apply.
+            pub fn mul_div_round(
+                self,
+                factor: impl DecimalEncoding<Bits = $storage>,
+                divisor: impl DecimalEncoding<Bits = $storage>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                Self::math_result(product_division::quotient::<layout!($storage), _>(
+                    self.fields().math_word(), factor.unpack(), divisor.unpack(), mode,
+                ))
+            }
+
             /// Encode fields which have already been rounded once.
             #[inline]
             const fn result((x, flags): ($fields, Status)) -> (Self, Status) {
@@ -813,6 +828,19 @@ macro_rules! numeric {
                     return Self::native(z);
                 }
                 self.edge_scaleb(power, mode)
+            }
+
+            /// Round to a multiple of a positive finite step, retaining the
+            /// input sign and preferring the step's exponent. An invalid
+            /// step, infinite input or unrepresentable multiple yields NaN
+            /// with [`Status::INVALID_OPERATION`]. NaNs propagate as usual.
+            /// See [`crate::DecimalInterchange::round_to_increment_round`].
+            pub fn round_to_increment_round(
+                self,
+                step: impl DecimalEncoding<Bits = $storage>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                crate::DecimalInterchange::round_to_increment_round(self, step, mode)
             }
 
             /// Round to the requested number of fractional places.

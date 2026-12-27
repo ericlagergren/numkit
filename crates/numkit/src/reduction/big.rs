@@ -16,8 +16,10 @@ use crate::{
 /// Exponents sharing one bin. Aligning inside a bin adds fewer places.
 const WIDTH: i64 = 1024;
 
+pub(super) mod stream;
+
 /// Sum of the terms whose exponents fall in one interval.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Bin {
     /// Signed coefficient.
     n: BigInt,
@@ -65,7 +67,7 @@ impl Bin {
 }
 
 /// Exact signed sum with a separately tracked preferred exponent.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Total {
     /// Bin of the latest term, kept out of the map for repeated scales.
     near: Bin,
@@ -107,24 +109,52 @@ impl Total {
             && self.high.max(x.adjusted()) - self.e.min(x.exp) < MAX_PRECISION as i64 - 24
     }
 
-    /// Add one unrounded term. Check the expansion before narrowing to usize.
+    /// Add an exact term with the default expansion limit.
     pub(crate) fn push(&mut self, x: &Decimal) -> Result<(), ConversionError> {
+        self.insert(x, MAX_PRECISION, usize::MAX)
+    }
+
+    /// Check every limit before changing the count, quantum, signs or bins.
+    fn insert(
+        &mut self,
+        x: &Decimal,
+        digits: usize,
+        capacity: usize,
+    ) -> Result<(), ConversionError> {
         if !x.is_finite() {
             return Err(ConversionError::NonFinite);
         }
         let adjusted = x.adjusted();
+        let count = self.checked_count(1, x.exp, adjusted, digits)?;
+        // Center a bin on zero so that whole numbers and fractions meet.
+        let key = (x.exp + WIDTH / 2).div_euclid(WIDTH);
+        if !x.is_zero() && self.occupied() >= capacity && !self.has_bin(key) {
+            return Err(ConversionError::Range);
+        }
         self.signs |= if x.neg { 2 } else { 1 };
         self.e = self.e.min(x.exp);
         self.high = self.high.max(adjusted);
-        self.count += 1;
-        if self.high - self.e >= MAX_PRECISION as i64 {
-            return Err(ConversionError::Range);
-        }
+        self.count = count;
         if x.is_zero() {
             return Ok(());
         }
-        // Center a bin on zero so that whole numbers and fractions meet.
-        let key = (x.exp + WIDTH / 2).div_euclid(WIDTH);
+        let bin = self.bin(key);
+        if bin.n == BigInt::ZERO {
+            bin.e = x.exp;
+        }
+        bin.align(x.exp);
+        let m = BigInt::from(x.coeff.scale((x.exp - bin.e) as usize).big());
+        if x.neg {
+            bin.n -= m;
+        } else {
+            bin.n += m;
+        }
+        bin.high = bin.high.max(adjusted);
+        Ok(())
+    }
+
+    /// Select the bin for insertion or merging, keeping only nonzero bins in the map.
+    fn bin(&mut self, key: i64) -> &mut Bin {
         if key != self.key {
             let next = self.far.remove(&key).unwrap_or(Bin::EMPTY);
             let last = core::mem::replace(&mut self.near, next);
@@ -133,18 +163,35 @@ impl Total {
                 self.far.insert(old, last);
             }
         }
-        if self.near.n == BigInt::ZERO {
-            self.near.e = x.exp;
+        &mut self.near
+    }
+
+    /// Validate the combined input span, including zeros and canceled terms.
+    fn checked_count(
+        &self,
+        count: u64,
+        low: i64,
+        high: i64,
+        digits: usize,
+    ) -> Result<u64, ConversionError> {
+        if self.high.max(high) - self.e.min(low) >= digits as i64 {
+            return Err(ConversionError::Range);
         }
-        self.near.align(x.exp);
-        let m = BigInt::from(x.coeff.scale((x.exp - self.near.e) as usize).big());
-        if x.neg {
-            self.near.n -= m;
+        self.count.checked_add(count).ok_or(ConversionError::Range)
+    }
+
+    /// Number of bins containing a nonzero coefficient.
+    fn occupied(&self) -> usize {
+        self.far.len() + usize::from(self.near.n != BigInt::ZERO)
+    }
+
+    /// The latest bin can be empty after cancellation.
+    fn has_bin(&self, key: i64) -> bool {
+        if self.key == key {
+            self.near.n != BigInt::ZERO
         } else {
-            self.near.n += m;
+            self.far.contains_key(&key)
         }
-        self.near.high = self.near.high.max(adjusted);
-        Ok(())
     }
 
     /// Bins in increasing order, omitting complete cancellation. Raise each

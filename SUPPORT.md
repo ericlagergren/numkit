@@ -408,9 +408,32 @@ rules, including operand rounding before subtraction.
 numerator and an unsigned denominator of the named width. Checked
 arithmetic reduces before checking the final range. Zero becomes 0/1,
 so converting a decimal loses its scale and any negative zero sign.
-With `alloc`, `Rational` grows each component independently beyond 128
-magnitude bits. Operators are exact on all five types. On the bounded ones
-they panic if a reduced component does not fit.
+
+Enable `alloc` or `std` for arbitrary-precision [`Rational`](crates/numkit/src/rational/big.rs).
+Both magnitudes stay inline through 256 bits. Larger values use heap storage.
+Operators are exact on all five types. On the bounded ones they panic if
+a reduced component does not fit.
+
+Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
+numerator and a `BigUint` denominator, or `Rational::from` to widen a
+fixed-width rational. For example, adding 2⁻⁵¹² to one needs 513 bits
+for each component.
+
+```rust
+# #[cfg(feature = "alloc")] {
+use numkit::{BigUint, Rational};
+
+let step = Rational::from_ratio(1.into(), BigUint::from(1u8) << 512usize)?;
+let sum = Rational::ONE + &step;
+assert_eq!(sum.numerator().bits(), 513);
+assert_eq!(sum.denominator().bits(), 513);
+assert_eq!(sum - Rational::ONE, step);
+# }
+# Ok::<(), numkit::ConversionError>(())
+```
+
+For a fixed-width decimal destination, choose how to round a fraction
+that falls between two representable values.
 
 ```rust
 use numkit::{Fixed64, Rational64, Rounding, Status};
@@ -502,6 +525,25 @@ and `try_mignitude` return the largest and smallest absolute values.
 - Operators on both types round outward. They panic on overflow and when the
   divisor contains zero. For `Decimal`, sums and products are exact and
   quotients use `Context::DEFAULT`.
+
+## Extended intervals
+
+`ExtendedInterval<T>` supports the 21 bounded endpoint formats. Pass
+`None` for a missing endpoint. Use `empty()` for the empty set and
+`entire()` for all real numbers. A reversed pair or nonfinite endpoint
+produces an ill-formed interval. The original `Interval<T>` API still
+rejects these inputs.
+
+`try_div_split` excludes zero from the divisor and returns up to two
+closed components in increasing order. `try_div` gives their hull.
+`try_sqrt` uses the nonnegative part of the input. Finite endpoint
+overflow returns an error.
+
+The [tested subset](crates/numkit/tests/extended_interval.rs) uses
+`Com` for bounded continuous evaluation, `Dac` for continuous evaluation
+that can involve unbounded sets, `Trv` for empty sets or partial domains,
+and `Ill` for ill-formed input. Operations propagate the weakest guarantee.
+These operations do not establish full IEEE 1788 conformance.
 
 ## Composite types
 
@@ -619,6 +661,24 @@ after cancellation.
   sum/dot limits in bins are 175/347 for decimal96, 686/1,371 for
   decimal128 and the borrowed sizes for decimal256. Allow for both
   buffers during growth. Cloning copies heap storage.
+
+### Arbitrary-precision decimal streams
+
+With `alloc`, use `DecimalSum::push(&x)` or `DecimalDot::add_product(&x, &y)`.
+Both accumulate exact values. Use `merge(&other)` to combine partitions.
+Call `finish_round(&mut context)` to round once, or
+`finish_to(scale, &mut context)` to quantize directly. Both update the
+context's flags and leave the stream intact. An empty stream gives +0.
+
+Use `with_limits(max_digits, max_bins)` to bound work. The span from the
+smallest input exponent to the largest adjusted exponent, inclusive,
+cannot exceed `max_digits` (default and ceiling `MAX_PRECISION`). Count
+each product as one exact term, including zeros. A nonzero bin groups
+stored exponents in a block of 1,024 places. Merge checks the union of
+occupied bins against the receiver's limit before cancellation. Failed
+updates preserve the stream. Each bin holds up to the input span plus
+20 carry digits for a count of up to `u64::MAX`. Finalization copies the
+occupied bins. An unlimited context may expand the full digit span.
 
 ### Centered statistics
 

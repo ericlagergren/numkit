@@ -184,6 +184,26 @@ fn main() {
     bench("4096 digit sum + 999 ones", || {
         black_box(&xs).iter().sum::<Decimal>()
     });
+    // Both divisor coefficients are odd. If the coefficient ratio is
+    // nonintegral, only the one ending in five can terminate.
+    for p in [16, 34] {
+        for last in [3u8, 5] {
+            let pairs = (0..256)
+                .map(|_| {
+                    let y = operand(p - 1, None);
+                    let n = y.coefficient() * 10u8 + last;
+                    let y = Decimal::from_parts(y.is_sign_negative(), n, y.exponent()).unwrap();
+                    (operand(p, None), y)
+                })
+                .collect::<Vec<_>>();
+            let mut ctx = Context::new(p).unwrap();
+            let mut inputs = pairs.iter().cycle();
+            bench(&format!("{p} digits div, ends in {last}"), || {
+                let (a, b) = inputs.next().unwrap();
+                ctx.div(black_box(a), black_box(b))
+            });
+        }
+    }
     // A changing accumulator keeps its width throughout each run.
     let mut accumulator = large.clone();
     bench("1024 digit += 1", || {
