@@ -248,6 +248,52 @@ impl Decimal {
         }
     }
 
+    /// Round directly to binary32 and compare the result with this decimal.
+    /// A NaN has no ordering. Signed zeros and infinities compare equal.
+    /// `ZeroFiveUp` rounds inexact values to an odd binary significand.
+    pub fn to_f32_round(&self, mode: crate::Rounding) -> (f32, Option<core::cmp::Ordering>) {
+        let (bits, order) = self.binary_round(crate::binary::F32, mode);
+        (
+            crate::binary::signed32(self.is_sign_negative(), bits).value(),
+            order,
+        )
+    }
+
+    /// Round directly to binary64 and compare the result with this decimal.
+    /// A NaN has no ordering. Signed zeros and infinities compare equal.
+    /// `ZeroFiveUp` rounds inexact values to an odd binary significand.
+    pub fn to_f64_round(&self, mode: crate::Rounding) -> (f64, Option<core::cmp::Ordering>) {
+        let (bits, order) = self.binary_round(crate::binary::F64, mode);
+        (
+            crate::binary::signed64(self.is_sign_negative(), bits).value(),
+            order,
+        )
+    }
+
+    /// Only a finite input needs a rounding decision.
+    fn binary_round(
+        &self,
+        format: crate::binary::Format,
+        mode: crate::Rounding,
+    ) -> (crate::Conversion<u64>, Option<core::cmp::Ordering>) {
+        if self.is_finite() {
+            let (bits, order) = format
+                .decimal_cut(&self.coeff, self.exp)
+                .round(self.neg, mode);
+            (bits, Some(order))
+        } else {
+            let nan = self.is_nan();
+            (
+                format.special(nan),
+                if nan {
+                    None
+                } else {
+                    Some(core::cmp::Ordering::Equal)
+                },
+            )
+        }
+    }
+
     /// Format PostgreSQL NUMERIC text with up to 131,072 integral digits
     /// and 16,383 fractional places.
     /// Optionally rounds excess fractional places before checking for a carry.
