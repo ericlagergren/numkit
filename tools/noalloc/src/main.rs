@@ -325,6 +325,7 @@ pub extern "C" fn exercise_decimals() {
         ($t:ty) => {{
             if let Ok(x) = <$t>::parse_decimal(black_box("-0.1(6)")) {
                 let _ = black_box(x.decimal_digits().take(12).sum::<u8>());
+                let _ = black_box(x.write_repeating_decimal(&mut [0; 16]));
                 let mode = numkit::Rounding::HalfEven;
                 if let (Ok(a), Ok(b), Ok(c)) =
                     (x.fixed(2, mode), x.scientific(2, mode), x.percent(2, mode))
@@ -618,6 +619,20 @@ fn main() {
         before,
         "compact decimal conversion allocated"
     );
+
+    // Even an exponent rejection after a long coefficient must precede
+    // any allocation of coefficient storage.
+    let text = format!("{}e-5", "9".repeat(10_000));
+    let before = counter::calls();
+    for (bytes, digits, exponent) in [(10_002, 10_000, 5), (10_003, 9999, 5), (10_003, 10_000, 4)] {
+        assert_eq!(
+            numkit::Decimal::parse_with_limits(black_box(&text), bytes, digits, exponent),
+            Err(numkit::ConversionError::Range)
+        );
+    }
+    let _ =
+        black_box(numkit::Decimal::parse_with_limits(black_box("-1.2300e+4"), 16, 5, 4).unwrap());
+    assert_eq!(counter::calls(), before, "budgeted decimal input allocated");
 
     // Include a promoted input with a long fractional tail. The
     // destinations all fit in their own storage.
