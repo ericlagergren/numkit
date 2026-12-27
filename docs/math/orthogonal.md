@@ -47,3 +47,42 @@ from the repository root.
 python3 tools/orthogonal.py
 cargo test --locked --features alloc --test orthogonal
 ```
+
+## Finite Chebyshev series
+
+[`ChebyshevSeries`](../../crates/numkit/src/orthogonal/series.rs) borrows
+the coefficients of f = ∑ cₖ Tₖ in descending degree order. Pass the
+output of `RationalPolynomial::to_chebyshev` directly. The constant c₀
+has its full weight.
+
+For f of degree n start bₙ₊₁ = bₙ₊₂ = 0 and use the same initial values
+for their derivatives d. Clenshaw's backward recurrence for k = n down
+to 1 gives
+
+    bₖ = cₖ + 2x bₖ₊₁ − bₖ₊₂
+    dₖ = 2bₖ₊₁ + 2x dₖ₊₁ − dₖ₊₂.
+
+The results are f = c₀ + x b₁ − b₂ and f′ = b₁ + x d₁ − d₂. This
+applies at ±1 and outside the orthogonality interval. Value-only
+evaluation omits the derivative recurrence. Both paths take linear
+work in rational operations without expanding into powers of x.
+
+### Dropping high degrees
+
+On [−1, 1], put x = cos θ. The identity Tₖ(x) = cos(kθ) gives |Tₖ| ≤ 1.
+Also T′ₖ(x) = k Uₖ₋₁(x). Since Uₖ₋₁(cos θ) is a sum of k complex
+exponentials of unit modulus, its magnitude is at most k, including
+the endpoint limits. Thus `truncate(m)` bounds the discarded value by
+∑ |cₖ| and the discarded derivative by ∑ k²|cₖ| for k > m. Both bounds
+can be sharp at x = 1. They apply only to truncation of the supplied
+finite series on [−1, 1]. Any error in approximating an underlying
+function requires its own bound.
+
+[Checks](../../crates/numkit/tests/chebyshev_series.rs) compare against
+the first- and second-kind recurrences and exact power-basis evaluation.
+They include an empty series, nonzero constant, endpoint equality and
+the degree cap.
+
+```sh
+cargo test --locked --features alloc --test chebyshev_series
+```
