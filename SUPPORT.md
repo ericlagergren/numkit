@@ -685,7 +685,9 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 
 Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary
-base. `sqrt` always rounds half-even. `sqrt_round` takes a direction.
+base. `sqrt` always rounds half-even, as the General Decimal Arithmetic
+specification requires. `sqrt_round` takes a direction. `cbrt`, `nth_root`,
+`hypot` and `hypot3` use the context's direction.
 
 ### Working storage
 
