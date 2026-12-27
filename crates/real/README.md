@@ -167,6 +167,12 @@ or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
 loses the original domain history. For a retry, start at the measurement.
 
+### Gamma probabilities for measurements
+
+Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
+[regularized gamma probabilities](GAMMA.md) on the nonnegative part
+of a measurement. Both support positive integer shapes through 64.
+
 ## Check a nonlinear system
 
 Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
@@ -220,12 +226,6 @@ Import [`ComplexBoxLog`](src/complex_log.rs) for `ln_at(p)` and
 `ln_lower_at(p)`. The [natural logarithm](../../docs/complex-boxes.md#natural-logarithm)
 returns one or two Cartesian rectangles. Each side of the cut has
 its own real and imaginary bounds.
-
-## Gamma probabilities for measurements
-
-Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
-[regularized gamma probabilities](GAMMA.md) on the nonnegative part
-of a measurement. Both support positive integer shapes through 64.
 
 ## Gaussian error functions
 
