@@ -32,6 +32,8 @@ mod adaptive;
 mod ball;
 pub mod batch;
 mod binary;
+#[cfg(feature = "alloc")]
+mod binary128;
 pub mod binary_fixed;
 mod bounded;
 #[cfg(feature = "alloc")]
