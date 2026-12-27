@@ -6,6 +6,7 @@
 //! precision and argument reduction budgets are separate from the result's
 //! decimal precision.
 
+mod bessel;
 mod beta;
 
 use self::work::Work;
@@ -14,24 +15,34 @@ use crate::{
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
 };
 
+mod hypergeometric;
 mod roots;
 
+mod cauchy;
 mod certified_exp;
 mod compound;
 mod constants;
+mod distributions;
 mod extended;
+mod fresnel;
 pub(crate) mod gamma;
 mod gaussian;
+mod lambert;
 mod long;
 mod means;
 mod phase;
+pub(crate) mod tanh_sinh;
 mod trig;
 pub(crate) mod window;
 mod work;
+mod zeta;
 pub(crate) use trig::Reduced;
 
 // Opt-in logarithms use rigorous integer intervals independently of Work.
 mod certified_log;
+
+// Entire real solutions of the Airy equation.
+mod airy;
 
 impl Context {
     /// Computes the square root, rounded to nearest with ties
@@ -364,7 +375,51 @@ impl Context {
         if let Some(z) = self.quick(Arg::new(x).map(|x| Op::Exp(Exp::Natural, x)), true) {
             return z;
         }
+        if let Some(z) = self.exp_near_one(x) {
+            return z;
+        }
         self.refined(0, &[x], true, |w| Some(w.exp(&w.fixed(x))))
+    }
+
+    /// Near a midpoint, x²/2 can decide the result even when it falls
+    /// beyond the last workspace place. Bound exp(x)-1 at the scale of x
+    /// before adding one, so that the quadratic term survives.
+    fn exp_near_one(&mut self, x: &Decimal) -> Option<Decimal> {
+        let adj = x.adjusted();
+        // Restrict this path to corrections smaller than a unit at
+        // precision p. Further below the midpoint, x itself is negligible.
+        let p = self.p as i64;
+        if adj < -p - 1 || adj > -2 || 2 * (adj + 1) > -p {
+            return None;
+        }
+        let w = self.math_work(0)?;
+        // For |x| < 0.1 the Taylor remainder after x²/2 is less
+        // than |x|³. Thus x + x² (1/2 ± 10^(adj+1)) brackets exp(x)-1.
+        // Round the factors outward at short precision. Only the sum
+        // with x needs the full precision, especially just below a tie.
+        let end = |mode| {
+            let mut short = Self::DEFAULT.with_rounding(mode);
+            let m = short.round(&x.abs());
+            let square = short.mul(&m, &m);
+            let radius = Decimal::raw(mode == Rounding::Floor, Small(1), adj + 1);
+            let factor = short.add(&Decimal::new(5, 1), &radius);
+            let mut work = Self {
+                p: w.places,
+                ..short
+            };
+            let delta = work.fma(&square, &factor, x);
+            let mut dest = self.with_rounding(Rounding::HalfEven);
+            dest.clear_status();
+            let z = dest.add(&Decimal::ONE, &delta);
+            (z, dest.status())
+        };
+        let (lo, flags) = end(Rounding::Floor);
+        let (hi, other) = end(Rounding::Ceiling);
+        if flags != other || !flags.contains(Status::INEXACT) || !lo.total_cmp(&hi).is_eq() {
+            return None;
+        }
+        self.raise(flags);
+        Some(lo)
     }
 
     /// Euler's number.

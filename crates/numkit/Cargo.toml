@@ -137,6 +137,10 @@ harness = false
 required-features = ["alloc"]
 
 [[example]]
+name = "cable_sag"
+test = true
+
+[[example]]
 name = "calibration"
 test = true
 harness = false
@@ -151,6 +155,10 @@ name = "decimal_context"
 test = true
 harness = false
 required-features = ["alloc"]
+
+[[example]]
+name = "deep_zoom"
+test = true
 
 [[example]]
 name = "dotnet"

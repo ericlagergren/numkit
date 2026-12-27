@@ -332,59 +332,145 @@ const fn split(a: Value, b: Value, rule: Rule) -> Pair<Value> {
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
 pub trait DecimalDivRem: Sized {
-    /// Truncate the quotient toward zero and return the signed remainder.
+    /// Return `(q, r)` such that `self = q × rhs + r` with `q` truncated
+    /// toward zero. A nonzero remainder has the sign of `self`.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable outputs.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let (q, r) = dec!(-7 as d64).try_div_rem(&dec!(3 as d64))?;
+    /// assert_eq!((q, r), (dec!(-2 as d64), dec!(-1 as d64)));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_div_rem(&self, rhs: &Self) -> Result<(Self, Self), ConversionError>;
-    /// Choose the quotient that gives a nonnegative remainder.
+    /// Return `(q, r)` such that `self = q × rhs + r` with
+    /// `0 <= r < abs(rhs)`, even when both inputs are negative.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable outputs.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let (q, r) = dec!(-7 as d64).try_div_rem_euclid(&dec!(-3 as d64))?;
+    /// assert_eq!((q, r), (dec!(3 as d64), dec!(2 as d64)));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_div_rem_euclid(&self, rhs: &Self) -> Result<(Self, Self), ConversionError>;
-    /// Integer quotient truncated toward zero.
+    /// Return just the integer part of the quotient, truncating toward
+    /// zero. Use [`Self::try_div_rem`] if the remainder is also needed.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let q = dec!(-7 as d64).try_div_int(&dec!(3 as d64))?;
+    /// assert_eq!(q, dec!(-2 as d64));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_div_int(&self, rhs: &Self) -> Result<Self, ConversionError>;
-    /// Integer quotient rounded toward negative infinity.
+    /// Return the greatest integer no larger than the exact quotient.
+    /// For a positive divisor this gives the Euclidean quotient.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let q = dec!(-7 as d64).try_div_floor(&dec!(3 as d64))?;
+    /// assert_eq!(q, dec!(-3 as d64));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_div_floor(&self, rhs: &Self) -> Result<Self, ConversionError>;
-    /// Integer quotient rounded toward positive infinity.
+    /// Return the least integer no smaller than the exact quotient.
+    /// For positive amounts this counts how many containers of size
+    /// `rhs` are needed to hold the whole amount.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let boxes = dec!(13 as d64).try_div_ceil(&dec!(6 as d64))?;
+    /// assert_eq!(boxes, dec!(3 as d64));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_div_ceil(&self, rhs: &Self) -> Result<Self, ConversionError>;
-    /// Integer quotient for Euclidean division.
+    /// Choose the integer quotient that leaves a nonnegative remainder.
+    /// This rounds down for a positive divisor and up for a negative one.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let x = dec!(-7 as d64);
+    /// assert_eq!(x.try_div_euclid(&dec!(3 as d64))?, dec!(-3 as d64));
+    /// assert_eq!(x.try_div_euclid(&dec!(-3 as d64))?, dec!(3 as d64));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_div_euclid(&self, rhs: &Self) -> Result<Self, ConversionError>;
-    /// Exact nonnegative remainder strictly below the divisor magnitude.
+    /// Return the exact nonnegative remainder strictly below the
+    /// divisor magnitude. This wraps negative offsets into a period.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable remainders.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let hour = dec!(-1 as d64).try_rem_euclid(&dec!(24 as d64))?;
+    /// assert_eq!(hour, dec!(23 as d64));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_rem_euclid(&self, rhs: &Self) -> Result<Self, ConversionError>;
-    /// Remainder from the nearest integer quotient, ties to even.
+    /// Return the signed residual after choosing the nearest integer
+    /// quotient. Ties select the even quotient, so a positive dividend
+    /// can leave a negative remainder.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and unrepresentable remainders.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let two = dec!(2 as d64);
+    /// assert_eq!(dec!(3 as d64).try_rem_near(&two)?, -d64::ONE);
+    /// assert_eq!(dec!(5 as d64).try_rem_near(&two)?, d64::ONE);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_rem_near(&self, rhs: &Self) -> Result<Self, ConversionError>;
-    /// Whether division by a nonzero operand leaves no remainder.
+    /// Test whether the exact remainder is zero. The integer quotient
+    /// need not fit the destination. A zero divisor is an error.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite values, zero divisors and exhausted work budgets.
+    ///
+    /// ```
+    /// use numkit::{DecimalDivRem, d64, dec};
+    ///
+    /// let step = dec!(0.05 as d64);
+    /// assert!(dec!(1.25 as d64).try_is_multiple_of(&step)?);
+    /// assert!(!dec!(1.26 as d64).try_is_multiple_of(&step)?);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_is_multiple_of(&self, rhs: &Self) -> Result<bool, ConversionError>;
 }
 

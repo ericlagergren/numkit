@@ -1,5 +1,8 @@
 //! Exact, mergeable raw sums. Center and normalize only when queried.
 
+mod higher;
+pub use higher::RationalHigherMoments;
+
 use super::Rational;
 use crate::{ConversionError, Decimal, MAX_PRECISION, Population, QuadraticSurd};
 

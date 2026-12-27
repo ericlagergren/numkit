@@ -69,7 +69,18 @@ impl Decimal {
 }
 
 impl Context {
-    /// Unary plus, with context rounding.
+    /// Apply context precision and exponent limits to `x`. An input of
+    /// negative zero becomes positive zero except under [`Rounding::Floor`].
+    /// Use [`Self::round`] to retain the sign of zero.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// let x = -Decimal::ZERO;
+    /// assert!(ctx.round(&x).is_sign_negative());
+    /// assert!(!ctx.plus(&x).is_sign_negative());
+    /// ```
     pub fn plus(&mut self, x: &Decimal) -> Decimal {
         let mut z = self.round(x);
         if x.is_zero() && self.rounding != Rounding::Floor {
@@ -78,7 +89,18 @@ impl Context {
         z
     }
 
-    /// Unary minus, with context rounding.
+    /// Negate `x` before applying context rounding. This matters when
+    /// rounding toward one end of the number line. A NaN keeps its sign.
+    ///
+    /// ```
+    /// use numkit::{Context, Rounding, dec};
+    ///
+    /// let mut ctx = Context::new(2)?.with_rounding(Rounding::Floor);
+    /// let x = dec!(1.23);
+    /// assert_eq!(ctx.minus(&x), dec!(-1.3));
+    /// assert_eq!(-ctx.plus(&x), dec!(-1.2));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn minus(&mut self, x: &Decimal) -> Decimal {
         if x.is_nan() {
             return self.round(x);
@@ -90,7 +112,18 @@ impl Context {
         z
     }
 
-    /// Absolute value, with context rounding.
+    /// Take the magnitude before rounding to the context precision.
+    /// Use [`Decimal::abs`] for a copy without rounding.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(2)?;
+    /// let x = dec!(-1.26);
+    /// assert_eq!(ctx.abs(&x), dec!(1.3));
+    /// assert_eq!(x.abs(), dec!(1.26));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn abs(&mut self, x: &Decimal) -> Decimal {
         if x.is_nan() {
             self.round(x)
@@ -119,7 +152,18 @@ impl Context {
         self.sum(&x.as_decimal(), &y.as_decimal(), false)
     }
 
-    /// Subtracts the second operand.
+    /// Subtract `y` from `x` and round the difference once. Close operands
+    /// can cancel, so digits beyond the context precision in either input
+    /// can still determine the result.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// assert_eq!(ctx.sub(&dec!(100.01), &dec!(100.00)), dec!(0.01));
+    /// assert!(ctx.status().is_empty());
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn sub(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
         self.sum(&x.as_decimal(), &y.as_decimal(), true)
     }
@@ -304,7 +348,18 @@ impl Context {
         Decimal::raw(neg, x.coeff.mul(&y.coeff), x.exp + y.exp)
     }
 
-    /// Multiplies two values.
+    /// Multiply `x` and `y`, then round the product to the context precision.
+    /// The preferred exponent is the sum of the operand exponents. Use
+    /// [`Self::fma`] to add a third value before rounding.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(4)?;
+    /// assert_eq!(ctx.mul(&dec!(1.20), &dec!(2.0)).to_string(), "2.400");
+    /// assert_eq!(ctx.mul(&dec!(1.234), &dec!(2.5)), dec!(3.085));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn mul(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
         self.multiply(&x.as_decimal(), &y.as_decimal())
     }
@@ -351,7 +406,20 @@ impl Context {
         self.fused(&x.as_decimal(), &y.as_decimal(), &z.as_decimal())
     }
 
-    /// Compute `a * b + c * d` with a single final rounding.
+    /// Compute the dot product `a × b + c × d`, rounding only the sum.
+    /// Both products keep their low digits even if they exceed the
+    /// context precision.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(2)?;
+    /// let x = dec!(1.5);
+    /// assert_eq!(ctx.mul_add_mul(&x, &x, &x, &x), dec!(4.5));
+    /// let rounded = ctx.mul(&x, &x);
+    /// assert_eq!(ctx.add(&rounded, &rounded), dec!(4.4));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn mul_add_mul(
         &mut self,
         a: &impl DecimalOperand,
@@ -368,7 +436,19 @@ impl Context {
         )
     }
 
-    /// Compute `a * b - c * d` with a single final rounding.
+    /// Compute `a × b - c × d`, rounding only the difference. This can
+    /// preserve the sign of a determinant when rounding each product
+    /// separately would make the two products equal.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// let (a, b, c) = (dec!(101), dec!(99), dec!(100));
+    /// assert_eq!(ctx.mul(&a, &b), ctx.mul(&c, &c));
+    /// assert_eq!(ctx.mul_sub_mul(&a, &b, &c, &c), dec!(-1));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn mul_sub_mul(
         &mut self,
         a: &impl DecimalOperand,
@@ -441,6 +521,17 @@ impl Context {
     /// A nonzero finite dividend divided by zero returns a signed
     /// infinity and raises [`Status::DIVISION_BY_ZERO`]. Zero divided
     /// by zero returns a quiet NaN and signals division undefined.
+    ///
+    /// ```
+    /// use numkit::{Context, Status, dec};
+    ///
+    /// let mut ctx = Context::new(4)?;
+    /// assert_eq!(ctx.div(&dec!(1.00), &dec!(2)).to_string(), "0.50");
+    /// assert!(ctx.status().is_empty());
+    /// assert_eq!(ctx.div(&dec!(1), &dec!(6)), dec!(0.1667));
+    /// assert!(ctx.status().contains(Status::INEXACT | Status::ROUNDED));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn div(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
         self.divide(&x.as_decimal(), &y.as_decimal())
     }
@@ -558,17 +649,51 @@ impl Context {
         Ok((Decimal::raw(neg, q, e), r != Small(0)))
     }
 
-    /// Truncating quotient with exponent zero.
+    /// Divide `x` by `y` and discard the fractional part toward zero,
+    /// regardless of the rounding mode. A finite quotient has exponent
+    /// zero. If its digits exceed the context precision, the result is
+    /// NaN and [`Status::DIVISION_IMPOSSIBLE`] is raised.
+    ///
+    /// ```
+    /// use numkit::{Context, Rounding, Status, dec};
+    ///
+    /// let mut ctx = Context::new(2)?.with_rounding(Rounding::Floor);
+    /// assert_eq!(ctx.div_int(&dec!(-7), &dec!(2)), dec!(-3));
+    /// assert!(ctx.div_int(&dec!(100), &dec!(1)).is_nan());
+    /// assert!(ctx.status().contains(Status::DIVISION_IMPOSSIBLE));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn div_int(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         self.quot_rem(x, y, false, true).0
     }
 
-    /// Remainder with the sign of the dividend.
+    /// Return the remainder `x - q × y` with `q` truncated toward zero.
+    /// A nonzero remainder has the sign of `x`. The integer quotient
+    /// must fit the context precision even though it is discarded.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// assert_eq!(ctx.rem(&dec!(-7), &dec!(4)), dec!(-3));
+    /// assert_eq!(ctx.rem_near(&dec!(-7), &dec!(4)), dec!(1));
+    /// ```
     pub fn rem(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
         self.remainder(&x.as_decimal(), &y.as_decimal(), false)
     }
 
-    /// Remainder after division rounded to nearest integer, ties to even.
+    /// Return `x - q × y` using the nearest integer quotient, breaking
+    /// ties toward even regardless of the context's rounding mode.
+    /// Unlike [`Self::rem`], the result can have the opposite sign to `x`.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// // Both quotients round to 2.
+    /// assert_eq!(ctx.rem_near(&dec!(3), &dec!(2)), dec!(-1));
+    /// assert_eq!(ctx.rem_near(&dec!(5), &dec!(2)), dec!(1));
+    /// ```
     pub fn rem_near(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         self.remainder(x, y, true)
     }
@@ -588,7 +713,21 @@ impl Context {
         self.quot_rem(x, y, near, false).1
     }
 
-    /// Computes the truncating quotient and remainder together.
+    /// Compute [`Self::div_int`] and [`Self::rem`] together, returning
+    /// `(quotient, remainder)`. The status includes conditions from both
+    /// results. A nonzero finite dividend and a zero divisor produce a
+    /// signed infinity for the quotient and a NaN for the remainder.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Status, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// let (q, r) = ctx.div_rem(&dec!(-7.50), &dec!(2));
+    /// assert_eq!((q, r), (dec!(-3), dec!(-1.50)));
+    /// let (q, r) = ctx.div_rem(&Decimal::ONE, &Decimal::ZERO);
+    /// assert!(q.is_infinite() && r.is_nan());
+    /// assert!(ctx.status().contains(Status::DIVISION_BY_ZERO | Status::INVALID_OPERATION));
+    /// ```
     pub fn div_rem(&mut self, x: &Decimal, y: &Decimal) -> (Decimal, Decimal) {
         // Report the union of the quotient and remainder conditions.
         if x.is_finite() && !x.is_zero() && y.is_zero() {
@@ -838,7 +977,18 @@ impl Context {
         self.finish(z, false)
     }
 
-    /// Rounds to the quantum of a second value.
+    /// Round `x` to the exponent stored in `y`. Only the scale of a
+    /// finite `y` matters. To supply a number of places directly, use
+    /// [`Self::quantize`].
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// let price = dec!(4.567);
+    /// assert_eq!(ctx.quantize_like(&price, &dec!(0.01)), dec!(4.57));
+    /// assert_eq!(ctx.quantize_like(&price, &dec!(3.00)), dec!(4.57));
+    /// ```
     pub fn quantize_like(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
             return n;
@@ -852,22 +1002,63 @@ impl Context {
         self.quantize(x, y.scale())
     }
 
-    /// Rounds to integral value independently of precision and exponent bounds.
+    /// Round to a whole number using the context's rounding mode,
+    /// independently of its precision and exponent limits. For nonzero
+    /// inputs, discarding fractional places raises [`Status::ROUNDED`].
+    /// A change in value also raises [`Status::INEXACT`].
+    ///
+    /// ```
+    /// use numkit::{Context, Status, dec};
+    ///
+    /// let mut ctx = Context::new(2)?;
+    /// assert_eq!(ctx.round_to_int(&dec!(123.5)), dec!(124));
+    /// assert_eq!(ctx.status(), Status::ROUNDED | Status::INEXACT);
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn round_to_int(&mut self, x: &Decimal) -> Decimal {
         self.integral(x, self.rounding, true)
     }
 
-    /// Rounds to an integer without raising Inexact or Rounded.
+    /// Round to a whole number as in [`Self::round_to_int`], leaving
+    /// the inexact and rounded flags unchanged.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// assert_eq!(ctx.integral_value(&dec!(2.5)), dec!(2));
+    /// assert!(ctx.status().is_empty());
+    /// ```
     pub fn integral_value(&mut self, x: &Decimal) -> Decimal {
         self.integral(x, self.rounding, false)
     }
 
-    /// Greatest integer no larger than the operand.
+    /// Return the greatest integer less than or equal to `x`.
+    /// This rounds toward negative infinity regardless of the context
+    /// rounding mode, without raising inexact or rounded.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// assert_eq!(ctx.floor(&dec!(-1.2)), dec!(-2));
+    /// assert_eq!(ctx.floor(&dec!(1.2)), dec!(1));
+    /// ```
     pub fn floor(&mut self, x: &Decimal) -> Decimal {
         self.integral(x, Rounding::Floor, false)
     }
 
-    /// Least integer no smaller than the operand.
+    /// Return the least integer greater than or equal to `x`.
+    /// This rounds toward positive infinity regardless of the context
+    /// rounding mode, without raising inexact or rounded.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// assert_eq!(ctx.ceil(&dec!(-1.2)), dec!(-1));
+    /// assert_eq!(ctx.ceil(&dec!(1.2)), dec!(2));
+    /// ```
     pub fn ceil(&mut self, x: &Decimal) -> Decimal {
         self.integral(x, Rounding::Ceiling, false)
     }
@@ -893,7 +1084,19 @@ impl Context {
         Decimal::raw(x.neg, q, 0)
     }
 
-    /// Rounds, then removes insignificant trailing zeros.
+    /// Round `x`, then remove trailing coefficient zeros as far as the
+    /// exponent limit allows. Zero gets exponent zero. Use [`Decimal::trim`]
+    /// to remove fractional zeros without rounding.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// let x = dec!(1199.00);
+    /// assert_eq!(ctx.reduce(&x).to_string(), "1.2E+3");
+    /// assert_eq!(x.trim().to_string(), "1199");
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn reduce(&mut self, x: &Decimal) -> Decimal {
         let mut z = self.round(x);
         if z.is_zero() {
@@ -906,12 +1109,34 @@ impl Context {
         z
     }
 
-    /// Next representable number toward positive infinity.
+    /// Find the smallest representable number strictly greater than
+    /// a finite `x`. The step depends on the precision and magnitude.
+    /// Positive infinity stays positive infinity.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// assert_eq!(ctx.next_plus(&dec!(1)), dec!(1.01));
+    /// assert_eq!(ctx.next_plus(&dec!(1.001)), dec!(1.01));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn next_plus(&mut self, x: &Decimal) -> Decimal {
         self.next(x, false)
     }
 
-    /// Next representable number toward negative infinity.
+    /// Find the largest representable number strictly less than a
+    /// finite `x`. At a power of ten the steps on either side can
+    /// differ. Negative infinity stays negative infinity.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// assert_eq!(ctx.next_minus(&dec!(1)), dec!(0.999));
+    /// assert_eq!(ctx.next_plus(&dec!(1)), dec!(1.01));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn next_minus(&mut self, x: &Decimal) -> Decimal {
         self.next(x, true)
     }
@@ -941,7 +1166,18 @@ impl Context {
         c.add(&z, &step)
     }
 
-    /// Advances one representable value toward a target.
+    /// Step from `x` to its neighbor in the direction of `y`. Equal
+    /// values return `x` with the sign of `y`. A step to infinity or
+    /// into the subnormal range also records the corresponding flags.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// assert_eq!(ctx.next_toward(&dec!(1), &dec!(0)), dec!(0.999));
+    /// assert!(ctx.next_toward(&Decimal::ZERO, &-Decimal::ZERO).is_sign_negative());
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn next_toward(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
             return n;
@@ -977,7 +1213,17 @@ impl Decimal {
         Some(Self::raw(self.neg, m, b.exp))
     }
 
-    /// Removes trailing fractional zeros, or all trailing zeros for a positive exponent.
+    /// Remove trailing fractional zeros without rounding. For a positive
+    /// exponent, remove all trailing coefficient zeros. Either sign of
+    /// zero retains its sign and gets exponent zero. See [`Context::reduce`]
+    /// to round first and strip zeros from the integer part as well.
+    ///
+    /// ```
+    /// use numkit::dec;
+    ///
+    /// assert_eq!(dec!(1200.00).trim().to_string(), "1200");
+    /// assert_eq!(dec!(1.2300).trim().to_string(), "1.23");
+    /// ```
     pub fn trim(&self) -> Decimal {
         let mut z = self.clone();
         if z.is_zero() {
@@ -995,7 +1241,19 @@ impl Decimal {
 }
 
 impl Context {
-    /// Quantizes using the numerical value of the second operand as the exponent.
+    /// Round `x` to the power of ten specified by the integer value of
+    /// `y`. For finite inputs this is [`Self::quantize`] with scale `-y`.
+    /// A fractional exponent returns NaN and raises [`Status::INVALID_OPERATION`].
+    /// See [`Self::quantize_like`] to use the exponent stored in `y` instead.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// let x = dec!(123.456);
+    /// assert_eq!(ctx.rescale(&x, &dec!(-2)), dec!(123.46));
+    /// assert_eq!(ctx.rescale(&x, &dec!(2)), dec!(100));
+    /// ```
     pub fn rescale(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
             return n;

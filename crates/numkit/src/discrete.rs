@@ -3,6 +3,8 @@
 //! Factorials, binomial coefficients and Fibonacci numbers return [`BigUint`]. Harmonic
 //! and Bernoulli numbers return reduced [`Rational`] values. These
 //! functions require `alloc` and apply no decimal rounding.
+//! [`Binomial`] gives exact masses and tail probabilities for a rational
+//! success probability and selects quantiles by integer comparison.
 //!
 //! ```
 //! use numkit::{BigUint, Rational, discrete};
@@ -14,7 +16,10 @@
 //! # Ok::<(), numkit::ConversionError>(())
 //! ```
 
+mod distribution;
 use alloc::vec::Vec;
+
+pub use distribution::Binomial;
 
 use crate::{BigInt, BigUint, ConversionError, Rational, math::gamma::factorial as product};
 

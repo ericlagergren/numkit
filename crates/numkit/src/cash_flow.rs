@@ -1,5 +1,7 @@
 //! Equally spaced cash flows, starting at time zero.
 
+pub(crate) mod bond;
+
 use crate::{
     Context, ConversionError, Decimal, DecimalOperand, DecimalPolynomialRoot, RootBracket, Status,
 };

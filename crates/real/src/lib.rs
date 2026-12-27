@@ -3,6 +3,8 @@
 //! [`Real`] builds lazy expressions from integers, decimals, rationals and
 //! quadratic surds. [`Real::enclose`] computes bounds to a requested absolute
 //! width. [`Real::enclose_with_limit`] also limits the working precision.
+//! [`interval_newton`] refines scalar root candidates using function and
+//! derivative enclosures supplied by the caller.
 //!
 //! This crate requires `alloc` and works without `std`.
 #![no_std]
@@ -20,9 +22,13 @@ use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rationa
 
 mod adaptive;
 pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
+mod affine;
+pub use affine::Affine;
 mod decision;
+mod newton;
 mod series;
 pub use decision::{Certified, Decision};
+pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
@@ -96,7 +102,7 @@ impl fmt::Debug for Real {
 }
 
 type Unary = fn(&Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
-type Binary = fn(&Bounds, &Bounds, &mut Context) -> Result<Bounds, RealError>;
+type Binary = fn(&Bounds, &Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
 
 enum Node {
     Number(Rational),
@@ -156,17 +162,46 @@ impl Real {
         Self::new(Node::Combine(op, self, rhs), depth)
     }
 
-    /// The circle constant.
+    /// Build an expression for π. Each call to [`Self::enclose`] chooses
+    /// the precision needed for that request.
+    ///
+    /// ```
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// let pi = Real::pi();
+    /// assert_eq!(pi.enclose(3)?.to_string(), "[3.141, 3.142]");
+    /// assert_eq!(pi.enclose(5)?.to_string(), "[3.14159, 3.14160]");
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn pi() -> Self {
         Self::new(Node::Pi, 0)
     }
 
-    /// Euler's number.
+    /// Build an expression for Euler's number by applying [`Self::exp`]
+    /// to one. The exponential is evaluated when bounds are requested.
+    ///
+    /// ```
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// assert_eq!(Real::e().enclose(3)?.to_string(), "[2.718, 2.719]");
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn e() -> Self {
         Self::from(1).exp()
     }
 
-    /// Principal real square root.
+    /// Build the nonnegative square root. Evaluation reports
+    /// [`RealError::Domain`] when the upper bound is negative. If the
+    /// bounds straddle zero, evaluation retries with more precision.
+    ///
+    /// ```
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// let invalid = Real::from(-1).sqrt();
+    /// assert_eq!(invalid.enclose(4), Err(RealError::Domain));
+    /// assert!(Real::from(9).sqrt().enclose(4)?.is_singleton());
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn sqrt(self) -> Self {
         self.unary(|x, cx, _| {
             let (lo, hi) = x.as_bounds();
@@ -180,22 +215,62 @@ impl Real {
         })
     }
 
-    /// Natural exponential.
+    /// Build e raised to this expression. The input is evaluated and
+    /// reduced when bounds are requested. Very large arguments can
+    /// exceed the reduction limit and return [`RealError::Limit`].
+    ///
+    /// ```
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// let discount = Real::from(-1).exp();
+    /// assert_eq!(discount.enclose(3)?.to_string(), "[0.367, 0.368]");
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn exp(self) -> Self {
         self.unary(series::exp)
     }
 
-    /// Natural logarithm on positive inputs.
+    /// Build the natural logarithm of a positive expression. Evaluation
+    /// reports [`RealError::Domain`] for a provably nonpositive input.
+    /// If the bounds still include both zero and positive values at
+    /// the precision limit, it reports [`RealError::Unresolved`].
+    ///
+    /// ```
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// assert_eq!(Real::from(0).ln().enclose(3), Err(RealError::Domain));
+    /// assert_eq!(Real::from(2).ln().enclose(3)?.to_string(), "[0.693, 0.694]");
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn ln(self) -> Self {
         self.unary(series::ln)
     }
 
-    /// Sine in radians.
+    /// Build the sine of an angle in radians. Using [`Self::pi`] in
+    /// the angle lets the evaluator refine π along with the sine.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// let angle = Real::pi() / Real::from(6);
+    /// assert!(angle.sin().enclose(8)?.contains(Decimal::new(5, 1)));
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn sin(self) -> Self {
         self.unary(series::sin)
     }
 
-    /// Cosine in radians.
+    /// Build the cosine of an angle in radians. Even when the exact
+    /// answer is zero, the computed interval can have positive width.
+    ///
+    /// ```
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// let angle = Real::pi() / Real::from(2);
+    /// assert!(angle.cos().enclose(8)?.contains_zero());
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn cos(self) -> Self {
         self.unary(series::cos)
     }
@@ -219,6 +294,36 @@ impl Real {
     /// ```
     pub fn atan(self) -> Self {
         self.unary(|x, cx, meter| series::Inverse::Atan.enclose(x, cx, meter))
+    }
+
+    /// Principal angle of the point `(x, self)` in radians. The origin
+    /// has no angle. At negative x the sign of a zero y selects ±π.
+    /// A point on this cut with undecided sign may remain unresolved.
+    ///
+    /// ```
+    /// use numkit_real::Real;
+    /// let angle = Real::from(1).atan2(Real::from(-1));
+    /// assert_eq!(angle.enclose(4)?.to_string(), "[2.3561, 2.3562]");
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    pub fn atan2(self, x: Self) -> Self {
+        self.binary(x, |y, x, cx, meter| {
+            if y.contains_zero() && x.contains_zero() {
+                return Err(if y.is_singleton() && x.is_singleton() {
+                    RealError::Domain
+                } else {
+                    RealError::Unresolved
+                });
+            }
+            let (lo, hi) = y.as_bounds();
+            if x.as_bounds().0 < &Decimal::ZERO
+                && y.contains_zero()
+                && (!y.is_singleton() || lo.is_sign_negative() != hi.is_sign_negative())
+            {
+                return Err(RealError::Unresolved);
+            }
+            series::polar(y, x, cx, meter)
+        })
     }
 
     /// Principal arcsine in radians, from −π/2 to π/2 inclusive.
@@ -251,8 +356,13 @@ impl Real {
         self.unary(series::tanh)
     }
 
-    /// Obtain bounds with absolute width at most `10^(-digits)`, using at most
-    /// 4096 working digits. Prefer the requested decimal grid when possible.
+    /// Enclose the result between two inclusive decimal bounds at most
+    /// `10^(-digits)` apart. This is an absolute width. Both endpoints
+    /// may carry extra places if rounding outward to the requested grid
+    /// would make the interval too wide.
+    ///
+    /// Uses up to 4096 significant digits of working precision. For a
+    /// different budget use [`Self::enclose_with_limit`].
     ///
     /// # Errors
     ///
@@ -269,13 +379,31 @@ impl Real {
     /// assert_eq!(Real::from(-1).sqrt().enclose(3), Err(RealError::Domain));
     /// # Ok::<(), RealError>(())
     /// ```
+    ///
+    /// Squaring an enclosure for √2 can put the endpoints on opposite
+    /// sides of 2. The width guarantee still applies.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// let root = Real::from(2).sqrt();
+    /// let square = root.clone() * root;
+    /// let bounds = square.enclose(3)?;
+    /// let (lo, hi) = bounds.as_bounds();
+    /// assert!(bounds.contains(Decimal::from(2)));
+    /// assert!(hi - lo <= Decimal::new(1, 3));
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn enclose(&self, digits: usize) -> Result<Bounds, RealError> {
         self.enclose_with_limit(digits, 4096)
     }
 
-    /// Adaptively increase working precision up to `limit` significant digits.
-    /// Use a trusted limit in `1..=numkit::MAX_PRECISION`. Memory and runtime
-    /// grow with precision.
+    /// Enclose the result to the same absolute width as [`Self::enclose`],
+    /// doubling the working precision as needed up to `limit` significant
+    /// digits. Cancellation can require many more working digits than
+    /// the requested number of decimal places. Use a trusted limit in
+    /// `1..=numkit::MAX_PRECISION`. Memory and runtime grow with precision.
     ///
     /// # Errors
     ///
@@ -283,6 +411,16 @@ impl Real {
     /// [RealError::Unresolved] if the last enclosure is too wide or a domain
     /// decision is inconclusive. Invalid precision or resource limits and
     /// underlying arithmetic errors are also reported.
+    ///
+    /// ```
+    /// use numkit_real::{Real, RealError};
+    ///
+    /// let large = Real::from(100_000_000);
+    /// let gap = (large.clone() + Real::from(1)) - large;
+    /// assert_eq!(gap.enclose_with_limit(2, 5), Err(RealError::Unresolved));
+    /// assert!(gap.enclose_with_limit(2, 20)?.is_singleton());
+    /// # Ok::<(), RealError>(())
+    /// ```
     pub fn enclose_with_limit(&self, digits: usize, limit: usize) -> Result<Bounds, RealError> {
         let scale = i32::try_from(digits).map_err(|_| RealError::Limit)?;
         if digits > limit || Context::new(limit).is_err() {
@@ -330,11 +468,16 @@ impl ComputableReal for Real {
 impl Add for Real {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx| Ok(a.add_with(b, cx)?))
+        self.binary(rhs, |a, b, cx, _| Ok(a.add_with(b, cx)?))
     }
 }
 
-fn subtract(a: &Bounds, b: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+fn subtract(
+    a: &Bounds,
+    b: &Bounds,
+    cx: &mut Context,
+    _: &mut adaptive::Meter,
+) -> Result<Bounds, RealError> {
     Ok(a.sub_with(b, cx)?)
 }
 
@@ -348,11 +491,16 @@ impl Sub for Real {
 impl Mul for Real {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx| Ok(a.mul_with(b, cx)?))
+        self.binary(rhs, |a, b, cx, _| Ok(a.mul_with(b, cx)?))
     }
 }
 
-fn quotient(a: &Bounds, b: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+fn quotient(
+    a: &Bounds,
+    b: &Bounds,
+    cx: &mut Context,
+    _: &mut adaptive::Meter,
+) -> Result<Bounds, RealError> {
     if b.contains_zero() {
         return Err(if b.is_singleton() {
             RealError::Domain
@@ -468,5 +616,6 @@ impl<'a> Product<&'a Self> for Real {
     }
 }
 
+mod erf;
 mod sets;
 pub use sets::{PartialRange, RealSet, SetImage};
