@@ -614,6 +614,8 @@ macro_rules! fixed_parser {
     };
 }
 crate::traits::decompose::formats!(fixed_parser);
+fixed_parser!(UFixed64<S>, fixed);
+fixed_parser!(UFixed128<S>, fixed);
 
 #[cfg(test)]
 mod tests;

@@ -1,15 +1,16 @@
-//! Check all 441 bounded source/destination pairs against trait dispatch.
+//! Check all 529 bounded source/destination pairs against trait dispatch.
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConstOperand, ConversionError, DecimalConvert,
     DecimalOperand, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96,
-    Fixed128, Fixed256, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Fixed128, Fixed256, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, UFixed64,
+    UFixed128,
 };
 
 macro_rules! formats {
     ($run:ident) => {
         $run!(Bid32,Bid64,Bid96,Bid128,Bid256,Dpd32,Dpd64,Dpd96,Dpd128,Dpd256,
         Fixed32<2>,Fixed64<-1>,Fixed96<8>,Fixed128<5>,Fixed256<38>,Scaled96,Scaled128,Scaled256,
-        Numeric<19,2>,Compact64,DotNetDecimal);
+        Numeric<19,2>,Compact64,DotNetDecimal,UFixed64<2>,UFixed128<18>);
     };
 }
 

@@ -5,8 +5,8 @@ use core::fmt;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind,
-    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, binary, fixed::rescaled,
-    interchange::Decoded, limbs, literal,
+    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, UFixed64, UFixed128, binary,
+    fixed::rescaled, interchange::Decoded, limbs, literal,
 };
 
 impl crate::bounded::Value {
@@ -255,3 +255,5 @@ primitives!(Fixed128<S>, fixed);
 primitives!(Fixed256<S>, fixed);
 primitives!(Numeric<P,S> where P, fixed);
 primitives!(DotNetDecimal, fixed);
+primitives!(@integers UFixed64<S>);
+primitives!(@integers UFixed128<S>);

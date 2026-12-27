@@ -81,6 +81,21 @@ thousand. All [fixed-point types](crates/numkit/src/fixed/mod.rs) support numeri
   `DotNetDecimal` uses the [four .NET words](https://learn.microsoft.com/dotnet/api/System.Decimal.GetBits)
   and preserves the sign of zero.
 
+### Unsigned fixed-point prototypes
+
+[`UFixed64<S>` and `UFixed128<S>`](crates/numkit/src/fixed/unsigned.rs) store
+a `u64` or `u128` in units of `10^(-S)`, including the top bit. They support
+checked arithmetic, mixed scales, `DecimalConvert`, integer conversion,
+parsing and display in `core`. Negative nonzero inputs and subtraction
+below zero return `Range`. Ordinary conversion accepts negative zero.
+`parse_quantum` requires the stored sign and exponent to match.
+Rounded results can underflow to zero. The exact methods reject lost digits
+with `Inexact`. See the [boundary tests](crates/numkit/tests/unsigned_fixed.rs).
+
+These prototypes are separate from the 21 formats with the full decimal
+trait suite. They omit arithmetic operators, elementary functions, reductions
+and adapter integration.
+
 ## Cargo features
 
 The [manifest](crates/numkit/Cargo.toml) enables no features by default. All 21 bounded
