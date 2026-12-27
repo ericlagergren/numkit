@@ -788,6 +788,24 @@ Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary
 base. `sqrt` always rounds half-even. `sqrt_round` takes a direction.
 
+### Limits on decimal input
+
+`Decimal::parse_with_limits(text, max_bytes, max_digits, max_abs_exponent)`
+checks the complete byte length first. It counts all coefficient or NaN
+payload digits, including zeros, before allocating coefficient storage.
+Signed infinities and payload-free NaNs use no digits. Exponent digits
+use the byte budget. The exponent bound applies both to the written
+exponent and to the stored exponent after subtracting the fractional
+digit count, even for zero. For example, `-0.00e-3` needs eight bytes,
+three digits and an exponent limit of five. Both exponents must also fit
+within ±(`MAX_EXPONENT` + `MAX_PRECISION`).
+
+Limits are inclusive. Exceeding one returns `ConversionError::Range`
+without rounding. The adjusted exponent can still be larger, as in
+`100` with a stored exponent of zero. Choose budgets for subsequent
+arithmetic separately. Ordinary parsing and `Context::parse` keep their
+existing behavior.
+
 ### Working storage
 
 `Context::new` accepts 1 through `MAX_PRECISION` (10,000,000) digits.
