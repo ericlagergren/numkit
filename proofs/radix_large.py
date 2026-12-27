@@ -76,6 +76,18 @@ check(0<P<Q<R<2**62 and 3*P>B)
 check("LIMIT: usize = 1 << 26" in source)
 certificates=[(P,3,[2]*37+[479,70051]),(Q,19,[2]*34+[3,277,323027]),
               (R,3,[2]*33+[311,1726273])]
+# Each prime now reuses the same workspace. After two double-width
+# residues, products have two spectra and squares one, then n roots.
+# A shorter repair transform only reads a prefix of those roots.
+limbs,index=z.Ints("limbs index")
+square_roots=4*limbs+n
+product_roots=4*limbs+2*n
+prove("planned roots stay in their prime slice and scratch fits",
+      [0<limbs,limbs<=2**26,limbs<=n,n<4*limbs,0<=index,index<n],
+      z.And(square_roots<=square_roots+index,square_roots+index<4*limbs+2*n,
+            product_roots<=product_roots+index,product_roots+index<4*limbs+3*n,
+            4*limbs+2*n<=12*limbs,4*limbs+3*n<=16*limbs,
+            4*limbs+3*n<2**31),"QF_LIA")
 for m,g,factors in certificates:
     check(math.prod(factors)==m-1 and pow(g,m-1,m)==1)
     for t in set(factors):
