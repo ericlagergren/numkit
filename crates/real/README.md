@@ -110,6 +110,20 @@ Clones share work during each evaluation pass. The
 [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
+## Gaussian error functions
+
+For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
+evaluation. For a measured interval or ball use `RealSet::erf_at(p)`
+or `RealSet::erfc_at(p)` with 1 through 4096 output digits. The measured
+operations use 72 additional working digits before rounding outward.
+
+For a small tail, evaluate the complement directly through `erfc_at`.
+At x = 8 it encloses a value near 1.12243 × 10⁻²⁹. Subtracting the
+16-digit interval for erf from one would lose this resolution. For
+lazy evaluation, use `Accuracy::relative` and allow enough working
+digits to resolve cancellation. A precision stop can leave the result
+undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
+
 ## Certify a rounded result
 
 Run the [balance example](examples/balance.rs) from the workspace root.
