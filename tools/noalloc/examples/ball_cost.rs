@@ -1,5 +1,7 @@
 //! Measure the cost and width of converting through endpoints versus
 //! keeping a decimal center and an upward radius. Single-threaded only.
+#[path = "chains/mod.rs"]
+mod chains;
 #[path = "../src/counter.rs"]
 mod counter;
 
@@ -99,32 +101,36 @@ fn bounds(x: &B) -> Result<[Rational; 2]> {
     Ok([&m - &r, m + r])
 }
 
-// Cost experiment for the finite, moderate-scale product inputs below.
-// Round magnitudes up first. Reject any compact overflow. Include all
-// conversions so the output has the same type as the other two paths.
+// Round magnitudes up first. Include all conversions so the result is
+// the same type as on the full-radius path. Only for fresh half-even
+// contexts and inputs whose centers stay within the Decimal range.
 fn compact([a, b, _]: &[B; 3], cx: &mut Context) -> Result<B> {
-    fn up(x: &Decimal) -> Result<Bid64> {
-        let (v, flags) = Bid64::try_from_with_status(x, Ceiling)?;
-        if !v.is_finite() || flags.contains(Status::OVERFLOW) {
+    compact_product(a, b, cx, false)
+}
+
+fn compact_product(a: &B, b: &B, cx: &mut Context, reject_underflow: bool) -> Result<B> {
+    let check = |(v, flags): (Bid64, Status)| {
+        if !v.is_finite()
+            || flags.contains(Status::OVERFLOW)
+            || (reject_underflow && flags.contains(Status::UNDERFLOW))
+        {
             return Err(ConversionError::Range);
         }
         Ok(v)
-    }
+    };
+    let up = |x: &Decimal| check(Bid64::try_from_with_status(x, Ceiling)?);
 
     let center = cx.mul(a.center(), b.center());
     let r = up(a.radius())?;
     let s = up(b.radius())?;
     let x = up(&a.center().abs())?;
     let y = up(&b.center().abs())?;
-    let cross = x.mul_add_mul_round(s, y, r, Ceiling).0;
-    let mut radius = r.mul_add_round(s, cross, Ceiling).0;
+    let cross = check(x.mul_add_mul_round(s, y, r, Ceiling))?;
+    let mut radius = check(r.mul_add_round(s, cross, Ceiling))?;
     if cx.status().contains(Status::INEXACT) {
         // Half a unit of the last place of this nearest product.
         let half = Decimal::from_parts(false, 5u8.into(), center.exponent() - 1)?;
-        radius = radius.add_round(up(&half)?, Ceiling).0;
-    }
-    if !radius.is_finite() {
-        return Err(ConversionError::Range);
+        radius = check(radius.add_round(up(&half)?, Ceiling))?;
     }
     B::new(center, radius.to_decimal())
 }
@@ -168,6 +174,9 @@ fn measure(
 }
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("--chains") {
+        return chains::report();
+    }
     let ball = |x, r| B::new(x, r);
     let ops = [
         Op::Add,
