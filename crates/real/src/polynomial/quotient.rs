@@ -1,0 +1,159 @@
+//! Taylor remainders with the input polynomial in the denominator.
+
+use numkit::{Context, ConversionError, Decimal};
+
+use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context, discarded};
+use crate::{Bounds, RealError, RealSet, SetImage};
+
+enum Operation {
+    Reciprocal,
+    Logarithm,
+}
+
+impl BallPolynomial {
+    /// Enclose the reciprocal of this finite polynomial on `domain`.
+    /// The result adds a signed analytic remainder to the coefficient
+    /// balls of [`Self::recip_series_at`]. The denominator may have
+    /// either sign but must stay away from zero throughout the interval
+    /// joining zero to `domain`.
+    ///
+    /// ```
+    /// use numkit::{Ball, Decimal};
+    /// use numkit_real::{BallPolynomial, Bounds};
+    /// let p = BallPolynomial::new(&[
+    ///     Ball::new(-Decimal::ONE, Decimal::ZERO)?,
+    ///     Ball::new(Decimal::ONE, Decimal::ZERO)?,
+    /// ])?;
+    /// let domain = Bounds::new(Decimal::ZERO, Decimal::new(5, 1))?;
+    /// let model = p.truncated_recip_on(3, &domain, 16)?;
+    /// // 1/(1−x) − (1 + x + x² + x³) = x⁴/(1−x).
+    /// assert_eq!(model.tail(), &Bounds::new(Decimal::ZERO, Decimal::new(125, 3))?);
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors of [`Self::recip_series_at`] and interval arithmetic.
+    /// Returns [`RealError::Unresolved`] if a Bernstein enclosure on the
+    /// path from zero cannot exclude a pole after one subdivision.
+    pub fn truncated_recip_on(
+        &self,
+        order: usize,
+        domain: &Bounds,
+        precision: usize,
+    ) -> Result<TruncatedPolynomial, RealError> {
+        self.quotient_model(Operation::Reciprocal, order, domain, precision)
+    }
+
+    /// Enclose the natural logarithm of this finite polynomial on
+    /// `domain`. The result adds a signed analytic remainder to the
+    /// coefficient balls of [`Self::ln_series_at`]. The input must be
+    /// strictly positive throughout the interval joining zero to `domain`.
+    ///
+    /// ```
+    /// use numkit::{Ball, Decimal};
+    /// use numkit_real::{BallPolynomial, Bounds};
+    /// let one = Ball::new(Decimal::ONE, Decimal::ZERO)?;
+    /// let p = BallPolynomial::new(&[one.clone(), one])?;
+    /// let domain = Bounds::new(Decimal::ZERO, Decimal::new(5, 1))?;
+    /// let model = p.truncated_ln_on(1, &domain, 16)?;
+    /// // On [0, 1/2], −x²/2 ≤ ln(1+x) − x ≤ 0.
+    /// assert_eq!(model.tail(), &Bounds::new(Decimal::new(-125, 3), Decimal::ZERO)?);
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors of [`Self::ln_series_at`] and interval arithmetic.
+    /// Returns [`RealError::Unresolved`] if a Bernstein enclosure on the
+    /// path from zero cannot prove positivity after one subdivision.
+    pub fn truncated_ln_on(
+        &self,
+        order: usize,
+        domain: &Bounds,
+        precision: usize,
+    ) -> Result<TruncatedPolynomial, RealError> {
+        self.quotient_model(Operation::Logarithm, order, domain, precision)
+    }
+
+    fn quotient_model(
+        &self,
+        operation: Operation,
+        order: usize,
+        domain: &Bounds,
+        precision: usize,
+    ) -> Result<TruncatedPolynomial, RealError> {
+        let mut output = context(precision, order)?;
+        let polynomial = match operation {
+            Operation::Reciprocal => self.recip_series_at(order, precision)?,
+            Operation::Logarithm => self.ln_series_at(order, precision)?,
+        };
+        let zero = Bounds::singleton(Decimal::ZERO)?;
+        let tail = if self.degree_bound() == 0 || (domain.is_singleton() && domain.contains_zero())
+        {
+            zero
+        } else {
+            let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+            // The formal method has already checked the sign at zero.
+            // A connected enclosure excluding zero proves the same sign
+            // for every coefficient choice and every intermediate point.
+            let path = RealSet::from(zero.hull(domain.clone()));
+            let SetImage::Defined(range) =
+                path.polynomial_at(self.coefficients(), cx.precision(), 1)?
+            else {
+                return Err(RealError::Unresolved);
+            };
+            if range.contains_zero() {
+                return Err(RealError::Unresolved);
+            }
+            let a = self.terms(DEGREE, &mut cx)?;
+            let q = polynomial.terms(order, &mut cx)?;
+            let error = match operation {
+                Operation::Reciprocal => {
+                    // 1/P − Q = (1 − P Q) / P. The low powers cancel exactly.
+                    discarded(&a, &q, order, domain, &mut cx)?
+                        .try_neg()?
+                        .div_with(&range, &mut cx)?
+                }
+                Operation::Logarithm => log_error(&a, &q, order, domain, &range, &mut cx)?,
+            };
+            error.round_with(&mut output)?
+        };
+        Ok(TruncatedPolynomial {
+            polynomial,
+            tail,
+            domain: domain.clone(),
+        })
+    }
+}
+
+// For E = ln(P) − Q, E' = (P' − P Q') / P. The residual starts at
+// degree n. For k > n, integrate its degree k−1 term along t ↦ tx.
+// The coefficient of x^k then has a factor ∫₀¹ k t^(k−1)/P(tx) dt,
+// a weighted average enclosed by 1/range separately for every k.
+fn log_error(
+    a: &[Bounds],
+    q: &[Bounds],
+    n: usize,
+    domain: &Bounds,
+    range: &Bounds,
+    cx: &mut Context,
+) -> Result<Bounds, ConversionError> {
+    let zero = Bounds::singleton(Decimal::ZERO)?;
+    // Store only degrees k = n+1, ..., n+degree(P) of x P Q'.
+    let mut high = alloc::vec![zero.clone(); a.len() - 1];
+    for (j, qj) in q.iter().enumerate().skip(1) {
+        let factor = qj.mul_with(&Bounds::singleton(Decimal::from(j))?, cx)?;
+        for (slot, ai) in high.iter_mut().zip(a.iter().skip(n + 1 - j)) {
+            *slot = factor.mul_add_with(ai, slot, cx)?;
+        }
+    }
+    let mut result = zero.clone();
+    for (offset, term) in high.iter().enumerate().rev() {
+        let k = n + 1 + offset;
+        let scaled = term.div_with(&Bounds::singleton(Decimal::from(k))?, cx)?;
+        let coefficient = a.get(k).unwrap_or(&zero).sub_with(&scaled, cx)?;
+        result = result.mul_add_with(domain, &coefficient.div_with(range, cx)?, cx)?;
+    }
+    result.mul_with(&domain.powi_with((n + 1) as i32, cx)?, cx)
+}
