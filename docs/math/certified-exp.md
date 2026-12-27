@@ -93,3 +93,21 @@ Run from the repository root with GNU/Linux libmpfr.so.6 installed.
 python3 tools/certified_exp.py > crates/numkit/tests/certified_exp.txt
 cargo test --locked --features alloc --test certified_exp
 ```
+
+## Intervals and balls
+
+`Interval<Decimal>::exp_with` uses monotonicity on the whole real line.
+It rounds exp(lo) toward negative infinity and exp(hi) toward positive
+infinity. Underflow can produce a lower bound of positive zero. Overflow,
+including saturation to a finite endpoint, or exhaustion of the working
+budget returns `ConversionError::Range`.
+
+`Ball<Decimal>::exp_with` first encloses the input ball by rounding its
+endpoints outward. It then encloses the exponential interval with a new
+ball. Its radius covers both distances from the rounded midpoint, so
+even a singleton input may give a nonzero radius. A symmetric ball can
+extend below zero near underflow.
+
+Each endpoint evaluation records fresh conditions and merges them into
+the supplied context. Existing flags do not cause a new operation to fail.
+The caller's rounding mode and trap mask are preserved.
