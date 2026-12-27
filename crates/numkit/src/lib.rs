@@ -93,6 +93,8 @@ mod decimal;
 pub mod discrete;
 pub mod dpd;
 pub mod fixed;
+#[doc(inline)]
+pub use fixed::Saturating;
 #[cfg(feature = "serde_json")]
 pub mod json_number;
 #[cfg(feature = "alloc")]
