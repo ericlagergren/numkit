@@ -8,6 +8,7 @@
 
 mod bessel;
 mod beta;
+mod elliptic;
 
 use self::work::Work;
 use crate::{
