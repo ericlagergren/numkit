@@ -136,7 +136,9 @@ pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
-pub use pairs::{Complex, ComplexParseError, Dual, DualN, PairScalar};
+#[doc(inline)]
+pub use pairs::DualN;
+pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 pub use polynomial::Polynomial;
 #[cfg(feature = "alloc")]
 pub use rational::{Rational, RationalDot, RationalProduct, RationalSum};
