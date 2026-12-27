@@ -1,7 +1,7 @@
 //! Directed hyperbolic functions on finite decimal intervals.
 #![cfg(feature = "alloc")]
 
-use numkit::{Context, ConversionError, Decimal as D, Interval, Rounding, Status};
+use numkit::{Ball, Context, ConversionError, Decimal as D, Interval, Rounding, Status};
 
 type I = Interval<D>;
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -135,5 +135,64 @@ fn tangent_near_one() -> Test {
     let mut exact = Context::UNLIMITED;
     assert_eq!(huge.tanh_with(&mut exact), Err(ConversionError::Range));
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn recenter_hyperbolic_images() -> Test {
+    let mut cx = Context::new(4)?
+        .with_rounding(Rounding::Floor)
+        .with_traps(Status::INEXACT);
+    let unit = Ball::new(D::ZERO, D::ONE)?;
+    let sinh = unit.sinh_with(&mut cx)?;
+    let cosh = unit.cosh_with(&mut cx)?;
+    let tanh = unit.tanh_with(&mut cx)?;
+    assert_eq!(sinh.into_parts(), (D::ZERO, D::new(1176, 3)));
+    assert_eq!(cosh.into_parts(), (D::new(1272, 3), D::new(272, 3)));
+    assert_eq!(tanh.into_parts(), (D::ZERO, D::new(7616, 4)));
+
+    // Each midpoint is a tie. The nearest-even center is the upper
+    // endpoint, so the radius must cover the entire gap.
+    let point = Ball::new(D::ONE, D::ZERO)?;
+    for (y, lo, hi, gap) in [
+        (point.sinh_with(&mut cx)?, 1175, 1176, 3),
+        (point.cosh_with(&mut cx)?, 1543, 1544, 3),
+        (point.tanh_with(&mut cx)?, 7615, 7616, 4),
+    ] {
+        assert!(y.contains(&D::new(lo, gap)));
+        assert_eq!(y.into_parts(), (D::new(hi, gap), D::new(1, gap)));
+    }
+    assert_eq!(cx.rounding, Rounding::Floor);
+    assert_eq!(cx.check(), Err(Status::INEXACT));
+    Ok(())
+}
+
+#[test]
+fn tiny_balls_and_exponent_limits() -> Test {
+    let mut cx = Context::new(5)?;
+    for sign in [-1, 1] {
+        let a = D::new(sign, 500);
+        let x = Ball::new(a.clone(), D::ZERO)?;
+        let sinh = x.sinh_with(&mut cx)?;
+        let cosh = x.cosh_with(&mut cx)?;
+        let tanh = x.tanh_with(&mut cx)?;
+        assert_eq!(sinh.into_parts(), (a.clone(), D::new(1, 504)));
+        assert_eq!(cosh.into_parts(), (D::ONE, D::new(1, 4)));
+        assert_eq!(tanh.into_parts(), (a, D::new(1, 505)));
+    }
+
+    let mut cx = Context::new(3)?.with_exponents(-1, 1)?;
+    let x = Ball::new(D::from(7), D::ZERO)?;
+    assert_eq!(x.sinh_with(&mut cx), Err(ConversionError::Range));
+    assert_eq!(x.cosh_with(&mut cx), Err(ConversionError::Range));
+    let y = x.tanh_with(&mut cx)?;
+    assert!(y.contains(&D::new(999, 3)) && y.contains(&D::ONE));
+    assert_eq!(y.into_parts(), (D::ONE, D::new(1, 3)));
+    assert!(cx.clear_status().contains(Status::OVERFLOW));
+
+    // The upper input endpoint is 100, beyond the caller's range.
+    let wide = Ball::new(D::from(99), D::ONE)?;
+    assert_eq!(wide.tanh_with(&mut cx), Err(ConversionError::Range));
+    assert!(cx.status().contains(Status::OVERFLOW));
     Ok(())
 }

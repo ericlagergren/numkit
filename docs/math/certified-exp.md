@@ -176,3 +176,17 @@ for the upper bound. This avoids a growing exponential.
 Neither shortcut needs an exponential evaluation. Other nonzero inputs
 use the same working precision and certification budget as `sinh_with`.
 An exact context accepts only zero arguments.
+
+## Hyperbolic functions on decimal balls
+
+The [ball methods](../../crates/numkit/src/interval/hyperbolic.rs)
+`sinh_with`, `cosh_with` and `tanh_with` first round the input endpoints
+outward in the caller's context. The resulting interval must fit, even
+when the function is bounded. After evaluating the interval image,
+round its midpoint to nearest even and cover both distances with an
+upward-rounded radius.
+
+For example, at four digits tanh(1) lies in [0.7615, 0.7616]. Its
+midpoint rounds to 0.7616. A radius of 0.0001 is necessary to cover
+the lower endpoint. This widening can carry a ball past ±1 near the
+limits of the hyperbolic tangent.
