@@ -32,7 +32,7 @@ pages below give the earlier milestone history and individual API limits.
 
 | Area | Available now | Proposed work |
 | --- | --- | --- |
-| [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, fused arithmetic and mergeable reductions | Report the direction of rounded float output |
+| [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, directed binary output, fused arithmetic and mergeable reductions | Verify binary rounding against MPFR |
 | [Decimal formats](decimal.md) | D1–D6 cover engineering notation, native power and logarithm flags, increments, product division, streaming and directed ties | D7 includes narrowing arithmetic, extrema, `powr`, scaled products and NaN payloads |
 | [Rust and external systems](ecosystem.md) | E1–E4 include Serde, recurring text, literals and ordered keys. E5–E7 include Arrow, MySQL, arrays and Python. E9 covers binary floats | Additional E3 traits, E5 query engines, E6 archives and schemas, E8 trait coverage and E9 conversions |
 | [Numerical guarantees](enclosures.md) | N1–N4 include extended intervals and balls. N5–N6 provide operation-specific bounds. N7 covers root isolation and integration with a range bound | Extend coverage as independent bounds and reference tests become available |

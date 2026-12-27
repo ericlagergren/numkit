@@ -284,6 +284,20 @@ impl Rational {
         )
     }
 
+    /// Keep inline ratios on the fixed-width path even for directed output.
+    pub(super) fn binary_cut(
+        &self,
+        format: crate::binary::Format,
+    ) -> (bool, crate::binary::BinaryCut) {
+        if let Some(p) = self.bounded() {
+            return (p.neg, format.rational_cut(p.n, p.d));
+        }
+        (
+            self.negative(),
+            format.big_cut(self.magnitude(), self.denominator(), 0, false),
+        )
+    }
+
     /// Signed numerator in lowest terms.
     pub fn numerator(&self) -> BigInt {
         let n = self.magnitude();

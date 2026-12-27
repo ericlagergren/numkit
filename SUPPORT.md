@@ -212,6 +212,28 @@ assert!(!tenth.is_exact());
 # Ok::<(), numkit::ConversionError>(())
 ```
 
+All five rational types also provide `to_f32_round(mode)` and
+`to_f64_round(mode)`. The returned `Ordering` compares the signed binary
+result with the exact fraction. `Equal` means exact. Bounded ratios can
+use both methods in constant expressions. Binary32 rounds directly
+even when a binary64 intermediate would lose the distance to a midpoint.
+
+```rust
+use core::cmp::Ordering;
+use numkit::{Rational32, Rounding};
+
+let x = Rational32::new(1, 10)?;
+assert_eq!(x.to_f64_round(Rounding::Floor), (0.1f64.next_down(), Ordering::Less));
+assert_eq!(x.to_f64_round(Rounding::Ceiling), (0.1, Ordering::Greater));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The ten rounding modes use binary significand digits. For an inexact
+conversion `ZeroFiveUp` increments the truncated magnitude when its last
+bit is zero. This rounds to odd, including the least subnormal for a
+smaller nonzero magnitude and the largest finite magnitude on overflow.
+Exact zero maps to +0. A negative fraction that rounds to zero gives −0.
+
 `from_f32(x)` and `from_f64(x)` start from the exact binary value.
 
 | Destination | Return type | Behavior |
