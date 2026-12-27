@@ -9,8 +9,13 @@ if [[ -n ${PROOF_BASE:-} ]]; then
     python3 tools/proof_inventory.py preserve --base "$PROOF_BASE"
 fi
 python3 tools/proof_declets.py
-# Compile the reciprocal assertions and run the independent layout and retry checks.
-for check in interchange::kernel::layout::tests::entries_are_sound fixed::scaled::tests::retry_from_original; do
+# Each named test must run, even if a later refactor moves or renames it.
+checks=(
+    interchange::kernel::layout::tests::entries_are_sound
+    fixed::scaled::tests::retry_from_original
+    interchange::routes::decimal128_routes
+)
+for check in "${checks[@]}"; do
     cargo test -p numkit --color never --locked --lib "$check" -- --exact |
         grep -Fx "test $check ... ok"
 done

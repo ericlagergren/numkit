@@ -198,6 +198,8 @@ pair!(Bid128, Dpd128, u128, 34, 6144, DECIMAL128);
 #[cfg(test)]
 mod reference;
 #[cfg(test)]
+mod routes;
+#[cfg(test)]
 mod tests;
 
 pair!(Bid256, Dpd256, Bits256, 70, 1_572_864, DECIMAL256);
