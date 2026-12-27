@@ -712,4 +712,5 @@ impl<T: DecimalArithmetic + DecimalTrig + DecimalHyperbolic> Complex<T> {
     }
 }
 
+mod complex_inverse;
 mod complex_trig;
