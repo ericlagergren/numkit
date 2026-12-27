@@ -33,6 +33,9 @@ pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
 
+mod complex;
+pub use complex::ComplexBoxFunctions;
+
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RealError {

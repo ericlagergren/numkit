@@ -165,7 +165,7 @@ pub(crate) fn exp(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
 /// Split exp(i*y) or exp(y) into odd and even series. The absolute
 /// exponential tail bounds both components. Both pairs obey the same
 /// doubling identities s(2y) = 2sc and c(2y) = 2c² - 1.
-fn pair(
+pub(crate) fn pair(
     x: &Bounds,
     alternating: bool,
     cx: &mut Context,
