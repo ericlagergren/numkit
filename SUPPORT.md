@@ -869,6 +869,11 @@ and `try_mignitude` return the largest and smallest absolute values.
   Unresolved rounding and overflow return `ConversionError::Range`,
   including when an input ball's endpoints exceed the finite range.
   Symmetric output balls can extend below zero near exponential underflow.
+- BID and DPD balls also provide `try_exp2`, `try_exp_m1`, `try_log2`,
+  `try_log10` and `try_ln_1p`. Base-two and base-ten logarithms require a
+  positive lower endpoint. For `try_ln_1p` the lower endpoint must exceed
+  −1. The [ball tests](crates/numkit/tests/ball_functions.rs) check coverage
+  of both directed bounds after rounding the center.
 - BID and DPD intervals and balls also support `try_sin`, `try_cos`,
   `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` and the
   six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
