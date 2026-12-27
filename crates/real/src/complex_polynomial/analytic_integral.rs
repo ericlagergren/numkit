@@ -196,7 +196,10 @@ fn negative(x: &Ball<Decimal>) -> Result<Ball<Decimal>, ConversionError> {
 
 fn half(z: Coefficient, cx: &mut Context) -> Result<Coefficient, ConversionError> {
     let two = Ball::new(Decimal::from(2), Decimal::ZERO)?;
-    Ok(Complex::new(z.re.div_with(&two, cx)?, z.im.div_with(&two, cx)?))
+    Ok(Complex::new(
+        z.re.div_with(&two, cx)?,
+        z.im.div_with(&two, cx)?,
+    ))
 }
 
 // z(t) = (a + b)/2 + t (b − a)/2 for −1 ≤ t ≤ 1. Subtract the exact

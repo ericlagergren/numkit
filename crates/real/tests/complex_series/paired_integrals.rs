@@ -15,13 +15,7 @@ fn endpoint(x: i32, y: i32) -> Complex<D> {
     Complex::new(D::from(x), D::from(y))
 }
 
-fn affine(
-    pair: &(Z, Z),
-    start: (i32, i32),
-    end: (i32, i32),
-    slope: &G,
-    circular: bool,
-) -> Test {
+fn affine(pair: &(Z, Z), start: (i32, i32), end: (i32, i32), slope: &G, circular: bool) -> Test {
     // For the hyperbolic primitives, cosh(z) = cos(iz) and
     // sinh(z) = −i sin(iz). For the circular pair use −cos and sin.
     let argument = |(x, y): (i32, i32)| if circular { (x, y) } else { (-y, x) };
