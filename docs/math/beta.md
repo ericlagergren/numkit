@@ -204,7 +204,7 @@ limited to 128 digits and adjusted exponents −12 through 5. The first
 argument allows 256 digits and adjusted exponent magnitude up to 400,000.
 The inner beta evaluations can exhaust their own budgets. These are
 approximations. An unresolved evaluation gives `INSUFFICIENT_STORAGE`.
-Near a representable inverse, nearest modes test the distance to a
+Near a representable probability or inverse, nearest modes test the distance to a
 midpoint. Directed modes also test the distance to a grid point.
 
 [Distribution tests](../../crates/numkit/tests/beta_laws.rs) compare both

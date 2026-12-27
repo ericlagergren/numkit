@@ -131,3 +131,25 @@ fn nearest_inverse_at_a_representable_grid_point() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn terminating_probabilities() -> Test {
+    // sqrt(4 + 1.5^2) = 2.5, so the tail is exactly 0.104. The F upper
+    // tail is a polynomial in 0.6 because 27/(8*6 + 27) = 0.6^2.
+    let d = |s: &str| s.parse::<D>();
+    let (t, four) = (d("1.5")?, D::from(4));
+    let (x, m, n) = (D::from(6), D::from(8), D::from(27));
+    let tail = d("0.000186574663138630802579688259584")?;
+    for p in [3, 10, 16, 34] {
+        for mode in [Rounding::HalfEven, Rounding::HalfUp, Rounding::HalfDown] {
+            let mut cx = Context::new(p)?.with_rounding(mode);
+            assert_eq!(cx.student_t_sf(&t, &four), D::new(104, 3));
+            assert_eq!(cx.student_t_cdf(&t, &four), D::new(896, 3));
+            assert_eq!(cx.student_t_sf(&-&t, &four), D::new(896, 3));
+            let mut rounded = Context::new(p)?.with_rounding(mode);
+            assert_eq!(cx.f_sf(&x, &m, &n), rounded.round(&tail), "{p} {mode:?}");
+            assert_eq!(cx.f_cdf(&x, &m, &n), rounded.sub(&D::ONE, &tail));
+        }
+    }
+    Ok(())
+}
