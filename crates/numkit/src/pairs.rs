@@ -161,7 +161,8 @@ pub struct Dual<T> {
 /// Multiplication fuses each pair of products for IEEE components.
 /// Division rescales finite IEEE operands before squaring. Elementary
 /// operations and division may round intermediates. Nonfinite components
-/// follow the scalar formulas without special recovery of infinities.
+/// generally follow the scalar formulas. The tangent and hyperbolic
+/// functions handle signed zeros on their axes explicitly.
 ///
 /// ```
 /// use numkit::{Complex, d64, dec};
@@ -695,3 +696,5 @@ impl<T: DecimalArithmetic + DecimalTrig + DecimalHyperbolic> Complex<T> {
         ))
     }
 }
+
+mod complex_trig;
