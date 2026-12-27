@@ -37,6 +37,11 @@ fn main() -> Result<(), RealError> {
   `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
   of type `Complex<Ball<Decimal>>`. The output covers the whole input at
   1 through 4096 significant digits per component.
+- Import [`ComplexBoxTangents`](src/complex.rs) for `tan_at(p)` and
+  `tanh_at(p)` on the same type. These calls enclose a whole box only
+  after excluding [poles](../../docs/complex-boxes.md#tangent-and-hyperbolic-tangent).
+  A certified pole returns `RealError::Domain`. If the bounds leave a
+  pole possible, retry `RealError::Unresolved` at higher precision.
 
 ### Shared measurements
 

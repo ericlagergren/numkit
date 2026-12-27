@@ -36,7 +36,7 @@ pub use taylor::TaylorModel;
 pub type Bounds = Interval<Decimal>;
 
 mod complex;
-pub use complex::ComplexBoxFunctions;
+pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

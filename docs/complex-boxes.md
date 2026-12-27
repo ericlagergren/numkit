@@ -288,6 +288,40 @@ Invalid precision, exhausted reduction, failed certification and arithmetic
 limits return `RealError`. Retry from the original measurement to refine
 a successful result.
 
+## Tangent and hyperbolic tangent
+
+Import [`numkit_real::ComplexBoxTangents`](../crates/real/src/complex.rs)
+to enclose `tan_at(p)` and `tanh_at(p)` on the same Cartesian boxes.
+The output precision, guard digits and reduction limits above apply.
+A pole anywhere in the closed box prevents a finite enclosure.
+
+For z = x + iy define D = cos² x + sinh² y. This is |cos z|².
+It vanishes exactly when y = 0 and x is an odd multiple of π/2.
+Directed interval squares include the minimum zero when a factor
+changes sign. Adding them avoids cancellation near a pole.
+
+When the lower bound for D is positive, multiply sin z by the
+conjugate of cos z and divide by D. Using cosh² y = D + sin² x gives
+
+```text
+Re tan z = sin x cos x / D
+Im tan z = tanh y (1 + sin² x / D).
+```
+
+The measured tanh range keeps the imaginary bound small on long
+vertical segments away from poles. On the real axis use the
+[monotone tangent branches](../crates/real/src/sets/trig.rs) directly.
+For `tanh_at`, exchange the input axes and the output axes. If
+tan(y + ix) = u + iv, then tanh(x + iy) = v + iu. The poles therefore
+lie on the imaginary axis at odd multiples of iπ/2.
+
+If the denominator enclosure reaches zero, check the original balls.
+For tangent, the y ball must contain zero and the real tangent range
+of the x ball must certify a pole to return `RealError::Domain`.
+A remaining ambiguity returns `RealError::Unresolved`. Retry from the
+original box with more precision. Even successful bounds may be wide
+near a pole because separate factors lose correlations.
+
 ## Verification
 
 [Tests](../crates/numkit/tests/complex_boxes.rs) compare stored bounds
@@ -315,4 +349,16 @@ using the same python-flint version.
 ```sh
 python3 -B crates/real/tools/complex_functions.py > crates/real/tests/complex_functions.txt
 cargo test --locked -p numkit-real --test complex_functions
+```
+
+The [tangent tests](../crates/real/tests/complex_tangents.rs) compare
+both functions with [1024-bit Acb bounds](../crates/real/tests/complex_tangents.txt)
+at 1, 16 and 96 significant digits. Twelve points sample the corners,
+edges and interior of [1, 2] × [0.5, 2]. Six additional near-pole cases
+use 96 digits only. Regenerate the bounds with the
+[fixture script](../crates/real/tools/complex_tangents.py) and python-flint 0.9.0.
+
+```sh
+python3 -B crates/real/tools/complex_tangents.py > crates/real/tests/complex_tangents.txt
+cargo test --locked -p numkit-real --test complex_tangents
 ```
