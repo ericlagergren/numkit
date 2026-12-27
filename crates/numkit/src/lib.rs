@@ -144,6 +144,8 @@ pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
+#[doc(inline)]
+pub use pairs::DualN;
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]

@@ -17,7 +17,10 @@ use crate::{
     DecimalRoots, DecimalTrig, Rounding, operators::accumulate,
 };
 
-/// Scalars for [`Dual`] and [`Complex`]. IEEE decimals fuse each pair
+mod gradient;
+pub use gradient::DualN;
+
+/// Scalars for [`Dual`], [`DualN`] and [`Complex`]. IEEE decimals fuse each pair
 /// of products before rounding. With `alloc`, both `Decimal` and
 /// `Rational` support exact products within resource limits. Other
 /// scalar types may use the default, unfused formulas.
@@ -321,19 +324,24 @@ fn scaled_products<T: PairScalar>(a: T, b: T, c: T, d: T, subtract: bool) -> (T,
     (z, e)
 }
 
+/// Keep the determinant and denominator at independent scales for each
+/// seed direction of a quotient.
+fn quotient_slope<T: PairScalar + Div<Output = T>>(x: T, dx: T, y: T, dy: T) -> T {
+    if dy == T::PAIR_ZERO {
+        return dx / y;
+    }
+    let e = T::pair_exponent(&y, &y);
+    let v = y.clone().pair_scale(-e);
+    let (slope, k) = scaled_products(dx, y, x, dy, true);
+    (slope / v.clone() / v).pair_scale(k - 2 * e)
+}
+
 impl<T: PairScalar + Div<Output = T>> Div for Dual<T> {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
         let value = self.value.clone() / rhs.value.clone();
-        if rhs.derivative == T::PAIR_ZERO {
-            return Self::new(value, self.derivative / rhs.value);
-        }
-        // Keep the determinant and denominator at independent scales.
-        let e = T::pair_exponent(&rhs.value, &rhs.value);
-        let v = rhs.value.clone().pair_scale(-e);
-        let (slope, k) =
-            scaled_products(self.derivative, rhs.value, self.value, rhs.derivative, true);
-        Self::new(value, (slope / v.clone() / v).pair_scale(k - 2 * e))
+        let slope = quotient_slope(self.value, self.derivative, rhs.value, rhs.derivative);
+        Self::new(value, slope)
     }
 }
 

@@ -695,6 +695,7 @@ format precision or the default context precision for `Decimal`.
 | A numerical key | [`Finite<T>`](crates/numkit/src/ordered.rs) rejects nonfinite floats and equates both zero signs. |
 | An order including NaNs | `Total<T>` follows `total_cmp`. Redundant bits do not affect equality. Both wrappers return the original input via `into_inner`. |
 | A value and first derivative | [`Dual<T>`](crates/numkit/src/pairs.rs) differentiates the underlying function before rounding. Seed the input with `variable`. |
+| Gradients and Jacobians | [`DualN<T, N>`](crates/numkit/src/pairs/gradient.rs) carries `N` first derivatives in an inline array. Seed the inputs with `variables` and read each output's `gradient` as a Jacobian row. |
 | Real and imaginary parts | `Complex<T>` uses principal branches for square root and logarithm. Both pair types support decimal floats and, with `alloc`, `Rational`. Use `checked_div` for rational components. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
@@ -719,6 +720,19 @@ including NaNs and infinities. Enclosures replace nonfinite inputs with
 zero. `Interval` sorts its endpoints without changing equal-value quanta.
 `Ball` takes the magnitude of the second input as its radius, using zero
 if that magnitude is unrepresentable. Shrinking repeats these checks.
+
+`DualN::new` accepts arbitrary seed rows. For an input seed matrix `S`,
+the output rows form `J S`, where `J` is the Jacobian. `N = 0` stores
+only the value. Each arithmetic operation uses linear work in `N` and
+the scalar arithmetic can round in stages. The [gradient tests](crates/numkit/tests/gradient.rs)
+compare each column with a separate `Dual` pass.
+
+For BID, DPD and allocating `Decimal` scalars, `DualN` supports `exp`,
+`ln`, `sqrt`, circular trigonometry and its inverses through `try_*`.
+Singular derivatives can be infinite or NaN. `checked_add`, `checked_sub`,
+`checked_mul` and `checked_div` require finite inputs and results, including
+every derivative. With `alloc`, `DualN<Rational, N>` has exact arithmetic.
+Use `checked_div` to reject a zero denominator without panicking.
 
 ## Shared arithmetic
 
