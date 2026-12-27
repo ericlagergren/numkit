@@ -133,3 +133,79 @@ impl RealSet {
         }
     }
 }
+
+impl RealSet {
+    /// Enclose the gamma density for a fixed integer shape and positive
+    /// finite scale. Negative arguments have density zero. At zero use
+    /// 1/scale for shape one and zero for all larger integer shapes.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::{Bounds, RealSet, SetImage};
+    /// let x = RealSet::from(Bounds::singleton(Decimal::ZERO)?);
+    /// let half = Bounds::singleton(Decimal::new(5, 1))?;
+    /// let pdf = x.gamma_pdf_at(&Decimal::ONE, &Decimal::from(2), 16)?;
+    /// assert_eq!(pdf, SetImage::Defined(half));
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Nonpositive or nonfinite parameters give [`RealError::Domain`].
+    /// Requires integer shape 1 through 64 and 1 through 4,096 significant
+    /// digits. Unsupported parameters, working overflow or uncertified
+    /// exponentials give [`RealError::Limit`]. Measurement and scaling
+    /// arithmetic errors propagate.
+    pub fn gamma_pdf_at(
+        &self,
+        shape: &Decimal,
+        scale: &Decimal,
+        precision: usize,
+    ) -> Result<SetImage, RealError> {
+        if !shape.is_finite()
+            || !scale.is_finite()
+            || *shape <= Decimal::ZERO
+            || *scale <= Decimal::ZERO
+        {
+            return Err(RealError::Domain);
+        }
+        let df = twice_shape(shape)?;
+        if !df.is_multiple_of(2) || !(1..=4096).contains(&precision) {
+            return Err(RealError::Limit);
+        }
+        let mut work = Context::new(precision + 36).map_err(|_| RealError::Limit)?;
+        let zero = Bounds::singleton(Decimal::ZERO)?;
+        let (x, exterior) = match self.gamma_input(&mut work)? {
+            SetImage::Empty => return Ok(SetImage::Empty),
+            SetImage::Undefined => return Ok(SetImage::Defined(zero)),
+            SetImage::Defined(x) => (x, false),
+            SetImage::Partial(PartialRange::Bounded(x)) => (x, true),
+            SetImage::Partial(_) => return Err(RealError::Unresolved),
+        };
+        let unit = x.div_with(&Bounds::singleton(scale.clone())?, &mut work)?;
+        let mut range = super::mass::envelope(df / 2 - 1, &unit, scale, work)?;
+        if exterior {
+            range = range.hull(zero);
+        }
+        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
+        Ok(SetImage::Defined(range.round_with(&mut out)?))
+    }
+
+    /// Enclose the chi-square density with fixed even degrees of freedom.
+    /// This is the gamma density with shape df/2 and scale two.
+    ///
+    /// # Errors
+    ///
+    /// Zero degrees of freedom gives [`RealError::Domain`]. Odd or more
+    /// than 128 degrees of freedom gives [`RealError::Limit`]. Precision
+    /// and arithmetic limits are those of [`Self::gamma_pdf_at`].
+    pub fn chi_square_pdf_at(&self, df: u32, precision: usize) -> Result<SetImage, RealError> {
+        if df == 0 {
+            return Err(RealError::Domain);
+        }
+        if !df.is_multiple_of(2) || df > 128 {
+            return Err(RealError::Limit);
+        }
+        self.gamma_pdf_at(&Decimal::from(df / 2), &Decimal::from(2), precision)
+    }
+}
