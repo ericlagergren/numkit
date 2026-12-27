@@ -1,4 +1,6 @@
-//! Principal inverse tangents with explicit precision and signed cuts.
+//! Principal inverse functions with explicit precision and signed cuts.
+
+mod sine;
 
 use super::{Complex, Context, ConversionError, Decimal, components, guarded};
 
@@ -67,6 +69,26 @@ fn cartesian(w: &mut Context, a: &Decimal, y: &Decimal) -> (Decimal, Decimal) {
     (re, w.div(&angle, &two))
 }
 
+/// Give small corrections room to affect the final directed rounding.
+fn inverse_work(
+    cx: &mut Context,
+    a: &Decimal,
+    y: &Decimal,
+    evaluate: impl FnOnce(&mut Context) -> (Decimal, Decimal),
+) -> Result<(Decimal, Decimal), ConversionError> {
+    // When a coordinate is small, its linear term can land exactly
+    // on a rounding boundary. Allow room for the relative quadratic
+    // correction. At large radii the leading term has a similar issue.
+    let mut gap = a.adjusted().unsigned_abs();
+    if !y.is_zero() {
+        gap = gap.max(y.adjusted().unsigned_abs());
+    }
+    guarded(cx, |w| {
+        w.p = (w.precision() + 2 * gap.min(256) as usize).min(crate::MAX_PRECISION);
+        evaluate(w)
+    })
+}
+
 /// Apply the sign before the caller's directional rounding.
 fn atanh(x: &Decimal, y: &Decimal, cx: &mut Context) -> Result<Z, ConversionError> {
     if x.is_zero() {
@@ -81,17 +103,7 @@ fn atanh(x: &Decimal, y: &Decimal, cx: &mut Context) -> Result<Z, ConversionErro
             return components(cx, |w| w.atanh(x), |w| w.round(y));
         }
     }
-    // When a coordinate is small, its linear term can land exactly
-    // on a rounding boundary. Allow room for the relative quadratic
-    // correction. At large radii the leading term has a similar issue.
-    let mut gap = a.adjusted().unsigned_abs();
-    if !y.is_zero() {
-        gap = gap.max(y.adjusted().unsigned_abs());
-    }
-    let (re, im) = guarded(cx, |w| {
-        w.p = (w.precision() + 2 * gap.min(256) as usize).min(crate::MAX_PRECISION);
-        cartesian(w, &a, y)
-    })?;
+    let (re, im) = inverse_work(cx, &a, y, |w| cartesian(w, &a, y))?;
     components(
         cx,
         |w| w.round(&re.with_sign(x.is_sign_negative())),
