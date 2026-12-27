@@ -1,4 +1,4 @@
-# Correct rounding of natural and base-ten logarithms
+# Correct rounding of decimal logarithms
 
 With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
 use the caller's rounding mode. The existing `ln` and `log10` keep their
@@ -77,6 +77,46 @@ places. Each series uses O(w) integer products because Pᵢ contracts by at
 least a factor of nine. Working integers have O(w) digits, with extra
 space for exact products and the adjusted exponent. Actual memory consumption
 and runtime depend on the integers and arithmetic scratch space.
+
+## Arbitrary base
+
+[`Context::log_base_certified(x, b)`](../../crates/numkit/src/math/certified_log/base.rs)
+takes two decimal arguments. The base must be finite, positive and
+different from one. As for `Context::log_base`, either signed zero
+argument returns infinity without raising a flag. Its sign is negative
+above base one and positive below. The sign for positive infinity is
+the opposite. At x = 1 the zero result is negative exactly when b < 1.
+NaNs propagate before the domain checks. Invalid bases and negative
+nonzero arguments signal `INVALID_OPERATION`.
+
+Classify rational results before refining. The [same decomposition as
+for the word formats](../log-base.md#exact-classification) writes each
+input as an integer coprime to ten times signed powers of two and five.
+If x and b are powers of ten, divide the adjusted exponents directly.
+Otherwise the classification accepts coefficients of up to 4,096 digits
+each, including trailing zeros. The stored decimal exponents contribute
+only to the two prime counts. Each division in the test for a common
+integer power at least halves one residual, so the number of divisions is
+bounded by the sum of their initial bit lengths. Cross products of the
+counts fit in signed 128-bit integers under the representational limits.
+
+An exact rational logarithm needs one final context division. For
+example, log₈(2) rounds as 1/3 even when the fractional work budget is
+zero. Exact contexts follow their division rules for repeating quotients.
+For an irrational result, bound |ln x| and |ln b| in the same integer
+units of 10⁻ʷ. If either lower bound is zero, increase w. Otherwise divide
+the lower numerator by the upper denominator and vice versa. Apply the
+sign before both divisions and require the same inexact representation
+and status at the two endpoints. The scale cancels. The integer bounds
+allow one rounding per quotient, including when the final result is tiny.
+
+`log_base_certified_with_limit(x, b, max_precision)` caps w at the smaller
+of the budget and 100,000. The same starting precision and doubling rule
+as for ln apply. A failed size test or undecided enclosure raises only
+`INSUFFICIENT_STORAGE`. The [tests](../../crates/numkit/tests/certified_base.rs)
+use [directed MPFR references](../../tools/log_base.py) in all ten modes
+and exercise exact quotients, midpoint ties, reciprocal bases, clamping,
+extreme exponents, traps and cancellation near one.
 
 ## Independent checks
 
