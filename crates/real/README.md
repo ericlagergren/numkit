@@ -75,8 +75,12 @@ valid on that interval and a `bounds_at` method combining the two.
 `Complex<Ball<Decimal>>` coefficients. Call `evaluate_with_derivative_at(&z, p)`
 for [simultaneous Horner bounds](EVIDENCE.md#complex-ball-polynomials)
 over an entire Cartesian box. Products, sums, differences, composition
-and Taylor shifts enclose each resulting coefficient. A truncated
-complex product is formal and supplies no bound on discarded terms.
+and Taylor shifts enclose each resulting coefficient. Use
+`truncated_product_on(&rhs, order, &domain, p)` to retain a
+[uniform complex tail](EVIDENCE.md#complex-product-remainders).
+The returned `TruncatedComplexPolynomial` combines the retained terms
+and the tail in `bounds_at(p)` or `bounds_on(&sub_box, p)`.
+Use `mul_truncated_at` for formal coefficients alone.
 
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`

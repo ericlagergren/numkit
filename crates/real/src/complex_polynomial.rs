@@ -1,5 +1,8 @@
 //! Finite polynomials with independent Cartesian complex coefficients.
 
+mod product;
+pub use product::TruncatedComplexPolynomial;
+
 use alloc::vec::Vec;
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};

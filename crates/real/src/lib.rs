@@ -653,7 +653,7 @@ mod complex_polynomial;
 mod erf;
 mod polynomial;
 mod sets;
-pub use complex_polynomial::ComplexBallPolynomial;
+pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{PartialRange, RealSet, SetImage};
 
