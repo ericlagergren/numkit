@@ -181,9 +181,7 @@ fn solve(
         } else {
             let a = midpoint(&lo, &mid, &mut work)?;
             let b = midpoint(&mid, &hi, &mut work)?;
-            if !proves(&a, &t, n, upper, true, work)?
-                || !proves(&b, &t, n, upper, false, work)?
-            {
+            if !proves(&a, &t, n, upper, true, work)? || !proves(&b, &t, n, upper, false, work)? {
                 return Err(RealError::Unresolved);
             }
             lo = a;
