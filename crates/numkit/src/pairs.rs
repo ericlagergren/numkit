@@ -5,6 +5,7 @@
 //! when sharing fused scalar operations between the two representations.
 
 mod hyperbolic;
+mod power;
 mod text;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
