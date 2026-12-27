@@ -198,6 +198,10 @@ impl Ball<Decimal> {
     /// Propagates errors from [`Interval::sinh_with`]. Both input endpoints,
     /// the output center and the radius must fit the context.
     pub fn sinh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering [-0, +0] would lose the sign of a negative zero.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), cx.round(&Decimal::ZERO));
+        }
         Self::from_interval_with(self.interval_with(cx)?.sinh_with(cx)?, cx)
     }
 
@@ -227,6 +231,10 @@ impl Ball<Decimal> {
     /// Propagates errors from [`Interval::tanh_with`]. Both input endpoints,
     /// the output center and the radius must fit the context.
     pub fn tanh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering [-0, +0] would lose the sign of a negative zero.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), cx.round(&Decimal::ZERO));
+        }
         Self::from_interval_with(self.interval_with(cx)?.tanh_with(cx)?, cx)
     }
 }

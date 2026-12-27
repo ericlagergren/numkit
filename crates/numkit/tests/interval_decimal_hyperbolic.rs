@@ -196,3 +196,28 @@ fn tiny_balls_and_exponent_limits() -> Test {
     assert!(cx.status().contains(Status::OVERFLOW));
     Ok(())
 }
+
+#[test]
+fn odd_functions_keep_point_zero_signs() -> Test {
+    for x in [D::ZERO, -D::ZERO] {
+        for r in [D::ZERO, -D::ZERO] {
+            let point = Ball::new(x.clone(), r)?;
+            for f in [Ball::<D>::sinh_with, Ball::<D>::tanh_with] {
+                let mut cx = Context::UNLIMITED;
+                let image = f(&point, &mut cx)?;
+                assert!(image.is_singleton() && image.center().is_zero());
+                assert_eq!(image.center().is_sign_negative(), x.is_sign_negative());
+                assert!(cx.status().is_empty());
+
+                let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+                let (center, radius) = f(&point, &mut cx)?.into_parts();
+                assert!(center.is_zero() && radius.is_zero());
+                assert_eq!(center.is_sign_negative(), x.is_sign_negative());
+                assert!(!radius.is_sign_negative());
+                assert_eq!((center.exponent(), radius.exponent()), (-2, -2));
+                assert_eq!(cx.status(), Status::CLAMPED);
+            }
+        }
+    }
+    Ok(())
+}
