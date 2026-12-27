@@ -4,8 +4,8 @@
 use numkit::{
     BigUint, ConversionError, Rational,
     discrete::{
-        MAX_BINOMIAL_TERMS, MAX_EVEN_BERNOULLI, MAX_FACTORIAL, MAX_HARMONIC, bernoulli, binomial,
-        factorial, harmonic,
+        MAX_BINOMIAL_TERMS, MAX_EVEN_BERNOULLI, MAX_FACTORIAL, MAX_FIBONACCI, MAX_HARMONIC,
+        bernoulli, binomial, factorial, fibonacci, harmonic,
     },
 };
 
@@ -45,6 +45,34 @@ fn integer_products_and_subsets() -> Test {
         assert_eq!(binomial(u32::MAX, k)?, expected);
     }
     assert_eq!(binomial(u32::MAX, u32::MAX)?, BigUint::from(1u8));
+    Ok(())
+}
+
+#[test]
+fn fibonacci_matches_the_additive_recurrence() -> Test {
+    let (mut a, mut b) = (BigUint::ZERO, BigUint::from(1u8));
+    for n in 0..=1025 {
+        assert_eq!(fibonacci(n)?, a, "F({n})");
+        let next = &a + &b;
+        (a, b) = (b, next);
+    }
+    Ok(())
+}
+
+#[test]
+fn fibonacci_budget_edges() -> Test {
+    for n in [MAX_FIBONACCI + 1, u32::MAX] {
+        assert_eq!(fibonacci(n), Err(ConversionError::Range));
+    }
+    let high = fibonacci(MAX_FIBONACCI)?;
+    assert_eq!(high.bits(), 694_241);
+    // Independent small-word recurrence modulo 10^18.
+    const M: u64 = 1_000_000_000_000_000_000;
+    let (mut a, mut b) = (0u64, 1u64);
+    for _ in 0..MAX_FIBONACCI {
+        (a, b) = (b, (a + b) % M);
+    }
+    assert_eq!(high % M, BigUint::from(a));
     Ok(())
 }
 

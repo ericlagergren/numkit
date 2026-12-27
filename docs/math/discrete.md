@@ -9,6 +9,7 @@ reduced fractions. To obtain a rounded decimal from a fraction, use
 | --- | --- | --- |
 | `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 100,000 |
 | `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
+| `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | `MAX_FIBONACCI` = 1,000,000 |
 | `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | `MAX_HARMONIC` = 10,000 |
 | `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | `MAX_EVEN_BERNOULLI` = 1,024 for even indices |
 
@@ -25,6 +26,11 @@ limit returns `ConversionError::Range` before constructing any large value.
 - Binomial divides the product of the k largest consecutive factors
   ending at n by k!. The numerator fits 32k bits. Taking n separately
   permits n = `u32::MAX` with no overflow of an exclusive upper limit.
+- Fibonacci reads the index from its most significant bit. Starting
+  with a = Fₖ and b = Fₖ₊₁, doubling gives F₂ₖ = a(2b−a) and
+  F₂ₖ₊₁ = a² + b². A set bit advances the pair once by addition.
+  The limit allows at most 20 doubling steps. By induction Fₖ₊₁ ≤ 2ᵏ,
+  so the larger member of the final pair fits in n+1 bits.
 - Harmonic numbers use a balanced tree of rational additions. Each
   partial denominator divides the product of its indices and thus n!.
   Its numerator is at most n times that product. Both product and
@@ -51,6 +57,7 @@ arithmetic scratch space.
 ## Verification
 
 [The tests](../../crates/numkit/tests/discrete.rs) use Pascal's rule,
+the additive Fibonacci recurrence (modulo 10¹⁸ at the largest index),
 an alternating binomial identity for harmonic numbers and the Bernoulli
 generating function independently of the tangent recurrence. They check
 each limit, including the denominator of B₁₀₂₄ by von Staudt–Clausen.
