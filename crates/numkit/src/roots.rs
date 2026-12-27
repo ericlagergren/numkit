@@ -206,3 +206,8 @@ fn exact_sign(c: &[Decimal], x: &Decimal) -> Result<Ordering, ConversionError> {
 mod isolate;
 #[cfg(feature = "alloc")]
 pub use isolate::{IsolationStop, RootIsolation};
+
+#[cfg(feature = "alloc")]
+mod rational;
+#[cfg(feature = "alloc")]
+pub use rational::{RealRootIsolation, RealRootRegion};
