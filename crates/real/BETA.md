@@ -130,6 +130,33 @@ exact cumulative levels from Bernoulli convolutions and across each
 of the 6,240 nonterminal jumps. Additional tests cover a probability of
 10^−7680, the trial limit, exterior contacts and remote exponents.
 
+## Beta density
+
+Use [`x.beta_pdf_at(a, b, p)`](src/sets/beta/density.rs) for the density
+of a beta law with positive integer shapes a + b − 1 ≤ 64 at 1 through
+4,096 significant digits. Every finite argument is valid. The density
+is zero outside [0,1], so a measurement crossing the support boundary
+includes zero in its image. At x = 0 use b if a = 1 and zero otherwise.
+At x = 1 use a if b = 1 and zero otherwise. Thus the uniform density
+is one throughout the closed unit interval, including its endpoints.
+
+On [0,1] put n = a + b − 2 and k = a − 1. The identity
+
+```text
+x^(a−1) (1−x)^(b−1) / B(a,b) = (n+1) C(n,k) x^k (1−x)^(n−k)
+```
+
+reduces the problem to the binomial mass above, including the check
+for an interior maximum. Scale the working interval with its 16 guard
+digits before the final outward rounding. The [tests](tests/beta_density.rs)
+check every supported shape pair at one half through the recurrence
+B(a+1,b−1) = a B(a,b)/(b−1), support contacts, interior extrema,
+reflection and small values.
+
+```sh
+cargo test --locked -p numkit-real --test beta_density
+```
+
 ## Independent checks
 
 The [tests](tests/beta.rs) expand (1−t)^(b−1) before integration and
