@@ -116,6 +116,31 @@ fn halfway_and_carry() {
 }
 
 #[test]
+fn native_scale_boundaries() {
+    const TINY: Conversion<f64> = Fixed64::<30>::from_raw(1).to_f64();
+    assert_eq!(TINY, Inexact(1e-30));
+
+    // (2^53 + 1) × 2^-k is halfway between adjacent binary64
+    // values. One coefficient unit on either side must break the tie.
+    for k in [22, 23, 27, 28, 30, 31, 32] {
+        let five = 5u128.pow(k);
+        let scale = k as i32;
+        let step = 2f64.powi(-scale);
+        let at = |n: u128| Scaled256::new([n as u64, (n >> 64) as u64, 0, 0], scale).to_f64();
+        assert_eq!(at(five), Exact(step));
+        for offset in [1, 3] {
+            let odd = (1u128 << 53) + offset;
+            let mid = odd * five;
+            let lo = (odd - 1) as f64 * step;
+            let hi = (odd + 1) as f64 * step;
+            assert_eq!(at(mid - 1), Inexact(lo));
+            assert_eq!(at(mid), Inexact(if offset == 1 { lo } else { hi }));
+            assert_eq!(at(mid + 1), Inexact(hi));
+        }
+    }
+}
+
+#[test]
 fn compare_with_standard_parser() {
     // Exercise both native and wide scaling across the entire output range.
     let mut state = 0xa716_0c58_4912_3357u64;

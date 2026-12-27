@@ -115,6 +115,8 @@ fn main() {
     let y = Decimal::new(6789, 2);
     let mut c = Context::default();
     bench("123.45 to f64", || black_box(&x).to_f64());
+    let tiny = Decimal::new(1, 30);
+    bench("1e-30 to f64", || black_box(&tiny).to_f64());
     let tenth = Decimal::from(0.1_f64);
     let integer = Decimal::from(u128::MAX);
     bench("0.1_f64 back to f64", || black_box(&tenth).to_f64());

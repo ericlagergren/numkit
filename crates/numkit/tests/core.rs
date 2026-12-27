@@ -273,11 +273,14 @@ fn inline_binary64_rounding_and_exactness() {
         1 << 53,
         (1 << 53) + 1,
         5u128.pow(22),
+        5u128.pow(30),
+        5u128.pow(31),
+        5u128.pow(32),
         5u128.pow(55),
         1 << 127,
         u128::MAX,
     ] {
-        for e in (-56..=23).chain([-400, -324, -308, 270, 308, 309]) {
+        for e in (-56..=32).chain([-400, -324, -308, 270, 308, 309]) {
             for sign in ["", "-"] {
                 let s = format!("{sign}{n}e{e}");
                 let x = d(&s);

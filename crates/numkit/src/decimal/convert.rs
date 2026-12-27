@@ -219,6 +219,7 @@ impl Decimal {
     }
 
     /// Round the magnitude directly at the target precision.
+    #[inline]
     fn binary(&self, format: crate::binary::Format) -> crate::Conversion<u64> {
         if self.is_finite() {
             format.decimal(&self.coeff, self.exp)

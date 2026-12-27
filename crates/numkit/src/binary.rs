@@ -2,7 +2,7 @@
 
 use self::Conversion::{Exact, Inexact};
 use crate::{
-    bounded::{Value, Wide},
+    bounded::{Value, Wide, compact::POW10},
     limbs,
 };
 
@@ -136,21 +136,42 @@ const fn quotient(neg: bool, n: &[u64], d: &[u64], exp: i64) -> Value {
     }
 }
 
-/// Fast path for a positive integer or two exactly representable operands.
-/// Binary64 represents 10^k through k = 22 exactly, so one multiplication
-/// or division gives the correctly rounded result.
+/// For k through 22, 5^k fits in 53 bits, so 10^k is exact in
+/// binary64. Keep the odd factor alongside it for the exactness test.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the loop builds the table at compile time"
+)]
+const EXACT_POWERS: [(u64, f64); 23] = {
+    let mut table = [(1, 1.0); 23];
+    let mut k = 1;
+    while k < table.len() {
+        table[k] = (5u64.pow(k as u32), POW10[k] as f64);
+        k += 1;
+    }
+    table
+};
+
+/// One operation on exactly representable operands rounds just once.
+#[inline]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "direct checks the exponent against EXACT_POWERS"
+)]
 const fn inline_f64(n: u128, exp: i32) -> Conversion<u64> {
-    let odd = n >> n.trailing_zeros();
     let (value, exact) = if exp == 0 {
-        (n as f64, odd < 1 << 53)
+        if n <= 1 << 53 {
+            return Exact((n as i64 as f64).to_bits());
+        }
+        (n as f64, n >> n.trailing_zeros() < 1 << 53)
     } else {
-        let k = exp.unsigned_abs();
-        let five = 5u64.pow(k);
-        let ten = ((five as u128) << k) as f64;
-        let m = n as u64 as f64;
+        let (five, ten) = EXACT_POWERS[exp.unsigned_abs() as usize];
+        // The caller bounded the coefficient by 2^53.
+        let m = n as i64 as f64;
         if exp < 0 {
             (m / ten, (n as u64).is_multiple_of(five))
         } else {
+            let odd = n >> n.trailing_zeros();
             (m * ten, odd * (five as u128) < 1 << 53)
         }
     };
@@ -265,15 +286,30 @@ impl Format {
         }
     }
 
-    /// Avoid constructing a wide operand for common binary64 inputs.
+    /// Convert inline magnitudes before constructing a wide operand.
     #[inline]
+    #[expect(clippy::indexing_slicing, reason = "POW10 holds powers through 38")]
     const fn direct(self, n: u128, exp: i64) -> Option<Conversion<u64>> {
         if n == 0 {
-            Some(Exact(0))
-        } else if self.fraction == F64.fraction
-            && (exp == 0 || (n <= 1 << 53 && exp.unsigned_abs() <= 22))
+            return Some(Exact(0));
+        }
+        let k = exp.unsigned_abs();
+        if self.fraction == F64.fraction
+            && (exp == 0 || (n <= 1 << 53 && k < EXACT_POWERS.len() as u64))
         {
-            Some(inline_f64(n, exp as i32))
+            return Some(inline_f64(n, exp as i32));
+        }
+        // 5^31 occupies 72 bits. Aligning the numerator for binary64
+        // adds at most 54 bits, so the division still fits in u128.
+        // 5^32 needs 75 bits and can exceed that bound.
+        if k > 31 {
+            return None;
+        }
+        let power = POW10[k as usize] >> k;
+        if exp <= 0 {
+            Some(self.small(n, power, exp as i32))
+        } else if let Some(product) = n.checked_mul(power) {
+            Some(self.small(product, 1, exp as i32))
         } else {
             None
         }
@@ -282,9 +318,16 @@ impl Format {
     /// Convert a nonnegative coefficient of at most 256 bits.
     pub(crate) const fn bounded(self, m: Wide, exp: i64) -> Conversion<u64> {
         let [a, b, c, d, ..] = m.into_limbs();
-        if a | b | c | d == 0 {
-            return Exact(0);
+        if c | d == 0
+            && let Some(value) = self.direct((b as u128) << 64 | a as u128, exp)
+        {
+            return value;
         }
+        self.wide([a, b, c, d], exp)
+    }
+
+    /// Scale a nonzero coefficient when the native division cannot fit.
+    const fn wide(self, [a, b, c, d]: [u64; 4], exp: i64) -> Conversion<u64> {
         if exp > self.max_decimal {
             return Inexact(self.infinity());
         }
@@ -294,19 +337,6 @@ impl Format {
             return Inexact(0);
         }
         let e = exp as i32;
-        if c | d == 0 && e >= -27 && e <= 27 {
-            let n = (b as u128) << 64 | a as u128;
-            if let Some(value) = self.direct(n, exp) {
-                return value;
-            }
-            let power = 5u128.pow(e.unsigned_abs());
-            if e <= 0 {
-                return self.small(n, power, e);
-            }
-            if let Some(product) = n.checked_mul(power) {
-                return self.small(product, 1, e);
-            }
-        }
         // The numerator is below 2^256 * 5^308. The denominator
         // needs at most 5^400 with 54 extra bits for division.
         // Both bounds fit in 1024 bits.
@@ -317,8 +347,8 @@ impl Format {
         self.ratio(n, den, e)
     }
 
-    /// For a denominator of at most 64 bits, the shifted numerator
-    /// needs at most 64 + 54 bits. A shifted denominator fits too.
+    /// Callers leave room for the denominator plus 54 bits. Shifting
+    /// the denominator instead always leaves it shorter than n.
     const fn small(self, mut n: u128, mut d: u128, exp: i32) -> Conversion<u64> {
         let gap = d.leading_zeros() as i32 - n.leading_zeros() as i32;
         let shift = self.shift(gap);
@@ -376,7 +406,7 @@ impl Format {
             if let Some(value) = self.direct(*m, exp) {
                 return value;
             }
-            return self.bounded(crate::traits::integer::extend(*m), exp);
+            return self.wide(limbs::unpair(*m), exp);
         }
         self.promoted(coeff, exp)
     }
