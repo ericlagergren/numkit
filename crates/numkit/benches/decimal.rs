@@ -91,6 +91,10 @@ fn postgres() {
 }
 
 fn main() {
+    let zero = [Decimal::new(0, 100_000)];
+    bench("mean 0e-100000", || {
+        Decimal::mean(black_box(&zero)).unwrap()
+    });
     let mut wide = Context::new(10_000).unwrap();
     let a = Decimal::from(10101);
     let b = Decimal::from(11);

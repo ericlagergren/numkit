@@ -102,6 +102,22 @@ fn signs_and_ties() -> Result {
     assert!(cx.status().contains(Status::UNDERFLOW | Status::INEXACT));
     Ok(())
 }
+#[cfg(feature = "alloc")]
+#[test]
+fn zero_keeps_sign_and_preferred_scale() -> Result {
+    use numkit::Decimal;
+    let zero = Decimal::new(0, 100_000).with_sign(true);
+    let minus = Decimal::mean(core::slice::from_ref(&zero))?;
+    assert!(minus.total_cmp(&zero).is_eq());
+    let xs = [Decimal::ONE, -Decimal::ONE, zero.clone()];
+    for (mode, neg) in [(Rounding::Floor, true), (Rounding::HalfEven, false)] {
+        let (v, flags) = Decimal::mean_round(&xs, mode)?;
+        assert!(v.total_cmp(&zero.clone().with_sign(neg)).is_eq());
+        assert!(flags.is_empty());
+    }
+    Ok(())
+}
+
 #[test]
 fn sparse_cancellation_and_merge() -> Result {
     let a = Scaled128::new(7, i32::MIN);
