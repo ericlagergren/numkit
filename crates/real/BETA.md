@@ -54,10 +54,13 @@ Run `cargo test --locked -p numkit-real --test fisher`.
 
 [`student_t_cdf_at` and `student_t_sf_at`](src/sets/beta/student.rs)
 enclose cumulative and strict survival probabilities of the standard
-Student t distribution for measured t and fixed even degrees of freedom
-ν = 2m from 2 through 64. They accept 1 through 4,096 significant digits.
-Every real argument is valid. Empty input stays empty, after parameter
-checks. Measurement arithmetic errors propagate.
+Student t distribution for measured t and fixed integer degrees of freedom
+ν from 1 through 64. They accept 1 through 4,096 significant digits for
+even ν and 1 through 256 for odd ν. Every real argument is valid. Empty
+input stays empty after parameter checks. Measurement arithmetic errors
+propagate.
+
+### Even ν = 2m
 
 Put s = t/√(ν + t²). The Student density is proportional to
 (1 + t²/ν)^(−m−1/2). Since t = √ν s/√(1−s²), the transformed density
@@ -80,6 +83,49 @@ The [tests](tests/student.rs) integrate the transformed density exactly
 when √(ν + t²) is rational. They also verify an algebraic identity for
 ν = 2, reflection, measurements spanning zero and extreme inputs.
 Run `cargo test --locked -p numkit-real --test student`.
+
+### Odd ν = 2m + 1
+
+The [odd-degree kernel](src/sets/beta/student/odd.rs) changes variables
+to θ = atan(t/√ν). The density in θ is cos(θ)^(2m)/(π C_m) where
+C_j = choose(2j,j)/4^j. Integration by parts gives the integral of
+cos(θ)^(2m) over [−π/2, π/2] as π C_m. Reflect negative inputs, then
+compute the small tail at x = |t|. At zero both tails are exactly 1/2.
+
+Up to the outward upper bound for √ν, put s = x/√ν. The integral from
+0 to atan(s) starts at A_0 = atan(s). The same integration by parts gives
+
+```text
+A_j = ((2j−1) A_(j−1) + s/(1+s²)^j) / (2j).
+Pr(T > x) = 1/2 − A_m/(π C_m).
+```
+
+For larger x put r = √ν/x and y = r²/(1+r²). The remaining area is
+the integral of sin(θ)^(2m) from 0 to atan(r). Substitution z = sin(θ)
+and expansion of (1−z²)^(−1/2) give
+
+```text
+Pr(T > x) = √y y^m / (π C_m) · Σ(j ≥ 0) C_j y^j / (ν+2j).
+```
+
+Since x > √ν, intersect the outward enclosure of y with [0, 1/2].
+The ratio of successive terms is at most 1/2, so twice the upper bound
+of the first omitted term bounds the remainder. Form √y as r/√(1+r²)
+to preserve very small Cauchy tails when squaring r underflows. The
+probability itself can still underflow, giving a zero lower bound.
+The larger tail uses the complementary interval.
+
+Work at w = precision + 32 digits with at most 31 recurrence steps and
+4w + 9 terms per series including the first omitted term. Evaluate π
+once by Machin's formula and at most one additional series per endpoint.
+The [tests](tests/student_odd.rs) compare against 72 incomplete beta
+references across all odd degrees, including neighbors of √63. They
+also compare ν = 1 with the standard Cauchy polar angle.
+
+```sh
+python3 tools/student_odd.py | diff -u crates/real/tests/student_odd.txt -
+cargo test --locked -p numkit-real --test student_odd
+```
 
 ## Bounds
 
