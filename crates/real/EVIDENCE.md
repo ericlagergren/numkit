@@ -744,6 +744,53 @@ higher precision, uncertain degree and the 64-disk limit.
 cargo test --locked -p numkit-real --test complex_polynomial disk::
 ```
 
+## Simple-root disks from approximate centers
+
+The [automatic disk search](src/disk_cover/simple_roots.rs) accepts one
+finite decimal center for every root of a polynomial family of known
+degree. It returns positive radii in the original center order only if
+the [cover test](#complete-complex-root-covers) proves full coverage and
+every disk has count one. Multiplicity is included in those counts, so
+the roots are simple and strictly interior. This proves the result for
+all coefficient choices, even when the supplied approximations came from
+an unvalidated solver. A nonzero constant has an empty certificate.
+
+For at least two centers, compute the nearest neighbor distance per
+center in the maximum norm. Round each absolute coordinate difference
+downward before taking the maximum, the minimum over neighbors and a
+downward division by four. Every pair of proposed radii then sums to at
+most half of the Euclidean distance between their centers. A duplicate
+or a radius rounded to zero gives no certificate. The final cover check
+also verifies strict separation with rounded squared distances.
+
+For one center c and P(z) = a z + b the exact root distance is
+|P(c)| / |a|. Require a positive lower bound on the denominator.
+Use twice the upper bound on this ratio, or one if the upper bound is
+zero. Both formulas put the root strictly inside the proposed disk.
+
+The [dominance test](#complex-disk-root-counts) can fail even at a good
+approximation. On an unresolved or multiple count, try up to eight
+downward halvings. A certified empty disk cannot recover a root by
+shrinking. A failure to reach one root or to prove complete coverage
+returns `None`. This also covers a wrong number of centers and a leading
+box containing zero. The search never moves a center.
+
+With degree n and budget B, each center reuses one Taylor shift for its
+trials. The final cover check repeats the translation independently.
+The cost is O(n³ + B n²) arithmetic operations with O(n) extra storage.
+Limits are 64 centers, eight halvings per center and precision 1 through
+4096 digits. Nonfinite coordinates and arithmetic failures are errors.
+
+The [tests](tests/complex_polynomial/disk.rs) include five shuffled
+centers with initial radii differing by a factor of 97. The distant
+center needs one halving. Further tests include uncertain coefficients,
+a boundary root and one just outside, repeated roots, linear and constant
+families, vanishing subnormal separation and invalid inputs.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial disk::
+```
+
 ## Optional cost report
 
 ```sh
