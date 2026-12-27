@@ -70,6 +70,9 @@ impl fmt::Display for RealError {
 
 impl core::error::Error for RealError {}
 
+mod argument;
+pub use argument::{ArgumentRange, ComplexBoxArgument};
+
 /// A real-valued source that supplies closed, outward-rounded bounds.
 pub trait ComputableReal {
     /// Return bounds with absolute width at most `10^(-digits)`.

@@ -19,6 +19,69 @@ assert!(z.abs_with(&mut cx)?.contains(&Decimal::from(5)));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Principal argument
+
+In `numkit-real`, import
+[`ComplexBoxArgument`](../crates/real/src/argument.rs) for directed
+argument bounds in radians. `arg_at(p)` selects values in (−π, π],
+so −1 + 0i and −1 − 0i both map to π. Use `arg_lower_at(p)` for
+[−π, π). This conjugates the input, negates the resulting angles and
+reverses the order of any two components.
+
+A principal argument is undefined at zero. Any box containing the
+origin, even at a corner, returns `RealError::Domain`. If rounding
+alone admits the origin, the result is `RealError::Unresolved`.
+Otherwise inspect the [returned intervals](../crates/real/src/argument.rs).
+
+- `ArgumentRange::Single` contains the angles of the whole box when
+  there is no jump.
+- `ArgumentRange::Split` has one negative and one positive component.
+  For example, [−4, −1] × [−1, 0] reaches the principal cut from
+  below. Its negative component encloses [−π, −3π/4] and the other
+  encloses π. The first component includes the limit −π because
+  bounds are closed. Calling `hull()` fills the gap through zero.
+
+### Why the angle bounds hold
+
+For x > 0, compute the range of atan(y/x). The quotient increases
+with y. At the smallest y, choose the smallest x for a negative y
+and the largest x otherwise. Reverse the denominator choice at the
+largest y. For x < 0 the same reasoning gives a tilt t = atan(y/|x|).
+Use π − t above the axis and −π − t below. For a box reaching the cut
+from below the tilt spans zero. Use its nonpositive part for the
+negative angles and its nonnegative part for the positive angles.
+The exact imaginary center and radius decide which sides occur.
+
+When x spans zero, reflect to positive y if necessary. The smallest
+angle occurs at the rightmost x and the largest at the leftmost x.
+Both occur at the lowest height, since increasing y moves each angle
+toward π/2. Evaluate the small angle directly at the right edge.
+
+Each slope calculation divides the smaller magnitude by the larger.
+For the reciprocal case subtract the acute angle from π/2. This keeps
+the arctangent argument in [0, 1] even when the slope itself would
+overflow. Intersect the outward result with 0 ≤ atan(u) ≤ u before
+restoring the quadrant. The [inverse series](../crates/real/src/series/inverse.rs)
+and [π bounds](../crates/real/src/series.rs) include truncation error.
+Use 1 through 4096 significant digits. The extra 16 working digits
+reduce excess width. Final outward rounding can extend beyond ±π.
+Arithmetic and series limits propagate.
+
+### Independent angle checks
+
+The [argument tests](../crates/real/tests/argument.rs) check
+[Acb bounds](../crates/real/tests/argument.txt) for 56 points and nine
+boxes at 1, 16 and 60 digits. The samples cover all four quadrants,
+both axes, corners, interior points and offsets of 10⁻³⁰ from an axis.
+Additional tests exercise a lower angle near 10⁻²⁵⁰ and a slope too
+large for the decimal exponent range. Regenerate with the
+[fixture script](../crates/real/tools/argument.py) and python-flint 0.9.0.
+
+```sh
+python3 -B crates/real/tools/argument.py > crates/real/tests/argument.txt
+cargo test --locked -p numkit-real --test argument
+```
+
 ## Geometry
 
 - `contains`, `contains_zero`, `contains_box` and `overlaps` compare
