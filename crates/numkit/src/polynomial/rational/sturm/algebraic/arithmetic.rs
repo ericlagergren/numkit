@@ -13,7 +13,7 @@ pub(super) type Bounds = (Rational, Rational);
 /// Operations with a polynomial elimination formula. Division uses
 /// multiplication after the checked change of variable y ↦ 1/y.
 #[derive(Clone, Copy)]
-enum Operation {
+pub(super) enum Operation {
     /// x + y.
     Sum,
     /// x − y.
@@ -45,7 +45,7 @@ impl Operation {
 
     /// Enclose the image of the two current intervals by exact endpoint
     /// arithmetic. Only the retained bounds enter a Sturm query.
-    fn image(self, (a, b): &Bounds, (c, d): &Bounds) -> Result<Bounds, ConversionError> {
+    pub(super) fn image(self, (a, b): &Bounds, (c, d): &Bounds) -> Result<Bounds, ConversionError> {
         let (lower, upper) = match self {
             Self::Sum => (a + c, b + d),
             Self::Difference => (a - d, b - c),

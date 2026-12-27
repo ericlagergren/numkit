@@ -1,6 +1,7 @@
 //! Exact real algebraic numbers from rational isolating intervals.
 
 mod arithmetic;
+mod evaluate;
 mod powers;
 
 use alloc::vec::Vec;
@@ -118,11 +119,9 @@ impl AlgebraicReal {
         Self::from_isolator(polynomial, counter, lower, upper, count.with_multiplicity)
     }
 
-    /// Check coefficient limits before building the Sturm chains.
-    /// The constructor and all transformations check degree first.
-    fn checked_counter(
-        polynomial: &RationalPolynomial,
-    ) -> Result<RealRootCounter, ConversionError> {
+    /// Check coefficient limits before evaluating or transforming a
+    /// polynomial. The constructor and each operation check degree first.
+    fn check_coefficients(polynomial: &RationalPolynomial) -> Result<(), ConversionError> {
         for c in polynomial.coefficients() {
             c.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         }
@@ -131,6 +130,14 @@ impl AlgebraicReal {
         {
             return Err(ConversionError::Range);
         }
+        Ok(())
+    }
+
+    /// Check coefficient limits before building the Sturm chains.
+    fn checked_counter(
+        polynomial: &RationalPolynomial,
+    ) -> Result<RealRootCounter, ConversionError> {
+        Self::check_coefficients(polynomial)?;
         polynomial
             .real_root_counter()
             .ok_or(ConversionError::Invalid)
