@@ -121,7 +121,8 @@ pub trait CheckedMatMul<Rhs, U> {
 
 pub use solve::{
     component::{
-        ComponentCertificate, ComponentVerification, VerifiedComplexComponentSolve,
+        ComponentCertificate, ComponentInverseVerification, ComponentVerification,
+        VerifiedComplexComponentInverse, VerifiedComplexComponentSolve, VerifiedComponentInverse,
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},

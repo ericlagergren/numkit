@@ -599,6 +599,53 @@ The comparison step adds up to one more exact inverse of order 2n.
 Treating repeated block entries independently can still leave a regular
 complex family unresolved.
 
+### Componentwise inverse bounds
+
+Use `VerifiedComponentInverse` for real intervals and
+`VerifiedComplexComponentInverse` for complex rectangles. Both return
+`ComponentInverseVerification`. A certified result holds a column-major
+matrix of outward-rounded bounds and one exact `ComponentCertificate`
+per original column. Each certificate has the same coordinate order as
+the corresponding componentwise solve. The real order limit is 32 and
+the complex limit is 16. The precision and endpoint limits above apply.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix2;
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{ComponentInverseVerification, VerifiedComponentInverse};
+
+let one = Interval::singleton(Decimal::ONE)?;
+let u = Interval::new(Decimal::from(-2), Decimal::from(2))?;
+let v = Interval::new(Decimal::new(-125, 3), Decimal::new(125, 3))?;
+let a = Matrix2::new(one.clone(), u, v, one);
+let ComponentInverseVerification::Certified { columns, .. } =
+    a.verified_component_inverse(12)? else {
+    panic!("the comparison contracts with suitable weights");
+};
+assert_eq!(columns[0].radii, [Rational::new(1, 3)?, Rational::new(1, 6)?]);
+assert_eq!(columns[1].radii, [Rational::new(8, 3)?, Rational::new(1, 3)?]);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Compute the midpoint inverse R once and form B = |R|Δ. Invert I−B
+once, skipping this step if B = 0. For column j the exact right-hand
+side gives center y = R eⱼ and residual bound z = B|y|. For a complex
+inverse use real block column 2j, since the identity right-hand side
+has imaginary part zero. Verify the strict inclusion and tightened
+radii separately for each column. This costs O(n³) rational operations
+with O(n²) rational entries, including the certificates.
+
+A singular midpoint identifies the original column without a pivot.
+A singular comparison matrix or failed strict inclusion returns
+`Unresolved` for the whole inverse, including when a particular
+residual vanishes. The [comparison tests](tests/verified_component_inverse.rs)
+check these cases, the exact proof equations, and equality with separate
+solves. [Real cofactor tests](tests/verified_inverse.rs) and
+[complex adjugate tests](tests/verified_complex.rs) check containment
+at 512 and 256 corners respectively.
+
 ## Symmetric decimal eigenpairs
 
 Import `DecimalSymmetricEigen` to compute the spectrum of a small,
