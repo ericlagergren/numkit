@@ -70,6 +70,23 @@ impl InterchangeContext {
         self.record(x.powr_round(y, self.rounding))
     }
 
+    /// Real nth root, recording flags.
+    /// See [`DecimalInterchange::nth_root_round`] for the domain.
+    pub fn nth_root<T: DecimalInterchange>(&mut self, x: T, n: u32) -> T {
+        self.record(x.nth_root_round(n, self.rounding))
+    }
+
+    /// Reciprocal of the real nth root, recording flags.
+    pub fn recip_nth_root<T: DecimalInterchange>(&mut self, x: T, n: u32) -> T {
+        self.record(x.recip_nth_root_round(n, self.rounding))
+    }
+
+    /// Growth (1 + x)^n, recording flags.
+    /// See [`DecimalInterchange::compound_round`] for the domain.
+    pub fn compound<T: DecimalInterchange>(&mut self, x: T, n: i32) -> T {
+        self.record(x.compound_round(n, self.rounding))
+    }
+
     /// Merge conditions, including those from another calculation.
     pub const fn raise(&mut self, status: Status) {
         self.flags.0 |= status.0;

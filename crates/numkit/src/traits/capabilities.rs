@@ -358,6 +358,13 @@ pub trait DecimalInterchange:
         y: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// Real nth root with rounding and flags. Degree zero and even roots of
+    /// negative nonzero numbers signal invalid operation.
+    fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
+    /// Reciprocal of the real nth root, rounded once.
+    fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
+    /// IEEE 754 compound, (1 + self)^n. Rates below −1 signal invalid operation.
+    fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status);
     /// Fused multiply-add with rounding and flags.
     fn mul_add_round(
         self,
@@ -690,6 +697,18 @@ macro_rules! floating {
 
             fn sqrt_round(self, mode: Rounding) -> (Self, Status) {
                 self.sqrt_round(mode)
+            }
+
+            fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                self.nth_root_round(n, mode)
+            }
+
+            fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                self.recip_nth_root_round(n, mode)
+            }
+
+            fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                self.compound_round(n, mode)
             }
 
             fn mul_add_round(

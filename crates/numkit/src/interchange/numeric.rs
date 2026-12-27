@@ -81,6 +81,52 @@ macro_rules! numeric {
                 ))
             }
 
+            /// Real nth root, rounded once. Zeros and infinities keep their
+            /// sign. Degree zero and even roots of negative nonzero numbers
+            /// are invalid. A rational root takes the exponent of the operand
+            /// divided by n and rounded down, as far as it fits.
+            /// Undecided rounding returns NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "-0.00032".parse::<Bid64>()?;
+            /// assert_eq!(x.nth_root_round(5, Rounding::Up), ("-0.2".parse()?, Status::EMPTY));
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.root(self.fields().math_word(), n, false, mode))
+            }
+
+            /// Reciprocal of the real nth root, rounded once. Signed zeros give
+            /// signed infinities and signal division by zero. Infinities give
+            /// zeros as in division. The domain is that of [`Self::nth_root_round`].
+            ///
+            /// ```
+            /// use numkit::{Dpd64, Rounding, Status};
+            /// let x = "16".parse::<Dpd64>()?;
+            /// assert_eq!(x.recip_nth_root_round(4, Rounding::Up), ("0.5".parse()?, Status::EMPTY));
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.root(self.fields().math_word(), n, true, mode))
+            }
+
+            /// IEEE 754 compound, (1 + x)^n with one rounding. Rates below −1 are
+            /// invalid. At −1 a negative count signals division by zero. A zero
+            /// count otherwise gives one, also for a quiet NaN.
+            /// Undecided rounding returns NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding};
+            /// let rate = "1e-8".parse::<Bid64>()?;
+            /// let (growth, _) = rate.compound_round(100_000_000, Rounding::HalfEven);
+            /// assert_eq!(growth.to_string(), "2.718281814867636");
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.compound(self.fields().math_word(), n, mode))
+            }
+
             /// Display in engineering notation without allocating. When an
             /// exponent is needed it is a multiple of three. Output is exact,
             /// so a formatter precision is ignored. Width and sign are honored.

@@ -86,6 +86,43 @@ Products, carries and scratch space need additional storage. At most
 32 binary exponent steps are needed per endpoint and width.
 Unresolved results yield a quiet NaN with `INSUFFICIENT_STORAGE`.
 
+## Interchange words
+
+`x.compound_round(n, mode)` rounds (1+x)^n once on all ten BID and DPD
+words and returns `Status`, without an allocator. `DecimalInterchange`
+has it for generic code and `InterchangeContext` has `compound`. The
+domain, exponents of exact results and conditions are those above, for
+every `i32` count. `compound_m1` is not available on words.
+
+A finite result is correctly rounded in every mode. An error interval
+that leaves the rounding open gives quiet NaN with
+`INSUFFICIENT_STORAGE`. The
+[kernel](../../crates/numkit/src/interchange/transcendental/compound.rs)
+takes the first case that applies. Let k = |n| and p be the precision.
+
+1. If k|x| < 10^−(p+1), the Taylor bound above puts the result beside one
+   by less than 2k|x|, below half the smaller spacing.
+2. Otherwise x is at least 10^−82 and, below 10^281, B = 1+x is formed
+   exactly in at most 282 digits. If B fits 154 digits, use the
+   [exact powers](../power.md#exact-powers-and-midpoints) of up to 153
+   digits, with a sticky remainder for a reciprocal. This covers every
+   representable result and every midpoint.
+3. Above 10^90 the result can lie next to a short x^n. If x^n is
+   exact, the relative difference is below 2k/x. When that is less than
+   one unit of its coefficient, padded to p+3 digits, the sign of n
+   selects the side.
+4. Enclose exp(±k|ln B|) with the [two workspaces](../power.md#bounds-for-the-two-working-precisions)
+   of the power function, at y = n. At 10^281 or above, ln x replaces
+   ln B. The error is below 10^−280, less than 2^30 units of the second
+   workspace. The allowance of 2^41 times the next power of ten above k
+   leaves room for it.
+
+The [word vectors](../../crates/numkit/tests/word_functions.txt) use
+libmpdec for rational results and `mpfr_compound_si` at 2048 bits
+otherwise. They include midpoints, the neighbors of their inverse images,
+rates on both sides of every threshold and the ends of the count range.
+[Another guide](stable-logs.md#interchange-words) has the commands.
+
 ## Independent checks
 
 [Tests](../../crates/numkit/tests/compound.rs) use exact rational powers
