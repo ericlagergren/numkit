@@ -851,6 +851,10 @@ and `try_mignitude` return the largest and smallest absolute values.
   range of the lesser or greater of two independent values.
 - `is_subset`, `is_interior`, `is_disjoint`, `is_less`, `is_strictly_less`,
   `precedes` and `strictly_precedes` compare whole intervals.
+- [`overlap`](crates/numkit/src/interval/overlap.rs) classifies the relative
+  position of two intervals. For example, [1, 3] meets [3, 5], while
+  the singleton [3, 3] starts [3, 5]. Exchange the operands with
+  `Overlap::reverse`. Endpoint quantum and zero signs have no effect.
 - `try_cancel_sub` and `try_cancel_add` recover an operand of a sum or
   difference. They return `Invalid` if the second interval is wider.
 - `FromStr` reads the `[lower, upper]` form that `Display` writes and rounds
@@ -940,6 +944,13 @@ ill-formed operand. `subset`, `interior`, `disjoint` and `less` are aliases
 for `is_subset`, `is_interior`, `is_disjoint` and `is_less`. The `precedes`
 predicate compares all pairs of points, while `less` compares
 corresponding endpoints.
+
+`ExtendedInterval::overlap` returns `None` for NaI in either position.
+For valid inputs it returns one of the 16 IEEE 1788 overlap states.
+`BothEmpty`, `FirstEmpty` and `SecondEmpty` distinguish empty operands.
+Two rays unbounded on the same side share the corresponding bound.
+[The overlap tests](crates/numkit/tests/interval_overlap.rs) exercise
+all states and both operand orders on bounded formats and `Decimal`.
 
 `try_cancel_sub` and `try_cancel_add` return all real numbers if there
 is no solution.

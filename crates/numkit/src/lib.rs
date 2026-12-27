@@ -182,7 +182,7 @@ pub use interchange::{
     Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
     context::InterchangeContext,
 };
-pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
+pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
