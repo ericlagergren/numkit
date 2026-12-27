@@ -140,6 +140,7 @@ impl Context {
     }
 }
 
+mod dirichlet;
 mod incomplete_gamma;
 mod weierstrass;
 
