@@ -642,6 +642,58 @@ python3 -B crates/real/tools/quotient_remainder.py > crates/real/tests/quotient_
 cargo test --locked -p numkit-real --test quotient_remainder
 ```
 
+## Integrals of ball polynomials
+
+For a finite real polynomial P = Σ cₖ xᵏ, each admissible choice of
+the ball coefficients is fixed throughout integration. A
+`TruncatedPolynomial` also supplies a uniform interval T enclosing the
+additive error on its entire domain. For a finite `BallPolynomial` take
+T = {0}. All the functions represented by these models are integrable
+on their certified intervals.
+
+The [integrator](src/polynomial/integral.rs) checks that both endpoints
+a, b are finite and lie in the certified domain, then returns zero if
+they coincide. Otherwise the mean value of the additive error lies
+in T. The monomial average follows by factoring the difference of
+endpoint powers. Thus the signed integral lies in
+
+    (b − a) (T + Σ cₖ Dₖ/(k+1)),      Dₖ = Σ_{j=0}^k aʲ b^(k−j).
+
+Multiplication by the signed width accounts for reversed endpoints,
+including reversal of an asymmetric remainder. This avoids subtracting
+nearly equal rounded antiderivative values. For endpoints u, v ordered
+by |u| ≤ |v|, set G₁ = 1 and D₀ = 1. Pair consecutive powers using
+
+    D₂ₘ₋₁ = (u + v) Gₘ,
+    D₂ₘ = v D₂ₘ₋₁ + u^(2m),
+    Gₘ₊₁ = v² Gₘ + u^(2m).
+
+These identities follow by grouping the even and odd powers of u.
+Since v(u + v) ≥ 0, both additions involving u^(2m) have nonnegative
+terms. The sum u + v is taken directly from the supplied endpoints,
+so odd powers over a symmetric interval cancel exactly. Every operation
+uses outward rounding at 24 digits beyond the requested 1 to 4,096,
+with a final outward rounding. The cost is linear in the retained
+degree, at most 64. Arithmetic limits can still affect intermediate
+powers. Higher integration precision leaves the original coefficient
+and tail uncertainty in place.
+
+The [tests](tests/model_integral.rs) compare all 65 monomial degrees
+with integer witnesses in both orientations. They include close and
+nearly opposite endpoints, signed tails, domain checks and arithmetic
+limits. [Arb references](tests/model_integral.txt) use antiderivative
+differences for exp(x), sin(x), cos(x), 1/(1+x) and ln(1+x).
+For 1/(1+x²) on [0,1], shift the denominator to each half's midpoint,
+form two order-64 reciprocal models on [−1/4,1/4] and add the two
+integral enclosures. The result includes the independently computed
+π/4 interval with width below 10⁻³⁵. To regenerate the references with
+python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/model_integral.py > crates/real/tests/model_integral.txt
+cargo test --locked -p numkit-real --test model_integral
+```
+
 ## Reproduce the endpoints
 
 Run from the workspace root. Rust tests read [committed decimal

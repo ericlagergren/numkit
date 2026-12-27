@@ -94,6 +94,11 @@ Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.
 
+Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
+on its entire domain, including its signed tail. The method
+`integral_between(&a, &b, p)` accepts either orientation inside that domain.
+The same method on a finite `BallPolynomial` integrates only its terms.
+
 For a [polynomial in one variable](src/sets/polynomial.rs), pass
 independent `Ball<Decimal>` coefficients in descending power order to
 `polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
