@@ -24,7 +24,7 @@ enum Shape {
 impl<const N: usize> Radix<N> {
     /// Compare |numerator| with denominator times the positive candidate
     /// (or its square). The trial has at most 82 digits. Twenty positions
-    /// suffice for its square including at most 34 positions of alignment.
+    /// suffice for its square including at most 34 digits of alignment.
     fn compare(
         &self,
         denominator: &Self,
@@ -102,7 +102,9 @@ impl<const N: usize> Radix<N> {
         }
         let mut q = estimate(num, den, 0);
         if num.tail || den.tail {
-            loop {
+            // Test each of the three possible floors, starting with the
+            // estimate. Never return an uncertified result.
+            for correction in 0..=2 {
                 let next = Value {
                     m: q.m.wrapping_add(Wide::ONE),
                     ..q
@@ -112,6 +114,7 @@ impl<const N: usize> Radix<N> {
                         q.tail = !self.compare(denominator, negative, q, square)?.is_eq();
                         break;
                     }
+                    _ if correction == 2 => return Err(ConversionError::Range),
                     Ordering::Equal => {
                         q = next;
                         q.tail = false;
