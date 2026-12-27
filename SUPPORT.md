@@ -586,6 +586,34 @@ assert_eq!(x.checked_mul_add_mul(y, x, y, mode)?.raw(), 1);
 # Ok::<(), ConversionError>(())
 ```
 
+Use `const_mul_add_mul_from` or `const_mul_sub_mul_from` on any BID or
+DPD destination to mix four bounded operands. These methods work with
+`core` alone and round only the final sum or difference. For example,
+each product below exceeds the decimal32 range but their difference fits.
+
+```rust
+use numkit::{Bid32, Bid128, Dpd128, Rounding, Status};
+
+let a = "1000000000000000000000000000000001".parse::<Bid128>()?;
+let b = "1e64".parse::<Dpd128>()?;
+let c = "1e50".parse::<Bid128>()?;
+let d = "1e47".parse::<Dpd128>()?;
+let (z, flags) = Bid32::const_mul_sub_mul_from(
+    a.const_operand(), b.const_operand(), c.const_operand(), d.const_operand(),
+    Rounding::HalfEven);
+assert_eq!(z, "1e64".parse::<Bid32>()?);
+assert!(!flags.contains(Status::OVERFLOW));
+# Ok::<(), numkit::ParseError>(())
+```
+
+Each exact product fits in 512 bits and has at most 154 decimal digits.
+[Wide alignment](crates/numkit/src/fixed/scaled256.rs) retains 157 positions.
+If either product loses nonzero digits, its retained part has at most 153
+positions against the other term's 157. Cancellation then leaves ample
+guard digits even at the largest destination precision of 70. Subtraction
+borrows for a discarded fraction before the final rounding.
+[Tests](crates/numkit/tests/destination_products.rs) check all ten modes.
+
 ### Checked integer division
 
 `checked_div_rem` returns a truncating quotient and remainder. For −10
@@ -595,6 +623,29 @@ Each pair satisfies `a = q × b + r` exactly. Inputs must be finite and the
 divisor nonzero. The integer quotient must fit at scale zero for floating
 words and runtime scales, or at the declared scale for `Fixed*` and
 `Numeric`. Request only the remainder if the quotient might overflow.
+
+### Mixed-width square roots
+
+Use `const_sqrt_from` on a BID or DPD destination to take a square root
+of any bounded source. The [integer root](crates/numkit/src/bounded/root.rs)
+keeps a guard digit and the remainder through the final rounding.
+The preferred exponent is half the source exponent rounded down.
+A signed zero keeps its sign and a negative nonzero input signals
+`INVALID_OPERATION`. The operation works with `core` alone.
+
+```rust
+use numkit::{Bid64, Dpd128, Rounding, Status};
+
+let x = "1.000000000000001000000000000000251".parse::<Dpd128>()?;
+let (z, flags) = Bid64::const_sqrt_from(x.const_operand(), Rounding::HalfEven);
+assert_eq!(z, "1.000000000000001".parse::<Bid64>()?);
+assert!(flags.contains(Status::INEXACT));
+# Ok::<(), numkit::ParseError>(())
+```
+
+Rounding this root to decimal128 first would produce a decimal64 tie.
+The [tests](crates/numkit/tests/destination_sqrt.rs) cover all ten
+rounding modes, both encodings and every destination width.
 
 ### Choosing a floating-point destination
 
@@ -737,6 +788,24 @@ Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary
 base. `sqrt` always rounds half-even. `sqrt_round` takes a direction.
 
+### Limits on decimal input
+
+`Decimal::parse_with_limits(text, max_bytes, max_digits, max_abs_exponent)`
+checks the complete byte length first. It counts all coefficient or NaN
+payload digits, including zeros, before allocating coefficient storage.
+Signed infinities and payload-free NaNs use no digits. Exponent digits
+use the byte budget. The exponent bound applies both to the written
+exponent and to the stored exponent after subtracting the fractional
+digit count, even for zero. For example, `-0.00e-3` needs eight bytes,
+three digits and an exponent limit of five. Both exponents must also fit
+within ±(`MAX_EXPONENT` + `MAX_PRECISION`).
+
+Limits are inclusive. Exceeding one returns `ConversionError::Range`
+without rounding. The adjusted exponent can still be larger, as in
+`100` with a stored exponent of zero. Choose budgets for subsequent
+arithmetic separately. Ordinary parsing and `Context::parse` keep their
+existing behavior.
+
 ### Working storage
 
 `Context::new` accepts 1 through `MAX_PRECISION` (10,000,000) digits.
@@ -877,6 +946,27 @@ assert!(flags.contains(Status::INEXACT));
   or `Context::lentz`.
 
 ### Repeating decimals and width changes
+
+On `Rational32` through `Rational256`, use
+[`write_repeating_decimal`](crates/numkit/src/rational/decimal/repeating.rs)
+to write exact text into a byte slice without allocation. A short
+buffer returns `Range` and stays unchanged. Its length bounds work
+and counts every byte, including the sign, point and parentheses.
+`decimal_places` gives the number of fractional digits before the
+period and a flag for termination. The writer can emit more than the
+bounded parser's 154-digit work limit. With `alloc`, use
+`Rational::parse_decimal` to read longer periods within its own limit.
+The [long-period tests](crates/numkit/tests/bounded_repeating.rs) include
+a 200-digit prefix followed by a 982-digit period.
+
+```rust
+use numkit::Rational64;
+
+let x = Rational64::new(-1, 28)?;
+let mut out = [0; 13];
+assert_eq!(x.write_repeating_decimal(&mut out)?, "-0.03(571428)");
+# Ok::<(), numkit::ConversionError>(())
+```
 
 With `alloc`, `Rational::parse_decimal` accepts decimal exponents and
 repeating blocks. Use `parse_decimal_with_limit` to bound input digits
@@ -1773,6 +1863,24 @@ heuristic.
   Arithmetic includes `derivative`, `integral(constant)` and long division.
   The zero polynomial as divisor gives `DivisionByZero` through `checked_div`,
   `checked_rem` and `checked_div_rem`. The `/` and `%` operators panic.
+- [Rational root isolation](docs/math/rational-isolation.md) uses
+  `RationalPolynomial::isolate_real_roots` or a reusable
+  `RealRootCounter::isolate`. Supply a closed rational range, a
+  nonnegative target width and a bisection budget. Every returned point
+  or open interval has exact counts, including unresolved clusters.
+  Use `isolate_all_real_roots` to derive a search interval from the
+  coefficients.
+- [Exact real root counts](crates/numkit/src/polynomial/rational/sturm.rs)
+  use `real_root_counter()` on a nonzero rational polynomial. Reuse its
+  signed integer Sturm chains for open, closed and unbounded rational
+  ranges. The result gives both distinct and multiplicity-weighted counts.
+  Construction can store quadratically many integers of growing size.
+  [Tests](crates/numkit/tests/sturm_counts.rs) cover repeated endpoints,
+  clusters separated by 10⁻²⁵⁰ and the Wilkinson perturbation.
+- [Exact disk counts](docs/math/complex-roots.md#certifying-the-number-of-roots-in-a-disk)
+  use `RationalPolynomial::count_roots_in_disk` with a rational center
+  and radius. `Certified(k)` counts multiplicities and excludes boundary
+  roots. `BoundaryRoot` reports a root on the contour.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,
@@ -1887,6 +1995,10 @@ heuristic.
   continuous fourth derivative over each closed panel. It reuses samples,
   bisects the widest contribution first and retains certified bounds even
   on a split budget stop.
+- With `alloc`, [`Decimal::integrate_boole`](docs/math/verified-boole.md)
+  uses five samples and a bound on the continuous sixth derivative
+  over each closed panel. It retains the signed remainder and reuses
+  parent samples. Each split adds four value and two derivative calls.
 
 ### Small nonlinear systems
 
