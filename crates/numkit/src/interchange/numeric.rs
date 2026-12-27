@@ -998,6 +998,15 @@ macro_rules! numeric {
                 ))
             }
 
+            /// Same-encoding path for the polar angle in half turns.
+            pub(crate) const fn polar_turns_round(self, x: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.polar_turns(
+                    self.fields().math_word(),
+                    x.fields().math_word(),
+                    mode,
+                ))
+            }
+
             /// Logarithm to a positive finite base other than one.
             /// Both signs of zero signal division by zero. A negative
             /// argument or invalid base signals invalid operation.
@@ -1023,6 +1032,28 @@ macro_rules! numeric {
                 mode: Rounding,
             ) -> (Self, Status) {
                 Self::math_result(Self::MATH.polar(
+                    self.fields().into(),
+                    Self::operand(x).into(),
+                    mode,
+                ))
+            }
+
+            /// Polar angle of (x, self) in half turns, from −1 through 1 with
+            /// the sign of `self`. Axes and diagonals are exact, including
+            /// zero and infinite operands. An undecidable rounding returns
+            /// quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Dpd64, Rounding, Status};
+            /// let (z, flags) = (-Bid64::ONE).atan2_pi_round(-Dpd64::ONE, Rounding::Down);
+            /// assert_eq!((z.to_string(), flags), ("-0.75".into(), Status::EMPTY));
+            /// ```
+            pub fn atan2_pi_round(
+                self,
+                x: impl DecimalEncoding<Bits = $storage>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                Self::math_result(Self::MATH.polar_turns(
                     self.fields().into(),
                     Self::operand(x).into(),
                     mode,

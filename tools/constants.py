@@ -18,6 +18,7 @@ def constants(precision):
         ]:
             yield f"/// {doc}\npub(crate) const {name}: U1024 = uint!({int(scale * value)}_U1024);\n"
         for name, value, doc in [
+            ("PI", mp.pi, "Circle constant"),
             ("LN2", mp.ln(2), "Natural logarithm of two"),
             ("LN10", mp.ln(10), "Natural logarithm of ten"),
         ]:

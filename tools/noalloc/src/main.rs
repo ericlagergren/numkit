@@ -282,6 +282,9 @@ pub extern "C" fn exercise_decimals() {
     let mut cx = numkit::InterchangeContext::new(numkit::Rounding::Floor);
     let _ = black_box(cx.checked(|c| {
         let _ = c.record(x.atan2_round(y, c.rounding));
+        let _ = c.record(x.atan2_pi_round(y, c.rounding));
+        let _ = c.record(y.tan_pi_round(c.rounding));
+        let _ = c.record(x.acos_pi_round(c.rounding));
         let _ = black_box(c.log_base(x.next_down(), y.next_up()));
         let _ = c.record(y.ln_1p_round(c.rounding));
         let _ = c.record(x.exp_round(c.rounding));

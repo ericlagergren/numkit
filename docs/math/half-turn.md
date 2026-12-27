@@ -64,6 +64,62 @@ Only the selected result contributes flags to the caller.
   the quadratic correction. For a sufficiently tiny displacement with
   an exact short quotient this selects the side of the boundary.
 
+## Interchange words
+
+All ten BID and DPD words have `tan_pi_round`, `asin_pi_round`,
+`acos_pi_round`, `atan_pi_round` and `atan2_pi_round` without an
+allocator. Each takes a `Rounding` and returns the word with its
+`Status`. `DecimalTrigRound` has them for generic code. The short forms,
+such as `x.atan_pi()`, round to nearest even and drop the flags. Exact
+cases, signs and conditions are those above. A zero keeps its exponent
+where the function preserves zero. `sinc_pi` is not available on words.
+
+```rust
+use numkit::{Bid64, Rounding, Status};
+
+let one = Bid64::ONE;
+assert_eq!((-one).atan2_pi(-one).to_string(), "-0.75");
+let (z, flags) = "1.5".parse::<Bid64>()?.tan_pi_round(Rounding::Down);
+assert_eq!((z, flags), (-Bid64::INFINITY, Status::DIVISION_BY_ZERO));
+assert_eq!("0.5".parse::<Bid64>()?.asin_pi_round(Rounding::Up).0.to_string(), "0.1666666666666667");
+# Ok::<(), numkit::ParseError>(())
+```
+
+A finite result is correctly rounded in every mode. An error interval
+that leaves the rounding open gives quiet NaN with
+`INSUFFICIENT_STORAGE`. The binary kernels run first. The
+[decimal intervals](../../crates/numkit/src/interchange/transcendental/half_turn.rs)
+then use these rules and bounds.
+
+- By Niven's theorem, a rational multiple of π has a rational tangent
+  only at quarter turns, which are resolved exactly. The same theorem
+  limits rational results of the inverse functions at decimal arguments
+  to the table's exact cases and to asin(±½)/π = ±1/6, acos(½)/π = 1/3
+  and acos(−½)/π = 2/3. The last four repeat, so they are never
+  midpoints. All other results are irrational.
+- Below 10^−16 the odd functions multiply the significand of x by an
+  even series on a scale of 10^−150 and by π or 1/π truncated at 150
+  places. The relative error is below 10^−146 at any exponent. The same
+  applies to `atan2_pi` when |y/x| < 10^−17 and x is positive.
+- Within 10^−16 of ±1, acos(|x|) comes from the exact difference
+  d = 1 − |x| on that scale. The other results subtract it from ½ or 1.
+- Elsewhere an inverse function has an absolute error below 10^−119,
+  largest near ±1 where the other leg is a small square root. The
+  tangent is a quotient of sine and cosine whose relative error stays
+  below 10^−100. The distance from the nearest axis is exact before
+  multiplication by π.
+- A result closer to ½ or 1 than half the smaller spacing is rounded
+  from its side alone. This applies to `acos_pi` for |x| < 10^−(p+2), to
+  `atan_pi` for |x| ≥ 10^(p+3) and to the polar angle at the same
+  separations, so distant exponents are never aligned.
+
+The [generator](../../tools/word_functions.py) uses directed MPFR at
+2048 bits with outward decimal bounds, and takes inputs next to zeros,
+poles, domain ends and the inverse images of midpoints. The
+[tests](../../crates/numkit/tests/word_functions.rs) check exact cases,
+signs and diagnostics separately and compare with `Context`.
+[Another guide](stable-logs.md#interchange-words) has the commands.
+
 ## Independent checks
 
 The [generator](../../tools/half_turn.py) verifies exact input conversion
