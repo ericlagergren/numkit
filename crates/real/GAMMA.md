@@ -109,6 +109,43 @@ node tools/measured_gamma_half.mjs > crates/real/tests/gamma_half.txt
 cargo test --locked -p numkit-real --test gamma_half --test gamma --test poisson
 ```
 
+## Gamma probabilities with a fixed scale
+
+[`gamma_cdf_at` and `gamma_sf_at`](src/sets/gamma/distribution.rs)
+accept a measured argument x, fixed positive finite decimal shape a and
+scale θ, and a precision in significant digits. The scale is the divisor,
+consistent with the [scalar gamma law](../numkit/src/math/incomplete_gamma/distribution.rs).
+Nonpositive arguments give zero cumulative probability and one for strict
+survival. A measurement crossing zero remains fully defined. An empty
+measurement stays empty after parameter and precision validation.
+
+For positive x the CDF is P(a, x/θ) and strict survival is Q(a, x/θ).
+Recognize the supported shapes by exact decimal comparisons. In
+particular, a nearly half-integral input cannot round to a supported
+shape. Zero, negative or nonfinite parameters give a domain error.
+Other shapes or work outside the limits give a limit error.
+
+| Shape | Precision | Argument limit |
+| --- | --- | --- |
+| Integer 1 through 64 | 1 through 4,096 | Integer gamma kernel limits |
+| n + 1/2 for n from 0 through 63 | 1 through 256 | Outward upper bound on x/θ ≤ 64 |
+
+Clip negative extent before rounding to the working precision of p + 16
+digits, then divide outward by θ. Directed division retains a positive
+upper bound even when the lower result underflows to zero. The half-step
+test on the scaled upper endpoint can conservatively reject a measurement
+near the limit. Unrepresentable measurement bounds, scaling failures and
+gamma certification errors propagate. The bounds need not be adjacent.
+
+The [tests](tests/gamma_distribution.rs) compare both tails against six
+[scalar reference pairs](../numkit/tests/gamma_distribution.txt) and all
+24 [integrated half-integer pairs](tests/gamma_half.txt) at scale 3.125.
+They check the exponential law at shape one and agreement with chi-square
+at scale two on the common domain. Both laws use the same scaling and
+tail dispatch. Chi-square keeps its existing limits below.
+
+Run `cargo test --locked -p numkit-real --test gamma_distribution --test chi_square`.
+
 ## Chi-square probabilities for measured arguments
 
 Use [`chi_square_cdf_at(df, p)` and `chi_square_sf_at(df, p)`](src/sets/gamma/chi_square.rs)

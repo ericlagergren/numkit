@@ -1,8 +1,8 @@
 //! Chi-square tails with integer degrees of freedom on measured arguments.
 
-use numkit::{Context, Decimal};
+use numkit::Decimal;
 
-use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
+use crate::{RealError, RealSet, SetImage};
 
 impl RealSet {
     /// Enclose the chi-square cumulative probability Pr(X ≤ x).
@@ -54,30 +54,6 @@ impl RealSet {
         if df > 128 || !(1..=256).contains(&precision) {
             return Err(RealError::Limit);
         }
-        let mut work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
-        let x = match self.gamma_input(&mut work)? {
-            SetImage::Empty => return Ok(SetImage::Empty),
-            SetImage::Undefined => {
-                let value = if upper { Decimal::ONE } else { Decimal::ZERO };
-                return Ok(SetImage::Defined(Bounds::singleton(value)?));
-            }
-            SetImage::Defined(x) | SetImage::Partial(PartialRange::Bounded(x)) => x,
-            SetImage::Partial(_) => return Err(RealError::Unresolved),
-        };
-        if *x.as_bounds().1 > Decimal::from(128) {
-            return Err(RealError::Limit);
-        }
-        // Divide the outward interval, keeping both directed results
-        // even if the lower one underflows to zero. Gamma uses a fresh
-        // context and its own status checks.
-        let two = Bounds::singleton(Decimal::from(2))?;
-        let half = Self::from(x.div_with(&two, &mut work)?);
-        let n = df / 2;
-        match (df.is_multiple_of(2), upper) {
-            (true, false) => half.gamma_p_at(n, precision),
-            (true, true) => half.gamma_q_at(n, precision),
-            (false, false) => half.gamma_p_half_at(n, precision),
-            (false, true) => half.gamma_q_half_at(n, precision),
-        }
+        self.scaled_gamma_tail(df, &Decimal::from(2), precision, upper, Some(128))
     }
 }
