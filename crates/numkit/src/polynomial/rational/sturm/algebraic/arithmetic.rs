@@ -109,7 +109,7 @@ impl Operation {
 impl AlgebraicReal {
     /// Recognize exact points, zero and roots of a linear square-free
     /// factor. A positive-width interval alone does not imply irrationality.
-    fn known_point(&self) -> Result<Option<Rational>, ConversionError> {
+    pub(super) fn known_point(&self) -> Result<Option<Rational>, ConversionError> {
         if self.lower == self.upper {
             return Ok(Some(self.lower.clone()));
         }
