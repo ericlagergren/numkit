@@ -220,14 +220,23 @@ fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionErr
 
 mod inverse;
 
-/// Smaller of two comparable finite values.
-fn min<T: PartialOrd>(a: T, b: T) -> T {
-    if b < a { b } else { a }
+/// Opposite zeros compare equal numerically, but a rounding decision
+/// needs both signs. Keep the first quantum on all other ties.
+fn min<T: DecimalArithmetic>(a: T, b: T) -> T {
+    if b < a || (a.is_zero() && b.is_zero() && !a.is_sign_negative() && b.is_sign_negative()) {
+        b
+    } else {
+        a
+    }
 }
 
-/// Larger of two comparable finite values.
-fn max<T: PartialOrd>(a: T, b: T) -> T {
-    if b > a { b } else { a }
+/// Prefer positive zero for the upper bound when both signs occur.
+fn max<T: DecimalArithmetic>(a: T, b: T) -> T {
+    if b > a || (a.is_zero() && b.is_zero() && a.is_sign_negative() && !b.is_sign_negative()) {
+        b
+    } else {
+        a
+    }
 }
 
 impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {

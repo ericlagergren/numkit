@@ -13,30 +13,30 @@ caller that the answer is still uncertain.
 ## Current roadmap
 
 [Issue #435](https://github.com/ericlagergren/numkit/issues/435) tracks
-remaining library work and the validated arithmetic plan for
-[`numkit-real`](../../crates/real/README.md). Its first milestone is to
-certify that 100 × exp(1/20) rounds half-even to 105.13, return the
-deciding interval and report an exhausted budget explicitly.
+the library and validated arithmetic in [`numkit-real`](../../crates/real/README.md).
 
-- V1–V3 define input sets, adaptive evaluation and certified decisions.
-  V12 starts alongside them with reproducible reference cases.
-- V4–V7 build real balls, elementary functions, complex balls and
-  special functions on those contracts.
-- V8–V11 cover polynomials and series, root certification, integration
-  and verified matrices.
+**First milestone reached.** The [balance example](../../crates/real/examples/balance.rs)
+certifies that 100 × exp(1/20) rounds half-even to **105.13**. At three
+working digits the evaluator returns the last bounds and `Stop::Precision`.
+The [decision tests](../../crates/real/tests/decision.rs) check both outcomes.
 
-Use the issue for acceptance tests and completion evidence. The area
-pages below give the earlier milestone history and individual API limits.
+| Stage | Available now | Remaining work |
+| --- | --- | --- |
+| V1–V3 | [Measured sets](../../crates/real/tests/sets.rs), [adaptive evaluation](../../crates/real/tests/adaptive.rs) and certified rounding, signs and comparisons | Extend domain reporting as operations are added. Keep the [boundary tests](../../crates/real/tests/review_regressions.rs) passing. |
+| V4 | [Direct decimal balls](../ball-arithmetic.md) for sums, differences, products, FMA, squares, quotients, reciprocals and square roots. [Geometry](../../crates/numkit/tests/ball_geometry.rs) covers containment, overlap, hulls and intersections. | Compare enclosure width and cost on long chains and extreme exponents before changing defaults. |
+| V5–V7 | The point evaluator supports elementary functions. N5 and N6 document individual enclosure guarantees. | Share certified real kernels and add complex balls and special functions. |
+| V8–V11 | N7 provides scalar root isolation and range integration. | Add ball polynomials and series, root certification, validated integration and verified matrices. |
+| V12 | [Exact and Arb reference cases](../../crates/real/EVIDENCE.md) for points and a reproducible cost report | Extend independent checks to uncertain inputs and each new operation. |
 
 ## Status by area
 
 | Area | Available now | Proposed work |
 | --- | --- | --- |
 | [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, fused arithmetic and mergeable reductions | Report the direction of rounded float output |
-| [Decimal formats](decimal.md) | D1–D6 cover engineering notation, native power and logarithm flags, increments, product division, streaming and directed ties | D7 includes narrowing arithmetic, extrema, `powr`, scaled products and NaN payloads |
-| [Rust and external systems](ecosystem.md) | E1–E4 include Serde, recurring text, literals and ordered keys. E5–E7 include Arrow, MySQL, arrays and Python. E9 covers binary floats | Additional E3 traits, E5 query engines, E6 archives and schemas, E8 trait coverage and E9 conversions |
+| [Decimal formats](decimal.md) | D1–D6 plus D7 extrema, `powr` and NaN payloads | Single-rounding narrowing arithmetic and scaled products |
+| [Rust and external systems](ecosystem.md) | E1–E9 include rational traits, generators, Serde, archives, schemas, Arrow, DataFusion, Polars, MySQL, arrays, Python and decimal migration | Parquet round trips, additional checked traits, directed float output and shortest round-trip input |
 | [Numerical guarantees](enclosures.md) | N1–N4 include extended intervals and balls. N5–N6 provide operation-specific bounds. N7 covers root isolation and integration with a range bound | Extend coverage as independent bounds and reference tests become available |
-| [Algorithms](algorithms.md) | A1 compound growth and cash flows, A2 quantiles, correlation and linear regression, basic `Dual` and `Complex` functions | A2 higher moments, A3 additional pair functions |
+| [Algorithms](algorithms.md) | A1 growth and cash flows, A2 quantiles, regression, correlation, higher moments, skewness and excess kurtosis, A3 dual and complex functions including dual tangent and inverse trigonometry | Weighted statistics, more quantile conventions, complex branch handling and higher derivatives |
 
 [Issue #246](https://github.com/ericlagergren/numkit/issues/246) tracks
 kernel performance separately, including squares, transform plans, prepared
@@ -56,26 +56,9 @@ and describe the limits of each implementation.
    [math families](enclosures.md#additional-math-packages). Leave Bessel,
    zeta, Airy and similar functions until a caller needs them.
 
-E5–E7 run alongside these milestones. Use the pull requests below
-to check the review and merge status of individual extensions.
-
-- A2 builds on exact accumulators for [correlation](https://github.com/ericlagergren/numkit/pull/409),
-  [higher moments](https://github.com/ericlagergren/numkit/pull/430)
-  and [skewness and kurtosis](https://github.com/ericlagergren/numkit/pull/437).
-- A3 adds [dual tangent and inverse trigonometric functions](https://github.com/ericlagergren/numkit/pull/450).
-- D7 adds [NaN payloads](https://github.com/ericlagergren/numkit/pull/446),
-  [extrema](https://github.com/ericlagergren/numkit/pull/447)
-  and [`powr`](https://github.com/ericlagergren/numkit/pull/448).
-- E3 extends [rational arithmetic traits](https://github.com/ericlagergren/numkit/pull/449).
-- E5 and E6 cover query engines, archives and schemas in the
-  [integration plan](ecosystem.md#e5--databases-and-columns).
-- E8 covers [word widening](https://github.com/ericlagergren/numkit/pull/434),
-  Serde for [composites](https://github.com/ericlagergren/numkit/pull/436)
-  and [contexts](https://github.com/ericlagergren/numkit/pull/438),
-  [complex text](https://github.com/ericlagergren/numkit/pull/441),
-  [rational generators](https://github.com/ericlagergren/numkit/pull/442)
-  and [composite generators](https://github.com/ericlagergren/numkit/pull/444).
-- E9 adds [decimal migration adapters](https://github.com/ericlagergren/numkit/pull/443).
+The area pages link to the tests for each extension. Query engines,
+archives and migration adapters live in standalone packages under
+[`integrations/`](../../integrations).
 
 ## Dependencies
 
@@ -94,9 +77,8 @@ to check the review and merge status of individual extensions.
    their own domain, resource and accuracy contract. A1 cash flows need
    `compound` first. A2 regression reuses the exact covariance state.
 
-MySQL and Arrow work can proceed independently. Build higher-level query
-integrations on tested arrays. Keep optional dependencies out of core
-builds and check previously written bytes when a binary format changes.
+Keep optional dependencies out of core builds. Check previously written
+bytes when a binary format changes.
 
 ## Regression checks
 
@@ -105,6 +87,7 @@ tests. [Verification](../../VERIFICATION.md) covers formatting, independent
 references and broader feature combinations.
 
 ```sh
+cargo test --locked -p numkit-real
 cargo test --locked --test engineering --test interval_round --test interval_subdivision
 cargo check --locked --lib --no-default-features --features serde
 cargo test --locked --features serde --test rational_integrations
