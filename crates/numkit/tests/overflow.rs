@@ -1,6 +1,10 @@
-//! Saturating, wrapping and overflowing operations at fixed scales against exact integers.
+//! Saturating, wrapping and overflowing operations at fixed scales, and
+//! saturating operations on .NET decimals, against exact integers.
 #![cfg(test)]
-use numkit::{ConversionError, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Rounding};
+use numkit::{
+    ConversionError, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
+    Rounding,
+};
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -208,6 +212,34 @@ fn low_words() {
     check::<0>();
     check::<2>();
     check::<9>();
+}
+
+#[test]
+fn dotnet_limits() -> Result<(), ConversionError> {
+    type D = DotNetDecimal;
+    const LIMIT: D = D::MIN.saturating_sub(D::ONE);
+    assert_eq!(LIMIT.to_bits(), D::MIN.to_bits());
+    let tenth: D = "0.1".parse()?;
+    let half: D = "0.5".parse()?;
+    let less: D = "0.4999999999999999999999999999".parse()?;
+    // The maximum is odd, so that a tie rounds away from it.
+    assert_eq!(D::MAX.checked_add(less)?.to_bits(), D::MAX.to_bits());
+    assert_eq!(D::MAX.checked_add(half), Err(ConversionError::Range));
+    for x in [less, half, D::ONE, D::MAX] {
+        assert_eq!(D::MAX.saturating_add(x).to_bits(), D::MAX.to_bits());
+        assert_eq!(D::MIN.saturating_sub(x).to_bits(), D::MIN.to_bits());
+    }
+    assert_eq!(D::MIN.saturating_mul(D::TWO).to_bits(), D::MIN.to_bits());
+    assert_eq!(D::MIN.saturating_div(tenth)?.to_bits(), D::MIN.to_bits());
+    let fused = D::MAX.saturating_mul_add(D::TWO, D::MIN, Rounding::HalfEven);
+    assert_eq!(fused.to_bits(), D::MAX.to_bits());
+    for x in [D::MAX, D::ZERO] {
+        assert_eq!(
+            x.saturating_div(D::ZERO),
+            Err(ConversionError::DivisionByZero)
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -422,6 +454,78 @@ mod exact {
                 }
             }
         }};
+    }
+
+    /// A .NET decimal overflows only if the exact value, rounded to an
+    /// integer, exceeds 96 bits. Otherwise the checked result stands.
+    #[test]
+    fn dotnet() {
+        type D = DotNetDecimal;
+        let max = BigInt::from(D::MAX_COEFFICIENT);
+        let mut samples = Samples(0x3c6e_f372_fe94_f82b);
+        let mut list = vec![D::MAX, D::MIN, D::ONE, D::TWO, D::ZERO];
+        for scale in [0, 1, 13, 14, 27, 28] {
+            for m in [1, 5, D::MAX_COEFFICIENT / 2 + 1, D::MAX_COEFFICIENT] {
+                list.push(D::new(scale % 2 == 0, m, scale).unwrap());
+            }
+            for _ in 0..2 {
+                let m = samples.integer(&max).abs().try_into().unwrap();
+                list.push(D::new(samples.word().is_multiple_of(2), m, scale).unwrap());
+            }
+        }
+        // The integer coefficient at scale 28.
+        let units = |x: D| {
+            let m = BigInt::from(x.coefficient()) * ten(28 - i32::from(x.scale()));
+            if x.is_sign_negative() { -m } else { m }
+        };
+        // Compare n / d with the range before accepting a checked result.
+        let expect = |n: &BigInt, d: &BigInt, mode, z: Result<D, ConversionError>| {
+            let whole = rounded(n, d, mode);
+            if whole > max {
+                assert_eq!(z, Err(ConversionError::Range));
+                D::MAX.to_bits()
+            } else if whole < -&max {
+                assert_eq!(z, Err(ConversionError::Range));
+                D::MIN.to_bits()
+            } else {
+                z.unwrap().to_bits()
+            }
+        };
+        let one = ten(28);
+        let square = ten(56);
+        let even = Rounding::HalfEven;
+        for &x in &list {
+            for &y in &list {
+                let (a, b) = (units(x), units(y));
+                let want = expect(&(&a + &b), &one, even, x.checked_add(y));
+                assert_eq!(x.saturating_add(y).to_bits(), want, "{x} + {y}");
+                let want = expect(&(&a - &b), &one, even, x.checked_sub(y));
+                assert_eq!(x.saturating_sub(y).to_bits(), want, "{x} - {y}");
+                for mode in MODES {
+                    let want = expect(&(&a * &b), &square, mode, x.checked_mul_round(y, mode));
+                    let z = x.saturating_mul_round(y, mode);
+                    assert_eq!(z.to_bits(), want, "{x} * {y} {mode:?}");
+                    let z = x.saturating_div_round(y, mode);
+                    if y.is_zero() {
+                        assert_eq!(z, Err(ConversionError::DivisionByZero));
+                    } else {
+                        let want = expect(&a, &b, mode, x.checked_div_round(y, mode));
+                        assert_eq!(z.unwrap().to_bits(), want, "{x} / {y} {mode:?}");
+                    }
+                    for c in [D::MAX, D::MIN, y] {
+                        let n = &a * &b + units(c) * &one;
+                        let want = expect(&n, &square, mode, x.checked_mul_add(y, c, mode));
+                        let z = x.saturating_mul_add(y, c, mode);
+                        assert_eq!(z.to_bits(), want, "{x} * {y} + {c} {mode:?}");
+                    }
+                }
+                assert_eq!(
+                    x.saturating_mul(y).to_bits(),
+                    x.saturating_mul_round(y, even).to_bits()
+                );
+                assert_eq!(x.saturating_div(y), x.saturating_div_round(y, even));
+            }
+        }
     }
 
     macro_rules! wraps {

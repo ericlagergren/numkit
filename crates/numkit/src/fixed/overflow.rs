@@ -6,7 +6,7 @@
 
 use ruint::aliases::U256;
 
-use super::{Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, kernel};
+use super::{DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, kernel};
 use crate::{ConversionError, Rounding, limbs};
 
 /// The declared scale is fixed, so the limits are the minimum and maximum
@@ -110,6 +110,92 @@ saturating!(Fixed96);
 saturating!(Fixed128);
 saturating!(Fixed256);
 saturating!(Numeric<P>);
+
+/// The scale cannot become negative. A result overflows only if its magnitude
+/// exceeds the maximum after rounding to an integer.
+impl DotNetDecimal {
+    /// Replace an overflow with the limit on its side of zero.
+    const fn limited(z: Result<Self, ConversionError>, neg: bool) -> Self {
+        match z {
+            Ok(z) => z,
+            Err(_) if neg => Self::MIN,
+            Err(_) => Self::MAX,
+        }
+    }
+
+    /// Add as in [`Self::checked_add`], returning [`Self::MIN`] or
+    /// [`Self::MAX`] if the rounded sum does not fit at any scale.
+    #[inline]
+    pub const fn saturating_add(self, rhs: Self) -> Self {
+        Self::limited(self.checked_add(rhs), self.is_sign_negative())
+    }
+
+    /// Subtract as in [`Self::checked_sub`], returning [`Self::MIN`] or
+    /// [`Self::MAX`] if the rounded difference does not fit at any scale.
+    #[inline]
+    pub const fn saturating_sub(self, rhs: Self) -> Self {
+        Self::limited(self.checked_sub(rhs), self.is_sign_negative())
+    }
+
+    /// Multiply as in [`Self::checked_mul`], returning [`Self::MIN`] or
+    /// [`Self::MAX`] if the rounded product does not fit at any scale.
+    #[inline]
+    pub const fn saturating_mul(self, rhs: Self) -> Self {
+        self.saturating_mul_round(rhs, Rounding::HalfEven)
+    }
+
+    /// Multiply with explicit rounding, returning [`Self::MIN`] or
+    /// [`Self::MAX`] if the rounded product does not fit at any scale.
+    #[inline]
+    pub const fn saturating_mul_round(self, rhs: Self, mode: Rounding) -> Self {
+        let neg = self.is_sign_negative() != rhs.is_sign_negative();
+        Self::limited(self.checked_mul_round(rhs, mode), neg)
+    }
+
+    /// Multiply and add with one rounding, returning [`Self::MIN`] or
+    /// [`Self::MAX`] if the rounded result does not fit at any scale. The
+    /// product alone never saturates.
+    #[inline]
+    pub const fn saturating_mul_add(self, rhs: Self, add: Self, mode: Rounding) -> Self {
+        // As at a fixed scale, only the product can cause an overflow.
+        let neg = self.is_sign_negative() != rhs.is_sign_negative();
+        Self::limited(self.checked_mul_add(rhs, add, mode), neg)
+    }
+
+    /// Divide as in [`Self::checked_div`], returning [`Self::MIN`] or
+    /// [`Self::MAX`] if the rounded quotient does not fit at any scale.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::DivisionByZero`] for a zero divisor, even if
+    /// the dividend is zero.
+    #[inline]
+    pub const fn saturating_div(self, rhs: Self) -> Result<Self, ConversionError> {
+        self.saturating_div_round(rhs, Rounding::HalfEven)
+    }
+
+    /// Divide with explicit rounding, returning [`Self::MIN`] or
+    /// [`Self::MAX`] if the rounded quotient does not fit at any scale.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::DivisionByZero`] for a zero divisor, even if
+    /// the dividend is zero.
+    #[inline]
+    pub const fn saturating_div_round(
+        self,
+        rhs: Self,
+        mode: Rounding,
+    ) -> Result<Self, ConversionError> {
+        match self.checked_div_round(rhs, mode) {
+            Err(ConversionError::Range) => {
+                let neg = self.is_sign_negative() != rhs.is_sign_negative();
+                Ok(if neg { Self::MIN } else { Self::MAX })
+            }
+            z => z,
+        }
+    }
+}
 
 /// Arithmetic on the low bits of a coefficient of at most 128 bits.
 macro_rules! low_bits {

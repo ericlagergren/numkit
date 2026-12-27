@@ -303,6 +303,13 @@ rounded coefficient in two's complement, and `overflowing_*` also returns
 whether the coefficient changed. `Numeric` has neither, since its range is
 not a power of two.
 
+`DotNetDecimal` has `saturating_add`, `_sub`, `_mul`, `_mul_add` and `_div`
+under the rounding rules of the checked methods. A result first moves to a
+coarser scale, down to zero. It becomes `MIN` or `MAX` only if the rounded
+integer does not fit either. `Scaled*` and `Compact64` have no saturating
+methods. There an exact sum can fail for lack of digits, far below the
+largest value at the coarsest scale.
+
 ### Pairs of products
 
 `a.cmp_products(&b, &c, &d)` compares exact products even when either would
