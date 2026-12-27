@@ -1399,7 +1399,14 @@ Normalization uses exact rational products even when these exceed `i128`.
   on reliable callback signs. The [tests](crates/numkit/tests/brent.rs)
   check uniqueness separately for `cos(x) − x` on [0, 1].
 - `try_interpolate` evaluates or extrapolates a line through two points.
-  For repeated queries use `LinearTable::new` on ordered points. `at`
+  For multidimensional grids with `alloc`, [`MultilinearTable`](crates/numkit/src/reduction/grid.rs)
+  borrows rational axes and a flat row-major array of values. Each axis
+  may increase or decrease independently. `at` rejects out-of-domain
+  queries, `extrapolate` extends the boundary cell, and `at_decimal`
+  rounds only the final value. `at_with_gradient` uses the increasing
+  side at interior knots. The [tests](crates/numkit/tests/multilinear.rs)
+  cover mixed axis order, eight dimensions and one-sided gradients.
+  For repeated one-dimensional queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
