@@ -169,3 +169,69 @@ and rustc 1.101.0.
 For this workload all three operations were slower through 4,096 rows.
 At 8,192 rows the variance comparison depended on the run. At 16,384
 and 65,536 rows all three favored parallel execution across all runs.
+
+### DPD64, Decimal and Rational measurements
+
+Run the [representation comparison](examples/crossover/representations.rs)
+from this directory.
+
+```sh
+cargo test --locked --example crossover
+cargo build --locked --release --example crossover
+target/release/examples/crossover representations --check
+for run in 1 2 3
+do
+    target/release/examples/crossover representations > "target/representations-$run.csv"
+done
+```
+
+The additional mode uses the BID64 comparison's two repeating sequences
+and the five statistics sizes above. All formats receive the same exact
+numbers. DPD64 uses exact parsing, Decimal uses decimal parsing and
+Rational uses exact ratios converted from the Decimal inputs. This is
+a cancellation workload with short repeating coefficients. Other
+coefficient lengths, exponent spans and denominator distributions can
+change both arithmetic and merge costs.
+
+Before timing each row, compare serial and parallel finalizations.
+For DPD64 compare result bits and flags. For Decimal use a fresh
+16-digit half-even context each time and compare total order, including
+the exponent and zero sign, plus status flags. For Rational compare the
+exact results without rounding. The adapter exposes moment and regression
+operations only on bounded decimals. The `--check` option executes
+all 45 comparisons without timing.
+
+The same four-worker pool, 4,096-term chunks, 11 alternating batches
+and half-even rounding used above apply here. Each batch processes
+65,536 terms or pairs in repeated reductions at the indicated size.
+Wall time includes dispatch to the warm pool, ordered merging and
+finalization. Input generation, conversion, correctness comparisons
+and pool construction are outside the timed loops.
+
+The [three runs](representations.csv) used Rayon 1.12.0 and rustc
+1.101.0 release builds on a shared AMD EPYC 9V74 Linux host. The
+process had a four-CPU quota, five logical CPUs available for scheduling
+and no affinity pinning. Each cell gives the median of the three
+serial-to-parallel ratios, followed by the number of runs in which
+Rayon was faster. The columns give the number of rows per reduction.
+
+| Operation | 1,024 | 4,096 | 8,192 | 16,384 | 65,536 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DPD64 sum | 0.37 (0) | 0.74 (0) | 1.29 (3) | 1.44 (3) | 1.75 (3) |
+| DPD64 dot | 0.43 (0) | 0.71 (0) | 1.35 (3) | 1.52 (3) | 1.68 (3) |
+| DPD64 variance | 0.68 (0) | 0.79 (0) | 1.57 (3) | 1.61 (3) | 1.73 (3) |
+| DPD64 fourth | 0.65 (0) | 0.81 (0) | 1.33 (2) | 1.59 (3) | 1.79 (3) |
+| DPD64 slope | 0.85 (0) | 0.86 (0) | 1.47 (3) | 1.73 (3) | 2.03 (3) |
+| Decimal sum | 0.53 (0) | 0.56 (0) | 1.23 (2) | 1.25 (2) | 1.55 (3) |
+| Decimal dot | 0.68 (0) | 0.78 (0) | 1.24 (3) | 1.45 (3) | 1.70 (3) |
+| Rational sum | 0.65 (0) | 0.79 (0) | 1.55 (3) | 1.91 (3) | 1.98 (3) |
+| Rational dot | 0.77 (0) | 0.91 (0) | 1.78 (3) | 2.22 (3) | 2.51 (3) |
+
+At 4,096 rows or fewer a single chunk runs on the selected worker.
+Pool dispatch cost outweighed any advantage in every run. At 8,192
+rows Decimal sums and DPD64 fourth moments each favored the serial
+loop once. At 16,384 rows only Decimal sums still varied in direction.
+At 65,536 rows all nine operations favored Rayon in all three runs.
+Even there, the ratio for rational dot products ranged from 2.07 to
+3.29. The comparison gives sampled sizes on this host. Recheck the
+worker count, chunk size and input distribution for each deployment.

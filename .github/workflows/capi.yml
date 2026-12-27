@@ -18,6 +18,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   capi:
     runs-on: ubuntu-latest
@@ -27,6 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default 1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: integrations/capi
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked --no-default-features
       - run: cargo test --locked
       - run: rustup component add clippy
@@ -61,5 +70,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default 1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: integrations/capi
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked --release
       - run: python3 tests/bindings.py target/release/libnumkit_capi.so
