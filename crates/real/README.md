@@ -110,6 +110,15 @@ Clones share work during each evaluation pass. The
 [series](src/series.rs)
 bound their remainders and arithmetic rounds endpoints outward.
 
+## Complex arguments
+
+Import [`ComplexBoxArgument`](src/argument.rs) for angles of a
+[Cartesian box](../../docs/complex-boxes.md#principal-argument)
+`Complex<Ball<Decimal>>` excluding the origin. `arg_at(p)` selects π
+on the negative real axis and `arg_lower_at(p)` selects −π. Check
+`ArgumentRange::Split` for separate lower and upper angle intervals
+when the box reaches both sides of the cut.
+
 ## Gaussian error functions
 
 For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
