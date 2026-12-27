@@ -81,6 +81,7 @@ pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
 mod functions;
+mod relations;
 mod text;
 mod trig;
 

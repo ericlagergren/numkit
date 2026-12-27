@@ -1,0 +1,102 @@
+//! Order and set relations with the IEEE 1788 rules for empty and
+//! unbounded sets.
+
+use super::{ExtendedInterval, IntervalEndpoint};
+
+/// Every relation is false if either operand is ill-formed. Otherwise the
+/// result follows from the quantifiers over the elements, which decides
+/// the cases with an empty operand:
+///
+/// | Relation | Both empty | Only `self` empty | Only `other` empty |
+/// | --- | --- | --- | --- |
+/// | `is_subset`, `is_interior` | true | true | false |
+/// | `is_disjoint`, `precedes`, `strictly_precedes` | true | true | true |
+/// | `is_less`, `is_strictly_less` | true | false | false |
+///
+/// Decorations otherwise have no effect.
+///
+/// ```
+/// use numkit::{ExtendedInterval as I, Fixed32};
+/// let n = Fixed32::<0>::from_raw;
+/// let ray = I::new(Some(n(2)), None);
+/// let all = I::entire();
+/// assert!(ray.is_interior(all) && all.is_interior(all));
+/// assert!(I::new(None, Some(n(2))).precedes(ray));
+/// assert!(I::empty().is_subset(ray) && !I::ill().is_subset(ray));
+/// # Ok::<(), numkit::ConversionError>(())
+/// ```
+impl<T: IntervalEndpoint> ExtendedInterval<T> {
+    /// Compare nonempty sets, or return the entry for empty operands.
+    fn relate(
+        self,
+        other: Self,
+        (both, left, right): (bool, bool, bool),
+        f: impl FnOnce((Option<T>, Option<T>), (Option<T>, Option<T>)) -> bool,
+    ) -> bool {
+        if self.is_ill() || other.is_ill() {
+            return false;
+        }
+        match (self.bounds, other.bounds) {
+            (Some(x), Some(y)) => f(x, y),
+            (None, None) => both,
+            (None, _) => left,
+            (_, None) => right,
+        }
+    }
+
+    /// Whether every element also belongs to the other set.
+    pub fn is_subset(self, other: Self) -> bool {
+        self.relate(other, (true, true, false), |(a, b), (c, d)| {
+            c.is_none_or(|c| a.is_some_and(|a| c <= a))
+                && d.is_none_or(|d| b.is_some_and(|b| b <= d))
+        })
+    }
+
+    /// Whether this set lies in the topological interior of the other one.
+    /// A missing bound of `other` is no boundary, so all real numbers are
+    /// interior to themselves.
+    pub fn is_interior(self, other: Self) -> bool {
+        self.relate(other, (true, true, false), |(a, b), (c, d)| {
+            c.is_none_or(|c| a.is_some_and(|a| c < a)) && d.is_none_or(|d| b.is_some_and(|b| b < d))
+        })
+    }
+
+    /// Whether the sets share no element.
+    pub fn is_disjoint(self, other: Self) -> bool {
+        self.relate(other, (true, true, true), |(a, b), (c, d)| {
+            b.zip(c).is_some_and(|(b, c)| b < c) || d.zip(a).is_some_and(|(d, a)| d < a)
+        })
+    }
+
+    /// Whether every element has a counterpart at least as large in the
+    /// other set, and every element there one at most as large here.
+    /// This compares the bounds in pairs, so the sets can overlap.
+    pub fn is_less(self, other: Self) -> bool {
+        self.relate(other, (true, false, false), |(a, b), (c, d)| {
+            a.is_none_or(|a| c.is_some_and(|c| a <= c))
+                && d.is_none_or(|d| b.is_some_and(|b| b <= d))
+        })
+    }
+
+    /// [`Self::is_less`] with counterparts that are strictly larger and
+    /// strictly smaller. Two bounds missing on the same side satisfy it.
+    pub fn is_strictly_less(self, other: Self) -> bool {
+        self.relate(other, (true, false, false), |(a, b), (c, d)| {
+            a.is_none_or(|a| c.is_some_and(|c| a < c)) && d.is_none_or(|d| b.is_some_and(|b| b < d))
+        })
+    }
+
+    /// Whether no element here exceeds any element of the other set.
+    pub fn precedes(self, other: Self) -> bool {
+        self.relate(other, (true, true, true), |(_, b), (c, _)| {
+            b.zip(c).is_some_and(|(b, c)| b <= c)
+        })
+    }
+
+    /// Whether every element here is below every element of the other set.
+    pub fn strictly_precedes(self, other: Self) -> bool {
+        self.relate(other, (true, true, true), |(_, b), (c, _)| {
+            b.zip(c).is_some_and(|(b, c)| b < c)
+        })
+    }
+}

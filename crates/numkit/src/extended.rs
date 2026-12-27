@@ -7,6 +7,8 @@ use crate::{
     Rounding::{Ceiling, Floor},
 };
 
+mod relations;
+
 /// Guarantee retained by an interval operation. Combining operands retains
 /// at most the weaker guarantee. The ordering goes from weakest to strongest.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
