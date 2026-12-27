@@ -3,9 +3,9 @@
 use numkit::{Bid32, Bid64, Bid128};
 
 use crate::{
-    abi::{Word32, Word64, Word128},
+    abi::{Flagged, SinCos, Word32, Word64, Word128},
     bid::rounded,
-    boundary::{guard, raise, store},
+    boundary::guard,
 };
 
 rounded! {
@@ -71,32 +71,14 @@ rounded! {
 macro_rules! sin_cos {
     ($($name:ident, $word:ident, $bid:ident;)*) => {$(
         /// Compute the sine and the cosine of `x` radians together.
-        /// `flags` receives the conditions of both.
-        ///
-        /// # Safety
-        ///
-        /// `sin` and `cos` must each be null, which skips that result, or
-        /// point to a writable value. `flags` must be null or point to an
-        /// initialized `uint32_t`.
         #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(
-            x: $word,
-            mode: i32,
-            sin: *mut $word,
-            cos: *mut $word,
-            flags: *mut u32,
-        ) {
+        pub extern "C" fn $name(x: $word, mode: i32) -> SinCos<$word> {
             let nan = ($bid::NAN, $bid::NAN);
-            let ((s, c), status) = guard(nan, mode, |mode| {
+            let ((s, c), flags) = guard(nan, mode, |mode| {
                 let ((s, first), (c, second)) = $bid::from(x).sin_cos_round(mode);
                 ((s, c), first | second)
             });
-            // SAFETY: the caller upholds the same conditions on the pointers.
-            unsafe {
-                store(sin, s.into());
-                store(cos, c.into());
-                raise(flags, status);
-            }
+            SinCos { sin: s.into(), cos: c.into(), flags }
         }
     )*};
 }

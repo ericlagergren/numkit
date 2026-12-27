@@ -215,9 +215,9 @@ the simplest fraction that rounds to a given float.
 **Available in [numkit-capi](../../integrations/capi/README.md).**
 The package builds a static and a shared library with a generated header.
 It covers BID arithmetic, elementary functions, comparison, classification
-and text. Conditions accumulate in a word that the caller owns.
+and text. Each floating-point result carries its own conditions.
 `Scaled128` provides fixed-point arithmetic with a scale chosen at run time.
-`Decimal` is an opaque pointer that the caller creates and frees.
+The optional `Decimal` interface uses opaque handles that the caller frees.
 [C and C++ programs](../../integrations/capi/tests/c.rs) test both libraries
 against Python's decimal module, mpmath and exact fractions.
 

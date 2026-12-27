@@ -1,0 +1,202 @@
+//! Coefficient enclosures in the quotient by x^(order + 1).
+
+use alloc::{vec, vec::Vec};
+
+use numkit::{Context, ConversionError, Decimal};
+
+use super::{BallPolynomial, context};
+use crate::{Bounds, RealError, RealSet, SetImage};
+
+/// Enclose formal coefficients through degree `order` about zero. The
+/// arguments are the highest retained degree (0 to 64) and the number of
+/// significant digits (1 to 4,096). These results carry no bound on the
+/// discarded analytic tail. Evaluating a returned polynomial at a point
+/// need not enclose the original function there.
+///
+/// ```
+/// use numkit::{Ball, Decimal};
+/// use numkit_real::BallPolynomial;
+///
+/// let point = |x: i32| Ball::new(Decimal::from(x), Decimal::ZERO);
+/// let p = BallPolynomial::new(&[point(-1)?, point(1)?])?;
+/// // 1/(1 − x) = 1 + x + x² modulo x³.
+/// let q = p.recip_series_at(2, 16)?;
+/// assert_eq!(q.coefficients(), &[point(1)?, point(1)?, point(1)?]);
+/// # Ok::<(), numkit_real::RealError>(())
+/// ```
+impl BallPolynomial {
+    /// Enclose the coefficients of the reciprocal.
+    ///
+    /// # Errors
+    ///
+    /// A zero constant term gives [`RealError::Domain`]. A constant
+    /// interval containing both zero and nonzero values gives
+    /// [`RealError::Unresolved`]. Rejects invalid order or precision
+    /// and propagates unrepresentable bounds.
+    pub fn recip_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
+        let mut s = Series::new(self, order, precision)?;
+        let q = s.reciprocal(s.order + 1)?;
+        Self::from_terms(q, &mut s.output)
+    }
+
+    /// Enclose the coefficients of the natural exponential.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid order or precision and propagates uncertified
+    /// constant terms and unrepresentable bounds.
+    pub fn exp_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
+        let mut s = Series::new(self, order, precision)?;
+        let mut y = vec![s.constant.exp_with(&mut s.work)?];
+        let derivative = s.derivative()?;
+        for n in 1..=s.order {
+            // y' = p' y.
+            y.push(integrated(&derivative, &y, n, &mut s.work)?);
+        }
+        Self::from_terms(y, &mut s.output)
+    }
+
+    /// Enclose the coefficients of the real natural logarithm.
+    ///
+    /// # Errors
+    ///
+    /// A nonpositive constant interval gives [`RealError::Domain`].
+    /// An interval containing both positive and nonpositive values
+    /// gives [`RealError::Unresolved`]. Rejects invalid order or precision
+    /// and propagates uncertified constant terms and unrepresentable bounds.
+    pub fn ln_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
+        let mut s = Series::new(self, order, precision)?;
+        let (lo, hi) = s.constant.as_bounds();
+        if *hi <= Decimal::ZERO {
+            return Err(RealError::Domain);
+        }
+        if *lo <= Decimal::ZERO {
+            return Err(RealError::Unresolved);
+        }
+        let mut y = vec![s.constant.ln_with(&mut s.work)?];
+        if s.order != 0 {
+            // y' = p' / p, so the reciprocal needs only n terms.
+            let q = s.reciprocal(s.order)?;
+            let derivative = s.derivative()?;
+            for n in 1..=s.order {
+                y.push(integrated(&derivative, &q, n, &mut s.work)?);
+            }
+        }
+        Self::from_terms(y, &mut s.output)
+    }
+
+    /// Enclose the sine and cosine coefficients, in that order. Angles
+    /// are in radians. The constant enclosures include interior extrema.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid order or precision, exhausted argument reduction
+    /// or unrepresentable bounds.
+    pub fn sin_cos_series_at(
+        &self,
+        order: usize,
+        precision: usize,
+    ) -> Result<(Self, Self), RealError> {
+        let mut s = Series::new(self, order, precision)?;
+        let argument = RealSet::from(s.constant.clone());
+        let p = s.work.precision();
+        let (SetImage::Defined(sine), SetImage::Defined(cosine)) =
+            (argument.sin_at(p)?, argument.cos_at(p)?)
+        else {
+            return Err(RealError::Unresolved);
+        };
+        let mut sin = vec![sine];
+        let mut cos = vec![cosine];
+        let derivative = s.derivative()?;
+        for n in 1..=s.order {
+            // s' = p' c and c' = −p' s. Both use only prior coefficients.
+            let a = integrated(&derivative, &cos, n, &mut s.work)?;
+            let b = integrated(&derivative, &sin, n, &mut s.work)?;
+            sin.push(a);
+            cos.push(b.try_neg()?);
+        }
+        Ok((
+            Self::from_terms(sin, &mut s.output)?,
+            Self::from_terms(cos, &mut s.output)?,
+        ))
+    }
+}
+
+struct Series {
+    constant: Bounds,
+    // a₁, a₂, ... in ascending powers.
+    tail: Vec<Bounds>,
+    order: usize,
+    work: Context,
+    output: Context,
+}
+
+impl Series {
+    fn new(p: &BallPolynomial, order: usize, precision: usize) -> Result<Self, RealError> {
+        let output = context(precision, order)?;
+        // Guard digits limit widening. Directed bounds ensure containment.
+        let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut terms = p.terms(order, &mut work)?;
+        let constant = if terms.is_empty() {
+            Bounds::singleton(Decimal::ZERO)?
+        } else {
+            terms.remove(0)
+        };
+        Ok(Self {
+            constant,
+            order: if terms.is_empty() { 0 } else { order },
+            tail: terms,
+            work,
+            output,
+        })
+    }
+
+    fn derivative(&mut self) -> Result<Vec<Bounds>, ConversionError> {
+        self.tail
+            .iter()
+            .enumerate()
+            .map(|(i, c)| c.mul_with(&integer(i + 1)?, &mut self.work))
+            .collect()
+    }
+
+    fn reciprocal(&mut self, length: usize) -> Result<Vec<Bounds>, RealError> {
+        if self.constant.contains_zero() {
+            return Err(if self.constant.is_singleton() {
+                RealError::Domain
+            } else {
+                RealError::Unresolved
+            });
+        }
+        let mut q = vec![integer(1)?.div_with(&self.constant, &mut self.work)?];
+        for _ in 1..length {
+            // Set coefficient n of p q to zero and solve for qₙ.
+            let sum = dot(&self.tail, &q, &mut self.work)?;
+            q.push(sum.try_neg()?.div_with(&self.constant, &mut self.work)?);
+        }
+        Ok(q)
+    }
+}
+
+fn integer(n: usize) -> Result<Bounds, ConversionError> {
+    Bounds::singleton(Decimal::from(n as u32))
+}
+
+// Coefficient of degree b.len() - 1 in the product of two series.
+// Missing higher powers of a are zero.
+fn dot(a: &[Bounds], b: &[Bounds], cx: &mut Context) -> Result<Bounds, ConversionError> {
+    let mut sum = integer(0)?;
+    for (left, right) in a.iter().zip(b.iter().rev()) {
+        sum = left.mul_add_with(right, &sum, cx)?;
+    }
+    Ok(sum)
+}
+
+// Degree n of the antiderivative of a b.
+fn integrated(
+    a: &[Bounds],
+    b: &[Bounds],
+    n: usize,
+    cx: &mut Context,
+) -> Result<Bounds, ConversionError> {
+    dot(a, &b[..n], cx)?.div_with(&integer(n)?, cx)
+}
