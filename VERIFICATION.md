@@ -168,6 +168,30 @@ On December 26, 2026, a rerun with all ten rounding modes at
 matched 19,915 generated Python decimal cases and 278,640 MPFR comparisons,
 including the tested flags.
 
+### Directed MPFR coverage by format
+
+The [generator](tools/transcendental.py) appends decimal96 after the other
+widths to keep their seeded inputs unchanged. The [Rust test](crates/numkit/tests/transcendental.rs)
+checks the value, sign and status mask in all ten rounding modes on both
+encodings. It checks the count for each width separately.
+
+| Width | Precision | Emax | Inputs | BID comparisons | DPD comparisons |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 32 | 7 | 96 | 3,066 | 30,660 | 30,660 |
+| 64 | 16 | 384 | 3,223 | 32,230 | 32,230 |
+| 96 | 25 | 1,536 | 3,424 | 34,240 | 34,240 |
+| 128 | 34 | 6,144 | 3,379 | 33,790 | 33,790 |
+| 256 | 70 | 1,572,864 | 4,264 | 42,640 | 42,640 |
+
+Run the endpoint tests and all 347,120 comparisons on Linux with GNU MPFR
+4.2 and Python 3.12. The vectors are generated locally.
+
+```sh
+mkdir -p target
+python3 tools/transcendental.py > target/mpfr
+MPFR_VECTORS="$PWD/target/mpfr" cargo test --locked --release --test transcendental -- --include-ignored --nocapture
+```
+
 ### How the references differ
 
 - [Python](tools/oracle.py) and [Go](tools/oracle.go) use seed 1739

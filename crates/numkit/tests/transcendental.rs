@@ -2,10 +2,11 @@
 #![cfg(test)]
 
 use core::{fmt::Debug, str::FromStr};
+use std::collections::BTreeMap;
 
 use numkit::{
-    Bid32, Bid64, Bid128, Bid256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound, Dpd32,
-    Dpd64, Dpd128, Dpd256, Rounding, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Rounding, Status,
 };
 
 const MODES: [Rounding; 10] = [
@@ -86,11 +87,13 @@ fn endpoints() {
     }
     check!(Bid32);
     check!(Bid64);
+    check!(Bid96);
     check!(Bid128);
+    check!(Bid256);
     check!(Dpd32);
     check!(Dpd64);
+    check!(Dpd96);
     check!(Dpd128);
-    check!(Bid256);
     check!(Dpd256);
 }
 
@@ -156,7 +159,7 @@ where
 #[ignore = "requires vectors from tools/transcendental.py"]
 fn mpfr() {
     let data = std::fs::read_to_string(std::env::var("MPFR_VECTORS").unwrap()).unwrap();
-    let mut checked = 0;
+    let mut checked = BTreeMap::new();
     for row in data.lines() {
         let mut parts = row.split_whitespace();
         let p = parts.next().unwrap();
@@ -173,6 +176,10 @@ fn mpfr() {
                     compare::<Bid64>(op, x, mode, want);
                     compare::<Dpd64>(op, x, mode, want);
                 }
+                "25" => {
+                    compare::<Bid96>(op, x, mode, want);
+                    compare::<Dpd96>(op, x, mode, want);
+                }
                 "34" => {
                     compare::<Bid128>(op, x, mode, want);
                     compare::<Dpd128>(op, x, mode, want);
@@ -183,10 +190,20 @@ fn mpfr() {
                 }
                 _ => panic!("unknown precision {p}"),
             }
-            checked += 2;
+            *checked.entry(p).or_insert(0) += 1;
         }
         assert!(parts.next().is_none());
     }
-    assert_eq!(checked, 278_640);
-    println!("Checked {checked} results and status masks against MPFR and libmpdec");
+    // Count each width separately so extra rows in one cannot hide omissions in another.
+    for (p, bits, expected) in [
+        ("7", 32, 30_660),
+        ("16", 64, 32_230),
+        ("25", 96, 34_240),
+        ("34", 128, 33_790),
+        ("70", 256, 42_640),
+    ] {
+        let count = checked.get(p).copied().unwrap_or(0);
+        assert_eq!(count, expected, "decimal{bits} comparisons per encoding");
+        println!("Checked {expected} results and status masks each for BID{bits} and DPD{bits}");
+    }
 }
