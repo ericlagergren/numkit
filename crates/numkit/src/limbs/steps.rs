@@ -1,5 +1,20 @@
 //! Carry loops and single steps of long division. Verus checks this file
 //! for every limb count.
+//!
+//! The division steps follow Möller and Granlund,
+//! [*Improved division by invariant integers*](https://gmplib.org/~tege/division-paper.pdf).
+//! The divisor stays fixed while we bring down successive words, so one
+//! reciprocal serves the entire loop. The paper explains the trick in §I.
+//!
+//! > We then use a fraction associated with the candidate quotient to
+//! > resolve the ambiguity.
+//!
+//! Here β = 2^64 and the low word of `t` is that fraction in units of
+//! 1/β. It lets us correct a remainder computed modulo β (or β²) without
+//! forming the high word of the product that would mostly cancel.
+//! Table I reports 13 cycles per iteration for the authors' new loop
+//! versus 17 for their old loop on AMD Opteron, and 25 versus 32 on
+//! Intel Core 2. Those measurements cover their assembly implementations.
 #![expect(
     clippy::indexing_slicing,
     reason = "Verus checks every index in this file"
@@ -201,8 +216,9 @@ const fn seeds() -> [u16; 256] {
 }
 
 /// Compute floor((2^128 - 1) / d) - 2^64 for a divisor with its top bit
-/// set. See Möller and Granlund, Improved division by invariant integers,
-/// algorithm 2.
+/// set (Algorithm 2). The leading one of the reciprocal is implicit.
+/// Start with nine bits of the divisor, refine the estimate with
+/// increasingly wide products and use the final product to round down.
 #[cfg_attr(not(debug_assertions), inline(always))]
 #[cfg_attr(verus_keep_ghost, verus_spec(z =>
     requires d >= 9223372036854775808,
@@ -253,7 +269,8 @@ pub(crate) const fn inverse(d: u64) -> u64 {
 }
 
 /// The inverse for dividing three words by two, floor((2^192 - 1) / d) -
-/// 2^64. See algorithm 6 in the same article.
+/// 2^64 (Algorithm 6). Including the low word of the divisor can only
+/// decrease the reciprocal. The carries tell us how far to back off.
 #[cfg_attr(not(debug_assertions), inline(always))]
 #[cfg_attr(verus_keep_ghost, verus_spec(z =>
     requires 2*d >= base()*base(),
@@ -337,7 +354,9 @@ pub(super) const fn two_by_one(u: u64, low: u64, d: u64, v: u64) -> (u64, u64) {
     let mut rem = low.wrapping_sub(q.wrapping_mul(d));
     #[cfg(verus_keep_ghost)]
     proof! { math::word_residual(u as int,low as int,first,q as int,d as int,rem as int); }
-    // Taken about half the time, so avoid a branch.
+    // Algorithm 4 calls line 5 an “Unpredictable condition”. Use a mask
+    // to decrement q and add back d together. The second correction
+    // (line 8) is uncommon enough to keep out of the main path.
     let high = 0u64.wrapping_sub((rem > t as u64) as u64);
     #[cfg(verus_keep_ghost)]
     proof! { math::mask(d,high); }
@@ -411,6 +430,8 @@ pub(crate) const fn three_by_two(u: u128, low: u64, d: u128, v: u64) -> (u64, u1
         math::high_word(rem as int,n%base());
     }
     q = q.wrapping_add(1);
+    // Algorithm 5, line 7 tests rem >= q₀ × β. Comparing the high
+    // word alone suffices. Unlike Algorithm 4, the test includes equality.
     let high = 0u64.wrapping_sub(((rem >> 64) as u64 >= t as u64) as u64);
     #[cfg(verus_keep_ghost)]
     proof! {

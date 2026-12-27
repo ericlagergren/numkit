@@ -168,6 +168,57 @@ impl RealSet {
         self.inverse(precision, Inverse::Atan)
     }
 
+    /// Enclose the principal angles of the independent coordinates
+    /// `(x, self)` in radians. The origin alone is undefined. A rectangle
+    /// containing the origin and other points yields a partial image.
+    /// A rectangle spanning the negative-axis cut uses a single hull.
+    ///
+    /// At negative x the sign of a zero y selects ±π. A ball touching
+    /// zero uses the sign of its center there.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, arithmetic failures and exhausted series.
+    /// If outward rounding alone admits the origin, returns
+    /// [`RealError::Unresolved`].
+    pub fn atan2_at(&self, x: &Self, precision: usize) -> Result<SetImage, RealError> {
+        let mut cx = context(precision)?;
+        let Some((mut y, horizontal)) = self.pair(x, &mut cx)? else {
+            return Ok(SetImage::Empty);
+        };
+        let origin = y.contains_zero() && horizontal.contains_zero();
+        if origin {
+            if !self.contains_zero() || !x.contains_zero() {
+                return Err(RealError::Unresolved);
+            }
+            if y.is_singleton() && horizontal.is_singleton() {
+                return Ok(SetImage::Undefined);
+            }
+        }
+        // Directed subtraction at center = radius yields -0. At an
+        // exact tangency choose the side of the ball, independently of
+        // the direction used to round its endpoints.
+        if let Self::Ball(ball) = self
+            && &ball.center().abs() == ball.radius()
+        {
+            let (mut lo, mut hi) = y.into_bounds();
+            if lo.is_zero() && !ball.center().is_sign_negative() {
+                lo = Decimal::ZERO;
+            }
+            if hi.is_zero() && ball.center().is_sign_negative() {
+                hi = -Decimal::ZERO;
+            }
+            y = Bounds::new(lo, hi)?;
+        }
+        let mut meter = Meter::new(Limits::new(precision));
+        let angles = series::polar(&y, &horizontal, &mut cx, &mut meter)?;
+        Ok(if origin {
+            SetImage::Partial(PartialRange::Bounded(angles))
+        } else {
+            SetImage::Defined(angles)
+        })
+    }
+
     /// Enclose principal arcsine in radians on the part in [−1, 1].
     /// A measurement touching the domain at one endpoint has a valid image.
     ///

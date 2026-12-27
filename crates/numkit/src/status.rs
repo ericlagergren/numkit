@@ -125,17 +125,44 @@ impl Status {
     /// Every defined condition.
     pub const ALL: Self = Self(16383);
 
-    /// Whether all bits in the mask are present.
+    /// Test whether every condition in `mask` is set. An empty mask
+    /// always matches. For any overlap use [`Self::intersects`].
+    ///
+    /// ```
+    /// use numkit::Status;
+    ///
+    /// let flags = Status::INEXACT | Status::ROUNDED;
+    /// assert!(flags.contains(Status::ROUNDED));
+    /// assert!(!flags.contains(Status::ROUNDED | Status::OVERFLOW));
+    /// assert!(flags.contains(Status::EMPTY));
+    /// ```
     pub const fn contains(self, mask: Self) -> bool {
         self.0 & mask.0 == mask.0
     }
 
-    /// Whether any bit in the mask is present.
+    /// Test whether at least one condition in `mask` is set.
+    /// An empty mask never matches.
+    ///
+    /// ```
+    /// use numkit::Status;
+    ///
+    /// let traps = Status::OVERFLOW | Status::DIVISION_BY_ZERO;
+    /// assert!(Status::OVERFLOW.intersects(traps));
+    /// assert!(!Status::ROUNDED.intersects(traps));
+    /// ```
     pub const fn intersects(self, mask: Self) -> bool {
         self.0 & mask.0 != 0
     }
 
-    /// Whether there are no conditions.
+    /// Test whether no conditions are set. An exact result can still
+    /// raise [`Self::ROUNDED`] if only zeros were discarded.
+    ///
+    /// ```
+    /// use numkit::Status;
+    ///
+    /// assert!(Status::EMPTY.is_empty());
+    /// assert!(!Status::ROUNDED.is_empty());
+    /// ```
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }

@@ -8,6 +8,11 @@
 //! See Smith, "Efficient multiple-precision evaluation of elementary
 //! functions" (1989), and Brent and Zimmermann, "Modern Computer
 //! Arithmetic", chapter 4.
+//!
+//! The cost shifts with precision. In `crates/comparison/elementary.md` the
+//! 1,000-digit Context exp took 166.5 µs per call, down from 3.2 ms at
+//! 18d57f4 (release, x86-64 Xeon, fastest of three rounds). That comparison
+//! includes the conversion to and from binary fixed point.
 
 use alloc::vec::Vec;
 
@@ -219,8 +224,11 @@ impl Work {
     /// Sum (±z)^j / (d(1) d(2) ... d(j)) from j = 0 for 0 <= z <= 1/2,
     /// where every d(j) is at least j.
     ///
-    /// Split the terms into rows of m. The rows share the powers below z^m
-    /// and combine by Horner's rule. Denominators accumulate in a word, so
+    /// As [Johansson, §4](https://arxiv.org/pdf/1410.7176) puts it,
+    /// “the powers t², . . . , tᵐ can be recycled for each row”.
+    /// Here t is z. For 16 terms we keep 1, z, z² and z³ in `powers`
+    /// and combine four rows by Horner's rule in `row = z⁴`.
+    /// Denominators accumulate in a word, so
     /// most terms cost one multiplication by a word. Each product and each
     /// division truncates by less than one unit, and all later factors are
     /// at most one half per term.

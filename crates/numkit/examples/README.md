@@ -19,6 +19,7 @@ cargo test --locked --features alloc --examples
 | [dotnet](dotnet.rs) | Default | Which four-word .NET values fit exactly in cents? |
 | [calibration](calibration.rs) | Default | How can a fused multiply-add recover a small sensor residual? |
 | [toolpath](toolpath.rs) | Default | How can one function measure a 3D move in fixed or floating point? |
+| [cable_sag](cable_sag.rs) | Default | How do you prove that Newton's method found the only root nearby? |
 | [decimal_context](decimal_context.rs) | `alloc` | How do you round a quotient, check the result and trap inexact division? |
 | [amount](amount.rs) | `alloc` | How do you calculate tax on a subtotal before storing cents? |
 | [json_import](json_import.rs) | `alloc` | How do you reject rounding when importing nullable JSON for `NUMERIC(20, 2)`? |
@@ -75,22 +76,18 @@ UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
 
-## Recover a volatility from a tiny time value
+## Zoom past the limits of `f64`
 
 ```sh
-cargo run --locked --quiet --features alloc --example implied_vol
+cargo run --locked --quiet --release --example deep_zoom
 ```
 
-[implied_vol.rs](implied_vol.rs) prices an option about a week from
-expiry with the stock at 100, the strike at 70 and a volatility of 25%.
-The call is worth 30 plus 9 × 10⁻²⁵. At 16 digits, and in `f64`, that
-rounds to 30 and the volatility is lost. At 34 digits enough remains to
-recover it to at least eight places.
-
-By parity the put is worth just the time value. `Context::normal_sf`
-evaluates its small tail probabilities directly, so 16 digits suffice.
-`Decimal::brent` searches for the volatility from 1% through 200%. The
-contract is synthetic, with no interest or dividends.
+[deep_zoom.rs](deep_zoom.rs) draws the Mandelbrot set around c = i with
+5 × 10⁻²⁰ between samples. `Complex<d128>` finds 20 escape times. In
+`f64` every orbit rounds to that of i, which never escapes. Pass
+`-- 1e-28` for another step from 10⁻³⁰ through 0.05. At small steps the
+picture repeats every factor of 2²⁰, with points taking exactly 16 more
+iterations to escape. The tests use this to check the arithmetic.
 
 ## Audit Treasury bill auctions
 
@@ -125,6 +122,23 @@ filter="security_type:eq:Bill,auction_date:gte:$year-01-01,auction_date:lte:$yea
 curl -fsSL "$api?fields=$fields&filter=$filter&sort=auction_date,maturity_date&format=csv&page%5Bsize%5D=1000" -o bills.csv
 cargo run --quiet --features alloc --example treasury_bills -- bills.csv
 ```
+
+## Recover a volatility from a tiny time value
+
+```sh
+cargo run --locked --quiet --features alloc --example implied_vol
+```
+
+[implied_vol.rs](implied_vol.rs) prices an option about a week from
+expiry with the stock at 100, the strike at 70 and a volatility of 25%.
+The call is worth 30 plus 9 × 10⁻²⁵. At 16 digits, and in `f64`, that
+rounds to 30 and the volatility is lost. At 34 digits enough remains to
+recover it to at least eight places.
+
+By parity the put is worth just the time value. `Context::normal_sf`
+evaluates its small tail probabilities directly, so 16 digits suffice.
+`Decimal::brent` searches for the volatility from 1% through 200%. The
+contract is synthetic, with no interest or dividends.
 
 ## Close foreign receivables in euros
 

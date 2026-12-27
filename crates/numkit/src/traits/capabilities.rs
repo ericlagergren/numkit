@@ -54,51 +54,113 @@ pub trait DecimalClassify: DecimalOperand + PartialOrd + Sized {
 /// Rounding to a decimal place or to a whole number.
 pub trait DecimalRound: DecimalClassify {
     /// Round to `scale` fractional places. Negative scales select tens,
-    /// hundreds and so on. A fixed scale retains its storage quantum.
+    /// hundreds and so on. A fixed scale retains its storage quantum,
+    /// so rounding to whole units can still leave fractional zeros.
     ///
     /// # Errors
     ///
     /// Fixed-point values reject a result outside the coefficient range.
     /// Floating formats return NaN for an impossible quantum.
+    ///
+    /// ```
+    /// use numkit::{DecimalRound, Fixed64, Rounding, dec};
+    ///
+    /// let amount = dec!(12.55 as Fixed64<2>);
+    /// let whole = DecimalRound::try_quantize(&amount, 0, Rounding::HalfEven)?;
+    /// assert_eq!(whole.to_string(), "13.00");
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_quantize(&self, scale: i64, mode: Rounding) -> Result<Self, ConversionError>;
 
-    /// Multiply by ten to an integer power, rounding only at the destination.
+    /// Multiply by `10^power`, rounding only at the destination.
+    /// A negative power moves the point left and can put significant
+    /// digits below the smallest unit of a fixed scale.
     ///
     /// # Errors
     ///
     /// Fixed-point results must fit the coefficient and storage scale.
+    ///
+    /// ```
+    /// use numkit::{DecimalRound, Fixed64, Rounding, dec};
+    ///
+    /// let x = dec!(1.25 as Fixed64<2>);
+    /// let tenth = DecimalRound::try_scaleb(&x, -1, Rounding::HalfEven)?;
+    /// assert_eq!(tenth.raw(), 12);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_scaleb(&self, power: i32, mode: Rounding) -> Result<Self, ConversionError>;
 
-    /// Round to an integer in the requested direction.
+    /// Round to a whole number in the requested direction, retaining
+    /// the operand type. The default tie rule chooses the even integer.
     ///
     /// # Errors
     ///
     /// The rounded integer may exceed the fixed-point range.
+    ///
+    /// ```
+    /// use numkit::{DecimalRound, Fixed64, Rounding, dec};
+    ///
+    /// let x = dec!(-2.50 as Fixed64<2>);
+    /// assert_eq!(DecimalRound::try_round_to_int(&x, Rounding::HalfEven)?.raw(), -200);
+    /// assert_eq!(DecimalRound::try_round_to_int(&x, Rounding::HalfUp)?.raw(), -300);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_round_to_int(&self, mode: Rounding) -> Result<Self, ConversionError>;
 
-    /// Greatest integer at most this value.
+    /// Return the greatest integer at most this value. For negative
+    /// fractions this rounds away from zero.
     ///
     /// # Errors
     ///
     /// The integer may be below the fixed-point minimum.
+    ///
+    /// ```
+    /// use numkit::{DecimalRound, Fixed64, dec};
+    ///
+    /// let x = dec!(-1.25 as Fixed64<2>);
+    /// assert_eq!(DecimalRound::try_floor(&x)?.raw(), -200);
+    /// assert_eq!(DecimalRound::try_trunc(&x)?.raw(), -100);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_floor(&self) -> Result<Self, ConversionError> {
         self.try_round_to_int(Rounding::Floor)
     }
 
-    /// Least integer at least this value.
+    /// Return the least integer at least this value. For positive
+    /// fractions this rounds away from zero.
     ///
     /// # Errors
     ///
     /// The integer may exceed the fixed-point maximum.
+    ///
+    /// ```
+    /// use numkit::{DecimalRound, Fixed64, dec};
+    ///
+    /// let x = dec!(1.25 as Fixed64<2>);
+    /// assert_eq!(DecimalRound::try_ceil(&x)?.raw(), 200);
+    /// assert_eq!(DecimalRound::try_ceil(&dec!(-1.25 as Fixed64<2>))?.raw(), -100);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_ceil(&self) -> Result<Self, ConversionError> {
         self.try_round_to_int(Rounding::Ceiling)
     }
 
-    /// Discard the fractional part toward zero.
+    /// Discard the fractional part toward zero. For finite inputs this
+    /// agrees with [`Self::try_floor`] on positive values and
+    /// [`Self::try_ceil`] on negative values.
     ///
     /// # Errors
     ///
     /// Propagates errors from the destination's integral conversion.
+    ///
+    /// ```
+    /// use numkit::{DecimalRound, Fixed64, dec};
+    ///
+    /// for x in [dec!(-1.99 as Fixed64<2>), dec!(1.99 as Fixed64<2>)] {
+    ///     assert_eq!(DecimalRound::try_trunc(&x)?.raw(), x.raw().signum() * 100);
+    /// }
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn try_trunc(&self) -> Result<Self, ConversionError> {
         self.try_round_to_int(Rounding::Down)
     }

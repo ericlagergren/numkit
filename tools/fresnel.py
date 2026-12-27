@@ -1,0 +1,28 @@
+"""Enclose both normalized Fresnel functions with python-flint 0.9.0."""
+
+from pathlib import Path
+
+from flint import arb, ctx
+
+
+def generate():
+    ctx.dps = 660
+    for text in [
+        "-16", "-13.625", "-8", "-5.1", "-2", "-1.5", "-1",
+        "-0.75", "-1e-25", "1e-25", "0.125", "0.9999999999999999",
+        "1", "1.25", "1.5", "2.5", "4", "7.5", "12.25", "16",
+    ]:
+        x = arb(text)
+        places = 550 if text == "16" else 185
+        row = [text]
+        for f in (x.fresnel_c, x.fresnel_s):
+            scaled = f(normalized=True) * 10**places
+            n = scaled.floor().unique_fmpz()
+            if n is None or not n < scaled < n + 1:
+                raise ArithmeticError(text)
+            row += [f"{n}e-{places}", f"{n+1}e-{places}"]
+        yield " ".join(row)
+
+
+if __name__ == "__main__":
+    Path("crates/numkit/tests/fresnel.txt").write_text("\n".join(generate()) + "\n")

@@ -1,0 +1,379 @@
+//! Adaptive integration of nonstiff decimal initial value problems.
+//!
+//! [`solve`] uses the explicit Bogacki–Shampine 3(2) pair. Its local
+//! estimates are numerical diagnostics and give no global error bound.
+
+use alloc::{vec, vec::Vec};
+use core::mem;
+
+use crate::{Context, ConversionError, Decimal, Rounding, Status};
+
+/// Controls shared by every component and trial.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    /// Working precision in significant decimal digits.
+    pub precision: usize,
+    /// Positive magnitude. The target time sets the direction.
+    pub initial_step: Decimal,
+    /// Positive error scale even when a component vanishes.
+    pub absolute_tolerance: Decimal,
+    /// Nonnegative scale relative to the larger endpoint magnitude.
+    pub relative_tolerance: Decimal,
+    /// Maximum number of attempted steps, including rejected trials.
+    pub max_attempts: u32,
+}
+
+/// Reason for returning the current solution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// The last accepted time equals the requested final time.
+    Reached,
+    /// The next attempt would exceed the supplied budget.
+    Limit,
+    /// Stage times could no longer be separated, or rounding erased a
+    /// nonzero component increment in an otherwise acceptable step.
+    Resolution,
+}
+
+/// Diagnostics for the last completed trial, even if it was rejected.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trial {
+    /// Signed interval from the start of the trial to its proposed endpoint.
+    pub step: Decimal,
+    /// Absolute difference between the two embedded formulas per component.
+    pub errors: Vec<Decimal>,
+    /// Maximum component error divided by its own tolerance scale.
+    pub ratio: Decimal,
+}
+
+/// The last accepted point and work counts. Inspect [`Self::stop`] before
+/// using this as an approximation at the requested final time.
+#[must_use]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Solution {
+    /// Time reached, possibly the initial time.
+    pub time: Decimal,
+    /// Approximate state at that time.
+    pub state: Vec<Decimal>,
+    /// Number of steps committed.
+    pub accepted: u32,
+    /// Trials discarded for excessive error or lost state resolution.
+    pub rejected: u32,
+    /// Number of calls to the system derivative.
+    pub evaluations: u32,
+    /// Absent if no attempt could be made.
+    pub last: Option<Trial>,
+    /// Termination condition.
+    pub stop: Stop,
+}
+
+impl Options {
+    /// Maximum number of components in the system.
+    pub const MAX_COMPONENTS: usize = 1024;
+    /// Maximum working precision and input or derivative coefficient length.
+    pub const MAX_DIGITS: usize = 4096;
+    /// Upper limit on the user-specified attempt budget.
+    pub const MAX_ATTEMPTS: u32 = 1_000_000;
+
+    /// Validate all parameters before evaluating the derivative.
+    fn context(
+        &self,
+        start: &Decimal,
+        end: &Decimal,
+        y: &[Decimal],
+    ) -> Result<Context, ConversionError> {
+        if y.len() > Self::MAX_COMPONENTS
+            || self.precision > Self::MAX_DIGITS
+            || self.max_attempts > Self::MAX_ATTEMPTS
+        {
+            return Err(ConversionError::Range);
+        }
+        for value in [
+            start,
+            end,
+            &self.initial_step,
+            &self.absolute_tolerance,
+            &self.relative_tolerance,
+        ]
+        .into_iter()
+        .chain(y)
+        {
+            validate(value)?;
+        }
+        if y.is_empty()
+            || self.initial_step <= Decimal::ZERO
+            || self.absolute_tolerance <= Decimal::ZERO
+            || self.relative_tolerance < Decimal::ZERO
+        {
+            return Err(ConversionError::Invalid);
+        }
+        Context::new(self.precision).map_err(|_| ConversionError::Range)
+    }
+}
+
+/// Check external inputs before large arithmetic or allocation.
+const fn validate(x: &Decimal) -> Result<(), ConversionError> {
+    if !x.is_finite() {
+        Err(ConversionError::NonFinite)
+    } else if x.precision() > Options::MAX_DIGITS {
+        Err(ConversionError::Range)
+    } else {
+        Ok(())
+    }
+}
+
+/// A lost nonzero estimate could falsely justify accepting a step.
+fn arithmetic(cx: &Context) -> Result<(), ConversionError> {
+    let failed = Status::INVALID_OPERATION
+        | Status::DIVISION_BY_ZERO
+        | Status::UNDERFLOW
+        | Status::OVERFLOW
+        | Status::INSUFFICIENT_STORAGE;
+    if cx.status().intersects(failed) {
+        Err(ConversionError::Range)
+    } else {
+        Ok(())
+    }
+}
+
+/// Euler stage of length dt using the preceding derivative.
+fn stage(cx: &mut Context, y: &[Decimal], dt: &Decimal, k: &[Decimal], out: &mut [Decimal]) {
+    for ((v, slope), dest) in y.iter().zip(k).zip(out) {
+        *dest = cx.fma(dt, slope, v);
+    }
+}
+
+/// Form the trial state and detect increments lost at working precision.
+fn advance(
+    cx: &mut Context,
+    state: &[Decimal],
+    candidate: &mut [Decimal],
+    step: &Decimal,
+    [k1, k2, k3]: [&[Decimal]; 3],
+) -> bool {
+    // Third-order weights (2, 3, 4)/9.
+    let mut stalled = false;
+    for ((old, new), ((a, b), c)) in state.iter().zip(candidate).zip(k1.iter().zip(k2).zip(k3)) {
+        let sum = cx.mul_add_mul(a, &Decimal::from(2), b, &Decimal::from(3));
+        let sum = cx.fma(c, &Decimal::from(4), &sum);
+        let increment = cx.mul_div(&sum, step, &Decimal::from(9));
+        *new = cx.add(old, &increment);
+        stalled |= !increment.is_zero() && old == new;
+    }
+    stalled
+}
+
+/// Estimate the local error. Round each scaled ratio upward so an error
+/// already exceeding its computed scale cannot round down to one.
+fn estimate(
+    cx: &mut Context,
+    options: &Options,
+    state: &[Decimal],
+    candidate: &[Decimal],
+    step: Decimal,
+    [k1, k2, k3, k4]: [&[Decimal]; 4],
+) -> Result<Trial, ConversionError> {
+    let mut ceiling = cx.with_rounding(Rounding::Ceiling);
+    // Difference of embedded weights (-5, 6, 8, -9)/72. Subtract
+    // the first slope before weighting to cancel constant terms.
+    let mut ratio = Decimal::ZERO;
+    let mut errors = Vec::with_capacity(state.len());
+    let slopes = k1.iter().zip(k2).zip(k3.iter().zip(k4));
+    for ((old, new), ((a, b), (c, d))) in state.iter().zip(candidate).zip(slopes) {
+        let db = cx.sub(b, a);
+        let dc = cx.sub(c, a);
+        let dd = cx.sub(d, a);
+        let sum = cx.mul_add_mul(&db, &Decimal::from(6), &dc, &Decimal::from(8));
+        let sum = cx.fma(&dd, &Decimal::from(-9), &sum);
+        let error = cx.mul_div(&sum, &step, &Decimal::from(72)).abs();
+        let size = if old.total_cmp_abs(new).is_gt() {
+            old
+        } else {
+            new
+        };
+        let scale = cx.fma(
+            &options.relative_tolerance,
+            &size.abs(),
+            &options.absolute_tolerance,
+        );
+        let scaled = ceiling.div(&error, &scale);
+        if scaled > ratio {
+            ratio = scaled;
+        }
+        errors.push(error);
+    }
+    arithmetic(cx)?;
+    arithmetic(&ceiling)?;
+    Ok(Trial {
+        step,
+        errors,
+        ratio,
+    })
+}
+
+/// Integrate y′ = f(t, y) forward or backward. The callback receives a
+/// fresh context at the requested precision, the time, the state and an
+/// output slice. Fill every output component. Return the same derivative
+/// at repeated arguments. The final slope of an accepted trial is reused
+/// at the next start, and a retry uses the unchanged initial slope.
+///
+/// The accepted formula is third order. For component i divide the
+/// absolute embedded difference by
+/// `absolute_tolerance + relative_tolerance * max(|old_i|, |new_i|)`.
+/// Halve the step if the maximum exceeds one. After accepting a trial
+/// double the magnitude if the maximum is at most 0.1. Clip the last
+/// trial to the target. The estimate can miss rapid changes, arithmetic
+/// rounding and accumulated global error.
+///
+/// At most `1 + 3 * max_attempts` derivative evaluations are made. A zero
+/// budget or zero time span makes none. The initial point and the target
+/// are used as supplied. The solver uses nearest rounding with even ties,
+/// except for the final error ratios, which it rounds upward.
+///
+/// ```
+/// use numkit::{Decimal, ode};
+/// let options = ode::Options {
+///     precision: 24,
+///     initial_step: Decimal::ONE,
+///     absolute_tolerance: Decimal::new(1, 10),
+///     relative_tolerance: Decimal::ZERO,
+///     max_attempts: 100,
+/// };
+/// // y′ = t, y(0) = 0.
+/// let answer = ode::solve(Decimal::ZERO, Decimal::ONE, &[Decimal::ZERO],
+///     &options, |_, t, _, out| {
+///         out[0] = t.clone();
+///         Ok(())
+///     })?;
+/// assert_eq!(answer.stop, ode::Stop::Reached);
+/// assert_eq!(answer.state, [Decimal::new(5, 1)]);
+/// # Ok::<(), numkit::ConversionError>(())
+/// ```
+///
+/// # Errors
+///
+/// Requires nonempty initial data, positive initial step and absolute
+/// tolerance, and nonnegative relative tolerance. Returns
+/// [`ConversionError::Invalid`] for violations, [`ConversionError::NonFinite`]
+/// for nonfinite inputs or incomplete or nonfinite derivatives, and
+/// [`ConversionError::Range`] for invalid precision, [`Options`] limits or
+/// arithmetic failures. Callback errors propagate.
+pub fn solve(
+    start: Decimal,
+    end: Decimal,
+    initial: &[Decimal],
+    options: &Options,
+    mut derivative: impl FnMut(
+        &mut Context,
+        &Decimal,
+        &[Decimal],
+        &mut [Decimal],
+    ) -> Result<(), ConversionError>,
+) -> Result<Solution, ConversionError> {
+    let base = options.context(&start, &end, initial)?;
+    let mut evaluations = 0;
+    let mut evaluate = |t: &Decimal, state: &[Decimal], out: &mut [Decimal]| {
+        let mut local = base;
+        out.fill(Decimal::NAN);
+        derivative(&mut local, t, state, out)?;
+        out.iter().try_for_each(validate)?;
+        arithmetic(&local)?;
+        evaluations += 1;
+        Ok::<_, ConversionError>(())
+    };
+
+    let mut cx = base;
+    let mut time = start;
+    let forward = time < end;
+    let mut width = options.initial_step.clone();
+    let mut state = initial.to_vec();
+    let mut candidate = vec![Decimal::ZERO; state.len()];
+    let mut k1 = candidate.clone();
+    let mut k2 = candidate.clone();
+    let mut k3 = candidate.clone();
+    let mut k4 = candidate.clone();
+    let (mut accepted, mut rejected) = (0, 0);
+    let mut last = None;
+    let stop = loop {
+        if time == end {
+            break Stop::Reached;
+        }
+        if accepted + rejected == options.max_attempts {
+            break Stop::Limit;
+        }
+        let remaining = cx.sub(&end, &time).abs();
+        let next = if width >= remaining {
+            end.clone()
+        } else if forward {
+            let t = cx.add(&time, &width);
+            if t > end { end.clone() } else { t }
+        } else {
+            let t = cx.sub(&time, &width);
+            if t < end { end.clone() } else { t }
+        };
+        let step = cx.sub(&next, &time);
+        let half = cx.mul(&step, &Decimal::new(5, 1));
+        let three_quarters = cx.mul(&step, &Decimal::new(75, 2));
+        let t2 = cx.add(&time, &half);
+        let t3 = cx.add(&time, &three_quarters);
+        arithmetic(&cx)?;
+        let ordered = if forward {
+            time < t2 && t2 < t3 && t3 < next
+        } else {
+            time > t2 && t2 > t3 && t3 > next
+        };
+        if !ordered {
+            break Stop::Resolution;
+        }
+        if last.is_none() {
+            evaluate(&time, &state, &mut k1)?;
+        }
+        stage(&mut cx, &state, &half, &k1, &mut candidate);
+        arithmetic(&cx)?;
+        evaluate(&t2, &candidate, &mut k2)?;
+        stage(&mut cx, &state, &three_quarters, &k2, &mut candidate);
+        arithmetic(&cx)?;
+        evaluate(&t3, &candidate, &mut k3)?;
+
+        let stalled = advance(&mut cx, &state, &mut candidate, &step, [&k1, &k2, &k3]);
+        arithmetic(&cx)?;
+        evaluate(&next, &candidate, &mut k4)?;
+
+        let trial = estimate(
+            &mut cx,
+            options,
+            &state,
+            &candidate,
+            step,
+            [&k1, &k2, &k3, &k4],
+        )?;
+        let accept = trial.ratio <= Decimal::ONE;
+        let grow = trial.ratio <= Decimal::new(1, 1);
+        width = trial.step.abs();
+        last = Some(trial);
+        if accept && !stalled {
+            accepted += 1;
+            time = next;
+            mem::swap(&mut state, &mut candidate);
+            mem::swap(&mut k1, &mut k4);
+            if grow && time != end && accepted + rejected < options.max_attempts {
+                width = cx.add(&width, &width);
+            }
+        } else {
+            rejected += 1;
+            if accept {
+                break Stop::Resolution;
+            }
+            width = half.abs();
+        }
+    };
+    Ok(Solution {
+        time,
+        state,
+        accepted,
+        rejected,
+        evaluations,
+        last,
+        stop,
+    })
+}

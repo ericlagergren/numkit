@@ -395,6 +395,22 @@ decimal!(Rational);
 /// deserializer rounds strings to nearest, ties to even. Formats that are not
 /// human-readable carry the raw bits, which never round.
 ///
+/// Exactness refers to the value. A decimal32 can drop a trailing zero
+/// to fit its seven digits, but dropping a nonzero digit fails.
+///
+/// ```
+/// use numkit::Bid32;
+/// use serde::Deserialize;
+///
+/// #[derive(Deserialize)]
+/// struct Rate(#[serde(deserialize_with = "numkit::deserialize_exact")] Bid32);
+///
+/// let Rate(x) = serde_json::from_str(r#""1.2345670""#)?;
+/// assert_eq!(x.to_string(), "1.234567");
+/// assert!(serde_json::from_str::<Rate>(r#""1.2345678""#).is_err());
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+///
 /// # Errors
 ///
 /// Rejects malformed strings, overflow and inexact results.

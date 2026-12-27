@@ -7,8 +7,11 @@ use crate::{
     Rounding::{Ceiling, Floor},
 };
 
+mod analytic;
 mod arithmetic;
+mod quotient;
 mod relations;
+mod rounding;
 
 /// Guarantee retained by an interval operation. Combining operands retains
 /// at most the weaker guarantee. The ordering goes from weakest to strongest.
@@ -18,6 +21,8 @@ pub enum Decoration {
     Ill,
     /// A valid enclosure, possibly empty or computed over a partial domain.
     Trv,
+    /// Defined everywhere on the input, possibly discontinuous.
+    Def,
     /// Defined and continuous, possibly unbounded.
     Dac,
     /// Defined and continuous with bounded inputs and result.
@@ -89,6 +94,26 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
         Self {
             bounds: None,
             decoration: Decoration::Ill,
+        }
+    }
+
+    /// Not an Interval (NaI). This is the same invalid datum as [`Self::ill`].
+    pub const fn nai() -> Self {
+        Self::ill()
+    }
+
+    /// Whether this datum is NaI. The empty set is a valid interval.
+    pub const fn is_nai(self) -> bool {
+        self.is_ill()
+    }
+
+    /// Retain at most the requested guarantee. A stronger request leaves
+    /// the input unchanged. Requesting [`Decoration::Ill`] produces NaI.
+    pub fn weaken(self, decoration: Decoration) -> Self {
+        if decoration == Decoration::Ill {
+            Self::nai()
+        } else {
+            self.capped(decoration)
         }
     }
 
@@ -177,67 +202,16 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     ///
     /// Finite quotient bounds must fit the endpoint format.
     pub fn try_div_split(self, divisor: Self) -> Result<(Self, Option<Self>), ConversionError> {
-        if self.is_ill() || divisor.is_ill() {
-            return Ok((Self::ill(), None));
+        let (left, right) = self.quotient_pair(divisor)?;
+        if right.bounds.is_none() {
+            return Ok((left, None));
         }
-        let (Some((lo, hi)), Some((a, b))) = (self.bounds, divisor.bounds) else {
-            return Ok((Self::empty(), None));
-        };
-        let z = T::ORIGIN;
-        let d = if divisor.contains(z) {
-            Decoration::Trv
-        } else {
-            self.decoration.min(divisor.decoration)
-        };
-        // On a negative denominator branch the quotient decreases in
-        // the numerator. For either branch, the endpoint farthest from
-        // zero minimizes the magnitude, including a limit of zero at infinity.
-        let branch = |negative: bool, near: T, far: Option<T>| -> Result<Self, ConversionError> {
-            let endpoint = |lower: bool| -> Result<Option<T>, ConversionError> {
-                let Some(x) = (if lower != negative { lo } else { hi }) else {
-                    return Ok(None);
-                };
-                if x.is_zero() {
-                    return Ok(Some(z));
-                }
-                let away = lower == (x.is_sign_negative() != negative);
-                let y = if away {
-                    if near.is_zero() {
-                        return Ok(None);
-                    }
-                    near
-                } else if let Some(f) = far {
-                    f
-                } else {
-                    return Ok(Some(z));
-                };
-                x.quotient_bound(y, if lower { Floor } else { Ceiling })
-                    .map(Some)
-            };
-            Ok(Self::new(endpoint(true)?, endpoint(false)?).capped(d))
-        };
-        let mut first = None;
-        if a.is_none_or(|x| x < z) {
-            first = Some(branch(true, b.filter(|x| *x < z).unwrap_or(z), a)?);
+        if let (Some((_, Some(u))), Some((Some(v), _))) = (left.bounds, right.bounds)
+            && u < v
+        {
+            return Ok((left, Some(right)));
         }
-        if b.is_none_or(|x| x > z) {
-            let right = branch(false, a.filter(|x| *x > z).unwrap_or(z), b)?;
-            if let Some(left) = first {
-                let (l, r) = if hi.is_some_and(|x| x < z) {
-                    (right, left)
-                } else {
-                    (left, right)
-                };
-                if let (Some((_, Some(u))), Some((Some(v), _))) = (l.bounds, r.bounds)
-                    && u < v
-                {
-                    return Ok((l, Some(r)));
-                }
-                return Ok((l.hull(r), None));
-            }
-            first = Some(right);
-        }
-        Ok((first.unwrap_or_else(Self::empty), None))
+        Ok((left.hull(right), None))
     }
 
     /// Hull of [`Self::try_div_split`], including any gap between components.
