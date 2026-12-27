@@ -153,3 +153,29 @@ the lower bound rounds down to zero, the method rejects the enclosure
 even when the exact lower endpoint is positive. With a strictly positive
 lower bound, it encloses the logarithm interval in a new ball. The
 radius covers both distances from the rounded midpoint.
+
+## Interval logarithms with a fixed base
+
+Use [`try_log_base`](../../crates/numkit/src/interval/logarithm.rs) on BID
+or DPD endpoints. On `Decimal`, use `log_base_with`, `log2_with` or
+`log10_with`. The base is a single positive finite number other than one.
+The base-ten method uses `Context::log10_certified`, including when
+`log_base_with` receives ten. Other decimal bases use
+`Context::log_base_certified` with the coefficient and precision budgets
+above. Word endpoints use the existing directed scalar kernels.
+
+On finite intervals every point must be positive. A nonpositive lower
+bound gives `ConversionError::Invalid`. Extended intervals clip to
+positive arguments and give `Trv` if any points were removed. Empty
+sets and NaI pass through before checking the base.
+
+For a base greater than one evaluate the lower input downward and the
+upper input upward. For a base between zero and one evaluate the upper
+input downward and the lower input upward. For example, in base 0.5
+the image of [0, 4] is [−2, +∞) with `Trv`. The upper limit comes from
+approaching zero from above. No scalar evaluation is needed at either
+open limit.
+
+The [interval tests](../../crates/numkit/tests/interval_logarithm.rs)
+check rays, clipped arguments, reversed endpoints, signed zero, flags
+and directed MPFR bounds on all ten word formats and `Decimal`.
