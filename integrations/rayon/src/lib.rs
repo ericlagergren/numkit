@@ -9,7 +9,7 @@ use numkit::{
     Rational64, Rational128, Rational256, RationalDot, RationalSum, Scaled96, Scaled128, Scaled256,
     SparseDot, SparseSum,
 };
-use rayon::prelude::*;
+use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 
 /// A shape, partition or accumulator failure. No partial result is returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
