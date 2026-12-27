@@ -424,6 +424,32 @@ infinity (`Ceiling`, `Floor`), or by `ZeroFiveUp`.
 from changing the value (`INEXACT`). Use `contains` to test all flags in
 a mask and `intersects` for any.
 
+### Overflow at a fixed scale
+
+`Fixed*` and `Numeric` also have saturating methods. They round once and
+return `MIN` or `MAX` at the output scale if the rounded coefficient does not
+fit. For `Numeric` these are the decimal limits rather than those of the
+storage.
+
+| Methods | Result |
+| --- | --- |
+| `saturating_add`, `_sub`, `_neg`, `_abs` | The exact value or a limit |
+| `saturating_mul`, `_mul_add`, `_rescale` | The rounded value or a limit. A product can exceed the range before the addend brings it back. |
+| `saturating_div` | The same, except that a zero divisor returns `DivisionByZero` |
+
+`Fixed*` adds `wrapping_*` and `overflowing_*` for `add`, `sub`, `neg`, `abs`
+and `mul`. They keep the low 32, 64, 96, 128 or 256 bits of the correctly
+rounded coefficient in two's complement, and `overflowing_*` also returns
+whether the coefficient changed. `Numeric` has neither, since its range is
+not a power of two.
+
+`DotNetDecimal` has `saturating_add`, `_sub`, `_mul`, `_mul_add` and `_div`
+under the rounding rules of the checked methods. A result first moves to a
+coarser scale, down to zero. It becomes `MIN` or `MAX` only if the rounded
+integer does not fit either. `Scaled*` and `Compact64` have no saturating
+methods. There an exact sum can fail for lack of digits, far below the
+largest value at the coarsest scale.
+
 ### Recovering the rounding error
 
 For two finite BID or DPD values of the same type, `try_augmented_add`,
