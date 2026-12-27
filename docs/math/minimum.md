@@ -7,6 +7,9 @@ values. Use it when the objective decreases strictly until it reaches
 its minimum, then increases strictly. The minimum may occupy an interval
 or occur at either endpoint.
 
+For an unconstrained objective with an explicit gradient, see
+[limited-memory BFGS](lbfgs.md).
+
 The callback receives a fresh decimal context with the requested precision
 and nearest-even rounding on every call. It must produce finite values.
 A callback error stops the search immediately. Both endpoints are
