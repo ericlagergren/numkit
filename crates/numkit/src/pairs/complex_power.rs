@@ -4,7 +4,7 @@ use core::ops::Div;
 
 use crate::{
     Complex, ConversionError, DecimalArithmetic, DecimalConvert, DecimalExp, DecimalFloat,
-    DecimalRoots, DecimalTrig, Fixed32, PairScalar,
+    DecimalInspect, DecimalRoots, DecimalTrig, Fixed32, PairScalar, Rounding,
 };
 
 impl<T: PairScalar + DecimalArithmetic + DecimalTrig + DecimalRoots> Complex<T> {
@@ -143,7 +143,10 @@ impl<
     ///
     /// Rejects nonfinite inputs, zero to a nonpositive power, unsupported
     /// intermediate ranges and scalar failures.
-    pub fn try_powf(&self, p: &T) -> Result<Self, ConversionError> {
+    pub fn try_powf(&self, p: &T) -> Result<Self, ConversionError>
+    where
+        T: DecimalInspect,
+    {
         self.finite_components()?;
         if !p.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -166,12 +169,38 @@ impl<
         if p == &T::PAIR_ONE.try_div(&two)? {
             return self.try_sqrt();
         }
-        if self.im.is_zero() || self.re.is_zero() {
-            // Axis angles are exact multiples of π/2. Reduce the
-            // exponent in half turns before evaluating any trig function.
-            let mut turns = if self.re.is_zero() {
-                p.try_div(&two)?
-            } else if self.re.is_sign_negative() {
+        if self.re.is_zero() {
+            // The phase is ±πp/2. Halving p before reduction can round
+            // an odd integer to a whole turn or erase a small fraction.
+            // Only the last two integer digits affect the quadrant.
+            let nearest = p.try_round_to_int(Rounding::HalfEven)?;
+            let units = nearest.digit_at(0).ok_or(ConversionError::Range)?;
+            let tens = nearest.digit_at(1).ok_or(ConversionError::Range)?;
+            let residue = (units + 2 * tens) % 4;
+            let quadrant = if nearest.is_sign_negative() {
+                (4 - residue) % 4
+            } else {
+                residue
+            };
+            let turns = p.try_sub(&nearest)?.try_div(&two)?;
+            let c = turns.try_cos_pi()?;
+            let s = turns.try_sin_pi()?;
+            let (c, s) = match quadrant {
+                0 => (c, s),
+                1 => (s.try_neg()?, c),
+                2 => (c.try_neg()?, s.try_neg()?),
+                _ => (s, c.try_neg()?),
+            };
+            let s = if self.im.is_sign_negative() {
+                s.try_neg()?
+            } else {
+                s
+            };
+            let r = self.try_abs()?.try_pow(p)?;
+            return Self::scale_unit(&r, c, s);
+        }
+        if self.im.is_zero() {
+            let mut turns = if self.re.is_sign_negative() {
                 p.clone()
             } else {
                 T::PAIR_ZERO.try_copy_sign(p)?
@@ -194,7 +223,10 @@ impl<
     ///
     /// Rejects nonfinite inputs, unsupported powers of zero, intermediate
     /// range failures and scalar errors.
-    pub fn try_powc(&self, w: &Self) -> Result<Self, ConversionError> {
+    pub fn try_powc(&self, w: &Self) -> Result<Self, ConversionError>
+    where
+        T: DecimalInspect,
+    {
         self.finite_components()?;
         w.finite_components()?;
         if w.im.is_zero() {

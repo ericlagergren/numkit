@@ -143,3 +143,35 @@ fn decimal_iterates_bound_their_precision() -> Test {
     assert!(z.im.is_zero());
     Ok(())
 }
+
+#[test]
+fn full_width_imaginary_axis_exponents() -> Test {
+    let i = Complex::new(d64::ZERO, d64::ONE);
+    let one = Complex::new(d64::ONE, d64::ZERO);
+    for (p, expected) in [
+        (dec!(9999999999999999 as d64), i.conj()),
+        (dec!(-9999999999999999 as d64), i),
+        (dec!(9999999999999997 as d64), i),
+        (
+            dec!(9999999999999998 as d64),
+            Complex::new(-d64::ONE, d64::ZERO),
+        ),
+        (dec!(9999999999999996 as d64), one),
+        (dec!(-9999999999999996 as d64), one),
+        (
+            dec!(9999999999999999e1 as d64),
+            Complex::new(-d64::ONE, d64::ZERO),
+        ),
+        (dec!(9999999999999999e2 as d64), one),
+    ] {
+        assert_eq!(i.try_powf(&p)?, expected, "i^{p}");
+        assert_eq!(i.conj().try_powf(&p)?, expected.conj(), "(-i)^{p}");
+    }
+    let small = Complex::new(d32::ZERO, d32::ONE);
+    for p in [dec!(999999.9 as d32), dec!(3.999999 as d32)] {
+        let residual = p.try_sub(&p.try_ceil()?)?;
+        assert_eq!(small.try_powf(&p)?, small.try_powf(&residual)?);
+        assert_eq!(small.try_powf(&-p)?, small.try_powf(&p)?.conj());
+    }
+    Ok(())
+}
