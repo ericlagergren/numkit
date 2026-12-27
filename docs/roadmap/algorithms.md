@@ -24,8 +24,9 @@ the stopping reason and use separate brackets to isolate different rates.
 
 ## A2 · Order statistics and regression
 
-[Median and quantiles](../../SUPPORT.md#median-and-quantiles) use
-Hyndman–Fan type 7 with a single final rounding. Selection partitions
+[Median and quantiles](../../SUPPORT.md#median-and-quantiles) default to
+Hyndman–Fan type 7. [Tests](../../crates/numkit/tests/quantiles.rs) compare
+types 1–9 with exact sorted ranks in all ten rounding modes. Selection partitions
 caller-owned storage. Bounded formats need no allocation.
 
 **Available.** `ExactRegression` derives [slope and intercept](../../SUPPORT.md#linear-regression)
