@@ -11,6 +11,9 @@ use crate::{
     operators::{accumulate, check, operators},
 };
 
+mod biquadratic;
+pub use biquadratic::Biquadratic;
+
 /// An exact real number `a + b√d` with rational coefficients and `d >= 0`.
 ///
 /// Store the magnitude of the irrational term as `√(b²d)`, with a separate sign.
