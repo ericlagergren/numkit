@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 if test -f ../capi/include/numkit.h; then
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude \
         -include ../capi/include/numkit.h -fsyntax-only tests/caller.c
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude \
+        -include numkit_bid64.h -include ../capi/include/numkit.h -fsyntax-only tests/caller.c
 fi
 cargo build --locked --release
 cbindgen --quiet --verify --config cbindgen.toml --output include/numkit_bid64.h

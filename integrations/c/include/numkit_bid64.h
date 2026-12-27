@@ -11,162 +11,162 @@
 /*
  The operation returned a decimal value. Inspect flags for IEEE conditions.
  */
-#define NUMKIT_OK 0
+#define NUMKIT_VALUE_OK 0
 
 /*
  Unknown rounding mode.
  */
-#define NUMKIT_BAD_MODE 1
+#define NUMKIT_VALUE_BAD_MODE 1
 
 /*
  Missing terminator, malformed decimal or unsupported diagnostic.
  */
-#define NUMKIT_BAD_TEXT 2
+#define NUMKIT_VALUE_BAD_TEXT 2
 
 /*
  Exact parsing would change the value or exponent.
  */
-#define NUMKIT_INEXACT_INPUT 3
+#define NUMKIT_VALUE_INEXACT_INPUT 3
 
 /*
  Exact parsing would overflow decimal64.
  */
-#define NUMKIT_RANGE 4
+#define NUMKIT_VALUE_RANGE 4
 
 /*
  Select numkit's `HalfEven` rounding mode.
  */
-#define NUMKIT_ROUND_HALF_EVEN 0
+#define NUMKIT_VALUE_ROUND_HALF_EVEN 0
 
 /*
  Select numkit's `HalfUp` rounding mode.
  */
-#define NUMKIT_ROUND_HALF_UP 1
+#define NUMKIT_VALUE_ROUND_HALF_UP 1
 
 /*
  Select numkit's `HalfDown` rounding mode.
  */
-#define NUMKIT_ROUND_HALF_DOWN 2
+#define NUMKIT_VALUE_ROUND_HALF_DOWN 2
 
 /*
  Select numkit's `HalfCeiling` rounding mode.
  */
-#define NUMKIT_ROUND_HALF_CEILING 3
+#define NUMKIT_VALUE_ROUND_HALF_CEILING 3
 
 /*
  Select numkit's `HalfFloor` rounding mode.
  */
-#define NUMKIT_ROUND_HALF_FLOOR 4
+#define NUMKIT_VALUE_ROUND_HALF_FLOOR 4
 
 /*
  Select numkit's `Down` rounding mode.
  */
-#define NUMKIT_ROUND_DOWN 5
+#define NUMKIT_VALUE_ROUND_DOWN 5
 
 /*
  Select numkit's `Up` rounding mode.
  */
-#define NUMKIT_ROUND_UP 6
+#define NUMKIT_VALUE_ROUND_UP 6
 
 /*
  Select numkit's `Ceiling` rounding mode.
  */
-#define NUMKIT_ROUND_CEILING 7
+#define NUMKIT_VALUE_ROUND_CEILING 7
 
 /*
  Select numkit's `Floor` rounding mode.
  */
-#define NUMKIT_ROUND_FLOOR 8
+#define NUMKIT_VALUE_ROUND_FLOOR 8
 
 /*
  Select numkit's `ZeroFiveUp` rounding mode.
  */
-#define NUMKIT_ROUND_ZERO_FIVE_UP 9
+#define NUMKIT_VALUE_ROUND_ZERO_FIVE_UP 9
 
 /*
  The numkit `CLAMPED` condition.
  */
-#define NUMKIT_STATUS_CLAMPED 1
+#define NUMKIT_VALUE_STATUS_CLAMPED 1
 
 /*
  The numkit `CONVERSION_SYNTAX` condition.
  */
-#define NUMKIT_STATUS_CONVERSION_SYNTAX 2
+#define NUMKIT_VALUE_STATUS_CONVERSION_SYNTAX 2
 
 /*
  The numkit `DIVISION_BY_ZERO` condition.
  */
-#define NUMKIT_STATUS_DIVISION_BY_ZERO 4
+#define NUMKIT_VALUE_STATUS_DIVISION_BY_ZERO 4
 
 /*
  The numkit `DIVISION_IMPOSSIBLE` condition.
  */
-#define NUMKIT_STATUS_DIVISION_IMPOSSIBLE 8
+#define NUMKIT_VALUE_STATUS_DIVISION_IMPOSSIBLE 8
 
 /*
  The numkit `DIVISION_UNDEFINED` condition.
  */
-#define NUMKIT_STATUS_DIVISION_UNDEFINED 16
+#define NUMKIT_VALUE_STATUS_DIVISION_UNDEFINED 16
 
 /*
  The numkit `INEXACT` condition.
  */
-#define NUMKIT_STATUS_INEXACT 32
+#define NUMKIT_VALUE_STATUS_INEXACT 32
 
 /*
  The numkit `INVALID_OPERATION` condition.
  */
-#define NUMKIT_STATUS_INVALID_OPERATION 64
+#define NUMKIT_VALUE_STATUS_INVALID_OPERATION 64
 
 /*
  The numkit `OVERFLOW` condition.
  */
-#define NUMKIT_STATUS_OVERFLOW 128
+#define NUMKIT_VALUE_STATUS_OVERFLOW 128
 
 /*
  The numkit `ROUNDED` condition.
  */
-#define NUMKIT_STATUS_ROUNDED 256
+#define NUMKIT_VALUE_STATUS_ROUNDED 256
 
 /*
  The numkit `SUBNORMAL` condition.
  */
-#define NUMKIT_STATUS_SUBNORMAL 512
+#define NUMKIT_VALUE_STATUS_SUBNORMAL 512
 
 /*
  The numkit `UNDERFLOW` condition.
  */
-#define NUMKIT_STATUS_UNDERFLOW 1024
+#define NUMKIT_VALUE_STATUS_UNDERFLOW 1024
 
 /*
  The numkit `INSUFFICIENT_STORAGE` condition.
  */
-#define NUMKIT_STATUS_INSUFFICIENT_STORAGE 2048
+#define NUMKIT_VALUE_STATUS_INSUFFICIENT_STORAGE 2048
 
 /*
  The numkit `INVALID_CONTEXT` condition.
  */
-#define NUMKIT_STATUS_INVALID_CONTEXT 4096
+#define NUMKIT_VALUE_STATUS_INVALID_CONTEXT 4096
 
 /*
  The numkit `LOST_DIGITS` condition.
  */
-#define NUMKIT_STATUS_LOST_DIGITS 8192
+#define NUMKIT_VALUE_STATUS_LOST_DIGITS 8192
 
 /*
  Result of a decimal64 conversion or arithmetic operation.
  */
 typedef struct {
   /*
-   BID decimal64 interchange word, valid when error is NUMKIT_OK.
+   BID decimal64 interchange word, valid when error is NUMKIT_VALUE_OK.
    */
   uint64_t bits;
   /*
-   Bitwise OR of NUMKIT_STATUS_* conditions for this operation.
+   Bitwise OR of NUMKIT_VALUE_STATUS_* conditions for this operation.
    */
   uint16_t flags;
   /*
-   NUMKIT_OK or an input error code.
+   NUMKIT_VALUE_OK or an input error code.
    */
   uint8_t error;
   /*

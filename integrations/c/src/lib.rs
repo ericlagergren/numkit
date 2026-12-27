@@ -9,65 +9,65 @@ use std::io::Write;
 use numkit::{Bid64, ConversionError, Rounding, Status};
 
 /// The operation returned a decimal value. Inspect flags for IEEE conditions.
-pub const NUMKIT_OK: u8 = 0;
+pub const NUMKIT_VALUE_OK: u8 = 0;
 /// Unknown rounding mode.
-pub const NUMKIT_BAD_MODE: u8 = 1;
+pub const NUMKIT_VALUE_BAD_MODE: u8 = 1;
 /// Missing terminator, malformed decimal or unsupported diagnostic.
-pub const NUMKIT_BAD_TEXT: u8 = 2;
+pub const NUMKIT_VALUE_BAD_TEXT: u8 = 2;
 /// Exact parsing would change the value or exponent.
-pub const NUMKIT_INEXACT_INPUT: u8 = 3;
+pub const NUMKIT_VALUE_INEXACT_INPUT: u8 = 3;
 /// Exact parsing would overflow decimal64.
-pub const NUMKIT_RANGE: u8 = 4;
+pub const NUMKIT_VALUE_RANGE: u8 = 4;
 
 /// Select numkit's `HalfEven` rounding mode.
-pub const NUMKIT_ROUND_HALF_EVEN: u8 = 0;
+pub const NUMKIT_VALUE_ROUND_HALF_EVEN: u8 = 0;
 /// Select numkit's `HalfUp` rounding mode.
-pub const NUMKIT_ROUND_HALF_UP: u8 = 1;
+pub const NUMKIT_VALUE_ROUND_HALF_UP: u8 = 1;
 /// Select numkit's `HalfDown` rounding mode.
-pub const NUMKIT_ROUND_HALF_DOWN: u8 = 2;
+pub const NUMKIT_VALUE_ROUND_HALF_DOWN: u8 = 2;
 /// Select numkit's `HalfCeiling` rounding mode.
-pub const NUMKIT_ROUND_HALF_CEILING: u8 = 3;
+pub const NUMKIT_VALUE_ROUND_HALF_CEILING: u8 = 3;
 /// Select numkit's `HalfFloor` rounding mode.
-pub const NUMKIT_ROUND_HALF_FLOOR: u8 = 4;
+pub const NUMKIT_VALUE_ROUND_HALF_FLOOR: u8 = 4;
 /// Select numkit's `Down` rounding mode.
-pub const NUMKIT_ROUND_DOWN: u8 = 5;
+pub const NUMKIT_VALUE_ROUND_DOWN: u8 = 5;
 /// Select numkit's `Up` rounding mode.
-pub const NUMKIT_ROUND_UP: u8 = 6;
+pub const NUMKIT_VALUE_ROUND_UP: u8 = 6;
 /// Select numkit's `Ceiling` rounding mode.
-pub const NUMKIT_ROUND_CEILING: u8 = 7;
+pub const NUMKIT_VALUE_ROUND_CEILING: u8 = 7;
 /// Select numkit's `Floor` rounding mode.
-pub const NUMKIT_ROUND_FLOOR: u8 = 8;
+pub const NUMKIT_VALUE_ROUND_FLOOR: u8 = 8;
 /// Select numkit's `ZeroFiveUp` rounding mode.
-pub const NUMKIT_ROUND_ZERO_FIVE_UP: u8 = 9;
+pub const NUMKIT_VALUE_ROUND_ZERO_FIVE_UP: u8 = 9;
 
 /// The numkit `CLAMPED` condition.
-pub const NUMKIT_STATUS_CLAMPED: u16 = 1;
+pub const NUMKIT_VALUE_STATUS_CLAMPED: u16 = 1;
 /// The numkit `CONVERSION_SYNTAX` condition.
-pub const NUMKIT_STATUS_CONVERSION_SYNTAX: u16 = 2;
+pub const NUMKIT_VALUE_STATUS_CONVERSION_SYNTAX: u16 = 2;
 /// The numkit `DIVISION_BY_ZERO` condition.
-pub const NUMKIT_STATUS_DIVISION_BY_ZERO: u16 = 4;
+pub const NUMKIT_VALUE_STATUS_DIVISION_BY_ZERO: u16 = 4;
 /// The numkit `DIVISION_IMPOSSIBLE` condition.
-pub const NUMKIT_STATUS_DIVISION_IMPOSSIBLE: u16 = 8;
+pub const NUMKIT_VALUE_STATUS_DIVISION_IMPOSSIBLE: u16 = 8;
 /// The numkit `DIVISION_UNDEFINED` condition.
-pub const NUMKIT_STATUS_DIVISION_UNDEFINED: u16 = 16;
+pub const NUMKIT_VALUE_STATUS_DIVISION_UNDEFINED: u16 = 16;
 /// The numkit `INEXACT` condition.
-pub const NUMKIT_STATUS_INEXACT: u16 = 32;
+pub const NUMKIT_VALUE_STATUS_INEXACT: u16 = 32;
 /// The numkit `INVALID_OPERATION` condition.
-pub const NUMKIT_STATUS_INVALID_OPERATION: u16 = 64;
+pub const NUMKIT_VALUE_STATUS_INVALID_OPERATION: u16 = 64;
 /// The numkit `OVERFLOW` condition.
-pub const NUMKIT_STATUS_OVERFLOW: u16 = 128;
+pub const NUMKIT_VALUE_STATUS_OVERFLOW: u16 = 128;
 /// The numkit `ROUNDED` condition.
-pub const NUMKIT_STATUS_ROUNDED: u16 = 256;
+pub const NUMKIT_VALUE_STATUS_ROUNDED: u16 = 256;
 /// The numkit `SUBNORMAL` condition.
-pub const NUMKIT_STATUS_SUBNORMAL: u16 = 512;
+pub const NUMKIT_VALUE_STATUS_SUBNORMAL: u16 = 512;
 /// The numkit `UNDERFLOW` condition.
-pub const NUMKIT_STATUS_UNDERFLOW: u16 = 1024;
+pub const NUMKIT_VALUE_STATUS_UNDERFLOW: u16 = 1024;
 /// The numkit `INSUFFICIENT_STORAGE` condition.
-pub const NUMKIT_STATUS_INSUFFICIENT_STORAGE: u16 = 2048;
+pub const NUMKIT_VALUE_STATUS_INSUFFICIENT_STORAGE: u16 = 2048;
 /// The numkit `INVALID_CONTEXT` condition.
-pub const NUMKIT_STATUS_INVALID_CONTEXT: u16 = 4096;
+pub const NUMKIT_VALUE_STATUS_INVALID_CONTEXT: u16 = 4096;
 /// The numkit `LOST_DIGITS` condition.
-pub const NUMKIT_STATUS_LOST_DIGITS: u16 = 8192;
+pub const NUMKIT_VALUE_STATUS_LOST_DIGITS: u16 = 8192;
 
 /// A null-terminated ASCII string of up to 63 bytes plus a terminator.
 /// Initialize all 64 bytes before passing this struct by value.
@@ -82,11 +82,11 @@ pub struct NumkitBid64Text {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct NumkitBid64Result {
-    /// BID decimal64 interchange word, valid when error is NUMKIT_OK.
+    /// BID decimal64 interchange word, valid when error is NUMKIT_VALUE_OK.
     pub bits: u64,
-    /// Bitwise OR of NUMKIT_STATUS_* conditions for this operation.
+    /// Bitwise OR of NUMKIT_VALUE_STATUS_* conditions for this operation.
     pub flags: u16,
-    /// NUMKIT_OK or an input error code.
+    /// NUMKIT_VALUE_OK or an input error code.
     pub error: u8,
     /// Reserved for future use. Always zero.
     pub reserved: [u8; 5],
@@ -94,40 +94,52 @@ pub struct NumkitBid64Result {
 
 // Translate by name rather than reading the private representation.
 const CONDITIONS: &[(Status, u16)] = &[
-    (Status::CLAMPED, NUMKIT_STATUS_CLAMPED),
-    (Status::CONVERSION_SYNTAX, NUMKIT_STATUS_CONVERSION_SYNTAX),
-    (Status::DIVISION_BY_ZERO, NUMKIT_STATUS_DIVISION_BY_ZERO),
+    (Status::CLAMPED, NUMKIT_VALUE_STATUS_CLAMPED),
+    (
+        Status::CONVERSION_SYNTAX,
+        NUMKIT_VALUE_STATUS_CONVERSION_SYNTAX,
+    ),
+    (
+        Status::DIVISION_BY_ZERO,
+        NUMKIT_VALUE_STATUS_DIVISION_BY_ZERO,
+    ),
     (
         Status::DIVISION_IMPOSSIBLE,
-        NUMKIT_STATUS_DIVISION_IMPOSSIBLE,
+        NUMKIT_VALUE_STATUS_DIVISION_IMPOSSIBLE,
     ),
-    (Status::DIVISION_UNDEFINED, NUMKIT_STATUS_DIVISION_UNDEFINED),
-    (Status::INEXACT, NUMKIT_STATUS_INEXACT),
-    (Status::INVALID_OPERATION, NUMKIT_STATUS_INVALID_OPERATION),
-    (Status::OVERFLOW, NUMKIT_STATUS_OVERFLOW),
-    (Status::ROUNDED, NUMKIT_STATUS_ROUNDED),
-    (Status::SUBNORMAL, NUMKIT_STATUS_SUBNORMAL),
-    (Status::UNDERFLOW, NUMKIT_STATUS_UNDERFLOW),
+    (
+        Status::DIVISION_UNDEFINED,
+        NUMKIT_VALUE_STATUS_DIVISION_UNDEFINED,
+    ),
+    (Status::INEXACT, NUMKIT_VALUE_STATUS_INEXACT),
+    (
+        Status::INVALID_OPERATION,
+        NUMKIT_VALUE_STATUS_INVALID_OPERATION,
+    ),
+    (Status::OVERFLOW, NUMKIT_VALUE_STATUS_OVERFLOW),
+    (Status::ROUNDED, NUMKIT_VALUE_STATUS_ROUNDED),
+    (Status::SUBNORMAL, NUMKIT_VALUE_STATUS_SUBNORMAL),
+    (Status::UNDERFLOW, NUMKIT_VALUE_STATUS_UNDERFLOW),
     (
         Status::INSUFFICIENT_STORAGE,
-        NUMKIT_STATUS_INSUFFICIENT_STORAGE,
+        NUMKIT_VALUE_STATUS_INSUFFICIENT_STORAGE,
     ),
-    (Status::INVALID_CONTEXT, NUMKIT_STATUS_INVALID_CONTEXT),
-    (Status::LOST_DIGITS, NUMKIT_STATUS_LOST_DIGITS),
+    (Status::INVALID_CONTEXT, NUMKIT_VALUE_STATUS_INVALID_CONTEXT),
+    (Status::LOST_DIGITS, NUMKIT_VALUE_STATUS_LOST_DIGITS),
 ];
 
 fn mode(code: u8) -> Option<Rounding> {
     match code {
-        NUMKIT_ROUND_HALF_EVEN => Some(Rounding::HalfEven),
-        NUMKIT_ROUND_HALF_UP => Some(Rounding::HalfUp),
-        NUMKIT_ROUND_HALF_DOWN => Some(Rounding::HalfDown),
-        NUMKIT_ROUND_HALF_CEILING => Some(Rounding::HalfCeiling),
-        NUMKIT_ROUND_HALF_FLOOR => Some(Rounding::HalfFloor),
-        NUMKIT_ROUND_DOWN => Some(Rounding::Down),
-        NUMKIT_ROUND_UP => Some(Rounding::Up),
-        NUMKIT_ROUND_CEILING => Some(Rounding::Ceiling),
-        NUMKIT_ROUND_FLOOR => Some(Rounding::Floor),
-        NUMKIT_ROUND_ZERO_FIVE_UP => Some(Rounding::ZeroFiveUp),
+        NUMKIT_VALUE_ROUND_HALF_EVEN => Some(Rounding::HalfEven),
+        NUMKIT_VALUE_ROUND_HALF_UP => Some(Rounding::HalfUp),
+        NUMKIT_VALUE_ROUND_HALF_DOWN => Some(Rounding::HalfDown),
+        NUMKIT_VALUE_ROUND_HALF_CEILING => Some(Rounding::HalfCeiling),
+        NUMKIT_VALUE_ROUND_HALF_FLOOR => Some(Rounding::HalfFloor),
+        NUMKIT_VALUE_ROUND_DOWN => Some(Rounding::Down),
+        NUMKIT_VALUE_ROUND_UP => Some(Rounding::Up),
+        NUMKIT_VALUE_ROUND_CEILING => Some(Rounding::Ceiling),
+        NUMKIT_VALUE_ROUND_FLOOR => Some(Rounding::Floor),
+        NUMKIT_VALUE_ROUND_ZERO_FIVE_UP => Some(Rounding::ZeroFiveUp),
         _ => None,
     }
 }
@@ -150,7 +162,7 @@ impl NumkitBid64Result {
         Self {
             bits: x.to_bits(),
             flags,
-            error: NUMKIT_OK,
+            error: NUMKIT_VALUE_OK,
             reserved: [0; 5],
         }
     }
@@ -168,7 +180,7 @@ impl NumkitBid64Result {
 fn arithmetic(code: u8, op: impl FnOnce(Rounding) -> (Bid64, Status)) -> NumkitBid64Result {
     match mode(code) {
         Some(r) => NumkitBid64Result::success(op(r)),
-        None => NumkitBid64Result::failure(NUMKIT_BAD_MODE),
+        None => NumkitBid64Result::failure(NUMKIT_VALUE_BAD_MODE),
     }
 }
 
@@ -178,13 +190,13 @@ fn arithmetic(code: u8, op: impl FnOnce(Rounding) -> (Bid64, Status)) -> NumkitB
 #[unsafe(no_mangle)]
 pub extern "C" fn numkit_value_bid64_parse_exact(input: NumkitBid64Text) -> NumkitBid64Result {
     let Some(s) = input.text() else {
-        return NumkitBid64Result::failure(NUMKIT_BAD_TEXT);
+        return NumkitBid64Result::failure(NUMKIT_VALUE_BAD_TEXT);
     };
     match Bid64::parse_quantum(s) {
         Ok(x) => NumkitBid64Result::success((x, Status::EMPTY)),
-        Err(ConversionError::Range) => NumkitBid64Result::failure(NUMKIT_RANGE),
-        Err(ConversionError::Inexact) => NumkitBid64Result::failure(NUMKIT_INEXACT_INPUT),
-        Err(_) => NumkitBid64Result::failure(NUMKIT_BAD_TEXT),
+        Err(ConversionError::Range) => NumkitBid64Result::failure(NUMKIT_VALUE_RANGE),
+        Err(ConversionError::Inexact) => NumkitBid64Result::failure(NUMKIT_VALUE_INEXACT_INPUT),
+        Err(_) => NumkitBid64Result::failure(NUMKIT_VALUE_BAD_TEXT),
     }
 }
 
@@ -197,11 +209,11 @@ pub extern "C" fn numkit_value_bid64_parse_round(
     rounding: u8,
 ) -> NumkitBid64Result {
     let Some(r) = mode(rounding) else {
-        return NumkitBid64Result::failure(NUMKIT_BAD_MODE);
+        return NumkitBid64Result::failure(NUMKIT_VALUE_BAD_MODE);
     };
     match input.text().and_then(|s| Bid64::parse_round(s, r).ok()) {
         Some(value) => NumkitBid64Result::success(value),
-        None => NumkitBid64Result::failure(NUMKIT_BAD_TEXT),
+        None => NumkitBid64Result::failure(NUMKIT_VALUE_BAD_TEXT),
     }
 }
 
@@ -286,7 +298,7 @@ pub extern "C" fn numkit_value_bid64_quantize(
 #[cfg(test)]
 mod tests {
     use super::{
-        Bid64, CONDITIONS, NUMKIT_BAD_MODE, NUMKIT_OK, NumkitBid64Result, Status,
+        Bid64, CONDITIONS, NUMKIT_VALUE_BAD_MODE, NUMKIT_VALUE_OK, NumkitBid64Result, Status,
         numkit_value_bid64_div, numkit_value_bid64_format, numkit_value_bid64_parse_exact,
         numkit_value_bid64_parse_round,
     };
@@ -318,9 +330,9 @@ mod tests {
         let text = numkit_value_bid64_format(0);
         for code in u8::MIN..=u8::MAX {
             let expected = if code < 10 {
-                NUMKIT_OK
+                NUMKIT_VALUE_OK
             } else {
-                NUMKIT_BAD_MODE
+                NUMKIT_VALUE_BAD_MODE
             };
             assert_eq!(numkit_value_bid64_parse_round(text, code).error, expected);
             assert_eq!(numkit_value_bid64_div(0, 0, code).error, expected);
@@ -335,7 +347,7 @@ mod tests {
             for low in [0, 0x2_abcd_1234_5678, (1 << 50) - 1] {
                 let bits = (prefix << 50) | low;
                 let result = numkit_value_bid64_parse_exact(numkit_value_bid64_format(bits));
-                assert_eq!(result.error, NUMKIT_OK, "{bits:016x}");
+                assert_eq!(result.error, NUMKIT_VALUE_OK, "{bits:016x}");
                 assert_eq!(
                     result.bits,
                     Bid64::from_bits(bits).canonical().to_bits(),

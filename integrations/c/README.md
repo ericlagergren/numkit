@@ -16,11 +16,11 @@ by-value interface from functions that receive pointers to status flags.
 int main(void) {
     NumkitBid64Text input = { .bytes = "12.345" };
     NumkitBid64Result price = numkit_value_bid64_parse_exact(input);
-    if (price.error != NUMKIT_OK) return 1;
+    if (price.error != NUMKIT_VALUE_OK) return 1;
     NumkitBid64Result paid =
-        numkit_value_bid64_quantize(price.bits, 2, NUMKIT_ROUND_HALF_EVEN);
-    if (paid.error != NUMKIT_OK) return 1;
-    if (paid.flags & NUMKIT_STATUS_INVALID_OPERATION) return 1;
+        numkit_value_bid64_quantize(price.bits, 2, NUMKIT_VALUE_ROUND_HALF_EVEN);
+    if (paid.error != NUMKIT_VALUE_OK) return 1;
+    if (paid.flags & NUMKIT_VALUE_STATUS_INVALID_OPERATION) return 1;
     NumkitBid64Text amount = numkit_value_bid64_format(paid.bits);
     puts((const char *)amount.bytes);  /* 12.34 */
     return 0;
@@ -39,13 +39,13 @@ int main(void) {
   Formatting preserves sign, stored exponent and NaN diagnostic. Redundant
   BID encodings round-trip through text as canonical words.
 - Exact parsing requires an unchanged value and quantum. Rounded parsing
-  accepts a `NUMKIT_ROUND_*` code like arithmetic. Only use the result word
-  when `error == NUMKIT_OK`. An invalid mode, malformed input or failed exact
+  accepts a `NUMKIT_VALUE_ROUND_*` code like arithmetic. Only use the result word
+  when `error == NUMKIT_VALUE_OK`. An invalid mode, malformed input or failed exact
   conversion returns an error code and zero flags.
 - Check `flags` after each successful call. Each bit reports a condition
   for that call only. For instance, rounding the sample sets both
-  `NUMKIT_STATUS_INEXACT` and `NUMKIT_STATUS_ROUNDED`. Dividing one by zero
-  returns infinity with `NUMKIT_STATUS_DIVISION_BY_ZERO` and `NUMKIT_OK`.
+  `NUMKIT_VALUE_STATUS_INEXACT` and `NUMKIT_VALUE_STATUS_ROUNDED`. Dividing one by zero
+  returns infinity with `NUMKIT_VALUE_STATUS_DIVISION_BY_ZERO` and `NUMKIT_VALUE_OK`.
   Accepted modes and condition masks appear in the header.
 - Addition, subtraction, multiplication and division take two words. Fused
   multiply-add takes three and rounds once. Quantization takes a signed
