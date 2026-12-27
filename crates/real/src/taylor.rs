@@ -17,8 +17,8 @@ struct Axis {
 /// A polynomial in the displacement from a common center plus a uniform
 /// interval remainder. All coefficients are outward-rounded intervals.
 /// Reuse a seed or its clones for repeated occurrences of one measurement.
-/// Two independently seeded inputs cannot be combined, even if their
-/// domains are numerically equal.
+/// Arithmetic requires a shared seed, even for equal domains. Use
+/// [`Self::compose`] to substitute one model into another explicitly.
 ///
 /// ```
 /// use numkit::Decimal;
@@ -285,6 +285,63 @@ impl TaylorModel {
         for c in coefficients {
             p = p.mul(self)?.add(&self.constant(c.clone())?)?;
         }
+        Ok(p)
+    }
+
+    /// Substitute `inner` into this model over the full inner domain.
+    ///
+    /// The result shares the inner seed, domain, center, order and
+    /// precision. The two input seeds may be independent. Require the
+    /// complete inner [range](Self::range), including its remainder, to
+    /// lie inside the outer domain. Endpoints are included.
+    ///
+    /// Evaluate every outer coefficient in the displacement of the inner
+    /// model from the outer center. Enclose truncation at each product and
+    /// add the outer uniform remainder once. The result bounds values
+    /// throughout the inner domain, including on later subintervals.
+    ///
+    /// ```
+    /// use numkit::Decimal as D;
+    /// use numkit_real::{Bounds, RealError, RealSet};
+    ///
+    /// let seed = RealSet::from(Bounds::new(-D::ONE, D::ONE)?);
+    /// let x = seed.taylor(4, 16)?.ok_or(RealError::Domain)?;
+    /// let inner = x.mul(&x)?.add(&x.constant(D::from(3))?)?;
+    /// let other = RealSet::from(Bounds::new(D::from(2), D::from(8))?);
+    /// let y = other.taylor(2, 12)?.ok_or(RealError::Domain)?;
+    /// let z = y.mul(&y)?.compose(&inner)?;
+    /// // (x² + 3)² = 9 + 6x² + x⁴
+    /// assert_eq!(z.range()?, Bounds::new(D::from(9), D::from(16))?);
+    /// # Ok::<(), RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] for disjoint intervals and
+    /// [`RealError::Unresolved`] for overlap without proved containment.
+    /// Arithmetic limits in range evaluation and substitution propagate.
+    pub fn compose(&self, inner: &Self) -> Result<Self, RealError> {
+        let range = inner.range()?;
+        let (lo, hi) = range.as_bounds();
+        let (a, b) = self.domain().as_bounds();
+        if hi < a || lo > b {
+            return Err(RealError::Domain);
+        }
+        if lo < a || hi > b {
+            return Err(RealError::Unresolved);
+        }
+
+        let mut cx = inner.axis.cx;
+        let mut delta = inner.clone();
+        delta.terms[0] = delta.terms[0].sub_with(&self.axis.center, &mut cx)?;
+        let mut p = inner.constant(Decimal::ZERO)?;
+        // A nonzero constant in delta lets even high outer powers
+        // contribute to low-degree coefficients in the inner variable.
+        for c in self.terms.iter().rev() {
+            p = p.mul(&delta)?;
+            p.terms[0] = p.terms[0].add_with(c, &mut cx)?;
+        }
+        p.remainder = p.remainder.add_with(&self.remainder, &mut cx)?;
         Ok(p)
     }
 

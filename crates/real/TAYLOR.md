@@ -3,8 +3,8 @@
 Seed a variable with `RealSet::taylor(order, precision)`. The result
 is empty for an empty input. Use the same seed for every occurrence
 of the variable. An independently created seed denotes a different
-measurement, even when its endpoints match. Arithmetic mixing two
-seeds returns `RealError::Domain`.
+measurement, even when its endpoints match. Addition, subtraction and
+multiplication across seeds return `RealError::Domain`.
 
 For x in [0, 1], multiplying intervals for x and 1 − x gives [0, 1].
 At order two the model uses h = x − 1/2 and the polynomial 1/4 − h².
@@ -50,6 +50,42 @@ arithmetic on bounds uses outward rounding.
   in either direction. For a specified integration interval, choose
   enough precision that the seed domain matches it exactly.
 
+## Compose two models
+
+Use `outer.compose(&inner)` to model F(G(x)) when `outer` models F and
+`inner` models G. The models may come from independent seeds or from
+the same seed. The result has the **inner** domain, center, order and
+working precision. It shares the inner seed, so you can add it to x.
+For example, seed x on [−1, 1] at order four and y on [2, 8] at order
+two. With G(x) = x² + 3 and F(y) = y², substitution yields
+9 + 6x² + x⁴. Restricting the result to [1/2, 1] gives [10.5625, 16].
+
+First require the full inner range, including its remainder, to lie
+inside the outer domain. Equality at either endpoint is allowed. Disjoint
+intervals give `RealError::Domain`. Overlap without proved containment
+gives `RealError::Unresolved`. Rounding or loss of correlation can make
+a valid image appear too wide. Retry from the original measurements at
+higher precision, raise the inner order or rebuild on a smaller domain.
+Restricting a completed result with `range_on` retains its global error.
+
+Write the outer enclosure as A(y − b) + R, where b is the outer center.
+Subtract b from the inner constant coefficient with outward rounding.
+The resulting model encloses G(x) − b with its original remainder.
+Evaluate A by Horner's rule using the product enclosure above after each
+step. Every outer coefficient participates, since a nonzero constant
+term in G(x) − b lets high powers contribute to low degrees. The inner
+model's order limits the retained polynomial at each multiplication.
+
+For fixed witness coefficients in both models, those same operations
+supply one fixed set of coefficients for the composition. The product
+rule bounds the discarded powers and all terms involving earlier errors.
+Containment of G(x) in the outer domain guarantees that the remaining
+outer error at G(x) belongs to R for every x. Add R once to the new
+uniform remainder. It can vary with x and must stay separate from the
+constant coefficient, including when integrating the composed model.
+All modelled functions here are continuous. For outer order m and inner
+order n this takes O(m n²) arithmetic operations and O(n) extra storage.
+
 ## Limits and evidence
 
 Orders range from 1 to 16, precision from 1 to 4,096 significant
@@ -67,10 +103,16 @@ They also check the exponential integral on [0, 1] against independent
 bounds for e − 1. At order 16 and 40 working digits its width is below
 2 × 10⁻¹⁹.
 
+The [substitution tests](tests/taylor_composition.rs) cover shifts of
+center, independent and shared seeds, signed remainders, endpoints and
+partial overlap. They include a degree-256 composition, 604 exact grid
+samples across four precision and order pairs and 36 comparisons against
+the same Arb bounds for exp(x − x⁴).
+
 Run from the repository root. Fixture regeneration uses python-flint
 0.9.0 with FLINT 3.6.0.
 
 ```sh
 python3 -B crates/real/tools/taylor.py | diff - crates/real/tests/taylor.txt
-cargo test --locked -p numkit-real --test taylor
+cargo test --locked -p numkit-real --test taylor --test taylor_composition
 ```
