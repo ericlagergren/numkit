@@ -172,3 +172,63 @@ fn directed_fisher_two_tails() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn beta_integer_shape_boundary() -> Test {
+    // Integrating 63*64*x^62*(1-x) gives x^63*(64-63*x).
+    // At x = 1/2 the lower tail is 65/2^64. Reflection swaps the tails.
+    let (a, b) = (D::from(63), D::from(2));
+    let half = D::new(5, 1);
+    let mut exact = Context::UNLIMITED;
+    let p = exact.div(&D::from(65), &D::from(1u128 << 64));
+    let q = exact.sub(&D::ONE, &p);
+    assert_eq!(exact.beta_cdf(&half, &a, &b), p);
+    assert_eq!(exact.beta_sf(&half, &a, &b), q);
+    assert_eq!(exact.beta_cdf(&half, &b, &a), q);
+    assert_eq!(exact.beta_sf(&half, &b, &a), p);
+    assert!(exact.status().is_empty());
+
+    // The exact binomial path ends at a+b-1 = 64.
+    let next = D::from(64);
+    assert!(exact.beta_cdf(&half, &next, &b).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(exact.beta_sf(&half, &b, &next).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+
+    let mut cx = Context::new(16)?;
+    assert_eq!(cx.beta_inv(&p, &a, &b), half);
+    assert_eq!(cx.beta_isf(&q, &a, &b), half);
+    assert_eq!(cx.beta_inv(&q, &b, &a), half);
+    assert_eq!(cx.beta_isf(&p, &b, &a), half);
+    assert!(cx.status().is_empty());
+    Ok(())
+}
+
+#[test]
+fn reciprocal_fisher_quantiles_with_a_tail_rounded_to_one() -> Test {
+    // F(128, 2) has CDF (64*x/(1+64*x))^64. At x = 1/64 it is
+    // exactly 2^-64, also the survival probability of F(2, 128) at 64.
+    let (d, e) = (D::from(128), D::from(2));
+    let (x, y) = (D::new(15625, 6), D::from(64));
+    let mut exact = Context::UNLIMITED;
+    let p = exact.div(&D::ONE, &D::from(1u128 << 64));
+    let q = exact.sub(&D::ONE, &p);
+    let mut wide = Context::new(96)?;
+    assert_eq!(wide.f_cdf(&x, &d, &e), p);
+    assert_eq!(wide.f_sf(&x, &d, &e), q);
+    assert_eq!(wide.f_cdf(&y, &e, &d), q);
+    assert_eq!(wide.f_sf(&y, &e, &d), p);
+
+    // Use the exact probabilities for inversion, even when q rounds to one.
+    let mut cx = Context::new(16)?;
+    let small = D::new(5421010862427522, 35);
+    assert_eq!(cx.f_cdf(&x, &d, &e), small);
+    assert_eq!(cx.f_sf(&x, &d, &e), D::ONE);
+    assert_eq!(cx.f_cdf(&y, &e, &d), D::ONE);
+    assert_eq!(cx.f_sf(&y, &e, &d), small);
+    assert_eq!(cx.f_inv(&p, &d, &e), x);
+    assert_eq!(cx.f_isf(&q, &d, &e), x);
+    assert_eq!(cx.f_inv(&q, &e, &d), y);
+    assert_eq!(cx.f_isf(&p, &e, &d), y);
+    Ok(())
+}

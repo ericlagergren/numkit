@@ -224,6 +224,11 @@ pub extern "C" fn exercise_decimals() {
         numkit::Population::Entire,
     ));
     let _ = black_box(numkit::batch::format(&lanes, &mut bytes, &mut offsets));
+    let _ = black_box(Dpd64::const_div_from(
+        black_box(d128::MAX).const_operand(),
+        black_box(Fixed256::<70>::MIN).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     black_box((bytes, offsets));
     let mut state = numkit::ExactVariance::<Fixed64<3>>::new();
     let mut higher = numkit::ExactHigherMoments::<Fixed64<3>>::new();
@@ -308,6 +313,10 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(cx.recip_nth_root(y, black_box(3)));
     let _ = black_box(cx.compound(x, black_box(-7)));
     let _ = black_box(x.sqrt_round(numkit::Rounding::Down));
+    let _ = black_box(Dpd64::const_sqrt_from(
+        black_box(Fixed256::<70>::MAX).const_operand(),
+        numkit::Rounding::HalfEven,
+    ));
     let _ = black_box(x.rem_round(x, numkit::Rounding::Ceiling));
     let _ = black_box(u128::try_from(x));
     let _ = black_box(Dpd128::try_from(black_box(i128::MIN)));
@@ -316,6 +325,7 @@ pub extern "C" fn exercise_decimals() {
         ($t:ty) => {{
             if let Ok(x) = <$t>::parse_decimal(black_box("-0.1(6)")) {
                 let _ = black_box(x.decimal_digits().take(12).sum::<u8>());
+                let _ = black_box(x.write_repeating_decimal(&mut [0; 16]));
                 let mode = numkit::Rounding::HalfEven;
                 if let (Ok(a), Ok(b), Ok(c)) =
                     (x.fixed(2, mode), x.scientific(2, mode), x.percent(2, mode))
@@ -345,6 +355,24 @@ pub extern "C" fn exercise_decimals() {
     if let Ok(cx) = numkit::RationalContext::new(256, 256, numkit::RationalRounding::Nearest) {
         let _ = black_box(edge.mul_add_mul_round(edge, edge, edge, cx));
     }
+    let a = black_box(Fixed256::<70>::MAX).const_operand();
+    let b = black_box(d128::MIN).const_operand();
+    let c = black_box(Dpd128::MAX).const_operand();
+    let d = black_box(d32::ONE).const_operand();
+    let _ = black_box(d64::const_mul_add_mul_from(
+        a,
+        b,
+        c,
+        d,
+        numkit::Rounding::Floor,
+    ));
+    let _ = black_box(Dpd64::const_mul_sub_mul_from(
+        a,
+        b,
+        c,
+        d,
+        numkit::Rounding::Ceiling,
+    ));
     exercise::<d32>();
     exercise::<d64>();
     exercise::<d96>();
@@ -591,6 +619,20 @@ fn main() {
         before,
         "compact decimal conversion allocated"
     );
+
+    // Even an exponent rejection after a long coefficient must precede
+    // any allocation of coefficient storage.
+    let text = format!("{}e-5", "9".repeat(10_000));
+    let before = counter::calls();
+    for (bytes, digits, exponent) in [(10_002, 10_000, 5), (10_003, 9999, 5), (10_003, 10_000, 4)] {
+        assert_eq!(
+            numkit::Decimal::parse_with_limits(black_box(&text), bytes, digits, exponent),
+            Err(numkit::ConversionError::Range)
+        );
+    }
+    let _ =
+        black_box(numkit::Decimal::parse_with_limits(black_box("-1.2300e+4"), 16, 5, 4).unwrap());
+    assert_eq!(counter::calls(), before, "budgeted decimal input allocated");
 
     // Include a promoted input with a long fractional tail. The
     // destinations all fit in their own storage.
