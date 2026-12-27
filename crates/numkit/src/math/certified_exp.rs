@@ -1,0 +1,187 @@
+//! Directed fixed-point bounds for the exponential. The error argument
+//! and independent vector generator are in docs/math/certified-exp.md.
+
+use super::MATH_PLACES;
+use crate::{Coeff, Context, Decimal, Small, Status};
+
+/// Floor or ceiling of a nonnegative integer ratio. A discarded fraction
+/// below one unit of the numerator affects only the ceiling.
+fn quotient(n: &Coeff, d: &Coeff, lost: bool, up: bool) -> Coeff {
+    let (mut q, r) = n.div_rem(d);
+    if up && (lost || r != Small(0)) {
+        q.increment();
+    }
+    q
+}
+
+/// Enclose |x| / 2^k in units of 10^-w. Shift before division to avoid
+/// materializing an exponent gap in the divisor.
+fn reduce(x: &Decimal, w: usize, k: usize) -> (Coeff, Coeff) {
+    let shift = x.exp + w as i64;
+    let (n, lost) = if shift >= 0 {
+        (x.coeff.scale(shift as usize), false)
+    } else {
+        let (q, lost, _) = x.coeff.discard(-shift, false);
+        (q, lost)
+    };
+    let (lo, r) = n.div_rem(&Small(2).pow(k));
+    let mut hi = lo.clone();
+    if lost || r != Small(0) {
+        hi.increment();
+    }
+    (lo, hi)
+}
+
+/// One outward Taylor recurrence. Dividing the exact product by 10^w
+/// before n preserves the floor and the evidence needed for the ceiling.
+fn term(a: &Coeff, t: &Coeff, n: usize, w: usize, up: bool) -> Coeff {
+    let (q, lost, _) = a.mul(t).discard(w as i64, false);
+    quotient(&q, &Small(n as u128), lost, up)
+}
+
+/// Enclose exp(t), with 0 < t < 1/16. Once the first omitted term
+/// is at most one unit, its entire tail is less than two units.
+fn series(t: (Coeff, Coeff), w: usize) -> Option<(Coeff, Coeff)> {
+    let mut lo = Small(1).scale(w);
+    let mut hi = lo.clone();
+    let (mut a, mut b) = (lo.clone(), hi.clone());
+    for n in 1..=w + 2 {
+        a = term(&a, &t.0, n, w, false);
+        b = term(&b, &t.1, n, w, true);
+        if b <= Small(1) {
+            return Some((lo, hi.add(&Small(2))));
+        }
+        lo = lo.add(&a);
+        hi = hi.add(&b);
+    }
+    None
+}
+
+/// Square positive endpoints independently. A separate exponent keeps
+/// working precision independent of the final exponent range.
+fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
+    let m = x.coeff.square();
+    let cut = m.digits().saturating_sub(w) as i64;
+    let (mut q, lost, _) = m.discard(cut, false);
+    if up && lost {
+        q.increment();
+    }
+    let exp = x.exp.checked_mul(2)?.checked_add(cut)?;
+    // Leave room for subtraction of the destination exponent limits.
+    if exp.unsigned_abs() > 5_000_000_000_000_000_000 {
+        return None;
+    }
+    Some(Decimal::raw(false, q, exp))
+}
+
+/// Bound exp(x) at w working places. Four halvings per integer digit
+/// suffice since 16 > 10. Extra halvings shorten the Taylor series.
+fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
+    let digits = (x.adjusted() + 1).max(0) as usize;
+    let extra = if x.adjusted() < -(w.isqrt() as i64) {
+        0
+    } else {
+        w.isqrt()
+    };
+    let k = 4 * (digits + 1) + extra;
+    let (mut a, mut b) = series(reduce(x, w, k), w)?;
+    if x.neg {
+        let unit = Small(1).scale(2 * w);
+        (a, b) = (
+            quotient(&unit, &b, false, false),
+            quotient(&unit, &a, false, true),
+        );
+    }
+    let mut lo = Decimal::raw(false, a, -(w as i64));
+    let mut hi = Decimal::raw(false, b, -(w as i64));
+    for _ in 0..k {
+        lo = square(lo, w, false)?;
+        hi = square(hi, w, true)?;
+    }
+    Some((lo, hi))
+}
+
+impl Context {
+    /// Correctly round the natural exponential in the context's rounding
+    /// mode. Unlike [`Self::exp`], this operation checks directed bounds
+    /// and can report [`Status::INSUFFICIENT_STORAGE`] with a quiet NaN.
+    /// See [`Self::exp_certified_with_limit`] for the working budget.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Rounding, Status};
+    /// let mut cx = Context::new(4)?.with_rounding(Rounding::Floor);
+    /// assert_eq!(cx.exp_certified(&Decimal::ONE).to_string(), "2.718");
+    /// assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn exp_certified(&mut self, x: &Decimal) -> Decimal {
+        self.exp_certified_with_limit(x, MATH_PLACES)
+    }
+
+    /// As [`Self::exp_certified`], with a limit on working decimal places.
+    /// The ceiling is 100,000 places. Exact products can use twice this
+    /// many digits plus carry space. NaNs, infinities and zeros are handled
+    /// before checking the budget. Other inputs require a finite-precision
+    /// context and a budget at least as large as the target precision.
+    ///
+    /// If the bounds cannot determine the result and its conditions, return
+    /// a quiet NaN and raise only [`Status::INSUFFICIENT_STORAGE`].
+    pub fn exp_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
+        if let Some(n) = self.nan(&[x]) {
+            return n;
+        }
+        if x.is_infinite() {
+            return if x.neg {
+                self.round(&Decimal::ZERO)
+            } else {
+                Decimal::INFINITY
+            };
+        }
+        if x.is_zero() {
+            return self.round(&Decimal::ONE);
+        }
+        let limit = max_precision.min(MATH_PLACES);
+        if self.exact || self.p > limit {
+            return self.limit();
+        }
+        if x.adjusted() > 18 {
+            // e^3 > 10, so |x| >= 10^19 exceeds every context range.
+            return self.extreme(false, !x.neg);
+        }
+        if x.adjusted() < -(self.p as i64) - 2 {
+            // |exp(x) - 1| < 2|x|. A proxy on the same side of one
+            // inside half the smaller adjacent spacing has identical flags.
+            let unit = Small(1).scale(self.p + 1);
+            let m = if x.neg {
+                unit.sub(&Small(1))
+            } else {
+                unit.add(&Small(1))
+            };
+            return self.finish(Decimal::raw(false, m, -(self.p as i64) - 1), false);
+        }
+
+        let mut w = (self.p + 12 + x.adjusted().max(0) as usize).min(limit);
+        loop {
+            if let Some((lo, hi)) = bounds(x, w) {
+                let mut work = *self;
+                work.clear_status();
+                let a = work.round(&lo);
+                let flags = work.clear_status();
+                let b = work.round(&hi);
+                // A nonzero finite decimal is algebraic, so its exponential
+                // is transcendental. Exact endpoint flags cannot certify it.
+                if flags.contains(Status::INEXACT)
+                    && flags == work.status()
+                    && a.total_cmp(&b).is_eq()
+                {
+                    self.raise(flags);
+                    return a;
+                }
+            }
+            if w == limit {
+                return self.limit();
+            }
+            w = (2 * w).min(limit);
+        }
+    }
+}
