@@ -1,9 +1,12 @@
 //! Reusable exact real root counts on rational intervals.
+mod disk;
 use alloc::{vec, vec::Vec};
 use core::{
     cmp::Ordering,
     ops::{Bound, RangeBounds},
 };
+
+pub use disk::DiskRootCount;
 
 use super::{
     RationalPolynomial,
@@ -65,20 +68,31 @@ impl RationalPolynomial {
 /// Divide by positive contents to keep every sign. The sign of the
 /// pseudo-division multiplier must be removed before negating a remainder.
 fn chain(p: &RationalPolynomial) -> Chain {
-    let mut polys = vec![
+    signed_chain(
         primitive(p.coefficients()).0,
         primitive(p.derivative().coefficients()).0,
-    ];
+    )
+}
+
+/// Signed polynomial remainders for a nonzero first polynomial and
+/// a second of smaller degree. The last entry is a multiple of the gcd.
+fn signed_chain(first: Vec<BigInt>, second: Vec<BigInt>) -> Chain {
+    let mut polys = vec![first];
+    if !second.is_empty() {
+        polys.push(second);
+    }
     while let [.., f, g] = polys.as_slice() {
         let Some((lead, tail)) = g.split_first().filter(|(_, tail)| !tail.is_empty()) else {
             break;
         };
         let mut r = pseudo_remainder(f.clone(), lead, tail);
+        if r.is_empty() {
+            break;
+        }
         // The pseudo-remainder equals lead^(deg(f)-deg(g)+1) times
         // the ordinary remainder. Sturm needs a negative multiple.
         let flip = lead > &BigInt::ZERO || !(f.len() - g.len()).is_multiple_of(2);
         let scale = integer_content(&r);
-        debug_assert_ne!(scale, BigInt::ZERO, "square-free input");
         let scale = if flip { -scale } else { scale };
         if scale != BigInt::ONE {
             for c in &mut r {

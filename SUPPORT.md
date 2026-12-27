@@ -1831,6 +1831,10 @@ heuristic.
   Construction can store quadratically many integers of growing size.
   [Tests](crates/numkit/tests/sturm_counts.rs) cover repeated endpoints,
   clusters separated by 10⁻²⁵⁰ and the Wilkinson perturbation.
+- [Exact disk counts](docs/math/complex-roots.md#certifying-the-number-of-roots-in-a-disk)
+  use `RationalPolynomial::count_roots_in_disk` with a rational center
+  and radius. `Certified(k)` counts multiplicities and excludes boundary
+  roots. `BoundaryRoot` reports a root on the contour.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,

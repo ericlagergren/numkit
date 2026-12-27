@@ -195,9 +195,11 @@ pub use ordered::{Finite, Total};
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 #[doc(inline)]
 pub use pairs::{DualN, HyperDual};
-pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
-pub use polynomial::{RationalPolynomial, RealRootCount, RealRootCounter, SquareFreeFactorization};
+pub use polynomial::{
+    DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter, SquareFreeFactorization,
+};
+pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 #[cfg(feature = "alloc")]
