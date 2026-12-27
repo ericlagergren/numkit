@@ -1,0 +1,116 @@
+//! Gamma and chi-square density, both probability tails and their inverses.
+#![cfg(feature = "alloc")]
+
+use numkit::{Context, Decimal, Rounding, Status};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn reference_values() -> Test {
+    let two = Decimal::from(2);
+    for row in include_str!("gamma_distribution.txt").lines() {
+        let mut fields = row.split_whitespace();
+        let [shape, scale, x, density, p, q] =
+            [(); 6].map(|_| fields.next().unwrap().parse::<Decimal>().unwrap());
+        let mut cx = Context::new(28)?;
+        let mut reference = cx;
+        assert_eq!(
+            cx.gamma_pdf(&x, &shape, &scale),
+            reference.round(&density),
+            "{row}"
+        );
+        assert_eq!(
+            cx.gamma_cdf(&x, &shape, &scale),
+            reference.round(&p),
+            "{row}"
+        );
+        assert_eq!(
+            cx.gamma_sf(&x, &shape, &scale),
+            reference.round(&q),
+            "{row}"
+        );
+        // Invert supplied high-precision probabilities, not rounded CDF results.
+        let expected = reference.round(&x);
+        if p < Decimal::ONE {
+            assert_eq!(cx.gamma_inv(&p, &shape, &scale), expected, "{row}");
+        }
+        if q < Decimal::ONE {
+            assert_eq!(cx.gamma_isf(&q, &shape, &scale), expected, "{row}");
+        }
+        if scale == two {
+            let df = &shape * &two;
+            assert_eq!(cx.chi_square_pdf(&x, &df), reference.round(&density));
+            assert_eq!(cx.chi_square_cdf(&x, &df), reference.round(&p));
+            assert_eq!(cx.chi_square_sf(&x, &df), reference.round(&q));
+            if p < Decimal::ONE {
+                assert_eq!(cx.chi_square_inv(&p, &df), expected);
+            }
+            if q < Decimal::ONE {
+                assert_eq!(cx.chi_square_isf(&q, &df), expected);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn support_and_inverse_endpoints() -> Test {
+    let mut cx = Context::new(12)?;
+    let (z, o, t) = (Decimal::ZERO, Decimal::ONE, Decimal::from(2));
+    for x in [-&o, Decimal::NEG_INFINITY] {
+        assert_eq!(cx.gamma_pdf(&x, &o, &o), z);
+        assert_eq!(cx.gamma_cdf(&x, &o, &o), z);
+        assert_eq!(cx.gamma_sf(&x, &o, &o), o);
+    }
+    assert_eq!(cx.chi_square_pdf(&z, &o), Decimal::INFINITY);
+    assert!(cx.clear_status().contains(Status::DIVISION_BY_ZERO));
+    assert_eq!(cx.chi_square_pdf(&z, &t), Decimal::new(5, 1));
+    assert_eq!(cx.gamma_pdf(&z, &t, &o), z);
+    assert_eq!(cx.chi_square_cdf(&Decimal::INFINITY, &t), o);
+    assert_eq!(cx.chi_square_sf(&Decimal::INFINITY, &t), z);
+    assert_eq!(cx.gamma_inv(&z, &o, &o), z);
+    assert_eq!(cx.gamma_isf(&o, &o, &o), z);
+    assert_eq!(cx.chi_square_inv(&o, &t), Decimal::INFINITY);
+    assert_eq!(cx.chi_square_isf(&z, &t), Decimal::INFINITY);
+    assert!(cx.status().contains(Status::DIVISION_BY_ZERO));
+    Ok(())
+}
+
+#[test]
+fn limits_and_invalid_parameters() -> Test {
+    let mut cx = Context::new(16)?;
+    let (z, o, t) = (Decimal::ZERO, Decimal::ONE, Decimal::from(2));
+    for bad in [-&o, z, Decimal::INFINITY] {
+        assert!(cx.gamma_pdf(&o, &o, &bad).is_nan());
+        assert!(cx.clear_status().contains(Status::INVALID_OPERATION));
+        assert!(cx.gamma_sf(&o, &bad, &t).is_nan());
+        assert!(cx.chi_square_cdf(&o, &bad).is_nan());
+    }
+    assert!(cx.gamma_inv(&t, &o, &o).is_nan());
+    assert!(cx.chi_square_isf(&-&o, &o).is_nan());
+    assert!(cx.clear_status().contains(Status::INVALID_OPERATION));
+    let mut large = Context::new(465)?;
+    assert!(large.gamma_pdf(&o, &t, &o).is_nan());
+    assert!(large.clear_status().contains(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(large.chi_square_inv(&Decimal::ZERO, &t), Decimal::ZERO);
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.chi_square_sf(&o, &t).is_nan());
+    assert!(exact.status().contains(Status::INSUFFICIENT_STORAGE));
+    Ok(())
+}
+
+#[test]
+fn rounded_one_and_tiny_survival() -> Test {
+    let x = Decimal::from(4000);
+    let df = Decimal::from(2);
+    let mut cx = Context::new(12)?.with_rounding(Rounding::Floor);
+    assert_eq!(
+        cx.chi_square_cdf(&x, &df),
+        Decimal::new(999_999_999_999, 12)
+    );
+    let q = cx.chi_square_sf(&x, &df);
+    assert!(q > Decimal::ZERO && q.adjusted() < -800);
+    assert!(cx.status().contains(Status::INEXACT));
+    assert_eq!(cx.rounding, Rounding::Floor);
+    Ok(())
+}

@@ -4,6 +4,7 @@
 use super::Work;
 use crate::{BigInt, Context, Decimal, DecimalOperand, Status};
 
+mod distribution;
 mod inverse;
 
 /// Stop a slow series or continued fraction explicitly.
