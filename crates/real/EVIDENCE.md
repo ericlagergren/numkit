@@ -429,6 +429,46 @@ orders, 12 rational arguments per corner on [−3/2, 5/4] check both
 the discarded terms and full product. Other cases exercise constant
 and vanishing terms, asymmetric degrees, degree 128 and overflow.
 
+## Complex product remainders
+
+The [complex product model](src/complex_polynomial/product.rs) gives a
+uniform additive enclosure over a Cartesian box for two finite factors.
+The retained coefficients through degree n come from the same formal
+convolution as `mul_truncated_at`. Each input degree and n can reach
+64, so the full product can have degree 128.
+
+Let m = n + 1 and write Aₖ(z) = aₖ + aₖ₊₁ z + … and similarly for Bₖ.
+An empty suffix is zero. The discarded terms equal
+
+    zᵐ (Aₘ(z) B₀(z) + Σ_{0 ≤ i < m} aᵢ Bₘ₋ᵢ(z)).
+
+Every pair of powers with i ≥ m contributes to the first term.
+For i < m, a pair contributes exactly when its right degree j is
+at least m − i. The two groups are disjoint and cover all terms
+above n. Build the right suffixes once by Horner evaluation from
+the highest degree down. Multiply the resulting sum by z a total
+of m times. No step divides by z. Beyond the retained convolution
+this takes linear work in the degrees and the order.
+
+Outward box operations cover all independent choices of coefficients
+and all arguments in the original box. A singleton zero argument gives
+a zero tail. Further evaluations may use a sub-box after exact
+containment checks. They retain the original tail, which also covers
+its boundary. Repeated uses of a box can overestimate the range.
+The tail bounds values only and includes no approximation error in
+replacing a function by one of the finite factors.
+
+The [tests](tests/complex_polynomial/product.rs) expand two quadratics
+directly over Gaussian rationals. They compare the omitted terms and
+the full product at the centers and corners of four independent boxes
+for orders zero through four and three precisions. They also cover
+signed components, a degree-128 term, constants, a zero factor and
+a sub-box exceeding the domain by 10⁻²⁰ at one digit of precision.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial product::
+```
+
 ## Complex ball polynomials
 
 The [complex polynomial operations](src/complex_polynomial.rs) use

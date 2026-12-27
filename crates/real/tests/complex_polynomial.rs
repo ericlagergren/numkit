@@ -195,3 +195,6 @@ fn maximum_degree_precision_and_truncation() -> Test {
     }
     Ok(())
 }
+
+#[path = "complex_polynomial/product.rs"]
+mod product;
