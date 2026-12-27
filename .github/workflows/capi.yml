@@ -56,6 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default 1.94.0
+      - run: cargo test --locked --no-default-features
       - run: cargo test --locked --release
       - run: python3 tests/bindings.py target/release/libnumkit_capi.so
       - run: cargo install cbindgen --version 0.29.4 --locked

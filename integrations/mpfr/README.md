@@ -42,7 +42,9 @@ where available. A pair of components counts as one record.
 | [MPFI 1.5.4](https://perso.ens-lyon.fr/nathalie.revol/software.html) | Outward-rounded interval addition, subtraction, multiplication, square root and in-place negation | 660 |
 | [FLINT 2.9.0](https://flintlib.org/) | Small inline integers and reduced fractions converted by `fmpz_get_mpfr` and `fmpq_get_mpfr` | 1,320 |
 
-The driver uses 8, 24, 53 and 113 bits. The complex and FLINT cases
+All 4,620 records matched on Ubuntu 24.04 ARM64 against MPFR 4.2.1
+with GMP 6.3.0 and the distribution's FLINT 3.0.1 headers. The driver
+uses 8, 24, 53 and 113 bits. The complex and FLINT cases
 use all five rounding modes. MPFI chooses the directed modes for its
 endpoints. Only the selected source files are rebuilt. The tests do not
 cover whole-library behavior or certify interval enclosures.

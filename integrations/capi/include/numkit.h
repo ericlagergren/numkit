@@ -211,6 +211,10 @@ typedef int32_t numkit_rounding;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
+// Immutable arbitrary-precision fraction. Release each successful result
+// once with numkit_rational_free. Errors return a null pointer.
+typedef struct numkit_rational numkit_rational;
+
 // An immutable decimal of any precision, behind a pointer.
 //
 // Each returned pointer (including the value in a result) is non-null.
@@ -218,10 +222,6 @@ typedef int32_t numkit_rounding;
 // operation returns a NaN, which must be released too. Several threads may
 // read one value.
 typedef struct numkit_decimal numkit_decimal;
-
-// Immutable arbitrary-precision fraction. Release each successful result
-// once with numkit_rational_free. Errors return a null pointer.
-typedef struct numkit_rational numkit_rational;
 
 // An IEEE 754 decimal32 value in the binary integer (BID) encoding.
 //
@@ -1491,7 +1491,8 @@ numkit_rational256_result numkit_rational256_rem(numkit_rational256 x,
 // # Safety
 //
 // text must be null or readable for len bytes.
-numkit_rational_result numkit_rational_parse(const char *text, size_t len);
+numkit_rational_result numkit_rational_parse(const char *text,
+                                             size_t len);
 
 // Write the reduced numerator and denominator separated by a slash.
 // Return the length without the terminator, or zero for a null handle.
