@@ -588,6 +588,19 @@ and `try_mignitude` return the largest and smallest absolute values.
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
   split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
+- `Interval` over BID and DPD words also provides `try_exp2`, `try_exp_m1`,
+  `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
+  word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
+  Fixed-point endpoints lack these since their kernels round an approximation.
+- `try_recip`, `try_cbrt`, `try_floor`, `try_ceil`, `try_trunc` and
+  `try_round_to_int` work on all 21 bounded formats. `min` and `max` give the
+  range of the lesser or greater of two independent values.
+- `is_subset`, `is_interior`, `is_disjoint`, `is_less`, `is_strictly_less`,
+  `precedes` and `strictly_precedes` compare whole intervals.
+- `try_cancel_sub` and `try_cancel_add` recover an operand of a sum or
+  difference. They return `Invalid` if the second interval is wider.
+- `FromStr` reads the `[lower, upper]` form that `Display` writes and rounds
+  outward. `Decimal` endpoints stay exact.
 - `try_round_to::<D>` answers whether every value rounds to a single
   signed result. Disagreement gives `Ok(None)` and overflow gives an error.
   Destinations are BID, DPD, `Fixed*` or `Numeric`. Agreement alone
@@ -617,22 +630,33 @@ and `try_mignitude` return the largest and smallest absolute values.
 produces an ill-formed interval. The original `Interval<T>` API still
 rejects these inputs.
 
-Use `hull` and `intersection` for set operations. The predicates
-`subset`, `interior`, `disjoint`, `precedes` and `less` ignore decorations
-and return false for ill-formed inputs. `precedes` compares all pairs of
-points, while `less` compares corresponding endpoints. `try_neg`,
-`try_add` and `try_sub` preserve unbounded ends and round finite results
-outward.
+`try_neg`, `try_add`, `try_sub`, `try_mul`, `try_mul_add` and `try_square`
+take all valid sets. Zero times an unbounded set is `{0}`. Finite endpoint
+overflow returns an error. An endpoint that does not affect a bound
+cannot cause one.
 
 `try_div_split` excludes zero from the divisor and returns up to two
-closed components in increasing order. `try_div` gives their hull.
-`try_sqrt` uses the nonnegative part of the input. Finite endpoint
-overflow returns an error.
+closed components in increasing order. `try_div` gives their hull and
+`try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative
+part of the input. Use `hull` and `intersection` for set operations.
 
-The [tested subset](crates/numkit/tests/extended_interval.rs) uses
+The relations of `Interval` extend to empty and unbounded sets using
+the IEEE 1788 rules. They ignore decorations and return false for an
+ill-formed operand. `subset`, `interior`, `disjoint` and `less` are aliases
+for `is_subset`, `is_interior`, `is_disjoint` and `is_less`. The `precedes`
+predicate compares all pairs of points, while `less` compares
+corresponding endpoints.
+
+`try_cancel_sub` and `try_cancel_add` return all real numbers if there
+is no solution.
+
+The tests cover [arithmetic](crates/numkit/tests/extended_arithmetic.rs),
+[division and roots](crates/numkit/tests/extended_interval.rs) and
+[relations](crates/numkit/tests/interval_relations.rs). Decorations are
 `Com` for bounded continuous evaluation, `Dac` for continuous evaluation
 that can involve unbounded sets, `Trv` for empty sets or partial domains,
 and `Ill` for ill-formed input. Operations propagate the weakest guarantee.
+This includes `hull` and `intersection`, where IEEE 1788 always assigns `Trv`.
 These operations do not establish full IEEE 1788 conformance.
 
 ## Composite types
