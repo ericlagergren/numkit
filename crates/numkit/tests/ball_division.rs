@@ -227,3 +227,22 @@ fn distinguish_domains_from_precision_loss() -> Test {
     assert!(retry.contains(&Decimal::ONE));
     Ok(())
 }
+
+#[test]
+fn zero_boundary_survives_recentering_at_a_tie() -> Test {
+    let mut cx = Context::new(2)?;
+    let x = ball("0", "1.1")?;
+    // The upper square is 1.21. Using 0.60 for both center and radius
+    // would lose the endpoint, so the half bound must round up to 0.61.
+    let square = x.square_direct(&mut cx)?;
+    assert_eq!(square, ball("0.61", "0.61")?);
+    let root = square.sqrt_direct(&mut cx)?;
+    assert_eq!(root.center(), root.radius());
+    assert!(root.contains(&Decimal::new(11, 1)));
+
+    // Half the upper root is exactly 0.625 before rounding.
+    let tie = ball("0.78125", "0.78125")?;
+    let root = tie.sqrt_direct(&mut cx)?;
+    assert_eq!(root, ball("0.63", "0.63")?);
+    root_corners(&tie, &root)
+}

@@ -24,3 +24,7 @@ count = ["numkit/alloc"]
 [[example]]
 name = "rational_reductions"
 required-features = ["count"]
+
+[[example]]
+name = "ball_cost"
+required-features = ["count"]
