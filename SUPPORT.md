@@ -539,6 +539,29 @@ divisor nonzero. The integer quotient must fit at scale zero for floating
 words and runtime scales, or at the declared scale for `Fixed*` and
 `Numeric`. Request only the remainder if the quotient might overflow.
 
+### Mixed-width square roots
+
+Use `const_sqrt_from` on a BID or DPD destination to take a square root
+of any bounded source. The [integer root](crates/numkit/src/bounded/root.rs)
+keeps a guard digit and the remainder through the final rounding.
+The preferred exponent is half the source exponent rounded down.
+A signed zero keeps its sign and a negative nonzero input signals
+`INVALID_OPERATION`. The operation works with `core` alone.
+
+```rust
+use numkit::{Bid64, Dpd128, Rounding, Status};
+
+let x = "1.000000000000001000000000000000251".parse::<Dpd128>()?;
+let (z, flags) = Bid64::const_sqrt_from(x.const_operand(), Rounding::HalfEven);
+assert_eq!(z, "1.000000000000001".parse::<Bid64>()?);
+assert!(flags.contains(Status::INEXACT));
+# Ok::<(), numkit::ParseError>(())
+```
+
+Rounding this root to decimal128 first would produce a decimal64 tie.
+The [tests](crates/numkit/tests/destination_sqrt.rs) cover all ten
+rounding modes, both encodings and every destination width.
+
 ### Choosing a floating-point destination
 
 Use `const_add_from`, `const_sub_from` and `const_mul_from` on the

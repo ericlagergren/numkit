@@ -39,6 +39,22 @@ impl Op {
 macro_rules! destination {
     ($($t:ty),+) => {$(
         impl $t {
+            /// Take the square root of any bounded operand and round once
+            /// to this format. Use `const_operand()` on the input.
+            /// Signed zero keeps its sign. Negative nonzero inputs signal
+            /// [`Status::INVALID_OPERATION`].
+            pub const fn const_sqrt_from(a: ConstOperand, mode: Rounding) -> (Self, Status) {
+                if matches!(a.0.kind, Kind::Finite) {
+                    let v = a.0.wide();
+                    if !v.neg || v.exact_zero() {
+                        // Keep the integer root's guard digit and remainder
+                        // until the destination also applies its exponent limits.
+                        return Self::reduction_round(v.sqrt(Self::DIGITS as i64), mode);
+                    }
+                }
+                Self::special_source(a).sqrt_round(mode)
+            }
+
             /// Add any two bounded operands, rounding once to this format.
             /// Take both inputs with their `const_operand()` methods.
             pub const fn const_add_from(a: ConstOperand, b: ConstOperand, mode: Rounding) -> (Self, Status) {
