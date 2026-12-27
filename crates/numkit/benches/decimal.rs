@@ -114,6 +114,7 @@ fn main() {
     let x = Decimal::new(12345, 2);
     let y = Decimal::new(6789, 2);
     let mut c = Context::default();
+    bench("123.45 to f64", || black_box(&x).to_f64());
     bench("Decimal add", || c.add(black_box(&x), black_box(&y)));
     bench("Decimal mul", || c.mul(black_box(&x), black_box(&y)));
     bench("Decimal div", || c.div(black_box(&x), black_box(&y)));
