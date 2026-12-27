@@ -25,6 +25,37 @@ assert_eq!(restored.0, Rational64::new(-2, 3)?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## rkyv
+
+Enable the `rkyv` feature to derive archived records containing `Num<T>`.
+The archived form is an `ArchivedVec<u8>` holding only the payload. The
+pinned rkyv 0.8 format uses aligned fields, little-endian offsets and
+32-bit pointers. Keep these options and the record schema when reading
+persisted data.
+
+Checked `access` validates pointers and lengths and exposes borrowed
+**bytes**. It cannot establish that those bytes represent a valid number.
+Use `deserialize` on a selected field or `from_bytes` on the entire record
+to validate numeric invariants and recover typed values. Keep input
+buffers aligned and bound the overall archive size before loading it.
+
+```rust
+# #[cfg(feature = "rkyv")]
+# {
+use numkit::Fixed64;
+use numkit_archives::Num;
+use rkyv::{Archived, access, deserialize, rancor::Error, to_bytes};
+
+type Price = Num<Fixed64<2>>;
+let price = Num(Fixed64::<2>::from_raw(12345));
+let bytes = to_bytes::<Error>(&price)?;
+let field = access::<Archived<Price>, Error>(&bytes)?;
+assert_eq!(field.as_slice(), &[1, 0xfe, 0x30, 0x39]);
+assert_eq!(deserialize::<Price, Error>(field)?, price);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 ## Payload contract
 
 `Num::to_bytes` and `Num::from_bytes` operate on just the payload.
@@ -54,4 +85,6 @@ time and scratch memory.
 ```sh
 cargo test --locked
 cargo test --locked --features borsh
+cargo test --locked --features rkyv
+cargo test --locked --all-features
 ```

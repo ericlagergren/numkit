@@ -19,6 +19,9 @@ mod bytes;
 #[cfg(feature = "borsh")]
 mod borsh;
 
+#[cfg(feature = "rkyv")]
+mod rkyv;
+
 mod private {
     pub trait Sealed {}
 }
