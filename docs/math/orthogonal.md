@@ -67,6 +67,81 @@ applies at ±1 and outside the orthogonality interval. Value-only
 evaluation omits the derivative recurrence. Both paths take linear
 work in rational operations without expanding into powers of x.
 
+### Values and derivatives on intervals and balls
+
+Use [`evaluate_interval_with` or `evaluate_ball_with`](../../crates/numkit/src/orthogonal/series/enclose.rs)
+for a finite decimal interval or ball. The corresponding
+`evaluate_interval_with_derivative` and `evaluate_ball_with_derivative`
+methods return enclosures of both f and f′ throughout the input.
+
+```rust
+use numkit::{Context, Decimal as D, Interval, Rational as Q, orthogonal::ChebyshevSeries};
+
+// x² = (T₂ + T₀)/2
+let c = [Q::new(1, 2)?, Q::ZERO, Q::new(1, 2)?];
+let series = ChebyshevSeries::new(&c)?;
+let x = Interval::new(D::new(-5, 1), D::new(5, 1))?;
+let mut cx = Context::new(6)?;
+let (value, slope) = series.evaluate_interval_with_derivative(&x, &mut cx)?;
+assert_eq!(value, Interval::new(D::ZERO, D::new(25, 2))?);
+assert_eq!(slope, Interval::new(-D::ONE, D::ONE)?);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Start with U₋₁ = 0 and U₀ = 1. For k ≥ 1 use
+
+    Tₖ = x Uₖ₋₁ − Uₖ₋₂,   T′ₖ = k Uₖ₋₁,   Uₖ = 2x Uₖ₋₁ − Uₖ₋₂.
+
+Enclose each rational coefficient and round each interval operation
+outward. Compute Tₖ and Uₖ by fused multiply-add at the corners.
+Only when the whole input lies in [−1, 1], intersect the basis
+enclosures with |Tₖ| ≤ 1 and |Uₖ₋₁| ≤ k.
+
+Repeated occurrences of x in interval operations can overestimate
+the variation. For width w below one inside [−1, 1], evaluate at
+the endpoint nearest either −1 or 1 as well. Intersect with the
+point enclosures expanded on both sides by the mean-value bounds
+
+    f    radius = w ∑ |cₖ| k²,
+    f′   radius = w ∑ |cₖ| k²(k²−1)/3.
+
+For the second bound, Uₖ₋₁ is the sum of T at indices |k−1−2r|
+for r = 0,…,k−1. This follows by taking real parts of the geometric
+sum for Uₖ₋₁(cos θ). Differentiating and using |T′ⱼ| ≤ j² gives
+|T″ₖ| ≤ k ∑ (k−1−2r)² = k²(k²−1)/3.
+
+For T₆₄ on [0.99999, 1] the basic recurrence reaches both global
+caps. The [tests](../../crates/numkit/tests/chebyshev_interval.rs)
+check the narrower result at six significant digits. The exact
+endpoint change gives a lower bound on the true range width.
+The last column rounds that change to six significant digits
+for comparison.
+
+| Quantity | Recurrence width | Final width | Endpoint change |
+| --- | ---: | ---: | ---: |
+| Value | 2 | 0.04096 | 0.0406812 |
+| Derivative | 8192 | 55.92 | 55.6821 |
+
+Each pass takes linear work in decimal and rational operations and
+a constant number of live intervals. For degree n including padding,
+the working precision adds 8 + min(⌈n/2⌉, 64) digits, limited by
+the space up to `MAX_PRECISION`. The recurrence uses the library
+exponent range. Final bounds round outward with the caller's limits.
+Balls use an outward input interval and include midpoint rounding in
+the output radius. An empty series gives zero. Constant series skip
+the input conversion.
+
+The guard digits can reduce widening. They do not guarantee tight
+bounds. Conditions accumulate in the caller without changing its
+rounding mode or traps. Overflow or excessive storage gives `Range`.
+An exact context rejects nonterminating coefficients with `Invalid`.
+Use finite precision for untrusted input scales.
+
+```sh
+cargo test --locked --features alloc --test chebyshev_interval
+cargo test --locked --features alloc --lib -- before_mean_value_intersection
+```
+
 ### Dropping high degrees
 
 On [−1, 1], put x = cos θ. The identity Tₖ(x) = cos(kθ) gives |Tₖ| ≤ 1.
