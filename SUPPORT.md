@@ -978,6 +978,13 @@ zero and a signed unit. Off the axes, a nonfinite angle gives two NaNs.
 On the real axis, `sinh` and `cosh` keep a signed imaginary zero even
 when the real result overflows.
 
+The [principal inverses](crates/numkit/src/pairs/complex_inverse.rs)
+`try_asin`, `try_acos`, `try_atan`, `try_asinh`, `try_acosh` and `try_atanh`
+take finite components. Signed zeros select the side of a branch cut.
+The imaginary part of acosh lies in [−π, π]. The [inverse tests](crates/numkit/tests/complex_inverse.rs)
+include both sides of the cuts and high-precision reference values.
+The operations round in stages and do not guarantee correct rounding.
+
 If a finite argument overflows scalar `sinh` or `cosh`, the complex
 functions split `exp(|x|)/2` into factors and omit the exponentially
 small relative correction. This can preserve a finite component.
