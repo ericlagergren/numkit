@@ -302,6 +302,21 @@ pub trait DecimalInterchange:
         b: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// Round to a multiple of a finite positive step. Prefer the step's
+    /// exponent and preserve the input sign, including for zero. A change
+    /// in value raises `INEXACT` and `ROUNDED`. Discarding only trailing
+    /// zeros raises `ROUNDED`. An invalid step, infinite input or multiple
+    /// that cannot fit exactly raises `INVALID_OPERATION` and yields NaN.
+    /// NaNs propagate as in other arithmetic.
+    fn round_to_increment_round(
+        self,
+        step: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status) {
+        let mut ctx = crate::InterchangeContext::new(mode);
+        let z = ctx.round_to_increment(self, step);
+        (z, ctx.status())
+    }
     /// Square root with rounding and flags.
     fn sqrt_round(self, mode: Rounding) -> (Self, Status);
     /// Fused multiply-add with rounding and flags.

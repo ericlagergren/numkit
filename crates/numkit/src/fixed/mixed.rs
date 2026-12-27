@@ -147,12 +147,8 @@ macro_rules! mixed {
                 step: Self,
                 mode: Rounding,
             ) -> Result<Self, ConversionError> {
-                let unit = step.mixed_term();
-                if unit.neg || unit.exact_zero() {
-                    return Err(ConversionError::Invalid);
-                }
-                match ratio(self.mixed_term(), unit, 0, Some(mode)) {
-                    Ok(count) => Self::fit(product(count, unit), None),
+                match super::kernel::round_to_increment(self.mixed_term(), step.mixed_term(), mode) {
+                    Ok(v) => Self::fit(v, None),
                     Err(e) => Err(e),
                 }
             }

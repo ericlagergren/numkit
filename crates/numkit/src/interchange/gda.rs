@@ -5,7 +5,7 @@
 use core::cmp::Ordering;
 
 use crate::{
-    DecimalDivRem, DecimalInterchange, InterchangeContext, Kind, Status,
+    DecimalDivRem, DecimalEncoding, DecimalInterchange, InterchangeContext, Kind, Status,
     bounded::{Wide, div_small, ten},
     interchange::Fields,
 };
@@ -287,6 +287,43 @@ impl InterchangeContext {
             };
         }
         self.quantize(x, -y.unpack().exp)
+    }
+
+    /// Round to a multiple of a finite positive step. The result uses the
+    /// encoding of `x` and prefers the step's exponent. An unrepresentable
+    /// multiple raises [`Status::INVALID_OPERATION`] and returns a quiet NaN.
+    pub fn round_to_increment<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        step: impl DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        let (a, b) = (x.unpack(), step.unpack());
+        if a.kind != Kind::Finite || b.kind != Kind::Finite {
+            return self
+                .nan(&[x, T::pack(b)])
+                .unwrap_or_else(|| self.invalid(Status::EMPTY));
+        }
+        let Ok(v) = crate::fixed::round_to_increment(a.wide(), b.wide(), self.rounding) else {
+            return self.invalid(Status::EMPTY);
+        };
+        // The step is already in range, so only removing trailing zeros
+        // can be necessary. A carry beyond the top exponent cannot fit.
+        let cut = (v.adjusted() - v.e + 1 - T::DIGITS as i64).max(0);
+        let exp = v.e + cut;
+        let (m, lost, _) = v.cut(cut);
+        if lost || exp > T::EMAX + 1 - T::DIGITS as i64 {
+            return self.invalid(Status::EMPTY);
+        }
+        let z: T = with_coefficient(Fields { exp, ..a }, m);
+        if z != x {
+            self.raise(Status::ROUNDED | Status::INEXACT);
+        } else if !m.is_zero() && exp > a.exp.min(b.exp) {
+            self.raise(Status::ROUNDED);
+        }
+        if !m.is_zero() && v.adjusted() < T::EMIN {
+            self.raise(Status::SUBNORMAL);
+        }
+        z
     }
 
     /// Add a decimal integer to the exponent. The second operand must have

@@ -815,6 +815,19 @@ macro_rules! numeric {
                 self.edge_scaleb(power, mode)
             }
 
+            /// Round to a multiple of a positive finite step, retaining the
+            /// input sign and preferring the step's exponent. An invalid
+            /// step, infinite input or unrepresentable multiple yields NaN
+            /// with [`Status::INVALID_OPERATION`]. NaNs propagate as usual.
+            /// See [`crate::DecimalInterchange::round_to_increment_round`].
+            pub fn round_to_increment_round(
+                self,
+                step: impl DecimalEncoding<Bits = $storage>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                crate::DecimalInterchange::round_to_increment_round(self, step, mode)
+            }
+
             /// Round to the requested number of fractional places.
             pub const fn quantize_round(self, scale: i64, mode: Rounding) -> (Self, Status) {
                 if let Some(z) = kernel::quantize::<layout!($storage), _>(self.tagged(), scale, mode) {
