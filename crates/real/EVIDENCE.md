@@ -237,6 +237,66 @@ and term limits. Regenerate using the same environment as above.
 cmp crates/real/tests/normal.txt "$work/normal.txt"
 ```
 
+### Standard normal quantiles
+
+The [inverse kernel](src/erf/normal/inverse.rs) uses the decreasing
+standard normal survival probability Q(x) and density φ(x). For a target
+p above 1/2 it reflects the result after forming 1−p exactly at the
+current working precision. Apply the opposite sign for Φ⁻¹(p).
+Monotonicity makes endpoint evaluation sufficient for a probability
+interval. Both functions return zero at 1/2.
+
+For the smaller probability q, the first bracket is [0, 64]. Check
+q ≥ Q(64) directly when q < 10⁻⁷⁶⁸. Otherwise use
+Q(64) < exp(−2048) < 10⁻⁷⁶⁸ since exp(8) > 1,000. The first inequality
+follows by substituting 64 + t in the normal tail integral and dropping
+exp(−64t). A probability proved beyond the supported quantile range
+gives `RealError::Limit`. Inconclusive comparisons request refinement.
+
+Let m be the rounded midpoint and x the exact root. A strict comparison
+of the enclosure of Q(m) with q selects a half of the bracket. On a
+short remaining bracket I the mean value theorem gives
+
+```text
+x = m + (Q(m) − q)/φ(t),  t between m and x.
+```
+
+Enclose φ(I) by exp(−I²/2)/√(2π). When the density enclosure is
+strictly positive, intersect the resulting Newton image with I.
+The length test only decides when to attempt this contraction.
+
+If Q(m) lies in [a, b] containing q, a sign test cannot select a side.
+For t ≥ 0 the Mills ratio Q(t)/φ(t) is at most √(π/2) < 2, by dropping
+exp(−tu) in the integral of exp(−tu − u²/2) for u ≥ 0. Between m
+and x, Q(t) ≥ a. For a > 0, enclose the reciprocal derivative
+magnitude in [0, 2/a] and use the same identity to narrow the bracket.
+Otherwise retain the current bracket. No step assumes a rounded
+probability equals its target.
+
+An endpoint uses at most 64 probes per pass. Each probe charges one
+term to the work budget in addition to all forward probability,
+exponential and π terms. At p working digits a width below
+10^−max(p−6,0) can end the pass early. This test and the probe limit
+only control work. Lazy evaluation must still meet the requested width,
+or report a precision or work stop. The inverse kernel caps working
+precision at 4,168 digits. Measured results use 72 guard digits, with
+no guarantee of adjacent output bounds.
+
+The [tests](tests/normal_inverse.rs) compare 13 probabilities with
+[Arb bounds](tests/normal_inverse.txt) using √2 erfcinv(2p) at
+4,096 bits. The cases include p = 10⁻⁸⁹¹, 1−10⁻⁴⁰, points on both
+sides of the forward switch at 10 and the exact median. Both inverse
+functions reach 24 digits of relative accuracy. Point measurements
+match the 22-digit outward grid in these cases. Other tests include
+balls, intervals, inverse compositions at exact probes, adjacent
+probabilities around Q(64), ambiguous inputs and interrupted work.
+
+```sh
+"$work/venv/bin/python" -B crates/real/tools/normal_inverse.py > "$work/normal_inverse.txt"
+cmp crates/real/tests/normal_inverse.txt "$work/normal_inverse.txt"
+cargo test --locked -p numkit-real --test normal_inverse
+```
+
 ## Ranges of measured inputs
 
 The [range implementation](src/sets/trig.rs) covers each sine or cosine
