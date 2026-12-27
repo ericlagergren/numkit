@@ -714,6 +714,11 @@ to retry. For replayable inputs, slice methods use bounded workspace.
   takes at least two and `Simpson` takes an odd count of at least three.
   Negative spacing reverses direction. One final rounding applies to the
   weighted formula. The sampling error remains.
+- With `alloc`, [`Interval<Decimal>::integrate_range`](crates/numkit/src/adaptive.rs)
+  uses a caller-supplied range bound over each entire subinterval. It sums
+  panel lengths times those bounds exactly. Both stopping reasons retain
+  an enclosure of the integral. Only `IntegralStop::Tolerance` guarantees
+  the requested width.
 
 ## Directed elementary functions
 
