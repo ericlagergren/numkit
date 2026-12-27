@@ -78,6 +78,14 @@ over an entire Cartesian box. Products, sums, differences, composition
 and Taylor shifts enclose each resulting coefficient. A truncated
 complex product is formal and supplies no bound on discarded terms.
 
+For analytic reciprocal and principal logarithm bounds on complex
+polynomials, use `truncated_recip_on(order, &domain, p)` and
+`truncated_ln_on(order, &domain, p)`. Each returns the Taylor prefix
+and a [uniform modulus bound](EVIDENCE.md#complex-reciprocal-and-logarithm-remainders)
+on the omitted terms. Keep the domain and enlarge both components
+of the prefix image on any sub-box by that bound. An inconclusive
+disk test gives `RealError::Unresolved`.
+
 On a complex polynomial, call `recip_series_at(order, p)`,
 `exp_series_at(order, p)`, `ln_series_at(order, p)` or
 `sin_cos_series_at(order, p)` for formal coefficients through degree
