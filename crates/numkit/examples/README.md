@@ -75,6 +75,19 @@ UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
 
+## Zoom past the limits of `f64`
+
+```sh
+cargo run --locked --quiet --release --example deep_zoom
+```
+
+[deep_zoom.rs](deep_zoom.rs) draws the Mandelbrot set around c = i with
+5 × 10⁻²⁰ between samples. `Complex<d128>` finds 20 escape times. In
+`f64` every orbit rounds to that of i, which never escapes. Pass
+`-- 1e-28` for another step from 10⁻³⁰ through 0.05. At small steps the
+picture repeats every factor of 2²⁰, with points taking exactly 16 more
+iterations to escape. The tests use this to check the arithmetic.
+
 ## Audit Treasury bill auctions
 
 ```sh
