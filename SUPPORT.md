@@ -1075,6 +1075,15 @@ an overflowing or underflowing value, smaller powers can recover a
 `Dual<Rational>::checked_powi` gives an exact rational derivative and
 follows the rational convention that the zeroth power is one.
 
+[`Dual` exponentials and logarithms](crates/numkit/src/pairs/power.rs)
+include `try_exp2`, `try_exp10`, `try_log2`, `try_log10` and `try_log`.
+For `v = log_b(x)` both arguments may vary. The derivative is
+`(x′ / x − v b′ / b) / ln(b)`. It requires finite inputs, positive
+values and a base other than one. Otherwise the derivative is NaN.
+[Separating exponents](crates/numkit/tests/dual_bases.rs) lets the
+seed ratios cancel even if each alone would overflow. Derivatives
+round in stages and can lose relative accuracy near cancellation.
+
 [`Dual` hyperbolic functions](crates/numkit/src/pairs/hyperbolic.rs) include
 `try_sinh`, `try_cosh`, `try_tanh`, `try_asinh`, `try_acosh` and `try_atanh`.
 At one for acosh and ±1 for atanh, the derivative divides the seed by
