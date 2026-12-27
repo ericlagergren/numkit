@@ -108,7 +108,7 @@ impl Context {
     /// Preserve this side of an exact reciprocal at a rounding boundary.
     fn psi_near_pole(&mut self, x: &Decimal) -> Option<Decimal> {
         let threshold = -(self.p as i64 + 48);
-        let (d, zero_pole) = if x.adjusted() < threshold {
+        let (mut d, zero_pole) = if x.adjusted() < threshold {
             (x.clone(), true)
         } else if x.neg && x.exp < threshold && x.precision() <= 99_900 {
             let mut c = Self {
@@ -133,7 +133,16 @@ impl Context {
             p: self.p + 24,
             ..Self::DEFAULT
         };
-        let first = c.div(&-Decimal::ONE, &d);
+        // Divide the significand alone. At the exponent limit the
+        // reciprocal can overflow before the correction moves the
+        // result back below the next decade.
+        let e = d.adjusted();
+        if e < -crate::MAX_EXPONENT - 1 {
+            return Some(self.extreme(!d.neg, true));
+        }
+        d.exp -= e;
+        let mut first = c.div(&-Decimal::ONE, &d);
+        first.exp -= e;
         if !first.is_finite() || first.exp < 8 || c.status().contains(Status::INEXACT) {
             return None;
         }

@@ -84,3 +84,22 @@ fn exact_reciprocal_near_negative_pole() {
     assert_eq!(cx.digamma(&right), decimal("-9.999e29999"));
     assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
 }
+
+#[test]
+fn reciprocal_at_the_exponent_limit() {
+    let mut cx = Context::new(34).unwrap();
+    let rounded = Status::ROUNDED | Status::INEXACT;
+    for x in ["-1e-1000000000000000100", "-3e-1000000000000000100"] {
+        assert_eq!(cx.digamma(&decimal(x)), Decimal::INFINITY);
+        assert_eq!(cx.clear_status(), rounded | Status::OVERFLOW);
+    }
+
+    // The negative Euler constant correction keeps the exact result
+    // below the next decade even though the reciprocal alone overflows.
+    let mut cx = Context::new(4).unwrap().with_rounding(Rounding::Floor);
+    assert_eq!(
+        cx.digamma(&decimal("-1e-1000000000000000000")),
+        decimal("9.999e999999999999999999")
+    );
+    assert_eq!(cx.clear_status(), rounded);
+}
