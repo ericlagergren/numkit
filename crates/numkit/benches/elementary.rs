@@ -2,12 +2,13 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{Bid128, Bid256, Fixed128, Numeric, Rounding};
-fn sample<T>(name: &str, mut f: impl FnMut() -> T) {
+fn sample<T, E: core::fmt::Debug>(name: &str, mut f: impl FnMut() -> Result<T, E>) {
+    assert!(f().is_ok(), "unexpected failure before timing {name}");
     let mut samples = [0.; 9];
     for t in &mut samples {
         let start = Instant::now();
         for _ in 0..500 {
-            black_box(f());
+            assert!(black_box(f()).is_ok(), "unexpected failure timing {name}");
         }
         *t = start.elapsed().as_nanos() as f64 / 500.;
     }
@@ -145,7 +146,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let x = Bid256::parse_exact(input)?;
         let y = Bid256::parse_exact(exponent)?;
         sample(&format!("Bid256 pow_round {label}"), || {
-            black_box(x).pow_round(black_box(y), Rounding::Ceiling)
+            let (z, flags) = black_box(x).pow_round(black_box(y), Rounding::Ceiling);
+            z.is_finite().then_some(z).ok_or(flags)
         });
     }
     measure!(Bid128);

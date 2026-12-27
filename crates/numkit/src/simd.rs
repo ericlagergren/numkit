@@ -157,8 +157,14 @@ mod tests {
     #[test]
     fn vectors_match_lanes() {
         if !COMPILED && !detected() {
+            assert!(
+                std::env::var_os("NUMKIT_REQUIRE_SIMD").is_none(),
+                "SIMD execution required on this host"
+            );
+            std::eprintln!("SIMD unavailable on this host");
             return;
         }
+        let mut executed = 0;
         let digits = "3141592653589793238462643383279502";
         for tail in ["", "e5", "E-123456789", "e+1234567890"] {
             for n in 0..=digits.len() {
@@ -176,6 +182,7 @@ mod tests {
                                 let s =
                                     format!("{}{}{}", &text[..i], char::from(b), &text[i + 1..]);
                                 if let Some(z) = short(&s) {
+                                    executed += 1;
                                     assert_eq!(literal::short(&s), Some(z), "{s:?}");
                                 }
                             }
@@ -184,6 +191,8 @@ mod tests {
                 }
             }
         }
+        assert!(executed > 0);
+        std::eprintln!("SIMD checked {executed} accepted fields");
         for s in [
             "1\u{b0}2",
             "\u{ff10}",

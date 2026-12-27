@@ -1,4 +1,7 @@
 //! Gamma recurrence, independent MPFR samples and poles.
+#[path = "support/fixtures.rs"]
+mod fixtures;
+
 use numkit::{Dpd128, Fixed64, d64, d256};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
@@ -40,7 +43,7 @@ fn long_values() -> Result {
 
 #[test]
 fn reference_values() -> Result {
-    for line in include_str!("gamma.txt").lines() {
+    for line in fixtures::rows(include_str!("gamma.txt"), 20, 0x452bfded7e420817) {
         let (s, t) = line.split_once(' ').ok_or("row")?;
         macro_rules! check {
             ($t:ty) => {{
@@ -111,7 +114,7 @@ fn flags() -> Result {
 fn near_integers() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
     // The reference has 130 digits, enough to show the second term.
-    for line in include_str!("gamma_near.txt").lines() {
+    for line in fixtures::rows(include_str!("gamma_near.txt"), 108, 0xf4379addce1b0d27) {
         let (s, t) = line.split_once(' ').ok_or("row")?;
         let (x, y) = (s.parse::<Decimal>()?, t.parse::<Decimal>()?);
         for p in [1, 7, 16, 34, 50] {

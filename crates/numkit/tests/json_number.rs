@@ -205,3 +205,35 @@ fn buffered_integer_extremes() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn rfc8259_number_grammar() {
+    for invalid in [
+        "-01",
+        "00.5",
+        "1.",
+        "1.e0",
+        "1E",
+        "1e-",
+        "1E+",
+        "--0",
+        "- 1",
+        "1_0",
+        "0x1",
+        "＋1",
+        "１",
+        "1\u{a0}",
+        "1 2",
+        "-Infinity",
+        "sNaN42",
+    ] {
+        assert_eq!(read::<Decimal>(invalid), None, "{invalid:?}");
+    }
+    for (token, expected) in [
+        ("1.0e+02", "1.0E+2"),
+        ("-0e-4", "-0.0000"),
+        (" 0.50\r\n", "0.50"),
+    ] {
+        assert_eq!(read::<Decimal>(token).as_deref(), Some(expected));
+    }
+}

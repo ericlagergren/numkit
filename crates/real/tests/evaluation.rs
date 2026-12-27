@@ -113,3 +113,25 @@ fn operators() -> Result {
     assert_eq!(mixed.enclose(9)?, b.enclose(9)?);
     Ok(())
 }
+
+#[test]
+fn rational_root_enclosures() -> Result {
+    // Exact integer comparisons on both sides. An interval of zero width
+    // around a rounded approximation would fail one of the inequalities.
+    for (a, b) in [(1, 7), (2, 3), (17, 5), (81, 4), (10_001, 10_000)] {
+        let x = Real::from(Rational::new(a, b)?).sqrt();
+        for digits in [0, 1, 7, 25, 64] {
+            let interval = x.enclose(digits)?;
+            let (lo, hi) = interval.as_bounds();
+            let mut exact = Context::UNLIMITED;
+            let lower = exact.mul(lo, lo);
+            let upper = exact.mul(hi, hi);
+            assert!(lo >= &Decimal::ZERO);
+            assert!(exact.mul(&lower, &Decimal::from(b)) <= Decimal::from(a));
+            assert!(exact.mul(&upper, &Decimal::from(b)) >= Decimal::from(a));
+            assert!(exact.sub(hi, lo) <= Decimal::new(1, digits as i32));
+            assert!(exact.status().is_empty());
+        }
+    }
+    Ok(())
+}

@@ -27,6 +27,7 @@ fn arithmetic() {
         .lines()
     {
         let v = line.split_whitespace().collect::<Vec<_>>();
+        assert_eq!(v.len(), 9);
         let p = v[1].parse().unwrap();
         let mut c = Context::new(p)
             .unwrap()
@@ -45,10 +46,14 @@ fn arithmetic() {
             _ => panic!(),
         };
         let flags = c.status();
-        if result.to_string() != v[6]
-            || flags.contains(Status::ROUNDED) != (v[7] == "true")
-            || flags.contains(Status::INEXACT) != (v[8] == "true")
-        {
+        let mut expected = Status::EMPTY;
+        if v[7].parse::<bool>().unwrap() {
+            expected |= Status::ROUNDED;
+        }
+        if v[8].parse::<bool>().unwrap() {
+            expected |= Status::INEXACT;
+        }
+        if result.to_string() != v[6] || flags != expected {
             errors += 1;
             eprintln!("{line} | {result} {flags:?}")
         }
@@ -56,6 +61,9 @@ fn arithmetic() {
     }
     eprintln!("{n} cases, {errors} differences");
     assert!(n > 0);
+    if let Ok(expected) = env::var("EXPECTED_ARITHMETIC") {
+        assert_eq!(n, expected.parse::<usize>().unwrap());
+    }
     assert_eq!(errors, 0)
 }
 
@@ -88,7 +96,7 @@ fn trig() {
         n += 1
     }
     eprintln!("{n} cases, {errors} differences");
-    assert!(n > 0);
+    assert_eq!(n, 1520);
     assert_eq!(errors, 0)
 }
 
@@ -140,20 +148,26 @@ fn bid() {
         }
     }
     eprintln!("{n} cases, {errors} differences");
-    assert!(n > 0);
+    assert_eq!(n, 72_000);
     assert_eq!(errors, 0)
 }
 
 #[test]
 #[ignore = "requires Python Fraction data"]
 fn fixed() {
-    use numkit::{DotNetDecimal, Fixed64, Fixed96, Fixed128};
+    use numkit::{ConversionError, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256};
     let mut n = 0;
     for line in fs::read_to_string(env::var("FIXED").unwrap())
         .unwrap()
         .lines()
     {
         let v = line.split_whitespace().collect::<Vec<_>>();
+        assert_eq!(v.len(), 9);
+        let expected = |s: &str| match s {
+            "overflow" => Err(ConversionError::Range),
+            "zero_divisor" => Err(ConversionError::DivisionByZero),
+            _ => Ok(s.to_owned()),
+        };
         macro_rules! check {
             ($ty:ty) => {{
                 let a = format!("{}e-{}", v[2], v[1]).parse::<$ty>().unwrap();
@@ -169,8 +183,9 @@ fn fixed() {
                 .enumerate()
                 {
                     assert_eq!(
-                        z.map(|t| t.raw().to_string()).unwrap_or("overflow".into()),
-                        v[i + 4],
+                        z.map(|t| t.raw()),
+                        expected(v[i + 4])
+                            .map(|s| format!("{s}e-{}", v[1]).parse::<$ty>().unwrap().raw()),
                         "{line} op {i}"
                     );
                     n += 1
@@ -190,6 +205,8 @@ fn fixed() {
             };
         }
         match v[0] {
+            "32" => scale!(Fixed32),
+            "256" => scale!(Fixed256),
             "64" => scale!(Fixed64),
             "96" => scale!(Fixed96),
             "128" => scale!(Fixed128),
@@ -208,20 +225,15 @@ fn fixed() {
                 .into_iter()
                 .enumerate()
                 {
-                    let want = if v[i + 4] == "overflow" {
-                        None
-                    } else {
-                        Some(v[i + 4].parse::<Decimal>().unwrap())
-                    };
-                    assert_eq!(z.ok().map(Decimal::from), want, "{line} op {i}");
+                    let want = expected(v[i + 4]).map(|s| s.parse::<Decimal>().unwrap());
+                    assert_eq!(z.map(Decimal::from), want, "{line} op {i}");
                     n += 1
                 }
             }
             _ => panic!(),
         }
     }
-    eprintln!("{n} cases");
-    assert!(n > 0);
+    assert_eq!(n, 120_000);
 }
 
 #[test]
@@ -267,7 +279,7 @@ fn fixed_trig() {
         }
         n += 1;
     }
-    assert!(n >= 960);
+    assert_eq!(n, 1154);
     eprintln!("{n} fixed-width cases per encoding");
 }
 
@@ -394,4 +406,103 @@ fn extended_math() {
     }
     assert_eq!(n, 19_913);
     eprintln!("{n} extended math comparisons");
+}
+
+#[test]
+#[ignore = "requires Fraction vectors from tools/policies.py"]
+fn rounding_policies() {
+    use std::collections::BTreeSet;
+
+    use numkit::{
+        Compact64, ConversionError, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
+        Scaled96, Scaled128, Scaled256,
+    };
+
+    let data = fs::read_to_string(env::var("POLICIES").unwrap()).unwrap();
+    let mut seen = BTreeSet::new();
+    let mut comparisons = 0;
+    for line in data.lines() {
+        let [kind, index, mode, scale, x, y, product, quotient] =
+            line.split_whitespace().collect::<Vec<_>>()[..]
+        else {
+            panic!("{line}")
+        };
+        let index = index.parse::<usize>().unwrap();
+        assert!(index < 128 && seen.insert((kind, index, mode)), "{line}");
+        let scale = scale.parse::<i32>().unwrap();
+        let rounding = match mode {
+            "half_even" => Rounding::HalfEven,
+            "half_ceiling" => Rounding::HalfCeiling,
+            "half_floor" => Rounding::HalfFloor,
+            "half_down" => Rounding::HalfDown,
+            "half_up" => Rounding::HalfUp,
+            "floor" => Rounding::Floor,
+            "ceiling" => Rounding::Ceiling,
+            "05up" => Rounding::ZeroFiveUp,
+            "up" => Rounding::Up,
+            "down" => Rounding::Down,
+            _ => panic!("{line}"),
+        };
+        macro_rules! expected {
+            ($ty:ty, $text:expr) => {
+                match $text {
+                    "overflow" => Err(ConversionError::Range),
+                    "zero_divisor" => Err(ConversionError::DivisionByZero),
+                    raw => Ok(<$ty>::parse_exact(&format!("{raw}e{}", -scale))
+                        .unwrap()
+                        .raw()),
+                }
+            };
+        }
+        macro_rules! fixed {
+            ($ty:ty) => {{
+                let a = <$ty>::parse_exact(x).unwrap();
+                let b = <$ty>::parse_exact(y).unwrap();
+                assert_eq!(
+                    a.checked_mul(b, rounding).map(|z| z.raw()),
+                    expected!($ty, product),
+                    "{line} mul"
+                );
+                assert_eq!(
+                    a.checked_div(b, rounding).map(|z| z.raw()),
+                    expected!($ty, quotient),
+                    "{line} div"
+                );
+                comparisons += 2;
+            }};
+        }
+        macro_rules! scaled {
+            ($ty:ty) => {{
+                let a = <$ty>::parse_quantum(x).unwrap();
+                let b = <$ty>::parse_quantum(y).unwrap();
+                assert_eq!((a.scale(), b.scale(), scale), (-2, 3, -2));
+                let result = a.checked_div_to(b, scale, rounding);
+                assert_eq!(
+                    result.map(|z| (z.raw(), z.scale())),
+                    expected!($ty, quotient).map(|r| (r, scale)),
+                    "{line}"
+                );
+                comparisons += 1;
+            }};
+        }
+        match kind {
+            "fixed32" => fixed!(Fixed32<-2>),
+            "fixed64" => fixed!(Fixed64<-2>),
+            "fixed96" => fixed!(Fixed96<-2>),
+            "fixed128" => fixed!(Fixed128<-2>),
+            "fixed256" => fixed!(Fixed256<-2>),
+            "numeric1" => fixed!(Numeric<1,0>),
+            "numeric18" => fixed!(Numeric<18,2>),
+            "numeric38" => fixed!(Numeric<38,-3>),
+            "numeric76" => fixed!(Numeric<76,40>),
+            "scaled56" => scaled!(Compact64),
+            "scaled96" => scaled!(Scaled96),
+            "scaled128" => scaled!(Scaled128),
+            "scaled256" => scaled!(Scaled256),
+            _ => panic!("{line}"),
+        }
+    }
+    assert_eq!(seen.len(), 13 * 128 * 10);
+    assert_eq!(comparisons, 22 * 128 * 10);
+    eprintln!("{comparisons} policy comparisons");
 }

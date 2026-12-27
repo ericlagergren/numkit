@@ -254,3 +254,48 @@ fn four_word_arguments() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn tiny_functions_on_both_sides_of_a_midpoint() {
+    // x is exactly halfway between two p-digit numbers. With |x| < 2e-(p+12),
+    // 2x² is below 0.01 ulp. The first correction alone determines the side,
+    // even when the precision needed to evaluate it exceeds the workspace.
+    // exp_m1(x) > x > ln_1p(x) for either sign. The odd functions move
+    // toward or away from zero according to the sign of their cubic term.
+    type Function = fn(&mut Context, &Decimal) -> Decimal;
+    let cases: [(&str, Function, bool, bool); 6] = [
+        // For positive and negative input, should the magnitude increase?
+        ("exp_m1", |c, x| c.exp_m1(x), true, false),
+        ("ln_1p", |c, x| c.ln_1p(x), false, true),
+        ("sin", |c, x| c.sin(x), false, false),
+        ("atan", |c, x| c.atan(x), false, false),
+        ("tan", |c, x| c.tan(x), true, true),
+        ("asin", |c, x| c.asin(x), true, true),
+    ];
+    for p in [7, 16, 17, 34, 35, 70, 71, 49_999, 50_000, 50_001, 99_968] {
+        let zeros = "0".repeat(p - 2);
+        for last in [0, 1] {
+            for sign in ["", "-"] {
+                let prefix = format!("{sign}1.{zeros}");
+                let x = d(&format!("{prefix}{last}5e-{}", p + 12));
+                let lo = d(&format!("{prefix}{last}e-{}", p + 12));
+                let hi = d(&format!("{prefix}{}e-{}", last + 1, p + 12));
+                for (name, f, pos, neg) in cases {
+                    let mut cx = Context::new(p).unwrap();
+                    let z = f(&mut cx, &x);
+                    let up = if sign.is_empty() { pos } else { neg };
+                    let want = if up { &hi } else { &lo };
+                    assert!(
+                        z.total_cmp(want).is_eq(),
+                        "{name}, p={p}, sign={sign}, last={last}"
+                    );
+                    assert_eq!(
+                        cx.status(),
+                        Status::INEXACT | Status::ROUNDED,
+                        "{name}, p={p}"
+                    );
+                }
+            }
+        }
+    }
+}

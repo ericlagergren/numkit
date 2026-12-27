@@ -56,3 +56,24 @@ fn every_prefix_with_reserved_bits_and_aliases() {
     check!(Bid64, Dpd64, u64);
     check!(Bid128, Dpd128, u128);
 }
+
+#[test]
+fn redundant_pairs_from_ieee_table() {
+    // Table 3.3, all three digits high. Bits p and q are ignored, the
+    // remaining low bits of 8/9 occupy r, u and y.
+    for a in 0u32..8 {
+        for b in 0u32..8 {
+            let code = |x| 0x6eu32 | ((x & 4u32) << 5) | ((x & 2u32) << 3) | (x & 1u32);
+            let digits = |x: u32| 888 + 100 * (x >> 2) + 10 * ((x >> 1) & 1) + (x & 1);
+            let canonical = (code(a) << 10) | code(b);
+            for extra in 0..16u32 {
+                let raw = canonical | ((extra >> 2) << 18) | ((extra & 3) << 8);
+                let x = Dpd32::from_bits(raw);
+                assert_eq!(x.to_bits(), raw);
+                assert_eq!(x.canonical().to_bits(), canonical);
+                assert_eq!(x.to_bid_bits(), digits(a) * 1000 + digits(b));
+                assert_eq!(x.is_canonical(), extra == 0);
+            }
+        }
+    }
+}

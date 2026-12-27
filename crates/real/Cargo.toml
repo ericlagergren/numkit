@@ -14,3 +14,7 @@ workspace = true
 
 [dependencies]
 numkit = { path = "../numkit", features = ["alloc"] }
+
+[[bench]]
+name = "enclosures"
+harness = false

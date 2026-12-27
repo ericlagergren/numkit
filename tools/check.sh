@@ -3,7 +3,16 @@
 set -euo pipefail
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-cargo test --locked --all-features
+# Cargo also exits successfully when a filter selects no tests.
+external_tests() {
+  local expected=$1
+  shift
+  cargo test --locked --release "$@" 2>&1 | tee "$dir/external.log"
+  grep -Fq "test result: ok. $expected passed; 0 failed; 0 ignored;" "$dir/external.log"
+}
+cargo test --locked --all-features 2>&1 | tee "$dir/all.log"
+cargo test --locked -p numkit-real 2>&1 | tee "$dir/real.log"
+python3 tools/audit.py --tests "$dir/all.log" "$dir/real.log"
 cargo test --locked
 if [[ -z "${DEC_TEST_ARCHIVE:-}" ]]; then
   curl --fail --location --retry 3 https://speleotrove.com/decimal/dectest.zip -o "$dir/dectest.zip"
@@ -15,7 +24,7 @@ fi
   echo 'b70a224cd52e82b7a8150aedac5efa2d0cb3941696fd829bdbe674f9f65c3926  dectest.zip' | sha256sum -c -
   unzip -q dectest.zip -d cases
 )
-DEC_TEST_DIR="$dir/cases" PINNED_DEC_TEST=1 cargo test --locked --features alloc --release --test dectest -- --ignored --nocapture
+DEC_TEST_DIR="$dir/cases" PINNED_DEC_TEST=1 external_tests 2 --features alloc --test dectest -- --ignored --nocapture
 
 if [[ -z "${DEC_SUBSET_ARCHIVE:-}" ]]; then
   curl --fail --location --retry 3 https://speleotrove.com/decimal/dectest0.zip -o "$dir/dectest0.zip"
@@ -29,7 +38,7 @@ fi
 )
 python3 tools/check_ln.py
 python3 tools/check_atan2.py
-DEC_TEST_DIR="$dir/subset" PINNED_SUBSET=1 cargo test --locked --features alloc --release --test dectest -- --ignored --nocapture --exact dectest
+DEC_TEST_DIR="$dir/subset" PINNED_SUBSET=1 external_tests 1 --features alloc --test dectest -- --ignored --nocapture --exact dectest
 
 # Every operation against libmpdec, first in varied contexts and then in the
 # five interchange widths, which also run on the native kernels.
@@ -37,7 +46,7 @@ mkdir "$dir/varied" "$dir/words"
 python3 tools/libmpdec.py 1739 200000 > "$dir/varied/generated.decTest"
 python3 tools/libmpdec.py 7219 200000 words > "$dir/words/generated.decTest"
 for vectors in varied words; do
-  DEC_TEST_DIR="$dir/$vectors" cargo test --locked --features alloc --release --test dectest -- --ignored --nocapture
+  PINNED_LIBMPDEC="$vectors" DEC_TEST_DIR="$dir/$vectors" external_tests 2 --features alloc --test dectest -- --ignored --nocapture
 done
 
 python3 tools/oracle.py > "$dir/arithmetic"
@@ -45,12 +54,16 @@ python3 tools/oracle.py trig > "$dir/trig"
 python3 tools/oracle.py fixed-trig > "$dir/fixed-trig"
 python3 tools/extended.py > "$dir/extended"
 python3 tools/transcendental.py > "$dir/mpfr"
-MPFR_VECTORS="$dir/mpfr" cargo test --locked --release --test transcendental -- --ignored --nocapture
+MPFR_VECTORS="$dir/mpfr" external_tests 1 --test transcendental -- --ignored --nocapture
+python3 tools/native_power.py > "$dir/powers"
+POWER_VECTORS="$dir/powers" external_tests 1 --test native_power -- --ignored --nocapture
+external_tests 1 --features alloc,serde --test serialization -- --ignored --exact decimal_binary_last_byte
 python3 tools/fixed.py > "$dir/fixed"
+python3 tools/policies.py > "$dir/policies"
 gcc -std=gnu11 -O2 -Wall -Wextra -Werror tools/bid.c -o "$dir/gcc-bid"
 "$dir/gcc-bid" > "$dir/bid"
-EXTENDED="$dir/extended" ORACLE="$dir/arithmetic" FIXED_TRIG="$dir/fixed-trig" TRIG="$dir/trig" FIXED="$dir/fixed" BID="$dir/bid" \
-  cargo test --locked --features alloc --release --test differential -- --ignored --nocapture --test-threads=1
+POLICIES="$dir/policies" EXPECTED_ARITHMETIC=19915 EXTENDED="$dir/extended" ORACLE="$dir/arithmetic" FIXED_TRIG="$dir/fixed-trig" TRIG="$dir/trig" FIXED="$dir/fixed" BID="$dir/bid" \
+  external_tests 7 --features alloc --test differential -- --ignored --nocapture --test-threads=1
 
 # Optional comparison against a local checkout of the reference Go module.
 if [[ -n "${GO_DECIMAL_DIR:-}" || -n "${GO_ORACLE:-}" ]]; then
@@ -61,7 +74,7 @@ if [[ -n "${GO_DECIMAL_DIR:-}" || -n "${GO_ORACLE:-}" ]]; then
     (cd "$GO_DECIMAL_DIR" && go run "$root/tools/oracle.go") > "$dir/go"
   fi
   python3 tools/oracle.py "$dir/go" > "$dir/reference"
-  ORACLE="$dir/reference" cargo test --locked --features alloc --release --test differential arithmetic -- --ignored --nocapture
+  ORACLE="$dir/reference" external_tests 1 --features alloc --test differential arithmetic -- --ignored --nocapture
   # Compare Go's literal, scale and flags against the independent result.
   # Numeric or flag discrepancies are fatal. Report scale differences explicitly.
   python3 - "$dir/go" "$dir/reference" <<'PY'

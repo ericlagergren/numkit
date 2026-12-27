@@ -10,6 +10,9 @@ to 1.25 in cents, even when an intermediate decimal would lose the small
 excess. An interval that crosses a rounding boundary should tell the
 caller that the answer is still uncertain.
 
+Use the [testing plan](testing.md) to audit existing APIs and to set the
+correctness and performance checks for each milestone.
+
 ## Current roadmap
 
 [Issue #435](https://github.com/ericlagergren/numkit/issues/435) tracks

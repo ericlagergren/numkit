@@ -73,3 +73,22 @@ directory to isolate [table reuse](plans.rs).
 Read retained bytes from `batch-N-1` in `memory.csv`. The counter checks
 that repeated fixed-width calls retain the first call's peak and release
 it on drop. Warmed cases must make no allocations.
+
+## Application workloads
+
+Run `cargo bench --locked --features alloc --bench workloads` for one
+build or `python3 tools/kernels/run.py BASE HEAD workloads` for 20 pairs.
+Both use [the same driver](workloads.rs) and [the example inputs](../../crates/numkit/examples/README.md).
+The driver checks every published Treasury price and yield, all three
+reports and 63 independently constructed CBOR byte strings before timing.
+A bill quote uses one pre-parsed row. An audit, close, invoice or clock fit
+uses the whole input. ECB parsing, encoding and decoding use one field.
+The paired run records compiler, host, flags and input hashes in
+`environment.txt`. The last column reports the median absolute deviation
+of paired speed ratios. A same-revision run measures host noise.
+
+The separate `batch_parse` benchmark adds synthetic payment adjustments
+from seed 917203 at 7, 1,024 and 65,537 fields. Every seventh row is a
+credit before zeroing retries, every seventeenth is zero and every fifth
+uses whole units. Failure timings divide by rows visited through the
+first error. The initial check verifies exact cents and an unchanged suffix.
