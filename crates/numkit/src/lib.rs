@@ -34,6 +34,8 @@ pub mod batch;
 mod binary;
 mod bounded;
 mod cancel;
+#[cfg(feature = "alloc")]
+mod cash_flow;
 mod elementary;
 mod errors;
 mod extended;
