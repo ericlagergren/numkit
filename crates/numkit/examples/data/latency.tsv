@@ -1,0 +1,15 @@
+statistic	value
+skewness	3.595
+excess_kurtosis	13.626
+pearson	0.749
+spearman	0.970
+kendall_tau_b	0.897
+p95_type_1	98.700
+p95_type_2	169.500
+p95_type_3	98.700
+p95_type_4	98.700
+p95_type_5	169.500
+p95_type_6	233.220
+p95_type_7	105.780
+p95_type_8	190.740
+p95_type_9	185.430

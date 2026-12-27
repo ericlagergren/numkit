@@ -216,3 +216,22 @@ curl -fsSL https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip -o ecb.z
 unzip -p ecb.zip eurofxref-hist.csv > rates.csv
 cargo run --quiet --example fx_close -- rates.csv crates/numkit/examples/data/receivables.txt 2025-12-31
 ```
+
+## Compare definitions of p95
+
+```sh
+cargo run --locked --quiet --features alloc --example latency_report
+```
+
+The same 20 [requests](data/requests.txt) have a p95 latency from
+**98.700 to 233.220 ms** depending on the method. The
+[report](data/latency.tsv) lists all nine Hyndman–Fan types. Python's
+`statistics.quantiles` uses type 6 by default and NumPy type 7.
+
+[latency_report.rs](latency_report.rs) splits the rows between threads
+and merges their exact totals, so neither the split nor the order changes
+a digit. It also compares Pearson, Spearman and Kendall correlation between
+payload and latency. A few slow requests pull Pearson down to 0.749 while
+the ranks still agree at 0.970. Each row needs kilobytes and milliseconds
+with at most three decimal places. Pass a file path or `-` as for the
+reports above.
