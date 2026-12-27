@@ -20,6 +20,10 @@ macro_rules! interchange {
             fn pack(x: Fields) -> Self {
                 Self::encode(x)
             }
+
+            fn cube_root(self, mode: Rounding) -> (Self, Status) {
+                self.cbrt_round(mode)
+            }
         }
         impl $name {
             /// Smallest quantum exponent.
@@ -170,6 +174,10 @@ macro_rules! interchange {
             fn pack(x: Fields) -> Self {
                 // At most 34 digits, so the narrow carrier always fits.
                 x.compact().map_or(Self::NAN, Self::encode)
+            }
+
+            fn cube_root(self, mode: Rounding) -> (Self, Status) {
+                self.cbrt_round(mode)
             }
         }
 
