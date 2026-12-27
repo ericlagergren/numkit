@@ -403,11 +403,12 @@ impl Context {
             return self.invalid();
         }
         if x.is_integer() {
-            return if cosine {
+            let value = if cosine {
                 Decimal::ONE.with_sign(x.exp <= 0 && x.coeff.discard(-x.exp, false).0.odd())
             } else {
                 Decimal::ZERO.with_sign(x.neg)
             };
+            return self.finish(value, false);
         }
         if x.precision() > 99_900 {
             return self.limit();
@@ -427,11 +428,12 @@ impl Context {
             neg ^= cosine;
         }
         if f == half {
-            return if cosine {
+            let value = if cosine {
                 Decimal::ZERO
             } else {
                 Decimal::ONE.with_sign(neg)
             };
+            return self.finish(value, false);
         }
         // Subtract only near the zero of cosine. Computing 0.5 - f
         // for a tiny f could round the argument to exactly 0.5.
