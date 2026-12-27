@@ -72,6 +72,25 @@ fn signed_origin_obeys_exponent_limits() -> Test {
 }
 
 #[test]
+fn cosine_zeros_obey_clamping() -> Test {
+    let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    let z = Z::new(Decimal::ONE, "-0.00".parse()?);
+    let a = z.acos_with(&mut cx)?;
+    assert_eq!(cx.clear_status(), Status::CLAMPED);
+    let b = z.acosh_with(&mut cx)?;
+    assert_eq!(cx.clear_status(), Status::CLAMPED);
+    for value in [&a.re, &a.im, &b.re, &b.im] {
+        assert!(value.is_zero());
+        assert_eq!(value.exponent(), -2);
+    }
+    assert!(!a.im.is_sign_negative() && b.im.is_sign_negative());
+    let origin = Z::new(Decimal::ZERO, Decimal::ZERO);
+    assert_eq!(origin.acosh_with(&mut cx)?.re.exponent(), -2);
+    assert!(cx.status().contains(Status::CLAMPED));
+    Ok(())
+}
+
+#[test]
 fn rejects_nonfinite_coordinates_before_evaluation() -> Test {
     let mut cx = Context::new(16)?;
     for bad in [Decimal::NAN, Decimal::INFINITY, -Decimal::INFINITY] {

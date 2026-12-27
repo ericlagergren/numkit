@@ -64,14 +64,17 @@ fn inverse(x: &Decimal, y: &Decimal, f: Function, cx: &mut Context) -> Result<Z,
     let a = x.abs();
     let negative = y.is_sign_negative();
     if y.is_zero() && a <= Decimal::ONE {
+        // Clamped contexts can require a negative exponent even for zero.
+        let zero = |w: &mut Context| w.round(&Decimal::ZERO);
         return match f {
             // Scalar asin preserves the input quantum at zero.
             Function::Asin if x.is_zero() => components(cx, |w| w.round(x), |w| w.round(y)),
             Function::Asin => components(cx, |w| w.asin(x), |w| w.round(y)),
+            Function::Acos if x == &Decimal::ONE => components(cx, zero, |w| w.round(&-y)),
             Function::Acos => components(cx, |w| w.acos(x), |w| w.round(&-y)),
             Function::Acosh => {
                 let angle = super::guarded(cx, |w| w.acos(x))?.with_sign(negative);
-                components(cx, |_| Decimal::ZERO, |w| w.round(&angle))
+                components(cx, zero, |w| w.round(&angle))
             }
         };
     }
