@@ -5,10 +5,9 @@ typedef numkit_decimal decimal;
 
 typedef struct {
     const char *name;
-    decimal *(*unary)(const decimal *, uint32_t, int32_t, uint32_t *);
-    decimal *(*binary)(const decimal *, const decimal *, uint32_t, int32_t, uint32_t *);
-    decimal *(*ternary)(const decimal *, const decimal *, const decimal *, uint32_t, int32_t,
-                        uint32_t *);
+    numkit_decimal_result (*unary)(const decimal *, uint32_t, int32_t);
+    numkit_decimal_result (*binary)(const decimal *, const decimal *, uint32_t, int32_t);
+    numkit_decimal_result (*ternary)(const decimal *, const decimal *, const decimal *, uint32_t, int32_t);
     bool used;
 } entry;
 
@@ -24,11 +23,10 @@ static entry table[] = {
 };
 
 static decimal *read(const char *text) {
-    uint32_t flags = 0;
-    decimal *x = numkit_decimal_parse(text, strlen(text), &flags);
-    REQUIRE(x != NULL);
-    CHECK(flags == 0);
-    return x;
+    numkit_decimal_result x = numkit_decimal_parse(text, strlen(text));
+    REQUIRE(x.value != NULL);
+    CHECK(x.flags == 0);
+    return x.value;
 }
 
 static size_t format(const void *x, char *buf, size_t size) {
@@ -44,11 +42,16 @@ static void check_text(decimal *x, const char *expected) {
     numkit_decimal_free(x);
 }
 
-static decimal *call(const entry *e, decimal *const *x, uint32_t precision, int32_t mode,
-                     uint32_t *flags) {
-    return e->unary != NULL    ? e->unary(x[0], precision, mode, flags)
-           : e->binary != NULL ? e->binary(x[0], x[1], precision, mode, flags)
-                               : e->ternary(x[0], x[1], x[2], precision, mode, flags);
+static void check_decimal(numkit_decimal_result z, const char *expected, uint32_t flags) {
+    CHECK_SAME(z.flags, flags);
+    check_text(z.value, expected);
+}
+
+static numkit_decimal_result call(const entry *e, decimal *const *x, uint32_t precision,
+                                  int32_t mode) {
+    return e->unary != NULL    ? e->unary(x[0], precision, mode)
+           : e->binary != NULL ? e->binary(x[0], x[1], precision, mode)
+                               : e->ternary(x[0], x[1], x[2], precision, mode);
 }
 
 static void run(const char *name, char **field, size_t fields) {
@@ -67,27 +70,21 @@ static void run(const char *name, char **field, size_t fields) {
         decimal *x = read(field[0]);
         decimal *y = read(field[1]);
         int order = atoi(field[2]);
-        uint32_t flags = EARLIER;
-        CHECK(numkit_decimal_compare(x, y, &flags) == order);
-        uint32_t raised = flags_field(field[3]);
-        CHECK_SAME(flags, raised);
-        flags = EARLIER;
-        CHECK(numkit_decimal_compare_signaling(x, y, &flags) == order);
-        raised = flags_field(field[4]);
-        CHECK_SAME(flags, raised);
+        numkit_comparison quiet = numkit_decimal_compare(x, y);
+        numkit_comparison signaling = numkit_decimal_compare_signaling(x, y);
+        CHECK(quiet.value == order && signaling.value == order);
+        CHECK(quiet.flags == flags_field(field[3]));
+        CHECK(signaling.flags == flags_field(field[4]));
         CHECK(numkit_decimal_total_order(x, y) == atoi(field[5]));
         numkit_decimal_free(x);
         numkit_decimal_free(y);
         return;
     }
     if (strcmp(name, "parse") == 0) {
-        uint32_t flags = EARLIER;
-        decimal *x = numkit_decimal_parse(field[0], strlen(field[0]), &flags);
-        uint32_t raised = flags_field(field[2]);
-        CHECK_SAME(flags, raised);
-        check_format(format, x, field[1]);
-        check_text(numkit_decimal_clone(x), field[1]);
-        check_text(x, field[1]);
+        numkit_decimal_result x = numkit_decimal_parse(field[0], strlen(field[0]));
+        check_format(format, x.value, field[1]);
+        check_text(numkit_decimal_clone(x.value), field[1]);
+        check_decimal(x, field[1], flags_field(field[2]));
         return;
     }
     entry *e = NULL;
@@ -106,11 +103,8 @@ static void run(const char *name, char **field, size_t fields) {
         x[i] = read(field[i + 2]);
     }
     for (const char *digit = field[1]; *digit != 0; digit++) {
-        uint32_t flags = EARLIER;
-        check_text(call(e, x, precision, *digit - '0', &flags), field[fields - 2]);
-        uint32_t raised = flags_field(field[fields - 1]);
-        CHECK_SAME(flags, raised);
-        check_text(call(e, x, precision, *digit - '0', NULL), field[fields - 2]);
+        check_decimal(call(e, x, precision, *digit - '0'), field[fields - 2],
+                      flags_field(field[fields - 1]));
     }
     for (size_t i = 0; i < args; i++) {
         numkit_decimal_free(x[i]);
@@ -125,32 +119,22 @@ static void rules(void) {
     decimal *one = read("1");
     decimal *none[3] = {NULL, NULL, NULL};
     decimal *ones[3] = {one, one, one};
-    uint32_t flags;
     for (size_t i = 0; i < COUNT(table); i++) {
-        flags = 0;
-        check_text(call(&table[i], none, 9, 0, &flags), "NaN");
-        CHECK(flags == invalid);
+        check_decimal(call(&table[i], none, 9, 0), "NaN", invalid);
         for (size_t j = 0; j < 4; j++) {
             static const uint32_t precisions[] = {0, NUMKIT_MAX_PRECISION + 1, 9, 9};
             static const int32_t modes[] = {0, 0, -1, 10};
-            flags = 0;
-            check_text(call(&table[i], ones, precisions[j], modes[j], &flags), "NaN");
-            CHECK(flags == context);
+            check_decimal(call(&table[i], ones, precisions[j], modes[j]), "NaN", context);
         }
     }
-    flags = 0;
-    check_text(numkit_decimal_add(one, NULL, 9, 0, &flags), "NaN");
-    CHECK(flags == invalid);
-    flags = 0;
-    check_text(numkit_decimal_add(one, one, NUMKIT_MAX_PRECISION, 0, &flags), "2");
-    CHECK(flags == 0);
+    check_decimal(numkit_decimal_add(one, NULL, 9, 0), "NaN", invalid);
+    check_decimal(numkit_decimal_add(one, one, NUMKIT_MAX_PRECISION, 0), "2", 0);
 
-    CHECK(numkit_decimal_compare(NULL, one, &flags) == NUMKIT_ORDER_UNORDERED);
-    CHECK(flags == invalid);
-    flags = 0;
-    CHECK(numkit_decimal_compare_signaling(one, NULL, &flags) == NUMKIT_ORDER_UNORDERED);
-    CHECK(flags == invalid);
-    CHECK(numkit_decimal_compare(NULL, NULL, NULL) == NUMKIT_ORDER_UNORDERED);
+    numkit_comparison q = numkit_decimal_compare(NULL, one);
+    numkit_comparison r = numkit_decimal_compare_signaling(one, NULL);
+    CHECK(q.value == NUMKIT_ORDER_UNORDERED && q.flags == invalid);
+    CHECK(r.value == NUMKIT_ORDER_UNORDERED && r.flags == invalid);
+    CHECK(numkit_decimal_compare(NULL, NULL).value == NUMKIT_ORDER_UNORDERED);
     CHECK(numkit_decimal_total_order(NULL, one) == NUMKIT_ORDER_GREATER);
     CHECK(numkit_decimal_class(NULL) == NUMKIT_CLASS_QUIET_NAN);
     CHECK(!numkit_decimal_is_negative(NULL));
@@ -159,14 +143,10 @@ static void rules(void) {
     numkit_decimal_free(NULL);
     numkit_decimal_free(one);
 
-    flags = 0;
-    check_text(numkit_decimal_parse(NULL, 7, &flags), "NaN");
-    CHECK(flags == syntax);
-    flags = 0;
-    check_text(numkit_decimal_parse("1\xff", 2, &flags), "NaN");
-    CHECK(flags == syntax);
-    check_text(numkit_decimal_parse("", 0, NULL), "NaN");
-    check_text(numkit_decimal_parse("1234", 2, NULL), "12");
+    check_decimal(numkit_decimal_parse(NULL, 7), "NaN", syntax);
+    check_decimal(numkit_decimal_parse("1\xff", 2), "NaN", syntax);
+    check_decimal(numkit_decimal_parse("", 0), "NaN", syntax);
+    check_decimal(numkit_decimal_parse("1234", 2), "12", 0);
 }
 
 static void finish(void) {

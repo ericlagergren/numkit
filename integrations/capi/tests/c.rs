@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 //! Compile the C tests as C and C++ and run them against both libraries.
 //!
 //! `CC` and `CXX` choose the compilers. `CFLAGS` adds options, such as a
@@ -56,6 +58,7 @@ fn libraries() -> &'static Path {
         run(Command::new(env!("CARGO"))
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["build", "--locked"])
+            .args((!cfg!(feature = "decimal")).then_some("--no-default-features"))
             .args(release.then_some("--release")));
         let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
         target.join(if release { "release" } else { "debug" })
@@ -142,6 +145,7 @@ fn fixed_point() {
     check(&source("scaled.c"), &["c99", "c++17"], &["scaled.txt"]);
 }
 
+#[cfg(feature = "decimal")]
 #[test]
 fn arbitrary_precision() {
     check(&source("decimal.c"), &["c99", "c++17"], &["decimal.txt"]);
@@ -177,6 +181,12 @@ fn exported_symbols() {
         .lines()
         .filter(|line| !line.starts_with([' ', '/', '#']))
         .filter_map(|line| line.split_once('(')?.0.split([' ', '*']).next_back())
+        .collect();
+    // One header describes the full library, including the optional handles.
+    #[cfg(not(feature = "decimal"))]
+    let declared: BTreeSet<_> = declared
+        .into_iter()
+        .filter(|name| !name.starts_with("numkit_decimal_"))
         .collect();
     assert!(!declared.is_empty());
     assert_eq!(exported, declared);

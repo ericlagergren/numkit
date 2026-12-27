@@ -2018,8 +2018,9 @@ special values.
   rounding mode.
 - [numkit-capi](integrations/capi/README.md) is a C interface to `Bid32`,
   `Bid64`, `Bid128`, `Scaled128` and `Decimal`, built as a static and a
-  shared library. Floating-point calls add their conditions to a word that
-  the caller owns. Fixed-point calls return an error code.
+  shared library. Floating-point operations return the value and per-call
+  flags. Checked conversions and fixed-point operations return the value and
+  an error code. Only the optional `Decimal` interface needs heap storage.
 - `arbitrary` and `proptest` favor midpoints, large coefficients, powers
   of ten, trailing zeros and exceptional encodings. Generated `Decimal`
   exponents stay within ±6,200. `rand` samples floating words in [0, 1)
