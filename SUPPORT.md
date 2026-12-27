@@ -1700,6 +1700,8 @@ heuristic.
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
   possible multiple roots and regions left over at the subdivision limit.
+  The [isolation argument and limits](docs/math/root-isolation.md) cover
+  exact sign variations, endpoint multiplicities and the Horner fallback.
 - With `alloc`, [`Decimal::brent` and `Decimal::chandrupatla`](crates/numkit/src/brent.rs)
   accept a continuous function, a sign bracket, working precision, an
   absolute width tolerance and a budget for interior evaluations.
