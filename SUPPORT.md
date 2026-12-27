@@ -968,6 +968,10 @@ as `x.ln()`, discard them.
 | `DecimalTrigRound` | `sin`, `cos`, `tan`, `sin_cos`, `sin_pi`, `cos_pi`, `asin`, `acos`, `atan`, `atan2` |
 | `DecimalHyperbolicRound` | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
 
+For the [IEEE real power](docs/power.md#ieee-754-powr), use `powr_round`
+or `InterchangeContext::powr`. The operation rejects negative nonzero bases
+even for integer exponents. Exact roots such as 4^0.5 carry no inexact flag.
+
 The [word kernels](crates/numkit/src/interchange/transcendental.rs) check error intervals
 against rounding boundaries. Domain violations and signaling NaNs raise
 `INVALID_OPERATION`. Logarithmic poles raise `DIVISION_BY_ZERO`. Unresolved

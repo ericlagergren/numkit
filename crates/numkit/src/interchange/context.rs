@@ -60,6 +60,16 @@ impl InterchangeContext {
         self.record(x.pow_round(y, self.rounding))
     }
 
+    /// IEEE 754 powr, keeping the encoding of the base and recording flags.
+    /// See [`DecimalInterchange::powr_round`] for the domain.
+    pub fn powr<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        y: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.powr_round(y, self.rounding))
+    }
+
     /// Merge conditions, including those from another calculation.
     pub const fn raise(&mut self, status: Status) {
         self.flags.0 |= status.0;

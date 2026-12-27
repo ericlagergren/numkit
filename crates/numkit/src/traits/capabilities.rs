@@ -351,6 +351,13 @@ pub trait DecimalInterchange:
         y: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// IEEE 754 powr, exp(y ln x), with either encoding of the exponent.
+    /// Negative nonzero bases, ±0^±0, +∞^±0 and 1^±∞ signal invalid operation.
+    fn powr_round(
+        self,
+        y: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
     /// Fused multiply-add with rounding and flags.
     fn mul_add_round(
         self,
@@ -671,6 +678,14 @@ macro_rules! floating {
                 mode: Rounding,
             ) -> (Self, Status) {
                 self.pow_round(Self::from_bid_bits(y.to_bid_bits()), mode)
+            }
+
+            fn powr_round(
+                self,
+                y: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.powr_round(Self::from_bid_bits(y.to_bid_bits()), mode)
             }
 
             fn sqrt_round(self, mode: Rounding) -> (Self, Status) {

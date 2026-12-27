@@ -88,10 +88,13 @@ where
     T: DecimalInterchange + FromStr + Debug,
     T::Err: Debug,
 {
-    let (z, flags) = x
-        .parse::<T>()
-        .unwrap()
-        .pow_round(y.parse::<T>().unwrap(), r);
+    let (base, exponent) = (x.parse::<T>().unwrap(), y.parse::<T>().unwrap());
+    let (z, flags) = base.pow_round(exponent, r);
+    // All generated cases have positive bases and inexact results, so
+    // both contracts agree on the sign, quantum and every status flag.
+    let (real, conditions) = base.powr_round(exponent, r);
+    assert_eq!(real.total_cmp(&z), core::cmp::Ordering::Equal);
+    assert_eq!(conditions, flags);
     let (value, mask) = expected.split_once(':').unwrap();
     let want = value.parse::<T>().unwrap();
     let mask = mask.parse::<u16>().unwrap();
