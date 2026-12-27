@@ -240,3 +240,30 @@ fn multiple_cancelled_windows_preserve_low_terms() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn same_scale_word_means() -> Result {
+    use numkit::Bid256 as B;
+
+    // Both subtotals need a carry, then a two-word term ends the prefix.
+    let x = B::parse_quantum("18446744073709551615")?;
+    let y = B::parse_quantum("18446744073709551620")?;
+    assert_eq!(B::mean_exact(&[x; 1024])?.to_bits(), x.to_bits());
+    assert_eq!(B::mean_exact(&[-x; 1024])?.to_bits(), (-x).to_bits());
+    assert_eq!(
+        B::mean_exact(&[x, x, -x, -x, y])?.to_bits(),
+        B::parse_quantum("3689348814741910324")?.to_bits()
+    );
+
+    // A cancelled prefix still sets the preferred exponent and zero sign.
+    let z = B::parse_quantum("1.00")?;
+    assert_eq!(
+        B::mean_exact(&[z, -z, B::parse_quantum("3")?])?.to_bits(),
+        z.to_bits()
+    );
+    let (zero, flags) = B::mean_round(&[z, -z], Rounding::Floor)?;
+    assert_eq!(zero.to_bits(), B::parse_quantum("-0.00")?.to_bits());
+    assert!(flags.is_empty());
+    assert_eq!(B::mean(&[x, x, B::NAN]), Err(ConversionError::NonFinite));
+    Ok(())
+}

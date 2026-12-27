@@ -22,7 +22,7 @@ use crate::{
     Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext,
     Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
     bounded::{Value, Wide},
-    limbs::is_zero,
+    limbs::{is_word, is_zero, unpair},
     traits::decompose::formats,
 };
 
@@ -106,6 +106,22 @@ macro_rules! bounded {
                 let mut sum=Total::<L>::ZERO;
                 let (mut low,mut signs)=(i64::MAX,0);
                 let mut rest=xs;
+                // At most u64::MAX terms of one word each fit in two words
+                // per sign. Keep the signs separate so even a cancelled
+                // prefix contributes its exponent to the aligned sum.
+                let (mut pos,mut neg)=(0u128,0u128);
+                while let [x,tail @ ..]=rest {
+                    let Some(x)=x.finite_value() else {return Some(Err(ConversionError::NonFinite))};
+                    let m=x.m.as_limbs();
+                    if !is_word(m) || (low!=i64::MAX && x.e!=low) {break;}
+                    low=x.e;
+                    let [word,..]=*m;
+                    if x.neg {neg+=word as u128; signs|=2;}
+                    else {pos+=word as u128; signs|=1;}
+                    rest=tail;
+                }
+                if pos!=0 && !sum.add_limbs(&unpair(pos),low,false) {return None;}
+                if neg!=0 && !sum.add_limbs(&unpair(neg),low,true) {return None;}
                 while let [x,tail @ ..]=rest {
                     rest=tail;
                     let Some(x)=x.finite_value() else {return Some(Err(ConversionError::NonFinite))};

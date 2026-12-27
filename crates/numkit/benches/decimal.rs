@@ -222,6 +222,10 @@ fn main() {
     }
     ieee!(Bid64);
     ieee!(Bid128);
+    let same = vec![Bid256::ONE; 1024];
+    bench("Bid256 same scale mean", || {
+        Bid256::mean_round(black_box(&same), Rounding::HalfEven).unwrap()
+    });
     let mut wide: Vec<Bid256> = (0..1024)
         .map(|i| format!("1e{}", i * 600).parse().unwrap())
         .collect();
