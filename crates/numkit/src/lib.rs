@@ -51,6 +51,8 @@ mod integrations;
 mod interchange;
 mod interval;
 mod jet;
+#[cfg(feature = "alloc")]
+pub mod lbfgs;
 mod limbs;
 mod literal;
 #[cfg(feature = "alloc")]
