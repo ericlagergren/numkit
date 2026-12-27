@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', '.github/workflows/proofs.yml']
+    paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', 'tools/*proof*.py', '.github/workflows/proofs.yml']
   pull_request:
-    paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', '.github/workflows/proofs.yml']
+    paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', 'tools/*proof*.py', '.github/workflows/proofs.yml']
 permissions:
   contents: read
 concurrency:
@@ -17,33 +17,68 @@ env:
   RUSTFLAGS: "-D warnings"
   RUSTDOCFLAGS: "-D warnings"
 jobs:
-  verify:
+  models:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Install pinned verifiers
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 https://github.com/model-checking/kani/releases/download/kani-0.69.0/kani-0.69.0-x86_64-unknown-linux-gnu.tar.gz -o kani.tgz
           curl -fsSL --retry 3 https://github.com/verus-lang/verus/releases/download/release/0.2026.12.20.7c69201/verus-0.2026.12.20.7c69201-x86-linux.zip -o verus.zip
           curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst -o lean.tar.zst
           sha256sum -c <<'HASHES'
-          1e1085ea784c153027bc0160b37fc530efbebad31751158f2a8063684de23e35  kani.tgz
           eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365  verus.zip
           6fe3ce97a58f44e2b3567d455b994eacec5bfe9ae7774f2a573444480ba813fe  lean.tar.zst
           HASHES
-          tar xzf kani.tgz
           tar --zstd -xf lean.tar.zst
           unzip -q verus.zip
+          rustup toolchain install 1.100.1 --profile minimal
+          echo "$PWD/verus-x86-linux" >> "$GITHUB_PATH"
+          echo "$PWD/lean-4.19.0-linux/bin" >> "$GITHUB_PATH"
+          python3 -m venv solver
+          solver/bin/python -m pip install z3-solver==4.15.4.0
+          echo "$PWD/solver/bin" >> "$GITHUB_PATH"
+      - run: tools/prove.sh --models
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          PROOF_BASE: ${{ github.event.pull_request.base.sha }}
+  kani:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [alloc, core, mutations]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned Kani
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/model-checking/kani/releases/download/kani-0.69.0/kani-0.69.0-x86_64-unknown-linux-gnu.tar.gz -o kani.tgz
+          sha256sum -c <<'HASHES'
+          1e1085ea784c153027bc0160b37fc530efbebad31751158f2a8063684de23e35  kani.tgz
+          HASHES
+          tar xzf kani.tgz
           beta=$(cat kani-0.69.0/rust-toolchain-version)
           rustup toolchain install "$beta" 1.100.1 --profile minimal
           ln -s "$(rustup run "$beta" rustc --print sysroot)" kani-0.69.0/toolchain
           ln -s kani-driver kani-0.69.0/bin/cargo-kani
           echo "$PWD/kani-0.69.0/bin" >> "$GITHUB_PATH"
-          echo "$PWD/verus-x86-linux" >> "$GITHUB_PATH"
-          echo "$PWD/lean-4.19.0-linux/bin" >> "$GITHUB_PATH"
-      # Pull requests run Kani with alloc only. Other runs also check without it.
-      - run: tools/prove.sh ${{ github.event_name == 'pull_request' && '--alloc-only' || '' }}
+      - run: python3 tools/proof_kani.py "$SUITE" ${PROOF_BASE:+--base "$PROOF_BASE"}
         env:
           RUSTUP_TOOLCHAIN: 1.100.1
+          SUITE: ${{ matrix.suite }}
+          PROOF_BASE: ${{ github.event.pull_request.base.sha }}
+  verify:
+    needs: [models, kani]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.models.result }}" = success && test "${{ needs.kani.result }}" = success

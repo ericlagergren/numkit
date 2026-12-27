@@ -45,6 +45,23 @@ fn net_all_bit_patterns() {
     }
 }
 
+/// Check all six entries exported by Decimal.nearest_table in Rounding.lean.
+/// Every last digit and both signs are reachable without an assumption.
+#[kani::proof]
+fn half_even_from_lean() {
+    const TABLE: [[bool; 3]; 2] = include!("../../../proofs/half_even.inc");
+    let last = kani::any::<u8>() % 10;
+    let neg = kani::any();
+    let [below, tie, above] = TABLE[usize::from(last % 2)];
+    let mode = Rounding::HalfEven;
+    assert_eq!(mode.increment(neg, last, Ordering::Less), below);
+    assert!(
+        mode.increment(neg, last, Ordering::Equal) == tie,
+        "Lean tie"
+    );
+    assert_eq!(mode.increment(neg, last, Ordering::Greater), above);
+}
+
 /// Compare each rounding decision with its mathematical rule.
 #[kani::proof]
 fn increment_all_modes() {

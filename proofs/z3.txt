@@ -1,0 +1,237 @@
+[coeff_divide.py]
+high prefix cannot exceed D
+strict prefix division fits
+saturated prefix residual
+prefix identity and one add-back, clamp=False
+prefix identity and one add-back, clamp=True
+guard digit signals negative residual
+single add-back is exact
+no decrement at zero
+chunked subtract and pending debt
+compose two recursive divisions
+Karatsuba slice and recursion bounds
+split quotient widths and guard capacity
+tail product fits guard window
+saturation guard capacity
+rectangular tail product width
+tail product distributivity
+linear Karatsuba workspace
+short quotient retained prefix shrinks
+scaling preserves the leaf estimate bound
+normalization preserves quotient fit
+multiply-subtract carry fits
+adapter and partial block workspace
+rectangular fragment prefix and carry bound
+rectangular temporary and output slices
+[coeff_inverse.py]
+reciprocal workspace
+prefix reciprocal size
+signed Newton residual identity
+signed Newton residual capacity
+Newton error is a square
+guard precision ensures error below one unit
+guard precision exponent
+negative correction uses negative ceiling
+one Newton adjustment
+Barrett product identity
+Barrett high word bound
+Barrett residual below 3D
+two corrections give the Euclidean remainder
+Barrett block quotient fits
+window precondition and step
+[coeff_product.py]
+Toom evaluations fit h+1 limbs
+Toom sign handling and 2h+2 capacity
+Toom first exact half
+Toom second exact half
+Toom exact third and nonnegative coefficients
+Toom recomposition
+binary short division by 2
+binary short division by 3
+Toom recursive workspace and offsets
+extended product includes both overhangs once
+extended row carry fits a limb
+unit twiddle lift 4611685606110527489
+canonical unit twiddle 4611685606110527489
+Lucas certificate and 27 transform orders 4611685606110527489
+Montgomery cancellation 4611685606110527489
+unit twiddle lift 4611685692009873409
+canonical unit twiddle 4611685692009873409
+Lucas certificate and 27 transform orders 4611685692009873409
+Montgomery cancellation 4611685692009873409
+unit twiddle lift 4611685941117976577
+canonical unit twiddle 4611685941117976577
+Lucas certificate and 27 transform orders 4611685941117976577
+Montgomery cancellation 4611685941117976577
+Montgomery headroom and one reduction
+DIF even and odd decomposition
+DIT conjugate-index butterfly
+geometric sum doubling
+convolution monomial product
+mixed radix congruences
+CRT range
+CRT uniqueness after coprime lifts
+binary CRT carry accounting
+CRT splits below B squared
+input reduction 4611685606110527489
+input reduction 4611685692009873409
+input reduction 4611685941117976577
+two step subtract
+two step add
+school product fits u128
+BigUint digit conversion
+Karatsuba recomposition
+absolute differences fit low width
+unsigned middle and extra carry digit
+final product width
+[radix_engine.py]
+diagonal sum and inductive carry
+two reciprocal splits recover the column
+paired multiply-subtract chains the borrow
+radix input domain
+radix incoming bit fits
+biased carry and residue
+biased carry and residue unique
+biased carry and residue 0 -> 0
+biased carry and residue 0 -> 1
+biased carry and residue 1 -> 0
+biased carry and residue 1 -> 1
+borrow through common prefix or unmatched tail
+borrow through common prefix or unmatched tail unique
+borrow through common prefix or unmatched tail 0 -> 0
+borrow through common prefix or unmatched tail 0 -> 1
+borrow through common prefix or unmatched tail 1 -> 0
+borrow through common prefix or unmatched tail 1 -> 1
+strict floor enclosure and sticky bit
+skinny block guard and workspace
+sqrt digit bound
+sqrt recomposition
+sqrt upper bound
+sqrt single correction
+Newton step stays above floor root
+Newton stop certifies root
+complementary product valuation
+cancel shared tens and remaining primes
+minimal terminating scale
+exact scaling identity
+binary import reciprocal precondition
+binary import two-word spill
+binary export Horner bound
+conversion tree quotient and remainder
+low decimal window
+modular product step
+twice-divisor reduction preserves parity
+power of a square induction
+odd power accumulator
+upper root seed
+root leaf exact residual
+leaf widths
+small-factor residue bound
+cancel one ten modulo any divisor of wheel
+scalar submul recurrence
+three-word leading prefix
+only one wrap per term
+wrapped terms use suffixes
+each suffix term lifts exactly once
+subtract wrapped coefficient before reconstruction
+column reciprocal intermediate widths
+column estimate loses less than one word of residual headroom
+floor estimate needs at most one increment
+wrapping subtraction recovers the full column residue
+restore unaligned low remainder
+fused column fits the same accumulator
+complemented subtraction recurrence
+final column permits a full radix borrow
+full borrow skips one limb
+[radix_large.py]
+Toom evaluations fit h+1 limbs
+Toom sign handling and 2h+2 capacity
+Toom first exact half
+Toom second exact half
+Toom exact third and nonnegative coefficients
+Toom recomposition
+decimal short division by 2
+decimal short division by 3
+Toom recursive workspace and offsets
+extended product includes both overhangs once
+extended row carry fits a limb
+transform and Newton workspace
+planned roots stay in their prime slice and scratch fits
+Lucas certificate and 27 transform orders 4611685606110527489
+Montgomery cancellation 4611685606110527489
+Lucas certificate and 27 transform orders 4611685692009873409
+Montgomery cancellation 4611685692009873409
+Lucas certificate and 27 transform orders 4611685941117976577
+Montgomery cancellation 4611685941117976577
+Montgomery headroom and one reduction
+DIF even and odd decomposition
+DIT conjugate-index butterfly
+geometric sum doubling
+convolution monomial product
+mixed radix congruences
+CRT range
+CRT uniqueness after coprime lifts
+decimal CRT carry accounting
+CRT splits below B squared
+prefix reciprocal size
+signed Newton residual identity
+signed Newton residual capacity
+Newton error is a square
+guard precision ensures error below one unit
+guard precision exponent
+negative correction uses negative ceiling
+one Newton adjustment
+Barrett product identity
+Barrett high word bound
+Barrett residual below 3D
+two corrections give the Euclidean remainder
+Barrett block quotient fits
+[radix_square.py]
+Karatsuba square recomposition
+Toom square at 1
+negative point magnitude at 1
+Toom square at -1
+negative point magnitude at -1
+Toom square at 2
+negative point magnitude at 2
+Toom square at t
+negative point magnitude at t
+[radix_storage.py]
+u64 modular sum and carry
+u64 modular difference and borrow
+split approximation within one quotient unit
+split low word sign test
+school product fits and leaves headroom
+independent multiply carry 0
+independent multiply carry 1
+Karatsuba recomposition
+absolute differences fit low width
+unsigned middle and extra carry digit
+final product width
+high prefix cannot exceed D
+strict prefix division fits
+saturated prefix residual
+prefix identity and one add-back, clamp=False
+prefix identity and one add-back, clamp=True
+guard digit signals negative residual
+single add-back is exact
+no decrement at zero
+chunked subtract and pending debt
+compose two recursive divisions
+Karatsuba slice and recursion bounds
+split quotient widths and guard capacity
+tail product fits guard window
+saturation guard capacity
+rectangular tail product width
+tail product distributivity
+linear Karatsuba workspace
+short quotient retained prefix shrinks
+canonical three-word inline threshold
+bridge split and join
+digit packing
+canonical length order
+round by the guard digit and sticky tail
+rectangular carry bound
+in-place shifted remainder
+scratch split and retained suffix
+combined quotient and workspace word count
