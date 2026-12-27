@@ -542,8 +542,10 @@ const fn shifted_power(x: Word, op: Log) -> Option<i64> {
     }
 }
 
+mod compound;
 mod half_turn;
 mod log_base;
+mod root;
 
 /// Split an exact logarithm into a significand and a signed decade.
 const fn logarithm(m: Bounds, e: i64) -> (bool, Bounds) {

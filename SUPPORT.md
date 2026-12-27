@@ -1655,6 +1655,11 @@ For the [IEEE real power](docs/power.md#ieee-754-powr), use `powr_round`
 or `InterchangeContext::powr`. The operation rejects negative nonzero bases
 even for integer exponents. Exact roots such as 4^0.5 carry no inexact flag.
 
+`DecimalInterchange` and `InterchangeContext` also have
+[real roots](docs/math/roots.md#interchange-words) of any nonzero `u32` degree,
+`nth_root` and `recip_nth_root`, and [`compound`](docs/math/compound.md#interchange-words),
+(1 + x)^n for an `i32` count. These also append `_round` on the words.
+
 The [word kernels](crates/numkit/src/interchange/transcendental.rs) check error intervals
 against rounding boundaries. Domain violations and signaling NaNs raise
 `INVALID_OPERATION`. Poles of logarithms and `tan_pi` raise `DIVISION_BY_ZERO`. Unresolved

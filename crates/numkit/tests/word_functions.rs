@@ -137,6 +137,9 @@ fn row<T: Word>(op: &str, args: &[&str], results: &[&str], choices: &str) {
         let x = word::<T>(args[0]);
         let got = match (op, args) {
             ("atan2pi", [_, b]) => x.atan2_pi_round(word::<T>(b), mode),
+            ("root", [_, n]) => x.nth_root_round(n.parse().unwrap(), mode),
+            ("rroot", [_, n]) => x.recip_nth_root_round(n.parse().unwrap(), mode),
+            ("compound", [_, n]) => x.compound_round(n.parse().unwrap(), mode),
             _ => apply(op, x, mode),
         };
         same(got, results[usize::from(i - b'0')], &|| {
@@ -352,6 +355,10 @@ fn special_shifted_functions() {
 fn constant_evaluation() {
     const POWER: (Bid64, Status) = Bid64::ONE.exp10_round(Rounding::Down);
     const NEAR: Dpd256 = Dpd256::ONE.log10p1();
+    const ROOT: (Bid64, Status) = Bid64::MAX.nth_root_round(7, Rounding::Down);
+    const GROWTH: Dpd256 = Dpd256::ONE.compound_round(-1, Rounding::Up).0;
+    assert_eq!(ROOT, Bid64::MAX.nth_root_round(7, Rounding::Down));
+    assert_eq!(GROWTH, "0.5".parse().unwrap());
     assert_eq!(POWER, ("1e1".parse().unwrap(), Status::EMPTY));
     assert_eq!(NEAR, "2".parse::<Dpd256>().unwrap().log10());
 }
@@ -472,6 +479,176 @@ fn half_turn_functions() {
     words!(half_turns);
 }
 
+/// Domains, signs and exact results of the roots.
+fn roots<T: Word>() {
+    let (zero, one, inf) = (T::ZERO, T::ONE, T::INFINITY);
+    let empty = Status::EMPTY;
+    let quiet = word::<T>("-NaN42");
+    let least = T::MIN_POSITIVE_SUBNORMAL;
+    for mode in MODES {
+        let root = |x: T, n, z: T, flags| {
+            same(x.nth_root_round(n, mode), (z, flags), &|| {
+                format!("root({x:?}, {n}) {mode:?}")
+            });
+        };
+        let recip = |x: T, n, z: T, flags| {
+            same(x.recip_nth_root_round(n, mode), (z, flags), &|| {
+                format!("recip({x:?}, {n}) {mode:?}")
+            });
+        };
+        for f in [T::nth_root_round, T::recip_nth_root_round] {
+            for n in [0, 1, 2, u32::MAX] {
+                same(f(quiet, n, mode), (quiet, empty), &|| n.to_string());
+                let raised = (quiet, Status::INVALID_OPERATION);
+                same(f(word("-sNaN42"), n, mode), raised, &|| n.to_string());
+            }
+            for (x, n) in [
+                (one, 0),
+                (zero, 0),
+                (inf, 0),
+                (-one, 2),
+                (-least, 4),
+                (-inf, 1 << 31),
+            ] {
+                let (z, flags) = f(x, n, mode);
+                assert!(z.is_nan() && !z.is_signaling(), "{x:?} {n}");
+                assert_eq!(flags, Status::INVALID_OPERATION);
+            }
+        }
+        for n in [1, 2, 3, 1024, u32::MAX] {
+            for (x, z) in [(zero, zero), (one, one), (inf, inf)] {
+                root(x, n, z, empty);
+            }
+            root(-zero, n, -zero, empty);
+            recip(one, n, one, empty);
+            for x in [zero, -zero] {
+                let pole = if x.is_sign_negative() { -inf } else { inf };
+                recip(x, n, pole, Status::DIVISION_BY_ZERO);
+            }
+        }
+        root(-inf, 3, -inf, empty);
+        let clamped = one.div_round(-inf, mode);
+        recip(-inf, 3, clamped.0, clamped.1);
+        for (x, n, z) in [
+            ("4", 2, "2"),
+            ("4.00", 2, "2.0"),
+            ("4.000", 2, "2.00"),
+            ("100", 2, "10"),
+            ("1e2", 2, "1e1"),
+            ("1e3", 3, "1e1"),
+            ("-0.027", 3, "-0.3"),
+            ("1024", 10, "2"),
+            ("-1.25e2", 3, "-5"),
+            ("-7.00", 1, "-7.00"),
+        ] {
+            root(word(x), n, word(z), empty);
+        }
+        for (x, n, z) in [
+            ("16", 4, "0.5"),
+            ("-0.027e3", 1, "-0.0370370"),
+            ("1e6", 6, "0.1"),
+            ("-1e-9", 9, "-1e1"),
+            ("6.25", 2, "0.4"),
+        ] {
+            if z.len() < 8 {
+                recip(word(x), n, word(z), empty);
+            } else {
+                let x = word::<T>(x);
+                let want = one.div_round(x, mode);
+                recip(x, n, want.0, want.1);
+            }
+        }
+        // The largest power whose root still has the full range.
+        let (z, flags) = T::MAX.nth_root_round(u32::MAX, mode);
+        assert!(flags == inexact() && z >= one, "{z:?}");
+    }
+}
+
+#[test]
+fn real_roots() {
+    words!(roots);
+    // The longest exact root of decimal256.
+    let x: Dpd256 = word("3450873173395281893717377931138512726225554486085193277581262111899648");
+    for n in [1, 3, 7, 11, 21, 33, 77, 231] {
+        let (root, flags) = x.nth_root_round(n, Rounding::Up);
+        assert_eq!(flags, Status::EMPTY);
+        let power = root.pow_round(word(&n.to_string()), Rounding::Up);
+        assert_eq!(power, (x, Status::EMPTY));
+    }
+    // Find every square, cube and fifth power of a short integer.
+    for i in 1..=999 {
+        let x = Bid128::from(Bid64::try_from(i).unwrap());
+        let square = x.mul_round(x, Rounding::Down).0;
+        let cube = square.mul_round(x, Rounding::Down).0;
+        let fifth = cube.mul_round(square, Rounding::Down).0;
+        for (power, n) in [(square, 2), (cube, 3), (fifth, 5)] {
+            assert_eq!(power.nth_root_round(n, Rounding::Up), (x, Status::EMPTY));
+            // Neighbors are irrational, on the correct side.
+            let (z, flags) = power.next_up().nth_root_round(n, Rounding::Up);
+            assert!(z > x && flags == inexact());
+            let (z, flags) = power.next_down().nth_root_round(n, Rounding::Down);
+            assert!(z < x && flags == inexact());
+        }
+    }
+}
+
+/// Domain, exact growth and range limits.
+fn growth<T: Word>() {
+    let (zero, one, inf) = (T::ZERO, T::ONE, T::INFINITY);
+    let empty = Status::EMPTY;
+    let quiet = word::<T>("-NaN42");
+    for mode in MODES {
+        let check = |x: T, n, z: T, flags| {
+            same(x.compound_round(n, mode), (z, flags), &|| {
+                format!("compound({x:?}, {n}) {mode:?}")
+            });
+        };
+        for x in [zero, -zero, word("0.00"), one, -one, inf, T::MAX, quiet] {
+            check(x, 0, one, empty);
+        }
+        for n in [i32::MIN, -1, 1, i32::MAX] {
+            check(zero, n, one, empty);
+            check(-zero, n, one, empty);
+            check(quiet, n, quiet, empty);
+            check(inf, n, if n > 0 { inf } else { zero }, empty);
+            let (z, flags) = if n > 0 {
+                (zero, empty)
+            } else {
+                (inf, Status::DIVISION_BY_ZERO)
+            };
+            check(-one, n, z, flags);
+            check(word("-1.00"), n, z, flags);
+        }
+        for n in [i32::MIN, -1, 0, 1, i32::MAX] {
+            check(word("-sNaN42"), n, quiet, Status::INVALID_OPERATION);
+            for x in [(-one).next_down(), T::MIN, -inf] {
+                let (z, flags) = x.compound_round(n, mode);
+                assert!(z.is_nan() && !z.is_signaling(), "{x:?} {n}");
+                assert_eq!(flags, Status::INVALID_OPERATION);
+            }
+        }
+        for (x, n, z) in [
+            ("0.10", 2, "1.2100"),
+            ("0.5", 3, "3.375"),
+            ("-0.5", 2, "0.25"),
+            ("-0.5", -3, "8"),
+            ("1", -3, "0.125"),
+            ("3", 5, "1024"),
+            ("0.25", -2, "0.64"),
+            ("9", -3, "0.001"),
+            ("-0.9", -30, "1e30"),
+            ("-0.99", 20, "1e-40"),
+        ] {
+            check(word(x), n, word(z), empty);
+        }
+    }
+}
+
+#[test]
+fn compound_growth() {
+    words!(growth);
+}
+
 #[test]
 fn mixed_encodings() {
     let y = Bid64::ONE;
@@ -581,6 +758,47 @@ mod context {
                 }
             }
         }
+    }
+
+    fn integers<T: Word>()
+    where
+        Decimal: From<T>,
+    {
+        let inputs = [
+            "0", "-0", "0.00", "-0e5", "1", "1.00", "-1", "4", "4.00", "-8", "9", "99", "0.1",
+            "-0.10", "0.25", "-0.5", "-0.9", "3e-5", "1e-20", "-1e-20", "1e40", "2.50e90",
+            "123.4567", "-27.000", "1e-95", "inf", "-inf", "NaN7", "sNaN7",
+        ];
+        for mode in MODES {
+            for s in inputs {
+                let x = word::<T>(s);
+                let d = Decimal::from(x);
+                for n in [0, 1, 2, 3, 7] {
+                    let mut cx = matching::<T>(mode);
+                    let want = cx.nth_root(&d, n);
+                    agree(x.nth_root_round(n, mode), &want, &cx, &|| {
+                        format!("nth_root({s}, {n}) at {} digits {mode:?}", T::DIGITS)
+                    });
+                    let mut cx = matching::<T>(mode);
+                    let want = cx.recip_nth_root(&d, n);
+                    agree(x.recip_nth_root_round(n, mode), &want, &cx, &|| {
+                        format!("recip_nth_root({s}, {n}) at {} digits {mode:?}", T::DIGITS)
+                    });
+                }
+                for n in [0, 1, 2, 12, -1, -2, -5, -30] {
+                    let mut cx = matching::<T>(mode);
+                    let want = cx.compound(&d, n);
+                    agree(x.compound_round(n, mode), &want, &cx, &|| {
+                        format!("compound({s}, {n}) at {} digits {mode:?}", T::DIGITS)
+                    });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn roots_and_growth() {
+        words!(integers);
     }
 
     #[test]
