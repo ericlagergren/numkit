@@ -1398,6 +1398,13 @@ Normalization uses exact rational products even when these exceed `i128`.
   callback zero, which can arise from rounding. Root containment depends
   on reliable callback signs. The [tests](crates/numkit/tests/brent.rs)
   check uniqueness separately for `cos(x) − x` on [0, 1].
+- With `alloc`, [`Decimal::secant`, `Decimal::newton` and
+  `Decimal::halley`](crates/numkit/src/brent/safeguarded.rs) use the
+  same bracket and budget contract. Supply a scalar, a pair with the
+  first derivative, or a triple with both derivatives, respectively.
+  Unusable steps and two consecutive slow interpolations trigger
+  bisection. The [tests](crates/numkit/tests/safeguarded.rs) check trial
+  locations, progress safeguards and exact squares at the final endpoints.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For repeated queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
