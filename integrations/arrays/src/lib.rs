@@ -10,6 +10,9 @@ pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod lu;
+pub use lu::{DecimalLu, Lu, LuError};
+
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
