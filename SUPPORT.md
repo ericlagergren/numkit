@@ -552,6 +552,16 @@ These operations do not establish full IEEE 1788 conformance.
 
 ## Composite types
 
+For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
+`try_atan` in radians. At ±1 the inverse sine derivative divides the seed by
+positive zero. The inverse cosine derivative has the opposite sign. A zero
+seed gives NaN at either endpoint. See the [derivative tests](crates/numkit/tests/dual_trig.rs).
+
+Derivatives round in stages. In `1 ± t²` a term far below working precision
+can be dropped. When the square dominates, tangent and inverse tangent
+apply its factors separately to avoid overflow. These decisions use the
+format precision or the default context precision for `Decimal`.
+
 | Need | Type and behavior |
 | --- | --- |
 | A numerical key | [`Finite<T>`](crates/numkit/src/ordered.rs) rejects nonfinite floats and equates both zero signs. |
