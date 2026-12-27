@@ -123,6 +123,11 @@ impl PairScalar for Rational {
 /// the underlying functions, with scalar rounding at each step. They do
 /// not differentiate the rounding itself.
 ///
+/// The tangent and inverse trigonometric derivatives use the scalar
+/// working precision (the default context for `Decimal`). They may
+/// neglect a term far below that precision in `1 ± t²`, or apply two
+/// large factors separately. Derivatives have no single-rounding guarantee.
+///
 /// ```
 /// use numkit::{Dual, d128, dec};
 /// let x = Dual::variable(dec!(3 as d128));
@@ -401,6 +406,102 @@ impl<T: DecimalArithmetic + DecimalTrig> Dual<T> {
     pub fn try_cos(&self) -> Result<Self, ConversionError> {
         let (s, c) = self.value.try_sin_cos()?;
         Ok(Self::new(c, s.try_neg()?.try_mul(&self.derivative)?))
+    }
+}
+
+impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat> Dual<T> {
+    /// The predecessor of one is 0.99…9 at the scalar working precision.
+    /// Skip squares far below its last place. This also keeps Decimal's
+    /// exact multiply-add from spanning an arbitrarily large exponent gap.
+    fn negligible_square(x: &T) -> bool {
+        x.is_zero() || (x.is_finite() && x.adjusted() < T::PAIR_ONE.next_down().exponent())
+    }
+
+    /// None means 1 is negligible beside x² at working precision. Apply the
+    /// two factors separately so that the square itself need never fit.
+    fn one_plus_square(x: &T) -> Result<Option<T>, ConversionError> {
+        if Self::negligible_square(x) {
+            Ok(Some(T::PAIR_ONE))
+        } else if x.is_finite() && x.adjusted() >= -T::PAIR_ONE.next_down().exponent() {
+            Ok(None)
+        } else {
+            x.try_mul_add(x, &T::PAIR_ONE).map(Some)
+        }
+    }
+
+    /// Tangent in radians, with derivative `x′ (1 + tan²(x))`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar tangent and arithmetic errors.
+    pub fn try_tan(&self) -> Result<Self, ConversionError> {
+        let value = self.value.try_tan()?;
+        let slope = match Self::one_plus_square(&value)? {
+            Some(factor) => self.derivative.try_mul(&factor)?,
+            None => self.derivative.try_mul(&value)?.try_mul(&value)?,
+        };
+        Ok(Self::new(value, slope))
+    }
+
+    /// Inverse tangent in radians, with derivative `x′ / (1 + x²)`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar inverse tangent and arithmetic errors.
+    pub fn try_atan(&self) -> Result<Self, ConversionError> {
+        let x = &self.value;
+        let value = x.try_atan()?;
+        let slope = match Self::one_plus_square(x)? {
+            Some(factor) => self.derivative.try_div(&factor)?,
+            None => self.derivative.try_div(x)?.try_div(x)?,
+        };
+        Ok(Self::new(value, slope))
+    }
+}
+
+impl<T: PairScalar + DecimalArithmetic + DecimalTrig + crate::DecimalFloat + DecimalRoots> Dual<T> {
+    /// Fuse 1 − x² so rounding x² cannot erase the distance to an endpoint.
+    fn asin_slope(&self, value: &T) -> Result<T, ConversionError> {
+        if value.is_nan() {
+            return Ok(value.clone());
+        }
+        let x = &self.value;
+        let root = if Self::negligible_square(x) {
+            T::PAIR_ONE
+        } else {
+            x.try_neg()?.try_mul_add(x, &T::PAIR_ONE)?.try_sqrt()?
+        };
+        self.derivative.try_div(&root)
+    }
+
+    /// Inverse sine in radians, with derivative `x′ / √(1 − x²)`.
+    ///
+    /// At ±1 the denominator is positive zero. A nonzero seed gives
+    /// infinity with the seed's sign and a zero seed gives NaN. Outside
+    /// the real domain both components are NaN.
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar inverse sine, square root and arithmetic errors.
+    pub fn try_asin(&self) -> Result<Self, ConversionError> {
+        let value = self.value.try_asin()?;
+        let slope = self.asin_slope(&value)?;
+        Ok(Self::new(value, slope))
+    }
+
+    /// Inverse cosine in radians, with derivative `−x′ / √(1 − x²)`.
+    ///
+    /// At ±1 a nonzero seed gives infinity of the opposite sign and
+    /// a zero seed gives NaN. Outside the real domain both components
+    /// are NaN.
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar inverse cosine, square root and arithmetic errors.
+    pub fn try_acos(&self) -> Result<Self, ConversionError> {
+        let value = self.value.try_acos()?;
+        let slope = self.asin_slope(&value)?.try_neg()?;
+        Ok(Self::new(value, slope))
     }
 }
 
