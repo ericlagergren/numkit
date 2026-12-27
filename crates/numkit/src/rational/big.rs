@@ -1169,6 +1169,13 @@ impl Rational {
         if self.zero() && k < 0 {
             return Err(ConversionError::DivisionByZero);
         }
+        match k {
+            0 => return Ok(Self::ONE),
+            // The general representation still needs the size check below.
+            1 if self.bounded().is_some() => return Ok(self.clone()),
+            -1 if self.bounded().is_some() => return self.checked_recip(),
+            _ => {}
+        }
         let e = k.unsigned_abs();
         let neg = self.negative() && e & 1 != 0;
         if let Repr::Native(_, n, d) = self.0 {
