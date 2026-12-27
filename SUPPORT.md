@@ -1627,6 +1627,11 @@ heuristic.
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit
   leaves a bracket. It can contain multiple roots.
+- With `alloc`, [`Polynomial<Decimal>::complex_roots`](crates/numkit/src/complex_roots.rs)
+  estimates all roots of real polynomials of degree up to 64. Choose
+  simultaneous Aberth–Ehrlich or Durand–Kerner iteration. The [comparison
+  and limits](docs/math/complex-roots.md) explain why small residuals
+  alone cannot certify a root count.
 - With `alloc`, [`Polynomial<Decimal>::isolate_roots`](crates/numkit/src/roots/isolate.rs)
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for

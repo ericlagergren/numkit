@@ -39,6 +39,8 @@ mod brent;
 mod cancel;
 #[cfg(feature = "alloc")]
 mod cash_flow;
+#[cfg(feature = "alloc")]
+pub mod complex_roots;
 mod elementary;
 mod errors;
 mod expansion;
