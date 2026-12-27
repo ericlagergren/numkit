@@ -20,6 +20,7 @@ cargo test --locked --features alloc --examples
 | [calibration](calibration.rs) | Default | How can a fused multiply-add recover a small sensor residual? |
 | [toolpath](toolpath.rs) | Default | How can one function measure a 3D move in fixed or floating point? |
 | [cable_sag](cable_sag.rs) | Default | How do you prove that Newton's method found the only root nearby? |
+| [transmission_line](transmission_line.rs) | Default | What impedance does a source see through a length of cable? |
 | [decimal_context](decimal_context.rs) | `alloc` | How do you round a quotient, check the result and trap inexact division? |
 | [amount](amount.rs) | `alloc` | How do you calculate tax on a subtotal before storing cents? |
 | [json_import](json_import.rs) | `alloc` | How do you reject rounding when importing nullable JSON for `NUMERIC(20, 2)`? |
