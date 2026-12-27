@@ -24,6 +24,7 @@ mod compound;
 mod constants;
 mod distributions;
 mod extended;
+mod fresnel;
 pub(crate) mod gamma;
 mod gaussian;
 mod lambert;
