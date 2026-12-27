@@ -110,15 +110,47 @@ impl ExtendedInterval<Decimal> {
     /// A finite endpoint can overflow or exhaust the working precision
     /// of [`Context::exp_certified`].
     pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        self.exponential(cx, Context::exp_certified)
+    }
+
+    /// Enclose ten raised to each value. A missing lower endpoint gives
+    /// zero as the closed lower bound. Fractional arguments use outward
+    /// estimates of x·ln(10) followed by [`Context::exp_certified`].
+    ///
+    /// # Errors
+    ///
+    /// Rejects finite overflow or exhaustion of the working precision.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Decoration, ExtendedInterval};
+    /// let x = ExtendedInterval::new(None, Some(Decimal::new(5, 1)));
+    /// let mut cx = Context::new(4)?;
+    /// let y = x.exp10_with(&mut cx)?;
+    /// assert_eq!(y.decoration(), Decoration::Dac);
+    /// assert_eq!(y.into_bounds(), Some((Some(Decimal::ZERO), Some(Decimal::new(3163, 3)))));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        self.exponential(cx, Context::exp10_bound)
+    }
+
+    /// Both exponentials are increasing with limits zero and positive infinity.
+    fn exponential(
+        &self,
+        cx: &mut Context,
+        evaluate: fn(&mut Context, &Decimal) -> Decimal,
+    ) -> Result<Self, ConversionError> {
         let Some((lo, hi)) = self.as_bounds() else {
             return Ok(self.clone());
         };
         let lower = match lo {
-            Some(x) => directed(cx, Floor, |c| c.exp_certified(x))?,
+            Some(x) => directed(cx, Floor, |c| evaluate(c, x))?,
             None => Decimal::ZERO,
         };
         let upper = hi
-            .map(|x| directed(cx, Ceiling, |c| c.exp_certified(x)))
+            .map(|x| directed(cx, Ceiling, |c| evaluate(c, x)))
             .transpose()?;
         Ok(Self::new(Some(lower), upper).capped(self.decoration))
     }
