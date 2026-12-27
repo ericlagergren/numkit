@@ -9,6 +9,7 @@ use crate::{
     polynomial::{DEGREE, context},
 };
 
+mod analytic_integral;
 mod exponential;
 mod formal;
 

@@ -637,6 +637,47 @@ python3 -B crates/real/tools/ball_series.py > crates/real/tests/ball_series.txt
 cargo test --locked -p numkit-real --test ball_series
 ```
 
+## Exponential segment integrals
+
+The [integrator](src/complex_polynomial/analytic_integral.rs) accepts a
+finite polynomial P with complex box coefficients and exact finite endpoints
+a and b. Results enclose the integral along the directed segment for every
+fixed choice of coefficients. No derivative or tail bound is required from
+the caller.
+
+Set Δ = b − a, m = a/2 + b/2 and z(t) = m + t Δ/2. Composition with this
+affine polynomial gives a polynomial H(t) = P(z(t)) whose degree is no
+larger than that of P. Compute the Taylor coefficients qⱼ of exp(H) at
+zero through degree n and a [uniform remainder bound](#complex-exponential-remainders)
+M on the real interval [−1, 1], represented by a box of zero imaginary
+width. For each fixed P,
+
+    ∫ₐᵇ exp(P(z)) dz = Δ · (Σ qⱼ/(j+1) + ε),    |ε| ≤ M,
+
+where the sum includes just the even indices j ≤ n. This follows by
+averaging on [−1, 1]. Odd powers cancel, the mean of each even power is
+1/(j+1), and the modulus of the averaged remainder is at most M.
+Enlarge both components of the mean by M before complex multiplication by Δ.
+
+All intermediate boxes include roundoff. The computation of H and its
+exponential uses up to 24 extra significant digits, capped at the polynomial
+API limit of 4096. Final multiplication uses the requested precision.
+The degree and order limits are each 64. Equal finite endpoints give zero
+after validation. Intermediate arithmetic or exponential certification
+can still fail, and interval dependency can widen the result.
+
+The [tests](tests/complex_series/analytic_integral.rs) compare affine
+examples with Acb endpoint values of the primitive, including reversed
+limits and uncertain slopes. For exp(a z²) from −d to d with a and d in
+{1, i}, a separate rational series uses terms through index 24. The
+omitted terms have first modulus 2/(51·25!) and successive modulus ratios
+at most 1/26, so a bound of 4/(51·25!) suffices. Other cases exercise
+a short displacement at large offsets, zero length and input limits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series analytic_integral::
+```
+
 ## Exponential remainder
 
 For a finite ball polynomial P, [`truncated_exp_on`](src/polynomial/exponential.rs)
