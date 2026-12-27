@@ -1,0 +1,168 @@
+"""Check Kani's report for the whole crate, or exercise the pilot in a copy."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+RADIX = Path("src/coeff/radix.rs")
+CONTRACT = RADIX.with_suffix("") / "contract.rs"
+PREFIX = "coeff::radix::proofs::radix_"
+ROUND = "proofs::half_even_from_lean"
+# Change just one operation. Match the failed assertion in the designated harness.
+FAULTS = [
+    (RADIX, "y + carry as u64", "y | carry as u64", PREFIX + "add", "radix add identity"),
+    (RADIX, "y + borrow as u64", "y | borrow as u64", PREFIX + "sub", "radix sub identity"),
+    (CONTRACT, "x < RADIX && y < RADIX", "x < RADIX && y < RADIX && !_c",
+     PREFIX + "domain", "radix domain preserved"),
+    (CONTRACT, "result == total", "result <= total", PREFIX + "sum_contract", "radix sum preserved"),
+    (CONTRACT, "restored == minuend", "restored <= minuend",
+     PREFIX + "difference_contract", "radix difference preserved"),
+    (Path("src/midpoint.rs"), "last % 2 == 1", "last % 2 == 0", ROUND, "Lean tie"),
+]
+PILOT = [name for _, _, _, name, _ in FAULTS]
+
+
+class ReachabilityError(ValueError):
+    """Kani can return success even when these obligations are unreachable."""
+
+
+def inventory(alloc):
+    expected = {}
+    for line in Path("proofs/kani.txt").read_text().splitlines():
+        feature, name, bound = line.split()
+        if feature not in ("alloc", "both") or name in expected:
+            raise ValueError(f"Invalid Kani inventory row: {line}")
+        if alloc or feature == "both":
+            expected[name] = None if bound == "-" else int(bound)
+    return expected
+
+
+def validate(report, expected, failure=None):
+    if report["run_state"] != "COMPLETE" or report["outcome"]["kind"] != "COMPLETED":
+        raise ValueError("Incomplete Kani verification")
+    settings = report["configuration"]["checks"]
+    for key in ("overflow", "memory_safety", "unwinding", "assertion_reach_checks", "undefined_function"):
+        if not settings[key]:
+            raise ValueError(f"Kani disabled {key}")
+    harnesses = report["harnesses"]
+    actual = Counter(h["name"] for h in harnesses)
+    wanted = Counter(expected.keys())
+    if not expected or actual != wanted:
+        raise ValueError(f"Kani harnesses missing {wanted - actual}, unexpected {actual - wanted}")
+    for h in harnesses:
+        name = h["name"]
+        attrs = h["attributes"]
+        if (h["crate_name"] != "numkit" or h["resolved_unwind"] != expected[name]
+                or attrs["should_panic"] or attrs["stubs"] or attrs["verified_stubs"]):
+            raise ValueError(f"{name}: unexpected bounds, crate or harness attributes")
+        outcome = h["outcome"]
+        if outcome["kind"] != "COMPLETED":
+            raise ValueError(f"{name}: {outcome}")
+        checks = h["checks"]
+        if failure:
+            errors = h["failed_properties"]
+            if (outcome["verdict"] != "FAILURE" or len(errors) != 1
+                    or errors[0]["description"] != json.dumps(failure)
+                    or errors[0]["status"] != "FAILURE" or errors[0]["class"] != "panic"
+                    or checks["success"] + len(checks["unreachable"]) + 1 != checks["total"]):
+                raise ValueError(f"{name}: expected only {failure!r} to fail, got {errors}")
+            continue
+        # A callee can have an impossible error path. Every assertion in the
+        # harness itself must be reachable. The pilot also checks callees.
+        unreachable = checks["unreachable"]
+        if unreachable and (name in PILOT or any(p.startswith(name + ".") for p in unreachable)):
+            raise ReachabilityError(f"{name}: unreachable checks {unreachable}")
+        if (outcome["verdict"] != "SUCCESS" or not checks["success"]
+                or checks["success"] + len(unreachable) != checks["total"]):
+            raise ValueError(f"{name}: unexpected checks {checks}")
+        covers = h["covers"]
+        required = 5 if name in (PREFIX + "add", PREFIX + "sub") else 0
+        if covers["total"] < required:
+            raise ValueError(f"{name}: missing covers {covers}")
+        if len(covers["satisfied"]) != covers["total"]:
+            raise ReachabilityError(f"{name}: unsatisfied covers {covers}")
+
+
+def verify(root, alloc, selected=(), failure=None):
+    expected = inventory(alloc)
+    cmd = ["cargo", "kani", "--output-format", "terse", "-Z", "export-json"]
+    cmd += ["--features", "alloc"] if alloc else ["--no-default-features"]
+    if selected:
+        expected = {k: expected[k] for k in selected}
+        cmd.append("--exact")
+        for name in selected:
+            cmd += ["--harness", name]
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "result.json"
+        # Concurrent Kani runs can overwrite each other's instrumented files.
+        # The mutation suite already has its own private workspace.
+        if not selected:
+            cmd += ["--target-dir", str(Path(tmp) / "target")]
+        result = subprocess.run(cmd + ["--export-json", str(report)], cwd=root)
+        if result.returncode != (1 if failure else 0):
+            raise ValueError(f"Unexpected Kani exit {result.returncode}, expected failure {failure!r}")
+        validate(json.loads(report.read_text()), expected, failure)
+
+
+def mutations(root, base):
+    # Copy only the workspace inputs. Reuse dependency builds across edits.
+    for directory in ("src", "proofs", "real", "comparison", "examples", "tests", "benches"):
+        shutil.copytree(directory, root / directory, ignore=shutil.ignore_patterns("target"))
+    for file in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy(file, root)
+    if base:
+        # The first PR has no previous contract. A missing revision is an error.
+        files = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base, "--",
+                                         str(CONTRACT.parent)], text=True).splitlines()
+        if str(CONTRACT) in files:
+            def reviewed(path):
+                return subprocess.check_output(["git", "show", f"{base}:{path}"])
+            (root / CONTRACT.with_name("baseline.rs")).write_bytes(reviewed(CONTRACT))
+            harness = root / CONTRACT.with_name("proofs.rs")
+            current = harness.read_bytes()
+            old = reviewed(CONTRACT.with_name("proofs.rs"))
+            if old != current:
+                harness.write_bytes(old)
+                verify(root, True, [PREFIX + "add", PREFIX + "sub"])
+                harness.write_bytes(current)
+    verify(root, True, PILOT)
+    for path, old, new, name, failure in FAULTS:
+        source = (root / path).read_text()
+        if source.count(old) != 1:
+            raise ValueError(f"{path}: no unique mutation site for {old!r}")
+        print(f"Checking {name} rejects {old!r} -> {new!r}", flush=True)
+        (root / path).write_text(source.replace(old, new))
+        verify(root, True, [name], failure)
+        (root / path).write_text(source)
+    print(f"Rejected all {len(FAULTS)} deliberate faults at the expected assertions")
+    # The pinned Kani exits zero for both an empty domain and an omitted
+    # carry case. Exercise the report checks with those exact regressions.
+    harness = root / CONTRACT.with_name("proofs.rs")
+    source = harness.read_text()
+    call = "let out = add(x, y, c);"
+    if source.count(call) != 1:
+        raise ValueError("No unique radix addition call")
+    for condition in ("x >= BASE", "!c"):
+        harness.write_text(source.replace(call, f"kani::assume({condition});\n    {call}"))
+        try:
+            verify(root, True, [PREFIX + "add"])
+        except ReachabilityError as error:
+            print(f"Rejected assumption {condition!r}: {error}")
+        else:
+            raise ValueError(f"The harness accepted assumption {condition!r}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("suite", choices=["alloc", "core", "mutations"])
+    parser.add_argument("--base", help="reviewed revision for the mutation suite")
+    args = parser.parse_args()
+    if args.suite == "mutations":
+        with tempfile.TemporaryDirectory() as temp:
+            mutations(Path(temp), args.base)
+    else:
+        verify(Path.cwd(), args.suite == "alloc")

@@ -1,0 +1,135 @@
+Arrow.lean Decimal.Arrow widths signExtend
+Batch.lean Decimal.Batch mismatch success first_error parse_success parse_failure
+BatchFormat.lean Decimal.BatchFormat failure complete advance recover
+BatchWordBound.lean Decimal.BatchWordBound noPreflight
+BidCrossing.lean Decimal.BidCrossing crossing steering
+Bounded.lean Decimal.Bounded buckets digits product_cut beyond_capacity cut fixed_division guard_bounds guard_digit fixed256_capacity divisor borrow
+Cancellation.lean Decimal.Cancellation step cancel
+Cbor.lean Decimal.Cbor negative scale
+ConstGaussian.lean Decimal.ConstGaussian step widths descend
+ConstGaussian.lean Decimal.ConstGamma boundary
+ConstOperand.lean Decimal.ConstOperand diagnostic capacity
+ConstRemainder.lean Decimal.ConstRemainder fits smaller scaled
+ConstTurns.lean Decimal.ConstTurns step space quadrant
+Constants.lean Decimal.Constants capacity keepPrefix
+CubeRoot.lean Decimal.CubeRoot identity step upper capacity
+Decimal256.lean Decimal.Interchange256 parameters bid combination declet limb alignment capacity
+Decimal256Storage.lean Decimal.Storage256 capacities bufferIndex carry merge
+Decimal96.lean Decimal.Interchange96 parameters steering split bins
+Decomposition.lean Decimal.Decomposition split cancel limit
+DiagonalSlices.lean Decimal.DiagonalSlices ranges column
+Division128Dispatch.lean Decimal.Division128Dispatch unique indices
+DoubleProducts.lean Decimal.DoubleProducts capacity combine compare appendDigit alignment
+ElementaryPower.lean Decimal.ElementaryPower limits reject appendBit prefixFits
+ElementaryRoot.lean Decimal.ElementaryRoot seed stop lower
+ElementaryRound.lean Decimal.ElementaryRound spacing direction capacity cancellation reciprocal
+ElementaryWorkspace.lean Decimal.ElementaryWorkspace column rescale addBack
+ExactDivision.lean Decimal.ExactDivision cancel criterion repeating reconstruct
+ExactOdd.lean Decimal.ExactOdd inverse liftWord exact carry
+FactorPower.lean Decimal.FactorPower factor reuse boundaries
+FixedDivision.lean Decimal.FixedDivision expansion block impossible count
+FixedFma.lean Decimal.FixedFma numerator capacity cancellation small narrow
+FixedWidths.lean Decimal.FixedWidths retry widening products root_shift
+Fraction.lean Decimal.Fraction adjacent budget interior compare
+Fused.lean Decimal.Fused lift_quarters overflow early_rejection
+Gamma.lean Decimal.Gamma shift reflection factorial_width omitted
+Gaussian.lean Decimal.Gaussian step contraction depth level accumulated renormalized capacity
+GaussianConst.lean Decimal.GaussianConst lower reverseStep squeeze certified
+GaussianConvergents.lean Decimal.GaussianConvergents decreasing collapse certified
+GuardDigits.lean Decimal.GuardDigits append scratch trim
+Hypot.lean Decimal.Hypot full compact alignment prefixBound
+Inspection.lean Decimal.Inspection fit extract capacity
+IntegerDivision.lean Decimal.IntegerDivision step parity adjust capacity
+Interpolation.lean Decimal.Interpolation expansion affine
+Interval.lean Decimal.Interval sum_difference line fused positive_divisor negative_divisor
+KernelPairs.lean KernelPairs schedule unique remainderBound
+LimbBoundary.lean Decimal.LimbBoundary exactTiny overflow
+LimbFits.lean Decimal.LimbFits room extend normalized side fit signedEdge
+Means.lean Decimal.Means carry prefix_div capacity
+MixedScale.lean Decimal.MixedScale product scale_bound large_shift numerator_overflow denominator_overflow midpoint product_cut small_product expansion thresholds
+Moments.lean Decimal.Moments translation split quotient residual capacity retained root_ratio commutative associative partition slot rowCapacity
+NativeProduct.lean Decimal.NativeProduct reject widths
+NativeWord.lean Decimal.NativeWord lowWord
+NaturalScales.lean Decimal.NaturalScales widened exact reject unshifted
+Norms.lean Decimal.Norms step bound sticky capacity
+Numeric.lean Decimal.Numeric storage rounded symmetric small compact remainder
+NumericNarrow.lean Decimal.NumericNarrow narrow32 narrow64 pack magnitude
+Parquet.lean Decimal.Parquet signedWidth minimalWidth
+Parsing.lean Decimal.Parsing step exact word append
+Polynomial.lean Decimal.Polynomial value seed linear
+Postgres.lean Decimal.Postgres weight stripped aligned too_long payload
+ProductLimits.lean Decimal.ProductLimits widths tiny_product overflow_product scale_zero
+Quadrature.lean Decimal.Quadrature cubic linear panels capacity
+Quantize.lean Decimal.Quantize expansion adjacent wide
+RationalArithmetic.lean Decimal.RationalArithmetic addition cross capacity
+RationalBackend.lean Decimal.RationalBackend pack high
+RationalBinary.lean Decimal.RationalBinary restore step equalFactors wordSum
+RationalBinaryTail.lean Decimal.RationalBinaryTail high step tail
+RationalBlockSquare.lean Decimal.RationalBlockSquare middle order diagonal emit
+RationalBounds.lean Decimal.RationalBounds exclusion
+RationalCarry.lean Decimal.RationalCarry adc sbb chain
+RationalCarryGcd.lean Decimal.RationalCarryGcd carry ready seed product
+RationalCofactor.lean RationalCofactor lift doublePrecision lowDigit join bound
+RationalContext.lean Decimal.RationalContext weighted changed
+RationalCoprime.lean Decimal.RationalCoprime product sum
+RationalDecimal.lean Decimal.RationalDecimal block workspace
+RationalDenominator.lean Decimal.RationalDenominator value strip reduced compact
+RationalFold.lean Decimal.RationalFold split one det
+RationalGuardedStep.lean Decimal.RationalGuardedStep guard estimate correct
+RationalHalf.lean Decimal.RationalHalf step bridge magnitudes
+RationalInline256.lean Decimal.RationalInline256 carry guard product difference limbs
+RationalInlinePairs.lean Decimal.RationalInlinePairs capacity native zero
+RationalInlineProduct.lean Decimal.RationalInlineProduct word upper promote
+RationalInterval.lean Decimal.RationalInterval reflect minimum step
+RationalKaratsuba.lean Decimal.RationalKaratsuba middle product bound noDoubleCarry noUnderflow borrow row
+RationalLeaf.lean Decimal.RationalLeaf column toggle bounds emit
+RationalLehmer.lean Decimal.RationalLehmer suffix guard row step limb
+RationalLongBatch.lean Decimal.RationalLongBatch step quotient trial partialStep suffix
+RationalMatchedCrosses.lean Decimal.RationalMatchedCrosses first second unit signs
+RationalMiddle.lean Decimal.RationalMiddle overlap propagate finalCarry carrySplit
+RationalNative.lean Decimal.RationalNative capacity
+RationalNative128.lean Decimal.RationalNative128 carry guard product
+RationalPaired.lean Decimal.RationalPaired lookup lane
+RationalPairedBlock.lean Decimal.RationalPairedBlock size positive top reciprocal
+RationalProductRow.lean Decimal.RationalProductRow compareTop rowStep noOverflow
+RationalReuse.lean Decimal.RationalReuse same borrowed signFlip
+RationalRoots.lean Decimal.RationalRoots restore coprime fract
+RationalRounding.lean Decimal.RationalRounding high blocks digits capacity workspace unique word
+RationalRowCarries.lean Decimal.RationalRowCarries twoPass noLostCarry adc complement
+RationalRowOrder.lean Decimal.RationalRowOrder signs exchange adjacent
+RationalSharedProducts.lean Decimal.RationalSharedProducts pair region common
+RationalSkew.lean Decimal.RationalSkew finish
+RationalSmall64.lean Decimal.RationalSmall64 reduced signed carry
+RationalSquare.lean Decimal.RationalSquare extend row mergeDigit mergePair reduced
+RationalSquareLeaf.lean Decimal.RationalSquareLeaf row passes emit
+RationalTwoLimb.lean Decimal.RationalTwoLimb inverse coefficient composition window recombine
+RationalUnsigned.lean Decimal.RationalUnsigned bounds emit
+RationalWide.lean Decimal.RationalWide capacity
+RationalWindow.lean Decimal.RationalWindow initial order error low transform decode
+RationalWord.lean Decimal.RationalWord strip wrapped exactShift
+RecursiveSquares.lean Decimal.RecursiveSquares kar toom binary
+ReductionWindow.lean Decimal.ReductionWindow cover rebase headroom guard
+Reductions.lean Decimal.Reductions capacity storage leading guard
+RepresentationOrder.lean Decimal.RepresentationOrder alignment predecessor
+RootBlocks.lean Decimal.RootBlocks estimate step remainder cap capacity
+Roots.lean Decimal.Roots sign shrink
+Rounding.lean Decimal nearest_contract nearest_table sticky monotone_residual enclosure
+RuntimeAlign.lean Decimal.RuntimeAlign align gap tooWide
+RuntimeCompare.lean Decimal.RuntimeCompare beyond
+RuntimeProduct.lean Decimal.RuntimeProduct scale product fits
+RuntimeWide.lean Decimal.RuntimeWide capacity beyond short leading
+ScanGroups.lean Decimal.ScanGroups group room scale sticky
+SharedInverse.lean Decimal.SharedInverse refinement correction window
+SharedProducts.lean Decimal.SharedProducts karatsuba toom interpolate
+SharedTransform.lean Decimal.SharedTransform capacity roots butterfly repair
+Spacing.lean Decimal.Spacing adjacent unrank gap capacity
+SparseMoments.lean Decimal.SparseMoments distribute symmetric doubled span
+SquareColumns.lean Decimal.SquareColumns slices pairs carry doubling
+SymmetricVariance.lean Decimal.SymmetricVariance cross bound
+TailDivision.lean Decimal.TailDivision sevenWords normalize
+TransformSquare.lean Decimal.TransformSquare pointwise suffix workspace highRead
+TrigDispatch.lean Decimal.TrigDispatch dispatch fixed interchange wide_needs_extension
+TrigReduction.lean Decimal.TrigReduction unsquare reciprocal_budget quotient center term_count leaf tangent table_budget
+TrigWindow.lean Decimal.TrigWindow alignment capacity append fixed_loads coverage extract whole_turns certify
+WeightedMeans.lean Decimal.Weighted residual correction guard
+WideDispatch.lean Decimal.WideDispatch one bitStep quotient unshift

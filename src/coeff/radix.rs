@@ -1056,6 +1056,13 @@ const fn use_inverse(n: usize, m: usize) -> bool {
         || (windows >= 12 && extra > 8)
 }
 
+#[cfg(kani)]
+mod baseline;
+#[cfg(kani)]
+mod contract;
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use super::{BASE, inverse, ntt, recursive, use_inverse};

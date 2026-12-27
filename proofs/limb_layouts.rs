@@ -134,6 +134,22 @@ proof fn examples(z: Seen, s: u16)
     assert(dropped(7,96,8,0) == 1);
 }
 
+/// Both inputs reach the production rounding code. The tail alone breaks the tie.
+fn decimal32_tie_and_tail() {
+    let (tie, s) = decimal32(false, 99999985, 0, false, Rounding::HalfDown);
+    proof {
+        reveal_with_fuel(value,2);
+        examples(seen(tie), s.0);
+        assert(!tie.neg && !tie.infinite && tie.coeff[0] == 9999998 && tie.e == 1 && s.0 == 288);
+    }
+    let (above, t) = decimal32(false, 99999985, 0, true, Rounding::HalfDown);
+    proof {
+        reveal_with_fuel(value,2);
+        examples(seen(above), t.0);
+        assert(!above.neg && !above.infinite && above.coeff[0] == 9999999 && above.e == 1 && t.0 == 288);
+    }
+}
+
 /// The contract decides concrete results at the exponent limits.
 proof fn limit_examples(z: Seen, s: u16)
     ensures

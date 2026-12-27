@@ -1,15 +1,62 @@
 # What is proved
 
-Run `tools/prove.sh` from the crate root. The [workflow](../.github/workflows/proofs.yml)
-pins the Linux x86-64 binaries and Rust toolchains. Building the library needs
-no verifier. The checks below make separate claims about production code and
-mathematical models.
+Run `tools/prove.sh` from the crate root with the Linux x86-64 binaries and
+Rust toolchains pinned in the [workflow](../.github/workflows/proofs.yml)
+and Python with `z3-solver==4.15.4.0`. Building the library needs no verifier.
+The checks below make separate claims about production code and mathematical
+models.
+
+## How the checks can fail
+
+The [plan](PLAN.md) and [issue #471](https://github.com/ericlagergren/numkit/issues/471)
+describe the rollout. The first operation checked for both implementation
+errors and contract weakening is [decimal limb addition and subtraction](../src/coeff/radix/proofs.rs).
+Run `python3 tools/proof_kani.py mutations` to repeat the experiment.
+
+* With `alloc`, Kani calls the private Rust functions on every pair of
+  base-10^19 digits and both incoming bits. The [contract](../src/coeff/radix/contract.rs)
+  uses exact u128 arithmetic. All four combinations of incoming and outgoing
+  bits and an exact boundary must be reachable for each operation.
+* Separate harnesses compare the input domain and all permitted answers
+  against an [independent specification](../src/coeff/radix/baseline.rs).
+  The mutation job also uses the pull request's base contract when present
+  and replays the previous arithmetic harnesses if they changed. Set
+  `PROOF_BASE` to a local commit when running the full script to reproduce
+  the pull request checks.
+* After a clean run, the [runner](../tools/proof_kani.py) changes one
+  expression at a time in a temporary copy. It requires the intended
+  assertion to reject broken carry, broken borrow, lost inputs, two weakened
+  result equations and reversed HalfEven parity. It also inserts two bad
+  assumptions. Kani 0.69 exits successfully both when no input is possible
+  and when incoming carry is excluded. The runner must reject both reports.
+  Compilation failures, skipped harnesses and missing reports fail the job.
+* [Lean](Rounding.lean) proves that a [six-entry table](half_even.inc)
+  decides HalfEven increments for all quotients and proper remainders.
+  CI regenerates the Rust literal and checks every byte. Kani checks the
+  production decision for every last digit, sign and comparison to half.
+  The serialization and corresponding row and column order remain trusted.
+* [Verus](limb_layouts.rs) calls decimal32 rounding on an exact tie and
+  again with a sticky tail, checking both results and flags. Three separate
+  faults must fail at the expected precondition or postcondition. They move
+  the wide shortcut from shift 155 to 154, reverse the sticky-bit test and
+  make the decimal128 shortcut always defer.
+
+The [inventory checks](../tools/proof_inventory.py) compare actual results
+with [Kani harnesses and bounds](kani.txt), [Verus executable definitions](verus.txt),
+[Lean declarations](lean.txt) and [Python checks](z3.txt). Verus reports
+solver activity for the listed functions, including model substitutes.
+Lean checks transitive axioms, allowing native evaluation in two named
+theorems. The Python inventory checks the names emitted by the scripts.
+The pull request job rejects removals relative to the base revision.
+An inventory cannot detect an arbitrarily weakened statement under the same
+name. The other operations still need individual audits and negative tests.
 
 ## Production Rust
 
 | Checker | Scope | Claim |
 | --- | --- | --- |
-| Kani 0.69.0 | [BID words](../src/proofs/interchange.rs) | Every 32-, 64- and 128-bit pattern matches a separate field specification. Checks sign, class, quantum, coefficient, NaN kind and payload, predicates, canonical bits, preservation of decoded fields and idempotence. |
+| Kani 0.69.0 | [BID words](../src/proofs/interchange.rs) | Every 32-, 64-, 96- and 128-bit pattern matches a separate field specification. Checks sign, class, quantum, coefficient, NaN kind and payload, predicates, canonical bits, preservation of decoded fields and idempotence. |
+| Kani with alloc | [Decimal limbs](../src/coeff/radix/proofs.rs) | Single-digit sums and differences, including carry and borrow. Propagation through a slice is outside this proof. |
 | Kani | [U512 inputs and outputs](../src/proofs/wide.rs) | For all eight-limb inputs, the zero tests, compact-path predicate, low word, checked narrowing and re-expansion agree with the little-endian representation. The production digit count gives the defining decimal interval, with one digit for zero. |
 | Rust const evaluation (Kani build) | [Powers of ten](../src/proofs/wide.rs) | Check the unit entry and divide each of the other 154 entries by ten, high limb first. Each has zero remainder and recovers its predecessor. |
 | Kani | [Fixed and compact arithmetic](../src/proofs.rs) | Checked add and subtract including overflow for every raw pair at scale 2 for Fixed32 through Fixed128. Signed magnitude conversion, Fixed96 range and round trip, every four-word DotNetDecimal representation, eight rounding decisions and the shared digit count for every u128. |
@@ -47,13 +94,11 @@ the codec and its layouts. Comparing against an expected raw word detects errors
 cancel in a round trip. These checks cover BID encoding through canonicalization.
 Whole-word DPD packing and cross-declet composition remain open.
 
-The [proof script](../tools/prove.sh) runs Kani with and without alloc.
-Pull requests pass `--alloc-only`, which skips the run without it.
-Each run lists the harnesses and reports the verified total. The bounds
-are three for the narrow arithmetic loops, six for four-limb product cuts,
-nine for BID (including integer powers), ten for the eight-limb digit
-comparisons, and 33 or 65 for bytewise comparisons of 32- or 64-byte
-coefficients. Unwinding assertions stay enabled. Other
+The [proof script](../tools/prove.sh) and pull requests run Kani with
+and without alloc. Locally, `--alloc-only` skips the run without it and
+`--models` runs all checks except Kani. The [inventory](kani.txt) lists
+each harness, its feature configuration and any explicit unwinding bound.
+Unwinding assertions stay enabled. Other
 fixed scales are separate instantiations outside the scale-2 harnesses.
 
 The Scaled128 storage harness checks reconstruction from arbitrary native
@@ -62,8 +107,9 @@ constructor. A compile-time assertion checks the 20-byte array stride.
 
 The runtime candidate proof quantifies over every preferred i64 scale, an
 arbitrary competing i32 scale and every adjusted exponent at least
-`i64::MIN + 39`. This leaves headroom for subtraction in the digit budget.
-The budget is 29 or 39 decimal digits. A signed binary coefficient can
+`i64::MIN + 77`. This leaves headroom for subtraction in the digit budget.
+The budget is 17 decimal digits for the compact scale range and 29, 39
+or 77 for the full i32 scale range. A signed binary coefficient can
 still overflow at that scale. The retry bound below concerns capacity,
 leaving the choice of when to retry and the exactness error to be verified.
 
