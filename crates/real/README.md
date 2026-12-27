@@ -56,6 +56,20 @@ For example, [2, 4] / [−3, 6] at precision two gives the partial range
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
 
+Use `exp_at(p)` and `ln_at(p)` for the natural exponential and
+logarithm. Measured `x.pow_at(&y, p)` evaluates xʸ for positive x
+and independent real exponents. `x.log_at(&b, p)` evaluates the
+logarithm to independent positive bases other than one. If the base
+can cross one, the result can contain two rays. For example, log of
+2 with base in [0, 2] has the closed enclosure (−∞, 0] ∪ [1, +∞)
+before decimal rounding. Invalid inputs in either measurement give
+a partial image when some valid input pair exists.
+
+The corresponding lazy point operations are `x.pow(y)` and `x.log(b)`.
+Their series share the existing evaluation budget. Both power methods
+require strictly positive bases even when the exponent is integral.
+See the [domain rules and evidence](POWERS.md).
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
