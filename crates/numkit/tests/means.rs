@@ -155,3 +155,88 @@ fn against_exact_integer_sum() -> Result {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn wide_means_match_streaming_in_every_order() -> Result {
+    use numkit::Bid256 as B;
+    let modes = [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfCeiling,
+        Rounding::HalfFloor,
+        Rounding::Up,
+        Rounding::Down,
+        Rounding::Ceiling,
+        Rounding::Floor,
+        Rounding::ZeroFiveUp,
+    ];
+    let mut seed = 25u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for trial in 0..80 {
+        let mut xs = Vec::new();
+        for _ in 0..24 {
+            let e = (next() % 8000) as i32 - 4000;
+            let n = next();
+            let x = format!("{n}e{e}").parse::<B>()?;
+            xs.push(x.with_sign(trial % 3 != 0 && n % 2 == 1));
+        }
+        // Consecutive terms straddling the first window boundary.
+        for e in [-5000, -4537, -4518, -4500] {
+            xs.push(format!("{}e{e}", "9".repeat(70)).parse()?);
+        }
+        let top = "1e5000".parse::<B>()?;
+        xs.push(top);
+        if trial % 2 == 1 {
+            xs.push(-top);
+        }
+        xs.rotate_left(7);
+        let mut sum = ExactSum::<B>::new();
+        for &v in &xs {
+            sum.push(v)?;
+        }
+        for order in 0..3 {
+            if order == 1 {
+                xs.sort_by_key(|v| v.exponent());
+            } else if order == 2 {
+                xs.reverse();
+            }
+            for mode in modes {
+                let (want, status) = sum.mean_round(mode)?;
+                let (got, flags) = B::mean_round(&xs, mode)?;
+                assert_eq!(
+                    (got.to_bits(), flags),
+                    (want.to_bits(), status),
+                    "{trial} {order} {mode:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn multiple_cancelled_windows_preserve_low_terms() -> Result {
+    use numkit::Bid256 as B;
+
+    // The two pairs cancel across different bin boundaries. The final
+    // coefficient has to keep the preferred exponent from the low zeros.
+    let mut xs = [
+        "1e3600", "-10e1799", "8", "-10e3599", "1e1800", "0.00", "-0", "0",
+    ]
+    .map(|s| B::parse_quantum(s).unwrap());
+    let expected = B::parse_quantum("1.00")?;
+    for _ in 0..xs.len() {
+        let (got, status) = B::mean_round(&xs, Rounding::HalfEven)?;
+        assert_eq!(got.to_bits(), expected.to_bits());
+        assert!(status.is_empty());
+        xs.rotate_left(1);
+    }
+    Ok(())
+}

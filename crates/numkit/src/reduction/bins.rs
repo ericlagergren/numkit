@@ -13,6 +13,10 @@ const BASE: i128 = 1_000_000_000_000_000_000;
 const KEEP: usize = 14;
 /// Number of consecutive bins accumulated in one pass.
 const WINDOW: usize = 32;
+/// Minimum exponent span that always needs more than one window.
+pub(super) const WINDOW_DIGITS: i64 = 18 * WINDOW as i64;
+/// A bounded input has at most 77 digits plus 17 for alignment.
+const TERM: i64 = 6;
 
 /// Leading magnitude in descending order, with an exact discarded-nonzero bit.
 #[derive(Clone, Copy)]
@@ -273,24 +277,50 @@ impl Bins {
         self.block.add(x);
     }
 
-    /// Finish a pass. Replay the inputs only when a higher window is occupied.
-    #[expect(clippy::indexing_slicing, reason = "loop bounded by WINDOW")]
-    pub(super) const fn advance(&mut self) -> bool {
+    /// Monotone exponents let us retire every bin below the next term.
+    pub(super) const fn add_ordered(&mut self, x: Value) {
+        let k = x.e.div_euclid(18);
+        if k + TERM > self.window().1 {
+            self.flush(k);
+        }
+        self.add(x);
+    }
+
+    /// Normalize [low, end), retaining any overlapping high words.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "both loops stay within used <= WINDOW"
+    )]
+    const fn flush(&mut self, end: i64) {
         let mut i = 0;
-        while i < self.block.used {
+        while i < self.block.used && self.block.low + (i as i64) < end {
             let n = self.block.bins[i];
             self.positive.push(n, self.block.low + i as i64);
             self.negative.push(-n, self.block.low + i as i64);
             self.block.bins[i] = 0;
             i += 1;
         }
-        let k = self.block.low + self.block.used as i64;
-        self.block.used = 0;
-        let more = self.block.next != i64::MAX;
-        let end = if more { self.block.next } else { k + 2 };
+        let k = self.block.low + i as i64;
+        self.block.used -= i;
+        let mut j = 0;
+        while j < self.block.used {
+            self.block.bins[j] = self.block.bins[i + j];
+            self.block.bins[i + j] = 0;
+            j += 1;
+        }
         self.positive.gap(k, end);
         self.negative.gap(k, end);
         self.block.low = end;
+    }
+
+    /// Finish a pass. Replay the inputs only when a higher window is occupied.
+    pub(super) const fn advance(&mut self) -> bool {
+        let more = self.block.next != i64::MAX;
+        self.flush(if more {
+            self.block.next
+        } else {
+            self.block.low + self.block.used as i64 + 2
+        });
         self.block.next = i64::MAX;
         more
     }
@@ -306,6 +336,114 @@ impl Bins {
             self.positive.head,
             zero && (signs == 2 || (signs == 3 && matches!(mode, Rounding::Floor))),
         )
+    }
+}
+
+/// Try the leading window first for distant samples. Leave the lowest
+/// bin free to model a nonzero tail of known sign, however small.
+pub(super) struct MeanWindow {
+    /// Complete retained terms, including up to six bins for the highest one.
+    block: Block<WINDOW>,
+    /// Largest exponent of an omitted positive term, or i64::MIN if absent.
+    positive: i64,
+    /// Largest exponent of an omitted negative term, or i64::MIN if absent.
+    negative: i64,
+}
+
+impl MeanWindow {
+    /// Reserve six bins for the highest starting exponent.
+    pub(super) const fn new(high: i64) -> Self {
+        Self {
+            block: Block::new(high.div_euclid(18) + TERM - WINDOW as i64),
+            positive: i64::MIN,
+            negative: i64::MIN,
+        }
+    }
+
+    /// Keep complete terms only, so every retained sum is a multiple of
+    /// BASE in units of the lowest bin.
+    pub(super) const fn add(&mut self, x: Value) {
+        if x.exact_zero() {
+            return;
+        }
+        if x.e >= 18 * (self.block.low + 1) {
+            self.block.add(x);
+        } else {
+            let e = if x.neg {
+                &mut self.negative
+            } else {
+                &mut self.positive
+            };
+            if x.e > *e {
+                *e = x.e;
+            }
+        }
+    }
+
+    /// Normalize with a trial contribution in a reserved or occupied bin.
+    const fn bound(&self, small: bool, negative: bool) -> (Head, bool) {
+        let delta = if negative { -1 } else { 1 };
+        let mut bins = Bins::new(0);
+        bins.block = self.block;
+        if small {
+            bins.block.bins[0] += delta;
+        } else {
+            bins.block.bins[7] += delta;
+        }
+        // A retained term reaches beyond the two trial positions.
+        debug_assert!(bins.block.used > 7 && bins.block.next == i64::MAX);
+        bins.advance();
+        bins.finish(3, Rounding::HalfEven)
+    }
+
+    /// After complete cancellation the highest omitted term sets the next
+    /// window. Normalize before testing for zero, since terms at different
+    /// scales can cancel across bin boundaries.
+    pub(super) const fn after_cancellation(&self) -> Option<i64> {
+        let high = if self.positive > self.negative {
+            self.positive
+        } else {
+            self.negative
+        };
+        if high == i64::MIN {
+            return None;
+        }
+        let mut bins = Bins::new(0);
+        bins.block = self.block;
+        bins.advance();
+        let (head, _) = bins.finish(3, Rounding::HalfEven);
+        if head.words[0] == 0 { Some(high) } else { None }
+    }
+
+    /// Each omitted sign contributes less than 10^(max exponent + 97)
+    /// (77 coefficient digits plus 20 count digits), below bin 7.
+    /// When one sign dominates, replace any tail smaller than one unit
+    /// by that signed unit. The retained sum is divisible by BASE, so
+    /// this preserves both a possible borrow and a nonzero remainder.
+    pub(super) const fn finish(&self) -> Option<(Head, bool)> {
+        if self.block.used <= 7 || (self.positive == i64::MIN && self.negative == i64::MIN) {
+            return None;
+        }
+        let positive = self.positive >= self.negative + 97;
+        let negative = self.negative >= self.positive + 97;
+        let (mut lo, neg) = self.bound(positive, !positive);
+        let (hi, minus) = self.bound(negative, negative);
+        // Only accept a shared nonzero prefix strictly above both trial
+        // contributions. The true sum lies inside that prefix with a
+        // nonzero tail, even when one bound is exactly on its edge.
+        if neg != minus || lo.high != hi.high || lo.high < self.block.low + 7 + KEEP as i64 {
+            return None;
+        }
+        let (mut a, mut b) = (lo.words.as_slice(), hi.words.as_slice());
+        while let ([x, xs @ ..], [y, ys @ ..]) = (a, b) {
+            if *x != *y {
+                return None;
+            }
+            a = xs;
+            b = ys;
+        }
+        lo.tail = true;
+        Some((lo, neg))
     }
 }
 

@@ -7,8 +7,8 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{
-    Bid64, Bid128, Context, Decimal, DecimalBuffer, DotNetDecimal, Fixed64, Fixed96, Fixed128,
-    Rounding,
+    Bid64, Bid128, Bid256, Context, Decimal, DecimalBuffer, DotNetDecimal, Fixed64, Fixed96,
+    Fixed128, Rounding,
 };
 
 fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
@@ -222,6 +222,16 @@ fn main() {
     }
     ieee!(Bid64);
     ieee!(Bid128);
+    let mut wide: Vec<Bid256> = (0..1024)
+        .map(|i| format!("1e{}", i * 600).parse().unwrap())
+        .collect();
+    bench("Bid256 wide mean", || {
+        Bid256::mean(black_box(&wide)).unwrap()
+    });
+    wide.push(-*wide.last().unwrap());
+    bench("Bid256 cancel high mean", || {
+        Bid256::mean(black_box(&wide)).unwrap()
+    });
     macro_rules! fixed {
         ($t:ty) => {
             let a = "123.45".parse::<$t>().unwrap();

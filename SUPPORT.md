@@ -520,6 +520,11 @@ Empty norms and sums of squares give zero.
 
 Bounded reductions scan occupied windows of 32 base-10¹⁸ bins, sometimes
 rereading the input to keep storage independent of the exponent span.
+For widely separated exponents, the arithmetic mean can finish from the
+leading window when bounds on the lower terms agree on all digits needed
+for rounding. Otherwise it processes inputs ordered by exponent in either
+direction in one more pass. Unordered inputs can take one pass per occupied
+window when cancellation or rounding leaves the bounds inconclusive.
 `Decimal` alignment can return `Range` beyond `MAX_PRECISION`.
 
 ## Streaming accumulation
