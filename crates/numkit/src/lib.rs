@@ -32,6 +32,7 @@ mod adaptive;
 mod ball;
 pub mod batch;
 mod binary;
+pub mod binary_fixed;
 mod bounded;
 #[cfg(feature = "alloc")]
 mod brent;
