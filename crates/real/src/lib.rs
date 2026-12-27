@@ -3,6 +3,8 @@
 //! [`Real`] builds lazy expressions from integers, decimals, rationals and
 //! quadratic surds. [`Real::enclose`] computes bounds to a requested absolute
 //! width. [`Real::enclose_with_limit`] also limits the working precision.
+//! [`interval_newton`] refines scalar root candidates using function and
+//! derivative enclosures supplied by the caller.
 //!
 //! This crate requires `alloc` and works without `std`.
 #![no_std]
@@ -21,8 +23,10 @@ use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rationa
 mod adaptive;
 pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
 mod decision;
+mod newton;
 mod series;
 pub use decision::{Certified, Decision};
+pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
