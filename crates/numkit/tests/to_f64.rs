@@ -243,6 +243,25 @@ mod arbitrary {
     }
 
     #[test]
+    fn decimal_at_binary_limb_boundaries() {
+        for bits in [128, 192, 255, 256] {
+            let power = BigUint::from(1u8) << bits as usize;
+            for n in [&power - 1u8, power.clone(), &power + 1u8] {
+                for exp in [-401, -400, -123, -122, -55, -27, 0, 27, 230, 231, 232] {
+                    let d = Decimal::from_parts(true, n.clone(), exp).unwrap();
+                    let text = format!("-{n}e{exp}");
+                    let f = d.to_f64();
+                    let g = d.to_f32();
+                    assert_eq!(f.value().to_bits(), text.parse::<f64>().unwrap().to_bits());
+                    assert_eq!(g.value().to_bits(), text.parse::<f32>().unwrap().to_bits());
+                    assert_eq!(f.is_exact(), Decimal::from(f.value()) == d);
+                    assert_eq!(g.is_exact(), Decimal::from(g.value()) == d);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn extreme_exponents_and_distant_tails() {
         let parse = |s: &str| s.parse::<Decimal>().unwrap().to_f64();
         assert_eq!(parse("-1e999999999999999999"), Inexact(f64::NEG_INFINITY));

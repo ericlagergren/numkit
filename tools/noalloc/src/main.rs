@@ -436,7 +436,10 @@ fn main() {
         "fixed-width operations allocated"
     );
 
+    let tenth = numkit::Decimal::from(black_box(0.1_f64));
     let before = counter::calls();
+    assert_eq!(black_box(&tenth).to_f64(), numkit::Conversion::Exact(0.1));
+    assert_eq!(black_box(&tenth).to_f32(), numkit::Conversion::Inexact(0.1));
     let _ = black_box(numkit::Decimal::from(black_box(0.1_f32)));
     let _ = black_box(numkit::Decimal::from(black_box(2.0_f64.powi(-55))));
     let _ = black_box(numkit::DecimalUint::from_f64(black_box(2.0_f64.powi(127))).unwrap());

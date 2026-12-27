@@ -361,12 +361,20 @@ impl Format {
         if let crate::Small(m) = coeff {
             return self.bounded(crate::traits::integer::extend(*m), exp);
         }
-        let adjusted = exp + coeff.digits() as i64 - 1;
+        let digits = coeff.digits();
+        let adjusted = exp + digits as i64 - 1;
         if adjusted < self.min_decimal {
             return Inexact(0);
         }
         if adjusted > self.max_decimal {
             return Inexact(self.infinity());
+        }
+        // Common exact expansions such as Decimal::from(0.1_f64)
+        // exceed u128 but fit the same converter used by decimal256.
+        if digits <= 78
+            && let Some([a, b, c, d]) = coeff.binary_limbs()
+        {
+            return self.bounded(Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]), exp);
         }
         let limit = i64::from(self.midpoint_exponent());
         let (mut n, sticky) = if exp < limit {
