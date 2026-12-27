@@ -59,17 +59,28 @@ between contexts.
 
 ## D4 · Product division at a target scale
 
-**Available for fixed scales.** `checked_mul_div_to` retains the product
-through division. [Mixed-scale tests](../../crates/numkit/tests/mixed_scale.rs) cover the
-existing implementation.
+**Available.** `checked_mul_div_to` on fixed and runtime scales keeps the
+full product through division and rounds once at the requested scale.
+Runtime scales take an explicit `i32`, or `u8` for `DotNetDecimal`. A zero
+divisor returns `DivisionByZero`. An unsupported scale or a rounded
+coefficient that cannot fit returns `Range`.
 
-**Proposed after D3.** Extend the operation to runtime scales and add
-`mul_div_round` on words. Add `mul_div`, `div_to_scale` and
-`mul_div_to_scale` on `Context`. Combine exponents before expansion and
-round from the final remainder. Specify zero divisors, nonfinite values
-and impossible destination quantum. Compare against exact fractions
-when products overflow but quotients fit, near subnormal limits and at
-a carry. Include [R1's midpoint regression](ratios.md).
+`mul_div_round` on IEEE words and `mul_div` on both contexts prefer the sum
+of the factor exponents minus the divisor exponent. Zero times infinity
+is invalid. Otherwise NaNs propagate, and division determines special
+results and flags. Finite nonzero products divided by zero give signed
+infinity and `DIVISION_BY_ZERO`. Zero over zero signals `DIVISION_UNDEFINED`
+and `INVALID_OPERATION`.
+
+`Context::div_to_scale` and `Context::mul_div_to_scale` use an explicit
+signed scale. A finite dividend over infinity gives signed zero at that
+scale. Impossible quanta and coefficients return NaN with
+`INVALID_OPERATION`. As for quantize, tiny results never signal underflow.
+
+Run `cargo test --locked --test product_division --test mixed_scale`.
+With `--features alloc`, the [tests](../../crates/numkit/tests/product_division.rs)
+also compare with exact fractions in all ten modes and reproduce
+[R1's midpoint regression](ratios.md).
 
 ## D5 · More streaming formats
 

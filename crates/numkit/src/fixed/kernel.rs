@@ -671,19 +671,20 @@ pub(crate) const fn round_to_increment(
 pub(super) const fn ratio(
     a: Value,
     b: Value,
-    out: i16,
+    out: i32,
     mode: Option<Rounding>,
 ) -> Result<Value, ConversionError> {
     if b.exact_zero() {
         return Err(ConversionError::DivisionByZero);
     }
     let e = -(out as i64);
-    if a.exact_zero() {
-        return Ok(Value::new(false, Wide::ZERO, e));
-    }
     let neg = a.neg ^ b.neg;
-    // The scales are sums of 16-bit integers.
-    let places = (a.e - b.e - e) as i32;
+    if a.exact_zero() {
+        return Ok(Value::new(neg, Wide::ZERO, e));
+    }
+    // Combine runtime exponents before bounding the alignment. A shift
+    // beyond 154 digits cannot fit the eight-limb division workspace.
+    let places = super::scaled::clamp_scale(a.e - b.e - e, -155, 155);
     match ratio_limbs(neg, a.m.into_limbs(), b.m.into_limbs(), places, mode) {
         Ok(q) => Ok(Value::new(neg, Wide::from_limbs(q), e)),
         Err(e) => Err(e),

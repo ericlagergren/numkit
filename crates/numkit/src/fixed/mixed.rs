@@ -32,7 +32,7 @@ macro_rules! mixed {
             ///
             /// Rejects a zero divisor, inexactness or overflow.
             pub const fn checked_div_exact(self,b:Self)->Result<Self,ConversionError>{
-                match ratio(self.mixed_term(),b.mixed_term(),S,None){
+                match ratio(self.mixed_term(),b.mixed_term(),S as i32,None){
                     Ok(q)=>Self::fit(q,None),Err(e)=>Err(e)
                 }
             }
@@ -130,7 +130,7 @@ macro_rules! mixed {
                 mode: Rounding,
             ) -> Result<$ty<$($p,)?OUT>, ConversionError> {
                 let n = product(self.mixed_term(), factor.mixed_term());
-                match ratio(n, divisor.mixed_term(), OUT, Some(mode)) {
+                match ratio(n, divisor.mixed_term(), OUT as i32, Some(mode)) {
                     Ok(q) => $ty::fit(q, None),
                     Err(e) => Err(e),
                 }
