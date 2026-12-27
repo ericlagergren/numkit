@@ -104,7 +104,7 @@ pub(crate) const fn finite_parts(x: f64) -> (u64, i32) {
 
 /// Multiply by powers of five in single-word chunks. Callers bound the
 /// exponent so that the product fits in N limbs.
-const fn scale_fives<const N: usize>(mut n: [u64; N], mut k: u32) -> [u64; N] {
+pub(crate) const fn scale_fives<const N: usize>(mut n: [u64; N], mut k: u32) -> [u64; N] {
     while k >= 27 {
         n = limbs::scale(n, 5u64.pow(27), 0).0;
         k -= 27;
