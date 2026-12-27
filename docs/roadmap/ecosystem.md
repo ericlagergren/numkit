@@ -108,11 +108,13 @@ examples. Keep private heap layouts out of wire contracts.
 
 ## E7 · Python
 
-**Proposed after E1, R2 and R3.** Isolate PyO3 in an extension. Exchange
-integer components with `fractions.Fraction` and tuples with
-`decimal.Decimal`. Preserve shared metadata and expose precision,
-rounding and flags. Test signed zero, NaNs, large components and inexact
-traps in both directions. Import the built wheel in a clean environment.
+**Available in [numkit-py](../../integrations/python/README.md).**
+The standalone PyO3 extension exchanges integer components with
+`fractions.Fraction` and tuples with `decimal.Decimal`. Its context copies
+precision, the eight Python rounding modes, exponent limits, flags and
+traps. [Wheel tests](../../integrations/python/tests/test_wheel.py) check
+signed zeros, NaN diagnostics, large integers and arithmetic against
+Python's decimal module in an isolated environment.
 
 ## E8 · Trait coverage
 
