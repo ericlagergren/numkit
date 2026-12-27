@@ -7,6 +7,9 @@ functions stay with the [additional math packages](enclosures.md#additional-math
 
 ## A1 · Compound growth and cash flows
 
+[Nominal and effective rates](../math/rates.md) use exact powers and
+directed nth roots for equal compounding periods.
+
 **Proposed.** Start with `compound(x, n)`, which is (1 + x)ⁿ for an
 integer n. Forming 1 + x first can discard the low digits of a small rate
 before the power magnifies the loss. Follow IEEE 754-2019 for the domain
@@ -18,8 +21,7 @@ functions, then net present value and internal rate of return. Take evenly
 spaced periods and leave calendars and day counts to the caller. Handle a
 zero rate explicitly. A cash flow with several sign changes can have
 several rates of return, so report a bracket and stopping reason as
-[`try_polyroot`](../../crates/numkit/src/roots.rs) does. Nominal rate
-conversion also needs nth roots from the additional packages.
+[`try_polyroot`](../../crates/numkit/src/roots.rs) does.
 
 Compare against exact rational powers for small n and directed MPFR bounds
 otherwise. Include rates near zero and −1, long terms, overflow and the

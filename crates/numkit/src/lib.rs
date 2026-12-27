@@ -49,6 +49,8 @@ mod literal;
 mod ordered;
 mod pairs;
 mod polynomial;
+#[cfg(feature = "alloc")]
+mod rates;
 mod roots;
 
 pub mod bid;
