@@ -726,6 +726,14 @@ impl Ord for Rational {
         if let (Some(a), Some(b)) = (self.bounded(), rhs.bounded()) {
             return a.compare(b);
         }
+        // Shared units need no cross products. Check before unpacking
+        // block representations, and compare the high numerator words first.
+        if self.denominator_limbs().eq(rhs.denominator_limbs()) {
+            let a = self.numerator_limbs();
+            let b = rhs.numerator_limbs();
+            let cmp = a.len().cmp(&b.len()).then_with(|| a.rev().cmp(b.rev()));
+            return if self.negative() { cmp.reverse() } else { cmp };
+        }
         let (a, b) = (self.parts(), rhs.parts());
         let cmp = a.n.mul(&b.d).cmp(&a.d.mul(&b.n));
         if a.neg { cmp.reverse() } else { cmp }

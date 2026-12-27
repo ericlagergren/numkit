@@ -43,6 +43,7 @@ impl<'a> Limbs<'a> {
 impl Iterator for Limbs<'_> {
     type Item = u64;
 
+    #[inline]
     fn next(&mut self) -> Option<u64> {
         match self {
             Self::Inline(it) => it.next(),
@@ -51,6 +52,7 @@ impl Iterator for Limbs<'_> {
         }
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         match self {
             Self::Inline(it) => it.size_hint(),
@@ -63,6 +65,7 @@ impl Iterator for Limbs<'_> {
 impl ExactSizeIterator for Limbs<'_> {}
 
 impl DoubleEndedIterator for Limbs<'_> {
+    #[inline]
     fn next_back(&mut self) -> Option<u64> {
         match self {
             Self::Inline(it) => it.next_back(),
