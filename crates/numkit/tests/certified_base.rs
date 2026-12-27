@@ -158,3 +158,39 @@ fn clamp_and_exact_output_policy() -> Test {
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
+
+#[test]
+fn classify_tenths_by_exact_power_identities() -> Test {
+    // Among 0.1 through 5.0 each prime has exponent in [-1, 4]. If
+    // log_b(x) = n/d is rational, a prime dividing b's numerator or
+    // denominator shows that |n| and d in lowest terms are at most four.
+    // Check x^d = b^n by clearing powers of ten, without factoring.
+    for a in 1_i128..=50 {
+        for b in (1_i128..=50).filter(|&b| b != 10) {
+            let x = D::new(a, 1);
+            let base = D::new(b, 1);
+            let mut cx = Context::new(7)?;
+            let z = cx.log_base_certified_with_limit(&x, &base, 0);
+            let ratio = (1..=4).find_map(|d| {
+                (0..=4).find_map(|n| {
+                    if a.pow(d) * 10_i128.pow(n) == b.pow(n) * 10_i128.pow(d) {
+                        Some((D::from(n), D::from(d)))
+                    } else if a.pow(d) * b.pow(n) == 10_i128.pow(n + d) {
+                        Some((-D::from(n), D::from(d)))
+                    } else {
+                        None
+                    }
+                })
+            });
+            if let Some((n, d)) = ratio {
+                let mut expected = Context::new(7)?;
+                assert_eq!(z, expected.div(&n, &d), "{x} {base}");
+                assert_eq!(cx.status(), expected.status(), "{x} {base}");
+            } else {
+                assert!(z.is_nan(), "{x} {base} → {z}");
+                assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE, "{x} {base}");
+            }
+        }
+    }
+    Ok(())
+}

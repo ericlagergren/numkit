@@ -82,10 +82,10 @@ and runtime depend on the integers and arithmetic scratch space.
 
 [`Context::log_base_certified(x, b)`](../../crates/numkit/src/math/certified_log/base.rs)
 takes two decimal arguments. The base must be finite, positive and
-different from one. As for `Context::log_base`, either signed zero
-argument returns infinity without raising a flag. Its sign is negative
-above base one and positive below. The sign for positive infinity is
-the opposite. At x = 1 the zero result is negative exactly when b < 1.
+different from one. As for `Context::log_base`, when x is either signed
+zero the result is infinity without a flag. Its sign is negative when
+b > 1 and positive when b < 1. For x = +∞ the signs are reversed.
+At x = 1 the zero result is negative exactly when b < 1.
 NaNs propagate before the domain checks. Invalid bases and negative
 nonzero arguments signal `INVALID_OPERATION`.
 
@@ -116,7 +116,8 @@ as for ln apply. A failed size test or undecided enclosure raises only
 `INSUFFICIENT_STORAGE`. The [tests](../../crates/numkit/tests/certified_base.rs)
 use [directed MPFR references](../../tools/log_base.py) in all ten modes
 and exercise exact quotients, midpoint ties, reciprocal bases, clamping,
-extreme exponents, traps and cancellation near one.
+extreme exponents, traps and cancellation near one. A separate test
+classifies 2,450 pairs of tenths by direct integer power identities.
 
 ## Independent checks
 
