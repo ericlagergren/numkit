@@ -1,0 +1,162 @@
+# Full MPFR consumer suites
+
+This experiment builds three complete shared libraries and runs their
+default upstream C tests on LP64 Linux with 64-bit GMP limbs. It uses
+the numkit Decimal C API to evaluate arithmetic. The experiment replaces
+MPFR only. GMP still supplies integer arithmetic, rational interchange,
+random bits and binary rounding. FLINT, MPC and MPFI still implement
+their own algorithms.
+
+**Test builds only.** The public MPFR header includes layout-dependent
+macros. MPC, MPFI and FLINT can also inspect significands directly.
+[adapter.c](adapter.c) therefore uses the installed MPFR declarations
+and limb layout. The smaller [gawk adapter](../README.md) has a private
+layout. Both share the [conversion code](../convert.h). Build these
+adapters in separate directories and never mix their objects.
+
+## Results from the full run
+
+[Six jobs](https://github.com/ericlagergren/numkit/actions/runs/52170416450)
+on [a6d6af4](https://github.com/ericlagergren/numkit/commit/a6d6af4a63ff1dbf9c68f0ba54bdaab8cf34b448)
+used Ubuntu 24.04 ARM64, GMP 6.3.0 and the MPFR 4.2.1 headers.
+The two middle columns count passing programs out of all programs run.
+The last counts only shim tests that recorded a completed Decimal
+arithmetic result.
+
+| Upstream suite | System MPFR | Numkit shim | Passed among tests reaching Decimal |
+| --- | ---: | ---: | ---: |
+| GNU MPC 1.3.1 | [74/74](https://github.com/ericlagergren/numkit/actions/runs/52170416450/job/161324010976) | [69/74](https://github.com/ericlagergren/numkit/actions/runs/52170416450/job/161324010983) | 52/57 |
+| MPFI 1.5.3+ds | [151/151](https://github.com/ericlagergren/numkit/actions/runs/52170416450/job/161324011011) | [151/151](https://github.com/ericlagergren/numkit/actions/runs/52170416450/job/161324010982) | 106/106 |
+| FLINT 2.9.0 | [2246/2247](https://github.com/ericlagergren/numkit/actions/runs/52170416450/job/161324011039) | [2242/2247](https://github.com/ericlagergren/numkit/actions/runs/52170416450/job/161324010692) | 8/11 |
+
+All six builds passed the additional adapter regression checks. Only
+11 FLINT tests reached the Decimal result conversion. Most of the
+2,242 passing FLINT tests therefore say little about the shim's
+arithmetic. The [separate C API checks](https://github.com/ericlagergren/numkit/actions/runs/52170416434/job/161324106242)
+exercised all 218 functions, including the BID and rational families.
+
+## What still fails
+
+### GNU MPC
+
+- `texp` and `tfr_div` hit the shim's direct dyadic-to-decimal expansion
+  limit. Each stopped with code 86 before the test could finish.
+- `tmul` and `tsqr` stopped on unsupported rounding modes. The
+  [multiplication](https://github.com/NetBSD/src/blob/a0acf24867f7aeb40fc1e1a21ec57e93d85067fd/external/lgpl3/mpc/dist/tests/tmul.c#L90)
+  and [squaring](https://github.com/NetBSD/src/blob/a0acf24867f7aeb40fc1e1a21ec57e93d85067fd/external/lgpl3/mpc/dist/tests/tsqr.c#L180)
+  test sources pass packed mode 24. The low four bits select mode 8
+  for the real part, outside the MPFR rounding enum.
+- `tagm` reached the 180-second limit. Its numerical result is unknown.
+
+### MPFI
+
+All 151 passed. Among the shared library's 109 MPFR imports,
+`mpfr_printf` still resolves to a diagnostic stub. No test called
+it. The MPC and FLINT shared libraries had 107 and 59 MPFR imports
+respectively, all with implementations in the adapter.
+
+### FLINT
+
+- `arith/test/t-cyclotomic_cos_polynomial` and
+  `arith/test/t-number_of_partitions` stopped on unsupported rounding
+  modes. The pinned FLINT sources pass a precision as the rounding
+  argument to [mpfr_const_pi](https://github.com/flintlib/flint/blob/e143df4b0f19d2f841e36234a12b69f48c4359b9/arith/cyclotomic_cos_polynomial.c#L203)
+  and [mpfr_exp](https://github.com/flintlib/flint/blob/e143df4b0f19d2f841e36234a12b69f48c4359b9/arith/number_of_partitions_mpfr.c#L440).
+  The adapter rejects an unknown mode. The runner leaves these sources unchanged.
+- `arith/test/t-bernoulli_number` and `arith/test/t-euler_number_zeta`
+  reached the 300-second limit. Neither produced a verdict.
+- `test/t-sdiv_qrnnd` failed the signed division identity with both
+  backends on ARM64. Both printed the same inputs and intermediate
+  values, including `nh = -9223372036854775808` and `d = 17592186044414`.
+
+An exit at a limit or invalid call can hide later failures. The first
+priorities for follow-up are to trace precision growth in the two MPC
+expansion failures and profile the three timeouts. The unusual rounding
+arguments warrant separate checks with the respective upstream projects.
+
+## Reproduce
+
+Use Ubuntu 24.04 with source package indexes enabled. The
+[workflow](../../../.github/workflows/mpfr-upstream.yml) lists dependencies
+and runs six independent jobs. To run locally from the repository root,
+install the same dependencies, including Rust, and use a fresh work area.
+
+```bash
+work=$(mktemp -d)
+status=0
+for package in mpc mpfi flint
+do
+    for backend in reference numkit
+    do
+        integrations/mpfr/upstream/run.sh "$package" "$backend" \
+            "$work/$package-$backend" || status=1
+    done
+done
+echo "Results in $work"
+test "$status" -eq 0
+```
+
+The runner builds and executes third-party source code. Use a disposable
+environment without credentials. The script verifies the SHA-256 hashes
+of the original GNU MPC 1.3.1 and MPFI 1.5.3+ds source archives obtained
+via APT. It extracts the original archives without distribution patches.
+FLINT [2.9.0](https://github.com/flintlib/flint/tree/e143df4b0f19d2f841e36234a12b69f48c4359b9)
+is pinned by commit. The reference jobs link the system MPFR library.
+
+- For GNU MPC and MPFI, `make -k check` runs the entire Automake suite.
+  The default limit per program is 180 seconds.
+- For FLINT, `make tests` builds the default executables. Upstream
+  `make check` stops on the first failing module. [flint.py](flint.py)
+  runs every built test from its module directory and records its exit
+  status. The default limit per program is 300 seconds. The optional NTL
+  interface is disabled. No test multiplier or test vector is changed.
+- Set `JOBS` to change concurrency (default 4) or `TEST_TIMEOUT` to
+  change the per-test limit in seconds. A timeout is a failure.
+- [regression.c](regression.c) adds focused checks for ties, cancellation,
+  aliasing, large exponents, inexact flags and constants. Its results
+  are separate from the upstream counts.
+
+## How to read the results
+
+In a numkit build, [build.sh](build.sh) creates a private linker symlink
+named `libmpfr.so`. The actual library has SONAME `libnumkit_probe.so`
+and depends on `libnumkit_capi.so`. The runner checks the library's
+runtime dependencies with `ldd`. [audit.py](audit.py) checks every
+test executable with `readelf` and rejects a direct system MPFR dependency.
+There is no fallback to system MPFR.
+
+[unsupported.py](unsupported.py) extracts prototypes from the installed
+header with Clang. For any missing entry point it generates a diagnostic
+stub with the declared signature. This allows the entire library to link.
+Calling a stub or reaching an explicit adapter limit prints
+`NUMKIT_UNSUPPORTED` and terminates that test with status 86.
+A linked library alone does not establish API coverage.
+
+Each build writes `results/` under its work directory. The manually triggered workflow
+uploads it for seven days, including on failed jobs.
+
+| File | Contents |
+| --- | --- |
+| `dependencies.txt`, `imports.txt` | Shared library dependencies and imported MPFR symbols |
+| `implemented.txt`, `stubs.txt` | Shim exports and the library imports served by diagnostic stubs |
+| `check.log`, `*.trs`, `*.log` | Automake results, build output and diagnostics |
+| `tests.tsv` | Exit status and executable for each FLINT test. Negative numbers denote signals, 124 denotes timeout |
+| `coverage.tsv` | One row per shim test with success and arithmetic markers |
+
+The marker records the first completed Decimal result conversion in
+each process using `/proc/self/exe`. It distinguishes tests that
+reached the Decimal kernels from tests that may only have used MPFR
+conversions, predicates, GMP, or the consumer's own code. These counts measure test coverage of that conversion path. The separate
+C API checks measure which numkit functions were called.
+
+## Limitations
+
+This profile allocates memory and is intended for trusted tests.
+It rounds via decimal intermediates and uses guard digits for division,
+roots, transcendental functions and series. It cannot guarantee correct
+binary rounding, all MPFR flags, or rigorous interval enclosures.
+Large significands and arguments can be expensive. The adapter limits
+precision to one million bits, direct dyadic expansion to shifts of
+100,000 bits, and the Euler and Catalan series to 4,096 bits. Individual
+operations have further range limits. Do not install the private library
+or use it in production.

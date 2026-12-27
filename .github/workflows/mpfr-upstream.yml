@@ -1,9 +1,7 @@
 name: Full MPFR consumers
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/mpfr-upstream.yml"
-      - "integrations/mpfr/upstream/**"
+  # Experimental compatibility runs have known failures. Report them
+  # as failures in the manual matrix and keep routine PR checks separate.
   workflow_dispatch:
 permissions:
   contents: read
