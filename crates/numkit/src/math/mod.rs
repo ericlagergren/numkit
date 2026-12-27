@@ -403,17 +403,13 @@ impl Context {
         if *x == Decimal::ONE {
             return Decimal::ZERO;
         }
-        if base10 {
-            let mut m = x.coeff.clone();
-            m.strip(x.precision());
-            if m == Small(1) {
-                // Unlike other exact operations, ignore the context rounding
-                // when the integer needs more digits than the precision.
-                let mut c = self.with_rounding(Rounding::HalfEven);
-                let z = c.round(&Decimal::from(x.adjusted()));
-                self.flags = c.flags;
-                return z;
-            }
+        if base10 && x.is_power_of_ten() {
+            // Unlike other exact operations, ignore the context rounding
+            // when the integer needs more digits than the precision.
+            let mut c = self.with_rounding(Rounding::HalfEven);
+            let z = c.round(&Decimal::from(x.adjusted()));
+            self.flags = c.flags;
+            return z;
         }
 
         let op = if base10 { Log::Decimal } else { Log::Natural };

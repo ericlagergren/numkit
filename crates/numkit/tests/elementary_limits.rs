@@ -101,3 +101,15 @@ check! {
     dpd128 Dpd128;
     dpd256 Dpd256;
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn large_exact_log10() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Context, Decimal, Rounding, Status};
+    let x = format!("1{}e-5", "0".repeat(130)).parse::<Decimal>()?;
+    let mut cx = Context::new(2)?.with_rounding(Rounding::Ceiling);
+    assert_eq!(cx.log10(&x), Decimal::from(120));
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    assert!(cx.log10(&(-x)).is_nan());
+    Ok(())
+}
