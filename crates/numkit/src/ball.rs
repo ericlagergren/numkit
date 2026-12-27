@@ -123,7 +123,7 @@ impl<T: DecimalArithmetic> Ball<T> {
 /// strictly less than one unit there. Thus a prefix of magnitude N settles
 /// the sign. Across even one empty position the omitted total is below
 /// N/10 units, so a nonzero prefix already suffices. Skip wider gaps too.
-fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
+pub(crate) fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
     terms: [(&T, i32); N],
 ) -> core::cmp::Ordering {
     const { assert!(N > 0 && N <= 10) };
