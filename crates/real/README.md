@@ -33,6 +33,10 @@ fn main() -> Result<(), RealError> {
   point in the input remains possible. Retain that source for each retry.
   `bounds_at(p)` rounds outward at **p significant digits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
+- Import [`ComplexBoxFunctions`](src/complex.rs) for `exp_at(p)`, `sin_at(p)`,
+  `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
+  of type `Complex<Ball<Decimal>>`. The output covers the whole input at
+  1 through 4096 significant digits per component.
 
 ### Measured sets
 
