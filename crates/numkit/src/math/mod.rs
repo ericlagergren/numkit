@@ -12,6 +12,8 @@ use crate::{
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
 };
 
+mod roots;
+
 mod certified_exp;
 mod extended;
 mod gamma;
