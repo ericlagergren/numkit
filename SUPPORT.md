@@ -385,6 +385,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | Read and classify | `parse`, `from_ratio`, `class`, `is_normal`, `is_subnormal` |
 | Choose a scale | `round`, `quantize`, `quantize_like`, `rescale`, `reduce`, `round_to_int`, `integral_value` |
 | Compare and step | `compare`, `compare_signal`, `min`, `max`, `min_mag`, `max_mag`, `next_plus`, `next_minus`, `next_toward` |
+| [Complete elliptic integrals](docs/math/elliptic-integrals.md) | `elliptic_k`, `elliptic_e` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
 
