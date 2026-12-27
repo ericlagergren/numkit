@@ -74,12 +74,12 @@ else
     shopt -s nullglob
     files=(tests/*.trs tests/*.log)
     if ((${#files[@]})); then cp "${files[@]}" "$out/"; fi
-    grep -h '^NUMKIT_UNSUPPORTED ' tests/*.log | sort | uniq -c || true
-    grep -hE '^(:test-result:|:global-test-result:)' tests/*.trs | sort | uniq -c || true
+    grep -h '^NUMKIT_UNSUPPORTED ' tests/t*.log --exclude=test-suite.log | sort | uniq -c || true
+    grep -h '^:test-result:' tests/*.trs | sort | uniq -c || true
     for f in tests/*.trs; do
         if grep -q '^:test-result: FAIL' "$f"; then
             echo "---- $f"
-            head -c 300 "${f%.trs}.log"
+            head -c 500 "${f%.trs}.log"
             echo
         fi
     done

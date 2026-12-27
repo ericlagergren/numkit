@@ -28,8 +28,6 @@ jobs:
           sudo apt-get install -y clang libmpfr-dev libgmp-dev autoconf automake libtool texinfo
       - run: rustup default 1.94.0
       - name: Build and run upstream suite
-        env:
-          TEST_TIMEOUT: 25
         run: integrations/mpfr/upstream/run.sh "${{ matrix.package }}" "${{ matrix.backend }}" "$RUNNER_TEMP/run"
       - uses: actions/upload-artifact@v4
         if: always()
