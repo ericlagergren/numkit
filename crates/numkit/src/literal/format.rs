@@ -426,7 +426,7 @@ impl fmt::Display for Engineering {
 
 /// Stream padding and zero runs, including precisions larger than the
 /// stack buffer. Width includes the exponent and the optional sign.
-fn write_digits(
+pub(crate) fn write_digits(
     f: &mut fmt::Formatter<'_>,
     neg: bool,
     d: &str,
