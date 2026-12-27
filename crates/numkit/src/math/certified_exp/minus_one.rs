@@ -1,30 +1,7 @@
 //! Correct rounding for exp(x) − 1, including tiny corrections to x or −1.
 
 use super::MATH_PLACES;
-use crate::{Context, Decimal, Small};
-
-/// Round x + d for 0 < d < min(10^x.exp, H), H = 10^(adj(x) − p − 1).
-/// Every rounding boundary near x is a multiple of H, even one decade
-/// closer to zero. The correction stays in the same open cell as this
-/// proxy. Retain at most p + 2 digits before appending its guard digit.
-fn positive_tail(cx: &mut Context, x: &Decimal) -> Decimal {
-    let e = x.adjusted() - cx.p as i64 - 1;
-    let (units, lost) = if x.exp >= e {
-        (x.coeff.scale((x.exp - e) as usize), false)
-    } else {
-        let (q, lost, _) = x.coeff.discard(e - x.exp, false);
-        (q, lost)
-    };
-    // If x is a negative grid point, move towards zero. Otherwise a
-    // discarded nonzero fraction keeps |x + d| above the truncated |x|.
-    let scaled = units.scale(1);
-    let proxy = if x.neg && !lost {
-        scaled.sub(&Small(1))
-    } else {
-        scaled.add(&Small(1))
-    };
-    cx.finish(Decimal::raw(x.neg, proxy, e - 1), false)
-}
+use crate::{Context, Decimal, math::correction};
 
 impl Context {
     /// Correctly round exp(x) − 1 in the context's rounding mode.
@@ -75,15 +52,15 @@ impl Context {
         let a = x.adjusted();
         // exp(3) > 10, so exp(x) is strictly below 10^(-p-1).
         if x.neg && *x <= -Decimal::from(3 * (self.p + 1)) {
-            return positive_tail(self, &-Decimal::ONE);
+            return correction::round(self, &-Decimal::ONE, false);
         }
         if a > 18 {
             return self.overflow(false);
         }
         // This condition implies |x| < 1/2. The positive second-order
         // remainder is less than x², hence below both grid spacings.
-        if 2 * (a + 1) <= x.exp.min(a - self.p as i64 - 1) {
-            return positive_tail(self, x);
+        if correction::tiny(x, self.p) {
+            return correction::round(self, x, false);
         }
         if a <= -(limit as i64) {
             // At every allowed resolution the reduced argument has a
