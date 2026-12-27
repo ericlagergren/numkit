@@ -13,27 +13,6 @@ use crate::{
     MAX_PRECISION, Rational,
 };
 
-/// Split a decimal suffix into the nonrepeating and repeating digits.
-fn suffix(s: &str) -> Result<(&str, &str), ConversionError> {
-    let Some((prefix, rest)) = s.split_once('(') else {
-        return Ok((s, ""));
-    };
-    let cycle = rest.strip_suffix(')').ok_or(Invalid)?;
-    if cycle.is_empty() {
-        return Err(Invalid);
-    }
-    Ok((prefix, cycle))
-}
-
-/// Parse the signed exponent and count its digits, including leading zeros.
-fn exponent(s: &str) -> Result<(i32, usize), ConversionError> {
-    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
-    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
-        return Err(Invalid);
-    }
-    Ok((s.parse().map_err(|_| Range)?, digits.len()))
-}
-
 /// A nonnegative remainder strictly below a positive denominator.
 struct Fraction {
     /// Current residue of the absolute numerator after decimal shifts.
@@ -92,32 +71,13 @@ impl Rational {
     /// check can reject an oversized string before syntax validation.
     pub fn parse_decimal_with_limit(s: &str, max_digits: usize) -> Result<Self, ConversionError> {
         let limit = max_digits.min(MAX_PRECISION);
-        // At most two signs, a point, two parentheses and an exponent marker.
-        if s.len() > limit + 6 {
-            return Err(Range);
-        }
-        let neg = s.starts_with('-');
-        let s = s.strip_prefix(['+', '-']).unwrap_or(s);
-        let (m, (exp, exp_len)) = match s.split_once(['e', 'E']) {
-            Some((m, e)) => (m, exponent(e)?),
-            None => (s, (0, 0)),
-        };
-        let (whole, (frac, period)) = match m.split_once('.') {
-            Some((a, b)) => (a, suffix(b)?),
-            None => (m, ("", "")),
-        };
-        let digits = whole.len() + frac.len() + period.len();
-        if digits == 0
-            || ![whole, frac, period]
-                .iter()
-                .all(|part| part.bytes().all(|c| c.is_ascii_digit()))
-        {
-            return Err(Invalid);
-        }
-        if digits > limit || exp_len.max(exp.unsigned_abs() as usize) > limit - digits {
-            return Err(Range);
-        }
-
+        let super::parse::Input {
+            neg,
+            whole,
+            frac,
+            period,
+            exp,
+        } = super::parse::parse(s, limit)?;
         // With prefix digits AB and repeating block C, form
         // (AB * (10^len(C) - 1) + C) / (10^len(C) - 1), then place the point.
         let mut n = if whole.is_empty() && frac.is_empty() {
