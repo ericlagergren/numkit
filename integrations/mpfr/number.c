@@ -185,7 +185,8 @@ static int quotient(mpz_ptr n, mpz_srcptr d, int neg, int mode, int prior) {
 
 /* Consume an owned temporary only after computing the result. This also
  * works when gawk aliases the destination with either operand. */
-static int finish(mpfr_ptr out, numkit_decimal *v, int mode, int prior, long min_shift) {
+static int finish(mpfr_ptr out, numkit_decimal *v, int mode, int prior, long min_shift,
+                  long max_exp) {
     nk_float tmp = {numkit_decimal_class(v) <= NUMKIT_CLASS_QUIET_NAN ? TAG_NAN : TAG_NUMBER, v,
                     out->prec};
     int result = prior;
@@ -209,7 +210,7 @@ static int finish(mpfr_ptr out, numkit_decimal *v, int mode, int prior, long min
         long shift = exp - out->prec;
         if (shift < min_shift)
             shift = min_shift;
-        if (!range && exp <= emax) {
+        if (!range && exp <= max_exp) {
             if (shift < 0)
                 mpz_mul_2exp(n, n, -shift);
             else
@@ -219,7 +220,7 @@ static int finish(mpfr_ptr out, numkit_decimal *v, int mode, int prior, long min
                 exp = shift + (long)mpz_sizeinbase(n, 2);
         }
         int away = mode == MPFR_RNDA || mode == (neg ? MPFR_RNDD : MPFR_RNDU);
-        if (range > 0 || exp > emax) {
+        if (range > 0 || exp > max_exp) {
             int inf = away || mode == MPFR_RNDN;
             if (inf) {
                 v = parse(neg ? "-Infinity" : "Infinity");
@@ -227,7 +228,7 @@ static int finish(mpfr_ptr out, numkit_decimal *v, int mode, int prior, long min
                 mpz_set_ui(n, 0);
                 mpz_setbit(n, out->prec);
                 mpz_sub_ui(n, n, 1);
-                v = dyadic(n, emax - out->prec, neg);
+                v = dyadic(n, max_exp - out->prec, neg);
             }
             result = (inf != neg) ? 1 : -1;
         } else if (range < 0) {
@@ -247,11 +248,11 @@ static int finish(mpfr_ptr out, numkit_decimal *v, int mode, int prior, long min
 }
 
 static int assign(mpfr_ptr out, numkit_decimal *v, int mode) {
-    return finish(out, v, mode, 0, emin - 1);
+    return finish(out, v, mode, 0, emin - 1, emax);
 }
 
 int mpfr_check_range(mpfr_ptr x, int t, int mode) {
-    return finish(x, numkit_decimal_clone(x->value), mode, t, emin - 1);
+    return finish(x, numkit_decimal_clone(x->value), mode, t, emin - 1, emax);
 }
 
 int mpfr_subnormalize(mpfr_ptr x, int t, int mode) {
@@ -370,7 +371,8 @@ int mpfr_integer_p(mpfr_srcptr x) {
 double mpfr_get_d(mpfr_srcptr x, int mode) {
     nk_float tmp;
     mpfr_init2(&tmp, DBL_MANT_DIG);
-    finish(&tmp, numkit_decimal_clone(x->value), mode, 0, DBL_MIN_EXP - DBL_MANT_DIG);
+    /* Resolve directed overflow before strtod applies its own rounding mode. */
+    finish(&tmp, numkit_decimal_clone(x->value), mode, 0, DBL_MIN_EXP - DBL_MANT_DIG, DBL_MAX_EXP);
     char *s = text(tmp.value);
     double d = strtod(s, NULL);
     free(s);

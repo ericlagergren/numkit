@@ -1,5 +1,7 @@
 #include "mpfr.h"
 #include <assert.h>
+#include <float.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,8 +20,27 @@ static void halfway(void) {
     mpfr_clear(x);
 }
 
+/* A finite adapter value can overflow a double in either direction. */
+static void double_overflow(void) {
+    mpfr_t x;
+    mpfr_init2(x, DBL_MANT_DIG);
+    assert(!mpfr_set_d(x, DBL_MAX, MPFR_RNDN));
+    assert(mpfr_get_d(x, MPFR_RNDN) == DBL_MAX);
+    assert(!mpfr_add(x, x, x, MPFR_RNDN));
+    assert(mpfr_number_p(x));
+    assert(mpfr_get_d(x, MPFR_RNDZ) == DBL_MAX);
+    assert(mpfr_get_d(x, MPFR_RNDD) == DBL_MAX);
+    assert(mpfr_get_d(x, MPFR_RNDU) == INFINITY);
+    assert(mpfr_get_d(x, MPFR_RNDN) == INFINITY);
+    assert(!mpfr_neg(x, x, MPFR_RNDN));
+    assert(mpfr_get_d(x, MPFR_RNDU) == -DBL_MAX);
+    assert(mpfr_get_d(x, MPFR_RNDD) == -INFINITY);
+    mpfr_clear(x);
+}
+
 int main(void) {
     halfway();
+    double_overflow();
 
     /* Replace either operand, both operands and a value by itself. */
     mpfr_t x, y;
