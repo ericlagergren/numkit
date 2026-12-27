@@ -1,5 +1,7 @@
 //! Directed inverse hyperbolic functions of finite decimal intervals.
 
+mod reverse_cosh;
+
 use crate::{
     Ball, Context, ConversionError, Decimal, Interval, Rounding,
     Rounding::{Ceiling, Floor},
