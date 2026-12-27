@@ -208,6 +208,32 @@ impl Real {
         self.unary(series::tan)
     }
 
+    /// Principal arctangent in radians. Large inputs use a reciprocal,
+    /// so the forward trigonometric reduction limit does not apply.
+    ///
+    /// ```
+    /// use numkit_real::Real;
+    /// let angle = Real::from(1).atan();
+    /// assert_eq!(angle.enclose(4)?.to_string(), "[0.7853, 0.7854]");
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    pub fn atan(self) -> Self {
+        self.unary(|x, cx, meter| series::Inverse::Atan.enclose(x, cx, meter))
+    }
+
+    /// Principal arcsine in radians, from −π/2 to π/2 inclusive.
+    /// Evaluation must establish that the input lies in [−1, 1].
+    /// An enclosure crossing a boundary may remain unresolved.
+    pub fn asin(self) -> Self {
+        self.unary(|x, cx, meter| series::Inverse::Asin.enclose(x, cx, meter))
+    }
+
+    /// Principal arccosine in radians, from 0 to π inclusive.
+    /// The domain and boundary behavior are the same as for [Self::asin].
+    pub fn acos(self) -> Self {
+        self.unary(|x, cx, meter| series::Inverse::Acos.enclose(x, cx, meter))
+    }
+
     /// Hyperbolic sine. Like [Self::exp], evaluation allows 32 halvings
     /// to reduce the magnitude to at most one half.
     pub fn sinh(self) -> Self {

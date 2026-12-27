@@ -27,6 +27,7 @@ fn cases() -> Result<Vec<(&'static str, &'static str, Real)>> {
     let ratio = (Real::from(Rational::new(-7, 3)?) + Real::from(Rational::new(5, 6)?))
         * Real::from(Rational::new(2, 7)?);
     let near_one = Real::from(1) + Real::try_from(Decimal::new(1, 24))?;
+    let below_one = Real::from(1) - Real::try_from(Decimal::new(1, 36))?;
     Ok(vec![
         ("rational", "exact", ratio),
         ("cancellation", "exact", cancellation()?),
@@ -43,6 +44,30 @@ fn cases() -> Result<Vec<(&'static str, &'static str, Real)>> {
         ("cos_ratio", "arb", Real::from(Rational::new(-17, 3)?).cos()),
         ("tan_one", "arb", Real::from(1).tan()),
         ("tan_two", "arb", Real::from(2).tan()),
+        (
+            "atan_small",
+            "arb",
+            Real::from(Rational::new(-1, 4)?).atan(),
+        ),
+        (
+            "atan_three_quarters",
+            "arb",
+            Real::from(Rational::new(3, 4)?).atan(),
+        ),
+        (
+            "atan_large",
+            "arb",
+            Real::try_from(Decimal::new(-1, -80))?.atan(),
+        ),
+        ("asin_half", "arb", Real::from(Rational::new(1, 2)?).asin()),
+        ("asin_one", "arb", Real::from(1).asin()),
+        ("asin_edge", "arb", (-&below_one).asin()),
+        (
+            "acos_negative_half",
+            "arb",
+            Real::from(Rational::new(-1, 2)?).acos(),
+        ),
+        ("acos_edge", "arb", below_one.acos()),
         (
             "sinh_negative",
             "arb",

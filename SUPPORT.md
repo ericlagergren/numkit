@@ -57,6 +57,14 @@ the encoding and preserves the sign and signaling bit. It rejects non-NaNs
 and values above `MAX_PAYLOAD` (one fewer digit than the format precision).
 See the [word tests](crates/numkit/tests/nan_payload.rs).
 
+### Binary fixed point
+
+The [binary fixed-point module](crates/numkit/src/binary_fixed.rs) provides
+signed `Q64<F>` and unsigned `UQ64<F>`. One raw unit is `2^(-F)` with
+0 to 64 fractional bits. Both support checked arithmetic, rescaling and
+exact exchange with `Rational128` using only `core`. See the
+[ranges and rounding rules](docs/math/binary-fixed.md).
+
 ### Fixed point
 
 The stored integer `n` stands for `n × 10^(-S)`. At scale −3 each unit is a
@@ -336,6 +344,27 @@ checked method returns an error, even in release builds. The operators on
 [`numkit_real::Real`](crates/real/src/lib.rs) build an expression and defer
 arithmetic errors until you request an enclosure.
 
+For two BID or DPD values of the same type, `a.scaled_prod(b)` returns a
+significand and a separate decimal exponent. The represented value is
+`significand × 10^exponent`. A finite nonzero significand has magnitude
+in [1, 10). Signed zeros, infinities and NaNs use exponent zero.
+
+```rust
+use numkit::{Bid32, dec};
+
+let max = Bid32::MAX;
+assert_eq!(max.scaled_prod(max), (dec!(9.999998 as Bid32), 193));
+assert_eq!(max.scaled_prod_diff(max, max, max), (Bid32::ZERO, 0));
+```
+
+Use `a.scaled_prod_sum(b, c, d)` for `a × b + c × d` and
+`a.scaled_prod_diff(b, c, d)` for `a × b − c × d`. Each rounds once,
+after cancellation. The default is nearest with ties to even. The
+`_round` variants take a rounding mode and return `((significand, exponent), flags)`.
+Finite products can cross either exponent limit without raising overflow
+or underflow. Invalid inputs follow the ordinary product and fused
+product rules.
+
 A sum can overflow in an intermediate step even if the total fits.
 [`ExactSum`](#streaming-accumulation) checks only the total. An empty
 fixed-point product panics if the scale cannot represent one. An interval
@@ -359,6 +388,30 @@ infinity (`Ceiling`, `Floor`), or by `ZeroFiveUp`.
 [`Status`](crates/numkit/src/status.rs) distinguishes discarding digits (`ROUNDED`)
 from changing the value (`INEXACT`). Use `contains` to test all flags in
 a mask and `intersects` for any.
+
+### Recovering the rounding error
+
+For two finite BID or DPD values of the same type, `try_augmented_add`,
+`try_augmented_sub` and `try_augmented_mul` return a pair `(hi, lo)`.
+The leading term rounds to nearest with ties toward zero. The exact
+mathematical sum of the two terms recovers the original result. Adding
+them in the same format may round the residual away again.
+
+```rust
+use numkit::{Bid32, ConversionError, dec};
+
+let x = dec!(1.000001 as Bid32);
+let (hi, lo) = x.try_augmented_mul(x)?;
+assert_eq!(hi, dec!(1.000002 as Bid32));
+assert_eq!(lo, dec!(1e-12 as Bid32));
+# Ok::<(), ConversionError>(())
+```
+
+An exact leading term has a positive zero residual. The methods reject
+nonfinite inputs with `NonFinite` and overflow of the leading term with
+`Range`. A product can require digits below the least subnormal. In this
+case the method returns `Inexact`, since two numbers on the same decimal
+grid cannot represent the exact product.
 
 ### Pairs of products
 
@@ -854,6 +907,7 @@ assert_eq!(distance(&dec!(3 as d64), &dec!(4 as d64))?, dec!(5 as d64));
 | `DecimalPolynomial` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
 | `DecimalQuantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
 | `DecimalQuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
+| `DecimalWeightedQuantile` | `try_weighted_quantile`, with `_round` and `_exact` variants |
 | `DecimalMean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
 | `DecimalMoments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
 | `DecimalWeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
@@ -937,6 +991,29 @@ Bounded formats preserve a single selected observation and raise no
 flags for it. For `Decimal`, the context also applies
 to a single selected value. Interpolating two observations uses the
 weighted mean's `MAX_PRECISION` limit on the digit span of the products.
+
+### Quantiles of frequency counts
+
+Use [`T::weighted_quantile(&mut rows, p, q, method)`](crates/numkit/src/reduction/quantile/weighted.rs)
+for a slice of `(value, u64)` pairs. A count of k means k copies of the
+value. The sample size n in the table above is the sum of the counts.
+For example, `[(30, 1), (10, 1)]` represents 10, 30. At 1/4,
+type 1 returns 10 and type 7 returns 15. Doubling the counts makes
+the sample 10, 10, 30, 30. Its type 7 first quartile is now 10.
+
+The probability and rounding rules are the same as for plain samples.
+`weighted_quantile_round` takes the mode last. `weighted_quantile_exact`
+requires an exact fit. Both contexts expose `weighted_quantile`.
+
+All values must be finite, including those with zero counts. Zero counts
+then contribute no ranks. An empty or all-zero sample gives `Invalid`.
+A total above `u64::MAX` gives `Range`. These checks precede mutation.
+
+Selection may reorder pairs. It partitions at the median **row** and
+uses the counts to choose which half contains the requested rank. Each
+step visits at most half as many rows as the preceding step. Selection
+is linear in the number of rows, even for highly unequal counts. It
+never expands the sample. Only actual row indices need to fit `usize`.
 
 ## Streaming accumulation
 
@@ -1309,6 +1386,16 @@ Normalization uses exact rational products even when these exceed `i128`.
   panel lengths times those bounds exactly. Both stopping reasons retain
   an enclosure of the integral. Only `IntegralStop::Tolerance` guarantees
   the requested width.
+
+### Bounded minimization
+
+With `alloc`, [`Decimal::brent_minimize`](crates/numkit/src/minimum.rs)
+searches a closed interval using safeguarded parabolic interpolation
+and golden-section steps. It returns the best sampled argument, its
+cached value, the remaining interval and a stopping reason. The method
+evaluates both endpoints, once for a singleton, plus at most the given
+number of interior trials. See the [algorithm and assumptions](docs/math/minimum.md)
+before interpreting the interval as a bound on a minimizer.
 
 ## Directed elementary functions
 

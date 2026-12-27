@@ -1,10 +1,14 @@
 //! Circular and hyperbolic ranges for measurements. A point enclosure at each endpoint
 //! suffices only after accounting for interior extrema and poles.
 
-use numkit::{Context, Decimal};
+use numkit::{Ball, Context, Decimal};
 
 use super::{PartialRange, RealSet, SetImage, context};
-use crate::{Bounds, Limits, RealError, Unary, adaptive::Meter, series};
+use crate::{
+    Bounds, Limits, RealError, Unary,
+    adaptive::Meter,
+    series::{self, Inverse},
+};
 
 impl RealSet {
     /// Enclose sine in radians over the whole measurement, including interior extrema.
@@ -153,6 +157,66 @@ impl RealSet {
         } else {
             PartialRange::Entire
         }))
+    }
+
+    /// Enclose principal arctangent in radians over the measurement.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or exhausted series.
+    pub fn atan_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.inverse(precision, Inverse::Atan)
+    }
+
+    /// Enclose principal arcsine in radians on the part in [−1, 1].
+    /// A measurement touching the domain at one endpoint has a valid image.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or exhausted series.
+    pub fn asin_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.inverse(precision, Inverse::Asin)
+    }
+
+    /// Enclose principal arccosine in radians on the part in [−1, 1].
+    /// Domain coverage is determined from the original measurement.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid precision, unrepresentable bounds or exhausted series.
+    pub fn acos_at(&self, precision: usize) -> Result<SetImage, RealError> {
+        self.inverse(precision, Inverse::Acos)
+    }
+
+    fn inverse(&self, precision: usize, op: Inverse) -> Result<SetImage, RealError> {
+        let mut cx = context(precision)?;
+        let mut meter = Meter::new(Limits::new(precision));
+        // Intersect before rounding. Both endpoints of the restricted
+        // domain are representable even at one significant digit.
+        let (x, full) = match (op, self) {
+            (_, Self::Empty) => return Ok(SetImage::Empty),
+            (Inverse::Atan, _) => (self.bounds(&mut cx)?, true),
+            (_, Self::Interval(x)) => {
+                let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+                let (lo, hi) = x.as_bounds();
+                let full = *lo >= -Decimal::ONE && *hi <= Decimal::ONE;
+                let valid = unit.intersection(x.clone());
+                (valid.map(|v| v.round_with(&mut cx)).transpose()?, full)
+            }
+            (_, Self::Ball(x)) => {
+                let unit = Ball::new(Decimal::ZERO, Decimal::ONE)?;
+                (unit.intersection_with(x, &mut cx)?, unit.contains_ball(x))
+            }
+        };
+        let Some(x) = x else {
+            return Ok(SetImage::Undefined);
+        };
+        let image = op.enclose(&x, &mut cx, &mut meter)?;
+        Ok(if full {
+            SetImage::Defined(image)
+        } else {
+            SetImage::Partial(PartialRange::Bounded(image))
+        })
     }
 
     /// Enclose hyperbolic sine over the measurement.

@@ -19,7 +19,7 @@ decisions only. They make no claim about exactness flags or quantum.
 
 A successful point enclosure [l, u] must contain **both** endpoints of
 its independent reference and satisfy u − l ≤ 10⁻ᵈ. The tests check all
-20 cases at d = 1, 2, 3, 16, 34, 36, 70 and 100. The interval column
+28 cases at d = 1, 2, 3, 16, 34, 36, 70 and 100. The interval column
 refers to uncertain inputs. All point results use closed decimal
 intervals. A dash means this suite supplies no evidence for that input.
 
@@ -32,6 +32,7 @@ intervals. A dash means this suite supplies no evidence for that input.
 | ln | Positive, within reduction limits | — | — | — | 1 + 10⁻²⁴ and π in the power difference |
 | sin, cos | Radians, within reduction limits | Extrema, long arcs | Sine peak and cosine crossing | — | sin(2³¹) at the halving limit, cos(−17/3) |
 | tan | Cosine excludes zero | Poles, full periods | Split rays, narrow inputs | — | tan(1), tan(2) and an MPFR check just below π/2 |
+| atan, asin, acos | Principal angles in radians | Endpoints and clipped domains | Exact domain tests | atan(−10⁸⁰), asin(−1 + 10⁻³⁶), acos(1 − 10⁻³⁶) |
 | sinh, cosh, tanh | Within reduction limits | Endpoints and cosh minimum | — | — | sinh(−17/3), cosh(10⁻¹²), tanh(15) |
 
 All rounding checks here use half-even. Complex and special functions,
@@ -64,6 +65,24 @@ after excluding zero from the denominator. The term limit is 4p + 8
 at working precision p. The argument relies on the underlying decimal
 interval kernels rounding outward through reduction and reconstruction.
 
+The [inverse functions](src/series/inverse.rs) use symmetry and
+nonnegative magnitudes. For x > 1, atan(x) = π/2 − atan(1/x).
+For 0 ≤ t ≤ 1, one half-angle step writes atan(t) as
+2 atan(t / (1 + √(1 + t²))). The inner argument is at most 1/2,
+even with outward rounding, since its numerator is at most 1 and
+its denominator at least 2. Smaller arguments can enter the same
+bounded odd series directly. Each invocation, including those for π,
+charges the evaluation's series term budget.
+
+On 0 ≤ x ≤ 1 the half-angle formulas are
+asin(x) = 2 atan(x / (1 + √((1 − x)(1 + x)))) and
+acos(x) = 2 atan(√((1 − x)/(1 + x))). Both arctangent inputs lie
+in [0, 1]. Computing acos directly keeps the small difference 1 − x
+near the endpoint. Use odd symmetry for asin and atan, and
+acos(−x) = π − acos(x). Both signs of zero are retained for the odd
+functions. An input enclosure crossing a domain boundary requires
+refinement before evaluating a point.
+
 A proven invalid input yields `Domain`. An inconclusive denominator or
 a width still too large at the precision ceiling can yield `Unresolved`.
 Invalid budgets, depth and reduction limits can yield `Limit`. Underlying
@@ -88,6 +107,14 @@ endpoint. No finite decimal endpoint equals a pole. Opposite signs prove
 exactly one pole, and equal signs prove none. Tangent increases on each
 branch. Return two outward rays across a pole, merging them if their
 bounds overlap. An inconclusive width or sign test returns `Unresolved`.
+
+All three inverse circular functions are monotone, so the hull of
+the endpoint enclosures covers the whole valid range. For asin and
+acos the [range tests](tests/measured_functions.rs) check that a
+measurement outside [−1, 1] remains undefined at low precision.
+Exact interval comparisons or ball endpoint comparisons determine
+domain membership and select the intersection before outward rounding.
+A shared endpoint is a valid input.
 
 The hyperbolic sine and tangent are increasing. The hyperbolic cosine
 also needs its minimum of 1 for an input spanning zero. The
@@ -119,7 +146,7 @@ cmp crates/real/tests/reference-v1.txt "$work/reference-v1.txt"
 ```
 
 The [generator](tools/reference.py) uses Python fractions for five exact
-cases and Arb at 640 bits for fifteen more. Inputs are deterministic integers
+cases and Arb at 640 bits for 23 more. Inputs are deterministic integers
 and ratios. It computes the power difference with Arb powers while Rust
 uses exp and ln. Each binary lower and upper endpoint is converted to an
 exact fraction. Integer division rounds outward to 140 decimal places,
