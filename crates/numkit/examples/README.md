@@ -75,6 +75,23 @@ UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
 
+## Price a bond from a par curve
+
+```sh
+cargo run --locked --quiet --features alloc --example yield_curve
+```
+
+[yield_curve.rs](yield_curve.rs) turns six par bond quotes into discount
+factors, then prices a 4.25% bond bought 61 days into its coupon period.
+The full price of **102.745110** includes 0.716160 of accrued interest. Its
+effective annual yield is 3.9651%.
+
+`Decimal::brent` finds each factor by pricing the whole par bond, since a
+new knot also bends the curve below it. `PchipTable` interpolates the
+factors and keeps them decreasing. The quotes are synthetic. Curve times
+use 30/360, accrued interest actual/actual ICMA and the yield actual/365.
+Payments ignore weekends and holidays.
+
 ## Audit Treasury bill auctions
 
 ```sh
