@@ -66,6 +66,11 @@ uses `integrate_range` with a caller-supplied enclosure of the integrand
 over each subinterval. A valid bound on the integral depends on this
 enclosure covering the full range between sample points.
 
+With `alloc`, [`GaussLegendre`](../math/gauss-legendre.md) builds a
+fixed-order rule once for repeated calls on finite intervals. It visits
+1 through 128 interior nodes and accumulates computed weighted products
+exactly. The final value is a numerical estimate without an error bound.
+
 ## Additional math packages
 
 The linked packages document domains, formats, resource limits and
