@@ -85,6 +85,11 @@ For the exponential of a finite ball polynomial, use
 tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
 `truncated_sin_cos_on(order, &domain, p)` returns a pair with a [shared
 bound on the joint error](EVIDENCE.md#sine-and-cosine-remainders).
+For a [signed remainder](EVIDENCE.md#reciprocal-and-logarithm-remainders),
+use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
+The polynomial must stay away from zero on the entire path from zero to
+the domain, and must be positive for the logarithm.
+
 Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.

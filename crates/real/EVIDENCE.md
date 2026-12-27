@@ -583,6 +583,65 @@ python3 -B crates/real/tools/trig_remainder.py > crates/real/tests/trig_remainde
 cargo test --locked -p numkit-real --test trig_remainder
 ```
 
+## Reciprocal and logarithm remainders
+
+For a finite real ball polynomial P of degree d and an interval I, the
+[reciprocal and logarithm methods](src/polynomial/quotient.rs) check
+the constant term as in the formal methods. The reciprocal accepts
+either sign and the logarithm requires a strictly positive value.
+For a constant P or I = {0}, the analytic error is zero.
+
+Otherwise, bound P on the hull of I and {0} using [Bernstein
+controls](#polynomial-ranges) and at most one subdivision. Call this
+range D. If D contains zero, return `Unresolved`. A second interval
+away from a pole can still fail this check if the path from zero
+passes through the pole. Even a pole-free path can require tighter
+bounds than one subdivision provides. On success D certifies the
+sign for every point of every segment from zero to x in I.
+
+Fix one choice of coefficients aᵢ in the input balls. Let Q have the
+exact coefficients qⱼ through degree n of the corresponding function.
+For the reciprocal, P Q = 1 through degree n, so
+
+    1/P(x) − Q(x) = −Σ_{i+j>n} aᵢ qⱼ x^(i+j) / P(x).
+
+Evaluate the discarded terms of the finite product on I, negate and
+divide by D. This preserves useful signs, for example the remainder
+after degree three for 1/(1−x) on [0, 1/2] lies in [0, 1/8].
+
+For E = ln(P) − Q, we have E(0) = 0 and E′ = (P′ − P Q′)/P. The
+coefficients of the numerator below degree n vanish. Write aₖ = 0
+for k > d. Integrating each remaining term along t ↦ tx gives
+
+    cₖ = aₖ − (1/k) Σ_{i+j=k} j aᵢ qⱼ,
+    E(x) = Σ_{k=n+1}^{n+d} cₖ xᵏ ∫₀¹ k t^(k−1) / P(tx) dt.
+
+The weight k t^(k−1) is nonnegative and integrates to one, so each
+integral lies in 1/D. Divide each cₖ enclosure independently by D,
+evaluate by Horner's rule and multiply by I^(n+1). The high terms
+of P itself contribute even when Q is zero. These finite residual
+identities hold outside the radius of convergence of the infinite
+series whenever the real path passes the sign check.
+
+Both methods allow d and n through 64, hence powers through 128.
+They use 24 guard digits beyond the requested 1 to 4,096 digits and
+propagate arithmetic limits. The interval tail covers values on I
+and its subintervals. It excludes any error from replacing an
+underlying function with the finite input P.
+
+The [tests](tests/quotient_remainder.rs) check signs, an interior pole,
+zero tails, orders 63 and 64 with a degree-64 input, and intervals
+beyond the radius of convergence. [Arb
+fixtures](tests/quotient_remainder.txt) cover the functions and signed
+errors at nine points over 16 coefficient corners, for orders 0, 2, 5
+and 8 at three working precisions. To regenerate using python-flint
+0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/quotient_remainder.py > crates/real/tests/quotient_remainder.txt
+cargo test --locked -p numkit-real --test quotient_remainder
+```
+
 ## Reproduce the endpoints
 
 Run from the workspace root. Rust tests read [committed decimal
