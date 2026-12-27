@@ -216,3 +216,27 @@ fn products_outside_decimal_exponent_limits() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn promote_cancel_and_reuse_bins() -> Result {
+    let mut xs = Vec::new();
+    for exp in [0, 510, -511, 8000, -8000] {
+        let a = Decimal::from_parts(false, u128::MAX.into(), exp)?;
+        let b = Decimal::from_parts(true, (numkit::BigUint::from(u128::MAX) * 3u8) + 1u8, exp)?;
+        xs.extend([a.clone(), a.clone(), a, b]);
+    }
+    let mut sum = DecimalSum::new();
+    let mut dot = DecimalDot::new();
+    for x in &xs {
+        sum.push(x)?;
+        dot.add_product(x, &Decimal::ONE)?;
+    }
+    let expected = xs.iter().fold(Decimal::ZERO, |a, b| a + b);
+    for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+        let mut cx = Context::new(21)?.with_rounding(mode);
+        let want = cx.round(&expected);
+        assert!(sum.finish_round(&mut cx).total_cmp(&want).is_eq());
+        assert!(dot.finish_round(&mut cx).total_cmp(&want).is_eq());
+    }
+    Ok(())
+}

@@ -1,6 +1,6 @@
 //! Borrowed, mergeable decimal reductions with explicit resource limits.
 
-use super::{BigInt, Bin, Context, ConversionError, Decimal, MAX_PRECISION, Total};
+use super::{Bin, Context, ConversionError, Decimal, MAX_PRECISION, Small, Total};
 
 impl Total {
     /// Visit every nonzero bin once without moving its coefficient.
@@ -8,7 +8,7 @@ impl Total {
         self.far
             .iter()
             .map(|(&key, bin)| (key, bin))
-            .chain((self.near.n != BigInt::ZERO).then_some((self.key, &self.near)))
+            .chain((self.near.n != Small(0)).then_some((self.key, &self.near)))
     }
 
     /// Check the union of occupied positions before combining coefficients.
