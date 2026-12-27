@@ -22,6 +22,7 @@ mod constants;
 mod extended;
 pub(crate) mod gamma;
 mod gaussian;
+mod lambert;
 mod long;
 mod means;
 mod phase;

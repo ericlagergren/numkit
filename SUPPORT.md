@@ -1555,6 +1555,11 @@ the density. Both use guard digits and support up to 1,024 requested digits.
 Gamma has poles at nonpositive integers. Its arbitrary
 precision series path supports up to 4,096 requested digits.
 
+With `alloc`, [real Lambert W](docs/math/lambert-w.md) solves w exp(w) = x
+on the principal (`Context::lambert_w0`) and lower (`Context::lambert_wm1`)
+branches for up to 512 requested digits. Unresolved domain or rounding
+checks signal `INSUFFICIENT_STORAGE`.
+
 ### Large radian arguments
 
 `sin`, `cos`, `tan` and `sin_cos` use radians. `sin_pi` and `cos_pi` reduce
