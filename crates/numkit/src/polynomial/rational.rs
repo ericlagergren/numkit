@@ -1,6 +1,7 @@
 //! Dense exact polynomials over the rationals.
 
 mod product;
+mod series;
 mod subresultant;
 
 use alloc::vec::Vec;

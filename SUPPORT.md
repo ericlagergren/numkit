@@ -1511,6 +1511,17 @@ heuristic.
   and two nonzero constants give one. `square_free_factorization` returns
   the leading coefficient and pairwise coprime monic factors grouped by
   multiplicity. Constants have no factors and zero returns `None`.
+- [Exact composition and reversion](crates/numkit/src/polynomial/rational/series.rs)
+  use descending powers. `f.compose(&g)` gives `f(g(x))`.
+  `f.compose_truncated(&g, n)` keeps only powers below `n` throughout
+  Horner substitution. If `g(0) ≠ 0`, even the highest outer terms can
+  affect the constant, so the full outer polynomial is used.
+  `f.revert_series(n)` requires `f(0) = 0` and `f′(0) ≠ 0` and gives the
+  two-sided inverse modulo `xⁿ`. Orders 0 and 1 give zero on valid input.
+  Lagrange inversion takes at most cubic work in rational operations
+  and linear scratch space up to order 256. Higher orders give `Range`.
+  Limit coefficient sizes separately. These formal identities give no
+  analytic remainder bound.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit
