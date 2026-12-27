@@ -1,0 +1,32 @@
+name: DataFusion decimal functions
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/datafusion.yml"
+      - "integrations/datafusion/**"
+      - "integrations/arrow/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/datafusion.yml"
+      - "integrations/datafusion/**"
+      - "integrations/arrow/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  datafusion:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/datafusion
+    env:
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.95.0
+      - run: cargo test --locked
