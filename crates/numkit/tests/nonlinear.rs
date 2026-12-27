@@ -253,3 +253,13 @@ fn one_digit_backtracking_keeps_the_exact_halves() -> Test {
     assert_eq!(r.evaluations, 4);
     Ok(())
 }
+
+#[test]
+fn oversized_newton_rejects_before_allocating_a_jacobian() {
+    let result = controls().newton(
+        [const { D::ZERO }; 512],
+        |_, _| Err(ConversionError::Invalid),
+        |_, _| Err(ConversionError::Invalid),
+    );
+    assert_eq!(result, Err(ConversionError::Range));
+}

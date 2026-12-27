@@ -15,13 +15,21 @@ rug = { version = "1.28", default-features = false, features = ["float", "intege
 dashu-float = { version = "0.6", optional = true }
 gmp-mpfr-sys = { version = "1.6", default-features = false, optional = true }
 
+[[example]]
+name = "series_cost"
+required-features = ["compare"]
+
 [dev-dependencies]
 numkit = { path = "../../crates/numkit", features = ["alloc"] }
 
 [features]
-compare = ["dep:rug", "dep:dashu-float"]
+compare = ["dep:rug", "rug/std", "dep:dashu-float"]
 system-libs = ["compare", "dep:gmp-mpfr-sys", "gmp-mpfr-sys/use-system-libs"]
 
 [[bin]]
 name = "compare"
+required-features = ["compare"]
+
+[[example]]
+name = "transcendental_cost"
 required-features = ["compare"]

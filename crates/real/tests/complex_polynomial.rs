@@ -2,6 +2,9 @@
 use numkit::{Ball, Complex, Decimal as D, Rational as Q};
 use numkit_real::{ComplexBallPolynomial as P, RealError};
 
+#[path = "complex_polynomial/integral.rs"]
+mod integral;
+
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;
 type Gaussian = Complex<Q>;
@@ -195,3 +198,6 @@ fn maximum_degree_precision_and_truncation() -> Test {
     }
     Ok(())
 }
+
+#[path = "complex_polynomial/product.rs"]
+mod product;
