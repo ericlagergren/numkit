@@ -652,7 +652,7 @@ impl<'a> Product<&'a Self> for Real {
 mod erf;
 mod polynomial;
 mod sets;
-pub use polynomial::{BallPolynomial, TruncatedProduct};
+pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{PartialRange, RealSet, SetImage};
 
 pub mod krawczyk;
