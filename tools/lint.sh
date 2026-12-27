@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Run from the workspace root. rust-lint.txt pins the toolchain, since each
 # release changes the lints. It needs clippy and the wasm32-unknown-unknown target.
+# --subset lints a few representative feature sets, as pull requests do.
 set -euo pipefail
+
+subset=false
+case "$*" in
+  "") ;;
+  --subset) subset=true ;;
+  *) echo "usage: $0 [--subset]" >&2; exit 2 ;;
+esac
 
 export CARGO_BUILD_WARNINGS=deny
 export CARGO_TERM_COLOR=never
@@ -20,6 +28,15 @@ lint() {
 }
 
 lint --workspace --all-features --all-targets
+client=(--manifest-path tools/noalloc/Cargo.toml --release)
+
+if "$subset"; then
+  for features in "" alloc std,serde,num-traits; do
+    lint -p numkit --all-targets --no-default-features --features "$features"
+  done
+  lint "${client[@]}" --target wasm32-unknown-unknown
+  exit
+fi
 
 # The comparison package enables alloc through feature unification.
 # Build the library separately to check each combination on its own.
@@ -39,7 +56,6 @@ for feature in arbitrary bytemuck ctutils diesel postgres-types proptest rand se
   lint -p numkit --all-targets --no-default-features --features "$feature"
 done
 
-client=(--manifest-path tools/noalloc/Cargo.toml --release)
 lint "${client[@]}" --target wasm32-unknown-unknown
 lint "${client[@]}" --target wasm32-unknown-unknown --features serde
 lint "${client[@]}" --features count
