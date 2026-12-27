@@ -71,6 +71,15 @@ product through a chosen degree. To bound its value as well, use
 the retained polynomial, a [tail bound](EVIDENCE.md#finite-polynomial-products)
 valid on that interval and a `bounds_at` method combining the two.
 
+For a [formal power series](src/polynomial/formal.rs) about zero,
+`recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
+take the highest retained degree (0 to 64) and the precision (1 to
+4,096 digits). The reciprocal requires a constant interval excluding
+zero and the logarithm requires a positive constant interval.
+The [coefficient bounds](EVIDENCE.md#formal-power-series) cover every
+choice of the input coefficients. Evaluating the returned polynomial
+does not bound the analytic function without a separate remainder.
+
 For a [polynomial in one variable](src/sets/polynomial.rs), pass
 independent `Ball<Decimal>` coefficients in descending power order to
 `polynomial_at(coefficients, p, depth)`. A zero radius gives an exact

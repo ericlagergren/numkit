@@ -6,6 +6,8 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod formal;
+
 const DEGREE: usize = 64;
 
 /// A univariate polynomial of degree at most 64 with real ball coefficients.
