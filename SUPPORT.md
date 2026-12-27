@@ -454,7 +454,9 @@ a reduced component does not fit.
 and `FromPrimitive`. The bounded widths add `Bounded`, from the least to the
 greatest numerator over one. The infallible traits panic on overflow or a
 zero divisor just as the operators do. For example, `1/4294967295` has no
-`Rational32` inverse. Use the checked traits if generic code must not panic.
+`Rational32` inverse. Use the checked traits for fallible arithmetic.
+Even on `Rational`, `Pow<i32>` panics if the power exceeds the component
+size budget. Use `checked_powi` to handle that error.
 `Rational` implements `MulAdd`, and each operand can be owned or borrowed.
 The bounded types offer `checked_mul_add` for explicit range checks.
 
