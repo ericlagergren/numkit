@@ -20,6 +20,16 @@ macro_rules! numeric {
     }};
     ($name:ident,$storage:ident,$fields:ident,$p:literal,$ctx:ident) => {
         impl $name {
+            /// General Decimal Arithmetic power, rounded in the given direction.
+            /// Nonintegral exponents signal inexact even for terminating roots.
+            /// If the working interval cannot decide the result, returns a
+            /// quiet NaN and [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn pow_round(self, y: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.power(
+                    self.fields().math_word(), y.fields().math_word(), mode,
+                ))
+            }
+
             /// Display in engineering notation without allocating. When an
             /// exponent is needed it is a multiple of three. Output is exact,
             /// so a formatter precision is ignored. Width and sign are honored.

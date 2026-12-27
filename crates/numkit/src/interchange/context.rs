@@ -51,6 +51,15 @@ impl InterchangeContext {
         }
     }
 
+    /// Raise a word to a power, keeping the encoding of the base.
+    pub fn pow<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        y: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.pow_round(y, self.rounding))
+    }
+
     /// Merge conditions, including those from another calculation.
     pub const fn raise(&mut self, status: Status) {
         self.flags.0 |= status.0;

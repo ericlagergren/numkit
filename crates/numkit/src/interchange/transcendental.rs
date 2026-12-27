@@ -4,6 +4,8 @@
 //! must give the same representation and range conditions. A narrow
 //! interval alone says nothing about its position relative to a midpoint.
 
+mod power;
+
 use core::marker::PhantomData;
 
 use ruint::aliases::U1024 as Int;

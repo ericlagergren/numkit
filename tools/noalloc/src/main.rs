@@ -250,6 +250,7 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box((x + y, y - x, x * y, y / x, x % y));
     let _ = black_box(y.mul_add_round(x, y, numkit::Rounding::HalfEven));
     let _ = black_box(x.next_up().next_down().next_toward(d64::ZERO));
+    let _ = black_box(cx.pow(x, y));
     let _ = black_box(x.sqrt_round(numkit::Rounding::Down));
     let _ = black_box(x.rem_round(x, numkit::Rounding::Ceiling));
     let _ = black_box(u128::try_from(x));
