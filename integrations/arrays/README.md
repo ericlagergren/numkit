@@ -225,6 +225,65 @@ equations in `f64` leaves about eight correct digits.
 cargo run --locked --features nalgebra --example longley
 ```
 
+## Decimal QR and least squares
+
+Import `DecimalQr` for a thin QR decomposition of a rectangular matrix of
+`Decimal` values. Strided views are supported. For m rows, n columns and
+k = min(m, n), the owned factors have shapes m × k and k × n, including
+when k is zero. The columns of Q are approximately orthonormal and R is
+upper trapezoidal.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalQr;
+
+// Fit y = intercept + slope x through three measurements.
+let a = arr2(&[[1, 0], [1, 1], [1, 2]]).mapv(Decimal::from);
+let b = arr1(&[1, 2, 2]).mapv(Decimal::from);
+let mut cx = Context::new(24)?;
+let qr = a.decimal_qr(&mut cx)?;
+let x = qr.least_squares(&b, &Decimal::new(1, 20), &mut cx)?;
+// Report fewer digits than the working precision.
+let mut report = Context::new(12)?;
+assert_eq!(report.round(&x[0]), Decimal::new(116666666667, 11));
+assert_eq!(report.round(&x[1]), Decimal::new(5, 1));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The factorization applies unpivoted Householder reflections. Each new
+diagonal has the opposite sign to the leading entry of the active column
+to avoid cancellation when building the reflector. Columns already zero
+below the diagonal need no reflection. Each projection accumulates exact
+decimal products and the updates use fused multiply-add. Applying the
+reflectors in reverse to the first k columns of the identity gives Q.
+Working arithmetic uses 12 extra digits, half-even rounding and wide
+exponent bounds. Both factors are rounded into the caller's context.
+This takes O(m n k) arithmetic and O(m n) storage for nonempty inputs.
+
+Reuse the returned factors with a column vector b for square or tall
+systems of full column rank. The solve computes R x = Qᵀ b by back
+substitution. Each row accumulates both the projection and the known
+solution terms in one exact dot product. The residual and division
+each round in the supplied solve context. Supply a nonnegative absolute
+cutoff in the units of R. A diagonal magnitude at or below this cutoff
+returns `QrError::SmallDiagonal`. Zero detects only zeros in the stored
+factors. Rounding can leave tiny nonzero diagonals even for dependent
+columns. The algorithm provides approximate results without certifying
+rank or accuracy. Check residuals and use higher precision for sensitive
+systems.
+
+Each dimension is limited to 64 and context precision to 1,024. Nonzero
+inputs, including the cutoff, must have at most 1,024 digits and absolute
+adjusted exponent at most 1,024. Intermediate and output values have an
+absolute adjusted exponent limit of 8,192. Dot products are limited to a
+span of 32,768 decimal places. Zeros are normalized. Nonfinite inputs,
+underflow and overflow fail the operation. New status flags, including
+those from working arithmetic, accumulate in the caller's context and
+traps remain deferred.
+
 ## Verified interval linear systems
 
 Use `VerifiedSolve` with the same shapes as `ExactSolve` and entries of

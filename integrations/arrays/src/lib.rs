@@ -57,6 +57,9 @@ impl core::error::Error for Error {
     }
 }
 
+mod qr;
+pub use qr::{DecimalQr, Qr, QrError};
+
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {
     /// An owned matrix with output scalar `U`.
