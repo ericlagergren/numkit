@@ -156,6 +156,7 @@ macro_rules! powers {
         }
     };
 }
+pub(super) use powers;
 
 /// Powers match `try_powi`, so zero to the zeroth power is NaN. An undecided
 /// rounding also gives NaN, as in `pow_round`.

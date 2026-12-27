@@ -8,6 +8,7 @@
 //! worse than a missing trait. That also leaves out `Num` and `Signed`.
 
 mod arithmetic;
+mod rational;
 
 use ::num_traits::{
     Bounded, ConstOne, ConstZero, FromPrimitive, MulAdd, Num, One, Signed, ToPrimitive, Zero,
