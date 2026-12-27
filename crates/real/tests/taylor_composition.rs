@@ -110,7 +110,10 @@ fn require_full_inner_range_including_endpoints_and_error() -> Test {
     }
     let narrow = seed(D::ZERO, D::ZERO, 2, 16)?;
     let square = x.mul(&x)?;
-    assert!(matches!(narrow.compose(&square), Err(RealError::Unresolved)));
+    assert!(matches!(
+        narrow.compose(&square),
+        Err(RealError::Unresolved)
+    ));
 
     // At one digit, 0.12 is enclosed by [0.1, 0.2]. Its exact value
     // belongs to [0.11, 0.13] but the enclosure does not fit.
