@@ -11,6 +11,8 @@ align::flip
 align::jam
 align::multiply
 align::sum
+compact::POW10
+compact::compact_digits
 cut::<impl Value>::adjusted
 cut::<impl Value>::cut
 cut::<impl Value>::cut_word
@@ -36,8 +38,8 @@ cuts::unshift
 decisions::increments
 decisions::last_digit
 digits
-dispatch::compact_digits
 dispatch::complete
+dispatch::short_example
 divide::divided
 divide::quotient
 division::<impl Value>::quotient

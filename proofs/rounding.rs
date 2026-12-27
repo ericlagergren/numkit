@@ -71,6 +71,8 @@ mod fast;
 #[path = "fast.rs"]
 mod fast_math;
 mod dispatch;
+#[path = "../crates/numkit/src/bounded/compact.rs"]
+mod compact;
 #[path = "../crates/numkit/src/interchange/divide.rs"]
 mod divide;
 mod narrow;
@@ -108,10 +110,7 @@ enum Kind {
 }
 
 mod bounded {
-    pub(super) mod compact {
-        pub(crate) use crate::dispatch::compact_digits;
-    }
-    pub(super) use super::Value;
+    pub(super) use super::{Value, compact};
 }
 
 #[path = "../crates/numkit/src/errors.rs"]
