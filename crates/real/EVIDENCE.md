@@ -655,6 +655,52 @@ if not (a.cos() - a > 0 and b.cos() - b < 0):
     raise ValueError("Arb did not establish opposite signs")
 ```
 
+## Complex disk root counts
+
+The [disk test](src/complex_polynomial/disk.rs) applies Rouché's theorem
+to each polynomial P in the coefficient boxes. The center c has exact
+finite decimal coordinates and the radius r is positive and finite.
+Use the [Taylor shift](#complex-ball-polynomials) to enclose the
+coefficients bⱼ of P(c + w), keeping the originals when c = 0.
+
+On |w| = r, outward modulus bounds and interval products give
+
+    Lⱼ ≤ |bⱼ wʲ| = |bⱼ| rʲ ≤ Uⱼ.
+
+A degree k passes only if Lₖ > Σ_{j≠k} Uⱼ. On the circle, the sum
+of all other terms has strictly smaller modulus than bₖ wᵏ. Thus
+P(c + w) never vanishes there, and Rouché's theorem gives the same
+number of zeros in the open disk as the single nonzero term, namely
+k with multiplicity. This proof is uniform over the coefficient
+boxes even when the leading coefficient can vanish.
+
+Only a term with the largest lower bound can pass. Keep its interval
+and degree while adding all other bounds outward. When a new candidate
+takes the lead, include the previous one in the sum. This avoids
+subtraction of nearly equal totals. A zero initial candidate handles
+the empty polynomial and the case of all zero lower bounds. Equality,
+a genuine circle root and insufficient precision can all give `None`.
+In particular `None` cannot establish a boundary root. A positive
+degree-zero certificate `Some(0)` excludes roots on the entire closed
+disk.
+
+The precision range is 1 to 4,096 digits and the maximum degree is
+64. The translation takes quadratic work and linear storage. The
+dominance scan uses a linear number of operations and constant
+additional interval storage. Unrepresentable powers or intermediate
+bounds propagate arithmetic errors.
+
+The [tests](tests/complex_polynomial/disk.rs) form cubics from known
+Gaussian integer roots and check 432 disks by squared distances,
+including repeated roots. They also cover a translated quartic with
+a perturbed constant, an uncertain leading term, degree 64 and two
+equality cases. Both z + 1 and z² + z + 2 are undecided on the unit
+circle, although only the first has a boundary root.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial disk::
+```
+
 ## Optional cost report
 
 ```sh
