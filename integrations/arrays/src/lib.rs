@@ -20,7 +20,7 @@ pub enum Error {
     /// The first failed scalar operation, accumulator update or finalization.
     Element {
         /// Zero-based offset in logical iteration order, independent of
-        /// storage strides. Row-major for ndarray, column-major for nalgebra.
+        /// storage strides. Row-major for ndarray, column-major for nalgebra and faer.
         index: usize,
         /// Underlying scalar failure.
         source: ConversionError,
@@ -75,7 +75,7 @@ pub trait CheckedGemm<Rhs, Addend, U> {
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
-/// Implemented for two-dimensional ndarray arrays and nalgebra matrices,
+/// Implemented for two-dimensional ndarray arrays, nalgebra and faer matrices,
 /// including strided views. The output element type `U` is selected by the
 /// finalizer, so its precision, scale and even representation can differ
 /// from the inputs.
@@ -191,6 +191,8 @@ pub use interval_product::{IntervalDot, VerifiedMatMul};
 
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
+#[cfg(feature = "faer")]
+mod faer_adapter;
 
 mod solve;
 pub use solve::{

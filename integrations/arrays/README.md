@@ -1,10 +1,42 @@
 # numkit-arrays
 
-This standalone crate adds checked arithmetic to ndarray 0.17.2 and
-nalgebra 0.35.0. Use a path dependency on `integrations/arrays`, enable the
-`ndarray` or `nalgebra` feature (or both) and import `CheckedArray`. The
-adapter uses numkit's `alloc` feature. Neither array library is enabled
-by default.
+This standalone crate adds checked arithmetic to ndarray 0.17.2,
+nalgebra 0.35.0 and faer 0.24.4. Use a path dependency on
+`integrations/arrays`, enable any combination of `ndarray`, `nalgebra` and
+`faer`, and import `CheckedArray`. The adapter uses numkit's `alloc` feature.
+All three array libraries are optional and disabled by default.
+
+## faer matrices
+
+The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
+`Mat`, `MatRef` and `MatMut`. Both inputs are borrowed for reading.
+Transposed, reversed and padded views can share storage. faer supplies
+matrix storage and numkit supplies scalar arithmetic. This adapter does
+not implement faer's floating-point traits or call its native GEMM kernels.
+
+```rust
+# #[cfg(feature = "faer")] {
+use faer::MatRef;
+use numkit::Rational;
+use numkit_arrays::{CheckedArray, CheckedMatMul};
+
+let data = [Rational::new(1, 2)?, Rational::new(1, 3)?];
+let row = MatRef::from_row_major_slice(&data, 1, 2);
+let reversed = row.reverse_cols();
+let dot = row.exact_dot(&reversed)?.into_inner();
+assert_eq!(dot, Rational::new(1, 3)?);
+let out = row.checked_matmul(&reversed.transpose(), |s| Ok(s.into_inner()))?;
+assert_eq!(out[(0, 0)], dot);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The faer adapter reserves and initializes the result before filling it.
+`CheckedArray` requires a scalar implementing `Default` and `CheckedMatMul`
+requires this for its output type. Zero-sized output elements are rejected
+with `Error::Shape`. All built-in numkit dot product scalars are supported.
+
+## ndarray and nalgebra examples
 
 ```rust
 # #[cfg(feature = "ndarray")] {
@@ -85,12 +117,12 @@ have different strides. There is no implicit broadcasting or flattening.
 `checked_add`, `checked_sub`, `checked_mul` and `checked_div` apply numkit's
 `DecimalArithmetic` elementwise, including scalar rounding and IEEE special
 values. Use `checked_zip` for rational arithmetic and custom checks.
-The result is an owned ndarray with the left operand's dimension type
-or a nalgebra `DMatrix` with the same row and column counts.
+The result is an owned ndarray with the left operand's dimension type,
+a nalgebra `DMatrix` or a faer `Mat` with the same row and column counts.
 
 Shape errors carry both shapes and precede scalar checks. An arithmetic
 error gives the first failing zero-based offset in logical iteration
-order, row-major for ndarray and column-major for nalgebra. No partial
+order, row-major for ndarray and column-major for nalgebra and faer. No partial
 array or accumulator escapes.
 
 ## Exact rational linear systems
@@ -274,13 +306,13 @@ assert_eq!(result[(0, 0)], Rational::new(1, 2)?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-Use two-dimensional ndarray arrays or views, or static or dynamic nalgebra
-matrices. Logical indexing respects input strides. An empty inner dimension
+Use two-dimensional ndarray arrays, nalgebra matrices or faer matrices.
+Logical indexing respects input strides. An empty inner dimension
 passes an empty accumulator to the closure for each entry. Empty output
 dimensions make no calls. Incompatible shapes and output capacity failures
 give `Error::Shape` before any scalar work. On failure, `Error::Element`
 indexes the output in row-major order for ndarray and column-major order
-for nalgebra. No partial matrix is returned. Changes made by earlier calls,
+for nalgebra and faer. No partial matrix is returned. Changes made by earlier calls,
 such as flags set in a captured context, remain visible.
 
 ## Verified interval matrix products
@@ -332,5 +364,6 @@ An array dot product needs at most 20 additional carry digits on
 Extreme zero scales are normalized before arithmetic.
 
 Run `cargo test --locked --features ndarray`,
-`cargo test --locked --features nalgebra` and
+`cargo test --locked --features nalgebra`,
+`cargo test --locked --features faer` and
 `cargo test --locked --all-features` in this directory.
