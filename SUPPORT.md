@@ -1537,6 +1537,16 @@ Normalization uses exact rational products even when these exceed `i128`.
   bisects the widest contribution first and retains certified bounds even
   on a split budget stop.
 
+### Small nonlinear systems
+
+With `alloc`, [`nonlinear::Options`](crates/numkit/src/nonlinear.rs)
+solves up to 16 simultaneous decimal equations. Use `newton` with a
+Jacobian callback or `broyden` with an initial Jacobian estimate.
+Both use row pivoting and halve the proposed step until the largest
+absolute residual decreases or the search stops. Check `Report::stop`
+and the [stopping cases](crates/numkit/tests/nonlinear.rs). A small
+residual alone cannot certify existence or uniqueness.
+
 ### Bounded minimization
 
 With `alloc`, [`Decimal::brent_minimize`](crates/numkit/src/minimum.rs)

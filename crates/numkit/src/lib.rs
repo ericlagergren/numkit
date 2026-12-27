@@ -55,6 +55,8 @@ mod limbs;
 mod literal;
 #[cfg(feature = "alloc")]
 mod minimum;
+#[cfg(feature = "alloc")]
+pub mod nonlinear;
 mod ordered;
 #[cfg(feature = "alloc")]
 pub mod orthogonal;
