@@ -20,6 +20,48 @@ fn main() -> Result<(), RealError> {
 }
 ```
 
+## Choose the input contract
+
+- A finite `Decimal`, `Rational` or `QuadraticSurd` denotes one exact
+  number. A `Real` can refine bounds by recomputing from these inputs.
+- A caller providing a `ComputableReal` implementation must guarantee that
+  every successful `enclose(d)` contains the same point with absolute width
+  at most 10⁻ᵈ. Successive intervals need not be nested. Return an error
+  when unable to certify that contract. A consumer cannot verify the
+  underlying point from the endpoints alone.
+- Use [`RealSet`](src/sets.rs) for a measured interval or ball. Every
+  point in the input remains possible. Retain that source for each retry.
+  `bounds_at(p)` rounds outward at **p significant digits**. A measurement
+  of [1.24, 1.25] still spans two cent values at any precision.
+
+### Measured sets
+
+`square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
+`product_at(&other, p)` takes independent values and can give [−6, 9]
+even when both inputs refer to the same object. Cloning or sharing a point
+expression does not establish dependency in interval arithmetic either.
+
+`sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
+zero divisors. Match on `SetImage` before using a result.
+
+| Result | Guarantee |
+| --- | --- |
+| `Empty` | No input tuples exist. |
+| `Undefined` | Input tuples exist, but none are valid. |
+| `Defined(bounds)` | Every tuple is valid and the bounds enclose all outputs. |
+| `Partial(range)` | Both valid and invalid tuples exist. The range encloses every valid output, possibly as two unbounded rays. |
+
+For example, [2, 4] / [−3, 6] at precision two gives the partial range
+(−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
+alone introduces a zero divisor, the operation returns
+`Err(RealError::Unresolved)`. Increasing precision can resolve that case.
+
+These [V1 operations](tests/sets.rs) evaluate one step at a time.
+They do not build a lazy graph, automatically track repeated variables,
+or propagate domain information through further operations. Treating an
+output interval as a new input admits every point of the enclosure and
+loses the original domain history. For a retry, start at the measurement.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
