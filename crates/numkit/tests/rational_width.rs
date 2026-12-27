@@ -137,3 +137,18 @@ mod arbitrary {
         Ok(())
     }
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn common_denominator_order() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{BigInt, BigUint, Rational};
+    for bits in [300usize, 1000, 2000, 4096] {
+        let d = (BigUint::from(1u8) << bits) + 1u8;
+        let a = Rational::from_ratio(BigInt::from(&d - 1u8), d.clone())?;
+        let b = Rational::from_ratio(BigInt::from(&d - 2u8), d.clone())?;
+        let c = Rational::from_ratio(BigInt::from(1), d)?;
+        assert!(a > b && b > c && -&b < -&c && -&a < -&b);
+        assert!(a.cmp(&a).is_eq());
+    }
+    Ok(())
+}
