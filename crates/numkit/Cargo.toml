@@ -166,6 +166,11 @@ test = true
 harness = false
 
 [[example]]
+name = "implied_vol"
+test = true
+required-features = ["alloc"]
+
+[[example]]
 name = "fx_close"
 test = true
 
@@ -179,11 +184,6 @@ required-features = ["alloc"]
 name = "loan"
 test = true
 harness = false
-
-[[example]]
-name = "implied_vol"
-test = true
-required-features = ["alloc"]
 
 [[example]]
 name = "rotation"
