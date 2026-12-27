@@ -386,6 +386,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | Choose a scale | `round`, `quantize`, `quantize_like`, `rescale`, `reduce`, `round_to_int`, `integral_value` |
 | Compare and step | `compare`, `compare_signal`, `min`, `max`, `min_mag`, `max_mag`, `next_plus`, `next_minus`, `next_toward` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
+| [Integer-order Bessel functions](docs/math/bessel.md) | `bessel_j`, `bessel_i` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
 
 Most context arithmetic methods use the corresponding trait name without
