@@ -17,6 +17,11 @@ on:
       - '.github/workflows/audit.yml'
 permissions:
   contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
@@ -32,6 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup component add llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.build }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-llvm-cov --version 0.9.4 --locked
       - name: Collect module coverage
         env:
