@@ -723,6 +723,19 @@ size budget. Use `checked_powi` to handle that error.
 `Rational` implements `MulAdd`, and each operand can be owned or borrowed.
 The bounded types offer `checked_mul_add` for explicit range checks.
 
+For untrusted integers or fractions, all five types offer
+`parse_ratio_with_limit(text, max_digits)`. Each written digit counts
+before reduction, including leading zeros. For example, `-006/012`
+needs six digits even though it reduces to −1/2. A sign or slash is
+free, as is the implicit denominator of an integer. The length check
+rejects more than `max_digits + 2` bytes before scanning. The exact
+digit check precedes coefficient storage and reduction.
+
+The caller sets this digit budget. Each input magnitude on the bounded
+types must still fit 512 bits before reduction. The 154-digit bounded
+limit for `parse_decimal_with_limit` concerns decimal expansion, so
+it does not apply to integer or fraction text.
+
 Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
 numerator and a `BigUint` denominator, or `Rational::from` to widen a
 fixed-width rational. For example, adding 2⁻⁵¹² to one needs 513 bits
