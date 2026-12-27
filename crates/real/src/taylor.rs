@@ -224,13 +224,23 @@ impl TaylorModel {
         let a = Bounds::singleton(from.clone())?;
         let b = Bounds::singleton(to.clone())?;
         let width = b.sub_with(&a, &mut cx)?;
-        let mut average = self.terms[0].add_with(&self.remainder, &mut cx)?;
 
         // Avoid powers beyond the last nonzero coefficient. In particular
         // a constant model does not require any endpoint translation.
         let higher = &self.terms[1..];
         let nonzero = |c: &Bounds| !(c.is_singleton() && c.contains_zero());
-        if let Some(last) = higher.iter().rposition(nonzero) {
+        let last = higher.iter().rposition(nonzero);
+        let mut average = match self.terms[0].add_with(&self.remainder, &mut cx) {
+            // A narrow interval can bring both contributions into range
+            // even when the unscaled enclosure overflows.
+            Err(ConversionError::Range) if last.is_none() => {
+                let constant = self.terms[0].mul_with(&width, &mut cx)?;
+                let tail = self.remainder.mul_with(&width, &mut cx)?;
+                return Ok(constant.add_with(&tail, &mut cx)?.round_with(&mut out)?);
+            }
+            result => result?,
+        };
+        if let Some(last) = last {
             let left = a.sub_with(&self.axis.center, &mut cx)?;
             let right = b.sub_with(&self.axis.center, &mut cx)?;
             let sum = shifted_sum(from, to, self.center(), cx)
