@@ -20,6 +20,46 @@ macro_rules! numeric {
     }};
     ($name:ident,$storage:ident,$fields:ident,$p:literal,$ctx:ident) => {
         impl $name {
+            /// Largest NaN diagnostic integer, with one fewer digit than
+            /// [Self::DIGITS]. The value is an unsigned integer even for DPD.
+            pub const MAX_PAYLOAD: $storage = {
+                let decade = <layout!($storage) as kernel::Layout<_>>::DECADE;
+                layout!(join $storage, crate::limbs::sub(decade, [0; _], true).0)
+            };
+
+            /// Read the unsigned diagnostic of a quiet or signaling NaN.
+            /// Returns `None` for finite values and infinities. A redundant
+            /// BID payload decodes as zero. DPD declets decode numerically.
+            pub const fn payload(self) -> Option<$storage> {
+                if !self.is_nan() {
+                    return None;
+                }
+                let digits = codec::payload::<layout!($storage), _>(self.tagged());
+                Some(layout!(join $storage, digits))
+            }
+
+            /// Return a canonical NaN with the supplied unsigned diagnostic,
+            /// keeping the original sign and quiet or signaling kind.
+            ///
+            /// # Errors
+            ///
+            /// Returns [ConversionError::Invalid] for a non-NaN receiver and
+            /// [ConversionError::Range] above [Self::MAX_PAYLOAD].
+            pub const fn with_payload(self, payload: $storage) -> Result<Self, ConversionError> {
+                let (neg, kind) = codec::class::<layout!($storage), _>(&self.tagged().0);
+                if !matches!(kind, Kind::Quiet | Kind::Signaling) {
+                    return Err(ConversionError::Invalid);
+                }
+                let coeff = layout!(split $storage, payload);
+                let decade = <layout!($storage) as kernel::Layout<_>>::DECADE;
+                if !crate::limbs::sub(coeff, decade, false).1 {
+                    return Err(ConversionError::Range);
+                }
+                let digits = codec::Finite { neg, exp: 0, coeff };
+                let bits = codec::pack::<layout!($storage), _>(digits, kind, <Self as Sealed>::DPD);
+                Ok(Self(layout!(join $storage, bits)))
+            }
+
             /// General Decimal Arithmetic power, rounded in the given direction.
             /// Nonintegral exponents signal inexact even for terminating roots.
             /// If the working interval cannot decide the result, returns a
