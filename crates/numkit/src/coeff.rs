@@ -282,13 +282,81 @@ impl Coeff {
         s
     }
 
-    /// Numeric base-ten digits for inspection and logical operations.
+    /// Numeric digits for callers that require an owned buffer.
     pub fn decimal_digits(&self) -> Vec<u8> {
-        let mut digits = self.decimal_string().into_bytes();
-        for d in &mut digits {
-            *d -= b'0';
+        let mut digits = alloc::vec![0; self.digits()];
+        if let Small(n) = self
+            && let Ok(word) = u64::try_from(*n)
+        {
+            Self::unpack_digits(word, &mut digits);
+            return digits;
+        }
+        for (out, &word) in digits.rchunks_mut(19).zip(self.words(&mut [0; 3])) {
+            Self::unpack_digits(word, out);
         }
         digits
+    }
+
+    /// Fill a word from the right, preserving leading zeros on lower words.
+    #[inline]
+    fn unpack_digits(mut word: u64, out: &mut [u8]) {
+        /// Numeric tens and units for each two-digit residue.
+        const PAIRS: [[u8; 2]; 100] = {
+            let mut table = [[0; 2]; 100];
+            let mut i = 0;
+            while i < 100 {
+                #[expect(clippy::indexing_slicing, reason = "bounded by the loop condition")]
+                {
+                    table[i] = [(i / 10) as u8, (i % 10) as u8];
+                }
+                i += 1;
+            }
+            table
+        };
+        let mut pairs = out.rchunks_exact_mut(2);
+        for pair in &mut pairs {
+            #[expect(clippy::indexing_slicing, reason = "a remainder modulo 100")]
+            pair.copy_from_slice(&PAIRS[(word % 100) as usize]);
+            word /= 100;
+        }
+        if let [first] = pairs.into_remainder() {
+            *first = word as u8;
+        }
+    }
+
+    /// Keep the full word decoder out of the per-digit loop.
+    #[inline(never)]
+    fn digit_block(&self, block: usize, digits: &mut [u8; 19]) {
+        let mut buf = [0; 3];
+        let word = self.words(&mut buf).get(block).copied().unwrap_or_default();
+        Self::unpack_digits(word, digits);
+    }
+
+    /// Decode just the current word. A new word is loaded on a change
+    /// of block in either direction, including alternating next/back.
+    #[inline]
+    pub(crate) fn iter_digits(
+        &self,
+        len: usize,
+    ) -> impl DoubleEndedIterator<Item = u8> + ExactSizeIterator + core::iter::FusedIterator + Clone + '_
+    {
+        let mut block = usize::MAX;
+        let mut digits = [0; 19];
+        (0..len).rev().map(move |i| {
+            // A short prefix of an inline value needs just one word.
+            if let Small(n) = self
+                && *n <= u64::MAX as u128
+            {
+                #[expect(clippy::indexing_slicing, reason = "a u64 has at most 20 digits")]
+                return (*n as u64 / crate::limbs::TEN[i] % 10) as u8;
+            }
+            if i / 19 != block {
+                block = i / 19;
+                self.digit_block(block, &mut digits);
+            }
+            #[expect(clippy::indexing_slicing, reason = "the offset modulo 19 is in 0..19")]
+            digits[18 - i % 19]
+        })
     }
 
     /// Return the decimal length, counting zero as one digit.
