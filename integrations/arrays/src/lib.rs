@@ -10,14 +10,14 @@ pub use dot::DotElement;
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// Array dimensions differ. Broadcasting is never implicit.
+    /// Incompatible dimensions or a result too large to represent.
     Shape {
         /// Extent of each axis of the left input.
         left: Vec<usize>,
         /// Extent of each axis of the right input.
         right: Vec<usize>,
     },
-    /// The first scalar operation or accumulator update that failed.
+    /// The first failed scalar operation, accumulator update or finalization.
     Element {
         /// Zero-based offset in logical iteration order, independent of
         /// storage strides. Row-major for ndarray, column-major for nalgebra.
@@ -43,6 +43,34 @@ impl core::error::Error for Error {
             Self::Element { source, .. } => Some(source),
         }
     }
+}
+
+/// Matrix multiplication with an exact dot product at each output coordinate.
+///
+/// Implemented for two-dimensional ndarray arrays and nalgebra matrices,
+/// including strided views. The output element type `U` is selected by the
+/// finalizer, so its precision, scale and even representation can differ
+/// from the inputs.
+pub trait CheckedMatMul<Rhs, U> {
+    /// Input scalar shared by both matrices.
+    type Item: DotElement;
+    /// Owned two-dimensional result with elements of type `U`.
+    type Output;
+
+    /// Multiply an m × k matrix by a k × n matrix. Invoke `finish` once
+    /// per entry with the exact sum of its k products, in logical output
+    /// order. For k = 0 each call receives an empty accumulator.
+    ///
+    /// # Errors
+    ///
+    /// Shape and output capacity checks precede arithmetic. On accumulator
+    /// or finalizer failure, [`Error::Element`] identifies the output entry.
+    /// No partial matrix is returned. Earlier finalizer side effects remain.
+    fn checked_matmul(
+        &self,
+        rhs: &Rhs,
+        finish: impl FnMut(<Self::Item as DotElement>::Accumulator) -> Result<U, ConversionError>,
+    ) -> Result<Self::Output, Error>;
 }
 
 /// Pair elements by logical coordinates. The inputs may have different

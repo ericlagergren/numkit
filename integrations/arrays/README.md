@@ -42,7 +42,7 @@ assert_eq!(a.exact_dot(&b)?.into_inner(), Rational::ONE);
 
 ## Shape and scalar rules
 
-Both inputs must have identical dimensions. Owned inputs and views can
+`CheckedArray` requires identical input dimensions. Owned inputs and views can
 have different strides. There is no implicit broadcasting or flattening.
 `checked_add`, `checked_sub`, `checked_mul` and `checked_div` apply numkit's
 `DecimalArithmetic` elementwise, including scalar rounding and IEEE special
@@ -68,6 +68,54 @@ mode or context using the returned numkit accumulator.
 | Compact64, Scaled and DotNetDecimal | `SparseDot<T>` | 32 distinct base-10¹⁸ positions, including canceled positions |
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
+
+## Matrix products
+
+Import `CheckedMatMul` to multiply two matrices. For an m × k left input
+and a k × n right input, `checked_matmul` computes each of the m × n
+entries with its own exact dot product. The closure receives a completed
+accumulator and chooses how to finish it. This permits a different output
+scale, a caller's decimal context, per-entry status flags or exact ratios.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Fixed32, Rounding};
+use numkit_arrays::CheckedMatMul;
+
+type T = Fixed32<1>;
+let a = arr2(&[[T::from_raw(5), T::from_raw(5)]]);
+let b = arr2(&[[T::from_raw(1)], [T::from_raw(1)]]);
+// Each 0.05 would round to zero on its own. Round their sum once.
+let result = a.checked_matmul(&b, |dot| dot.finish_round::<1>(Rounding::HalfEven))?;
+assert_eq!(result[(0, 0)], T::from_raw(1));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::{RowVector2, Vector2};
+use numkit::{Rational, Rational32};
+use numkit_arrays::CheckedMatMul;
+
+let h = Rational32::new(1, 2)?;
+let row = RowVector2::new(h, h);
+let col = Vector2::new(h, h);
+let result = row.checked_matmul(&col, |dot| Ok(dot.into_inner()))?;
+assert_eq!(result[(0, 0)], Rational::new(1, 2)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Use two-dimensional ndarray arrays or views, or static or dynamic nalgebra
+matrices. Logical indexing respects input strides. An empty inner dimension
+passes an empty accumulator to the closure for each entry. Empty output
+dimensions make no calls. Incompatible shapes and output capacity failures
+give `Error::Shape` before any scalar work. On failure, `Error::Element`
+indexes the output in row-major order for ndarray and column-major order
+for nalgebra. No partial matrix is returned. Changes made by earlier calls,
+such as flags set in a captured context, remain visible.
 
 Run `cargo test --locked --features ndarray`,
 `cargo test --locked --features nalgebra` and
