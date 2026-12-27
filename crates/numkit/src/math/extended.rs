@@ -48,6 +48,25 @@ impl Context {
         if shift > 100_000 {
             return self.limit();
         }
+        // A perfect cube already has the preferred exponent. Test before
+        // appending three zeroes per extra root digit. Keep the work limit
+        // above and never certify a truncated radicand as exact.
+        if shift != 0 && !tail {
+            if let Small(v) = m {
+                let root = num_integer::Roots::cbrt(&v);
+                if root.pow(3) == v {
+                    return self.finish(Decimal::raw(x.neg, Small(root), e), false);
+                }
+            } else if shift >= m.digits().div_ceil(3) {
+                // Only pay for an extra large root when padding would
+                // at least double the size of the radicand.
+                let n = m.big();
+                let root = n.cbrt();
+                if root.pow(3) == n {
+                    return self.finish(Decimal::raw(x.neg, root.into(), e), false);
+                }
+            }
+        }
         m = m.scale(shift * 3);
         let n = m.big();
         let q = n.cbrt();
