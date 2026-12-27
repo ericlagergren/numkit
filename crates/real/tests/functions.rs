@@ -101,3 +101,72 @@ fn work_reduction_and_domain_failures_remain_distinct() {
         assert_eq!(f(Real::from(0).ln()).enclose(3), Err(RealError::Domain));
     }
 }
+
+#[test]
+fn inverse_endpoints_and_odd_symmetry() -> Test {
+    for value in [Decimal::ZERO, -Decimal::ZERO] {
+        let x = Real::try_from(value.clone())?;
+        for y in [x.clone().asin(), x.atan()] {
+            let z = y.round_to::<Bid32>(Rounding::HalfEven, 8)?.value;
+            assert!(z.is_zero());
+            assert_eq!(z.is_sign_negative(), value.is_sign_negative());
+        }
+    }
+    let small = Decimal::new(-1, 200_000);
+    let x = Real::try_from(small.clone())?;
+    for y in [x.clone().asin(), x.atan()] {
+        let goal = Accuracy::relative(Decimal::new(1, 12));
+        let bounds = y.evaluate(goal, Limits::new(32)).result()?;
+        assert!(bounds.contains(small.clone()));
+        assert!(!bounds.contains_zero());
+    }
+
+    let one = Real::from(1);
+    let pi = Real::pi();
+    let half = &pi / Real::from(2);
+    let quarter = &half / Real::from(2);
+    for x in [
+        one.clone().asin() - &half,
+        (-&one).asin() + &half,
+        one.clone().atan() - &quarter,
+        (-&one).atan() + quarter,
+        (-&one).acos() - &pi,
+        Real::from(0).acos() - half,
+    ] {
+        assert!(x.enclose(34)?.contains_zero());
+    }
+    assert_eq!(one.acos().enclose(16)?, Bounds::singleton(Decimal::ZERO)?);
+    Ok(())
+}
+
+#[test]
+fn inverse_domain_proofs_and_work() -> Test {
+    let outside = Real::from(1) + Real::try_from(Decimal::new(1, 42))?;
+    for f in [Real::asin, Real::acos] {
+        for x in [outside.clone(), -&outside] {
+            let y = f(x);
+            assert_eq!(y.enclose_with_limit(8, 16), Err(RealError::Unresolved));
+            assert_eq!(y.enclose_with_limit(8, 64), Err(RealError::Domain));
+        }
+    }
+    let mut limits = Limits::new(64);
+    limits.max_terms = 1;
+    for x in [
+        Real::from(3).atan(),
+        Real::from(1).asin(),
+        Real::from(-1).acos(),
+    ] {
+        let report = x.evaluate(Accuracy::absolute(Decimal::ONE), limits);
+        assert_eq!(report.stop, Stop::Work);
+        assert_eq!(report.work.terms, 1);
+        assert_eq!(report.bounds, None);
+    }
+    // The endpoint with a known zero needs no series work.
+    limits.max_terms = 0;
+    let report = Real::from(1)
+        .acos()
+        .evaluate(Accuracy::absolute(Decimal::ZERO), limits);
+    assert_eq!(report.stop, Stop::Satisfied);
+    assert_eq!(report.work.terms, 0);
+    Ok(())
+}
