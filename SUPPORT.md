@@ -952,6 +952,24 @@ special values.
 
 ## Serde representation
 
+Composite values use fixed-length tuples in both text and binary
+formats. Each field uses its own Serde representation.
+
+| Type | Field order |
+| --- | --- |
+| `Complex` | real, imaginary |
+| `Dual` | value, derivative |
+| `Interval` | lower bound, upper bound |
+| `Ball` | center, radius |
+| `QuadraticSurd` | rational part, squared radical magnitude, subtract flag |
+
+Intervals and balls validate both decoded fields. Bounds must be finite
+and ordered. Radii must be finite and nonnegative, and centers finite.
+A surd encodes a nonzero radical as a positive nonsquare rational.
+For a rational result, use zero for the radical and `false` for the flag.
+The [tuple tests](crates/numkit/tests/composite_serde.rs) include binary
+fixtures and malformed inputs.
+
 Human-readable formats store decimal `Display` strings. Both text and
 binary representations carry trailing zeros, signed zeros and diagnostic
 digits where supported. Use `#[serde(deserialize_with = "numkit::deserialize_exact")]`
