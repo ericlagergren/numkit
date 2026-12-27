@@ -1379,6 +1379,16 @@ Normalization uses exact rational products even when these exceed `i128`.
   an enclosure of the integral. Only `IntegralStop::Tolerance` guarantees
   the requested width.
 
+### Bounded minimization
+
+With `alloc`, [`Decimal::brent_minimize`](crates/numkit/src/minimum.rs)
+searches a closed interval using safeguarded parabolic interpolation
+and golden-section steps. It returns the best sampled argument, its
+cached value, the remaining interval and a stopping reason. The method
+evaluates both endpoints, once for a singleton, plus at most the given
+number of interior trials. See the [algorithm and assumptions](docs/math/minimum.md)
+before interpreting the interval as a bound on a minimizer.
+
 ## Directed elementary functions
 
 On BID and DPD, append `_round` and pass the mode last to receive
