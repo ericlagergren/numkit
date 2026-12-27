@@ -20,6 +20,7 @@ mod certified_exp;
 mod compound;
 mod constants;
 mod extended;
+mod fresnel;
 pub(crate) mod gamma;
 mod gaussian;
 mod long;
