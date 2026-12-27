@@ -430,6 +430,30 @@ A component product with bits below 2⁻¹⁰⁷⁴ gives `Inexact`.
 [Tests](crates/numkit/tests/expansion.rs) independently check all four
 rounded components by subtracting them from exact rationals.
 
+### Variable-length binary64 expansions
+
+With `alloc`, [`FloatExpansion`](crates/numkit/src/expansion/variable.rs)
+sums arbitrary-length slices of finite binary64 terms. The result
+stores exactly the components it needs, keeping one component for zero.
+A singleton and a zero product preserve the sign of zero. An empty
+slice or exact cancellation yields positive zero.
+
+A component with leading exponent e leaves a residual at most 2^(e−53)
+in magnitude. The next component can be no larger than that power of
+two. At the subnormal grid every remaining sum is a multiple of 2⁻¹⁰⁷⁴.
+Thus at most 1 + floor((1023 + 1074)/53) = 40 components suffice.
+Full blocks of 80 pending terms compact to at most 40, keeping scratch
+space fixed even when the input slice is long.
+
+Use `try_add`, `try_sub` and `try_mul` to keep the entire result. The
+same intermediate overflow and subnormal product limits apply as for
+`QuadDouble`. Convert either shorter representation with
+`FloatExpansion::from`. Narrow via `DoubleDouble::try_from(&x)` or
+`QuadDouble::try_from(&x)`. Both return `Inexact` if any nonzero
+component would be discarded. [Tests](crates/numkit/tests/expansion.rs)
+check repeated compaction over 7,839 terms, 39-component cancellation,
+and dense and sparse products against exact fractions.
+
 ## Operators, rounding and formats
 
 | Type | How to calculate | What happens at a limit |
