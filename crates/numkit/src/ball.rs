@@ -7,6 +7,9 @@
 use core::fmt;
 
 #[cfg(feature = "alloc")]
+mod geometry;
+
+#[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rounding, interval::directed};
 use crate::{
     ConversionError, DecimalArithmetic, DecimalExpRound, DecimalMean, Interval, IntervalEndpoint,
@@ -110,6 +113,47 @@ impl<T: DecimalArithmetic> Ball<T> {
     }
 }
 
+/// Compare a sum of signed finite terms with zero. Each sign is ±1.
+/// After processing a position, every remaining suffix has magnitude
+/// strictly less than one unit there. Thus a prefix of magnitude N settles
+/// the sign. Across even one empty position the omitted total is below
+/// N/10 units, so a nonzero prefix already suffices. Skip wider gaps too.
+fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
+    terms: [(&T, i32); N],
+) -> core::cmp::Ordering {
+    const { assert!(N > 0 && N <= 10) };
+    let mut terms = terms.map(|(x, sign)| {
+        let sign = if x.is_sign_negative() { -sign } else { sign };
+        (x.adjusted(), T::iter_digits(x), sign)
+    });
+    let mut prefix = 0i32;
+    let mut previous = None;
+    while let Some(pos) = terms
+        .iter()
+        .filter(|(_, digits, _)| digits.len() != 0)
+        .map(|(pos, _, _)| *pos)
+        .max()
+    {
+        if prefix != 0 && previous != Some(pos + 1) {
+            break;
+        }
+        prefix *= 10;
+        for (place, digits, sign) in &mut terms {
+            if *place == pos
+                && let Some(digit) = digits.next()
+            {
+                prefix += i32::from(digit) * *sign;
+                *place -= 1;
+            }
+        }
+        if prefix.abs() >= N as i32 {
+            break;
+        }
+        previous = Some(pos);
+    }
+    prefix.cmp(&0)
+}
+
 impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
     /// Whether the point lies in the closed ball. The comparison is exact
     /// even when a rounded endpoint would overflow or widen the ball.
@@ -118,45 +162,12 @@ impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
         if !point.is_finite() {
             return false;
         }
-        // Compare larger - smaller - radius to zero. Each omitted suffix
-        // has magnitude strictly less than one unit of the current place.
-        // A prefix of magnitude three therefore settles the sign. Skip
-        // gaps between occupied positions without expanding powers of ten.
         let (large, small) = if point >= &self.center {
             (point, &self.center)
         } else {
             (&self.center, point)
         };
-        let mut terms = [(large, 1), (small, -1), (&self.radius, -1)].map(|(x, sign)| {
-            let sign: i32 = if x.is_sign_negative() { -sign } else { sign };
-            (x.adjusted(), x.iter_digits(), sign)
-        });
-        let mut prefix = 0i32;
-        let mut previous = None;
-        while let Some(pos) = terms
-            .iter()
-            .filter(|(_, digits, _)| digits.len() != 0)
-            .map(|(pos, _, _)| *pos)
-            .max()
-        {
-            if prefix != 0 && previous != Some(pos + 1) {
-                break;
-            }
-            prefix *= 10;
-            for (place, digits, sign) in &mut terms {
-                if *place == pos
-                    && let Some(digit) = digits.next()
-                {
-                    prefix += i32::from(digit) * *sign;
-                    *place -= 1;
-                }
-            }
-            if prefix.abs() >= 3 {
-                break;
-            }
-            previous = Some(pos);
-        }
-        prefix <= 0
+        sum_sign([(large, 1), (small, -1), (&self.radius, -1)]).is_le()
     }
 
     /// Number of full decimal orders by which the magnitude of the center
