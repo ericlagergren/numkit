@@ -134,3 +134,37 @@ fn coupon_date_and_validation() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn fraction_size_and_yield_endpoint_decisions() -> Test {
+    use numkit::{BigInt, BigUint};
+    let bond = FixedCouponBond::new(D::from(100), D::ZERO, 1)?;
+    let fraction = |shift: usize| Q::from_ratio(BigInt::from(1), BigUint::from(1u8) << shift);
+    // At a zero yield the dirty price is 100 even for tiny fractions.
+    let ok = bond.settlement_bounds(&D::ZERO, &fraction(8191)?, 4)?;
+    assert_eq!(ok.dirty, Interval::singleton(D::from(100))?);
+    assert_eq!(
+        bond.settlement_bounds(&D::ZERO, &fraction(8192)?, 4),
+        Err(ConversionError::Range)
+    );
+    let third = Q::new(1, 3)?;
+    // With two significant digits, the lower endpoint price at 10%
+    // straddles 94. No bracket has been certified yet.
+    assert_eq!(
+        bond.yield_from_clean_price(&D::from(94), &third, D::new(1, 1), D::new(2, 1), 2, 20),
+        Err(ConversionError::Inexact)
+    );
+    let exact = bond.yield_from_clean_price(&D::from(100), &third, D::ZERO, D::ONE, 4, 0)?;
+    assert_eq!(exact.stop, RootStop::Exact);
+    assert_eq!(
+        (exact.lower, exact.upper, exact.iterations),
+        (D::ZERO, D::ZERO, 0)
+    );
+    let budget = bond.yield_from_clean_price(&D::from(94), &third, D::ZERO, D::new(2, 1), 16, 0)?;
+    assert_eq!(budget.stop, RootStop::Limit);
+    assert_eq!(
+        (budget.lower, budget.upper, budget.iterations),
+        (D::ZERO, D::new(2, 1), 0)
+    );
+    Ok(())
+}
