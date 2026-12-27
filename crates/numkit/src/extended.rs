@@ -12,6 +12,7 @@ mod arithmetic;
 #[cfg(feature = "alloc")]
 mod decimal;
 mod quotient;
+mod real_power;
 mod relations;
 mod rounding;
 
