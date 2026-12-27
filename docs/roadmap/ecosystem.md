@@ -156,12 +156,21 @@ Python protobuf and check the documented grammar.
 ## E7 · Python
 
 **Available in [numkit-py](../../integrations/python/README.md).**
-The standalone PyO3 extension exchanges integer components with
+The standalone PyO3 extension provides `Decimal` and `Rational` with
+Python operators, comparisons, hashes and pickling, and elementary functions
+on a context. It exchanges integer components with
 `fractions.Fraction` and tuples with `decimal.Decimal`. Its context copies
 precision, the eight Python rounding modes, exponent limits, flags and
-traps. [Wheel tests](../../integrations/python/tests/test_wheel.py) check
-signed zeros, NaN diagnostics, large integers and arithmetic against
-Python's decimal module in an isolated environment.
+traps. Operators use a context variable for each thread or task.
+Wheel tests run in an isolated environment. They check
+[interchange](../../integrations/python/tests/test_wheel.py),
+[operators](../../integrations/python/tests/test_arithmetic.py) and
+[functions](../../integrations/python/tests/test_functions.py) against
+Python's decimal and fractions modules.
+
+**Proposed.** Add a fixed-point type once the runtime-scale types report
+conditions. `Scaled128` returns a rounded product or quotient without an
+Inexact status, so a Python context could not set flags or honor traps.
 
 ## E8 · Trait coverage
 

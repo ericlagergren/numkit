@@ -104,6 +104,7 @@ function that needs more than 100,000 working digits raises `OverflowError`.
 - `Rational ** x` needs an integral exponent. `Fraction` returns a `float`
   for others.
 - `Rational + float` raises `TypeError`. `Fraction` returns a `float`.
+- There is no fixed-point type. Use `quantize` or `round()` to keep a scale.
 - The constructors accept only the matching standard type.
 - `format()` accepts only an empty format string.
 

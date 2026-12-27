@@ -258,6 +258,28 @@ class Comparisons(Contextual):
                         self.assertIs(f(r, a), f(b, exact))
                         self.assertIs(f(a, r), want)
 
+    def test_any_rational_class(self):
+        class Index:
+            def __init__(self, n):
+                self.n = n
+
+            def __index__(self):
+                return self.n
+
+        class Ratio:
+            def __init__(self, n, m):
+                self.numerator, self.denominator = n, m
+
+        numbers.Rational.register(Ratio)
+        for x in (N("-1.5"), nk.Rational(Fraction(-3, 2))):
+            self.assertTrue(x == Ratio(-3, 2) and x < Ratio(Index(5), Index(2)))
+            for bad in (Ratio(1.5, 2), Ratio(1, None)):
+                with self.assertRaises(TypeError):
+                    x == bad
+            for bad in (Ratio(1, 0), Ratio(1, -2)):
+                with self.assertRaises(ValueError):
+                    x == bad
+
     def test_huge_exponents_do_not_expand(self):
         x = N("1E+999999999999999999")
         y = N("-1E-999999999999999999")

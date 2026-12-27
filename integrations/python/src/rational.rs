@@ -51,15 +51,16 @@ pub(crate) fn restore(
     components(numerator, denominator).map(PyRational)
 }
 
-/// Read a signed numerator and a positive denominator.
+/// Read a signed numerator and a positive denominator. Another class can
+/// use integers that are not of type int.
 fn components(numerator: &Bound<'_, PyAny>, denominator: &Bound<'_, PyAny>) -> PyResult<Rational> {
+    let index = numerator.py().import("operator")?.getattr("index")?;
+    let denominator = index.call1((denominator,))?;
     if denominator.le(0)? {
         return Err(PyValueError::new_err("the denominator must be positive"));
     }
-    ratio(
-        integer::import(numerator)?,
-        integer::magnitude(denominator)?,
-    )
+    let numerator = integer::import(&index.call1((numerator,))?)?;
+    ratio(numerator, integer::magnitude(&denominator)?)
 }
 
 /// Read the integer components of any numbers.Rational.
