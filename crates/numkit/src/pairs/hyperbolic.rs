@@ -15,6 +15,12 @@ impl<T: PairScalar + DecimalArithmetic + DecimalHyperbolic + DecimalExp> Dual<T>
         let two = T::PAIR_ONE.try_add(&T::PAIR_ONE)?;
         let three = two.try_add(&T::PAIR_ONE)?;
         let quarter = x.try_div(&two.try_add(&two)?)?;
+        // A finite Decimal can exceed the working context even after
+        // division by four. The residual would then be negative infinity,
+        // introducing a spurious zero factor alongside the infinite one.
+        if quarter.is_infinite() {
+            return Ok((quarter, T::PAIR_ONE));
+        }
         // Retain the remainder when the division by four rounded.
         let tail = three.try_neg()?.try_mul_add(&quarter, &x)?;
         let a = quarter.try_exp()?;

@@ -184,3 +184,24 @@ fn decimal_extremes() -> core::result::Result<(), Box<dyn std::error::Error>> {
     assert_eq!(big.try_acosh()?.derivative, Decimal::ONE);
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn overflowing_quarter_argument() -> core::result::Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Decimal, MAX_EXPONENT};
+
+    // This is a finite Decimal, but even |x| / 4 overflows the working context.
+    let x = Decimal::from_parts(false, 1u8.into(), MAX_EXPONENT + 2)?;
+    for value in [x.clone(), -x] {
+        let small = Dual::new(value.clone(), Decimal::new(5, 1));
+        assert_eq!(small.try_sinh()?.derivative, Decimal::INFINITY);
+        let cosh = small.try_cosh()?.derivative;
+        assert!(cosh.is_infinite());
+        assert_eq!(cosh.is_sign_negative(), value.is_sign_negative());
+
+        let large = Dual::new(value, Decimal::from(-2));
+        let tanh = large.try_tanh()?.derivative;
+        assert!(tanh.is_zero() && tanh.is_sign_negative());
+    }
+    Ok(())
+}
