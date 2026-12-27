@@ -198,13 +198,14 @@ pub use polynomial::{Polynomial, PolynomialCoefficient};
 pub use polynomial::{RationalPolynomial, SquareFreeFactorization};
 #[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
+pub use rational::{
+    BoundedRationalSum, Rational32, Rational64, Rational128, Rational256, RationalContext,
+    RationalRounding,
+};
 #[cfg(feature = "alloc")]
 pub use rational::{
     Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
     RationalVariance,
-};
-pub use rational::{
-    Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
 #[cfg(feature = "alloc")]
 pub use reduction::CubicSpline;
