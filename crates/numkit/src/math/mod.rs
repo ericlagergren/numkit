@@ -459,7 +459,7 @@ impl Context {
         if x.neg && !x.is_zero() && !integral {
             return self.invalid();
         }
-        let neg = x.neg && integral && y.exp <= 0 && y.coeff.discard(-y.exp, false).0.odd();
+        let neg = x.neg && integral && y.is_odd();
         if x.is_zero() || x.is_infinite() {
             return if x.is_zero() == y.neg {
                 Decimal::INFINITY
@@ -468,13 +468,15 @@ impl Context {
             }
             .with_sign(neg);
         }
-        let mag = x.abs();
-        if y.is_infinite() && mag != Decimal::ONE {
-            return if (mag > Decimal::ONE) ^ y.neg {
-                Decimal::INFINITY
-            } else {
-                Decimal::ZERO
-            };
+        if y.is_infinite() {
+            let order = x.cmp_mag(&Decimal::ONE);
+            if !order.is_eq() {
+                return if order.is_gt() ^ y.neg {
+                    Decimal::INFINITY
+                } else {
+                    Decimal::ZERO
+                };
+            }
         }
         if integral {
             if let Ok(n) = i64::try_from(y) {
@@ -504,9 +506,8 @@ impl Context {
 
             // Exact powers of ten, including large exponents. Preserve trailing
             // zeros up to the precision limit without materializing a giant integer.
-            let mut m = x.coeff.clone();
-            let zeros = m.strip(x.precision());
-            if m == Small(1) {
+            let zeros = x.trailing_zeros();
+            if x.precision() == zeros + 1 && x.coeff.digit(zeros) == 1 {
                 let e = x.adjusted();
                 let n = i64::try_from(y).unwrap_or(if y.neg { i64::MIN } else { i64::MAX });
                 let adj = (i128::from(e) * i128::from(n))
@@ -528,6 +529,7 @@ impl Context {
         if self.exact {
             return self.invalid();
         }
+        let mag = x.abs();
         if mag == Decimal::ONE {
             return self.approximate(
                 Decimal::raw(false, Small(1).scale(self.p - 1), 1 - self.p as i64),

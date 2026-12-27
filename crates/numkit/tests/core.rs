@@ -891,3 +891,17 @@ fn primitive_conversion_checks_fraction_before_range() {
         }
     }
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn power_large_parity() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Context, Decimal};
+    let mut cx = Context::new(12)?;
+    for (suffix, expected) in [("1.00", -1), ("2.00", 1)] {
+        let y = format!("1{}{suffix}", "0".repeat(90)).parse::<Decimal>()?;
+        assert_eq!(cx.pow(&(-Decimal::ONE), &y), Decimal::from(expected));
+    }
+    let x = format!("-1{}", "0".repeat(80)).parse::<Decimal>()?;
+    assert!(cx.powi(&x, 1).total_cmp(&cx.round(&x)).is_eq());
+    Ok(())
+}
