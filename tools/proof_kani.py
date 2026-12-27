@@ -78,12 +78,14 @@ def validate(report, expected, failure=None):
         # A callee can have an impossible error path. Every assertion in the
         # harness itself must be reachable. Radix and HalfEven also check callees.
         unreachable = checks["unreachable"]
+        if (outcome["verdict"] != "SUCCESS"
+                or checks["success"] + len(unreachable) != checks["total"]):
+            raise ValueError(f"{name}: unexpected checks {checks}")
         if unreachable and (name.startswith(PREFIX) or name == ROUND
                             or any(p.startswith(name + ".") for p in unreachable)):
             raise ReachabilityError(f"{name}: unreachable checks {unreachable}")
-        if (outcome["verdict"] != "SUCCESS" or not checks["success"]
-                or checks["success"] + len(unreachable) != checks["total"]):
-            raise ValueError(f"{name}: unexpected checks {checks}")
+        if not checks["success"]:
+            raise ValueError(f"{name}: no successful checks")
         covers = h["covers"]
         if covers["total"] < required:
             raise ValueError(f"{name}: missing covers {covers}")
@@ -144,24 +146,43 @@ def retry_control(root):
     print(f"{test} rejected a missing sticky bit on retry")
 
 
+def replay(root, base):
+    # The first PR has no previous contract. A missing revision is an error.
+    files = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base, "--",
+                                     str(CONTRACT.parent)], text=True).splitlines()
+    if str(CONTRACT) not in files:
+        return
+
+    def reviewed(path):
+        return subprocess.check_output(["git", "show", f"{base}:{path}"])
+
+    contract = root / CONTRACT
+    harness = contract.with_name("proofs.rs")
+    old_contract = reviewed(CONTRACT)
+    old_harness = reviewed(CONTRACT.with_name("proofs.rs"))
+    current_contract, current_harness = contract.read_bytes(), harness.read_bytes()
+    contract.with_name("baseline.rs").write_bytes(old_contract)
+    harness.write_bytes(old_harness)
+    try:
+        # Never let a changed predicate restrict the old arithmetic proof.
+        if current_contract != old_contract:
+            contract.write_bytes(old_contract)
+            verify(root, True, [PREFIX + "add", PREFIX + "sub"])
+            contract.write_bytes(current_contract)
+        # Replay the old implications as well, so a coordinated edit to a
+        # comparison harness cannot hide a weaker contract.
+        if current_harness != old_harness:
+            verify(root, True, [name for name in PILOT if name.startswith(PREFIX)])
+    finally:
+        contract.write_bytes(current_contract)
+        harness.write_bytes(current_harness)
+
+
 def mutations(root, base):
     copy_workspace(root)
     retry_control(root)
     if base:
-        # The first PR has no previous contract. A missing revision is an error.
-        files = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base, "--",
-                                         str(CONTRACT.parent)], text=True).splitlines()
-        if str(CONTRACT) in files:
-            def reviewed(path):
-                return subprocess.check_output(["git", "show", f"{base}:{path}"])
-            (root / CONTRACT.with_name("baseline.rs")).write_bytes(reviewed(CONTRACT))
-            harness = root / CONTRACT.with_name("proofs.rs")
-            current = harness.read_bytes()
-            old = reviewed(CONTRACT.with_name("proofs.rs"))
-            if old != current:
-                harness.write_bytes(old)
-                verify(root, True, [PREFIX + "add", PREFIX + "sub"])
-                harness.write_bytes(current)
+        replay(root, base)
     verify(root, True, PILOT)
     # An equivalent rewrite must still satisfy the original contract.
     source = (root / RADIX).read_text()

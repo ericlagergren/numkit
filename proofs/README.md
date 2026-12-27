@@ -42,9 +42,12 @@ Run `python3 tools/proof_kani.py mutations` to repeat the experiment.
 * Separate harnesses compare the input domain and all permitted answers
   against an [independent specification](../crates/numkit/src/coeff/radix/baseline.rs).
   The mutation job also uses the pull request's base contract when present
-  and replays the previous arithmetic harnesses if they changed. Set
-  `PROOF_BASE` to a local commit when running the full script to reproduce
-  the pull request checks.
+  and replays the previous arithmetic checks with their original predicates.
+  If the harnesses change, it also runs all five reviewed harnesses against
+  the proposed predicates. Reproduce this locally by setting `PROOF_BASE`
+  to the base commit when running the full script. The predicates have
+  to remain pure. Review changes to generators, assumptions, and shared
+  helper definitions, including changes that keep the same names.
 * After a clean run, the [runner](../tools/proof_kani.py) changes one
   expression at a time in a temporary copy. It requires the intended
   assertion to reject broken carry, broken borrow, lost inputs, two weakened

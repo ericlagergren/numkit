@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import proof_kani
 
@@ -82,6 +83,35 @@ class Inventory(unittest.TestCase):
         index.write_text("Model.lean Model unrelated\n")
         self.check("preserve", "removed reviewed checks ['Model.step']", "--base", base)
 
+    def test_replay(self):
+        # Change both the statement and its comparison harness. The old
+        # arithmetic checks must run against the old predicates, followed
+        # by the old implications against the proposed predicates.
+        root = self.proofs.parent
+        contract = root / proof_kani.CONTRACT
+        contract.parent.mkdir(parents=True)
+        harness = contract.with_name("proofs.rs")
+        contract.write_bytes(b"candidate")
+        harness.write_bytes(b"edited")
+        runs = []
+
+        def record(path, alloc, selected):
+            runs.append((harness.read_bytes(), contract.read_bytes(), set(selected)))
+
+        prefix = proof_kani.PREFIX
+        with patch.object(subprocess, "check_output", side_effect=[
+            str(proof_kani.CONTRACT), b"reviewed", b"original",
+        ]), patch.object(proof_kani, "verify", record):
+            proof_kani.replay(root, "base")
+        self.assertEqual(runs, [
+            (b"original", b"reviewed", {prefix + "add", prefix + "sub"}),
+            (b"original", b"candidate", {prefix + n for n in (
+                "add", "sub", "domain", "sum_contract", "difference_contract")}),
+        ])
+        self.assertEqual(contract.with_name("baseline.rs").read_bytes(), b"reviewed")
+        self.assertEqual(contract.read_bytes(), b"candidate")
+        self.assertEqual(harness.read_bytes(), b"edited")
+
     def test_kani(self):
         name = proof_kani.PREFIX + "add"
         harness = {
@@ -97,9 +127,13 @@ class Inventory(unittest.TestCase):
         expected = {name: (None, 5)}
         proof_kani.validate(report, expected)
         harness["checks"]["unreachable"] = [name + ".panic.1"]
+        with self.assertRaisesRegex(ValueError, "unexpected checks"):
+            proof_kani.validate(report, expected)
+        harness["checks"]["success"] = 0
         with self.assertRaisesRegex(ValueError, "unreachable"):
             proof_kani.validate(report, expected)
         harness["checks"]["unreachable"] = []
+        harness["checks"]["success"] = 1
         harness["covers"]["satisfied"].pop()
         with self.assertRaisesRegex(ValueError, "unsatisfied covers"):
             proof_kani.validate(report, expected)
