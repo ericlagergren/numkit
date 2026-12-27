@@ -208,11 +208,11 @@ impl Context {
             }
             let term = Decimal::raw(x.neg ^ step.neg, x.coeff.mul(&step.coeff), x.exp + step.exp);
             for _ in 0..rule.weight(i, y.len() - 1) {
-                sum.push(&term)?;
+                sum.push_sparse(&term)?;
             }
         }
         let divisor = Decimal::from(divisor);
-        let sum = self.dividend(sum, &divisor);
+        let sum = self.dividend(sum, &divisor)?;
         ratio(self, sum, divisor)
     }
 }
