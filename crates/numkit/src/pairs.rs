@@ -4,6 +4,8 @@
 //! imaginary components. Keep the product rule and complex product distinct
 //! when sharing fused scalar operations between the two representations.
 
+#[cfg(feature = "alloc")]
+mod decimal;
 mod hyperbolic;
 mod text;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
