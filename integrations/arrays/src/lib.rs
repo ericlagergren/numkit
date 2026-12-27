@@ -36,6 +36,9 @@ impl fmt::Display for Error {
     }
 }
 
+mod complex_product;
+pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
+
 impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {

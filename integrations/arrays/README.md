@@ -161,6 +161,7 @@ mode or context using the returned numkit accumulator.
 | Fixed, Numeric, BID and DPD | `ExactDot<T>` | Scalar count and available storage |
 | Compact64, Scaled and DotNetDecimal | `SparseDot<T>` | 32 distinct base-10¹⁸ positions, including canceled positions |
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
+| Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | 4,096 digits and absolute adjusted exponent 4,096 per nonzero endpoint, center or radius |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
 ## Matrix products with scaling and addition
