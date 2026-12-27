@@ -242,6 +242,35 @@ The optional `num-traits` interfaces return `Option` as required by that crate.
 Use `ToPrimitive::to_f64(&x)` or `<Bid64 as FromPrimitive>::from_f64(x)`
 to call those adapters explicitly.
 
+### Two-component binary64 expansions
+
+`DoubleDouble` stores a finite `f64` and its exact rounding residual.
+`two_sum` accepts two components in either order. `two_prod` splits a
+product using the integer significands. Both work in constant expressions
+and need only `core`. They assume IEEE binary64 arithmetic with gradual
+underflow and round-to-nearest, ties-to-even.
+
+```rust
+use numkit::DoubleDouble;
+
+let x = DoubleDouble::two_sum(1e20, 1.0)?;
+assert_eq!(x.hi(), 1e20);
+assert_eq!(x.lo(), 1.0);
+let difference = x.try_sub(DoubleDouble::from_f64(1e20)?)?;
+assert_eq!(difference.hi(), 1.0);
+assert_eq!(difference.lo(), 0.0);
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The pair represents the mathematical sum of `hi()` and `lo()`.
+Adding them as ordinary floats rounds away the residual. Keep the pair
+for exact `try_add`, `try_sub` and `try_mul`. These checked operations
+return `Inexact` when a third component is necessary. A product with bits
+below the least subnormal (2⁻¹⁰⁷⁴) also returns `Inexact`, even if its high
+component is normal. Intermediate overflow returns `Range`. Constructors
+reject infinities and NaNs with `NonFinite`. These expansion helpers
+provide checked operations only.
+
 ## Operators, rounding and formats
 
 | Type | How to calculate | What happens at a limit |

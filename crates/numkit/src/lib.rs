@@ -38,6 +38,7 @@ mod cancel;
 mod cash_flow;
 mod elementary;
 mod errors;
+mod expansion;
 mod extended;
 mod fraction;
 mod grouping;
@@ -118,6 +119,7 @@ pub use dpd::{Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};
 #[cfg(feature = "alloc")]
 pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
+pub use expansion::DoubleDouble;
 pub use extended::{Decoration, ExtendedInterval};
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
