@@ -1188,6 +1188,33 @@ arithmetic failure during the transform can leave partially transformed
 data. The [tests](crates/numkit/tests/fft.rs) compare all ten formats
 against a [direct Acb sum](tools/fft.py).
 
+For any positive length, use
+[`Complex::try_fft_with_scratch`](crates/numkit/src/fft/bluestein.rs)
+with a buffer of `Complex::fft_scratch_len(N)?` complex elements, or let
+`Complex::try_fft_any` allocate that buffer with the `alloc` feature.
+Both delegate powers of two to the in-place method above with zero scratch
+and the same partial-mutation behavior. The scratch API works in core-only
+builds, ignores the buffer's previous contents and leaves any excess
+elements untouched.
+
+For other lengths Bluestein's algorithm uses a cyclic convolution of
+length M, the smallest power of two at least 2N − 1. The two buffers take
+2M complex elements in total. M must fit the scalar exactly, and the
+combined buffer must fit the platform's allocation size limit. Overflow,
+insufficient scratch or failed reservation gives `ConversionError::Range`.
+Input validation and workspace checks precede mutation. A later arithmetic
+failure can change the scratch prefix but leaves these samples unchanged.
+
+The convolution uses three radix-two transforms for O(N log N) work. The
+quadratic phase indices are reduced modulo 2N before scalar conversion.
+The inverse divides the result by N after the convolution. Large finite
+inputs can overflow during convolution even if every output would fit.
+Roundoff accumulates in the rotations, products and transforms, with
+potentially large relative errors near cancellation. The
+[arbitrary-length tests](crates/numkit/tests/bluestein.rs) check both
+directions against independent direct sums, including prime and composite
+lengths.
+
 ## Composite types
 
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)

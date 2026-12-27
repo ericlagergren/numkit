@@ -519,6 +519,15 @@ pub extern "C" fn exercise_decimals() {
     let mut fixed = numkit::ExactDot::<Fixed256<2>>::new();
     let _ = black_box(fixed.add_product(black_box(Fixed256::MIN), black_box(Fixed256::MAX)));
     let _ = black_box(fixed.finish_round::<2>(numkit::Rounding::HalfEven));
+    let sample = numkit::Complex::new(d64::ONE, d64::ZERO);
+    let mut signal = black_box([sample; 3]);
+    let mut scratch = [sample; 16];
+    let _ = black_box(numkit::Complex::try_fft_with_scratch(
+        &mut signal,
+        numkit::FftDirection::Forward,
+        &mut scratch,
+    ));
+    black_box(signal);
     exercise::<DotNetDecimal>();
     let _ = black_box(d64::try_from_exact(&Dpd(black_box(1u32))));
     let _ = black_box(d128::try_from_exact(&Dpd(black_box(1u64))));
