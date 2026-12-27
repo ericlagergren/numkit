@@ -69,11 +69,18 @@ const fn larger(a: Value, b: Value) -> Value {
 /// Ten full bins supply at least 163 digits, even after two divisions by
 /// u64 counts have consumed up to four leading bins. The integer root therefore
 /// has at least 82 digits. Lower nonzero bins can only affect stickiness.
+pub(super) const fn root(h: Head, preferred: i64) -> Value {
+    root_prefix::<10>(h, preferred)
+}
+
+/// Correlation has no preliminary divisions. An eleventh bin gives at
+/// least 91 root digits before the final quotient estimation.
 #[expect(
     clippy::indexing_slicing,
-    reason = "ten root bins followed by tail bins"
+    reason = "ten or eleven root bins followed by tail bins"
 )]
-pub(super) const fn root(h: Head, preferred: i64) -> Value {
+pub(super) const fn root_prefix<const K: usize>(h: Head, preferred: i64) -> Value {
+    const { assert!(K == 10 || K == 11) };
     if h.words[0] == 0 {
         return Value::new(false, Wide::ZERO, preferred);
     }
@@ -82,7 +89,7 @@ pub(super) const fn root(h: Head, preferred: i64) -> Value {
     let mut q = extend(start);
     let mut r = extend(first - start * start);
     let mut i = 2;
-    while i < 10 {
+    while i < K {
         (q, r) = root_step(q, r, h.words[i]);
         i += 1;
     }
@@ -95,7 +102,7 @@ pub(super) const fn root(h: Head, preferred: i64) -> Value {
         Value {
             neg: false,
             m: q,
-            e: 9 * (h.high - 9),
+            e: 9 * (h.high - (K as i64 - 1)),
             tail,
         },
         preferred,

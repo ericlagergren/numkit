@@ -390,7 +390,8 @@ accumulator!(
 );
 
 accumulator!(
-    /// Mergeable least-squares fit of y = slope × x + intercept.
+    /// Mergeable least-squares fit of y = slope × x + intercept and
+    /// Pearson correlation. Correlation requires both columns to vary.
     /// Stores exact sums of x, y, xy, x² and y² with N sparse positions
     /// each. All bounded formats are supported without allocation.
     /// The default capacity covers every fixed-scale input and product.
@@ -404,6 +405,7 @@ accumulator!(
     /// fit.push(T::from_raw(3), T::from_raw(9))?;
     /// assert_eq!(fit.slope_exact()?.raw(), 2);
     /// assert_eq!(fit.intercept_exact()?.raw(), 3);
+    /// assert_eq!(fit.correlation_exact()?.raw(), 1);
     /// # Ok::<(),numkit::ConversionError>(())
     /// ```
     ExactRegression,5

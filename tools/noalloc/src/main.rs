@@ -234,6 +234,7 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(fit.merge(&fit.clone()));
     let _ = black_box(fit.slope());
     let _ = black_box(fit.intercept());
+    let _ = black_box(fit.correlation());
     let mut cents = [Fixed64::<2>::ZERO; 3];
     let _ = black_box(Fixed64::batch_mul_to(
         &lanes,
