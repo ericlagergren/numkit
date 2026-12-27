@@ -9,7 +9,7 @@
 
 extern crate alloc;
 
-use alloc::{collections::BTreeMap, rc::Rc, vec, vec::Vec};
+use alloc::{rc::Rc, vec::Vec};
 use core::{
     fmt,
     iter::{Product, Sum},
@@ -18,6 +18,8 @@ use core::{
 
 use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
+mod adaptive;
+pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
 mod series;
 
 /// Finite inclusive decimal bounds.
@@ -91,7 +93,7 @@ impl fmt::Debug for Real {
     }
 }
 
-type Unary = fn(&Bounds, &mut Context) -> Result<Bounds, RealError>;
+type Unary = fn(&Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
 type Binary = fn(&Bounds, &Bounds, &mut Context) -> Result<Bounds, RealError>;
 
 enum Node {
@@ -164,7 +166,7 @@ impl Real {
 
     /// Principal real square root.
     pub fn sqrt(self) -> Self {
-        self.unary(|x, cx| {
+        self.unary(|x, cx, _| {
             let (lo, hi) = x.as_bounds();
             if hi < &Decimal::ZERO {
                 return Err(RealError::Domain);
@@ -234,81 +236,35 @@ impl Real {
             return Err(RealError::Limit);
         }
         let tolerance = Decimal::new(1, scale);
-        let mut p = digits.saturating_add(16).min(limit);
-        loop {
-            let mut cx = Context::new(p).map_err(|_| RealError::Limit)?;
-            match self.evaluate(&mut cx) {
-                Ok(bounds) => {
-                    if bounds.is_singleton() {
-                        return Ok(bounds);
-                    }
-                    if bounds.width_with(&mut cx)? <= tolerance {
-                        // Avoid needlessly long output, but preserve a finer interval
-                        // if the expression straddles a decimal grid point.
-                        let (lo, hi) = bounds.as_bounds();
-                        let floor = cx
-                            .with_rounding(Rounding::Floor)
-                            .quantize(lo, i64::from(scale));
-                        let ceil = cx
-                            .with_rounding(Rounding::Ceiling)
-                            .quantize(hi, i64::from(scale));
-                        if let Ok(grid) = Bounds::new(floor, ceil)
-                            && grid.width_with(&mut cx)? <= tolerance
-                        {
-                            return Ok(grid);
-                        }
-                        return Ok(bounds);
-                    }
-                }
-                Err(RealError::Unresolved) => {}
-                Err(e) => return Err(e),
-            }
-            if p == limit {
-                return Err(RealError::Unresolved);
-            }
-            p = p.saturating_mul(2).min(limit);
+        let mut limits = Limits::new(limit);
+        limits.initial_precision = digits.saturating_add(16).min(limit);
+        // A power of ten is representable even at one digit. Comparing
+        // an upward-rounded width against it needs no extra guard digits.
+        let mut test = Context::new(limits.initial_precision).map_err(|_| RealError::Limit)?;
+        let report = self.refine(limits, |bounds| {
+            Ok(bounds.is_singleton() || bounds.width_with(&mut test)? <= tolerance)
+        });
+        let precision = report.precision;
+        let bounds = report.result()?;
+        if bounds.is_singleton() {
+            return Ok(bounds);
         }
-    }
-
-    // Postorder traversal. All nodes stay alive under self throughout the pass,
-    // so pointer identity is sufficient for sharing, without structural equality.
-    fn evaluate(&self, cx: &mut Context) -> Result<Bounds, RealError> {
-        let mut stack = vec![self];
-        let mut results = BTreeMap::new();
-        while let Some(x) = stack.pop() {
-            let key = Rc::as_ptr(&x.node);
-            if results.contains_key(&key) {
-                continue;
-            }
-            let result = match x.node.as_ref() {
-                Node::Number(r) => Bounds::from_rational(r, cx)?,
-                Node::Exact(x) => Bounds::singleton(x.clone())?.round_with(cx)?,
-                Node::Surd(q) => q.enclose(cx)?,
-                Node::Pi => series::pi(cx)?,
-                Node::Limit => return Err(RealError::Limit),
-                Node::Apply(op, a) => {
-                    let Some(y) = results.get(&Rc::as_ptr(&a.node)) else {
-                        stack.extend([x, a]);
-                        continue;
-                    };
-                    op(y, cx)?
-                }
-                Node::Combine(op, a, b) => {
-                    let (Some(y), Some(z)) = (
-                        results.get(&Rc::as_ptr(&a.node)),
-                        results.get(&Rc::as_ptr(&b.node)),
-                    ) else {
-                        stack.extend([x, b, a]);
-                        continue;
-                    };
-                    op(y, z, cx)?
-                }
-            };
-            results.insert(key, result);
+        // Grid formatting is optional. Keep the finer interval if the
+        // expression straddles a grid point or the grid does not fit.
+        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let (lo, hi) = bounds.as_bounds();
+        let floor = cx
+            .with_rounding(Rounding::Floor)
+            .quantize(lo, i64::from(scale));
+        let ceil = cx
+            .with_rounding(Rounding::Ceiling)
+            .quantize(hi, i64::from(scale));
+        if let Ok(grid) = Bounds::new(floor, ceil)
+            && grid.width_with(&mut cx)? <= tolerance
+        {
+            return Ok(grid);
         }
-        results
-            .remove(&Rc::as_ptr(&self.node))
-            .ok_or(RealError::Unresolved)
+        Ok(bounds)
     }
 }
 
@@ -358,7 +314,7 @@ impl Div for Real {
 impl Neg for Real {
     type Output = Self;
     fn neg(self) -> Self {
-        self.unary(|x, _| Ok(x.clone().try_neg()?))
+        self.unary(|x, _, _| Ok(x.clone().try_neg()?))
     }
 }
 
