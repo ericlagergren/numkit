@@ -140,7 +140,9 @@ fn coefficients(a: &Bounds, n: usize, cx: &mut Context) -> Result<Vec<Bounds>, R
         let left = Bounds::singleton(Decimal::from(k - 1))?.mul_with(&previous, cx)?;
         let right = Bounds::singleton(Decimal::from(2 * k - 1))?.mul_with(a, cx)?;
         let denominator = Bounds::singleton(Decimal::from(k))?.mul_with(&gap, cx)?;
-        let next = right.mul_add_with(&current, &left, cx)?.div_with(&denominator, cx)?;
+        let next = right
+            .mul_add_with(&current, &left, cx)?
+            .div_with(&denominator, cx)?;
         previous = current;
         current = next;
         result.push(current.div_with(&Bounds::singleton(Decimal::from(k + 1))?, cx)?);

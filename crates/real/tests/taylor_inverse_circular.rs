@@ -57,7 +57,10 @@ fn quadratic_inputs_include_truncated_terms_and_both_signs() -> Result {
         let half = reference("asin_half")?;
         assert!(s.range_on(&right)?.encloses(half.clone()));
         assert!(s.range_on(&left)?.encloses(half.try_neg()?));
-        assert!(c.range_on(&left)?.encloses(reference("acos_negative_half")?));
+        assert!(
+            c.range_on(&left)?
+                .encloses(reference("acos_negative_half")?)
+        );
     }
     Ok(())
 }
