@@ -550,6 +550,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | --- | --- |
 | Change policy | `with_exponents`, `with_rounding`, `with_clamp`, `with_traps` |
 | Read and classify | `parse`, `from_ratio`, `class`, `is_normal`, `is_subnormal` |
+| [Real Airy functions](docs/math/airy.md) | `airy_ai`, `airy_bi` |
 | Choose a scale | `round`, `quantize`, `quantize_like`, `rescale`, `reduce`, `round_to_int`, `integral_value` |
 | Compare and step | `compare`, `compare_signal`, `min`, `max`, `min_mag`, `max_mag`, `next_plus`, `next_minus`, `next_toward` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |

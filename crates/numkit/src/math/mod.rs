@@ -33,6 +33,9 @@ pub(crate) use trig::Reduced;
 // Opt-in logarithms use rigorous integer intervals independently of Work.
 mod certified_log;
 
+// Entire real solutions of the Airy equation.
+mod airy;
+
 impl Context {
     /// Computes the square root, rounded to nearest with ties
     /// to even, independently of [`Context::rounding`].
