@@ -92,6 +92,10 @@ fn inverse_work(
 /// Apply the sign before the caller's directional rounding.
 fn atanh(x: &Decimal, y: &Decimal, cx: &mut Context) -> Result<Z, ConversionError> {
     if x.is_zero() {
+        // Scalar atan preserves the input quantum at zero.
+        if y.is_zero() {
+            return components(cx, |w| w.round(x), |w| w.round(y));
+        }
         return components(cx, |w| w.round(x), |w| w.atan(y));
     }
     let a = x.abs();
