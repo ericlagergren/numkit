@@ -111,6 +111,49 @@ modes. They also check 1,089 pairs of radii against exact squared
 predecessors or zero, and the domain decision for 128 midpoints
 strictly between adjacent compact values.
 
+## Division and reciprocal
+
+The [quotient kernel](src/ball/division.rs) supports `x.div(&y, cx)`
+and `y.recip(cx)`. Let the independent input balls have midpoints x, y
+and radii r, s. If |y| ≤ s, the divisor contains zero and the operation
+returns `Error::DivisionByZero`, even for a zero numerator.
+
+For a separated divisor use a positive lower bound g on |y|−s. Let q
+be the exact midpoint quotient x/y, z its rounded value and E the
+local error bound. Bound |q| by Q = |z| + E. For |u| ≤ r and |v| ≤ s,
+
+    |(x+u)/(y+v) − q| = |u − qv| / |y+v| ≤ r/g + Qs/g.
+
+The final radius includes E again to cover the distance from q to z.
+For example, rounding 7/4 toward zero to one bit gives z = 1. Using
+|z| alone in the variation term for the divisor 4 ± 3 would miss
+the upper endpoint 7. A reciprocal uses the exact numerator 1 ± 0.
+
+Truncate |y| to the compact grid as for square root. Subtract s with
+downward rounding on that grid. A negative result proves containment
+of zero, and a positive result gives g. If the result is zero, compare
+the aligned integers and subtract exactly to distinguish contact
+from a hidden positive gap. Truncate a positive difference to its
+leading 30 bits. This is safe even when the gap lies below the
+midpoint exponent range.
+
+The ordinary radius path uses fixed-size integers. The exact gap
+fallback may allocate. At that point the leading exponents differ
+by at most one, with |y| the larger or equal magnitude. An 8,192-bit
+midpoint and 30-bit radius then span at most 8,192 bits. Their lowest
+possible aligned bit is at exponent −40,959, above the minimum
+compact exponent −65,536. The tests include that extreme gap.
+
+Evaluate r/g and Qs/g separately. A product of two 30-bit
+significands shifted left one bit fits in 61 bits. Divide by the
+positive 30-bit denominator with ceiling, retaining at least 30 bits
+for a nonzero quotient, then rescale and round upward. This avoids
+overflow in a sum formed before division. Positive underflow of a
+radius term rounds up to the minimum bound. Overflow of a radius bound
+or an out-of-range rounded midpoint returns `Error::Range`. The
+[exact corner tests](tests/ball/division.rs) cover both denominator
+signs, all five rounding modes, zero, near contact and range failures.
+
 ## Radius update comparison
 
 The [host example](examples/radius_cost.rs) starts at one and multiplies

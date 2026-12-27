@@ -1,29 +1,9 @@
 //! Exact interval and radius checks for roots and fused multiply-add.
 
 use super::{
-    Ball, BigInt, ComplexBox, Context, Error, MAX_EXPONENT, MAX_MAG_EXPONENT, Mag, Rational, Round,
-    contains, dyadic, endpoints, magnitude,
+    Ball, BigInt, ComplexBox, Context, Error, MAX_EXPONENT, MAX_MAG_EXPONENT, MODES, Mag, Rational,
+    Round, contains, dyadic, endpoints, input, magnitude,
 };
-
-const MODES: [Round; 5] = [
-    Round::NearestEven,
-    Round::Down,
-    Round::Up,
-    Round::Zero,
-    Round::Away,
-];
-
-fn input(n: impl Into<BigInt>, e: i32, radius: Mag) -> Ball {
-    let rounded = Context::new(8192, Round::NearestEven)
-        .unwrap()
-        .from_parts(&n.into(), e)
-        .unwrap();
-    assert!(rounded.relation.is_eq());
-    Ball {
-        midpoint: rounded.value,
-        radius,
-    }
-}
 
 fn contains_root(ball: &Ball, square: &Rational) {
     let [lo, hi] = endpoints(ball);
