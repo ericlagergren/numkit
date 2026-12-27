@@ -122,6 +122,12 @@ offsets, scale metadata and row-level conversion failures.
 
 ## E6 · Arrays and archives
 
+**Available in [numkit-rayon](../../integrations/rayon/README.md).**
+For exact sums and dot products on slices, `ParallelReduce` processes
+chunks in the current Rayon pool and merges them in input order. The
+caller chooses how to finalize the accumulator. The [comparison](../../integrations/rayon/examples/crossover.rs)
+measures scheduling and merge costs alongside serial reductions.
+
 **Available in [numkit-arrays](../../integrations/arrays/README.md).**
 Enable `ndarray`, `nalgebra` or both. The `CheckedArray` trait checks
 matching shapes, combines elements at corresponding coordinates and
