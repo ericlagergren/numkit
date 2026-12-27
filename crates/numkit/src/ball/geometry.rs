@@ -17,15 +17,12 @@ enum Edge {
 /// stored coefficient digits in place requires constant auxiliary space,
 /// even when centers and radii have widely separated exponents.
 fn compare(a: &Ball<Decimal>, x: Edge, b: &Ball<Decimal>, y: Edge) -> Ordering {
-    sum_sign(
-        [
-            (&a.center, 1),
-            (&a.radius, x as i32),
-            (&b.center, -1),
-            (&b.radius, -(y as i32)),
-        ],
-        |v| (0..v.precision()).rev().map(move |i| v.coeff.digit(i)),
-    )
+    sum_sign([
+        (&a.center, 1),
+        (&a.radius, x as i32),
+        (&b.center, -1),
+        (&b.radius, -(y as i32)),
+    ])
 }
 
 /// A zero operand carries no geometric uncertainty. Round its partner

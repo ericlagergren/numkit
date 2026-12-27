@@ -116,18 +116,13 @@ impl<T: DecimalArithmetic> Ball<T> {
 /// strictly less than one unit there. Thus a prefix of magnitude N settles
 /// the sign. Across even one empty position the omitted total is below
 /// N/10 units, so a nonzero prefix already suffices. Skip wider gaps too.
-fn sum_sign<'a, T, I, const N: usize>(
-    terms: [(&'a T, i32); N],
-    digits: impl Fn(&'a T) -> I,
-) -> core::cmp::Ordering
-where
-    T: DecimalArithmetic,
-    I: ExactSizeIterator<Item = u8>,
-{
+fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
+    terms: [(&T, i32); N],
+) -> core::cmp::Ordering {
     const { assert!(N > 0 && N <= 10) };
     let mut terms = terms.map(|(x, sign)| {
         let sign = if x.is_sign_negative() { -sign } else { sign };
-        (x.adjusted(), digits(x), sign)
+        (x.adjusted(), T::iter_digits(x), sign)
     });
     let mut prefix = 0i32;
     let mut previous = None;
@@ -170,7 +165,7 @@ impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
         } else {
             (&self.center, point)
         };
-        sum_sign([(large, 1), (small, -1), (&self.radius, -1)], T::digits).is_le()
+        sum_sign([(large, 1), (small, -1), (&self.radius, -1)]).is_le()
     }
 
     /// Number of full decimal orders by which the magnitude of the center
@@ -188,8 +183,14 @@ impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
             return Some(0);
         }
         // Compare normalized significands, ignoring redundant trailing zeros.
-        let a = self.center.digits().take(self.center.significant_digits());
-        let b = self.radius.digits().take(self.radius.significant_digits());
+        let a = self
+            .center
+            .iter_digits()
+            .take(self.center.significant_digits());
+        let b = self
+            .radius
+            .iter_digits()
+            .take(self.radius.significant_digits());
         Some(gap as u64 - u64::from(a.cmp(b).is_lt()))
     }
 }

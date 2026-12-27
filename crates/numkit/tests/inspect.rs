@@ -135,3 +135,39 @@ fn multiple_blocks() -> Result {
     assert_eq!(y.digit_at(72), Some(2));
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn borrowed_digits_match_owned_in_both_directions() -> Result {
+    use numkit::Decimal;
+    for s in [
+        "-0.00",
+        "NaN1234",
+        "Infinity",
+        "12.345",
+        "340282366920938463463374607431768211455",
+        "10000000000000000000000234561234567890123456789012345678901234567890",
+    ] {
+        let x = s.parse::<Decimal>()?;
+        let mut a = x.iter_digits();
+        let mut b = x.digits();
+        assert!(a.clone().eq(b.clone()));
+        if x.is_finite() {
+            assert!(
+                b.clone().eq(s
+                    .bytes()
+                    .filter(u8::is_ascii_digit)
+                    .map(|d| d - b'0')
+                    .skip_while(|&d| d == 0)
+                    .chain(x.is_zero().then_some(0)))
+            );
+        }
+        while b.len() != 0 {
+            assert_eq!(a.len(), b.len());
+            assert_eq!(a.next(), b.next());
+            assert_eq!(a.next_back(), b.next_back());
+        }
+        assert_eq!(a.next(), None);
+    }
+    Ok(())
+}

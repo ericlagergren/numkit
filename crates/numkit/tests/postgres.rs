@@ -341,3 +341,18 @@ fn short_fields_with_many_zeros() {
         assert_eq!(x.is_sign_negative(), hex.contains("40003fff"), "{hex}");
     }
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn multiple_words_and_padding() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::Decimal;
+    for digits in [19, 38, 39, 57, 76, 101, 300] {
+        for scale in 0..8 {
+            let s = format!("-1{}123400000000e-{scale}", "0".repeat(digits));
+            let x = s.parse::<Decimal>()?;
+            let value = Decimal::from_pg_numeric(&x.to_pg_numeric()?)?;
+            assert!(x.total_cmp(&value).is_eq());
+        }
+    }
+    Ok(())
+}
