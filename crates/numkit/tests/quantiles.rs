@@ -1,13 +1,26 @@
-//! In-place type 7 quantiles against sorted exact fractions.
+//! In-place Hyndman–Fan quantiles against sorted exact fractions.
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalMath, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
-    InterchangeContext, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    InterchangeContext, Numeric, QuantileMethod, Rational128, Rounding, Scaled96, Scaled128,
+    Scaled256, Status,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
+
+const METHODS: [QuantileMethod; 9] = [
+    QuantileMethod::Type1,
+    QuantileMethod::Type2,
+    QuantileMethod::Type3,
+    QuantileMethod::Type4,
+    QuantileMethod::Type5,
+    QuantileMethod::Type6,
+    QuantileMethod::Type7,
+    QuantileMethod::Type8,
+    QuantileMethod::Type9,
+];
 
 fn check<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Test {
     let mut xs = ["4".parse::<T>()?, "-2".parse()?, "6".parse()?, "0".parse()?];
@@ -21,6 +34,17 @@ fn check<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -
         T::try_quantile_exact(&mut thirds, 1, 3),
         Err(ConversionError::Inexact)
     );
+    let mut xs = ["144".parse()?, "48".parse()?, "0".parse()?, "96".parse()?];
+    for (method, expected) in METHODS
+        .into_iter()
+        .zip(["0", "24", "0", "0", "24", "12", "36", "20", "21"])
+    {
+        assert_eq!(
+            T::try_quantile_with_exact(&mut xs, 1, 4, method)?,
+            expected.parse()?,
+            "{method:?}"
+        );
+    }
     Ok(())
 }
 
@@ -53,6 +77,128 @@ fn every_format() -> Test {
 }
 
 type F = Fixed64<0>;
+
+/// Use the original one-based definition with the full signed rational rank,
+/// including rank −1/2 at probability zero for type 3. Small integer samples
+/// keep this independent calculation within i128 even for u64::MAX.
+fn reference(
+    xs: &[i64],
+    n: u64,
+    d: u64,
+    method: QuantileMethod,
+) -> Result<Rational128, ConversionError> {
+    let (n, d) = (i128::from(n), i128::from(d));
+    let len = xs.len() as i128;
+    let (h, divisor) = match method {
+        QuantileMethod::Type1 | QuantileMethod::Type2 | QuantileMethod::Type4 => (len * n, d),
+        QuantileMethod::Type3 => (2 * len * n - d, 2 * d),
+        QuantileMethod::Type5 => (2 * len * n + d, 2 * d),
+        QuantileMethod::Type6 => ((len + 1) * n, d),
+        QuantileMethod::Type7 => ((len - 1) * n + d, d),
+        QuantileMethod::Type8 => ((3 * len + 1) * n + d, 3 * d),
+        QuantileMethod::Type9 => ((8 * len + 2) * n + 3 * d, 8 * d),
+    };
+    let (j, g) = (h.div_euclid(divisor), h.rem_euclid(divisor));
+    let x = |rank: i128| i128::from(xs[(rank.clamp(1, len) - 1) as usize]);
+    let (lo, hi) = (x(j), x(j + 1));
+    let (num, den) = match method {
+        QuantileMethod::Type1 if g == 0 => (lo, 1),
+        QuantileMethod::Type2 if g == 0 => (lo + hi, 2),
+        QuantileMethod::Type3 if g == 0 && j % 2 == 0 => (lo, 1),
+        QuantileMethod::Type1 | QuantileMethod::Type2 | QuantileMethod::Type3 => (hi, 1),
+        _ => (lo * divisor + (hi - lo) * g, divisor),
+    };
+    Rational128::new(num, den as u128)
+}
+
+#[test]
+fn all_methods_against_sorted_ranks() -> Test {
+    assert_eq!(QuantileMethod::default(), QuantileMethod::Type7);
+    let sorted = [-42, -9, -9, 2, 8, 29, 64];
+    let max = u64::MAX;
+    for len in 1..=sorted.len() {
+        let values = &sorted[..len];
+        let mut xs = values
+            .iter()
+            .rev()
+            .copied()
+            .map(F::from_raw)
+            .collect::<Vec<_>>();
+        // Include every step and half-step, each side of 1/2, and the endpoints.
+        let d = 2 * len as u64;
+        for (n, d) in (0..=d).map(|n| (n, d)).chain([
+            (1, max),
+            (max / 2, max),
+            (max / 2 + 1, max),
+            (max - 1, max),
+            // For type 9 with two values this needs the full 67-bit divisor.
+            (max / 2, max - 2),
+        ]) {
+            for method in METHODS {
+                let q = reference(values, n, d, method)?.widen();
+                assert_eq!(
+                    F::quantile_with_exact(&mut xs, n, d, method),
+                    F::from_rational_exact(q)
+                );
+                for mode in [
+                    Rounding::HalfEven,
+                    Rounding::HalfUp,
+                    Rounding::HalfDown,
+                    Rounding::HalfCeiling,
+                    Rounding::HalfFloor,
+                    Rounding::Down,
+                    Rounding::Up,
+                    Rounding::Floor,
+                    Rounding::Ceiling,
+                    Rounding::ZeroFiveUp,
+                ] {
+                    assert_eq!(
+                        F::quantile_with_round(&mut xs, n, d, method, mode)?,
+                        F::from_rational_round(q, mode)?,
+                        "{values:?} {n}/{d} {method:?} {mode:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn large_weights_and_ties() -> Test {
+    let d = u64::MAX;
+    let tiny = Bid32::MIN_POSITIVE_SUBNORMAL;
+    for method in [
+        QuantileMethod::Type5,
+        QuantileMethod::Type8,
+        QuantileMethod::Type9,
+    ] {
+        let mut cx = InterchangeContext::default();
+        let mut xs = [Bid32::ZERO, tiny];
+        assert_eq!(cx.quantile_with(&mut xs, d / 2, d, method)?, Bid32::ZERO);
+        assert_eq!(cx.quantile_with(&mut xs, d / 2 + 1, d, method)?, tiny);
+        assert!(cx.status().contains(Status::UNDERFLOW | Status::INEXACT));
+        type Z = Fixed256<0>;
+        assert_eq!(
+            Z::quantile_with_exact(&mut [Z::MAX; 2], d / 2, d, method)?,
+            Z::MAX
+        );
+        assert_eq!(
+            Z::quantile_with_exact(&mut [Z::MIN; 2], d / 2 + 1, d, method)?,
+            Z::MIN
+        );
+    }
+    let mut xs = [1, 2, 3, 4].map(F::from_raw);
+    assert_eq!(
+        F::quantile_with(&mut xs, 3, 8, QuantileMethod::Type3)?.raw(),
+        2
+    );
+    assert_eq!(
+        F::quantile_with(&mut xs, 5, 8, QuantileMethod::Type3)?.raw(),
+        2
+    );
+    Ok(())
+}
 
 fn permutations(xs: &mut [F], start: usize, test: &impl Fn(&[F]) -> Test) -> Test {
     if xs.len() > 4 || start == xs.len() {
@@ -207,5 +353,32 @@ fn context_at_and_between_ranks() -> Test {
     let mut wide = [Decimal::ONE, Decimal::new(1, MAX_PRECISION as i32)];
     assert_eq!(cx.median(&mut wide), Err(ConversionError::Range));
     assert_eq!(cx.quantile(&mut wide, 1, 1)?, Decimal::ONE);
+    assert_eq!(
+        cx.quantile_with(&mut xs, 1, 2, QuantileMethod::Type2)?,
+        Decimal::from(3)
+    );
+    assert_eq!(
+        cx.quantile_with(&mut xs, 1, 2, QuantileMethod::Type1)?,
+        Decimal::from(2)
+    );
+    let mut thirds = [0, 1, 2, 3].map(Decimal::from);
+    assert_eq!(
+        Decimal::quantile_with_exact(&mut thirds, 1, 4, QuantileMethod::Type8),
+        Err(ConversionError::Inexact)
+    );
+    let d = u64::MAX;
+    // A one-digit context must distinguish inputs just below and above
+    // the tie at 2.5 even when both probabilities round to 0.5.
+    let mut xs = [Decimal::from(2), Decimal::from(3)];
+    let mut cx = Context::new(1)?;
+    assert_eq!(
+        cx.quantile_with(&mut xs, d / 2, d, QuantileMethod::Type9)?,
+        Decimal::from(2)
+    );
+    assert_eq!(
+        cx.quantile_with(&mut xs, d / 2 + 1, d, QuantileMethod::Type9)?,
+        Decimal::from(3)
+    );
+    assert!(cx.status().contains(Status::INEXACT));
     Ok(())
 }

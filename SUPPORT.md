@@ -657,6 +657,7 @@ assert_eq!(distance(&dec!(3 as d64), &dec!(4 as d64))?, dec!(5 as d64));
 | `DecimalFraction` | `try_continued_fraction`, `try_convergents`, `try_limit_denominator` |
 | `DecimalPolynomial` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
 | `DecimalQuantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
+| `DecimalQuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
 | `DecimalMean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
 | `DecimalMoments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
 | `DecimalWeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
@@ -705,6 +706,27 @@ i and i + 1 with weights q − r and r. At an integral rank select just
 that observation. `T::median(&mut xs)` uses 1/2. For 1, 2, 3, 4 the median
 is 2.5 and the first quartile is 1.75 before rounding.
 
+Use `T::quantile_with(&mut xs, p, q, method)` to choose another convention.
+The same argument order applies to `Context` and `InterchangeContext`.
+`quantile_with_round` takes the rounding mode last and returns final flags.
+`quantile_with_exact` rejects an inexact answer.
+
+For probability P = p/q, the following table uses **one-based** ranks
+in ascending order. Clip each rank to the range 1 through n. Types 4–9
+interpolate linearly between adjacent observations.
+
+| `QuantileMethod` | Rank or selection rule |
+| --- | --- |
+| `Type1` | Round nP upward to an integer |
+| `Type2` | As type 1, averaging observations nP and nP + 1 when nP is integral |
+| `Type3` | Round nP to the nearest integer, choosing the even rank on a tie |
+| `Type4` | nP |
+| `Type5` | nP + 1/2 |
+| `Type6` | (n + 1)P |
+| `Type7` (default) | 1 + (n − 1)P |
+| `Type8` | nP + (P + 1)/3 |
+| `Type9` | nP + P/4 + 3/8 |
+
 Pass two `u64` values with p ≤ q and q > 0. An invalid fraction or empty
 sample gives `Invalid`. A NaN or infinity anywhere gives `NonFinite`.
 Validation precedes mutation. Selection partitions the slice in place
@@ -712,9 +734,11 @@ using `total_cmp`, which orders signed zeros and equal values with
 different exponents. Input order may change even if arithmetic fails.
 
 Selection takes linear time. Bounded formats need no heap allocation.
-The rank product fits `u128`, and the exact weighted sum is divided
-before the only rounding. Bounded formats preserve a selected integral
-rank and raise no flags for it. For `Decimal`, the context also applies
+The rank calculation divides n × p by q before applying offsets, keeping
+all terms within `u128` even at `u64::MAX`. The interpolation weights sum to
+at most 8q. Divide the exact weighted sum before the only rounding.
+Bounded formats preserve a single selected observation and raise no
+flags for it. For `Decimal`, the context also applies
 to a single selected value. Interpolating two observations uses the
 weighted mean's `MAX_PRECISION` limit on the digit span of the products.
 
