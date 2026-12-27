@@ -236,7 +236,7 @@ assert!(!tenth.is_exact());
 ```
 
 For 16-bit binary interchange, choose `HalfFormat::Binary16` (IEEE
-binary16) or `HalfFormat::BFloat16`. All bounded decimal formats,
+binary16) or `HalfFormat::BFloat16`. The 21 signed bounded decimal formats,
 `Decimal` and the five rational types support `from_half_bits(bits, format)`,
 `to_half_bits(format)` and `to_half_bits_round(format, mode)`. Bounded
 decimals also support `from_half_bits_round(bits, format, mode)`.
