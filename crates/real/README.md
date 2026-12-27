@@ -265,6 +265,13 @@ domain exceeds the supported quantile range. Bounds are rounded outward
 and can span several grid units. See the
 [bracketing argument and Arb checks](EVIDENCE.md#standard-normal-quantiles).
 
+## Beta probabilities for measurements
+
+For positive integer shapes with a + b − 1 ≤ 64, use
+`RealSet::regularized_beta_at(a, b, precision)` for the lower probability
+and `regularized_beta_complement_at` for the upper probability. Both use
+[directed finite sums](BETA.md) over the original measurement in [0, 1].
+
 ## Certify a rounded result
 
 Run the [balance example](examples/balance.rs) from the workspace root.
