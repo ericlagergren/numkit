@@ -72,3 +72,37 @@ is D/(Aq²). Each quotient rounds independently in the supplied context.
 Duration uses periods and convexity uses squared periods. These formulas
 assume fixed coupons, no embedded options and no irregular first or last
 period.
+
+## Settlement between coupon dates
+
+For a regular schedule, supply the fraction f of the current period
+already elapsed to
+[`settlement_bounds`](../../crates/numkit/src/cash_flow/bond/settlement.rs).
+Compute f from the contract's day-count rule. For example, 30 elapsed
+days in an actual 182-day coupon period give `Rational::new(30, 182)?`.
+Count the next coupon among the remaining payments. On its payment
+date, advance the schedule, remove that payment and reset f to zero.
+The model assumes the buyer receives the next full coupon. It excludes
+ex-coupon settlement, stubs and changes in coupon amount.
+
+Every future payment moves from time t to t − f. Thus the dirty price
+is the coupon-date price multiplied by qᶠ, where q is one plus the
+periodic yield. Linear accrued interest is f times the cash coupon.
+The clean price subtracts accrued interest from the dirty price.
+The three results are outward-rounded intervals. Increase the precision
+when their endpoints disagree after rounding to the desired currency
+scale. Round each result independently if the contract calls for it.
+Subtracting rounded amounts can give a different answer.
+
+For the five-year example above at 3% per period and f = 30/182,
+the dirty price rounds half-even to 1,004.88, accrued interest to 4.95
+and the clean price to 999.94. The [tests](../../crates/numkit/tests/bond_settlement.rs)
+compare the two prices against independent Arb bounds and 90 schedules
+with rational discount factors.
+
+Use `yield_from_clean_price` to bracket the periodic yield for a quoted
+clean price. Cash amounts are nonnegative, redemption is positive and
+every payment time remains strictly positive. Raising the yield therefore
+lowers the clean price. The search retains both endpoints whenever
+a midpoint price interval straddles or touches the quote without proving
+equality. Increase the working precision after an uncertain sign.
