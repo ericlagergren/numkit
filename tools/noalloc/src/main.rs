@@ -339,6 +339,24 @@ pub extern "C" fn exercise_decimals() {
     if let Ok(cx) = numkit::RationalContext::new(256, 256, numkit::RationalRounding::Nearest) {
         let _ = black_box(edge.mul_add_mul_round(edge, edge, edge, cx));
     }
+    let a = black_box(Fixed256::<70>::MAX).const_operand();
+    let b = black_box(d128::MIN).const_operand();
+    let c = black_box(Dpd128::MAX).const_operand();
+    let d = black_box(d32::ONE).const_operand();
+    let _ = black_box(d64::const_mul_add_mul_from(
+        a,
+        b,
+        c,
+        d,
+        numkit::Rounding::Floor,
+    ));
+    let _ = black_box(Dpd64::const_mul_sub_mul_from(
+        a,
+        b,
+        c,
+        d,
+        numkit::Rounding::Ceiling,
+    ));
     exercise::<d32>();
     exercise::<d64>();
     exercise::<d96>();
