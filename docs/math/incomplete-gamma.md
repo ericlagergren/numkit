@@ -146,3 +146,35 @@ The cases cover both tails down to 10⁻¹⁰⁰⁰ and a shape of 10⁻³⁰.
 python3 -B tools/inverse_gamma.py | diff - crates/numkit/tests/inverse_gamma.txt
 cargo test --locked --features alloc --test inverse_gamma
 ```
+
+## Gamma and chi-square distributions
+
+The [distribution methods](../../crates/numkit/src/math/incomplete_gamma/distribution.rs)
+use a positive shape a and positive scale b. For a chi-square law with ν
+degrees of freedom, a = ν/2 and b = 2. Fractional degrees of freedom are
+allowed. The argument comes first.
+
+| Quantity | Gamma method | Chi-square method | Interior formula |
+| --- | --- | --- | --- |
+| Density | `gamma_pdf(x, a, b)` | `chi_square_pdf(x, ν)` | exp((a − 1) ln(x/b) − x/b − ln Γ(a) − ln b) |
+| Cumulative probability | `gamma_cdf(x, a, b)` | `chi_square_cdf(x, ν)` | P(a, x/b) |
+| Survival probability | `gamma_sf(x, a, b)` | `chi_square_sf(x, ν)` | Q(a, x/b) |
+| Quantile | `gamma_inv(p, a, b)` | `chi_square_inv(p, ν)` | b times the lower-tail inverse |
+| Inverse survival | `gamma_isf(q, a, b)` | `chi_square_isf(q, ν)` | b times the upper-tail inverse |
+
+For a negative argument, the density and CDF are zero and survival is one.
+At zero the density is infinite for a < 1, 1/b for a = 1 and zero for a > 1.
+At positive infinity the density and survival are zero. The inverse CDF
+maps zero to zero and one to positive infinity. Inverse survival reverses
+these endpoints. Infinite values at finite inputs raise division by zero.
+
+Both tails are computed directly. For instance, at x = 200 and ν = 2,
+the CDF rounds to 1 at eight digits while survival is 3.7200760 × 10⁻⁴⁴.
+Supply the small probability unchanged to the matching inverse.
+
+The distribution methods reserve 48 guard digits for scaling and the log
+density. Nontrivial evaluations therefore allow up to 464 output digits.
+The incomplete gamma work limits above apply. Failure to represent the
+scaled argument or an intermediate quantile gives insufficient storage.
+Results are guarded approximations. The [reference generator](../../tools/gamma_distribution.py)
+evaluates the two integrals independently with mpmath at 145 and 210 digits.
