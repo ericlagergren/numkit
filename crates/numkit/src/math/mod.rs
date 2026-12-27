@@ -14,7 +14,7 @@ use crate::{
 
 mod certified_exp;
 mod extended;
-mod gamma;
+pub(crate) mod gamma;
 mod gaussian;
 mod long;
 mod phase;
