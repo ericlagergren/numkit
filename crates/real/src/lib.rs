@@ -650,6 +650,7 @@ impl<'a> Product<&'a Self> for Real {
 }
 
 mod erf;
+mod inverse_hyperbolic;
 mod polynomial;
 mod sets;
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
