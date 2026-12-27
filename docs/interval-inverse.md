@@ -133,6 +133,42 @@ of the `y` endpoints differ. This includes a rectangle with `y = [−0, 1]`.
 For `y = [+0, 1]`, all angles instead lie in the upper half-plane.
 On the positive x-axis the interval [−0, +0] keeps both signs.
 
+### Decimal rectangles and balls
+
+With `alloc`, [`y.atan2_with(&x, cx)`](../crates/numkit/src/interval/atan/polar.rs)
+uses the same origin and signed branch rules for finite decimal intervals.
+Balls first enclose each coordinate in its outward interval. When the
+ordinate ball touches zero, that endpoint takes the sign of its center.
+This includes a point ball at zero and prevents directed subtraction
+at tangency from adding the opposite side of the cut. The outward rectangle
+must exclude the origin. The ball radius includes recentering error.
+
+For a corner off the axes let a = |x| and b = |y|. Compute
+
+```text
+α = atan(min(a, b) / max(a, b)).
+```
+
+The ratio stays in [0, 1] even after directed rounding, so the evaluation
+never needs a quotient larger than one. Reflect the following angle in
+the x-axis if the ordinate is negative.
+
+| Condition | Positive x | Negative x |
+| --- | --- | --- |
+| b ≤ a | α | π − α |
+| b > a | π/2 − α | π/2 + α |
+
+For a tiny ratio enclosure [l, h], use [l − l², h] with a directed
+fused multiply-add on the lower side. This follows from the small
+arctangent bound and monotonicity and still works when l rounds to zero.
+A nonzero angle uses the same precision and work limits as decimal
+arctangent. The four corners share the π/2 series. Each corner needs
+at most one additional arctangent series.
+
+The [polar tests](../crates/numkit/tests/interval_decimal_polar.rs)
+include the directed MPFR rectangles, both signs of zero, and coordinate
+pairs whose larger-to-smaller ratio exceeds the exponent range.
+
 ## Rounding and verification
 
 Each bound uses the [directed word kernels](../crates/numkit/src/interchange/transcendental.rs).
