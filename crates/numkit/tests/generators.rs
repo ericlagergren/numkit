@@ -141,13 +141,50 @@ mod fuzzing {
 
 #[cfg(feature = "proptest")]
 mod properties {
-    use numkit::{Bid64, Bid256, DotNetDecimal, Dpd128, Fixed64, Numeric, Rounding, Scaled128};
+    use numkit::{
+        Bid64, Bid256, ConversionError, DotNetDecimal, Dpd128, Fixed64, Numeric, Rounding,
+        Scaled128,
+    };
     use proptest::{
         arbitrary::any,
         prop_assert, prop_assert_eq, proptest,
         strategy::Strategy,
         test_runner::{Config, TestError, TestRunner},
     };
+
+    // Squares fit i128 even at i64::MIN. The exact coefficient is
+    // nonnegative, so integer division implements rounding toward -infinity.
+    fn square(x: Fixed64<4>) {
+        let n = i128::from(x.raw());
+        let expected = i64::try_from(n * n / 10_000).map_err(|_| ConversionError::Range);
+        assert_eq!(
+            x.checked_mul(x, Rounding::Floor).map(|v| v.raw()),
+            expected,
+            "{x}"
+        );
+    }
+
+    #[test]
+    fn square_boundaries() {
+        let limit = ((i128::from(i64::MAX) + 1) * 10_000 - 1).isqrt() as i64;
+        for n in [
+            0,
+            1,
+            -99,
+            100,
+            -101,
+            9999,
+            10_000,
+            limit,
+            limit + 1,
+            -limit,
+            -limit - 1,
+            i64::MIN,
+            i64::MAX,
+        ] {
+            square(Fixed64::from_raw(n));
+        }
+    }
 
     proptest! {
         #[test]
@@ -171,10 +208,16 @@ mod properties {
 
         #[test]
         fn fixed_products(x: Fixed64<4>, y: Numeric<18, 4>) {
-            if let Ok(z) = x.checked_mul(x, Rounding::Floor) {
-                prop_assert!(z >= Fixed64::ZERO);
-            }
-            prop_assert!(Numeric::MIN <= y && y <= Numeric::MAX);
+            square(x);
+            // Precision 18 fits one signed limb. Rounding can carry out of it.
+            let n = i128::from(y.raw()[0] as i64);
+            let z = n * n / 10_000;
+            let want = if z < 10i128.pow(18) {
+                Ok(z as u64)
+            } else {
+                Err(ConversionError::Range)
+            };
+            prop_assert_eq!(y.checked_mul(y, Rounding::Floor).map(|v|v.raw()[0]),want);
         }
     }
 

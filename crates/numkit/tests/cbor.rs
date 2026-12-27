@@ -52,3 +52,50 @@ fn malformed() {
     large.resize(38, 0);
     assert_eq!(read(&large), Err(Error::Range));
 }
+
+/// RFC 8949 sections 3.4.3, 3.4.4 and 4.1. The major type 1 argument is -1-n.
+#[test]
+fn preferred_widths_and_nonpreferred_input() -> Result<(), Error> {
+    let mut out = [0xa5; 42];
+    for (arg, n) in [
+        (23u128, 0usize),
+        (24, 1),
+        (255, 1),
+        (256, 2),
+        (65535, 2),
+        (65536, 4),
+        (u32::MAX.into(), 4),
+        (1 << 32, 8),
+        (u64::MAX.into(), 8),
+        (1 << 64, 9),
+    ] {
+        for neg in [false, true] {
+            let x = D::from_i128(if neg { -1 - arg as i128 } else { arg as i128 }, 0);
+            let mut expected = vec![0xc4, 0x82, 0];
+            if n == 9 {
+                expected.extend([if neg { 0xc3 } else { 0xc2 }, 0x49]);
+            } else {
+                expected.push(
+                    (if neg { 0x20 } else { 0 })
+                        | if n == 0 {
+                            arg as u8
+                        } else {
+                            24 + n.ilog2() as u8
+                        },
+                );
+            }
+            expected.extend_from_slice(&arg.to_be_bytes()[16 - n..]);
+            assert_eq!(write(&x, &mut out)?, expected);
+            assert_eq!(read(&expected)?, x);
+            for size in 0..expected.len() {
+                out.fill(0xa5);
+                assert_eq!(write(&x, &mut out[..size]), Err(Error::Invalid));
+                assert_eq!(out, [0xa5; 42]);
+            }
+        }
+    }
+    let x = read(&[0xd8, 4, 0x98, 2, 0x38, 1, 0x19, 0, 1])?;
+    assert_eq!((x.raw(), x.scale()), ([1, 0, 0, 0], 2));
+    assert_eq!(write(&x, &mut out)?, [0xc4, 0x82, 0x21, 1]);
+    Ok(())
+}

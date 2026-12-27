@@ -303,6 +303,11 @@ name = "rational"
 harness = false
 
 [[bench]]
+name = "workloads"
+harness = false
+required-features = ["alloc"]
+
+[[bench]]
 name = "rational_polynomial"
 harness = false
 required-features = ["alloc"]

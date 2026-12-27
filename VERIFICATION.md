@@ -62,6 +62,52 @@ tools/fmt.sh --check
 tools/lint.sh
 ```
 
+## Test audit
+
+The [testing plan](docs/roadmap/testing.md) tracks open gaps. Each row of the
+[contract inventory](docs/roadmap/contracts.tsv) identifies a module, oracle,
+test names and benchmark or gap. `tools/check.sh` verifies these names
+against the all-features and real test logs, checks the list of ignored
+external tests and verifies the number run by each external command.
+This includes the directed [native power vectors](tools/native_power.py)
+and the ten-million-digit serialization boundary. The real crate's
+`evidence/cost_by_width` is an opt-in timing report. Run it with
+`cargo test --release -p numkit-real --test evidence -- --ignored --nocapture`.
+The [archive](crates/numkit/tests/support/cases.txt),
+[varied](crates/numkit/tests/support/varied.txt) and
+[word](crates/numkit/tests/support/words.txt) manifests partition every
+native attempt by format and operation. Review changed categories against
+the source vectors before changing a baseline.
+
+Run `python3 tools/mutations.py` from the workspace root to verify that
+specific faults fail their named tests. The script runs each baseline first
+and uses a disposable copy. `tools/stress.sh` checks for changes in the
+known decNumber disagreements for seed 7219. Matching the fingerprint
+still leaves those differences unresolved. Run `PROFILE=stress tools/fuzz.sh`
+for the strict comparison.
+
+The [audit workflow](.github/workflows/audit.yml) collects per-module
+LLVM summaries, checks [line and region floors](crates/numkit/tests/support/coverage.tsv)
+and runs consumer checks with PostgreSQL, .NET and PyArrow. The
+[workload benchmarks](tools/kernels/README.md#application-workloads)
+validate their inputs and outputs before timing.
+
+To reproduce the [per-file report](docs/roadmap/coverage.csv) with
+`cargo-llvm-cov` and the Rust `llvm-tools-preview` component, start in a
+clean checkout. The report includes only current crate sources. Old
+builds from a different directory layout can affect LLVM's overall totals.
+
+```sh
+cargo llvm-cov --locked -p numkit --all-features --json --summary-only --output-path target/all.json
+cargo llvm-cov --locked -p numkit-real --json --summary-only --output-path target/real.json
+python3 tools/audit.py --coverage target/all.json --include-real target/real.json --check-floors > target/coverage.csv
+```
+
+Zero totals identify files without instrumented counters. Branch counts
+require the separate nightly run. Check LLVM mismatch warnings alongside
+the report. Coverage alone cannot establish that a particular digit,
+condition or failure path was tested.
+
 ## Reproduce the external checks
 
 [tools/check.sh](tools/check.sh) runs local tests, verifies the hashes of
@@ -220,9 +266,11 @@ MPFR_VECTORS="$PWD/target/mpfr" cargo test --locked --release --test transcenden
   noncanonical coefficients, for four operations in its default mode.
   Local and GDA tests cover special values and flags.
 - [Fraction](tools/fixed.py) uses seed 1091 for five operations on signed
-  64-, 96- and 128-bit values at scales 0, 2, 18 and 40, plus 96-bit
+  32-, 64-, 96-, 128- and 256-bit values at scales 0, 2, 18 and 40, plus 96-bit
   magnitudes with a variable scale. That comparison checks numerical value
-  and overflow. It leaves .NET runtime behavior and trailing zeros untested.
+  and overflow. [Explicit rounding vectors](tools/policies.py) exercise ten
+  rounding modes, including negative scales and division by zero. Separate
+  [.NET fixtures](crates/numkit/tests/interop.rs) check representation.
 - The trigonometric oracle carries 180 extra places in mpmath and 100
   into decimal rounding. [Extended math](tools/extended.py) uses seed 7219,
   domain filters and guard digits. It checks values across contexts,

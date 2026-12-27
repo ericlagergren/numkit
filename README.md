@@ -38,7 +38,8 @@ includes `alloc`.
   `numkit-real` crate.
 - [Run the checks](VERIFICATION.md), inspect the [proofs](proofs/README.md)
   or [compare benchmarks](crates/comparison/README.md). The [roadmap](docs/roadmap/README.md)
-  separates current capabilities from proposed work.
+  separates current capabilities from proposed work. The [testing plan](docs/roadmap/testing.md)
+  tracks gaps in correctness checks and benchmarks.
 
 From a checkout, build the full API reference and run the sample programs'
 tests with the following commands.

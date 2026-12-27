@@ -4,7 +4,7 @@ mod common;
 use common::Result;
 use numkit::{Context, Decimal, Fixed128, Status};
 
-const SAMPLE: &str = include_str!("data/pulses.txt");
+pub(crate) const SAMPLE: &str = include_str!("data/pulses.txt");
 type Seconds = Fixed128<9>;
 
 fn main() -> Result<()> {
@@ -86,7 +86,7 @@ fn fit(samples: &[Pulse], exact: &mut Context) -> Fit {
     }
 }
 
-fn report(input: &str) -> Result<String> {
+pub(crate) fn report(input: &str) -> Result<String> {
     let mut exact = Context::UNLIMITED;
     exact.traps = Status::ALL;
     let samples = pulses(input, &mut exact)?;

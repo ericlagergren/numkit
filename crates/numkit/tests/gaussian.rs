@@ -1,14 +1,18 @@
 //! Independent Gaussian reference values from tools/gaussian.py.
+#[path = "support/fixtures.rs"]
+mod fixtures;
+
 use numkit::{Dpd128, Fixed64, Scaled128, d64, d256};
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn reference_values() -> Result {
-    for line in include_str!("gaussian.txt").lines() {
+    for line in fixtures::rows(include_str!("gaussian.txt"), 19, 0xbcf51bb55ee57d3b) {
         let mut fields = line.split_whitespace();
         let x = fields.next().ok_or("x")?;
         let e = fields.next().ok_or("erf")?;
         let c = fields.next().ok_or("erfc")?;
+        assert!(fields.next().is_none());
         macro_rules! check {
             ($t:ty) => {{
                 let value = x.parse::<$t>()?;

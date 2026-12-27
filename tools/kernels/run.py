@@ -1,5 +1,6 @@
 """Compare two git trees with one downstream driver on a native Linux runner."""
 import csv
+import hashlib
 import os
 import resource
 import statistics
@@ -12,14 +13,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SAMPLES = 20
-ALLOC_SUITES = {'ntt', 'scratch', 'plans'}
+ALLOC_SUITES = {'ntt', 'scratch', 'plans', 'workloads'}
 
 
 def run(*cmd, **kwargs):
     return sp.check_output(cmd, text=True, **kwargs).strip()
 
 
-def build(src, root, alloc, plans=False):
+def build(src, root, alloc, plans=False, workloads=False):
     # The same driver also measures revisions from before the crate rename.
     if (src / 'crates/numkit/Cargo.toml').is_file():
         src = src / 'crates/numkit'
@@ -35,6 +36,8 @@ def build(src, root, alloc, plans=False):
         flags += ['--cfg', 'plan_probe']
     if not alloc and (src/'src/interchange/reductions/borrowed.rs').exists():
         flags += ['--cfg', 'bounded_storage']
+    if workloads:
+        flags += ['--cfg', 'workload_probe']
     command = ['rustc', '--edition=2024', '-Dwarnings', '-O', *flags,
                *[f'-Ldependency={d}' for d in sorted(paths)],
                '--extern', f'numkit={lib}/lib{package}.rlib']
@@ -82,7 +85,8 @@ def stack(binary):
 def read(raw):
     data = {}
     for key, count, ns, digest, calls, peak in csv.reader(raw.splitlines()):
-        if key in data or min(int(count), int(ns)) <= 0:
+        if (not key.strip() or not digest.strip() or key in data or min(int(count), int(ns)) <= 0
+                or min(int(calls), int(peak)) < 0):
             raise ValueError(key)
         data[key] = (int(count), digest, int(ns), int(calls), int(peak))
     if not data:
@@ -110,16 +114,22 @@ def compare(roots, suite, output):
             with (output / 'samples.csv').open('a') as f:
                 for row in raw.splitlines():
                     print(suite, seed, j, row, sep=',', file=f)
+        if i == 0:
+            first = data
         for key, a, b in pairs(data[0], data[1]):
             times.setdefault(key, []).append((a,b))
     for key, values in times.items():
         if len(values) != SAMPLES:
             raise ValueError(key)
         a,b = map(statistics.median, zip(*values))
-        speed = statistics.median(x/y for x,y in values)
-        print(f'{key} {a:.2f} {b:.2f} {speed:.3f}x')
+        ratios = [x/y for x, y in values]
+        speed = statistics.median(ratios)
+        mad = statistics.median(abs(r-speed) for r in ratios)
+        print(f'{key} {a:.2f} {b:.2f} {speed:.3f}x {mad:.3f}')
     for j, root in enumerate(roots):
         counts = read(run(root/'counted', suite, '917203'))
+        # The counted binary must exercise the same work as timing seed 917203.
+        list(pairs(first[j], counts))
         with (output/'memory.csv').open('a') as f:
             for k,(n,_,_,calls,peak) in counts.items():
                 print(suite, j, k, n, calls, peak, sep=',', file=f)
@@ -132,7 +142,17 @@ def main(base, head, *suites):
     resource.setrlimit(resource.RLIMIT_CORE, (0,0))
     cpus = os.sched_getaffinity(0)
     output = Path('kernel-results')
+    if not suites or len(set(suites)) != len(suites):
+        raise ValueError("specify at least one suite and no duplicates")
     output.mkdir()
+    with (output / "environment.txt").open("w") as f:
+        print(run("rustc", "-Vv"), run("cargo", "-V"), run("lscpu"), sep="\n", file=f)
+        print("RUSTFLAGS", os.getenv("RUSTFLAGS", ""), file=f)
+        print("suites", *suites, file=f)
+        if "workloads" in suites:
+            for path in sorted((HERE.parent.parent / "crates/numkit/examples/data").iterdir()):
+                if path.is_file():
+                    print(path.name, hashlib.sha256(path.read_bytes()).hexdigest(), file=f)
     with tempfile.TemporaryDirectory() as tmp:
         roots = [Path(tmp)/str(j) for j in range(2)]
         for root, rev in zip(roots, [base, head]):
@@ -142,14 +162,14 @@ def main(base, head, *suites):
             archive = root/'tree.tar'
             sp.run(['git','archive','-o',archive,sha],check=True)
             sp.run(['tar','xf',archive,'-C',root],check=True)
-        print('case base_ns candidate_ns paired_speedup')
+        print('case base_ns candidate_ns paired_speedup ratio_mad')
         for alloc in [False, True]:
             selected = [s for s in suites if (s in ALLOC_SUITES) == alloc]
             if not selected and 'storage' not in suites:
                 continue
             commands = []
             for root in roots:
-                commands.append(build(root, root, alloc, 'plans' in selected))
+                commands.append(build(root, root, alloc, 'plans' in selected, 'workloads' in selected))
                 binary = root/'probe'
                 sections = [l for l in run('size','-A',binary).splitlines()
                             if l.startswith(('.text ', '.rodata '))]

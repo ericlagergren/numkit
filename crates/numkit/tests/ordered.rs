@@ -173,3 +173,31 @@ fn key_wire_format() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn keys_in_collections() -> Result<(), ConversionError> {
+    use std::collections::{BTreeSet, HashSet};
+    let mut by_value = HashSet::<Finite<d64>>::new();
+    let mut ordered = BTreeSet::<Total<d64>>::new();
+    for s in ["-0", "-0.0", "0", "0.0", "-1", "-1.0", "1", "1.0"] {
+        let value = s.parse::<Finite<d64>>()?;
+        let key = Total::new(value.into_inner());
+        assert_eq!(key.as_ref().to_bits(), value.as_ref().to_bits());
+        assert_eq!(key.to_string(), s);
+        assert!(ordered.insert(key));
+        by_value.insert(value);
+    }
+    assert_eq!(by_value.len(), 3);
+    assert_eq!(
+        ordered.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["-1", "-1.0", "-0", "-0.0", "0.0", "0", "1.0", "1"]
+    );
+    for s in ["-1.00", "0E+2", "1.00"] {
+        assert!(by_value.contains(&s.parse::<Finite<d64>>()?));
+    }
+    let minus_five = "-5".parse::<Finite<d64>>()?;
+    let two = "2".parse::<Finite<d64>>()?;
+    assert!(minus_five < two);
+    assert_eq!(minus_five.try_rem(&two)?.to_string(), "-1");
+    Ok(())
+}

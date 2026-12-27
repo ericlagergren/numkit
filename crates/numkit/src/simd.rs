@@ -185,8 +185,14 @@ mod tests {
     #[test]
     fn vectors_match_lanes() {
         if !COMPILED && detected() != VBMI2 {
+            assert!(
+                std::env::var_os("NUMKIT_REQUIRE_SIMD").is_none(),
+                "SIMD execution required on this host"
+            );
+            std::eprintln!("SIMD unavailable on this host");
             return;
         }
+        let mut executed = 0;
         // Exercise VBMI2 directly even if a timing test is comparing
         // different dispatch choices in the same process.
         let short = |s: &str| {
@@ -212,6 +218,7 @@ mod tests {
                                 let s =
                                     format!("{}{}{}", &text[..i], char::from(b), &text[i + 1..]);
                                 if let Some(z) = short(&s) {
+                                    executed += 1;
                                     assert_eq!(literal::short(&s), Some(z), "{s:?}");
                                 }
                             }
@@ -220,6 +227,8 @@ mod tests {
                 }
             }
         }
+        assert!(executed > 0);
+        std::eprintln!("SIMD checked {executed} accepted fields");
         for s in [
             "1\u{b0}2",
             "\u{ff10}",

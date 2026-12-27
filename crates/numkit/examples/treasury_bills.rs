@@ -6,7 +6,7 @@ use common::Result;
 use feeds::{Date, leap};
 use numkit::{Context, Decimal, Fixed64, Rounding, Status};
 
-const SAMPLE: &str = include_str!("data/bills-2025.csv");
+pub(crate) const SAMPLE: &str = include_str!("data/bills-2025.csv");
 const HEADER: &str = r#""auction_date","issue_date","maturity_date","high_discnt_rate","price_per100","high_investment_rate""#;
 
 fn main() -> Result<()> {
@@ -20,7 +20,7 @@ fn year_days(issue: Date) -> i32 {
     365 + i32::from(leap(year))
 }
 
-fn quote(days: i32, year: i32, discount_pct: Fixed64<6>) -> Result<(Decimal, Decimal)> {
+pub(crate) fn quote(days: i32, year: i32, discount_pct: Fixed64<6>) -> Result<(Decimal, Decimal)> {
     let mut cx = Context::new(50)?
         .with_rounding(Rounding::HalfUp)
         .with_traps(!(Status::INEXACT | Status::ROUNDED));
@@ -56,7 +56,19 @@ fn quote(days: i32, year: i32, discount_pct: Fixed64<6>) -> Result<(Decimal, Dec
 
 // The selected API fields are quoted ISO dates and numbers. Reject other
 // column layouts instead of trying to implement a general CSV reader.
-fn check_row(row: &str) -> Result<i32> {
+/// A validated row, reusable for the arithmetic-only benchmark.
+#[derive(Clone, Copy)]
+pub(crate) struct Bill {
+    auction: Date,
+    maturity: Date,
+    pub(crate) days: i32,
+    pub(crate) year: i32,
+    pub(crate) discount: Fixed64<6>,
+    price: Fixed64<6>,
+    investment: Fixed64<6>,
+}
+
+pub(crate) fn parse_row(row: &str) -> Result<Bill> {
     let fields = row
         .strip_prefix('"')
         .and_then(|r| r.strip_suffix('"'))
@@ -72,10 +84,29 @@ fn check_row(row: &str) -> Result<i32> {
     if auction > issue || !(1..=366).contains(&days) {
         return Err("invalid auction, issue or maturity dates".into());
     }
-    let (p, i) = quote(days, year_days(issue), discount.parse()?)?;
-    let published_price: Fixed64<6> = price.parse()?;
-    let published_rate: Fixed64<6> = investment.parse()?;
-    if p != Decimal::from(published_price) || i != Decimal::from(published_rate) {
+    Ok(Bill {
+        auction,
+        maturity,
+        days,
+        year: year_days(issue),
+        discount: discount.parse()?,
+        price: price.parse()?,
+        investment: investment.parse()?,
+    })
+}
+
+fn check_row(row: &str) -> Result<i32> {
+    let Bill {
+        auction,
+        maturity,
+        days,
+        year,
+        discount,
+        price,
+        investment,
+    } = parse_row(row)?;
+    let (p, i) = quote(days, year, discount)?;
+    if p != Decimal::from(price) || i != Decimal::from(investment) {
         return Err(format!(
             "auction {auction}, maturity {maturity}: calculated {p} and {i}%, published {price} and {investment}%"
         ).into());
@@ -83,7 +114,7 @@ fn check_row(row: &str) -> Result<i32> {
     Ok(days)
 }
 
-fn audit(input: &str) -> Result<String> {
+pub(crate) fn audit(input: &str) -> Result<String> {
     let mut rows = common::rows(input);
     if rows.next().map(|(_, s)| s) != Some(HEADER) {
         return Err(
