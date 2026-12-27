@@ -124,6 +124,18 @@ impl<T, const SHORTEST: bool> Number<T, SHORTEST> {
     };
 }
 
+/// Buffered integers no longer have a JSON token. Reconstruct just the
+/// signed decimal digits on the stack for the generic FromStr contract.
+fn integer<T: FromStr<Err: fmt::Display>, E: de::Error>(negative: bool, n: u64) -> Result<T, E> {
+    let mut buf = [b'-'; 21];
+    let digits = crate::bounded::compact::compact_digits(u128::from(n));
+    let start = buf.len() - digits;
+    crate::literal::format::put(buf.split_at_mut(start).1, n);
+    let text =
+        core::str::from_utf8(buf.split_at(start - usize::from(negative)).1).map_err(E::custom)?;
+    text.parse().map_err(E::custom)
+}
+
 impl<'de, T: FromStr<Err: fmt::Display>, const SHORTEST: bool> de::Visitor<'de>
     for Number<T, SHORTEST>
 {
@@ -166,11 +178,11 @@ impl<'de, T: FromStr<Err: fmt::Display>, const SHORTEST: bool> de::Visitor<'de>
     }
 
     fn visit_i64<E: de::Error>(self, n: i64) -> Result<T, E> {
-        self.visit_str(&n.to_string())
+        integer(n < 0, n.unsigned_abs())
     }
 
     fn visit_u64<E: de::Error>(self, n: u64) -> Result<T, E> {
-        self.visit_str(&n.to_string())
+        integer(false, n)
     }
 
     fn visit_f64<E: de::Error>(self, n: f64) -> Result<T, E> {

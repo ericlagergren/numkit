@@ -188,3 +188,20 @@ fn objects_are_not_numbers() {
     let value = serde_json::json!("1.25");
     assert!(serde_json::from_value::<JsonNumber<Decimal>>(value).is_ok());
 }
+
+#[cfg(feature = "serde_json")]
+#[test]
+fn buffered_integer_extremes() -> Result<(), Box<dyn std::error::Error>> {
+    use serde::de::value::{Error, I64Deserializer, U64Deserializer};
+    for n in [i64::MIN, -1, 0, i64::MAX] {
+        let value = I64Deserializer::<Error>::new(n);
+        let x = JsonNumber::<Decimal>::deserialize(value)?;
+        assert_eq!(x.0.to_string(), n.to_string());
+    }
+    for n in [0, 1, u64::MAX] {
+        let value = U64Deserializer::<Error>::new(n);
+        let x = JsonNumber::<Decimal>::deserialize(value)?;
+        assert_eq!(x.0.to_string(), n.to_string());
+    }
+    Ok(())
+}
