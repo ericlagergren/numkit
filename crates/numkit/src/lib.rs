@@ -84,6 +84,8 @@ mod math;
 #[cfg(feature = "alloc")]
 pub use math::tanh_sinh::{TanhSinhReport, TanhSinhStop};
 mod midpoint;
+#[cfg(feature = "alloc")]
+pub mod ode;
 mod operators;
 #[cfg(feature = "serde")]
 mod serialization;
