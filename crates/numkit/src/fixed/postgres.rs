@@ -332,35 +332,56 @@ mod unbounded {
             if scale > 0x3fff || !self.is_zero() && self.adjusted() >= INTEGRAL {
                 return Err(ConversionError::Range);
             }
-            // Align the decimal point with a group boundary at both ends.
-            let mut digits = Vec::new();
-            let mut weight = 0;
-            if !self.is_zero() {
-                let coefficient = self.coeff.decimal_digits();
-                let right = self.exp.rem_euclid(4) as usize;
-                let left = (coefficient.len() + right).wrapping_neg() % 4;
-                digits.resize(left, 0);
-                digits.extend(coefficient);
-                digits.resize(digits.len() + right, 0);
-                weight = self.exp.div_euclid(4) + (digits.len() / 4) as i64 - 1;
-            }
-            let mut groups: Vec<u16> = digits
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|group| group.iter().fold(0, |n, &d| n * 10 + u16::from(d)))
-                .collect();
-            while groups.last() == Some(&0) {
-                groups.pop();
-            }
+            // Fill the final field from the right. Carry at most three
+            // digits across each 19-digit coefficient word boundary.
+            let right = self.exp.rem_euclid(4) as usize;
+            let groups = if self.is_zero() {
+                0
+            } else {
+                (self.precision() + right).div_ceil(4)
+            };
+            let weight = if groups == 0 {
+                0
+            } else {
+                self.exp.div_euclid(4) + groups as i64 - 1
+            };
             let weight = i16::try_from(weight).map_err(|_| ConversionError::Range)?;
-            let n = u16::try_from(groups.len()).map_err(|_| ConversionError::Range)?;
+            let mut out = alloc::vec![0; 8 + 2*groups];
+            let (header, body) = out.split_at_mut(8);
+            let mut slots = body.as_chunks_mut::<2>().0.iter_mut().rev();
+            let mut shift = right;
+            let mut carry = 0u128;
+            let mut trailing = 0;
+            let mut nonzero = false;
+            for &word in self.coefficient_limbs().as_slice() {
+                carry += u128::from(word) * 10u128.pow(shift as u32);
+                shift += 19;
+                while shift >= 4 {
+                    let Some(dst) = slots.next() else { break };
+                    let group = (carry % 10000) as u16;
+                    *dst = group.to_be_bytes();
+                    nonzero |= group != 0;
+                    trailing += usize::from(!nonzero);
+                    carry /= 10000;
+                    shift -= 4;
+                }
+            }
+            if let Some(dst) = slots.next() {
+                *dst = (carry as u16).to_be_bytes();
+            }
+            let n = u16::try_from(groups - trailing).map_err(|_| ConversionError::Range)?;
             let sign = if self.neg && n != 0 { 0x4000 } else { 0 };
-            Ok([n, weight as u16, sign, scale as u16]
-                .into_iter()
-                .chain(groups)
-                .flat_map(u16::to_be_bytes)
-                .collect())
+            for (dst, value) in
+                header
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip([n, weight as u16, sign, scale as u16])
+            {
+                *dst = value.to_be_bytes();
+            }
+            out.truncate(8 + 2 * usize::from(n));
+            Ok(out)
         }
 
         /// Decode a PostgreSQL binary NUMERIC field, preserving its display
