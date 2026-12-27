@@ -449,6 +449,11 @@ Both magnitudes stay inline through 256 bits. Larger values use heap storage.
 Operators are exact on all five types. On the bounded ones they panic if
 a reduced component does not fit.
 
+With `alloc` and `num-traits`, `Rational` implements `Zero`, `One`,
+`ConstZero`, `ConstOne` and `MulAdd`. Each operand of `MulAdd::mul_add`
+can be owned or borrowed. The result is an exact, reduced `Rational`.
+The bounded rational types offer `checked_mul_add` for explicit range checks.
+
 Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
 numerator and a `BigUint` denominator, or `Rational::from` to widen a
 fixed-width rational. For example, adding 2⁻⁵¹² to one needs 513 bits

@@ -1,4 +1,4 @@
-//! Iterator reductions for unbounded ratios and a common Serde wire format.
+//! Iterator reductions and numeric traits for unbounded ratios, plus a common Serde wire format.
 
 /// Exact reductions that consume the first term or clone it once.
 #[cfg(feature = "alloc")]
@@ -37,26 +37,64 @@ mod iter {
     }
 }
 
+/// Only the unbounded representation supports infallible addition and
+/// multiplication for every pair of inputs.
 #[cfg(all(feature = "alloc", feature = "num-traits"))]
-impl num_traits::Zero for crate::Rational {
-    fn zero() -> Self {
-        Self::ZERO
+mod numeric {
+    use num_traits::{ConstOne, ConstZero, MulAdd, One, Zero};
+
+    use crate::Rational;
+
+    impl Zero for Rational {
+        fn zero() -> Self {
+            Self::ZERO
+        }
+
+        fn is_zero(&self) -> bool {
+            self == &Self::ZERO
+        }
     }
 
-    fn is_zero(&self) -> bool {
-        self == &Self::ZERO
-    }
-}
+    impl One for Rational {
+        fn one() -> Self {
+            Self::ONE
+        }
 
-#[cfg(all(feature = "alloc", feature = "num-traits"))]
-impl num_traits::One for crate::Rational {
-    fn one() -> Self {
-        Self::ONE
+        fn is_one(&self) -> bool {
+            self == &Self::ONE
+        }
     }
 
-    fn is_one(&self) -> bool {
-        self == &Self::ONE
+    impl ConstZero for Rational {
+        const ZERO: Self = Self::ZERO;
     }
+
+    impl ConstOne for Rational {
+        const ONE: Self = Self::ONE;
+    }
+
+    /// Accept the same owned and borrowed combinations as multiplication
+    /// followed by addition. The shared kernel borrows all three operands.
+    macro_rules! fused {
+        ($a:ty, $b:ty, $c:ty) => {
+            impl MulAdd<$b, $c> for $a {
+                type Output = Rational;
+
+                fn mul_add(self, b: $b, c: $c) -> Rational {
+                    Rational::mul_add(&self, &b, &c)
+                }
+            }
+        };
+    }
+
+    fused!(Rational, Rational, Rational);
+    fused!(Rational, Rational, &Rational);
+    fused!(Rational, &Rational, Rational);
+    fused!(Rational, &Rational, &Rational);
+    fused!(&Rational, Rational, Rational);
+    fused!(&Rational, Rational, &Rational);
+    fused!(&Rational, &Rational, Rational);
+    fused!(&Rational, &Rational, &Rational);
 }
 
 /// Width-independent canonical byte strings for non-text serializers.
