@@ -88,8 +88,20 @@ final product width
 diagonal sum and inductive carry
 two reciprocal splits recover the column
 paired multiply-subtract chains the borrow
+radix input domain
+radix incoming bit fits
 biased carry and residue
+biased carry and residue unique
+biased carry and residue 0 -> 0
+biased carry and residue 0 -> 1
+biased carry and residue 1 -> 0
+biased carry and residue 1 -> 1
 borrow through common prefix or unmatched tail
+borrow through common prefix or unmatched tail unique
+borrow through common prefix or unmatched tail 0 -> 0
+borrow through common prefix or unmatched tail 0 -> 1
+borrow through common prefix or unmatched tail 1 -> 0
+borrow through common prefix or unmatched tail 1 -> 1
 strict floor enclosure and sticky bit
 skinny block guard and workspace
 sqrt digit bound

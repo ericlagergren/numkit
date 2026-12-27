@@ -1,7 +1,7 @@
-alloc coeff::radix::proofs::radix_add -
+alloc coeff::radix::proofs::radix_add - 5
 alloc coeff::radix::proofs::radix_difference_contract -
 alloc coeff::radix::proofs::radix_domain -
-alloc coeff::radix::proofs::radix_sub -
+alloc coeff::radix::proofs::radix_sub - 5
 alloc coeff::radix::proofs::radix_sum_contract -
 both fixed::numeric::numeric_bounds 33
 both fixed::numeric::numeric_compact_arithmetic 33
@@ -17,6 +17,7 @@ both fixed::scaled::proofs::runtime_candidate -
 both fixed::scaled::proofs::runtime_fields -
 both fixed::scaled::proofs::scaled128_storage -
 both fixed::scaled::proofs::short_mixed_sums -
+both fixed::scaled::proofs::signed_at 1 9
 both fixed::sign::decimal_sign_bit -
 both fixed::sign::signed_magnitude -
 both fixed::wide::proofs::add_sub_256 33

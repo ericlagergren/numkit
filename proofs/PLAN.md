@@ -16,7 +16,7 @@ the incoming carry expression, first in Rust and separately in Python.
 | Edit | Observed result |
 | --- | --- |
 | Change the `+` in [Rust's `y + carry as u64`](https://github.com/ericlagergren/numkit/blob/e93fc21/src/coeff/radix.rs#L509) | All four scripts passed with identical output |
-| Change the inner `+` in [the model's `bias+(y+c)`](radix_engine.py#L37) | Z3 rejected “biased carry and residue” |
+| Change the inner `+` in [the model's `bias+(y+c)`](https://github.com/ericlagergren/numkit/blob/e93fc21/proofs/radix_engine.py#L37) | Z3 rejected “biased carry and residue” |
 | Keep the broken model and add `c == 0` to that obligation's premises | All 46 checks in that script passed |
 | Keep the broken model and drop the exact sum equation, retaining the bounds checks | All 46 checks passed |
 | Give the original obligation the impossible premise `c == 2` | The existing premise check rejected it |

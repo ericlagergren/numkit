@@ -3,8 +3,9 @@
 lean.txt has a filename, namespace and theorem names per row. z3.txt lists
 the exact PASS names under each Python filename. verus.txt lists executable
 definitions with solver queries, excluding derived trait impls. Update in review when
-adding or retiring targets. Names and axiom checks alone cannot detect a
-weaker statement with the same name, or prove a model corresponds to Rust.
+adding or retiring targets. For changed Lean files compare the elaborated
+types against the PR base. The meanings of referenced definitions and
+correspondence with Rust still require separate checks.
 """
 import argparse
 from collections import Counter
@@ -53,10 +54,35 @@ def targets_for(suite, lines):
     return targets
 
 
+def lean_types(source, names):
+    # Ask the pinned elaborator about the statements, including implicit
+    # arguments and coercions. Proof bodies and formatting may change.
+    marker = "----- reviewed declaration -----"
+    queries = "\nset_option pp.all true\n"
+    for name in names:
+        queries += f'\n#eval IO.println "{marker}"\n#check @{name}\n'
+    output = run(["lean", "-DwarningAsError=true", "--stdin"], source + queries)
+    types = output.split(marker)[1:]
+    if len(types) != len(names):
+        raise ValueError("Incomplete Lean type report")
+    return [re.sub(r"_private\._stdin\.\d+\.", "", ty.strip()) for ty in types]
+
+
+def preserve_types(base, path, names):
+    original = run(["git", "show", f"{base}:{path}"])
+    current = path.read_text()
+    if original != current:
+        before = lean_types(original, names)
+        after = lean_types(current, names)
+        for name, old, new in zip(names, before, after):
+            if old != new:
+                raise ValueError(f"{path}: changed reviewed type for {name}\n- {old}\n+ {new}")
+
+
 def preserve(base):
     # A PR deleting both a harness and its entry must still fail. Ignore only
     # inventories which did not exist at adoption, never a bad revision.
-    paths = [str(PROOFS / f"{suite}.txt") for suite in ("lean", "z3", "verus", "kani")]
+    paths = [str(PROOFS / f"{suite}.txt") for suite in ("lean", "z3", "verus", "kani", "trust")]
     for filename in run(["git", "ls-tree", "-r", "--name-only", base, "--", *paths]).splitlines():
         path = Path(filename)
         old = targets_for(path.stem, run(["git", "show", f"{base}:{filename}"]).splitlines())
@@ -65,6 +91,8 @@ def preserve(base):
             missing = set(names) - set(new.get(key, []))
             if missing:
                 raise ValueError(f"{filename} {key}: removed reviewed checks {sorted(missing)}")
+            if path.stem == "lean":
+                preserve_types(base, PROOFS / key, names)
 
 
 def run(command, source=None):
@@ -114,6 +142,8 @@ def reject_faults(root):
          "wide_limbs", "cut", "precondition"),
         ("crates/numkit/src/midpoint.rs", "if tail && matches!(half,", "if !tail && matches!(half,",
          "midpoint", "with_tail", "postcondition"),
+        ("crates/numkit/src/bounded/compact.rs", "v >= powers[k]", "v < powers[k]",
+         "compact", "compact_digits", "precondition"),
         ("crates/numkit/src/interchange/divide.rs", "|| b.coeff == 0 {", "|| b.coeff == 0 || b.coeff != 0 {",
          "divide", "quotient", "postcondition"),
     ]

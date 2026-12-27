@@ -1,4 +1,4 @@
-"""Negative controls for the proof reports. Run with pinned Lean on PATH."""
+"""Negative controls for the proof reports. Use pinned Lean and Z3."""
 from pathlib import Path
 import subprocess
 import sys
@@ -47,6 +47,22 @@ class Inventory(unittest.TestCase):
         path.unlink()
         self.check("z3", "missing ['model.py']")
 
+    def test_radix_model_faults(self):
+        script = Path(__file__).resolve().parents[1] / "proofs/radix_engine.py"
+        source = script.read_text()
+        faults = [
+            ("bias+(y+c)", "bias+(y|c)", "biased carry and residue"),
+            ("z.ULE(c,1)", "c==0", "radix input domain"),
+            ("total == wide(x)+wide(y)+wide(c)", "True", "biased carry and residue unique"),
+        ]
+        for original, replacement, claim in faults:
+            with self.subTest(claim=claim):
+                self.assertEqual(source.count(original), 1)
+                result = subprocess.run([sys.executable, "-"], text=True, capture_output=True,
+                                        input=source.replace(original, replacement))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"ValueError: {claim} counterexample ", result.stderr)
+
     def test_removal(self):
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=self.proofs.parent, text=True).strip()
@@ -54,9 +70,15 @@ class Inventory(unittest.TestCase):
         git("init", "-q")
         index = self.proofs / "lean.txt"
         index.write_text("Model.lean Model step\n")
+        model = self.proofs / "Model.lean"
+        model.write_text("theorem Model.step (n : Nat) : n + 0 = n := rfl\n")
         git("add", "proofs")
         base = git("write-tree")
         self.check("preserve", None, "--base", base)
+        model.write_text("theorem Model.step (n : Nat) : n + 0 = n := by simp\n")
+        self.check("preserve", None, "--base", base)
+        model.write_text("theorem Model.step : True := trivial\n")
+        self.check("preserve", "changed reviewed type for Model.step", "--base", base)
         index.write_text("Model.lean Model unrelated\n")
         self.check("preserve", "removed reviewed checks ['Model.step']", "--base", base)
 
@@ -72,7 +94,7 @@ class Inventory(unittest.TestCase):
         checks = ("overflow", "memory_safety", "unwinding", "assertion_reach_checks", "undefined_function")
         report = {"run_state": "COMPLETE", "outcome": {"kind": "COMPLETED"},
                   "configuration": {"checks": dict.fromkeys(checks, True)}, "harnesses": [harness]}
-        expected = {name: None}
+        expected = {name: (None, 5)}
         proof_kani.validate(report, expected)
         harness["checks"]["unreachable"] = [name + ".panic.1"]
         with self.assertRaisesRegex(ValueError, "unreachable"):

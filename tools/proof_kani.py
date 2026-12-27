@@ -12,6 +12,7 @@ RADIX = Path("crates/numkit/src/coeff/radix.rs")
 CONTRACT = RADIX.with_suffix("") / "contract.rs"
 PREFIX = "coeff::radix::proofs::radix_"
 ROUND = "proofs::half_even_from_lean"
+SIGNED = "fixed::scaled::proofs::signed_at"
 # Change just one operation. Match the failed assertion in the designated harness.
 FAULTS = [
     (RADIX, "y + carry as u64", "y | carry as u64", PREFIX + "add", "radix add identity"),
@@ -22,6 +23,8 @@ FAULTS = [
     (CONTRACT, "restored == minuend", "restored <= minuend",
      PREFIX + "difference_contract", "radix difference preserved"),
     (Path("crates/numkit/src/midpoint.rs"), "last % 2 == 1", "last % 2 == 0", ROUND, "Lean tie"),
+    (Path("crates/numkit/src/fixed/mod.rs"), "if neg && n == 1 << 127 {", "if !neg && n == 1 << 127 {",
+     SIGNED, "scaled128 signed range"),
 ]
 PILOT = [name for _, _, _, name, _ in FAULTS]
 
@@ -33,11 +36,11 @@ class ReachabilityError(ValueError):
 def inventory(alloc):
     expected = {}
     for line in Path("proofs/kani.txt").read_text().splitlines():
-        feature, name, bound = line.split()
-        if feature not in ("alloc", "both") or name in expected:
+        feature, name, bound, *covers = line.split()
+        if feature not in ("alloc", "both") or name in expected or len(covers) > 1:
             raise ValueError(f"Invalid Kani inventory row: {line}")
         if alloc or feature == "both":
-            expected[name] = None if bound == "-" else int(bound)
+            expected[name] = (None if bound == "-" else int(bound), int(covers[0]) if covers else 0)
     return expected
 
 
@@ -55,8 +58,9 @@ def validate(report, expected, failure=None):
         raise ValueError(f"Kani harnesses missing {wanted - actual}, unexpected {actual - wanted}")
     for h in harnesses:
         name = h["name"]
+        bound, required = expected[name]
         attrs = h["attributes"]
-        if (h["crate_name"] != "numkit" or h["resolved_unwind"] != expected[name]
+        if (h["crate_name"] != "numkit" or h["resolved_unwind"] != bound
                 or attrs["should_panic"] or attrs["stubs"] or attrs["verified_stubs"]):
             raise ValueError(f"{name}: unexpected bounds, crate or harness attributes")
         outcome = h["outcome"]
@@ -72,18 +76,18 @@ def validate(report, expected, failure=None):
                 raise ValueError(f"{name}: expected only {failure!r} to fail, got {errors}")
             continue
         # A callee can have an impossible error path. Every assertion in the
-        # harness itself must be reachable. The pilot also checks callees.
+        # harness itself must be reachable. Radix and HalfEven also check callees.
         unreachable = checks["unreachable"]
-        if unreachable and (name in PILOT or any(p.startswith(name + ".") for p in unreachable)):
+        if unreachable and (name.startswith(PREFIX) or name == ROUND
+                            or any(p.startswith(name + ".") for p in unreachable)):
             raise ReachabilityError(f"{name}: unreachable checks {unreachable}")
         if (outcome["verdict"] != "SUCCESS" or not checks["success"]
                 or checks["success"] + len(unreachable) != checks["total"]):
             raise ValueError(f"{name}: unexpected checks {checks}")
         covers = h["covers"]
-        required = 5 if name in (PREFIX + "add", PREFIX + "sub") else 0
         if covers["total"] < required:
             raise ValueError(f"{name}: missing covers {covers}")
-        if len(covers["satisfied"]) != covers["total"]:
+        if len(set(covers["satisfied"])) != covers["total"]:
             raise ReachabilityError(f"{name}: unsatisfied covers {covers}")
 
 
@@ -108,12 +112,41 @@ def verify(root, alloc, selected=(), failure=None):
         validate(json.loads(report.read_text()), expected, failure)
 
 
-def mutations(root, base):
+def copy_workspace(root):
     # Copy only the workspace inputs. Reuse dependency builds across edits.
     for directory in ("crates", "proofs", "docs/guides"):
         shutil.copytree(directory, root / directory, ignore=shutil.ignore_patterns("target"))
     for file in ("Cargo.toml", "Cargo.lock", "SUPPORT.md"):
         shutil.copy(file, root)
+
+
+def retry_control(root):
+    # This is a finite Rust comparison. A dropped sticky bit must change
+    # the rounded coefficient at a tie, with the scale unchanged.
+    test = "fixed::scaled::tests::retry_from_original"
+    cmd = ["cargo", "test", "-p", "numkit", "--locked", "--color", "never",
+           "--lib", test, "--", "--exact"]
+    baseline = subprocess.check_output(cmd, cwd=root, text=True)
+    if f"test {test} ... ok" not in baseline.splitlines():
+        raise ValueError(f"{test}: missing clean test result")
+    path = root / "crates/numkit/src/fixed/scaled.rs"
+    source = path.read_text()
+    old = "Self::at(v, s - 1, r)"
+    if source.count(old) != 1:
+        raise ValueError("No unique signed retry")
+    path.write_text(source.replace(old, "Self::at(Value { tail: false, ..v }, s - 1, r)"))
+    result = subprocess.run(cmd, cwd=root, text=True, stdout=subprocess.PIPE)
+    path.write_text(source)
+    if (result.returncode != 101 or f"test {test} ... FAILED" not in result.stdout.splitlines()
+            or "left: Ok((4000000000000000, -128))" not in result.stdout
+            or "right: Ok((4000000000000001, -128))" not in result.stdout):
+        raise ValueError(f"{test}: expected a one-unit error on retry, got {result.stdout}")
+    print(f"{test} rejected a missing sticky bit on retry")
+
+
+def mutations(root, base):
+    copy_workspace(root)
+    retry_control(root)
     if base:
         # The first PR has no previous contract. A missing revision is an error.
         files = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base, "--",
@@ -130,6 +163,14 @@ def mutations(root, base):
                 verify(root, True, [PREFIX + "add", PREFIX + "sub"])
                 harness.write_bytes(current)
     verify(root, True, PILOT)
+    # An equivalent rewrite must still satisfy the original contract.
+    source = (root / RADIX).read_text()
+    original = "y + carry as u64"
+    if source.count(original) != 1:
+        raise ValueError("No unique carry expression")
+    (root / RADIX).write_text(source.replace(original, "carry as u64 + y"))
+    verify(root, True, [PREFIX + "add"])
+    (root / RADIX).write_text(source)
     for path, old, new, name, failure in FAULTS:
         source = (root / path).read_text()
         if source.count(old) != 1:
