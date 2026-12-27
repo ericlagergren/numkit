@@ -1613,6 +1613,10 @@ special values.
   `decimal` fields stored as `bytes` or `fixed`. It checks precision and
   scale against the schema and rescales exactly unless you choose a
   rounding mode.
+- [numkit-capi](integrations/capi/README.md) is a C interface to `Bid32`,
+  `Bid64` and `Bid128`, built as a static and a shared library. Each call
+  takes a rounding mode and adds its conditions to a word that the caller
+  owns.
 - `arbitrary` and `proptest` favor midpoints, large coefficients, powers
   of ten, trailing zeros and exceptional encodings. Generated `Decimal`
   exponents stay within ±6,200. `rand` samples floating words in [0, 1)

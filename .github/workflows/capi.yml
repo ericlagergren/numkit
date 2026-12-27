@@ -1,0 +1,48 @@
+name: C interface
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/capi.yml"
+      - "integrations/capi/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/capi.yml"
+      - "integrations/capi/**"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capi:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/capi
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - run: cargo test --locked
+      - run: cargo test --locked --release
+        env:
+          CC: clang
+          CXX: clang++
+      - name: Check the C code with sanitizers
+        run: cargo test --locked
+        env:
+          CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - name: Check both sides of the boundary with valgrind
+        run: cargo test --locked
+        env:
+          NUMKIT_CAPI_RUNNER: valgrind -q --error-exitcode=1
+      - name: Compare the vectors with their generator
+        run: python3 tests/c/vectors.py --check
+      - run: cargo install cbindgen --version 0.29.4 --locked
+      - name: Compare the header with the source
+        run: cbindgen --output include/numkit.h --verify
+        env:
+          RUSTC_BOOTSTRAP: "1"
