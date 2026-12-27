@@ -214,6 +214,36 @@ fn exact_and_preferred_quotients() {
 }
 
 #[test]
+fn inline_binary64_rounding_and_exactness() {
+    for n in [
+        1,
+        5,
+        12345,
+        (1 << 53) - 1,
+        1 << 53,
+        (1 << 53) + 1,
+        5u128.pow(22),
+        5u128.pow(55),
+        1 << 127,
+        u128::MAX,
+    ] {
+        for e in (-56..=23).chain([-400, -324, -308, 270, 308, 309]) {
+            for sign in ["", "-"] {
+                let s = format!("{sign}{n}e{e}");
+                let x = d(&s);
+                let want = s.parse::<f64>().unwrap();
+                let (got, exact) = x.to_f64();
+                assert_eq!(got.to_bits(), want.to_bits(), "{s}");
+                assert_eq!(exact, Decimal::from(want) == x, "{s}");
+            }
+        }
+    }
+    assert_eq!(d("-0e-999999").to_f64().0.to_bits(), (-0.0f64).to_bits());
+    let (nan, exact) = d("-sNaN42").to_f64();
+    assert!(nan.is_nan() && nan.is_sign_negative() && !exact);
+}
+
+#[test]
 fn exact_conversions() {
     for v in [
         0.0,

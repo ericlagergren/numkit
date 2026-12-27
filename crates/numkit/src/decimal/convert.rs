@@ -4,6 +4,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use core::fmt::Write;
 
 use num_bigint::Sign;
 use num_traits::ToPrimitive;
@@ -133,6 +134,49 @@ impl From<f64> for Decimal {
     }
 }
 
+/// Convert a positive inline coefficient. Binary64 represents both the
+/// integer up to 2^53 and 10^k through k = 22 exactly, so one operation
+/// gives the correctly rounded result. Outside that range let the standard
+/// parser round once, using at most 39 digits and a signed i64 exponent.
+fn inline_f64(n: u128, exp: i64) -> (f64, bool) {
+    const LIMIT: u128 = 1 << 53;
+    let odd = n >> n.trailing_zeros();
+    if exp == 0 {
+        return (n as f64, odd < LIMIT);
+    }
+    let k = exp.unsigned_abs();
+    if n <= LIMIT && k <= 22 {
+        let five = 5u64.pow(k as u32);
+        let ten = ((five as u128) << k) as f64;
+        let m = n as u64 as f64;
+        return if exp < 0 {
+            (m / ten, (n as u64).is_multiple_of(five))
+        } else {
+            (m * ten, odd * u128::from(five) < LIMIT)
+        };
+    }
+    let mut buf = crate::literal::Buffer::default();
+    let v = write!(buf, "{n}e{exp}")
+        .and_then(|()| buf.text())
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(f64::NAN);
+    // After removing factors of two, the remaining integer must fit
+    // in 53 bits. 5^23 exceeds that limit and 5^56 exceeds u128.
+    let exact = if exp > 0 {
+        k <= 22
+            && odd
+                .checked_mul(5u128.pow(k as u32))
+                .is_some_and(|m| m < LIMIT)
+    } else if k <= 55 {
+        let five = 5u128.pow(k as u32);
+        odd.is_multiple_of(five) && odd / five < LIMIT
+    } else {
+        false
+    };
+    (v, exact)
+}
+
 impl Decimal {
     /// Returns the integer part, truncating toward zero.
     ///
@@ -199,6 +243,16 @@ impl Decimal {
     pub fn to_f64(&self) -> (f64, bool) {
         if self.is_nan() {
             return (if self.neg { -f64::NAN } else { f64::NAN }, false);
+        }
+        if let Small(n) = self.coeff {
+            let (v, exact) = if self.is_infinite() {
+                (f64::INFINITY, true)
+            } else if n == 0 {
+                (0.0, true)
+            } else {
+                inline_f64(n, self.exp)
+            };
+            return (if self.neg { -v } else { v }, exact);
         }
         let v = self.to_string().parse::<f64>().unwrap_or(f64::NAN);
         (v, Self::from(v) == *self)
