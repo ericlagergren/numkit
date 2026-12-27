@@ -82,6 +82,34 @@ to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
 cargo test --locked -p numkit-real --test binomial --test beta
 ```
 
+### Quantiles for a fixed binomial law
+
+The [count methods](src/sets/beta/binomial.rs) take a fixed
+`numkit::discrete::Binomial` with rational success probability and
+up to 4,096 trials. The measurement supplies the requested probability
+levels. Both methods return a closed interval with exact integer endpoints
+covering all requested counts. There is no precision parameter.
+
+- `levels.binomial_quantile(&law)` gives the first support count k
+  satisfying Pr(X ≤ k) ≥ level.
+- `levels.binomial_isf(&law)` gives the first support count k satisfying
+  Pr(X > k) ≤ level. Replace the level by its exact rational complement,
+  including at jumps, and reverse the endpoints.
+
+Clip the original levels to [0,1] before converting them. Empty,
+undefined and partially valid inputs follow the forward methods.
+A law with only one support point needs no endpoint conversion.
+Otherwise each nonzero term of a clipped endpoint, including a center
+and signed radius before cancellation, must have stored scale and
+adjusted exponent at most 16,384. This bounds alignment work and keeps
+the exact denominator within the law's 65,536-bit budget. Excess work
+gives `RealError::Limit`.
+
+The [tests](tests/binomial.rs) check both inverse conventions at 6,435
+exact cumulative levels from Bernoulli convolutions and across each
+of the 6,240 nonterminal jumps. Additional tests cover a probability of
+10^−7680, the trial limit, exterior contacts and remote exponents.
+
 ## Independent checks
 
 The [tests](tests/beta.rs) expand (1−t)^(b−1) before integration and
