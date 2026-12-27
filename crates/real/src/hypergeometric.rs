@@ -31,6 +31,8 @@ fn truncate(b: u64, r: &Decimal, work: &Context) -> Result<(u64, Decimal), RealE
     Err(RealError::Limit)
 }
 
+mod gauss;
+
 /// Horner evaluation on a single side of zero. The normalized cosine
 /// integral gives |₀F₁(; b; −t)| ≤ 1 for t ≥ 0, including at b = 1.
 fn side(x: &Bounds, b: u64, work: &mut Context) -> Result<Bounds, RealError> {
