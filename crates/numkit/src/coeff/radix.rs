@@ -69,6 +69,21 @@ pub(super) fn sum<const SUB: bool>(a: &[u64], b: &[u64]) -> Coeff {
 }
 
 impl Coeff {
+    /// Add to a promoted coefficient of at least the same word length.
+    /// Addition cannot demote it. Leave a shorter destination untouched.
+    #[inline]
+    pub(crate) fn add_to_promoted(&self, a: &mut Vec<u64>) -> bool {
+        let mut buf = [0; 3];
+        let b = self.words(&mut buf);
+        if b.len() > a.len() {
+            return false;
+        }
+        if update::<false>(a, b) {
+            a.push(1);
+        }
+        true
+    }
+
     /// Compute a × 10^places ± self when the scaled a has 39..=57 digits.
     /// Return the magnitude, sign reversal, digits removed and sticky bit.
     pub(crate) fn aligned_sum(

@@ -163,6 +163,11 @@ fn main() {
             .collect();
         addition(name, p, pairs);
     }
+    let mut xs = vec![Decimal::ONE; 1000];
+    xs[0] = "8".repeat(4096).parse().unwrap();
+    bench("4096 digit sum + 999 ones", || {
+        black_box(&xs).iter().sum::<Decimal>()
+    });
     // A changing accumulator keeps its width throughout each run.
     let mut accumulator = large.clone();
     bench("1024 digit += 1", || {

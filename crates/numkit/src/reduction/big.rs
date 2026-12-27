@@ -287,7 +287,7 @@ pub(crate) fn sum<T: Borrow<Decimal>>(terms: impl IntoIterator<Item = T>) -> Dec
         if sum.exp.abs_diff(x.exp) >= WIDTH as u64 {
             return sparse(sum, x, terms);
         }
-        sum = &sum + x;
+        sum += x;
     }
     sum
 }

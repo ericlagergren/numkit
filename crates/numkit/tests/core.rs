@@ -86,6 +86,31 @@ fn literal_and_display() {
 }
 
 #[test]
+fn promoted_sum_matches_repeated_addition() {
+    let digits = "9".repeat(512);
+    let mut xs = vec![
+        d(&digits),
+        Decimal::ONE,
+        d("-0.25"),
+        d("-0.75"),
+        -d(&digits),
+    ];
+    for tail in ["1.00", "1e-2000", "-Infinity", "sNaN23"] {
+        xs.push(d(tail));
+        let expected = xs.iter().skip(1).fold(xs[0].clone(), |a, b| &a + b);
+        assert!(xs.iter().sum::<Decimal>().total_cmp(&expected).is_eq());
+        assert!(
+            xs.clone()
+                .into_iter()
+                .sum::<Decimal>()
+                .total_cmp(&expected)
+                .is_eq()
+        );
+        xs.pop();
+    }
+}
+
+#[test]
 fn promotion_and_compaction() {
     let mut c = Context::UNLIMITED;
     let max = Decimal::from(u128::MAX);

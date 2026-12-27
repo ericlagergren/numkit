@@ -187,3 +187,22 @@ fn inline_quotient_normalization_and_scale_limits() {
         }
     }
 }
+
+#[test]
+fn promoted_addition_preserves_context_limits() {
+    let n = "9".repeat(76);
+    let larger = "6".repeat(96);
+    for e in [0, numkit::MAX_EXPONENT - 75, -numkit::MAX_EXPONENT - 100] {
+        let x: Decimal = format!("{n}e{e}").parse().unwrap();
+        for m in ["1", &n, &larger] {
+            let y: Decimal = format!("{m}e{e}").parse().unwrap();
+            for negative in [false, true] {
+                let mut acc = x.clone().with_sign(negative);
+                let rhs = y.clone().with_sign(negative);
+                let expected = &acc + &rhs;
+                acc += &rhs;
+                assert!(acc.total_cmp(&expected).is_eq());
+            }
+        }
+    }
+}
