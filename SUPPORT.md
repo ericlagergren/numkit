@@ -1902,6 +1902,9 @@ special values.
 - [numkit-bson](integrations/bson/README.md) copies `Bid128` to and from
   BSON Decimal128 without changing a bit. Its `serde` feature supports
   fields in typed documents.
+- [numkit-py](integrations/python/README.md) gives Python `Decimal` and
+  `Rational` operators, comparisons and elementary functions. Its contexts
+  keep the flags and traps of Python's `decimal`.
 - PostgreSQL codecs require exact conversion. Fixed point rejects infinity
   and NaN. PostgreSQL loses NaN sign and payload. `postgres-types` and
   `diesel` provide `ToSql` and `FromSql`. `sqlx` supports columns and arrays.

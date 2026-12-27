@@ -38,4 +38,4 @@ jobs:
           python -m venv "$RUNNER_TEMP/wheel-test"
           py="$RUNNER_TEMP/wheel-test/bin/python"
           "$py" -I -m pip install --no-index --no-deps dist/*.whl
-          "$py" -I tests/test_wheel.py -v
+          "$py" -I -m unittest discover -s tests -v
