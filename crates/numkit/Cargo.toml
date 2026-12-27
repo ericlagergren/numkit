@@ -194,6 +194,10 @@ test = true
 harness = false
 
 [[example]]
+name = "transmission_line"
+test = true
+
+[[example]]
 name = "treasury_bills"
 test = true
 required-features = ["alloc"]
