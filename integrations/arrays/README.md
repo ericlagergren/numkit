@@ -106,6 +106,40 @@ mode or context using the returned numkit accumulator.
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
+## Matrix products with scaling and addition
+
+`CheckedGemm` evaluates αAB + βC. A is m × k, B is k × n and C is
+m × n. Supply rational scales and three matrices of the same element
+type. Each output entry reaches the closure as an exact `Rational`, so
+the closure can round once or use `Ok` to keep the ratio. The adapters
+accept the same built-in numeric types as `CheckedMatMul`.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Rational, Rounding};
+use numkit_arrays::CheckedGemm;
+
+let a = arr2(&[[Decimal::new(5, 1)]]);
+let b = arr2(&[[Decimal::new(1, 1)]]);
+let half = Rational::new(1, 2)?;
+// 0.5 × 0.1 + 0.5 × 0.1 = 0.1, even though 0.05 rounds to 0.0.
+let result = a.checked_gemm(&Rational::ONE, &b, &half, &b, |x| {
+    Ok(x.to_decimal_scale(1, Rounding::HalfEven)?.0)
+})?;
+assert_eq!(result, b);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+All three inputs are borrowed and can overlap, including strided views.
+The result owns its storage in row-major order for ndarray or column-major
+order for nalgebra. With k = 0 the result is βC. A zero scale still
+requires finite, convertible entries. Shape checks precede arithmetic and
+`Error::Element` indexes the result in storage order. Conversions discard
+signed zeros and decimal quantum. The exact rational path can expand large
+decimal exponents and rejects values beyond the scalar conversion limits.
+
 ## Matrix products
 
 Import `CheckedMatMul` to multiply two matrices. For an m × k left input
