@@ -12,8 +12,10 @@ partial image, including a singleton when only zero belongs to the domain.
 Coverage uses the original measurement. A ball contains negative
 points exactly when its center is less than its radius. Exact membership
 of zero distinguishes partial coverage from an undefined image.
-Round the endpoints outward at the requested precision plus 16 digits
-and replace a negative lower endpoint of a partial input by zero.
+For a partial input, clip the negative endpoint to zero before rounding.
+A ball then needs only its upper endpoint, formed by directed addition.
+An overflow on the discarded side cannot hide a representable valid
+image. Round the remaining endpoints outward with 16 guard digits.
 The density is nonnegative, so P increases and Q decreases. Use the
 left endpoint for a lower bound on P and an upper bound on Q, and
 the right endpoint for the opposite bounds.
@@ -59,6 +61,33 @@ Intersect probability bounds with [0, 1] and round outward to the
 requested grid. Results need not be adjacent. The methods propagate
 certification failures and measurement arithmetic limits. They do
 not cover noninteger shapes or lazy `Real` expressions.
+
+## Poisson probabilities for measured rates
+
+For an integer count k from 0 to 63 and a nonnegative mean λ, the
+Poisson mass at j is exp(−λ) λ^j/j!. Summing from 0 through k gives
+the upper gamma identity above.
+
+| Method | Event | Direct probability | As the rate increases |
+| --- | --- | --- | --- |
+| `poisson_cdf_at(k, p)` | X ≤ k | Q(k+1, λ) | Decreases |
+| `poisson_sf_at(k, p)` | X > k | P(k+1, λ) | Increases |
+
+The strict survival probability uses the direct lower gamma series
+for small λ. For λ = 10⁻¹²⁰ and k = 63 the survival probability is
+about 7.88 × 10⁻⁷⁷⁷⁰, even though a rounded CDF can equal 1. At λ = 0
+the probability mass lies entirely at zero. Both methods share the
+gamma domain rules for measurements, the 4,096-digit precision ceiling
+and the same arithmetic and certification limits.
+
+The [Poisson checks](tests/poisson.rs) sum individual masses at 130
+digits for every supported k at λ = 2. They also compare with the
+[mpmath references](../numkit/tests/poisson_distribution.txt) from
+the [scalar test generator](../../tools/poisson_distribution.py).
+
+```sh
+cargo test --locked -p numkit-real --test poisson
+```
 
 ## Independent evidence
 
