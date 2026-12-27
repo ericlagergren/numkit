@@ -4,8 +4,9 @@
 use super::magnitude::Coeff;
 use crate::BigUint;
 
-/// Only pad nearly full blocks. Keep skewed and larger products on
-/// the general path, including its unbounded recursion.
+/// Pad to the next block once that beats a general product, from 27 of 32
+/// and 50 of 64 words. Keep skewed and larger products on the general
+/// path, including its unbounded recursion.
 pub(super) fn multiply(a: &Coeff, b: &Coeff) -> Coeff {
     if let (Coeff::Large(x), Coeff::Large(y)) = (a, b) {
         // BigUint trims whole low zero words before multiplication.
@@ -14,8 +15,8 @@ pub(super) fn multiply(a: &Coeff, b: &Coeff) -> Coeff {
         }
         let result = match (x.bits(), y.bits()) {
             (961..=1024, 961..=1024) => pack(&base(&words(x), &words(y))),
-            (1857..=2048, 1857..=2048) => pack(&medium(&words(x), &words(y))),
-            (3713..=4096, 3713..=4096) => pack(&large(&words(x), &words(y))),
+            (1665..=2048, 1665..=2048) => pack(&medium(&words(x), &words(y))),
+            (3137..=4096, 3137..=4096) => pack(&large(&words(x), &words(y))),
             _ => return a.mul(b),
         };
         return Coeff::Large(result);
