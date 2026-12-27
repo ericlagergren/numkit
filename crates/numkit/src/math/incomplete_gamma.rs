@@ -4,6 +4,8 @@
 use super::Work;
 use crate::{BigInt, Context, Decimal, DecimalOperand, Status};
 
+mod inverse;
+
 /// Stop a slow series or continued fraction explicitly.
 const STEP_LIMIT: usize = 65_536;
 
@@ -115,26 +117,43 @@ impl Work {
         None
     }
 
-    /// Evaluate at n significant digits plus the scale and reduction guards.
-    fn gamma_tail(&self, a: &Decimal, x: &Decimal, n: usize) -> Option<(Decimal, Tail)> {
-        let shape = self.fixed(a);
-        let arg = self.fixed(x);
-        let g = if *a == Decimal::ONE {
+    /// Cache ln Γ(a+1) when evaluating several arguments at one shape.
+    fn gamma_normalizer(&self, a: &Decimal, shape: &BigInt) -> BigInt {
+        if *a == Decimal::ONE {
             BigInt::ZERO
         } else {
             self.log_gamma_one_plus(shape.clone(), &self.pi(), &self.ln10())
-        };
-        let mut log = self.mul(&shape, &self.ln(x)) - g;
-        if *a < Decimal::ONE && *x <= Decimal::ONE {
-            return self.gamma_corner(&shape, &arg, &log, n);
+        }
+    }
+
+    /// Evaluate at n significant digits plus the scale and reduction guards.
+    fn gamma_tail(&self, a: &Decimal, x: &Decimal, n: usize) -> Option<(Decimal, Tail)> {
+        let shape = self.fixed(a);
+        let log = self.mul(&shape, &self.ln(x)) - self.gamma_normalizer(a, &shape);
+        self.gamma_tail_at(&shape, x, log, n)
+    }
+
+    /// Evaluate from a ln x − ln Γ(a+1), so inversion can reuse the
+    /// shape-dependent constant and work in the logarithmic coordinate.
+    fn gamma_tail_at(
+        &self,
+        shape: &BigInt,
+        x: &Decimal,
+        mut log: BigInt,
+        n: usize,
+    ) -> Option<(Decimal, Tail)> {
+        let arg = self.fixed(x);
+        let one = self.one();
+        if *shape < one && *x <= Decimal::ONE {
+            return self.gamma_corner(shape, &arg, &log, n);
         }
         log -= &arg;
-        if *a >= Decimal::ONE && arg < &shape + self.one() {
-            let sum = self.gamma_series(&shape, &arg, n)?;
+        if *shape >= one && arg < shape + one {
+            let sum = self.gamma_series(shape, &arg, n)?;
             Some((self.gamma_scale(&log, &sum), Tail::Lower))
         } else {
-            let h = self.gamma_fraction(&shape, &arg, n)?;
-            Some((self.gamma_scale(&log, &self.mul(&shape, &h)), Tail::Upper))
+            let h = self.gamma_fraction(shape, &arg, n)?;
+            Some((self.gamma_scale(&log, &self.mul(shape, &h)), Tail::Upper))
         }
     }
 }
