@@ -690,6 +690,52 @@ degree 64.
 cargo test --locked -p numkit-real --test complex_series exponential::
 ```
 
+## Complex sine and cosine remainders
+
+The [paired method](src/complex_polynomial/exponential.rs) returns
+the formal sine and cosine prefixes and one uniform upper bound M on
+the joint Euclidean norm of the two analytic tails. Keep the Cartesian
+coefficient enclosures and use the full M for each component of either
+polynomial image. The input is a finite complex polynomial and the
+domain is a closed box, as for complex exponentials.
+
+Fix one polynomial P in the input family. Set Y = (sin P, cos P),
+let Q = (S, C) consist of its exact Taylor prefixes through degree n,
+and write J(u, v) = (v, −u). Then E = Y − Q satisfies
+
+    E(0) = 0,      E′ = P′ J E + R,      R = P′ J Q − Q′.
+
+Since J is constant, the integrating factor exp(−P J) gives
+
+    E(z) = ∫₀¹ exp((P(z) − P(tz)) J) R(tz) z dt.
+
+Even though J preserves the Euclidean norm, the exponential of a
+complex multiple of J can amplify errors. For Δ = P(z) − P(tz), the
+matrix exponential series gives ||exp(Δ J)||₂ ≤ exp(|Δ|) ≤ exp(L).
+Here L is the sum of Aᵢ rⁱ over i ≥ 1 from the exponential proof.
+The recurrence cancels every coefficient of R below degree n.
+Bound ||J qⱼ||₂ by Bⱼ = sup |sⱼ| + sup |cⱼ| over the corresponding
+coefficient boxes. Each missing coefficient of a shorter prefix
+contributes zero. Integrating the remaining powers gives
+
+    sqrt(|sin(P(z)) − S(z)|² + |cos(P(z)) − C(z)|²)
+        ≤ M = exp(L) Σ_{i≥1, j≥0, i+j>n} i/(i+j) Aᵢ Bⱼ r^(i+j).
+
+The method shares the residual sum, certified exponential, outward
+rounding and resource limits of the exponential method. The degree
+and order limits are 64 and the precision range is 1 to 4,096 digits.
+
+The [tests](tests/complex_series/circular.rs) use exact Gaussian
+rational prefixes for P(z) = az² and pairs of [Acb reference boxes](tests/complex_functions.txt).
+They exercise both possible degree orderings for P(z) = z through
+every supported order. For P(z) = i + iz at z = 1 the order-zero
+joint error exceeds e. The formula gives e² because both the
+amplification factor and the coefficient sum B₀ equal e.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series circular::
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials
