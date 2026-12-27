@@ -855,6 +855,24 @@ These operations do not establish full IEEE 1788 conformance.
 
 ## Composite types
 
+With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
+accepts a mutable `Context` as the final argument to `add_with`,
+`sub_with`, `mul_with`, `div_with`, `norm_sqr_with` and `abs_with`. Each
+component rounds once in the requested mode. Multiplication fuses the two
+products per component. Division forms the exact conjugate products and
+squared magnitude before dividing. The magnitude takes a directed square
+root of the exact sum of squares. The [tests](crates/numkit/tests/complex_decimal.rs)
+cover both exponent limits and all ten rounding modes.
+
+Both components contribute flags even if one overflows. Overflow returns
+`Range`, including finite saturation. Nonfinite inputs and zero divisors
+are rejected before flags change. In `Context::UNLIMITED`, repeating
+quotients and irrational magnitudes return `Invalid`. Division and
+magnitude require the exact intermediate sums to fit `MAX_PRECISION`
+aligned digits. Exceeding that budget returns `Range` and raises
+`INSUFFICIENT_STORAGE`. Zero products do not extend a nonzero term with
+trailing zeros.
+
 For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
 `try_atan` in radians. At ±1 the inverse sine derivative divides the seed by
 positive zero. The inverse cosine derivative has the opposite sign. A zero
