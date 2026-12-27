@@ -77,6 +77,23 @@ UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
 
+## Count real roots with proof
+
+```sh
+cargo run --locked --quiet --features alloc --example wilkinson
+```
+
+The polynomial (x − 1)(x − 2)⋯(x − 20) has 20 real roots. Subtracting
+2⁻²³ from its x¹⁹ coefficient of −210 leaves **10**. The other ten become
+complex. [wilkinson.rs](wilkinson.rs) proves both counts with a Sturm
+chain. It removes repeated factors first, so a root counts once whatever
+its multiplicity.
+
+Every sign comes from exact `RationalPolynomial` arithmetic. The program
+then halves an interval around each root by counting the roots below its
+midpoint. Coefficients grow with the degree, so expect the cost to rise
+quickly for larger polynomials.
+
 ## Zoom past the limits of `f64`
 
 ```sh
