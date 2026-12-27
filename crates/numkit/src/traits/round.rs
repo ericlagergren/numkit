@@ -70,7 +70,9 @@ macro_rules! rounds {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $kind:ident) => {
         impl$(<$(const $s:i16),+>)? $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             rounds!(@short $kind);
-            /// Round to the requested number of fractional places.
+            /// Round to `scale` fractional places. Negative scales select
+            /// tens, hundreds and so on. A fixed scale keeps its storage
+            /// quantum. See [`DecimalRound::try_quantize`] for an example.
             ///
             /// # Errors
             ///
@@ -78,7 +80,8 @@ macro_rules! rounds {
             pub const fn try_quantize(&self,scale:i64,mode:Rounding)->Result<Self,ConversionError>{
                 rounds!(@quantize $kind,self,scale,mode)
             }
-            /// Multiply by a power of ten before rounding.
+            /// Multiply by `10^power` and round to the destination once.
+            /// See [`DecimalRound::try_scaleb`] for a negative power.
             ///
             /// # Errors
             ///
@@ -86,7 +89,8 @@ macro_rules! rounds {
             pub const fn try_scaleb(&self,power:i32,mode:Rounding)->Result<Self,ConversionError>{
                 rounds!(@scaleb $kind,self,power,mode)
             }
-            /// Round to an integer while preserving nonnegative exponents.
+            /// Round to a whole number while preserving nonnegative exponents.
+            /// See [`DecimalRound::try_round_to_int`] for tie handling.
             ///
             /// # Errors
             ///
@@ -94,19 +98,22 @@ macro_rules! rounds {
             pub const fn try_round_to_int(&self,mode:Rounding)->Result<Self,ConversionError>{
                 rounds!(@integral $kind,self,mode)
             }
-            /// Round toward negative infinity.
+            /// Round to a whole number toward negative infinity.
+            /// See [`DecimalRound::try_floor`] for a negative input.
             ///
             /// # Errors
             ///
             /// Rejects an integer below the destination minimum.
             pub const fn try_floor(&self)->Result<Self,ConversionError>{self.try_round_to_int(Rounding::Floor)}
-            /// Round toward positive infinity.
+            /// Round to a whole number toward positive infinity.
+            /// See [`DecimalRound::try_ceil`] for examples of both signs.
             ///
             /// # Errors
             ///
             /// Rejects an integer above the destination maximum.
             pub const fn try_ceil(&self)->Result<Self,ConversionError>{self.try_round_to_int(Rounding::Ceiling)}
-            /// Discard fractional digits toward zero.
+            /// Discard fractional digits toward zero. See
+            /// [`DecimalRound::try_trunc`] for examples of both signs.
             ///
             /// # Errors
             ///

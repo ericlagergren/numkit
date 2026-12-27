@@ -1,6 +1,14 @@
-//! Fixed-size blocks without branches on the rows, which the compiler can
-//! vectorize. One unusual row slows down only its own block. A kernel returns `None` if any row needs the scalar
-//! method, whose results it otherwise matches.
+//! A single range check per block lets the compiler vectorize the row loop.
+//! For example, `mul_block` bounds all products from the two largest bit
+//! widths. Those widths can come from different rows, so a failed check
+//! only means we need the scalar method. Returning `None` before writing
+//! any results lets that method locate the first actual error.
+//!
+//! The checks and tail padding cost time on small batches. For Fixed64
+//! `mul_to` at 1,024 rows, scalar and batch took 4.13 and 3.27 ns/row.
+//! At seven rows they took 9.06 and 11.08 ns/row. These are medians of
+//! three runs of `cargo bench --locked --bench batch` at e93fc21 with
+//! Rust 1.101.0 on one pinned x86-64 AMD EPYC 9V74 virtual CPU.
 
 use crate::{ConversionError, Fixed32, Fixed64, Fixed128, Rounding};
 

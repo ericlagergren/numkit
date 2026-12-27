@@ -152,8 +152,10 @@ impl Context {
         }
     }
 
-    /// Creates a context with `precision` significant digits and
-    /// rounding to nearest, ties to even.
+    /// Create a context with `precision` significant digits, nearest-even
+    /// rounding, no traps and an empty status. Precision counts digits on
+    /// both sides of the decimal point. Use [`Self::quantize`] to specify
+    /// a number of fractional places.
     ///
     /// Only use trusted precision values. A context is cheap to construct, but
     /// operations such as division can allocate space for all requested digits.
@@ -165,6 +167,16 @@ impl Context {
     ///
     /// Returns [`InvalidContext`] if `precision` is zero or exceeds
     /// [`MAX_PRECISION`].
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// assert_eq!(ctx.parse("12.345"), dec!(12.3));
+    /// assert_eq!(ctx.parse("0.012345"), dec!(0.0123));
+    /// assert!(Context::new(0).is_err());
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn new(precision: usize) -> Result<Self, InvalidContext> {
         if precision == 0 || precision > MAX_PRECISION {
             return Err(InvalidContext);
@@ -175,14 +187,26 @@ impl Context {
         })
     }
 
-    /// Sets bounds on the adjusted exponent of a normal number.
-    ///
-    /// Subnormal numbers can extend down to [`Self::etiny`].
+    /// Set the minimum and maximum adjusted exponents of a normal
+    /// result. These bounds apply to the leading digit. A subnormal
+    /// result may extend down to [`Self::etiny`] with fewer digits.
     ///
     /// # Errors
     ///
     /// Returns [`InvalidContext`] unless `min <= 0 <= max` and both
     /// magnitudes are at most [`MAX_EXPONENT`].
+    ///
+    /// ```
+    /// use numkit::{Context, Status, dec};
+    ///
+    /// let mut ctx = Context::new(3)?.with_exponents(-2, 2)?;
+    /// assert_eq!(ctx.etiny(), -4);
+    /// assert!(ctx.is_normal(&dec!(0.01)));
+    /// assert!(ctx.is_subnormal(&dec!(0.001)));
+    /// assert!(ctx.parse("1000").is_infinite());
+    /// assert!(ctx.status().contains(Status::OVERFLOW));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn with_exponents(mut self, min: i64, max: i64) -> Result<Self, InvalidContext> {
         if min < -MAX_EXPONENT || min > 0 || max < 0 || max > MAX_EXPONENT {
             return Err(InvalidContext);
@@ -192,33 +216,83 @@ impl Context {
         Ok(self)
     }
 
-    /// Chooses a rounding mode.
+    /// Choose the rounding mode for operations that use the context
+    /// direction. The precision, trap mask and accumulated flags stay
+    /// the same.
+    ///
+    /// ```
+    /// use numkit::{Context, Rounding, dec};
+    ///
+    /// let mut nearest = Context::new(2)?;
+    /// let mut up = nearest.with_rounding(Rounding::Ceiling);
+    /// assert_eq!(nearest.parse("1.21"), dec!(1.2));
+    /// assert_eq!(up.parse("1.21"), dec!(1.3));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn with_rounding(mut self, r: Rounding) -> Self {
         self.rounding = r;
         self
     }
 
-    /// Restricts the exponent to `Emax - precision + 1`.
+    /// When enabled, limit the stored exponent to `Emax - precision + 1`.
+    /// If the leading digit is in range, appending coefficient zeros
+    /// can enforce this limit without changing the value.
     ///
-    /// For example, at precision 3 with Emax 9, clamping converts
-    /// `1E+9` to `1.00E+9`. This preserves the value and raises
-    /// [`Status::CLAMPED`].
+    /// ```
+    /// use numkit::{Context, Status};
+    ///
+    /// let mut ctx = Context::new(3)?.with_exponents(-9, 9)?.with_clamp(true);
+    /// let x = ctx.parse("1E+9");
+    /// assert_eq!(x.to_string(), "1.00E+9");
+    /// assert_eq!(ctx.status(), Status::CLAMPED);
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn with_clamp(mut self, clamp: bool) -> Self {
         self.clamp = clamp;
         self
     }
 
-    /// Maximum significant digit count.
+    /// Return the maximum number of significant digits in a rounded
+    /// result. Exact results may have fewer digits.
+    ///
+    /// ```
+    /// use numkit::Context;
+    ///
+    /// let mut ctx = Context::new(6)?;
+    /// assert_eq!(ctx.precision(), 6);
+    /// assert_eq!(ctx.parse("1.20").precision(), 3);
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn precision(&self) -> usize {
         self.p
     }
 
-    /// Adjusted exponent bounds.
+    /// Return the adjusted exponent limits `(Emin, Emax)` for normal
+    /// results. [`Self::etiny`] gives the lower limit for subnormals.
+    ///
+    /// ```
+    /// use numkit::Context;
+    ///
+    /// let ctx = Context::DECIMAL64;
+    /// assert_eq!(ctx.exponents(), (-383, 384));
+    /// assert_eq!(ctx.etiny(), -398);
+    /// ```
     pub const fn exponents(&self) -> (i64, i64) {
         (self.emin, self.emax)
     }
 
-    /// Lowest representable exponent.
+    /// Return the lowest stored exponent, `Emin - precision + 1`.
+    /// One unit at this exponent is the smallest positive value
+    /// representable in the context.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, dec};
+    ///
+    /// let mut ctx = Context::new(3)?.with_exponents(-2, 2)?;
+    /// assert_eq!(ctx.etiny(), -4);
+    /// assert_eq!(ctx.next_plus(&Decimal::ZERO), dec!(0.0001));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn etiny(&self) -> i64 {
         self.emin - self.p as i64 + 1
     }
@@ -232,45 +306,121 @@ impl Context {
         }
     }
 
-    /// Merges conditions raised by a nested calculation or interchange conversion.
+    /// Merge conditions from another calculation into the accumulated
+    /// status. Raising a trapped condition makes [`Self::check`] report
+    /// it until the flag is cleared or the trap is disabled.
+    ///
+    /// ```
+    /// use numkit::{Context, Status};
+    ///
+    /// let mut ctx = Context::DEFAULT.with_traps(Status::INEXACT);
+    /// ctx.raise(Status::ROUNDED);
+    /// ctx.raise(Status::INEXACT);
+    /// assert_eq!(ctx.check(), Err(Status::INEXACT));
+    /// assert_eq!(ctx.status(), Status::ROUNDED | Status::INEXACT);
+    /// ```
     pub const fn raise(&mut self, status: Status) {
         self.flags.0 |= status.0;
     }
 
-    /// All conditions raised since the last reset.
+    /// Read all conditions raised since the last reset, including those
+    /// outside the trap mask. Successful operations leave earlier flags
+    /// set. Use [`Self::clear_status`] to start a fresh calculation.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Status};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// ctx.div(&Decimal::ONE, &Decimal::ZERO);
+    /// ctx.add(&Decimal::ONE, &Decimal::ONE);
+    /// assert_eq!(ctx.status(), Status::DIVISION_BY_ZERO);
+    /// ```
     pub const fn status(&self) -> Status {
         self.flags
     }
 
-    /// Returns and clears accumulated conditions.
+    /// Return the accumulated conditions and reset them to
+    /// [`Status::EMPTY`]. The rounding mode and trap mask are preserved.
+    ///
+    /// ```
+    /// use numkit::{Context, Status};
+    ///
+    /// let mut ctx = Context::DEFAULT.with_traps(Status::INEXACT);
+    /// ctx.raise(Status::INEXACT);
+    /// assert_eq!(ctx.clear_status(), Status::INEXACT);
+    /// assert!(ctx.status().is_empty());
+    /// assert_eq!(ctx.traps, Status::INEXACT);
+    /// ```
     pub const fn clear_status(&mut self) -> Status {
         core::mem::replace(&mut self.flags, Status::EMPTY)
     }
 
-    /// Reports accumulated trapped conditions.
+    /// Report trapped conditions without clearing them. This examines
+    /// the entire accumulated status. Use [`Self::checked`] to test
+    /// only the flags raised by a particular block.
     ///
     /// # Errors
     ///
     /// Returns the intersection of accumulated conditions and enabled traps
     /// when nonempty.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Status};
+    ///
+    /// let mut ctx = Context::DEFAULT.with_traps(Status::DIVISION_BY_ZERO);
+    /// ctx.div(&Decimal::ONE, &Decimal::ZERO);
+    /// assert_eq!(ctx.check(), Err(Status::DIVISION_BY_ZERO));
+    /// assert_eq!(ctx.checked(|c| c.plus(&Decimal::ONE)), Ok(Decimal::ONE));
+    /// assert_eq!(ctx.check(), Err(Status::DIVISION_BY_ZERO));
+    /// ```
     pub const fn check(&self) -> Result<(), Status> {
         self.flags.check_traps(self.traps)
     }
 
-    /// Whether a value is finite, nonzero and at least as large as the
-    /// smallest normal number of this context.
+    /// Test whether a finite nonzero operand's leading digit is at
+    /// or above the minimum normal exponent. This does not round
+    /// the operand or check the upper exponent bound.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, dec};
+    ///
+    /// let ctx = Context::new(3)?.with_exponents(-2, 2)?;
+    /// assert!(ctx.is_normal(&dec!(-0.01)));
+    /// assert!(!ctx.is_normal(&Decimal::ZERO));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn is_normal(&self, x: &Decimal) -> bool {
         x.is_finite() && !x.is_zero() && x.adjusted() >= self.emin
     }
 
-    /// Whether a nonzero finite value lies below the smallest normal number
-    /// of this context.
+    /// Test whether a finite nonzero operand's leading digit lies below
+    /// the minimum normal exponent. This classification uses the input
+    /// as supplied, even if rounding would turn it into zero.
+    ///
+    /// ```
+    /// use numkit::{Context, dec};
+    ///
+    /// let mut ctx = Context::new(3)?.with_exponents(-2, 2)?;
+    /// let x = dec!(0.00001);
+    /// assert!(ctx.is_subnormal(&x));
+    /// assert!(ctx.round(&x).is_zero());
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn is_subnormal(&self, x: &Decimal) -> bool {
         x.is_finite() && !x.is_zero() && x.adjusted() < self.emin
     }
 
     /// The radix of the arithmetic. This is `10`, or `1E+1` when the
     /// precision is a single digit.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal};
+    ///
+    /// let ten = Context::new(1)?.radix();
+    /// assert_eq!(ten, Decimal::from(10));
+    /// assert_eq!(ten.precision(), 1);
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn radix(&self) -> Decimal {
         if self.p == 1 {
             Decimal::raw(false, Small(1), 1)
@@ -279,7 +429,19 @@ impl Context {
         }
     }
 
-    /// Returns the GDA class in this context.
+    /// Return the General Decimal Arithmetic class of `x` without
+    /// rounding. The result distinguishes signed zeros, quiet and
+    /// signaling NaNs, and normal and subnormal magnitudes.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, dec};
+    ///
+    /// let ctx = Context::new(3)?.with_exponents(-2, 2)?;
+    /// assert_eq!(ctx.class(&-Decimal::ZERO), "-Zero");
+    /// assert_eq!(ctx.class(&dec!(0.001)), "+Subnormal");
+    /// assert_eq!(ctx.class(&Decimal::SNAN), "sNaN");
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub const fn class(&self, x: &Decimal) -> &'static str {
         match (x.kind, x.neg) {
             (Kind::Quiet, _) => "NaN",
@@ -305,13 +467,24 @@ impl Context {
         }
     }
 
-    /// Validates an optional operand at a nullable API boundary. A missing
-    /// operand signals InvalidOperation and returns the quiet NaN result.
+    /// Borrow an operand from an optional input. A present value is
+    /// returned unchanged, including a NaN. A missing value raises
+    /// [`Status::INVALID_OPERATION`].
     ///
     /// # Errors
     ///
     /// A missing operand signals invalid operation and returns a quiet NaN in
     /// `Err`.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Status};
+    ///
+    /// let mut ctx = Context::DEFAULT;
+    /// let x = Decimal::ONE;
+    /// assert_eq!(ctx.require_operand(Some(&x)), Ok(&x));
+    /// assert!(ctx.require_operand(None).is_err_and(|v| v.is_nan()));
+    /// assert_eq!(ctx.status(), Status::INVALID_OPERATION);
+    /// ```
     pub const fn require_operand<'a>(
         &mut self,
         operand: Option<&'a Decimal>,
@@ -385,7 +558,20 @@ impl Context {
         }
     }
 
-    /// Rounds once, applying the context's exponent limits.
+    /// Round `x` once to the precision and exponent range of this context.
+    /// Discarding only trailing zeros raises [`Status::ROUNDED`] without
+    /// [`Status::INEXACT`]. The sign of zero is preserved.
+    ///
+    /// ```
+    /// use numkit::{Context, Status, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// assert_eq!(ctx.round(&dec!(1.230)).to_string(), "1.23");
+    /// assert_eq!(ctx.clear_status(), Status::ROUNDED);
+    /// assert_eq!(ctx.round(&dec!(1.235)), dec!(1.24));
+    /// assert!(ctx.status().contains(Status::INEXACT));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn round(&mut self, x: &Decimal) -> Decimal {
         self.finish(x.clone(), false)
     }
@@ -495,6 +681,17 @@ impl Context {
     /// An exponent of any length is valid and can overflow or underflow.
     /// Use `s.parse::<Decimal>()` to parse exactly and handle a syntax
     /// error or an unsupported exponent as a `Result`.
+    ///
+    /// ```
+    /// use numkit::{Context, Status, dec};
+    ///
+    /// let mut ctx = Context::new(3)?;
+    /// assert_eq!(ctx.parse("12.35"), dec!(12.4));
+    /// assert!(ctx.clear_status().contains(Status::INEXACT));
+    /// assert!(ctx.parse("12 cents").is_nan());
+    /// assert!(ctx.status().contains(Status::CONVERSION_SYNTAX));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn parse(&mut self, s: &str) -> Decimal {
         match Decimal::scan(s) {
             Ok(x) if x.is_nan() => {
