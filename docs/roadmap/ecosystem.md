@@ -132,10 +132,13 @@ on them do not.
 
 | Traits | Missing on | What to check |
 | --- | --- | --- |
-| Serde | `Interval`, `Ball`, `Complex`, `Dual`, `Finite`, `Total`, `QuadraticSurd`, `Status`, `Rounding`, `Context` | Revalidate on input: ordered endpoints, nonnegative radius, finite keys and context limits. Fix the binary layout before release. |
+| Serde | `Status`, `Rounding`, `Context` | Validate masks, modes and context limits on input. |
 | `arbitrary`, `proptest`, `rand` | All five rational widths. The first two also on intervals and pairs | Generate reduced fractions with wide, shared and extreme components. Define the distribution before adding `rand`. |
 | `From` between word widths | Every widening BID and DPD pair, such as `d64` to `d128` | Keep the quantum, zero sign and NaN diagnostics. Leave narrowing to `DecimalConvert`. |
 | `Display` | `Complex` | Agree with a parser before fixing the format. |
+
+[Serde tuples](../../SUPPORT.md#serde-representation) cover `Interval`,
+`Ball`, `Complex`, `Dual` and `QuadraticSurd`. E4 covers the key wrappers.
 
 `num-traits` for rationals belongs to E3.
 
