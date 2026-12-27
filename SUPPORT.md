@@ -97,13 +97,22 @@ thousand. All [fixed-point types](crates/numkit/src/fixed/mod.rs) support numeri
 ### Unsigned fixed-point prototypes
 
 [`UFixed64<S>` and `UFixed128<S>`](crates/numkit/src/fixed/unsigned.rs) store
-a `u64` or `u128` in units of `10^(-S)`, including the top bit. They support
-checked arithmetic, mixed scales, `DecimalConvert`, integer conversion,
+a `u64` or `u128` in units of `10^(-S)`.
+[`UFixed256<S>`](crates/numkit/src/fixed/unsigned/wide.rs) uses four
+unsigned `u64` words, least significant first. The top bit contributes to
+the magnitude at every width. All three support checked arithmetic,
+mixed scales, `DecimalConvert`, integer conversion,
 parsing and display in `core`. Negative nonzero inputs and subtraction
 below zero return `Range`. Ordinary conversion accepts negative zero.
 `parse_quantum` requires the stored sign and exponent to match.
 Rounded results can underflow to zero. The exact methods reject lost digits
-with `Inexact`. See the [boundary tests](crates/numkit/tests/unsigned_fixed.rs).
+with `Inexact`. See the [native boundary tests](crates/numkit/tests/unsigned_fixed.rs)
+and [full-width tests](crates/numkit/tests/unsigned_fixed256.rs).
+
+For a proportional payout, `balance.checked_mul_div_to(held, total, mode)`
+retains all 512 product bits before division. The
+[unsigned storage guide](docs/math/unsigned-fixed.md) covers the rounding
+boundaries and measured cost.
 
 These prototypes are separate from the 21 formats with the full decimal
 trait suite. They omit arithmetic operators, elementary functions, reductions

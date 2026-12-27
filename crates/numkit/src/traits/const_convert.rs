@@ -2,7 +2,7 @@
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Bits256, Compact64, ConversionError, DotNetDecimal, Dpd32,
     Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, Numeric,
-    Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
+    Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128, UFixed256,
     bounded::{Value, scale_256},
     interchange::Fields,
     traits::decompose::formats,
@@ -96,3 +96,4 @@ macro_rules! bounded {
 formats!(bounded);
 bounded!(UFixed64<S>, fixed);
 bounded!(UFixed128<S>, fixed);
+bounded!(UFixed256<S>, fixed);
