@@ -5,12 +5,14 @@ on:
     paths:
       - ".github/workflows/capi.yml"
       - "integrations/capi/**"
+      - "tools/noalloc/src/counter.rs"
       - "crates/numkit/**"
       - "Cargo.toml"
   pull_request:
     paths:
       - ".github/workflows/capi.yml"
       - "integrations/capi/**"
+      - "tools/noalloc/src/counter.rs"
       - "crates/numkit/**"
       - "Cargo.toml"
   workflow_dispatch:
@@ -25,7 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default 1.94.0
+      - run: cargo test --locked --no-default-features
       - run: cargo test --locked
+      - run: rustup component add clippy
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: python3 tests/bindings.py target/debug/libnumkit_capi.so
       - run: cargo test --locked --release
         env:
           CC: clang
@@ -47,3 +53,13 @@ jobs:
         run: cbindgen --output include/numkit.h --verify
         env:
           RUSTC_BOOTSTRAP: "1"
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: integrations/capi
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - run: cargo test --locked --release
+      - run: python3 tests/bindings.py target/release/libnumkit_capi.so

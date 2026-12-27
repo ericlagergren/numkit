@@ -5,8 +5,8 @@ use core::ffi::c_char;
 use numkit::{ConversionError, Rounding, Scaled128};
 
 use crate::{
-    abi::{Error, Order, Scaled, rounding},
-    boundary::{borrow, deliver, format},
+    abi::{Checked, Error, Order, Scaled, rounding},
+    boundary::{borrow, checked, format},
 };
 
 /// Run an operation that rounds after checking its mode.
@@ -22,16 +22,10 @@ fn rounded(
 macro_rules! operations {
     ($($(#[$doc:meta])* fn $name:ident($($x:ident),*; $($arg:ident: $ty:ty),*) => $body:expr;)*) => {$(
         $(#[$doc])*
-        ///
-        /// # Safety
-        ///
-        /// `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
-        /// point to a writable value.
         #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name($($x: Scaled,)* $($arg: $ty,)* out: *mut Scaled) -> Error {
+        pub extern "C" fn $name($($x: Scaled,)* $($arg: $ty,)*) -> Checked<Scaled> {
             $(let $x = Scaled128::from($x);)*
-            // SAFETY: the caller upholds the same condition on the pointer.
-            unsafe { deliver(out, move || $body) }
+            checked(Scaled128::new(0, 0), move || $body)
         }
     )*};
 }
@@ -92,24 +86,22 @@ pub extern "C" fn numkit_scaled128_compare(x: Scaled, y: Scaled) -> Order {
 /// # Safety
 ///
 /// `text` must be null, which reads as empty text, or point to `len` readable
-/// bytes. `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
-/// point to a writable value.
+/// bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numkit_scaled128_parse(
     text: *const c_char,
     len: usize,
     mode: i32,
-    out: *mut Scaled,
-) -> Error {
+) -> Checked<Scaled> {
     // SAFETY: the caller upholds the same condition on the text, which is not
     // used after this call.
     let text = unsafe { borrow(text, len) };
     let parse = move || {
-        let text = text.ok_or(Error::Invalid)?;
-        rounded(mode, |mode| Scaled128::parse_round(text, mode))
+        rounded(mode, |mode| {
+            Scaled128::parse_round(text.ok_or(ConversionError::Invalid)?, mode)
+        })
     };
-    // SAFETY: the caller upholds the same condition on the pointer.
-    unsafe { deliver(out, parse) }
+    checked(Scaled128::new(0, 0), parse)
 }
 
 /// Read `len` bytes such as `-1.50` or `1E+3`, or return
@@ -119,20 +111,17 @@ pub unsafe extern "C" fn numkit_scaled128_parse(
 /// # Safety
 ///
 /// `text` must be null, which reads as empty text, or point to `len` readable
-/// bytes. `out` must be null, which returns `NUMKIT_ERROR_NULL_POINTER`, or
-/// point to a writable value.
+/// bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numkit_scaled128_parse_exact(
     text: *const c_char,
     len: usize,
-    out: *mut Scaled,
-) -> Error {
+) -> Checked<Scaled> {
     // SAFETY: the caller upholds the same condition on the text, which is not
     // used after this call.
     let text = unsafe { borrow(text, len) };
     let parse = move || Scaled128::parse_exact(text.ok_or(ConversionError::Invalid)?);
-    // SAFETY: the caller upholds the same condition on the pointer.
-    unsafe { deliver(out, parse) }
+    checked(Scaled128::new(0, 0), parse)
 }
 
 /// Write `x` as text with a terminating zero byte. Returns the length without

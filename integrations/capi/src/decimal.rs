@@ -6,17 +6,17 @@ use std::panic::{UnwindSafe, catch_unwind};
 use numkit::{Context, Decimal, DecimalClassify, MAX_PRECISION, Status};
 
 use crate::{
-    abi::{Class, NUMKIT_MAX_PRECISION, Order, status_bits},
+    abi::{Class, Flagged, NUMKIT_MAX_PRECISION, Order, status_bits},
     bid::{class, compare},
-    boundary::{borrow, copy, guard, raise},
+    boundary::{borrow, copy, guard},
 };
 
 const _: () = assert!(NUMKIT_MAX_PRECISION as usize == MAX_PRECISION);
 
 /// An immutable decimal of any precision, behind a pointer.
 ///
-/// A function that returns a pointer never returns null and passes ownership
-/// to the caller, who releases it once with `numkit_decimal_free`. A failed
+/// Each returned pointer (including the value in a result) is non-null.
+/// Release it exactly once with `numkit_decimal_free`. A failed
 /// operation returns a NaN, which must be released too. Several threads may
 /// read one value.
 #[derive(Debug)]
@@ -93,22 +93,18 @@ macro_rules! operations {
         ///
         /// Each operand must be null, which reads as a quiet NaN and raises
         /// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
-        /// library that has not been released. `flags` must be null or point
-        /// to an initialized `uint32_t`.
+        /// library that has not been released.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             $($x: *const Handle,)*
             precision: u32,
             mode: i32,
-            flags: *mut u32,
-        ) -> *mut Handle {
+        ) -> Flagged<*mut Handle> {
             // SAFETY: the caller upholds the same condition on the operands,
             // which are not used after this call.
             let operands = unsafe { [$(operand($x)),*] };
             let (z, status) = calculate(operands, precision, mode, |$cx, [$($x),*]| $body);
-            // SAFETY: the caller upholds the same condition on the pointer.
-            unsafe { raise(flags, status) };
-            own(z)
+            Flagged { value: own(z), flags: status }
         }
     )*};
 }
@@ -141,13 +137,12 @@ operations! {
 /// # Safety
 ///
 /// `text` must be null, which reads as empty text, or point to `len` readable
-/// bytes. `flags` must be null or point to an initialized `uint32_t`.
+/// bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numkit_decimal_parse(
     text: *const c_char,
     len: usize,
-    flags: *mut u32,
-) -> *mut Handle {
+) -> Flagged<*mut Handle> {
     // SAFETY: the caller upholds the same condition on the text, which is not
     // used after this call.
     let text = unsafe { borrow(text, len) };
@@ -161,9 +156,10 @@ pub unsafe extern "C" fn numkit_decimal_parse(
             ),
         }
     });
-    // SAFETY: the caller upholds the same condition on the pointer.
-    unsafe { raise(flags, status) };
-    own(z)
+    Flagged {
+        value: own(z),
+        flags: status,
+    }
 }
 
 /// Copy a value. The caller owns the result.
@@ -227,29 +223,26 @@ macro_rules! comparisons {
         ///
         /// Each operand must be null, which reads as a quiet NaN and raises
         /// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
-        /// library that has not been released. `flags` must be null or point
-        /// to an initialized `uint32_t`.
+        /// library that has not been released.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             x: *const Handle,
             y: *const Handle,
-            flags: *mut u32,
-        ) -> Order {
+        ) -> Flagged<Order> {
             // SAFETY: the caller upholds the same condition on the operands,
             // which are not used after this call.
             let ([x, y], missing) = present(unsafe { [operand(x), operand(y)] });
-            let (order, status) = compare(x, y, $signaling);
-            // SAFETY: the caller upholds the same condition on the pointer.
-            unsafe { raise(flags, status | status_bits(missing)) };
-            order
+            let mut result = compare(x, y, $signaling);
+            result.flags |= status_bits(missing);
+            result
         }
     )*};
 }
 comparisons! {
-    /// Compare numerical values. Returns a `numkit_order` value. Raises
+    /// Compare numerical values. Raises
     /// `NUMKIT_STATUS_INVALID_OPERATION` for a signaling NaN only.
     fn numkit_decimal_compare => false;
-    /// Compare numerical values. Returns a `numkit_order` value. Raises
+    /// Compare numerical values. Raises
     /// `NUMKIT_STATUS_INVALID_OPERATION` for every NaN.
     fn numkit_decimal_compare_signaling => true;
 }
