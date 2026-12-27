@@ -77,6 +77,27 @@ fn signed_axes() -> Test {
 }
 
 #[test]
+fn origin_respects_quantum_limits() -> Test {
+    let mut cx = Context::new(3)?.with_exponents(-2, 2)?;
+    let z = Z::new("-0e-99".parse()?, "0e99".parse()?);
+    for f in [Z::tan_with, Z::tanh_with] {
+        let w = f(&z, &mut cx)?;
+        assert!(w.re.is_zero() && w.re.is_sign_negative());
+        assert!(w.im.is_zero() && !w.im.is_sign_negative());
+        assert_eq!((w.re.exponent(), w.im.exponent()), (-4, 2));
+        assert_eq!(cx.clear_status(), Status::CLAMPED);
+    }
+    let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    for f in [Z::cos_with, Z::cosh_with] {
+        let w = f(&z, &mut cx)?;
+        assert_eq!(w.re, Decimal::ONE);
+        assert_eq!((w.re.exponent(), w.im.exponent()), (-2, -2));
+        assert_eq!(cx.clear_status(), Status::CLAMPED);
+    }
+    Ok(())
+}
+
+#[test]
 fn staging_and_limits() -> Test {
     let mut narrow = Context::new(8)?.with_exponents(-10, 2)?;
     narrow.traps = Status::UNDERFLOW | Status::OVERFLOW;

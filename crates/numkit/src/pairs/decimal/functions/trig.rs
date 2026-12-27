@@ -33,6 +33,9 @@ fn product(
         }
         let sign = x.is_sign_negative() ^ y.is_sign_negative() ^ negate;
         let zero = Decimal::ZERO.with_sign(sign);
+        if y.is_zero() {
+            return components(cx, |w| w.round(&Decimal::ONE), |w| w.round(&zero));
+        }
         return components(cx, |w| w.cosh(y), |w| w.round(&zero));
     }
     if y.is_zero() {
@@ -71,6 +74,9 @@ fn product(
 /// avoids squaring a large hyperbolic sine.
 fn tangent(x: &Decimal, y: &Decimal, cx: &mut Context) -> Result<Z, ConversionError> {
     if y.is_zero() {
+        if x.is_zero() {
+            return components(cx, |w| w.round(x), |w| w.round(y));
+        }
         return components(cx, |w| w.tan(x), |w| w.round(y));
     }
     if x.is_zero() {
