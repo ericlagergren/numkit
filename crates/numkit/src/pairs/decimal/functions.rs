@@ -91,6 +91,8 @@ fn dominant_root(work: &mut Context, x: &Decimal, y: &Decimal) -> Decimal {
     root
 }
 
+mod principal;
+
 /// Elementary functions of finite complex decimals. The argument and
 /// imaginary part of the logarithm are in radians. The input imaginary
 /// sign selects the side of the negative real axis, including at zero.
