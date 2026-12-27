@@ -204,7 +204,9 @@ macro_rules! arithmetic {
     };
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $kind:ident) => {
         impl$(<$(const $s:i16),+>)? crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
-            /// Add corresponding rows.
+            /// Write each sum `a[i] + b[i]` to `out[i]` in input order.
+            /// All slices must have the same length. On overflow the
+            /// preceding sums are available and the rest of `out` is unchanged.
             ///
             /// # Errors
             ///
@@ -213,7 +215,9 @@ macro_rules! arithmetic {
                 arithmetic!(@sum $t, add_block, checked_add, out, a, b)
             }
 
-            /// Subtract corresponding rows.
+            /// Write each difference `a[i] - b[i]` to `out[i]` in input order.
+            /// All slices must have the same length. On overflow the
+            /// preceding differences are available and the rest of `out` is unchanged.
             ///
             /// # Errors
             ///
@@ -315,7 +319,10 @@ macro_rules! mixed {
                 mixed!(@rescale $t, out, a, mode)
             }
 
-            /// Multiply directly to the output scale.
+            /// Multiply corresponding rows and round each product once
+            /// to the scale of `out`. The inputs may have different scales.
+            /// A length mismatch leaves `out` untouched. A row error leaves
+            /// the earlier products in place.
             ///
             /// # Errors
             ///
