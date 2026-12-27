@@ -1032,6 +1032,34 @@ with O(N²) work to refill a window for N occupied positions per column.
 The resulting O(W B² N²) worst case can be expensive for widely scattered
 samples. Large empty exponent gaps are skipped.
 
+### Rank correlation
+
+With `alloc`, [`rank::spearman` and `rank::kendall_tau_b`](crates/numkit/src/rank.rs)
+take two paired slices of decimals or rationals. The columns may have
+different types. Numerical equality defines ties, including opposite
+signs of zero and equal values at different scales. Both functions leave
+the inputs unchanged and use O(n log n) comparisons and O(n) extra words.
+
+The result is an exact `QuadraticSurd`. Use `as_rational` to check for a
+rational result or `to_f64` to round once to binary64. For a decimal
+result, call `enclose` at extra precision and use `try_round_with` on
+that interval. If the endpoints disagree, increase the working precision.
+
+- Spearman's ρ is the Pearson correlation of the midranks. For a tie
+  block starting at zero-based position s with length k, the doubled
+  centered rank is 2s + k − n. The common factor of two cancels.
+- Kendall's τ-b is (C − D) / √(X Y). C and D count concordant and
+  discordant pairs. X and Y count pairs with distinct x and distinct y
+  respectively. A Fenwick tree counts smaller and larger y values only
+  among rows with smaller x. Inserting each x tie group after all its
+  queries excludes pairs tied on either axis from C and D.
+
+Empty or unequal lengths give `Invalid`, nonfinite observations give
+`NonFinite` and either constant column gives `DivisionByZero`. Scratch
+reservation failure or a doubled centered rank sum of squares exceeding
+`i128` gives `Range`. Each square sum is below n³, so n ≤ 2⁴² is safe.
+Normalization uses exact rational products even when these exceed `i128`.
+
 ## Polynomials and samples
 
 - [`Polynomial::new`](crates/numkit/src/polynomial.rs) borrows coefficients in descending

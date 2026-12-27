@@ -50,6 +50,8 @@ mod ordered;
 mod pairs;
 mod polynomial;
 #[cfg(feature = "alloc")]
+pub mod rank;
+#[cfg(feature = "alloc")]
 mod rates;
 mod roots;
 
