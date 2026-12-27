@@ -49,12 +49,20 @@ pub(super) const fn wide(r: Wide, k: i64, d: Wide) -> (Wide, Wide) {
 
 /// Keep native remainders for the three smaller widths. Only the product
 /// of the remainder and ten can require more than 128 bits.
-fn compact_fraction(x: Parts) -> impl Iterator<Item = u8> {
+pub(super) fn compact_fraction(x: Parts) -> impl Iterator<Item = u8> {
     let d = short(x.d);
     let mut r = short(x.n) % d;
     core::iter::from_fn(move || {
         if r == 0 {
             return None;
+        }
+        // With a small denominator, even ten times the greatest
+        // possible remainder fits in a single division word.
+        if d <= u128::from(u64::MAX / 10) {
+            let x = r as u64 * 10;
+            let den = d as u64;
+            r = u128::from(x % den);
+            return Some((x / den) as u8);
         }
         let (digit, rest) = compact(r, 1, d);
         r = rest;
@@ -63,7 +71,7 @@ fn compact_fraction(x: Parts) -> impl Iterator<Item = u8> {
 }
 
 /// Keep just the four low limbs of each component between steps.
-fn wide_fraction(x: Parts) -> impl Iterator<Item = u8> {
+pub(super) fn wide_fraction(x: Parts) -> impl Iterator<Item = u8> {
     let d = low(x.d);
     let mut r = low(divide(x.n, x.d).1);
     core::iter::from_fn(move || {

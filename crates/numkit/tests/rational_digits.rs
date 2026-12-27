@@ -67,3 +67,21 @@ fn unsigned_denominator_limits() -> Result<(), ConversionError> {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn inline_and_promoted_streams() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{BigInt, BigUint, Rational};
+    for k in [90usize, 180, 256, 1000] {
+        let d = (BigUint::from(1u8) << k) + 1u8;
+        let mut digits = Rational::from_ratio(BigInt::from(-1), d.clone())?.decimal_digits();
+        let mut r = BigUint::from(1u8);
+        for _ in 0..400 {
+            r *= 10u8;
+            let q = &r / &d;
+            assert_eq!(digits.next().map(BigUint::from), Some(q));
+            r %= &d;
+        }
+    }
+    Ok(())
+}

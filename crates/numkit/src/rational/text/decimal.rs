@@ -118,12 +118,34 @@ impl Rational {
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     pub fn decimal_digits(&self) -> impl Iterator<Item = u8> + use<> {
-        let denominator = self.denominator();
-        let remainder = self.numerator().magnitude() % &denominator;
-        Fraction {
-            remainder,
-            denominator,
+        use crate::rational::decimal::{compact_fraction, wide_fraction};
+
+        // Store only the active long-division state. The iterator owns
+        // both components and can outlive the original rational.
+        enum Stream<C, W> {
+            Compact(C),
+            Wide(W),
+            Large(Fraction),
         }
+        let mut stream = match self.bounded() {
+            Some(p) if p.n.bit_len() <= 128 && p.d.bit_len() <= 128 => {
+                Stream::Compact(compact_fraction(p))
+            }
+            Some(p) => Stream::Wide(wide_fraction(p)),
+            None => {
+                let denominator = self.denominator();
+                let remainder = self.numerator().magnitude() % &denominator;
+                Stream::Large(Fraction {
+                    remainder,
+                    denominator,
+                })
+            }
+        };
+        core::iter::from_fn(move || match &mut stream {
+            Stream::Compact(it) => it.next(),
+            Stream::Wide(it) => it.next(),
+            Stream::Large(it) => it.next(),
+        })
     }
 
     /// Format a decimal exactly, writing one minimal period in parentheses.
