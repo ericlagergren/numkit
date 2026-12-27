@@ -107,6 +107,27 @@ cargo run --locked --quiet --release --example deep_zoom
 picture repeats every factor of 2²⁰, with points taking exactly 16 more
 iterations to escape. The tests use this to check the arithmetic.
 
+## Propagate measurement uncertainty
+
+```sh
+cargo run --locked --quiet --example impedance
+```
+
+[impedance.rs](impedance.rs) turns repeated [readings](data/impedance.txt)
+of voltage, current and phase into resistance, reactance and impedance.
+In the [report](data/impedance.tsv) the resistance is **127.732 Ω** with a
+standard uncertainty of 0.071 Ω. Treating the inputs as independent would
+give 0.195 Ω, since voltage and phase errors largely cancel.
+
+The readings come from example H.2 of the *Guide to the Expression of
+Uncertainty in Measurement* (JCGM 100:2008). `Dual` supplies the partial
+derivatives. Projecting each row's deviations onto those derivatives
+preserves correlations. Dividing the sample variance of these changes
+by the number of readings gives the variance of the mean.
+Each row needs volts, amperes and radians. Supply at least
+two rows. This is first-order propagation, so keep the uncertainties
+small compared with the curvature of the formulas.
+
 ## Audit Treasury bill auctions
 
 ```sh
