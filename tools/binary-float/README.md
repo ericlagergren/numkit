@@ -109,3 +109,9 @@ caches. Virtual CPU scheduling, allocator behavior and backend-specific
 return types affect the results. MPFR was faster throughout this sample.
 The increase in division time around the first limb boundary warrants
 a wider operand study before selecting a production representation.
+
+## Finite Taylor series
+
+The [directed series comparison](series-cost.md) uses independent exact
+sums to check both endpoints at a common binary target before measuring
+the lab, Rug/MPFR and numkit Decimal.
