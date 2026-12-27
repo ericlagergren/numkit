@@ -484,7 +484,7 @@ cargo test --locked -p numkit-real --test ball_series
 
 ## Exponential remainder
 
-For a finite ball polynomial P, [`truncated_exp_on`](src/polynomial/exponential.rs)
+For a finite ball polynomial P, [`truncated_exp_on`](src/polynomial/remainder.rs)
 returns the same coefficient balls as `exp_series_at` and an additional
 interval enclosing the analytic tail. The degree n is 0 to 64. The
 domain is a finite closed interval, possibly away from zero. Let r be
@@ -536,6 +536,51 @@ To regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
 ```sh
 python3 -B crates/real/tools/exp_remainder.py > crates/real/tests/exp_remainder.txt
 cargo test --locked -p numkit-real --test exp_remainder
+```
+
+## Sine and cosine remainders
+
+For the same finite real input and limits as above,
+[`truncated_sin_cos_on`](src/polynomial/remainder.rs) returns two
+polynomials with a shared bound on the Euclidean length of the joint
+analytic error. Each component therefore has a valid additive tail on
+the entire domain. Coefficient uncertainty stays in the two polynomials.
+
+Fix the input coefficients and let Y = (sin(P), cos(P)), in radians.
+Write Q for its degree n Taylor polynomial and J(u,v) = (v,−u).
+Then E = Y − Q satisfies
+
+    E(0) = 0,       E′ = P′ J E + R,       R = P′ J Q − Q′.
+
+The recurrence cancels all residual coefficients below degree n.
+Integrating gives
+
+    E(x) = ∫₀¹ exp((P(x) − P(tx)) J) R(tx) x dt.
+
+For real arguments the matrix exponential is a rotation, which preserves
+length. The same integrated residual sum as above therefore suffices
+without amplification,
+
+    ‖E(x)‖₂ ≤ Σ_{i≥1, j≥0, i+j>n} (i/(i+j)) Aᵢ Bⱼ r^(i+j).
+
+Set B₀ = 1, since Y(0) lies on the unit circle. For j ≥ 1, bound the
+length of the coefficient vector by the sum of the two component
+magnitudes, rounded outward. Missing leading zeros contribute nothing.
+If Q is constant then Y and Q are both unit vectors, so their distance
+is also at most two. The implementation uses the smaller of the two
+bounds in this case. Intermediate arithmetic and argument reduction of
+the constant term can still reach their limits.
+
+The [tests](tests/trig_remainder.rs) compare with [Arb
+fixtures](tests/trig_remainder.txt) for the values and squared joint
+error across 16 coefficient corners at nine points, at orders 0, 2, 5
+and 8. They also check unequal prefix degrees, zero tails, a residual
+of degree 127 and rejection of evaluations outside the domain. To
+regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/trig_remainder.py > crates/real/tests/trig_remainder.txt
+cargo test --locked -p numkit-real --test trig_remainder
 ```
 
 ## Reproduce the endpoints
