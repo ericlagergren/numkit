@@ -30,6 +30,9 @@ pub(crate) mod window;
 mod work;
 pub(crate) use trig::Reduced;
 
+// The Hurwitz series uses interval arithmetic throughout.
+mod hurwitz;
+
 // Opt-in logarithms use rigorous integer intervals independently of Work.
 mod certified_log;
 
