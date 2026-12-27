@@ -73,9 +73,16 @@ The first maps both zeros to 0/1 and rejects nonfinite inputs. The second
 includes a midpoint only when the target wins that tie. The third should
 report rounding direction and exactness.
 
-Test both interpretations of `0.1_f64`, powers of two, subnormals,
-overflow thresholds and finite bit-pattern round trips. Use MPFR for
-rounding and exhaustive small-denominator searches for simplicity.
+**Available for simplest round trips.** All five rational types implement
+[`from_f32_simplest` and `from_f64_simplest`](../../crates/numkit/src/rational/float.rs).
+They minimize the denominator, then the absolute numerator. For example,
+`0.1_f64` gives 1/10. Both zeros give 0/1. Bounded conversions are const
+and return `ConversionError::Range` if the result does not fit.
+
+The [round-trip tests](../../crates/numkit/tests/rational_float.rs) enumerate
+small denominators and compare exact distances to neighboring floats.
+They cover powers of two, subnormals, overflow thresholds and both signs.
+Use MPFR to verify rounding independently.
 
 ## R6 · Fused arithmetic
 
