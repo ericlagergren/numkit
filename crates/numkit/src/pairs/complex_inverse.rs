@@ -143,7 +143,14 @@ impl<
             let b = y.try_abs()?;
             let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
             let ratio = lo.try_div(&hi)?;
-            let scale = ratio.try_mul_add(&ratio, &T::PAIR_ONE)?;
+            // Decimal's fused sum is exact and cannot align 1 with a
+            // square billions of places away. Keep the fused operation
+            // whenever the square can affect the scalar precision.
+            let scale = if super::Dual::<T>::negligible_square(&ratio) {
+                T::PAIR_ONE
+            } else {
+                ratio.try_mul_add(&ratio, &T::PAIR_ONE)?
+            };
             let re = x.try_div(&hi)?.try_div(&scale)?.try_div(&hi)?;
             let im = T::PAIR_ONE.try_asin()?.try_copy_sign(y)?;
             return Ok(Self::new(re, im));

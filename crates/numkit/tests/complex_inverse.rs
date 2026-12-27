@@ -139,3 +139,20 @@ fn decimal_default_precision() -> Test {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn distant_decimal_components_keep_the_reciprocal() -> Test {
+    use numkit::Decimal;
+    let large: Decimal = "1e600000000000000000".parse()?;
+    let tiny: Decimal = "1e-600000000000000000".parse()?;
+    for (x, expected) in [(large.clone(), tiny.clone()), (-large, -tiny)] {
+        let h = Complex::new(x.clone(), Decimal::ONE).try_atanh()?;
+        assert_eq!(h.re, expected);
+        assert!(h.im.is_finite());
+        let t = Complex::new(Decimal::ONE, x).try_atan()?;
+        assert_eq!(t.im, expected);
+        assert!(t.re.is_finite());
+    }
+    Ok(())
+}
