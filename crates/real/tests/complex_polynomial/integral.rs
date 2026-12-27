@@ -205,7 +205,10 @@ fn path_shape_precision_and_domain() -> Test {
     let empty = P::new(&[])?;
     let domain = Err(RealError::Domain);
     assert_eq!(P::integral_along(&[], &[], 16), domain);
-    assert_eq!(P::integral_along(&[invalid.clone()], &[], 16), domain);
+    assert_eq!(
+        P::integral_along(core::slice::from_ref(&invalid), &[], 16),
+        domain
+    );
     let path = [a.clone(), invalid, a.clone()];
     let pieces = [empty.clone(), empty.clone()];
     assert_eq!(P::integral_along(&path, &pieces, 16), domain);
