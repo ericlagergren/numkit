@@ -1,6 +1,8 @@
 //! Paired sine and cosine on decimal arcs.
 #![cfg(feature = "alloc")]
 
+use std::collections::BTreeMap;
+
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Interval, MAX_EXPONENT, Rounding, Status,
 };
@@ -192,7 +194,7 @@ fn recenter_both_components() -> Test {
 #[ignore = "requires directed vectors from tools/transcendental.py"]
 fn mpfr() -> Test {
     let data = std::fs::read_to_string(std::env::var("MPFR_VECTORS")?)?;
-    let mut count = 0;
+    let mut checked = BTreeMap::new();
     for row in data.lines() {
         let mut fields = row.split_whitespace();
         let [p, op, x] = [(); 3].map(|_| fields.next().unwrap_or_default());
@@ -217,8 +219,16 @@ fn mpfr() -> Test {
         let (s, c) = I::singleton(x)?.sin_cos_with(&mut cx)?;
         let actual = if op == "sin" { s } else { c };
         assert!(actual.encloses(expected), "{row}: {actual}");
-        count += 1;
+        *checked.entry(p).or_insert(0) += 1;
     }
-    assert!(count > 500);
+    // Count only inputs within the reduction budget at each precision.
+    let expected = [
+        ("7", 295),
+        ("16", 296),
+        ("25", 296),
+        ("34", 276),
+        ("70", 296),
+    ];
+    assert_eq!(checked, BTreeMap::from(expected));
     Ok(())
 }
