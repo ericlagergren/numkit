@@ -101,6 +101,63 @@ equations in `f64` leaves about eight correct digits.
 cargo run --locked --features nalgebra --example longley
 ```
 
+## Verified interval linear systems
+
+Use `VerifiedSolve` with the same shapes as `ExactSolve` and entries of
+type `Interval<Decimal>`. Each matrix and right-hand side entry may vary
+independently. A certificate encloses the unique solution of **every**
+admissible system in one vector of intervals. This includes uncertainty
+in the coefficients as well as outward rounding of the final endpoints.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedSolve};
+
+let a = arr2(&[[Interval::new(Decimal::from(3), Decimal::from(5))?]]);
+let b = arr1(&[Interval::singleton(Decimal::from(1))?]);
+let Verification::Certified { bounds, defect, radius } = a.verified_solve(&b, 4)? else {
+    panic!("the coefficient stays strictly positive");
+};
+assert_eq!(defect, Rational::new(1, 4)?);
+assert_eq!(radius, Rational::new(1, 12)?);
+assert_eq!(bounds[0].to_string(), "[0.1666, 0.3334]");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Write the input as `A = M ± Δ` and `b = c ± δ`, using exact rational
+midpoints and radii. Gaussian elimination on the augmented matrix
+`[M | I]` gives `R = M⁻¹`. A missing pivot returns
+`Verification::SingularMidpoint` because the family contains at least
+one singular matrix.
+
+For any admissible A and b, consider the map `T(y) = y + R(b − Ay)`.
+Its fixed points solve the system since R is invertible. The entrywise
+bound `|I − RA| = |R(M − A)| ≤ |R|Δ` bounds the absolute row sums by
+the vector `g = |R|Δ1`, where 1 is a column of ones. If
+`q = max(g) < 1`, T is a contraction in the infinity norm. It has a
+unique fixed point y, so A is nonsingular. If q is at least one, the
+result is `Verification::Unresolved`. This sufficient test can fail
+even for a family of invertible matrices.
+
+At `x = Rc`, the residual satisfies `|T(x) − x| ≤ z = |R|(δ + Δ|x|)`.
+The triangle inequality gives `‖y − x‖∞ ≤ q ‖y − x‖∞ + max(z)`, hence
+`ρ = max(z)/(1 − q)` bounds the displacement. Applying the entrywise
+bound once more gives `|y − x| ≤ z + gρ`. The solver returns these
+component intervals rounded outward, along with exact `defect = q` and
+`radius = ρ`. Thus a zero radius can still yield an interval of positive
+width if a point solution has a repeating decimal expansion.
+
+The order is limited to 32 and the output precision to 1 through 4096
+significant digits. Every nonzero endpoint must have at most 1024
+coefficient digits, adjusted exponent below 1024 and scale at most
+1024. These limits bound powers of ten before exact conversion.
+The cost is O(n³) rational operations and O(n²) rational entries.
+Large intermediate integers can still make a small system expensive.
+The empty system returns empty bounds with both diagnostics zero.
+
 ## Exact products
 
 `exact_dot` sums the products at corresponding coordinates, including
@@ -114,6 +171,40 @@ mode or context using the returned numkit accumulator.
 | Compact64, Scaled and DotNetDecimal | `SparseDot<T>` | 32 distinct base-10¹⁸ positions, including canceled positions |
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
+
+## Matrix products with scaling and addition
+
+`CheckedGemm` evaluates αAB + βC. A is m × k, B is k × n and C is
+m × n. Supply rational scales and three matrices of the same element
+type. Each output entry reaches the closure as an exact `Rational`, so
+the closure can round once or use `Ok` to keep the ratio. The adapters
+accept the same built-in numeric types as `CheckedMatMul`.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Rational, Rounding};
+use numkit_arrays::CheckedGemm;
+
+let a = arr2(&[[Decimal::new(5, 1)]]);
+let b = arr2(&[[Decimal::new(1, 1)]]);
+let half = Rational::new(1, 2)?;
+// 0.5 × 0.1 + 0.5 × 0.1 = 0.1, even though 0.05 rounds to 0.0.
+let result = a.checked_gemm(&Rational::ONE, &b, &half, &b, |x| {
+    Ok(x.to_decimal_scale(1, Rounding::HalfEven)?.0)
+})?;
+assert_eq!(result, b);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+All three inputs are borrowed and can overlap, including strided views.
+The result owns its storage in row-major order for ndarray or column-major
+order for nalgebra. With k = 0 the result is βC. A zero scale still
+requires finite, convertible entries. Shape checks precede arithmetic and
+`Error::Element` indexes the result in storage order. Conversions discard
+signed zeros and decimal quantum. The exact rational path can expand large
+decimal exponents and rejects values beyond the scalar conversion limits.
 
 ## Matrix products
 

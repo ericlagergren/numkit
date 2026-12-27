@@ -2,10 +2,10 @@
 
 use core::fmt;
 
-use numkit::{ConversionError, DecimalArithmetic};
+use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod dot;
-pub use dot::DotElement;
+pub use dot::{DotElement, GemmElement};
 
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +43,34 @@ impl core::error::Error for Error {
             Self::Element { source, .. } => Some(source),
         }
     }
+}
+
+/// Scaled matrix products with one user-selected finalization per entry.
+pub trait CheckedGemm<Rhs, Addend, U> {
+    /// An owned matrix with output scalar `U`.
+    type Output;
+
+    /// Evaluate `alpha * (self * rhs) + beta * c` as exact ratios. The
+    /// closure selects the destination format and rounding once per entry.
+    /// All three inputs can share storage. Each component is read even
+    /// when its multiplier is zero, so nonfinite values remain errors.
+    /// The result is row-major for ndarray and column-major for nalgebra.
+    /// A zero inner dimension gives `beta * c`. An empty result makes no calls.
+    ///
+    /// # Errors
+    ///
+    /// Both matrix shapes and output capacity are checked before arithmetic.
+    /// [`Error::Element`] reports the first output index with an input,
+    /// accumulator or finalization error. Finalizer side effects remain,
+    /// but callers never receive a partial matrix.
+    fn checked_gemm(
+        &self,
+        alpha: &Rational,
+        rhs: &Rhs,
+        beta: &Rational,
+        c: &Addend,
+        finish: impl FnMut(Rational) -> Result<U, ConversionError>,
+    ) -> Result<Self::Output, Error>;
 }
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
@@ -160,4 +188,6 @@ pub trait CheckedArray<Rhs = Self> {
 mod adapters;
 
 mod solve;
-pub use solve::{ExactDeterminant, ExactSolve, SolveError};
+pub use solve::{
+    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedSolve,
+};

@@ -6,8 +6,10 @@
 //! other targets.
 #![expect(
     unsafe_code,
-    reason = "a masked load and calls that depend on the features of the CPU"
+    reason = "bounded loads and calls that depend on the features of the CPU"
 )]
+
+mod avx2;
 
 use core::arch::x86_64::{
     __m256i, _mm256_extract_epi64, _mm256_madd_epi16, _mm256_maddubs_epi16,
@@ -30,39 +32,56 @@ const COMPILED: bool = cfg!(all(
     target_feature = "popcnt"
 ));
 
-/// Detection needs `std`.
+/// Use the ordinary scalar parser.
+const SCALAR: u8 = 1;
+/// Only the AVX2 kernel is available.
+const AVX2: u8 = 2;
+/// All features required by [`read`] are available.
+const VBMI2: u8 = 3;
+
+/// Generic no_std builds have no runtime detection.
 #[cfg(not(any(feature = "std", test)))]
-const fn detected() -> bool {
-    false
+const fn detected() -> u8 {
+    if cfg!(target_feature = "avx2") {
+        AVX2
+    } else {
+        SCALAR
+    }
 }
 
-/// Ask the CPU once and keep the combined answer. Every separate test of a
-/// feature would add a load and a branch to each call.
+#[cfg(any(feature = "std", test))]
+use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
+
+/// Zero before detection. Only cache kernels supported by the CPU.
+#[cfg(any(feature = "std", test))]
+static STATE: AtomicU8 = AtomicU8::new(0);
+
+/// Ask the CPU once and keep the combined answer.
 #[cfg(any(feature = "std", test))]
 #[inline]
-fn detected() -> bool {
-    use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
-
-    /// Zero before the first call, then one for no and two for yes.
-    static STATE: AtomicU8 = AtomicU8::new(0);
-
+fn detected() -> u8 {
     #[cold]
-    fn detect() -> bool {
-        let found = std::is_x86_feature_detected!("avx2")
-            && std::is_x86_feature_detected!("avx512bw")
+    fn detect() -> u8 {
+        let kernel = if !std::is_x86_feature_detected!("avx2") {
+            SCALAR
+        } else if std::is_x86_feature_detected!("avx512bw")
             && std::is_x86_feature_detected!("avx512vl")
             && std::is_x86_feature_detected!("avx512vbmi2")
             && std::is_x86_feature_detected!("bmi1")
             && std::is_x86_feature_detected!("lzcnt")
-            && std::is_x86_feature_detected!("popcnt");
+            && std::is_x86_feature_detected!("popcnt")
+        {
+            VBMI2
+        } else {
+            AVX2
+        };
         // Threads that race here store the same answer.
-        STATE.store(1 + u8::from(found), Relaxed);
-        found
+        STATE.store(kernel, Relaxed);
+        kernel
     }
-
     match STATE.load(Relaxed) {
         0 => detect(),
-        state => state == 2,
+        state => state,
     }
 }
 
@@ -70,13 +89,22 @@ fn detected() -> bool {
 /// after the sign, like [`crate::literal::short`].
 #[inline]
 pub(crate) fn short(s: &str) -> Option<(bool, u128, i64)> {
-    if !COMPILED && !detected() {
-        return None;
+    let kernel = if COMPILED { VBMI2 } else { detected() };
+    match kernel {
+        VBMI2 => {
+            let (neg, bytes) = sign(s.as_bytes());
+            // SAFETY: the CPU has all features of the function.
+            let (m, e) = unsafe { read(bytes) }?;
+            Some((neg, m, e))
+        }
+        AVX2 if (16..=33).contains(&s.len()) => {
+            let (neg, bytes) = sign(s.as_bytes());
+            // SAFETY: AVX2 is enabled at compile time or detected above.
+            let (m, e) = unsafe { avx2::read(bytes) }?;
+            Some((neg, m, e))
+        }
+        _ => None,
     }
-    let (neg, bytes) = sign(s.as_bytes());
-    // SAFETY: the CPU has all features of the function.
-    let (m, e) = unsafe { read(bytes) }?;
-    Some((neg, m, e))
 }
 
 /// Load the text with one masked read, squeeze out the point and move the
@@ -149,16 +177,24 @@ fn halves(digits: __m256i) -> (u64, u64) {
 mod tests {
     use std::format;
 
-    use super::{COMPILED, detected, short};
+    use super::{COMPILED, VBMI2, detected, read, sign};
     use crate::literal;
 
     /// Replace each byte in turn at every length, with and without an
     /// exponent. This checks nothing on a CPU without the features.
     #[test]
     fn vectors_match_lanes() {
-        if !COMPILED && !detected() {
+        if !COMPILED && detected() != VBMI2 {
             return;
         }
+        // Exercise VBMI2 directly even if a timing test is comparing
+        // different dispatch choices in the same process.
+        let short = |s: &str| {
+            let (neg, bytes) = sign(s.as_bytes());
+            // SAFETY: all required features were checked on entry.
+            let (m, e) = unsafe { read(bytes) }?;
+            Some((neg, m, e))
+        };
         let digits = "3141592653589793238462643383279502";
         for tail in ["", "e5", "E-123456789", "e+1234567890"] {
             for n in 0..=digits.len() {
@@ -197,3 +233,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod timings;
