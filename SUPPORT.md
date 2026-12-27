@@ -780,8 +780,11 @@ to write exact text into a byte slice without allocation. A short
 buffer returns `Range` and stays unchanged. Its length bounds work
 and counts every byte, including the sign, point and parentheses.
 `decimal_places` gives the number of fractional digits before the
-period and a flag for termination. A period can exceed the bounded
-decimal parser's 154-digit work limit.
+period and a flag for termination. The writer can emit more than the
+bounded parser's 154-digit work limit. With `alloc`, use
+`Rational::parse_decimal` to read longer periods within its own limit.
+The [long-period tests](crates/numkit/tests/bounded_repeating.rs) include
+a 200-digit prefix followed by a 982-digit period.
 
 ```rust
 use numkit::Rational64;

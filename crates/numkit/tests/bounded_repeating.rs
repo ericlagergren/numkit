@@ -91,6 +91,26 @@ fn wide_prefix_and_long_period() -> Test {
     let u = x.write_repeating_decimal(&mut buf)?;
     assert_eq!(u.len(), 986);
     assert!(u.starts_with("0.(001") && u.ends_with(')'));
+    // The writer accepts arbitrary caller storage, while the bounded
+    // parser retains its independent 154-digit work limit.
+    assert!(
+        u[3..985]
+            .bytes()
+            .map(|d| d - b'0')
+            .eq(x.decimal_digits().take(982))
+    );
+    let mut copy = [0; 986];
+    macro_rules! check_period {
+        ($ty:ty) => {{
+            let v = <$ty>::from(x);
+            assert_eq!(v.write_repeating_decimal(&mut copy)?, u);
+            assert_eq!(<$ty>::parse_decimal(u), Err(ConversionError::Range));
+        }};
+    }
+    check_period!(Rational32);
+    check_period!(Rational64);
+    check_period!(Rational128);
+    check_period!(Rational256);
     let huge = Rational256::new(Fixed256::MIN, [u64::MAX; 4])?;
     let mut buf = [0xfa; 128];
     assert_eq!(
@@ -119,5 +139,34 @@ fn matches_allocating_formatter() -> Test {
             );
         }
     }
+    Ok(())
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn wide_mixed_period_round_trip() -> Test {
+    use numkit::Rational;
+
+    // -1/(2^200 * 983) has a 200-digit prefix and a 982-digit period.
+    // Exercise wide division both before and throughout the period.
+    let x = Rational256::new(Fixed256::from_i128(-1), [0, 0, 0, 983 << 8])?;
+    assert_eq!(x.decimal_places(), (200, false));
+    let mut out = [0xa5; 1188];
+    assert_eq!(
+        x.write_repeating_decimal(&mut out[..1186]),
+        Err(ConversionError::Range)
+    );
+    assert_eq!(out, [0xa5; 1188]);
+    let written = x.write_repeating_decimal(&mut out)?;
+    assert_eq!(written.len(), 1187);
+    assert!(written.starts_with("-0.") && written[203..].starts_with('('));
+    let exact = Rational::from(x);
+    assert_eq!(written, exact.to_repeating_decimal(1183)?);
+    assert_eq!(Rational::parse_decimal(written)?, exact);
+    assert_eq!(
+        Rational256::parse_decimal(written),
+        Err(ConversionError::Range)
+    );
+    assert_eq!(out[1187], 0xa5);
     Ok(())
 }
