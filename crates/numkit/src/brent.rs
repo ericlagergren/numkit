@@ -1,13 +1,14 @@
-//! Brent's method for a callback with a sign change.
+//! Bracketed searches for a callback with a sign change.
 //!
 //! Keep the best endpoint b, the opposite endpoint a and the preceding
-//! best point c. Only successful evaluations update the sign bracket.
+//! best point c for Brent, or the displaced point c for Chandrupatla.
+//! Only successful evaluations update the sign bracket.
 
 use core::mem;
 
 use crate::{Context, ConversionError, Decimal, Interval, Rounding};
 
-/// Why [`Decimal::brent`] stopped.
+/// Why [`Decimal::brent`] or [`Decimal::chandrupatla`] stopped.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BrentStop {
     /// The callback returned zero, possibly due to rounding.
@@ -100,6 +101,67 @@ fn interpolate(mut cx: Context, a: &Sample, b: &Sample, c: &Sample) -> Option<De
     x.is_finite().then_some(x)
 }
 
+/// Trial selection within the shared sign-bracket loop.
+#[derive(Clone, Copy)]
+enum Method {
+    /// Shorten the prior step and stay close to the better endpoint.
+    Brent,
+    /// Test the shape of the inverse interpolating curve.
+    Chandrupatla,
+}
+
+/// Choose an inverse quadratic step only in Chandrupatla's admissible
+/// region. The newest point x₁ lies between the opposite endpoint x₂
+/// and the displaced endpoint x₃, which has the same sign as x₁.
+fn quadratic(
+    mut cx: Context,
+    a: &Sample,
+    b: &Sample,
+    c: &Sample,
+    tolerance: &Decimal,
+) -> Option<Decimal> {
+    let (new, opposite) = if a.y.is_sign_negative() == c.y.is_sign_negative() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let dx = cx.sub(&c.x, &opposite.x);
+    let dy = cx.sub(&c.y, &opposite.y);
+    if dx.is_zero() || dy.is_zero() || !dx.is_finite() || !dy.is_finite() {
+        return None;
+    }
+    let part_x = cx.sub(&new.x, &opposite.x);
+    let part_y = cx.sub(&new.y, &opposite.y);
+    let xi = cx.div(&part_x, &dx);
+    let phi = cx.div(&part_y, &dy);
+    if !(Decimal::ZERO < xi && xi < Decimal::ONE && Decimal::ZERO < phi && phi < Decimal::ONE) {
+        return None;
+    }
+    // Squaring the two positive sides avoids square roots. Strict
+    // inequalities send boundary cases back to bisection.
+    let dx = cx.sub(&Decimal::ONE, &xi);
+    let dy = cx.sub(&Decimal::ONE, &phi);
+    if cx.mul(&phi, &phi) >= xi || cx.mul(&dy, &dy) >= dx {
+        return None;
+    }
+    let mut s = interpolate(cx, opposite, new, c)?;
+    let (lo, hi) = ordered(&a.x, &b.x);
+    if !tolerance.is_zero() {
+        let margin = cx.mul(tolerance, &Decimal::new(5, 1));
+        let lower = cx.add(lo, &margin);
+        let upper = cx.sub(hi, &margin);
+        if !lower.is_finite() || !upper.is_finite() || lower > upper {
+            return None;
+        }
+        if s < lower {
+            s = lower;
+        } else if s > upper {
+            s = upper;
+        }
+    }
+    (lo < &s && &s < hi).then_some(s)
+}
+
 impl Decimal {
     /// Find a zero of a continuous function by Brent's bracketed method.
     ///
@@ -144,6 +206,75 @@ impl Decimal {
     /// [`ConversionError::Range`] for invalid precision or an arithmetic
     /// limit. Propagates errors returned by the callback.
     pub fn brent(
+        lower: Self,
+        upper: Self,
+        precision: usize,
+        tolerance: &Self,
+        limit: u32,
+        f: impl FnMut(&mut Context, &Self) -> Result<Self, ConversionError>,
+    ) -> Result<BrentRoot, ConversionError> {
+        Self::solve_bracket(Method::Brent, lower, upper, precision, tolerance, limit, f)
+    }
+
+    /// Find a zero of a continuous function by Chandrupatla's method.
+    ///
+    /// Evaluate finite ordered endpoints and require opposite signs or an
+    /// endpoint zero. Start with bisection. Try inverse quadratic
+    /// interpolation when the last three samples satisfy the shape test,
+    /// keeping interpolated trials at least half the requested absolute
+    /// tolerance from either endpoint before rounding. Use bisection for
+    /// unsuitable or unrepresentable trials.
+    ///
+    /// As for [`Self::brent`], each callback starts in a fresh nearest-even
+    /// context with `precision` significant digits. The budget counts
+    /// interior evaluations only. A zero tolerance disables the width test.
+    /// A sign bracket relies on the continuity of the objective and
+    /// reliable signs. A rounded zero cannot certify a root or uniqueness.
+    ///
+    /// ```
+    /// use numkit::{Decimal, BracketStop};
+    /// let root = Decimal::chandrupatla(
+    ///     Decimal::ONE, Decimal::from(2), 40, &Decimal::new(1, 22), 100,
+    ///     |cx, x| {
+    ///         let square = cx.mul(x, x);
+    ///         Ok(cx.sub(&square, &Decimal::from(2)))
+    ///     },
+    /// )?;
+    /// assert!(matches!(root.stop, BracketStop::Tolerance | BracketStop::Zero));
+    /// assert!(root.residual.abs() < Decimal::new(1, 20));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Invalid`] for negative tolerance or a
+    /// reversed or unbracketed interval, [`ConversionError::NonFinite`]
+    /// for nonfinite arguments or callback values and
+    /// [`ConversionError::Range`] for invalid precision or an arithmetic
+    /// limit. Propagates callback errors.
+    pub fn chandrupatla(
+        lower: Self,
+        upper: Self,
+        precision: usize,
+        tolerance: &Self,
+        limit: u32,
+        f: impl FnMut(&mut Context, &Self) -> Result<Self, ConversionError>,
+    ) -> Result<crate::BracketedRoot, ConversionError> {
+        Self::solve_bracket(
+            Method::Chandrupatla,
+            lower,
+            upper,
+            precision,
+            tolerance,
+            limit,
+            f,
+        )
+    }
+
+    /// Validate arguments and maintain the shared callback, width, budget
+    /// and sign-bracket invariants.
+    fn solve_bracket(
+        method: Method,
         lower: Self,
         upper: Self,
         precision: usize,
@@ -204,20 +335,27 @@ impl Decimal {
                 break BrentStop::Limit;
             }
 
-            // Brent's two progress tests. Interpolate only on the three
-            // quarters nearest b and shorten the reference step by half.
-            // Following interpolation use the older step as reference.
-            let recent = cx.sub(&b.x, &c.x).abs();
-            let reference = if bisected { &recent } else { &previous };
-            let trial = interpolate(base, &a, &b, &c).filter(|s| {
-                let step = cx.sub(s, &b.x).abs();
-                lo < s
-                    && s < hi
-                    && reference > tolerance
-                    && step < cx.mul(&half, reference)
-                    && step < cx.mul(&Self::new(75, 2), &width)
-            });
-            bisected = trial.is_none();
+            let trial = match method {
+                Method::Brent => {
+                    let recent = cx.sub(&b.x, &c.x).abs();
+                    // Brent's two progress tests. Interpolate only on the three
+                    // quarters nearest b and shorten the reference step by half.
+                    // Following interpolation use the older step as reference.
+                    let reference = if bisected { &recent } else { &previous };
+                    let trial = interpolate(base, &a, &b, &c).filter(|s| {
+                        let step = cx.sub(s, &b.x).abs();
+                        lo < s
+                            && s < hi
+                            && reference > tolerance
+                            && step < cx.mul(&half, reference)
+                            && step < cx.mul(&Self::new(75, 2), &width)
+                    });
+                    bisected = trial.is_none();
+                    previous = recent;
+                    trial
+                }
+                Method::Chandrupatla => quadratic(base, &a, &b, &c, tolerance),
+            };
             // Scale before adding. Even when hi - lo overflows, a finite
             // midpoint may be available.
             let x = trial.unwrap_or_else(|| cx.mul_add_mul(lo, &half, hi, &half));
@@ -232,9 +370,12 @@ impl Decimal {
             if next.y.is_zero() {
                 return finish(&next, &next, iterations, BrentStop::Zero);
             }
-            previous = recent;
-            c = b.clone();
-            if a.y.is_sign_negative() == next.y.is_sign_negative() {
+            let replace_a = a.y.is_sign_negative() == next.y.is_sign_negative();
+            c = match method {
+                Method::Chandrupatla if replace_a => a.clone(),
+                _ => b.clone(),
+            };
+            if replace_a {
                 a = next;
             } else {
                 b = next;

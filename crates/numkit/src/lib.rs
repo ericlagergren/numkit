@@ -108,7 +108,7 @@ pub use ball::Ball;
 pub use bid::{Bid32, Bid64, Bid96, Bid128, Bid256};
 pub use binary::Conversion;
 #[cfg(feature = "alloc")]
-pub use brent::{BrentRoot, BrentStop};
+pub use brent::{BrentRoot, BrentRoot as BracketedRoot, BrentStop, BrentStop as BracketStop};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
