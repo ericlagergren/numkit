@@ -1102,7 +1102,8 @@ mod magnitude;
 mod square;
 #[cfg(feature = "alloc")]
 pub use big::{
-    Rational, RationalDot, RationalProduct, RationalRegression, RationalSum, RationalVariance,
+    Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
+    RationalVariance,
 };
 
 impl Rational256 {
