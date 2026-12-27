@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "numkit-tiberius"
+version = "0.1.0"
+description = "Exact SQL Server DECIMAL and NUMERIC parameters and columns"
+edition = "2024"
+rust-version = "1.94"
+license = "BSD-3-Clause"
+publish = false
+
+[features]
+live = ["tiberius/native-tls"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+tiberius = { version = "0.13", default-features = false, features = ["tds73"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "net"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[lints.clippy]
+wildcard_imports = "deny"
