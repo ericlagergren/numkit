@@ -1969,6 +1969,12 @@ heuristic.
   pair. Inspect the stopping reason before using the last accepted state.
   The [method and examples](docs/math/ode.md) distinguish the local error
   estimate from the accumulated error at the target.
+  For stiff systems of up to 16 components,
+  [`ode::solve_stiff`](crates/numkit/src/ode/stiff.rs) uses a supplied
+  dense Jacobian and linearly implicit Euler step doubling. Each trial
+  needs up to three joint evaluations and pivoted solves. A zero pivot
+  rejects the trial and halves the step. The [tests](crates/numkit/tests/stiff.rs)
+  cover stability, singular retries and the attempt budget.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For multidimensional grids with `alloc`, [`MultilinearTable`](crates/numkit/src/reduction/grid.rs)
   borrows rational axes and a flat row-major array of values. Each axis
