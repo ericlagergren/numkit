@@ -136,3 +136,22 @@ fn check_both_endpoints_before_equal_or_constant_shortcuts() -> Test {
     assert_eq!(one.integral_on(&invalid), domain);
     Ok(())
 }
+
+#[test]
+fn narrow_width_scales_a_large_constant_and_remainder() -> Test {
+    let quarter = D::new(25, 2);
+    let x = seed(-&quarter, quarter.clone(), 1, 16)?;
+    let q = x
+        .mul(&x)?
+        .mul(&x.constant("8e999999999999999999".parse()?)?)?;
+    let large = x.constant("9.9e999999999999999999".parse()?)?;
+    let f = large.add(&q.sub(&q)?)?;
+    let lo: D = "4.7e999999999999999999".parse()?;
+    let hi: D = "5.2e999999999999999999".parse()?;
+    assert_eq!(f.integral()?, Bounds::new(lo.clone(), hi.clone())?);
+    assert_eq!(
+        f.integral_between(&quarter, &-&quarter)?,
+        Bounds::new(-hi, -lo)?
+    );
+    Ok(())
+}
