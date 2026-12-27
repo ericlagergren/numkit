@@ -74,6 +74,7 @@ accuracy per function. The last row remains proposed.
 | Family | Scope | Critical cases |
 | --- | --- | --- |
 | [Roots](../math/roots.md) | nth roots, reciprocal root and rational powers using exact perfect-power detection | Negative odd roots, even-root domain, zero and ties |
+| [Weierstrass ℘](../math/weierstrass-p.md) | Real arguments near the double pole and real invariants | Pole limits, zero discriminant and cancellation of the leading corrections |
 | [Logs and exponentials](../math/stable-logs.md) | `log2p1`, `log10p1`, `exp2m1`, `exp10`, `exp10m1` and `logaddexp` | Tiny arguments, separated operands, cancellation and overflow |
 | [Trigonometry](../math/half-turn.md) | `tan_pi`, inverse half-turn calls and normalized sinc | Integers, half-integers, quadrants, signed zeros and large arguments |
 | [Discrete functions](../math/discrete.md) and [means](../math/means.md) | Factorial, binomial, Fibonacci, harmonic and Bernoulli values, geometric, harmonic and arithmetic-geometric means | Size limits, first Bernoulli sign, scale invariance and intermediate overflow |
