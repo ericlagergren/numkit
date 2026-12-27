@@ -1,0 +1,29 @@
+[workspace]
+
+[package]
+name = "numkit-archives"
+version = "0.1.0"
+description = "Checked binary archives of numkit decimals and fractions"
+edition = "2024"
+rust-version = "1.94"
+license = "BSD-3-Clause"
+publish = false
+
+[features]
+default = []
+borsh = ["dep:borsh"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc", "serde"] }
+serde = "1"
+borsh = { version = "1", optional = true }
+
+[dev-dependencies]
+borsh = { version = "1", features = ["derive"] }
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+wildcard_imports = "deny"
