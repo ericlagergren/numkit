@@ -852,6 +852,23 @@ macro_rules! numeric {
                 ))
             }
 
+            /// Logarithm to a positive finite base other than one.
+            /// Both signs of zero signal division by zero. A negative
+            /// argument or invalid base signals invalid operation.
+            /// Unresolved rounding returns quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            pub fn log_base_round(
+                self,
+                base: impl DecimalEncoding<Bits = $storage>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                Self::math_result(Self::MATH.log_base(
+                    self.fields().math_word(),
+                    Self::operand(base).math_word(),
+                    mode,
+                ))
+            }
+
             /// Polar angle of (x, self) in radians, preserving signed axes.
             /// An undecidable rounding signals [`Status::INSUFFICIENT_STORAGE`].
             pub fn atan2_round(
