@@ -291,6 +291,11 @@ pub use quantile::DecimalQuantile;
 mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
 
+#[cfg(feature = "alloc")]
+mod pchip;
+#[cfg(feature = "alloc")]
+pub use pchip::PchipTable;
+
 mod moments;
 pub use moments::{
     DecimalMoments, ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance,
