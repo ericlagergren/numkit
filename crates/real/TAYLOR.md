@@ -17,16 +17,20 @@ polynomial range while retaining the full remainder.
 Write a model as P(h) + R for h = x − c. The center c is a rounded
 midpoint inside the outward-rounded seed interval. P is a polynomial
 of degree at most n with interval coefficients. R is one interval
-valid on the whole domain. For each x, some choice of coefficients
-and remainder must give the true value. The choices may depend on x.
-All arithmetic on bounds uses outward rounding.
+valid on the whole domain. There is one choice of real coefficients
+inside their intervals that works for every x in the domain. With
+these coefficients fixed, the true value differs from P(h) by an
+integrable error r(x) in R. Only the error may vary with x. All
+arithmetic on bounds uses outward rounding.
 
 - The identity has polynomial c + h and zero remainder. Constants
   use a rounded interval for their only nonzero coefficient.
-- Sums and differences combine like powers and remainders.
+- Sums and differences combine like powers and remainders. Use the
+  fixed coefficients of each operand to witness the new coefficients.
 - For (P + R)(Q + S) the convolution supplies PQ. Keep powers up to
   n. Add the range of the discarded powers and the ranges of P S and
-  (Q + S) R to the new remainder. This includes the R S term.
+  (Q + S) R to the new remainder. This includes the R S term. The
+  retained coefficients are still fixed by the two input polynomials.
 - Compute power ranges using integer interval powers. In particular,
   even powers stay nonnegative across zero. Compose polynomials by
   Horner evaluation with the preceding operations.
@@ -38,7 +42,9 @@ All arithmetic on bounds uses outward rounding.
   range of Y. Both exponentials use certified endpoint rounding.
 - Integrate each power analytically over the outward-rounded seed
   interval. Enclose its weight from the values of h^(k+1)/(k+1) at
-  the two endpoints. Multiply the remainder by the interval width.
+  the two endpoints. The fixed coefficient can be taken outside the
+  integral, even if the weight vanishes by symmetry. Bound the integral
+  of r(x) by multiplying the remainder interval by the domain width.
   This encloses the integral of the modelled function on that domain.
   Changing the domain endpoints can change the value of an integral
   in either direction. For a specified integration interval, choose

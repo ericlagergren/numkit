@@ -174,3 +174,24 @@ fn integrated_polynomial_and_remainder() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn integral_uses_the_rounded_domain_and_fixed_coefficients() -> Test {
+    // At one digit [0.11, 0.29] rounds outward to [0.1, 0.3].
+    let input = RealSet::from(Bounds::new(D::new(11, 2), D::new(29, 2))?);
+    let x = seed(&input, 1, 1)?;
+    assert_eq!(x.domain(), &Bounds::new(D::new(1, 1), D::new(3, 1))?);
+    assert_eq!(
+        x.constant(D::ONE)?.integral()?,
+        Bounds::singleton(D::new(2, 1))?
+    );
+
+    // The slope of 1.2 x rounds to [1, 2]. Each possible fixed slope
+    // integrates to zero over the symmetric seed.
+    let symmetric = RealSet::from(Bounds::new(-D::ONE, D::ONE)?);
+    let x = seed(&symmetric, 1, 1)?;
+    let line = x.mul(&x.constant(D::new(12, 1))?)?;
+    assert_eq!(line.coefficients()[1], Bounds::new(D::ONE, D::from(2))?);
+    assert_eq!(line.integral()?, Bounds::singleton(D::ZERO)?);
+    Ok(())
+}
