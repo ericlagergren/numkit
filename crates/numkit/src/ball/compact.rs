@@ -4,6 +4,7 @@ use super::{Ball, Context, ConversionError, Decimal, contains, products};
 use crate::{
     DecimalUint, MAX_EXPONENT, MAX_PRECISION, Small,
     bounded::compact::{POW10, compact_digits},
+    limbs::TEN,
 };
 
 /// Smallest raw exponent accepted by Decimal constructors.
@@ -35,8 +36,7 @@ impl Radius {
         }
         let digits = compact_digits(c) as i64;
         let shift = (digits - DIGITS).max(MIN - e);
-        let mut exponent = e + shift;
-        let mut coefficient = if shift >= digits {
+        let coefficient = if shift >= digits {
             // Even an arbitrarily small positive contribution must survive.
             1
         } else {
@@ -49,15 +49,20 @@ impl Radius {
                 c.div_ceil(factor)
             }
         };
-        if coefficient == 10_u128.pow(DIGITS as u32) {
-            coefficient /= 10;
-            exponent += 1;
-        }
-        Decimal::check_exponent(exponent)?;
-        Ok(Self {
-            c: coefficient as u64,
-            e: exponent,
-        })
+        Self::finish(coefficient as u64, e + shift)
+    }
+
+    /// At most one digit remains to discard. The largest intermediate,
+    /// ceil((10^18 - 1)^2 / 10^17), is 10^19 - 19, so rounding this
+    /// last digit up cannot cause another carry.
+    fn finish(c: u64, e: i64) -> Result<Self, ConversionError> {
+        let (c, e) = if c >= 10_u64.pow(18) {
+            (c.div_ceil(10), e + 1)
+        } else {
+            (c, e)
+        };
+        Decimal::check_exponent(e)?;
+        Ok(Self { c, e })
     }
 
     /// Bound the absolute value of a finite decimal in constant work.
@@ -98,14 +103,23 @@ impl Radius {
         let increment = if gap >= DIGITS {
             1
         } else {
-            b.c.div_ceil(10_u64.pow(gap as u32))
+            b.c.div_ceil(*TEN.get(gap as usize).ok_or(ConversionError::Range)?)
         };
-        Self::round(u128::from(a.c + increment), a.e)
+        // At a common exponent only a carry can change the quantum.
+        Self::finish(a.c + increment, a.e)
     }
 
     /// The full product has at most 36 digits.
     fn mul(self, other: Self) -> Result<Self, ConversionError> {
-        Self::round(u128::from(self.c) * u128::from(other.c), self.e + other.e)
+        let c = u128::from(self.c) * u128::from(other.c);
+        let e = self.e + other.e;
+        // Normal inputs give 35 or 36 digits. Cut 17 with a fixed
+        // divisor, then handle a possible final digit as for addition.
+        // Short coefficients and gradual underflow need the general cut.
+        if c < 10_u128.pow(34) || e + 17 < MIN {
+            return Self::round(c, e);
+        }
+        Self::finish(c.div_ceil(10_u128.pow(17)) as u64, e + 17)
     }
 
     /// Zero spread needs no bound on the center magnitude.

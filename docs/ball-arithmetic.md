@@ -145,6 +145,9 @@ conversion of magnitudes, radii and center error to BID64 and conversion
 of the result back to Decimal. This experiment uses fresh half-even
 contexts. The single-operation cases use moderate exponents. The chain
 experiment below tests two fallback rules at extreme exponents.
+The `compact-18` and `compact-9` single-product rows include cloning the
+two borrowed full inputs, packing, multiplication and exact expansion.
+This charges conversion on every product. Chains amortize that cost.
 
 ## Sample measurements
 
@@ -208,6 +211,8 @@ allocation calls, peak extra live bytes and elapsed nanoseconds per
 **chain**. The median of nine runs includes an initial ball clone.
 A fourth path, `compact-18`, carries the fixed-size radius across steps
 and includes the one-time conversion of the starting ball and factors.
+The fifth path, `compact-9`, does the same with a 30-bit decimal
+significand. See [the comparison](#choosing-the-radius-precision).
 
 At precisions 34 and 100 use 1,024 steps. At 1,000 digits use 128.
 Write B(e) for 10ᵉ ± 10ᵉ⁻³⁸. The first three cases alternate two
@@ -282,3 +287,146 @@ remained below 7 × 10⁻¹⁵. The 1,000-digit unit chain used 4,672 peak
 extra bytes on the compact path and 6,408 on the direct path. These
 observations apply to the tested products. Other workloads can accumulate
 more rounding error or spend most of their time in center arithmetic.
+
+## Choosing the radius precision
+
+For [V4](https://github.com/ericlagergren/numkit/issues/435), keep
+`Ball<Decimal>` as the full-precision default and use the optimized
+18-digit `CompactBall` for repeated products when its width suffices.
+The [nine-digit experiment](../tools/noalloc/examples/chains/nine.rs)
+saves space in a separate radius array. On the measured host it saves
+**no space per ball**. Its worst relative width increase was about
+10⁻⁵, compared with about 10⁻¹⁴ for 18 digits. It stays in the probe.
+
+| Radius | Significand | Raw exponent | Radius bytes | Ball bytes |
+| --- | --- | --- | ---: | ---: |
+| `Decimal` | Context precision | Decimal range | 48 + limbs if promoted | 96 + promoted storage |
+| `compact-18` | 18 digits in `u64` | `i64`, Decimal range | 16 | 64 |
+| `compact-9` | 9 digits in `u32` | −(2³¹−1) through 2³¹−1 | 8 | 64 |
+| [Arb magnitude](https://flintlib.org/doc/mag.html) | 30 binary bits | Arbitrary `fmpz` | 16 + promoted exponent | — |
+
+These are x86-64 inline sizes. The decimal center takes 48 bytes with
+16-byte alignment. The two compact paths store their radius between
+steps. Neither retries nor allocates for the radius. A large center can
+still allocate. Arb can promote the exponent, whereas both decimal
+formats use a bounded exponent and report range errors on overflow.
+
+### Why the shortcut rounds outward
+
+Let D be 9 or 18 and write a positive normal bound as c × 10ᵉ with
+10^(D−1) ≤ c < 10^D. For any integer n and positive integers u and v,
+
+    ceil(ceil(n / u) / v) = ceil(n / (uv)).
+
+Indeed, an integer k bounds the left side exactly when kv ≥ ceil(n/u),
+equivalently kuv ≥ n. Thus two successive upward cuts give the same
+bound as a single cut of their combined length.
+
+1. Addition aligns the smaller exponent by ceiling division. At a gap
+   of D or more the positive increment is exactly one. The aligned sum
+   is below 2 × 10^D and can require only one more digit of rounding.
+   The identity above also applies to the carry because the larger
+   coefficient is already integral at the alignment quantum.
+2. A normal product has 2D−1 or 2D digits. Compute it exactly in
+   `u64` or `u128`, then divide upward by the **constant** 10^(D−1).
+   The result lies between 10^(D−1) and 10^(D+1)−19 inclusive, since
+   the largest input product is (10^D−1)². It fits in `u64` even for
+   D = 18. The same final carry step used for a sum suffices. It cannot
+   produce another carry. This removes the digit count and variable
+   divisor on the common product path.
+3. Zero stays exact. The 18-digit implementation uses its general cut
+   for short products or when the first cut would be below the raw
+   exponent floor. The probe's nine-digit format rounds any positive
+   underflow to its least normal value, 10⁸ × 10^(−2147483647). Its
+   exponent calculations widen to `i64` before addition. The sum of
+   two legal Decimal exponents plus any cut also fits in `i64`.
+4. The prefix bound above covers every conversion. Each operation on
+   nonnegative upper bounds is monotone. Adding the independent center
+   error to the three product terms therefore bounds the distance of
+   **every** product from the rounded center by the triangle inequality.
+   Input conversion preserves containment, so induction applies even
+   when every step rounds. This proves containment for successful
+   products, without a claim of a uniform relative width bound.
+
+### Comparison with Arb
+
+The [FLINT tool](../tools/ball_mag.c) replays the same decimal center
+sequence. It receives exact fractions for the initial radius, absolute
+centers, factor radius and center error. It rounds each input up at
+128 binary bits, calls `arf_get_mag`, then uses `mag_mul`, two
+`mag_addmul` calls and `mag_add`. At every step it checks conversion and
+the entire spread against exact FLINT rationals using the previous
+stored radius. It prints exact dyadic widths. This isolates magnitude
+rounding from the choice of binary versus decimal midpoint. The replay
+includes text I/O and rational checks and is used only for width and
+storage comparisons.
+
+Run with FLINT 3 headers and libraries installed for the optional replay.
+The Rust probe has no FLINT dependency.
+
+```sh
+cargo test --locked --features alloc --test compact_ball
+cargo test --release --locked --manifest-path tools/noalloc/Cargo.toml --features count --example ball_cost
+cargo build --release --locked --manifest-path tools/noalloc/Cargo.toml --features count --example ball_cost
+probe=tools/noalloc/target/release/examples/ball_cost
+"$probe" --chains > chains.csv
+cc -O2 tools/ball_mag.c -lflint -lgmp -o target/ball-mag
+"$probe" --mag-input | target/ball-mag > mag.csv
+```
+
+Compute relative excess as (width / direct width) − 1 before rounding
+the table values. For example, Python's `fractions.Fraction` parses both
+the exact dyadic fractions in `mag.csv` and the decimal widths in
+`chains.csv` without overflowing or underflowing at the extreme scales.
+The reference library reported FLINT 3.1.0 and
+`MAG_BITS=30`. All 8,704 Mag updates passed. The five Rust paths checked
+four exact rational corners at each of 43,520 transitions. Both fixed
+formats had zero retries in all twelve chains.
+
+| Case | Digits | Compact 18 | Compact 9 | Arb Mag |
+| --- | ---: | ---: | ---: | ---: |
+| tiny | 34 | 5.57e−15 | 5.82e−6 | 2.83e−6 |
+| huge | 34 | 5.57e−15 | 5.82e−6 | 2.84e−6 |
+| swing | 34 | 1.14e−15 | 1.14e−6 | 1.69e−6 |
+| unit | 100 | 6.82e−15 | 6.88e−6 | 3.02e−6 |
+| unit | 1000 | 1.18e−15 | 1.21e−6 | 3.86e−7 |
+| Maximum across all chains | | 6.82e−15 | 6.88e−6 | 3.09e−6 |
+
+### Native x86-64 results
+
+Shared AMD EPYC 9V74 Linux VM, pinned to one logical CPU, rustc 1.100.1.
+The [native driver](../tools/kernels/README.md#application-workloads)
+links this probe against release builds of both `7a38011c` and the
+optimized library. I ran seven pairs, alternating order. Values are
+medians of the seven nine-sample medians, in **microseconds per chain**.
+Only the old 18-digit column uses the base library. All 60 rows kept
+identical widths, retries, allocation counts and peaks between revisions.
+
+| Case | Digits | Decimal | BID64 retry both | Old 18 | New 18 | Probe 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| unit | 34 | 411 | 233 | 223 | 129 | 133 |
+| tiny | 34 | 410 | 482 | 226 | 129 | 133 |
+| huge | 34 | 425 | 489 | 223 | 129 | 132 |
+| swing | 34 | 247 | 244 | 170 | 88 | 66 |
+| unit | 100 | 951 | 562 | 402 | 304 | 297 |
+| unit | 1000 | 995 | 1462 | 462 | 450 | 426 |
+| swing | 1000 | 92 | 32 | 21 | 11 | 8 |
+
+For tiny at 34 digits the optimized compact medians spanned 128–134 µs,
+a median paired speedup of 1.75× over the previous implementation.
+All paths used zero heap allocations. At 1,000 digits the unit chain
+spanned 413–489 µs with the optimized path. The 1.02× paired speedup
+over the old compact path is small relative to this variation. Both
+compact paths made 384 allocations and used 4,672 peak extra bytes,
+compared with 2,422 calls and 6,408 bytes for Decimal and 3,809 calls
+and 6,408 bytes for BID64 retrying both range conditions. At 100 digits
+the unit chain fell from 17,400 calls and 736 bytes with Decimal to
+2,049 calls and 296 bytes with either compact path.
+
+For a single dense 1,000-digit product, including input conversion,
+one nine-batch run measured 3.27 µs for 18 digits and 3.29 µs for nine
+(7 calls, 4,240 peak bytes each). Direct Decimal took 12.65 µs
+(19 calls, 5,520 bytes) and endpoints took 37.78 µs (34 calls,
+5,984 bytes). The endpoints give a slightly narrower result here.
+Rerun on the intended architecture before using these timings to choose
+a representation.

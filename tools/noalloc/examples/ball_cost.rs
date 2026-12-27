@@ -174,8 +174,10 @@ fn measure(
 }
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("--chains") {
-        return chains::report();
+    match std::env::args().nth(1).as_deref() {
+        Some("--chains") => return chains::report(false),
+        Some("--mag-input") => return chains::report(true),
+        _ => {}
     }
     let ball = |x, r| B::new(x, r);
     let ops = [
@@ -213,6 +215,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 measure(case, op, "direct", inputs, cx, |x, c| op.direct(x, c))?;
                 if matches!(op, Op::Mul) {
                     measure(case, op, "bid64-radius", inputs, cx, compact)?;
+                    chains::one_product(case, inputs, cx)?;
                 }
             }
         }
