@@ -162,6 +162,11 @@ name = "fx_close"
 test = true
 
 [[example]]
+name = "implied_vol"
+test = true
+required-features = ["alloc"]
+
+[[example]]
 name = "json_import"
 test = true
 harness = false

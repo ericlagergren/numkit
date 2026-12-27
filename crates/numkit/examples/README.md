@@ -75,6 +75,23 @@ UTF-8 batch into memory, splits on spaces or tabs and ignores blank lines
 and comments beginning with `#`. It validates the batch before writing
 tab-separated output with a header.
 
+## Recover a volatility from a tiny time value
+
+```sh
+cargo run --locked --quiet --features alloc --example implied_vol
+```
+
+[implied_vol.rs](implied_vol.rs) prices an option about a week from
+expiry with the stock at 100, the strike at 70 and a volatility of 25%.
+The call is worth 30 plus 9 × 10⁻²⁵. At 16 digits, and in `f64`, that
+rounds to 30 and the volatility is lost. At 34 digits enough remains to
+recover it to at least eight places.
+
+By parity the put is worth just the time value. `Context::normal_sf`
+evaluates its small tail probabilities directly, so 16 digits suffice.
+`Decimal::brent` searches for the volatility from 1% through 200%. The
+contract is synthetic, with no interest or dividends.
+
 ## Audit Treasury bill auctions
 
 ```sh
