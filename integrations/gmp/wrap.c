@@ -89,7 +89,16 @@ static void divide(mpz_ptr q, mpz_ptr r, mpz_srcptr a, mpz_srcptr b, char op) {
     mpz_inits(quotient, product, NULL);
     integer(quotient, view(a), view(b), op);
     integer(product, view(quotient), view(b), '*');
+    size_t width = mpz_size(b);
     integer(r, view(a), view(product), '-');
+    /* FLINT 2.9's mulmod_preinv tests pass reduced mpz operands to mpn
+     * at the divisor's width. mpz_import only copies significant words.
+     * Clear padding within the existing allocation so an in-place
+     * reduction cannot leave old dividend words in those operands. */
+    if (r->_mp_alloc > 0) {
+        if (width > (size_t)r->_mp_alloc) width = (size_t)r->_mp_alloc;
+        for (size_t i = mpz_size(r); i < width; ++i) r->_mp_d[i] = 0;
+    }
     if (q) mpz_set(q, quotient);
     mpz_clears(quotient, product, NULL);
 }

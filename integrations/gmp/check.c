@@ -20,6 +20,19 @@ int main(void) {
     gmp_randseed_ui(random, 291);
     mpz_t x, y, r, s;
     mpz_inits(x, y, r, s, NULL);
+#ifdef CHECK_FLINT_PADDING
+    /* FLINT's mulmod_preinv drivers read the reduced operand at the
+     * divisor's width, even when the remainder has fewer limbs. This
+     * extra guarantee is specific to the adapter, outside GMP's API. */
+    mpz_setbit(y, 151);
+    for (unsigned long low = 0; low <= 1; ++low) {
+        mpz_set(x, y);
+        mpz_add_ui(x, x, low);
+        mpz_fdiv_r(x, x, y);
+        if (mpz_cmp_ui(x, low) || x->_mp_alloc < 3 ||
+            x->_mp_d[0] != low || x->_mp_d[1] || x->_mp_d[2]) return 1;
+    }
+#endif
     mpq_t a, b, c;
     mpq_inits(a, b, c, NULL);
     const int bits[] = {1, 63, 64, 128, 192, 254, 255, 256, 257, 384, 1024, 2048};

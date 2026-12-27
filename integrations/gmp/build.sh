@@ -25,7 +25,7 @@ MAKE
 cc -O2 -Wall -Wextra -Werror check.c -lgmp -o "$prefix/reference"
 # Each argument is a linker option generated from one wrapper symbol.
 mapfile -t wrappers < <(sed 's/^/-Wl,--wrap=/' "$prefix/wrapped.txt")
-cc -O2 -Wall -Wextra -Werror check.c "${wrappers[@]}" "$prefix/driver.o" \
+cc -O2 -Wall -Wextra -Werror -DCHECK_FLINT_PADDING check.c "${wrappers[@]}" "$prefix/driver.o" \
     -L"$lib" -Wl,-rpath,"$lib" -lnumkit_gmp -lgmp -o "$prefix/check"
 "$prefix/reference" > "$prefix/reference.txt"
 "$prefix/check" > "$prefix/check.txt"

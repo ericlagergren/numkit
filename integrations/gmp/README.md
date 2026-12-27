@@ -93,3 +93,42 @@ to system MPFR.
 
 To run the GMP and MPFR test suites directly, or to link consumers to
 a rebuilt MPFR, see [the source build](upstream/README.md).
+
+## FLINT 2.9.0 results on ARM64
+
+The [initial comparison](https://github.com/ericlagergren/numkit/actions/runs/52179213365)
+used the same 2,247 default programs and 300-second limit per program
+on Ubuntu 24.04. These counts describe commit `4b82bbb1` before the
+padding fix.
+
+| Backend | Passed | Failed |
+| --- | ---: | ---: |
+| Stock GMP and MPFR | 2,246 | 1 |
+| MPFR adapter with stock GMP | 2,242 | 5 |
+| Both adapters | 2,239 | 8 |
+
+| Returned numkit operations | Programs | Passed |
+| --- | ---: | ---: |
+| Integer from libflint, mpz or mpn | 1,652 | 1,646 |
+| Rational from libflint, mpq | 2 | 2 |
+| Integer including drivers | 1,674 | 1,668 |
+| Rational including drivers | 15 | 15 |
+| Both integer and rational including drivers | 14 | 14 |
+| Either integer or rational including drivers | 1,675 | 1,669 |
+| MPFR adapter Decimal result | 11 | 8 |
+
+Only `fmpz_poly_q/test/t-all` and `fmpz_poly_q/test/t-evaluate` completed
+numkit rational arithmetic from libflint. The shared library imports
+`mpq_div` and `mpq_canonicalize` among the wrapped mpq calls. The other
+13 rational hits were in test drivers. There were 18 programs with an
+instrumented MPFR entry beyond cache cleanup. Only 11 reached result
+conversion. See the [earlier analysis](../mpfr/upstream/README.md#flint)
+for the five failures shared by the MPFR-only and combined builds.
+
+The additional failures were a [Taylor shift timeout](https://github.com/ericlagergren/numkit/issues/830)
+and [two mulmod_preinv discrepancies](https://github.com/ericlagergren/numkit/issues/829).
+Both discrepancies reproduced on x86-64. The tests read the raw limbs
+of reduced operands at the divisor's width. When a remainder shrank,
+some high limbs still held dividend data. Clearing the padding within
+allocated storage made both unmodified programs pass on x86-64. The
+adapter checks this behavior for a one-word remainder and a zero remainder.
