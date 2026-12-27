@@ -209,3 +209,17 @@ Exporting negative zero to BigDecimal returns `Inexact`.
 **Proposed.** Add directed binary output, shortest round-trip decimal
 input and a checked `num-rational` bridge. [R5](ratios.md) already finds
 the simplest fraction that rounds to a given float.
+
+## E10 · C
+
+**Available in [numkit-capi](../../integrations/capi/README.md).**
+The package builds a static and a shared library with a generated header.
+It covers BID arithmetic, elementary functions, comparison, classification
+and text. Conditions accumulate in a word that the caller owns.
+`Scaled128` provides fixed-point arithmetic with a scale chosen at run time.
+`Decimal` is an opaque pointer that the caller creates and frees.
+[C and C++ programs](../../integrations/capi/tests/c.rs) test both libraries
+against Python's decimal module, mpmath and exact fractions.
+
+**Proposed.** Add conversion between the formats, exponent limits for
+arbitrary precision and a versioned shared library.

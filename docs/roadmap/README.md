@@ -34,7 +34,7 @@ The [decision tests](../../crates/real/tests/decision.rs) check both outcomes.
 | --- | --- | --- |
 | [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, directed binary output, fused arithmetic and mergeable reductions | Verify binary rounding against MPFR |
 | [Decimal formats](decimal.md) | D1–D6 plus D7 extrema, `powr` and NaN payloads | Single-rounding narrowing arithmetic and scaled products |
-| [Rust and external systems](ecosystem.md) | E1–E9 include rational traits, generators, Serde, archives, schemas, Arrow, DataFusion, Polars, MySQL, arrays, Python and decimal migration | Parquet round trips, additional checked traits, directed float output and shortest round-trip input |
+| [Rust and external systems](ecosystem.md) | E1–E10 include rational traits, generators, Serde, archives, schemas, Arrow, DataFusion, Polars, MySQL, arrays, Python, C and decimal migration | Parquet round trips, additional checked traits, directed float output and shortest round-trip input |
 | [Numerical guarantees](enclosures.md) | N1–N4 include extended intervals and balls. N5–N6 provide operation-specific bounds. N7 covers root isolation and integration with a range bound | Extend coverage as independent bounds and reference tests become available |
 | [Algorithms](algorithms.md) | A1 growth and cash flows, A2 quantiles, regression, correlation, higher moments, skewness and excess kurtosis, A3 dual and complex functions including dual tangent and inverse trigonometry | Weighted statistics, more quantile conventions, complex branch handling and higher derivatives |
 

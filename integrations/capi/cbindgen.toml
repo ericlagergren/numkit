@@ -1,0 +1,43 @@
+language = "C"
+header = """
+// C interface to numkit. cbindgen 0.29.4 generates this file from src/.
+// Edit the Rust source and run the command in README.md instead.
+//
+// Every function is reentrant and keeps no state between calls. Functions
+// that take `flags` add NUMKIT_STATUS_* bits to `*flags` and never clear any.
+// Test them against a mask of your own to trap a condition. `mode` is a
+// numkit_rounding value. Any other number gives a quiet NaN with
+// NUMKIT_STATUS_INVALID_CONTEXT, or NUMKIT_ERROR_INVALID_ROUNDING.
+//
+// A "Safety" section lists what the caller must guarantee."""
+include_guard = "NUMKIT_H"
+no_includes = true
+sys_includes = ["stdbool.h", "stddef.h", "stdint.h"]
+cpp_compat = true
+usize_is_size_t = true
+style = "type"
+documentation_style = "c99"
+line_length = 80
+
+[parse]
+parse_deps = false
+
+[parse.expand]
+crates = ["numkit-capi"]
+
+[export]
+include = ["Mode"]
+
+[export.rename]
+"Word32" = "numkit_bid32"
+"Word64" = "numkit_bid64"
+"Word128" = "numkit_bid128"
+"Handle" = "numkit_decimal"
+"Scaled" = "numkit_scaled128"
+"Mode" = "numkit_rounding"
+"Error" = "numkit_error"
+"Class" = "numkit_class"
+"Order" = "numkit_order"
+
+[enum]
+rename_variants = "QualifiedScreamingSnakeCase"
