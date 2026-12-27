@@ -40,6 +40,7 @@ With `alloc`, N5 provides [`Context::exp_certified`](../math/certified-exp.md)
 and [`ln_certified` and `log10_certified`](../math/certified-log.md).
 The caller can limit the work. Check exhaustion, exactness, tininess,
 flags and traps separately from the rounded value.
+See [decimal constants](../math/constants.md) for the corresponding bounds on γ, G, ζ(3), φ and multiples of π.
 
 N6 covers [native powers and arbitrary-base logarithms](decimal.md#d2--native-power-and-logarithm-conditions).
 Bounded floating-point intervals and balls have `try_exp` and `try_ln`.
