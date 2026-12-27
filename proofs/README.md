@@ -12,18 +12,88 @@ exercise combinations of paths that still lack a proof.
 Use the [workflow](../.github/workflows/proofs.yml) for Linux x86-64
 downloads, hashes, toolchain setup and paths. It pins Kani 0.69.0, Verus
 0.2026.12.20.7c69201, Lean 4.19.0 and Rust 1.100.1, plus Kani's Rust
-toolchain. Building numkit itself requires none of the verifiers.
+toolchain. The Python proofs use `z3-solver==4.15.4.0`. Building numkit
+itself requires none of the verifiers.
 
 ```sh
 tools/prove.sh
 ```
 
-[The driver](../tools/prove.sh) compiles the declet checks, runs Verus on
-`rounding.rs`, checks every Lean file, then runs Kani with `alloc` and
-without default features. Use `--alloc-only` for the pull request run,
-which skips only the second Kani pass. Unwinding assertions remain enabled.
-Loop bounds include 3 for narrow arithmetic, 6 for four-limb cuts, 9 for
-BID, 10 for eight-limb comparisons and 33 or 65 for byte comparisons.
+[The driver](../tools/prove.sh) runs Rust const checks, supporting tests,
+Verus, Lean, the seven Python scripts, Kani with and without `alloc` and
+the deliberate faults. All run on pull requests. Use `--models` to skip
+Kani and its mutation job or `--alloc-only` to skip the core-only pass.
+Unwinding assertions remain enabled. [The Kani inventory](kani.txt)
+records the configuration, harness, explicit bound (`-` for the default)
+and optional minimum number of required covers. The driver rejects a
+missing harness, changed bound, failed check or unsatisfied cover.
+
+## How the checks can fail
+
+The [plan](PLAN.md) and [issue #471](https://github.com/ericlagergren/numkit/issues/471)
+describe the rollout. The first operation checked for both implementation
+errors and contract weakening is [decimal limb addition and subtraction](../crates/numkit/src/coeff/radix/proofs.rs).
+Run `python3 tools/proof_kani.py mutations` to repeat the experiment.
+
+* With `alloc`, Kani calls the private Rust functions on every pair of
+  base-10^19 digits and both incoming bits. The [contract](../crates/numkit/src/coeff/radix/contract.rs)
+  uses exact u128 arithmetic. All four combinations of incoming and outgoing
+  bits and an exact boundary must be reachable for each operation.
+* Separate harnesses compare the input domain and all permitted answers
+  against an [independent specification](../crates/numkit/src/coeff/radix/baseline.rs).
+  The mutation job also uses the pull request's base contract when present
+  and replays the previous arithmetic checks with their original predicates.
+  If the harnesses change, it also runs all five reviewed harnesses against
+  the proposed predicates. Reproduce this locally by setting `PROOF_BASE`
+  to the base commit when running the full script. The predicates have
+  to remain pure. Review changes to generators, assumptions, and shared
+  helper definitions, including changes that keep the same names.
+* After a clean run, the [runner](../tools/proof_kani.py) changes one
+  expression at a time in a temporary copy. It requires the intended
+  assertion to reject broken carry, broken borrow, lost inputs, two weakened
+  result equations and reversed HalfEven parity. It also inserts two bad
+  assumptions. Kani 0.69 exits successfully both when no input is possible
+  and when incoming carry is excluded. The runner must reject both reports.
+  Compilation failures, skipped harnesses and missing reports fail the job.
+  Reversing the order of the operands in the carry sum must still pass.
+* In the [Z3 model](radix_engine.py) a separate domain check rules out
+  losing inputs. Each result relation must determine the digit and bit
+  uniquely among all possible outputs. Each of the four incoming and
+  outgoing bit pairs needs a witness for both operations. The
+  [negative tests](../tools/test_proof_inventory.py) replay the faulty
+  carry expression, a lost input bit and a bounds-only result relation.
+  These checks apply to the mathematical model. Kani checks Rust directly.
+* [Lean](Rounding.lean) proves that a [six-entry table](half_even.inc)
+  decides HalfEven increments for all quotients and proper remainders.
+  CI regenerates the Rust literal and checks every byte. Kani checks the
+  production decision for every last digit, sign and comparison to half.
+  The serialization and corresponding row and column order remain trusted.
+* [Verus](limb_layouts.rs) calls decimal32 rounding on an exact tie and
+  again with a sticky tail, checking both results and flags. Five faults
+  must fail at specific preconditions or postconditions. They move the
+  wide shortcut from shift 155 to 154, reverse the sticky-bit test, invert
+  the final digit adjustment or make decimal128 division always defer.
+
+The [inventory checks](../tools/proof_inventory.py) compare actual results
+with [Kani harnesses and bounds](kani.txt), [Verus executable definitions](verus.txt),
+[Lean declarations](lean.txt) and [Python checks](z3.txt). Verus reports
+solver activity for the listed functions, including model substitutes.
+Lean checks transitive axioms, allowing native evaluation in two named
+theorems. For changed files the runner also compares the fully elaborated
+types of previously inventoried declarations using Lean's pretty printer.
+A proof rewrite can pass. Changing a reviewed type, including its binder
+names, requires updating the review. Changing a referenced definition can
+still change the meaning of a type. The Python inventory checks the names
+emitted by the scripts. Pull requests must preserve all reviewed entries.
+
+The [trust inventory](trust.txt) pairs each Verus exception with supporting
+evidence. [The runner](../tools/proof_trust.py) invokes the pinned Verus
+with `--no-cheating` and matches its diagnostics to the expected source
+declarations, including layout macro invocations. The normal proof still
+has to succeed. The layout tests, Kani checks of standard library operations
+and reciprocal table checks supply evidence for these assumptions. The
+Verus results remain conditional. A changed helper definition or an
+arbitrary weakening elsewhere can still require manual review.
 
 ## Production Rust
 
@@ -34,7 +104,8 @@ and [models](#mathematical-models).
 
 | Checker | Scope | Claim |
 | --- | --- | --- |
-| Kani 0.69.0 | [BID words](../crates/numkit/src/proofs/interchange.rs) | Every 32-, 64- and 128-bit pattern matches a separate field specification. Checks sign, class, quantum, coefficient, NaN kind and payload, predicates, canonical bits, preservation of decoded fields and idempotence. |
+| Kani (`alloc`) | [Radix arithmetic](../crates/numkit/src/coeff/radix/proofs.rs) | For every pair of decimal limbs and either input bit, the digit and outgoing carry or borrow satisfy the exact base-10^19 equation. |
+| Kani 0.69.0 | [BID words](../crates/numkit/src/proofs/interchange.rs) | Every 32-, 64-, 96- and 128-bit pattern matches a separate field specification. Checks sign, class, quantum, coefficient, NaN kind and payload, predicates, canonical bits, preservation of decoded fields and idempotence. |
 | Kani | [U512 inputs and outputs](../crates/numkit/src/proofs/wide.rs) | For all eight-limb inputs, the zero tests, compact-path predicate, low word, checked narrowing and re-expansion agree with the little-endian representation. The production digit count gives the defining decimal interval, with one digit for zero. |
 | Rust const evaluation (Kani build) | [Powers of ten](../crates/numkit/src/proofs/wide.rs) | Check the unit entry and divide each of the other 154 entries by ten, high limb first. Each has zero remainder and recovers its predecessor. |
 | Kani | [Fixed and compact arithmetic](../crates/numkit/src/proofs.rs) | Checked add and subtract including overflow for every raw pair at scale 2 for Fixed32 through Fixed128. Signed magnitude conversion, Fixed96 range and round trip, every four-word DotNetDecimal representation, ten rounding decisions and the shared digit count for every u128. |
@@ -43,6 +114,9 @@ and [models](#mathematical-models).
 | Kani | [Scoped status](../crates/numkit/src/interchange/context.rs) | For arbitrary parent, child, nested and trap masks, checks flag accumulation, restoration of traps and rounding mode, trap reporting and clearing. |
 | Kani | [Fixed256](../crates/numkit/src/fixed/wide/proofs.rs) | All signed add/sub pairs against independent i128 columns, overflow, negation, ordering, raw layout, i128 extension and signed narrowing from every U512 magnitude. Accepted magnitudes round-trip through the production decoder. |
 | Kani | [Runtime scales](../crates/numkit/src/fixed/scaled/proofs.rs) | Scaled96 and Scaled128 construction, field expansion and negation for any i128 and i32. The first candidate scale maximizes the digit budget subject to the preferred quantum. |
+| Kani | [Signed narrowing](../crates/numkit/src/fixed/scaled/proofs.rs) | At the input quantum without a tail, `at` returns the exact signed coefficient and scale or Range for every U512, sign and i32 scale in Compact64, Scaled96 and Scaled128. |
+| Rust test | [Scale retry](../crates/numkit/src/fixed/scaled/tests.rs) | Compare 19,200 exact and HalfEven outcomes at four candidate scales per width, including both signs, parity, sticky tails and error precedence. |
+| Verus | [Compact digit count](../crates/numkit/src/bounded/compact.rs) | For every u128, the actual table and digit count meet the decimal interval and short division preconditions where applicable. |
 | Verus 0.2026.12.20.7c69201 | [Rounding](../crates/numkit/src/midpoint.rs) | For every u128 numerator and positive divisor, either sign and every mode, rounded division matches the unbounded integer rule. Separate quotient and remainder inputs require a proper remainder. Increment overflow returns None. |
 | Verus | [Discarded digits](../crates/numkit/src/midpoint.rs) | For any u128 and positive even divisor, `cut_compact` returns the floor quotient, inexactness and midpoint relation with a sticky bit. Both widths use the verified `with_tail` rule given a correct remainder comparison. |
 | Verus | [Wide shifts](../crates/numkit/src/bounded/limbs.rs) | For every eight-limb input and tail, division by any positive u64 gives the exact long division identity and a proper remainder. For every nonnegative i64 shift, the decimal cut gives the floor quotient, lost bit and midpoint relation. Nonpositive shifts pass through unchanged. |
@@ -63,6 +137,7 @@ and [models](#mathematical-models).
 | Verus | [Rounding in the kernel](../crates/numkit/src/limbs/nearest.rs) | For up to eight limbs, in every rounding mode: an exact magnitude times a power of ten is rounded once to the precision, with the carry to the next power of ten, the exponent limits, and the ROUNDED, INEXACT and SUBNORMAL conditions. The digit count always selects a table entry that covers the magnitude. For any number of limbs, a quotient rounds by its remainder. |
 | Verus | [Sums and products in the kernel](../crates/numkit/src/limbs/align.rs) | For up to eight limbs, in every rounding mode: the sum of two signed numbers with coefficients of at most P digits is the exact sum, rounded once, for exponents at any distance. This includes the sign of an exact zero. The product of two such coefficients is the exact product, rounded once. The tables of all five layouts meet the requirements. |
 | Kani | [Standard library](../crates/numkit/src/limbs/steps.rs) | The specifications that the limb proofs assume: overflowing_add and overflowing_sub for every pair of u64 and u128, div_ceil by 64 for every u32, and pow for ten up to 10^19. |
+| Rust test | [Decimal128 routing](../crates/numkit/src/interchange/routes.rs) | Exercise the production dispatch macro across 576 combinations of architecture, call shape, input classes and kernel acceptance, using modeled codecs and kernels. |
 | Verus | [Decimal128 quotient](dispatch.rs) | For every pair of operands, `divide::quotient` returns the result and status of the final limb rounding, or defers. It defers exactly for special operands, a zero divisor and results next to the exponent limits. The kernel that answers those is not proved. |
 | Verus | [Value::scaled](../crates/numkit/src/bounded/scaled.rs) | Checks the unsigned result and exact Range/Inexact error selection, including overflow on multiplication and rounding under the same cut contract. |
 | Rust const evaluation | [DPD declets](declets.rs) | All 1,000 encodings and 1,024 decodings agree with a separate decoder driven by selector bits. Checks canonicalization of all 24 redundant encodings. |
@@ -71,14 +146,20 @@ and [models](#mathematical-models).
 
 - The BID harness specifies literal field widths and biases independently.
   It compares expected words directly so matching encode and decode errors
-  cannot hide in a round trip. Exhaustive declet checks leave whole-word
-  DPD packing and cross-declet composition open.
+  cannot hide in a round trip. The [declet checks](../tools/proof_declets.py)
+  must reject faults in the final encoding, the final redundant decoding
+  and the canonicalization rule. Whole-word DPD packing and cross-declet
+  composition remain open.
 - The scale-2 Kani checks cover that instantiation. `Scaled128` and
   [`Scaled256`](../crates/numkit/src/fixed/scaled256.rs) have native-byte reconstruction
   checks and compile-time strides of 20 and 36 bytes. The runtime scale
   proof compares all preferred `i64` and competing `i32` scales for adjusted
-  exponents at least `i64::MIN + 39`. A 29- or 39-digit budget can still
-  overflow the signed coefficient. Retry selection remains open.
+  exponents at least `i64::MIN + 77`. A 17-, 29-, 39- or 77-digit budget can still
+  overflow the signed coefficient. The signed narrowing proof reaches
+  both signed endpoints and the first positive overflow in each width.
+  A deliberate sign error at the i128 minimum must fail. The retry test
+  drops the sticky bit in a temporary copy and requires a specific
+  one-unit error. A general proof of retry selection remains open.
 - [`Numeric`](../crates/numkit/src/fixed/numeric.rs) packing and sign extension use one
   precision for each byte width 1–32. Arithmetic harnesses check selected
   precisions, including 38-digit signed operations, 76-digit acceptance
@@ -225,14 +306,31 @@ a < b and 33 otherwise. It establishes `a × 10^k = q × b + r` with
 - [Shorter inputs](short_division.rs) use a single `u128` division through
   four divisor digits. Otherwise they pad to 34 digits. Original lengths
   A and B change Newton's shift s to `s + B − A`, ranging from 0 to 67.
-  The normalized remainder is divisible by `10^(34 − B)`. Kani checks
-  [digit counting](../crates/numkit/src/proofs.rs) separately against the
-  [compact table](../crates/numkit/src/bounded/compact.rs).
+  The normalized remainder is divisible by `10^(34 − B)`. Verus checks
+  the [production estimator and table](../crates/numkit/src/bounded/compact.rs)
+  using bounds for all 128 possible positive bit lengths. The dispatcher
+  uses this same table. A concrete call checks 10 divided by 2 with both
+  seed settings, including the sign, exponent and flags. Kani checks the
+  [digit interval](../crates/numkit/src/proofs.rs) independently.
 
-**Scope.** The edge kernel's complete response, layout dispatch, other
+The [routing test](../crates/numkit/src/interchange/routes.rs) executes the
+actual `layout!` arms. It checks the attempted kernel, seed, power table,
+operands and fallback tag. It supplies architecture choices for x86-64,
+AArch64 and other targets and models the arithmetic result and codecs.
+This checks branch selection in the macro. It does not establish that the
+callers, actual targets or codecs satisfy the decoded preconditions.
+
+**Scope.** The edge kernel's complete response, other
 widths, whole-word codecs and later flag propagation remain outside this
-composition. Kani checks the U512 accessors, zero test and digit count that
-Verus models. Their agreement needs manual review. [Transition tests](../crates/numkit/src/interchange/tests.rs)
+composition. Kani and Verus now use the same [U512 predicates](../crates/numkit/src/bounded/bridge.rs).
+Rust validates the 155 powers at compile time. Verus proves the validator
+implies the exact powers. The interval check matches [the model](terms.rs)
+and determines a unique digit count for each limb array.
+Kani checks the production count and zero predicate for all eight-limb
+inputs. Zero, the last compact and first wide values, and the largest
+magnitude must all be reachable. The composition still depends on using
+the same limb ordering and executable predicates under both configurations.
+[Transition tests](../crates/numkit/src/interchange/tests.rs)
 compare actual words and masks and [scale tests](../crates/numkit/src/bounded/scaled.rs)
 exercise extreme inputs.
 

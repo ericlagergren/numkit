@@ -1,15 +1,17 @@
 //! Check the native U512 representation against base-2^64 limbs.
-use crate::bounded::{POWERS, Wide, digits};
+use crate::bounded::{POWERS, Wide, bridge, digits};
 
-/// Compare independently, from the most significant unequal limb.
-fn at_least(a: [u64; 8], b: [u64; 8]) -> bool {
-    for i in (0..8).rev() {
-        if a[i] != b[i] {
-            return a[i] > b[i];
-        }
+/// Validate every entry of the production table before using it.
+static POWERS_AS_LIMBS: [[u64; 8]; 155] = {
+    let mut p = [[0; 8]; 155];
+    let mut i = 0;
+    while i < p.len() {
+        p[i] = POWERS[i].into_limbs();
+        i += 1;
     }
-    true
-}
+    assert!(bridge::valid_table(&p));
+    p
+};
 
 /// Check the defining decimal interval for every coefficient, including zero.
 #[kani::proof]
@@ -17,34 +19,26 @@ fn at_least(a: [u64; 8], b: [u64; 8]) -> bool {
 fn digit_interval() {
     let a: [u64; 8] = kani::any();
     let m = Wide::from_limbs(a);
-    let n = digits(m) as usize;
-    assert!((1..=155).contains(&n));
-    assert!(n == 1 || at_least(a, POWERS[n - 1].into_limbs()));
-    assert!(n == 155 || !at_least(a, POWERS[n].into_limbs()));
+    let n = digits(m);
+    assert!(
+        bridge::interval(a, n, &POWERS_AS_LIMBS),
+        "U512 decimal interval"
+    );
+    const MAX: u64 = u64::MAX;
+    kani::cover!(matches!(a, [0, 0, 0, 0, 0, 0, 0, 0]) && n == 1, "zero");
+    kani::cover!(
+        matches!(a, [MAX, MAX, 0, 0, 0, 0, 0, 0]) && n == 39,
+        "compact limit"
+    );
+    kani::cover!(
+        matches!(a, [0, 0, 1, 0, 0, 0, 0, 0]) && n == 39,
+        "first wide"
+    );
+    kani::cover!(
+        matches!(a, [MAX, MAX, MAX, MAX, MAX, MAX, MAX, MAX]) && n == 155,
+        "maximum"
+    );
 }
-
-/// Validate the entire table in the reverse direction. Dividing each entry
-/// by ten must recover its predecessor exactly, including all eight limbs.
-const _: () = {
-    let mut i = 0;
-    while i < POWERS.len() {
-        let a = POWERS[i].into_limbs();
-        let mut carry = 0u128;
-        let mut j = 8;
-        while j != 0 {
-            j -= 1;
-            if i == 0 {
-                assert!(a[j] == (j == 0) as u64);
-            } else {
-                let pair = (carry << 64) | a[j] as u128;
-                assert!(pair / 10 == POWERS[i - 1].into_limbs()[j] as u128);
-                carry = pair % 10;
-            }
-        }
-        assert!(carry == 0);
-        i += 1;
-    }
-};
 
 /// Link the zero predicate, compact dispatch and both output conversions
 /// to the same little-endian interpretation used by the division proof.
@@ -64,6 +58,7 @@ fn representation() {
     let fits = c | d | e | f | g | h == 0;
     let word = ((hi as u128) << 64) | lo as u128;
     assert!(m.into_limbs() == a);
+    assert!(m.is_zero() == bridge::is_zero(a));
     assert!(m.is_zero() == (fits && word == 0));
     assert!(v.exact_zero() == (fits && word == 0 && !tail));
     assert!((m.bit_len() <= 128) == fits);

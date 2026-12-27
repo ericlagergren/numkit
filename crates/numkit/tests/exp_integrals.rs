@@ -1,0 +1,168 @@
+//! Independent real Ei and generalized exponential integral checks.
+#![cfg(feature = "alloc")]
+
+use numkit::{Context, Decimal, Rounding, Status};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+const MODES: [Rounding; 10] = [
+    Rounding::HalfEven,
+    Rounding::HalfUp,
+    Rounding::HalfDown,
+    Rounding::HalfCeiling,
+    Rounding::HalfFloor,
+    Rounding::Up,
+    Rounding::Down,
+    Rounding::Ceiling,
+    Rounding::Floor,
+    Rounding::ZeroFiveUp,
+];
+
+#[test]
+fn arb_bounds_and_cancellation() -> Test {
+    let mut count = 0;
+    for line in include_str!("exp_integrals.txt").lines() {
+        let [name, text, a, b]: [&str; 4] = line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .try_into()
+            .map_err(|_| "invalid fixture")?;
+        let x: Decimal = text.parse()?;
+        let lo: Decimal = a.parse()?;
+        let hi: Decimal = b.parse()?;
+        let compare = |mut c: Context| -> Test {
+            let mut oracle = c;
+            let expected = oracle.round(&lo);
+            let flags = oracle.clear_status();
+            assert!(expected.total_cmp(&oracle.round(&hi)).is_eq());
+            assert_eq!(flags, oracle.status());
+            let got = if name == "ei" {
+                c.ei(&x)
+            } else {
+                c.expint(name.parse()?, &x)
+            };
+            assert!(
+                got.total_cmp(&expected).is_eq(),
+                "{name}({x}) {c:?} got {got} expected {expected}"
+            );
+            assert_eq!(c.status(), flags);
+            Ok(())
+        };
+        for mode in MODES {
+            compare(Context::new(40)?.with_rounding(mode))?;
+        }
+        if x.abs() == Decimal::from(128) {
+            compare(Context::new(256)?)?;
+        }
+        count += 1;
+    }
+    assert_eq!(count, 30);
+    Ok(())
+}
+
+#[test]
+fn limiting_values_and_domain() -> Test {
+    let mut c = Context::DEFAULT;
+    for zero in [Decimal::ZERO, -Decimal::ZERO] {
+        assert_eq!(c.ei(&zero), Decimal::NEG_INFINITY);
+        assert_eq!(c.clear_status(), Status::DIVISION_BY_ZERO);
+        for n in 0..=1 {
+            assert_eq!(c.expint(n, &zero), Decimal::INFINITY);
+            assert_eq!(c.clear_status(), Status::DIVISION_BY_ZERO);
+        }
+        assert_eq!(c.expint(2, &zero), Decimal::ONE);
+        assert_eq!(c.expint(3, &zero), Decimal::new(5, 1));
+        assert_eq!(c.clear_status(), Status::EMPTY);
+        assert_eq!(c.expint(4, &zero), c.div(&Decimal::ONE, &Decimal::from(3)));
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    assert_eq!(c.ei(&Decimal::INFINITY), Decimal::INFINITY);
+    assert!(
+        c.ei(&Decimal::NEG_INFINITY)
+            .total_cmp(&-Decimal::ZERO)
+            .is_eq()
+    );
+    assert!(
+        c.expint(64, &Decimal::INFINITY)
+            .total_cmp(&Decimal::ZERO)
+            .is_eq()
+    );
+    assert_eq!(
+        c.expint(2, &"-NaN3".parse::<Decimal>()?).to_string(),
+        "-NaN3"
+    );
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    assert_eq!(c.ei(&"sNaN4".parse::<Decimal>()?).to_string(), "NaN4");
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    for x in [-Decimal::ONE, Decimal::NEG_INFINITY] {
+        assert!(c.expint(0, &x).is_nan());
+        assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_positive_argument_and_underflow() -> Test {
+    let tiny: Decimal = "1e-999999999999999999".parse()?;
+    let huge: Decimal = "1e999999999999999999".parse()?;
+    let mut c = Context::new(21)?.with_rounding(Rounding::Floor);
+    assert_eq!(c.expint(0, &tiny), c.next_minus(&huge));
+    assert_eq!(c.expint(2, &tiny), c.next_minus(&Decimal::ONE));
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.expint(0, &tiny), huge);
+    assert_eq!(c.expint(2, &tiny), Decimal::ONE);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let mut narrow = c.with_exponents(-6, 6)?.with_traps(Status::INEXACT);
+    narrow.raise(Status::DIVISION_BY_ZERO);
+    let x = Decimal::from(128);
+    assert_eq!(narrow.expint(1, &x), narrow.next_plus(&Decimal::ZERO));
+    assert_eq!(narrow.check(), Err(Status::INEXACT));
+    assert!(
+        narrow
+            .clear_status()
+            .contains(Status::DIVISION_BY_ZERO | Status::UNDERFLOW | Status::SUBNORMAL)
+    );
+    assert_eq!(narrow.ei(&x), Decimal::INFINITY);
+    assert_eq!(
+        narrow.clear_status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    Ok(())
+}
+
+#[test]
+fn recurrence_and_first_order_identity() -> Test {
+    let x = Decimal::new(125, 2);
+    let mut c = Context::new(66)?;
+    let e = c.exp_certified(&(-&x));
+    assert_eq!(c.expint(1, &x), -c.ei(&(-&x)));
+    for n in [1, 2, 7, 32, 63] {
+        let a = c.expint(n, &x);
+        let b = c.expint(n + 1, &x);
+        let mut target = Context::new(60)?;
+        let sum = target.mul_add_mul(&a, &x, &b, &Decimal::from(n));
+        assert_eq!(sum, target.round(&e));
+    }
+    Ok(())
+}
+
+#[test]
+fn work_limits_and_unresolved_direction() -> Test {
+    for mut c in [Context::UNLIMITED, Context::new(257)?] {
+        assert_eq!(c.expint(2, &Decimal::ZERO), Decimal::ONE);
+        assert!(c.ei(&Decimal::ONE).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    let mut c = Context::DEFAULT;
+    assert!(c.expint(65, &Decimal::ONE).is_nan());
+    assert!(c.ei(&Decimal::new(-12801, 2)).is_nan());
+    assert!(c.expint(3, &Decimal::from(129)).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // E₀ is close to 10^900. The displacement of the reciprocal
+    // from that boundary is beyond the working precision.
+    let x: Decimal = format!("0.{}e-900", "9".repeat(800)).parse()?;
+    c.rounding = Rounding::Floor;
+    assert!(c.expint(0, &x).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}

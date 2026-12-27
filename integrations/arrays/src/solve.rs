@@ -4,7 +4,7 @@ use core::fmt;
 use numkit::Rational;
 
 mod verified;
-pub use verified::{Verification, VerificationError, VerifiedSolve};
+pub use verified::{Verification, VerificationError, VerifiedInverse, VerifiedSolve};
 
 /// Failure to compute a determinant or solve a square system.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +218,8 @@ mod elimination {
         x
     }
 }
+
+pub(crate) mod fit;
 
 #[cfg(feature = "ndarray")]
 mod nd {

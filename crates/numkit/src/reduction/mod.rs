@@ -290,6 +290,11 @@ pub use quantile::{
     DecimalQuantile, DecimalQuantileMethods, DecimalWeightedQuantile, QuantileMethod,
 };
 
+#[cfg(feature = "alloc")]
+mod grid;
+#[cfg(feature = "alloc")]
+pub use grid::MultilinearTable;
+
 mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
 

@@ -1,10 +1,42 @@
 # numkit-arrays
 
-This standalone crate adds checked arithmetic to ndarray 0.17.2 and
-nalgebra 0.35.0. Use a path dependency on `integrations/arrays`, enable the
-`ndarray` or `nalgebra` feature (or both) and import `CheckedArray`. The
-adapter uses numkit's `alloc` feature. Neither array library is enabled
-by default.
+This standalone crate adds checked arithmetic to ndarray 0.17.2,
+nalgebra 0.35.0 and faer 0.24.4. Use a path dependency on
+`integrations/arrays`, enable any combination of `ndarray`, `nalgebra` and
+`faer`, and import `CheckedArray`. The adapter uses numkit's `alloc` feature.
+All three array libraries are optional and disabled by default.
+
+## faer matrices
+
+The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
+`Mat`, `MatRef` and `MatMut`. Both inputs are borrowed for reading.
+Transposed, reversed and padded views can share storage. faer supplies
+matrix storage and numkit supplies scalar arithmetic. This adapter does
+not implement faer's floating-point traits or call its native GEMM kernels.
+
+```rust
+# #[cfg(feature = "faer")] {
+use faer::MatRef;
+use numkit::Rational;
+use numkit_arrays::{CheckedArray, CheckedMatMul};
+
+let data = [Rational::new(1, 2)?, Rational::new(1, 3)?];
+let row = MatRef::from_row_major_slice(&data, 1, 2);
+let reversed = row.reverse_cols();
+let dot = row.exact_dot(&reversed)?.into_inner();
+assert_eq!(dot, Rational::new(1, 3)?);
+let out = row.checked_matmul(&reversed.transpose(), |s| Ok(s.into_inner()))?;
+assert_eq!(out[(0, 0)], dot);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The faer adapter reserves and initializes the result before filling it.
+`CheckedArray` requires a scalar implementing `Default` and `CheckedMatMul`
+requires this for its output type. Zero-sized output elements are rejected
+with `Error::Shape`. All built-in numkit dot product scalars are supported.
+
+## ndarray and nalgebra examples
 
 ```rust
 # #[cfg(feature = "ndarray")] {
@@ -40,6 +72,44 @@ assert_eq!(a.exact_dot(&b)?.into_inner(), Rational::ONE);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Exact least squares
+
+For a design matrix of `Rational` predictors, use `ExactLeastSquares` to
+fit one response. Include a column of ones for an intercept. Both methods
+return the coefficients in design-column order, the sum of squared residuals
+and a count of active rows. The coefficients use an ndarray `Array1` or a
+nalgebra `DVector`. All input matrices and vectors are borrowed.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::ExactLeastSquares;
+
+let x = arr2(&[[1,0],[1,1],[1,2],[1,3]]).mapv(Q::from_integer);
+let y = arr1(&[1,3,5,99]).mapv(Q::from_integer);
+let weights = [1,2,1,0].map(Q::from_integer);
+let fit = x.exact_weighted_least_squares(&y, &weights)?;
+assert_eq!(fit.coefficients, arr1(&[Q::ONE, Q::from_integer(2)]));
+assert_eq!(fit.active_rows, 3);
+assert_eq!(fit.residual_sum_squares, Q::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`exact_least_squares` assigns unit weights. The weighted method minimizes
+Σ wᵢ (xᵢᵀβ − yᵢ)². A weight of zero excludes a row. Positive integers
+give the same coefficients and residual sum as literal replication. Weights
+may also be positive fractions. A length mismatch, negative weight or loss
+of full column rank returns `FitError`. A design with zero columns gives
+the zero prediction and an empty coefficient vector.
+
+The solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
+ratios throughout. For n observations and p predictors this takes
+O(np² + p³) rational operations and O(p²) stored ratios. Coefficient bit
+lengths can grow with the data. The reported residual sum uses
+yᵀWy − βᵀXᵀWy and needs no second pass.
+
 ## Shape and scalar rules
 
 `CheckedArray` requires identical input dimensions. Owned inputs and views can
@@ -47,13 +117,67 @@ have different strides. There is no implicit broadcasting or flattening.
 `checked_add`, `checked_sub`, `checked_mul` and `checked_div` apply numkit's
 `DecimalArithmetic` elementwise, including scalar rounding and IEEE special
 values. Use `checked_zip` for rational arithmetic and custom checks.
-The result is an owned ndarray with the left operand's dimension type
-or a nalgebra `DMatrix` with the same row and column counts.
+The result is an owned ndarray with the left operand's dimension type,
+a nalgebra `DMatrix` or a faer `Mat` with the same row and column counts.
 
 Shape errors carry both shapes and precede scalar checks. An arithmetic
 error gives the first failing zero-based offset in logical iteration
-order, row-major for ndarray and column-major for nalgebra. No partial
+order, row-major for ndarray and column-major for nalgebra and faer. No partial
 array or accumulator escapes.
+
+## Verified interval determinants
+
+Use `VerifiedDeterminant` on square matrices of `Interval<Decimal>`.
+The answer encloses the determinants of **all** real matrices whose
+entries independently lie in those intervals. Excluding zero certifies
+that every member is nonsingular. A result of [0, 0] proves that every
+member is singular. Other results containing zero can be inconclusive.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Interval};
+use numkit_arrays::VerifiedDeterminant;
+
+let unit = Interval::new(Decimal::ZERO, Decimal::ONE)?;
+let two = Interval::singleton(Decimal::from(2))?;
+let a = arr2(&[[two.clone(), unit.clone()], [unit, two]]);
+let bounds = a.verified_determinant(12)?;
+assert_eq!(bounds, Interval::new(Decimal::from(3), Decimal::from(4))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each elimination step chooses a pivot interval with the greatest
+distance from zero anywhere in the remaining block. The distance must
+be positive, so every admissible matrix can use the same pivot. Row
+and column swaps each reverse the determinant sign. For a pivot p,
+row r, column c and remaining block B, the determinant after swaps is
+`p det(B − (c/p)r)`. The directed quotient and fused multiply-add
+enclose every entry of that smaller block. Repeating the identity
+and multiplying the bounds outward proves containment even when
+intermediate entries are correlated.
+
+The last one or two rows are evaluated directly. If every candidate
+pivot contains zero, the algorithm finishes without division. Up to
+order eight it expands along the last row of each minor, storing
+results by column subset. For larger blocks, Hadamard’s inequality
+bounds the absolute determinant by the product of the row norms.
+The algorithm rounds the sum of squares in each row and their product
+outward, then takes one outward square root for a symmetric bound.
+The empty determinant is one.
+
+Order is limited to 32 and precision to 1 through 4096 significant
+digits. Each nonzero endpoint can have at most 4096 digits and an
+adjusted exponent from −4096 through 4096. Arithmetic uses 16 extra
+digits and normal adjusted exponents from −524288 through 524288.
+Arithmetic failures propagate, including overflow. Rounding the
+result outward to the requested precision controls endpoint length.
+The enclosure can still be wide because of input uncertainty,
+repeated dependencies or cancellation. Increasing precision can
+reduce rounding errors. The working matrix takes O(n²) entries,
+the elimination takes O(n³) interval operations and the minor table
+holds at most 256 entries.
 
 ## Exact rational linear systems
 
@@ -91,6 +215,15 @@ equation. Back substitution uses exact rational division. Each call takes
 O(n³) rational operations and O(n²) rational entries of working storage.
 Intermediate numerators and denominators can grow substantially, so the
 time and memory per entry depend on the input.
+
+The [longley](examples/longley.rs) example fits a regression with nearly
+collinear columns by solving its normal equations exactly. Every coefficient
+and standard error matches the 15 digits certified by NIST. Solving the same
+equations in `f64` leaves about eight correct digits.
+
+```sh
+cargo run --locked --features nalgebra --example longley
+```
 
 ## Verified interval linear systems
 
@@ -141,6 +274,55 @@ component intervals rounded outward, along with exact `defect = q` and
 `radius = ρ`. Thus a zero radius can still yield an interval of positive
 width if a point solution has a repeating decimal expansion.
 
+### Inverse matrices
+
+Use `VerifiedInverse` to enclose every entry of A⁻¹ in one call. An
+ndarray input produces an owned column-major `Array2` and a nalgebra
+input produces a `DMatrix`. Logical coordinates are preserved for
+strided input views. `SingularMidpoint` and `Unresolved` have the same
+meaning as for `VerifiedSolve`.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix2;
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedInverse};
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let a = Matrix2::new(
+    Interval::new(Decimal::from(3), Decimal::from(5))?, zero.clone(),
+    zero, Interval::singleton(Decimal::from(-3))?,
+);
+let Verification::Certified { bounds, defect, radius } = a.verified_inverse(4)? else {
+    panic!("diagonal family has a strict contraction");
+};
+assert_eq!(defect, Rational::new(1, 4)?);
+assert_eq!(radius, Rational::new(1, 12)?);
+assert_eq!(bounds[(0, 0)].to_string(), "[0.1666, 0.3334]");
+assert_eq!(bounds[(1, 1)].to_string(), "[-0.3334, -0.3333]");
+assert!(bounds[(0, 1)].is_singleton());
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Apply the contraction argument above to every column of the identity.
+The midpoint inverse R and the bound q are shared across columns, so
+one elimination suffices. In column j the center is column j of R
+and the right-hand side has zero uncertainty. Compute z and ρ for
+that column alone, then round the component bounds outward. Every
+admissible inverse lies in the resulting entrywise intervals. Entries
+may be correlated. The reported `radius` is the largest column ρ,
+which bounds the largest absolute entrywise displacement from R.
+A matrix infinity norm would instead sum absolute values across rows.
+
+The [inverse tests](tests/verified_inverse.rs) use explicit cofactors
+at all 512 corners of a three-by-three family, comparing rational
+entries with both adapters at 1, 9 and 48 significant digits. They
+also exercise an exact pivot of 10⁻¹⁰²⁴, a defect just below one,
+and a family with determinant one that fails the contraction test.
+
+### Limits for both operations
+
 The order is limited to 32 and the output precision to 1 through 4096
 significant digits. Every nonzero endpoint must have at most 1024
 coefficient digits, adjusted exponent below 1024 and scale at most
@@ -148,6 +330,66 @@ coefficient digits, adjusted exponent below 1024 and scale at most
 The cost is O(n³) rational operations and O(n²) rational entries.
 Large intermediate integers can still make a small system expensive.
 The empty system returns empty bounds with both diagnostics zero.
+
+## Symmetric decimal eigenpairs
+
+Import `DecimalSymmetricEigen` to compute the spectrum of a small,
+real symmetric matrix of `Decimal` entries. The input is borrowed and
+may be a view. The result owns eigenvalues in nondecreasing order and
+a matrix with the corresponding eigenvectors as columns. Signs and
+bases of repeated eigenspaces are arbitrary.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalSymmetricEigen;
+
+let a = Matrix2::new(2, -1, -1, 2).map(Decimal::from);
+let mut cx = Context::new(24)?;
+let result = a.decimal_symmetric_eigen(&Decimal::new(1, 25), 8, &mut cx)?;
+assert_eq!(result.values, [Decimal::ONE, Decimal::from(3)]);
+assert_eq!(result.rotations, 1);
+assert!(result.max_residual < Decimal::new(1, 22));
+assert!(result.max_orthogonality_error < Decimal::new(1, 22));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Cyclic Jacobi sweeps visit each pair p < q in row order. A rotation
+eliminates the current off-diagonal entry if its magnitude exceeds the
+absolute tolerance. For `d = A[q,q] − A[p,p]` and `b = 2 A[p,q]`, compute
+the tangent as b / (d + sign(d) hypot(d, b)), taking sign(0) = 1. The
+denominator adds magnitudes. Each rotation updates both triangles
+symmetrically and accumulates the same change of basis in the vectors.
+Rotations use half-even rounding at 12 extra digits with wide exponent
+limits. The caller's context rounds the final values and vectors.
+Status includes both stages with traps deferred.
+
+The largest off-diagonal magnitude is checked initially and after every
+sweep. A zero budget only checks the initial matrix. A zero tolerance
+requires all working off-diagonal entries to vanish and can exhaust the
+budget or reach an arithmetic limit. `EigenError::NoConvergence` reports
+the number of completed sweeps and the remaining maximum.
+
+Use the diagnostics to assess the returned approximation separately
+from the stopping criterion. For the original input A, returned vectors
+V and diagonal D of returned values, the diagnostics give the largest
+absolute entries of A V − V D and Vᵀ V − I. Each diagnostic uses exact
+decimal dot products with room for carry digits and rejects any inexact
+finalization. A small residual can coexist with poor accuracy in individual
+eigenvectors, particularly for clustered eigenvalues. The solver provides
+no certified enclosures.
+
+Symmetry is checked before rounding. Order is limited to 16, sweeps to
+64 and context precision to 512 digits. Nonzero inputs including the
+tolerance require at most 512 digits and absolute adjusted exponent at
+most 512. Zero entries are normalized. Intermediate rotation results
+and returned eigenpairs have an absolute adjusted exponent limit of
+4,096. Exact dot products admit up to 32,768 decimal places of span.
+Overflow and underflow are errors. The empty matrix has no eigenpairs
+and both error measures are zero. Each sweep and the final diagnostics
+cost O(n³) arithmetic with O(n²) storage.
 
 ## Exact products
 
@@ -161,7 +403,58 @@ mode or context using the returned numkit accumulator.
 | Fixed, Numeric, BID and DPD | `ExactDot<T>` | Scalar count and available storage |
 | Compact64, Scaled and DotNetDecimal | `SparseDot<T>` | 32 distinct base-10¹⁸ positions, including canceled positions |
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
+| Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | 4,096 digits and absolute adjusted exponent 4,096 per nonzero endpoint, center or radius |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
+
+## Decimal Cholesky factorization
+
+Use `DecimalCholesky` for a real symmetric positive definite matrix.
+The factor owns its lower triangle, including explicit zeros above the
+diagonal. Reuse it with several right-hand sides. Both methods respect
+input strides. An empty square matrix and vector are valid.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalCholesky;
+
+let a = arr2(&[[4, 2], [2, 5]]).mapv(Decimal::from);
+let b = arr1(&[6, 7]).mapv(Decimal::from);
+let mut cx = Context::new(24)?;
+let factor = a.decimal_cholesky(&mut cx)?;
+assert_eq!(factor.lower()[(1, 0)], Decimal::ONE);
+assert_eq!(factor.solve(&b, &mut cx)?, arr1(&[Decimal::ONE, Decimal::ONE]));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The factorization checks both triangles and computes exact rational
+Schur complements. A nonpositive pivot rejects the matrix before any
+rounding. For a positive pivot d and active column v, the corresponding
+factor entry is vᵢ/√d. The implementation takes the signed square root
+of vᵢ²/d. Before the root, it keeps 2p+4 significant places with
+`ZeroFiveUp` to distinguish values just above or below a squared
+rounding boundary. Roots use the caller's rounding mode and precision p.
+
+Solving uses the **stored decimal factor**. Forward and backward
+substitution accumulate each residual with `DecimalDot`, round it once
+and then divide in the supplied context. Ill conditioning can amplify
+rounding errors. Check residuals against the original matrix. Increasing
+only the solve precision cannot recover discarded factor digits.
+
+The limits are order 32, precision 1024, and at most 1024 coefficient
+digits and absolute adjusted exponent 1024 for each nonzero input.
+Stored rational numerators and denominators are limited to 8192 bits
+each. Temporary products can be wider. Each substitution residual has a
+32,768-place span limit. Exceeding these budgets returns
+`CholeskyError::Limit` without a partial output. Status flags raised
+before an error remain set. Overflows and underflows return an arithmetic
+error, including a directed overflow to a finite value. Traps remain
+deferred until checked by the caller.
+
+Factorization takes O(n³) rational operations and O(n²) stored entries.
+Each subsequent solve takes O(n²) decimal operations.
 
 ## Matrix products with scaling and addition
 
@@ -196,6 +489,52 @@ requires finite, convertible entries. Shape checks precede arithmetic and
 `Error::Element` indexes the result in storage order. Conversions discard
 signed zeros and decimal quantum. The exact rational path can expand large
 decimal exponents and rejects values beyond the scalar conversion limits.
+
+## Decimal LU factorization
+
+Use `DecimalLu` for a square matrix with partial row pivoting. The
+factor owns its packed matrix and row permutation, so it can solve
+several systems with different right-hand sides.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::{Matrix2, Vector2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalLu;
+
+let a = Matrix2::new(0, 2, 4, 1).map(Decimal::from);
+let b = Vector2::new(6, 7).map(Decimal::from);
+let mut cx = Context::new(24)?;
+let lu = a.decimal_lu(&mut cx)?;
+assert_eq!(lu.permutation(), &[1, 0]);
+assert_eq!(lu.solve(&b, &mut cx)?, Vector2::new(1, 3).map(Decimal::from));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The packed matrix holds U on and above the diagonal and the strict
+lower part of L below it. L has a unit diagonal. When reconstructing
+L U, compare row i to row `permutation()[i]` of the original matrix.
+Factorization rounds the input into the supplied context, takes the first
+largest-magnitude pivot in each active column and swaps whole rows,
+including earlier multipliers. Each trailing update uses a fused
+multiply-add. Substitution permutes the right-hand side, then rounds
+each `DecimalDot` residual once before any division.
+
+`LuError::ZeroPivot` means the active column vanished at the working
+precision. This can happen to a nonsingular input, and rounding can
+also leave a nonzero pivot on a singular system. For exact decisions,
+use `ExactDeterminant` over rational values. Check the solution residual
+against the original inputs, particularly for ill-conditioned systems.
+A higher solve precision cannot restore digits lost during factorization.
+
+Both adapters accept strided views and the empty square system.
+The limits are order 128, precision 1024, at most 1024 significant digits
+and absolute adjusted exponent 1024 per nonzero input, and 32,768 places
+per substitution residual. A limit error returns no partial result.
+Arithmetic flags remain sticky, including on errors. Overflow and underflow
+return `LuError::Arithmetic`. Traps remain deferred. Factorization takes
+O(n³) decimal operations and O(n²) entries. Solving takes O(n²) operations.
 
 ## Matrix products
 
@@ -236,15 +575,132 @@ assert_eq!(result[(0, 0)], Rational::new(1, 2)?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-Use two-dimensional ndarray arrays or views, or static or dynamic nalgebra
-matrices. Logical indexing respects input strides. An empty inner dimension
+Use two-dimensional ndarray arrays, nalgebra matrices or faer matrices.
+Logical indexing respects input strides. An empty inner dimension
 passes an empty accumulator to the closure for each entry. Empty output
 dimensions make no calls. Incompatible shapes and output capacity failures
 give `Error::Shape` before any scalar work. On failure, `Error::Element`
 indexes the output in row-major order for ndarray and column-major order
-for nalgebra. No partial matrix is returned. Changes made by earlier calls,
+for nalgebra and faer. No partial matrix is returned. Changes made by earlier calls,
 such as flags set in a captured context, remain visible.
 
+## Verified interval matrix products
+
+For matrices of `Interval<Decimal>`, import `VerifiedMatMul` and pass a
+decimal context to `verified_matmul`. It uses the same layout, shape,
+capacity and error index rules as `checked_matmul`. It rounds each
+exact lower endpoint down and upper endpoint up at the very end.
+Directed underflow remains valid, while overflow fails even if one
+direction saturates to a finite value. Context flags accumulate across
+entries, including on failure. The rounding mode and trap mask stay
+unchanged. Use `Context::check` to inspect enabled traps.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal, Interval};
+use numkit_arrays::VerifiedMatMul;
+
+let x = Interval::new(Decimal::from(-2), Decimal::from(3))?;
+let one = Interval::singleton(Decimal::ONE)?;
+let a = arr2(&[[x.clone(), one.clone()]]);
+let b = arr2(&[[x], [one]]);
+let mut cx = Context::new(4)?;
+let product = a.verified_matmul(&b, &mut cx)?;
+assert_eq!(product[(0, 0)], Interval::new(Decimal::from(-5), Decimal::from(10))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+An entry is a sum of products. The minimum and maximum of a product
+over two closed intervals occur at corners of their rectangle. For
+independent input occurrences, the extrema of each term can be chosen
+simultaneously within that entry. Summing the term extrema therefore
+gives its exact range. Different output entries may share inputs, so
+the returned bounds do not describe correlations. Passing overlapping
+views is safe. If repeated input values are meant to represent a single
+variable, independent choices can widen the enclosure.
+
+The `IntervalDot` accumulator uses exact decimal interval products and
+fused multiply-adds before `finish_round`. Use it directly, through
+`CheckedArray::exact_dot` or in a `checked_matmul` finalizer. An empty
+inner dimension yields point zeros. Nonzero endpoints must have at
+most 4096 digits and adjusted exponents from −4096 to 4096. This
+bounds coefficient alignment even under extreme cancellation. A
+product has no place below 10⁻¹⁶³⁸² or adjusted exponent above 8193.
+An array dot product needs at most 20 additional carry digits on
+64-bit platforms. These totals fit the exact decimal precision limit.
+Extreme zero scales are normalized before arithmetic.
+
 Run `cargo test --locked --features ndarray`,
-`cargo test --locked --features nalgebra` and
+`cargo test --locked --features nalgebra`,
+`cargo test --locked --features faer` and
 `cargo test --locked --all-features` in this directory.
+
+## Compact decimal SVD
+
+Import `DecimalSvd` to decompose an m × n matrix of `Decimal` values as
+A ≈ U diag(σ) Vᵀ. The result owns r positive singular values in decreasing
+order with ties allowed. The matching vector columns form an m × r matrix
+U and an n × r matrix V. The result stores V in column form. An empty
+or all-zero matrix has r = 0. The method accepts borrowed strided inputs.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalSvd;
+
+// A tiny component separates two nearly parallel columns.
+let e = Decimal::new(1, 30);
+let a = arr2(&[
+    [Decimal::ONE, Decimal::ONE],
+    [e.clone(), Decimal::ZERO],
+    [Decimal::ZERO, e.clone()],
+]);
+let mut cx = Context::new(24)?;
+let result = a.decimal_svd(&Decimal::new(1, 23), &Decimal::ZERO, 8, &mut cx)?;
+assert_eq!(result.singular_values[1], e);
+assert!(result.max_residual < Decimal::new(1, 22));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+One-sided Jacobi sweeps rotate the columns of A directly. The example's
+smaller singular value is 10⁻³⁰. Forming Aᵀ A at this precision would
+round 1 + 10⁻⁶⁰ to 1 in both diagonal entries and lose that value.
+For each pair the solver accumulates the column dot product and the
+difference of squared norms separately with exact products. Each rotation
+updates both the working columns and the right singular vectors. The
+working column norms give σ and normalization gives U. For a wide matrix
+the solver uses Aᵀ and swaps the factors back.
+
+Choose the stopping and truncation policies for the data.
+
+- The dimensionless `tolerance` in `[0, 1)` limits the largest absolute
+  normalized dot product of active columns at working precision. The
+  solver checks it before any sweeps and after each complete sweep.
+  Exhaustion returns `SvdError::NoConvergence` with the last maximum.
+- The absolute `cutoff` removes working columns of norm at or below the
+  threshold, including before the first rotation. A positive cutoff
+  can remove signal and the result depends on the working basis.
+  Zero only removes exact working zeros. Dependent input columns may
+  produce tiny nonzero columns after rounding. The retained count
+  cannot certify rank.
+
+The three error measures give exact largest absolute entries of
+A − U diag(σ) Vᵀ, Uᵀ U − I and Vᵀ V − I for the original A and the
+returned factors. They can have more digits than the context precision.
+Use these checks to assess the approximation after rounding or truncation.
+Vectors within a repeated singular subspace can vary.
+
+Each dimension is limited to 16, the sweep budget to 64 and precision
+to 512 digits. Nonzero inputs including both thresholds require at most
+512 digits and absolute adjusted exponent at most 512. Working arithmetic
+uses 16 extra digits, half-even rounding and wide exponent bounds.
+The caller's context rounds the factors and accumulates status from both
+stages with deferred traps. Zeros are normalized. The solver rejects
+nonfinite inputs, overflow, underflow, working or output components with
+absolute adjusted exponent above 4,096 and dot product spans above 32,768
+places. With k = min(m, n), each sweep and the final checks take O(m n k)
+arithmetic and working storage is O(m n) for nonempty inputs.

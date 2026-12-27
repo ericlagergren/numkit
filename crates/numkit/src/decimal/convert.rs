@@ -120,6 +120,28 @@ impl From<f64> for Decimal {
 }
 
 impl Decimal {
+    /// Preserve the exact 16-bit binary value including zeros and infinities.
+    /// NaNs retain only their sign and are inexact.
+    pub fn from_half_bits(bits: u16, format: crate::HalfFormat) -> crate::Conversion<Self> {
+        Self::from_f32(format.to_f32(bits))
+    }
+
+    /// Round once to binary16 or bfloat16 with ties to even.
+    pub fn to_half_bits(&self, format: crate::HalfFormat) -> crate::Conversion<u16> {
+        crate::binary::signed16(self.neg, self.binary(format.layout()))
+    }
+
+    /// Round directly to the requested 16-bit layout and compare the signed
+    /// result with this decimal. NaNs have no ordering.
+    pub fn to_half_bits_round(
+        &self,
+        format: crate::HalfFormat,
+        mode: crate::Rounding,
+    ) -> (u16, Option<core::cmp::Ordering>) {
+        let (bits, order) = self.binary_round(format.layout(), mode);
+        (crate::binary::signed16(self.neg, bits).value(), order)
+    }
+
     /// Preserve the exact binary32 value, including signed zero and infinities.
     /// NaNs retain only their sign and are inexact.
     pub fn from_f32(x: f32) -> crate::Conversion<Self> {

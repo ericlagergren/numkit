@@ -1,0 +1,24 @@
+[workspace]
+
+[package]
+name = "numkit-defmt"
+version = "0.1.0"
+description = "Allocation-free embedded logging of numkit decimal values and conditions"
+edition = "2024"
+rust-version = "1.94"
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false }
+defmt = { version = "=1.2.0", default-features = false }
+
+[dev-dependencies]
+defmt = { version = "=1.2.0", features = ["unstable-test"] }
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+wildcard_imports = "deny"

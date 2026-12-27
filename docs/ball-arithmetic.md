@@ -64,6 +64,57 @@ guard digits. They recenter broad inputs using the extreme values.
 [Tests](../crates/numkit/tests/ball_division.rs) check negative divisors,
 near-zero denominators, roots at zero, subnormals and exponent limits.
 
+## Compact radii
+
+Use [`CompactBall`](../crates/numkit/src/ball/compact.rs) for a decimal
+center and an 18-digit upper bound on its absolute error. The radius
+occupies a `u64` coefficient and an `i64` exponent. It needs no allocation.
+The center still uses arbitrary precision. The default `Ball<Decimal>`
+keeps full precision for both components.
+
+```rust
+use numkit::{Ball, CompactBall, Context, Decimal};
+
+let full = Ball::new(Decimal::from(3), Decimal::new(1, 410))?;
+let x = CompactBall::try_from(full.clone())?;
+assert!(Ball::from(x.clone()).contains_ball(&full));
+let y = x.mul_direct(&x, &mut Context::new(50)?)?;
+assert_eq!(y.center(), &Decimal::from(9));
+assert!(y.radius() > Decimal::new(6, 410));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`CompactBall::new` and `try_from` preserve the input center. Conversion
+back to `Ball<Decimal>` is exact for the stored radius. Use `contains`
+for exact point membership. The methods `add_direct`, `sub_direct`,
+`mul_direct` and `fma_direct` use the center kernels and error allowances
+above. The context controls the center only. Its flags report center
+arithmetic. Even with an unlimited context, the radius rounds upward
+independently. Convert back to a full ball to use the other operations.
+
+### How the upper bound is maintained
+
+- For a coefficient larger than `u128`, take the two most significant
+  base-10¹⁹ words as an integer P. If k words remain, the coefficient
+  is strictly less than (P + 1) × 10¹⁹ᵏ. This bound costs constant work.
+  It can add one extra radius unit when all omitted digits are zero.
+- Round upward to 18 significant digits. Use the same rule for the
+  center magnitudes in the product bound. A product of coefficients
+  fits in 36 digits, so the full integer product fits in `u128`.
+- For a sum, align at the coarser exponent and round the smaller term
+  upward. A positive term more than 17 places below that exponent adds
+  one unit. Even a distant center error therefore contributes to the
+  radius without allocating zeros across the gap.
+- The raw exponent has the same limits as `Decimal::from_parts`. The
+  minimum positive radius is 10 raised to −(`MAX_EXPONENT` +
+  `MAX_PRECISION`). Use fewer digits at that floor and round smaller
+  positive values up to this minimum. A magnitude or bound that would
+  overflow returns `ConversionError::Range`.
+
+The [tests](../crates/numkit/tests/compact_ball.rs) compare exact
+rational corners, check 18-digit ceiling calculations independently
+and exercise exponent limits, subnormal centers and cancellation.
+
 ## Reproduce the comparison
 
 Run from the repository root.
@@ -147,7 +198,7 @@ against the output bounds at **every** step. By induction this encloses
 every product in the chain. The check permits wide bounds, so compare
 the final widths as well.
 
-The `direct` path uses a full decimal radius. The other paths attempt
+The `direct` path uses a full decimal radius. Two paths attempt
 the BID64 calculation, including conversion back to Decimal, then retry
 the step with `mul_direct` on any range failure. The `retry-both` path
 also retries on an underflow flag during a conversion or an arithmetic
@@ -155,6 +206,8 @@ operation. An exact subnormal alone does not trigger that rule. All
 attempts count toward cost. The CSV gives the final full width, retries,
 allocation calls, peak extra live bytes and elapsed nanoseconds per
 **chain**. The median of nine runs includes an initial ball clone.
+A fourth path, `compact-18`, carries the fixed-size radius across steps
+and includes the one-time conversion of the starting ball and factors.
 
 At precisions 34 and 100 use 1,024 steps. At 1,000 digits use 128.
 Write B(e) for 10ᵉ ± 10ᵉ⁻³⁸. The first three cases alternate two
@@ -200,6 +253,32 @@ The 1,000-digit unit chain shows why a fallback based on any underflow
 can be expensive even for ordinary inputs. The center's half-ulp
 allowance is tiny compared with the radius. Its conversion triggers
 127 retries in 128 steps despite agreement in the displayed widths.
-A future compact representation should account for the size of the
-discarded contribution relative to the final radius. Public balls
-continue to use full decimal radii.
+The wide exponent in `CompactBall` keeps these contributions in range
+until they are rounded up against the larger radius.
+
+## Compact radius measurements
+
+The same chain probe checks all four corners for each of the 8,704
+additional `compact-18` products. In three runs on shared x86-64 Linux
+(AMD EPYC 9V74, rustc 1.100.1, release build), all checks passed.
+The table reports the median of the three nine-batch medians for each
+path. Each row compares the two paths at the same center precision.
+Width is shown to six significant digits, where the two paths agreed.
+The final column gives the increase in compact width divided by the
+direct width, computed from the full CSV values.
+
+| Case | Digits | Full width | Direct calls | Compact calls | Direct ns | Compact ns | Relative increase |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| unit | 34 | 1.05261E-30 | 0 | 0 | 436669 | 222967 | 5.57E-15 |
+| tiny | 34 | 1.05261E-440 | 0 | 0 | 391962 | 223868 | 5.57E-15 |
+| huge | 34 | 1.05261E+420 | 0 | 0 | 399573 | 223868 | 5.57E-15 |
+| swing | 34 | 2.05000E+375 | 0 | 0 | 302186 | 168475 | 1.14E-15 |
+| unit | 100 | 2.16988E-35 | 17400 | 2049 | 894640 | 398121 | 6.82E-15 |
+| unit | 1000 | 2.59827E-36 | 2422 | 384 | 928532 | 422587 | 1.18E-15 |
+| swing | 1000 | 2.58000E+374 | 1113 | 0 | 91458 | 21092 | 3.10E-16 |
+
+Across the twelve case and precision combinations, the relative increase
+remained below 7 × 10⁻¹⁵. The 1,000-digit unit chain used 4,672 peak
+extra bytes on the compact path and 6,408 on the direct path. These
+observations apply to the tested products. Other workloads can accumulate
+more rounding error or spend most of their time in center arithmetic.

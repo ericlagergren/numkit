@@ -41,6 +41,40 @@
 //! even. To distribute whole units while preserving a total, see [`Fixed64::allocate_into`] and
 //! [`Fixed64::allocate_evenly`].
 //!
+//! # Choose another result on overflow
+//!
+//! The `saturating_*` methods of `Fixed*` and [`Numeric`] return `MIN` or
+//! `MAX` at the output scale if the rounded result does not fit. For
+//! [`Numeric`] these are the decimal limits, such as ±999.99. A zero divisor
+//! is still an error.
+//!
+//! ```
+//! use numkit::{ConversionError, Numeric, Rounding, dec};
+//!
+//! type Price = Numeric<5, 2>;
+//! let mode = Rounding::HalfEven;
+//! let x = dec!(-800.00 as Price);
+//! assert_eq!(x.saturating_add(x), Price::MIN);
+//! assert_eq!(x.saturating_div(dec!(0.01 as Price), mode)?, Price::MIN);
+//! assert_eq!(x.saturating_div(Price::ZERO, mode), Err(ConversionError::DivisionByZero));
+//! # Ok::<(), ConversionError>(())
+//! ```
+//!
+//! `Fixed*` also has `wrapping_*` and `overflowing_*` for sums, products and
+//! signs. They keep the low bits of the correctly rounded coefficient, in
+//! two's complement at the width of the type. The range of [`Numeric`] is
+//! not a power of two, so it has neither.
+//!
+//! ```
+//! use numkit::{Fixed32, Rounding};
+//!
+//! type T = Fixed32<2>;
+//! assert_eq!(T::MAX.wrapping_add(T::from_raw(1)), T::MIN);
+//! // 65536.00 × 65536.01 has the coefficient 2^32 × 100 + 65536.
+//! let (x, y) = (T::from_raw(6_553_600), T::from_raw(6_553_601));
+//! assert_eq!(x.overflowing_mul(y, Rounding::HalfEven), (T::from_raw(65_536), true));
+//! ```
+//!
 //! # Exchange data
 //!
 //! Use [`ArrowDecimal`], [`ParquetDecimal`], [`PackedDecimal`],
@@ -76,6 +110,7 @@ mod kernel;
 mod mixed;
 mod numeric;
 mod operators;
+mod overflow;
 mod packed;
 mod parquet;
 pub(crate) use numeric::BinCount;

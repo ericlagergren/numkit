@@ -20,6 +20,9 @@ All unary methods map positive infinity to positive infinity. At negative
 infinity `exp10` gives positive zero and the shifted exponentials give −1.
 The four shifted functions preserve both signs of zero.
 
+The [real polylogarithms](polylog.md) include Li₁(x) = −ln(1−x)
+for x < 1, with their own series and work limits.
+
 ## Accuracy and resource limits
 
 Exact cases round in the destination context, including its exponent
@@ -91,6 +94,76 @@ independently in copies of the destination context. Require agreement on
 representation and flags, including inexactness. On disagreement, double
 the working precision and recompute from the original operands. This
 retry matters when a is negative and almost cancels the correction.
+
+## Interchange words
+
+`exp10_round`, `exp2m1_round`, `exp10m1_round`, `log2p1_round` and
+`log10p1_round` give the same functions on all ten BID and DPD words
+without an allocator. Each takes a `Rounding` and returns the word with
+its `Status`. `DecimalExpRound` has them for generic code. The short
+forms, such as `x.log10p1()`, round to nearest even and drop the flags.
+Domain, special values and conditions follow the table above.
+
+```rust
+use numkit::{Bid64, Rounding, Status};
+
+let x = "99".parse::<Bid64>()?;
+assert_eq!(x.log10p1_round(Rounding::Up), ("2".parse()?, Status::EMPTY));
+let rate = "1e-20".parse::<Bid64>()?;
+let (z, flags) = rate.exp10m1_round(Rounding::Floor);
+assert_eq!(z.to_string(), "2.302585092994045E-20");
+assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+# Ok::<(), numkit::ParseError>(())
+```
+
+A finite result is correctly rounded in every mode. If the error
+interval leaves the rounding open, the call returns quiet NaN with
+`INSUFFICIENT_STORAGE`. The [binary kernels](../../crates/numkit/src/elementary/approx.rs)
+run first and reject any interval near a boundary. The
+[decimal intervals](../../crates/numkit/src/interchange/transcendental.rs)
+then decide what is left, with these rules and bounds.
+
+- A power of two or ten with a nonintegral decimal exponent is
+  irrational. So is a logarithm to either base unless 1 + x is an
+  integral power of the base. All exact results and midpoints therefore
+  come from integers. 2^n − 1 is formed exactly for −103 ≤ n ≤ 236 and
+  has too many digits for a midpoint elsewhere. 10^n − 1 is formed for
+  |n| ≤ p + 4 at precision p. Beyond that it lies next to 10^n or −1 by
+  less than half the smaller spacing.
+- 1 + x is formed exactly before comparing it with a power. For
+  x = 10^n with n > p + 2 the result of `log10p1` lies above n by less
+  than 10^−n, which decides every mode without aligning the exponents.
+- For |x| < 10^−16 put t = x ln b. The series for (exp(t) − 1)/t and
+  ln(1 + x)/x have an error below 64 × 10^−150 and the constants are
+  truncated at 150 places. Multiplication by the exact significand of x
+  keeps the relative error below 10^−146 at any exponent. The
+  series retains the quadratic term.
+- Otherwise the interval has an absolute error below 10^−116 relative
+  to the leading digit of the power, or 10^−121 for a logarithm. The
+  argument exceeds 10^−17, so subtracting one leaves 99 significant
+  digits. `exp10` splits off the integer part of x first.
+- For x < −(p + 4), or four times that in base two, the shifted
+  exponential lies above −1 by less than half a spacing. Magnitudes
+  above 6,000,000 are beyond both exponent limits of every word.
+
+The [generator](../../tools/word_functions.py) evaluates the MPFR
+function at both ends of a 2048-bit enclosure of the input and requires
+equal libmpdec results and conditions in all ten modes. Besides ordinary
+values it takes the neighbors of inverse images of midpoints, the ends
+of the exponent range and, for tiny inputs, the denominators of the
+continued fractions of ln b and 1/ln b. These are the coefficients whose
+linear term lies closest to a boundary, to about 10^−140 at 70 digits.
+The [tests](../../crates/numkit/tests/word_functions.rs) also round exact
+powers as digit strings and compare with `Context`. A
+[unit test](../../crates/numkit/src/interchange/transcendental/tests.rs)
+compares both evaluation paths.
+
+```sh
+python3 -B tools/word_functions.py | diff - crates/numkit/tests/word_functions.txt
+cargo test --locked --features alloc --test word_functions
+python3 -B tools/word_functions.py --full > /tmp/words.txt
+WORD_VECTORS=/tmp/words.txt cargo test --locked --test word_functions -- --ignored
+```
 
 ## Independent checks
 

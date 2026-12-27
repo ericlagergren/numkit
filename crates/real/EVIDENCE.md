@@ -42,6 +42,52 @@ containment across an uncertain set. These tests provide regression
 evidence. Machine-checked proofs and comparisons of overall FLINT
 coverage remain separate work.
 
+## Polar angles
+
+The [polar kernel](src/series/inverse.rs) evaluates each nonzero corner
+in the enclosing rectangle for (x, y). On the axes it uses signed zero,
+±π/2 or ±π directly. Elsewhere it forms the angle
+
+`a = atan(min(|x|, |y|) / max(|x|, |y|))`.
+
+The ratio is at most one, even near a vertical axis. The bounded
+arctangent series and its remainder estimate apply. When |y| exceeds
+|x|, the magnitude of the polar angle is π/2 − a for positive x
+or π/2 + a for negative x. Otherwise it is a for positive x or π − a
+for negative x. Restore the sign of y. All endpoint operations round
+outward. The lazy evaluator charges the terms of each series, including
+the terms needed for π, to the same work budget as both coordinates.
+
+Every ray from the origin through a nonzero point of a closed rectangle
+reaches an edge at the same angle. Away from the negative-axis cut
+the derivatives along horizontal and vertical edges are −y/(x² + y²)
+and x/(x² + y²). Each has constant sign on its edge. An edge containing
+the origin has constant angle on each nonzero half. The corners thus
+bound every direction unless the rectangle spans the cut. In that
+case return one closed interval covering both limits −π and π.
+Opposite signed zero endpoints of y also select both sides.
+
+[Measured operations](src/sets/trig.rs) check the original inputs for
+zero membership before reporting a partial domain. When rounding alone
+introduces the origin, retry at higher precision. A lazy point must
+exclude the origin and resolve the side of the cut before evaluating.
+A computed y enclosing both signs of zero can leave the angle undecided
+at every precision when x is negative.
+
+The [tests](tests/atan2.rs) compare 30 [Arb references](tests/atan2.txt)
+at 6 and 60 absolute places on lazy points and at 1, 16 and 70 working
+digits on measurements. The first 24 references cover all nonzero
+integer grid points in [−2, 2]². All 225 closed rectangles with grid
+corners are checked for domain classification and containment of
+these samples. Separate cases cover tangent balls, signed zeros,
+underflow and budget exhaustion. Regenerate the fixture with the same
+python-flint environment as the point suite.
+
+```sh
+python3 -B crates/real/tools/atan2.py | diff - crates/real/tests/atan2.txt
+cargo test --locked -p numkit-real --test atan2
+```
+
 ## Bounds and failure modes
 
 The [evaluator](src/lib.rs) starts from exact inputs and uses outward
@@ -140,6 +186,117 @@ python-flint environment described below, run
 cmp crates/real/tests/erf.txt "$work/erf.txt"
 ```
 
+### Standard normal probabilities
+
+The [probability kernel](src/erf/normal.rs) computes the survival
+function Q(x) = Φ(−x). Reflect the argument for the CDF. Q decreases,
+so its value at the upper input endpoint supplies a lower bound and
+conversely. For |x| ≤ 10 use Q(x) = erfc(x/√2)/2. All operations
+including argument reduction round outward. At low precision the
+reduced enclosure may still cross the error function's limit, in
+which case the lazy evaluator needs to refine it.
+
+For 10 < x ≤ 64 substitute u = x + t in the Gaussian tail integral.
+Writing φ(x) = exp(−x²/2)/√(2π), the result is Q(x) = φ(x) J₀, where
+
+```text
+Jₙ = ∫₀^∞ tⁿ exp(−x t − t²/2) dt.
+```
+
+These moments are positive and finite. Integrating the derivative of
+the integrand gives x J₀ + J₁ = 1 and x Jₙ + Jₙ₊₁ = n Jₙ₋₁ for n ≥ 1.
+Thus Rₙ = Jₙ/Jₙ₋₁ satisfies Rₙ = n/(x + Rₙ₊₁), and J₀ = 1/(x + R₁).
+At any depth d, 0 < R_d < d/x. Start with the interval [0, d/x] and
+work backwards using directed interval operations with positive
+denominators. This encloses the complete continued fraction even
+when the initial tail interval is wide. Multiply by the outward
+density and intersect with [0, 1/2]. For x < −10 use 1 − Q(−x).
+
+The fraction starts at depth 8 and doubles up to 4p + 512 for working
+precision p. Each attempt charges one term for the initial bound,
+one for each backward step and one for J₀. A width below
+10^(−max(1, p − 8)) for J₀ ends refinement early. At the cap the
+current rigorous enclosure is used. Precision controls the output
+grid, without guaranteeing a tight interval. The π and exponential
+series also charge the shared term budget. Measured sets use 72 guard
+digits and require the full outward input in [−64, 64]. A lazy
+enclosure crossing a limit needs refinement. If the argument is
+proved outside, evaluation returns `RealError::Limit`.
+
+The [tests](tests/normal.rs) compare both tails at 25 inputs against
+[Arb enclosures](tests/normal.txt) from direct erfc at 3840 bits,
+including both sides of the switch at ±10. The lazy evaluations
+meet relative width 10⁻⁴⁸. Measured points match the outward reference
+grids at 1, 16 and 70 significant digits. Six intervals and matching
+balls cover both tails, zero and the full allowed range. At 64 the
+upper tail is about 2.28836 × 10⁻⁸⁹². The tests also force precision
+and term limits. Regenerate using the same environment as above.
+
+```sh
+"$work/venv/bin/python" -B crates/real/tools/normal.py > "$work/normal.txt"
+cmp crates/real/tests/normal.txt "$work/normal.txt"
+```
+
+### Standard normal quantiles
+
+The [inverse kernel](src/erf/normal/inverse.rs) uses the decreasing
+standard normal survival probability Q(x) and density φ(x). For a target
+p above 1/2 it reflects the result after forming 1−p exactly at the
+current working precision. Apply the opposite sign for Φ⁻¹(p).
+Monotonicity makes endpoint evaluation sufficient for a probability
+interval. Both functions return zero at 1/2.
+
+For the smaller probability q, the first bracket is [0, 64]. Check
+q ≥ Q(64) directly when q < 10⁻⁷⁶⁸. Otherwise use
+Q(64) < exp(−2048) < 10⁻⁷⁶⁸ since exp(8) > 1,000. The first inequality
+follows by substituting 64 + t in the normal tail integral and dropping
+exp(−64t). A probability proved beyond the supported quantile range
+gives `RealError::Limit`. Inconclusive comparisons request refinement.
+
+Let m be the rounded midpoint and x the exact root. A strict comparison
+of the enclosure of Q(m) with q selects a half of the bracket. On a
+short remaining bracket I the mean value theorem gives
+
+```text
+x = m + (Q(m) − q)/φ(t),  t between m and x.
+```
+
+Enclose φ(I) by exp(−I²/2)/√(2π). When the density enclosure is
+strictly positive, intersect the resulting Newton image with I.
+The length test only decides when to attempt this contraction.
+
+If Q(m) lies in [a, b] containing q, a sign test cannot select a side.
+For t ≥ 0 the Mills ratio Q(t)/φ(t) is at most √(π/2) < 2, by dropping
+exp(−tu) in the integral of exp(−tu − u²/2) for u ≥ 0. Between m
+and x, Q(t) ≥ a. For a > 0, enclose the reciprocal derivative
+magnitude in [0, 2/a] and use the same identity to narrow the bracket.
+Otherwise retain the current bracket. No step assumes a rounded
+probability equals its target.
+
+An endpoint uses at most 64 probes per pass. Each probe charges one
+term to the work budget in addition to all forward probability,
+exponential and π terms. At p working digits a width below
+10^−max(p−6,0) can end the pass early. This test and the probe limit
+only control work. Lazy evaluation must still meet the requested width,
+or report a precision or work stop. The inverse kernel caps working
+precision at 4,168 digits. Measured results use 72 guard digits, with
+no guarantee of adjacent output bounds.
+
+The [tests](tests/normal_inverse.rs) compare 13 probabilities with
+[Arb bounds](tests/normal_inverse.txt) using √2 erfcinv(2p) at
+4,096 bits. The cases include p = 10⁻⁸⁹¹, 1−10⁻⁴⁰, points on both
+sides of the forward switch at 10 and the exact median. Both inverse
+functions reach 24 digits of relative accuracy. Point measurements
+match the 22-digit outward grid in these cases. Other tests include
+balls, intervals, inverse compositions at exact probes, adjacent
+probabilities around Q(64), ambiguous inputs and interrupted work.
+
+```sh
+"$work/venv/bin/python" -B crates/real/tools/normal_inverse.py > "$work/normal_inverse.txt"
+cmp crates/real/tests/normal_inverse.txt "$work/normal_inverse.txt"
+cargo test --locked -p numkit-real --test normal_inverse
+```
+
 ## Ranges of measured inputs
 
 The [range implementation](src/sets/trig.rs) covers each sine or cosine
@@ -222,6 +379,55 @@ give [0, 1/2]. One split gives [0, 1/4] and the derivative range
 and 14 rational inputs each on [−7/4, 5/4], including both endpoints.
 The tests compare values and derivatives at 1, 4 and 19 significant
 digits and depths 0, 1, 2 and 4 for both interval and ball measurements.
+
+## Finite polynomial products
+
+The [coefficient operations](src/polynomial.rs) take real balls in
+descending powers. The empty slice denotes zero. Only leading exact
+zeros can be removed. Each interval starts from the two directed bounds
+on the input ball. For A and B, coefficient k of AB is the sum of
+aᵢ bⱼ for i + j = k. Accumulate each coefficient by interval fused
+multiply-add. There is no dependence on higher terms, so stopping at
+degree n gives a formal product modulo xⁿ⁺¹. Recenter each final interval
+as a ball with a radius covering both endpoints.
+
+For composition A(B(x)), polynomial Horner steps multiply the current
+polynomial by B and add the next coefficient to its constant term.
+The degree check ensures no truncation. Inductively, every admissible
+fixed choice of input coefficients gives a polynomial inside the result.
+The interval products may also admit choices where successive copies of
+B differ, widening the bounds. For B(x) = x + t, Taylor's polynomial
+identity gives coefficient k equal to A⁽ᵏ⁾(t)/k! for each allowed t.
+
+For a bounded truncation let m = n + 1. Define the suffix Aₖ(x) to be
+aₖ + aₖ₊₁ x + …, taking missing coefficients as zero. Use the same
+convention for Bₖ. The discarded terms are exactly
+
+    xᵐ (Aₘ(x) B₀(x) + Σ_{i=0}^{m−1} aᵢ B_{m−i}(x)).
+
+The first product covers i ≥ m. For i < m, the omitted terms have
+j ≥ m − i, giving the remaining sum. Compute the necessary suffix
+ranges by interval Horner steps on the specified domain, then multiply
+by the interval integer power xᵐ. This needs no division at zero and
+only linear work beyond the retained convolution. For example, keeping
+degree one of (1 + x)² on [−1, 1] leaves the exact tail range [0, 1].
+Add the tail to the Bernstein bounds on the retained polynomial to
+cover the full product. This tail applies to values on the supplied
+domain only. Any derivative error or analytic remainder of an input
+series needs a separate bound.
+
+Inputs have at most 65 coefficients. Full products and compositions
+require a degree bound of at most 64. Truncation allows a product of
+degree 128, retaining through degree 0 to 64. Precision is 1 to 4,096
+significant digits. Arithmetic limits propagate even if a later
+cancellation could have reduced an intermediate bound.
+
+The [tests](tests/ball_composition.rs) compare shifted and composed
+quadratics with explicit expansions for all 64 coefficient corners
+at one, four and 18 digits. For each precision and six truncation
+orders, 12 rational arguments per corner on [−3/2, 5/4] check both
+the discarded terms and full product. Other cases exercise constant
+and vanishing terms, asymmetric degrees, degree 128 and overflow.
 
 ## Reproduce the endpoints
 

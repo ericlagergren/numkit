@@ -1,0 +1,36 @@
+[workspace]
+
+[package]
+name = "numkit-capi"
+version = "0.1.0"
+description = "C interface to the decimal types in numkit"
+edition = "2024"
+rust-version = "1.94"
+license = "BSD-3-Clause"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+
+# The boundary contains panics, which needs unwinding.
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+expect_used = "deny"
+indexing_slicing = "deny"
+missing_safety_doc = "deny"
+panic = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+wildcard_imports = "deny"

@@ -1038,3 +1038,5 @@ scaled!(Compact64, 17, new, i8, 1, 55);
 
 #[cfg(kani)]
 mod proofs;
+#[cfg(test)]
+mod tests;

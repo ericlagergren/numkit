@@ -137,6 +137,10 @@ harness = false
 required-features = ["alloc"]
 
 [[example]]
+name = "cable_sag"
+test = true
+
+[[example]]
 name = "calibration"
 test = true
 harness = false
@@ -151,6 +155,10 @@ name = "decimal_context"
 test = true
 harness = false
 required-features = ["alloc"]
+
+[[example]]
+name = "deep_zoom"
+test = true
 
 [[example]]
 name = "dotnet"
@@ -171,6 +179,12 @@ required-features = ["alloc"]
 name = "loan"
 test = true
 harness = false
+
+[[example]]
+name = "recurrence"
+test = true
+harness = false
+required-features = ["alloc"]
 
 [[example]]
 name = "rotation"
@@ -206,6 +220,11 @@ test = true
 name = "vwap"
 test = true
 harness = false
+
+[[example]]
+name = "wilkinson"
+test = true
+required-features = ["alloc"]
 
 [[bench]]
 name = "batch"

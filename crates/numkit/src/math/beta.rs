@@ -1,7 +1,8 @@
 //! Regularized incomplete beta probabilities. Parameter order is x, a, b.
 
-use crate::{BigUint, Coeff, Context, Decimal, DecimalOperand, Status};
+use crate::{BigUint, Coeff, Context, Decimal, DecimalOperand, Rounding, Status};
 
+mod distributions;
 mod inverse;
 
 /// Integer shapes give a binomial tail. Keep the common denominator as a
@@ -216,6 +217,22 @@ fn estimate(p: usize, x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Opt
     Some(result)
 }
 
+/// Whether an approximation is far enough from every rounding boundary.
+/// Near an exactly representable answer the low digits can approach zero
+/// from either side. Only a midpoint can then change nearest rounding.
+/// Directed modes need to test both grid points and midpoints.
+fn separated(cx: &Context, z: &Decimal) -> bool {
+    let nearest = matches!(
+        cx.rounding,
+        Rounding::HalfEven
+            | Rounding::HalfUp
+            | Rounding::HalfDown
+            | Rounding::HalfFloor
+            | Rounding::HalfCeiling
+    );
+    cx.decided(z, nearest)
+}
+
 impl Context {
     /// Regularized incomplete beta I_x(a,b), in argument order `(x, a, b)`.
     /// Requires finite 0 ≤ x ≤ 1 and finite positive shapes a and b.
@@ -321,9 +338,9 @@ impl Context {
             let value = if near_one {
                 work.near(&Decimal::ONE, true)
             } else {
-                // Agreement can still land on the wrong side of an
-                // exact grid point. Reject a close second approximation.
-                if previous.is_some() && !work.certain(&z) {
+                // Agreement can still land on the wrong side of a
+                // rounding boundary. Reject a close second approximation.
+                if previous.is_some() && !separated(&work, &z) {
                     return self.limit();
                 }
                 work.approximate(z, false)

@@ -10,14 +10,14 @@ use core::cmp::Ordering;
 use crate::{Context, Decimal, Status};
 use crate::{ConversionError, DecimalArithmetic, DecimalMean, Interval, IntervalEndpoint};
 
-/// Reason a polynomial root search stopped.
+/// Reason a bracketed root search stopped.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum RootStop {
     /// An exact zero was established.
     Exact,
     /// No strictly interior midpoint was obtained in the current format.
     Resolution,
-    /// The outward-rounded polynomial enclosure straddled or touched zero.
+    /// The outward-rounded function enclosure straddled or touched zero.
     UncertainSign,
     /// The requested number of midpoint evaluations was reached.
     Limit,
@@ -78,18 +78,20 @@ fn exact<T: Clone>(x: T, iterations: u32) -> RootBracket<T> {
 }
 
 /// An uncertain sign must never discard either half of the bracket.
-fn bisect<T: DecimalArithmetic>(
-    c: &[T],
+/// The coefficients or payments are only checked for finite values.
+pub(crate) fn bisect<'a, T: DecimalArithmetic + 'a>(
+    c: impl IntoIterator<Item = &'a T>,
     mut lower: T,
     mut upper: T,
     limit: u32,
     sign: impl Fn(&T) -> Result<Option<Ordering>, ConversionError>,
     mean: impl Fn(&[T]) -> Result<T, ConversionError>,
 ) -> Result<RootBracket<T>, ConversionError> {
-    if c.is_empty() || lower > upper {
+    let mut c = c.into_iter().peekable();
+    if c.peek().is_none() || lower > upper {
         return Err(ConversionError::Invalid);
     }
-    if !lower.is_finite() || !upper.is_finite() || c.iter().any(|a| !a.is_finite()) {
+    if !lower.is_finite() || !upper.is_finite() || c.any(|a| !a.is_finite()) {
         return Err(ConversionError::NonFinite);
     }
     let left = sign(&lower)?;

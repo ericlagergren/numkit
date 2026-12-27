@@ -82,6 +82,45 @@ python3 -B tools/decimal_roots.py > crates/numkit/tests/decimal_roots.txt
 cargo test --locked --features alloc --test decimal_roots
 ```
 
+## Interchange words
+
+`x.nth_root_round(n, mode)` and `x.recip_nth_root_round(n, mode)` round
+once on all ten BID and DPD words and return `Status`, without an
+allocator. `DecimalInterchange` has both for generic code and
+`InterchangeContext` has `nth_root` and `recip_nth_root`. Domain, signs,
+conditions and preferred exponents are those above. The degree is any
+nonzero `u32`, since the cost does not depend on it.
+
+IEEE 754 defines rootn(±0, n) as +0 for even n. These functions keep
+the sign of zero at every degree, like the `Context` methods and IEEE
+squareRoot.
+
+A finite result is correctly rounded in every mode. An error interval
+that leaves the rounding open gives quiet NaN with
+`INSUFFICIENT_STORAGE`. The
+[kernel](../../crates/numkit/src/interchange/transcendental/root.rs)
+works as follows.
+
+1. Strip the trailing zeros and write |x| = m × 10^a. Now m lacks the
+   factor two or the factor five, so a is the exponent of that prime in
+   |x|. A rational root requires n to divide a and m to be a perfect nth
+   power. Test the latter with integer arithmetic. No m below 2^233 other
+   than one is a power of degree 233 or more.
+2. A rational root fits the format. Its reciprocal is one integer
+   division with a sticky remainder.
+3. Any other root is irrational, neither representable nor a midpoint.
+   Enclose exp(±|ln|x|| / n) with the [two workspaces](../power.md#bounds-for-the-two-working-precisions)
+   of the power function. Dividing by n only shrinks the error of the
+   logarithm, so the bounds for |y| ≤ 1 apply.
+
+The second workspace is needed near one. The square root of 1 − u at the
+last place u lies next to the midpoint 1 − u/2 by about u²/8, or
+10^−141 in decimal256. The
+[word vectors](../../crates/numkit/tests/word_functions.txt) include such
+inputs and the neighbors of inverse images of midpoints, against
+`mpfr_rootn_ui` and `mpfr_rootn_si`. The [commands](stable-logs.md#interchange-words)
+are in another guide.
+
 ## Exact rational exponents
 
 `Context::pow_ratio(x, numerator, denominator)` takes an `i32` numerator

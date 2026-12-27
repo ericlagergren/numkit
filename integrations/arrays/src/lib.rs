@@ -4,8 +4,14 @@ use core::fmt;
 
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
+mod cholesky;
+pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
+
 mod dot;
 pub use dot::{DotElement, GemmElement};
+
+mod lu;
+pub use lu::{DecimalLu, Lu, LuError};
 
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,12 +26,15 @@ pub enum Error {
     /// The first failed scalar operation, accumulator update or finalization.
     Element {
         /// Zero-based offset in logical iteration order, independent of
-        /// storage strides. Row-major for ndarray, column-major for nalgebra.
+        /// storage strides. Row-major for ndarray, column-major for nalgebra and faer.
         index: usize,
         /// Underlying scalar failure.
         source: ConversionError,
     },
 }
+
+mod svd;
+pub use svd::{DecimalSvd, Svd, SvdError};
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -35,6 +44,9 @@ impl fmt::Display for Error {
         }
     }
 }
+
+mod complex_product;
+pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
 
 impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
@@ -73,9 +85,12 @@ pub trait CheckedGemm<Rhs, Addend, U> {
     ) -> Result<Self::Output, Error>;
 }
 
+mod eigen;
+pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
+
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
-/// Implemented for two-dimensional ndarray arrays and nalgebra matrices,
+/// Implemented for two-dimensional ndarray arrays, nalgebra and faer matrices,
 /// including strided views. The output element type `U` is selected by the
 /// finalizer, so its precision, scale and even representation can differ
 /// from the inputs.
@@ -100,6 +115,8 @@ pub trait CheckedMatMul<Rhs, U> {
         finish: impl FnMut(<Self::Item as DotElement>::Accumulator) -> Result<U, ConversionError>,
     ) -> Result<Self::Output, Error>;
 }
+
+pub use solve::fit::{ExactLeastSquares, FitError, LeastSquaresFit};
 
 /// Pair elements by logical coordinates. The inputs may have different
 /// storage layouts. All operations validate the shape before arithmetic.
@@ -184,10 +201,19 @@ pub trait CheckedArray<Rhs = Self> {
     }
 }
 
+mod interval_product;
+pub use interval_product::{IntervalDot, VerifiedMatMul};
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
+#[cfg(feature = "faer")]
+mod faer_adapter;
+
+mod determinant;
+pub use determinant::{DeterminantError, VerifiedDeterminant};
 
 mod solve;
 pub use solve::{
-    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedSolve,
+    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedInverse,
+    VerifiedSolve,
 };

@@ -320,10 +320,14 @@ macro_rules! plain {
 macro_rules! ieee {
     ($t:ident,ieee) => {
         impl $t {
-            nearest!([const] exp=>exp_round,[const] exp2=>exp2_round,[const] exp_m1=>exp_m1_round,
+            nearest!([const] exp=>exp_round,[const] exp2=>exp2_round,[const] exp10=>exp10_round,[const] exp_m1=>exp_m1_round,
+                [const] exp2m1=>exp2m1_round,[const] exp10m1=>exp10m1_round,
                 [const] ln=>ln_round,[const] ln_1p=>ln_1p_round,[const] log2=>log2_round,[const] log10=>log10_round,
+                [const] log2p1=>log2p1_round,[const] log10p1=>log10p1_round,
                 [const] asin=>asin_round,
                 [const] acos=>acos_round,[const] atan=>atan_round,[const] sin_pi=>sin_pi_round,[const] cos_pi=>cos_pi_round,
+                [const] tan_pi=>tan_pi_round,[const] asin_pi=>asin_pi_round,[const] acos_pi=>acos_pi_round,
+                [const] atan_pi=>atan_pi_round,
                 [const] sinh=>sinh_round,[const] cosh=>cosh_round,[const] tanh=>tanh_round,[const] asinh=>asinh_round,
                 [const] acosh=>acosh_round,[const] atanh=>atanh_round);
             /// Return the polar angle of `(x, self)` in radians from −π to π.
@@ -331,6 +335,10 @@ macro_rules! ieee {
             /// See [`crate::DecimalTrig::try_atan2`] for the argument order.
             #[inline]
             pub const fn atan2(self,x:Self)->Self { self.polar_round(x,Rounding::HalfEven).0 }
+            /// Nearest-even polar angle in half turns, discarding status flags.
+            /// Returns a quiet NaN if the rounding cannot be resolved.
+            #[inline]
+            pub const fn atan2_pi(self,x:Self)->Self { self.polar_turns_round(x,Rounding::HalfEven).0 }
             radians!($t,plain);
         }
     };

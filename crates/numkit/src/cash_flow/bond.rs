@@ -1,6 +1,9 @@
 //! Fixed cash coupons at equally spaced dates.
 
+mod settlement;
 use alloc::vec::Vec;
+
+pub use settlement::BondSettlement;
 
 use super::{Context, ConversionError, Decimal, MAX_DIGITS, RootBracket, Status, exact, growth};
 

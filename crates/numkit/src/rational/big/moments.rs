@@ -1,5 +1,8 @@
 //! Exact, mergeable raw sums. Center and normalize only when queried.
 
+mod higher;
+pub use higher::RationalHigherMoments;
+
 use super::Rational;
 use crate::{ConversionError, Decimal, MAX_PRECISION, Population, QuadraticSurd};
 
@@ -413,3 +416,6 @@ impl RationalRegression {
         Ok(if xy.is_sign_negative() { -root } else { root })
     }
 }
+
+mod weighted;
+pub use weighted::RationalWeightedMoments;

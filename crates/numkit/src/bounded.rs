@@ -13,6 +13,8 @@
 //! See `crates/comparison/fixed.md` for the separate allocation and timing runs.
 
 mod accumulate;
+#[cfg(kani)]
+pub(crate) mod bridge;
 pub(crate) mod compact;
 mod cut;
 mod division;

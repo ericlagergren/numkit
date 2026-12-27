@@ -1,6 +1,7 @@
 //! Allocation-backed rationals with inline pairs through 256 bits.
 mod components;
 mod moments;
+pub use moments::RationalWeightedMoments;
 mod reductions;
 use alloc::{borrow::Cow, boxed::Box};
 use core::{
@@ -8,7 +9,7 @@ use core::{
     ops::{Add, AddAssign, Bound, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 
-pub use moments::{RationalRegression, RationalVariance};
+pub use moments::{RationalHigherMoments, RationalRegression, RationalVariance};
 use num_bigint::Sign;
 pub use reductions::{RationalDot, RationalProduct, RationalSum};
 

@@ -10,6 +10,7 @@ use crate::{
 
 mod digamma;
 mod log_gamma;
+mod polygamma;
 
 /// Noninteger gamma and log-gamma use a quadratic coefficient workspace.
 const GAMMA_PRECISION: usize = 4096;

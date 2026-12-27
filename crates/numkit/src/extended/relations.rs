@@ -1,7 +1,7 @@
 //! Order and set relations with the IEEE 1788 rules for empty and
 //! unbounded sets.
 
-use super::{ExtendedInterval, IntervalEndpoint};
+use super::{DecimalArithmetic, DecimalConvert, ExtendedInterval};
 
 /// Every relation is false if either operand is ill-formed. Otherwise the
 /// result follows from the quantifiers over the elements, which decides
@@ -25,7 +25,7 @@ use super::{ExtendedInterval, IntervalEndpoint};
 /// assert!(I::empty().is_subset(ray) && !I::ill().is_subset(ray));
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-impl<T: IntervalEndpoint> ExtendedInterval<T> {
+impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
     /// Compare nonempty sets, or return the entry for empty operands.
     fn relate(
         self,

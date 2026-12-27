@@ -20,8 +20,11 @@ use crate::{
     DecimalRoots, DecimalTrig, Rounding, operators::accumulate,
 };
 
+mod complex_power;
 mod gradient;
+mod hyperdual;
 pub use gradient::DualN;
+pub use hyperdual::HyperDual;
 
 /// Scalars for [`Dual`], [`DualN`] and [`Complex`]. IEEE decimals fuse each pair
 /// of products before rounding. With `alloc`, both `Decimal` and
@@ -39,6 +42,13 @@ pub trait PairScalar:
     const PAIR_ZERO: Self;
     /// Multiplicative identity.
     const PAIR_ONE: Self;
+
+    /// Multiply complex values at the scalar working precision during
+    /// exponentiation. Allocating decimals bound the size of each iterate.
+    #[doc(hidden)]
+    fn power_product(x: &Complex<Self>, y: &Complex<Self>) -> Complex<Self> {
+        x.clone() * y.clone()
+    }
 
     /// Compute `a*b + c*d`.
     fn sum_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Self {
@@ -152,6 +162,14 @@ impl PairScalar for Decimal {
     fn difference_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Self {
         let mut cx = Context::UNLIMITED;
         cx.mul_sub_mul(a, b, c, d)
+    }
+
+    fn power_product(x: &Complex<Self>, y: &Complex<Self>) -> Complex<Self> {
+        let mut cx = Context::DEFAULT;
+        Complex::new(
+            cx.mul_sub_mul(&x.re, &y.re, &x.im, &y.im),
+            cx.mul_add_mul(&x.re, &y.im, &x.im, &y.re),
+        )
     }
 }
 
@@ -760,4 +778,5 @@ impl<T: DecimalArithmetic + DecimalTrig + DecimalHyperbolic> Complex<T> {
     }
 }
 
+mod complex_inverse;
 mod complex_trig;

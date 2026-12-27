@@ -51,14 +51,31 @@ pub(crate) enum Exp {
     Natural,
     /// Base two exponential.
     Binary,
+    /// Base ten exponential.
+    Decimal,
     /// Natural exponential minus one.
     MinusOne,
+    /// Base two exponential minus one.
+    BinaryMinusOne,
+    /// Base ten exponential minus one.
+    DecimalMinusOne,
     /// Hyperbolic sine.
     Sinh,
     /// Hyperbolic cosine.
     Cosh,
     /// Hyperbolic tangent.
     Tanh,
+}
+
+impl Exp {
+    /// Whether one is subtracted from the power.
+    #[inline(always)]
+    pub(crate) const fn shifted(self) -> bool {
+        matches!(
+            self,
+            Self::MinusOne | Self::BinaryMinusOne | Self::DecimalMinusOne
+        )
+    }
 }
 
 /// Logarithm family.
@@ -72,6 +89,21 @@ pub(crate) enum Log {
     Decimal,
     /// Natural logarithm after adding one.
     PlusOne,
+    /// Base two logarithm after adding one.
+    BinaryPlusOne,
+    /// Base ten logarithm after adding one.
+    DecimalPlusOne,
+}
+
+impl Log {
+    /// Whether one is added to the operand.
+    #[inline(always)]
+    pub(crate) const fn shifted(self) -> bool {
+        matches!(
+            self,
+            Self::PlusOne | Self::BinaryPlusOne | Self::DecimalPlusOne
+        )
+    }
 }
 
 /// Inverse functions.
@@ -106,6 +138,10 @@ pub(crate) enum Op {
     Inverse(Inverse, Arg),
     /// Angle of the point (x, y), given as (y, x).
     Polar(Arg, Arg),
+    /// Inverse trigonometric function in half turns, inside its domain.
+    InverseTurns(Inverse, Arg),
+    /// Angle of the point (x, y) in half turns, given as (y, x).
+    PolarTurns(Arg, Arg),
     /// Function of an angle in radians.
     Radians(Trig, Arg),
     /// Function of an angle in half turns.
@@ -126,6 +162,8 @@ impl Op {
             Self::Pow(neg, x, y) => Approx::pow(neg, x, y),
             Self::Inverse(op, x) => Approx::inverse(x, op),
             Self::Polar(y, x) => Approx::polar(y, x),
+            Self::InverseTurns(op, x) => Some(some!(Approx::inverse(x, op)).turns()),
+            Self::PolarTurns(y, x) => Some(some!(Approx::polar(y, x)).turns()),
             Self::Radians(op, x) => Approx::trig(op, some!(Turns::radians(x))),
             Self::HalfTurns(op, x) => Approx::trig(op, some!(Turns::half_turns(x))),
             #[cfg(feature = "alloc")]
@@ -266,18 +304,21 @@ impl<const N: usize> Approx<N> {
         let r = some!(x.real::<N>());
         let small = r.e <= -10;
         match op {
-            Exp::Natural | Exp::Binary => {
-                let c = if matches!(op, Exp::Binary) {
-                    constant(&super::tables::LOG10_2, 0)
-                } else {
-                    log10_e()
-                };
-                let (m, k) = some!(r.times(c).exp10(x.neg));
+            Exp::Natural | Exp::Binary | Exp::Decimal => {
+                let (m, k) = some!(Self::decades(r, op).exp10(x.neg));
                 Some(Self::new(false, m, k))
             }
-            Exp::MinusOne if small => Some(Self::new(x.neg, r.exp_m1_small(x.neg), 0)),
-            Exp::MinusOne => {
-                let (m, k) = some!(r.times(log10_e()).exp10(x.neg));
+            Exp::MinusOne | Exp::BinaryMinusOne | Exp::DecimalMinusOne => {
+                // The series takes a natural exponent.
+                let t = match op {
+                    Exp::BinaryMinusOne => r.times(constant(&super::tables::LN2, 0)),
+                    Exp::DecimalMinusOne => r.times(constant(&super::tables::LN10_4, 2)),
+                    _ => r,
+                };
+                if t.e <= -10 {
+                    return Some(Self::new(x.neg, t.exp_m1_small(x.neg), 0));
+                }
+                let (m, k) = some!(Self::decades(r, op).exp10(x.neg));
                 if x.neg {
                     let z = Real::ONE.minus(m.times(some!(Real::ten(k))));
                     return Some(Self::new(true, z, 0));
@@ -301,18 +342,28 @@ impl<const N: usize> Approx<N> {
         }
     }
 
+    /// Convert an exponent to a power of ten.
+    #[inline(always)]
+    const fn decades(r: Real<N>, op: Exp) -> Real<N> {
+        match op {
+            Exp::Decimal | Exp::DecimalMinusOne => r,
+            Exp::Binary | Exp::BinaryMinusOne => r.times(constant(&super::tables::LOG10_2, 0)),
+            _ => r.times(log10_e()),
+        }
+    }
+
     /// Logarithms of a positive operand, or of 1 + x > 0.
     #[inline(always)]
     const fn log(x: Arg, op: Log) -> Option<Self> {
-        let (neg, v) = if matches!(op, Log::PlusOne) {
+        let (neg, v) = if op.shifted() {
             some!(Self::ln_1p(x))
         } else {
             some!(x.ln())
         };
         let v = match op {
             Log::Natural | Log::PlusOne => v,
-            Log::Decimal => v.times(log10_e()),
-            Log::Binary => v.times(constant(&super::tables::LOG2_E_2, 1)),
+            Log::Decimal | Log::DecimalPlusOne => v.times(log10_e()),
+            Log::Binary | Log::BinaryPlusOne => v.times(constant(&super::tables::LOG2_E_2, 1)),
         };
         Some(Self::new(neg, v, 0))
     }
@@ -381,6 +432,13 @@ impl<const N: usize> Approx<N> {
             return sinh.over(cosh).atan_small::<true>();
         }
         sinh.plus(cosh).ln(0).1
+    }
+
+    /// Convert an angle from radians to half turns.
+    #[inline(always)]
+    const fn turns(self) -> Self {
+        let v = self.v.times(constant(&super::tables::INV_PI, 0));
+        Self { v, ..self }
     }
 
     /// Circle constant.

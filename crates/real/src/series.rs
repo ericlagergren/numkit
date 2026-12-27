@@ -7,7 +7,7 @@
 //! interval still encloses the exact value.
 
 mod inverse;
-pub(crate) use inverse::Inverse;
+pub(crate) use inverse::{Inverse, polar};
 use numkit::{Context, Decimal};
 
 use crate::{Bounds, RealError, adaptive::Meter};
@@ -49,7 +49,7 @@ fn reduced(x: &Bounds) -> bool {
 }
 
 /// atan (alternating) or atanh (same sign) via the odd powers of x.
-fn odd_series(
+pub(crate) fn odd_series(
     x: &Bounds,
     alternating: bool,
     cx: &mut Context,
@@ -165,7 +165,7 @@ pub(crate) fn exp(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
 /// Split exp(i*y) or exp(y) into odd and even series. The absolute
 /// exponential tail bounds both components. Both pairs obey the same
 /// doubling identities s(2y) = 2sc and c(2y) = 2c² - 1.
-fn pair(
+pub(crate) fn pair(
     x: &Bounds,
     alternating: bool,
     cx: &mut Context,
@@ -231,7 +231,7 @@ pub(crate) fn cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
 
 pub(crate) fn tan(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (s, c) = sin_cos(x, cx, meter)?;
-    crate::quotient(&s, &c, cx)
+    crate::quotient(&s, &c, cx, meter)
 }
 
 pub(crate) fn sinh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
