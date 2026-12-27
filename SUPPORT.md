@@ -726,6 +726,44 @@ cover fixed scales. Varying exponents may need more. Exhaustion or a count
 above `u64::MAX` gives `Range` before mutation. Merge into a larger state
 to retry. For replayable inputs, slice methods use bounded workspace.
 
+### Higher central moments
+
+Use `ExactHigherMoments<T, N>` with any bounded decimal format. Call
+`push(x)` or combine partitions with `merge(&other)`. The methods `third()`
+and `fourth()` compute the population means of the cubed and fourth-power
+deviations from the exact mean. They preserve the input format and scale.
+The `_round` forms return final flags and the `_exact` forms reject
+inexactness. Empty input gives `Invalid`. A constant series gives zero.
+
+Let Sⱼ = Σxʲ. For k = 3, 4 the [kernel](crates/numkit/src/reduction/moments/stream/higher.rs)
+forms Tₖ exactly and divides by nᵏ.
+
+- T₃ = n²S₃ − 3nS₂S₁ + 2S₁³
+- T₄ = n³S₄ − 4n²S₃S₁ + 6nS₂S₁² − 3S₁⁴
+
+The four columns store S₁ through S₄. Each allows N occupied base-10¹⁸
+positions, including cancellations, using 24N bytes plus metadata and
+padding. Each temporary polynomial also has N positions. A nonfinite
+input gives `NonFinite`. Count overflow or insufficient capacity gives
+`Range` without changing the state. Widely separated exponents may fill
+a temporary even if the inputs fit. Merge into a larger state to retry.
+
+Per row, normalize each power to signed digits below 10¹⁸ in magnitude.
+At `u64::MAX` rows each column digit is still below 2¹²⁴. Before multiplying
+columns, normalize again. Each product is then below 10³⁶. Carry after
+each addition, using signed remainders to keep empty gaps sparse. A
+carry never increases the sum of absolute contributions weighted by
+position. For fixed scale, coefficients have at most 77 digits and n
+at most 20. Even summing the absolute terms of T₄ takes at most
+4(77 + 20) + 2 digits plus 4 × 17 places of alignment. The default
+64 positions suffice. Four divisions by n consume at most eight of
+the fourteen leading positions retained after cancellation. Six positions
+give at least 91 significant digits, enough for a single final rounding.
+
+[Tests](crates/numkit/tests/higher_moments.rs) check partitions, permutations,
+maximum counts, sparse cancellation and independently centered
+[Python fractions](tools/higher_moments.py).
+
 ### Linear regression
 
 For least squares on bounded formats, use `ExactRegression<T, N>` and

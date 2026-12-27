@@ -293,6 +293,6 @@ pub use interpolate::{DecimalInterpolate, LinearTable};
 
 mod moments;
 pub use moments::{
-    DecimalMoments, ExactCovariance, ExactRegression, ExactVariance, Population, SparseDot,
-    SparseSum,
+    DecimalMoments, ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance,
+    Population, SparseDot, SparseSum,
 };
