@@ -134,3 +134,24 @@ fn separate_tight_complex_cluster() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn perturb_wilkinson() -> Test {
+    let mut c = (1..=20)
+        .fold(poly([1]), |p, i| p * poly([1, -i]))
+        .into_coefficients();
+    c[1] -= Q::new(1, 1 << 23)?;
+    let p = P::new(c);
+    // The perturbed polynomial has ten real roots and five conjugate
+    // pairs. Each open disk below has its center off the real axis.
+    assert_eq!(p.real_root_counter().unwrap().count(..).distinct, 10);
+    assert_eq!(
+        p.count_roots_in_disk(&point(15, 100), &Q::from_integer(100))?,
+        Certified(5)
+    );
+    assert_eq!(
+        p.count_roots_in_disk(&point(15, -100), &Q::from_integer(100))?,
+        Certified(5)
+    );
+    Ok(())
+}
