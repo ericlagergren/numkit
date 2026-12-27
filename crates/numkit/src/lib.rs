@@ -46,6 +46,8 @@ mod interchange;
 mod interval;
 mod limbs;
 mod literal;
+#[cfg(feature = "alloc")]
+mod minimum;
 mod ordered;
 mod pairs;
 mod polynomial;
@@ -133,6 +135,8 @@ pub use interchange::{
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
 pub use midpoint::Rounding;
+#[cfg(feature = "alloc")]
+pub use minimum::{BrentMinimum, MinimumStop};
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
 pub use ordered::{Finite, Total};
