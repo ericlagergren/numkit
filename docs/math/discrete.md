@@ -54,6 +54,9 @@ Pᵣ₊₁(1) ≤ 2(r+1) Pᵣ(1), so each coefficient is bounded by 2ʳ r! for
 r ≤ n−2. These are integer size bounds. Actual allocations also include
 arithmetic scratch space.
 
+The [Hurwitz zeta function](hurwitz-zeta.md) uses exact Bernoulli
+coefficients to bound its Euler–Maclaurin tail.
+
 ## Verification
 
 [The tests](../../crates/numkit/tests/discrete.rs) use Pascal's rule,
