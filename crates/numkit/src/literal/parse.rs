@@ -661,6 +661,7 @@ macro_rules! fixed_parser {
     };
 }
 crate::traits::decompose::formats!(fixed_parser);
+fixed_parser!(UScaled128, scaled);
 fixed_parser!(UFixed64<S>, fixed);
 fixed_parser!(UFixed128<S>, fixed);
 

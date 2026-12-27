@@ -437,6 +437,13 @@ pub extern "C" fn exercise_decimals() {
         let _ = black_box(numkit::UFixed128::<18>::try_from_exact(&cents));
         let _ = black_box(cents.checked_rescale::<0>(numkit::Rounding::HalfEven));
     }
+    let quantity = numkit::UScaled128::new(black_box(u128::MAX), black_box(18));
+    if let Ok(price) = numkit::UScaled128::parse_quantum(black_box("67.4292703919"))
+        && let Ok(amount) = quantity.checked_mul_to(price, black_box(2), numkit::Rounding::HalfEven)
+    {
+        let _ = write!(Sink, "{amount}");
+        let _ = black_box(numkit::UFixed128::<2>::try_from(amount));
+    }
     let balance = black_box(numkit::UFixed128::<18>::MAX);
     let _ = black_box(balance.checked_mul_div_to::<18, 18, 18>(
         balance,

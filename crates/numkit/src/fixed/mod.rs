@@ -8,6 +8,8 @@
 //! - [`UFixed64`] and [`UFixed128`] are unsigned prototypes with checked
 //!   arithmetic and conversions. Every bit contributes to the magnitude.
 //!   Use the checked methods directly. The prototypes omit arithmetic operators.
+//! - [`UScaled128`] stores an unsigned coefficient with a signed runtime
+//!   scale. It supports checked arithmetic with an explicit output scale.
 //! - [`Numeric`] also limits the number of decimal digits. For example,
 //!   `Numeric<5, 2>` can hold 999.99. Generic code over precision `P` needs
 //!   the bound `(): NumericPrecision<P>`.
@@ -123,6 +125,8 @@ mod scaled;
 mod scaled256;
 mod sign;
 mod unsigned;
+mod uscaled;
+pub use uscaled::UScaled128;
 mod wide;
 #[doc(inline)]
 pub use dotnet::DotNetDecimal;

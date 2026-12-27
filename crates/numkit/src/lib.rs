@@ -170,6 +170,8 @@ pub use expansion::{DoubleDouble, QuadDouble};
 pub use extended::{Decoration, ExtendedInterval};
 #[cfg(feature = "alloc")]
 pub use fixed::BigFixed;
+#[doc(inline)]
+pub use fixed::UScaled128;
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
