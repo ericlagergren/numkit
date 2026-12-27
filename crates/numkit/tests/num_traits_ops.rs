@@ -398,3 +398,16 @@ fn euclid_rounds_only_outside_the_precision() {
     assert_eq!(x.div_euclid(&y), parse("-1"));
     assert_eq!(x.rem_euclid(&y), y);
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn euclid_rounds_across_a_wide_decimal_gap() {
+    use numkit::Decimal;
+
+    // The exact positive remainder needs more than MAX_PRECISION digits.
+    let x = parse::<Decimal>("-1e-10000010");
+    for y in [Decimal::from(3), Decimal::from(-3)] {
+        assert_eq!(CheckedEuclid::checked_rem_euclid(&x, &y), None);
+        assert_eq!(x.rem_euclid(&y), Decimal::from(3));
+    }
+}

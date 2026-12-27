@@ -165,6 +165,13 @@ pub(super) use powers;
 /// Euclidean division is exact wherever the checked form succeeds. Special
 /// operands follow the `f64` methods.
 macro_rules! floating {
+    // Decimal's + requests an exact sum. After the exact Euclidean
+    // remainder failed to fit, round the adjustment at working precision.
+    (@adjust Decimal, $r:ident, $v:ident) => {{
+        let mut cx = crate::Context::DEFAULT;
+        cx.add(&$r, &$v.abs())
+    }};
+    (@adjust $t:ident, $r:ident, $v:ident) => { $r + $v.abs() };
     ($($t:ident)+) => {$(
         powers!($t, |x, k| x.try_powi(k).unwrap_or($t::NAN), |x| $t::ONE / x);
 
@@ -185,7 +192,7 @@ macro_rules! floating {
             fn rem_euclid(&self, v: &Self) -> Self {
                 self.try_rem_euclid(v).unwrap_or_else(|_| {
                     let r = self % v;
-                    if r < Self::ZERO { r + v.abs() } else { r }
+                    if r < Self::ZERO { floating!(@adjust $t, r, v) } else { r }
                 })
             }
         }
