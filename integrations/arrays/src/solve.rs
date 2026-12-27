@@ -220,6 +220,7 @@ mod elimination {
 }
 
 pub(crate) mod fit;
+pub(crate) use verified::component;
 
 #[cfg(feature = "ndarray")]
 mod nd {
