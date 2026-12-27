@@ -197,3 +197,25 @@ mod reference;
 mod tests;
 
 pair!(Bid256, Dpd256, Bits256, 70, 1_572_864, DECIMAL256);
+
+/// Each wider format includes the source's entire quantum range, coefficient
+/// and diagnostic payload. Transcode fields without arithmetic, including for
+/// signaling NaNs. As with same-width transcoding, redundant bits disappear.
+macro_rules! wider_words {
+    ($src:ident => $($dst:ident),+) => {$(
+        impl From<$src> for $dst {
+            fn from(x: $src) -> Self {
+                <Self as Sealed>::pack(x.unpack())
+            }
+        }
+    )+};
+    ($bid:ident, $dpd:ident => $($dst:ident),+) => {
+        wider_words!($bid => $($dst),+);
+        wider_words!($dpd => $($dst),+);
+    };
+}
+
+wider_words!(Bid32, Dpd32 => Bid64, Dpd64, Bid96, Dpd96, Bid128, Dpd128, Bid256, Dpd256);
+wider_words!(Bid64, Dpd64 => Bid96, Dpd96, Bid128, Dpd128, Bid256, Dpd256);
+wider_words!(Bid96, Dpd96 => Bid128, Dpd128, Bid256, Dpd256);
+wider_words!(Bid128, Dpd128 => Bid256, Dpd256);

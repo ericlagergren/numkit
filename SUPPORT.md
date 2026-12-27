@@ -147,6 +147,12 @@ zeros in `significant_digits()`.
 
 ## Conversion
 
+Use `From` to widen any BID or DPD word to either encoding at a larger
+width, including 96 and 256 bits. For example, `Dpd128::from(Bid64::ONE)`
+preserves the quantum. Widening preserves signed zeros, signaling NaNs
+and diagnostic digits. It canonicalizes redundant encodings. For
+narrowing, choose the exact or rounded conversion below.
+
 Import `DecimalConvert`. `D::try_from_exact(&x)` allows changes in scale,
 zero sign and redundant bits when they preserve the value. It rejects
 unsupported special values, lost significant digits and oversized NaN
