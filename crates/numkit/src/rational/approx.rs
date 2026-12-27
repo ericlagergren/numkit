@@ -1,11 +1,13 @@
 //! Nonnegative continued fraction recurrences, shared by both storage policies.
 
+use core::ops::Bound;
+
 use super::{Wide, divide, greater};
 #[cfg(feature = "alloc")]
 use crate::BigUint;
 
-/// Operations on the bounded recurrence. Prefix components are bounded by
-/// the input endpoints, so 512 bits suffice for all 256-bit inputs.
+/// Operations on the bounded recurrence. An open interval can require
+/// the mediant of its endpoints, at most 257 bits for 256-bit inputs.
 mod fixed {
     use super::{Wide, divide, greater};
     /// Context inputs have up to 512 bits. Weights have up to 256.
@@ -68,24 +70,45 @@ mod big {
     }
 }
 
-/// Consume the common prefix until a closed interval contains an integer.
+/// Split a finite bound into its value and whether it is open.
+pub(super) const fn endpoint<T: Copy>(x: Bound<T>) -> Option<(T, bool)> {
+    match x {
+        Bound::Included(value) => Some((value, false)),
+        Bound::Excluded(value) => Some((value, true)),
+        Bound::Unbounded => None,
+    }
+}
+
+/// Consume the common prefix until the interval contains an integer.
 /// Taking reciprocal tails reverses the two endpoints.
 macro_rules! simplest {
     ($name:ident,$ops:ident,$t:ty,$one:expr,$zero:expr,$($q:tt)*)=>{
         /// Minimum denominator, then minimum numerator magnitude.
-        pub(super) $($q)* fn $name(mut a: $t, mut b: $t, mut c: $t, mut d: $t) -> ($t, $t) {
+        pub(super) $($q)* fn $name(
+            mut a: $t, mut b: $t, mut c: $t, mut d: $t,
+            mut lo_open: bool, mut hi_open: bool,
+        ) -> ($t, $t) {
             use $ops::{gt, qr, step, zero};
             let (mut p, mut u, mut q, mut v) = ($one, $zero, $zero, $one);
             loop {
                 let (x, r) = qr(&a, &b);
+                if zero(&r) && !lo_open {
+                    return (step(&x, &p, &u), step(&x, &q, &v));
+                }
+                let k = step(&$one, &x, &$one);
+                // A reciprocal of an excluded zero gives an infinite upper bound.
+                if zero(&d) {
+                    return (step(&k, &p, &u), step(&k, &q, &v));
+                }
                 let (y, s) = qr(&c, &d);
-                if zero(&r) || gt(&y, &x) {
-                    let k = if zero(&r) { x } else { step(&$one, &x, &$one) };
+                if gt(&y, &x) && (!hi_open || !zero(&s) || gt(&y, &k)) {
                     return (step(&k, &p, &u), step(&k, &q, &v));
                 }
                 (p, u) = (step(&x, &p, &u), p);
                 (q, v) = (step(&x, &q, &v), q);
-                (a, b, c, d) = (d, s, b, r);
+                // If the excluded upper endpoint is x+1 its tail is 1.
+                (a, b, c, d) = if zero(&s) { ($one, $one, b, r) } else { (d, s, b, r) };
+                (lo_open, hi_open) = (hi_open, lo_open);
             }
         }
     };

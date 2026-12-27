@@ -4,7 +4,7 @@ mod components;
 use alloc::{borrow::Cow, boxed::Box};
 use core::{
     cmp::Ordering,
-    ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign},
+    ops::{Add, AddAssign, Bound, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 
 use num_bigint::Sign;
@@ -831,18 +831,39 @@ impl Rational {
     ///
     /// Rejects reversed endpoints.
     pub fn simplest_between(lo: &Self, hi: &Self) -> Result<Self, ConversionError> {
-        if lo > hi {
+        Self::simplest_between_bounds(Bound::Included(lo), Bound::Included(hi))
+    }
+
+    /// Minimum denominator, then minimum absolute numerator, between
+    /// finite bounds. Excluded endpoints cannot be selected.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Invalid`] for empty or unbounded intervals.
+    pub fn simplest_between_bounds(
+        lo: Bound<&Self>,
+        hi: Bound<&Self>,
+    ) -> Result<Self, ConversionError> {
+        let (lo, lo_open) = super::approx::endpoint(lo).ok_or(ConversionError::Invalid)?;
+        let (hi, hi_open) = super::approx::endpoint(hi).ok_or(ConversionError::Invalid)?;
+        if lo > hi || (lo == hi && (lo_open || hi_open)) {
             return Err(ConversionError::Invalid);
         }
-        if lo.negative() != hi.negative() {
+        if lo.negative() != hi.negative() && !(hi_open && hi.zero()) {
             return Ok(Self::ZERO);
         }
-        let (a, b) = if lo.negative() { (hi, lo) } else { (lo, hi) };
+        let (a, b, a_open, b_open) = if lo.negative() {
+            (hi, lo, hi_open, lo_open)
+        } else {
+            (lo, hi, lo_open, hi_open)
+        };
         let (n, d) = super::approx::big_interval(
             a.magnitude(),
             a.denominator(),
             b.magnitude(),
             b.denominator(),
+            a_open,
+            b_open,
         );
         Ok(Rational::reduced(lo.negative(), n.into(), d.into()))
     }
@@ -854,6 +875,67 @@ impl Rational {
     /// Forwards denominator validation from the ratio iterator.
     pub fn continued_fraction(&self) -> Result<crate::ContinuedFraction<BigInt>, ConversionError> {
         crate::ContinuedFraction::from_big_ratio(self.numerator(), self.denominator())
+    }
+
+    /// Recover the exact value of a finite regular continued fraction.
+    /// The first term may have either sign or be zero. Subsequent terms
+    /// must be positive, and a final one is allowed.
+    ///
+    /// The iterator must terminate. For untrusted input, use
+    /// [`Self::from_continued_fraction_with_limit`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Invalid`] for an empty expansion or a
+    /// nonpositive term after the first.
+    ///
+    /// ```
+    /// use numkit::Rational;
+    /// let x = Rational::from_continued_fraction([-2, 1, 3])?;
+    /// assert_eq!(x, Rational::new(-5, 4)?);
+    /// assert_eq!(Rational::from_continued_fraction(x.continued_fraction()?)?, x);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn from_continued_fraction<T: Into<BigInt>>(
+        terms: impl IntoIterator<Item = T>,
+    ) -> Result<Self, ConversionError> {
+        Self::from_continued_fraction_with_limit(terms, usize::MAX)
+    }
+
+    /// Evaluate [`Self::from_continued_fraction`] with at most `max_terms`
+    /// terms, including the first. Reads at most one extra term to detect
+    /// excess input. This limit does not bound the size of each term.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] if the expansion exceeds the budget,
+    /// or [`ConversionError::Invalid`] for empty input or an invalid tail
+    /// within the budget.
+    pub fn from_continued_fraction_with_limit<T: Into<BigInt>>(
+        terms: impl IntoIterator<Item = T>,
+        max_terms: usize,
+    ) -> Result<Self, ConversionError> {
+        // Start with 0/1 and 1/0. Only the initial 1/0 has a zero denominator.
+        let (mut prev_p, mut p) = (BigInt::ZERO, BigInt::from(1u8));
+        let (mut prev_q, mut q) = (BigUint::from(1u8), BigUint::ZERO);
+        let mut remaining = max_terms;
+        for term in terms {
+            remaining = remaining.checked_sub(1).ok_or(ConversionError::Range)?;
+            let a = term.into();
+            if q != BigUint::ZERO && a.sign() != Sign::Plus {
+                return Err(ConversionError::Invalid);
+            }
+            let next_p = &a * &p + prev_p;
+            let next_q = a.magnitude() * &q + prev_q;
+            (prev_p, p) = (p, next_p);
+            (prev_q, q) = (q, next_q);
+        }
+        if q == BigUint::ZERO {
+            return Err(ConversionError::Invalid);
+        }
+        // Adjacent convergents have determinant ±1, so p/q is reduced.
+        let (sign, n) = p.into_parts();
+        Ok(Self::reduced(sign == Sign::Minus, n.into(), q.into()))
     }
 
     /// Successive reduced prefixes of the exact expansion.
@@ -917,11 +999,38 @@ impl Rational {
         max: u64,
         mode: crate::RationalRounding,
     ) -> Result<Self, ConversionError> {
+        self.limit_denominator_big_round(max.into(), mode)
+    }
+
+    /// Closest fraction under a positive arbitrary-precision denominator cap.
+    /// Ties prefer the smaller denominator, then the smaller signed numerator.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a zero cap.
+    pub fn limit_denominator_big(&self, max: BigUint) -> Result<Self, ConversionError> {
+        self.limit_denominator_big_round(max, crate::RationalRounding::Nearest)
+    }
+
+    /// Directed or nearest approximation under an arbitrary-precision cap.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a zero cap.
+    pub fn limit_denominator_big_round(
+        &self,
+        max: BigUint,
+        mode: crate::RationalRounding,
+    ) -> Result<Self, ConversionError> {
+        let d = self.denominator();
+        if d <= max {
+            return Ok(self.clone());
+        }
         let (x, y) = super::approx::big_bounded(
             self.magnitude(),
-            self.denominator(),
+            d,
             self.magnitude(),
-            max.into(),
+            max,
             self.negative(),
             mode,
         )?;

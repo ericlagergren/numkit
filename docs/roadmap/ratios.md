@@ -45,12 +45,24 @@ and contexts, including subnormals, carries and 256-bit endpoints.
 
 ## R4 · Approximation
 
-**Proposed.** Reconstruct a fraction from a signed first term and positive
-continued-fraction tail. Reject empty or invalid input and offer a term
-limit for untrusted iterators. Extend denominator caps to `BigUint` and
-allow open endpoints in `simplest_between`. Check signed round trips,
-alternative final-one expansions, caps over 64 bits and full unsigned
-denominators. Enumerate small ranges to validate minimality and ties.
+**Available.** All widths accept finite `core::ops::Bound::Included` or
+`Excluded` endpoints in `simplest_between_bounds`. Empty and unbounded
+intervals return `ConversionError::Invalid`. Excluding an endpoint can
+push the simplest fraction outside a bounded type's range. The original
+`simplest_between` still takes two closed endpoints.
+
+With `alloc`, `Rational::from_continued_fraction` evaluates a finite,
+nonempty expansion exactly. The first term can be any integer. Later
+terms must be positive, including an optional final one. For untrusted
+input, `from_continued_fraction_with_limit` caps the term count. Limit
+the size of each term separately. The [reconstruction tests](../../crates/numkit/tests/rational_continued_fraction.rs)
+cover signed round trips, invalid tails and budget exhaustion.
+
+`Rational::limit_denominator_big` takes a positive `BigUint` cap.
+`limit_denominator_big_round` also accepts a `RationalRounding` mode.
+The [approximation tests](../../crates/numkit/tests/rational_approx.rs)
+cover exhaustive small searches, ties, full unsigned denominators and
+caps up to 1,024 bits.
 
 ## R5 · Binary floating point
 
