@@ -22,6 +22,9 @@ pub(crate) mod window;
 mod work;
 pub(crate) use trig::Reduced;
 
+// Opt-in logarithms use rigorous integer intervals independently of Work.
+mod certified_log;
+
 impl Context {
     /// Computes the square root, rounded to nearest with ties
     /// to even, independently of [`Context::rounding`].
