@@ -1,6 +1,6 @@
 //! Exact, mergeable raw sums. Center and normalize only when queried.
 
-use super::{Rational, reductions};
+use super::Rational;
 use crate::{ConversionError, Decimal, MAX_PRECISION, Population, QuadraticSurd};
 
 /// Bound power-of-ten expansion before converting an observation. When
@@ -118,7 +118,7 @@ impl RationalVariance {
     /// Enforce the configured limit only after each reduction.
     fn check(&self, value: &Rational) -> Result<(), ConversionError> {
         if self.limit != 0 {
-            reductions::check(value, self.limit)?;
+            value.check_bits(self.limit)?;
         }
         Ok(())
     }

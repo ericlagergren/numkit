@@ -48,12 +48,14 @@ pub(super) fn bits(mut words: impl DoubleEndedIterator<Item = u64> + ExactSizeIt
     }
 }
 
-/// A component cap never approximates a partial result.
-pub(super) fn check(value: &Rational, limit: u64) -> Result<(), ConversionError> {
-    if bits(value.numerator_limbs()) > limit || bits(value.denominator_limbs()) > limit {
-        return Err(ConversionError::Range);
+impl Rational {
+    /// Check both reduced components without allocating a big integer.
+    pub(crate) fn check_bits(&self, limit: u64) -> Result<(), ConversionError> {
+        if bits(self.numerator_limbs()) > limit || bits(self.denominator_limbs()) > limit {
+            return Err(ConversionError::Range);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Generate separate types so only reductions with the same operation
@@ -129,7 +131,7 @@ macro_rules! reduction {
             fn combine(&mut self, term: Cow<'_, Rational>) -> Result<(), ConversionError> {
                 if !self.active {
                     if self.limit != 0 {
-                        check(&term, self.limit)?;
+                        term.check_bits(self.limit)?;
                     }
                     match term {
                         Cow::Borrowed(x) => copy_value(&mut self.current, x),
@@ -140,7 +142,7 @@ macro_rules! reduction {
                     self.current $assign term.as_ref();
                 } else {
                     let next = &self.current $op term.as_ref();
-                    check(&next, self.limit)?;
+                    next.check_bits(self.limit)?;
                     self.current = next;
                 }
                 Ok(())
