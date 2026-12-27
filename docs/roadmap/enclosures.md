@@ -53,6 +53,10 @@ See [interval trigonometry](../interval-trig.md) and
 The [reference](../../SUPPORT.md#directed-elementary-functions) lists
 the individual rounding guarantees.
 
+The [exp(1) series comparison](../math/exp-series.md) measures time,
+peak heap bytes and achieved accuracy at six precisions using one
+remainder bound for sequential summation and binary splitting.
+
 ## N7 · Roots and quadrature
 
 [Polynomial bisection](../../crates/numkit/src/roots.rs) returns a sign bracket
