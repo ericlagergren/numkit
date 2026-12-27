@@ -470,3 +470,5 @@ impl<'a> Product<&'a Self> for Real {
 
 mod sets;
 pub use sets::{PartialRange, RealSet, SetImage};
+
+pub mod krawczyk;
