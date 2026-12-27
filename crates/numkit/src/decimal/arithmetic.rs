@@ -83,7 +83,11 @@ impl Context {
         if x.is_nan() {
             return self.round(x);
         }
-        self.plus(&-x)
+        let mut z = self.finish(-x, false);
+        if x.is_zero() && self.rounding != Rounding::Floor {
+            z.neg = false;
+        }
+        z
     }
 
     /// Absolute value, with context rounding.
@@ -91,7 +95,7 @@ impl Context {
         if x.is_nan() {
             self.round(x)
         } else {
-            self.round(&x.abs())
+            self.finish(x.abs(), false)
         }
     }
 
