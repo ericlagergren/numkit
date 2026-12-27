@@ -149,6 +149,8 @@ pub use rational::{Rational, RationalDot, RationalProduct, RationalSum};
 pub use rational::{
     Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
+#[cfg(feature = "alloc")]
+pub use reduction::CubicSpline;
 #[doc(inline)]
 pub use reduction::ExactHigherMoments;
 #[doc(inline)]

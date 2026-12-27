@@ -294,7 +294,7 @@ pub use interpolate::{DecimalInterpolate, LinearTable};
 #[cfg(feature = "alloc")]
 mod pchip;
 #[cfg(feature = "alloc")]
-pub use pchip::PchipTable;
+pub use pchip::{CubicSpline, PchipTable};
 
 mod moments;
 pub use moments::{

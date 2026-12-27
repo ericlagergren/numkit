@@ -1117,6 +1117,11 @@ Normalization uses exact rational products even when these exceed `i128`.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For repeated queries use `LinearTable::new` on ordered points. `at`
   searches by bisection and rejects out-of-domain queries.
+- With `alloc`, [`CubicSpline`](crates/numkit/src/reduction/pchip/spline.rs)
+  interpolates ordered rational points. Use `natural` for zero endpoint
+  curvature or `clamped` to specify endpoint derivatives. Both give continuous
+  second derivatives. The `akima` constructor uses local secants and shares
+  first derivatives. All three reject extrapolation and can overshoot.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
   pieces preserve monotonicity and share a first derivative at each knot.

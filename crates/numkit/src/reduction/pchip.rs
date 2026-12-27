@@ -3,6 +3,9 @@ use alloc::{vec, vec::Vec};
 
 use crate::{ConversionError, Rational};
 
+mod spline;
+pub use spline::CubicSpline;
+
 /// A shape-preserving piecewise cubic Hermite interpolant (PCHIP).
 ///
 /// The table borrows the points and stores one exact slope per knot. Each
@@ -76,7 +79,7 @@ impl<'a> PchipTable<'a> {
     ///
     /// Returns [`ConversionError::Range`] for queries outside the grid.
     pub fn at(&self, x: &Rational) -> Result<Rational, ConversionError> {
-        Ok(self.evaluate::<false>(x)?.0)
+        Ok(evaluate::<false>(self.points, &self.slopes, x)?.0)
     }
 
     /// Return the exact value and first derivative, including the one-sided
@@ -89,48 +92,49 @@ impl<'a> PchipTable<'a> {
         &self,
         x: &Rational,
     ) -> Result<(Rational, Rational), ConversionError> {
-        self.evaluate::<true>(x)
+        evaluate::<true>(self.points, &self.slopes, x)
+    }
+}
+
+/// Evaluate the cubic in the local coordinate t = (x − x₀) / h.
+/// The second Horner recurrence differentiates with respect to t.
+fn evaluate<const BOTH: bool>(
+    points: &[(Rational, Rational)],
+    slopes: &[Rational],
+    x: &Rational,
+) -> Result<(Rational, Rational), ConversionError> {
+    let i = points.partition_point(|p| p.0 < *x);
+    let (before, after) = points.split_at(i);
+    let (left, right) = slopes.split_at(i);
+    let (b, m1) = after
+        .first()
+        .zip(right.first())
+        .ok_or(ConversionError::Range)?;
+    if b.0 == *x {
+        return Ok((b.1.clone(), if BOTH { m1.clone() } else { Rational::ZERO }));
+    }
+    let (a, m0) = before
+        .last()
+        .zip(left.last())
+        .ok_or(ConversionError::Range)?;
+    if a.1 == b.1 && *m0 == Rational::ZERO && *m1 == Rational::ZERO {
+        return Ok((a.1.clone(), Rational::ZERO));
     }
 
-    /// Evaluate the cubic in the local coordinate t = (x − x₀) / h.
-    /// The second Horner recurrence differentiates with respect to t.
-    fn evaluate<const BOTH: bool>(
-        &self,
-        x: &Rational,
-    ) -> Result<(Rational, Rational), ConversionError> {
-        let i = self.points.partition_point(|p| p.0 < *x);
-        let (before, after) = self.points.split_at(i);
-        let (left, right) = self.slopes.split_at(i);
-        let (b, m1) = after
-            .first()
-            .zip(right.first())
-            .ok_or(ConversionError::Range)?;
-        if b.0 == *x {
-            return Ok((b.1.clone(), if BOTH { m1.clone() } else { Rational::ZERO }));
-        }
-        let (a, m0) = before
-            .last()
-            .zip(left.last())
-            .ok_or(ConversionError::Range)?;
-        if a.1 == b.1 {
-            return Ok((a.1.clone(), Rational::ZERO));
-        }
-
-        let h = &b.0 - &a.0;
-        let t = (x - &a.0) / &h;
-        let delta = &b.1 - &a.1;
-        let linear = &h * m0;
-        let cubic = &h * m1 + &linear - &delta - &delta;
-        let quadratic = delta - &linear - &cubic;
-        let p = cubic.mul_add(&t, &quadratic);
-        let q = p.mul_add(&t, &linear);
-        let derivative = if BOTH {
-            cubic.mul_add(&t, &p).mul_add(&t, &q) / h
-        } else {
-            Rational::ZERO
-        };
-        Ok((q.mul_add(&t, &a.1), derivative))
-    }
+    let h = &b.0 - &a.0;
+    let t = (x - &a.0) / &h;
+    let delta = &b.1 - &a.1;
+    let linear = &h * m0;
+    let cubic = &h * m1 + &linear - &delta - &delta;
+    let quadratic = delta - &linear - &cubic;
+    let p = cubic.mul_add(&t, &quadratic);
+    let q = p.mul_add(&t, &linear);
+    let derivative = if BOTH {
+        cubic.mul_add(&t, &p).mul_add(&t, &q) / h
+    } else {
+        Rational::ZERO
+    };
+    Ok((q.mul_add(&t, &a.1), derivative))
 }
 
 /// Only two successive intervals are needed to compute a knot slope.
