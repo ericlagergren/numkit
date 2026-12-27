@@ -452,3 +452,6 @@ impl<T: fmt::Display> fmt::Display for Ball<T> {
         write!(f, "{} ± {}", self.center, self.radius)
     }
 }
+
+#[cfg(feature = "alloc")]
+mod division;
