@@ -36,7 +36,7 @@ pub use taylor::TaylorModel;
 pub type Bounds = Interval<Decimal>;
 
 mod complex;
-pub use complex::ComplexBoxFunctions;
+pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +74,8 @@ mod argument;
 pub use argument::{ArgumentRange, ComplexBoxArgument};
 mod complex_log;
 pub use complex_log::{ComplexBoxLog, LogRange};
+mod complex_power;
+pub use complex_power::{ComplexBoxPower, PowerRange};
 
 /// A real-valued source that supplies closed, outward-rounded bounds.
 pub trait ComputableReal {
@@ -649,10 +651,12 @@ impl<'a> Product<&'a Self> for Real {
     }
 }
 
+mod complex_polynomial;
 mod erf;
 mod polynomial;
 mod sets;
-pub use polynomial::{BallPolynomial, TruncatedProduct};
+pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
+pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{PartialRange, RealSet, SetImage};
 
 pub mod krawczyk;
