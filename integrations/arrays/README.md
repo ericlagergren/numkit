@@ -248,3 +248,71 @@ such as flags set in a captured context, remain visible.
 Run `cargo test --locked --features ndarray`,
 `cargo test --locked --features nalgebra` and
 `cargo test --locked --all-features` in this directory.
+
+## Compact decimal SVD
+
+Import `DecimalSvd` to decompose an m × n matrix of `Decimal` values as
+A ≈ U diag(σ) Vᵀ. The result owns r positive singular values in decreasing
+order with ties allowed. The matching vector columns form an m × r matrix
+U and an n × r matrix V. The result stores V in column form. An empty
+or all-zero matrix has r = 0. The method accepts borrowed strided inputs.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalSvd;
+
+// A tiny component separates two nearly parallel columns.
+let e = Decimal::new(1, 30);
+let a = arr2(&[
+    [Decimal::ONE, Decimal::ONE],
+    [e.clone(), Decimal::ZERO],
+    [Decimal::ZERO, e.clone()],
+]);
+let mut cx = Context::new(24)?;
+let result = a.decimal_svd(&Decimal::new(1, 23), &Decimal::ZERO, 8, &mut cx)?;
+assert_eq!(result.singular_values[1], e);
+assert!(result.max_residual < Decimal::new(1, 22));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+One-sided Jacobi sweeps rotate the columns of A directly. The example's
+smaller singular value is 10⁻³⁰. Forming Aᵀ A at this precision would
+round 1 + 10⁻⁶⁰ to 1 in both diagonal entries and lose that value.
+For each pair the solver accumulates the column dot product and the
+difference of squared norms separately with exact products. Each rotation
+updates both the working columns and the right singular vectors. The
+working column norms give σ and normalization gives U. For a wide matrix
+the solver uses Aᵀ and swaps the factors back.
+
+Choose the stopping and truncation policies for the data.
+
+- The dimensionless `tolerance` in `[0, 1)` limits the largest absolute
+  normalized dot product of active columns at working precision. The
+  solver checks it before any sweeps and after each complete sweep.
+  Exhaustion returns `SvdError::NoConvergence` with the last maximum.
+- The absolute `cutoff` removes working columns of norm at or below the
+  threshold, including before the first rotation. A positive cutoff
+  can remove signal and the result depends on the working basis.
+  Zero only removes exact working zeros. Dependent input columns may
+  produce tiny nonzero columns after rounding. The retained count
+  cannot certify rank.
+
+The three error measures give exact largest absolute entries of
+A − U diag(σ) Vᵀ, Uᵀ U − I and Vᵀ V − I for the original A and the
+returned factors. They can have more digits than the context precision.
+Use these checks to assess the approximation after rounding or truncation.
+Vectors within a repeated singular subspace can vary.
+
+Each dimension is limited to 16, the sweep budget to 64 and precision
+to 512 digits. Nonzero inputs including both thresholds require at most
+512 digits and absolute adjusted exponent at most 512. Working arithmetic
+uses 16 extra digits, half-even rounding and wide exponent bounds.
+The caller's context rounds the factors and accumulates status from both
+stages with deferred traps. Zeros are normalized. The solver rejects
+nonfinite inputs, overflow, underflow, working or output components with
+absolute adjusted exponent above 4,096 and dot product spans above 32,768
+places. With k = min(m, n), each sweep and the final checks take O(m n k)
+arithmetic and working storage is O(m n) for nonempty inputs.
