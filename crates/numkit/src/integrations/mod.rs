@@ -7,6 +7,8 @@
 
 #[cfg(feature = "arbitrary")]
 mod arbitrary;
+#[cfg(any(feature = "arbitrary", feature = "proptest"))]
+mod composite;
 #[cfg(feature = "ctutils")]
 mod ctutils;
 #[cfg(feature = "diesel")]
