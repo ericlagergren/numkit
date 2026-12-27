@@ -1,0 +1,139 @@
+//! Real hypergeometric series and exact terminating polynomials.
+#![cfg(feature = "alloc")]
+
+use numkit::{Context, Decimal, Rounding, Status};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn independent_mpmath_values() -> Test {
+    let mut count = 0;
+    for row in include_str!("hypergeometric.txt").lines() {
+        let values: Vec<Decimal> = row
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<_, _>>()?;
+        let (reference, args) = values.split_last().unwrap();
+        for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
+            let mut c = Context::new(42)?.with_rounding(mode);
+            let mut expected = c;
+            let actual = match args {
+                [b, x] => c.hyp0f1(b, x),
+                [a, b, x] => c.hyp1f1(a, b, x),
+                [a, b, d, x] => c.hyp2f1(a, b, d, x),
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                actual,
+                expected.round(reference),
+                "{args:?} {mode:?} {:?}",
+                c.status()
+            );
+            assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 20);
+    Ok(())
+}
+
+#[test]
+fn polynomial_before_a_pole_and_euler_transformation() -> Test {
+    let mut c = Context::UNLIMITED;
+    let one = Decimal::ONE;
+    let two = Decimal::from(2);
+    let three = Decimal::from(3);
+    let half = Decimal::new(5, 1);
+    assert_eq!(c.hyp1f1(&(-&one), &one, &one), Decimal::ZERO);
+    assert_eq!(c.hyp1f1(&(-&one), &(-&one), &two), three);
+    assert_eq!(
+        c.hyp2f1(&(-&two), &three, &(-&two), &two),
+        Decimal::from(31)
+    );
+    assert_eq!(c.hyp2f1(&(-&three), &(-&one), &(-&two), &two), -two.clone());
+    assert_eq!(c.hyp1f1(&Decimal::ZERO, &Decimal::ZERO, &three), one);
+    // The binomial series and its differentiated form are rational.
+    assert_eq!(c.hyp2f1(&one, &two, &one, &half), Decimal::from(4));
+    assert_eq!(c.hyp2f1(&two, &two, &one, &half), Decimal::from(12));
+    assert_eq!(c.status(), Status::EMPTY);
+    // A repeating polynomial value rounds once from the exact ratio.
+    let mut c = Context::new(18)?.with_rounding(Rounding::Floor);
+    let mut oracle = c;
+    assert_eq!(
+        c.hyp1f1(&(-&three), &two, &one),
+        oracle.div(&(-one), &Decimal::from(24))
+    );
+    assert_eq!(c.status(), oracle.status());
+    Ok(())
+}
+
+#[test]
+fn poles_zero_and_nonfinite_inputs() -> Test {
+    let (z, o, t) = (Decimal::ZERO, Decimal::ONE, Decimal::from(2));
+    let mut c = Context::new(20)?;
+    assert_eq!(c.hyp0f1(&t, &(-&z)), o);
+    assert_eq!(c.hyp1f1(&o, &t, &z), o);
+    assert_eq!(c.hyp2f1(&o, &t, &o, &z), o);
+    assert_eq!(
+        c.hyp1f1(&"-NaN7".parse::<Decimal>()?, &z, &t).to_string(),
+        "-NaN7"
+    );
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    assert!(c.hyp0f1(&z, &o).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    assert!(c.hyp1f1(&(-&t), &(-&o), &o).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    assert!(c.hyp2f1(&o, &o, &(-&t), &z).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    assert!(c.hyp0f1(&o, &Decimal::INFINITY).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    assert!(c.hyp2f1(&o, &"sNaN3".parse::<Decimal>()?, &t, &o).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    Ok(())
+}
+
+#[test]
+fn range_precision_and_budget() -> Test {
+    let o = Decimal::ONE;
+    for mut c in [Context::UNLIMITED, Context::new(129)?] {
+        assert!(c.hyp0f1(&o, &o).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    let mut c = Context::new(16)?;
+    for x in [
+        "-16.001",
+        "1e-65",
+        "1e999999999999999999",
+        "1.0000000000000000000000000000000000000000000000000000000000000001",
+    ] {
+        assert!(c.hyp0f1(&o, &x.parse::<Decimal>()?).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    assert!(c.hyp1f1(&Decimal::from(-65), &o, &o).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.hyp2f1(&o, &o, &o, &Decimal::new(5001, 4)).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut tiny = Context::new(4)?.with_exponents(-2, 2)?;
+    assert_eq!(tiny.hyp1f1(&o, &o, &Decimal::from(16)), Decimal::INFINITY);
+    assert_eq!(
+        tiny.clear_status(),
+        Status::OVERFLOW | Status::ROUNDED | Status::INEXACT
+    );
+    Ok(())
+}
+
+#[test]
+fn logarithmic_identity_and_very_small_corrections() -> Test {
+    let (o, t) = (Decimal::ONE, Decimal::from(2));
+    let half = Decimal::new(5, 1);
+    let mut c = Context::new(128)?;
+    let mut wide = Context::new(154)?;
+    let ln2 = wide.ln_2();
+    assert_eq!(c.hyp2f1(&o, &o, &t, &half), c.mul(&ln2, &t));
+    let x: Decimal = "1e-64".parse()?;
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.hyp2f1(&x, &x, &o, &x), c.next_plus(&o));
+    c.rounding = Rounding::Floor;
+    assert_eq!(c.hyp2f1(&x, &x, &o, &(-&x)), c.next_minus(&o));
+    Ok(())
+}

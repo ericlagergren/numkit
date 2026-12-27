@@ -384,6 +384,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | Change policy | `with_exponents`, `with_rounding`, `with_clamp`, `with_traps` |
 | Read and classify | `parse`, `from_ratio`, `class`, `is_normal`, `is_subnormal` |
 | Choose a scale | `round`, `quantize`, `quantize_like`, `rescale`, `reduce`, `round_to_int`, `integral_value` |
+| [Real hypergeometric series](docs/math/hypergeometric.md) | `hyp0f1`, `hyp1f1`, `hyp2f1` |
 | Compare and step | `compare`, `compare_signal`, `min`, `max`, `min_mag`, `max_mag`, `next_plus`, `next_minus`, `next_toward` |
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
