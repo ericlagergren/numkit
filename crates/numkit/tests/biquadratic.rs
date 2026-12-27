@@ -16,7 +16,7 @@ fn vanishes(x: &B) -> Test {
     if sum.basis() != x.basis() {
         sum = x.checked_sub(x)?;
     }
-    for q in x.minimal_polynomial()?.into_iter().rev() {
+    for q in x.minimal_polynomial()? {
         let a = B::new(x.basis().clone(), [q, Q::ZERO, Q::ZERO, Q::ZERO])?;
         sum = sum.checked_mul(x)?.checked_add(&a)?;
     }
@@ -61,8 +61,17 @@ fn dependent_generators_and_lower_degrees() -> Test {
         assert!(!x.isolates(&r(-4), &r(5))?);
         vanishes(&x)?;
     }
+    // Coefficients begin with the leading one, also for shifted radicals.
+    assert_eq!(
+        value([2, 1, 0, 0])?.minimal_polynomial()?,
+        [1, -4, 2].map(r)
+    );
+    assert_eq!(
+        value([2, 1, 1, 0])?.minimal_polynomial()?,
+        [1, -8, 14, 8, -23].map(r)
+    );
     let y = value([2, 0, 0, 0])?;
-    assert_eq!(y.minimal_polynomial()?, [r(-2), r(1)]);
+    assert_eq!(y.minimal_polynomial()?, [r(1), r(-2)]);
     assert!(y.isolates(&r(1), &r(3))?);
     assert!(!y.isolates(&r(2), &r(3))?);
     assert_eq!(y.isolates(&r(3), &r(3)), Err(ConversionError::Invalid));

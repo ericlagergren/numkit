@@ -279,7 +279,8 @@ impl Biquadratic {
         Ok(self.compare(self.convert(rhs)?))
     }
 
-    /// Monic minimal polynomial in ascending powers. Its degree is one
+    /// Monic minimal polynomial in descending powers, matching the order
+    /// used by [`crate::Polynomial`]. Its degree is one
     /// for rational values, two for one radical, and four otherwise.
     ///
     /// # Errors
@@ -295,9 +296,9 @@ impl Biquadratic {
         let m = f * f * d * e;
         let n = [b, c, f].into_iter().filter(|x| **x != Q::ZERO).count();
         let coefficients = if n == 0 {
-            vec![-a, Q::ONE]
+            vec![Q::ONE, -a]
         } else if n == 1 {
-            vec![a * a - h - k - m, -a * two, Q::ONE]
+            vec![Q::ONE, -a * two, a * a - h - k - m]
         } else {
             // Eliminate √e, then √d. The polynomial is
             // (t² - 2at + A)² - 4d(bt + B)²
@@ -307,11 +308,11 @@ impl Biquadratic {
             let l = -a * &two;
             let r = &four * d;
             vec![
-                &p * &p - &r * &q * &q,
-                &two * (&l * &p - &r * b * &q),
-                &l * &l + &two * &p - &r * b * b,
-                &two * &l,
                 Q::ONE,
+                &two * &l,
+                &l * &l + &two * &p - &r * b * b,
+                &two * (&l * &p - &r * b * &q),
+                &p * &p - &r * &q * &q,
             ]
         };
         check(&coefficients)?;
