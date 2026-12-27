@@ -1,6 +1,6 @@
 //! The current context used by operators.
 use pyo3::{
-    Bound, Py, PyAny, PyRefMut, PyResult, Python,
+    Bound, Py, PyAny, PyResult, Python,
     exceptions::PyRuntimeError,
     pyclass, pyfunction, pymethods,
     sync::PyOnceLock,
@@ -13,14 +13,28 @@ use crate::{CONTEXT, context::PyContext};
 /// thread and asyncio task can have its own.
 fn variable(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
     static VARIABLE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-    VARIABLE
-        .get_or_try_init(py, || {
-            py.import("contextvars")?
-                .getattr("ContextVar")?
-                .call1(("numkit_py.context",))
-                .map(Bound::unbind)
-        })
-        .map(|x| x.bind(py))
+    context_var(py, &VARIABLE, "numkit_py.context")
+}
+
+// Each task needs its own stack, even when two tasks enter the same manager.
+// Immutable frames can be shared safely when Python copies a context.
+fn stack(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
+    static STACK: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+    context_var(py, &STACK, "numkit_py.localcontext_stack")
+}
+
+fn context_var<'py>(
+    py: Python<'py>,
+    cell: &'static PyOnceLock<Py<PyAny>>,
+    name: &str,
+) -> PyResult<&'py Bound<'py, PyAny>> {
+    cell.get_or_try_init(py, || {
+        py.import("contextvars")?
+            .getattr("ContextVar")?
+            .call1((name,))
+            .map(Bound::unbind)
+    })
+    .map(|x| x.bind(py))
 }
 
 /// Find the current context. A thread without one starts from a copy of
@@ -92,35 +106,37 @@ pub(crate) fn localcontext(
     };
     Ok(LocalContext {
         context: Py::new(py, context)?,
-        saved: Vec::new(),
     })
 }
 
 /// Context manager returned by localcontext.
-#[pyclass(module = "numkit_py")]
+#[pyclass(module = "numkit_py", frozen)]
 pub(crate) struct LocalContext {
     context: Py<PyContext>,
-    /// One entry for each active with statement.
-    saved: Vec<Py<PyContext>>,
 }
 
 #[pymethods]
 impl LocalContext {
-    fn __enter__(mut slf: PyRefMut<'_, Self>) -> PyResult<Py<PyContext>> {
+    fn __enter__(slf: &Bound<'_, Self>) -> PyResult<Py<PyContext>> {
         let py = slf.py();
-        let saved = get(py)?.unbind();
-        setcontext(slf.context.bind(py))?;
-        slf.saved.push(saved);
-        Ok(slf.context.clone_ref(py))
+        let stack = stack(py)?;
+        let parent = stack.call_method1("get", (py.None(),))?;
+        let outer = get(py)?;
+        stack.call_method1("set", ((slf, outer, parent),))?;
+        setcontext(slf.get().context.bind(py))?;
+        Ok(slf.get().context.clone_ref(py))
     }
 
     #[pyo3(signature = (*_args))]
-    fn __exit__(mut slf: PyRefMut<'_, Self>, _args: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn __exit__(slf: &Bound<'_, Self>, _args: &Bound<'_, PyAny>) -> PyResult<()> {
         let py = slf.py();
-        let saved = slf
-            .saved
-            .pop()
-            .ok_or_else(|| PyRuntimeError::new_err("the context is not active"))?;
-        setcontext(saved.bind(py))
+        let stack = stack(py)?;
+        let frame = stack.call_method1("get", (py.None(),))?;
+        if frame.is_none() || !frame.get_item(0)?.is(slf) {
+            return Err(PyRuntimeError::new_err("the context is not active"));
+        }
+        let outer = frame.get_item(1)?.cast_into::<PyContext>()?;
+        stack.call_method1("set", (frame.get_item(2)?,))?;
+        setcontext(&outer)
     }
 }

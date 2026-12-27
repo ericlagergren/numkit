@@ -609,6 +609,21 @@ class CurrentContext(Contextual):
             self.assertIs(nk.getcontext(), first)
         self.assertIs(nk.getcontext(), outer)
 
+    def test_interleaved_use_of_one_manager(self):
+        a, b = contextvars.Context(), contextvars.Context()
+        first = nk.Context(d.Context(prec=8))
+        second = nk.Context(d.Context(prec=12))
+        a.run(nk.setcontext, first)
+        b.run(nk.setcontext, second)
+        manager = nk.localcontext(prec=4)
+        a.run(manager.__enter__)
+        b.run(manager.__enter__)
+        a.run(manager.__exit__, None, None, None)
+        self.assertIs(a.run(nk.getcontext), first)
+        self.assertEqual(b.run(nk.getcontext).precision, 4)
+        b.run(manager.__exit__, None, None, None)
+        self.assertIs(b.run(nk.getcontext), second)
+
     def test_threads(self):
         barrier, errors = threading.Barrier(4), []
 
