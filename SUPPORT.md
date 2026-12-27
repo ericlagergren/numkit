@@ -97,7 +97,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
 | `serde_json` | [JSON number adapters](#json-numbers), `serde` and `alloc` |
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
-| `num-traits` | Identities, signs and fused multiply-add on floats, bounds on bounded decimals and primitive conversions |
+| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
 | `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric` |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
@@ -211,6 +211,28 @@ assert_eq!(tenth.value(), 0.1);
 assert!(!tenth.is_exact());
 # Ok::<(), numkit::ConversionError>(())
 ```
+
+All five rational types also provide `to_f32_round(mode)` and
+`to_f64_round(mode)`. The returned `Ordering` compares the signed binary
+result with the exact fraction. `Equal` means exact. Bounded ratios can
+use both methods in constant expressions. Binary32 rounds directly
+even when a binary64 intermediate would lose the distance to a midpoint.
+
+```rust
+use core::cmp::Ordering;
+use numkit::{Rational32, Rounding};
+
+let x = Rational32::new(1, 10)?;
+assert_eq!(x.to_f64_round(Rounding::Floor), (0.1f64.next_down(), Ordering::Less));
+assert_eq!(x.to_f64_round(Rounding::Ceiling), (0.1, Ordering::Greater));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The ten rounding modes use binary significand digits. For an inexact
+conversion `ZeroFiveUp` increments the truncated magnitude when its last
+bit is zero. This rounds to odd, including the least subnormal for a
+smaller nonzero magnitude and the largest finite magnitude on overflow.
+Exact zero maps to +0. A negative fraction that rounds to zero gives −0.
 
 `from_f32(x)` and `from_f64(x)` start from the exact binary value.
 
@@ -449,10 +471,16 @@ Both magnitudes stay inline through 256 bits. Larger values use heap storage.
 Operators are exact on all five types. On the bounded ones they panic if
 a reduced component does not fit.
 
-With `alloc` and `num-traits`, `Rational` implements `Zero`, `One`,
-`ConstZero`, `ConstOne` and `MulAdd`. Each operand of `MulAdd::mul_add`
-can be owned or borrowed. The result is an exact, reduced `Rational`.
-The bounded rational types offer `checked_mul_add` for explicit range checks.
+`Default` is zero on all five types. With `num-traits` they also implement
+`Num`, `Signed`, `Inv`, `Pow<i32>`, the checked operations, `ToPrimitive`
+and `FromPrimitive`. The bounded widths add `Bounded`, from the least to the
+greatest numerator over one. The infallible traits panic on overflow or a
+zero divisor just as the operators do. For example, `1/4294967295` has no
+`Rational32` inverse. Use the checked traits for fallible arithmetic.
+Even on `Rational`, `Pow<i32>` panics if the power exceeds the component
+size budget. Use `checked_powi` to handle that error.
+`Rational` implements `MulAdd`, and each operand can be owned or borrowed.
+The bounded types offer `checked_mul_add` for explicit range checks.
 
 Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
 numerator and a `BigUint` denominator, or `Rational::from` to widen a
@@ -680,6 +708,7 @@ assert_eq!(distance(&dec!(3 as d64), &dec!(4 as d64))?, dec!(5 as d64));
 | `DecimalFraction` | `try_continued_fraction`, `try_convergents`, `try_limit_denominator` |
 | `DecimalPolynomial` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
 | `DecimalQuantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
+| `DecimalQuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
 | `DecimalMean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
 | `DecimalMoments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
 | `DecimalWeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
@@ -728,6 +757,27 @@ i and i + 1 with weights q − r and r. At an integral rank select just
 that observation. `T::median(&mut xs)` uses 1/2. For 1, 2, 3, 4 the median
 is 2.5 and the first quartile is 1.75 before rounding.
 
+Use `T::quantile_with(&mut xs, p, q, method)` to choose another convention.
+The same argument order applies to `Context` and `InterchangeContext`.
+`quantile_with_round` takes the rounding mode last and returns final flags.
+`quantile_with_exact` rejects an inexact answer.
+
+For probability P = p/q, the following table uses **one-based** ranks
+in ascending order. Clip each rank to the range 1 through n. Types 4–9
+interpolate linearly between adjacent observations.
+
+| `QuantileMethod` | Rank or selection rule |
+| --- | --- |
+| `Type1` | Round nP upward to an integer |
+| `Type2` | As type 1, averaging observations nP and nP + 1 when nP is integral |
+| `Type3` | Round nP to the nearest integer, choosing the even rank on a tie |
+| `Type4` | nP |
+| `Type5` | nP + 1/2 |
+| `Type6` | (n + 1)P |
+| `Type7` (default) | 1 + (n − 1)P |
+| `Type8` | nP + (P + 1)/3 |
+| `Type9` | nP + P/4 + 3/8 |
+
 Pass two `u64` values with p ≤ q and q > 0. An invalid fraction or empty
 sample gives `Invalid`. A NaN or infinity anywhere gives `NonFinite`.
 Validation precedes mutation. Selection partitions the slice in place
@@ -735,9 +785,11 @@ using `total_cmp`, which orders signed zeros and equal values with
 different exponents. Input order may change even if arithmetic fails.
 
 Selection takes linear time. Bounded formats need no heap allocation.
-The rank product fits `u128`, and the exact weighted sum is divided
-before the only rounding. Bounded formats preserve a selected integral
-rank and raise no flags for it. For `Decimal`, the context also applies
+The rank calculation divides n × p by q before applying offsets, keeping
+all terms within `u128` even at `u64::MAX`. The interpolation weights sum to
+at most 8q. Divide the exact weighted sum before the only rounding.
+Bounded formats preserve a single selected observation and raise no
+flags for it. For `Decimal`, the context also applies
 to a single selected value. Interpolating two observations uses the
 weighted mean's `MAX_PRECISION` limit on the digit span of the products.
 
@@ -1146,8 +1198,25 @@ special values.
   For query macros name the Rust type, e.g. `SELECT price AS "price: Fixed64<2>" FROM items`.
 - `num-traits` integer output truncates. Integer input rounds for floats
   and must fit fixed point exactly. Binary float input rounds the exact
-  binary value to nearest even. For decimal-to-decimal conversion use
+  binary value to nearest even. Rationals accept integers and binary floats
+  only if they fit exactly. For decimal-to-decimal conversion use
   `DecimalConvert`.
+- `num-traits` arithmetic matches the operators. `CheckedMul` and
+  `CheckedDiv` on fixed point round to nearest even and return `None` where
+  `*` and `/` panic. `Pow<i32>` and `Inv` on floats return IEEE results, and
+  like `try_powi` they give NaN for 0⁰.
+- `Euclid` and `CheckedEuclid` cover every decimal type. On fixed point the
+  quotient must fit the scale, so most quotients of a type like
+  `Fixed64<-3>` are errors. On floats, `CheckedEuclid` requires exact finite
+  results and a quotient that fits at scale zero. `Euclid` otherwise rounds or
+  follows the special cases of `f64`.
+- `Zero` covers every decimal and rational type. `One` excludes `Fixed*` and `Numeric`,
+  which cannot represent one at every scale, so they also lack `Num` and
+  `Signed`.
+- Some `num-traits` methods share a name with an inherent method that takes
+  its operands by value, such as `checked_add`. With the trait in scope,
+  `x.checked_add(y)` calls the inherent method for a value `x` and the trait
+  method for a reference `x`, as with the primitive integers.
 - [numkit-avro](integrations/avro/README.md) reads and writes Avro
   `decimal` fields stored as `bytes` or `fixed`. It checks precision and
   scale against the schema and rescales exactly unless you choose a

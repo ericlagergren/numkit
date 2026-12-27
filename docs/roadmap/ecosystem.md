@@ -60,23 +60,27 @@ all ten modes against `Rational` at the component limits.
 **Available.** `rat!(-2 / 3 as Rational64)` checks both components at
 compile time before reduction. The four bounded types use only `core`.
 With `alloc`, `Rational` literals accept an `i128` numerator and positive
-`u128` denominator. Enable `num-traits` as well for `Zero`, `One`,
-`ConstZero`, `ConstOne` and exact `MulAdd` on `Rational`.
+`u128` denominator. Enable `num-traits` for the [generic arithmetic,
+identity and conversion traits](../../SUPPORT.md#integrations). `MulAdd` on
+`Rational` is exact.
 [Tests](../../crates/numkit/tests/rational_literal.rs) cover signed
 minima, constant identities and cancellation of large products with
-owned and borrowed operands.
+owned and borrowed operands. Further tests compare the
+[decimal](../../crates/numkit/tests/num_traits_ops.rs) and
+[rational](../../crates/numkit/tests/rational_num_traits.rs) traits with the
+operators at every width.
 
 Binary serialization uses [R2](ratios.md) component views to avoid
 cloning promoted integers. The allocation counter compares component
 extraction with cloning across storage transitions.
 
-With `alloc` and `num-traits`, [`Rational`](../../crates/numkit/src/rational/integrations.rs)
-implements `ConstZero`, `ConstOne` and exact `MulAdd` for owned and
-borrowed operands.
+`Fixed*` and `Numeric` do not implement `One`, because a scale that cannot
+represent one would have to panic.
 
-**Proposed.** Check further identity and arithmetic traits against the
-operator implementations. A scale that cannot represent one rules out
-`One`. Avoid overlapping conversions.
+**Proposed.** Decide whether BID and DPD should implement `Float`,
+`FloatCore` or `Real`. In the first two, `integer_decode` returns a 64-bit
+significand and a binary exponent. All three require `NumCast` and `Copy`,
+which excludes `Decimal`. `FloatConst` makes no binary assumption.
 
 ## E4 · Ordered floating-point keys
 
@@ -161,7 +165,7 @@ All five [rational widths](../../crates/numkit/tests/rational_generators.rs)
 support `arbitrary`, `proptest` and uniform sampling on a discrete unit
 grid with `rand`. [Composite generators](../../crates/numkit/tests/generated_composites.rs)
 use `arbitrary` and `proptest` for intervals, balls, complex and dual values.
-E3 covers rational identities and fused operations. E4 covers ordered keys.
+E3 covers rational identities, arithmetic and conversions. E4 covers ordered keys.
 
 ## E9 · Conversions with Rust numbers
 
