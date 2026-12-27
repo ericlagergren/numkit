@@ -560,6 +560,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 | Work with digits | `logb`, `scaleb`, `shift`, `rotate`, `and`, `or`, `xor`, `invert` |
 | [Integer-order Bessel functions](docs/math/bessel.md) | `bessel_j`, `bessel_i` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
+| [Real Riemann zeta](docs/math/riemann-zeta.md) | `zeta` |
 
 Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary

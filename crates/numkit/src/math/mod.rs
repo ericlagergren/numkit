@@ -32,6 +32,7 @@ pub(crate) mod tanh_sinh;
 mod trig;
 pub(crate) mod window;
 mod work;
+mod zeta;
 pub(crate) use trig::Reduced;
 
 // Opt-in logarithms use rigorous integer intervals independently of Work.
