@@ -9,7 +9,11 @@ use pyo3::{
     types::{PyAnyMethods, PyList},
 };
 
-use crate::{CONTEXT, Class, decimal::PyDecimal, operand};
+use crate::{
+    CONTEXT, Class,
+    decimal::{PyDecimal, div_rem, quotient},
+    operand,
+};
 
 /// Release the GIL once the precision or an operand has this many digits.
 /// Below it most operations take less time than a switch between threads.
@@ -194,9 +198,71 @@ impl PyContext {
         ))
     }
 
-    /// Divide and update the sticky flags.
+    /// Add.
+    fn add(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, |cx, a, b| cx.add(a, b))
+    }
+
+    /// Subtract the second operand.
+    fn subtract(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, |cx, a, b| cx.sub(a, b))
+    }
+
+    /// Multiply.
+    fn multiply(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, |cx, a, b| cx.mul(a, b))
+    }
+
+    /// Divide.
     fn divide(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
         self.binary(a, b, |cx, a, b| cx.div(a, b))
+    }
+
+    /// Divide and truncate to an integer.
+    fn divide_int(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, quotient)
+    }
+
+    /// Return the remainder with the sign of the dividend.
+    fn remainder(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, |cx, a, b| cx.rem(a, b))
+    }
+
+    /// Return the results of divide_int and remainder.
+    fn divmod(
+        &self,
+        a: &Bound<'_, PyAny>,
+        b: &Bound<'_, PyAny>,
+    ) -> PyResult<(PyDecimal, PyDecimal)> {
+        let (x, y) = (operand::require(a)?, operand::require(b)?);
+        let digits = x.precision().max(y.precision());
+        self.compute(a.py(), digits, |cx| div_rem(cx, &x, &y))
+            .map(|(q, r)| (PyDecimal(q), PyDecimal(r)))
+    }
+
+    /// Raise the first operand to the power of the second.
+    fn power(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, |cx, a, b| cx.pow(a, b))
+    }
+
+    /// Round, like the unary plus operator.
+    fn plus(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, Context::plus)
+    }
+
+    /// Negate and round.
+    fn minus(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, Context::minus)
+    }
+
+    /// Round the magnitude.
+    fn abs(&self, a: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.unary(a, Context::abs)
+    }
+
+    /// Round the first operand to the exponent of the second.
+    fn quantize(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
+        self.binary(a, b, Context::quantize_like)
     }
 }
 
@@ -218,6 +284,17 @@ impl PyContext {
             return Err(signal(py, "FloatOperation")?);
         }
         Ok(())
+    }
+
+    /// Convert an operand and compute with it.
+    pub(crate) fn unary(
+        &self,
+        a: &Bound<'_, PyAny>,
+        op: impl FnOnce(&mut Context, &Decimal) -> Decimal + Send,
+    ) -> PyResult<PyDecimal> {
+        let x = operand::require(a)?;
+        self.compute(a.py(), x.precision(), |cx| op(cx, &x))
+            .map(PyDecimal)
     }
 
     /// Convert two operands and compute with them.

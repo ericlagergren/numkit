@@ -461,6 +461,56 @@ class RationalOperators(unittest.TestCase):
         self.assertEqual(float(nk.Rational(Fraction(1, 10**400))), 0.0)
 
 
+class ContextMethods(unittest.TestCase):
+    """Explicit contexts, compared with the methods of decimal.Context."""
+
+    def test_against_python(self):
+        rng = random.Random(445)
+        ambient = nk.getcontext()
+        before = ambient.flags
+        for _ in range(8000):
+            ctx = random_context(rng)
+            native = nk.Context(ctx)
+            a, b = random_decimal(rng), random_decimal(rng)
+            if rng.random() < 0.2:
+                a = rng.randrange(-(10**30), 10**30)
+            if rng.random() < 0.2:
+                b = rng.randrange(-30, 30)
+            for name in ("plus", "minus", "abs"):
+                self.check(ctx, native, name, a)
+            for name in ("add", "subtract", "multiply", "divide", "divide_int", "remainder",
+                         "divmod", "quantize"):
+                self.check(ctx, native, name, a, b)
+        self.assertEqual(ambient.flags, before)
+
+    def check(self, ctx, native, name, *args):
+        # Flags stay set, so later operations also check that they do not
+        # trigger a trap again.
+        expected = outcome(getattr(ctx, name), *args)
+        imported = [N(x) if isinstance(x, d.Decimal) else x for x in args]
+        for values in (args, imported):
+            self.assertEqual(outcome(getattr(native, name), *values), expected,
+                             (name, args, ctx))
+        self.assertEqual(native.flags, dict(ctx.flags), (name, args, ctx))
+
+    def test_power(self):
+        ctx = nk.Context(d.Context(prec=5, traps=[d.Inexact]))
+        self.assertEqual(ctx.power(3, 4), 81)
+        with self.assertRaises(d.Inexact):
+            ctx.power(3, -4)
+
+    def test_rejected_operands(self):
+        ctx = nk.Context(d.Context())
+        for bad in (1.5, "1", None, Fraction(1, 2), nk.Rational(Fraction(1))):
+            for f in (ctx.add, ctx.divide, ctx.divmod, ctx.power, ctx.quantize):
+                with self.assertRaises(TypeError):
+                    f(1, bad)
+                with self.assertRaises(TypeError):
+                    f(bad, 1)
+            with self.assertRaises(TypeError):
+                ctx.plus(bad)
+
+
 class CurrentContext(Contextual):
     def test_default(self):
         def read(out):

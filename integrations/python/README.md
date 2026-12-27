@@ -40,7 +40,7 @@ assert third + 1 == Fraction(4, 3)
 - `Decimal.to_rational()` gives the exact numerical value and drops the
   scale and any zero sign. Nonfinite inputs and expansions exceeding the
   native rational conversion limit raise `ValueError`.
-- `Rational.to_decimal(ctx)`, `Decimal.round(ctx)` and `ctx.divide(a, b)`
+- `Rational.to_decimal(ctx)`, `Decimal.round(ctx)` and methods of `ctx`
   apply the supplied numkit context and return a numkit `Decimal`.
   Explicit rounding uses numkit arithmetic. A signaling NaN raises
   `InvalidOperation` and quiets if untrapped. The payload keeps its low
@@ -93,6 +93,11 @@ all raised flags before throwing the highest-priority enabled decimal
 exception. A prior flag alone cannot trigger a trap. Python's
 `FloatOperation` setting round-trips unchanged until flags are cleared.
 No operation changes the ambient Python decimal context.
+
+`add`, `subtract`, `multiply`, `divide`, `divide_int`, `remainder`,
+`divmod`, `power`, `plus`, `minus`, `abs` and `quantize` work like the
+methods of `decimal.Context`. They accept the same operands as the
+operators, use this context and set its flags.
 
 The settings of a context never change. `copy()` returns a separate
 context with the same flags. Threads can share a context. Its flags then
