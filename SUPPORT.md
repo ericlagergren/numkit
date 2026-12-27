@@ -1845,6 +1845,13 @@ heuristic.
   Arithmetic includes `derivative`, `integral(constant)` and long division.
   The zero polynomial as divisor gives `DivisionByZero` through `checked_div`,
   `checked_rem` and `checked_div_rem`. The `/` and `%` operators panic.
+- [Rational root isolation](docs/math/rational-isolation.md) uses
+  `RationalPolynomial::isolate_real_roots` or a reusable
+  `RealRootCounter::isolate`. Supply a closed rational range, a
+  nonnegative target width and a bisection budget. Every returned point
+  or open interval has exact counts, including unresolved clusters.
+  Use `isolate_all_real_roots` to derive a search interval from the
+  coefficients.
 - [Exact real root counts](crates/numkit/src/polynomial/rational/sturm.rs)
   use `real_root_counter()` on a nonzero rational polynomial. Reuse its
   signed integer Sturm chains for open, closed and unbounded rational
