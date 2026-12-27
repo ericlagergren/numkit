@@ -19,7 +19,7 @@ decisions only. They make no claim about exactness flags or quantum.
 
 A successful point enclosure [l, u] must contain **both** endpoints of
 its independent reference and satisfy u − l ≤ 10⁻ᵈ. The tests check all
-15 cases at d = 1, 2, 3, 16, 34, 36, 70 and 100. The interval column
+20 cases at d = 1, 2, 3, 16, 34, 36, 70 and 100. The interval column
 refers to uncertain inputs. All point results use closed decimal
 intervals. A dash means this suite supplies no evidence for that input.
 
@@ -30,7 +30,9 @@ intervals. A dash means this suite supplies no evidence for that input.
 | π, e | Constants | — | — | — | Both independently, also in the power difference |
 | exp | Finite, within reduction limits | — | — | — | −15, balance to `Fixed64<2>`, power difference to `Bid128` |
 | ln | Positive, within reduction limits | — | — | — | 1 + 10⁻²⁴ and π in the power difference |
-| sin, cos | Radians, within reduction limits | — | — | — | sin(2³¹) at the halving limit, cos(−17/3) |
+| sin, cos | Radians, within reduction limits | Extrema, long arcs | Sine peak and cosine crossing | — | sin(2³¹) at the halving limit, cos(−17/3) |
+| tan | Cosine excludes zero | Poles, full periods | Split rays, narrow inputs | — | tan(1), tan(2) and an MPFR check just below π/2 |
+| sinh, cosh, tanh | Within reduction limits | Endpoints and cosh minimum | — | — | sinh(−17/3), cosh(10⁻¹²), tanh(15) |
 
 All rounding checks here use half-even. Complex and special functions,
 polynomials and series as inputs, root isolation, integration and matrices
@@ -47,14 +49,18 @@ can require refinement. A definitely negative argument fails. Precision
 starts at d + 16 significant digits, capped by the budget, and doubles
 up to the ceiling (4,096 by default). Nesting stops at 256 operations.
 
-The [series implementation](src/series.rs) reduces exp, sin and cos to
+The [series implementation](src/series.rs) reduces exp and both circular
+and hyperbolic sine and cosine to
 |x| ≤ 1/2 using up to 32 halvings. Reconstruction uses squaring and
 double-angle identities. Up to 64 square roots reduce ln to
 2 atanh((y − 1)/(y + 1)) with 1/2 ≤ y ≤ 3/2, followed by doubling.
 Machin's identity gives π from arctangents of 1/5 and 1/239. The absolute
 term ratio after reduction is at most 1/2. Twice a bound on the first
 omitted term therefore covers the tail, including either component of
-the complex exponential used for sin and cos. The term limit is 4p + 8
+the complex exponential used for sin and cos. The odd and even terms
+of the real exponential give sinh and cosh with the same tail bound.
+For either pair, doubling maps (s, c) to (2sc, 2c² − 1). Divide only
+after excluding zero from the denominator. The term limit is 4p + 8
 at working precision p. The argument relies on the underlying decimal
 interval kernels rounding outward through reduction and reconstruction.
 
@@ -63,6 +69,33 @@ a width still too large at the precision ceiling can yield `Unresolved`.
 Invalid budgets, depth and reduction limits can yield `Limit`. Underlying
 conversion errors are reported as `Arithmetic`. See also the existing
 [evaluator](tests/evaluation.rs) and [series](tests/series.rs) tests.
+
+## Ranges of measured inputs
+
+The [range implementation](src/sets/trig.rs) covers each sine or cosine
+arc of width at most 3.14 using endpoints and possible stationary points.
+On such an arc the derivative has at most one zero. An interior maximum
+requires a positive slope at the left and a negative slope at the right.
+At least one endpoint must be positive since its distance to the maximum
+is less than π/2. Reverse the signs for a minimum. Include the extremum
+whenever the bounds permit these signs. Split wider arcs at an enclosed
+midpoint, or return [−1, 1] for an upper width bound above 6.28.
+
+Tangent has period π. Measure the width from the original endpoints or
+twice the radius. A width of at least π gives the entire real line with
+partial domain. For smaller widths, enclose the cosine at each original
+endpoint. No finite decimal endpoint equals a pole. Opposite signs prove
+exactly one pole, and equal signs prove none. Tangent increases on each
+branch. Return two outward rays across a pole, merging them if their
+bounds overlap. An inconclusive width or sign test returns `Unresolved`.
+
+The hyperbolic sine and tangent are increasing. The hyperbolic cosine
+also needs its minimum of 1 for an input spanning zero. The
+[measurement tests](tests/measured_functions.rs) use the Arb values at
+1 and 2 to check the finite ends of the tangent rays. The remaining
+range checks exercise analytic extrema, domain classifications and
+rounding behavior. See [point tests](tests/functions.rs) for the
+separate MPFR tangent case and hyperbolic identities.
 
 ## Reproduce the endpoints
 
@@ -86,7 +119,7 @@ cmp crates/real/tests/reference-v1.txt "$work/reference-v1.txt"
 ```
 
 The [generator](tools/reference.py) uses Python fractions for five exact
-cases and Arb at 640 bits for ten more. Inputs are deterministic integers
+cases and Arb at 640 bits for fifteen more. Inputs are deterministic integers
 and ratios. It computes the power difference with Arb powers while Rust
 uses exp and ln. Each binary lower and upper endpoint is converted to an
 exact fraction. Integer division rounds outward to 140 decimal places,

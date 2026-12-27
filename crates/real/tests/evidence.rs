@@ -41,6 +41,19 @@ fn cases() -> Result<Vec<(&'static str, &'static str, Real)>> {
         ("ln_near_one", "arb", near_one.ln()),
         ("sin_edge", "arb", (-Real::from(i32::MIN)).sin()),
         ("cos_ratio", "arb", Real::from(Rational::new(-17, 3)?).cos()),
+        ("tan_one", "arb", Real::from(1).tan()),
+        ("tan_two", "arb", Real::from(2).tan()),
+        (
+            "sinh_negative",
+            "arb",
+            Real::from(Rational::new(-17, 3)?).sinh(),
+        ),
+        (
+            "cosh_small",
+            "arb",
+            Real::try_from(Decimal::new(1, 12))?.cosh(),
+        ),
+        ("tanh_positive", "arb", Real::from(15).tanh()),
         ("balance", "arb", balance()?),
         ("power_gap", "arb", power_gap()),
     ])

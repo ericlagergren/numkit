@@ -1,7 +1,7 @@
 //! Series enclosures include both truncation and arithmetic error.
 //!
-//! Reduce exponential and trigonometric arguments to magnitude at most one
-//! half with up to 32 halvings. Logarithms allow up to 64 square roots.
+//! Reduce exponential, trigonometric and hyperbolic arguments to magnitude
+//! at most one half with up to 32 halvings. Logarithms allow up to 64 square roots.
 //! Account for the remainder before undoing reduction so the restored
 //! interval still encloses the exact value.
 
@@ -159,21 +159,37 @@ pub(crate) fn exp(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
     Err(RealError::Limit)
 }
 
-/// Split the series of exp(i*y) into real and imaginary parts. The
-/// absolute exponential tail bounds both components. Restore the
-/// original argument with sin(2y) = 2sc and cos(2y) = 2c² - 1.
-fn sin_cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<(Bounds, Bounds), RealError> {
+/// Split exp(i*y) or exp(y) into odd and even series. The absolute
+/// exponential tail bounds both components. Both pairs obey the same
+/// doubling identities s(2y) = 2sc and c(2y) = 2c² - 1.
+fn pair(
+    x: &Bounds,
+    alternating: bool,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<(Bounds, Bounds), RealError> {
     let (y, halves) = halve(x, cx)?;
     meter.term()?;
-    let mut term = point(1)?;
-    let mut s = point(0)?;
-    let mut c = term.clone();
-    for n in 1..=terms(cx) {
+    let mut c = point(1)?;
+    // Include the linear term even when it is below the absolute tail
+    // threshold. This preserves relative accuracy for tiny arguments.
+    meter.term()?;
+    if y.is_singleton() && y.contains_zero() {
+        return Ok((y, c));
+    }
+    let mut s = y.clone();
+    let mut term = y.clone();
+    for n in 2..=terms(cx) {
         meter.term()?;
         term = term.mul_with(&y, cx)?.div_with(&point(n)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
             s = s.add_with(&error, cx)?;
             c = c.add_with(&error, cx)?;
+            // cosh is at least one, even if the tail or interval
+            // dependence would otherwise let its lower bound go below one.
+            if !alternating && c.as_bounds().0 < &Decimal::ONE {
+                c = Bounds::new(Decimal::ONE, c.into_bounds().1)?;
+            }
             for _ in 0..halves {
                 let sc = s.mul_with(&c, cx)?;
                 s = sc.add_with(&sc, cx)?;
@@ -182,14 +198,22 @@ fn sin_cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<(Bounds, B
             }
             return Ok((s, c));
         }
-        match n % 4 {
-            1 => s = s.add_with(&term, cx)?,
-            2 => c = c.sub_with(&term, cx)?,
-            3 => s = s.sub_with(&term, cx)?,
-            _ => c = c.add_with(&term, cx)?,
-        }
+        let sum = if n % 2 == 0 { &mut c } else { &mut s };
+        *sum = if alternating && n % 4 >= 2 {
+            sum.sub_with(&term, cx)?
+        } else {
+            sum.add_with(&term, cx)?
+        };
     }
     Err(RealError::Limit)
+}
+
+pub(crate) fn sin_cos(
+    x: &Bounds,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<(Bounds, Bounds), RealError> {
+    pair(x, true, cx, meter)
 }
 
 /// Sine of an argument in radians.
@@ -200,4 +224,25 @@ pub(crate) fn sin(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
 /// Cosine of an argument in radians.
 pub(crate) fn cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     Ok(sin_cos(x, cx, meter)?.1)
+}
+
+pub(crate) fn tan(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+    let (s, c) = sin_cos(x, cx, meter)?;
+    crate::quotient(&s, &c, cx)
+}
+
+pub(crate) fn sinh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+    Ok(pair(x, false, cx, meter)?.0)
+}
+
+pub(crate) fn cosh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+    Ok(pair(x, false, cx, meter)?.1)
+}
+
+pub(crate) fn tanh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+    let (s, c) = pair(x, false, cx, meter)?;
+    let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+    s.div_with(&c, cx)?
+        .intersection(unit)
+        .ok_or(RealError::Arithmetic(numkit::ConversionError::Invalid))
 }

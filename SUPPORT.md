@@ -554,6 +554,12 @@ and `try_mignitude` return the largest and smallest absolute values.
   Unresolved rounding and overflow return `ConversionError::Range`,
   including when an input ball's endpoints exceed the finite range.
   Symmetric output balls can extend below zero near exponential underflow.
+- BID and DPD intervals and balls also support `try_sin`, `try_cos`,
+  `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` and the
+  six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
+  enclose the [interval image](docs/interval-trig.md) before recentering.
+  A tangent pole in the outward input interval gives `Invalid`. For a
+  split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
 - `try_round_to::<D>` answers whether every value rounds to a single
   signed result. Disagreement gives `Ok(None)` and overflow gives an error.
   Destinations are BID, DPD, `Fixed*` or `Numeric`. Agreement alone
@@ -582,6 +588,13 @@ and `try_mignitude` return the largest and smallest absolute values.
 `entire()` for all real numbers. A reversed pair or nonfinite endpoint
 produces an ill-formed interval. The original `Interval<T>` API still
 rejects these inputs.
+
+Use `hull` and `intersection` for set operations. The predicates
+`subset`, `interior`, `disjoint`, `precedes` and `less` ignore decorations
+and return false for ill-formed inputs. `precedes` compares all pairs of
+points, while `less` compares corresponding endpoints. `try_neg`,
+`try_add` and `try_sub` preserve unbounded ends and round finite results
+outward.
 
 `try_div_split` excludes zero from the divisor and returns up to two
 closed components in increasing order. `try_div` gives their hull.
