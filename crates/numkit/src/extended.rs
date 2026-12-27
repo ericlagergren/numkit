@@ -26,6 +26,9 @@ pub enum Decoration {
 
 /// A decorated closed interval, possibly empty, unbounded or ill-formed.
 ///
+/// Set and order predicates compare the represented sets regardless of
+/// decoration. They return false if either operand is ill-formed.
+///
 /// ```
 /// use numkit::{ExtendedInterval as I, Fixed32, Decoration};
 /// let n = Fixed32::<0>::from_raw;

@@ -200,6 +200,31 @@ impl Real {
         self.unary(series::cos)
     }
 
+    /// Tangent in radians, with up to 32 halvings to reduce the magnitude
+    /// to at most one half. Evaluation refines until the cosine enclosure
+    /// excludes zero. A possible pole can remain [unresolved](RealError::Unresolved)
+    /// at every precision, including for a computed π/2.
+    pub fn tan(self) -> Self {
+        self.unary(series::tan)
+    }
+
+    /// Hyperbolic sine. Like [Self::exp], evaluation allows 32 halvings
+    /// to reduce the magnitude to at most one half.
+    pub fn sinh(self) -> Self {
+        self.unary(series::sinh)
+    }
+
+    /// Hyperbolic cosine with the reduction limit of [Self::sinh].
+    pub fn cosh(self) -> Self {
+        self.unary(series::cosh)
+    }
+
+    /// Hyperbolic tangent with the reduction limit of [Self::sinh].
+    /// The enclosure stays within the closed interval from −1 to 1.
+    pub fn tanh(self) -> Self {
+        self.unary(series::tanh)
+    }
+
     /// Obtain bounds with absolute width at most `10^(-digits)`, using at most
     /// 4096 working digits. Prefer the requested decimal grid when possible.
     ///
@@ -301,19 +326,21 @@ impl Mul for Real {
     }
 }
 
+fn quotient(a: &Bounds, b: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    if b.contains_zero() {
+        return Err(if b.is_singleton() {
+            RealError::Domain
+        } else {
+            RealError::Unresolved
+        });
+    }
+    Ok(a.div_with(b, cx)?)
+}
+
 impl Div for Real {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx| {
-            if b.contains_zero() {
-                return Err(if b.is_singleton() {
-                    RealError::Domain
-                } else {
-                    RealError::Unresolved
-                });
-            }
-            Ok(a.div_with(b, cx)?)
-        })
+        self.binary(rhs, quotient)
     }
 }
 

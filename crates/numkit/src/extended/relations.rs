@@ -44,6 +44,26 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
         }
     }
 
+    /// Alias for [`Self::is_subset`].
+    pub fn subset(self, other: Self) -> bool {
+        self.is_subset(other)
+    }
+
+    /// Alias for [`Self::is_interior`].
+    pub fn interior(self, other: Self) -> bool {
+        self.is_interior(other)
+    }
+
+    /// Alias for [`Self::is_disjoint`].
+    pub fn disjoint(self, other: Self) -> bool {
+        self.is_disjoint(other)
+    }
+
+    /// Alias for [`Self::is_less`].
+    pub fn less(self, other: Self) -> bool {
+        self.is_less(other)
+    }
+
     /// Whether every element also belongs to the other set.
     pub fn is_subset(self, other: Self) -> bool {
         self.relate(other, (true, true, false), |(a, b), (c, d)| {

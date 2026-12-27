@@ -554,6 +554,12 @@ and `try_mignitude` return the largest and smallest absolute values.
   Unresolved rounding and overflow return `ConversionError::Range`,
   including when an input ball's endpoints exceed the finite range.
   Symmetric output balls can extend below zero near exponential underflow.
+- BID and DPD intervals and balls also support `try_sin`, `try_cos`,
+  `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` and the
+  six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
+  enclose the [interval image](docs/interval-trig.md) before recentering.
+  A tangent pole in the outward input interval gives `Invalid`. For a
+  split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
 - `Interval` over BID and DPD words also provides `try_exp2`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
@@ -604,10 +610,15 @@ cannot cause one.
 `try_div_split` excludes zero from the divisor and returns up to two
 closed components in increasing order. `try_div` gives their hull and
 `try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative
-part of the input. `intersection` can be empty.
+part of the input. Use `hull` and `intersection` for set operations.
 
-The relations of `Interval` follow the IEEE 1788 rules for empty and
-unbounded sets here. They are all false for an ill-formed operand.
+The relations of `Interval` extend to empty and unbounded sets using
+the IEEE 1788 rules. They ignore decorations and return false for an
+ill-formed operand. `subset`, `interior`, `disjoint` and `less` are aliases
+for `is_subset`, `is_interior`, `is_disjoint` and `is_less`. The `precedes`
+predicate compares all pairs of points, while `less` compares
+corresponding endpoints.
+
 `try_cancel_sub` and `try_cancel_add` return all real numbers if there
 is no solution.
 

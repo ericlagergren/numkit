@@ -54,6 +54,10 @@ fn definitions(x: Option<(i32, i32)>, y: Option<(i32, i32)>) -> [bool; 7] {
 }
 
 fn relations(x: I, y: I) -> [bool; 7] {
+    assert_eq!(x.subset(y), x.is_subset(y));
+    assert_eq!(x.interior(y), x.is_interior(y));
+    assert_eq!(x.disjoint(y), x.is_disjoint(y));
+    assert_eq!(x.less(y), x.is_less(y));
     [
         x.is_subset(y),
         x.is_interior(y),

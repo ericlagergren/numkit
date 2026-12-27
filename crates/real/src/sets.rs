@@ -4,6 +4,8 @@ use numkit::{Ball, Context, Decimal};
 
 use crate::{Bounds, RealError};
 
+mod trig;
+
 /// A fixed set of possible values, including every point of an interval or ball.
 ///
 /// [`crate::Real`] and trusted [`crate::ComputableReal`] sources describe one
