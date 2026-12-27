@@ -16,9 +16,11 @@ def endpoint(x, degree, direction):
     lib.mpfr_init2(c.byref(value), 1024)
     try:
         start = direction if degree > 0 else (UP if direction == DOWN else DOWN)
-        assert lib.mpfr_set_str(c.byref(value), str(x).encode(), 10, start) == 0
+        if lib.mpfr_set_str(c.byref(value), str(x).encode(), 10, start) != 0:
+            raise ValueError(f"invalid MPFR input {x!r}")
         lib.mpfr_rootn_si(c.byref(value), c.byref(value), c.c_long(degree), direction)
-        assert lib.mpfr_number_p(c.byref(value))
+        if not lib.mpfr_number_p(c.byref(value)):
+            raise ArithmeticError(f"nonfinite root of degree {degree} for {x}")
         digits = c.create_string_buffer(170)
         exponent = c.c_long()
         lib.mpfr_get_str(digits, c.byref(exponent), 10, 160, c.byref(value), direction)
@@ -29,15 +31,18 @@ def endpoint(x, degree, direction):
 
 def case(ctx, degree, x, exact=None):
     lo, hi = (endpoint(x, degree, r) for r in (DOWN, UP))
-    assert lo <= hi
+    if lo > hi:
+        raise ArithmeticError(f"reversed bounds for root of degree {degree} of {x}")
     if exact is not None:
         # Exact midpoint vectors require a separate rational certificate.
-        assert lo <= exact <= hi and Fraction(exact) ** degree == Fraction(x)
+        if not lo <= exact <= hi or Fraction(exact) ** degree != Fraction(x):
+            raise ArithmeticError(f"invalid exact root certificate for {x} at degree {degree}")
         lo = hi = exact
     fields = []
     for mode in modes:
         left, right = finish(ctx, mode, lo), finish(ctx, mode, hi)
-        assert left == right, (degree, x, mode, left, right)
+        if left != right:
+            raise ArithmeticError((degree, x, mode, left, right))
         fields.append(left)
     print(ctx.prec, ctx.Emin, ctx.Emax, degree, x, *fields)
 
