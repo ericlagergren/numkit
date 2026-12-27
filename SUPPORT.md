@@ -1482,6 +1482,29 @@ with O(N²) work to refill a window for N occupied positions per column.
 The resulting O(W B² N²) worst case can be expensive for widely scattered
 samples. Large empty exponent gaps are skipped.
 
+### Exact hypothesis tests
+
+With `alloc`, [`inference`](crates/numkit/src/inference.rs) computes
+rational p-values without rounding individual probabilities. Choose
+`Alternative::Less`, `Greater` or `TwoSided`. One-sided tails include
+the observed count. The two-sided test adds all outcomes whose null
+probability is at most the probability of the observed count, including
+ties.
+
+- `fisher_exact([[a,b],[c,d]], alternative)` conditions on both margins
+  of a 2 × 2 count table and tests independence. `Greater` uses the
+  upper tail of a. For `[[6,2],[1,4]]`, the upper tail is 37/429 and the
+  two-sided probability is 4/39. Doubling the upper tail would give
+  a different result.
+- `sign_test(&x, &y, alternative)` compares paired observations, discards
+  ties and counts the positive and negative differences. Under the null
+  each untied sign is independent and equally likely. `Greater` uses the
+  upper tail of the positive count. No untied pairs gives `Invalid`.
+
+The limit is 20,000 observations in a table or 20,000 untied pairs.
+The [tests](crates/numkit/tests/inference.rs) include exhaustive small
+samples and exact reference fractions checked against SciPy.
+
 ### Rank correlation
 
 With `alloc`, [`rank::spearman` and `rank::kendall_tau_b`](crates/numkit/src/rank.rs)

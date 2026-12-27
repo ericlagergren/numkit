@@ -49,6 +49,8 @@ mod fraction;
 #[cfg(feature = "alloc")]
 mod gauss_kronrod;
 mod grouping;
+#[cfg(feature = "alloc")]
+pub mod inference;
 mod integrations;
 mod interchange;
 mod interval;
