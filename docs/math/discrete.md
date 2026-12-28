@@ -68,3 +68,48 @@ each limit, including the denominator of B₁₀₂₄ by von Staudt–Clausen.
 ```sh
 cargo test --locked --features alloc --test discrete --test gamma
 ```
+
+## Exact binomial quantiles
+
+[`Binomial`](../../crates/numkit/src/discrete/distribution.rs) represents
+the successes in n independent trials with a rational success probability
+a/d. The integer weights have common denominator D = dⁿ. For probabilities
+strictly between zero and one, both inverses return the least qualifying
+count k.
+
+| Method | Required inequalities | First cumulative integer weight |
+| --- | --- | --- |
+| `quantile(p)` | F(k−1) < p ≤ F(k) | At least ⌈pD⌉ when counting upwards |
+| `isf(q)` | S(k) ≤ q < S(k−1) | At least ⌊qD⌋ + 1 when counting downwards |
+
+Here F(k) = P(X ≤ k) and S(k) = P(X > k). On the descending sweep the
+weight through k corresponds to P(X ≥ k). Equality with q means k−1 still
+qualifies. The strict comparison handles this case even when q is exactly
+on a jump. At q = 0, `isf` returns the upper support endpoint. At q = 1
+it returns the lower endpoint. A point mass always returns its only count.
+
+### Independent checks
+
+The [reference generator](../../tools/discrete_quantiles.py) checks both
+sides of each jump using integer binomial coefficients and exact fractions
+or 8,192-bit Arb incomplete gamma enclosures for [Poisson](poisson.md).
+The [Rust test](../../crates/numkit/tests/discrete_quantiles.rs) reads the
+54 checked counts without external dependencies. The cases include both
+limits on the Poisson rate, its largest supported count, and binomial
+inputs at the trial and denominator budgets together.
+
+SciPy 1.17 and [Boost.Math 1.83](../../tools/discrete_quantiles.cpp) also
+check 48 of the counts and both adjacent probabilities in binary64.
+Boost's upward rounding policy matches the least-count convention.
+The other six input probabilities underflow to zero in binary64.
+
+Run from the repository root with python-flint 0.9, SciPy and Boost headers
+installed to reproduce the comparison.
+
+```sh
+data=crates/numkit/tests/discrete_quantiles.txt
+python3 tools/discrete_quantiles.py | diff -u "$data" -
+c++ -std=c++17 tools/discrete_quantiles.cpp -o /tmp/discrete-quantiles
+/tmp/discrete-quantiles < "$data"
+cargo test --locked --features alloc --test discrete_quantiles --test binomial_distribution
+```

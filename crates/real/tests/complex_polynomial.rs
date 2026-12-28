@@ -164,6 +164,9 @@ fn exact_composition_degree_drops_and_constants() -> Test {
     Ok(())
 }
 
+#[path = "complex_polynomial/radius.rs"]
+mod radius;
+
 #[test]
 fn maximum_degree_precision_and_truncation() -> Test {
     let zero = point(0, 0)?;
