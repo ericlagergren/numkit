@@ -11,6 +11,7 @@ mod trig;
 mod gamma;
 mod powers;
 
+mod airy;
 mod cauchy;
 
 /// A fixed set of possible values, including every point of an interval or ball.
