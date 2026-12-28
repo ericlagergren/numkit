@@ -14,6 +14,7 @@ use crate::{
 mod exponential;
 mod formal;
 mod guarded;
+mod hyperbolic;
 
 type Coefficient = Complex<Ball<Decimal>>;
 

@@ -223,3 +223,5 @@ fn constant_order_limits_and_geometric_series() -> Test {
 mod circular;
 #[path = "complex_series/exponential.rs"]
 mod exponential;
+#[path = "complex_series/hyperbolic.rs"]
+mod hyperbolic;
