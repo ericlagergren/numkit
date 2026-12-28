@@ -88,6 +88,11 @@ impl Context {
         };
         let ys = y.neg ^ subtract;
         if x.exp != y.exp {
+            // Leave oversized exact shifts to the shared expansion check,
+            // including its special handling of a zero coefficient.
+            if self.exact && x.exp.abs_diff(y.exp) > self.expansion() as u64 {
+                return None;
+            }
             // Next to a full significand only a guard digit and a sticky bit
             // of the other operand matter, unless cancellation exposes more.
             let full = if x.exp > y.exp { x } else { y };
@@ -269,7 +274,20 @@ impl Context {
         let mut b = y.limbs;
         let mut a = core::mem::replace(&mut out.coeff, Small(0));
         let mut small = y.small;
-        if exp != ye {
+        if self.exact {
+            if ((exp > ye && !matches!(a, Small(0))) || (ye > exp && !y.zero()))
+                && exp.abs_diff(ye) > self.expansion() as u64
+            {
+                self.flags |= Status::INSUFFICIENT_STORAGE;
+                return out.special(Kind::Quiet, false);
+            }
+            if matches!(a, Small(0)) {
+                exp = exp.min(ye);
+            }
+            if y.zero() {
+                ye = exp.min(ye);
+            }
+        } else if exp != ye {
             let guard = exp.min(exp + a.digits() as i64 - self.p as i64 - 2) - 1;
             let other = ye.min(ye + y.digits() - self.p as i64 - 2) - 1;
             if !matches!(a, Small(0)) && ye < guard && (y.zero() || ye + y.digits() <= guard) {
@@ -282,10 +300,6 @@ impl Context {
             {
                 a = Small(u128::from(!matches!(a, Small(0))));
                 exp = other;
-            }
-            if self.exact && (exp != out.exp || ye != y.exp) {
-                self.flags |= Status::INSUFFICIENT_STORAGE;
-                return out.special(Kind::Quiet, false);
             }
         }
         let gap = exp - ye;
@@ -599,7 +613,7 @@ impl Context {
                 // As in exact_ratio, check the place limit only after
                 // establishing that the quotient terminates.
                 let places = bound - removed as i64;
-                if self.exact && places > crate::MAX_PRECISION as i64 {
+                if self.exact && places > self.expansion() as i64 {
                     self.flags |= Status::INSUFFICIENT_STORAGE;
                     return out.special(Kind::Quiet, false);
                 }
@@ -642,20 +656,28 @@ impl Context {
             return self.round_in(out, x);
         }
         let gap = x.exp - y.exp;
+        let width = if self.exact { self.expansion() } else { self.p };
         let delta = gap + x.digits() - y.digits();
         let exp = x.exp.min(y.exp);
         if x.zero() || (delta < 0 && gap <= 0) {
             out.set_magnitude(x);
             return self.finish_in(out, x.neg, exp, false);
         }
+        // A zero integer quotient still needs the dividend padded to the
+        // smaller exponent. Match the expansion check in quot_rem.
+        if self.exact && delta < 0 && gap > width as i64 {
+            self.flags |= Status::INSUFFICIENT_STORAGE;
+            return out.special(Kind::Quiet, false);
+        }
         if gap == 0
+            && width != 0
             && let (Some(a), Some(b)) = (x.small, y.small)
-            && (delta < self.p as i64 || (a / b).ilog10() < self.p as u32)
+            && (delta < width as i64 || ((a / b).ilog10() as usize) < width)
         {
             out.coeff = Small(a % b);
             return self.finish_in(out, x.neg, exp, false);
         }
-        if delta < self.p as i64
+        if (self.exact || delta < width as i64)
             && gap >= crate::decimal::arithmetic::RESIDUE
             && gap / 64 >= y.digits() + 8
         {
@@ -663,10 +685,10 @@ impl Context {
                 scratch.shifted_remainder(&mut out.result_words(), x.limbs, y.limbs, gap as u64);
             return self.finish_in(out, x.neg, exp, false);
         }
-        if delta <= self.p as i64 {
+        if delta <= width as i64 {
             let mut words = out.result_words();
             let (r, digits) = scratch.write_remainder(&mut words, x.limbs, y.limbs, gap);
-            if digits <= self.p {
+            if digits <= width {
                 out.coeff = r;
                 return self.finish_in(out, x.neg, exp, false);
             }

@@ -112,6 +112,54 @@ limiting the element storage of four length-n vectors, including the
 solution. The default is 256 MiB. Numerators and denominators can grow
 rapidly and internal allocations are outside that budget.
 
+### Exact restarted GMRES
+
+Use `gmres(b, tolerance, restart, max_steps)` on a square CSR or CSC
+matrix of `Rational` entries, including nonsymmetric systems. The initial
+vector is zero. Each cycle minimizes the Euclidean residual norm over
+successively larger Krylov spaces, starting from the previous iterate.
+The result includes the exact squared residual, completed projections,
+number of new cycles after the first, and a stopping reason.
+
+```rust
+use numkit::Rational as Q;
+use numkit_arrays::{CsrMatrix, GmresStop};
+
+// This rotation needs two directions. Its first projection is zero.
+let a = CsrMatrix::new(2, 2, vec![0, 1, 2], vec![1, 0], vec![-Q::ONE, Q::ONE])?;
+let b = [Q::ONE, Q::ZERO];
+let one = a.gmres(&b, &Q::ZERO, 1, 2)?;
+assert_eq!(one.stop, GmresStop::Stagnation);
+let two = a.gmres(&b, &Q::ZERO, 2, 2)?;
+assert_eq!(two.stop, GmresStop::Converged);
+assert_eq!(two.solution, [Q::ZERO, -Q::ONE]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Begin a cycle with residual r₀. The first direction is r₀ and each
+subsequent direction starts from the previous image. For a direction p,
+orthogonalize w = Ap against earlier images, applying the same corrections
+to p so w = Ap still holds. These subtractions change only lower powers
+of A, so the first k images span the columns Ar₀, …, Aᵏr₀. Projecting
+the current residual onto w and subtracting that projection leaves
+the residual orthogonal to all k images. Adding the same multiple of
+p to the solution therefore realizes the exact least-squares minimum
+over the initial cycle iterate plus span(r₀, …, Aᵏ⁻¹r₀).
+
+Convergence at ‖b − Ax‖₂ ≤ tolerance takes priority over step exhaustion.
+If w vanishes during orthogonalization, the image space is invariant
+under A and the current Krylov space cannot improve the residual. This
+returns `InvariantSubspace` without counting a failed projection. If a
+whole cycle leaves the norm unchanged and steps remain, all projections
+in it were zero and restarting would repeat it. This gives `Stagnation`.
+
+The restart length must be positive. With order n, s stored entries and
+k = min(n, restart, max_steps), each projection takes O(s + n k) rational
+operations. `gmres_with_limit` takes a fifth argument limiting storage
+for 2 n (1 + k) rationals. The default is 256 MiB. Large bit lengths
+and internal coefficient allocations can still make exact iteration
+expensive.
+
 ## faer matrices
 
 The `faer` feature implements `CheckedArray` and `CheckedMatMul` for

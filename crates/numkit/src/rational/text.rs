@@ -39,7 +39,7 @@ fn read(s: &str, max_digits: usize) -> Result<Parts, ConversionError> {
 macro_rules! text {
     ($name:ident) => {
         impl $name {
-            /// Parse a signed integer or a fraction such as `-3/5` without allocation.
+            /// Parse a signed integer or a fraction such as `-3/5`.
             /// The denominator must be unsigned. Count all written digits,
             /// including leading zeros in either component, against `max_digits`
             /// before reduction. For integers the implicit denominator is free.
@@ -47,7 +47,7 @@ macro_rules! text {
             /// # Errors
             ///
             /// Returns [`ConversionError::Range`] for too many digits, a component
-            /// magnitude exceeding 512 bits before reduction or a reduced value
+            /// magnitude exceeding 512 bits without `alloc`, or a reduced value
             /// outside the destination range. A length check can reject input
             /// before validation. Otherwise malformed syntax gives
             /// [`ConversionError::Invalid`] and a zero denominator gives
@@ -56,7 +56,13 @@ macro_rules! text {
                 s: &str,
                 max_digits: usize,
             ) -> Result<Self, ConversionError> {
-                Self::fit(read(s, max_digits)?)
+                match read(s, max_digits) {
+                    #[cfg(feature = "alloc")]
+                    Err(ConversionError::Range) => {
+                        Self::try_from(super::Rational::parse_ratio_with_limit(s, max_digits)?)
+                    }
+                    result => Self::fit(result?),
+                }
             }
 
             /// Parse an exact decimal without allocation. An optional sign,
@@ -73,11 +79,12 @@ macro_rules! text {
                 Self::parse_decimal_with_limit(s, parse::LIMIT)
             }
 
-            /// Parse a decimal with a work limit capped at 154 digits.
+            /// Parse a decimal with a caller-selected digit budget.
+            /// Without `alloc` the budget is capped at 154 digits.
             /// Both the total count of digits (including leading zeros,
             /// repeating block and exponent digits) and the mantissa
             /// digit count plus the absolute exponent must fit the limit.
-            /// Reduction uses 512-bit intermediates before narrowing.
+            /// With `alloc`, larger inputs can be reduced before narrowing.
             ///
             /// # Errors
             ///
@@ -87,7 +94,13 @@ macro_rules! text {
                 s: &str,
                 max_digits: usize,
             ) -> Result<Self, ConversionError> {
-                Self::fit(parse::bounded(s, max_digits)?)
+                match parse::bounded(s, max_digits) {
+                    #[cfg(feature = "alloc")]
+                    Err(ConversionError::Range) if max_digits > parse::LIMIT => {
+                        Self::try_from(super::Rational::parse_decimal_with_limit(s, max_digits)?)
+                    }
+                    result => Self::fit(result?),
+                }
             }
         }
         impl fmt::Display for $name {

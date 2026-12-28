@@ -199,3 +199,25 @@ fn transform_products_with_reused_destinations() {
         }
     }
 }
+
+#[test]
+fn exact_remainder_keeps_the_quotient_budget() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::default();
+    for (x, y) in [("1", "2"), ("99", "2"), ("1e2", "1001")] {
+        let x: Decimal = x.parse().unwrap();
+        let y: Decimal = y.parse().unwrap();
+        for limit in 0..=2 {
+            let mut cx = Context::UNLIMITED.with_work_limit(limit);
+            let mut reference = cx;
+            let expected = reference.div_rem(&x, &y).1;
+            let actual = cx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            assert_eq!(
+                expected.total_cmp(actual),
+                Ordering::Equal,
+                "{x} % {y}, {limit}"
+            );
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+}

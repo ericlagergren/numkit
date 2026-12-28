@@ -167,7 +167,7 @@ const fn extreme(neg: bool, below: bool) -> Value {
 const Q: Int = Int::ONE.wrapping_shl(960);
 
 mod shifted_log;
-pub(crate) use shifted_log::fixed_log;
+pub(crate) use shifted_log::{InverseHyperbolic, fixed_log};
 
 /// Floor of a*b/d. All quotients fit 16 limbs.
 const fn ratio(a: Int, b: Int, d: Int) -> Int {
@@ -225,12 +225,34 @@ pub(super) const fn log_abs(n: Int, digits: i64, e: i64) -> Int {
     }
 }
 
-/// Bound b^x on signed fixed/runtime inputs for b in {2, 10}.
+/// Base for an allocation-free fixed or runtime exponential.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ExpBase {
+    /// e raised to the input.
+    Natural,
+    /// Two raised to the input.
+    Binary,
+    /// Ten raised to the input.
+    Decimal,
+}
+
+impl ExpBase {
+    /// Natural logarithm of the base in units of 2^-960.
+    const fn log(self) -> Int {
+        match self {
+            Self::Natural => Q,
+            Self::Binary => TWO,
+            Self::Decimal => TEN,
+        }
+    }
+}
+
+/// Bound b^x on signed fixed/runtime inputs for b in {e, 2, 10}.
 /// 10^-90 <= |x| < 10^11, so -166 <= x.e <= 10. Scaling
 /// the log and subtracting decades each cost <2^50 units of
 /// 2^-960. The reduced exponential and its series fit 2^57.
-pub(crate) const fn fixed_exp_bounds(x: Value, decimal: bool) -> (Value, Value) {
-    let log = if decimal { TEN } else { TWO };
+pub(crate) const fn fixed_exp_bounds(x: Value, base: ExpBase) -> (Value, Value) {
+    let log = base.log();
     let c = extend(x.m);
     let arg = if x.e < 0 {
         ratio(log, c, ten(-x.e))
@@ -243,9 +265,9 @@ pub(crate) const fn fixed_exp_bounds(x: Value, decimal: bool) -> (Value, Value) 
 /// Enclose |b^x-1| / 10^a for a = adjusted(x) <= -3, carrying
 /// the sign and decade separately. The first term is p < 24 and
 /// each subsequent term shrinks by at least 64. See stable-logs.md.
-pub(crate) const fn fixed_exp_m1_bounds(x: Value, decimal: bool) -> (Value, Value) {
+pub(crate) const fn fixed_exp_m1_bounds(x: Value, base: ExpBase) -> (Value, Value) {
     let a = x.adjusted();
-    let log = if decimal { TEN } else { TWO };
+    let log = base.log();
     let p = ratio(log, extend(x.m), ten(a - x.e));
     // 24 Q < 10^291. Never expand a power at a remote scale.
     let t = if a <= -291 {

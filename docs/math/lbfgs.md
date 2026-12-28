@@ -78,6 +78,82 @@ A small computed gradient cannot distinguish a local minimum from a
 maximum, saddle point or rounding artifact. Check the scale of each
 coordinate and gradient component before interpreting the tolerance.
 
+## Logarithmic barriers
+
+Use [`BarrierOptions::minimize`](../../crates/numkit/src/lbfgs/bounded/barrier.rs)
+for smooth nonlinear inequalities c(x) ≤ 0 and finite coordinate bounds.
+The initial point **after projection onto the box** must have every
+cᵢ < 0. An active coordinate bound is allowed. Supply the objective,
+gradient and a fixed list of (cᵢ, ∇cᵢ) pairs at once. The solver checks
+the returned values in working arithmetic. It has no equality rows or
+phase for finding a strictly feasible starting point.
+
+The callback may see boundary and exterior probes. At a trial, the
+method rejects a nonnegative constraint (including either sign of zero)
+or a nonfinite callback value before evaluating logarithms. At the
+initial point and on accepted-point rechecks, these cases return
+`Invalid` or `NonFinite`, respectively. Explicit callback errors,
+input limits and arithmetic failures abort the solve. A rounded zero
+multiplier or weight and underflow in barrier arithmetic give `Range`.
+
+### Central path and residuals
+
+Given a positive weight τ, minimize
+
+```text
+F(x) = f(x) − τ ∑ᵢ ln(−cᵢ(x)).
+```
+
+The gradient is ∇f + ∑ᵢ μᵢ ∇cᵢ with μᵢ = τ/(−cᵢ). Each component
+uses an exact sum of products of the represented derivatives and
+multipliers, rounded once with the same 65,536-place span limit as the
+box solver. Start each inner
+[box solve](#finite-box-constraints) with a fresh L-BFGS history at
+the last returned point. After an inner stationarity exit, reduce τ
+by a factor of ten if another solve is needed. Each inner solve starts
+with one callback and ends with one fresh recheck of the accepted point.
+A rejected trial never supplies the reported sample.
+
+At initialization and after each solve, report the unpenalized objective
+and gradient, signed c, multipliers and current τ at that same point.
+The reported feasibility violation is zero. Check both the infinity norm
+of the projected gradient x − project(x − ∇F) and the largest absolute
+μᵢ cᵢ against the absolute tolerance. Compute the products using the
+represented μᵢ and cᵢ. Their magnitudes can differ from τ after rounding.
+An empty family has zero complementarity.
+
+`Tolerance` requires both numerical tests. Otherwise, a failed inner
+solve returns `Inner(reason)`, and exhausting the number of allowed
+solves gives `OuterLimit`. With a zero outer budget, evaluate the projected
+start once. Inspect `inner_stop` for the last inner status on any exit.
+A successful first-order test does not prove a minimum, global
+feasibility or a bound on the optimal value.
+
+### Settings and scaling
+
+The tolerance defaults to 10⁻¹⁰, the starting weight to 1 (maximum 10⁶⁴)
+and the outer iteration count to 32 (maximum 256). Each inner solve
+allows at most 4,096 steps. The inner defaults are those of `Options`
+with 64 line-search trials to allow short steps near the boundary.
+At most 32 rows and 64 coordinates are supported, with the same
+coefficient and dot-product limits as the box solver. The callback
+bound is 1 + max_outer_iterations × (2 + inner.max_iterations ×
+inner.max_line_search). Besides the bounded solver and callback, each
+trial uses one logarithm per row and O(nk) work and storage for
+n variables and k inequalities.
+
+Rescaling f changes its balance with τ. Positive row scaling changes
+the multipliers inversely and ideally adds a constant to F, but can
+still affect rounding and the observed decrease. A small slack amplifies
+error in μ and may require more precision or more backtracking. When
+the inner stationarity tolerance exceeds the outer target, reducing τ
+alone may never satisfy both tests.
+
+The [tests](../../crates/numkit/tests/lbfgs_barrier.rs) check the exact
+central path x(τ) = 1 − τ for minimizing −x subject to x ≤ 1, the
+limiting solution (3/5, 4/5) of a disk problem, active bounds,
+rounded complementarity, rejected exterior probes and budget exits.
+
 ## Finite box constraints
 
 Use [`Options::minimize_bounded`](../../crates/numkit/src/lbfgs/bounded.rs)
@@ -138,6 +214,80 @@ For n coordinates and m retained pairs, the path and subspace solve
 use O(n²(m+1)) operations. Each trial takes O(n) additional work.
 Storage is O(n(m+1)) decimal values.
 
+## Nonlinear constraints
+
+Use [`AugmentedOptions::minimize`](../../crates/numkit/src/lbfgs/bounded/augmented.rs)
+to add smooth equalities h(x) = 0 and inequalities c(x) ≤ 0 to a finite
+box. A single callback returns the objective, its gradient, and two
+lists of (value, gradient) rows. Keep the ordering and sizes fixed.
+The initial point and all trials stay in the box. The callback must
+also work at points that violate the nonlinear constraints.
+
+### Outer steps
+
+The Powell–Hestenes–Rockafellar method starts from the projected input
+and zero multipliers. Given multipliers λ, μ and penalty ρ > 0, each
+outer step starts a fresh bounded L-BFGS solve at the current point.
+The objective of this inner problem is
+
+```text
+f(x) + λᵀh + ρ ‖h‖²/2 + (‖max(0, μ + ρ c)‖² − ‖μ‖²)/(2ρ).
+```
+
+At each trial, form λ′ = λ + ρ h and μ′ = max(0, μ + ρ c) componentwise.
+Use ∇f + J_hᵀλ′ + J_cᵀμ′ as the inner gradient. For both the inner gradient
+and the stationarity test, sum each objective derivative and its weighted
+constraint derivatives exactly before rounding once. These dot products
+have the same 65,536-place span limit as the bounded solver.
+
+For each active inequality the change in the squared terms divided by
+2ρ is cᵢ(μᵢ + μ′ᵢ)/2. An inactive row contributes the constant −μᵢ²/(2ρ).
+Each equality adds hᵢ(λᵢ + λ′ᵢ)/2. These forms avoid subtracting close
+squares.
+
+Reevaluate the original callback at the returned point and commit
+the multiplier update there, even if the inner solve stopped early.
+The report includes the original objective, gradient, signed constraint
+values, multipliers and three residuals at that point.
+
+| Residual | Computation |
+| --- | --- |
+| Feasibility | max(‖h‖∞, ‖max(0, c)‖∞) |
+| Stationarity | ‖x − project(x − ∇L)‖∞ for L = f + λᵀh + μᵀc with the updated multipliers |
+| Complementarity | maxᵢ abs(μᵢ cᵢ) |
+
+An empty family contributes zero. `Tolerance` requires all three residuals
+to meet the absolute tolerance (default 10⁻¹⁰), including at the initial
+point. These are numerical first-order checks. Scaling the objective or
+constraints affects the test, and a small residual cannot certify a
+minimum. Failure to converge does not establish infeasibility.
+
+### Limits and reports
+
+Allow at most 32 constraints total, 256 outer iterations (default 32)
+and 4,096 inner steps per solve. The box limits also apply to settings,
+values and derivatives. The initial penalty defaults to 10 and must be
+positive and at most the cap (default 10²⁰, maximum 10⁶⁴).
+When the feasibility residual still exceeds tolerance and has failed to
+halve from the previous point, multiply the next penalty by ten up to
+the cap. The reported penalty is the last one used.
+
+If the tolerance test fails, `Inner(reason)` reports an incomplete
+bounded solve. Otherwise exhausting the outer budget gives `OuterLimit`,
+including the case of zero steps and a single initial evaluation.
+`PenaltyLimit` means that an increase was needed for another solve
+but the penalty was already at its cap. Inspect all residuals even
+when a budget ran out.
+
+Each solve includes one starting evaluation, up to
+`inner.max_iterations × inner.max_line_search` trials, and a final
+recheck. The initial projected start costs one more evaluation overall.
+No outer step is retried. Constraint processing adds O(nk) arithmetic
+and storage per evaluation for n coordinates and k rows, excluding the
+work of the callback. Arithmetic limits and callback errors propagate.
+A nonfinite callback result rejects a trial or fails the solve at an
+accepted point.
+
 ## Verification
 
 The [generator](../../tools/lbfgs.py) constructs a full inverse Hessian
@@ -156,7 +306,7 @@ and options.
 ```sh
 python3 -B tools/lbfgs.py
 python3 -B tools/lbfgs_bounded.py
-cargo test --locked -p numkit --features alloc --test lbfgs --test lbfgs_bounded
+cargo test --locked -p numkit --features alloc --test lbfgs --test lbfgs_bounded --test lbfgs_augmented
 ```
 
 The [box generator](../../tools/lbfgs_bounded.py) forms dense Hessians
@@ -165,3 +315,8 @@ The [bounded tests](../../crates/numkit/tests/lbfgs_bounded.rs) compare
 six steps against the [reference](../../crates/numkit/tests/lbfgs_bounded.txt)
 and check the active solution (15/19, 16/19, −1, 1), coincident
 breakpoints, truncation, callback isolation and stopping budgets.
+
+The [augmented tests](../../crates/numkit/tests/lbfgs_augmented.rs)
+check each of eight multiplier updates for a scalar equality against
+the exact recurrence, a disk with both active and inactive inequalities,
+a nonlinear equality, an active lower bound and unsuccessful exits.

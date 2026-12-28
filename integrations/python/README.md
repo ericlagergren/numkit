@@ -255,10 +255,11 @@ Use `localcontext()` inside each task or thread to separate their flags.
 Python 3.14 also passes the context object to new threads if
 `sys.flags.thread_inherit_context` is set, as in free-threaded builds.
 
-The extension accepts context precision from 1 to 10,000,000 and at most
-10,000,000 input decimal digits. Context exponent limits must be within
-±999,999,999,999,999,999. A stored decimal exponent can extend by another
-10,000,000 places. Native-only storage exhaustion or lost-digit conditions
+Context precision must fit both Python's decimal context and numkit's
+`Context::MAX_PRECISION`. The same native indexing bound applies to input
+decimal digits. Context exponent limits must be within ±999,999,999,999,999,999.
+A stored decimal exponent can extend by another `Context::MAX_PRECISION`
+places, subject to Python's own exponent range. Native-only storage exhaustion or lost-digit conditions
 raise `OverflowError`. Large integer conversions and high-precision
 arithmetic can allocate in proportion to the requested work.
 

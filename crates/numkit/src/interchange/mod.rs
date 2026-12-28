@@ -20,7 +20,7 @@ pub use wide::Bits256;
 pub(crate) use wide::Fields;
 mod bits96;
 pub use bits96::Bits96;
-pub(crate) use transcendental::{fixed_exp_bounds, fixed_exp_m1_bounds};
+pub(crate) use transcendental::{ExpBase, fixed_exp_bounds, fixed_exp_m1_bounds};
 
 /// Const conversions between a native word and the arithmetic scratch integer.
 macro_rules! widen {
@@ -143,10 +143,10 @@ pub(crate) use kernel::{double, quad};
 mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
-pub(crate) use transcendental::fixed_log;
+pub(crate) use transcendental::{InverseHyperbolic, fixed_log};
 mod neighbor;
 mod product_division;
-pub(crate) use transcendental::fixed_inverse_angle;
+pub(crate) use transcendental::{fixed_inverse_angle, fixed_polar};
 #[macro_use]
 mod numeric;
 mod reciprocal;

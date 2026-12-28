@@ -390,7 +390,7 @@ impl Decimal {
         if v.is_zero() {
             v.exp = 0;
         } else {
-            let room = (crate::MAX_EXPONENT + crate::MAX_PRECISION as i64 - v.exp).max(0);
+            let room = (crate::MAX_EXPONENT + crate::Context::MAX_PRECISION as i64 - v.exp).max(0);
             v.exp += v.coeff.strip(usize::try_from(room).unwrap_or(usize::MAX)) as i64;
         }
         Ok(v)

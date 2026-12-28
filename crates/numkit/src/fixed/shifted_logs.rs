@@ -1,11 +1,14 @@
-//! Single-rounded logarithms of x and 1+x on fixed and runtime scales.
+//! Single-rounded logarithms and inverse hyperbolic functions on signed decimals.
 
 use super::{
     Compact64, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
     NumericPrecision, Scaled96, Scaled128, Scaled256,
 };
 use crate::{
-    ConversionError, Rounding, bounded::Value, elementary::approx::Log, interchange::fixed_log,
+    ConversionError, Rounding,
+    bounded::Value,
+    elementary::approx::Log,
+    interchange::{InverseHyperbolic, fixed_log},
 };
 
 /// Compare full representations including stored scales.
@@ -96,14 +99,57 @@ macro_rules! logarithms {
             self.round_log(Log::DecimalPlusOne, mode)
         }
 
-        /// A single overflowing endpoint leaves the result unresolved.
+        /// Round the inverse hyperbolic sine once.
+        /// Either sign of zero retains its sign and scale.
+        ///
+        /// # Errors
+        ///
+        /// Overflow gives [`ConversionError::Range`]. Unresolved rounding
+        /// in the fixed workspace gives [`ConversionError::Inexact`].
+        pub const fn checked_asinh(self, mode: Rounding) -> Result<Self, ConversionError> {
+            Self::fit_log(InverseHyperbolic::Asinh.bounds(self.fields()$(.$wide())?), mode)
+        }
+
+        /// Round the inverse hyperbolic cosine once.
+        /// One gives positive zero at preferred scale zero.
+        ///
+        /// # Errors
+        ///
+        /// Inputs below one give [`ConversionError::NonFinite`].
+        /// Overflow gives [`ConversionError::Range`]. Unresolved rounding
+        /// in the fixed workspace gives [`ConversionError::Inexact`].
+        pub const fn checked_acosh(self, mode: Rounding) -> Result<Self, ConversionError> {
+            Self::fit_log(InverseHyperbolic::Acosh.bounds(self.fields()$(.$wide())?), mode)
+        }
+
+        /// Round the inverse hyperbolic tangent once.
+        /// Either sign of zero retains its sign and scale.
+        ///
+        /// # Errors
+        ///
+        /// Inputs of magnitude one give [`ConversionError::DivisionByZero`].
+        /// Larger magnitudes give [`ConversionError::NonFinite`].
+        /// Overflow gives [`ConversionError::Range`]. Unresolved rounding
+        /// in the fixed workspace gives [`ConversionError::Inexact`].
+        pub const fn checked_atanh(self, mode: Rounding) -> Result<Self, ConversionError> {
+            Self::fit_log(InverseHyperbolic::Atanh.bounds(self.fields()$(.$wide())?), mode)
+        }
+
+        /// Enclose and project an ordinary or shifted logarithm.
         const fn round_log(
             self,
             op: Log,
             mode: Rounding,
         ) -> Result<Self, ConversionError> {
-            let x = self.fields()$(.$wide())?;
-            let (a, b) = match fixed_log(x, op) {
+            Self::fit_log(fixed_log(self.fields()$(.$wide())?, op), mode)
+        }
+
+        /// A single overflowing endpoint leaves the result unresolved.
+        const fn fit_log(
+            result: Result<(Value, Option<Value>), ConversionError>,
+            mode: Rounding,
+        ) -> Result<Self, ConversionError> {
+            let (a, b) = match result {
                 Ok(bounds) => bounds,
                 Err(e) => return Err(e),
             };

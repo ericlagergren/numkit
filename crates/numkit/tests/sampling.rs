@@ -1,5 +1,8 @@
 //! Reproducible simulation words and range mapping.
 
+#[cfg(feature = "alloc")]
+#[path = "sampling/continuous.rs"]
+mod continuous;
 #[path = "sampling/discrete.rs"]
 mod discrete;
 

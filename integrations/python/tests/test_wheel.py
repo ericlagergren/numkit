@@ -56,8 +56,10 @@ class Interchange(unittest.TestCase):
         for constructor, value in ((nk.Decimal, 0.1), (nk.Rational, 7), (nk.Context, None)):
             with self.assertRaises(TypeError):
                 constructor(value)
-        with self.assertRaises(ValueError):
-            nk.Context(d.Context(prec=10_000_001))
+        wide = nk.Context(d.Context(prec=10_000_001))
+        self.assertEqual(wide.precision, 10_000_001)
+        self.assertEqual(wide.to_decimal_context().prec, wide.precision)
+        self.assertEqual(wide.add(1, 1).to_decimal(), d.Decimal(2))
 
 
 class Arithmetic(unittest.TestCase):

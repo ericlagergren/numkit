@@ -18,7 +18,7 @@ fn suffix(s: &str) -> Result<(&str, &str), ConversionError> {
 }
 
 /// Parse the signed exponent and count its digits, including leading zeros.
-fn exponent(s: &str) -> Result<(i32, usize), ConversionError> {
+fn exponent(s: &str) -> Result<(isize, usize), ConversionError> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
         return Err(Invalid);
@@ -37,13 +37,13 @@ pub(super) struct Input<'a> {
     /// Repeating block, or empty for a finite decimal.
     pub period: &'a str,
     /// Decimal exponent before adjusting for the fractional prefix.
-    pub exp: i32,
+    pub exp: isize,
 }
 
 /// Both the total digit count and the expanded decimal must fit the limit.
 pub(super) fn parse(s: &str, limit: usize) -> Result<Input<'_>, ConversionError> {
     // At most two signs, a point, two parentheses and an exponent marker.
-    if s.len() > limit + 6 {
+    if s.len() > limit.saturating_add(6) {
         return Err(Range);
     }
     let neg = s.starts_with('-');
@@ -64,7 +64,7 @@ pub(super) fn parse(s: &str, limit: usize) -> Result<Input<'_>, ConversionError>
     {
         return Err(Invalid);
     }
-    if digits > limit || exp_len.max(exp.unsigned_abs() as usize) > limit - digits {
+    if digits > limit || exp_len.max(exp.unsigned_abs()) > limit - digits {
         return Err(Range);
     }
 
@@ -103,11 +103,11 @@ pub(super) fn bounded(s: &str, limit: usize) -> Result<Parts, ConversionError> {
         d = power(period.len()) - Wide::ONE;
         n = n * d + digits(period)?;
     }
-    let shift = exp - frac.len() as i32;
+    let shift = exp - frac.len() as isize;
     if shift > 0 {
         n *= power(shift as usize);
     } else if shift < 0 {
-        d *= power(shift.unsigned_abs() as usize);
+        d *= power(shift.unsigned_abs());
     }
     Ok(Parts { neg, n, d }.reduced())
 }

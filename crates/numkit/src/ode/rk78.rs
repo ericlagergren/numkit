@@ -114,5 +114,5 @@ pub fn solve_rk78(
         difference: DIFFERENCE,
         growth: Decimal::new(390625, 8),
     }
-    .integrate(start, end, initial, options, derivative)
+    .integrate(start, end, initial, options, derivative, ())
 }

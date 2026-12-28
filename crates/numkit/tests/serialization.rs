@@ -344,3 +344,37 @@ fn coefficient_stack_boundary() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn caller_selected_coefficient_budget() {
+    use numkit::Decimal;
+
+    struct Limited<const N: usize>(Decimal);
+    impl<const N: usize> Serialize for Limited<N> {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            self.0.serialize_binary_with_limit(s, N)
+        }
+    }
+    impl<'de, const N: usize> Deserialize<'de> for Limited<N> {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            Decimal::deserialize_binary_with_limit(d, N).map(Self)
+        }
+    }
+    let x = Decimal::new(-1000, 4);
+    let json = serde_json::to_string(&Limited::<4>(x.clone())).unwrap();
+    assert_eq!(serde_json::from_str::<Limited<4>>(&json).unwrap().0, x);
+    assert!(serde_json::from_str::<Limited<3>>(&json).is_err());
+    assert!(serde_json::from_str::<Limited<1>>("[0,1,2,3,4,5,6,7,8,9,10]").is_err());
+    let raw = postcard::to_allocvec(&Limited::<4>(x.clone())).unwrap();
+    assert_eq!(raw, postcard::to_allocvec(&x).unwrap());
+    assert!(postcard::to_allocvec(&Limited::<3>(x.clone())).is_err());
+    assert!(postcard::from_bytes::<Limited<3>>(&raw).is_err());
+    assert!(
+        postcard::from_bytes::<Limited<4>>(&raw)
+            .unwrap()
+            .0
+            .total_cmp(&x)
+            .is_eq()
+    );
+}

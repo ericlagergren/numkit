@@ -12,7 +12,7 @@ use core::marker::PhantomData;
 pub(crate) use power::fixed_power_bounds;
 use ruint::aliases::U1024 as Int;
 
-pub(crate) use self::power::fixed_log;
+pub(crate) use self::power::{InverseHyperbolic, fixed_log};
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},
@@ -36,7 +36,7 @@ use crate::{
 
 /// One operation's result and conditions, before choosing BID or DPD.
 type Answer = (Word, Status);
-pub(crate) use power::{fixed_exp_bounds, fixed_exp_m1_bounds};
+pub(crate) use power::{ExpBase, fixed_exp_bounds, fixed_exp_m1_bounds};
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.
@@ -913,7 +913,7 @@ const fn quarter_turn(neg: bool, q: u8, op: Trig) -> Answer {
 }
 
 mod fixed_angle;
-pub(crate) use fixed_angle::fixed_inverse_angle;
+pub(crate) use fixed_angle::{fixed_inverse_angle, fixed_polar};
 
 /// Enclose atan(a/b) for a right triangle with a hypotenuse of
 /// at least one. One leg has magnitude >= 1/sqrt(2), so errors in

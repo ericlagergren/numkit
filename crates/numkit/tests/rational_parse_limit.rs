@@ -64,7 +64,13 @@ fn reduction_and_component_limits() -> Result<(), ConversionError> {
     // The same length can exceed the bounded component width before reduction.
     let n = "9".repeat(155);
     let pair = format!("{n}/{n}");
+    #[cfg(not(feature = "alloc"))]
     assert_eq!(Rational256::parse_ratio_with_limit(&pair, 310), Err(Range));
+    #[cfg(feature = "alloc")]
+    assert_eq!(
+        Rational256::parse_ratio_with_limit(&pair, 310)?,
+        Rational256::ONE
+    );
     #[cfg(feature = "alloc")]
     {
         use numkit::Rational;

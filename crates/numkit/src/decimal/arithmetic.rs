@@ -476,7 +476,7 @@ impl Context {
         if x.exp.saturating_sub(y.exp) >= RESIDUE
             && x.is_finite()
             && y.is_finite()
-            && x.adjusted() - y.adjusted() + 2 <= self.p as i64
+            && (self.exact || x.adjusted() - y.adjusted() + 2 <= self.p as i64)
             && let Some(x) = x.residue(y)
         {
             return self.quot_rem(&x, y, near, false).1;
@@ -547,7 +547,8 @@ impl Context {
             );
         }
         let delta = x.adjusted() - y.adjusted();
-        if !x.is_zero() && delta > self.p as i64 {
+        let width = if self.exact { self.expansion() } else { self.p };
+        if !x.is_zero() && delta > width as i64 {
             self.flags |= Status::DIVISION_IMPOSSIBLE;
             return both(self.invalid());
         }
@@ -568,7 +569,7 @@ impl Context {
                 .coeff
                 .inexact_prefix(&y.coeff, x.exp - y.exp, delta as usize + 1)
         {
-            if q.digits() > self.p {
+            if q.digits() > width {
                 self.flags |= Status::DIVISION_IMPOSSIBLE;
                 return both(self.invalid());
             }
@@ -601,7 +602,7 @@ impl Context {
                 sign = !sign;
             }
         }
-        if q.digits() > self.p {
+        if q.digits() > width {
             self.flags |= Status::DIVISION_IMPOSSIBLE;
             return both(self.invalid());
         }
@@ -724,8 +725,11 @@ impl Context {
         if x.is_zero() {
             return self.finish(Decimal::raw(x.neg, Small(0), e), false);
         }
-        if x.adjusted() - e >= self.p as i64 {
+        if !self.exact && x.adjusted() - e >= self.p as i64 {
             return self.invalid();
+        }
+        if self.exact && x.exp.saturating_sub(e) > self.expansion() as i64 {
+            return self.limit();
         }
         let (mut q, inexact, half) = if x.exp >= e {
             (x.coeff.scale((x.exp - e) as usize), false, Ordering::Less)
@@ -736,7 +740,7 @@ impl Context {
             q = q.add(&Small(1));
         }
         let z = Decimal::raw(x.neg, q, e);
-        if z.precision() > self.p || z.adjusted() > self.emax {
+        if (!self.exact && z.precision() > self.p) || z.adjusted() > self.emax {
             return self.invalid();
         }
         if e > x.exp {

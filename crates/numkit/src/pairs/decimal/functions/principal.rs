@@ -1,7 +1,7 @@
 //! Principal powers of finite complex decimals.
 
-use super::{components, guarded};
-use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Status};
+use super::{components, guarded_extra};
+use crate::{Complex, Context, ConversionError, Decimal, Status};
 
 /// Complex decimal operands and results.
 type Z = Complex<Decimal>;
@@ -101,8 +101,7 @@ fn principal(z: &Z, p: &Decimal, q: &Decimal, cx: &mut Context) -> Result<Z, Con
         cx.raise(Status::INSUFFICIENT_STORAGE);
         return Err(ConversionError::Range);
     }
-    let (r, c, s) = guarded(cx, |w| {
-        w.p = (w.p + 2 * depth as usize).min(MAX_PRECISION);
+    let (r, c, s) = guarded_extra(cx, 2 * depth as usize, |w| {
         if let Some(magnitude) = axis {
             return on_axis(z, p, q, &magnitude, w);
         }
