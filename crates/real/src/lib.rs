@@ -41,7 +41,11 @@ mod taylor;
 pub mod trajectory;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
-pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
+pub use taylor::{
+    TaylorIntegral, TaylorModel, TaylorStop,
+    arcsine::{ArcsineIntegral, ArcsineStop, integrate_arcsine_tanh_sinh},
+    integrate_taylor,
+};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;

@@ -27,6 +27,7 @@ struct Axis {
     cx: Context,
 }
 
+pub(crate) mod arcsine;
 mod arctangent;
 
 /// A polynomial in the displacement from a common center plus a uniform
