@@ -14,17 +14,28 @@ default = []
 ndarray = ["dep:ndarray"]
 nalgebra = ["dep:nalgebra"]
 faer = ["dep:faer"]
+rayon = ["dep:rayon"]
 
 [dependencies]
 numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
 ndarray = { version = "=0.17.2", optional = true, default-features = false, features = ["std"] }
 nalgebra = { version = "=0.35.0", optional = true, default-features = false, features = ["std"] }
 faer = { version = "=0.24.4", optional = true, default-features = false }
+rayon = { version = "=1.12.0", optional = true }
 
 [[example]]
 name = "longley"
 test = true
 required-features = ["nalgebra"]
+
+[[example]]
+name = "verified_cycles"
+test = true
+required-features = ["nalgebra"]
+
+[[example]]
+name = "matrix_timings"
+required-features = ["ndarray", "rayon"]
 
 [lints.rust]
 missing_docs = "deny"

@@ -900,6 +900,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "numkit-geometry"
+version = "0.1.0"
+dependencies = [
+ "num-bigint 0.5.1",
+ "numkit",
+]
+
+[[package]]
 name = "numkit-real"
 version = "0.1.0"
 dependencies = [

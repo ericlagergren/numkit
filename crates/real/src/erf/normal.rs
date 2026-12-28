@@ -123,7 +123,11 @@ fn endpoint(t: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, 
 /// the density. For J_n = ∫₀^∞ tⁿ exp(−xt − t²/2) dt, integration by parts
 /// gives R_n = J_n/J_(n−1) = n/(x + R_(n+1)) and J_0 = 1/(x + R_1).
 /// Every R_n is positive, so start with [0, depth/x] for R_depth.
-fn mills_ratio(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+pub(crate) fn mills_ratio(
+    x: &Bounds,
+    cx: &mut Context,
+    meter: &mut Meter,
+) -> Result<Bounds, RealError> {
     let one = Bounds::singleton(Decimal::ONE)?;
     let target = cx.precision().saturating_sub(8).max(1);
     let cap = 4 * cx.precision() as u32 + 512;

@@ -12,6 +12,8 @@ use core::{
 use super::{super::common_denominator, RationalPolynomial, RealRootCounter, sign};
 use crate::{BigInt, ConversionError, Rational};
 
+mod binary;
+
 /// A square-free integer factor containing the chosen root. Other
 /// roots of this factor are outside the original isolating interval.
 #[derive(Clone, Debug)]
@@ -33,6 +35,8 @@ impl Factor {
         )
     }
 }
+
+mod decimal;
 
 /// A real root of a nonconstant [`RationalPolynomial`] with a closed,
 /// rational interval isolating that root. The polynomial need not be
@@ -379,6 +383,8 @@ impl AlgebraicReal {
         Self::new(polynomial, lo..=hi)
     }
 }
+
+mod surd;
 
 impl TryFrom<Rational> for AlgebraicReal {
     type Error = ConversionError;

@@ -23,6 +23,31 @@ struct Point<T> {
     cos: Interval<T>,
 }
 
+mod decorated;
+
+/// A bounded arc spanning fewer than four quadrant boundaries.
+struct Arc<T> {
+    /// Starting quadrant and outward endpoint values.
+    left: Point<T>,
+    /// Ending quadrant and outward endpoint values.
+    right: Point<T>,
+    /// Number of boundaries crossed in increasing angular order.
+    count: u8,
+}
+
+impl<T> Arc<T> {
+    /// Does the arc enter this quadrant?
+    const fn crosses(&self, axis: u8) -> bool {
+        let distance = (4 + axis - self.left.quadrant) % 4;
+        distance > 0 && distance <= self.count
+    }
+
+    /// Only entry into quadrants one and three can cross a pole.
+    const fn poles(&self) -> u8 {
+        self.crosses(1) as u8 + self.crosses(3) as u8
+    }
+}
+
 /// The upper neighbor of an inexact floor is the ceiling, including
 /// across a decade or at the least subnormal.
 fn enclosure<T: DecimalTrigRound>(
@@ -97,15 +122,15 @@ impl<T: IntervalEndpoint + DecimalTrigRound> Interval<T> {
         }
     }
 
-    /// Include all extrema between the endpoints, rejecting poles.
-    fn trig(self, op: Trig) -> Result<Self, ConversionError> {
+    /// Return None when the interval reaches all four axes.
+    fn quadrants(self) -> Result<Option<Arc<T>>, ConversionError> {
         // A width rounding up to seven already exceeds 2π, including
         // overflow. Avoid reducing either endpoint in this case.
         let (width, flags) = self.hi.sub_round(self.lo, Ceiling);
         if flags.contains(Status::OVERFLOW)
             || width >= T::try_from_exact(&Fixed32::<0>::from_raw(7))?
         {
-            return Self::all_axes(op);
+            return Ok(None);
         }
         let a = point(self.lo)?;
         let b = if self.lo.total_cmp(&self.hi).is_eq() {
@@ -117,17 +142,26 @@ impl<T: IntervalEndpoint + DecimalTrigRound> Interval<T> {
         // width < π, while four or five requires width > 3π/2.
         let count = (4 + b.quadrant - a.quadrant) % 4;
         if count < 2 && width >= T::try_from_exact(&Fixed32::<0>::from_raw(4))? {
-            return Self::all_axes(op);
+            return Ok(None);
         }
-        let crosses = |axis: u8| {
-            let distance = (4 + axis - a.quadrant) % 4;
-            distance > 0 && distance <= count
+        Ok(Some(Arc {
+            left: a,
+            right: b,
+            count,
+        }))
+    }
+
+    /// Include all extrema between the endpoints, rejecting poles.
+    fn trig(self, op: Trig) -> Result<Self, ConversionError> {
+        let Some(arc) = self.quadrants()? else {
+            return Self::all_axes(op);
         };
+        let (a, b) = (arc.left, arc.right);
         let (left, right, peak) = match op {
             Trig::Sin => (a.sin, b.sin, 1),
             Trig::Cos => (a.cos, b.cos, 0),
             Trig::Tan => {
-                if crosses(1) || crosses(3) {
+                if arc.poles() != 0 {
                     return Err(ConversionError::Invalid);
                 }
                 return Self::new(
@@ -136,12 +170,12 @@ impl<T: IntervalEndpoint + DecimalTrigRound> Interval<T> {
                 );
             }
         };
-        let lo = if crosses(peak + 2) {
+        let lo = if arc.crosses(peak + 2) {
             T::ONE.try_neg()?
         } else {
             min(left.lo, right.lo)
         };
-        let hi = if crosses(peak) {
+        let hi = if arc.crosses(peak) {
             T::ONE
         } else {
             max(right.hi, left.hi)

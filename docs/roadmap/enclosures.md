@@ -36,8 +36,10 @@ and certified results have different contracts.
 | Faithful | The result is exact or one of the two adjacent representable values bracketing it. |
 | Correctly rounded | The result is the one selected by the requested rounding mode, including ties. |
 
-With `alloc`, N5 provides [`Context::exp_certified`](../math/certified-exp.md)
-and [`ln_certified` and `log10_certified`](../math/certified-log.md).
+With `alloc`, N5 provides [`Context::exp_certified`](../math/certified-exp.md),
+[`exp_m1_certified`](../math/certified-expm1.md),
+[`ln_certified` and `log10_certified`](../math/certified-log.md)
+and [`ln_1p_certified`](../math/certified-log.md#logarithm-of-one-plus-x).
 The caller can limit the work. Check exhaustion, exactness, tininess,
 flags and traps separately from the rounded value.
 See [decimal constants](../math/constants.md) for the corresponding bounds on γ, G, ζ(3), φ and multiples of π.

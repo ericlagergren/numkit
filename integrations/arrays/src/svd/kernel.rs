@@ -11,7 +11,7 @@ mod diagnostics;
 const SIDE: usize = 16;
 const SPAN: usize = 32768;
 
-fn input(x: &Decimal) -> Result<Decimal, Error> {
+pub(super) fn input(x: &Decimal) -> Result<Decimal, Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);
     }
@@ -57,6 +57,8 @@ fn norm(x: &[Decimal], cx: &mut Context) -> Result<Decimal, Error> {
     let square = product(x, x, cx)?;
     check(cx.sqrt(&square), cx)
 }
+
+pub(super) mod completion;
 
 // At each step x approximates A v. Only columns above the absolute
 // cutoff participate. A discarded column never re-enters the iteration.
@@ -234,15 +236,13 @@ struct Factors {
     values: Vec<Decimal>,
 }
 
-pub(super) fn compute<M>(
+pub(super) fn parameters(
     (m, n): (usize, usize),
-    matrix: &impl Index<(usize, usize), Output = Decimal>,
     tolerance: &Decimal,
     cutoff: &Decimal,
     max_sweeps: usize,
-    cx: &mut Context,
-    wrap: impl Fn(usize, usize, Vec<Decimal>) -> Result<M, Error>,
-) -> Result<Svd<M>, Error> {
+    cx: &Context,
+) -> Result<(Decimal, Decimal), Error> {
     if m.max(n) > SIDE || max_sweeps > 64 || cx.precision() > 512 {
         return Err(Error::Limit);
     }
@@ -252,16 +252,39 @@ pub(super) fn compute<M>(
     if !cutoff.is_finite() || cutoff < &Decimal::ZERO {
         return Err(Error::InvalidCutoff);
     }
-    let tolerance = input(tolerance)?;
-    let cutoff = input(cutoff)?;
+    Ok((input(tolerance)?, input(cutoff)?))
+}
+
+pub(super) fn compute<M>(
+    (m, n): (usize, usize),
+    matrix: &impl Index<(usize, usize), Output = Decimal>,
+    tolerance: &Decimal,
+    cutoff: &Decimal,
+    max_sweeps: usize,
+    cx: &mut Context,
+    wrap: impl Fn(usize, usize, Vec<Decimal>) -> Result<M, Error>,
+) -> Result<Svd<M>, Error> {
+    let thresholds = parameters((m, n), tolerance, cutoff, max_sweeps, cx)?;
     let mut a = Vec::with_capacity(m * n);
     for i in 0..m {
         for j in 0..n {
             a.push(input(&matrix[(i, j)])?);
         }
     }
+    solve((m, n), &a, thresholds, max_sweeps, cx, wrap)
+}
+
+// Both callers supply a validated row-major matrix.
+pub(super) fn solve<M>(
+    (m, n): (usize, usize),
+    a: &[Decimal],
+    (tolerance, cutoff): (Decimal, Decimal),
+    max_sweeps: usize,
+    cx: &mut Context,
+    wrap: impl Fn(usize, usize, Vec<Decimal>) -> Result<M, Error>,
+) -> Result<Svd<M>, Error> {
     let mut guard = Context::new(cx.precision() + 16).map_err(|_| Error::Limit)?;
-    let result = Jacobi::new((m, n), &a, &mut guard).and_then(|mut state| {
+    let result = Jacobi::new((m, n), a, &mut guard).and_then(|mut state| {
         state.iterate(&tolerance, &cutoff, max_sweeps, &mut guard)?;
         state.normalize(&mut guard)?;
         Ok(state)
@@ -275,7 +298,7 @@ pub(super) fn compute<M>(
     cx.raise(finalizer.status());
     let factors = result?;
     let r = factors.values.len();
-    let max_residual = diagnostics::residual((m, n), &a, &factors)?;
+    let max_residual = diagnostics::residual((m, n), a, &factors)?;
     let max_u_orthogonality_error = diagnostics::orthogonality(m, r, &factors.u)?;
     let max_v_orthogonality_error = diagnostics::orthogonality(n, r, &factors.v)?;
     Ok(Svd {

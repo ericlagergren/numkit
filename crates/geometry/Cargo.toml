@@ -1,0 +1,19 @@
+[package]
+name = "numkit-geometry"
+version = "0.1.0"
+description = "Exact planar predicates for binary64 coordinates"
+publish = false
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../numkit", features = ["alloc"] }
+
+[dev-dependencies]
+num-bigint = { version = "0.5.1", default-features = false }
