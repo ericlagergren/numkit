@@ -194,6 +194,43 @@ statistical independence. The optional `rand` adapter implements
 `TryRng` with infallible word and byte methods. Pin external distributions
 separately if their consumption must also be reproducible.
 
+### Wishart sampling
+
+With `alloc`, [`Pcg32::wishart_cholesky`](crates/numkit/src/sampling/continuous/multivariate/wishart.rs)
+takes a dimension d, degrees of freedom df, a lower factor L and
+the requested number of significant digits. L is the Cholesky
+factor of the **scale** V = L Lᵀ. Both L and the returned factor B
+use d×d row-major storage with positive diagonal and explicit zeros
+above it. B represents a draw X = B Bᵀ. This keeps X positive
+definite in exact arithmetic. Under the ideal continuous law
+the mean of X is df V.
+
+Bartlett's construction forms B = L A. Row i of A, numbering from
+zero, takes i standard normals followed by the square root of a
+gamma draw with shape (df−i)/2 and scale 2. A successful factor
+consumes d(d+1) words. All draws use the finite midpoint grid,
+which limits tail coverage. An error leaves the stream unchanged.
+
+Use 1–16 dimensions, 1–72 digits and d−1 < df ≤ 10⁶. Each shape
+must be at least 10⁻¹⁶. The difference df−i is computed exactly
+before checking the scalar input limits. All nonzero inputs and
+derived shapes allow 128 digits and absolute adjusted exponents
+up to 128. Zero entries may have any exponent.
+
+The sampler computes the scalar draws and square roots with
+24 extra digits. Each entry of the triangular product uses an
+exact dot product of the guarded values and rounds to nearest
+even. The cancellation check below is applied once with that
+guard. A failed projection returns `Range`. These approximations
+carry no correct rounding guarantee. The product uses O(d³)
+operations and the sampler stores O(d²) decimal values.
+
+[Tests](crates/numkit/tests/sampling/wishart.rs) compare
+[dense reference factors](crates/numkit/tests/sampling/wishart.txt)
+obtained by independent inverse evaluations followed by Cholesky
+factorization of the full X. They also check replay, the degree
+boundary and cancellation in a late product.
+
 ### Multivariate normal sampling
 
 With `alloc`, [`Pcg32::multivariate_normal`](crates/numkit/src/sampling/continuous/multivariate.rs)
