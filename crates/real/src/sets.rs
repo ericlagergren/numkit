@@ -8,6 +8,7 @@ mod beta;
 mod polynomial;
 mod trig;
 
+mod gamma;
 mod powers;
 
 mod cauchy;
