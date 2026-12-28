@@ -60,10 +60,14 @@ See the [word tests](crates/numkit/tests/nan_payload.rs).
 ### Binary fixed point
 
 The [binary fixed-point module](crates/numkit/src/binary_fixed.rs) provides
-signed `Q64<F>` and unsigned `UQ64<F>`. One raw unit is `2^(-F)` with
-0 to 64 fractional bits. Both support checked arithmetic, rescaling and
-exact exchange with `Rational128` using only `core`. See the
-[ranges and rounding rules](docs/math/binary-fixed.md).
+signed `Q64<F>` and `Q128<F>` and unsigned `UQ64<F>` and `UQ128<F>`.
+One raw unit is `2^(-F)`, with F ranging from zero to the word width.
+All support checked arithmetic and rescaling using only `core`. The
+64-bit types embed exactly into `Rational128` and the 128-bit types
+into `Rational256`. All 21 bounded decimal formats round directly to and
+from both widths. With `alloc`, `Decimal::from(q)` preserves the entire
+terminating expansion. See the [ranges, rounding rules and conversion
+timings](docs/math/binary-fixed.md).
 
 ### Fixed point
 
@@ -97,17 +101,33 @@ thousand. All [fixed-point types](crates/numkit/src/fixed/mod.rs) support numeri
 ### Unsigned fixed-point prototypes
 
 [`UFixed64<S>` and `UFixed128<S>`](crates/numkit/src/fixed/unsigned.rs) store
-a `u64` or `u128` in units of `10^(-S)`, including the top bit. They support
-checked arithmetic, mixed scales, `DecimalConvert`, integer conversion,
+a `u64` or `u128` in units of `10^(-S)`.
+[`UFixed256<S>`](crates/numkit/src/fixed/unsigned/wide.rs) uses four
+unsigned `u64` words, least significant first. The top bit contributes to
+the magnitude at every width. All three support checked arithmetic,
+mixed scales, `DecimalConvert`, integer conversion,
 parsing and display in `core`. Negative nonzero inputs and subtraction
 below zero return `Range`. Ordinary conversion accepts negative zero.
 `parse_quantum` requires the stored sign and exponent to match.
 Rounded results can underflow to zero. The exact methods reject lost digits
-with `Inexact`. See the [boundary tests](crates/numkit/tests/unsigned_fixed.rs).
+with `Inexact`. See the [native boundary tests](crates/numkit/tests/unsigned_fixed.rs)
+and [full-width tests](crates/numkit/tests/unsigned_fixed256.rs).
+
+For a proportional payout, `balance.checked_mul_div_to(held, total, mode)`
+retains all 512 product bits before division. The
+[unsigned storage guide](docs/math/unsigned-fixed.md) covers the rounding
+boundaries and measured cost.
 
 These prototypes are separate from the 21 formats with the full decimal
 trait suite. They omit arithmetic operators, elementary functions, reductions
 and adapter integration.
+
+[`UScaled128`](crates/numkit/src/fixed/uscaled.rs) carries a signed 32-bit
+scale beside an unsigned 128-bit coefficient in 20 bytes. Use it when
+decimal places vary between records. Compare the exact stored pairs via
+`coefficient()` and `scale()`. Equality and hashing compare numerical
+values. The same prototype limits apply. See the
+[scale rules and trade settlement example](docs/math/unsigned-runtime.md).
 
 ## Cargo features
 
@@ -515,6 +535,20 @@ count for ties to even, for example when rounding to a multiple of 0.05.
 For `Scaled*` and `Compact64`, `checked_mul_exact`, `checked_div_exact` and
 `rescale_exact` reject rounding.
 
+On these same types, append `_with_status` to `rescale`, `checked_mul`,
+`checked_div`, `checked_div_to` or `checked_mul_div_to` to get
+`Result<(Self, Status), ConversionError>`. The value, scale and errors
+match the original method. The preferred scale starts at the input scale,
+adds the factor scale for multiplication and subtracts the divisor scale
+for division. The [condition checks](crates/numkit/src/fixed/scaled/conditions.rs)
+compare exact terms in fixed storage, even for a full-width product.
+
+A numerical change raises `INEXACT` and `ROUNDED`. Reducing the preferred
+scale of an exact nonzero result raises only `ROUNDED`, as when storing
+`12.000 / 5` as `2.40`. Keeping or adding digits, computing `1 / 8` as
+`0.125`, and changing an exact zero's scale are quiet. Only these two
+conditions are reported. No context exponent limits or traps apply.
+
 [`Rounding`](crates/numkit/src/midpoint.rs) offers nearest with ties to even
 (`HalfEven`), away from or toward zero (`HalfUp`, `HalfDown`), or toward
 positive or negative infinity (`HalfCeiling`, `HalfFloor`). The other modes
@@ -549,6 +583,43 @@ coarser scale, down to zero. It becomes `MIN` or `MAX` only if the rounded
 integer does not fit either. `Scaled*` and `Compact64` have no saturating
 methods. There an exact sum can fail for lack of digits, far below the
 largest value at the coarsest scale.
+
+### Saturating expressions
+
+Use [`numkit::Saturating`](crates/numkit/src/fixed/saturating.rs) or
+`numkit::fixed::Saturating` for signed `Fixed*`, `Numeric` and
+`DotNetDecimal`. The wrapper preserves the size of its value. Import it
+under an alias alongside `core::num::Saturating` for integers. Each
+operator makes its own saturation decision. For example, with one
+decimal place and a 99.9 limit, 50 × 2 saturates before subtracting 1.
+Fusing the calculation preserves the exact product until the addition.
+
+```rust
+use numkit::{ConversionError, Numeric, Rounding, Saturating as Sat};
+
+type Amount = Numeric<3, 1>;
+let amount = Sat("50.0".parse::<Amount>()?);
+let twice = Sat("2.0".parse::<Amount>()?);
+let rebate = Sat("1.0".parse::<Amount>()?);
+assert_eq!((amount * twice - rebate).to_string(), "98.9");
+assert_eq!(amount.mul_add(twice, -rebate, Rounding::HalfEven).to_string(), "99.0");
+assert_eq!(amount.try_div(Sat(Amount::ZERO)), Err(ConversionError::DivisionByZero));
+# Ok::<(), ConversionError>(())
+```
+
+`+`, `-`, `*` and their assignments keep the declared scale on `Fixed*`
+and `Numeric`. Unary minus and `abs` saturate an asymmetric minimum.
+Multiplication and `try_div` use half-even rounding. Use `mul_round`,
+`mul_add` or `try_div_round` to choose the direction. Division has no
+operator because the result must preserve zero-divisor errors.
+
+On `DotNetDecimal`, addition and subtraction prefer the finer scale,
+multiplication prefers the sum of scales and division prefers the
+difference, bounded below by zero. Division can use extra places for
+fractional results. The scale stays within 0–28, and fitting can round
+to a coarser scale before saturation. The sign of zero is reversed by
+unary minus. The [wrapper tests](crates/numkit/tests/saturating.rs)
+include signed limits, ties, scale changes and signed zeros.
 
 ### Recovering the rounding error
 
@@ -738,6 +809,18 @@ shares to within one unit. `allocate_into(&weights, &mut out)` accepts
 unsigned or fixed-point weights. The largest discarded fractions receive
 the leftover units, with earlier entries winning ties. With `alloc`,
 `allocate` returns a vector. See [split_bill](crates/numkit/examples/split_bill.rs).
+
+### Currency tags and minor units
+
+[`money::Money<C, S>`](crates/numkit/src/money.rs) pairs a caller-defined
+currency tag with `Fixed128<S>` in the core build. A minor unit is
+`10^(-S)` major units. The caller chooses the scale and tag, including
+whether a negative scale (e.g. whole hundreds at `-2`) is appropriate.
+Distinct marker types and scales cannot be added. For runtime tags, both
+addition and subtraction check equality before arithmetic, even for zero.
+Use exact conversion or pass a rounding mode for fractional minor units.
+Equal and weighted shares keep the tag and sum to the original amount.
+The module has no currency table, exchange rates or date dependency.
 
 ## Arbitrary precision and Context
 
@@ -1140,7 +1223,9 @@ and `try_mignitude` return the largest and smallest absolute values.
 - With `alloc`, [`CompactBall`](crates/numkit/src/ball/compact.rs) keeps
   a decimal center and an upward radius of up to 18 significant digits.
   Its direct sums, differences, products and FMA apply the caller's
-  context and flags to the center only.
+  context and flags to the center only. [Direct quotients and reciprocals](docs/ball-arithmetic.md#compact-division)
+  follow this rule for narrow divisors. Broad divisors use full decimal
+  bounds and their context flags before the radius is compacted.
 
 ### Complex enclosures
 
@@ -1334,6 +1419,30 @@ potentially large relative errors near cancellation. The
 [arbitrary-length tests](crates/numkit/tests/bluestein.rs) check both
 directions against independent direct sums, including prime and composite
 lengths.
+
+### Real signals
+
+For N positive real samples,
+[`Complex::try_rfft_with_scratch`](crates/numkit/src/fft/real.rs)
+stores exactly floor(N/2) + 1 bins in natural order with no scaling.
+`Complex::try_irfft_with_scratch` takes that spectrum and an N-sample
+output slice. The output length distinguishes odd and even signals with
+the same number of bins. The inverse supplies the missing bins by
+conjugate symmetry, divides by N and discards imaginary roundoff.
+
+The forward transform sets the imaginary part of DC and the even-length
+Nyquist bin to positive zero. The inverse accepts either sign of zero
+there and rejects a nonzero imaginary part. For odd lengths greater than
+one the final bin can be complex. The [reference
+tests](crates/numkit/tests/real_fft.rs) include such inputs and compare
+both directions with independent high-precision sums.
+
+Both methods run a full complex FFT despite the compact spectrum.
+`Complex::real_fft_scratch_len(N)?` counts N complex elements plus
+`Complex::fft_scratch_len(N)?`. Only this prefix of scratch is used.
+With `alloc`, `Complex::try_rfft` and `Complex::try_irfft` reserve that
+workspace internally. Every method leaves the destination unchanged on
+error, including intermediate overflow.
 
 ## Composite types
 
@@ -2031,6 +2140,12 @@ heuristic.
   use `RationalPolynomial::count_roots_in_disk` with a rational center
   and radius. `Certified(k)` counts multiplicities and excludes boundary
   roots. `BoundaryRoot` reports a root on the contour.
+- [Exact rectangle counts and isolation](docs/math/complex-roots.md#exact-rectangle-counts-and-isolation)
+  use rational corners and reject roots on the initial contour.
+  `RationalPolynomial::isolate_roots_in_rectangle` preserves distinct
+  and weighted counts even when the global cut budget runs out.
+  Isolation accepts degree up to 16, input components up to 256 bits
+  and at most 128 attempted lines.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,
@@ -2042,11 +2157,18 @@ heuristic.
   with a full constant term. Conversions use at most quadratic work and
   linear storage in rational numbers. Limit degree and bit lengths for
   untrusted input.
+- [Maximum error of a supplied polynomial](docs/math/uniform-error.md)
+  uses `RationalPolynomial::uniform_error_bounds` on a closed rational
+  interval. A centered Chebyshev bound is available at zero steps.
+  Each bisection halves the error gap by exact Sturm level tests.
+  The degree limit is 16.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
-  inputs use schoolbook multiplication. Run `cargo bench --features alloc
-  --bench rational_polynomial` to compare both paths including conversion.
+  inputs use schoolbook multiplication. The [polynomial benchmark](docs/math/rational-polynomial-products.md)
+  compares the operator with schoolbook and coefficient Karatsuba,
+  plus Kronecker packing with BigUint or forced NTT multiplication.
+  Timings include denominator clearing and reduction.
 - `checked_mul_with_max_bits` and `checked_div_rem_with_max_bits` cap the
   absolute numerator and denominator of each input and each stored
   coefficient after reduction. A zero limit gives `Invalid`. Exceeding
@@ -2078,6 +2200,11 @@ heuristic.
   simultaneous Aberth–Ehrlich or Durand–Kerner iteration. The [comparison
   and limits](docs/math/complex-roots.md) explain why small residuals
   alone cannot certify a root count.
+- [Exact cluster certificates](docs/math/complex-roots.md#certifying-clusters-from-estimates)
+  use `complex_roots::Report::certify` on the supplied decimal polynomial
+  or `RationalPolynomial::certify_root_estimates` on exact inputs. Each
+  connected group of k disks contains k roots counting multiplicities.
+  Certificates require distinct estimates, degree up to 16 and bounded inputs.
 - With `alloc`, [`Polynomial<Decimal>::isolate_roots`](crates/numkit/src/roots/isolate.rs)
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
@@ -2329,10 +2456,10 @@ for input coverage and timings.
 
 On x86-64, [the SIMD module](crates/numkit/src/simd.rs) isolates the library's unsafe
 intrinsics. Parsing prefers AVX-512 VBMI2 for up to 32 bytes after
-the sign. On machines with AVX2 and without the full VBMI2 feature set,
-the [AVX2 scanner](crates/numkit/src/simd/avx2.rs) handles 16 to 32 bytes
-after the sign, including a decimal point and a signed exponent of up to
-nine digits. Other fields go to the scalar parser. With `std` the crate
+the sign. If unavailable, it tries [AVX2](crates/numkit/src/simd/avx2.rs)
+and then [SSSE3](crates/numkit/src/simd/ssse3.rs). Both handle 16 to 32
+bytes after the sign, including a decimal point and a signed exponent of
+up to nine digits. Other fields go to the scalar parser. With `std` the crate
 detects support at runtime. Without `std` enable features at compile time
 only for compatible CPUs. The scalar and const paths use the same syntax
 and rounding rules.

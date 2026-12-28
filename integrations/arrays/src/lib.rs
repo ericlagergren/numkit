@@ -2,16 +2,26 @@
 
 use core::fmt;
 
+pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky};
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
 
+mod inertia;
+pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
+
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod rank;
+pub use rank::{ExactRankFactorization, RankFactorization};
+
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
+
+mod pseudoinverse;
+pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
 
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +44,13 @@ pub enum Error {
 }
 
 mod svd;
-pub use svd::{DecimalSvd, Svd, SvdError};
+pub use svd::{
+    DecimalSvd, Svd, SvdError,
+    verified::{SingularValueBounds, VerifiedSingularValues},
+};
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod spectral;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -100,7 +116,10 @@ pub use eigen::{
 };
 
 mod gershgorin;
-pub use gershgorin::{GershgorinCover, GershgorinRegion, VerifiedGershgorin};
+pub use gershgorin::{
+    GershgorinCover, GershgorinRegion, VerifiedGershgorin, VerifiedWeightedGershgorin,
+    WeightedGershgorinError,
+};
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
@@ -132,10 +151,12 @@ pub trait CheckedMatMul<Rhs, U> {
 
 pub use solve::{
     component::{
-        ComponentCertificate, ComponentVerification, VerifiedComplexComponentSolve,
+        ComponentCertificate, ComponentInverseVerification, ComponentVerification,
+        VerifiedComplexComponentInverse, VerifiedComplexComponentSolve, VerifiedComponentInverse,
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+    least_squares::{LeastSquaresEnclosure, VerifiedLeastSquares},
 };
 
 /// Pair elements by logical coordinates. The inputs may have different
@@ -229,11 +250,17 @@ mod adapters;
 #[cfg(feature = "faer")]
 mod faer_adapter;
 
+pub use solve::VerifiedPseudoinverse;
+
 mod determinant;
 pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
+pub use solve::condition::{
+    ConditionCertificate, ConditionVerification, VerifiedComplexCondition, VerifiedCondition,
+};
 
 mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
+    correction::{CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedCorrection},
 };
