@@ -1,8 +1,14 @@
-//! Simultaneous numerical estimates of all complex roots of a real polynomial.
+//! Simultaneous complex root estimates and exact cluster certificates.
 //!
 //! See [`Polynomial::complex_roots`] for initialization and stopping rules.
+//! Use [`Report::certify`] to prove root counts in connected groups of
+//! disks by exact arithmetic on the original coefficients.
+
+mod certificate;
 
 use alloc::vec::Vec;
+
+pub use certificate::{RootCover, RootDisk};
 
 use crate::{Complex, Context, ConversionError, Decimal, Polynomial};
 
@@ -176,7 +182,8 @@ impl Polynomial<'_, Decimal> {
     /// estimates with the corresponding [`Stop`] reason. This is an
     /// approximation. Repeated or clustered roots can converge slowly
     /// and rounding can hide a residual even far from a root. Check
-    /// residuals at higher precision before relying on the estimates.
+    /// residuals at higher precision or use [`Report::certify`] within
+    /// its degree and input limits.
     ///
     /// ```
     /// use numkit::{Decimal, Polynomial, complex_roots::{Method, Stop}};
