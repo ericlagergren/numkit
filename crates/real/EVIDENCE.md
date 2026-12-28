@@ -879,6 +879,8 @@ strictly positive. An input provably outside a domain gives `Domain`.
 A constant interval admitting both valid and invalid values gives
 `Unresolved`. The sine and cosine use measured ranges including interior
 extrema and inherit the circular argument reduction limits.
+The hyperbolic pair uses the corresponding measured ranges, including
+the minimum of cosh when the constant interval contains zero.
 
 With D = P′, use the ordinary chain rule to get successive coefficients.
 
@@ -888,6 +890,8 @@ With D = P′, use the ordinary chain rule to get successive coefficients.
 | L = ln(P) | D Q |
 | S = sin(P) | D C |
 | C = cos(P) | −D S |
+| U = sinh(P) | D V |
+| V = cosh(P) | D U |
 
 For coefficient k ≥ 1, divide coefficient k − 1 of the derivative by
 k. Each convolution uses input degrees at most k and output degrees
@@ -901,9 +905,9 @@ linear storage in n, with arithmetic limits propagated on failure.
 The [tests](tests/ball_series.rs) independently expand integer powers
 of a cubic T with zero constant term. Scaling by 12! makes every
 coefficient through degree 12 integral for 1/(1+T), exp(T), ln(1+T),
-sin(T) and cos(T). The 27 endpoint and center combinations at three
-precisions supply 5,265 rational witnesses. For a cubic with nonzero
-constant term, the [Arb fixtures](tests/ball_series.txt) cover all five
+sin(T), cos(T), sinh(T) and cosh(T). The 27 endpoint and center combinations
+at three precisions supply 7,371 rational witnesses. For a cubic with nonzero
+constant term, the [Arb fixtures](tests/ball_series.txt) cover all seven
 series through degree 12 at one, 16 and 80 digits. To regenerate with
 python-flint 0.9.0 and FLINT 3.6.0, run
 
@@ -1051,6 +1055,46 @@ regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
 
 ```sh
 python3 -B crates/real/tools/trig_remainder.py > crates/real/tests/trig_remainder.txt
+cargo test --locked -p numkit-real --test trig_remainder
+```
+
+## Hyperbolic sine and cosine remainders
+
+[`truncated_sinh_cosh_on`](src/polynomial/remainder.rs) returns two models
+sharing a symmetric additive tail. Use the same finite polynomial P,
+domain radius r and Taylor order n as in the [exponential proof](#exponential-remainder).
+Set Y = (sinh(P), cosh(P)) and J(u,v) = (v,u). The derivative is P′ J Y.
+For its exact prefix Q, the same variation of constants argument as
+for [sine and cosine](#sine-and-cosine-remainders) gives
+
+    Y(x) − Q(x) = ∫₀¹ exp((P(x) − P(tx)) J) (P′ J Q − Q′)(tx) x dt.
+
+J preserves Euclidean norms and has eigenvalues ±1. Thus
+‖exp(Δ J)‖₂ = exp(|Δ|) for real Δ. With L = Σ_{i≥1} Aᵢ rⁱ and
+Aᵢ an upper bound on |aᵢ|, we have |P(x) − P(tx)| ≤ L for every
+0 ≤ t ≤ 1. Bound each prefix coefficient vector by the sum Bⱼ of its
+component magnitudes, including j = 0. The joint tail then satisfies
+
+    ‖Y(x) − Q(x)‖₂ ≤ exp(L) Σ_{i≥1, j≥0, i+j>n} (i/(i+j)) Aᵢ Bⱼ r^(i+j).
+
+All input coefficients contribute to the majorant even when i > n.
+Constant inputs and the singleton domain {0} have zero tail. The bound
+can overflow or exceed the available precision or argument reduction
+budget. These failures propagate. The order limit is 64 and the supported
+precision range is 1 through 4,096 digits.
+
+For P = 4 + x at x = 1 and n = 0, both differences from the constant
+values exceed 45 by summing the positive power series differences
+through degree 11. Thus the joint error exceeds e⁴. The formula gives
+e⁵ from B₀ = e⁴ and amplification e, before outward rounding.
+
+The [tests](tests/trig_remainder.rs) check this growth, omitted degree-64
+terms, uncertain constants, limits and [Arb samples](tests/hyperbolic_remainder.txt)
+at 16 coefficient corners and nine points. Regenerate the samples with
+python-flint 0.9.0 and FLINT 3.6.0.
+
+```sh
+python3 -B crates/real/tools/trig_remainder.py --hyperbolic > crates/real/tests/hyperbolic_remainder.txt
 cargo test --locked -p numkit-real --test trig_remainder
 ```
 
