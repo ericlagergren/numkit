@@ -149,6 +149,13 @@ For complex hyperbolic sine and cosine, use
 come in that order, followed by a [joint error bound](EVIDENCE.md#complex-hyperbolic-remainders).
 Apply it to both components just as for sine and cosine.
 
+For complex tangent in radians or hyperbolic tangent, use
+`tan_series_at(order, p)` or `tanh_series_at(order, p)` for coefficients.
+With `truncated_tan_on(order, &domain, p)` or `truncated_tanh_on(order, &domain, p)`,
+enlarge both components of the polynomial image by the returned modulus
+bound. An inconclusive [pole check](EVIDENCE.md#complex-tangent-remainders)
+on the covering disk gives `RealError::Unresolved`.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at`, `sin_cos_series_at`
 and `sinh_cosh_series_at`

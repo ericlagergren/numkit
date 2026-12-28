@@ -17,6 +17,7 @@ mod exponential;
 mod formal;
 mod guarded;
 mod hyperbolic;
+mod tangent;
 
 type Coefficient = Complex<Ball<Decimal>>;
 

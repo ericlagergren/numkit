@@ -1038,6 +1038,61 @@ monomial at unit radius gives bounds e and e/2 at orders 63 and 64.
 cargo test --locked -p numkit-real --test complex_series hyperbolic::
 ```
 
+## Complex tangent remainders
+
+The [tangent quotients](src/complex_polynomial/tangent.rs) use the
+[circular](#complex-sine-and-cosine-remainders) or
+[hyperbolic](#complex-hyperbolic-remainders) pair for a complex input P.
+Fix **one exact choice** of the input coefficients. Write the exact
+functions as S + εₛ and C + ε꜀, with S and C their Taylor polynomials
+through degree n. The joint tail bound B covers each error in modulus
+on the disk |z| ≤ r, where r is the largest modulus in the argument box.
+The proof for the pair uses the domain only through this radius.
+
+The formal quotient T is S times the reciprocal of C modulo zⁿ⁺¹.
+It requires the constant enclosure of C to exclude zero. For a uniform
+bound also require
+
+    G = lower |C₀| − B − Σⱼ₌₁ⁿ cⱼ > 0,
+
+where cⱼ and tⱼ bound |Cⱼ|rʲ and |Tⱼ|rʲ from above. This proves the
+denominator has magnitude at least G. An inconclusive test gives
+`Unresolved`. Even a single point away from a pole may require a disk
+containing a pole. A constant input or a singleton domain at zero has
+zero tail once the formal division succeeds.
+
+For the same exact choice of coefficients the low terms of S − TC
+vanish by formal division. No cancellation between independently
+rounded coefficient boxes is assumed. Therefore
+
+    (S + εₛ)/(C + ε꜀) − T = (εₛ − T ε꜀ − (TC)_{>n})/(C + ε꜀).
+
+The modulus of the right hand side is at most
+
+    (B (1 + Σᵢ₌₀ⁿ tᵢ) + Σᵢ₊ⱼ>ₙ tᵢ cⱼ) / G.
+
+The code accumulates the high product terms with a running sum of the
+last i weighted cosine coefficients for each tᵢ. This costs linear
+work after quadratic series arithmetic. The degree and order limits
+are 64, so the product can reach degree 128. Paired and quotient
+coefficients use up to 24 extra digits within the 4,096 digit cap
+before outward recentering. The modulus bound also uses directed interval
+arithmetic. Apply it to both Cartesian components on any sub-box.
+
+The [tests](tests/complex_series/tangent.rs) compare against the
+independent differential equations T′ = P′(1 ± T²), Acb constants,
+and exact Gaussian rational prefixes. For P = 1 + i − z at z = i/2,
+Acb at 384 bits and series length 12 gives degree-nine tail moduli
+below 0.000314176633 and 0.000162728039, using tan(P) and the
+exponential quotient for tanh(P). With P = 1 + z⁶⁴/10 at z = 1, the
+degree-64 tangent error exceeds 0.0648. Omitting the degree-128
+product would give a bound below 0.05. Other cases include real and
+imaginary poles, high input terms and boxes with uncertain constants.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series tangent::
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials
