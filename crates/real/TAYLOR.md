@@ -47,6 +47,44 @@ opposite endpoints, signed remainders and the Arb exponential primitive.
 cargo test --locked -p numkit-real --test taylor_integrals --test model_integral
 ```
 
+### Compare panel widths on a Gaussian integral
+
+Run the [example](examples/taylor_gaussian/main.rs) from the repository root.
+
+```sh
+cargo run --locked -p numkit-real --example taylor_gaussian
+```
+
+The [calculation](examples/taylor_gaussian/panels.rs) encloses the integral
+of exp(−x²) from 0 to 1 with order 16 and 32 significant digits. It prints
+each enclosure and its width. All panel endpoints are exact multiples of
+1/8. Accumulate the panel integrals with outward interval addition.
+
+| Method | Width w checked by the regression |
+| --- | --- |
+| One global model | 10⁻¹¹ < w < 10⁻¹⁰ |
+| Same model restricted to eight panels | 10⁻¹¹ < w < 10⁻¹⁰ |
+| Eight locally seeded models | 0 < w < 10⁻²⁴ |
+
+A restricted integral scales the original error by each panel width.
+Across all eight panels the widths sum to one, so the global remainder
+contributes its original uncertainty again. Seeding each panel separately
+reduces the maximum displacement from 1/2 to 1/16. This gives a new
+remainder for each panel at the cost of eight model constructions.
+The final row printed by the example reverses the local limits.
+
+The [regression](tests/taylor_gaussian_integral.rs) checks all three
+forward enclosures against a separate rational reference. Expanding the
+integrand and integrating each monomial gives an alternating sum with
+terms (−1)ᵏ/(k! (2k + 1)). On [0, 1] the next exponential term bounds
+the pointwise truncation error with its sign. Partial sums through
+k = 49 and k = 48 therefore bracket the integral from below and above.
+The test also checks that reversing the limits negates the local enclosure.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_gaussian_integral
+```
+
 ## Enclosure argument
 
 ### Inverse hyperbolic functions
