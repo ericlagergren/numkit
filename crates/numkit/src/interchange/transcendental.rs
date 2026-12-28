@@ -9,7 +9,7 @@ mod power;
 
 use core::marker::PhantomData;
 
-pub(crate) use power::fixed_root_bounds;
+pub(crate) use power::fixed_power_bounds;
 use ruint::aliases::U1024 as Int;
 
 pub(crate) use self::power::fixed_log_p1;
