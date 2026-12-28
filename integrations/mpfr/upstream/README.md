@@ -167,7 +167,11 @@ It rounds via decimal intermediates and uses guard digits for division,
 roots, transcendental functions and series. It cannot guarantee correct
 binary rounding, all MPFR flags, or rigorous interval enclosures.
 Large significands and arguments can be expensive. The adapter limits
-precision to one million bits, direct dyadic expansion to shifts of
-100,000 bits, and the Euler and Catalan series to 4,096 bits. Individual
-operations have further range limits. Do not install the private library
+precision to one million bits and the Euler and Catalan series to 4,096
+bits. Direct conversion of a binary input bounds the extra power of
+two or five to 100,000 decimal digits. Addition and multiplication
+use integer significands with a separate binary scale. Remainder
+reduces large exponent gaps modulo twice the integer divisor before
+calling the Decimal kernel. Individual operations have further range
+limits. Do not install the private library
 or use it in production.

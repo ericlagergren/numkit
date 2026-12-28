@@ -91,7 +91,22 @@ keep the job red. The workflow uploads diagnostics and manifests even
 after test failures. A new manual workflow becomes available for dispatch
 once present on the repository's default branch.
 
-### Open MPFR findings
+### MPFR reruns
+
+Use `TEST_TIMEOUT=300` for a conformance run on a four-core machine.
+A 60-second run remains useful for comparing timeouts with the initial
+baseline. For example, to recheck the slower programs after a build:
+
+```bash
+TEST_TIMEOUT=300 integrations/gmp/upstream/recheck.sh "$root/gnu" tcompound terf tsum tzeta
+```
+
+The source build uses MPFR 4.2.1's private unbounded-exponent accessor
+for addition and subtraction. The standalone consumer adapter uses only
+the public layout. Check the sentinel and accessor in `src/mpfr-impl.h`
+before updating the source build to a different release.
+
+### Initial MPFR findings
 
 | Initial symptom | Programs | Tracking issue |
 | --- | ---: | --- |
