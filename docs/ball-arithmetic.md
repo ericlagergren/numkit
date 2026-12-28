@@ -90,7 +90,43 @@ for exact point membership. The methods `add_direct`, `sub_direct`,
 `mul_direct` and `fma_direct` use the center kernels and error allowances
 above. The context controls the center only. Its flags report center
 arithmetic. Even with an unlimited context, the radius rounds upward
-independently. Convert back to a full ball to use the other operations.
+independently.
+
+### Compact division
+
+`div_direct` encloses independent quotients of a ± r and b ± s.
+`recip_direct` uses 1 ± 0 as the numerator. A divisor containing zero
+raises `DIVISION_BY_ZERO` and returns `DivisionByZero`. A pole just
+outside the divisor can still cause a range error.
+
+For narrow divisors compute a half-even center m with error e bounding
+|m − a/b|. For any input errors |u| ≤ r and |v| ≤ s,
+
+```text
+|(a+u)/(b+v) − a/b| = |u − (a/b)v| / |b+v|
+                      ≤ (r + (|m|+e)s) / (|b|−s).
+```
+
+The final radius includes e as well. Only the center contributes
+context flags. The numerator uses the upward operations described
+below. To bound the denominator **down**, take the first 18 digits
+of |b|, ignoring any unseen tail, and subtract s rounded up to the
+same quantum. At the raw exponent floor fewer digits can suffice.
+For integer coefficients n and d in the resulting radius quotient,
+scale n by 10 raised to `18 + digits(d) − digits(n)`. The product has
+at most 36 digits. Divide with ceiling and normalize upward. This
+avoids expanding either number across a large exponent gap.
+
+If s is positive and its adjusted exponent is at least that of b
+minus one, use the [full decimal quotient](../crates/numkit/src/ball/division.rs)
+on the stored inputs, then round its radius upward for storage. This
+retains the distance to zero through long cancellation and allows
+recentering. This path uses full decimal temporary bounds and can set
+flags from those calculations. It retains their precision and range
+limits, including the requirement for exact operations in an unlimited
+context. [Tests](../crates/numkit/tests/compact_ball_division.rs)
+compare both paths with rational endpoints and full decimal widths,
+including gaps from the pole as small as 10⁻⁵⁰¹.
 
 ### How the upper bound is maintained
 
