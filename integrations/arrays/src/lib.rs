@@ -11,7 +11,7 @@ mod dot;
 pub use dot::{DotElement, GemmElement};
 
 mod lu;
-pub use lu::{DecimalLu, Lu, LuError};
+pub use lu::{DecimalBlockedLu, DecimalLu, Lu, LuError};
 
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
