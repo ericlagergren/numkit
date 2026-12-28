@@ -11,6 +11,8 @@ use numkit::Rational;
 mod division;
 #[path = "ball/roots.rs"]
 mod roots;
+#[path = "ball/transcendental.rs"]
+mod transcendental;
 
 const MODES: [Round; 5] = [
     Round::NearestEven,

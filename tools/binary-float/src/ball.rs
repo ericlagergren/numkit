@@ -13,6 +13,7 @@
 
 mod division;
 mod roots;
+mod transcendental;
 
 use num_bigint::{BigInt, BigUint};
 
