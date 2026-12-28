@@ -226,6 +226,68 @@ check all 262,144 corners of a three-by-three matrix with two uncertain
 axes per entry and compare five-by-five examples with exact Gaussian
 integer sums over all 120 permutations.
 
+## Verified rectangular pseudoinverses
+
+`VerifiedPseudoinverse` accepts independent `Interval<Decimal>` entries on
+ndarray or nalgebra. A certificate proves full rank for the entire family
+and encloses every Moore–Penrose inverse A⁺. The owned column-major output
+exchanges the input axes, including any empty axis.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval, Rational as Q};
+use numkit_arrays::{Verification, VerifiedPseudoinverse};
+
+// Each column [1, t]ᵀ has pseudoinverse [1, t] / (1 + t²).
+let t = Interval::new(D::new(-5, 1), D::new(5, 1))?;
+let a = arr2(&[[Interval::singleton(D::ONE)?], [t]]);
+let Verification::Certified { bounds, defect, radius } =
+    a.verified_pseudoinverse(3)? else { panic!("expected full rank") };
+assert_eq!(bounds.dim(), (1, 2));
+assert_eq!(defect, Q::new(1, 4)?);
+assert_eq!(radius, Q::new(2, 3)?);
+assert_eq!(bounds[(0, 1)].as_bounds(), (&D::new(-667, 3), &D::new(667, 3)));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Transpose wide inputs so that B = M + Δ has at least as many rows as
+columns. M is its exact midpoint and |Δ| ≤ E entrywise. Here `Verification`
+concerns the square normal matrix BᵀB. If MᵀM is singular the midpoint
+lacks full rank and the result is `SingularMidpoint`. Otherwise form
+R = (MᵀM)⁻¹ and P = RMᵀ. The iteration matrix satisfies
+
+```text
+H = R BᵀB − I = P Δ + R Δᵀ B
+|H| ≤ D = |P| E + |R| Eᵀ (|M| + E).
+```
+
+The defect q is the largest row sum of D. If q < 1, I + H is invertible
+for all allowed entries, so B has full column rank. A larger or equal
+defect gives `Unresolved`, even for some families of full rank. For example,
+extending t to [−1, 1] above gives q = 1. The method makes no enclosure
+claim for families with changing rank.
+
+For column j, let p = P eⱼ and y = B⁺ eⱼ − p. The normal equations give
+
+```text
+(I + H) y = R Δᵀ (eⱼ − M p − Δ p) − P Δ p
+|(I + H) y| ≤ h = |P| w + |R| Eᵀ (|eⱼ − M p| + w),    w = E |p|.
+```
+
+Thus ‖y‖∞ ≤ rⱼ = max(h)/(1 − q). Substitution gives the component bounds
+|yᵢ| ≤ hᵢ + rⱼ rowsumᵢ(D). The exact `radius` is the largest rⱼ before
+rounding. Transposing back preserves the largest absolute entrywise
+error. Only the final endpoints round, outward at the requested precision.
+Increasing that precision cannot change the rank decision.
+
+The longer axis is limited to 32 and the shorter to 16. Precision must
+lie in 1..=4096. Nonzero endpoints require at most 1,024 digits, adjusted
+exponent below 1,024 and scale at most 1,024. For an oriented m × n input
+with n positive, the work is O(m² n) rational operations with O(m n)
+stored rationals. The size of the exact intermediates can grow.
+
 ## Exact rational linear systems
 
 Import `ExactDeterminant` and `ExactSolve` for square matrices of

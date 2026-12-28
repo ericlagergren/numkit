@@ -10,7 +10,7 @@ pub(crate) use verified::kernel::{
 };
 pub use verified::{
     Verification, VerificationError, VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse,
-    VerifiedSolve,
+    VerifiedPseudoinverse, VerifiedSolve,
 };
 
 /// Failure to compute a determinant or solve a square system.

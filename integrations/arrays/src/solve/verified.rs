@@ -37,6 +37,9 @@ pub enum Verification<V> {
     },
 }
 
+mod pseudoinverse;
+pub use pseudoinverse::VerifiedPseudoinverse;
+
 /// A malformed or unsupported verification request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerificationError {
@@ -170,7 +173,7 @@ pub(super) mod kernel {
         if x < &Rational::ZERO { -x } else { x.clone() }
     }
 
-    fn max(values: &[Rational]) -> Rational {
+    pub(super) fn max(values: &[Rational]) -> Rational {
         values.iter().max().cloned().unwrap_or(Rational::ZERO)
     }
 
