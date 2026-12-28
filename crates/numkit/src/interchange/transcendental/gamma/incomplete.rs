@@ -89,13 +89,19 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         }
         let (whole, rem) = div_rem(a.lo, ONE);
         let n = whole.as_limbs()[0];
-        if !rem.const_is_zero() || n > 64 || n * x.precision() as u64 > 150 {
+        if !rem.const_is_zero() || n > 64 {
+            return None;
+        }
+        // Equivalent inputs must spend the same digit budget on x^n.
+        let mut x = x.wide();
+        x.strip(p);
+        if n as i64 * digits(x.m) > 150 {
             return None;
         }
         if upper {
             return Some(self.beside(Word::finite(false, 1, 0), false, r));
         }
-        let mut numerator = power(extend(x.coeff), n as u32);
+        let mut numerator = power(extend(x.m), n as u32);
         let mut denominator = word(1);
         let mut k = 2;
         while k <= n {
@@ -118,7 +124,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         } else if lt(rem, Bounds::exact(numerator).shift(e + 1).hi) {
             return None;
         }
-        let mut value = Value::new(false, narrow(q), x.exp * n as i64 - shift);
+        let mut value = Value::new(false, narrow(q), x.e * n as i64 - shift);
         value.tail = true;
         Some(self.round(&value, r))
     }
