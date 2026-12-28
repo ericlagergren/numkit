@@ -84,3 +84,58 @@ coefficient. A nondegenerate run ending at m panels uses 2m − 1
 callbacks, O(m N) interval storage and O(m² N) operations including
 adjacency checks and repeated complete sums. Intermediate products
 or widths can overflow even if the final integral is representable.
+
+## Signed midpoint refinement
+
+[`integrate_midpoint`](src/cubature/curvature.rs) uses the same panel
+budget and orientation as `integrate`. Supply one joint callback for a
+twice continuously differentiable function. Its inputs are the full
+panel B, a smaller box C containing B's exact geometric center and a
+fresh p-digit context. Return three kinds of outward enclosures.
+
+* `range` bounds all function values on B.
+* `center` bounds all function values on C.
+* `second[i]` bounds the pure second partial derivative in coordinate i
+  on **all of B**, including the boundary.
+
+Compute C with guard digits, halving before adding and intersecting each
+result with its original axis. The exact center need not have a short
+decimal representation. The rounded point used by the subdivision
+policy alone may miss it.
+
+### Why the correction encloses the mean
+
+Consider a single coordinate with midpoint c and side length h, holding
+the others fixed. If the second derivative lies in D on that interval,
+Taylor's theorem bounds the difference from the tangent at c by
+(x − c)² D / 2. The linear term has zero average. Since the average
+of (x − c)² is h²/12, the coordinate average lies in
+
+    f(c) + (h² / 24) D.
+
+Replace one coordinate average at a time by evaluation at the
+corresponding midpoint. In each difference the other coordinates are
+either fixed at their midpoints or averaged over their intervals.
+These operations preserve the same signed derivative bounds. Adding
+the differences by telescoping gives the panel mean enclosure
+
+    center + Σᵢ (hᵢ² / 24) second[i].
+
+Mixed derivatives are unnecessary. For example, the product of eight
+coordinates is affine along each individual axis. Every correction
+vanishes and a single joint callback can establish its exact integral.
+
+Intersect the resulting mean with the whole-panel range, then multiply
+by the volume. Only the pointwise function and derivative bounds have
+to agree at common faces and with their parent panel. The corrected
+means of adjacent panels can be disjoint. In the
+[tests](tests/cubature_midpoint.rs), x⁴ on [0,2] gives a parent mean
+in [1,9]. After splitting at 1, the two mean bounds are [1/16,9/16]
+and [89/16,113/16]. The first excludes even the parent mean interval.
+Their combined integral interval [45/8,61/8] contains 32/5.
+
+The same hard limits and callback count apply. The additional data
+cost O(N) intervals per panel. Derivative intervals that include both
+large positive and large negative values may give little improvement.
+Providing rigorous bounds on C and on the second partials is the
+caller's responsibility.
