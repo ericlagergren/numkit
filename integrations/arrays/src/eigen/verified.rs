@@ -69,36 +69,10 @@ mod verify {
     use numkit::{Context, Rounding, Status};
 
     use super::{Decimal, EigenError as Error, Eigenpairs, EigenvalueVerification, Interval};
-    use crate::eigen::kernel;
-
-    fn finite(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
-        if !x.is_finite() || cx.status().intersects(Status::UNDERFLOW | Status::OVERFLOW) {
-            return Err(Error::Arithmetic(cx.status()));
-        }
-        Ok(x)
-    }
-
-    // Clamp to the actual interval even when the rounded mean falls
-    // outside it. If cancellation produces a center too small for Jacobi,
-    // the endpoints straddle zero and zero is an admissible replacement.
-    fn center(lo: &Decimal, hi: &Decimal, cx: &mut Context) -> Result<Decimal, Error> {
-        if lo == hi {
-            return Ok(lo.clone());
-        }
-        let m = cx
-            .mean(&[lo.clone(), hi.clone()])
-            .map_err(|_| Error::Limit)?;
-        let m = finite(m, cx)?;
-        if &m < lo {
-            Ok(lo.clone())
-        } else if &m > hi {
-            Ok(hi.clone())
-        } else if m.is_zero() || m.adjusted() < -512 {
-            Ok(Decimal::ZERO)
-        } else {
-            kernel::input(&m)
-        }
-    }
+    use crate::{
+        eigen::kernel,
+        spectral::{entry, finite},
+    };
 
     pub(super) fn compute<M>(
         (n, cols): (usize, usize),
@@ -124,11 +98,7 @@ mod verify {
                 }
                 let (lo, hi) = x.as_bounds();
                 let (lo, hi) = (kernel::input(lo)?, kernel::input(hi)?);
-                let m = center(&lo, &hi, &mut cx)?;
-                // Include any center rounding. Half the width can be too small.
-                let left = finite(up.sub(&m, &lo), &up)?;
-                let right = finite(up.sub(&hi, &m), &up)?;
-                let distance = if left > right { left } else { right };
+                let (m, distance) = entry(&lo, &hi, &mut cx, &mut up)?;
                 row = finite(up.add(&row, &distance), &up)?;
                 a.push(m);
             }
