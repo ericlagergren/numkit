@@ -472,6 +472,14 @@ pub extern "C" fn exercise_decimals() {
     exercise::<Fixed256<60>>();
     exercise::<Numeric<19, 2>>();
     exercise::<Numeric<76, 60>>();
+    {
+        use numkit::Saturating;
+        let balance = Saturating(black_box(Fixed64::<2>::MAX));
+        let rate = Saturating(black_box(Fixed64::<2>::from_raw(200)));
+        let _ = black_box(balance * rate - balance);
+        let _ = black_box(balance.mul_add(rate, -balance, numkit::Rounding::HalfEven));
+        let _ = black_box(balance.try_div(rate));
+    }
     let a = black_box(Fixed256::<4>::from_i128(12300));
     let b = black_box(Fixed256::<3>::from_i128(1004));
     let _ = black_box(a.checked_mul_div_to::<3, 4, 2>(b, a, numkit::Rounding::HalfEven));

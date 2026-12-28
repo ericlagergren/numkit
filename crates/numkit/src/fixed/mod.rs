@@ -113,6 +113,8 @@ mod mixed;
 mod numeric;
 mod operators;
 mod overflow;
+mod saturating;
+pub use saturating::Saturating;
 mod packed;
 mod parquet;
 pub(crate) use numeric::BinCount;
