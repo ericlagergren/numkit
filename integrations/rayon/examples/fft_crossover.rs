@@ -1,4 +1,5 @@
 //! Compare independent BID64 transforms on a warm three-worker pool.
+#![allow(clippy::unwrap_used, reason = "a failure here should stop the program")]
 
 use std::{hint::black_box, time::Instant};
 

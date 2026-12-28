@@ -1,4 +1,6 @@
 //! Reuse the BID64 inputs, batching and scheduling for other representations.
+#![allow(clippy::unwrap_used, reason = "a failure here should stop the program")]
+
 use std::hint::black_box;
 
 use numkit::{

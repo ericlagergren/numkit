@@ -1,7 +1,7 @@
 # numkit-polars
 
-Use numkit's rounding modes in native Rust Polars queries. This standalone
-workspace pins polars-core and polars-lazy 0.55.2 with decimal support.
+Use numkit's rounding modes in native Rust Polars queries. This
+crate pins polars-core and polars-lazy 0.55.2 with decimal support.
 The `dtype-u128` feature enables hashing 128-bit decimal grouping keys.
 It consumes Polars' own signed 128-bit decimal columns directly. It does
 not require the Apache Arrow Rust crate or change numkit's feature set.

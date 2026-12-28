@@ -1,4 +1,5 @@
 //! Independent integer corner determinants, complete pivoting and division-free tails.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Decimal as D, Interval};

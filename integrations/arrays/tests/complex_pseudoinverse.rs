@@ -2,7 +2,7 @@
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Complex, Rational as Q};
-use numkit_arrays::{ExactMinimumNorm, ExactPseudoinverse, SolveError};
+use numkit_arrays::{ExactMinimumNorm, ExactPseudoinverse};
 
 type Z = Complex<Q>;
 const ZERO: Z = Z::new(Q::ZERO, Q::ZERO);
@@ -36,7 +36,7 @@ fn hermitian(n: usize, a: &[Z]) {
 // Replace each complex entry by [[re,-im],[im,re]]. The transposed
 // real block matrix represents the complex adjoint. The real inverse
 // must have the same blocks as the complex inverse, including zeros.
-fn verify(n: usize, a: &[Z], b: &[Z], rank: usize) -> Result<(), SolveError> {
+fn verify(n: usize, a: &[Z], b: &[Z], rank: usize) -> Result<(), Box<dyn std::error::Error>> {
     let m = b.len();
     let mut real = Vec::new();
     for i in 0..m {
@@ -94,9 +94,9 @@ fn verify(n: usize, a: &[Z], b: &[Z], rank: usize) -> Result<(), SolveError> {
     }
     #[cfg(feature = "ndarray")]
     check!(
-        ndarray::ArrayView2::from_shape((m, n), a).unwrap(),
+        ndarray::ArrayView2::from_shape((m, n), a)?,
         ndarray::ArrayView1::from(b),
-        ndarray::ArrayView2::from_shape((2 * m, 2 * n), &real).unwrap(),
+        ndarray::ArrayView2::from_shape((2 * m, 2 * n), &real)?,
         ndarray::ArrayView1::from(&rhs)
     );
     #[cfg(feature = "nalgebra")]
@@ -110,7 +110,7 @@ fn verify(n: usize, a: &[Z], b: &[Z], rank: usize) -> Result<(), SolveError> {
 }
 
 #[test]
-fn gaussian_grid_including_zero_and_dependent_columns() -> Result<(), SolveError> {
+fn gaussian_grid_including_zero_and_dependent_columns() -> Result<(), Box<dyn std::error::Error>> {
     let values = [ZERO, z(1, 0), z(-1, 0), z(0, 1), z(0, -1)];
     for mut seed in 0..625 {
         let a: [Z; 4] = core::array::from_fn(|_| {
@@ -158,7 +158,7 @@ fn tall_wide_and_nonintegral_coefficients() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn empty_shapes() -> Result<(), SolveError> {
+fn empty_shapes() -> Result<(), Box<dyn std::error::Error>> {
     verify(0, &[], &[], 0)?;
     verify(2, &[], &[], 0)?;
     verify(0, &[], &[z(3, 4)], 0)

@@ -1,4 +1,5 @@
 //! Time dense partial-pivoted LU, including conversion to the packed result.
+#![allow(clippy::unwrap_used, reason = "a failure here should stop the program")]
 use std::{hint::black_box, time::Instant};
 
 use ndarray::Array2;

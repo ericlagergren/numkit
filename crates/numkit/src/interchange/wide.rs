@@ -175,12 +175,12 @@ impl Fields {
         if let Some(v) = self.compact() {
             return v.decimal();
         }
-        crate::Decimal {
-            neg: self.neg,
-            kind: self.kind,
-            exp: self.exp,
-            coeff: crate::coeff::leaf(self.coeff.as_limbs()),
-        }
+        crate::Decimal::from_fields(
+            self.neg,
+            crate::coeff::leaf(self.coeff.as_limbs()),
+            self.exp,
+            self.kind,
+        )
     }
     #[cfg(feature = "alloc")]
     /// Checked bridge for the rounded arbitrary precision result.

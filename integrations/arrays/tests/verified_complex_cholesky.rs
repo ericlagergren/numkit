@@ -1,5 +1,10 @@
 //! Gaussian integer and interval checks of Hermitian Cholesky factors.
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 
 use numkit::{Complex, Decimal as D, Interval, MAX_EXPONENT, Rational as Q};
 use numkit_arrays::{

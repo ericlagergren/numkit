@@ -4,7 +4,7 @@ use core::ops::Index;
 use numkit::{Complex, Decimal, Interval, Rational as Q};
 
 use super::{
-    super::kernel::{absolute, split},
+    super::kernel::{absolute, complex_bounds, split},
     CorrectionError, CorrectionEvidence, VerificationError, kernel,
 };
 
@@ -145,11 +145,5 @@ pub(super) fn prepare<'a>(
 }
 
 pub(super) fn pack(data: Vec<Axis>) -> Vec<Rectangle> {
-    let mut boxes = Vec::with_capacity(data.len() / 2);
-    let mut axes = data.into_iter();
-    while let Some(re) = axes.next() {
-        let im = axes.next().expect("two bounds per complex coordinate");
-        boxes.push(Rectangle::new(re, im));
-    }
-    boxes
+    complex_bounds(data)
 }

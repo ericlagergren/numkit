@@ -7,6 +7,8 @@ use super::{
     Coeff,
     radix::{BASE, divide, inverse},
 };
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 
 /// Direct leaves in a balanced conversion.
 const LEAF: usize = 32;
@@ -68,6 +70,29 @@ pub(super) fn export(words: &[u64]) -> BigUint {
     join(words, &powers(words.len()))
 }
 
+/// Convert decimal limbs to big-endian bytes in the result buffer. Each
+/// limb multiplies the active little-endian binary words by the radix.
+#[cfg(has_allocator_api)]
+pub(crate) fn export_bytes<A: Allocator>(words: &[u64], allocator: A) -> Vec<u8, A> {
+    let mut bytes = Vec::with_capacity_in(words.len() * 8, allocator);
+    for &digit in words.iter().rev() {
+        let mut carry = digit;
+        for word in bytes.as_chunks_mut::<8>().0 {
+            let wide = u64::from_le_bytes(*word) as u128 * BASE as u128 + carry as u128;
+            *word = (wide as u64).to_le_bytes();
+            carry = (wide >> 64) as u64;
+        }
+        if carry != 0 {
+            bytes.extend_from_slice(&carry.to_le_bytes());
+        }
+    }
+    while bytes.last() == Some(&0) {
+        bytes.pop();
+    }
+    bytes.reverse();
+    bytes
+}
+
 /// Convert at most LEAF binary words by appending one binary word at
 /// a time. Each temporary is below B*2^64, the reciprocal divider bound.
 pub(crate) fn leaf(words: &[u64]) -> Coeff {
@@ -78,8 +103,20 @@ pub(crate) fn leaf(words: &[u64]) -> Coeff {
         [lo, hi] => return Coeff::Small(u128::from(*lo) | (u128::from(*hi) << 64)),
         _ => {}
     }
-    let mut out = Vec::with_capacity(words.len() + 1);
-    for &digit in words.iter().rev() {
+    import_words(
+        words.iter().rev().copied(),
+        #[cfg(has_allocator_api)]
+        Global,
+    )
+}
+
+/// Read binary words most significant first, directly into decimal storage.
+pub(crate) fn import_words<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    words: impl ExactSizeIterator<Item = u64>,
+    #[cfg(has_allocator_api)] allocator: A,
+) -> allocated!(A, Coeff) {
+    let mut out = vec_in!(words.len() + 1, allocator);
+    for digit in words {
         let mut carry = digit;
         for w in &mut out {
             let t = ((*w as u128) << 64) | carry as u128;

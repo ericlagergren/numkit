@@ -1,4 +1,9 @@
 //! Check ordered enclosures and the two contributions to their radii.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Decimal as D, Interval, Rational as Q};

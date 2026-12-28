@@ -1,4 +1,9 @@
 //! Exact adjugate witnesses for independently varying matrix entries.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use core::ops::Index;

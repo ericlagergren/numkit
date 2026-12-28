@@ -139,7 +139,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 
 | Feature | Adds |
 | --- | --- |
-| `alloc` | `Decimal`, `Context`, `Rational`, `QuadraticSurd`, adaptive accumulators and extended radian reduction in `no_std` |
+| `alloc` | `Decimal`, `Context`, `Rational`, `QuadraticSurd`, [real enclosures](docs/real/README.md), adaptive accumulators and extended radian reduction in `no_std` |
 | `std` | `alloc` and standard-library support in the integer dependencies |
 | `large-dpd-tables` | Two extra decode tables totaling 8 KiB for DPD64, DPD96, DPD128 and DPD256 |
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
@@ -194,9 +194,41 @@ statistical independence. The optional `rand` adapter implements
 `TryRng` with infallible word and byte methods. Pin external distributions
 separately if their consumption must also be reproducible.
 
+### Multivariate normal sampling
+
+With `alloc`, [`Pcg32::multivariate_normal`](crates/numkit/src/sampling/continuous/multivariate.rs)
+takes a mean vector, the **lower Cholesky factor** L and a significant
+digit precision. Supply 1–16 coordinates and the full square factor
+in row-major order, including zeros above the diagonal. The diagonal
+must be positive. Precompute the factor once and reuse it for multiple
+draws. The target covariance is L Lᵀ. For example, the factor
+`[2,0,-1,3]` gives variances 4 and 10 and covariance −2.
+
+The transform is μ + Lz. Each standard score in z uses the same
+discrete midpoint grid as the scalar normal method. The ideal normal
+law assumes independent uniforms. Finite simulation words limit the
+tails and do not guarantee independence. Each vector consumes two
+raw words per coordinate in order. An error advances none.
+
+Request 1–96 significant digits. The scalar normal parameter limits
+also apply here. Zero entries can have any exponent. For each row,
+`DecimalDot` adds the exact products of coefficients and guarded
+scores to the mean before a single nearest-even rounding. A retry
+recomputes all scores from the same words. Attempts use 24, 80 and
+160 extra digits. The cancellation check reserves eight digits and
+two more for a row with multiple nonzero factors. This is an accuracy
+heuristic. An unresolved row returns `Range` for the entire vector.
+Each attempt uses d inverse evaluations and at most d(d+1)/2
+factor products, with O(d) additional decimal values.
+
+[Tests](crates/numkit/tests/sampling/multivariate.rs) compare
+[correlated reference vectors](crates/numkit/tests/sampling/multivariate.txt)
+from independent inverse error function evaluations. They also check
+diagonal factors, zero exponents, replay and severe cancellation.
+
 ### Continuous distributions
 
-With `alloc`, [continuous draws](crates/numkit/src/sampling/continuous.rs)
+With `alloc`, [scalar continuous draws](crates/numkit/src/sampling/continuous.rs)
 use the same two consecutive words as `next_u64()`, least significant
 word first. For the resulting integer w, `unit_open()` returns the
 exact decimal U(w) = (2w + 1) / 2⁶⁵. Under an independent uniform
@@ -219,8 +251,8 @@ The midpoint grid excludes both endpoints and one half.
 These are discrete approximations. A sequence of two-word draws
 revisits the same state after 2⁶³ draws, so a stream cannot visit
 every possible 64-bit word pair in this pattern. More significant
-digits do not increase the randomness. Each successful call consumes
-exactly two words, including retries at higher working precision.
+digits do not increase the randomness. Each successful scalar draw
+consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
@@ -247,6 +279,36 @@ to independent 200- and 370-digit transforms, including at one
 significant digit. [Gamma and beta checks](crates/numkit/tests/sampling/shapes.rs)
 compare both inverse tails with [independent bisections](crates/numkit/tests/sampling/shapes.txt)
 of the regularized integrals.
+
+### Dirichlet sampling
+
+With `alloc`, [`dirichlet(shapes, places)`](crates/numkit/src/sampling/continuous/dirichlet.rs)
+samples a **quantized** simplex vector. Supply 2–64 shapes satisfying
+the gamma limits and request 1–72 fractional places. A successful
+d-dimensional draw consumes 2d words in coordinate order. An error
+leaves the stream at its original position, even if the final
+normalization fails.
+
+The ideal distribution normalizes independent positive gamma variables.
+This simulation draws unit-scale gamma weights at `places + 24`
+significant digits, subject to the same discrete probabilities and
+approximate inversions as scalar draws. If the largest and smallest
+coefficient exponents differ by more than 4,096, it returns `Range`
+before expanding the large shift.
+
+The normalization uses exact integer weights. Take the floor of
+each share of 10^places units, then assign leftover units to the
+largest remainders in descending order. Earlier components win ties.
+Every result has exponent `-places`, and the sum is exactly one.
+Each coordinate is within one grid unit of its share of the computed
+weights. That bound accounts only for quantization. Even with positive
+weights, a coordinate can become zero or one. On a tenths grid, at most
+ten coordinates can be positive.
+
+[Tests](crates/numkit/tests/sampling/dirichlet.rs) include
+[reference vectors](crates/numkit/tests/sampling/dirichlet.txt)
+from independent incomplete integral bisections followed by rational
+apportionment.
 
 ### Discrete sampling
 
@@ -624,7 +686,7 @@ and `Product` for owned and borrowed values. Signed types also implement
 negation. Integer coefficients, decimals and rationals add `%`. For types
 without infinities or NaNs, eager arithmetic operators panic where the
 checked method returns an error, even in release builds. The operators on
-[`numkit_real::Real`](crates/real/src/lib.rs) build an expression and defer
+[`numkit::real::Real`](crates/numkit/src/real/mod.rs) build an expression and defer
 arithmetic errors until you request an enclosure.
 
 For two BID or DPD values of the same type, `a.scaled_prod(b)` returns a
@@ -1124,11 +1186,14 @@ ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
 ```
 
 The first product grows the result and scratch buffers. The second
-operation reuses both. Larger inputs can grow either buffer. Conversions,
-fallback arithmetic and numeric values can still allocate separately.
+operation reuses both. At precisions up to 37 digits, `mul_into_with_scratch`
+keeps large products in scratch so rounding to an inline result leaves the
+buffer available for the next call. This works with both global and custom
+allocators. Larger inputs can grow either buffer. Conversions, fallback
+arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
 
-### Allocators for reusable storage
+### Allocators for values and reusable storage
 
 With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
 constructor. For example, replace `Scratch::new()` above with
@@ -1139,6 +1204,12 @@ available on Rust 1.94.
 
 | Constructor | Storage using the allocator |
 | --- | --- |
+| `Decimal::new_in`, `zero_in`, `one_in`, `parse_in`, `parse_with_limits_in`, `from_decimal_limbs_in`, `from_parts_in`, `compose_in` | Coefficient or NaN payload above the inline range |
+| `DecimalUint::new_in`, `from_limbs_le_in` | Promoted unsigned integer limbs |
+| `Decimal::decompose_in` | Coefficient bytes in `Parts` |
+| `BigFixed::<S>::from_i128_in`, `from_raw_in`, `parse_exact_in` | Fixed-scale decimal coefficient |
+| `FloatExpansion::from_f64_in`, `from_components_in` | Normalized binary64 components |
+| `RationalPolynomial::new_in` | Descending coefficient vector |
 | `Scratch::new_in` | Scaled operands and recursive arithmetic scratch |
 | `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
 | `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
@@ -1147,9 +1218,51 @@ available on Rust 1.94.
 | `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
 | `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
 
-`DecimalSum` and `DecimalDot` keep their sparse bins in a globally allocated
-`BTreeMap`. Returned values, tape identities, nested big integers and other
-temporary calculations keep their own allocation policies.
+A decimal retains the allocator when its coefficient fits inline. On
+promotion, arithmetic operators use the left operand's allocator. Assignment,
+`clone_from` and `Context` methods ending in `_into` keep the destination's
+allocator. Use `clone_in` to copy a decimal or unsigned coefficient to another
+allocator. `into_coefficient` and `from_coefficient` move the limb buffer.
+
+```rust,ignore
+use numkit::{Context, Decimal, Scratch};
+use std::alloc::System;
+
+let values = System;
+let temps = System;
+let x = Decimal::parse_in("123456789012345678901234567890", &values).unwrap();
+let y = Decimal::new_in(123456789012345, 2, &values);
+let mut out = Decimal::zero_in(&values);
+let mut scratch = Scratch::new_in(&temps);
+let mut ctx = Context::UNLIMITED;
+ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+assert_eq!(out, &x * &y);
+```
+
+Shared references to allocators implement `DecimalAllocator` automatically.
+An owned, cloneable local allocator can opt into decimal arithmetic with
+`impl numkit::DecimalAllocator for MyAllocator {}`. The ordinary constants,
+`FromStr`, and context methods returning `Decimal` use global storage.
+For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)`.
+
+Decimal addition, subtraction, multiplication, fused multiply-add,
+division, remainder and rounding use the same arithmetic for global,
+custom and mixed allocators. The returning and destination methods
+borrow operand digits and round in place. Without an explicit `Scratch`,
+destination methods use the destination allocator for temporary buffers.
+Arithmetic operators use the left operand's allocator. Assignments can
+reuse its coefficient even when the right operand uses a different allocator.
+
+When these operations return an ordinary `Decimal`, the first custom
+operand supplies temporary storage and a promoted final result uses the
+global allocator. `DecimalUint` multiplication and division use the left
+allocator. `decompose_in` writes the coefficient bytes directly into the
+requested allocator.
+
+Other operations, including binary float conversions and integer square
+roots, can still use global buffers. `DecimalSum` and `DecimalDot` keep
+their sparse bins in a globally allocated `BTreeMap`. Tape identities
+and nested big integers keep their own allocation policies.
 
 ## IEEE minimum and maximum
 
@@ -1426,7 +1539,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
-  split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
+  split result from a decimal measurement, use [RealSet](docs/real/README.md#measured-sets).
 - `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
@@ -1801,7 +1914,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 | Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. Each stored numerator and denominator is limited to 4,096 bits. Requires `alloc`. |
-| A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
+| A lazy expression with an absolute error budget | [`real::Real`](docs/real/README.md) refines its bounds on request. Requires `alloc`. |
 
 For BID, DPD and allocating `Decimal` components, `Complex` provides
 `try_tan`, `try_sinh`, `try_cosh` and `try_tanh`. The tangents scale the
@@ -2898,6 +3011,9 @@ scale that fits `i32`. It rejects trailing items, indefinite lengths and
 special values.
 
 ## Integrations
+
+Cargo features implement traits from other libraries on numkit types.
+Separate packages hold [adapters with their own types](integrations/README.md).
 
 - The standalone [MySQL adapter](integrations/mysql/README.md) provides
   exact signed DECIMAL(P,S) columns for SQLx and Diesel. It checks scale

@@ -15,12 +15,16 @@ use num_bigint::BigUint;
 use num_integer::Integer;
 use num_traits::ToPrimitive;
 
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
+
 mod bridge;
+#[cfg(has_allocator_api)]
+pub(crate) use bridge::{export_bytes, import_words};
 pub(crate) use bridge::{import, leaf};
 mod ntt;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
-pub(crate) use radix::Destination;
 pub use radix::Scratch;
 pub(crate) mod uint;
 pub(crate) mod wide;
@@ -32,13 +36,17 @@ use self::{
 use crate::bounded::compact::{POW10, compact_digits};
 
 /// Keep the common case entirely on the stack. Large always exceeds u128::MAX.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Coeff {
+#[derive(Clone)]
+pub(crate) enum Coeff<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// An inline coefficient, including zero.
     Small(u128),
     /// Canonical little-endian base-10^19 limbs with nonzero top word.
     /// The magnitude always exceeds u128::MAX.
+    #[cfg(not(has_allocator_api))]
     Large(Vec<u64>),
+    /// Canonical promoted limbs in the selected allocator.
+    #[cfg(has_allocator_api)]
+    Large(Vec<u64, A>),
 }
 
 /// Square-free screen for nonterminating denominators.
@@ -166,8 +174,38 @@ impl From<BigUint> for Coeff {
     }
 }
 
+impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, Coeff) {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Small(x) => f.debug_tuple("Small").field(x).finish(),
+            Large(x) => f.debug_tuple("Large").field(x).finish(),
+        }
+    }
+}
+
+impl PartialEq for Coeff {
+    fn eq(&self, b: &Self) -> bool {
+        match (self, b) {
+            (Small(x), Small(y)) => x == y,
+            (Large(x), Large(y)) => x == y,
+            _ => false,
+        }
+    }
+}
+impl Eq for Coeff {}
+
 impl Ord for Coeff {
     fn cmp(&self, b: &Self) -> Ordering {
+        self.compare(b)
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator> allocated!(A, Coeff) {
+    /// Compare the canonical limbs independently of where they live.
+    pub(crate) fn compare<#[cfg(has_allocator_api)] B: Allocator>(
+        &self,
+        b: &allocated!(B, Coeff),
+    ) -> Ordering {
         match (self, b) {
             (Small(x), Small(y)) => x.cmp(y),
             (Large(x), Large(y)) => x
@@ -187,9 +225,35 @@ impl PartialOrd for Coeff {
 }
 
 impl Coeff {
+    /// Read decimal digits using ordinary global storage.
+    pub fn from_text(s: &[u8], count: usize) -> Option<Self> {
+        Self::read_text(
+            s,
+            count,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
+    /// Round upward in the coefficient's own allocator, including u128 overflow.
+    pub(crate) fn increment_in(&mut self, #[cfg(has_allocator_api)] allocator: &A) {
+        match self {
+            Large(words) => radix::increment(words),
+            Small(n) if *n < u128::MAX => *n += 1,
+            Small(_) => {
+                let mut words = vec_in!(3, allocator.clone());
+                words.extend_from_slice(self.words(&mut [0; 3]));
+                radix::increment(&mut words);
+                *self = Large(words);
+            }
+        }
+    }
+
     /// Canonicalize at every arithmetic boundary, including a three-word
     /// coefficient that fits in 128 bits after cancellation.
-    pub(crate) fn pack(mut words: Vec<u64>) -> Self {
+    pub(crate) fn pack(mut words: allocated!(A, Vec, u64)) -> Self {
         let mut result = Self::pack_reusing(&mut words);
         if let Large(words) = &mut result
             && words.capacity() / 4 > words.len()
@@ -200,7 +264,7 @@ impl Coeff {
     }
 
     /// Leave the vector with the caller when the value fits inline.
-    fn pack_reusing(words: &mut Vec<u64>) -> Self {
+    pub(crate) fn pack_reusing(words: &mut allocated!(A, Vec, u64)) -> Self {
         while words.last() == Some(&0) {
             words.pop();
         }
@@ -211,33 +275,17 @@ impl Coeff {
         {
             return Small(x);
         }
-        Large(core::mem::take(words))
+        let empty = vec_in!(0, words.allocator().clone());
+        Large(core::mem::replace(words, empty))
     }
 
-    /// Borrow promoted limbs or unpack an inline magnitude into a local buffer.
-    const fn words<'a>(&'a self, buf: &'a mut [u64; 3]) -> &'a [u64] {
-        match self {
-            Large(w) => w.as_slice(),
-            Small(x) => {
-                let mut v = *x;
-                let mut count = 0;
-                while let [slot, ..] = buf.split_at_mut(count).1 {
-                    *slot = (v % BASE as u128) as u64;
-                    count += 1;
-                    v /= BASE as u128;
-                    if v == 0 {
-                        break;
-                    }
-                }
-                buf.split_at(count).0
-            }
-        }
-    }
-
-    /// Read the digits of a significand that can contain a point, given
-    /// their number. Every other byte must be a digit.
-    pub fn from_text(s: &[u8], count: usize) -> Option<Self> {
-        let mut words = Vec::with_capacity(count.div_ceil(19));
+    /// Read decimal digits into storage owned by the caller.
+    pub(crate) fn read_text(
+        s: &[u8],
+        count: usize,
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Option<Self> {
+        let mut words = vec_in!(count.div_ceil(19), allocator);
         // Only the leading word can be short.
         let mut room = (count + 18) % 19 + 1;
         let mut word = 0u64;
@@ -256,6 +304,28 @@ impl Coeff {
         }
         words.reverse();
         Some(Self::pack(words))
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator> allocated!(A, Coeff) {
+    /// Borrow promoted limbs or unpack an inline magnitude into a local buffer.
+    pub(crate) const fn words<'a>(&'a self, buf: &'a mut [u64]) -> &'a [u64] {
+        match self {
+            Large(w) => w.as_slice(),
+            Small(x) => {
+                let mut v = *x;
+                let mut count = 0;
+                while let [slot, ..] = buf.split_at_mut(count).1 {
+                    *slot = (v % BASE as u128) as u64;
+                    count += 1;
+                    v /= BASE as u128;
+                    if v == 0 {
+                        break;
+                    }
+                }
+                buf.split_at(count).0
+            }
+        }
     }
 
     /// Export only for consumers of a binary integer.
@@ -415,7 +485,9 @@ impl Coeff {
         }
         radix::trailing(self.words(&mut [0; 3]), usize::MAX)
     }
+}
 
+impl Coeff {
     /// Multiply by ten to the given power, promoting on overflow.
     pub fn scale(&self, n: usize) -> Self {
         if n == 0 || *self == Small(0) {
@@ -434,50 +506,12 @@ impl Coeff {
         radix::scale(self.words(&mut [0; 3]), n)
     }
 
-    /// Split the sum at the receiver's units digit. The receiver fills
-    /// the precision and b has at most that many digits before shifting
-    /// right by 1..=19 places. The fraction is in units of 10^(-places).
-    #[inline]
-    pub(crate) fn shifted_sum(
-        &self,
-        b: &Self,
-        places: usize,
-        sub: bool,
-        out: &mut Vec<u64>,
-    ) -> Option<(Self, u64)> {
-        match (self, b) {
-            (Large(a), _) => {
-                let mut buf = [0; 3];
-                let words = b.words(&mut buf);
-                Some(if sub {
-                    radix::shifted_sum::<true>(a, words, places, out)
-                } else {
-                    radix::shifted_sum::<false>(a, words, places, out)
-                })
-            }
-            (Small(a), Small(b)) => {
-                let d = *POW10.get(places)?;
-                let (q, r) = (b / d, b % d);
-                let (sum, fraction) = if !sub {
-                    (a.checked_add(q)?, r)
-                } else if r == 0 {
-                    (a - q, 0)
-                } else {
-                    (a - q - 1, d - r)
-                };
-                Some((Small(sum), fraction as u64))
-            }
-            _ => None,
-        }
-    }
-
     /// Add one unit to the magnitude, promoting on overflow.
     pub(crate) fn increment(&mut self) {
-        match self {
-            Large(words) => radix::increment(words),
-            Small(n) if *n < u128::MAX => *n += 1,
-            Small(_) => *self = self.add(&Small(1)),
-        }
+        self.increment_in(
+            #[cfg(has_allocator_api)]
+            &Global,
+        );
     }
 
     /// Add magnitudes without rounding.
@@ -784,23 +818,7 @@ impl Coeff {
         let (Large(x), Large(y)) = (self, divisor) else {
             return None;
         };
-        let keep = digits.div_ceil(19) + 3;
-        if x.len().min(y.len()) / 2 < keep {
-            return None;
-        }
-        let a = Self::pack(x.split_at(x.len() - keep).1.to_vec());
-        let b = Self::pack(y.split_at(y.len() - keep).1.to_vec());
-        let adjusted = shift + 19 * (x.len() as i64 - y.len() as i64);
-        let floor = |v: Self, d: Self| {
-            if adjusted >= 0 {
-                v.scaled_div(&d, adjusted as usize).0
-            } else {
-                v.div_rem(&d.scale((-adjusted) as usize)).0
-            }
-        };
-        let lower = floor(a.clone(), b.add(&Small(1)));
-        let upper = floor(a.add(&Small(1)), b);
-        (lower == upper).then_some(lower)
+        Scratch::new().inexact_prefix(&mut Vec::new(), x, y, shift, digits)
     }
 
     /// Generate the quotient in chunks when multiplying by 10^n would
@@ -952,6 +970,27 @@ impl Coeff {
                 }
                 count
             }
+        }
+    }
+}
+
+#[cfg(has_allocator_api)]
+impl<A: Allocator + Clone> Coeff<A> {
+    /// Reuse a promoted destination and keep the original allocator on a spill.
+    pub(crate) fn copy_in<B: Allocator>(&mut self, other: &Coeff<B>, allocator: &A) {
+        match (self, other) {
+            (Large(out), Large(src)) => {
+                // Keep the old coefficient valid if allocator growth unwinds.
+                out.reserve(src.len().saturating_sub(out.len()));
+                out.clear();
+                out.extend_from_slice(src);
+            }
+            (dst, Large(src)) => {
+                let mut out = Vec::with_capacity_in(src.len(), allocator.clone());
+                out.extend_from_slice(src);
+                *dst = Large(out);
+            }
+            (dst, Small(n)) => *dst = Small(*n),
         }
     }
 }

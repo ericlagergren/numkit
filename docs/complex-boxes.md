@@ -21,8 +21,8 @@ assert!(z.abs_with(&mut cx)?.contains(&Decimal::from(5)));
 
 ## Principal argument
 
-In `numkit-real`, import
-[`ComplexBoxArgument`](../crates/real/src/argument.rs) for directed
+Import `numkit::real::ComplexBoxArgument`
+[(source)](../crates/numkit/src/real/argument.rs) for directed
 argument bounds in radians. `arg_at(p)` selects values in (−π, π],
 so −1 + 0i and −1 − 0i both map to π. Use `arg_lower_at(p)` for
 [−π, π). This conjugates the input, negates the resulting angles and
@@ -31,7 +31,7 @@ reverses the order of any two components.
 A principal argument is undefined at zero. Any box containing the
 origin, even at a corner, returns `RealError::Domain`. If rounding
 alone admits the origin, the result is `RealError::Unresolved`.
-Otherwise inspect the [returned intervals](../crates/real/src/argument.rs).
+Otherwise inspect the [returned intervals](../crates/numkit/src/real/argument.rs).
 
 - `ArgumentRange::Single` contains the angles of the whole box when
   there is no jump.
@@ -61,30 +61,30 @@ Each slope calculation divides the smaller magnitude by the larger.
 For the reciprocal case subtract the acute angle from π/2. This keeps
 the arctangent argument in [0, 1] even when the slope itself would
 overflow. Intersect the outward result with 0 ≤ atan(u) ≤ u before
-restoring the quadrant. The [inverse series](../crates/real/src/series/inverse.rs)
-and [π bounds](../crates/real/src/series.rs) include truncation error.
+restoring the quadrant. The [inverse series](../crates/numkit/src/real/series/inverse.rs)
+and [π bounds](../crates/numkit/src/real/series.rs) include truncation error.
 Use 1 through 4096 significant digits. The extra 16 working digits
 reduce excess width. Final outward rounding can extend beyond ±π.
 Arithmetic and series limits propagate.
 
 ### Independent angle checks
 
-The [argument tests](../crates/real/tests/argument.rs) check
-[Acb bounds](../crates/real/tests/argument.txt) for 56 points and nine
+The [argument tests](../crates/numkit/tests/real/argument.rs) check
+[Acb bounds](../crates/numkit/tests/real/argument.txt) for 56 points and nine
 boxes at 1, 16 and 60 digits. The samples cover all four quadrants,
 both axes, corners, interior points and offsets of 10⁻³⁰ from an axis.
 Additional tests exercise a lower angle near 10⁻²⁵⁰ and a slope too
 large for the decimal exponent range. Regenerate with the
-[fixture script](../crates/real/tools/argument.py) and python-flint 0.9.0.
+[fixture script](../tools/real/argument.py) and python-flint 0.9.0.
 
 ```sh
-python3 -B crates/real/tools/argument.py > crates/real/tests/argument.txt
-cargo test --locked -p numkit-real --test argument
+python3 -B tools/real/argument.py > crates/numkit/tests/real/argument.txt
+cargo test --locked --features alloc --test real argument::
 ```
 
 ## Natural logarithm
 
-Import [`numkit_real::ComplexBoxLog`](../crates/real/src/complex_log.rs).
+Import [`numkit::real::ComplexBoxLog`](../crates/numkit/src/real/complex_log.rs).
 The calls `ln_at(p)` and `ln_lower_at(p)` use the branch conventions
 of `arg_at(p)` and `arg_lower_at(p)`. Both reject any input containing
 the origin and accept 1 through 4096 output digits.
@@ -125,7 +125,7 @@ ln|z| = ln(b) + ln(1 + t)/2 = ln(b) + atanh(t/(2 + t)).
 
 This avoids squaring the larger coordinate near the exponent limits.
 It also retains a small correction when adding t to one would erase it.
-The argument to the [odd series](../crates/real/src/series.rs) is at
+The argument to the [odd series](../crates/numkit/src/real/series.rs) is at
 most 1/3. The series bounds the omitted tail by twice the first omitted
 term's upper magnitude. Intersect its enclosure with [t/(2 + t), t/2],
 using positivity of the remaining terms and ln(1 + t) ≤ t. All operations
@@ -133,21 +133,21 @@ round outward with 16 extra working digits before output rounding.
 Certified logarithms can exhaust their 100,000-place working budget.
 The component ranges can contain pairs that no input attains.
 
-The [tests](../crates/real/tests/complex_log.rs) compare 61
-[reference points](../crates/real/tests/complex_log.txt) and eight
+The [tests](../crates/numkit/tests/real/complex_log.rs) compare 61
+[reference points](../crates/numkit/tests/real/complex_log.txt) and eight
 rectangles at three output precisions. They include an exact unit norm,
 a real part near 5 × 10⁻⁵⁰¹, contact from both sides and inputs scaled by
 10 to the power ±9 × 10¹⁷. Regenerate the
-[Acb fixtures](../crates/real/tools/complex_log.py) with python-flint 0.9.0.
+[Acb fixtures](../tools/real/complex_log.py) with python-flint 0.9.0.
 
 ```sh
-python3 -B crates/real/tools/complex_log.py > crates/real/tests/complex_log.txt
-cargo test --locked -p numkit-real --test complex_log
+python3 -B tools/real/complex_log.py > crates/numkit/tests/real/complex_log.txt
+cargo test --locked --features alloc --test real complex_log::
 ```
 
 ## Complex powers
 
-Import [`numkit_real::ComplexBoxPower`](../crates/real/src/complex_power.rs)
+Import [`numkit::real::ComplexBoxPower`](../crates/numkit/src/real/complex_power.rs)
 for `z.pow_at(&w, p)` and `z.pow_lower_at(&w, p)`. Each input is an
 independent Cartesian box. Use 1 through 4096 significant digits for
 the endpoints of the returned rectangles.
@@ -193,16 +193,16 @@ bound gives a radius M that also covers the zero limit. The single
 rectangle [−M, M]² loses angular information but avoids evaluating
 the logarithm at zero. An exactly zero base returns zero directly.
 
-The [tests](../crates/real/tests/complex_power.rs) check 53
-[640-bit Acb samples](../crates/real/tests/complex_power.txt) at
+The [tests](../crates/numkit/tests/real/complex_power.rs) check 53
+[640-bit Acb samples](../crates/numkit/tests/real/complex_power.txt) at
 1, 16 and 60 significant digits under both branch conventions.
 Forty-five samples also check independent base and exponent boxes.
-Regenerate with the [fixture script](../crates/real/tools/complex_power.py)
+Regenerate with the [fixture script](../tools/real/complex_power.py)
 and python-flint 0.9.0.
 
 ```sh
-python3 -B crates/real/tools/complex_power.py > crates/real/tests/complex_power.txt
-cargo test --locked -p numkit-real --test complex_power
+python3 -B tools/real/complex_power.py > crates/numkit/tests/real/complex_power.txt
+cargo test --locked --features alloc --test real complex_power::
 ```
 
 ## Geometry
@@ -218,7 +218,7 @@ cargo test --locked -p numkit-real --test complex_power
 
 ## Inverse sines and cosines
 
-Import [`numkit_real::ComplexBoxInverseSines`](../crates/real/src/complex_inverse_sines.rs)
+Import [`numkit::real::ComplexBoxInverseSines`](../crates/numkit/src/real/complex_inverse_sines.rs)
 for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)`. The
 input and output are Cartesian boxes. Angles are in radians.
 All four functions take finite values at the branch points.
@@ -268,8 +268,8 @@ near ±1 can make the lower bound on A equal one even for y ≠ 0.
 This can hide a small nonzero height. Retry with the original input
 at higher precision or subdivide a wide box.
 
-The [tests](../crates/real/tests/complex_inverse_sines.rs) apply each
-inverse to [Acb sine and cosine enclosures](../crates/real/tests/complex_functions.txt)
+The [tests](../crates/numkit/tests/real/complex_inverse_sines.rs) apply each
+inverse to [Acb sine and cosine enclosures](../crates/numkit/tests/real/complex_functions.txt)
 of Gaussian integers. Restrict the sine arguments to real parts in
 {−1, 0, 1} and rotate to test asinh. For cosine choose the sign of
 the known argument w so that 0 ≤ Re(w) < π and Im(w) ≤ 0 when
@@ -278,7 +278,7 @@ Other cases include one-sided contact, signed zeros, an uncertain
 box covering both branch points and precision retries near ±1.
 
 ```sh
-cargo test --locked -p numkit-real --test complex_inverse_sines
+cargo test --locked --features alloc --test real complex_inverse_sines::
 ```
 
 ## Square roots and the branch cut
@@ -348,7 +348,7 @@ cargo test --locked --features alloc --test complex_box_sqrt
 
 ## Inverse tangents
 
-Import [`numkit_real::ComplexBoxInverseTangents`](../crates/real/src/complex_inverse_tangents.rs)
+Import [`numkit::real::ComplexBoxInverseTangents`](../crates/numkit/src/real/complex_inverse_tangents.rs)
 to call `atanh_at(p)` and `atan_at(p)`. Both operations return a single
 `Complex<Ball<Decimal>>` for the entire input. Angles are in radians.
 
@@ -383,8 +383,8 @@ then forms both result balls outward at the requested precision.
 Cancellation can reduce relative accuracy. Retry with the original
 box at higher precision. Arithmetic and logarithm limits propagate.
 
-The [tests](../crates/real/tests/complex_inverse_tangents.rs) reuse
-[Acb logarithms](../crates/real/tests/complex_log.txt) through a
+The [tests](../crates/numkit/tests/real/complex_inverse_tangents.rs) reuse
+[Acb logarithms](../crates/numkit/tests/real/complex_log.txt) through a
 different identity. Choose integer complex w for which
 z = (w − 1)/(w + 1) has terminating coordinates in hundredths.
 Then atanh(z) = Log(w)/2 with the stated upper limit even when
@@ -393,7 +393,7 @@ of both z and its image. This supplies 59 exact inputs for both
 functions, checked at one, 16 and 60 digits.
 
 ```sh
-cargo test --locked -p numkit-real --test complex_inverse_tangents
+cargo test --locked --features alloc --test real complex_inverse_tangents::
 ```
 
 ## Arithmetic and limits
@@ -431,7 +431,7 @@ caller's rounding mode or traps.
 
 ## Hyperbolic sine and cosine
 
-Import [`numkit_real::ComplexBoxHyperbolic`](../crates/real/src/complex_hyperbolic.rs)
+Import [`numkit::real::ComplexBoxHyperbolic`](../crates/numkit/src/real/complex_hyperbolic.rs)
 to call `sinh_at(p)`, `cosh_at(p)` or the paired `sinh_cosh_at(p)` on
 a `Complex<Ball<Decimal>>`. For z = x + iy, use
 
@@ -452,8 +452,8 @@ point. The precision range is 1 through 4,096 digits and the existing
 can use the full circular range even when an isolated endpoint
 would exhaust the reduction budget.
 
-The [tests](../crates/real/tests/complex_hyperbolic.rs) use independent
-[Acb exponential boxes](../crates/real/tests/complex_functions.txt) at z
+The [tests](../crates/numkit/tests/real/complex_hyperbolic.rs) use independent
+[Acb exponential boxes](../crates/numkit/tests/real/complex_functions.txt) at z
 and −z. Their half difference and half sum enclose the two reference
 values, with analytically zero components set to zero. The same
 fixture supplies sine and cosine bounds at 30 rotated arguments.
@@ -461,12 +461,12 @@ Other checks include conjugation, parity, signed zeros, large real
 arguments and a full turn of imaginary arguments.
 
 ```sh
-cargo test --locked -p numkit-real --test complex_hyperbolic
+cargo test --locked --features alloc --test real complex_hyperbolic::
 ```
 
 ## Entire functions
 
-Import [`numkit_real::ComplexBoxFunctions`](../crates/real/src/complex.rs)
+Import [`numkit::real::ComplexBoxFunctions`](../crates/numkit/src/real/complex.rs)
 to evaluate the exponential, sine and cosine on the same box type. For
 z = x + iy, the component formulas are
 
@@ -482,9 +482,9 @@ output may contain impossible pairs, even the origin for an exponential
 over a full turn.
 
 Each real factor encloses its range independently. The exponential uses
-certified endpoint rounding. The [real kernels](../crates/real/src/series.rs)
+certified endpoint rounding. The [real kernels](../crates/numkit/src/real/series.rs)
 bound the circular and hyperbolic tails before undoing the argument
-reduction. For inputs with width, [measured ranges](../crates/real/src/sets/trig.rs)
+reduction. For inputs with width, [measured ranges](../crates/numkit/src/real/sets/trig.rs)
 account for interior extrema, including the minimum of cosh at zero.
 An outward interval product therefore contains the corresponding component
 for every input. Recentring rounds the radius up from both endpoint distances.
@@ -500,7 +500,7 @@ a successful result.
 
 ## Tangent and hyperbolic tangent
 
-Import [`numkit_real::ComplexBoxTangents`](../crates/real/src/complex.rs)
+Import [`numkit::real::ComplexBoxTangents`](../crates/numkit/src/real/complex.rs)
 to enclose `tan_at(p)` and `tanh_at(p)` on the same Cartesian boxes.
 The output precision, guard digits and reduction limits above apply.
 A pole anywhere in the closed box prevents a finite enclosure.
@@ -520,7 +520,7 @@ Im tan z = tanh y (1 + sin² x / D).
 
 The measured tanh range keeps the imaginary bound small on long
 vertical segments away from poles. On the real axis use the
-[monotone tangent branches](../crates/real/src/sets/trig.rs) directly.
+[monotone tangent branches](../crates/numkit/src/real/sets/trig.rs) directly.
 For `tanh_at`, exchange the input axes and the output axes. If
 tan(y + ix) = u + iv, then tanh(x + iy) = v + iu. The poles therefore
 lie on the imaginary axis at odd multiples of iπ/2.
@@ -549,26 +549,26 @@ python3 -B tools/complex_boxes.py > crates/numkit/tests/complex_boxes.txt
 cargo test --locked --features alloc --test complex_boxes
 ```
 
-The [entire function tests](../crates/real/tests/complex_functions.rs)
-check [Acb point bounds](../crates/real/tests/complex_functions.txt) in both
+The [entire function tests](../crates/numkit/tests/real/complex_functions.rs)
+check [Acb point bounds](../crates/numkit/tests/real/complex_functions.txt) in both
 components at 1, 16 and 60 significant digits. The first 25 inputs also
 supply corner, edge and interior witnesses for the square [−2, 2]².
-Regenerate with the [Acb script](../crates/real/tools/complex_functions.py)
+Regenerate with the [Acb script](../tools/real/complex_functions.py)
 using the same python-flint version.
 
 ```sh
-python3 -B crates/real/tools/complex_functions.py > crates/real/tests/complex_functions.txt
-cargo test --locked -p numkit-real --test complex_functions
+python3 -B tools/real/complex_functions.py > crates/numkit/tests/real/complex_functions.txt
+cargo test --locked --features alloc --test real complex_functions::
 ```
 
-The [tangent tests](../crates/real/tests/complex_tangents.rs) compare
-both functions with [1024-bit Acb bounds](../crates/real/tests/complex_tangents.txt)
+The [tangent tests](../crates/numkit/tests/real/complex_tangents.rs) compare
+both functions with [1024-bit Acb bounds](../crates/numkit/tests/real/complex_tangents.txt)
 at 1, 16 and 96 significant digits. Twelve points sample the corners,
 edges and interior of [1, 2] × [0.5, 2]. Six additional near-pole cases
 use 96 digits only. Regenerate the bounds with the
-[fixture script](../crates/real/tools/complex_tangents.py) and python-flint 0.9.0.
+[fixture script](../tools/real/complex_tangents.py) and python-flint 0.9.0.
 
 ```sh
-python3 -B crates/real/tools/complex_tangents.py > crates/real/tests/complex_tangents.txt
-cargo test --locked -p numkit-real --test complex_tangents
+python3 -B tools/real/complex_tangents.py > crates/numkit/tests/real/complex_tangents.txt
+cargo test --locked --features alloc --test real complex_tangents::
 ```
