@@ -1,6 +1,7 @@
 //! Integer enclosures for the principal arctangent. The error argument
 //! and reference generator are in docs/math/certified-atan.md.
 
+mod arcs;
 mod polar;
 
 use num_integer::Integer;
@@ -125,11 +126,11 @@ fn unit_angle(t: Bounds, w: usize) -> Bounds {
     angle
 }
 
-/// For u = |x| > 0, the inward correction u − atan(u) is strictly
-/// between 0 and u³/3. Require it below both the input quantum and
-/// the grid at p+2 digits. A nonzero discarded tail then exceeds the
-/// correction. At a grid point move into the preceding open cell.
-fn tiny(cx: &mut Context, x: &Decimal) -> Option<Decimal> {
+/// For u = |x| > 0, atan moves inward and asin moves outward. In
+/// either case the correction is positive and less than u³ for u < 1/2.
+/// Require it below both the input quantum and the grid at p+2 digits.
+/// An off-grid input then stays in the same open cell.
+fn tiny(cx: &mut Context, x: &Decimal, inward: bool) -> Option<Decimal> {
     let a = x.adjusted();
     let e = a - cx.p as i64 - 1;
     if 3 * (i128::from(a) + 1) > i128::from(x.exp.min(e)) {
@@ -142,7 +143,7 @@ fn tiny(cx: &mut Context, x: &Decimal) -> Option<Decimal> {
         (q, tail)
     };
     // Even a power of ten retains p+1 digits after the decrement.
-    let m = if lost { q } else { q.sub(&Small(1)) };
+    let m = if inward && !lost { q.sub(&Small(1)) } else { q };
     Some(cx.finish(Decimal::raw(x.neg, m, e), true))
 }
 
@@ -209,7 +210,7 @@ impl Context {
         }
         let mut w = self.p + 16;
         if x.is_finite() && x.adjusted() < 0 {
-            if let Some(value) = tiny(self, x) {
+            if let Some(value) = tiny(self, x, true) {
                 return value;
             }
             let loss = x.adjusted().unsigned_abs();
