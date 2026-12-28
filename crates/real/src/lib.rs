@@ -20,6 +20,8 @@ use core::{
 
 use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
+pub mod global;
+
 mod adaptive;
 pub use adaptive::{
     Accuracy, Evaluation, Limits, ReductionEvaluation, ReductionLimits, Stop, Work,
