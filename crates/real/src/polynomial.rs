@@ -8,6 +8,7 @@ use crate::{Bounds, RealError, RealSet, SetImage};
 
 mod formal;
 pub(super) mod integral;
+mod inverse_tangents;
 mod quotient;
 mod remainder;
 
