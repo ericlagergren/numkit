@@ -89,6 +89,8 @@ fn pair(at: &Endpoint, mut digits: usize) -> Result<(Bounds, Bounds), RealError>
     }
 }
 
+mod quantiles;
+
 impl RealSet {
     /// Enclose the beta CDF Pr(X ≤ x) for a measured x. The result is
     /// zero up to x = 0 and one from x = 1. Crossing either endpoint

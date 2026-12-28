@@ -63,6 +63,52 @@ python3 tools/beta_distribution.py | diff -u crates/numkit/tests/real/beta_distr
 cargo test --locked -p numkit --features alloc --test real -- beta_distribution:: beta:: f_odd_tails::
 ```
 
+### Beta quantiles and inverse survival
+
+[`beta_inv_at` and `beta_isf_at`](../../crates/numkit/src/real/sets/beta/distribution/quantiles.rs)
+accept the same shapes and 1 through 128 significant digits. Clip
+measured probability levels to the closed interval [0, 1] before
+rounding. A disjoint measurement gives an undefined image. A clipped
+measurement gives a bounded partial image, including singleton contact
+at zero or one. The increasing quantile maps zero to zero and one to
+one. The decreasing inverse survival function reverses these values.
+Two integer shapes use the [integer inverses](#inverting-either-probability).
+
+Otherwise work at w = precision + 52 digits. Form both probability
+coordinates from the original data as above. A singleton zero
+coordinate certifies an exact endpoint. At each interior endpoint
+require the lower bound on the smaller probability r to be at least
+10^(−10¹²). A smaller bound gives `RealError::Limit`, even if the
+upper bound reaches the cutoff or the lower bound underflows.
+
+When converting a level above 1/2 to its complement, exchange the
+roles of CDF and survival. For a remaining survival level, exchange
+the shapes as well and reflect the result. Put i and j equal to twice
+the resulting shapes and enclose the [Fisher quantile](#fisher-quantiles-with-one-or-two-odd-degrees)
+X at r. The beta coordinates are
+
+```text
+z = iX / (iX+j),    1−z = j / (iX+j).
+```
+
+Use z directly for an increasing root and the second weight for a
+reflected root, which decreases with r. Thus a lower bound needs
+downward rounding of r in the first case and upward rounding in the
+second. Both weights use interval division with denominator at least
+j. Each endpoint takes at most 4(w + 8) interval Newton steps with
+the same term cap and `RealError::Unresolved` behavior as Fisher
+inversion. The bounds need not be adjacent.
+
+The [tests](../../crates/numkit/tests/real/beta_quantiles.rs) check both directions against
+[Arb bisection](../../tools/beta_quantiles.py), exact endpoints,
+tiny distances from one and both sides of the work cutoff. With
+python-flint 0.9 run
+
+```sh
+python3 tools/beta_quantiles.py | diff -u crates/numkit/tests/real/beta_quantiles.txt -
+cargo test --locked -p numkit --features alloc --test real -- beta_quantiles:: beta:: f_odd_quantiles::
+```
+
 ## Fisher F distribution
 
 [`f_cdf_at` and `f_sf_at`](../../crates/numkit/src/real/sets/beta/fisher.rs) take fixed positive
