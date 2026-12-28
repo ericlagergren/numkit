@@ -302,13 +302,9 @@ impl PyContext {
         self.unary(a, log10)
     }
 
-    /// Return the Euclidean norm, rounded half to even.
+    /// Return the Euclidean norm.
     fn hypot(&self, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<PyDecimal> {
-        self.binary(a, b, |cx, a, b| {
-            // The core uses the context mode if an operand is zero.
-            cx.rounding = Rounding::HalfEven;
-            cx.hypot(a, b)
-        })
+        self.binary(a, b, |cx, a, b| cx.hypot(a, b))
     }
 
     /// Return the real cube root.

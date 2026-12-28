@@ -183,67 +183,81 @@ static int quotient(mpz_ptr n, mpz_srcptr d, int neg, int mode, int prior) {
     return result;
 }
 
+/* Round a positive ratio once, consuming the scratch integers' values.
+ * MPFR clients such as FLINT also supply ratios directly. */
+static int round_ratio(mpfr_ptr out, mpz_ptr n, mpz_ptr d, int neg, int range, int mode,
+                       int prior, long min_shift, long max_exp) {
+    numkit_decimal *v;
+    int result = prior;
+    mpz_t bound;
+    mpz_init(bound);
+    long exp = (long)mpz_sizeinbase(n, 2) - (long)mpz_sizeinbase(d, 2);
+    if (!range) {
+        if (exp >= 0) {
+            mpz_mul_2exp(bound, d, exp);
+            if (mpz_cmp(n, bound) >= 0)
+                exp++;
+        } else {
+            mpz_mul_2exp(bound, n, -exp);
+            if (mpz_cmp(bound, d) >= 0)
+                exp++;
+        }
+    }
+    long shift = exp - out->prec;
+    if (shift < min_shift)
+        shift = min_shift;
+    if (!range && exp <= max_exp) {
+        if (shift < 0)
+            mpz_mul_2exp(n, n, -shift);
+        else
+            mpz_mul_2exp(d, d, shift);
+        result = quotient(n, d, neg, mode, prior);
+        if (mpz_sgn(n))
+            exp = shift + (long)mpz_sizeinbase(n, 2);
+    }
+    int away = mode == MPFR_RNDA || mode == (neg ? MPFR_RNDD : MPFR_RNDU);
+    if (range > 0 || exp > max_exp) {
+        int inf = away || mode == MPFR_RNDN;
+        if (inf) {
+            v = parse(neg ? "-Infinity" : "Infinity");
+        } else {
+            mpz_set_ui(n, 0);
+            mpz_setbit(n, out->prec);
+            mpz_sub_ui(n, n, 1);
+            v = dyadic(n, max_exp - out->prec, neg);
+        }
+        result = (inf != neg) ? 1 : -1;
+    } else if (range < 0) {
+        mpz_set_ui(n, away);
+        v = dyadic(n, min_shift, neg);
+        result = (away != neg) ? 1 : -1;
+    } else {
+        v = dyadic(n, shift, neg);
+    }
+    mpz_clear(bound);
+    mpfr_clear(out);
+    out->value = v;
+    out->tag = TAG_NUMBER;
+    return result;
+}
+
 /* Consume an owned temporary only after computing the result. This also
- * works when gawk aliases the destination with either operand. */
+ * works when the destination aliases either operand. */
 static int finish(mpfr_ptr out, numkit_decimal *v, int mode, int prior, long min_shift,
                   long max_exp) {
     nk_float tmp = {numkit_decimal_class(v) <= NUMKIT_CLASS_QUIET_NAN ? TAG_NAN : TAG_NUMBER, v,
                     out->prec};
-    int result = prior;
-    if (mpfr_number_p(&tmp) && !mpfr_zero_p(&tmp)) {
-        int neg = mpfr_signbit(&tmp);
-        mpz_t n, d, bound;
-        mpz_inits(n, d, bound, NULL);
-        int range = ratio(n, d, &tmp);
-        long exp = (long)mpz_sizeinbase(n, 2) - (long)mpz_sizeinbase(d, 2);
-        if (!range) {
-            if (exp >= 0) {
-                mpz_mul_2exp(bound, d, exp);
-                if (mpz_cmp(n, bound) >= 0)
-                    exp++;
-            } else {
-                mpz_mul_2exp(bound, n, -exp);
-                if (mpz_cmp(bound, d) >= 0)
-                    exp++;
-            }
-        }
-        long shift = exp - out->prec;
-        if (shift < min_shift)
-            shift = min_shift;
-        if (!range && exp <= max_exp) {
-            if (shift < 0)
-                mpz_mul_2exp(n, n, -shift);
-            else
-                mpz_mul_2exp(d, d, shift);
-            result = quotient(n, d, neg, mode, prior);
-            if (mpz_sgn(n))
-                exp = shift + (long)mpz_sizeinbase(n, 2);
-        }
-        int away = mode == MPFR_RNDA || mode == (neg ? MPFR_RNDD : MPFR_RNDU);
-        if (range > 0 || exp > max_exp) {
-            int inf = away || mode == MPFR_RNDN;
-            if (inf) {
-                v = parse(neg ? "-Infinity" : "Infinity");
-            } else {
-                mpz_set_ui(n, 0);
-                mpz_setbit(n, out->prec);
-                mpz_sub_ui(n, n, 1);
-                v = dyadic(n, max_exp - out->prec, neg);
-            }
-            result = (inf != neg) ? 1 : -1;
-        } else if (range < 0) {
-            mpz_set_ui(n, away);
-            v = dyadic(n, min_shift, neg);
-            result = (away != neg) ? 1 : -1;
-        } else {
-            v = dyadic(n, shift, neg);
-        }
-        mpz_clears(n, d, bound, NULL);
-        mpfr_clear(&tmp);
+    if (!mpfr_number_p(&tmp) || mpfr_zero_p(&tmp)) {
+        mpfr_clear(out);
+        *out = tmp;
+        return prior;
     }
-    mpfr_clear(out);
-    out->value = v;
-    out->tag = tmp.tag;
+    mpz_t n, d;
+    mpz_inits(n, d, NULL);
+    int range = ratio(n, d, &tmp);
+    int result = round_ratio(out, n, d, mpfr_signbit(&tmp), range, mode, prior, min_shift, max_exp);
+    mpz_clears(n, d, NULL);
+    mpfr_clear(&tmp);
     return result;
 }
 
@@ -266,6 +280,66 @@ int mpfr_set(mpfr_ptr out, mpfr_srcptr x, int mode) {
     return assign(out, numkit_decimal_clone(x->value), mode);
 }
 int mpfr_set_z(mpfr_ptr out, mpz_srcptr z, int mode) { return assign(out, integer(z), mode); }
+int mpfr_init_set(mpfr_ptr out, mpfr_srcptr x, int mode) {
+    mpfr_init(out);
+    return mpfr_set(out, x, mode);
+}
+
+static _Thread_local int nanflag;
+void mpfr_set_nanflag(void) { nanflag = 1; }
+int mpfr_nanflag_p(void) { return nanflag; }
+void mpfr_clear_nanflag(void) { nanflag = 0; }
+void mpfr_set_nan(mpfr_ptr out) {
+    mpfr_set_prec(out, out->prec);
+    mpfr_set_nanflag();
+}
+
+void mpfr_swap(mpfr_ptr x, mpfr_ptr y) {
+    nk_float tmp = *x;
+    *x = *y;
+    *y = tmp;
+}
+
+int mpfr_set_si(mpfr_ptr out, long x, int mode) {
+    mpz_t z;
+    mpz_init_set_si(z, x);
+    int result = mpfr_set_z(out, z, mode);
+    mpz_clear(z);
+    return result;
+}
+
+int mpfr_set_ui(mpfr_ptr out, unsigned long x, int mode) {
+    mpz_t z;
+    mpz_init_set_ui(z, x);
+    int result = mpfr_set_z(out, z, mode);
+    mpz_clear(z);
+    return result;
+}
+
+int mpfr_set_q(mpfr_ptr out, mpq_srcptr q, int mode) {
+    if (!mpq_sgn(q))
+        return mpfr_set_ui(out, 0, mode);
+    mpz_t n, d;
+    mpz_init(n);
+    mpz_abs(n, mpq_numref(q));
+    mpz_init_set(d, mpq_denref(q));
+    int result = round_ratio(out, n, d, mpq_sgn(q) < 0, 0, mode, 0, emin - 1, emax);
+    mpz_clears(n, d, NULL);
+    return result;
+}
+
+void mpfr_get_q(mpq_ptr q, mpfr_srcptr x) {
+    if (!mpfr_number_p(x) || mpfr_zero_p(x)) {
+        mpq_set_ui(q, 0, 1);
+        return;
+    }
+    if (ratio(mpq_numref(q), mpq_denref(q), x))
+        abort();
+    if (mpfr_signbit(x))
+        mpq_neg(q, q);
+    mpq_canonicalize(q);
+}
+
 int mpfr_set_d(mpfr_ptr out, double x, int mode) {
     /* awkgram.y negates a literal integer zero by clearing the mpz
      * and calling set_d on that union without first calling init. */

@@ -1,0 +1,12 @@
+[workspace]
+
+[package]
+name = "batch-simd"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+numkit = { path = "../../crates/numkit" }
+wide = { version = "1.8.0", default-features = false }
