@@ -1029,10 +1029,55 @@ arithmetic, conversion to integers or ratios, or summing weights.
 Rounded arithmetic can avoid filling gaps between distant exponents.
 
 Use `add_into`, `sub_into`, `mul_into`, `div_into`, `rem_into`, `fma_into`
-or `round_into` to reuse a destination. A `DecimalBuffer` can retain scratch
-space and up to 768 KiB of transform tables for repeated large products.
-`into_inner` takes the last result and releases spare storage.
+or `round_into` with a mutable `Decimal` to reuse its coefficient allocation.
+An inline result releases that allocation. Large products and divisions
+can allocate temporary storage on each call. To reuse those buffers, pass
+a mutable `Scratch` to `mul_into_with_scratch`, `fma_into_with_scratch`,
+`div_into_with_scratch` or `rem_into_with_scratch`. The context records
+the flags and the destination owns the result. Both can outlive the
+scratch buffers.
+
+```rust
+# #[cfg(feature = "alloc")] {
+use numkit::{Context, Decimal, Scratch};
+
+let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+let y = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
+let mut ctx = Context::UNLIMITED;
+let mut out = Decimal::ZERO;
+let mut scratch = Scratch::new();
+ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
+# }
+```
+
+The first product grows the result and scratch buffers. The second
+operation reuses both. Larger inputs can grow either buffer. Conversions,
+fallback arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
+
+### Allocators for reusable storage
+
+With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
+constructor. For example, replace `Scratch::new()` above with
+`Scratch::new_in(&arena)` when `arena` implements `core::alloc::Allocator`.
+A shared reference satisfies the clone requirement without copying the
+arena. The ordinary constructors use the global allocator and remain
+available on Rust 1.94.
+
+| Constructor | Storage using the allocator |
+| --- | --- |
+| `Scratch::new_in` | Scaled operands and recursive arithmetic scratch |
+| `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
+| `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
+| `CubicSpline::natural_in`, `clamped_in`, `akima_in` | Slopes and construction buffers |
+| `GaussLegendre::new_in`, `with_iteration_limit_in` | Nodes, weights and mapped samples |
+| `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
+| `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
+
+`DecimalSum` and `DecimalDot` keep their sparse bins in a globally allocated
+`BTreeMap`. Returned values, tape identities, nested big integers and other
+temporary calculations keep their own allocation policies.
 
 ## IEEE minimum and maximum
 
@@ -2604,6 +2649,11 @@ The [multivariate normal methods](docs/math/multivariate-normal.md)
 handle dimensions 1–16 and require a positive definite covariance.
 The determinant and quadratic form stay exact until log-density
 evaluation. Mixed moments through total order 12 round once.
+
+The [Wishart law](docs/math/wishart.md) uses a positive definite scale
+matrix and real degrees of freedom above the dimension minus one.
+Compute densities and log densities on positive definite observations,
+or means and covariances of individual matrix entries.
 
 The [log-normal and Weibull methods](docs/math/positive-distributions.md)
 provide densities, lower and upper probabilities, quantiles and inverse

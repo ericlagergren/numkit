@@ -142,7 +142,7 @@ fn limits_checked_before_empty() -> Result {
     assert_eq!(x.student_t_pdf_at(63, 256)?, SetImage::Empty);
     assert_eq!(x.student_t_pdf_at(0, 1), Err(RealError::Domain));
     assert_eq!(x.f_pdf_at(2, 0, 1), Err(RealError::Domain));
-    for (a, b, p) in [(1, 2, 7), (2, 3, 7), (128, 4, 7), (2, 2, 0), (2, 2, 4097)] {
+    for (a, b, p) in [(1, 2, 0), (2, 3, 257), (128, 4, 7), (2, 2, 0), (2, 2, 4097)] {
         assert_eq!(x.f_pdf_at(a, b, p), Err(RealError::Limit));
     }
     for (n, p) in [(65, 7), (64, 0), (64, 4097), (1, 257)] {

@@ -20,8 +20,6 @@ while IFS= read -r dep; do
 done < <(find "$TARGET" -type f \( -name 'lib*.rlib' -o -name 'libruint_macro-*.so' -o -name 'libruint_macro-*.dylib' \) -exec dirname {} \; | sort -u)
 if [[ ${BASELINE:-0} == 1 ]]; then
     flags+=(--cfg baseline)
-elif [[ ${PLAIN:-0} == 1 ]]; then
-    flags+=(--cfg plain)
 fi
 for mode in time count; do
     cflags=()

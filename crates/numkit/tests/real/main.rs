@@ -46,6 +46,7 @@ mod evaluation;
 mod evidence;
 mod exp_integrals;
 mod exp_remainder;
+mod f_odd_density;
 mod fisher;
 mod fresnel;
 mod functions;

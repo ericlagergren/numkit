@@ -51,6 +51,26 @@ impl InterchangeContext {
         }
     }
 
+    /// Lower regularized incomplete gamma P(a, x), recording flags.
+    /// See [`DecimalInterchange::gamma_p_round`] for the shape limit.
+    pub fn gamma_p<T: DecimalInterchange>(
+        &mut self,
+        a: T,
+        x: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(a.gamma_p_round(x, self.rounding))
+    }
+
+    /// Upper regularized incomplete gamma Q(a, x), recording flags.
+    /// See [`DecimalInterchange::gamma_q_round`] for the shape limit.
+    pub fn gamma_q<T: DecimalInterchange>(
+        &mut self,
+        a: T,
+        x: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(a.gamma_q_round(x, self.rounding))
+    }
+
     /// Return Γ′(x)/Γ(x), recording flags.
     /// See [`DecimalInterchange::digamma_round`] for the domain.
     pub fn digamma<T: DecimalInterchange>(&mut self, x: T) -> T {
