@@ -97,6 +97,48 @@ python3 tools/certified_exp.py > crates/numkit/tests/certified_exp.txt
 cargo test --locked --features alloc --test certified_exp
 ```
 
+## Shifted functions on decimal intervals and balls
+
+With `alloc`, [`exp_m1_with` and `ln_1p_with`](../../crates/numkit/src/interval/functions/shifted.rs)
+enclose exp(x) − 1 and ln(1 + x). Both increase, so evaluate the lower
+endpoint downward and the upper endpoint upward. For the logarithm,
+reject any interval reaching −1 before arithmetic. Balls use the outward
+input interval and cover both result endpoints after recentering. A ball
+can fail the domain test when rounding alone introduces −1.
+
+Both functions preserve signed zero. For nonzero inputs at precision p,
+the following two shortcuts avoid subtracting nearly equal quantities or
+computing an exponential too small for the working range.
+
+- If adjusted(x) < −p − 1, bound exp(x) − 1 between x and x + x² and
+  ln(1 + x) between x − x² and x. Both remainders have the indicated
+  signs by convexity or concavity. Here |x| < 1/2. The derivative of
+  exp(x) − 1 − x has magnitude at most 2|x| by the mean value theorem,
+  and the derivative of x − ln(1 + x) has magnitude |x/(1 + x)| ≤ 2|x|.
+  Integrating gives the stated bounds. One directed fused operation
+  preserves the correction even when x² alone would underflow.
+- If x ≤ −3(p + 1), then 0 < exp(x) < 10⁻⁽ᵖ⁺¹⁾ since exp(3) > 10.
+  Both exp(x) − 1 and 10⁻⁽ᵖ⁺¹⁾ − 1 lie strictly inside the gap of
+  width 10⁻ᵖ immediately above −1. A narrower exponent range may widen
+  that gap. Rounding the second expression in either direction therefore
+  produces the corresponding bound for the first.
+
+Otherwise use p + 24 + max(0, −adjusted(x)) working digits and the full
+exponent range. Subtract one from the directed exponential before
+applying the caller's limits. For x < 10 add one to the original operand
+before the [certified logarithm](certified-log.md), retaining cancellation
+near −1. For x ≥ 10 use ln(x) + ln(1 + 1/x) so adding one cannot overflow.
+Compute both terms from the exact x, directing even the reciprocal outward.
+
+These are enclosures. Guard digits improve accuracy without promising
+the narrowest representable interval. Nontrivial exact requests and
+exhaustion of the 100,000-place budget give `Range` with
+`INSUFFICIENT_STORAGE`. Working or final overflow gives `Range` with
+`OVERFLOW`. Endpoint conditions accumulate without changing the caller's
+rounding mode or traps. The [tests](../../crates/numkit/tests/interval_decimal_shifted.rs)
+reuse directed MPFR vectors and exercise signed zero, tiny corrections,
+extreme arguments, midpoint ties and narrow exponent limits.
+
 ## Intervals and balls
 
 `Interval<Decimal>::exp_with` uses monotonicity on the whole real line.
