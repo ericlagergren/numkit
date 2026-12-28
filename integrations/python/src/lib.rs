@@ -16,6 +16,7 @@ mod integer;
 mod operand;
 mod rational;
 mod scaled;
+mod ufuncs;
 
 use context::PyContext;
 use decimal::PyDecimal;
@@ -28,6 +29,7 @@ fn numkit_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyRational>()?;
     m.add_class::<PyScaled>()?;
     m.add_class::<PyContext>()?;
+    m.add_function(wrap_pyfunction!(ufuncs::scaled_ufuncs, m)?)?;
     m.add_function(wrap_pyfunction!(current::getcontext, m)?)?;
     m.add_function(wrap_pyfunction!(current::setcontext, m)?)?;
     m.add_function(wrap_pyfunction!(current::localcontext, m)?)?;
