@@ -188,6 +188,10 @@ whole domain. It also supplies an integral bound. Use
 another model, including one from a different seed. The inner range
 must fit in the outer domain. The result shares the inner seed.
 
+For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
+`m.elliptic_k_at(p)` and `m.elliptic_e_at(p)`. On [0, 1] the first kind
+gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
+
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
 

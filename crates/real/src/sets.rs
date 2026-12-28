@@ -7,6 +7,8 @@ use crate::{Bounds, RealError};
 mod beta;
 mod fresnel;
 mod polynomial;
+
+mod elliptic;
 mod trig;
 mod trig_integrals;
 
