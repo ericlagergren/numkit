@@ -3,28 +3,14 @@
 use core::ops::Index;
 
 use super::{LinearProgram, LpCertificate, LpError as Error, Rational as Q};
+use crate::optimization::{Limit, add_product, bounded, dot, fits_input};
 
 type Result<T> = core::result::Result<T, Error>;
 
-fn fits(x: &Q, bits: usize) -> bool {
-    x.numerator_limbs().len() <= bits / 64 && x.denominator_limbs().len() <= bits / 64
-}
-
-fn bounded(x: Q) -> Result<Q> {
-    if fits(&x, 8192) {
-        Ok(x)
-    } else {
-        Err(Error::Limit)
+impl From<Limit> for Error {
+    fn from(_: Limit) -> Self {
+        Self::Limit
     }
-}
-
-fn add_product(sum: &Q, a: &Q, b: &Q) -> Result<Q> {
-    bounded(sum + bounded(a * b)?)
-}
-
-fn dot<'a>(left: impl Iterator<Item = &'a Q>, right: &[Q]) -> Result<Q> {
-    left.zip(right)
-        .try_fold(Q::ZERO, |s, (a, b)| add_product(&s, a, b))
 }
 
 fn require(test: bool) -> Result<()> {
@@ -235,11 +221,11 @@ struct Original<'a, M> {
 
 impl<M: Index<(usize, usize), Output = Q>> Original<'_, M> {
     fn row(&self, i: usize, x: &[Q]) -> Result<Q> {
-        dot((0..self.c.len()).map(|j| &self.a[(i, j)]), x)
+        dot((0..self.c.len()).map(|j| &self.a[(i, j)]), x).map_err(Error::from)
     }
 
     fn column(&self, j: usize, y: &[Q]) -> Result<Q> {
-        dot((0..self.b.len()).map(|i| &self.a[(i, j)]), y)
+        dot((0..self.b.len()).map(|i| &self.a[(i, j)]), y).map_err(Error::from)
     }
 
     fn slacks(&self, x: &[Q]) -> Result<Vec<Q>> {
@@ -324,8 +310,8 @@ pub(super) fn solve(
     if rows > 32
         || columns > 32
         || max_pivots > 4096
-        || b.iter().chain(c).any(|x| !fits(x, 512))
-        || (0..rows).any(|i| (0..columns).any(|j| !fits(&a[(i, j)], 512)))
+        || b.iter().chain(c).any(|x| !fits_input(x))
+        || (0..rows).any(|i| (0..columns).any(|j| !fits_input(&a[(i, j)])))
     {
         return Err(Error::Limit);
     }

@@ -68,8 +68,14 @@ impl fmt::Display for Error {
     }
 }
 
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod optimization;
+
 mod linear_program;
 pub use linear_program::{ExactLinearProgram, LinearProgram, LpCertificate, LpError};
+
+mod quadratic_program;
+pub use quadratic_program::{ExactQuadraticProgram, QpCertificate, QpError, QuadraticProgram};
 
 mod complex_product;
 pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
