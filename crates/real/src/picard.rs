@@ -5,7 +5,10 @@ use numkit::{Context, Decimal};
 use crate::{Bounds, RealError};
 
 mod adaptive;
-pub use adaptive::{Adaptive, AdaptiveReport, AdaptiveStop, MAX_TRIALS, integrate};
+pub use adaptive::{
+    Adaptive, AdaptiveReport, AdaptiveStop, ControlledReport, FlowSegment, MAX_TRIALS, integrate,
+    integrate_controlled,
+};
 
 /// Maximum number of state variables.
 pub const MAX_DIMENSION: usize = 8;
@@ -120,8 +123,32 @@ pub fn enclose_step<const N: usize>(
     to: &Decimal,
     precision: usize,
     max_refinements: usize,
-    mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+    field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
 ) -> Result<Report<N>, RealError> {
+    Ok(checked_step(initial, tube, from, to, precision, max_refinements, field)?.report)
+}
+
+// Keep the final Taylor data from a nonzero step for optional error
+// control without making another call to the field.
+struct Derivatives<const N: usize> {
+    start: [Bounds; N],
+    acceleration: [Bounds; N],
+}
+
+struct Certificate<const N: usize> {
+    report: Report<N>,
+    derivatives: Option<Derivatives<N>>,
+}
+
+fn checked_step<const N: usize>(
+    initial: &[Bounds; N],
+    tube: &[Bounds; N],
+    from: &Decimal,
+    to: &Decimal,
+    precision: usize,
+    max_refinements: usize,
+    mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+) -> Result<Certificate<N>, RealError> {
     validate(initial, from, to, precision, max_refinements)?;
     tube.iter().try_for_each(check)?;
     if !contains(tube, initial) {
@@ -302,18 +329,21 @@ fn bounded<const N: usize>(
     precision: usize,
     max_refinements: usize,
     field: &mut impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
-) -> Result<Report<N>, RealError> {
+) -> Result<Certificate<N>, RealError> {
     let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
     if from == to {
         let mut state = initial.clone();
         output(&mut state, tube, &mut out)?;
-        return Ok(Report {
-            endpoint: state.clone(),
-            path: state,
-            contraction: Decimal::ZERO,
-            refinements: 0,
-            evaluations: 0,
-            stop: Stop::ZeroStep,
+        return Ok(Certificate {
+            report: Report {
+                endpoint: state.clone(),
+                path: state,
+                contraction: Decimal::ZERO,
+                refinements: 0,
+                evaluations: 0,
+                stop: Stop::ZeroStep,
+            },
+            derivatives: None,
         });
     }
     let base = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
@@ -336,7 +366,7 @@ fn bounded<const N: usize>(
     let mut path = image;
     let mut endpoint = path.clone();
     let mut refinements = 0;
-    let stop = loop {
+    let (stop, acceleration) = loop {
         let previous_path = path.clone();
         let previous_endpoint = endpoint.clone();
         let acceleration = full.acceleration(&mut cx)?;
@@ -365,10 +395,10 @@ fn bounded<const N: usize>(
             restrict(x, b)?;
         }
         if refinements > 0 && path == previous_path && endpoint == previous_endpoint {
-            break Stop::Stable;
+            break (Stop::Stable, acceleration);
         }
         if refinements == max_refinements {
-            break Stop::Budget;
+            break (Stop::Budget, acceleration);
         }
         let mut next = field(&time, &path, base)?;
         next.check()?;
@@ -379,12 +409,18 @@ fn bounded<const N: usize>(
     };
     output(&mut path, tube, &mut out)?;
     output(&mut endpoint, &path, &mut out)?;
-    Ok(Report {
-        endpoint,
-        path,
-        contraction,
-        refinements,
-        evaluations: refinements + 2,
-        stop,
+    Ok(Certificate {
+        report: Report {
+            endpoint,
+            path,
+            contraction,
+            refinements,
+            evaluations: refinements + 2,
+            stop,
+        },
+        derivatives: Some(Derivatives {
+            start: start.value,
+            acceleration,
+        }),
     })
 }

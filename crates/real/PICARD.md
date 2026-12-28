@@ -164,3 +164,74 @@ and a stall following an accepted step.
 ```sh
 cargo test --locked -p numkit-real --test adaptive_picard --test picard
 ```
+
+## Control the local remainder and evaluate the trajectory
+
+[`integrate_controlled`](src/picard/adaptive/control.rs) takes the same
+inputs as `integrate`, plus one nonnegative absolute goal per coordinate.
+It returns the certified prefix in `progress` and one quadratic segment
+for each accepted step. Each segment covers its closed time interval.
+Use `segment.enclose(&time_box, precision)` for a point or interval inside
+it. Both segments cover a shared endpoint. Zero accepted steps give an
+empty list, with the exact initial box in `progress`.
+
+Consider one coordinate on the step from a to b. Let h = b − a and
+τ = t − a, with either sign of h. Use the final proof's enclosures V
+of the starting velocity and A of y″ throughout the step. Choose decimal
+midpoints v and c respectively, preserving singleton values. Use the
+actual rounded choices when bounding
+
+    u = sup |V − v|,    w = sup |A − c|,    d = |h|² w / 2.
+
+Taylor's integral formula gives
+
+    y(a+τ) = y(a) + τ y′(a) + τ² c/2
+             + τ² ∫₀¹ (1−s) [y″(a+τ s) − c] ds.
+
+Thus d bounds the local remainder throughout the step for the exact
+starting state and velocity. This is `local_error`. Accept only if every
+component meets its goal. Otherwise discard the entire trial and follow
+the same bisection, budget and precision rules as for a failed proof.
+`accuracy_rejections` counts this subset of `progress.rejected`. No
+additional field calls are needed. For example, for y′ = 3t² the
+acceleration range 6t gives d = 3 |h|³ / 2 when the centers and ranges
+are exact. A goal of 3/128 accepts quarter steps.
+
+### Accumulated error and endpoint rounding
+
+The nominal trajectory starts at the rounded midpoint of the initial
+box. Each piece is P(τ) = C + τ v + τ² c/2 with C equal to the previous
+piece's exact nominal endpoint. This defines a continuous piecewise
+quadratic independent of any subsequent rounding. Start E at an upper
+bound on the distance from each initial value to its chosen midpoint.
+For each accepted step, update the bound coordinate by coordinate,
+
+    E ← E + |h| u + d.
+
+Indeed the starting discrepancy is at most the previous E. The linear
+term contributes at most |h| u and Taylor's integral contributes at
+most d. This proves that the updated `error` covers every point of the
+new segment, including its endpoint. V encloses derivatives evaluated
+on the actual starting state box. The nominal trajectory need never be
+used as an input to the field.
+
+Two distinct enclosures propagate. The Picard step takes the previous
+outward-rounded solution box, so rounding and lost parameter correlations
+can widen V and A. Separately, `constant` encloses the exact C by
+evaluating the previous nominal polynomial with outward operations at
+p + 16 digits. Its width captures rounding in this evaluation. To
+evaluate any segment independently, use this interval as the constant,
+the stored `velocity` and `acceleration` as v and c, then add [−E,E]
+and round outward. The accumulated E and the widths of these enclosures
+can all exceed the local goal. For instance a family of constant but
+uncertain velocities has d = 0 while the trajectories diverge.
+
+All bounds use outward arithmetic. Scale by h twice in succession to
+avoid forming a possibly unrepresentable h² on a long step. Limits
+match the adaptive solver, with up to 4,096 coefficient digits per goal.
+The extra work and storage for retained coefficients are linear in the
+number of coordinates per accepted step. Any arithmetic failure
+propagates.
+
+Run the [controlled integration tests](tests/controlled_picard.rs) with
+`cargo test --locked -p numkit-real --test controlled_picard`.
