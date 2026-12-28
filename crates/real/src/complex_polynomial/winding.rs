@@ -2,9 +2,12 @@
 use alloc::vec::Vec;
 
 use numkit::{Ball, Complex, Decimal};
+use variation::Variation;
 
 use super::{Coefficient, ComplexBallPolynomial, RealError, context};
 use crate::{Bounds, newton::midpoint};
+
+mod variation;
 
 const SPLIT_LIMIT: usize = 1024;
 
@@ -19,10 +22,12 @@ impl ComplexBallPolynomial {
     /// including if the coefficient choices admit the zero polynomial.
     ///
     /// Traverse the boundary counterclockwise. Enclose each edge image
-    /// by interval Horner evaluation and bisect when both components
-    /// might vanish. The global budget of `max_splits` covers all four
-    /// edges. Exhaustion or a midpoint rounded to an endpoint gives
-    /// `None`. Increasing precision or the budget may help.
+    /// by interval Horner evaluation. From degree eight, also try a
+    /// point evaluation with a variation bound on inconclusive pieces.
+    /// Bisect if both components might still vanish. The global budget
+    /// of `max_splits` covers all four edges. Exhaustion or a midpoint
+    /// rounded to an endpoint gives `None`. Increasing precision or
+    /// the budget may help.
     ///
     /// ```
     /// use numkit::{Ball, Complex, Decimal as D};
@@ -43,7 +48,9 @@ impl ComplexBallPolynomial {
     ///
     /// Returns [`RealError::Domain`] for zero width or height and
     /// [`RealError::Limit`] for more than 1,024 splits or precision
-    /// outside 1 through 4,096 digits. Arithmetic limits propagate.
+    /// outside 1 through 4,096 digits. Arithmetic limits propagate
+    /// except in the optional variation test, which falls back to
+    /// bisection if its intermediate bounds are unrepresentable.
     pub fn count_roots_in_rectangle_at(
         &self,
         real: &Bounds,
@@ -70,6 +77,7 @@ impl ComplexBallPolynomial {
         let mut splits = 0;
         let mut pending = Vec::new();
         let mut labels = Vec::new();
+        let mut variation = None;
         for (span, fixed, horizontal, reversed) in [
             (real, bottom, true, false),
             (imag, right, false, false),
@@ -85,7 +93,14 @@ impl ComplexBallPolynomial {
                 } else {
                     Complex::new(axis.clone(), varying)
                 };
-                if let Some(label) = half_plane(&self.evaluate_at(&z, precision)?) {
+                let mut label = half_plane(&self.evaluate_at(&z, precision)?);
+                if label.is_none() && self.degree_bound() >= 8 {
+                    // Failure of this optional, tighter test leaves the
+                    // ordinary bisection path and its budget intact.
+                    let bound = variation.get_or_insert_with(|| Variation::new(self, cx));
+                    label = bound.label(&z, cx).ok().flatten();
+                }
+                if let Some(label) = label {
                     labels.push(label);
                     continue;
                 }

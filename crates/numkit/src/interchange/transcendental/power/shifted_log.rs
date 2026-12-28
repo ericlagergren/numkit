@@ -1,23 +1,35 @@
-//! Real logarithms of 1+x in the power workspace. See docs/math/stable-logs.md.
+//! Fixed-scale logarithms of x or 1+x. See docs/math/fixed-logs.md.
 
 use super::{
-    Int, Q, TEN, TWO, Value, Wide, by_word, div_rem, endpoint, extend, log_abs, narrow, product,
-    ratio, ten, times, word,
+    Int, Q, TEN, TWO, Value, Wide, by_word, div_rem, endpoint, extend, log_abs, lt, narrow,
+    product, ratio, ten, times, word,
 };
 use crate::{
     ConversionError,
     bounded::{digits, power},
+    elementary::approx::Log,
 };
 
-/// Exact logarithm of m * 10^e, where e <= 0 and m > 0. Dividing
-/// by 5^(-e) removes every factor of five required by a binary power.
-const fn exact(m: Wide, e: i64, d: i64, decimal: bool) -> Option<Value> {
-    let k = if decimal {
+/// Exact integer logarithm of a positive m * 10^e.
+const fn exact(m: Wide, e: i64, d: i64, op: Log) -> Option<Value> {
+    let k = if matches!(op, Log::Natural | Log::PlusOne) {
+        if e + d != 1 || !m.const_eq(&power((d - 1) as usize)) {
+            return None;
+        }
+        0
+    } else if matches!(op, Log::Decimal | Log::DecimalPlusOne) {
         if !m.const_eq(&power((d - 1) as usize)) {
             return None;
         }
         e + d - 1
     } else {
+        // A positive exponent contributes a factor five. For negative
+        // exponents the coefficient must contain at least 5^(-e).
+        // 5^111 exceeds every input coefficient (and aligned 1+x
+        // calls here always have e >= -78).
+        if e > 0 || e < -110 {
+            return None;
+        }
         let places = -e as usize;
         let fives = power(places).wrapping_shr(places);
         let (q, rem) = div_rem(extend(m), extend(fives));
@@ -59,11 +71,53 @@ const fn normalized(x: Value, a: i64) -> Int {
     sum
 }
 
-/// A single exact input to destination rounding, or two endpoints.
-pub(crate) const fn fixed_log_p1(
+/// Convert an absolute natural logarithm in units of 2^-960.
+const fn convert(log: Int, op: Log) -> Int {
+    match op {
+        Log::Natural | Log::PlusOne => log,
+        Log::Binary | Log::BinaryPlusOne => ratio(log, Q, TWO),
+        Log::Decimal | Log::DecimalPlusOne => ratio(log, Q, TEN),
+    }
+}
+
+/// A single rounding input, or two endpoints.
+pub(crate) const fn fixed_log(
     x: Value,
-    decimal: bool,
+    op: Log,
 ) -> Result<(Value, Option<Value>), ConversionError> {
+    if op.shifted() {
+        return shifted(x, op);
+    }
+    if x.exact_zero() {
+        return Err(ConversionError::DivisionByZero);
+    }
+    if x.neg {
+        return Err(ConversionError::NonFinite);
+    }
+    let d = digits(x.m);
+    if let Some(v) = exact(x.m, x.e, d, op) {
+        return Ok((v, None));
+    }
+    let a = x.e + d - 1;
+    let mut y = convert(log_abs(extend(x.m), d, a), op);
+    let mut error = word(1 << 53);
+    // Normalize before transferring 100 fractional digits. For a
+    // nonunit input with <=77 digits the smallest log magnitude
+    // exceeds 10^-78. Scale the two endpoints together.
+    let mut shift = 0;
+    while shift > -78 && lt(y, Q) {
+        y = product(y, word(10));
+        error = product(error, word(10));
+        shift -= 1;
+    }
+    Ok((
+        endpoint(y.wrapping_sub(error), shift, a < 0),
+        Some(endpoint(y.wrapping_add(error), shift, a < 0)),
+    ))
+}
+
+/// Logarithms of 1+x preserve the sign and scale of zero.
+const fn shifted(x: Value, op: Log) -> Result<(Value, Option<Value>), ConversionError> {
     if x.exact_zero() {
         return Ok((x, None));
     }
@@ -76,7 +130,18 @@ pub(crate) const fn fixed_log_p1(
         };
     }
 
-    if decimal && a >= 90 && x.m.const_eq(&power((a - x.e) as usize)) {
+    if matches!(op, Log::PlusOne) && a <= -84 {
+        // 0 < x - ln(1+x) < x² < 10^(a-81), inside the same
+        // rounding cell even when x is an exact decade.
+        let m = x.m.wrapping_mul(power((81 - (a - x.e)) as usize));
+        let m = if x.neg {
+            m.wrapping_add(Wide::ONE)
+        } else {
+            m.wrapping_sub(Wide::ONE)
+        };
+        return Ok((Value::new(x.neg, m, a - 81), None));
+    }
+    if matches!(op, Log::DecimalPlusOne) && a >= 90 && x.m.const_eq(&power((a - x.e) as usize)) {
         // x = 10^a. Its shifted logarithm lies strictly above a,
         // closer than 10^-90. Keep that side even at exact midpoints.
         let m = narrow(word(a as u64))
@@ -96,7 +161,7 @@ pub(crate) const fn fixed_log_p1(
             one.wrapping_add(x.m)
         };
         let d = digits(m);
-        if let Some(v) = exact(m, x.e, d, decimal) {
+        if let Some(v) = exact(m, x.e, d, op) {
             return Ok((v, None));
         }
         (log_abs(extend(m), d, d - 1 + x.e), 0, word(1 << 53))
@@ -111,8 +176,7 @@ pub(crate) const fn fixed_log_p1(
         // in the error allowance without expanding x.
         (log_abs(extend(x.m), digits(x.m), a), 0, word(1 << 53))
     };
-    let base = if decimal { TEN } else { TWO };
-    let y = ratio(log, Q, base);
+    let y = convert(log, op);
     Ok((
         endpoint(y.wrapping_sub(error), shift, x.neg),
         Some(endpoint(y.wrapping_add(error), shift, x.neg)),

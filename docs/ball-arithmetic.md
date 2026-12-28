@@ -128,6 +128,39 @@ context. [Tests](../crates/numkit/tests/compact_ball_division.rs)
 compare both paths with rational endpoints and full decimal widths,
 including gaps from the pole as small as 10⁻⁵⁰¹.
 
+### Compact squares and square roots
+
+[`square_direct` and `sqrt_direct`](../crates/numkit/src/ball/compact/roots.rs)
+use compact radius updates for narrow inputs. For a square, use the
+product formula unless a nonsingleton contains zero. In that case the
+minimum is zero and half the maximum is (|a| + r)² / 2. Use the full
+decimal square kernel to bound this half-width from above.
+
+For roots, require a − r ≥ 0. Let m be the half-even square root of a
+and let e bound its rounding error. A singleton needs only e. Otherwise
+bound q = r/(m − e) upward. Rationalizing the difference of roots gives
+√a − √(a − r) ≤ r/√a ≤ q. For x in the input,
+
+```text
+|√x − m| ≤ e + r/(√x + √a) ≤ e + (r/(m − e − q/2))/2.
+```
+
+Both divisions reuse the compact quotient bound. Round q/2 and e + q/2
+upward. For each subtraction a − r, m − e and m − (e + q/2), use the
+full decimal root kernel if the subtrahend is positive and its adjusted
+exponent is within one decade of the minuend's or larger. This proves
+positive clearance and the required alignment at both divisions, even
+at the raw exponent floor. A nonsingleton also uses the full kernel if
+m rounds to zero. The fallback retains the full kernel's limits and flags.
+
+When the exact image starts at zero, the full square or root bound h ± h
+can need more than 18 digits. Round h up for storage, increasing the center
+to match the compact radius. This keeps the lower endpoint at zero and
+can only raise the upper endpoint. A center that cannot represent the new
+half-width produces a range error. The [tests](../crates/numkit/tests/compact_ball_roots.rs)
+check both endpoints by exact rational squaring, and exercise precision
+one, clamping, signed zeros, underflow and center overflow.
+
 ### How the upper bound is maintained
 
 - For a coefficient larger than `u128`, take the two most significant

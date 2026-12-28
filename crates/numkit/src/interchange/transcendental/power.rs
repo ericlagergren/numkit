@@ -11,6 +11,9 @@ use crate::{
     limbs,
 };
 
+mod turns;
+pub(crate) use turns::fixed_turn;
+
 impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// The fields of a GDA power and its conditions.
     pub(in crate::interchange) const fn power(self, x: Word, y: Word, r: Rounding) -> Answer {
@@ -164,7 +167,7 @@ const fn extreme(neg: bool, below: bool) -> Value {
 const Q: Int = Int::ONE.wrapping_shl(960);
 
 mod shifted_log;
-pub(crate) use shifted_log::fixed_log_p1;
+pub(crate) use shifted_log::fixed_log;
 
 /// Floor of a*b/d. All quotients fit 16 limbs.
 const fn ratio(a: Int, b: Int, d: Int) -> Int {
@@ -330,14 +333,26 @@ const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) 
     )
 }
 
-/// Bound a fixed-format irrational root directly from its exact input.
-/// A signed 32-bit scale and 77 digits put |adjusted| below 2^32.
-/// In units of 2^-960, the logarithm error is below 2^46 even at
-/// those limits, division by n adds <1 and exponential reduction
-/// costs <2^46. The extra 12 bits in the error budget cover both.
-pub(crate) const fn fixed_root_bounds(x: Value, n: u32, reciprocal: bool) -> (Value, Value) {
+/// Enclose a power of a fixed-format value after resolving exact cases.
+/// |ln x| < 2^33 and m <= 2^31, so even before division by n the
+/// product in units of 2^-960 fits in 1024 bits. See docs/math/roots.md.
+pub(crate) const fn fixed_power_bounds(
+    x: Value,
+    m: u32,
+    n: u32,
+    reciprocal: bool,
+) -> (Value, Value) {
     let e = x.adjusted();
     let log = log_abs(extend(x.m), crate::bounded::digits(x.m), e);
-    let arg = by_word(log, n as u64);
-    refine(arg, word(4096), x.neg, (e < 0) ^ reciprocal)
+    let arg = by_word(product(log, word(m as u64)), n as u64);
+    let below = (e < 0) ^ reciprocal;
+    if !lt(arg, Q.wrapping_shl(33)) {
+        // Absolute argument error is below one. Either magnitude is
+        // beyond every scale by more than a billion decimal decades.
+        let v = Value::new(x.neg, Wide::ONE, if below { -(1 << 40) } else { 1 << 40 });
+        return (v, v);
+    }
+    // The signed 32-bit scale budget adds 12 guard bits to the
+    // interchange allowance. Division by n cannot amplify the error.
+    refine(arg, word(4096 * m as u64), x.neg, below)
 }

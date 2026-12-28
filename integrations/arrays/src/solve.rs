@@ -5,13 +5,14 @@ use numkit::Rational;
 pub(crate) use verified::least_squares;
 
 mod verified;
+pub(crate) use verified::condition;
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 pub(crate) use verified::kernel::{
     checked_context as verification_context, exact as verification_endpoint,
 };
 pub use verified::{
     Verification, VerificationError, VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse,
-    VerifiedSolve,
+    VerifiedPseudoinverse, VerifiedSolve,
 };
 
 /// Failure to compute a determinant or solve a square system.

@@ -50,6 +50,49 @@ assert_eq!(v.par_exact_dot(&v, 1)?.into_inner(), Rational::new(13, 36)?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Independent FFT frames
+
+Import `ParallelFft` for slices of complex BID or DPD samples. The ten
+interchange formats use numkit's serial transform inside each frame,
+including its twiddle rounding, range checks and inverse normalization.
+Frames remain contiguous and in order. This parallelizes a batch of
+transforms. A single frame runs serially.
+
+```rust
+use numkit::{Bid64, Complex, FftDirection};
+use numkit_rayon::ParallelFft;
+
+type Sample = Complex<Bid64>;
+let zero = Sample::new(Bid64::ZERO, Bid64::ZERO);
+let one = Sample::new(Bid64::ONE, Bid64::ZERO);
+let x = [one, zero, zero, zero, zero, zero, zero, zero];
+let y = x.par_fft(4, FftDirection::Forward)?;
+assert_eq!(y, [one, one, one, one, zero, zero, zero, zero]);
+
+// Bound the reusable workspace to two concurrent three-point transforms.
+let mut work = vec![zero; 2 * Sample::fft_scratch_len(3)?];
+let z = [zero; 15].par_fft_with_scratch(3, FftDirection::Inverse, &mut work)?;
+assert_eq!(z, [zero; 15]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Both methods copy the input into a new output vector. The automatic
+form allocates one workspace per active lane, at most the smaller of the
+frame count and the current Rayon pool size. Radix two uses no scratch.
+For Bluestein, each complete workspace supplied to `par_fft_with_scratch`
+allows one lane, so even one workspace suffices for a nonempty batch.
+The active lanes split whole frames as evenly as possible and reuse
+their storage. The unused scratch suffix stays untouched.
+
+`FftError::Length` reports an unsupported frame length or an incomplete
+last frame. Empty input still requires a supported length. Next come
+the scratch capacity check and fallible reservations. On a transform
+failure, `FftError::Frame` gives the first failing frame index in input
+order and the original error. Later frames can have run and modified
+active scratch. No partial output is returned.
+
+See the [serial and parallel comparison](FFT.md) for sample timings.
+
 ## Statistics on bounded decimals
 
 `ParallelMoments` supports all 21 bounded formats. Each method returns
