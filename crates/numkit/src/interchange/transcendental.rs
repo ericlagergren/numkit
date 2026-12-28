@@ -4,6 +4,7 @@
 //! must give the same representation and range conditions. A narrow
 //! interval alone says nothing about its position relative to a midpoint.
 
+mod logaddexp;
 mod power;
 
 use core::marker::PhantomData;
@@ -544,9 +545,11 @@ const fn shifted_power(x: Word, op: Log) -> Option<i64> {
 
 mod compound;
 mod half_turn;
+mod increment;
 mod log_base;
 mod normal;
 mod root;
+mod sinc;
 
 /// Split an exact logarithm into a significand and a signed decade.
 const fn logarithm(m: Bounds, e: i64) -> (bool, Bounds) {
@@ -1595,6 +1598,10 @@ operations! {
         /// infinity with [`Status::DIVISION_BY_ZERO`]. The sign is that of the
         /// operand, reversed when the integer part of its magnitude is odd.
         tan_pi_round => half_turn(Trig::Tan);
+        /// Normalized sinc, `sin(πx)/(πx)`. Either signed zero gives one,
+        /// nonzero integers give positive zero and infinities signal
+        /// [`Status::INVALID_OPERATION`]. Other finite results are inexact.
+        sinc_pi_round => sinc_pi();
         /// Inverse sine in radians.
         asin_round => inverse(Inverse::Asin);
         /// Inverse cosine in radians.
