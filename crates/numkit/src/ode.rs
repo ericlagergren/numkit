@@ -278,7 +278,13 @@ fn endpoint(
     width: &Decimal,
     forward: bool,
 ) -> Decimal {
-    let remaining = cx.sub(end, time).abs();
+    // The initial proposal may have more digits than the working
+    // precision. Keep it representable so a distance within the
+    // proposal cannot round above it and leave a spurious final step.
+    let mut distance = *cx;
+    distance.p = distance.p.max(width.precision());
+    let remaining = distance.sub(end, time).abs();
+    cx.raise(distance.status());
     if *width >= remaining {
         end.clone()
     } else if forward {
