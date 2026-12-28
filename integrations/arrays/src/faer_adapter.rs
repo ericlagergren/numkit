@@ -16,11 +16,7 @@ fn shape<T>(a: MatRef<'_, T>, b: MatRef<'_, T>) -> Error {
 // Both pairwise operations and matrix products have a.nrows() × b.ncols()
 // outputs after validating the operands. Reserve and initialize the matrix
 // before calling user code. Errors drop it, including any completed columns.
-fn output<T, U: Default>(
-    a: MatRef<'_, T>,
-    b: MatRef<'_, T>,
-    mut entry: impl FnMut(usize, usize) -> Result<U, ConversionError>,
-) -> Result<Mat<U>, Error> {
+fn allocate<T, U: Default>(a: MatRef<'_, T>, b: MatRef<'_, T>) -> Result<Mat<U>, Error> {
     let (rows, cols) = (a.nrows(), b.ncols());
     // faer 0.24.4 divides by the element size to align its columns.
     if size_of::<U>() == 0 || rows.max(cols) > isize::MAX as usize {
@@ -29,6 +25,16 @@ fn output<T, U: Default>(
     let mut out = Mat::new();
     out.try_reserve(rows, cols).map_err(|_| shape(a, b))?;
     out.resize_with(rows, cols, |_, _| U::default());
+    Ok(out)
+}
+
+fn output<T, U: Default>(
+    a: MatRef<'_, T>,
+    b: MatRef<'_, T>,
+    mut entry: impl FnMut(usize, usize) -> Result<U, ConversionError>,
+) -> Result<Mat<U>, Error> {
+    let (rows, cols) = (a.nrows(), b.ncols());
+    let mut out = allocate(a, b)?;
     for j in 0..cols {
         for i in 0..rows {
             out[(i, j)] = entry(i, j).map_err(|source| Error::Element {
@@ -85,6 +91,44 @@ macro_rules! adapter {
             fn exact_dot(&self, rhs: &B) -> Result<<$t as DotElement>::Accumulator, Error>
             where $t: DotElement {
                 dot(self.as_mat_ref().as_dyn(), rhs.as_mat_ref().as_dyn())
+            }
+        }
+
+        #[cfg(feature = "rayon")]
+        impl<$t: DotElement + Sync, $r: Shape, $c: Shape, $($stride: Stride,)* B: AsMatRef<T = $t>, U: Default>
+            crate::ParallelMatMul<B, U> for $matrix
+        where
+            $t::Accumulator: Send,
+        {
+            fn par_checked_matmul(
+                &self,
+                rhs: &B,
+                mut finish: impl FnMut($t::Accumulator) -> Result<U, ConversionError>,
+            ) -> Result<Mat<U>, Error> {
+                let a = self.as_mat_ref().as_dyn();
+                let b = rhs.as_mat_ref().as_dyn();
+                if a.ncols() != b.nrows() {
+                    return Err(shape(a, b));
+                }
+                let rows = a.nrows();
+                let len = rows
+                    .checked_mul(b.ncols())
+                    .filter(|&n| n <= isize::MAX as usize)
+                    .ok_or_else(|| shape(a, b))?;
+                let mut out = allocate(a, b)?;
+                crate::parallel::entries(
+                    len,
+                    || shape(a, b),
+                    |index| {
+                        let (i, j) = (index % rows, index / rows);
+                        crate::parallel::dot((0..a.ncols()).map(|k| (&a[(i, k)], &b[(k, j)])))
+                    },
+                    |index, state| {
+                        out[(index % rows, index / rows)] = finish(state)?;
+                        Ok(())
+                    },
+                )?;
+                Ok(out)
             }
         }
 

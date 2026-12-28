@@ -40,6 +40,49 @@ guard digits. Large input coefficients and exact arithmetic can use
 additional storage. Unsupported exact-context computations and exhausted
 workspaces signal `INSUFFICIENT_STORAGE` and return a quiet NaN.
 
+## Certified shifted powers
+
+[`exp2m1_certified` and `exp10m1_certified`](../../crates/numkit/src/math/certified_exp/powers/minus_one.rs)
+round the entire shifted expression once. Their `_with_limit` forms cap
+working places at the smaller of the requested limit and 100,000. Except
+for NaNs, infinities and signed zeros, finite-precision contexts require
+at least the destination precision p. Exact contexts support integers of
+absolute value up to the cap. An unresolved decision raises only
+`INSUFFICIENT_STORAGE` and returns a quiet NaN.
+
+For a nonzero integer n of magnitude k, the coefficient of 10^n − 1
+has k nines and exponent min(n, 0). Keep at most p+1 nines and adjust
+the exponent for the removed suffix. A discarded nine proves a nonzero
+tail beyond half. This includes n = Emax + 1, where the exact shifted
+answer can still fit. The binary coefficients are 2^k − 1 for positive
+n and 10^k − 5^k for negative n. Compute them through k = 4(p+1) and
+k = p+1 respectively. Beyond those cutoffs at least two digits are
+discarded including a nonzero last digit, excluding exact answers and
+ties. Very negative inputs with b^x below 10^(−p−2) can use a smaller
+positive perturbation of −1.
+
+For other inputs use the [power bounds](certified-exp.md), subtracting
+one outwards **before** destination rounding. A nonintegral decimal
+power of either base is irrational since 2 divides each base exactly
+once. Commit only if both resulting endpoints round inexactly to the
+same signed representation with matching conditions. Double the working
+places w on ambiguity, up to the cap. Alignment for subtraction stops at
+4w+32 places. A long input can still require scanning its full coefficient.
+
+For a tiny input with adjusted exponent a ≤ −w−3, enclose t = x ln(b)
+directly. Convexity and the absolute Taylor tail give
+0 < exp(t)−1−t < t² < 10^(2a+3) ≤ 10^(a−w). Add the last bound to the
+upper endpoint only. This keeps the quadratic correction enclosed even
+when the leading term lies extremely close to a rounding boundary.
+
+The [directed MPFR generator](../../tools/certified_shifted_powers.py)
+covers near-ties, narrow exponent limits and tiny inputs. The
+[regression tests](../../crates/numkit/tests/certified_shifted_powers.rs)
+also compare integer cases with exact coefficients and exercise budget
+failures and sticky flags.
+
+## Guarded functions
+
 ### One-argument functions
 
 The ordinary evaluation has 32 extra places plus an allowance for
@@ -339,5 +382,70 @@ exercise signed zeros, const ties, extreme scales and all ten modes.
 
 ```sh
 python3 -B tools/fixed_exps.py | diff - crates/numkit/tests/fixed_exps.txt
+cargo test --locked -p numkit --no-default-features --test fixed_exps
+```
+
+### Checked powers minus one
+
+Use `checked_exp2m1(mode)` and `checked_exp10m1(mode)` on the same
+eleven formats. Both preserve the sign and scale of zero. They report
+`Range` on overflow and `Inexact` on unresolved rounding. The one
+subtraction occurs before the only destination rounding. For example,
+10^4 is too large for `Numeric<4, 0>`, but 10^4 − 1 fits exactly.
+
+**Integer exponents.** Subtract one from the exact coefficient and
+exponent pair using the [guarded sum](../../crates/numkit/src/fixed/scaled256.rs).
+For 10^n − 1 this retains the required nines and the positive tail
+of any nonempty omitted suffix. For a negative n the magnitude is
+1 − 10^n. The binary coefficient path also resolves every possible
+exact result and tie. For positive n beyond the exact power kernel,
+2^n − 1 has more than 78 digits and ends in an odd digit. For negative
+n with k = −n, the magnitude coefficient 10^k − 5^k ends in 5 and has
+k digits, again more than 78 in every remaining case.
+
+**Outside the cancellation region.** When |x| ≥ 0.01 the magnitude of
+b^x − 1 exceeds 0.006 for either base. Expand each truncated power
+endpoint outwards before subtracting one. The 100 retained fractional
+mantissa digits more than cover the loss near one. Limit remote
+exponents to ±3 × 10^9 for subtraction. This stays within the
+[alignment bounds](../../proofs/terms.rs). Even a 154-digit coefficient
+at the negative limit leaves −1 plus a strictly positive displacement
+below every rounding threshold from −1. At the positive limit the
+result still overflows every format.
+
+**Small arguments.** For 0 < |x| < 0.01 let a be the adjusted exponent
+of x. Set p = |x| ln b × 10^−a and t = p × 10^a, so p < 24 and
+t < 0.024. Compute the magnitude divided by 10^a with the
+[normalized series](../../crates/numkit/src/interchange/transcendental/power.rs)
+
+```text
+p (1 + s t / 2! + t² / 3! + s t³ / 4! + …),    s = sign(x).
+```
+
+In units of 2^−960 the normalized argument p has error below 2^17
+from the logarithm error times at most ten and one division. Since
+a ≤ −3 the error of t is below 256 units. For a ≤ −291 its integer
+approximation is zero since 24 × 2^960 < 10^291. This avoids allocating
+or computing a power proportional to an extreme scale. The series'
+partial derivatives in p and t have magnitudes below 2 and 48 on this
+box, by comparison with exp(t) and p exp(t).
+
+Each term after the first contracts by a factor below 1/64. Rounding
+the product and dividing by the next integer amounts to one downward
+rounding, giving term error below two units. At most 163 terms suffice
+for the computed term to vanish, since the first is below 2^965 units.
+At that point fewer than three units remain in the exact tail at the
+computed arguments. The argument errors, term errors and tail fit
+within 2^20 units. Transfer both mantissas with the original sign and
+the separate exponent a, including tiny negative results that round
+to negative zero on `DotNetDecimal`.
+
+[The additional vectors](../../crates/numkit/tests/fixed_shift.txt)
+use the dedicated MPFR 4.2 functions, exact powers and one-sided
+bounds at very negative integers. Both directions must agree in all
+ten modes.
+
+```sh
+python3 -B tools/fixed_exps.py --shifted | diff - crates/numkit/tests/fixed_shift.txt
 cargo test --locked -p numkit --no-default-features --test fixed_exps
 ```

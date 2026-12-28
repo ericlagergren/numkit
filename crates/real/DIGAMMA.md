@@ -89,3 +89,53 @@ endpoint bounds. The [tests](tests/digamma.rs) check both interval and
 ball representations, [MPFR points](../numkit/tests/digamma.txt), all
 65 supported poles, and displacements down to 10⁻⁵⁰⁰⁰ on either side
 of −8.
+
+## Positive orders
+
+[`RealSet::polygamma_at(n, p)`](src/sets/digamma/polygamma.rs)
+delegates order zero to `digamma_at(p)`. Orders 1 through 32 use the
+positive-axis restriction of the [scalar method](../../docs/math/polygamma.md)
+at 1 through 128 digits. `trigamma_at(p)` selects order one.
+Negative nonintegers have derivatives under analytic continuation,
+but are outside this API's positive-order domain. A nonempty input with
+no positive point yields `Undefined`. Empty input stays empty.
+
+For x > 0, termwise differentiation gives
+
+```text
+ψ⁽ⁿ⁾(x) = (−1)^(n+1) n! Σ_{j≥0} (x+j)^−(n+1).
+```
+
+The sums converge uniformly on any x ≥ ε > 0. Each term inside the
+sum decreases with x and the first diverges at zero. Thus odd orders
+decrease from +∞ and even orders increase from −∞. For input [a,b]
+with b > 0 the finite bound at b is rounded down for odd n and up for
+even n. When a ≤ 0 that is the sole finite bound of a partial ray.
+For a > 0 the opposite rounding direction at a gives the other end.
+
+Intervals and singleton balls retain their exact endpoints. For a ball
+of center c and radius r, compare c directly with −r and r to classify
+coverage before forming c+r upward and, only when c > r, c−r downward
+at p+16 digits. Monotonicity carries these wider argument bounds through
+the same directed evaluations.
+
+The scalar kernel checks rounding agreement using directed sums and
+a signed Euler–Maclaurin remainder. It allows 320 working digits,
+960 leading terms and 160 Bernoulli corrections. Extreme arguments
+use a leading term with a strictly positive relative correction to
+its magnitude. If the magnitude is smaller than the least positive
+subnormal δ, floor and ceiling yield [0, δ] for odd orders and
+[−δ, −0] for even orders. This preserves containment under underflow.
+Overflow including directed saturation, a failed scalar evaluation
+or loss of a positive projected endpoint produces `RealError::Limit`.
+
+The [tests](tests/polygamma.rs) check the factorial recurrence,
+independent [mpmath points](../numkit/tests/polygamma.txt) and both
+input representations at every positive order. Reproduce the
+[Arb Hurwitz zeta references](../../tools/polygamma_ranges.py)
+from the repository root with python-flint 0.9.
+
+```sh
+python3 tools/polygamma_ranges.py | diff -u crates/real/tests/polygamma_ranges.txt -
+cargo test --locked -p numkit-real --test polygamma
+```
