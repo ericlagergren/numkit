@@ -102,6 +102,63 @@ reach the endpoint in 19 calls. The same tests check growth at the exact
 threshold, endpoint reuse on y′ = y, convergence, a coupled oscillator,
 stiff decay, resolution, invalid inputs and failed callbacks.
 
+## Terminal events on RK45 trajectories
+
+[`solve_rk45_until`](../../crates/numkit/src/ode/event.rs) takes an
+`EventOptions` and a scalar event function g(t,y). It samples the initial
+point once, even at zero span or zero attempt budget. It then samples
+each accepted endpoint once, including the target. Internal stages
+and rejected trials never trigger events. The function receives a fresh
+working context at every call and must be continuous and deterministic
+along the numerical trajectory.
+
+* `Rising` detects a negative sample followed by a nonnegative one.
+* `Falling` detects a positive sample followed by a nonpositive one.
+* `Any` also detects an initial zero. A directional filter ignores
+  leaving zero, including at the initial point.
+
+The directions refer to the order of integration, so a crossing can
+be rising forward and falling backward. A zero at the accepted target
+with the requested direction counts as an event.
+
+For a strict sign change the solver bisects the time interval, computing
+states from the original accepted step. Let a and b be its endpoint
+times, with states yₐ and yᵦ and derivatives fₐ and fᵦ. The cubic Hermite
+interpolant uses the already computed starting and final slopes. At each
+probe take the nearer endpoint as a, exchanging states and slopes and
+negating the signed step h if needed.
+
+    r = (t − a) / h
+    u = 1 − r
+    y(t) ≈ yₐ + r [r (3 − 2r) (yᵦ − yₐ) + h (u² fₐ − ru fᵦ)]
+
+Inspect `EventReport::outcome`. `Integration(solution)` means no matching
+transition was seen. Check `solution.stop` for the reason. `Event(hit)`
+includes the full crossing trial and two samples sorted by **increasing
+time**, even in reverse. A hit at the initial time has no trial.
+
+| Status | Interpretation |
+| --- | --- |
+| `Zero` | The event function returned zero. Both samples are that point. |
+| `Bracketed` | Opposite signs and a time span at most `time_tolerance`, checked with upward rounding. |
+| `Limit` | The bisection budget ran out with a wider sign bracket. |
+| `Resolution` | Time or interpolation precision prevented another midpoint sample. |
+
+The last two statuses report an unresolved transition. A bracket on
+the interpolated solution gives no guaranteed error in the true event
+time. Tangencies and multiple roots in one step can be missed. Even the
+first observed sign change can contain several crossings. Use a positive
+`max_step` to cap the distance between accepted times, and repeat at
+smaller caps to check sensitivity. For example, the
+[tests](../../crates/numkit/tests/rk45_events.rs) show that the event
+(t − 0.25)(t − 0.75) goes unseen in a single step from 0 to 1. Capping
+the step at 0.25 detects the first zero.
+
+Derivative counts include the full crossing step. Bisection adds no
+derivative calls. Event calls total one plus the number of accepted
+steps plus the number of midpoint probes. `max_bisections` may range
+from 0 through 4,096. Zero permits reporting the original bracket.
+
 ## Fehlberg 8(7)
 
 **For a derivative depending only on time, the embedded difference is
@@ -212,7 +269,7 @@ trial. In the latter case the trial counts as rejected. The optional
 one. A zero pivot in a stiff trial rejects that trial, halves the step
 and clears `last` because no error estimate was available. A zero pivot
 in the rounded system alone does not establish the rank of the exact
-system. A time resolution stop before the first trial makes no calls.
+system. A time resolution stop before the first trial makes no derivative calls.
 
 All solvers permit up to 4,096 digits of precision or input and callback
 coefficient length and 1,000,000 total attempts. All explicit solvers
@@ -228,7 +285,7 @@ For `solve_stiff`, each trial makes up to three joint callback evaluations
 and dense solves. `Solution::evaluations` counts joint calls, including
 those before a zero pivot. An attempt costs O(N³) arithmetic operations
 and O(N²) decimal storage for dimension N. A zero budget or zero time
-span makes no calls in any method. The callback controls its own
+span makes no derivative calls in any method. The callback controls its own
 work. Arithmetic overflow, underflow or exhausted storage can cause a
 range error.
 

@@ -74,6 +74,11 @@ pub fn solve_rk45(
         &mut [Decimal],
     ) -> Result<(), ConversionError>,
 ) -> Result<Solution, ConversionError> {
+    pair().integrate(start, end, initial, options, derivative, ())
+}
+
+/// Dormand–Prince settings shared with terminal event integration.
+pub(super) const fn pair() -> Pair<4> {
     Pair {
         nodes: [(1, 5), (3, 10), (4, 5), (8, 9)],
         stages: &STAGES,
@@ -81,5 +86,4 @@ pub fn solve_rk45(
         difference: DIFFERENCE,
         growth: Decimal::new(3125, 5),
     }
-    .integrate(start, end, initial, options, derivative)
 }
