@@ -45,6 +45,11 @@ In every case 0 ≤ z ≤ 1/3. Compute lower bounds in integer units of 1/S.
    Double the sum to get the lower bound on the logarithm and add
    6(n+1) for its upper bound.
 
+For the constants with z = 1/d and d equal to 3 or 9, divide Pᵢ by
+d² instead of multiplying by Q/S. Since floor(floor(a)/b) = floor(a/b)
+for positive integer b, each Pᵢ equals floor(S/d^(2i+1)). Its error
+is below one unit, so the same term and tail bounds apply.
+
 Restore j ln(2) to get the mantissa logarithm. Use
 ln(10) = 3 ln(2) + ln(5/4). For ln(x), add k ln(10), exchanging
 the constant's endpoints if k is negative. Convert to units of 1/T

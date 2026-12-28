@@ -9,22 +9,28 @@ use super::MATH_PLACES;
 use crate::{BigInt, BigUint, Context, Decimal, Status, coeff::ten};
 
 /// Enclose 2 atanh(z) in units of 2^-bits for 0 <= z <= 1/3.
-/// The supplied integer is floor(z * 2^bits).
-fn series(mut power: BigUint, bits: usize) -> (BigUint, BigUint) {
-    // The square is low by less than two units. The same bound holds
-    // for each successive odd power, including when it reaches zero.
-    let square = (&power * &power) >> bits;
+/// Each odd power supplied by the recurrence is low by less than
+/// two units, including the first one that rounds to zero.
+fn series(mut power: BigUint, next: impl Fn(BigUint) -> BigUint) -> (BigUint, BigUint) {
     let mut lower = BigUint::ZERO;
     let mut terms = 0u32;
     while power != BigUint::ZERO {
         lower += &power / (2 * terms + 1);
-        power = (power * &square) >> bits;
+        power = next(power);
         terms += 1;
     }
     lower <<= 1usize;
     // Three units per term and three for the geometric tail, doubled.
     let upper = &lower + 6 * (terms + 1);
     (lower, upper)
+}
+
+/// For z = 1/d, floor(floor(S/d^k)/d²) = floor(S/d^(k+2)).
+/// Dividing by one word keeps the error below one unit and avoids
+/// a full-width multiplication for every term of the constants.
+fn reciprocal_series(unit: &BigUint, d: u32) -> (BigUint, BigUint) {
+    let square = d * d;
+    series(unit / d, |power| power / square)
 }
 
 /// Bounds for ln(m), where x = m * 10^k with 1 <= m < 10.
@@ -45,7 +51,8 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
     }
     // For y = head/denominator in [1,2), z = (y-1)/(y+1).
     let z = ((&head - &denominator) << bits) / (head + denominator);
-    let (lo, mut hi) = series(z, bits);
+    let square = (&z * &z) >> bits;
+    let (lo, mut hi) = series(z, |power| (power * &square) >> bits);
     if lost {
         // On [1,10], ln has slope at most one. The omitted mantissa
         // is less than 1/scale, at most two binary fixed-point units.
@@ -63,7 +70,7 @@ pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigIn
     let k = x.adjusted();
     let (twos, mut lo, mut hi) = reduce(x, places, &scale, bits);
     let (two_lo, two_hi) = if twos != 0 || k != 0 || base10 {
-        series(&unit / 3u8, bits)
+        reciprocal_series(&unit, 3)
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
@@ -71,7 +78,7 @@ pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigIn
     hi += &two_hi * twos;
     let (ten_lo, ten_hi) = if k != 0 || base10 {
         // 10 = 2^3 * 5/4, and (5/4 - 1)/(5/4 + 1) = 1/9.
-        let (a, b) = series(&unit / 9u8, bits);
+        let (a, b) = reciprocal_series(&unit, 9);
         (two_lo * 3u8 + a, two_hi * 3u8 + b)
     } else {
         (BigUint::ZERO, BigUint::ZERO)
@@ -185,6 +192,35 @@ impl Context {
                 return self.limit();
             }
             places = (2 * places).min(limit);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BigUint, reciprocal_series};
+
+    #[test]
+    fn enclose_log_constants_by_direct_odd_denominators() {
+        for bits in (1usize..=128).chain([255, 512, 1024, 4096]) {
+            let unit = BigUint::ONE << bits;
+            let twice = &unit << 1usize;
+            for d in [3u32, 9] {
+                let (lo, hi) = reciprocal_series(&unit, d);
+                // Independently round each 2S / (k d^k) down, losing
+                // less than one unit. Once d^k > 2S the remaining
+                // sum is below 1/(1 - 1/d²) < 2 units.
+                let mut sum = BigUint::ZERO;
+                let mut denom = BigUint::from(d);
+                let mut terms = 0u32;
+                while denom <= twice {
+                    sum += &twice / (&denom * (2 * terms + 1));
+                    denom *= d * d;
+                    terms += 1;
+                }
+                assert!(lo <= sum);
+                assert!(hi >= sum + terms + 2u8);
+            }
         }
     }
 }
