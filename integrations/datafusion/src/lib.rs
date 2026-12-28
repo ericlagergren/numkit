@@ -2,17 +2,18 @@
 //!
 //! Build a UDF for each rounding policy and register it with a session.
 //! Argument scales may differ. No input is cast to the output scale before
-//! arithmetic, so a quotient is rounded just once.
+//! arithmetic, so products and quotients are rounded just once.
 //!
 //! ```
 //! use arrow_schema::DataType;
 //! use datafusion::prelude::SessionContext;
 //! use numkit::Rounding;
-//! use numkit_datafusion::{divide_to, round_to};
+//! use numkit_datafusion::{divide_to, multiply_to, round_to};
 //!
 //! let cx = SessionContext::new();
 //! let cents = DataType::Decimal128(18, 2);
 //! cx.register_udf(round_to("cents", cents.clone(), Rounding::HalfEven)?);
+//! cx.register_udf(multiply_to("line_cost", cents.clone(), Rounding::HalfEven)?);
 //! cx.register_udf(divide_to("unit_price", cents, Rounding::HalfUp)?);
 //! # Ok::<(), datafusion_common::DataFusionError>(())
 //! ```
@@ -44,7 +45,19 @@ use numkit::{Rounding, Scaled256};
 ///
 /// Rejects non-decimal or invalid Arrow output types.
 pub fn round_to(name: &str, output: DataType, mode: Rounding) -> Result<ScalarUDF> {
-    function(name, output, mode, 1)
+    function(name, output, mode, Operation::Round)
+}
+
+/// Construct a binary SQL function multiplying decimals and rounding
+/// the exact product once at the output scale. The inputs can have
+/// different widths and signed scales. Nulls propagate. A rounded
+/// result outside the declared precision fails the query.
+///
+/// # Errors
+///
+/// Rejects non-decimal or invalid Arrow output types.
+pub fn multiply_to(name: &str, output: DataType, mode: Rounding) -> Result<ScalarUDF> {
+    function(name, output, mode, Operation::Multiply)
 }
 
 /// Construct a binary SQL function dividing decimals at the output scale.
@@ -55,15 +68,32 @@ pub fn round_to(name: &str, output: DataType, mode: Rounding) -> Result<ScalarUD
 ///
 /// Rejects non-decimal or invalid Arrow output types.
 pub fn divide_to(name: &str, output: DataType, mode: Rounding) -> Result<ScalarUDF> {
-    function(name, output, mode, 2)
+    function(name, output, mode, Operation::Divide)
 }
 
-fn function(name: &str, output: DataType, mode: Rounding, arity: usize) -> Result<ScalarUDF> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Operation {
+    Round,
+    Multiply,
+    Divide,
+}
+
+fn function(
+    name: &str,
+    output: DataType,
+    mode: Rounding,
+    operation: Operation,
+) -> Result<ScalarUDF> {
     validate(&output)?;
+    let arity = match operation {
+        Operation::Round => 1,
+        Operation::Multiply | Operation::Divide => 2,
+    };
     Ok(ScalarUDF::from(DecimalFunction {
         name: name.to_owned(),
         output,
         mode,
+        operation,
         signature: Signature::any(arity, Volatility::Immutable),
     }))
 }
@@ -84,6 +114,7 @@ struct DecimalFunction {
     name: String,
     output: DataType,
     mode: Rounding,
+    operation: Operation,
     signature: Signature,
 }
 
@@ -93,6 +124,7 @@ impl Hash for DecimalFunction {
         self.name.hash(state);
         self.output.hash(state);
         discriminant(&self.mode).hash(state);
+        self.operation.hash(state);
         self.signature.hash(state);
     }
 }
@@ -165,7 +197,7 @@ impl ScalarUDFImpl for DecimalFunction {
             .iter()
             .all(|x| matches!(x, ColumnarValue::Scalar(_)));
         let inputs = ColumnarValue::values_to_arrays(&args.args)?;
-        let (mut values, divisors) = match inputs.as_slice() {
+        let (mut values, rhs) = match inputs.as_slice() {
             [a] => (decode(a)?, None),
             [a, b] => (decode(a)?, Some(decode(b)?)),
             _ => return exec_err!("{} expects one or two arguments", self.name),
@@ -177,18 +209,22 @@ impl ScalarUDFImpl for DecimalFunction {
             | DataType::Decimal256(_, s) => i32::from(s),
             _ => return exec_err!("expected decimal output"),
         };
-        // Dividing by one rounds to the requested scale using the same
-        // integer kernel as a quotient. Never round the operands first.
+        // Dividing by one rounds a single value or a full-width product.
+        // Fitting the product to Scaled256 first could round twice.
+        let one = Scaled256::from_i128(1, 0);
         for (row, value) in values.iter_mut().enumerate() {
-            let divisor = divisors
-                .as_ref()
-                .map_or(Some(Scaled256::from_i128(1, 0)), |b| b[row]);
-            *value = match (*value, divisor) {
-                (Some(a), Some(b)) => Some(a.checked_div_to(b, scale, self.mode).map_err(|e| {
-                    DataFusionError::Execution(format!("{} at row {row}: {e}", self.name))
-                })?),
-                _ => None,
+            let other = rhs.as_ref().map_or(Some(one), |b| b[row]);
+            let (Some(a), Some(b)) = (*value, other) else {
+                *value = None;
+                continue;
             };
+            let result = match self.operation {
+                Operation::Multiply => a.checked_mul_div_to(b, one, scale, self.mode),
+                Operation::Round | Operation::Divide => a.checked_div_to(b, scale, self.mode),
+            };
+            *value = Some(result.map_err(|e| {
+                DataFusionError::Execution(format!("{} at row {row}: {e}", self.name))
+            })?);
         }
         let result = encode(&values, &self.output)?;
         if scalar {
