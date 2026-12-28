@@ -1,8 +1,7 @@
 //! Chain rules for the real hyperbolic functions.
 
 use crate::{
-    ConversionError, NumArithmetic, NumExp, NumFloat, NumHyperbolic, NumRoots,
-    Dual, PairScalar,
+    ConversionError, Dual, NumArithmetic, NumExp, NumFloat, NumHyperbolic, NumRoots, PairScalar,
 };
 
 impl<T: PairScalar + NumArithmetic + NumHyperbolic + NumExp> Dual<T> {

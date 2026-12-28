@@ -4,9 +4,9 @@
 use std::{borrow::Cow, collections::BTreeMap, env, fmt, fs, ops::Neg};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, NumDivRem,
-    DecimalExpRound, DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
-    MAX_PRECISION, Rounding, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, DecimalExpRound,
+    DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext, MAX_PRECISION,
+    NumDivRem, Rounding, Status,
 };
 
 fn operand(v: &str) -> Option<Decimal> {

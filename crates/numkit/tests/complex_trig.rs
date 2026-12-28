@@ -1,6 +1,6 @@
 //! Complex tangent and direct hyperbolic functions, including range limits.
 
-use numkit::{Complex, ConversionError, NumFloat, Dpd32, Dpd128, d32, d64, dec};
+use numkit::{Complex, ConversionError, Dpd32, Dpd128, NumFloat, d32, d64, dec};
 
 type Result = core::result::Result<(), ConversionError>;
 

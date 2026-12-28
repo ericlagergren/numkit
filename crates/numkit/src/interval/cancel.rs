@@ -1,6 +1,6 @@
 //! Recover one interval operand from a sum or a difference.
 
-use super::{Ceiling, ConversionError, NumMean, Floor, Interval, IntervalEndpoint, Rounding};
+use super::{Ceiling, ConversionError, Floor, Interval, IntervalEndpoint, NumMean, Rounding};
 
 impl<T: IntervalEndpoint + NumMean> Interval<T> {
     /// Tightest enclosure of the interval `z` with `z + b` equal to `self`.

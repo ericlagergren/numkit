@@ -7,7 +7,7 @@
 use core::ops::Neg;
 
 use crate::{
-    Context, ConversionError, Decimal, Interval, Rational,
+    Context, ConversionError, Decimal, FloatContext, Interval, Rational,
     operators::{accumulate, check, operators},
 };
 
@@ -273,7 +273,10 @@ impl QuadraticSurd {
     /// # Errors
     ///
     /// Fails when a bound cannot be represented in the supplied context.
-    pub fn enclose(&self, cx: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
+    pub fn enclose<C: FloatContext>(
+        &self,
+        cx: &mut C,
+    ) -> Result<Interval<C::Value>, ConversionError> {
         let a = Interval::from_rational(&self.a, cx)?;
         if self.q == Rational::ZERO {
             return Ok(a);

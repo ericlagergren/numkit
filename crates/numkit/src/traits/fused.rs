@@ -213,37 +213,46 @@ fixed!(Scaled128, compact);
 fixed!(Scaled256, wide);
 fixed!(DotNetDecimal, compact);
 
+/// Both variable-width types can compare the unrounded products.
 #[cfg(feature = "alloc")]
-impl NumFused for Decimal {
-    fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
-        if [self, b, c, d].iter().any(|x| x.is_nan()) {
-            return None;
+macro_rules! arbitrary_fused {
+    ($t:ty,$cx:ty) => {
+        impl NumFused for $t {
+            fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
+                if [self, b, c, d].iter().any(|x| x.is_nan()) {
+                    return None;
+                }
+                let mut cx = <$cx>::UNLIMITED;
+                cx.product(self, b).partial_cmp(&cx.product(c, d))
+            }
+
+            fn try_mul_add_mul_round(
+                &self,
+                b: &Self,
+                c: &Self,
+                d: &Self,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                Ok(<$cx>::UNLIMITED
+                    .with_rounding(mode)
+                    .mul_add_mul(self, b, c, d))
+            }
+
+            fn try_mul_sub_mul_round(
+                &self,
+                b: &Self,
+                c: &Self,
+                d: &Self,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                Ok(<$cx>::UNLIMITED
+                    .with_rounding(mode)
+                    .mul_sub_mul(self, b, c, d))
+            }
         }
-        let mut cx = Context::UNLIMITED;
-        cx.product(self, b).partial_cmp(&cx.product(c, d))
-    }
-
-    fn try_mul_add_mul_round(
-        &self,
-        b: &Self,
-        c: &Self,
-        d: &Self,
-        mode: Rounding,
-    ) -> Result<Self, ConversionError> {
-        Ok(Context::UNLIMITED
-            .with_rounding(mode)
-            .mul_add_mul(self, b, c, d))
-    }
-
-    fn try_mul_sub_mul_round(
-        &self,
-        b: &Self,
-        c: &Self,
-        d: &Self,
-        mode: Rounding,
-    ) -> Result<Self, ConversionError> {
-        Ok(Context::UNLIMITED
-            .with_rounding(mode)
-            .mul_sub_mul(self, b, c, d))
-    }
+    };
 }
+#[cfg(feature = "alloc")]
+arbitrary_fused!(Decimal, Context);
+#[cfg(feature = "alloc")]
+arbitrary_fused!(crate::binary::Float, crate::binary::Context);

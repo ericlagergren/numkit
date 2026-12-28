@@ -2,8 +2,8 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, NumArithmetic, NumConvert,
-    Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E, Fixed64, Rounding,
+    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Decoration, Dpd32, Dpd64, Dpd96, Dpd128,
+    Dpd256, ExtendedInterval as E, Fixed64, NumArithmetic, NumConvert, Rounding,
 };
 type Test = Result<(), Box<dyn std::error::Error>>;
 

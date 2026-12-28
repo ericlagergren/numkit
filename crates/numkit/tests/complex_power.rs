@@ -1,6 +1,6 @@
 //! Polar forms, integer powers and principal powers around the cut.
 #![cfg(test)]
-use numkit::{Complex, ConversionError, NumArithmetic, NumFloat, Dpd64, d32, d64, dec};
+use numkit::{Complex, ConversionError, Dpd64, NumArithmetic, NumFloat, d32, d64, dec};
 type Test = Result<(), ConversionError>;
 
 fn close<T: NumFloat + core::fmt::Debug>(x: T, y: T) {

@@ -8,7 +8,7 @@ use core::cmp::Ordering;
 
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Status};
-use crate::{ConversionError, NumArithmetic, NumMean, Interval, IntervalEndpoint};
+use crate::{ConversionError, Interval, IntervalEndpoint, NumArithmetic, NumMean};
 
 /// Reason a bracketed root search stopped.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -167,40 +167,47 @@ impl<T: IntervalEndpoint + NumMean> NumPolynomialRoot for T {
     }
 }
 
+/// Both arbitrary-precision types can bisect using exact midpoints.
 #[cfg(feature = "alloc")]
-impl NumPolynomialRoot for Decimal {
-    fn try_polyroot(
-        c: &[Self],
-        lower: Self,
-        upper: Self,
-        limit: u32,
-    ) -> Result<RootBracket<Self>, ConversionError> {
-        bisect(
-            c,
-            lower,
-            upper,
-            limit,
-            |x| exact_sign(c, x).map(Some),
-            Self::mean_exact,
-        )
-    }
-}
+macro_rules! arbitrary {
+    ($ty:ty, $cx:ty, $sign:ident) => {
+        impl NumPolynomialRoot for $ty {
+            fn try_polyroot(
+                c: &[Self],
+                lower: Self,
+                upper: Self,
+                limit: u32,
+            ) -> Result<RootBracket<Self>, ConversionError> {
+                bisect(
+                    c,
+                    lower,
+                    upper,
+                    limit,
+                    |x| $sign(c, x).map(Some),
+                    Self::mean_exact,
+                )
+            }
+        }
 
-#[cfg(feature = "alloc")]
-/// Evaluate a point without accepting a rounded zero or a truncated sign.
-fn exact_sign(c: &[Decimal], x: &Decimal) -> Result<Ordering, ConversionError> {
-    let mut cx = Context::UNLIMITED;
-    let v = cx.polyval(x, c);
-    if !v.is_finite()
-        || cx
-            .status()
-            .intersects(Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
-    {
-        return Err(ConversionError::Range);
-    }
-    v.partial_cmp(&Decimal::ZERO)
-        .ok_or(ConversionError::Invalid)
+        /// Evaluate a point without accepting a rounded zero or a truncated sign.
+        fn $sign(c: &[$ty], x: &$ty) -> Result<Ordering, ConversionError> {
+            let mut cx = <$cx>::UNLIMITED;
+            let v = cx.polyval(x, c);
+            if !v.is_finite()
+                || cx
+                    .status()
+                    .intersects(Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+            {
+                return Err(ConversionError::Range);
+            }
+            v.partial_cmp(&<$ty>::ZERO).ok_or(ConversionError::Invalid)
+        }
+    };
 }
+#[cfg(feature = "alloc")]
+arbitrary!(Decimal, Context, exact_sign);
+#[cfg(feature = "alloc")]
+arbitrary!(crate::binary::Float, crate::binary::Context, binary_sign);
 
 #[cfg(feature = "alloc")]
 mod isolate;

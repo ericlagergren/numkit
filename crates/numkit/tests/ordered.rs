@@ -6,8 +6,8 @@ use std::{
 };
 
 use numkit::{
-    ConversionError, NumFloat, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Finite, ParseError, Total,
-    d32, d64, d96, d128, d256,
+    ConversionError, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Finite, NumFloat, ParseError, Total, d32,
+    d64, d96, d128, d256,
 };
 
 fn hash(x: &impl Hash) -> u64 {

@@ -1,8 +1,8 @@
 //! Power images of finite intervals and balls.
 
 use super::{
-    Bid32, ConversionError, NumArithmetic, NumConvert, DecimalExpRound, NumMean,
-    Interval, IntervalEndpoint,
+    Bid32, ConversionError, DecimalExpRound, Interval, IntervalEndpoint, NumArithmetic, NumConvert,
+    NumMean,
 };
 #[cfg(feature = "alloc")]
 use super::{Context, Decimal};

@@ -2,7 +2,7 @@
 //! Accuracy, limits and independent checks are in docs/math/stable-logs.md.
 
 use crate::{
-    Context, Decimal, NumOperand, MAX_EXPONENT, Small, Status,
+    Context, Decimal, MAX_EXPONENT, NumOperand, Small, Status,
     math::{MATH_PLACES, Work},
 };
 

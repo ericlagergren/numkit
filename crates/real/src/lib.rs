@@ -154,6 +154,13 @@ impl From<QuadraticSurd> for Real {
     }
 }
 
+impl TryFrom<numkit::binary::Float> for Real {
+    type Error = ConversionError;
+    fn try_from(x: numkit::binary::Float) -> Result<Self, ConversionError> {
+        Self::try_from(x.to_decimal_exact()?)
+    }
+}
+
 impl TryFrom<Decimal> for Real {
     type Error = ConversionError;
     fn try_from(x: Decimal) -> Result<Self, ConversionError> {

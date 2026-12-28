@@ -12,8 +12,8 @@ use core::{
 };
 
 use crate::{
-    ConversionError, NumArithmetic, NumConvert, NumFloat, NumInspect,
-    DecimalInterchange, ParseError,
+    ConversionError, DecimalInterchange, NumArithmetic, NumConvert, NumFloat, NumInspect,
+    ParseError,
     operators::{accumulate, check, negate, one, operators, zero},
 };
 
@@ -304,7 +304,7 @@ impl Hash for Total<crate::Decimal> {
 mod wire {
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-    use super::{NumFloat, Finite, Total};
+    use super::{Finite, NumFloat, Total};
 
     impl<T: NumFloat + Serialize> Serialize for Finite<T> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

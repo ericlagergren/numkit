@@ -1,7 +1,7 @@
 //! Integer-period growth with exact or outward-rounded powers.
 
 use super::MATH_PLACES;
-use crate::{Context, Decimal, NumOperand, MAX_EXPONENT, Rounding, Small, Status};
+use crate::{Context, Decimal, MAX_EXPONENT, NumOperand, Rounding, Small, Status};
 
 mod annuity;
 

@@ -3,18 +3,21 @@
 use alloc::borrow::Cow;
 use core::{cell::Cell, marker::PhantomData, mem, ops};
 
-use crate::{Context, Decimal, NumOperand, Status};
+use crate::{
+    Context, Decimal, FloatContext, NumOperand, Status,
+    binary::{Context as Binary, Float},
+};
 
 /// An operand of [`Context::eval`]. Operations run immediately in the
 /// enclosing context. Borrowed inputs keep their original coefficients
 /// until an operation needs to produce a result.
 #[derive(Clone, Debug)]
 #[must_use]
-pub struct Expression<'scope> {
+pub struct Expression<'scope, C: FloatContext = Context> {
     /// The local context is copied out only while running one operation.
-    context: &'scope Cell<Context>,
+    context: &'scope Cell<C>,
     /// An input or the owned result of a previous operation.
-    value: Cow<'scope, Decimal>,
+    value: Cow<'scope, C::Value>,
     /// Keep the lifetime invariant. Nested evaluations cannot exchange
     /// operands, even when the two contexts have the same precision.
     scope: PhantomData<fn(&'scope ()) -> &'scope ()>,
@@ -90,10 +93,48 @@ impl Context {
     }
 }
 
-impl Expression<'_> {
+impl Binary {
+    /// Evaluate operators at the selected binary precision. Inputs remain
+    /// exact until used by an operator. Each operator rounds once.
+    ///
+    /// # Errors
+    ///
+    /// Reports trapped conditions from this expression.
+    pub fn eval<'a>(
+        &mut self,
+        f: impl for<'s> FnOnce(&'s dyn Fn(&'a Float) -> Expression<'s, Self>) -> Expression<'s, Self>,
+    ) -> Result<Float, Status> {
+        self.checked(|cx| {
+            let local = Cell::new(*cx);
+            let bind = |x: &'a Float| Expression {
+                context: &local,
+                value: Cow::Borrowed(x),
+                scope: PhantomData,
+            };
+            let result = f(&bind);
+            *cx = local.get();
+            result.value.into_owned()
+        })
+    }
+
+    /// Bind an array or tuple of borrowed binary inputs to one evaluation.
+    ///
+    /// # Errors
+    ///
+    /// Reports trapped conditions as in [`Self::eval`].
+    pub fn eval_with<I: EvalInputs<F, Self>, F>(
+        &mut self,
+        inputs: I,
+        f: F,
+    ) -> Result<Float, Status> {
+        inputs.run(self, f)
+    }
+}
+
+impl<C: FloatContext> Expression<'_, C> {
     /// Make the mutable borrow local to a single operation so two branches
     /// of an expression can independently use the same rounding policy.
-    fn apply(mut self, f: impl FnOnce(&mut Context, &Decimal) -> Decimal) -> Self {
+    fn apply(mut self, f: impl FnOnce(&mut C, &C::Value) -> C::Value) -> Self {
         let mut cx = self.context.get();
         self.value = Cow::Owned(f(&mut cx, &self.value));
         self.context.set(cx);
@@ -129,32 +170,19 @@ impl Expression<'_> {
     }
 }
 
-impl ops::Neg for Expression<'_> {
+impl<C: FloatContext> ops::Neg for Expression<'_, C> {
     type Output = Self;
 
     fn neg(self) -> Self {
-        self.apply(Context::minus)
+        self.apply(C::minus)
     }
 }
 
 /// Let the left operand supply the evaluation context for every operation.
 macro_rules! binary {
     ($trait:ident, $op:ident) => {
-        impl ops::$trait for Expression<'_> {
-            type Output = Self;
-
-            fn $op(self, rhs: Self) -> Self {
-                self.$op(&rhs)
-            }
-        }
-
-        impl<'s> ops::$trait<&Expression<'s>> for Expression<'s> {
-            type Output = Self;
-
-            fn $op(self, rhs: &Self) -> Self {
-                self.$op(rhs.value.as_ref())
-            }
-        }
+        binary!(@ops $trait, $op, Context, Decimal);
+        binary!(@ops $trait, $op, Binary, Float);
 
         impl<T: NumOperand> ops::$trait<&T> for Expression<'_> {
             type Output = Self;
@@ -163,12 +191,36 @@ macro_rules! binary {
                 self.apply(|cx, x| cx.$op(x, rhs))
             }
         }
+        impl ops::$trait<&Float> for Expression<'_, Binary> {
+            type Output = Self;
 
-        impl ops::$trait<i32> for Expression<'_> {
+            fn $op(self, rhs: &Float) -> Self {
+                self.apply(|cx, x| cx.$op(x, rhs))
+            }
+        }
+    };
+    (@ops $trait:ident, $op:ident, $cx:ty, $value:ty) => {
+        impl ops::$trait for Expression<'_, $cx> {
+            type Output = Self;
+
+            fn $op(self, rhs: Self) -> Self {
+                self.$op(&rhs)
+            }
+        }
+
+        impl<'s> ops::$trait<&Expression<'s, $cx>> for Expression<'s, $cx> {
+            type Output = Self;
+
+            fn $op(self, rhs: &Self) -> Self {
+                self.$op(rhs.value.as_ref())
+            }
+        }
+
+        impl ops::$trait<i32> for Expression<'_, $cx> {
             type Output = Self;
 
             fn $op(self, rhs: i32) -> Self {
-                self.$op(&Decimal::from(rhs))
+                self.$op(&<$value>::from(rhs))
             }
         }
     };
@@ -254,13 +306,13 @@ impl Context {
 /// assert_eq!(total, Decimal::from(20));
 /// # Ok::<(), Status>(())
 /// ```
-pub trait EvalInputs<F> {
+pub trait EvalInputs<F, C: FloatContext = Context> {
     /// Bind the operands and pass them to `f` using [`Context::eval`].
     ///
     /// # Errors
     ///
     /// Returns the trapped conditions from the evaluation.
-    fn run(self, cx: &mut Context, f: F) -> Result<Decimal, Status>;
+    fn run(self, cx: &mut C, f: F) -> Result<C::Value, Status>;
 }
 
 impl<T: NumOperand, const N: usize, F> EvalInputs<F> for [&T; N]
@@ -272,9 +324,20 @@ where
     }
 }
 
+impl<const N: usize, F> EvalInputs<F, Binary> for [&Float; N]
+where
+    F: for<'s> FnOnce([Expression<'s, Binary>; N]) -> Expression<'s, Binary>,
+{
+    fn run(self, cx: &mut Binary, f: F) -> Result<Float, Status> {
+        cx.eval(|d| f(self.map(d)))
+    }
+}
+
 /// Generate each tuple arity by dropping the first field on each expansion.
 macro_rules! tuple_inputs {
     () => {};
+    (@float $ty:ident) => { &Float };
+    (@binary $ty:ident $scope:lifetime) => { Expression<$scope, Binary> };
     (@bound $ty:ident $scope:lifetime) => { Expression<$scope> };
     ($first:ident $head:ident $(, $ty:ident $name:ident)*) => {
         impl<Callback, $first: NumOperand, $($ty: NumOperand,)*>
@@ -283,6 +346,16 @@ macro_rules! tuple_inputs {
             Callback: for<'s> FnOnce((Expression<'s>, $(tuple_inputs!(@bound $ty 's),)*)) -> Expression<'s>,
         {
             fn run(self, cx: &mut Context, f: Callback) -> Result<Decimal, Status> {
+                let ($head, $($name,)*) = self;
+                cx.eval(|bind| f((bind($head), $(bind($name),)*)))
+            }
+        }
+
+        impl<Callback> EvalInputs<Callback, Binary> for (&Float, $(tuple_inputs!(@float $ty),)*)
+        where
+            Callback: for<'s> FnOnce((Expression<'s, Binary>, $(tuple_inputs!(@binary $ty 's),)*)) -> Expression<'s, Binary>,
+        {
+            fn run(self, cx: &mut Binary, f: Callback) -> Result<Float, Status> {
                 let ($head, $($name,)*) = self;
                 cx.eval(|bind| f((bind($head), $(bind($name),)*)))
             }

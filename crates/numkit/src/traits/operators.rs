@@ -9,24 +9,27 @@ use core::{
 
 use crate::{Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Rounding};
 #[cfg(feature = "alloc")]
-use crate::{Context, Decimal};
+use crate::{
+    Context, Decimal,
+    binary::{Context as BinaryContext, Float},
+};
 
 /// Supplies mixed ownership, assignments and the remaining ownership form.
 macro_rules! op {
     // Division needs a finite precision for repeating quotients.
-    (@context div) => { Context::DEFAULT };
-    (@context $name:ident) => { Context::UNLIMITED };
-    (Decimal, $trait:ident, $name:ident, $assign:ident, $method:ident) => {
-        impl ops::$trait for &Decimal {
-            type Output = Decimal;
+    (@context $cx:ident, div) => { $cx::DEFAULT };
+    (@context $cx:ident, $name:ident) => { $cx::UNLIMITED };
+    (@big $ty:ident, $cx:ident, $trait:ident, $name:ident, $assign:ident, $method:ident) => {
+        impl ops::$trait for &$ty {
+            type Output = $ty;
 
-            fn $name(self, rhs: Self) -> Decimal {
-                let mut ctx = op!(@context $name);
+            fn $name(self, rhs: Self) -> $ty {
+                let mut ctx = op!(@context $cx, $name);
                 ctx.$name(self, rhs)
             }
         }
 
-        impl ops::$trait for Decimal {
+        impl ops::$trait for $ty {
             type Output = Self;
 
             fn $name(self, rhs: Self) -> Self {
@@ -34,7 +37,7 @@ macro_rules! op {
             }
         }
 
-        op!(@forward Decimal, Decimal, $trait, $name, $assign, $method);
+        op!(@forward $ty, $ty, $trait, $name, $assign, $method);
     };
     // Pass the right word in its own encoding. Converting it to the left
     // type first would pack a coefficient only to unpack it in the kernel.
@@ -132,16 +135,21 @@ macro_rules! arithmetic {
     };
     (@sum Decimal, $iter:ident) => { crate::reduction::sum($iter) };
     (@sum_ref Decimal, $iter:ident) => { crate::reduction::sum($iter) };
+    (@sum_ref Float, $iter:ident) => {
+        $iter.cloned().reduce(ops::Add::add).unwrap_or(Self::ZERO)
+    };
     (@sum $ty:ident, $iter:ident) => { $iter.reduce(ops::Add::add).unwrap_or(Self::ZERO) };
     (@sum_ref $ty:ident, $iter:ident) => {
         $iter.copied().reduce(ops::Add::add).unwrap_or(Self::ZERO)
     };
-    (@ops Decimal) => {
-        op!(Decimal, Add, add, AddAssign, add_assign);
-        op!(Decimal, Sub, sub, SubAssign, sub_assign);
-        op!(Decimal, Mul, mul, MulAssign, mul_assign);
-        op!(Decimal, Div, div, DivAssign, div_assign);
-        op!(Decimal, Rem, rem, RemAssign, rem_assign);
+    (@ops Decimal) => { arithmetic!(@big Decimal, Context); };
+    (@ops Float) => { arithmetic!(@big Float, BinaryContext); };
+    (@big $ty:ident, $cx:ident) => {
+        op!(@big $ty, $cx, Add, add, AddAssign, add_assign);
+        op!(@big $ty, $cx, Sub, sub, SubAssign, sub_assign);
+        op!(@big $ty, $cx, Mul, mul, MulAssign, mul_assign);
+        op!(@big $ty, $cx, Div, div, DivAssign, div_assign);
+        op!(@big $ty, $cx, Rem, rem, RemAssign, rem_assign);
     };
     (@ops $ty:ident, $other:ident, $same:ident) => {
         arithmetic!(@pair $ty, $ty, $same);
@@ -164,6 +172,8 @@ macro_rules! arithmetic {
 
 #[cfg(feature = "alloc")]
 arithmetic!(Decimal);
+#[cfg(feature = "alloc")]
+arithmetic!(Float);
 arithmetic!(Bid32, Dpd32, bid);
 arithmetic!(Bid64, Dpd64, bid);
 arithmetic!(Bid96, Dpd96, bid);

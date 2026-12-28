@@ -1,7 +1,7 @@
 //! Compare direct roots at the destination quantum with the wide backend.
 
 use numkit::{
-    ConversionError, NumConvert, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Rounding,
+    ConversionError, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, NumConvert, Rounding,
 };
 
 #[test]

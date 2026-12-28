@@ -2,9 +2,9 @@
 use core::{cmp::Ordering, fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, NumFused, NumMath, DotNetDecimal,
-    Dpd32, Dpd64, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext,
-    Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32,
+    Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, NumFused, NumMath, Rounding,
+    Scaled96, Scaled128, Scaled256, Status,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;

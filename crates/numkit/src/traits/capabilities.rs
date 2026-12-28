@@ -3,10 +3,10 @@
 use core::cmp::Ordering;
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumArithmetic,
-    NumConvert, NumOperand, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32,
-    Fixed64, Fixed96, Fixed128, Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256,
-    Status, bounded::Value, interchange::Decoded,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, NumArithmetic,
+    NumConvert, NumOperand, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    bounded::Value, interchange::Decoded,
 };
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
@@ -27,7 +27,7 @@ pub trait NumClassify: NumOperand + PartialOrd + Sized {
     fn is_zero(&self) -> bool;
     /// True for finite numbers with no fractional part.
     fn is_integer(&self) -> bool;
-    /// Decimal exponent of the least significant stored digit of a finite number.
+    /// Exponent of the least significant stored digit in the native radix.
     fn exponent(&self) -> i64;
     /// Number of coefficient digits, counting zero as one digit.
     fn precision(&self) -> usize;
@@ -51,10 +51,10 @@ pub trait NumClassify: NumOperand + PartialOrd + Sized {
     fn total_cmp_abs(&self, other: &Self) -> Ordering;
 }
 
-/// Rounding to a decimal place or to a whole number.
+/// Rounding in the native radix or to a whole number.
 pub trait NumRound: NumClassify {
-    /// Round to `scale` fractional places. Negative scales select tens,
-    /// hundreds and so on. A fixed scale retains its storage quantum,
+    /// Round to `scale` fractional places. Negative scales select positive
+    /// powers of the radix. A fixed scale retains its storage quantum,
     /// so rounding to whole units can still leave fractional zeros.
     ///
     /// # Errors
@@ -72,7 +72,7 @@ pub trait NumRound: NumClassify {
     /// ```
     fn try_quantize(&self, scale: i64, mode: Rounding) -> Result<Self, ConversionError>;
 
-    /// Multiply by `10^power`, rounding only at the destination.
+    /// Multiply by `radix^power`, rounding only at the destination.
     /// A negative power moves the point left and can put significant
     /// digits below the smallest unit of a fixed scale.
     ///
@@ -459,9 +459,7 @@ pub trait DecimalInterchange:
 }
 
 /// Operations for finite fixed-point numbers, including variable scale.
-pub trait DecimalFixed:
-    NumRound + NumArithmetic + crate::NumFused + Ord + Copy
-{
+pub trait DecimalFixed: NumRound + NumArithmetic + crate::NumFused + Ord + Copy {
     /// Number of fractional decimal places in this representation.
     fn scale(&self) -> i32;
 
@@ -904,52 +902,65 @@ fixed!(Fixed96<S>, checked_mul, checked_div);
 fixed!(Fixed128<S>, checked_mul, checked_div);
 fixed!(DotNetDecimal, checked_mul_round, checked_div_round);
 
+/// Delegate inspection to each arbitrary-precision representation.
 #[cfg(feature = "alloc")]
-impl NumClassify for Decimal {
-    fn is_sign_negative(&self) -> bool {
-        self.neg
-    }
+macro_rules! classify {
+    ($t:ty) => {
+        impl NumClassify for $t {
+            fn is_sign_negative(&self) -> bool {
+                self.is_sign_negative()
+            }
 
-    fn is_finite(&self) -> bool {
-        self.is_finite()
-    }
+            fn is_finite(&self) -> bool {
+                self.is_finite()
+            }
 
-    fn is_infinite(&self) -> bool {
-        self.is_infinite()
-    }
+            fn is_infinite(&self) -> bool {
+                self.is_infinite()
+            }
 
-    fn is_nan(&self) -> bool {
-        self.is_nan()
-    }
+            fn is_nan(&self) -> bool {
+                self.is_nan()
+            }
 
-    fn is_signaling(&self) -> bool {
-        self.is_signaling()
-    }
+            fn is_signaling(&self) -> bool {
+                self.is_signaling()
+            }
 
-    fn is_zero(&self) -> bool {
-        self.is_zero()
-    }
+            fn is_zero(&self) -> bool {
+                self.is_zero()
+            }
 
-    fn is_integer(&self) -> bool {
-        self.is_integer()
-    }
+            fn is_integer(&self) -> bool {
+                self.is_integer()
+            }
 
-    fn exponent(&self) -> i64 {
-        self.exp
-    }
+            fn exponent(&self) -> i64 {
+                self.exponent()
+            }
 
-    fn precision(&self) -> usize {
-        self.precision()
-    }
+            fn precision(&self) -> usize {
+                self.precision()
+            }
 
-    fn total_cmp(&self, other: &Self) -> Ordering {
-        self.total_cmp(other)
-    }
+            fn adjusted(&self) -> i64 {
+                self.adjusted()
+            }
 
-    fn total_cmp_abs(&self, other: &Self) -> Ordering {
-        self.total_cmp_abs(other)
-    }
+            fn total_cmp(&self, other: &Self) -> Ordering {
+                self.total_cmp(other)
+            }
+
+            fn total_cmp_abs(&self, other: &Self) -> Ordering {
+                self.total_cmp_abs(other)
+            }
+        }
+    };
 }
+#[cfg(feature = "alloc")]
+classify!(Decimal);
+#[cfg(feature = "alloc")]
+classify!(crate::binary::Float);
 
 #[cfg(feature = "alloc")]
 impl NumRound for Decimal {

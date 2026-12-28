@@ -4,9 +4,9 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, ConversionError, NumArithmetic, NumClassify, DecimalFixed,
-    NumFloat, DecimalInterchange, NumMath, NumRoots, DotNetDecimal, Dpd32, Dpd64,
-    Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Rounding, Scaled96, Scaled128, Status,
+    Bid32, Bid64, Bid128, ConversionError, DecimalFixed, DecimalInterchange, DotNetDecimal, Dpd32,
+    Dpd64, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, NumArithmetic, NumClassify,
+    NumFloat, NumMath, NumRoots, Rounding, Scaled96, Scaled128, Status,
 };
 
 fn square<T: NumArithmetic>(x: &T) -> Result<T, ConversionError> {

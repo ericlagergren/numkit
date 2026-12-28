@@ -8,8 +8,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use crate::{
-    Context, Decimal, NumOperand, ExactDivisionError, Rounding, Small, Status,
-    coeff::Coeff::Large,
+    Context, Decimal, ExactDivisionError, NumOperand, Rounding, Small, Status, coeff::Coeff::Large,
 };
 
 /// Exponent gap below which aligning a dividend always beats reducing the

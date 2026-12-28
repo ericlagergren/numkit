@@ -3,7 +3,7 @@
 //! arithmetic, without a claim of IEEE 1788 conformance.
 
 use crate::{
-    ConversionError, NumArithmetic, NumConvert, Interval, IntervalEndpoint, Rounding,
+    ConversionError, Interval, IntervalEndpoint, NumArithmetic, NumConvert, Rounding,
     Rounding::{Ceiling, Floor},
 };
 

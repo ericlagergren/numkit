@@ -1,4 +1,4 @@
-//! Spacing and random access on the ordered set of finite decimal values.
+//! Spacing and random access on the ordered set of finite values.
 
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
@@ -20,7 +20,7 @@ pub type Ulps = ruint::aliases::U512;
 /// Spacing of distinct finite values, counting both zeros once. Cohorts
 /// (equal values with different exponents) have the same rank. A step
 /// landing on zero keeps the sign of the side it approached from.
-/// The arbitrary-precision type uses the default context's finite grid.
+/// Arbitrary-precision types use their default context's finite grid.
 /// Off-grid inputs are rejected for grid operations. Quantum reads only
 /// the stored exponent.
 ///

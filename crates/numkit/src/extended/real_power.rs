@@ -2,8 +2,8 @@
 //! or x = 0 and y > 0. A negative base is outside even for integral y.
 
 use super::{
-    Ceiling, ConversionError, NumArithmetic, NumConvert, Decoration, ExtendedInterval,
-    Floor, Rounding,
+    Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, NumArithmetic, NumConvert,
+    Rounding,
 };
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, interval::directed};

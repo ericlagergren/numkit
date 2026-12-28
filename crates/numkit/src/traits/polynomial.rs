@@ -164,45 +164,6 @@ impl InterchangeContext {
     }
 }
 
-#[cfg(feature = "alloc")]
-impl Context {
-    /// Evaluate descending coefficients, rounding each fused step in this
-    /// context. An empty slice gives zero. A constant is rounded once.
-    pub fn polyval(&mut self, x: &Decimal, coefficients: &[Decimal]) -> Decimal {
-        self.polynomial::<false>(x, coefficients).0
-    }
-
-    /// Compute the value and first derivative together. Both contribute flags.
-    pub fn polyval_with_derivative(
-        &mut self,
-        x: &Decimal,
-        coefficients: &[Decimal],
-    ) -> (Decimal, Decimal) {
-        self.polynomial::<true>(x, coefficients)
-    }
-
-    /// Only unprocessed constants need a separate final rounding. The
-    /// recurrence never reads x for them, so check it for a NaN.
-    fn polynomial<const BOTH: bool>(
-        &mut self,
-        x: &Decimal,
-        coefficients: &[Decimal],
-    ) -> (Decimal, Decimal) {
-        let Ok((mut v, mut d)) = horner::<BOTH, _, Infallible>(
-            coefficients,
-            Decimal::ZERO,
-            |a, c| Ok(self.fma(a, x, c)),
-        );
-        if coefficients.len() < 2 {
-            v = self.nan(&[x, &v]).unwrap_or_else(|| self.round(&v));
-        }
-        if BOTH && coefficients.len() < 3 {
-            d = self.nan(&[x, &d]).unwrap_or_else(|| self.round(&d));
-        }
-        (v, d)
-    }
-}
-
 /// Native IEEE flags are observable through InterchangeContext. Fixed
 /// formats propagate errors from the selected checked FMA kernel.
 macro_rules! dispatch {
@@ -233,20 +194,62 @@ macro_rules! dispatch {
 }
 crate::traits::decompose::formats!(dispatch);
 
+/// The two contexts have identical Horner recurrences.
 #[cfg(feature = "alloc")]
-impl NumPolynomial for Decimal {
-    fn try_polyval_round(&self, c: &[Self], mode: Rounding) -> Result<Self, ConversionError> {
-        let mut cx = Context::UNLIMITED;
-        cx.rounding = mode;
-        Ok(cx.polyval(self, c))
-    }
-    fn try_polyval_with_derivative_round(
-        &self,
-        c: &[Self],
-        mode: Rounding,
-    ) -> Result<(Self, Self), ConversionError> {
-        let mut cx = Context::UNLIMITED;
-        cx.rounding = mode;
-        Ok(cx.polyval_with_derivative(self, c))
-    }
+macro_rules! arbitrary {
+    ($ctx:ty, $t:ty) => {
+        impl $ctx {
+            /// Evaluate descending coefficients, rounding each fused step in this
+            /// context. An empty slice gives zero. A constant is rounded once.
+            pub fn polyval(&mut self, x: &$t, coefficients: &[$t]) -> $t {
+                self.polynomial::<false>(x, coefficients).0
+            }
+
+            /// Compute the value and first derivative together. Both contribute flags.
+            pub fn polyval_with_derivative(&mut self, x: &$t, coefficients: &[$t]) -> ($t, $t) {
+                self.polynomial::<true>(x, coefficients)
+            }
+
+            /// Only unprocessed constants need a separate final rounding. The
+            /// recurrence never reads x for them, so check it for a NaN.
+            fn polynomial<const BOTH: bool>(&mut self, x: &$t, coefficients: &[$t]) -> ($t, $t) {
+                let Ok((mut v, mut d)) =
+                    horner::<BOTH, _, Infallible>(coefficients, <$t>::ZERO, |a, c| {
+                        Ok(self.fma(a, x, c))
+                    });
+                if coefficients.len() < 2 {
+                    v = self.nan(&[x, &v]).unwrap_or_else(|| self.round(&v));
+                }
+                if BOTH && coefficients.len() < 3 {
+                    d = self.nan(&[x, &d]).unwrap_or_else(|| self.round(&d));
+                }
+                (v, d)
+            }
+        }
+
+        impl NumPolynomial for $t {
+            fn try_polyval_round(
+                &self,
+                c: &[Self],
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                let mut cx = <$ctx>::UNLIMITED;
+                cx.rounding = mode;
+                Ok(cx.polyval(self, c))
+            }
+            fn try_polyval_with_derivative_round(
+                &self,
+                c: &[Self],
+                mode: Rounding,
+            ) -> Result<(Self, Self), ConversionError> {
+                let mut cx = <$ctx>::UNLIMITED;
+                cx.rounding = mode;
+                Ok(cx.polyval_with_derivative(self, c))
+            }
+        }
+    };
 }
+#[cfg(feature = "alloc")]
+arbitrary!(Context, Decimal);
+#[cfg(feature = "alloc")]
+arbitrary!(crate::binary::Context, crate::binary::Float);

@@ -1,6 +1,6 @@
 //! Arithmetic with a caller-owned result and optional persistent workspace.
 
-use super::{Context, Decimal, NumOperand, Large, RESIDUE, Rounding, Small};
+use super::{Context, Decimal, Large, NumOperand, RESIDUE, Rounding, Small};
 use crate::coeff::Workspace;
 
 /// Keep coefficient capacity even when an intermediate result fits inline.

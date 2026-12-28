@@ -2,7 +2,7 @@
 
 use std::{hint::black_box, time::Instant};
 
-use numkit::{Bid32, Bid64, Bid128, NumRoots, Dpd32, Dpd64, Dpd128};
+use numkit::{Bid32, Bid64, Bid128, Dpd32, Dpd64, Dpd128, NumRoots};
 
 /// Double the batch size until timing overhead is small. Return the
 /// iterations and elapsed nanoseconds of the last batch only.

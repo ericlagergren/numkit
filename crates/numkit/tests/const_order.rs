@@ -2,8 +2,8 @@
 use core::cmp::Ordering;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, NumClassify, DotNetDecimal, Dpd32, Dpd64,
-    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128,
+    Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, NumClassify, Numeric, Scaled96,
     Scaled128, Scaled256,
 };
 
@@ -44,10 +44,7 @@ fn fixed_order() {
     assert_eq!(FINE, COARSE);
     assert_eq!(CMP, Ordering::Greater);
     assert_eq!(NumClassify::total_cmp(&FINE, &COARSE), CMP);
-    assert_eq!(
-        NumClassify::total_cmp_abs(&FINE, &COARSE),
-        Ordering::Less
-    );
+    assert_eq!(NumClassify::total_cmp_abs(&FINE, &COARSE), Ordering::Less);
     let tiny = Scaled256::from_i128(1, i32::MAX);
     let large = Scaled256::from_i128(1, i32::MIN);
     assert_eq!(tiny.total_cmp(&large), Ordering::Less);

@@ -10,9 +10,9 @@ mod bessel;
 mod beta;
 mod elliptic;
 
-use self::work::Work;
+pub(crate) use self::{gamma::factorial, work::Work};
 use crate::{
-    BigUint, Coeff, Context, Decimal, NumOperand, MAX_EXPONENT, Rounding, Small, Status,
+    BigUint, Coeff, Context, Decimal, MAX_EXPONENT, NumOperand, Rounding, Small, Status,
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
 };
 

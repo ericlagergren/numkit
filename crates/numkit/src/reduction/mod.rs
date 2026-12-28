@@ -286,9 +286,7 @@ mod quadrature;
 pub use quadrature::{NumQuadrature, Quadrature};
 
 mod quantile;
-pub use quantile::{
-    NumQuantile, NumQuantileMethods, NumWeightedQuantile, QuantileMethod,
-};
+pub use quantile::{NumQuantile, NumQuantileMethods, NumWeightedQuantile, QuantileMethod};
 
 #[cfg(feature = "alloc")]
 mod grid;
@@ -296,7 +294,7 @@ mod grid;
 pub use grid::MultilinearTable;
 
 mod interpolate;
-pub use interpolate::{NumInterpolate, LinearTable};
+pub use interpolate::{LinearTable, NumInterpolate};
 
 #[cfg(feature = "alloc")]
 mod barycentric;
@@ -310,6 +308,6 @@ pub use pchip::{CubicSpline, PchipTable};
 
 mod moments;
 pub use moments::{
-    NumMoments, ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance,
-    Population, SparseDot, SparseSum,
+    ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance, NumMoments, Population,
+    SparseDot, SparseSum,
 };

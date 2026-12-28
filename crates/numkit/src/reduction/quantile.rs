@@ -2,9 +2,9 @@
 
 use super::{Bins, Rounded};
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumClassify,
-    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, InterchangeContext, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext,
+    NumClassify, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
     bounded::{Value, product_256},
     cancel,
     traits::{decompose::formats, integer::extend},
@@ -487,85 +487,93 @@ impl InterchangeContext {
     }
 }
 
+/// Both radices interpolate with a single context rounding.
 #[cfg(feature = "alloc")]
-impl Context {
-    /// In-place type 7 quantile at n/d with one context rounding.
-    ///
-    /// # Errors
-    ///
-    /// See [NumQuantile::try_quantile]. Exact contexts also reject
-    /// nonterminating quotients.
-    pub fn quantile(
-        &mut self,
-        xs: &mut [Decimal],
-        n: u64,
-        d: u64,
-    ) -> Result<Decimal, ConversionError> {
-        self.quantile_with(xs, n, d, QuantileMethod::Type7)
-    }
+macro_rules! arbitrary {
+    ($cx:ident,$ty:ident) => {
+        impl $cx {
+            /// In-place type 7 quantile at n/d with one context rounding.
+            ///
+            /// # Errors
+            ///
+            /// See [NumQuantile::try_quantile]. Exact contexts also reject
+            /// nonterminating quotients.
+            pub fn quantile(
+                &mut self,
+                xs: &mut [$ty],
+                n: u64,
+                d: u64,
+            ) -> Result<$ty, ConversionError> {
+                self.quantile_with(xs, n, d, QuantileMethod::Type7)
+            }
 
-    /// In-place quantile under the specified convention with one context rounding.
-    ///
-    /// # Errors
-    ///
-    /// See [Self::quantile].
-    pub fn quantile_with(
-        &mut self,
-        xs: &mut [Decimal],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-    ) -> Result<Decimal, ConversionError> {
-        self.finish_quantile(select(xs, n, d, method)?)
-    }
+            /// In-place quantile under the specified convention with one context rounding.
+            ///
+            /// # Errors
+            ///
+            /// See [Self::quantile].
+            pub fn quantile_with(
+                &mut self,
+                xs: &mut [$ty],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+            ) -> Result<$ty, ConversionError> {
+                self.finish_quantile(select(xs, n, d, method)?)
+            }
 
-    /// Apply this context once to the selected observation or interpolation.
-    fn finish_quantile(
-        &mut self,
-        selection: Selection<'_, Decimal>,
-    ) -> Result<Decimal, ConversionError> {
-        match selection {
-            Selection::At(a) => Ok(self.round(a)),
-            Selection::Between(a, b, u, v) => self.weighted_mean(
-                &[a.clone(), b.clone()],
-                &[Decimal::from(u), Decimal::from(v)],
-            ),
+            /// Apply this context once to the selected observation or interpolation.
+            fn finish_quantile(
+                &mut self,
+                selection: Selection<'_, $ty>,
+            ) -> Result<$ty, ConversionError> {
+                match selection {
+                    Selection::At(a) => Ok(self.round(a)),
+                    Selection::Between(a, b, u, v) => {
+                        self.weighted_mean(&[a.clone(), b.clone()], &[$ty::from(u), $ty::from(v)])
+                    }
+                }
+            }
+
+            /// In-place median with one context rounding.
+            ///
+            /// # Errors
+            ///
+            /// See [Self::quantile].
+            pub fn median(&mut self, xs: &mut [$ty]) -> Result<$ty, ConversionError> {
+                self.quantile(xs, 1, 2)
+            }
         }
-    }
 
-    /// In-place median with one context rounding.
-    ///
-    /// # Errors
-    ///
-    /// See [Self::quantile].
-    pub fn median(&mut self, xs: &mut [Decimal]) -> Result<Decimal, ConversionError> {
-        self.quantile(xs, 1, 2)
-    }
+        impl NumQuantileMethods for $ty {
+            fn try_quantile_with_round(
+                xs: &mut [Self],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+                mode: Rounding,
+            ) -> Rounded<Self> {
+                let mut cx = $cx::DEFAULT.with_rounding(mode);
+                Ok((cx.quantile_with(xs, n, d, method)?, cx.status()))
+            }
+
+            fn try_quantile_with_exact(
+                xs: &mut [Self],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+            ) -> Result<Self, ConversionError> {
+                let mut cx = $cx::UNLIMITED;
+                cx.quantile_with(xs, n, d, method)
+            }
+        }
+
+        methods!($ty);
+    };
 }
-
 #[cfg(feature = "alloc")]
-impl NumQuantileMethods for Decimal {
-    fn try_quantile_with_round(
-        xs: &mut [Self],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-        mode: Rounding,
-    ) -> Rounded<Self> {
-        let mut cx = Context::DEFAULT.with_rounding(mode);
-        Ok((cx.quantile_with(xs, n, d, method)?, cx.status()))
-    }
-
-    fn try_quantile_with_exact(
-        xs: &mut [Self],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-    ) -> Result<Self, ConversionError> {
-        let mut cx = Context::UNLIMITED;
-        cx.quantile_with(xs, n, d, method)
-    }
-}
-
+use crate::binary::{Context as Binary, Float};
 #[cfg(feature = "alloc")]
-methods!(Decimal);
+arbitrary!(Context, Decimal);
+#[cfg(feature = "alloc")]
+arbitrary!(Binary, Float);

@@ -5,10 +5,10 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalExpRound, NumRound,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalExpRound,
     DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Interval, IntervalEndpoint, Numeric, Rounding, Scaled96, Scaled128, Scaled256,
-    Status,
+    Fixed256, Interval, IntervalEndpoint, NumRound, Numeric, Rounding, Scaled96, Scaled128,
+    Scaled256, Status,
 };
 
 fn vectors<T: DecimalExpRound + Debug>() {

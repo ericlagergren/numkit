@@ -1,7 +1,7 @@
 //! Single rounding at a fixed quantum, including cancellation and signed overflow.
 use numkit::{
-    ConversionError, NumArithmetic, NumConvert, DecimalFixed, Fixed32, Fixed64, Fixed96,
-    Fixed128, Fixed256, Rounding,
+    ConversionError, DecimalFixed, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, NumArithmetic,
+    NumConvert, Rounding,
 };
 
 #[test]

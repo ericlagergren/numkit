@@ -2,7 +2,7 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{
-    Bid32, Bid64, Bid128, NumConvert, NumOperand, Dpd32, Dpd64, Dpd128, Fixed64, Fixed256,
+    Bid32, Bid64, Bid128, Dpd32, Dpd64, Dpd128, Fixed64, Fixed256, NumConvert, NumOperand,
 };
 
 /// Time a batch large enough to amortize the timer.

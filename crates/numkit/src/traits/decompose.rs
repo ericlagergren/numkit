@@ -10,7 +10,7 @@ use crate::{
 #[cfg(feature = "alloc")]
 use crate::{BigInt, BigUint, Decimal, Small};
 
-/// Exact components of finite decimal numbers. Neither the split nor
+/// Exact components of finite numbers. Neither the split nor
 /// reduction rounds the input to a working precision.
 ///
 /// ```
@@ -44,7 +44,7 @@ pub trait NumDecompose: Sized {
     ///
     /// Rejects nonfinite inputs.
     fn try_reduce(&self) -> Result<Self, ConversionError>;
-    /// Signed coefficient scaled to magnitude in [1, 10), or signed zero.
+    /// Signed coefficient scaled to magnitude in `[1, radix)`, or signed zero.
     ///
     /// # Errors
     ///

@@ -4,9 +4,9 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Compact64, ConversionError, NumArithmetic, NumConvert, NumMath, DotNetDecimal, Dpd,
-    Dpd32, Dpd64, Dpd96, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
-    Scaled128, Scaled256, d32, d64, d96, d128,
+    Compact64, ConversionError, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Fixed32, Fixed64,
+    Fixed96, Fixed128, Fixed256, NumArithmetic, NumConvert, Numeric, Scaled96, Scaled128,
+    Scaled256, d32, d64, d96, d128, prelude::NumMath,
 };
 #[cfg(feature = "alloc")]
 use numkit::{Context, Decimal, Rounding, Status};
@@ -45,9 +45,24 @@ where
 }
 
 #[test]
+fn shared_trait_imports() {
+    // Old and new names denote the same trait at both public paths.
+    fn squared<T: NumMath>(x: &T) -> Result<T, ConversionError> {
+        numkit::DecimalArithmetic::try_mul(x, x)
+    }
+    fn legacy<T: numkit::prelude::DecimalMath>(x: &T) -> Result<T, ConversionError> {
+        squared(x)
+    }
+    assert_eq!(legacy(&d64::ONE), Ok(d64::ONE));
+}
+
+#[test]
 fn same_type_math() {
     #[cfg(feature = "alloc")]
-    arithmetic::<Decimal>();
+    {
+        arithmetic::<Decimal>();
+        arithmetic::<numkit::binary::Float>();
+    }
     arithmetic::<d32>();
     arithmetic::<d64>();
     arithmetic::<d96>();

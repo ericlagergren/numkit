@@ -317,7 +317,7 @@ macro_rules! numeric {
                 }
                 #[cfg(feature = "alloc")]
                 {
-                    Ok(Self::round_from(x.as_decimal().as_ref(), mode))
+                    Ok(Self::round_from(x.try_as_decimal()?.as_ref(), mode))
                 }
                 #[cfg(not(feature = "alloc"))]
                 {

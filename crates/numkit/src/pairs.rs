@@ -16,8 +16,8 @@ pub use text::ComplexParseError;
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rational};
 use crate::{
-    ConversionError, NumArithmetic, NumExp, NumHyperbolic, DecimalInterchange,
-    NumRoots, NumTrig, Rounding, operators::accumulate,
+    ConversionError, DecimalInterchange, NumArithmetic, NumExp, NumHyperbolic, NumRoots, NumTrig,
+    Rounding, operators::accumulate,
 };
 
 mod complex_power;
@@ -123,6 +123,20 @@ where
         } else {
             self.scaleb_round(power, Rounding::HalfEven).0
         }
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl PairScalar for crate::binary::Float {
+    const PAIR_ZERO: Self = Self::ZERO;
+    const PAIR_ONE: Self = Self::ONE;
+    fn sum_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Self {
+        let mut cx = crate::binary::Context::UNLIMITED;
+        cx.mul_add_mul(a, b, c, d)
+    }
+    fn difference_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Self {
+        let mut cx = crate::binary::Context::UNLIMITED;
+        cx.mul_sub_mul(a, b, c, d)
     }
 }
 

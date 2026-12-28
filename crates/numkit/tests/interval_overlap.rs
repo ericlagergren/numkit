@@ -1,10 +1,10 @@
 //! All endpoint patterns, including singleton ties and unbounded sides.
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumArithmetic,
-    NumConvert, Decoration, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
-    ExtendedInterval as E, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Interval, Numeric,
-    Overlap as O, Rounding, Scaled96, Scaled128, Scaled256,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decoration, DotNetDecimal,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E, Fixed32, Fixed64, Fixed96,
+    Fixed128, Fixed256, Interval, NumArithmetic, NumConvert, Numeric, Overlap as O, Rounding,
+    Scaled96, Scaled128, Scaled256,
 };
 
 type Bounds = Option<(i32, i32)>;

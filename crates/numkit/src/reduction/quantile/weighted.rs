@@ -3,7 +3,7 @@
 use super::{QuantileMethod, Rounded, Selection};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
-use crate::{ConversionError, NumClassify, InterchangeContext, Rounding};
+use crate::{ConversionError, InterchangeContext, NumClassify, Rounding};
 
 /// Sample quantiles with integer frequencies. Each `(x, count)` represents
 /// `count` copies of `x`. All values must be finite. After validation, rows
@@ -157,45 +157,55 @@ impl InterchangeContext {
     }
 }
 
+/// Both radices interpolate with a single context rounding.
 #[cfg(feature = "alloc")]
-impl Context {
-    /// Apply this context once to the quantile of value-frequency pairs.
-    ///
-    /// # Errors
-    ///
-    /// See [NumWeightedQuantile::try_weighted_quantile]. Exact contexts
-    /// also reject nonterminating quotients.
-    pub fn weighted_quantile(
-        &mut self,
-        xs: &mut [(Decimal, u64)],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-    ) -> Result<Decimal, ConversionError> {
-        self.finish_quantile(select_weighted(xs, n, d, method)?)
-    }
-}
+macro_rules! arbitrary {
+    ($cx:ident,$ty:ident) => {
+        impl $cx {
+            /// Apply this context once to the quantile of value-frequency pairs.
+            ///
+            /// # Errors
+            ///
+            /// See [NumWeightedQuantile::try_weighted_quantile]. Exact contexts
+            /// also reject nonterminating quotients.
+            pub fn weighted_quantile(
+                &mut self,
+                xs: &mut [($ty, u64)],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+            ) -> Result<$ty, ConversionError> {
+                self.finish_quantile(select_weighted(xs, n, d, method)?)
+            }
+        }
 
+        impl NumWeightedQuantile for $ty {
+            fn try_weighted_quantile_round(
+                xs: &mut [(Self, u64)],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+                mode: Rounding,
+            ) -> Rounded<Self> {
+                let mut cx = $cx::DEFAULT.with_rounding(mode);
+                Ok((cx.weighted_quantile(xs, n, d, method)?, cx.status()))
+            }
+
+            fn try_weighted_quantile_exact(
+                xs: &mut [(Self, u64)],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+            ) -> Result<Self, ConversionError> {
+                let mut cx = $cx::UNLIMITED;
+                cx.weighted_quantile(xs, n, d, method)
+            }
+        }
+    };
+}
 #[cfg(feature = "alloc")]
-impl NumWeightedQuantile for Decimal {
-    fn try_weighted_quantile_round(
-        xs: &mut [(Self, u64)],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-        mode: Rounding,
-    ) -> Rounded<Self> {
-        let mut cx = Context::DEFAULT.with_rounding(mode);
-        Ok((cx.weighted_quantile(xs, n, d, method)?, cx.status()))
-    }
-
-    fn try_weighted_quantile_exact(
-        xs: &mut [(Self, u64)],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-    ) -> Result<Self, ConversionError> {
-        let mut cx = Context::UNLIMITED;
-        cx.weighted_quantile(xs, n, d, method)
-    }
-}
+use crate::binary::{Context as Binary, Float};
+#[cfg(feature = "alloc")]
+arbitrary!(Context, Decimal);
+#[cfg(feature = "alloc")]
+arbitrary!(Binary, Float);

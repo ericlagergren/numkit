@@ -1,4 +1,4 @@
-//! The common decimal API and its implementations for concrete formats.
+//! The common numeric API and its implementations for concrete formats.
 //!
 //! Start in number for operands, conversion and the NumMath bounds.
 //! Capabilities separates floating, interchange and fixed-point contracts.

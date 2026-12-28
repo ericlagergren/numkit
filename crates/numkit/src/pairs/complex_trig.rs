@@ -1,13 +1,10 @@
 //! Complex tangent and hyperbolic functions on decimal floats.
 
 use crate::{
-    Complex, ConversionError, NumArithmetic, NumExp, NumFloat, NumHyperbolic,
-    NumTrig, PairScalar,
+    Complex, ConversionError, NumArithmetic, NumExp, NumFloat, NumHyperbolic, NumTrig, PairScalar,
 };
 
-impl<T: PairScalar + NumArithmetic + NumTrig + NumHyperbolic + NumFloat>
-    Complex<T>
-{
+impl<T: PairScalar + NumArithmetic + NumTrig + NumHyperbolic + NumFloat> Complex<T> {
     /// Tangent in radians. On the real axis use the scalar tangent and
     /// preserve the imaginary zero. For a finite angle and infinite
     /// imaginary part, the result is a signed zero plus ±i.

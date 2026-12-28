@@ -20,6 +20,9 @@ fn roots_and_exact_inputs() -> Result {
     assert_eq!(third.enclose(3)?.to_string(), "[0.333, 0.334]");
     assert!((third * Real::from(3)).enclose(4)?.contains(Decimal::ONE));
     assert!(Real::try_from(Decimal::NAN).is_err());
+    let binary = Real::try_from(numkit::binary::Float::from(2.25))?;
+    assert!(binary.sqrt().enclose(40)?.contains(Decimal::new(15, 1)));
+    assert!(Real::try_from(numkit::binary::Float::INFINITY).is_err());
     Ok(())
 }
 

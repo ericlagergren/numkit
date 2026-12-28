@@ -1,5 +1,5 @@
 //! Root enclosures and stopping conditions.
-use numkit::{ConversionError, NumPolynomialRoot, Dpd64, Fixed32, Fixed64, RootStop, d64};
+use numkit::{ConversionError, Dpd64, Fixed32, Fixed64, NumPolynomialRoot, RootStop, d64};
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
 #[test]

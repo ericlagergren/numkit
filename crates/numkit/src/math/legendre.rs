@@ -1,6 +1,6 @@
 //! Incomplete Legendre elliptic integrals on a bounded real domain.
 
-use crate::{Context, ConversionError, Decimal, NumOperand, Interval, Status};
+use crate::{Context, ConversionError, Decimal, Interval, NumOperand, Status};
 
 /// Maximum requested digits.
 const PRECISION: usize = 96;
@@ -184,11 +184,7 @@ impl Context {
 
     /// Legendre's incomplete second-kind integral E(φ|m). Integrate
     /// √(1−m sin²θ) from 0 to φ radians. Same limits as [`Self::elliptic_f`].
-    pub fn elliptic_e_inc(
-        &mut self,
-        phi: &impl NumOperand,
-        m: &impl NumOperand,
-    ) -> Decimal {
+    pub fn elliptic_e_inc(&mut self, phi: &impl NumOperand, m: &impl NumOperand) -> Decimal {
         self.legendre(&phi.as_decimal(), &m.as_decimal(), Kind::Second)
     }
 

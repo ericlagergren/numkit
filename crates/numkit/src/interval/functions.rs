@@ -11,10 +11,10 @@
 mod shifted;
 
 use super::{
-    Ceiling, ConversionError, NumConvert, DecimalExpRound, DecimalInterchange, Floor, Interval,
-    IntervalEndpoint, Rounding, finite,
+    Ceiling, ConversionError, DecimalExpRound, DecimalInterchange, Floor, Interval,
+    IntervalEndpoint, NumConvert, Rounding, finite,
 };
-use crate::{Bid32, Bid64, NumRound, Fixed32};
+use crate::{Bid32, Bid64, Fixed32, NumRound};
 
 /// Bound 1/x for a nonzero endpoint. One might not fit the endpoint's grid.
 /// Moving the numerator in the direction of the quotient keeps the bound

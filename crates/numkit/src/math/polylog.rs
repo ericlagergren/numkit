@@ -4,8 +4,7 @@ use num_integer::Integer;
 
 use super::certified_log;
 use crate::{
-    BigInt, BigUint, Context, ConversionError, Decimal, NumOperand, Interval, Status,
-    coeff::ten,
+    BigInt, BigUint, Context, ConversionError, Decimal, Interval, NumOperand, Status, coeff::ten,
 };
 
 /// Maximum exponent in the exact integer denominators.

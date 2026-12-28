@@ -6,8 +6,8 @@
 use std::ops::Neg;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Context, ConversionError, Decimal, NumDivRem,
-    DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext, Rounding, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Context, ConversionError, Decimal, DecimalInterchange,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext, NumDivRem, Rounding, Status,
 };
 
 const MODES: [Rounding; 10] = [

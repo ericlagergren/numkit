@@ -2,8 +2,8 @@
 //! before taking a reciprocal or multiplying anything.
 
 use super::{
-    Ceiling, ConversionError, NumArithmetic, NumConvert, Decoration, ExtendedInterval,
-    Floor, IntervalEndpoint, Rounding,
+    Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, IntervalEndpoint, NumArithmetic,
+    NumConvert, Rounding,
 };
 use crate::{Bid32, interval::reciprocal};
 #[cfg(feature = "alloc")]

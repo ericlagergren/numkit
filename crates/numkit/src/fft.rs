@@ -1,6 +1,6 @@
 //! In-place radix-two transforms on decimal complex samples.
 
-use crate::{Complex, ConversionError, DecimalInterchange, NumTrig, Fixed128, PairScalar};
+use crate::{Complex, ConversionError, DecimalInterchange, Fixed128, NumTrig, PairScalar};
 
 /// Sign and normalization of a discrete Fourier transform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

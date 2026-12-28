@@ -3,7 +3,7 @@
 use core::iter::repeat_with;
 
 use numkit::{
-    ConversionError, NumConvert, Fixed32, Fixed64, Fixed128, Rounding, batch::BatchError,
+    ConversionError, Fixed32, Fixed64, Fixed128, NumConvert, Rounding, batch::BatchError,
 };
 
 const MODES: [Rounding; 10] = [

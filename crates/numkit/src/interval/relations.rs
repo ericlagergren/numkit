@@ -1,6 +1,6 @@
 //! Order and set relations between nonempty bounded intervals.
 
-use super::{NumArithmetic, NumConvert, Interval, max, min};
+use super::{Interval, NumArithmetic, NumConvert, max, min};
 
 /// Each relation compares sets of real numbers, so both signs of zero are
 /// equal and the quantum has no effect. The pairs of names follow IEEE 1788.

@@ -1,6 +1,6 @@
 //! Real Weierstrass elliptic function, normalized at the double pole.
 
-use crate::{BigUint, Context, ConversionError, Decimal, NumOperand, Interval, Status};
+use crate::{BigUint, Context, ConversionError, Decimal, Interval, NumOperand, Status};
 
 /// Maximum requested digits outside the exact and degenerate cases.
 const PRECISION: usize = 96;

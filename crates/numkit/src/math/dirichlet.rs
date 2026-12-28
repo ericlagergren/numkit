@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use crate::{BigInt, BigUint, Context, ConversionError, Decimal, NumOperand, Interval, Status};
+use crate::{BigInt, BigUint, Context, ConversionError, Decimal, Interval, NumOperand, Status};
 
 /// Requested significant digits for positive arguments.
 const PRECISION: usize = 96;

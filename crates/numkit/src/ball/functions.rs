@@ -1,6 +1,6 @@
 //! Elementary functions on finite BID and DPD balls.
 
-use super::{Ball, ConversionError, DecimalExpRound, NumMean, Interval, IntervalEndpoint};
+use super::{Ball, ConversionError, DecimalExpRound, Interval, IntervalEndpoint, NumMean};
 use crate::{DecimalHyperbolicRound, DecimalTrigRound};
 
 /// Keep domains, interior extrema and directed endpoint rounding in Interval.

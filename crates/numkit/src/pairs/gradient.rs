@@ -332,9 +332,7 @@ impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig, const N: usize> DualN<T
     }
 }
 
-impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig + NumRoots, const N: usize>
-    DualN<T, N>
-{
+impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig + NumRoots, const N: usize> DualN<T, N> {
     /// Divide by the same fused square-root factor in every direction.
     fn asin_gradient(&self, value: &T) -> Result<[T; N], ConversionError> {
         if value.is_nan() {

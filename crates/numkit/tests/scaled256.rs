@@ -3,8 +3,7 @@ use core::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
 
 use numkit::{
-    ConversionError as Error, NumConvert, Fixed256, Rounding::HalfEven, Scaled128,
-    Scaled256 as D,
+    ConversionError as Error, Fixed256, NumConvert, Rounding::HalfEven, Scaled128, Scaled256 as D,
 };
 
 fn hash(x: D) -> u64 {

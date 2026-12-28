@@ -17,10 +17,12 @@ mod geometry;
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rounding, interval::directed};
 use crate::{
-    ConversionError, NumArithmetic, DecimalExpRound, NumMean, Interval, IntervalEndpoint,
+    ConversionError, DecimalExpRound, Interval, IntervalEndpoint, NumArithmetic, NumMean,
     Rounding::{Ceiling, Floor},
     operators::{accumulate, check, negate, one, operators},
 };
+#[cfg(feature = "alloc")]
+use crate::{FloatContext, NumConvert};
 
 /// The closed interval from `center - radius` to `center + radius`.
 ///
@@ -160,11 +162,7 @@ fn sum_sign<T: NumArithmetic + crate::NumInspect, const N: usize>(
 }
 
 /// Exact membership for a full or compact radius.
-fn contains<T: NumArithmetic + crate::NumInspect>(
-    center: &T,
-    radius: &T,
-    point: &T,
-) -> bool {
+fn contains<T: NumArithmetic + crate::NumInspect>(center: &T, radius: &T, point: &T) -> bool {
     if !point.is_finite() {
         return false;
     }
@@ -336,13 +334,16 @@ mod products;
 /// Arbitrary-precision balls accumulate arithmetic flags in the supplied
 /// context. The midpoint rounds to nearest even and bounds round outward.
 #[cfg(feature = "alloc")]
-impl Ball<Decimal> {
+impl<T: NumArithmetic + NumConvert> Ball<T> {
     /// Enclose the ball at the given precision and exponent limits.
     ///
     /// # Errors
     ///
     /// Both endpoints must fit the context.
-    pub fn interval_with(&self, cx: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
+    pub fn interval_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Interval<T>, ConversionError> {
         Interval::new(
             directed(cx, Floor, |c| c.sub(&self.center, &self.radius))?,
             directed(cx, Ceiling, |c| c.add(&self.center, &self.radius))?,
@@ -355,19 +356,14 @@ impl Ball<Decimal> {
     ///
     /// Rejects a midpoint or radius outside arithmetic limits.
     pub fn from_interval_with(
-        interval: Interval<Decimal>,
-        cx: &mut Context,
+        interval: Interval<T>,
+        cx: &mut impl FloatContext<Value = T>,
     ) -> Result<Self, ConversionError> {
         let (lo, hi) = interval.into_bounds();
         let endpoints = [lo, hi];
         let mut work = cx.with_rounding(Rounding::HalfEven);
         work.clear_status();
-        let center = match work.mean(&endpoints) {
-            // Exact division uses the library-wide limits. Apply the caller's
-            // exponent range even when both distances will be zero.
-            Ok(x) if work.exact => Ok(work.finish(x, false)),
-            result => result,
-        };
+        let center = work.midpoint(&endpoints);
         cx.raise(work.status());
         let center = center?;
         if !center.is_finite() {
@@ -384,7 +380,11 @@ impl Ball<Decimal> {
     /// # Errors
     ///
     /// Rejects unrepresentable intermediate or final values.
-    pub fn add_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
+    pub fn add_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
         Self::from_interval_with(
             self.interval_with(cx)?
                 .add_with(&b.interval_with(cx)?, cx)?,
@@ -397,7 +397,11 @@ impl Ball<Decimal> {
     /// # Errors
     ///
     /// Rejects unrepresentable intermediate or final values.
-    pub fn sub_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
+    pub fn sub_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
         Self::from_interval_with(
             self.interval_with(cx)?
                 .sub_with(&b.interval_with(cx)?, cx)?,
@@ -405,6 +409,66 @@ impl Ball<Decimal> {
         )
     }
 
+    /// Enclose products at the given precision and exponent limits.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unrepresentable intermediate or final values.
+    pub fn mul_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        Self::from_interval_with(
+            self.interval_with(cx)?
+                .mul_with(&b.interval_with(cx)?, cx)?,
+            cx,
+        )
+    }
+
+    /// Enclose quotients over a strictly positive or negative divisor.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a divisor enclosure containing zero or unrepresentable values.
+    pub fn div_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        Self::from_interval_with(
+            self.interval_with(cx)?
+                .div_with(&b.interval_with(cx)?, cx)?,
+            cx,
+        )
+    }
+
+    /// Enclose nonnegative square roots.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a negative lower endpoint or unrepresentable values.
+    pub fn sqrt_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.sqrt_with(cx)?, cx)
+    }
+}
+
+impl<T: fmt::Display> fmt::Display for Ball<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ± {}", self.center, self.radius)
+    }
+}
+
+#[cfg(feature = "alloc")]
+mod division;
+#[cfg(feature = "alloc")]
+mod roots;
+
+#[cfg(feature = "alloc")]
+impl Ball<Decimal> {
     /// Enclose the natural logarithm of every value in the ball.
     /// The radius covers the directed [`Interval::ln_with`] bounds,
     /// including any rounding error in the new midpoint.
@@ -426,32 +490,6 @@ impl Ball<Decimal> {
         Self::from_interval_with(self.interval_with(cx)?.ln_with(cx)?, cx)
     }
 
-    /// Enclose products at the given precision and exponent limits.
-    ///
-    /// # Errors
-    ///
-    /// Rejects unrepresentable intermediate or final values.
-    pub fn mul_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
-        Self::from_interval_with(
-            self.interval_with(cx)?
-                .mul_with(&b.interval_with(cx)?, cx)?,
-            cx,
-        )
-    }
-
-    /// Enclose quotients over a strictly positive or negative divisor.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a divisor enclosure containing zero or unrepresentable values.
-    pub fn div_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
-        Self::from_interval_with(
-            self.interval_with(cx)?
-                .div_with(&b.interval_with(cx)?, cx)?,
-            cx,
-        )
-    }
-
     /// Enclose the natural exponential of every value in the ball.
     /// The radius covers the directed [`Interval::exp_with`] bounds,
     /// including any rounding error in the new midpoint.
@@ -471,24 +509,4 @@ impl Ball<Decimal> {
     pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         Self::from_interval_with(self.interval_with(cx)?.exp_with(cx)?, cx)
     }
-
-    /// Enclose nonnegative square roots.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a negative lower endpoint or unrepresentable values.
-    pub fn sqrt_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
-        Self::from_interval_with(self.interval_with(cx)?.sqrt_with(cx)?, cx)
-    }
 }
-
-impl<T: fmt::Display> fmt::Display for Ball<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ± {}", self.center, self.radius)
-    }
-}
-
-#[cfg(feature = "alloc")]
-mod division;
-#[cfg(feature = "alloc")]
-mod roots;

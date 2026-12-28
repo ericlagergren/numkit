@@ -1,0 +1,221 @@
+//! Context operations shared by arbitrary-precision algorithms.
+
+use core::ops::Range;
+
+use crate::{
+    Context, ConversionError, Decimal, Factors, NumMath, Rational, Rounding, Status, Term, binary,
+};
+
+/// Declare and forward the same function signatures for both contexts.
+macro_rules! elementary {
+    ($emit:ident) => {
+        $emit! {
+            pi(); e();
+            sqrt(x); cbrt(x); hypot(x,y); hypot3(x,y,z);
+            exp(x); exp_m1(x); exp2(x); ln(x); ln_1p(x);
+            log2(x); log10(x); log_base(x,base); pow(x,y);
+            sin(x); cos(x); tan(x); sin_pi(x); cos_pi(x);
+            asin(x); acos(x); atan(x); atan2(y,x);
+            sinh(x); cosh(x); tanh(x); asinh(x); acosh(x); atanh(x);
+            erf(x); erfc(x); gamma(x);
+        }
+    };
+}
+
+/// Elementary functions with zero or more same-type arguments.
+macro_rules! declare {
+    ($($name:ident($($arg:ident),*);)*) => {$(
+        #[doc = concat!("Evaluate [`Context::", stringify!($name), "`] in the selected radix.")]
+        fn $name(&mut self, $($arg: &Self::Value),*) -> Self::Value;
+    )*};
+}
+
+/// Call the corresponding inherent method.
+macro_rules! forward {
+    ($($name:ident($($arg:ident),*);)*) => {$(
+        fn $name(&mut self, $($arg: &Self::Value),*) -> Self::Value {
+            self.$name($($arg),*)
+        }
+    )*};
+}
+
+/// A precision and rounding policy for either arbitrary-precision radix.
+/// Used by interval, ball and series algorithms to keep intermediate
+/// arithmetic in the chosen representation.
+///
+/// ```
+/// use numkit::{binary, Context, Decimal, FloatContext};
+///
+/// fn gamma_ratio<C: FloatContext>(cx: &mut C, x: &C::Value) -> C::Value {
+///     let next = cx.add(x, &C::ONE);
+///     let a = cx.gamma(&next);
+///     let b = cx.gamma(x);
+///     cx.div(&a, &b)
+/// }
+///
+/// let x = Decimal::from(5);
+/// assert_eq!(gamma_ratio(&mut Context::default(), &x), x);
+/// let y = binary::Float::from(5);
+/// assert_eq!(gamma_ratio(&mut binary::Context::new(160)?, &y), y);
+/// # Ok::<(), numkit::InvalidContext>(())
+/// ```
+pub trait FloatContext: Copy {
+    /// Value stored at each step.
+    type Value: NumMath;
+    /// Additive identity.
+    const ZERO: Self::Value;
+    /// Multiplicative identity.
+    const ONE: Self::Value;
+    /// Exact arithmetic up to the resource limits.
+    const UNLIMITED: Self;
+    /// Change the rounding direction.
+    #[must_use]
+    fn with_rounding(self, mode: Rounding) -> Self;
+    /// Conditions raised so far.
+    fn status(&self) -> Status;
+    /// Clear all conditions.
+    fn clear_status(&mut self) -> Status;
+    /// Accumulate conditions.
+    fn raise(&mut self, flags: Status);
+    /// Round to the working precision.
+    fn round(&mut self, x: &Self::Value) -> Self::Value;
+    /// Convert a rational directly.
+    fn rational(&mut self, x: &Rational) -> Self::Value;
+    /// Rounded negation.
+    fn minus(&mut self, x: &Self::Value) -> Self::Value;
+    /// Round to the requested number of fractional digits in the selected radix.
+    fn quantize(&mut self, x: &Self::Value, scale: i64) -> Self::Value;
+    /// Rounded sum.
+    fn add(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value;
+    /// Rounded difference.
+    fn sub(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value;
+    /// Rounded product.
+    fn mul(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value;
+    /// Rounded quotient.
+    fn div(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value;
+    /// Fused multiply-add.
+    fn fma(&mut self, x: &Self::Value, y: &Self::Value, z: &Self::Value) -> Self::Value;
+    elementary!(declare);
+    /// Power with an integral exponent.
+    fn powi(&mut self, x: &Self::Value, n: i32) -> Self::Value;
+    /// Sine and cosine in radians.
+    fn sin_cos(&mut self, x: &Self::Value) -> (Self::Value, Self::Value);
+    /// Directed square root.
+    fn sqrt_round(&mut self, x: &Self::Value, mode: Rounding) -> Self::Value;
+    /// Evaluate a generalized continued fraction by the Wallis recurrence.
+    fn wallis(&mut self, terms: impl IntoIterator<Item = Term<Self::Value>>)
+    -> Option<Self::Value>;
+    /// Evaluate a generalized continued fraction by the modified Lentz method.
+    fn lentz(&mut self, terms: impl IntoIterator<Item = Term<Self::Value>>) -> Option<Self::Value>;
+    /// Sum a finite factored series by binary splitting.
+    fn binary_split(
+        &mut self,
+        range: Range<u64>,
+        terms: impl FnMut(u64) -> Factors<Self::Value>,
+    ) -> Self::Value;
+    /// Double the prefix until successive sums agree or the term limit is reached.
+    fn binary_split_dynamic(
+        &mut self,
+        limit: u64,
+        terms: impl FnMut(u64) -> Factors<Self::Value>,
+    ) -> Option<Self::Value>;
+    /// Rounded midpoint of two finite values.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unrepresentable midpoint.
+    fn midpoint(&mut self, xs: &[Self::Value; 2]) -> Result<Self::Value, ConversionError>;
+}
+
+/// Bind the shared arithmetic to each radix's native kernels.
+macro_rules! context {
+    ($cx:ty,$value:ty,$convert:ident) => {
+        impl FloatContext for $cx {
+            type Value = $value;
+            const ZERO: Self::Value = <$value>::ZERO;
+            const ONE: Self::Value = <$value>::ONE;
+            const UNLIMITED: Self = Self::UNLIMITED;
+            fn with_rounding(self, mode: Rounding) -> Self {
+                self.with_rounding(mode)
+            }
+            fn status(&self) -> Status {
+                self.status()
+            }
+            fn clear_status(&mut self) -> Status {
+                self.clear_status()
+            }
+            fn raise(&mut self, flags: Status) {
+                self.raise(flags)
+            }
+            fn round(&mut self, x: &Self::Value) -> Self::Value {
+                self.round(x)
+            }
+            fn rational(&mut self, x: &Rational) -> Self::Value {
+                x.$convert(self)
+            }
+            fn minus(&mut self, x: &Self::Value) -> Self::Value {
+                self.minus(x)
+            }
+            fn quantize(&mut self, x: &Self::Value, scale: i64) -> Self::Value {
+                self.quantize(x, scale)
+            }
+            fn add(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value {
+                self.add(x, y)
+            }
+            fn sub(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value {
+                self.sub(x, y)
+            }
+            fn mul(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value {
+                self.mul(x, y)
+            }
+            fn div(&mut self, x: &Self::Value, y: &Self::Value) -> Self::Value {
+                self.div(x, y)
+            }
+            fn fma(&mut self, x: &Self::Value, y: &Self::Value, z: &Self::Value) -> Self::Value {
+                self.fma(x, y, z)
+            }
+            elementary!(forward);
+            fn powi(&mut self, x: &Self::Value, n: i32) -> Self::Value {
+                self.powi(x, n)
+            }
+            fn sin_cos(&mut self, x: &Self::Value) -> (Self::Value, Self::Value) {
+                self.sin_cos(x)
+            }
+            fn sqrt_round(&mut self, x: &Self::Value, mode: Rounding) -> Self::Value {
+                self.sqrt_round(x, mode)
+            }
+            fn wallis(
+                &mut self,
+                terms: impl IntoIterator<Item = Term<Self::Value>>,
+            ) -> Option<Self::Value> {
+                self.wallis(terms)
+            }
+            fn lentz(
+                &mut self,
+                terms: impl IntoIterator<Item = Term<Self::Value>>,
+            ) -> Option<Self::Value> {
+                self.lentz(terms)
+            }
+            fn binary_split(
+                &mut self,
+                range: Range<u64>,
+                terms: impl FnMut(u64) -> Factors<Self::Value>,
+            ) -> Self::Value {
+                self.binary_split(range, terms)
+            }
+            fn binary_split_dynamic(
+                &mut self,
+                limit: u64,
+                terms: impl FnMut(u64) -> Factors<Self::Value>,
+            ) -> Option<Self::Value> {
+                self.binary_split_dynamic(limit, terms)
+            }
+            fn midpoint(&mut self, xs: &[Self::Value; 2]) -> Result<Self::Value, ConversionError> {
+                let x = self.mean(xs)?;
+                Ok(if self.exact { self.round(&x) } else { x })
+            }
+        }
+    };
+}
+context!(Context, Decimal, to_decimal);
+context!(binary::Context, binary::Float, to_binary);

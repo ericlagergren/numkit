@@ -1,7 +1,7 @@
 //! Integer-order Bessel functions of the second kind on the positive real axis.
 
 use super::{certified_log, constants};
-use crate::{BigInt, Context, ConversionError, Decimal, NumOperand, Interval, Status};
+use crate::{BigInt, Context, ConversionError, Decimal, Interval, NumOperand, Status};
 
 /// Maximum absolute order evaluated by the recurrence.
 const ORDER: u32 = 64;

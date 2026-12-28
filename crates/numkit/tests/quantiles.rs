@@ -2,10 +2,10 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumMath, DotNetDecimal,
-    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
-    InterchangeContext, Numeric, QuantileMethod, Rational128, Rounding, Scaled96, Scaled128,
-    Scaled256, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext,
+    NumMath, Numeric, QuantileMethod, Rational128, Rounding, Scaled96, Scaled128, Scaled256,
+    Status,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;

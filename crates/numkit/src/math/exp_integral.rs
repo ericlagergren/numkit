@@ -4,7 +4,7 @@ use num_integer::Integer;
 
 use super::{certified_log, constants};
 use crate::{
-    BigInt, BigUint, Context, ConversionError, Decimal, NumOperand, Interval, Rounding, Status,
+    BigInt, BigUint, Context, ConversionError, Decimal, Interval, NumOperand, Rounding, Status,
     coeff::ten,
 };
 

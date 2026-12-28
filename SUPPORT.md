@@ -739,6 +739,61 @@ unsigned or fixed-point weights. The largest discarded fractions receive
 the leftover units, with earlier entries winning ties. With `alloc`,
 `allocate` returns a vector. See [split_bill](crates/numkit/examples/split_bill.rs).
 
+## Binary floating point
+
+The [`binary::Float` type](crates/numkit/src/binary/float/mod.rs) requires `alloc`. It stores
+a sign, an odd `BigUint` significand for nonzero finite values and an
+`i64` exponent. Both zeros compare equal. NaNs are unordered and have no
+payload. `Float::from_parts` removes trailing zero bits without changing
+the value. `precision()` counts the remaining bits.
+
+- `binary::Context::new(p)` accepts 1 through `MAX_PRECISION` bits. The
+  default is 53 bits with normal exponents from `-MAX_EXPONENT` through
+  `MAX_EXPONENT`. `BINARY32`, `BINARY64` and `BINARY128` also set the
+  corresponding IEEE exponent bounds.
+- `round`, `add`, `sub`, `mul`, `div`, `rem`, `fma` and `sqrt` round once.
+  `HalfEven` is the default. `ZeroFiveUp` increments an inexact magnitude
+  when its last retained bit is zero. `SUBNORMAL` tests tininess before
+  rounding. Tiny inexact results also raise `UNDERFLOW`. `ROUNDED` and
+  `INEXACT` are raised together. Use `check()` for deferred traps.
+- `UNLIMITED` returns NaN and signals `INVALID_OPERATION` for a repeating
+  binary quotient or irrational square root. Exact results beyond resource
+  limits signal `INSUFFICIENT_STORAGE`. Large gaps in exact sums can
+  require up to `MAX_PRECISION` bits. A finite precision bounds this work.
+- `Float::try_from` accepts a borrowed `Decimal` or `Rational` exactly.
+  For rounding, use the context's `from_decimal` or `from_rational`.
+  `to_ratio`, `to_rational` and `to_decimal_exact` expand powers up to
+  `MAX_PRECISION`. Decimal input uses the same limits as `Decimal::to_ratio`.
+  `to_f32` and `to_f64` return the nearest value with its `Conversion` status.
+- Default display uses exact decimal text for absolute binary exponents
+  through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
+  Both spellings parse exactly. Use `Context::parse` for inexact decimals.
+
+Binary floats implement `NumMath` and its constituent traits.
+Digits, precision, `quantize` and `scaleb` use base two. Spacing and
+neighbor operations on values use the default 53-bit grid.
+`binary::Context` supports `checked`, `eval` and `eval_with` for binary
+calculations. The decimal context accepts binary inputs through
+`NumOperand` and returns decimal results. If the exact expansion
+exceeds the conversion budget, `try_as_decimal` returns a range error
+and `as_decimal` supplies a signaling NaN.
+
+Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
+includes elementary functions, `gamma`, `erf` and `erfc`. Binary
+transcendentals use the shared fixed-point kernels with guard bits.
+Correct rounding for every input is unproven. The workspace allows up
+to 299,904 bits including extra bits for cancellation and argument
+reduction. The gamma series allows 13,000 bits of result precision.
+Exceeding a workspace limit or requesting a series in `UNLIMITED`
+raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
+bypass these limits.
+
+Both contexts evaluate generalized continued fractions with `wallis`
+and `lentz` and factored series with `binary_split` and
+`binary_split_dynamic`. Use `Term<binary::Float>` and
+`Factors<binary::Float>` for binary calculations. Both types default
+to `Decimal` when the type parameter is omitted.
+
 ## Arbitrary precision and Context
 
 Enable `alloc`. `Decimal` keeps the input's digits. A [`Context`](crates/numkit/src/decimal/context.rs)

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::{Ball, Complex, NumArithmetic, NumConvert, Dual, Interval};
+use crate::{Ball, Complex, Dual, Interval, NumArithmetic, NumConvert};
 #[cfg(feature = "alloc")]
 use crate::{QuadraticSurd, Rational};
 
@@ -33,9 +33,7 @@ impl<T: Serialize + NumArithmetic + NumConvert> Serialize for Interval<T> {
     }
 }
 
-impl<'de, T: Deserialize<'de> + NumArithmetic + NumConvert> Deserialize<'de>
-    for Interval<T>
-{
+impl<'de, T: Deserialize<'de> + NumArithmetic + NumConvert> Deserialize<'de> for Interval<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (lo, hi) = <(T, T)>::deserialize(d)?;
         Self::new(lo, hi).map_err(de::Error::custom)

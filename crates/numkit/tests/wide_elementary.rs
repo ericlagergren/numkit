@@ -6,8 +6,8 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid64, Bid128, Bid256, NumExp, DecimalExpRound, NumHyperbolic, DecimalHyperbolicRound,
-    NumTrig, DecimalTrigRound, Dpd256, Rounding, Scaled128, Scaled256, Status,
+    Bid64, Bid128, Bid256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound, Dpd256,
+    NumExp, NumHyperbolic, NumTrig, Rounding, Scaled128, Scaled256, Status,
 };
 
 /// Evaluate a generic function by name.

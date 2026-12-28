@@ -4,8 +4,7 @@
 //! derivatives and bracketing delegate to the same traits as direct slice calls.
 
 use crate::{
-    ConversionError, NumClassify, NumPolynomial, NumPolynomialRoot, RootBracket,
-    Rounding,
+    ConversionError, NumClassify, NumPolynomial, NumPolynomialRoot, RootBracket, Rounding,
 };
 
 #[cfg(feature = "alloc")]

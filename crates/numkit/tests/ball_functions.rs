@@ -4,8 +4,8 @@ use core::fmt::Debug;
 
 use numkit::{
     Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalExpRound,
-    DecimalHyperbolicRound, NumInspect, NumMean, DecimalTrigRound, Dpd32, Dpd64, Dpd96,
-    Dpd128, Dpd256, Interval, IntervalEndpoint, Rounding,
+    DecimalHyperbolicRound, DecimalTrigRound, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Interval,
+    IntervalEndpoint, NumInspect, NumMean, Rounding,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;

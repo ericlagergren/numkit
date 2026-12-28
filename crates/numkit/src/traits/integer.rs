@@ -1,4 +1,4 @@
-//! Exact division of finite decimal values with an integral quotient.
+//! Exact division of finite values with an integral quotient.
 
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
@@ -985,6 +985,109 @@ mod tests {
                 assert_eq!(z.1, [q, 0]);
                 assert_eq!((r.0, r.1), (neg ^ (n < 2 * q), [7, 0]));
             }
+        }
+    }
+}
+
+/// Integral quotients and signed remainders of dyadic values.
+#[cfg(feature = "alloc")]
+mod binary {
+    use num_integer::Integer;
+
+    use super::{ConversionError, NumDivRem, Pair, Rule};
+    use crate::{
+        BigUint, MAX_PRECISION,
+        binary::{Context, Float},
+    };
+
+    api!(Float, ; [&] []);
+
+    impl Float {
+        /// Ignore the sign of zero.
+        fn integral_zero(&self) -> bool {
+            self.is_zero()
+        }
+
+        /// Return only the quotient.
+        fn integer_quotient(&self, b: &Self, rule: Rule) -> Result<Self, ConversionError> {
+            self.integer_parts(b, rule).0
+        }
+
+        /// Remainder modulo twice the divisor also retains quotient parity.
+        fn integer_remainder(&self, b: &Self, rule: Rule) -> Result<Self, ConversionError> {
+            if self.is_finite()
+                && b.is_finite()
+                && !b.is_zero()
+                && self.adjusted() - b.adjusted() > MAX_PRECISION as i64
+            {
+                let twice = Float::from_parts(false, b.significand().clone(), b.exponent() + 1)?;
+                return (self % twice).integer_parts(b, rule).1;
+            }
+            self.integer_parts(b, rule).1
+        }
+
+        /// Compute a truncated pair and adjust by at most one divisor.
+        fn integer_parts(&self, b: &Self, rule: Rule) -> Pair<Self> {
+            let fail = |e| (Err(e), Err(e));
+            if !self.is_finite() || !b.is_finite() {
+                return fail(ConversionError::NonFinite);
+            }
+            if b.is_zero() {
+                return fail(ConversionError::DivisionByZero);
+            }
+            let neg = self.is_sign_negative() ^ b.is_sign_negative();
+            let (mut q, mut r) = if self.is_zero() || self.abs() < b.abs() {
+                (BigUint::ZERO, self.clone())
+            } else {
+                let gap = self.exponent() - b.exponent();
+                if gap > MAX_PRECISION as i64 {
+                    // A multiple of the odd divisor still has a compact
+                    // quotient even when its low bit is very far from zero.
+                    let (q, r) = self.significand().div_rem(b.significand());
+                    if r == BigUint::ZERO {
+                        return (
+                            Self::from_parts(neg, q, gap),
+                            Ok(Self::ZERO.with_sign(self.is_sign_negative())),
+                        );
+                    }
+                    return fail(ConversionError::Range);
+                }
+                let n = self.significand() << gap.max(0);
+                let d = b.significand() << (-gap).max(0);
+                let (q, r) = n.div_rem(&d);
+                let Ok(r) = Self::from_parts(
+                    self.is_sign_negative(),
+                    r,
+                    self.exponent().min(b.exponent()),
+                ) else {
+                    return fail(ConversionError::Range);
+                };
+                (q, r)
+            };
+            if !r.is_zero()
+                && match rule {
+                    Rule::Trunc => false,
+                    Rule::Euclid => self.is_sign_negative(),
+                    Rule::Floor => neg,
+                    Rule::Ceil => !neg,
+                    Rule::Near => {
+                        let mut cx = Context::UNLIMITED;
+                        let twice = cx.product(&r.abs(), &Self::from(2));
+                        twice > b.abs() || (twice == b.abs() && q.bit(0))
+                    }
+                }
+            {
+                q += 1u8;
+                r -= b.clone().with_sign(self.is_sign_negative());
+            }
+            (
+                Self::from_parts(neg, q, 0),
+                if r.is_finite() {
+                    Ok(r)
+                } else {
+                    Err(ConversionError::Range)
+                },
+            )
         }
     }
 }

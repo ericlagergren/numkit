@@ -1,5 +1,5 @@
 //! Signed 32-bit coefficient boundaries and tie handling.
-use numkit::{ConversionError, NumConvert, Fixed32, Fixed128, Rounding};
+use numkit::{ConversionError, Fixed32, Fixed128, NumConvert, Rounding};
 
 #[test]
 fn limits() -> Result<(), ConversionError> {

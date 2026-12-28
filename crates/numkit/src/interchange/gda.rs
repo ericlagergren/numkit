@@ -5,7 +5,7 @@
 use core::cmp::Ordering;
 
 use crate::{
-    NumDivRem, DecimalEncoding, DecimalInterchange, InterchangeContext, Kind, Status,
+    DecimalEncoding, DecimalInterchange, InterchangeContext, Kind, NumDivRem, Status,
     bounded::{Wide, div_small, ten},
     interchange::Fields,
 };

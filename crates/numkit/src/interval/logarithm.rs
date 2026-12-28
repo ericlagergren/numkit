@@ -2,7 +2,7 @@
 //! when the base lies strictly between zero and one.
 
 use super::{
-    Ceiling, ConversionError, NumArithmetic, NumConvert, DecimalExpRound, Floor, Interval,
+    Ceiling, ConversionError, DecimalExpRound, Floor, Interval, NumArithmetic, NumConvert,
     Rounding, finite,
 };
 #[cfg(feature = "alloc")]

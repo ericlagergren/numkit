@@ -1,8 +1,6 @@
 //! Real Hurwitz zeta from a finite sum and an Euler–Maclaurin tail.
 
-use crate::{
-    Context, ConversionError, Decimal, NumOperand, Interval, Rounding, Status, discrete,
-};
+use crate::{Context, ConversionError, Decimal, Interval, NumOperand, Rounding, Status, discrete};
 
 /// Upper limit on requested significant digits.
 const PRECISION: usize = 96;

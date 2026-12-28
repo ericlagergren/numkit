@@ -3,7 +3,7 @@
 use num_integer::Integer;
 
 use super::MATH_PLACES;
-use crate::{BigUint, Coeff, Context, Decimal, NumOperand, MAX_EXPONENT, Small};
+use crate::{BigUint, Coeff, Context, Decimal, MAX_EXPONENT, NumOperand, Small};
 
 /// Bound the degree independently of the radicand size. Integer Newton
 /// iteration can take many steps at high degrees.
@@ -73,12 +73,7 @@ impl Context {
     /// assert_eq!(cx.pow_ratio(&Decimal::from(-8), -1, 3), Decimal::new(-5, 1));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn pow_ratio(
-        &mut self,
-        x: &impl NumOperand,
-        numerator: i32,
-        denominator: u32,
-    ) -> Decimal {
+    pub fn pow_ratio(&mut self, x: &impl NumOperand, numerator: i32, denominator: u32) -> Decimal {
         self.root_power(
             &x.as_decimal(),
             numerator.unsigned_abs(),

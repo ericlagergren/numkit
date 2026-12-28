@@ -4,9 +4,7 @@ use alloc::vec::Vec;
 use num_traits::Signed;
 
 use super::Work;
-use crate::{
-    BigInt, BigUint, Coeff, Context, Decimal, NumOperand, MAX_PRECISION, Small, Status,
-};
+use crate::{BigInt, BigUint, Coeff, Context, Decimal, MAX_PRECISION, NumOperand, Small, Status};
 
 mod digamma;
 mod log_gamma;
@@ -83,7 +81,7 @@ impl Work {
 
     /// Raise the argument by integer steps. Normalize the accumulated
     /// recurrence factor so its allocation remains proportional to precision.
-    pub(super) fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
+    pub(crate) fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
         let unit = self.one();
         let mut z = a + &unit;
         let mut product = unit.clone();

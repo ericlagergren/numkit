@@ -1,6 +1,6 @@
 //! Jacobi elliptic functions by repeated argument doubling.
 
-use crate::{BigUint, Context, ConversionError, Decimal, NumOperand, Interval, Status};
+use crate::{BigUint, Context, ConversionError, Decimal, Interval, NumOperand, Status};
 
 /// Maximum requested digits for nontrivial results.
 const PRECISION: usize = 96;

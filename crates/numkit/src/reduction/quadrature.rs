@@ -21,7 +21,7 @@ pub enum Quadrature {
 
 impl Quadrature {
     /// Common divisor of the integer weights, or zero for an invalid grid.
-    const fn divisor(self, len: usize) -> u64 {
+    pub(crate) const fn divisor(self, len: usize) -> u64 {
         match self {
             Self::Trapezoid if len >= 2 => 2,
             Self::Simpson if len >= 3 && len % 2 == 1 => 3,
@@ -30,7 +30,7 @@ impl Quadrature {
     }
 
     /// Each interior Simpson node belongs to one or two adjacent panels.
-    const fn weight(self, index: usize, last: usize) -> u8 {
+    pub(crate) const fn weight(self, index: usize, last: usize) -> u8 {
         if index == 0 || index == last {
             1
         } else if matches!(self, Self::Simpson) && index % 2 == 1 {

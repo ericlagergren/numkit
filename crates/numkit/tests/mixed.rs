@@ -1,8 +1,8 @@
 //! Cross-encoding arithmetic, storage and single-rounding conversions.
 
 use numkit::{
-    Bid32, Bid64, Bid128, ConversionError, NumConvert, DecimalEncoding, DecimalInterchange,
-    Dpd32, Dpd64, Dpd128, Fixed64, Fixed256, Rounding, Status,
+    Bid32, Bid64, Bid128, ConversionError, DecimalEncoding, DecimalInterchange, Dpd32, Dpd64,
+    Dpd128, Fixed64, Fixed256, NumConvert, Rounding, Status,
 };
 
 const MODES: [Rounding; 10] = [

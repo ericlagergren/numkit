@@ -1,4 +1,4 @@
-//! Decimal digit queries. Positions count powers of ten from the units digit.
+//! Digit queries. Positions count powers of the native radix from the units digit.
 
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -115,9 +115,9 @@ pub trait NumInspect {
     fn fractional_digits(&self) -> u64;
     /// Coefficient length after removing trailing zeros, one for zero.
     fn significant_digits(&self) -> usize;
-    /// Number of removable decimal zeros in a nonzero coefficient.
+    /// Number of removable trailing zeros in a nonzero coefficient.
     fn trailing_zeros(&self) -> usize;
-    /// Digit at 10^position, zero outside a finite coefficient.
+    /// Digit at radix^position, zero outside a finite coefficient.
     fn digit_at(&self, position: i64) -> Option<u8>;
     /// Whether the value is ten raised to an integer power.
     fn is_power_of_ten(&self) -> bool;

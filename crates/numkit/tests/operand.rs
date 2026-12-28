@@ -1,7 +1,7 @@
 //! The public bound accepts all crate representations, including raw DPD.
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Compact64, NumConvert, NumOperand, DotNetDecimal, Dpd,
-    Dpd32, Dpd64, Dpd96, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
+    Bid32, Bid64, Bid96, Bid128, Compact64, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96, Dpd128,
+    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, NumConvert, NumOperand, Numeric, Scaled96,
     Scaled128, Scaled256,
 };
 

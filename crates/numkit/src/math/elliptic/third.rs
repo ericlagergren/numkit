@@ -1,7 +1,7 @@
 //! Complete Legendre integral of the third kind by positive duplication.
 
 use super::{PRECISION, STEPS, WORK};
-use crate::{Context, ConversionError, Decimal, NumOperand, Interval, Rounding, Status};
+use crate::{Context, ConversionError, Decimal, Interval, NumOperand, Rounding, Status};
 
 /// Evaluate Π(n|m) without subtracting two large symmetric integrals.
 /// The invariant in the integration variable t is

@@ -23,7 +23,7 @@ pub enum Population {
 
 impl Population {
     /// Denominator after forming the unnormalized sum of deviations.
-    const fn divisor(self, n: u64) -> Option<u64> {
+    pub(crate) const fn divisor(self, n: u64) -> Option<u64> {
         match self {
             Self::Entire if n > 0 => Some(n),
             Self::Sample if n > 1 => Some(n - 1),

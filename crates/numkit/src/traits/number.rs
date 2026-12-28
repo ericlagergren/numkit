@@ -1,24 +1,24 @@
-//! Arithmetic across decimal representations.
+//! Arithmetic across numeric representations.
 
 #[cfg(feature = "alloc")]
 use alloc::borrow::Cow;
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumClassify, NumRound,
-    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, NumClassify,
+    NumRound, Numeric, Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
     bounded::Value,
     elementary::{self, Output},
     interchange::Decoded,
 };
 #[cfg(feature = "alloc")]
-use crate::{Context, Decimal};
+use crate::{Context, Decimal, binary::Float};
 
 /// The number module is private. Only representations with a complete
 /// conversion path in every supported feature set implement this trait.
 pub trait SealedOperand {}
 
-/// A decimal operand that can be expanded exactly, without rounding.
+/// An operand for mixed arithmetic and conversions.
 ///
 /// Borrowing a `Decimal` leaves even a heap-backed coefficient in
 /// place. The compact types expand into a stack value. Use this trait
@@ -42,7 +42,7 @@ pub trait SealedOperand {}
 ///
 /// This trait is sealed. Downstream code can use it as a generic bound.
 /// Convert a custom type into a supported representation before passing
-/// it to decimal operations. An external implementation would have to
+/// it to numeric operations. An external implementation would have to
 /// support both the core-only and allocating conversion paths.
 ///
 /// ```compile_fail,E0277
@@ -75,8 +75,27 @@ pub trait NumOperand: SealedOperand {
     }
 
     #[cfg(feature = "alloc")]
-    /// Borrows or expands an operand, preserving its sign and exponent.
+    /// Borrow or expand exactly. A binary input whose expansion exceeds
+    /// the conversion budget supplies a signaling NaN. Use [`Self::try_as_decimal`]
+    /// to distinguish this case from an actual NaN.
     fn as_decimal(&self) -> Cow<'_, Decimal>;
+
+    /// Expand exactly, reporting a binary exponent beyond the conversion budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] for excessive expansions.
+    #[cfg(feature = "alloc")]
+    fn try_as_decimal(&self) -> Result<Cow<'_, Decimal>, ConversionError> {
+        Ok(self.as_decimal())
+    }
+
+    /// Access a binary input without expanding it as a decimal.
+    #[cfg(feature = "alloc")]
+    #[doc(hidden)]
+    fn as_binary(&self) -> Option<&Float> {
+        None
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -114,8 +133,8 @@ macro_rules! functions {
 ///
 /// IEEE results use the format precision and nearest-even rounding.
 /// Infinities and NaNs are valid floating-point results. Call the
-/// methods on `Context` directly when conditions or a different
-/// precision matter.
+/// methods on `Context` or `binary::Context` directly to choose the
+/// precision and inspect arithmetic conditions.
 ///
 /// Fixed-point arithmetic checks overflow and division by zero.
 /// Multiplication and division use nearest-even rounding. The math
@@ -226,7 +245,8 @@ pub trait NumConvert: NumOperand + Sized {
 
     /// Round once to the destination precision and scale. IEEE destinations
     /// preserve signaling NaNs and keep the low digits of oversized payloads.
-    /// An unbounded destination preserves the input exactly.
+    /// The `Decimal` destination preserves the input exactly. The binary
+    /// destination uses the default precision of 53 bits.
     ///
     /// # Errors
     ///
@@ -602,7 +622,7 @@ pub trait NumExp: Sized {
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_log10;
-        /// Raise `self` to a decimal exponent. A negative finite base
+        /// Raise `self` to a real exponent. A negative finite base
         /// requires an integral exponent for a real result here. Use
         /// [`NumRoots::try_cbrt`] for a real cube root of a negative number.
         ///
@@ -942,6 +962,16 @@ macro_rules! math {
     (bounded, hypot, $x:ident, $y:ident) => { $x.try_hypot($y) };
     (bounded, hypot3, $x:ident, $y:ident, $z:ident) => { $x.try_hypot3($y,$z) };
     (ieee_root, $x:ident) => { Ok($x.sqrt()) };
+    (binary_root, $x:ident) => { math!(binary, sqrt, $x) };
+    (binary, $op:ident $(, $arg:ident)*) => {{
+        let mut ctx = crate::binary::Context::DEFAULT;
+        let value = ctx.$op($($arg),*);
+        if ctx.status().contains(crate::Status::INSUFFICIENT_STORAGE) {
+            Err(ConversionError::Range)
+        } else {
+            Ok(value)
+        }
+    }};
     (context_root, $x:ident) => { math!(context, sqrt, $x) };
     (fixed_root, $x:ident) => { crate::DecimalFixed::try_sqrt_round($x, Rounding::HalfEven) };
     (context, $op:ident $(, $arg:ident)*) => {{
@@ -1133,7 +1163,7 @@ macro_rules! floating {
                 }
                 #[cfg(feature = "alloc")]
                 {
-                    Self::try_from(x.as_decimal().as_ref())
+                    Self::try_from(x.try_as_decimal()?.as_ref())
                 }
                 #[cfg(not(feature = "alloc"))]
                 {
@@ -1238,6 +1268,8 @@ macro_rules! interchange {
 
 #[cfg(feature = "alloc")]
 math!(@impl context, context_root, Decimal);
+#[cfg(feature = "alloc")]
+math!(@impl binary, binary_root, Float);
 
 #[cfg(feature = "alloc")]
 impl NumConvert for Decimal {
@@ -1250,7 +1282,7 @@ impl NumConvert for Decimal {
     }
 
     fn try_from_exact(x: &impl NumOperand) -> Result<Self, ConversionError> {
-        Ok(x.as_decimal().into_owned())
+        Ok(x.try_as_decimal()?.into_owned())
     }
 
     fn try_from_rounded(x: &impl NumOperand, _: Rounding) -> Result<Self, ConversionError> {
@@ -1259,36 +1291,96 @@ impl NumConvert for Decimal {
 }
 
 #[cfg(feature = "alloc")]
-impl NumArithmetic for Decimal {
-    fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
-        let mut ctx = Context::UNLIMITED;
-        Ok(ctx.fma(self, b, c))
+impl SealedOperand for Float {}
+
+#[cfg(feature = "alloc")]
+impl NumOperand for Float {
+    fn as_decimal(&self) -> Cow<'_, Decimal> {
+        self.try_as_decimal().unwrap_or(Cow::Owned(Decimal::SNAN))
     }
 
-    fn try_neg(&self) -> Result<Self, ConversionError> {
-        Ok(-self)
+    fn try_as_decimal(&self) -> Result<Cow<'_, Decimal>, ConversionError> {
+        self.to_decimal_exact().map(Cow::Owned)
     }
 
-    fn try_add(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self + rhs)
-    }
-
-    fn try_sub(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self - rhs)
-    }
-
-    fn try_mul(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self * rhs)
-    }
-
-    fn try_div(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self / rhs)
-    }
-
-    fn try_rem(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self % rhs)
+    fn as_binary(&self) -> Option<&Float> {
+        Some(self)
     }
 }
+
+#[cfg(feature = "alloc")]
+impl NumConvert for Float {
+    fn to_f32(&self) -> crate::Conversion<f32> {
+        self.to_f32()
+    }
+    fn to_f64(&self) -> crate::Conversion<f64> {
+        self.to_f64()
+    }
+
+    fn try_from_exact(x: &impl NumOperand) -> Result<Self, ConversionError> {
+        if let Some(f) = x.as_binary() {
+            return Ok(f.clone());
+        }
+        let d = x.try_as_decimal()?;
+        if d.is_nan() && d.coeff != crate::Small(0) {
+            return Err(ConversionError::Inexact);
+        }
+        Self::try_from(d.as_ref())
+    }
+
+    fn try_from_rounded(x: &impl NumOperand, mode: Rounding) -> Result<Self, ConversionError> {
+        let mut cx = crate::binary::Context::DEFAULT.with_rounding(mode);
+        if let Some(f) = x.as_binary() {
+            return Ok(cx.round(f));
+        }
+        let z = cx.from_decimal(x.try_as_decimal()?.as_ref());
+        if cx.status().contains(crate::Status::INSUFFICIENT_STORAGE) {
+            return Err(ConversionError::Range);
+        }
+        Ok(z)
+    }
+}
+
+/// Both heap-backed floats use exact products and sums by default.
+#[cfg(feature = "alloc")]
+macro_rules! arbitrary_arithmetic {
+    ($ty:ident, $cx:path) => {
+        impl NumArithmetic for $ty {
+            fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
+                let mut ctx = <$cx>::UNLIMITED;
+                Ok(ctx.fma(self, b, c))
+            }
+
+            fn try_neg(&self) -> Result<Self, ConversionError> {
+                Ok(-self)
+            }
+
+            fn try_add(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self + rhs)
+            }
+
+            fn try_sub(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self - rhs)
+            }
+
+            fn try_mul(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self * rhs)
+            }
+
+            fn try_div(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self / rhs)
+            }
+
+            fn try_rem(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self % rhs)
+            }
+        }
+    };
+}
+#[cfg(feature = "alloc")]
+arbitrary_arithmetic!(Decimal, Context);
+#[cfg(feature = "alloc")]
+arbitrary_arithmetic!(Float, crate::binary::Context);
 
 interchange!(Bid32);
 interchange!(Bid64);
@@ -1492,7 +1584,7 @@ macro_rules! fixed {
                 }
                 #[cfg(feature = "alloc")]
                 {
-                    let value = x.as_decimal();
+                    let value = x.try_as_decimal()?;
                     match mode {
                         Some(r) => Self::round_from(value.as_ref(), r),
                         None => Self::try_from(value.as_ref()),

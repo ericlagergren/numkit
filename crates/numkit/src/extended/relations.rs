@@ -1,7 +1,7 @@
 //! Order and set relations with the IEEE 1788 rules for empty and
 //! unbounded sets.
 
-use super::{NumArithmetic, NumConvert, ExtendedInterval};
+use super::{ExtendedInterval, NumArithmetic, NumConvert};
 use crate::interval::{max, min};
 
 /// Every relation is false if either operand is ill-formed. Otherwise the

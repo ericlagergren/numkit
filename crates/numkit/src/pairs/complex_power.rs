@@ -3,8 +3,8 @@
 use core::ops::Div;
 
 use crate::{
-    Complex, ConversionError, NumArithmetic, NumConvert, NumExp, NumFloat,
-    NumInspect, NumRoots, NumTrig, Fixed32, PairScalar, Rounding,
+    Complex, ConversionError, Fixed32, NumArithmetic, NumConvert, NumExp, NumFloat, NumInspect,
+    NumRoots, NumTrig, PairScalar, Rounding,
 };
 
 impl<T: PairScalar + NumArithmetic + NumTrig + NumRoots> Complex<T> {
@@ -62,15 +62,8 @@ impl<T: PairScalar + NumArithmetic + NumTrig + NumRoots> Complex<T> {
     }
 }
 
-impl<
-    T: PairScalar
-        + NumArithmetic
-        + NumFloat
-        + NumTrig
-        + NumRoots
-        + NumExp
-        + Div<Output = T>,
-> Complex<T>
+impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig + NumRoots + NumExp + Div<Output = T>>
+    Complex<T>
 {
     /// Raise a finite complex decimal to a signed integer power by
     /// repeated squaring. Negative powers invert the base first.

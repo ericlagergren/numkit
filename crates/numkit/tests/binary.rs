@@ -1,0 +1,277 @@
+//! Binary rounding, exact conversions and native IEEE arithmetic.
+#![cfg(feature = "alloc")]
+
+use numkit::{
+    BigUint, ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION, Rational, Rounding, Status,
+    binary::{Context, Float},
+};
+
+#[test]
+fn representation() {
+    let x = Float::from_parts(true, 40u8.into(), -5).unwrap();
+    assert_eq!(x.significand(), &BigUint::from(5u8));
+    assert_eq!(x.exponent(), -2);
+    assert_eq!(x.adjusted(), 0);
+    assert_eq!(x.precision(), 3);
+    assert_eq!(x, Float::from(-1.25));
+    assert_eq!(x.to_string(), "-1.25");
+    assert_eq!(x, "-0X1.4P+0".parse().unwrap());
+    assert_eq!(-x, Float::from(1.25));
+    assert!(Float::from_parts(false, BigUint::ONE, i64::MIN).is_err());
+    assert!(Float::from_parts(false, BigUint::ONE, i64::MAX).is_err());
+    assert!(Context::new(0).is_err());
+    assert!(Context::new(MAX_PRECISION + 1).is_err());
+    assert!(Context::DEFAULT.with_exponents(-1, -1).is_err());
+    assert!(Context::DEFAULT.with_exponents(i64::MIN, 0).is_err());
+    assert!(Float::from(-2) < Float::from(-1));
+    assert!(Float::ZERO < Float::from(f64::MIN_POSITIVE));
+    assert!(-Float::INFINITY < Float::from(i128::MIN));
+    assert!(Float::from(u128::MAX) < Float::INFINITY);
+    assert_eq!(Float::NAN.partial_cmp(&Float::ONE), None);
+    assert_ne!(Float::NAN, Float::NAN);
+}
+
+#[test]
+fn exact_and_rounded_inputs() {
+    let mut cx = Context::new(256).unwrap();
+    let tenth = Rational::new(1, 10).unwrap();
+    assert_eq!(Float::try_from(&tenth), Err(ConversionError::Inexact));
+    assert!("0.1".parse::<Float>().is_err());
+    let x = cx.parse("1e-1");
+    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    assert_eq!(x, cx.from_rational(&tenth));
+    assert_eq!(x, cx.from_decimal(&Decimal::new(1, 1)));
+    assert_ne!(x, Float::from(0.1));
+    assert_eq!(x.to_f64(), numkit::Conversion::Inexact(0.1));
+    assert_eq!(x, x.to_string().parse().unwrap());
+    assert_eq!(x, Float::try_from(&x.to_rational().unwrap()).unwrap());
+    assert_eq!(x, Float::try_from(&x.to_decimal_exact().unwrap()).unwrap());
+    assert_eq!(cx.parse("-0.0").to_string(), "-0");
+    assert!(cx.parse("-0x0p1").is_sign_negative());
+    for s in ["", "0x", "0x.p0", "0x1.2.3", "0x1p", "0x++1", "1ee1"] {
+        cx.clear_status();
+        assert!(cx.parse(s).is_nan());
+        assert_eq!(
+            cx.status(),
+            Status::CONVERSION_SYNTAX | Status::INVALID_OPERATION
+        );
+    }
+}
+
+#[test]
+fn high_precision() {
+    let mut cx = Context::new(4096).unwrap();
+    let three = Float::from(3);
+    let third = cx.div(&Float::ONE, &three);
+    assert_eq!(third.exponent(), -4097);
+    assert_eq!(third.significand() * 3u8, (BigUint::ONE << 4097usize) + 1u8);
+    assert_eq!(cx.mul(&third, &three), Float::ONE);
+
+    let mut down = cx.with_rounding(Rounding::Floor);
+    let mut up = cx.with_rounding(Rounding::Ceiling);
+    let two = Float::from(2);
+    let lo = down.sqrt(&two);
+    let hi = up.sqrt(&two);
+    let scale = BigUint::ONE << 8191usize;
+    let a = lo.significand() << (lo.exponent() + 4095);
+    let b = hi.significand() << (hi.exponent() + 4095);
+    assert!(&a * &a < scale && &b * &b > scale);
+    assert_eq!(a + 1u8, b);
+    cx.clear_status();
+    assert_eq!(cx.sqrt(&Float::from(0.0625)), Float::from(0.25));
+    assert!(cx.status().is_empty());
+}
+
+#[test]
+fn ties_and_directed_rounding() {
+    // Each pair gives the rounded magnitudes of +9 and -9 at three bits.
+    for (mode, pos, neg) in [
+        (Rounding::HalfEven, 8, 8),
+        (Rounding::HalfUp, 10, 10),
+        (Rounding::HalfDown, 8, 8),
+        (Rounding::Up, 10, 10),
+        (Rounding::Down, 8, 8),
+        (Rounding::Ceiling, 10, 8),
+        (Rounding::Floor, 8, 10),
+        (Rounding::ZeroFiveUp, 10, 10),
+    ] {
+        let mut cx = Context::new(3).unwrap().with_rounding(mode);
+        assert_eq!(cx.round(&Float::from(9)), Float::from(pos));
+        assert_eq!(cx.round(&Float::from(-9)), Float::from(-neg));
+        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    let mut cx = Context::new(3).unwrap();
+    assert_eq!(cx.round(&Float::from(11)), Float::from(12));
+    assert_eq!(cx.round(&Float::from(15)), Float::from(16));
+    assert_eq!(cx.sqrt(&Float::from(81)), Float::from(8));
+    assert_eq!(cx.sqrt(&Float::from(82)), Float::from(10));
+    assert_eq!(
+        cx.div(&Float::from(1001), &Float::from(111)),
+        Float::from(10)
+    );
+}
+
+#[test]
+fn huge_gaps_and_cancellation() {
+    let mut cx = Context::new(3).unwrap();
+    let tiny = Float::from_parts(false, BigUint::ONE, -MAX_EXPONENT).unwrap();
+    let huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT).unwrap();
+    assert_eq!(huge.to_string().parse(), Ok(huge.clone()));
+    assert_eq!(tiny.to_ratio(), Err(ConversionError::Range));
+    assert_eq!(cx.sub(&huge, &tiny), huge);
+    assert_eq!(cx.add(&Float::from(9), &tiny), Float::from(10));
+    assert_eq!(cx.sub(&Float::from(11), &tiny), Float::from(10));
+    cx.rounding = Rounding::Floor;
+    assert_eq!(cx.sub(&Float::ONE, &tiny), Float::from(0.875));
+    assert!(cx.sub(&huge, &huge).is_sign_negative());
+    cx.clear_status();
+    let a = Float::from((BigUint::ONE << 700usize) + 1u8);
+    let b = Float::from((BigUint::ONE << 700usize) - 1u8);
+    let c = Float::from(BigUint::ONE << 1400usize);
+    assert_eq!(cx.fma(&a, &b, &-c), -Float::ONE);
+    assert!(cx.status().is_empty());
+}
+
+#[test]
+fn exponent_limits() {
+    let mut cx = Context::new(3).unwrap().with_exponents(-2, 2).unwrap();
+    assert_eq!(cx.etiny(), -4);
+    assert_eq!(cx.parse("0x1p-4"), Float::from(0.0625));
+    assert_eq!(cx.clear_status(), Status::SUBNORMAL);
+    assert_eq!(cx.parse("0x7p-5"), Float::from(0.25));
+    let tiny = Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED;
+    assert_eq!(cx.clear_status(), tiny);
+    assert!(cx.parse("-0x1p-5").is_sign_negative());
+    assert_eq!(cx.clear_status(), tiny);
+    assert_eq!(cx.parse("7.5"), Float::INFINITY);
+    assert_eq!(
+        cx.clear_status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    cx.rounding = Rounding::Ceiling;
+    assert_eq!(cx.parse("-8"), Float::from(-7));
+    assert_eq!(cx.parse("0x1p-5000000000000"), Float::from(0.0625));
+}
+
+#[test]
+fn special_values_and_flags() {
+    let mut cx = Context::DEFAULT.with_traps(Status::DIVISION_BY_ZERO);
+    assert_eq!(cx.div(&Float::ONE, &-Float::ZERO), -Float::INFINITY);
+    assert_eq!(cx.check(), Err(Status::DIVISION_BY_ZERO));
+    assert!(cx.add(&Float::NAN, &Float::ONE).is_nan());
+    assert_eq!(cx.clear_status(), Status::DIVISION_BY_ZERO);
+    assert_eq!(cx.check(), Ok(()));
+    assert!(cx.div(&Float::ZERO, &Float::ZERO).is_nan());
+    assert_eq!(
+        cx.clear_status(),
+        Status::DIVISION_UNDEFINED | Status::INVALID_OPERATION
+    );
+    assert!(cx.sqrt(&-Float::ZERO).is_sign_negative());
+    assert_eq!(Float::ZERO, -Float::ZERO);
+    for x in [
+        cx.sqrt(&-Float::ONE),
+        cx.mul(&Float::ZERO, &Float::INFINITY),
+        cx.sub(&Float::INFINITY, &Float::INFINITY),
+        cx.div(&Float::INFINITY, &Float::INFINITY),
+        cx.round(&Float::SNAN),
+    ] {
+        assert!(x.is_nan() && !x.is_signaling());
+    }
+    assert_eq!(cx.status(), Status::INVALID_OPERATION);
+}
+
+#[test]
+fn ieee_boundaries() {
+    for f in [
+        0.0,
+        -0.0,
+        f64::from_bits(1),
+        f64::MIN_POSITIVE.next_down(),
+        f64::MIN_POSITIVE,
+        0.1,
+        f64::MAX,
+        f64::NEG_INFINITY,
+    ] {
+        let x = Float::from(f);
+        let g = x.to_f64();
+        assert!(g.is_exact());
+        assert_eq!(f.to_bits(), g.value().to_bits());
+    }
+    // Just above a binary32 midpoint. Going through f64 loses the low bit.
+    let x: Float = "0x1.00000100000000001p0".parse().unwrap();
+    assert_eq!(x.to_f64().value() as f32, 1.0);
+    assert_eq!(x.to_f32(), numkit::Conversion::Inexact(1.0f32.next_up()));
+}
+
+#[test]
+fn native_arithmetic() {
+    let mut state = 34567u64;
+    let mut bits = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..2000 {
+        let mut cx = Context::BINARY64;
+        let (a, b, c) = (
+            f64::from_bits(bits()),
+            f64::from_bits(bits()),
+            f64::from_bits(bits()),
+        );
+        let (x, y, z) = (Float::from(a), Float::from(b), Float::from(c));
+        for (got, want) in [
+            (cx.add(&x, &y), a + b),
+            (cx.sub(&x, &y), a - b),
+            (cx.mul(&x, &y), a * b),
+            (cx.div(&x, &y), a / b),
+            (cx.rem(&x, &y), a % b),
+            (cx.fma(&x, &y, &z), a.mul_add(b, c)),
+            (cx.sqrt(&x.abs()), a.abs().sqrt()),
+        ] {
+            if want.is_nan() {
+                assert!(got.is_nan());
+            } else {
+                assert_eq!(got, Float::from(want));
+                assert_eq!(got.to_f64().value().to_bits(), want.to_bits());
+            }
+        }
+        let mut cx = Context::BINARY32;
+        let (a, b) = (f32::from_bits(bits() as u32), f32::from_bits(bits() as u32));
+        let (x, y) = (Float::from(a), Float::from(b));
+        let got = cx.div(&x, &y);
+        if (a / b).is_nan() {
+            assert!(got.is_nan());
+        } else {
+            assert_eq!(got.to_f32().value().to_bits(), (a / b).to_bits());
+        }
+    }
+}
+
+#[test]
+fn operators_and_exact_context() {
+    let x = Float::from(BigUint::ONE << 300usize);
+    let mut y = &x + Float::ONE;
+    assert_eq!(&y - &x, Float::ONE);
+    y *= Float::from(3);
+    assert_eq!(&y % &x, Float::from(3));
+    assert_eq!(Float::ONE / Float::from(3), Float::from(1.0 / 3.0));
+    let values = [Float::from(2), Float::from(5)];
+    assert_eq!(values.iter().sum::<Float>(), Float::from(7));
+    assert_eq!(values.into_iter().product::<Float>(), Float::from(10));
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(
+        cx.div(&y, &Float::from(6)),
+        (&x + Float::ONE) * Float::from(0.5)
+    );
+    assert_eq!(cx.sqrt(&Float::from(2.25)), Float::from(1.5));
+    assert!(cx.status().is_empty());
+    assert!(cx.parse("0.1").is_nan());
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    assert!(cx.sqrt(&Float::from(2)).is_nan());
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    let huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT).unwrap();
+    assert!(cx.add(&huge, &Float::ONE).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(&huge % Float::from(3), Float::from(2));
+}

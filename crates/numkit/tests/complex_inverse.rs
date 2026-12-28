@@ -1,8 +1,8 @@
 //! Principal inverse functions, branch sides, poles and large and tiny arguments.
 
 use numkit::{
-    Complex, ConversionError, NumFloat, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, d32, d64, d96,
-    d128, d256, dec,
+    Complex, ConversionError, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, NumFloat, d32, d64, d96, d128,
+    d256, dec,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;

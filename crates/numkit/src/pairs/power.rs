@@ -3,8 +3,8 @@
 #[cfg(feature = "alloc")]
 use crate::Rational;
 use crate::{
-    ConversionError, NumArithmetic, NumConvert, NumExp, NumFloat, Dual, Fixed64,
-    PairScalar, Rounding,
+    ConversionError, Dual, Fixed64, NumArithmetic, NumConvert, NumExp, NumFloat, PairScalar,
+    Rounding,
 };
 
 /// Keep the exponent separate until the final derivative is assembled.

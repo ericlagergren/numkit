@@ -11,7 +11,7 @@ use ::proptest::{
     strategy::{FilterMap, Strategy},
 };
 
-use crate::{Ball, Complex, NumArithmetic, NumConvert, Dual, Interval};
+use crate::{Ball, Complex, Dual, Interval, NumArithmetic, NumConvert};
 
 /// A nonfinite endpoint becomes the scalar default (zero for numkit).
 fn finite<T: NumArithmetic + Default>(value: T) -> T {
@@ -23,9 +23,7 @@ fn finite<T: NumArithmetic + Default>(value: T) -> T {
 }
 
 /// Keep both sampled quanta, including equal endpoints with distinct signs.
-fn interval<T: NumArithmetic + NumConvert + Default>(
-    (a, b): (T, T),
-) -> Option<Interval<T>> {
+fn interval<T: NumArithmetic + NumConvert + Default>((a, b): (T, T)) -> Option<Interval<T>> {
     let (a, b) = (finite(a), finite(b));
     if b < a {
         Interval::new(b, a)

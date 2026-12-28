@@ -1,8 +1,8 @@
 //! Full-width unsigned decimal storage, checked arithmetic and conversion.
 
 use numkit::{
-    Bid64, Conversion, ConversionError, NumConvert, Dpd256, Fixed64, Fixed128, Fixed256,
-    Rounding, UFixed64, UFixed128,
+    Bid64, Conversion, ConversionError, Dpd256, Fixed64, Fixed128, Fixed256, NumConvert, Rounding,
+    UFixed64, UFixed128,
 };
 
 const HALF: Rounding = Rounding::HalfEven;

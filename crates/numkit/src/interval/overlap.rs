@@ -1,6 +1,6 @@
 //! Relative positions of two intervals in the order used by IEEE 1788.
 
-use super::{NumArithmetic, NumConvert, Interval};
+use super::{Interval, NumArithmetic, NumConvert};
 use crate::ExtendedInterval;
 
 /// The IEEE 1788 overlap state of a first interval X relative to a second Y.

@@ -1,4 +1,9 @@
-//! Direct conversions between binary floating point and decimal or rational values.
+//! Binary floating-point values and conversions. Enable `alloc` for arbitrary precision.
+
+#[cfg(feature = "alloc")]
+mod float;
+#[cfg(feature = "alloc")]
+pub use float::{Context, Float};
 
 mod half;
 use core::cmp::Ordering;

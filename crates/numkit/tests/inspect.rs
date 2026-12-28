@@ -2,8 +2,8 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, NumMath, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd128,
-    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Scaled96, Scaled128, Scaled256,
+    Bid32, Bid64, Bid128, Compact64, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32, Fixed64,
+    Fixed96, Fixed128, Fixed256, NumMath, Scaled96, Scaled128, Scaled256,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
