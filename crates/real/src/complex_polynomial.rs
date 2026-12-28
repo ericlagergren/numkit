@@ -226,6 +226,8 @@ impl ComplexBallPolynomial {
     }
 }
 
+mod disk;
+
 fn is_zero(z: &Coefficient) -> bool {
     z.re.is_singleton() && z.im.is_singleton() && z.contains_zero()
 }

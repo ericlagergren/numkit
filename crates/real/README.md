@@ -271,6 +271,9 @@ precision or split the segment and sum the enclosures.
 The evaluator prefers the requested grid when it can fit the result there.
 It may return a singleton or endpoints with extra digits.
 
+The reduction limits below are the defaults. For adaptive point evaluation
+you can [control argument reduction](#control-argument-reduction).
+
 Build [expressions](src/lib.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
@@ -366,6 +369,14 @@ try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
+### Log-normal probabilities
+
+For X with ln X normal of mean μ and standard deviation σ > 0, use
+[`lognormal_cdf_at` or `lognormal_sf_at`](LOGNORMAL.md) with fixed
+decimal parameters and measured x. Both include nonpositive inputs
+in the domain. Beyond standardized arguments ±64 they return wider
+bounds by monotonicity.
+
 ### Standard normal quantiles
 
 Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
@@ -426,6 +437,18 @@ once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
 
+## Count complex roots in a disk
+
+For a finite complex polynomial, call
+`count_roots_in_disk_at(&center, &radius, p)` with an exact
+`Complex<Decimal>` center and a positive finite decimal radius.
+The [dominance test](EVIDENCE.md#complex-disk-root-counts) returns
+`Some(k)` only when every allowed coefficient choice gives k roots
+counted with multiplicity in the open disk and no boundary roots.
+`Some(0)` excludes all roots from the closed disk. `None` leaves both
+the count and the boundary undecided. Try higher precision or a
+different circle, retaining the original coefficients.
+
 ## Certify a scalar root
 
 Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
@@ -475,15 +498,63 @@ A larger budget can help, but the evaluator cannot decide general equality.
 
 Each operand of a comparison can use all 256 nested operations. The
 comparison charges its subtraction to the work budget and shares the
-operand cache. Exponential and forward trigonometric reduction must reach
-magnitude at most 1/2 in 32 halvings. Logarithm reduction permits 64
-square roots.
+operand cache. By default, exponential and forward trigonometric reduction
+must reach magnitude at most 1/2 in 32 halvings. Logarithm reduction
+permits 64 square roots.
 
 [Boundary tests](tests/review_regressions.rs) cover two reasons to retry
 at higher precision. A coarse outward bound can overflow even though the
 input fits. A square root can also leave a logarithm argument unchanged,
 as happens to the upper bound of √2 at one digit. At the precision ceiling
 these give a range error and an unresolved decision, respectively.
+
+### Control argument reduction
+
+Call `Real::evaluate_with_reductions(goal, limits, policy)` for a lazy
+point expression. Set `ReductionLimits::max_halvings` and
+`max_square_roots` per series call and `max_steps` for their combined
+cost across the entire evaluation. For example, sin(2³²) needs 33
+halvings per pass. Starting at 64 significant digits, the following
+evaluation meets its absolute width goal in one pass.
+
+```rust
+use numkit::Decimal;
+use numkit_real::{Accuracy, Limits, Real, ReductionLimits, Stop};
+
+fn main() -> Result<(), numkit_real::RealError> {
+    let angle = Real::try_from(Decimal::from(1u64 << 32))?;
+    let goal = Accuracy::absolute(Decimal::new(1, 12));
+    let limits = Limits { initial_precision: 64, ..Limits::new(64) };
+    let policy = ReductionLimits {
+        max_halvings: 33, max_steps: 33, ..ReductionLimits::default()
+    };
+    let run = angle.sin().evaluate_with_reductions(goal, limits, policy);
+    assert_eq!(run.evaluation.stop, Stop::Satisfied);
+    assert_eq!((run.halvings, run.square_roots), (33, 0));
+    Ok(())
+}
+```
+
+The policy applies only to this evaluation. Grid output, decisions,
+measured sets and complex boxes retain their existing limits. Each
+reduction step permits at most one corresponding restoration. Cached
+nodes cost no steps. Ordinary square root nodes and inverse trigonometric
+half angles are outside this counter. Choose trusted limits, including
+the precision and series term ceilings in `Limits`.
+
+A proved excess over a per-call cap gives `Stop::Error(RealError::Limit)`.
+An ambiguous threshold can require refinement. If a permitted step would
+exceed `max_steps`, the report gives `Stop::Work` with any earlier bounds.
+Zero steps suffice for arguments already inside the reduction interval.
+The default combined ceiling is `usize::MAX`. Increasing a cap cannot
+extend the decimal exponent range or guarantee a particular accuracy.
+
+One diagnostic changes even with the default caps. A logarithm that
+still straddles a reduction boundary after 64 square roots used to stop
+with `Limit`. It now retries at higher precision or gives `Unresolved`
+at the precision ceiling. The [regression](tests/reductions.rs) starts
+ln(10^(−MAX_EXPONENT) + (1.1 − 1) × 20) at one digit and certifies an
+absolute width of 10⁻¹⁰ at 16 digits.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.

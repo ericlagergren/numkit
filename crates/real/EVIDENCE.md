@@ -98,8 +98,8 @@ up to the ceiling (4,096 by default). Nesting stops at 256 operations.
 
 The [series implementation](src/series.rs) reduces exp and both circular
 and hyperbolic sine and cosine to
-|x| ≤ 1/2 using up to 32 halvings. Reconstruction uses squaring and
-double-angle identities. Up to 64 square roots reduce ln to
+|x| ≤ 1/2 using up to 32 halvings by default. Reconstruction uses squaring
+and double-angle identities. The default allows 64 square roots to reduce ln to
 2 atanh((y − 1)/(y + 1)) with 1/2 ≤ y ≤ 3/2, followed by doubling.
 Machin's identity gives π from arctangents of 1/5 and 1/239. The absolute
 term ratio after reduction is at most 1/2. Twice a bound on the first
@@ -110,6 +110,39 @@ For either pair, doubling maps (s, c) to (2sc, 2c² − 1). Divide only
 after excluding zero from the denominator. The term limit is 4p + 8
 at working precision p. The argument relies on the underlying decimal
 interval kernels rounding outward through reduction and reconstruction.
+
+The [reduction tests](tests/reductions.rs) request a relative width of
+10⁻³⁵ at 128 significant digits with per-call caps of 134 halvings and
+80 logarithm square roots and a total budget of 134 steps. All 22
+enclosures contain both corresponding [Arb endpoints](tests/reductions.txt).
+Each row below reports steps and series terms per evaluation, including
+the first omitted term. Here M = 999999999999999999.
+
+| Expression | Halvings | Square roots | Terms |
+| --- | ---: | ---: | ---: |
+| exp(±2³²), sinh(±2³²), cosh(±2³²) | 33 | 0 | 75 |
+| sin(±2³²), cos(±2³²), tan(±2³²) | 33 | 0 | 75 |
+| exp(±2⁶⁰) | 61 | 0 | 75 |
+| sin(±10⁴⁰), cos(±10⁴⁰), tan(±10⁴⁰) | 134 | 0 | 73 |
+| ln(10^M) | 0 | 63 | 70 |
+| ln(10^−M) | 0 | 62 | 104 |
+
+Starting sin(±10⁴⁰) at 16 digits takes four passes through 128 digits
+and 536 halvings. Large arguments can require more precision as doubling
+amplifies enclosure width. For ln, each exact square root halves the
+logarithm. Even (M + 10⁷) ln(10) / 2⁶³ is below 0.25, so 63 exact
+steps suffice at the decimal exponent extremes. Directed rounding can
+still stall at low precision.
+
+Regenerate the fixtures with python-flint 0.9.0 and FLINT 3.6.0. The
+[generator](tools/reductions.py) normalizes each 896-bit Arb ball by a
+power of ten before extracting exact rational endpoints, so huge decimal
+exponents do not require expanding the integer part.
+
+```sh
+python3 crates/real/tools/reductions.py | diff -u crates/real/tests/reductions.txt -
+cargo test --locked -p numkit-real --test reductions outward_arb_references -- --nocapture
+```
 
 The [inverse functions](src/series/inverse.rs) use symmetry and
 nonnegative magnitudes. For x > 1, atan(x) = π/2 − atan(1/x).
@@ -1257,6 +1290,52 @@ n = 7390851332151606416553120876738734040134117589007574649656806357732846548835
 a, b = arb(n) / 10**80, arb(n + 1) / 10**80
 if not (a.cos() - a > 0 and b.cos() - b < 0):
     raise ValueError("Arb did not establish opposite signs")
+```
+
+## Complex disk root counts
+
+The [disk test](src/complex_polynomial/disk.rs) applies Rouché's theorem
+to each polynomial P in the coefficient boxes. The center c has exact
+finite decimal coordinates and the radius r is positive and finite.
+Use the [Taylor shift](#complex-ball-polynomials) to enclose the
+coefficients bⱼ of P(c + w), keeping the originals when c = 0.
+
+On |w| = r, outward modulus bounds and interval products give
+
+    Lⱼ ≤ |bⱼ wʲ| = |bⱼ| rʲ ≤ Uⱼ.
+
+A degree k passes only if Lₖ > Σ_{j≠k} Uⱼ. On the circle, the sum
+of all other terms has strictly smaller modulus than bₖ wᵏ. Thus
+P(c + w) never vanishes there, and Rouché's theorem gives the same
+number of zeros in the open disk as the single nonzero term, namely
+k with multiplicity. This proof is uniform over the coefficient
+boxes even when the leading coefficient can vanish.
+
+Only a term with the largest lower bound can pass. Keep its interval
+and degree while adding all other bounds outward. When a new candidate
+takes the lead, include the previous one in the sum. This avoids
+subtraction of nearly equal totals. A zero initial candidate handles
+the empty polynomial and the case of all zero lower bounds. Equality,
+a genuine circle root and insufficient precision can all give `None`.
+In particular `None` cannot establish a boundary root. A positive
+degree-zero certificate `Some(0)` excludes roots on the entire closed
+disk.
+
+The precision range is 1 to 4,096 digits and the maximum degree is
+64. The translation takes quadratic work and linear storage. The
+dominance scan uses a linear number of operations and constant
+additional interval storage. Unrepresentable powers or intermediate
+bounds propagate arithmetic errors.
+
+The [tests](tests/complex_polynomial/disk.rs) form cubics from known
+Gaussian integer roots and check 432 disks by squared distances,
+including repeated roots. They also cover a translated quartic with
+a perturbed constant, an uncertain leading term, degree 64 and two
+equality cases. Both z + 1 and z² + z + 2 are undecided on the unit
+circle, although only the first has a boundary root.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial disk::
 ```
 
 ## Optional cost report
