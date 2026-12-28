@@ -1032,6 +1032,65 @@ python3 -B crates/real/tools/ball_series.py > crates/real/tests/ball_series.txt
 cargo test --locked -p numkit-real --test ball_series
 ```
 
+## Real inverse tangent series
+
+The [inverse tangent methods](src/polynomial/inverse_tangents.rs)
+enclose F = atan(P) or F = atanh(P) for a finite real polynomial P
+of degree d. Fix one admissible choice of coefficients aₖ throughout.
+Let D = 1 + P² for atan or 1 − P² for atanh. The constant term q₀
+comes from monotone endpoint evaluation. For atanh a constant
+enclosure wholly outside (−1, 1) gives `Domain`. A partial overlap
+gives `Unresolved`, including when rounding alone reaches an endpoint.
+Both the constant projection and the range check use 24 guard digits.
+For example, an input distance of 10⁻⁸⁵ from a pole may require more
+than 16 requested digits even to certify the domain.
+
+For k = 1 through n solve D F′ = P′ in ascending powers and integrate
+to obtain the exact prefix Q = Σ qₖ xᵏ. With bᵢ the coefficients of D,
+
+    k qₖ = (k aₖ − Σ_{i=1}^{k−1} bᵢ (k−i) q_{k−i}) / b₀.
+
+Take missing coefficients as zero. The computation encloses each
+derivative coefficient before dividing by k. A formal prefix uses
+only coefficients through degree n of P and degree n−1 of D.
+
+For a signed remainder on I, enclose P on the hull of I and zero
+using [Bernstein controls](#polynomial-ranges) with at most one split.
+Square this interval to bound D, retaining D ≥ 1 for atan across zero.
+If the lower bound on D is nonpositive, the atanh model returns
+`Unresolved`. Values at zero and on I alone can miss a pole in between.
+For constant P or I = {0}, the omitted terms contribute exactly zero.
+
+Since F(0) = Q(0), integrate (F − Q)′ = (P′ − D Q′)/D as in the
+[logarithm remainder](#reciprocal-and-logarithm-remainders). For
+each exact polynomial the numerator vanishes through degree n−1
+by the recurrence. No computed interval needs to cancel exactly.
+For x in I the full remaining error is
+
+    Σ_{k=n+1}^{n+2d} (aₖ − Σ_{i+j=k} bᵢ j qⱼ / k) xᵏ ∫₀¹ k t^(k−1)/D(tx) dt.
+
+Each integral is a weighted average of 1/D on the segment. Enclose
+the terms separately with this reciprocal range and evaluate using
+Horner's rule. This finite identity needs no assumption about the
+convergence of the infinite Taylor series. For atan(x) at x = 2
+and n = 1, it gives −8/3 ≤ atan(2) − 2 ≤ −8/15.
+
+Degree and order are at most 64. The full residual includes powers
+through 192. Convolution and the recurrence use O((d+n)²) interval
+operations and O(d+n) storage at 24 digits beyond the requested
+1 to 4,096. The scalar functions and range check have their own
+costs. Arithmetic limits on intermediate powers still apply.
+
+The [tests](tests/inverse_tangent_series.rs) check signs, poles, tiny
+constants, degree limits and [Arb enclosures](tests/inverse_tangent_series.txt)
+of coefficients, values and signed errors for 16 corners of a quintic.
+To regenerate using python-flint 0.9.0 with FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/inverse_tangent_series.py > crates/real/tests/inverse_tangent_series.txt
+cargo test --locked -p numkit-real --test inverse_tangent_series
+```
+
 ## Exponential segment integrals
 
 The [integrator](src/complex_polynomial/analytic_integral.rs) accepts a

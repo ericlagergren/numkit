@@ -175,6 +175,14 @@ Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.
 
+For real inverse tangents, `atan_series_at(order, p)` and
+`atanh_series_at(order, p)` give the coefficients about zero.
+Use `truncated_atan_on(order, &domain, p)` or `truncated_atanh_on`
+to include the [signed error](EVIDENCE.md#real-inverse-tangent-series).
+For example, an order-one model of atan(x) remains valid at x = 2.
+The atanh model requires −1 < P(x) < 1 on the entire interval joining
+zero to the domain. A possible pole along that path gives `Unresolved`.
+
 Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
 on its entire domain, including its signed tail. The method
 `integral_between(&a, &b, p)` accepts either orientation inside that domain.

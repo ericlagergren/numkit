@@ -10,6 +10,7 @@ mod roots;
 
 mod formal;
 pub(super) mod integral;
+mod inverse_tangents;
 mod quotient;
 mod remainder;
 
