@@ -313,3 +313,56 @@ integrals and reciprocal symmetry, a survival probability of
 ```sh
 cargo test --locked -p numkit-real --test beta fisher
 ```
+
+## Student t quantiles
+
+The [inverse Student methods](src/sets/beta/inverse/student.rs) accept
+fixed even ν = 2m from 2 through 64 and 1 through 128 significant digits.
+Both `student_t_inv_at` and `student_t_isf_at` use the open probability
+interval (0, 1). Approaching an endpoint from the interior gives an
+unbounded partial image, while contact only at zero or one gives an
+undefined image. The inverse survival function reverses the direction.
+
+Work with w = precision + 20 digits. Away from the center, invert the
+smaller probability using the symmetric beta distribution with shapes
+m and m. Its coordinate z = (1 + t/√(ν+t²))/2 is increasing, so apply
+the increasing transform
+
+```text
+t = √ν (z−1/2) / (√z √(1−z)).
+```
+
+For a complementary coordinate negate the result and reverse the
+direction of the bound. Taking separate square roots avoids underflow
+of the product before the division. The beta solver uses at most
+4(w + 8) iterations per endpoint and can return `RealError::Unresolved`
+on inconclusive comparisons.
+
+### Close to the median
+
+Compute the directed shift p−1/2 from the original endpoint, using
+`DecimalSum` for balls. This preserves offsets smaller than one unit at
+the median, subject to the decimal span and exponent limits. For a
+shift of magnitude at most 1/128 put r = 2|p−1/2| and v = |t|/√(ν+t²).
+The normalized central mass satisfies
+
+```text
+r = v M(v),    M(v) = Σ(j = 0..m−1) choose(2j,j) ((1−v²)/4)^j.
+```
+
+Indeed, differentiate v M(v). Successive terms cancel by the coefficient
+ratio (2j−1)/(2j), leaving a constant times (1−v²)^(m−1). The values at
+zero and one fix the normalization. Since M ≥ 1, start with [0,r].
+Intersect the current interval V with r/M(V) up to w times. Every step
+retains the true solution. In exact arithmetic the derivative of r/M
+on [0,r] is nonnegative and at most 2(m−1)r²/(1−r²) < 1/64. Even when
+rounding stops contraction the remaining interval is valid. Convert
+back using |t| = v √(ν/(1−v²)) and apply the requested sign.
+
+The [tests](tests/beta.rs) check squared quantiles using exact rational
+density integrals, offsets as small as 10^−120 in measured balls,
+a survival probability of 10^−7680 and both open boundaries.
+
+```sh
+cargo test --locked -p numkit-real --test beta student
+```
