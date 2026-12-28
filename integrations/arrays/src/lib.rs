@@ -100,7 +100,8 @@ pub use qr::{DecimalQr, Qr, QrError};
 
 mod sparse;
 pub use sparse::{
-    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, SparseSolveError,
+    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, GmresReport, GmresStop,
+    SparseError, SparseSolveError,
 };
 
 /// Scaled matrix products with one user-selected finalization per entry.

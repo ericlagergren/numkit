@@ -6,7 +6,11 @@ use numkit::ConversionError;
 use crate::DotElement;
 
 mod cg;
-pub use cg::{CgReport, CgStop, SparseSolveError};
+mod gmres;
+mod iterative;
+pub use cg::{CgReport, CgStop};
+pub use gmres::{GmresReport, GmresStop};
+pub use iterative::SparseSolveError;
 
 /// Default byte limit for newly requested sparse operation buffers (256 MiB).
 ///
