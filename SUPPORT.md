@@ -1404,6 +1404,10 @@ arithmetic failure during the transform can leave partially transformed
 data. The [tests](crates/numkit/tests/fft.rs) compare all ten formats
 against a [direct Acb sum](tools/fft.py).
 
+For real input and output, [cosine and sine transforms](docs/math/cosine_sine.md)
+provide type II and its normalized type-III inverse. Both use a single
+complex FFT plus a real permutation and rotations.
+
 For any positive length, use
 [`Complex::try_fft_with_scratch`](crates/numkit/src/fft/bluestein.rs)
 with a buffer of `Complex::fft_scratch_len(N)?` complex elements, or let
