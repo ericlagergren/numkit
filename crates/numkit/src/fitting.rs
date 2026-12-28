@@ -1,10 +1,13 @@
-//! Nonlinear least squares for small decimal models with explicit Jacobians.
+//! Decimal model fitting with explicit work budgets.
 //!
-//! See [`Options::levenberg_marquardt`] for the residual and Jacobian convention.
+//! Use [`Options::levenberg_marquardt`] for nonlinear least squares
+//! with a supplied Jacobian or [`logistic::fit`] for binary outcomes.
 
 use alloc::vec::Vec;
 
 use crate::{Context, ConversionError, Decimal, DecimalDot};
+
+pub mod logistic;
 
 /// Working precision and budgets for damped least squares.
 #[derive(Clone, Debug, PartialEq)]

@@ -1,0 +1,92 @@
+//! Source, numerical and wire checks using only public APIs under renamed imports.
+use numbers::{
+    Bid32, Bid64, ConversionError, Dpd64, Fixed64, Rational32, Rounding, Status, dec, rat,
+};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+const AMOUNT: Fixed64<2> = dec!(123.45 as Fixed64<2>);
+const RATIO: Rational32 = rat!(-10 / 15 as Rational32);
+
+#[test]
+fn renamed_literals_and_exact_conversions() -> Test {
+    assert_eq!(AMOUNT.raw(), 12345);
+    assert_eq!(RATIO, Rational32::new(-2, 3)?);
+    assert_eq!(RATIO.to_string(), "-2/3");
+    assert_eq!(
+        Fixed64::<2>::parse_exact("123.451"),
+        Err(ConversionError::Inexact)
+    );
+    Ok(())
+}
+
+#[test]
+fn tie_flags_quantum_and_native_words() -> Test {
+    // Seven significant digits. The retained coefficient is even.
+    let (x, flags) = Bid32::parse_round("1.2345665", Rounding::HalfEven)?;
+    assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+    assert_eq!(x.to_bits(), ((101 - 6) << 23) | 1_234_566);
+    let (up, _) = Bid32::parse_round("1.2345665", Rounding::Ceiling)?;
+    assert_eq!(up.to_bits(), x.to_bits() + 1);
+
+    let zero = Bid64::parse_exact("-0.00")?;
+    assert_eq!(zero.to_bits(), 0xb180_0000_0000_0000);
+    assert_eq!(zero.to_string(), "-0.00");
+    let one = Dpd64::from_bits(0x2238_0000_0000_0001);
+    assert_eq!(one.to_bid_bits(), 0x31c0_0000_0000_0001);
+    Ok(())
+}
+
+#[cfg(feature = "wire")]
+#[test]
+fn checked_trait_and_postcard_bytes() -> Test {
+    use num_traits::CheckedAdd;
+
+    assert_eq!(CheckedAdd::checked_add(&Fixed64::<2>::MAX, &AMOUNT), None);
+    // Postcard prefixes each byte string with its length. Check both
+    // directions against fixed bytes, including a redundant DPD declet.
+    let mut buf = [0; 12];
+    let cents = [4, 1, 0xfe, 0x30, 0x39];
+    assert_eq!(postcard::to_slice(&AMOUNT, &mut buf)?, cents);
+    assert_eq!(postcard::from_bytes::<Fixed64<2>>(&cents)?, AMOUNT);
+    let ratio = [3, 0x81, 2, 3];
+    assert_eq!(postcard::to_slice(&RATIO, &mut buf)?, ratio);
+    assert_eq!(postcard::from_bytes::<Rational32>(&ratio)?, RATIO);
+    assert!(postcard::from_bytes::<Rational32>(&[3, 0x81, 4, 6]).is_err());
+
+    let raw = [8, 0x22, 0x38, 0, 0, 0, 0, 3, 0xff];
+    let x: Dpd64 = postcard::from_bytes(&raw)?;
+    assert_eq!(x.to_bits(), 0x2238_0000_0000_03ff);
+    assert_eq!(x.to_string(), "999");
+    assert_ne!(x.canonical().to_bits(), x.to_bits());
+    assert_eq!(postcard::to_slice(&x, &mut buf)?, raw);
+    Ok(())
+}
+
+#[cfg(any(feature = "alloc", feature = "std", feature = "real"))]
+#[test]
+fn rounded_value_and_deferred_trap() -> Test {
+    use numbers::{Context, Decimal};
+
+    let mut cx = Context::new(3)?.with_traps(Status::INEXACT);
+    let result = cx.div(&Decimal::ONE, &Decimal::from(6));
+    assert_eq!(result, Decimal::new(167, 3));
+    assert_eq!(cx.check(), Err(Status::INEXACT));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(cx.check(), Ok(()));
+    Ok(())
+}
+
+#[cfg(feature = "real")]
+#[test]
+fn shared_decimal_and_refinable_bounds() -> Test {
+    use bounds::Real;
+    use numbers::{Decimal, Interval};
+
+    let root = Real::from(2).sqrt();
+    let square = root.clone() * root;
+    let interval: Interval<Decimal> = square.enclose(12)?;
+    let (lower, upper) = interval.as_bounds();
+    assert!(interval.contains(Decimal::from(2)));
+    assert!(upper - lower <= Decimal::new(1, 12));
+    Ok(())
+}

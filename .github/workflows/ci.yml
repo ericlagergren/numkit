@@ -37,6 +37,7 @@ jobs:
       - run: cargo test --locked --features alloc
       - run: cargo test --locked --all-features
       - run: cargo test --locked -p numkit-real
+      - run: cargo test --locked -p numkit-geometry
   test:
     if: github.event_name != 'pull_request'
     # Each feature set builds separate test binaries on the same runner.

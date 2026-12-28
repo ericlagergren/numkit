@@ -67,21 +67,43 @@ those same two conditions. All other cases have a strict direction.
 The usual signed rounding kernel handles carries and reports the
 comparison with the exact result.
 
-The fused operation adds the unrounded product to z at their common
-lowest exponent. The norm uses the root algorithm on the exact sum of
-two aligned squares. The lowest possible operand bit is −40,959 and
-the highest is 32,768. Each magnitude is strictly below 2^32769, so
-each product is strictly below 2^65538. Its bits lie between −81,918
-and 65,537. A sum of squares can carry into bit 65,538 and thus needs
-at most 147,457 bits. For multiply-add only one term is a product.
+For the norm, let a and b be positive magnitudes with leading exponents
+A ≥ B. Write a as an odd integer times 2^e and let p be the target
+precision. The increment from a to r = √(a² + b²) satisfies
+
+    0 < r − a = b² / (r + a) < 2^(2B + 1 − A).
+
+The second inequality uses b < 2^(B+1) and r + a > 2^(A+1).
+The target spacing at a is u = 2^(A+1−p). Both a and every half-step
+of this grid are multiples of 2^min(e, A−p). If 2B + 1 − A is at most
+min(e, A−p), r cannot reach the next strictly larger grid point or
+midpoint, including the next power of two. Truncate a in units of u,
+retain its half-step bit and mark a strictly positive remainder below
+that bit. This resolves all rounding modes even when a itself is a
+grid point or midpoint. Retaining e in the test protects inputs finer
+than the output grid. The shortcut needs only the significand of a
+and the leading exponent of b.
+
+Otherwise the norm uses the root algorithm on the exact sum of two
+aligned squares. The fused operation adds the unrounded product to z
+at their common lowest exponent. The lowest possible operand bit is
+−40,959 and the highest is 32,768. Each magnitude is strictly below
+2^32769, so each product is strictly below 2^65538. Its bits lie
+between −81,918 and 65,537. A sum of squares can carry into bit
+65,538. Aligning arbitrary squares thus takes at most 147,457 bits.
+When the shortcut fails, 2B + 1 − A > min(e, A−p) ≥ A−8192,
+so A−B ≤ 4096. The aligned sum's span from 2(B−8191) through
+2A + 2 then fits in at most 24,577 bits.
+
+For multiply-add only one term is a product.
 The two possible spans before a carry have at most 65,537 + 40,959 + 1
 or 32,768 + 81,918 + 1 bits. Allowing for one carry gives an upper
 bound of 114,688 bits. These bounds describe
 integer widths, excluding lower-level arithmetic scratch storage.
 
-The [grid tests](tests/roots.rs) make 2,100 checks with exact rational
+The [grid tests](tests/roots.rs) make 2,520 checks with exact rational
 values, squared neighbors and squared midpoints at 14 precisions from
-1 to 8,192 bits. The optional MPFR comparison checks 3,005 finite
+1 to 8,192 bits. The optional MPFR comparison checks 4,265 finite
 values and ternary directions plus 145 final range errors across all
 five modes. See [measured costs](roots-cost.md) for the effect of wide
 exponent gaps.

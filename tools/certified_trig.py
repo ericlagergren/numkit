@@ -9,7 +9,7 @@ import decimal as d
 from transcendental import DOWN, PI, UP, Real, endpoint, finish, lib, modes, set_decimal
 
 
-def bounds(value):
+def bounds(value, *, tangent=False):
     # Since log2(10) < 10/3, even at the largest adjusted exponent
     # the inputs are enclosed to much better than one absolute unit.
     bits = 22000 + (10 * max(0, value.adjusted() + 1) + 2) // 3
@@ -21,12 +21,14 @@ def bounds(value):
         set_decimal(b, value, UP)
         points = (a,) if lib.mpfr_equal_p(c.byref(a), c.byref(b)) else (a, b)
         result = []
-        for op in ("sin", "cos"):
+        functions = ("sin", "cos", "tan") if tangent else ("sin", "cos")
+        for op in functions:
             limits = [endpoint(op, x, r) for x in points for r in (DOWN, UP)]
             lo, hi = min(limits), max(limits)
             # Distinct zeros of each component are π apart. With equal
             # nonzero signs at both ends and width < 1, neither derivative
-            # vanishes on the input interval. Both components are monotone.
+            # vanishes on the input interval. Both components are monotone,
+            # and tangent has no pole and is strictly increasing.
             if lo <= 0 <= hi:
                 raise ArithmeticError((op, value))
             result.append((lo, hi))

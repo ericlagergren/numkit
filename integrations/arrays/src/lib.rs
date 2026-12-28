@@ -2,16 +2,30 @@
 
 use core::fmt;
 
+pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky, VerifiedComplexCholesky};
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
+pub use inertia::hermitian::VerifiedHermitianInertia;
+
+mod inertia;
+pub use inertia::{
+    InertiaBounds, InertiaError, SingularCountBounds, SingularCountError, VerifiedInertia,
+    VerifiedSingularCounts,
+};
 
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod rank;
+pub use rank::{ExactRankFactorization, RankFactorization};
+
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
+
+mod pseudoinverse;
+pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
 
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +47,17 @@ pub enum Error {
     },
 }
 
+mod full_svd;
+pub use full_svd::{DecimalFullSvd, FullSvd, FullSvdError};
+
 mod svd;
-pub use svd::{DecimalSvd, Svd, SvdError};
+pub use svd::{
+    DecimalSvd, Svd, SvdError,
+    verified::{SingularValueBounds, VerifiedSingularValues},
+};
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod spectral;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -44,6 +67,15 @@ impl fmt::Display for Error {
         }
     }
 }
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod optimization;
+
+mod linear_program;
+pub use linear_program::{ExactLinearProgram, LinearProgram, LpCertificate, LpError};
+
+mod quadratic_program;
+pub use quadratic_program::{ExactQuadraticProgram, QpCertificate, QpError, QuadraticProgram};
 
 mod complex_product;
 pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
@@ -68,6 +100,11 @@ pub use spectrum::{DecimalSpectrum, SchurSpectrum};
 
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
+
+mod sparse;
+pub use sparse::{
+    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, SparseSolveError,
+};
 
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {
@@ -104,7 +141,10 @@ pub use eigen::{
 };
 
 mod gershgorin;
-pub use gershgorin::{GershgorinCover, GershgorinRegion, VerifiedGershgorin};
+pub use gershgorin::{
+    GershgorinCover, GershgorinRegion, VerifiedGershgorin, VerifiedWeightedGershgorin,
+    WeightedGershgorinError,
+};
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
@@ -134,12 +174,21 @@ pub trait CheckedMatMul<Rhs, U> {
     ) -> Result<Self::Output, Error>;
 }
 
+#[doc(inline)]
+pub use solve::fit::{
+    ExactRidge, ExactRidgeDiagnostics, RidgeDiagnostics, RidgeError, RidgeFit, RidgeRow,
+};
 pub use solve::{
     component::{
-        ComponentCertificate, ComponentVerification, VerifiedComplexComponentSolve,
+        ComponentCertificate, ComponentInverseVerification, ComponentVerification,
+        VerifiedComplexComponentInverse, VerifiedComplexComponentSolve, VerifiedComponentInverse,
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+    least_squares::{
+        LeastSquaresEnclosure, VerifiedLeastSquares, VerifiedWeightedLeastSquares,
+        WeightedLeastSquaresError,
+    },
 };
 
 /// Pair elements by logical coordinates. The inputs may have different
@@ -228,17 +277,31 @@ pub trait CheckedArray<Rhs = Self> {
 mod interval_product;
 pub use interval_product::{IntervalDot, VerifiedMatMul};
 
+#[cfg(feature = "rayon")]
+mod parallel;
+#[cfg(feature = "rayon")]
+pub use parallel::{ParallelGemm, ParallelMatMul};
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
 #[cfg(feature = "faer")]
 mod faer_adapter;
 
+pub use solve::{VerifiedComplexPseudoinverse, VerifiedPseudoinverse};
+
 mod determinant;
 pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
+pub use solve::condition::{
+    ConditionCertificate, ConditionVerification, VerifiedComplexCondition, VerifiedCondition,
+};
 
 mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
-    correction::{CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedCorrection},
+    correction::{
+        CorrectionBox, CorrectionBoxError, CorrectionError, CorrectionEvidence,
+        CorrectionVerification, VerifiedComplexCorrection, VerifiedComplexCorrectionBox,
+        VerifiedCorrection, VerifiedCorrectionBox,
+    },
 };

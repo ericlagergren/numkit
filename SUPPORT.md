@@ -64,8 +64,10 @@ signed `Q64<F>` and `Q128<F>` and unsigned `UQ64<F>` and `UQ128<F>`.
 One raw unit is `2^(-F)`, with F ranging from zero to the word width.
 All support checked arithmetic and rescaling using only `core`. The
 64-bit types embed exactly into `Rational128` and the 128-bit types
-into `Rational256`. See the
-[ranges and rounding rules](docs/math/binary-fixed.md).
+into `Rational256`. All 21 bounded decimal formats round directly to and
+from both widths. With `alloc`, `Decimal::from(q)` preserves the entire
+terminating expansion. See the [ranges, rounding rules and conversion
+timings](docs/math/binary-fixed.md).
 
 ### Fixed point
 
@@ -143,10 +145,83 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
 | `serde_json` | [JSON number adapters](#json-numbers), `serde` and `alloc` |
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
-| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals |
+| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
-| `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric` |
+| `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric`, [`Pcg32` adapter](#reproducible-simulation-sampling) |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
+
+## Reproducible simulation sampling
+
+[`sampling::Pcg32`](crates/numkit/src/sampling.rs) implements PCG XSH RR
+64/32 with explicit seed and stream selection. It works with core alone
+and never allocates. Use it only for deterministic simulations. It is
+unsuitable for secrets, tokens or other security-sensitive data.
+
+Call `Pcg32::new(seed, stream)` with any 64-bit seed and a 63-bit stream.
+The odd increment is 2·stream + 1. Start from zero, step once, add the
+seed modulo 2⁶⁴ and step again. Both initialization outputs are discarded.
+The [PCG reference example](https://www.pcg-random.org/using-pcg-c-basic.html)
+uses (42, 54). Its first six hexadecimal words are
+
+```text
+a15c02b7 7b47f409 ba1d3330 83d2f293 bfa4784b cbed606e
+```
+
+The following rules let a run replay the same draws on different hosts.
+
+| Operation | Raw 32-bit words consumed |
+| --- | --- |
+| `next_u32()` | One |
+| `next_u64()` | Two, low word first |
+| `fill_bytes(dst)` | ⌈len/4⌉, little-endian, dropping unused final bytes |
+| `unit()` | One, returning the reduced `Rational64` value word/2³² |
+| `sample_below(m)` | One or more, including exactly one for m = 1 |
+| `bernoulli(n, d)` | None at probabilities zero and one, otherwise the count for `sample_below(d)` |
+
+For a nonzero bound m, reject words below 2³² mod m before taking the
+remainder. The accepted interval contains a whole number of blocks of
+m consecutive words. Every residue has the same number of preimages.
+Under the independent uniform word model, the expected number of draws
+is less than two. The retry count is variable. Bernoulli sampling uses
+the given denominator even when the fraction can be reduced.
+
+An empty fill or invalid argument leaves the stream unchanged. Cloning
+duplicates the current position. `advance(delta)` skips raw words in
+at most 64 iterations, following the 2⁶⁴-step cycle. Record the seed,
+stream and call sequence to replay a run. Distinct streams do not imply
+statistical independence. The optional `rand` adapter implements
+`TryRng` with infallible word and byte methods. Pin external distributions
+separately if their consumption must also be reproducible.
+
+### Discrete sampling
+
+[`Categorical`](crates/numkit/src/sampling/discrete.rs) samples indices
+with replacement. Supply a slice of nonnegative integer weights and
+an equally long or longer `u32` scratch buffer. The constructor validates
+everything before writing inclusive cumulative weights, one slot
+per weight in order. An empty or all-zero distribution is invalid.
+A short buffer or a total above `u32::MAX` gives `Range`. Extra slots
+are untouched. Construction takes O(n) time and retains only a borrow
+of the prefix table.
+
+Each `draw` calls `sample_below(total)` once, even for a single positive
+weight. Binary search finds the first cumulative value strictly above
+the ticket in O(log n) comparisons. Each category therefore owns exactly
+its weight in tickets, including none for a zero weight.
+
+Use `Pcg32::sample_without_replacement(values, count)` to select positions
+uniformly in place. The return value splits the slice into the selected
+prefix in draw order and the unselected remainder. The order of that
+remainder may change. Duplicate values remain distinct by position.
+
+Given n positions and k requested samples, partial Fisher–Yates moves
+a uniformly selected remaining element into each successive slot.
+Every ordered k-tuple of distinct positions thus has probability
+1 / (n · (n−1) · … · (n−k+1)) under the independent uniform word model.
+There are k bounded draws and swaps, except that a final singleton
+requires neither. No heap allocation is needed. A count above n gives
+`Invalid` and lengths above `u32::MAX` give `Range`. On error the stream
+and the caller's storage are unchanged.
 
 ## Auditing decimal input
 
@@ -555,6 +630,30 @@ infinity (`Ceiling`, `Floor`), or by `ZeroFiveUp`.
 [`Status`](crates/numkit/src/status.rs) distinguishes discarding digits (`ROUNDED`)
 from changing the value (`INEXACT`). Use `contains` to test all flags in
 a mask and `intersects` for any.
+
+### Exact widening
+
+Use [`widening_add`, `widening_sub` or `widening_mul`](crates/numkit/src/fixed/widening.rs)
+to keep an exact intermediate. All three work in constant expressions and
+require no allocation. Choose `checked_mul_to` when you already know the
+destination scale and want to round there.
+
+| Input width | Sum or difference at scale `S` | Product at scale `S + B` |
+| --- | --- | --- |
+| `Fixed32` | `Fixed64<S>` | `Scaled96` |
+| `Fixed64` | `Fixed96<S>` | `Scaled128` |
+| `Fixed96` | `Fixed128<S>` | `Scaled256` |
+| `Fixed128` | `Fixed256<S>` | `Scaled256` |
+
+Both inputs must have the same width. Addition and subtraction also
+require the same scale. Multiplication accepts different scales and
+stores their exact sum in an `i32`, from −65,536 through 65,534, even
+for zero. The sum or difference of two signed n-bit coefficients fits
+n + 1 signed bits, and the product fits 2n signed bits. The largest
+signed 128-bit product is 2^254. The
+[boundary tests](crates/numkit/tests/fixed_widening.rs) include cancellation
+before narrowing and signed minimum products. `Fixed256` has no wider
+fixed-width destination here.
 
 ### Overflow at a fixed scale
 
@@ -982,12 +1081,42 @@ above five times the precision. `with_exponents` also accepts asymmetric
 limits. `parse_simplified` and `simplified` select the older arithmetic
 rules, including operand rounding before subtraction.
 
+## Exact Halton points
+
+[`Halton::new(dimensions, start)`](crates/numkit/src/rational/halton.rs)
+starts an unscrambled sequence in the unit cube. A point at index i
+uses the first 1 to 64 prime bases. Reverse the digits of i in each
+base across the radix point. For example, index 5 starts with 5/8,
+7/9 and 1/25. Index 0 gives the origin. Start at 1 for points in the
+open cube. The last index is `u64::MAX`, after which the stream stays
+exhausted.
+
+Use `take` to bound a run. The full sequence has 2⁶⁴ points, so its
+length can exceed `usize`. The iterator skips directly to `nth` and
+`last`. Use `point_at(i)` for absolute access without changing the
+cursor. The returned `HaltonPoint` iterates lazily in either direction,
+yielding exact `Rational128` values. Even in base 311 a denominator
+needs at most 73 bits. Each coordinate costs at most 64 digit steps,
+and neither iterator allocates. Both are available in the core build.
+
+The [tests](crates/numkit/tests/halton.rs) recover each coordinate's
+digits and check one point per cell in a grid with 8 × 9 × 5 bins.
+These stratification properties do not give independent random samples
+or an error estimate. Short prefixes in the higher coordinates can be
+strongly correlated.
+
 ## Rational arithmetic
 
 [`Rational32` through `Rational256`](crates/numkit/src/rational/mod.rs) use a signed
 numerator and an unsigned denominator of the named width. Checked
 arithmetic reduces before checking the final range. Zero becomes 0/1,
 so converting a decimal loses its scale and any negative zero sign.
+
+`widen()` doubles the component width in one exact step, including in
+constant expressions. The sequence is `Rational32` → `Rational64` →
+`Rational128` → `Rational256`. For a specific larger destination use
+`From`, or chain `widen()` in a constant expression. Use `TryFrom` for
+checked narrowing.
 
 Enable `alloc` or `std` for arbitrary-precision [`Rational`](crates/numkit/src/rational/big.rs).
 Both magnitudes stay inline through 256 bits. Larger values use heap storage.
@@ -1040,10 +1169,10 @@ For a fixed-width decimal destination, choose how to round a fraction
 that falls between two representable values.
 
 ```rust
-use numkit::{Fixed64, Rational64, Rounding, Status};
+use numkit::{Fixed64, Rational64, Rational256, Rounding, Status};
 
 type Cents = Fixed64<2>;
-let fraction = Rational64::new(1, 3)?.widen();
+let fraction = Rational256::from(Rational64::new(1, 3)?);
 assert!(Cents::from_rational_exact(fraction).is_err());
 let (share, flags) = Cents::from_rational_round(fraction, Rounding::Ceiling)?;
 assert_eq!(share.raw(), 34);
@@ -1221,7 +1350,12 @@ and `try_mignitude` return the largest and smallest absolute values.
 - With `alloc`, [`CompactBall`](crates/numkit/src/ball/compact.rs) keeps
   a decimal center and an upward radius of up to 18 significant digits.
   Its direct sums, differences, products and FMA apply the caller's
-  context and flags to the center only.
+  context and flags to the center only. [Direct quotients and reciprocals](docs/ball-arithmetic.md#compact-division)
+  follow this rule for narrow divisors. Broad divisors use full decimal
+  bounds and their context flags before the radius is compacted.
+  [Compact squares and square roots](docs/ball-arithmetic.md#compact-squares-and-square-roots)
+  use full bounds near zero or with insufficient division clearance.
+  If the exact image starts at zero, its enclosure also starts at zero.
 
 ### Complex enclosures
 
@@ -1371,7 +1505,18 @@ and `Ill` for ill-formed input. Operations propagate the weakest guarantee.
 This includes `hull` and `intersection`, where IEEE 1788 always assigns `Trv`.
 These operations do not establish full IEEE 1788 conformance.
 
+## Linear convolution
+
+For a [full linear convolution](docs/math/convolution.md) use
+`Complex::try_convolve_with_scratch` with two nonempty complex
+sequences. It writes n + m − 1 output samples after all transforms
+succeed. With `alloc`, `Complex::try_convolve` reserves the workspace.
+
 ## Discrete Fourier transforms
+
+For a row-major grid use [`Complex::try_fftn_with_scratch`](crates/numkit/src/fft/axes.rs)
+or `Complex::try_fftn` with `alloc`. The [multidimensional FFT guide](docs/math/fftn.md)
+describes axis order, inverse scaling, scratch sizes and rounding.
 
 Use [`Complex::try_fft`](crates/numkit/src/fft.rs) on a mutable slice of
 BID or DPD complex samples. Supply a positive power of two that fits
@@ -1388,6 +1533,10 @@ Invalid lengths and nonfinite inputs leave the slice unchanged. An
 arithmetic failure during the transform can leave partially transformed
 data. The [tests](crates/numkit/tests/fft.rs) compare all ten formats
 against a [direct Acb sum](tools/fft.py).
+
+For real input and output, [cosine and sine transforms](docs/math/cosine_sine.md)
+provide type II and its normalized type-III inverse. Both use a single
+complex FFT plus a real permutation and rotations.
 
 For any positive length, use
 [`Complex::try_fft_with_scratch`](crates/numkit/src/fft/bluestein.rs)
@@ -1415,6 +1564,30 @@ potentially large relative errors near cancellation. The
 [arbitrary-length tests](crates/numkit/tests/bluestein.rs) check both
 directions against independent direct sums, including prime and composite
 lengths.
+
+### Real signals
+
+For N positive real samples,
+[`Complex::try_rfft_with_scratch`](crates/numkit/src/fft/real.rs)
+stores exactly floor(N/2) + 1 bins in natural order with no scaling.
+`Complex::try_irfft_with_scratch` takes that spectrum and an N-sample
+output slice. The output length distinguishes odd and even signals with
+the same number of bins. The inverse supplies the missing bins by
+conjugate symmetry, divides by N and discards imaginary roundoff.
+
+The forward transform sets the imaginary part of DC and the even-length
+Nyquist bin to positive zero. The inverse accepts either sign of zero
+there and rejects a nonzero imaginary part. For odd lengths greater than
+one the final bin can be complex. The [reference
+tests](crates/numkit/tests/real_fft.rs) include such inputs and compare
+both directions with independent high-precision sums.
+
+Both methods run a full complex FFT despite the compact spectrum.
+`Complex::real_fft_scratch_len(N)?` counts N complex elements plus
+`Complex::fft_scratch_len(N)?`. Only this prefix of scratch is used.
+With `alloc`, `Complex::try_rfft` and `Complex::try_irfft` reserve that
+workspace internally. Every method leaves the destination unchanged on
+error, including intermediate overflow.
 
 ## Composite types
 
@@ -1718,12 +1891,45 @@ step visits at most half as many rows as the preceding step. Selection
 is linear in the number of rows, even for highly unequal counts. It
 never expands the sample. Only actual row indices need to fit `usize`.
 
+## Streaming FIR and IIR filters
+
+[`Fir`](crates/numkit/src/reduction/fir.rs) takes finite taps and a
+borrowed history buffer. It uses exact products and rounds each
+output once, without allocating, for all 21 bounded decimal formats.
+The [filter guide](docs/math/fir.md) describes startup, reset,
+rounding flags, recovery from errors and replay costs.
+[`Iir`](crates/numkit/src/reduction/fir.rs) adds normalized direct-form I
+feedback with a separate output history. It rejects overflow before
+committing either history, including directed IEEE overflow.
+
 ## Streaming accumulation
 
 Use `ExactSum::push` for finite terms or `ExactDot::add_product` for finite
 pairs. `merge` combines partial results before rounding. `mean_round`
 divides the sum by its count before rounding. `ExactDot::finish_round::<OUT>`
 selects a destination scale for fixed-scale products.
+
+For BID and DPD inputs, `finish_to::<D>(mode)` rounds the exact sum or
+dot product directly to any of the ten interchange formats. It returns
+the destination value and flags and leaves the accumulator available
+for another rounding. This works on `ExactSum`, `ExactDot`, `BorrowedSum`
+and `BorrowedDot`. Any destination is available in core builds, including
+decimal256. The choice of input storage still follows the table below.
+
+For example, 1.0000000000000005 + 10⁻³⁰⁰⁰ is just above a decimal64
+midpoint. With BID128 inputs, `finish_to::<Dpd64>(Rounding::HalfEven)`
+gives 1.000000000000001. Rounding first to BID128 would lose the
+deciding digit. After cancellation, the accumulator retains six leading
+base-10¹⁸ bins plus a sticky bit. Whenever it discards any bins, it has
+at least 1 + 5 × 18 = 91 significant digits, enough for the widest
+70-digit destination and its guard digit.
+
+The preferred exponent is the lowest input exponent, including zeros,
+or the lowest sum of factor exponents for a dot product. Destination
+limits can change it. The empty result is +0. All-negative zero terms
+give −0 in every mode. Cancellation across signs gives −0 under
+`Floor` and +0 otherwise. The [tests](crates/numkit/tests/accumulator_destinations.rs)
+check encoded words as well as values and flags.
 
 | Inputs | Available storage |
 | --- | --- |
@@ -1949,6 +2155,14 @@ and rounding against independently centered [Python fractions](tools/standardize
 and exact midpoint comparisons, including series whose variance or fourth
 moment would round to zero or infinity.
 
+### Logistic regression
+
+With `alloc`, use [weighted Bernoulli logistic regression](docs/math/logistic.md)
+for up to 64 predictors and 4,096 observations. Specify any intercept and
+per-column quadratic penalties explicitly. The fit reports the last
+accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
+reason. Request both probabilities directly to retain small tails.
+
 ### Linear regression
 
 For least squares on bounded formats, use `ExactRegression<T, N>` and
@@ -2074,6 +2288,45 @@ reservation failure or a doubled centered rank sum of squares exceeding
 `i128` gives `Range`. Each square sum is below n³, so n ≤ 2⁴² is safe.
 Normalization uses exact rational products even when these exceed `i128`.
 
+## Exact linear state estimation
+
+With `alloc`, [`RationalKalman`](crates/numkit/src/kalman.rs) estimates
+1 to 16 state components using exact rational arithmetic. Read the
+current state with `mean()` and its row-major matrix with `covariance()`.
+Construction copies the prior. The prior and process covariances must
+be symmetric positive semidefinite, including any noiseless directions.
+
+Call `predict(F, b, Q)` once per time step, then `observe(h, z, r)` for
+each scalar reading at that time. Use zero-mean noise independent of the
+prior error, with independent process and sensor errors. Correlated
+measurement errors require a change of model before sequential updates.
+The row-major matrices F and Q represent the transition and process
+covariance, b is a known offset, h is one observation row, z is the
+observed value and r is its nonnegative noise variance.
+
+```text
+prediction      μ ← Fμ + b            P ← FPFᵀ + Q
+innovation      v = z − hμ            S = hPhᵀ + r     K = Phᵀ / S
+observation     μ ← μ + Kv            P ← P − K(hP)
+```
+
+`observe` returns v, S and K as `residual`, `variance` and `gain`.
+A noiseless observation can make P singular. If S is zero, the gain is
+undefined and the method returns `DivisionByZero`, even for a consistent
+repeat of that observation. When S is positive, the updated covariance
+is the Schur complement in the joint state and measurement covariance,
+so it remains positive semidefinite.
+
+Every input and intermediate rational must fit 4,096 bits in each
+reduced component. A single arithmetic operation may use larger temporary
+integers. Even short streams can exceed this limit, depending on the model.
+A limit violation gives `Range`. An incorrect shape, negative variance
+or invalid covariance gives `Invalid`. Every error retains the prior state.
+Prediction and validation cost O(n³) rational operations per call, and each
+measurement costs O(n²). Both use O(n²) storage. The
+[tests](crates/numkit/tests/kalman.rs) include independent joint estimates,
+principal minors and singular observations.
+
 ## Polynomials and samples
 
 With `alloc`, [`Decimal::gauss_kronrod`](docs/math/gauss-kronrod.md)
@@ -2112,6 +2365,12 @@ heuristic.
   use `RationalPolynomial::count_roots_in_disk` with a rational center
   and radius. `Certified(k)` counts multiplicities and excludes boundary
   roots. `BoundaryRoot` reports a root on the contour.
+- [Exact rectangle counts and isolation](docs/math/complex-roots.md#exact-rectangle-counts-and-isolation)
+  use rational corners and reject roots on the initial contour.
+  `RationalPolynomial::isolate_roots_in_rectangle` preserves distinct
+  and weighted counts even when the global cut budget runs out.
+  Isolation accepts degree up to 16, input components up to 256 bits
+  and at most 128 attempted lines.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,
@@ -2123,11 +2382,22 @@ heuristic.
   with a full constant term. Conversions use at most quadratic work and
   linear storage in rational numbers. Limit degree and bit lengths for
   untrusted input.
+- [Maximum error of a supplied polynomial](docs/math/uniform-error.md)
+  uses `RationalPolynomial::uniform_error_bounds` on a closed rational
+  interval. A centered Chebyshev bound is available at zero steps.
+  Each bisection halves the error gap by exact Sturm level tests.
+  The degree limit is 16.
+- For a [rational approximant](docs/math/uniform-error.md#rational-approximants),
+  `target.quotient_error_bounds(&p, &q, domain, steps)` bounds the maximum
+  of |target − p/q|. The denominator must be nonzero over the entire
+  domain, including at points where the numerator also vanishes.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
-  inputs use schoolbook multiplication. Run `cargo bench --features alloc
-  --bench rational_polynomial` to compare both paths including conversion.
+  inputs use schoolbook multiplication. The [polynomial benchmark](docs/math/rational-polynomial-products.md)
+  compares the operator with schoolbook and coefficient Karatsuba,
+  plus Kronecker packing with BigUint or forced NTT multiplication.
+  Timings include denominator clearing and reduction.
 - `checked_mul_with_max_bits` and `checked_div_rem_with_max_bits` cap the
   absolute numerator and denominator of each input and each stored
   coefficient after reduction. A zero limit gives `Invalid`. Exceeding
@@ -2159,6 +2429,11 @@ heuristic.
   simultaneous Aberth–Ehrlich or Durand–Kerner iteration. The [comparison
   and limits](docs/math/complex-roots.md) explain why small residuals
   alone cannot certify a root count.
+- [Exact cluster certificates](docs/math/complex-roots.md#certifying-clusters-from-estimates)
+  use `complex_roots::Report::certify` on the supplied decimal polynomial
+  or `RationalPolynomial::certify_root_estimates` on exact inputs. Each
+  connected group of k disks contains k roots counting multiplicities.
+  Certificates require distinct estimates, degree up to 16 and bounded inputs.
 - With `alloc`, [`Polynomial<Decimal>::isolate_roots`](crates/numkit/src/roots/isolate.rs)
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
@@ -2202,6 +2477,14 @@ heuristic.
   curvature or `clamped` to specify endpoint derivatives. Both give continuous
   second derivatives. The `akima` constructor uses local secants and shares
   first derivatives. All three reject extrapolation and can overshoot.
+- With `alloc`, [`BSpline`](crates/numkit/src/reduction/bspline.rs)
+  evaluates exact rational controls on a nondecreasing knot sequence.
+  It accepts degree zero through 511. At jumps it uses the right-hand
+  polynomial, except at the last endpoint. The [B-spline notes](docs/math/bspline.md)
+  cover multiplicities, one-sided derivatives and component limits.
+  [`TensorBSpline`](crates/numkit/src/reduction/bspline/tensor.rs)
+  extends these rules to exact values and gradients in up to 16
+  dimensions with a checked local work bound.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
   pieces preserve monotonicity and share a first derivative at each knot.
@@ -2309,10 +2592,20 @@ small Gaussian tails. With `alloc`, [`Context::normal_sf`](docs/math/normal.md)
 computes the standard normal upper tail directly and `normal_pdf` gives
 the density. Both use guard digits and support up to 1,024 requested digits.
 
+The [multivariate normal methods](docs/math/multivariate-normal.md)
+handle dimensions 1–16 and require a positive definite covariance.
+The determinant and quadratic form stay exact until log-density
+evaluation. Mixed moments through total order 12 round once.
+
 The [log-normal and Weibull methods](docs/math/positive-distributions.md)
 provide densities, lower and upper probabilities, quantiles and inverse
 survival probabilities. They use up to 960 requested digits and evaluate
 small tails directly.
+
+The [Dirichlet law](docs/math/dirichlet-law.md) accepts 2–64 dimensions.
+It checks simplex membership exactly, distinguishes path-dependent limits
+from poles, and evaluates the density and log density. Means, covariances
+and mixed moments up to total order 64 divide exact integers once.
 
 Gamma has poles at nonpositive integers. Its arbitrary
 precision series path supports up to 4,096 requested digits.
@@ -2400,6 +2693,10 @@ bytes and can render longer rows twice.
 
 ### Vector instructions
 
+On AArch64 the parser uses scalar code. A [test-only NEON scanner](docs/neon-parser.md)
+checks 16–32 byte fields on little-endian AArch64 and includes a native
+comparison harness.
+
 For WebAssembly targets with SIMD128, enable `-Ctarget-feature=+simd128`
 at compile time. The [vector scanner](crates/numkit/src/simd_wasm.rs)
 handles an optional sign followed by exactly 16 or 32 ASCII bytes of
@@ -2477,14 +2774,37 @@ special values.
   `CheckedDiv` on fixed point round to nearest even and return `None` where
   `*` and `/` panic. `Pow<i32>` and `Inv` on floats return IEEE results, and
   like `try_powi` they give NaN for 0⁰.
-- `Euclid` and `CheckedEuclid` cover every decimal type. On fixed point the
-  quotient must fit the scale, so most quotients of a type like
+- `Euclid` and `CheckedEuclid` cover the 21 signed bounded decimals and `Decimal`.
+  On fixed point the quotient must fit the scale, so most quotients of a type like
   `Fixed64<-3>` are errors. On floats, `CheckedEuclid` requires exact finite
   results and a quotient that fits at scale zero. `Euclid` otherwise rounds or
   follows the special cases of `f64`.
-- `Zero` covers every decimal and rational type. `One` excludes `Fixed*` and `Numeric`,
-  which cannot represent one at every scale, so they also lack `Num` and
-  `Signed`.
+- `Zero` covers those same 21 formats, `Decimal` and rationals.
+  `BigFixed`, `UFixed*` and `UScaled128` have no `num-traits` implementations.
+  `One` and `ConstOne` require an exact multiplicative identity. BID, DPD,
+  `Compact64`, `Scaled*`, `DotNetDecimal`, `Decimal` and rationals have one.
+  A compile-time scale S can store one only when S ≥ 0 and the coefficient
+  can hold 10^S. That means S ≤ 9, 18, 28, 38 or 76 for `Fixed32` through
+  `Fixed256` respectively, and S < P
+  for `Numeric<P, S>`. Both families omit `One`, `ConstOne`, `Num` and
+  `Signed` at every scale. Use `parse_exact("1")` to check a particular type.
+- Enable `num-traits` explicitly, even with `alloc` or `std`, for all 19
+  `FloatConst` methods on BID and DPD. The constants use 7, 16, 25, 34 or
+  70 significant digits, rounded to nearest with ties to even. The
+  [generator](tools/num_traits_constants.py) uses Arb to separate each
+  result from both rounding midpoints. Exact decimal literals are checked
+  at compile time. No binary conversion, allocation or runtime parsing is
+  involved. The trait returns a value without flags or rounding controls.
+  `TAU`, `LOG10_2` and `LOG2_10` round directly. For example,
+  `<Bid32 as num_traits::FloatConst>::TAU()` is 6.283185. Adding two
+  rounded copies of π gives 6.283186.
+- BID and DPD omit `num_traits::float::FloatCore` and `num_traits::Float`.
+  Their [integer_decode](https://docs.rs/num-traits/0.2.19/num_traits/float/trait.FloatCore.html#tymethod.integer_decode)
+  contract requires exact recovery as a signed integer times a power of two.
+  Even 0.1 has no such representation. `num_traits::real::Real` has no
+  such requirement but needs `NumCast` and a full math API. Neither trait
+  is implemented here. Upstream `Float` and `Real` also require `std`
+  or `libm`. Use `DecimalInterchange` for generic decimal operations.
 - Some `num-traits` methods share a name with an inherent method that takes
   its operands by value, such as `checked_add`. With the trait in scope,
   `x.checked_add(y)` calls the inherent method for a value `x` and the trait
@@ -2548,6 +2868,46 @@ Human-readable formats store decimal `Display` strings. Both text and
 binary representations carry trailing zeros, signed zeros and diagnostic
 digits where supported. Use `#[serde(deserialize_with = "numkit::deserialize_exact")]`
 to reject inexact BID or DPD text input.
+
+### Checking older Serde payloads
+
+[Compatibility tests](crates/numkit/tests/serde_compat.rs) read
+[the fixture](crates/numkit/tests/serde_compat.tsv) from
+[the merge of #438](https://github.com/ericlagergren/numkit/commit/ed4586daa9e83995b52a2098b523695ab7ad19b6).
+Each tab-separated row gives a case label, a JSON value and the
+full Postcard payload in hexadecimal, including length prefixes.
+Malformed rows check rejection in both formats. The two inputs
+may be invalid for different reasons. For example, a denominator
+of zero in JSON is paired with a noncanonical binary fraction.
+
+The recorded comparison used that baseline and
+[`00aa4a379`](https://github.com/ericlagergren/numkit/commit/00aa4a3791705e8fe8e67ad9418f95a6b9c6ce0d)
+on Rust 1.94 with Serde 1.0.230, serde_json 1.0.157 and Postcard
+1.2.0. Both directions matched for these cases. The evidence
+covers only the selected values, revisions and serializers.
+
+Run the local regression with
+`cargo test --locked -p numkit --features alloc,serde --test serde_compat`.
+For a comparison in both directions, run the
+[driver](tools/serde-compat.py) from the repository root with
+Python 3.12+, Rust 1.94 and both commits in your local Git history.
+Choose trusted revisions because the driver builds and runs their code.
+
+```sh
+python3 tools/serde-compat.py
+```
+
+The driver builds the same probe against the baseline and the
+selected commit (default `HEAD`) in temporary directories. Both
+builds use their own lockfiles. Each decodes the other's payloads
+and checks that local output matches byte for byte. JSON can
+canonicalize a redundant DPD declet while Postcard preserves its
+original bits. Decoded contexts also run arithmetic to check
+trapping, sticky flags, clamping and exact mode.
+
+To inspect the baseline separately, use
+`--emit-baseline /path/to/new-file.tsv` with a new path. The
+committed fixture stays unchanged.
 
 ### Arithmetic settings
 

@@ -20,6 +20,8 @@ use core::{
 
 use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
+pub mod global;
+
 mod adaptive;
 pub use adaptive::{
     Accuracy, Evaluation, Limits, ReductionEvaluation, ReductionLimits, Stop, Work,
@@ -28,27 +30,38 @@ mod affine;
 pub use affine::Affine;
 mod complex_hyperbolic;
 pub use complex_hyperbolic::ComplexBoxHyperbolic;
+pub mod cubature;
 mod decision;
+mod densities;
 mod hypergeometric;
 mod newton;
+pub mod picard;
 mod series;
 mod shifted;
 mod taylor;
+pub mod trajectory;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
-pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
+pub use taylor::{
+    TaylorIntegral, TaylorModel, TaylorStop,
+    arcsine::{ArcsineIntegral, ArcsineStop, integrate_arcsine_tanh_sinh},
+    integrate_taylor,
+};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
 
 mod isolation;
-pub use isolation::BallRootIsolation;
+pub use isolation::{BallRefinementStop, BallRootIsolation, BallRootRefinement};
 
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
 mod ray;
-pub use ray::{ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_ray};
+pub use ray::{
+    EndpointPower, ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_endpoint,
+    integrate_ray,
+};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -676,9 +689,11 @@ mod polynomial;
 mod sets;
 pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
-pub use sets::{PartialRange, RealSet, SetImage};
+pub use sets::{ComplexSetImage, PartialRange, RealSet, SetImage};
 
 mod disk_cover;
-pub use disk_cover::DiskCover;
+pub use disk_cover::{DiskCover, RootClusters};
 
 pub mod krawczyk;
+
+pub use complex_polynomial::{DiskRefinement, DiskRefinementStop};

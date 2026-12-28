@@ -1,10 +1,13 @@
-//! Limited-memory BFGS for smooth unconstrained decimal objectives.
+//! Limited-memory BFGS for smooth decimal objectives.
 //!
 //! See [`Options::minimize`] for the callback contract and stopping rules.
 
 use alloc::{collections::VecDeque, vec::Vec};
 
 use crate::{Context, ConversionError, Decimal, DecimalDot};
+
+mod bounded;
+pub use bounded::BoundedReport;
 
 /// Working precision and budgets for a local search.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,7 +16,7 @@ pub struct Options {
     pub precision: usize,
     /// Number of recent displacement and gradient-change pairs to keep, 1 to 32.
     pub history: usize,
-    /// Stop when all absolute gradient components are at most this value.
+    /// Tolerance on gradient components, projected for bounded problems.
     pub gradient_tolerance: Decimal,
     /// Maximum number of accepted steps.
     pub max_iterations: u32,
@@ -33,16 +36,16 @@ impl Default for Options {
     }
 }
 
-/// Why [`Options::minimize`] returned the last accepted point.
+/// Why the optimizer returned the last accepted point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
-    /// Every computed gradient component was zero.
+    /// Every gradient component (projected for bounded problems) was zero.
     Zero,
-    /// The largest absolute gradient component met the tolerance.
+    /// The largest absolute (projected for bounded) component met the tolerance.
     Tolerance,
     /// The accepted step budget was exhausted.
     Limit,
-    /// The trial budget ended without a step meeting both Wolfe conditions.
+    /// No trial met the required Wolfe or bounded Armijo conditions.
     LineSearch,
     /// Working precision could no longer distinguish a descent slope,
     /// a new point or an interior step length.
@@ -258,7 +261,45 @@ fn search<const N: usize>(
     Ok(Step::Reject(Stop::LineSearch))
 }
 
+/// Evaluate the objective and gradient in a fresh context. A nonfinite
+/// result lets either line search reject a trial without losing its start.
+fn sample<const N: usize>(
+    base: Context,
+    point: [Decimal; N],
+    f: &mut impl FnMut(&mut Context, &[Decimal; N]) -> Result<(Decimal, [Decimal; N]), ConversionError>,
+) -> Result<Option<Sample<N>>, ConversionError> {
+    let mut fresh = base;
+    let (value, gradient) = f(&mut fresh, &point)?;
+    if !value.is_finite() || gradient.iter().any(|v| !v.is_finite()) {
+        return Ok(None);
+    }
+    validate(&value)?;
+    gradient.iter().try_for_each(validate)?;
+    Ok(Some(Sample {
+        point,
+        value,
+        gradient,
+    }))
+}
+
 impl Options {
+    /// Validate common settings and starting coordinates before any callback.
+    fn prepare<const N: usize>(&self, start: &[Decimal; N]) -> Result<Context, ConversionError> {
+        if N > 64
+            || self.precision > 4096
+            || !(1..=32).contains(&self.history)
+            || !(1..=64).contains(&self.max_line_search)
+        {
+            return Err(ConversionError::Range);
+        }
+        validate(&self.gradient_tolerance)?;
+        if N == 0 || self.gradient_tolerance < Decimal::ZERO {
+            return Err(ConversionError::Invalid);
+        }
+        start.iter().try_for_each(validate)?;
+        Context::new(self.precision).map_err(|_| ConversionError::Range)
+    }
+
     /// Estimate an unconstrained local minimum by limited-memory BFGS.
     /// Supply 1 through 64 coordinates. Return the objective and its gradient
     /// in one callback, using a fresh nearest-even context on each call.
@@ -299,35 +340,12 @@ impl Options {
             &[Decimal; N],
         ) -> Result<(Decimal, [Decimal; N]), ConversionError>,
     ) -> Result<Report<N>, ConversionError> {
-        if N > 64
-            || self.precision > 4096
-            || !(1..=32).contains(&self.history)
-            || !(1..=64).contains(&self.max_line_search)
-        {
-            return Err(ConversionError::Range);
-        }
-        validate(&self.gradient_tolerance)?;
-        if N == 0 || self.gradient_tolerance < Decimal::ZERO {
-            return Err(ConversionError::Invalid);
-        }
-        start.iter().try_for_each(validate)?;
-        let base = Context::new(self.precision).map_err(|_| ConversionError::Range)?;
+        let base = self.prepare(&start)?;
         let mut cx = base;
         let mut evaluations = 0;
         let mut evaluate = |point: [Decimal; N]| {
             evaluations += 1;
-            let mut fresh = base;
-            let (value, gradient) = f(&mut fresh, &point)?;
-            if !value.is_finite() || gradient.iter().any(|v| !v.is_finite()) {
-                return Ok(None);
-            }
-            validate(&value)?;
-            gradient.iter().try_for_each(validate)?;
-            Ok::<_, ConversionError>(Some(Sample {
-                point,
-                value,
-                gradient,
-            }))
+            sample(base, point, &mut f)
         };
         let mut current = evaluate(start)?.ok_or(ConversionError::NonFinite)?;
         let mut history = VecDeque::with_capacity(self.history);

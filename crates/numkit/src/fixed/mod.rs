@@ -19,6 +19,22 @@
 //! - With `alloc`, `BigFixed<S>` keeps the scale in the type and grows
 //!   its signed coefficient beyond 256 bits.
 //!
+//! # Keep an exact wider result
+//!
+//! `Fixed32` through `Fixed128` can widen before addition, subtraction
+//! or multiplication. Sums and differences keep the input scale. Products
+//! carry the sum of scales as an `i32`, even when it is outside `i16`.
+//!
+//! ```
+//! use numkit::{Fixed64, Fixed96, Scaled128};
+//! let price = Fixed64::<2>::from_raw(125);
+//! let quantity = Fixed64::<3>::from_raw(1500);
+//! let cost: Scaled128 = price.widening_mul(quantity);
+//! assert_eq!((cost.coefficient(), cost.scale()), (187500, 5));
+//! let total: Fixed96<2> = price.widening_add(Fixed64::MAX);
+//! assert_eq!(total.raw(), i128::from(i64::MAX) + 125);
+//! ```
+//!
 //! # Round into the destination
 //!
 //! Parsing requires an exact fit. Choose `parse_round` to allow rounding
@@ -97,6 +113,7 @@ use crate::{Decimal, Small};
 
 mod allocate;
 pub use allocate::{AllocationWeight, EvenShares};
+mod angles;
 mod arrow;
 pub use arrow::{ArrowDecimal, ByteOrder};
 #[cfg(feature = "alloc")]
@@ -107,8 +124,10 @@ mod cbor;
 pub use cbor::{read_cbor_decimal, write_cbor_decimal};
 mod dotnet;
 mod dotnet_convenience;
+mod exponentials;
 mod fit;
 mod kernel;
+mod means;
 mod mixed;
 mod numeric;
 mod operators;
@@ -123,13 +142,16 @@ pub use packed::PackedDecimal;
 pub use parquet::{ParquetDecimal, ParquetStorage};
 mod postgres;
 mod products;
+mod roots;
 mod scaled;
 mod scaled256;
+mod shifted_logs;
 mod sign;
 mod unsigned;
 mod uscaled;
 pub use uscaled::UScaled128;
 mod wide;
+mod widening;
 #[doc(inline)]
 pub use dotnet::DotNetDecimal;
 use kernel::Shift;
@@ -324,10 +346,12 @@ impl<const S: i16> Fixed96<S> {
         if x < -(1 << 95) || x >= 1 << 95 {
             return Err(ConversionError::Range);
         }
-        // Store the least significant word first. The range
-        // check guarantees that the discarded high bits are
-        // copies of the sign bit.
-        Ok(Self([x as u32, (x >> 32) as u32, (x >> 64) as u32]))
+        Ok(Self::pack(x))
+    }
+
+    /// Store a coefficient known to fit signed 96 bits, low word first.
+    const fn pack(x: i128) -> Self {
+        Self([x as u32, (x >> 32) as u32, (x >> 64) as u32])
     }
 
     /// Sign-extended scaled coefficient.
