@@ -131,3 +131,5 @@ fn integer_determinants_for_mixed_exponents() {
         check(points);
     }
 }
+
+mod spatial;

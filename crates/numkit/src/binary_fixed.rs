@@ -17,8 +17,9 @@
 //! # Ok::<(), ConversionError>(())
 //! ```
 //!
-//! Convert directly from a bounded decimal with `to_q64_round` or
-//! `to_uq64_round`. The reverse conversion uses the destination's rounding.
+//! Convert directly from a bounded decimal with `to_q64_round`,
+//! `to_uq64_round`, `to_q128_round` or `to_uq128_round`. The reverse
+//! conversion uses the destination's rounding.
 //!
 //! ```
 //! use numkit::{Fixed64, Rounding, Status};
@@ -32,6 +33,7 @@
 //! ```
 
 mod decimal;
+mod decimal128;
 mod wide;
 pub use wide::{Q128, UQ128};
 

@@ -249,14 +249,20 @@ impl Rational {
             return Err(ConversionError::NonFinite);
         }
         let (m, e) = crate::binary::finite_parts(x);
-        let neg = x.is_sign_negative();
-        // A positive shift retains the full 53-bit significand. For
-        // negative shifts the reduced denominator is exactly 2^(-e).
-        if (-255..=256 - 53).contains(&e) {
+        Ok(Self::from_reduced_dyadic(x.is_sign_negative(), m, e))
+    }
+
+    /// Construct ±m·2^e for a finite binary value or a rounding
+    /// midpoint. For e < 0 the caller has removed all factors of two.
+    pub(crate) fn from_reduced_dyadic(neg: bool, m: u64, e: i32) -> Self {
+        debug_assert!(e >= 0 || m & 1 != 0);
+        // A midpoint can use one more bit than a binary64 significand.
+        let width = (u64::BITS - m.leading_zeros()) as i32;
+        if e >= -255 && e <= 256 - width {
             use crate::limbs::{shift_left, word};
             let n = shift_left(word(m), e.max(0) as u32);
             let d = shift_left(word(1), (-e).max(0) as u32);
-            return Ok(Self::inline(neg, n, d));
+            return Self::inline(neg, n, d);
         }
         let (n, d) = if e < 0 {
             (
@@ -266,7 +272,7 @@ impl Rational {
         } else {
             ((BigUint::from(m) << e as usize).into(), Small(1))
         };
-        Ok(Self::reduced(neg, n, d))
+        Self::reduced(neg, n, d)
     }
 
     /// Round to the nearest binary32 value, breaking ties to even.

@@ -89,6 +89,44 @@ pub trait DecimalLu {
     fn decimal_lu(&self, cx: &mut Context) -> Result<Lu<Self::Output>, LuError>;
 }
 
+/// Panel factorization of square decimal matrices up to order 512.
+///
+/// Uses the same pivot rule, working precision, fused updates and
+/// factor storage as [`DecimalLu`]. Only independent operations change
+/// order. For inputs accepted by both algorithms, successful results
+/// agree with the unblocked factors and accumulated conditions.
+pub trait DecimalBlockedLu: DecimalLu {
+    /// Choose a panel width from 1 through 128. Within each panel
+    /// perform pivoted elimination, solve for the remaining U entries
+    /// and update tiles of the trailing matrix.
+    ///
+    /// # Errors
+    ///
+    /// Order n must be at most 512, precision p at most 1,024 and
+    /// n²p at most 16,777,216. Other input and arithmetic limits are as
+    /// for [`DecimalLu::decimal_lu`]. The blocked visit order can change
+    /// which failure is encountered first and which flags precede it.
+    fn decimal_lu_blocked(
+        &self,
+        block_size: usize,
+        cx: &mut Context,
+    ) -> Result<Lu<Self::Output>, LuError>;
+
+    /// Factor as in [`Self::decimal_lu_blocked`], scheduling the trailing
+    /// rows of each block update on the current Rayon pool.
+    ///
+    /// # Errors
+    ///
+    /// Same limits and failure order as [`Self::decimal_lu_blocked`].
+    /// Only flags through the first failing row are merged.
+    #[cfg(feature = "rayon")]
+    fn par_decimal_lu_blocked(
+        &self,
+        block_size: usize,
+        cx: &mut Context,
+    ) -> Result<Lu<Self::Output>, LuError>;
+}
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel;
 
@@ -97,18 +135,47 @@ mod nd {
     use ndarray::{Array1, Array2, ArrayBase, Data, Ix1, Ix2};
     use numkit::Decimal;
 
-    use super::{Context, DecimalLu, Lu, LuError, kernel};
+    use super::{
+        Context, DecimalBlockedLu, DecimalLu, Lu, LuError,
+        kernel::{self, Plan},
+    };
+
+    fn factor<S: Data<Elem = Decimal>>(
+        a: &ArrayBase<S, Ix2>,
+        cx: &mut Context,
+        plan: Plan,
+    ) -> Result<Lu<Array2<Decimal>>, LuError> {
+        let (entries, permutation) = kernel::factor(a.dim(), a, cx, plan)?;
+        let packed = Array2::from_shape_vec(a.dim(), entries).map_err(|_| LuError::Limit)?;
+        Ok(Lu {
+            packed,
+            permutation,
+        })
+    }
 
     impl<S: Data<Elem = Decimal>> DecimalLu for ArrayBase<S, Ix2> {
         type Output = Array2<Decimal>;
-
         fn decimal_lu(&self, cx: &mut Context) -> Result<Lu<Self::Output>, LuError> {
-            let (entries, permutation) = kernel::factor(self.dim(), self, cx)?;
-            let packed = Array2::from_shape_vec(self.dim(), entries).map_err(|_| LuError::Limit)?;
-            Ok(Lu {
-                packed,
-                permutation,
-            })
+            factor(self, cx, Plan::Plain)
+        }
+    }
+
+    impl<S: Data<Elem = Decimal>> DecimalBlockedLu for ArrayBase<S, Ix2> {
+        fn decimal_lu_blocked(
+            &self,
+            block_size: usize,
+            cx: &mut Context,
+        ) -> Result<Lu<Self::Output>, LuError> {
+            factor(self, cx, Plan::Blocked(block_size))
+        }
+
+        #[cfg(feature = "rayon")]
+        fn par_decimal_lu_blocked(
+            &self,
+            block_size: usize,
+            cx: &mut Context,
+        ) -> Result<Lu<Self::Output>, LuError> {
+            factor(self, cx, Plan::Parallel(block_size))
         }
     }
 
@@ -135,18 +202,47 @@ mod na {
     use nalgebra::{DMatrix, DVector, Dim, Matrix, Storage, U1, Vector};
     use numkit::Decimal;
 
-    use super::{Context, DecimalLu, Lu, LuError, kernel};
+    use super::{
+        Context, DecimalBlockedLu, DecimalLu, Lu, LuError,
+        kernel::{self, Plan},
+    };
+
+    fn factor<R: Dim, C: Dim, S: Storage<Decimal, R, C>>(
+        a: &Matrix<Decimal, R, C, S>,
+        cx: &mut Context,
+        plan: Plan,
+    ) -> Result<Lu<DMatrix<Decimal>>, LuError> {
+        let (entries, permutation) = kernel::factor(a.shape(), a, cx, plan)?;
+        let packed = DMatrix::from_row_iterator(a.nrows(), a.ncols(), entries);
+        Ok(Lu {
+            packed,
+            permutation,
+        })
+    }
 
     impl<R: Dim, C: Dim, S: Storage<Decimal, R, C>> DecimalLu for Matrix<Decimal, R, C, S> {
         type Output = DMatrix<Decimal>;
-
         fn decimal_lu(&self, cx: &mut Context) -> Result<Lu<Self::Output>, LuError> {
-            let (entries, permutation) = kernel::factor(self.shape(), self, cx)?;
-            let packed = DMatrix::from_row_iterator(self.nrows(), self.ncols(), entries);
-            Ok(Lu {
-                packed,
-                permutation,
-            })
+            factor(self, cx, Plan::Plain)
+        }
+    }
+
+    impl<R: Dim, C: Dim, S: Storage<Decimal, R, C>> DecimalBlockedLu for Matrix<Decimal, R, C, S> {
+        fn decimal_lu_blocked(
+            &self,
+            block_size: usize,
+            cx: &mut Context,
+        ) -> Result<Lu<Self::Output>, LuError> {
+            factor(self, cx, Plan::Blocked(block_size))
+        }
+
+        #[cfg(feature = "rayon")]
+        fn par_decimal_lu_blocked(
+            &self,
+            block_size: usize,
+            cx: &mut Context,
+        ) -> Result<Lu<Self::Output>, LuError> {
+            factor(self, cx, Plan::Parallel(block_size))
         }
     }
 
