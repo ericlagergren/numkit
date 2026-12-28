@@ -1377,6 +1377,10 @@ These operations do not establish full IEEE 1788 conformance.
 
 ## Discrete Fourier transforms
 
+For a row-major grid use [`Complex::try_fftn_with_scratch`](crates/numkit/src/fft/axes.rs)
+or `Complex::try_fftn` with `alloc`. The [multidimensional FFT guide](docs/math/fftn.md)
+describes axis order, inverse scaling, scratch sizes and rounding.
+
 Use [`Complex::try_fft`](crates/numkit/src/fft.rs) on a mutable slice of
 BID or DPD complex samples. Supply a positive power of two that fits
 exactly in the component format. No extra sample buffer is allocated.
