@@ -659,6 +659,68 @@ Overflow and underflow are errors. The empty matrix has no eigenpairs
 and both error measures are zero. Each sweep and the final diagnostics
 cost O(n³) arithmetic with O(n²) storage.
 
+## Verified eigenvalue counts for interval matrices
+
+Use `VerifiedGershgorin` on square ndarray or nalgebra matrices with
+`Interval<Decimal>` or `Complex<Interval<Decimal>>` entries. Symmetry
+is unnecessary. The returned `GershgorinCover` gives one region per
+logical row. Each connected component contains exactly as many
+eigenvalues, counted with algebraic multiplicity, as it has rows.
+A single isolated region thus contains one eigenvalue even for a
+non-singleton diagonal interval. No eigenvectors are computed.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix3;
+use numkit::{Complex, Decimal, Interval, Rational};
+use numkit_arrays::VerifiedGershgorin;
+
+let mut a = Matrix3::new(6, -1, 0, 4, 6, 0, 0, 0, 20)
+    .map(|n| Interval::singleton(Decimal::from(n)).unwrap());
+a[(2, 2)] = Interval::new(Decimal::from(20), Decimal::from(21))?;
+let cover = a.verified_gershgorin(24)?;
+assert_eq!(cover.components(), &[vec![0, 1], vec![2]]);
+assert!(cover.excludes_zero());
+let lambda = Complex::new(Rational::from_integer(6), Rational::from_integer(2));
+assert!(cover.regions()[1].contains(&lambda));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A region consists of its diagonal rectangle expanded by a closed
+Euclidean disk. Real intervals have zero imaginary width. For each
+off-diagonal entry, take the largest absolute real and imaginary
+coordinates x and y. Their joint maximum occurs at a corner. Compute
+x²+y² exactly, convert the terminating result exactly and round its
+square root upward to the requested precision. Check that squaring
+the bound covers the original sum. If either axis is zero the other
+magnitude is exact. The radius is the exact rational **sum of these
+individual modulus bounds**.
+
+Two regions intersect precisely when the squared gaps between their
+real and imaginary intervals sum to at most the squared sum of their
+radii. Overlapping axes contribute zero gap. Comparisons use exact
+rationals, and tangency joins the same component. The read-only
+`components()` lists sort row indices within each component and order
+components by their first row. If no region contains zero, every
+admissible matrix is nonsingular. Zero containment is inconclusive.
+
+To see why the count holds, fix any admissible matrix and continuously
+scale its off-diagonal entries from zero to full size. The Gershgorin
+row disks stay inside the fixed cover throughout. Eigenvalues vary
+continuously as a multiset, so none can cross the gap between disjoint
+components. At zero scaling the eigenvalues are the diagonal entries,
+one per row. This argument applies to every matrix in the family.
+
+Order is limited to 32 and precision to 1 through 4,096 digits. Before
+expanding a nonzero endpoint, check at most 1,024 coefficient digits,
+adjusted exponent below 1,024 and scale at most 1,024. A zero endpoint
+becomes rational zero regardless of scale. The cover takes O(n²) entry
+and pair checks. Coarser upper bounds can merge groups. The
+[tests](tests/gershgorin.rs) include a dense complex family, a
+nonsymmetric conjugate pair, repeated eigenvalues, exact contacts,
+transitive overlap and a diagonal gap of 10⁻⁶⁰ beyond contact.
+
 ## Exact products
 
 `exact_dot` sums the products at corresponding coordinates, including
