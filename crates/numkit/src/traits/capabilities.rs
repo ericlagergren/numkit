@@ -428,6 +428,9 @@ pub trait DecimalInterchange:
         y: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// Real rational power, rounded once. Negative nonzero bases require
+    /// an odd reduced denominator. A zero denominator and 0^0 are invalid.
+    fn pow_ratio_round(self, numerator: i32, denominator: u32, mode: Rounding) -> (Self, Status);
     /// Real nth root with rounding and flags. Degree zero and even roots of
     /// negative nonzero numbers signal invalid operation.
     fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
@@ -435,6 +438,8 @@ pub trait DecimalInterchange:
     fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
     /// IEEE 754 compound, (1 + self)^n. Rates below −1 signal invalid operation.
     fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status);
+    /// Compound increment (1 + self)^n − 1 with one rounding and flags.
+    fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status);
     /// Fused multiply-add with rounding and flags.
     fn mul_add_round(
         self,
@@ -777,6 +782,15 @@ macro_rules! floating {
                 self.sqrt_round(mode)
             }
 
+            fn pow_ratio_round(
+                self,
+                numerator: i32,
+                denominator: u32,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.pow_ratio_round(numerator, denominator, mode)
+            }
+
             fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
                 self.nth_root_round(n, mode)
             }
@@ -787,6 +801,10 @@ macro_rules! floating {
 
             fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status) {
                 self.compound_round(n, mode)
+            }
+
+            fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                self.compound_m1_round(n, mode)
             }
 
             fn mul_add_round(

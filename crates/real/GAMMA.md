@@ -12,8 +12,10 @@ partial image, including a singleton when only zero belongs to the domain.
 Coverage uses the original measurement. A ball contains negative
 points exactly when its center is less than its radius. Exact membership
 of zero distinguishes partial coverage from an undefined image.
-Round the endpoints outward at the requested precision plus 16 digits
-and replace a negative lower endpoint of a partial input by zero.
+For a partial input, clip the negative endpoint to zero before rounding.
+A ball then needs only its upper endpoint, formed by directed addition.
+An overflow on the discarded side cannot hide a representable valid
+image. Round the remaining endpoints outward with 16 guard digits.
 The density is nonnegative, so P increases and Q decreases. Use the
 left endpoint for a lower bound on P and an upper bound on Q, and
 the right endpoint for the opposite bounds.
@@ -59,6 +61,140 @@ Intersect probability bounds with [0, 1] and round outward to the
 requested grid. Results need not be adjacent. The methods propagate
 certification failures and measurement arithmetic limits. They do
 not cover noninteger shapes or lazy `Real` expressions.
+
+## Half-integer shapes
+
+Use [`gamma_p_half_at(n, p)` and `gamma_q_half_at(n, p)`](src/sets/gamma/half.rs)
+for shape s = n + 1/2. The index n ranges from 0 through 63, so n = 0
+uses shape 1/2. The shared domain check clips negative inputs before
+rounding. The valid portion must lie within [0, 64]. A representable
+endpoint above 64 gives `RealError::Limit`. Arithmetic errors forming
+a valid bound propagate. Request 1 to 256 significant digits.
+
+At x = 0 the probabilities are exactly zero and one. For x > 0 write
+
+```text
+t₀ = 2√x exp(−x)/√π
+tⱼ₊₁ = tⱼ x/(j + 3/2)
+Q(n+1/2, x) = erfc(√x) + Σ(0 ≤ j < n) tⱼ
+P(n+1/2, x) = Σ(j ≥ n) tⱼ.
+```
+
+The substitution t = u² in the density gives Q(1/2, x) = erfc(√x).
+Integration by parts adds tⱼ when the shape increases from j + 1/2
+to j + 3/2. P tends to zero as the shape grows at fixed x, since
+P(s, x) ≤ xˢ/Γ(s+1) by bounding exp(−t) by one in the integral.
+The recurrence therefore gives a positive series for P at every x
+in the supported range. Neither tail needs subtraction of the other.
+
+Evaluate with directed intervals at w = p + 16 digits, using the
+existing certified exponential and a Machin series for π. The
+[complementary error function](src/erf.rs) uses 72 additional digits
+to guard cancellation at √x = 8. For P, once j ≥ 127, all subsequent
+ratios are at most 64/128.5 < 1/2. Add [0, 2 sup(tⱼ)] for the
+remainder beginning with the first omitted term j. Stop when that
+term is small compared with the sum, underflow occurs or j reaches
+127 + 4w, at most 1,215. The tail bound holds for every such stop.
+
+The [independent generator](../../tools/measured_gamma_half.mjs)
+integrates the alternating exponential series with directed integer
+arithmetic. The first term is xˢ/Γ(s+1), and subsequent absolute
+ratios are x(s+j−1)/(j(s+j)). Integer square roots bound √(x/π).
+The [tests](tests/gamma_half.rs) check both tails against the
+[reference bounds](tests/gamma_half.txt), including Q(1/2, 64)
+near 1.12 × 10⁻²⁹ and P(63.5, 10⁻¹²⁰) near 6.32 × 10⁻⁷⁷⁰⁹.
+
+```sh
+node tools/measured_gamma_half.mjs > crates/real/tests/gamma_half.txt
+cargo test --locked -p numkit-real --test gamma_half --test gamma --test poisson
+```
+
+## Poisson probabilities for measured rates
+
+For an integer count k from 0 to 63 and a nonnegative mean λ, the
+Poisson mass at j is exp(−λ) λ^j/j!. Summing from 0 through k gives
+the upper gamma identity above.
+
+| Method | Event | Direct probability | As the rate increases |
+| --- | --- | --- | --- |
+| `poisson_cdf_at(k, p)` | X ≤ k | Q(k+1, λ) | Decreases |
+| `poisson_sf_at(k, p)` | X > k | P(k+1, λ) | Increases |
+
+The strict survival probability uses the direct lower gamma series
+for small λ. For λ = 10⁻¹²⁰ and k = 63 the survival probability is
+about 7.88 × 10⁻⁷⁷⁷⁰, even though a rounded CDF can equal 1. At λ = 0
+the probability mass lies entirely at zero. Both methods share the
+gamma domain rules for measurements, the 4,096-digit precision ceiling
+and the same arithmetic and certification limits.
+
+Use [`poisson_pmf_at(k, p)`](src/sets/gamma/mass.rs) to enclose the mass
+at k directly. It shares the same count and precision limits and clips
+the rate measurement to nonnegative values before rounding. At λ = 0
+the mass is one for k = 0 and zero otherwise. At positive rates the
+derivative has the sign of k − λ. Thus the minimum occurs at an endpoint
+and the maximum at the rate closest to k, possibly in the interior.
+
+Evaluate with 36 guard digits, multiplying by λ/j at each step from
+j = 1 through k. For λ below 10^18 start from exp(−λ). From 10^18 up
+to 10^19 halve the working endpoint exactly, start from exp(−λ/2)
+and multiply by that factor once more at the end. This preserves masses
+that can still be represented when exp(−λ) alone underflows. For example
+at λ = 2,302,585,092,994,046,200 the exponential has adjusted decimal
+exponent −1,000,000,000,000,000,225, while the mass for k = 63 has
+exponent −999,999,999,999,999,155.
+
+At λ ≥ 10^19 the mass is at most Q(k+1, λ) ≤ 2^k exp(−λ/2), below
+the smallest positive working decimal under the full context exponent
+range even at 4,132 working digits. Use zero and that least positive
+decimal as directed bounds. Round the result outward again at p digits.
+Exponential certification failure gives `RealError::Limit` and endpoint
+arithmetic errors propagate.
+
+The [Poisson checks](tests/poisson.rs) sum individual masses at 130
+digits for every supported k at λ = 2. They also compare with the
+[mpmath references](../numkit/tests/poisson_distribution.txt) from
+the [scalar test generator](../../tools/poisson_distribution.py).
+
+```sh
+cargo test --locked -p numkit-real --test poisson
+```
+
+### Measured Poisson quantiles
+
+The [count methods](src/sets/beta/poisson.rs) take a fixed finite
+nonnegative rate λ and measured probability levels. They return an
+interval with exact integer endpoints, or a partial ray if valid levels
+give arbitrarily large counts. At positive rates use
+
+- `p.poisson_inv(&rate)` for the least k ≥ 0 with Pr(X ≤ k) ≥ p on [0,1).
+- `q.poisson_isf(&rate)` for the least k ≥ 0 with Pr(X > k) ≤ q on (0,1].
+
+Touching only the excluded endpoint gives an undefined image. Reaching
+it from the interior gives a partial ray. At λ = 0 both methods give zero
+throughout [0,1]. Empty, undefined and clipped measurements follow the
+[probability-domain conventions](BETA.md).
+
+Compute both the level and its complement directly from the original
+endpoint. An upward bound of zero identifies an exact zero coordinate,
+including when the downward bound alone could underflow. Compare on
+the smaller level by interchanging CDF and survival as needed. For
+example, accept a CDF trial only when its lower bound reaches the upper
+bound on the level. Discard the trial only when its upper bound is
+strictly below the lower bound on the level.
+
+Binary search uses at most seven trials per endpoint per pass. Retry
+ambiguous comparisons at 32, 80 and 160 significant digits, then return
+`RealError::Unresolved` on continuing overlap. A proven finite count
+above 63 gives `RealError::Limit`. The forward probability limits and
+the decimal sum span for ball endpoints also apply.
+
+The [tests](tests/poisson_inverse.rs) use separate mass sums for all
+64 counts at λ = 2 and exercise close jumps, tiny tails, open endpoints,
+underflow and ambiguous comparisons.
+
+```sh
+cargo test --locked -p numkit-real --test poisson_inverse
+```
 
 ## Independent evidence
 
@@ -142,3 +278,34 @@ lower endpoint minus (p + 4). Round the resulting image outward.
 The [inverse tests](tests/gamma.rs) invert independent density integral
 intervals, check the exponential quantile at the probability cutoff,
 and cover endpoint-only, unbounded and out-of-window measurements.
+
+### Scaled Gamma and even-degree chi-square quantiles
+
+For fixed positive finite decimal scale θ and integer shape n = 1
+through 64, [`gamma_inv_at` and `gamma_isf_at`](src/sets/gamma/inverse/quantiles.rs)
+enclose θ times the corresponding unit-scale quantile. Shape selection
+uses exact decimal equality. For even degrees of freedom ν from 2 through
+128, use `chi_square_inv_at` and `chi_square_isf_at` with the equivalent
+shape ν/2 and scale two.
+
+The same support and work limits apply as above. Use 1 through 34 digits
+and keep each interior endpoint at least 10⁻¹⁰⁰⁰ away from zero and one.
+CDF probability zero and survival probability one give exactly zero.
+A set reaching the open end from inside the domain gives a partial ray
+unbounded above. Odd chi-square degrees and fractional gamma shapes give
+a limit error. Nonpositive or nonfinite parameters give a domain error.
+
+Positive scaling preserves the order of the proven bracket. Multiply
+the working lower endpoint downward and the upper endpoint upward
+directly at the requested precision. For an unbounded ray scale only
+its finite lower endpoint. Underflow may give a zero lower bound.
+Overflow of a finite bound gives an arithmetic error even when the
+downward result would be finite.
+
+The [tests](tests/gamma_quantiles.rs) invert independent density
+integrals at scale 3.125 and check the exponential median at scales
+6 and 11, where rounding before scaling would widen opposite endpoints.
+They cover even degrees of freedom, endpoint contact, the probability
+cutoff, underflow and overflow.
+
+Run `cargo test --locked -p numkit-real --test gamma_quantiles --test gamma`.

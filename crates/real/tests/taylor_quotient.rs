@@ -123,3 +123,103 @@ fn distinguish_zero_overlap_and_independent_seeds() -> Test {
     assert_eq!(two.recip()?.range()?, Bounds::singleton(D::new(5, 1))?);
     Ok(())
 }
+
+#[test]
+fn power_grid_uses_exact_integer_products() -> Test {
+    for n in [1, 2, 4, 16] {
+        for p in [2, 20] {
+            let x = seed(D::new(-5, 1), D::new(5, 1), n, p)?;
+            for sign in [1, -1] {
+                let coefficients = [sign, 2 * sign].map(D::from);
+                let y = x.polynomial(&coefficients)?;
+                for exponent in [-9_i32, -4, -1, 0, 1, 3, 8, 11] {
+                    let z = y.powi(exponent)?;
+                    for i in -10..=10 {
+                        let t = D::new(i * 5, 2);
+                        let a = &coefficients[0] * &t + &coefficients[1];
+                        let magnitude = exponent.unsigned_abs();
+                        let power = (0..magnitude).fold(D::ONE, |v, _| v * &a);
+                        let value = z.range_on(&Bounds::singleton(t)?)?;
+                        if exponent < 0 {
+                            check(value, &D::ONE, &power);
+                        } else {
+                            assert!(value.contains(power));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn power_shift_and_full_i32_range() -> Test {
+    let r = D::new(1, 12);
+    let x = seed(-&r, r, 2, 45)?;
+    let y = x.add(&x.constant(D::from(2))?)?;
+    let z = y.powi(100)?;
+    // The shift affects all low coefficients even with a large exponent.
+    let low = [1_i128 << 100, 100_i128 << 99, 4950_i128 << 98];
+    for (c, value) in z.coefficients().iter().zip(low) {
+        assert_eq!(c, &Bounds::singleton(D::from(value))?);
+    }
+    assert!(!z.remainder().is_singleton());
+
+    let y = x.add(&x.constant(D::ONE)?)?;
+    for exponent in [i32::MIN, i32::MIN + 1, i32::MAX] {
+        let z = y.powi(exponent)?;
+        let e = i128::from(exponent);
+        for (c, value) in z.coefficients().iter().zip([1, e, e * (e - 1) / 2]) {
+            assert_eq!(c, &Bounds::singleton(D::from(value))?);
+        }
+        assert!(z.range_on(&Bounds::singleton(D::ZERO)?)?.contains(D::ONE));
+        // All these true values are close to one on the tiny domain.
+        let (a, b) = z.range()?.into_bounds();
+        assert!(a > D::new(99, 2) && b < D::new(101, 2));
+    }
+    Ok(())
+}
+
+#[test]
+fn power_zero_crossing_and_signed_extremes() -> Test {
+    let x = seed(-D::ONE, D::ONE, 2, 16)?;
+    let zero = x.constant(D::ZERO)?;
+    let one = x.constant(D::ONE)?;
+    let point = Bounds::singleton(D::ZERO)?;
+    assert_eq!(zero.powi(0)?.sub(&one)?.range()?, point);
+    assert_eq!(x.powi(0)?.sub(&one)?.range()?, point);
+    assert_eq!(x.powi(1)?.sub(&x)?.range()?, point);
+    assert_eq!(zero.powi(i32::MAX)?.range()?, point);
+    assert_eq!(x.powi(2)?.range()?, Bounds::new(D::ZERO, D::ONE)?);
+    assert_eq!(x.powi(3)?.range()?, *x.domain());
+    for e in [-1, -2, i32::MIN] {
+        assert!(matches!(zero.powi(e), Err(RealError::Domain)));
+        assert!(matches!(x.powi(e), Err(RealError::Unresolved)));
+        let touch = x.add(&one)?;
+        assert!(matches!(touch.powi(e), Err(RealError::Unresolved)));
+    }
+    let minus = x.constant(-D::ONE)?;
+    for e in [i32::MAX, i32::MIN + 1] {
+        assert_eq!(minus.powi(e)?.range()?, Bounds::singleton(-D::ONE)?);
+    }
+    assert_eq!(minus.powi(i32::MIN)?.range()?, Bounds::singleton(D::ONE)?);
+    Ok(())
+}
+
+#[test]
+fn power_input_remainder_and_shared_cancellation() -> Test {
+    let x = seed(-D::ONE, D::ONE, 1, 16)?;
+    let square = x.mul(&x)?;
+    // This input consists entirely of a remainder in [0, 1].
+    assert_eq!(square.powi(4)?.range()?, Bounds::new(D::ZERO, D::ONE)?);
+    let r = D::new(125, 3);
+    let x = seed(-&r, r, 16, 36)?;
+    let y = x.add(&x.constant(D::ONE)?)?;
+    let identity = y.powi(-2)?.mul(&y.powi(2)?)?;
+    let residual = identity.sub(&x.constant(D::ONE)?)?;
+    let (a, b) = residual.range()?.into_bounds();
+    assert!(a <= D::ZERO && b >= D::ZERO);
+    assert!(a > D::new(-1, 12) && b < D::new(1, 12));
+    Ok(())
+}
