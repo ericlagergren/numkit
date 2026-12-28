@@ -1,6 +1,6 @@
 //! Correct rounding for exp(x) − 1, including tiny corrections to x or −1.
 
-use super::MATH_PLACES;
+use super::super::MATH_PLACES;
 use crate::{Context, Decimal, math::correction};
 
 impl Context {
