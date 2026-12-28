@@ -4,6 +4,9 @@
 //! [`Fixed64::batch_mul_to`](crate::Fixed64::batch_mul_to). The destination
 //! slice determines the output scale. For formatting, [`format()`] writes
 //! adjacent fields and records the byte offsets separating them.
+//! [`Bid32::batch_to_fixed_exact`](crate::Bid32::batch_to_fixed_exact) and
+//! [`Bid64::batch_to_fixed_exact`](crate::Bid64::batch_to_fixed_exact) convert
+//! to signed fixed point of the same width without rounding.
 //!
 //! # Recover a partial result
 //!
@@ -47,6 +50,34 @@ pub enum BatchError {
         /// Error from the scalar operation.
         error: ConversionError,
     },
+}
+
+impl BatchError {
+    /// Locate malformed decimal syntax in the original fields after a batch
+    /// parse. Only an `Invalid` row is scanned. Returns `None` for a missing
+    /// row, another error or valid syntax rejected by the destination.
+    ///
+    /// ```
+    /// use numkit::{Fixed64, syntax::{Cause, Error}};
+    ///
+    /// let fields = ["1.00", "-2e+", "3.00"];
+    /// let mut out = [Fixed64::<2>::ZERO; 3];
+    /// let err = Fixed64::batch_parse_exact(&fields, &mut out).unwrap_err();
+    /// assert_eq!(err.syntax_error(&fields), Some(Error {
+    ///     offset: 4, cause: Cause::MissingExponent,
+    /// }));
+    /// ```
+    pub fn syntax_error(self, fields: &[&str]) -> Option<crate::syntax::Error> {
+        if let Self::Row {
+            index,
+            error: ConversionError::Invalid,
+        } = self
+        {
+            crate::syntax::check_decimal(fields.get(index)?).err()
+        } else {
+            None
+        }
+    }
 }
 
 impl fmt::Display for BatchError {
