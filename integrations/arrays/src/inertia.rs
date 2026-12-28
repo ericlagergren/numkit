@@ -5,6 +5,9 @@ use numkit::Decimal;
 
 use crate::VerificationError;
 
+mod singular;
+pub use singular::{SingularCountBounds, SingularCountError, VerifiedSingularCounts};
+
 /// Eigenvalue counts of A − shift I, including multiplicities.
 ///
 /// Each range applies to every symmetric matrix A in the family.
@@ -173,7 +176,7 @@ mod kernel {
         Ok(result)
     }
 
-    fn verify(
+    pub(super) fn verify(
         (rows, columns): (usize, usize),
         a: &impl Index<(usize, usize), Output = Entry>,
         shift: &Decimal,
