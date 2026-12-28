@@ -110,11 +110,12 @@ mod sealed {
             let p = (cx.precision() + 24).min(numkit::MAX_PRECISION);
             let mut work = binary::Context::new(p).map_err(|_| RealError::Limit)?;
             let mut meter = Meter::new(Limits::new(p));
+            // A numeric singleton can still carry both signs of zero.
+            if x.is_singleton() {
+                return Ok(f(x, &mut work, &mut meter)?.round_with(cx)?);
+            }
             let (lo, hi) = x.as_bounds();
             let left = f(&Bounds::singleton(lo.clone())?, &mut work, &mut meter)?;
-            if x.is_singleton() {
-                return Ok(left.round_with(cx)?);
-            }
             let right = f(&Bounds::singleton(hi.clone())?, &mut work, &mut meter)?;
             Ok(Bounds::new(left.into_bounds().0, right.into_bounds().1)?.round_with(cx)?)
         }

@@ -51,6 +51,25 @@ fn original_measurement_and_partial_images() -> Test {
 }
 
 #[test]
+fn monotone_images_preserve_both_zero_signs() -> Test {
+    let z = BinarySet::from(Bounds::new(-F::ZERO, F::ZERO)?);
+    let target = numkit::binary::Context::new(24)?;
+    for image in [
+        z.exp_m1_at(24)?,
+        z.ln_1p_at(24)?,
+        z.asinh_at(24)?,
+        z.atanh_at(24)?,
+    ] {
+        let b = defined(image)?;
+        let (lo, hi) = b.as_bounds();
+        assert!(lo.is_zero() && lo.is_sign_negative());
+        assert!(hi.is_zero() && !hi.is_sign_negative());
+        assert_eq!(b.try_round_in(&target)?, None);
+    }
+    Ok(())
+}
+
+#[test]
 fn precision_in_bits_and_native_exponents() -> Test {
     let two = RealSet::from(Bounds::singleton(F::from(2))?);
     assert_eq!(
