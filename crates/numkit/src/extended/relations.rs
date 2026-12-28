@@ -2,6 +2,7 @@
 //! unbounded sets.
 
 use super::{DecimalArithmetic, DecimalConvert, ExtendedInterval};
+use crate::interval::{max, min};
 
 /// Every relation is false if either operand is ill-formed. Otherwise the
 /// result follows from the quantifiers over the elements, which decides
@@ -118,5 +119,46 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
         self.relate(other, (true, true, true), |(_, b), (c, _)| {
             b.zip(c).is_some_and(|(b, c)| b < c)
         })
+    }
+
+    /// Range of the lesser of two independent values, one from each set.
+    /// The result is exact. An ill-formed operand takes precedence over
+    /// an empty one.
+    ///
+    /// ```
+    /// use numkit::{Bid64, Decoration, ExtendedInterval};
+    /// let left = ExtendedInterval::new(None, Some(Bid64::ONE));
+    /// let right = ExtendedInterval::new(Some(Bid64::ZERO), None);
+    /// let lesser = left.min(right);
+    /// assert_eq!(lesser, left);
+    /// assert_eq!(lesser.decoration(), Decoration::Dac);
+    /// assert_eq!(left.max(right), right);
+    /// ```
+    pub fn min(self, other: Self) -> Self {
+        self.extrema(other, false)
+    }
+
+    /// Range of the greater of two independent values, one from each set.
+    /// The result is exact. An ill-formed operand takes precedence over
+    /// an empty one.
+    pub fn max(self, other: Self) -> Self {
+        self.extrema(other, true)
+    }
+
+    /// Both pointwise operations are increasing in each operand. A missing
+    /// endpoint wins for the lower minimum or upper maximum only.
+    fn extrema(self, other: Self, maximum: bool) -> Self {
+        if self.is_ill() || other.is_ill() {
+            return Self::ill();
+        }
+        let (Some((a, b)), Some((c, d))) = (self.bounds, other.bounds) else {
+            return Self::empty();
+        };
+        let edge = |x: Option<T>, y: Option<T>, lower| match (x, y) {
+            (Some(x), Some(y)) => Some(if maximum { max(x, y) } else { min(x, y) }),
+            (x, y) if maximum == lower => x.or(y),
+            _ => None,
+        };
+        Self::new(edge(a, c, true), edge(b, d, false)).capped(self.decoration.min(other.decoration))
     }
 }
