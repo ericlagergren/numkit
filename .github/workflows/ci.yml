@@ -97,9 +97,9 @@ jobs:
           - {runner: macos-15, target: aarch64-apple-darwin}
           - {runner: ubuntu-24.04, target: i686-unknown-linux-gnu}
     runs-on: ${{ matrix.runner }}
-    # Installing multilib can take 15 minutes on a slow Ubuntu mirror.
-    # Keep the existing test budget available after the download.
-    timeout-minutes: ${{ matrix.target == 'i686-unknown-linux-gnu' && 35 || 20 }}
+    # Budget for both test suites, the allocation check and cache upload.
+    # On i686 the tests take longer and multilib setup can add 15 minutes.
+    timeout-minutes: ${{ matrix.target == 'i686-unknown-linux-gnu' && 75 || 30 }}
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
     steps:
