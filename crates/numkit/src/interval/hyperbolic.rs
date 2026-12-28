@@ -123,6 +123,8 @@ impl Hyperbolic {
     }
 }
 
+mod extended;
+
 impl Interval<Decimal> {
     /// Enclose the hyperbolic sine, preserving the signs of zero endpoints.
     /// Each finite input uses a series bound near zero or a directed
