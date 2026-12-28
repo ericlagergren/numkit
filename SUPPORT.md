@@ -64,8 +64,10 @@ signed `Q64<F>` and `Q128<F>` and unsigned `UQ64<F>` and `UQ128<F>`.
 One raw unit is `2^(-F)`, with F ranging from zero to the word width.
 All support checked arithmetic and rescaling using only `core`. The
 64-bit types embed exactly into `Rational128` and the 128-bit types
-into `Rational256`. See the
-[ranges and rounding rules](docs/math/binary-fixed.md).
+into `Rational256`. All 21 bounded decimal formats round directly to and
+from both widths. With `alloc`, `Decimal::from(q)` preserves the entire
+terminating expansion. See the [ranges, rounding rules and conversion
+timings](docs/math/binary-fixed.md).
 
 ### Fixed point
 
@@ -1375,6 +1377,10 @@ These operations do not establish full IEEE 1788 conformance.
 
 ## Discrete Fourier transforms
 
+For a row-major grid use [`Complex::try_fftn_with_scratch`](crates/numkit/src/fft/axes.rs)
+or `Complex::try_fftn` with `alloc`. The [multidimensional FFT guide](docs/math/fftn.md)
+describes axis order, inverse scaling, scratch sizes and rounding.
+
 Use [`Complex::try_fft`](crates/numkit/src/fft.rs) on a mutable slice of
 BID or DPD complex samples. Supply a positive power of two that fits
 exactly in the component format. No extra sample buffer is allocated.
@@ -2246,6 +2252,11 @@ heuristic.
   curvature or `clamped` to specify endpoint derivatives. Both give continuous
   second derivatives. The `akima` constructor uses local secants and shares
   first derivatives. All three reject extrapolation and can overshoot.
+- With `alloc`, [`BSpline`](crates/numkit/src/reduction/bspline.rs)
+  evaluates exact rational controls on a nondecreasing knot sequence.
+  It accepts degree zero through 511. At jumps it uses the right-hand
+  polynomial, except at the last endpoint. The [B-spline notes](docs/math/bspline.md)
+  cover multiplicities, one-sided derivatives and component limits.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
   pieces preserve monotonicity and share a first derivative at each knot.

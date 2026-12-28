@@ -1,7 +1,7 @@
 //! Eager operations on measured sets. Keep the original input for each retry.
 
 use crate::{
-    Ball, Context, Decimal,
+    Ball, Complex, Context, Decimal,
     real::{Bounds, RealError},
 };
 
@@ -86,6 +86,24 @@ pub enum SetImage {
     Defined(Bounds),
     /// Some inputs were outside the domain. The range covers all valid outputs.
     Partial(PartialRange),
+}
+
+/// Domain coverage and a Cartesian enclosure of a complex-valued
+/// function on measured inputs. The real and imaginary bounds apply
+/// simultaneously, but their product can include points that cannot
+/// occur together. Keep the original measurement for refinement.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub enum ComplexSetImage {
+    /// At least one input was empty.
+    Empty,
+    /// No choice of values lay in the domain.
+    Undefined,
+    /// Every input was valid. The rectangle encloses all outputs.
+    Defined(Complex<Bounds>),
+    /// Some inputs were invalid. Both component ranges enclose the
+    /// outputs for every valid input and may have unbounded ends.
+    Partial(Complex<PartialRange>),
 }
 
 /// Closed enclosure of the defined portion of a partial operation.

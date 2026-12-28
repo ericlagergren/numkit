@@ -384,5 +384,5 @@ density integrals, offsets as small as 10^−120 in measured balls,
 a survival probability of 10^−7680 and both open boundaries.
 
 ```sh
-cargo test --locked -p numkit-real --test beta student
+cargo test --locked --features alloc --test real beta::student
 ```

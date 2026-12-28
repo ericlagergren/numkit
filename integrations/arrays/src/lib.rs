@@ -14,6 +14,9 @@ pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod rank;
+pub use rank::{ExactRankFactorization, RankFactorization};
+
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
 
@@ -72,6 +75,9 @@ impl core::error::Error for Error {
 
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
+
+mod sparse;
+pub use sparse::{CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError};
 
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {
@@ -254,5 +260,8 @@ mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
-    correction::{CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedCorrection},
+    correction::{
+        CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedComplexCorrection,
+        VerifiedCorrection,
+    },
 };
