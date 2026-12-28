@@ -2,12 +2,10 @@
 
 use core::cmp::Ordering;
 
-use super::{
-    Ceiling, ConversionError, DecimalArithmetic, DecimalConvert, Decoration, ExtendedInterval,
-    Floor, Rounding,
-};
+use super::{Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, Rounding};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, MAX_PRECISION, Status, interval::directed};
+use crate::{DecimalArithmetic, DecimalConvert};
 
 mod bounded;
 
