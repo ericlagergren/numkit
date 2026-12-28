@@ -21,6 +21,35 @@ ball contains 1 then c ≥ 0.5, so we can form 1 − c exactly and compare
 it with r to distinguish contact from crossing. A rounded interval
 touching 1 alone cannot establish membership.
 
+## Fisher F distribution
+
+[`f_cdf_at` and `f_sf_at`](src/sets/beta/fisher.rs) take fixed positive
+even numerator and denominator degrees of freedom 2a and 2b, with their
+sum at most 130. Precision is 1 through 4,096 significant digits. All real
+x are in the domain. For x ≤ 0 the CDF is zero and the strict survival
+probability is one. A measurement crossing zero is fully defined, and
+an empty measurement stays empty. Invalid parameters and precision are
+checked first. Arithmetic errors, including overflow while bounding a
+positive measurement, propagate.
+
+For x > 0 let z = ax/(ax+b) and w = b/(ax+b). The CDF is I_z(a,b) and
+the survival probability is I_w(b,a). These follow by substituting z
+in the F density. Since z increases with x, the CDF uses the measured
+endpoints in increasing order and survival uses them in reverse.
+
+Use weights (ax, b) up to x = 1 and (a, b/x) above one. Both weights
+stay below 65 and their sum is at least one. Divide each lower weight
+by the upper total for lower coordinates, and each upper weight by
+the lower total for upper coordinates. Evaluate the positive polynomial
+below at these directed coordinates with 16 guard digits. Neither tail
+requires subtracting a rounded probability or a rounded coordinate
+from one. Underflow can give a zero lower bound. The methods retain
+outward upper bounds and do not promise adjacent endpoints.
+
+The [tests](tests/fisher.rs) compare both tails with exact integrals
+and check reciprocal symmetry, mixed measurements and exponent limits.
+Run `cargo test --locked -p numkit-real --test fisher`.
+
 ## Bounds
 
 For nonnegative x and y = 1 − x, the lower probability equals
