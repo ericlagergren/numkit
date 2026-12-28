@@ -10,6 +10,7 @@ mod trig;
 
 mod gamma;
 mod powers;
+mod zeta;
 
 mod cauchy;
 
