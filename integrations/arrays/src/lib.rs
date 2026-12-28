@@ -6,6 +6,7 @@ use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
+pub use inertia::hermitian::VerifiedHermitianInertia;
 
 mod inertia;
 pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
