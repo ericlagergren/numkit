@@ -188,6 +188,10 @@ whole domain. It also supplies an integral bound. Use
 another model, including one from a different seed. The inner range
 must fit in the outer domain. The result shares the inner seed.
 
+For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
+`m.elliptic_k_at(p)` and `m.elliptic_e_at(p)`. On [0, 1] the first kind
+gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
+
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
 
@@ -198,7 +202,11 @@ zero divisors. Match on `SetImage` before using a result.
 | `Defined(bounds)` | Every tuple is valid and the bounds enclose all outputs. |
 | `Partial(range)` | Both valid and invalid tuples exist. The range encloses every valid output, possibly as two unbounded rays. |
 
-For example, [2, 4] / [−3, 6] at precision two gives the partial range
+For example, the [second-kind Bessel functions](BESSEL-SECOND.md)
+`x.bessel_y_at(0, p)` and `x.bessel_k_at(0, p)` on [0, 1] give partial
+rays unbounded below and above respectively.
+
+The quotient [2, 4] / [−3, 6] at precision two gives the partial range
 (−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
@@ -241,7 +249,11 @@ can cross one, the result can contain two rays. For example, log of
 before decimal rounding. Invalid inputs in either measurement give
 a partial image when some valid input pair exists.
 
-The corresponding lazy point operations are `x.pow(y)` and `x.log(b)`.
+For the two real inverses of w exp(w), use `x.lambert_w0_at(p)` and
+`x.lambert_wm1_at(p)`. Both [Lambert W branches](LAMBERT.md) start
+at −1/e. The lower branch excludes zero.
+
+The lazy point methods for powers and logarithms are `x.pow(y)` and `x.log(b)`.
 Their series share the existing evaluation budget. Both power methods
 require strictly positive bases even when the exponent is integral.
 See the [domain rules and evidence](POWERS.md).
@@ -282,10 +294,18 @@ For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
 
+For [exponential integrals](EXP_INTEGRALS.md), use `ei_at(p)` and
+`expint_at(n, p)`. At zero, Ei diverges to −∞ and E₀ and E₁ diverge
+to +∞. Higher integer orders include the value 1/(n−1).
+
 [Standard Cauchy probabilities](CAUCHY.md) use these same arctangent
 series. For measured x, use `cauchy_cdf_at(p)` for Pr(X ≤ x) and
 `cauchy_sf_at(p)` for Pr(X > x). Both methods evaluate a small tail
 directly at large |x|.
+
+For [polylogarithms](POLYLOG.md), use `x.polylog_at(s, p)` at
+positive integer orders through 64. The upper boundary at one is
+open for order one and closed for every higher order.
 
 For the principal angle of (x, y), use `y.atan2(x)` on lazy points
 or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
