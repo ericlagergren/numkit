@@ -219,6 +219,21 @@ pub(super) const fn log_abs(n: Int, digits: i64, e: i64) -> Int {
     }
 }
 
+/// Bound b^x on signed fixed/runtime inputs for b in {2, 10}.
+/// 10^-90 <= |x| < 10^11, so -166 <= x.e <= 10. Scaling
+/// the log and subtracting decades each cost <2^50 units of
+/// 2^-960. The reduced exponential and its series fit 2^57.
+pub(crate) const fn fixed_exp_bounds(x: Value, decimal: bool) -> (Value, Value) {
+    let log = if decimal { TEN } else { TWO };
+    let c = extend(x.m);
+    let arg = if x.e < 0 {
+        ratio(log, c, ten(-x.e))
+    } else {
+        product(log, product(c, ten(x.e)))
+    };
+    refine(arg, word(1 << 16), false, x.neg)
+}
+
 /// Transfer an endpoint with its first 100 fractional digits and an exact
 /// sticky bit. No destination rounding boundary needs that many digits.
 const fn endpoint(m: Int, e: i64, neg: bool) -> Value {
