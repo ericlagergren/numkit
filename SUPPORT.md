@@ -1230,6 +1230,12 @@ methods here require bounded endpoint formats.
 with fixed-point intervals and directed arithmetic with finite decimal
 intervals in every rounding mode.
 
+Use [`mul_add_with`](crates/numkit/tests/extended_decimal_fma.rs) for
+x·y + z with a single outward rounding per finite bound. The product
+may exceed the context's exponent range before cancellation. For
+example, at three digits with maximum exponent 2, 999 × 2 − 1997
+gives [1, 1].
+
 For a decimal divisor, [`div_split_with`](crates/numkit/src/extended/quotient.rs)
 excludes zero, rounds the quotient components outward and joins components
 that touch or overlap. A zero-only divisor gives the empty set. Use
