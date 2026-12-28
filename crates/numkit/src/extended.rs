@@ -7,6 +7,7 @@ use crate::{
     Rounding::{Ceiling, Floor},
 };
 
+mod absolute;
 mod analytic;
 mod arithmetic;
 #[cfg(feature = "alloc")]
