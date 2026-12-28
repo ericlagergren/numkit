@@ -10,7 +10,8 @@ numkit uses the Rust 2024 edition and requires Rust 1.94 or later.
 ## Installation
 
 Add the Git dependency to your `Cargo.toml`. Pin a revision if you need a
-particular API.
+particular API. Check [compiler requirements and migration](docs/compatibility.md)
+before changing revisions or exchanging stored data.
 
 ```toml
 [dependencies]
@@ -36,6 +37,8 @@ includes `alloc`.
   for Serde, JSON numbers, PostgreSQL and other integrations.
 - [Try experimental real expressions](crates/real/README.md) in the separate
   `numkit-real` crate.
+- [Check planar orientation and circle membership](crates/geometry/README.md)
+  exactly for binary64 points with `numkit-geometry`.
 - [Run the checks](VERIFICATION.md), inspect the [proofs](proofs/README.md)
   or [compare benchmarks](crates/comparison/README.md). The [roadmap](docs/roadmap/README.md)
   separates current capabilities from proposed work. The [testing plan](docs/roadmap/testing.md)

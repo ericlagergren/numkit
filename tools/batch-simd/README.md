@@ -1,5 +1,8 @@
 # Checked fixed-point batches
 
+The companion [BID conversion comparison](bid.md) uses the same trial
+schedule for exact conversion to fixed-point cents.
+
 This experiment compares same-scale addition and subtraction on
 `Fixed32<2>` and `Fixed64<2>`. All four methods receive the same typed input
 and output slices. Each must return the first overflow, write the successful

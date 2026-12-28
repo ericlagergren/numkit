@@ -90,7 +90,76 @@ for exact point membership. The methods `add_direct`, `sub_direct`,
 `mul_direct` and `fma_direct` use the center kernels and error allowances
 above. The context controls the center only. Its flags report center
 arithmetic. Even with an unlimited context, the radius rounds upward
-independently. Convert back to a full ball to use the other operations.
+independently.
+
+### Compact division
+
+`div_direct` encloses independent quotients of a ± r and b ± s.
+`recip_direct` uses 1 ± 0 as the numerator. A divisor containing zero
+raises `DIVISION_BY_ZERO` and returns `DivisionByZero`. A pole just
+outside the divisor can still cause a range error.
+
+For narrow divisors compute a half-even center m with error e bounding
+|m − a/b|. For any input errors |u| ≤ r and |v| ≤ s,
+
+```text
+|(a+u)/(b+v) − a/b| = |u − (a/b)v| / |b+v|
+                      ≤ (r + (|m|+e)s) / (|b|−s).
+```
+
+The final radius includes e as well. Only the center contributes
+context flags. The numerator uses the upward operations described
+below. To bound the denominator **down**, take the first 18 digits
+of |b|, ignoring any unseen tail, and subtract s rounded up to the
+same quantum. At the raw exponent floor fewer digits can suffice.
+For integer coefficients n and d in the resulting radius quotient,
+scale n by 10 raised to `18 + digits(d) − digits(n)`. The product has
+at most 36 digits. Divide with ceiling and normalize upward. This
+avoids expanding either number across a large exponent gap.
+
+If s is positive and its adjusted exponent is at least that of b
+minus one, use the [full decimal quotient](../crates/numkit/src/ball/division.rs)
+on the stored inputs, then round its radius upward for storage. This
+retains the distance to zero through long cancellation and allows
+recentering. This path uses full decimal temporary bounds and can set
+flags from those calculations. It retains their precision and range
+limits, including the requirement for exact operations in an unlimited
+context. [Tests](../crates/numkit/tests/compact_ball_division.rs)
+compare both paths with rational endpoints and full decimal widths,
+including gaps from the pole as small as 10⁻⁵⁰¹.
+
+### Compact squares and square roots
+
+[`square_direct` and `sqrt_direct`](../crates/numkit/src/ball/compact/roots.rs)
+use compact radius updates for narrow inputs. For a square, use the
+product formula unless a nonsingleton contains zero. In that case the
+minimum is zero and half the maximum is (|a| + r)² / 2. Use the full
+decimal square kernel to bound this half-width from above.
+
+For roots, require a − r ≥ 0. Let m be the half-even square root of a
+and let e bound its rounding error. A singleton needs only e. Otherwise
+bound q = r/(m − e) upward. Rationalizing the difference of roots gives
+√a − √(a − r) ≤ r/√a ≤ q. For x in the input,
+
+```text
+|√x − m| ≤ e + r/(√x + √a) ≤ e + (r/(m − e − q/2))/2.
+```
+
+Both divisions reuse the compact quotient bound. Round q/2 and e + q/2
+upward. For each subtraction a − r, m − e and m − (e + q/2), use the
+full decimal root kernel if the subtrahend is positive and its adjusted
+exponent is within one decade of the minuend's or larger. This proves
+positive clearance and the required alignment at both divisions, even
+at the raw exponent floor. A nonsingleton also uses the full kernel if
+m rounds to zero. The fallback retains the full kernel's limits and flags.
+
+When the exact image starts at zero, the full square or root bound h ± h
+can need more than 18 digits. Round h up for storage, increasing the center
+to match the compact radius. This keeps the lower endpoint at zero and
+can only raise the upper endpoint. A center that cannot represent the new
+half-width produces a range error. The [tests](../crates/numkit/tests/compact_ball_roots.rs)
+check both endpoints by exact rational squaring, and exercise precision
+one, clamping, signed zeros, underflow and center overflow.
 
 ### How the upper bound is maintained
 
@@ -125,7 +194,7 @@ cargo run --release --locked --manifest-path tools/noalloc/Cargo.toml --features
 ```
 
 The [single-threaded probe](../tools/noalloc/examples/ball_cost.rs)
-checks containment against exact rational corners before timing either
+checks containment against exact rational corners before timing each
 path. For roots it squares the bounds and checks their signs. The
 endpoint path includes reconstruction of the ball. The CSV gives full
 width (twice the radius), allocation calls per operation, incremental
@@ -138,12 +207,25 @@ Each batch runs 100 operations through
 The dense inputs use repeating 7s and 3s in their centers and repeating
 1s and 2s in their radii, with digit counts tied to precision. The
 narrow inputs are 10⁶⁰ ± 10⁻⁶⁰ and 3 ± 10⁻⁷⁰. The fused addend cancels
-the exact center product in each case.
+the exact center product in each case. An additional signed FMA uses
+the negated first dense center, the second dense center and an addend
+center of 1 followed by a decimal point and repeating 9s. Their radii
+are 10⁻³⁰, 10⁻⁴⁰ and 9 × 10⁻³¹, respectively.
 
-A third product path tries an upward-rounded BID64 radius. It includes
-conversion of magnitudes, radii and center error to BID64 and conversion
-of the result back to Decimal. This experiment uses fresh half-even
-contexts. The single-operation cases use moderate exponents. The chain
+For products and fused multiply-adds, three additional paths try
+upward-rounded BID64, BID128 and BID256 radii with 16, 34 and 70 digits.
+The center stays in Decimal. For inputs x ± r, y ± s and addend z ± t,
+round the magnitudes |x|, |y| and all radii up to the selected format.
+Form |x|s + |y|r with a fused sum of products, then add rs with a fused
+multiply-add. For an FMA add t. Round upward at every step. A fresh
+half-even context computes xy or xy + z with one final rounding. On an
+inexact center, add half a unit in its last place to the radius, also
+rounding that allowance and the sum upward. All test centers stay in
+the normal Decimal range or are exact zeros.
+
+The timings include conversion of the magnitudes, radii and center
+allowance to the bounded format and conversion of the radius back to
+Decimal. The single-operation cases use moderate exponents. The chain
 experiment below tests two fallback rules at extreme exponents.
 
 ## Sample measurements
@@ -206,8 +288,11 @@ operation. An exact subnormal alone does not trigger that rule. All
 attempts count toward cost. The CSV gives the final full width, retries,
 allocation calls, peak extra live bytes and elapsed nanoseconds per
 **chain**. The median of nine runs includes an initial ball clone.
-A fourth path, `compact-18`, carries the fixed-size radius across steps
+The `compact-18` path carries the fixed-size radius across steps
 and includes the one-time conversion of the starting ball and factors.
+The paths prefixed `bid128-` and `bid256-` apply the same two retry
+rules as BID64. These include conversion at each step, with a fresh
+context if a retry is needed.
 
 At precisions 34 and 100 use 1,024 steps. At 1,000 digits use 128.
 Write B(e) for 10ᵉ ± 10ᵉ⁻³⁸. The first three cases alternate two
@@ -220,6 +305,12 @@ working precision, each with radius 10⁻³⁸.
 | tiny | B(−410) | A positive value below the smallest positive BID64 |
 | huge | B(450) | A center above the largest finite BID64 |
 | swing | B(410) | Alternate factors B(−220) and B(220), crossing the BID64 range repeatedly |
+
+Four additional cases use eight steps at 34 digits. Two identity chains
+check the final radius and retry count exactly. `floor128` starts at
+1 ± 10⁻⁶¹⁷⁶ and `below128` at 1 ± 10⁻⁶¹⁷⁷. Both multiply by 1 ± 0.
+The `tiny128` and `huge128` cases start at B(−6190) and B(6150) and use
+the same factors as `unit`.
 
 Sample medians from a shared x86-64 AMD EPYC 9V74 Linux host using
 rustc 1.101.0 in release mode at the kernel revision `58c1db3`.
@@ -282,3 +373,81 @@ remained below 7 × 10⁻¹⁵. The 1,000-digit unit chain used 4,672 peak
 extra bytes on the compact path and 6,408 on the direct path. These
 observations apply to the tested products. Other workloads can accumulate
 more rounding error or spend most of their time in center arithmetic.
+
+## Wider BID radius measurements
+
+The commands above produced 245 single-operation rows and 128 chain
+rows per run with the wider paths enabled. Each chain run checked
+69,888 transitions and 279,552 exact rational endpoint products outside
+the timed loops. This counts the direct, compact and six BID paths.
+
+These measurements use the kernels at `e451764b`, Rust 1.94.0 in release
+mode on a shared AMD EPYC 9V74 Linux runner. The probe ran on CPU 2 with
+other jobs sharing the host quota. The time column gives the median of
+three run medians in nanoseconds, with the smallest and largest of the
+three in parentheses. Calls, peak bytes and widths agreed across runs.
+The change in width is (measured width − direct width) / direct width,
+computed before display rounding. A negative value is possible when the
+BID radius has more digits than the center's working precision.
+
+### Single operations including conversions
+
+The signed FMA at 34 digits gave a direct width of 4.46677 × 10⁻³⁰.
+The dense product at 1,000 digits gave 0.0108691. Times and allocation
+counts are per operation.
+
+| Input | Digits | Radius | Relative width change | Calls | Peak bytes | Median ns (range) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Signed FMA | 34 | Direct | 0 | 0 | 0 | 487 (386–561) |
+| Signed FMA | 34 | BID64 | 8.46E-16 | 0 | 0 | 413 (321–452) |
+| Signed FMA | 34 | BID128 | 0 | 0 | 0 | 473 (394–524) |
+| Signed FMA | 34 | BID256 | −5.47E-34 | 1 | 32 | 596 (455–685) |
+| Dense product | 1000 | Direct | 0 | 19 | 5520 | 18330 (12663–22378) |
+| Dense product | 1000 | BID64 | 1.12E-15 | 13 | 3392 | 5957 (3605–6286) |
+| Dense product | 1000 | BID128 | 1.12E-33 | 13 | 3392 | 5887 (3678–6347) |
+| Dense product | 1000 | BID256 | 1.12E-69 | 14 | 3392 | 6797 (3856–6967) |
+
+### Chains including retries
+
+The `unit` chain at 100 digits has 1,024 steps and direct width
+2.16988 × 10⁻³⁵. The 1,000-digit version has 128 steps and direct
+width 2.59827 × 10⁻³⁶. Both tables include conversion costs. Here
+the BID paths retry on overflow or underflow, and measurements are
+per whole chain.
+
+| Digits | Radius | Relative width change | Retries | Calls | Peak bytes | Median ns (range) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 100 | Direct | 0 | 0 | 17400 | 736 | 1473472 (1403448–1557969) |
+| 100 | Compact | 6.82E-15 | 0 | 2049 | 296 | 484491 (383398–546715) |
+| 100 | BID64 | 6.09E-13 | 0 | 8188 | 216 | 798064 (753877–846036) |
+| 100 | BID128 | 6.11E-31 | 0 | 8188 | 224 | 867238 (726656–1006127) |
+| 100 | BID256 | 3.77E-67 | 0 | 10235 | 280 | 1143033 (802870–1304056) |
+| 1000 | Direct | 0 | 0 | 2422 | 6408 | 1405690 (1357337–1484358) |
+| 1000 | Compact | 1.18E-15 | 0 | 384 | 4672 | 608758 (587806–608788) |
+| 1000 | BID64 | 9.47E-18 | 127 | 3809 | 6408 | 2068900 (2003371–2161760) |
+| 1000 | BID128 | 1.07E-31 | 0 | 1147 | 3824 | 524912 (470699–765775) |
+| 1000 | BID256 | 8.99E-68 | 0 | 1402 | 3864 | 518211 (498702–887388) |
+
+The 1,000-digit chain illustrates how exponent range affects cost.
+BID128 and BID256 retained the small center allowance without a retry.
+The timing ranges overlap, so the ordering of the two medians offers
+little guidance on choosing between them.
+
+### Across the BID128 exponent boundary
+
+Each entry gives the final full width and the number of retries in
+parentheses. Both BID256 policies agreed and used zero retries.
+
+| Case | Direct width | BID128 retry overflow | BID128 retry both | BID256 |
+| --- | ---: | ---: | ---: | ---: |
+| floor128 | 2E-6176 | 2E-6176 (0) | 2E-6176 (0) | 2E-6176 (0) |
+| below128 | 2E-6177 | 2E-6176 (0) | 2E-6177 (8) | 2E-6177 (0) |
+| tiny128 | 7.00128E-6223 | 4.8E-6175 (0) | 7.00128E-6223 (8) | 7.00128E-6223 (0) |
+| huge128 | 7.00128E+6117 | 7.00128E+6117 (8) | 7.00128E+6117 (8) | 7.00128E+6117 (0) |
+
+At the smallest positive BID128 value, exact subnormal conversion kept
+the width. One decade lower, upward conversion widened it tenfold.
+On `tiny128` the overflow-only path grew to about 6.86 × 10⁴⁷ times the
+direct width. On `huge128` both BID128 policies retried every step.
+Widening the radius format moves the boundary where these costs appear.
+All three BID variants remain experiments in this probe.
