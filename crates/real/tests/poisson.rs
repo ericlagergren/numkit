@@ -29,6 +29,8 @@ fn poisson_mass_recurrence_for_every_count() -> Result {
             sum = sum.add_with(&mass, &mut cx)?;
         }
         let residual = one.sub_with(&sum, &mut cx)?;
+        let pmf = defined(input.poisson_pmf_at(k, 16)?)?;
+        assert!(pmf.encloses(mass.clone()), "mass at {k}");
         let cdf = defined(input.poisson_cdf_at(k, 16)?)?;
         let sf = defined(input.poisson_sf_at(k, 16)?)?;
         assert!(cdf.encloses(sum.clone()), "CDF at {k}");
@@ -48,18 +50,20 @@ fn independent_poisson_references() -> Result {
         if k > 63 {
             continue;
         }
-        let cdf: D = fields.nth(1).ok_or("CDF")?.parse()?;
+        let pmf: D = fields.next().ok_or("mass")?.parse()?;
+        let cdf: D = fields.next().ok_or("CDF")?.parse()?;
         let sf: D = fields.next().ok_or("survival")?.parse()?;
         let input = RealSet::from(Bounds::singleton(rate)?);
         for p in [16, 34] {
+            assert!(defined(input.poisson_pmf_at(k, p)?)?.contains(pmf.clone()));
             let low = defined(input.poisson_cdf_at(k, p)?)?;
             let high = defined(input.poisson_sf_at(k, p)?)?;
             assert!(low.contains(cdf.clone()));
             assert!(high.contains(sf.clone()));
-            count += 2;
+            count += 3;
         }
     }
-    assert_eq!(count, 32);
+    assert_eq!(count, 48);
     Ok(())
 }
 
@@ -133,5 +137,82 @@ fn domain_and_parameter_limits() -> Result {
     let none = Bounds::singleton(D::ZERO)?;
     assert_eq!(defined(zero.poisson_cdf_at(0, 16)?)?, all);
     assert_eq!(defined(zero.poisson_sf_at(0, 16)?)?, none);
+    Ok(())
+}
+
+#[test]
+fn mass_with_interior_mode_and_clipping() -> Result {
+    let left = RealSet::from(Bounds::singleton(D::ONE)?);
+    let right = RealSet::from(Bounds::singleton(D::from(3))?);
+    let peak = RealSet::from(Bounds::singleton(D::from(2))?);
+    let a = defined(left.poisson_pmf_at(2, 34)?)?;
+    let b = defined(right.poisson_pmf_at(2, 34)?)?;
+    let max = defined(peak.poisson_pmf_at(2, 34)?)?;
+    assert!(a.as_bounds().1 < b.as_bounds().0);
+    assert!(b.as_bounds().1 < max.as_bounds().0);
+    let expected = Bounds::new(a.into_bounds().0, max.as_bounds().1.clone())?;
+    let interval = RealSet::from(Bounds::new(D::ONE, D::from(3))?);
+    let ball = RealSet::from(Ball::new(D::from(2), D::ONE)?);
+    for rates in [interval, ball] {
+        assert_eq!(defined(rates.poisson_pmf_at(2, 34)?)?, expected);
+        let decreasing =
+            defined(left.poisson_pmf_at(0, 16)?)?.hull(defined(right.poisson_pmf_at(0, 16)?)?);
+        let increasing =
+            defined(left.poisson_pmf_at(63, 16)?)?.hull(defined(right.poisson_pmf_at(63, 16)?)?);
+        assert_eq!(defined(rates.poisson_pmf_at(0, 16)?)?, decreasing);
+        assert_eq!(defined(rates.poisson_pmf_at(63, 16)?)?, increasing);
+    }
+    let partial = |x| SetImage::Partial(PartialRange::Bounded(x));
+    let crossed = RealSet::from(Ball::new(D::ONE, D::from(2))?);
+    let range = Bounds::new(D::ZERO, max.into_bounds().1)?;
+    assert_eq!(crossed.poisson_pmf_at(2, 34)?, partial(range));
+    let tangent = RealSet::from(Ball::new(-D::ONE, D::ONE)?);
+    assert_eq!(
+        tangent.poisson_pmf_at(0, 1)?,
+        partial(Bounds::singleton(D::ONE)?)
+    );
+    assert_eq!(
+        tangent.poisson_pmf_at(63, 16)?,
+        partial(Bounds::singleton(D::ZERO)?)
+    );
+    let invalid = RealSet::from(Bounds::singleton(-D::ONE)?);
+    assert_eq!(invalid.poisson_pmf_at(2, 8)?, SetImage::Undefined);
+    assert_eq!(RealSet::Empty.poisson_pmf_at(63, 4096)?, SetImage::Empty);
+    for (k, p) in [(64, 1), (0, 0), (1, 4097)] {
+        assert_eq!(RealSet::Empty.poisson_pmf_at(k, p), Err(RealError::Limit));
+    }
+    Ok(())
+}
+
+#[test]
+fn mass_survives_underflow_of_the_exponential() -> Result {
+    // mpmath at 140 and 250 places. In base ten, the log mass is
+    // (63 ln(rate) − rate − ln(63!)) / ln(10).
+    let rate = D::from(2_302_585_092_994_046_200u64);
+    let reference: D =
+        "2.71776807092690350033166265888317667899548908371110433915148e-999999999999999155"
+            .parse()?;
+    let input = RealSet::from(Bounds::singleton(rate)?);
+    let weight = defined(input.poisson_pmf_at(0, 34)?)?;
+    assert_eq!(weight.as_bounds().0, &D::ZERO);
+    assert!(weight.as_bounds().1 > &D::ZERO);
+    for p in [7, 16, 34] {
+        let mass = defined(input.poisson_pmf_at(63, p)?)?;
+        assert!(mass.contains(reference.clone()), "p={p} mass={mass}");
+        assert!(mass.as_bounds().0 > &D::ZERO);
+        let mut cx = Context::new(80)?;
+        let tolerance = cx.mul(&reference, &D::new(2, p as i32 - 1));
+        assert!(mass.width_with(&mut cx)? <= tolerance);
+    }
+    for x in [
+        D::new(3, -18),
+        D::new(1, -19),
+        D::from_parts(false, 9u8.into(), MAX_EXPONENT)?,
+    ] {
+        let huge = RealSet::from(Bounds::singleton(x)?);
+        let tail = defined(huge.poisson_pmf_at(63, 16)?)?;
+        assert_eq!(tail.as_bounds().0, &D::ZERO);
+        assert_eq!(tail.as_bounds().1, &Context::new(16)?.next_plus(&D::ZERO));
+    }
     Ok(())
 }

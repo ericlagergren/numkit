@@ -230,6 +230,8 @@ impl<T: RealEndpoint> RealSet<T> {
     }
 }
 
+mod jacobi;
+
 /// The divisor contains zero and at least one other value. On either
 /// nonempty side, quotients extend to infinity unless the numerator is
 /// identically zero. The finite bound uses the numerator closest to zero
@@ -272,3 +274,5 @@ fn split<T: RealEndpoint>(
         _ => PartialRange::Entire,
     })
 }
+
+mod weierstrass;

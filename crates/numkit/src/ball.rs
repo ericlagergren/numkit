@@ -513,4 +513,24 @@ impl Ball<Decimal> {
     pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         Self::from_interval_with(self.interval_with(cx)?.exp_with(cx)?, cx)
     }
+
+    /// Enclose two raised to every value in the outward input interval.
+    /// The radius covers the rounding of the output midpoint.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`Interval::exp2_with`] and ball conversion errors.
+    pub fn exp2_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.exp2_with(cx)?, cx)
+    }
+
+    /// Enclose ten raised to every value in the outward input interval.
+    /// The radius covers the rounding of the output midpoint.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`Interval::exp10_with`] and ball conversion errors.
+    pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.exp10_with(cx)?, cx)
+    }
 }
