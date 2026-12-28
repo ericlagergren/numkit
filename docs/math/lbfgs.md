@@ -138,6 +138,80 @@ For n coordinates and m retained pairs, the path and subspace solve
 use O(n²(m+1)) operations. Each trial takes O(n) additional work.
 Storage is O(n(m+1)) decimal values.
 
+## Nonlinear constraints
+
+Use [`AugmentedOptions::minimize`](../../crates/numkit/src/lbfgs/bounded/augmented.rs)
+to add smooth equalities h(x) = 0 and inequalities c(x) ≤ 0 to a finite
+box. A single callback returns the objective, its gradient, and two
+lists of (value, gradient) rows. Keep the ordering and sizes fixed.
+The initial point and all trials stay in the box. The callback must
+also work at points that violate the nonlinear constraints.
+
+### Outer steps
+
+The Powell–Hestenes–Rockafellar method starts from the projected input
+and zero multipliers. Given multipliers λ, μ and penalty ρ > 0, each
+outer step starts a fresh bounded L-BFGS solve at the current point.
+The objective of this inner problem is
+
+```text
+f(x) + λᵀh + ρ ‖h‖²/2 + (‖max(0, μ + ρ c)‖² − ‖μ‖²)/(2ρ).
+```
+
+At each trial, form λ′ = λ + ρ h and μ′ = max(0, μ + ρ c) componentwise.
+Use ∇f + J_hᵀλ′ + J_cᵀμ′ as the inner gradient. For both the inner gradient
+and the stationarity test, sum each objective derivative and its weighted
+constraint derivatives exactly before rounding once. These dot products
+have the same 65,536-place span limit as the bounded solver.
+
+For each active inequality the change in the squared terms divided by
+2ρ is cᵢ(μᵢ + μ′ᵢ)/2. An inactive row contributes the constant −μᵢ²/(2ρ).
+Each equality adds hᵢ(λᵢ + λ′ᵢ)/2. These forms avoid subtracting close
+squares.
+
+Reevaluate the original callback at the returned point and commit
+the multiplier update there, even if the inner solve stopped early.
+The report includes the original objective, gradient, signed constraint
+values, multipliers and three residuals at that point.
+
+| Residual | Computation |
+| --- | --- |
+| Feasibility | max(‖h‖∞, ‖max(0, c)‖∞) |
+| Stationarity | ‖x − project(x − ∇L)‖∞ for L = f + λᵀh + μᵀc with the updated multipliers |
+| Complementarity | maxᵢ abs(μᵢ cᵢ) |
+
+An empty family contributes zero. `Tolerance` requires all three residuals
+to meet the absolute tolerance (default 10⁻¹⁰), including at the initial
+point. These are numerical first-order checks. Scaling the objective or
+constraints affects the test, and a small residual cannot certify a
+minimum. Failure to converge does not establish infeasibility.
+
+### Limits and reports
+
+Allow at most 32 constraints total, 256 outer iterations (default 32)
+and 4,096 inner steps per solve. The box limits also apply to settings,
+values and derivatives. The initial penalty defaults to 10 and must be
+positive and at most the cap (default 10²⁰, maximum 10⁶⁴).
+When the feasibility residual still exceeds tolerance and has failed to
+halve from the previous point, multiply the next penalty by ten up to
+the cap. The reported penalty is the last one used.
+
+If the tolerance test fails, `Inner(reason)` reports an incomplete
+bounded solve. Otherwise exhausting the outer budget gives `OuterLimit`,
+including the case of zero steps and a single initial evaluation.
+`PenaltyLimit` means that an increase was needed for another solve
+but the penalty was already at its cap. Inspect all residuals even
+when a budget ran out.
+
+Each solve includes one starting evaluation, up to
+`inner.max_iterations × inner.max_line_search` trials, and a final
+recheck. The initial projected start costs one more evaluation overall.
+No outer step is retried. Constraint processing adds O(nk) arithmetic
+and storage per evaluation for n coordinates and k rows, excluding the
+work of the callback. Arithmetic limits and callback errors propagate.
+A nonfinite callback result rejects a trial or fails the solve at an
+accepted point.
+
 ## Verification
 
 The [generator](../../tools/lbfgs.py) constructs a full inverse Hessian
@@ -156,7 +230,7 @@ and options.
 ```sh
 python3 -B tools/lbfgs.py
 python3 -B tools/lbfgs_bounded.py
-cargo test --locked -p numkit --features alloc --test lbfgs --test lbfgs_bounded
+cargo test --locked -p numkit --features alloc --test lbfgs --test lbfgs_bounded --test lbfgs_augmented
 ```
 
 The [box generator](../../tools/lbfgs_bounded.py) forms dense Hessians
@@ -165,3 +239,8 @@ The [bounded tests](../../crates/numkit/tests/lbfgs_bounded.rs) compare
 six steps against the [reference](../../crates/numkit/tests/lbfgs_bounded.txt)
 and check the active solution (15/19, 16/19, −1, 1), coincident
 breakpoints, truncation, callback isolation and stopping budgets.
+
+The [augmented tests](../../crates/numkit/tests/lbfgs_augmented.rs)
+check each of eight multiplier updates for a scalar equality against
+the exact recurrence, a disk with both active and inactive inequalities,
+a nonlinear equality, an active lower bound and unsuccessful exits.

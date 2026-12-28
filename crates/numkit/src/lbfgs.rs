@@ -7,7 +7,9 @@ use alloc::{collections::VecDeque, vec::Vec};
 use crate::{Context, ConversionError, Decimal, DecimalDot};
 
 mod bounded;
-pub use bounded::BoundedReport;
+pub use bounded::{
+    AugmentedOptions, AugmentedReport, AugmentedSample, AugmentedStop, BoundedReport,
+};
 
 /// Working precision and budgets for a local search.
 #[derive(Clone, Debug, PartialEq)]
