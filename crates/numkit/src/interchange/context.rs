@@ -51,6 +51,12 @@ impl InterchangeContext {
         }
     }
 
+    /// Return Γ′(x)/Γ(x), recording flags.
+    /// See [`DecimalInterchange::digamma_round`] for the domain.
+    pub fn digamma<T: DecimalInterchange>(&mut self, x: T) -> T {
+        self.record(x.digamma_round(self.rounding))
+    }
+
     /// Return (ln|Γ(x)|, sign Γ(x)), recording flags.
     /// See [`DecimalInterchange::log_gamma_round`] for the domain.
     pub fn log_gamma<T: DecimalInterchange>(&mut self, x: T) -> (T, i8) {
