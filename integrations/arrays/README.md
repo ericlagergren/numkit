@@ -125,6 +125,54 @@ error gives the first failing zero-based offset in logical iteration
 order, row-major for ndarray and column-major for nalgebra and faer. No partial
 array or accumulator escapes.
 
+## Exact linear programming
+
+`ExactLinearProgram` on an ndarray or nalgebra matrix A maximizes cᵀx
+subject to Ax ≤ b and x ≥ 0. Both b and c can have either sign. For
+example, the last row below imposes a lower bound on x₁.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::Rational as Q;
+use numkit_arrays::{ExactLinearProgram, LpCertificate};
+
+let a = arr2(&[[2, 1], [1, 2], [-1, 0]]).mapv(Q::from_integer);
+let b = [4, 4, -1].map(Q::from_integer);
+let result = a.exact_maximize(&b, &[Q::ONE, Q::ONE], 32)?;
+let LpCertificate::Optimal { solution, objective, .. } = result.certificate
+    else { panic!("expected a finite optimum") };
+assert_eq!(solution, [Q::new(4, 3)?, Q::new(4, 3)?]);
+assert_eq!(objective, Q::new(8, 3)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Every certificate is checked against the original inputs.
+
+* `Optimal` gives x ≥ 0, dual multipliers y ≥ 0, and nonnegative slacks
+  b − Ax and Aᵀy − c. Equality cᵀx = bᵀy attains the dual upper bound.
+* `Infeasible` gives y ≥ 0 with Aᵀy ≥ 0 and bᵀy = −1. A feasible x
+  would imply 0 ≤ yᵀAx ≤ −1.
+* `Unbounded` gives a feasible x and a direction d ≥ 0 with Ad ≤ 0
+  and cᵀd = 1. Each x + td for t ≥ 0 is feasible and gains t.
+
+The two-phase simplex solver reverses rows with negative bounds and
+maximizes the negative sum of their artificial variables. At value zero
+it removes any remaining basic artificials before optimizing cᵀx.
+Both phases use Bland's rule, choosing the lowest eligible variable
+index on entry and the lowest basic index among minimum-ratio ties.
+The pivot budget counts degenerate steps and cleanup across both phases.
+Zero permits any outcome provable from the initial basis.
+
+For m rows and n columns, each at most 32, the solver accepts up to
+4096 pivots. It uses O((m+1)(m+n+1)) stored ratios and that many
+rational operations per pivot or certificate check. Input numerators
+and denominators may each use up to 512 bits. Reduced arithmetic results
+are checked at 8192 bits per component, including during verification.
+Temporary arithmetic can use more bits. Exhausting a limit returns
+`LpError` without a certificate.
+
 ## Verified interval determinants
 
 Use `VerifiedDeterminant` on square matrices of `Interval<Decimal>`.

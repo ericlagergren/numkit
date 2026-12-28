@@ -45,6 +45,9 @@ impl fmt::Display for Error {
     }
 }
 
+mod linear_program;
+pub use linear_program::{ExactLinearProgram, LinearProgram, LpCertificate, LpError};
+
 mod complex_product;
 pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
 
