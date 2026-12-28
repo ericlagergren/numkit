@@ -1040,7 +1040,9 @@ mod binary {
                 (BigUint::ZERO, self.clone())
             } else {
                 let gap = self.exponent() - b.exponent();
-                if gap > MAX_PRECISION as i64 {
+                if gap > MAX_PRECISION as i64
+                    && self.adjusted() - b.adjusted() > MAX_PRECISION as i64
+                {
                     // A multiple of the odd divisor still has a compact
                     // quotient even when its low bit is very far from zero.
                     let (q, r) = self.significand().div_rem(b.significand());

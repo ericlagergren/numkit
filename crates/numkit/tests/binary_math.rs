@@ -469,3 +469,15 @@ fn odd_powers_near_negative_one() {
     assert_eq!(c.powi(&x, 1001), minus_one);
     assert_eq!(c.powi(&x, -1001), minus_one.next_up());
 }
+
+#[test]
+fn binary_quotient_at_the_precision_boundary() {
+    let x = Float::from_parts(false, BigUint::ONE, numkit::MAX_PRECISION as i64 + 1).unwrap();
+    let three = Float::from(3);
+    assert_eq!(x.try_rem_near(&three).unwrap(), -Float::ONE);
+    let (q, r) = x.try_div_rem_euclid(&three).unwrap();
+    // The even quotient has one trailing bit removed during normalization.
+    assert_eq!(q.precision(), numkit::MAX_PRECISION - 1);
+    assert_eq!(q.exponent(), 1);
+    assert_eq!(r, Float::from(2));
+}
