@@ -376,6 +376,9 @@ bounds by monotonicity.
 
 ### Weibull probabilities
 
+[`weibull_pdf_at`](WEIBULL.md#measured-density) encloses the density
+at 1 through 256 digits and accounts for a possible peak or pole.
+
 [Weibull cumulative and strict survival probabilities](WEIBULL.md)
 use fixed positive shape and scale. The implementation evaluates
 `weibull_cdf_at` and `weibull_sf_at` with bounds on the log of the
