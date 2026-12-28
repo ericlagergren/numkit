@@ -3,7 +3,7 @@
 
 use std::{hint::black_box, time::Instant};
 
-use super::{AVX2, COMPILED, Relaxed, SCALAR, STATE, VBMI2, detected};
+use super::{AVX2, COMPILED, Relaxed, SCALAR, SSSE3, STATE, VBMI2, detected};
 use crate::{Bid128, Rounding, Status};
 
 /// Time a batch, including rounding and stores. Keep the verification
@@ -37,7 +37,7 @@ fn sample(fields: &[&str]) -> f64 {
 fn batch_parse() {
     let available = detected();
     if COMPILED || available == SCALAR {
-        println!("Build for generic x86-64 and run on an AVX2 processor");
+        println!("Build for generic x86-64 and run on an SSSE3 or AVX2 processor");
         return;
     }
     println!("corpus,rows,backend,median_ns_per_row");
@@ -108,12 +108,14 @@ fn batch_parse() {
         ),
     ] {
         let fields: Vec<_> = examples.into_iter().cycle().take(1025).collect();
-        let mut samples = [Vec::new(), Vec::new(), Vec::new()];
-        let mut modes = [SCALAR, AVX2, VBMI2];
+        let mut samples = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        let mut modes = [SCALAR, SSSE3, AVX2, VBMI2];
         for _ in 0..9 {
             for kernel in modes {
-                if kernel <= available {
-                    // Only select a subset of the CPU's detected features.
+                // Check SSSE3 separately even on a CPU with AVX2.
+                if kernel <= available
+                    && (kernel != SSSE3 || std::is_x86_feature_detected!("ssse3"))
+                {
                     STATE.store(kernel, Relaxed);
                     let mut out = vec![(Bid128::ZERO, Status::EMPTY); fields.len()];
                     let mode = Rounding::HalfEven;
@@ -131,7 +133,10 @@ fn batch_parse() {
             modes.rotate_left(1);
         }
         STATE.store(available, Relaxed);
-        for (backend, mut times) in ["scalar", "avx2", "vbmi2"].into_iter().zip(samples) {
+        for (backend, mut times) in ["scalar", "ssse3", "avx2", "vbmi2"]
+            .into_iter()
+            .zip(samples)
+        {
             times.sort_unstable_by(f64::total_cmp);
             if let Some(median) = times.get(4) {
                 println!("{label},{},{backend},{median:.3}", fields.len());
