@@ -35,7 +35,7 @@ mod series;
 mod taylor;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
-pub use taylor::TaylorModel;
+pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
