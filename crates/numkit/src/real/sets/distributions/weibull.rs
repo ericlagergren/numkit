@@ -5,6 +5,7 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
+mod density;
 mod inverse;
 
 /// Common parameter and precision checks for both directions.

@@ -101,6 +101,58 @@ any size. Equal values have equal hashes across scales. Copying and
 pickling preserve both parts. Display switches to scientific notation
 for extreme scales.
 
+### NumPy ufuncs
+
+Install NumPy separately to use `scaled_ufuncs(context=None)`. It returns
+a namespace of NumPy object ufuncs. Inputs broadcast, so the rate and
+target scale can vary by entry. For example, apply two fee schedules in
+basis points to every price and round each fee once to cents.
+
+```python
+import decimal
+import numpy as np
+import numkit_py as nk
+
+ops = nk.scaled_ufuncs()
+D = decimal.Decimal
+prices = ops.from_decimal([D("19.99"), D("20.40")])
+with nk.localcontext(rounding=decimal.ROUND_HALF_EVEN, traps=[]) as ctx:
+    ctx.clear_flags()
+    fees = ops.mul_div_to(prices[:, None], [125, 250], 10000, 2)
+    assert ops.to_decimal(fees).tolist() == [
+        [D("0.25"), D("0.50")],
+        [D("0.26"), D("0.51")],
+    ]
+    assert ctx.flags[decimal.Inexact]
+```
+
+| Ufunc | Scalar call at each selected entry |
+| --- | --- |
+| `from_decimal(x)` | `Scaled128.from_decimal(x)` |
+| `to_decimal(x)` | `x.to_decimal()` |
+| `rescale(x, scale)` | `x.rescale(scale, context)` |
+| `div_to(x, divisor, scale)` | `x.div_to(divisor, scale, context)` |
+| `mul_div_to(x, factor, divisor, scale)` | `x.mul_div_to(factor, divisor, scale, context)` |
+
+The first operand must be a `Scaled128` except for `from_decimal`, which
+takes a `decimal.Decimal`. Factors and divisors follow the scalar rules.
+Scales are signed 32-bit integers. The three arithmetic ufuncs retain an
+explicit numkit context by reference, so its flags accumulate. With no
+explicit context they look up the current one at each scalar call.
+Conversions are exact and independent of the context.
+
+Use `dtype=object` for stored values and any `out` array. Pass an
+initialized `out` with `where` to preserve masked positions. Unselected
+elements skip the scalar operation. On failure, earlier elements in
+NumPy's traversal order may already have written outputs and raised
+flags. The order can depend on strides. Use these ufuncs elementwise.
+
+These loops use `numpy.frompyfunc` and call a Python scalar method for
+each selected element. Budget for boxed objects and Python dispatch.
+The [tests](tests/test_ufuncs.py) run when NumPy is installed in the
+wheel's environment. NumPy versions with read-only ufunc docstrings keep
+their generated signatures. The factory documents the operands as well.
+
 ## Operators
 
 `Decimal` and `Rational` are immutable. They support arithmetic, comparisons,

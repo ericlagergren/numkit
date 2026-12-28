@@ -110,5 +110,6 @@ mod trig_integrals;
 mod trig_remainder;
 mod weibull;
 mod weibull_inverse;
+mod weibull_pdf;
 mod weierstrass;
 mod zeta;
