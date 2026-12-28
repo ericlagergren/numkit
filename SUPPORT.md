@@ -2472,6 +2472,9 @@ special values.
 
 ## Integrations
 
+Cargo features implement traits from other libraries on numkit types.
+Separate packages hold [adapters with their own types](integrations/README.md).
+
 - The standalone [MySQL adapter](integrations/mysql/README.md) provides
   exact signed DECIMAL(P,S) columns for SQLx and Diesel. It checks scale
   and precision on both binding and decoding. Use Option for NULL.

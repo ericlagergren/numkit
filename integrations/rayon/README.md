@@ -178,10 +178,10 @@ from this directory.
 ```sh
 cargo test --locked --example crossover
 cargo build --locked --release --example crossover
-target/release/examples/crossover representations --check
+../../target/release/examples/crossover representations --check
 for run in 1 2 3
 do
-    target/release/examples/crossover representations > "target/representations-$run.csv"
+    ../../target/release/examples/crossover representations > "../../target/representations-$run.csv"
 done
 ```
 

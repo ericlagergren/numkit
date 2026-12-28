@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
     exact128, round128, add128, sub128, mul128, div128, fma128, quantize128
-} = require("../target/node/numkit_wasm.js");
+} = require("../../../target/node/numkit_wasm.js");
 
 const nearest = "halfEven";
 const inexact = ["INEXACT", "ROUNDED"];

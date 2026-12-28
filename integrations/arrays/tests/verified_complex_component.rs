@@ -1,4 +1,9 @@
 //! Exact coordinate certificates for nonsymmetric complex families.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use core::ops::Index;

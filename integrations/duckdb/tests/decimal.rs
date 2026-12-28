@@ -1,4 +1,6 @@
 //! Native parameters, query results and appends against an in-memory engine.
+#![allow(clippy::panic, reason = "a failure here should fail the test")]
+
 use duckdb::{
     Connection, ToSql, params,
     types::{Decimal as Native, FromSql, ToSqlOutput, Value, ValueRef},

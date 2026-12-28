@@ -1,4 +1,6 @@
 //! Exact interval dot products and independently enumerated matrix entry extrema.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use numkit::{Context, ConversionError, Decimal as D, Interval, Rounding, Status};
 use numkit_arrays::IntervalDot;
 

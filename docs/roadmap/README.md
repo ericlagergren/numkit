@@ -74,8 +74,8 @@ and describe the limits of each implementation.
    values and wider argument ranges.
 
 The area pages link to the tests for each extension. Query engines,
-archives and migration adapters live in standalone packages under
-[`integrations/`](../../integrations).
+archives and migration adapters live in separate workspace packages under
+[`integrations/`](../../integrations/README.md).
 
 ## Dependencies
 

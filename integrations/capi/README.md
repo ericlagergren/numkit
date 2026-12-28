@@ -46,12 +46,12 @@ inexact: 1
 ## Linking
 
 `cargo build --release` writes `libnumkit_capi.a` and the shared library to
-`target/release`. The file name of the shared library depends on the
+`target/release` at the repository root. The file name of the shared library depends on the
 platform. Build from this directory with Rust 1.94 or newer.
 
 ```sh
-cc -Iinclude example.c -Ltarget/release -lnumkit_capi -o example
-cc -Iinclude example.c target/release/libnumkit_capi.a -lpthread -ldl -lm -o example
+cc -Iinclude example.c -L../../target/release -lnumkit_capi -o example
+cc -Iinclude example.c ../../target/release/libnumkit_capi.a -lpthread -ldl -lm -o example
 ```
 
 `cargo rustc --release --crate-type staticlib -- --print native-static-libs`
@@ -233,9 +233,9 @@ RUSTC_BOOTSTRAP=1 cbindgen --output include/numkit.h
 cargo test --locked --no-default-features
 cargo test --locked
 CC=clang CXX=clang++ cargo test --locked --release
-python3 tests/bindings.py target/release/libnumkit_capi.so
-python3 tests/rational.py target/release/libnumkit_capi.so
-python3 tests/calls.py target/release
+python3 tests/bindings.py ../../target/release/libnumkit_capi.so
+python3 tests/rational.py ../../target/release/libnumkit_capi.so
+python3 tests/calls.py ../../target/release
 NUMKIT_CAPI_RUNNER="valgrind -q --leak-check=full --error-exitcode=1" cargo test --locked
 python3 -m pip install mpmath==1.3.0
 python3 tests/c/vectors.py --check

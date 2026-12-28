@@ -276,6 +276,7 @@ pub(super) mod kernel {
         }
     }
 
+    #[expect(clippy::expect_used, reason = "each real column has even length")]
     pub(super) fn complex_bounds(data: Vec<Bounds>) -> Vec<BoxEntry> {
         let mut bounds = Vec::with_capacity(data.len() / 2);
         let mut axes = data.into_iter();
