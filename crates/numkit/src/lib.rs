@@ -175,7 +175,7 @@ pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
     ParquetStorage, PostgresNumeric, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
-    read_cbor_decimal, write_cbor_decimal,
+    UFixed256, read_cbor_decimal, write_cbor_decimal,
 };
 pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
 #[cfg(feature = "alloc")]

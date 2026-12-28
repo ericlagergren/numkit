@@ -451,6 +451,14 @@ pub extern "C" fn exercise_decimals() {
         balance,
         numkit::Rounding::HalfEven,
     ));
+    let reserve = black_box(numkit::UFixed256::<64>::MAX);
+    let supply = black_box(numkit::UFixed256::<60>::MAX);
+    if let Ok(held) = supply.checked_sub(numkit::UFixed256::from_u128(1))
+        && let Ok(payout) =
+            reserve.checked_mul_div_to::<60, 60, 64>(held, supply, numkit::Rounding::Down)
+    {
+        let _ = write!(Sink, "{payout}");
+    }
     exercise::<Fixed32<4>>();
     exercise::<Fixed64<2>>();
     exercise::<Fixed96<6>>();
