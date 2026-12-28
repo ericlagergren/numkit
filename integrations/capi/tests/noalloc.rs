@@ -14,6 +14,7 @@ use numkit_capi::{
         numkit_bid128_mul, numkit_bid128_parse, numkit_bid128_sqrt,
     },
     elementary::{numkit_bid128_exp, numkit_bid128_sincos},
+    rational::{Fraction256, numkit_rational256_div},
     scaled::{
         numkit_scaled128_add, numkit_scaled128_format, numkit_scaled128_mul_div_to,
         numkit_scaled128_new, numkit_scaled128_parse_exact,
@@ -58,6 +59,13 @@ fn main() {
         black_box(numkit_bid128_format(c, word.as_mut_ptr(), word.len()));
         black_box(numkit_scaled128_format(d, fixed.as_mut_ptr(), fixed.len()));
     }
+    let fraction = Fraction256 {
+        numerator: [1, 0, 0, 1234],
+        denominator: [7, 0, 0, 5678],
+    };
+    let quotient = numkit_rational256_div(black_box(fraction), fraction);
+    assert_eq!(quotient.error, Error::None);
+    assert_eq!(quotient.value.numerator, [1, 0, 0, 0]);
     black_box((word, fixed));
     assert_eq!(counter::calls(), before, "bounded calls allocated");
 
