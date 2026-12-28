@@ -70,6 +70,17 @@ impl InterchangeContext {
         self.record(x.powr_round(y, self.rounding))
     }
 
+    /// Real rational power, recording flags.
+    /// See [`DecimalInterchange::pow_ratio_round`] for the domain.
+    pub fn pow_ratio<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        numerator: i32,
+        denominator: u32,
+    ) -> T {
+        self.record(x.pow_ratio_round(numerator, denominator, self.rounding))
+    }
+
     /// Real nth root, recording flags.
     /// See [`DecimalInterchange::nth_root_round`] for the domain.
     pub fn nth_root<T: DecimalInterchange>(&mut self, x: T, n: u32) -> T {
@@ -85,6 +96,11 @@ impl InterchangeContext {
     /// See [`DecimalInterchange::compound_round`] for the domain.
     pub fn compound<T: DecimalInterchange>(&mut self, x: T, n: i32) -> T {
         self.record(x.compound_round(n, self.rounding))
+    }
+
+    /// Compound increment (1 + x)^n − 1, recording flags.
+    pub fn compound_m1<T: DecimalInterchange>(&mut self, x: T, n: i32) -> T {
+        self.record(x.compound_m1_round(n, self.rounding))
     }
 
     /// Merge conditions, including those from another calculation.

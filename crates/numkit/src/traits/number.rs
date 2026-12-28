@@ -7,16 +7,32 @@ use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalClassify, DecimalRound,
     DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
     Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
+    UFixed256,
     bounded::Value,
     elementary::{self, Output},
+    fixed::UScaled128,
     interchange::Decoded,
 };
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 
+/// Keep the scale query internal even through a generic `T: DecimalOperand`
+/// bound, which otherwise exposes methods of the private supertrait.
+#[derive(Debug)]
+pub struct BatchFormat;
+
 /// The number module is private. Only representations with a complete
 /// conversion path in every supported feature set implement this trait.
-pub trait SealedOperand {}
+pub trait SealedOperand {
+    /// Scale for packed plain text when every row has the same fixed scale.
+    /// Dynamic scales and scientific notation use the ordinary formatter.
+    fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16>
+    where
+        Self: Sized,
+    {
+        None
+    }
+}
 
 /// A decimal operand that can be expanded exactly, without rounding.
 ///
@@ -1301,7 +1317,11 @@ interchange!(Dpd64);
 interchange!(Dpd96);
 interchange!(Dpd128);
 
-impl<const S: i16> SealedOperand for Fixed256<S> {}
+impl<const S: i16> SealedOperand for Fixed256<S> {
+    fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16> {
+        Some(S)
+    }
+}
 impl SealedOperand for Scaled256 {}
 impl DecimalOperand for Scaled256 {
     fn extended(&self) -> Option<([u64; 4], i32)> {
@@ -1313,14 +1333,34 @@ impl DecimalOperand for Scaled256 {
     }
 }
 
-impl<const P: i16, const S: i16> SealedOperand for Numeric<P, S> where (): crate::NumericPrecision<P>
-{}
+impl<const P: i16, const S: i16> SealedOperand for Numeric<P, S>
+where
+    (): crate::NumericPrecision<P>,
+{
+    fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16> {
+        Some(S)
+    }
+}
 impl<const P: i16, const S: i16> DecimalOperand for Numeric<P, S>
 where
     (): crate::NumericPrecision<P>,
 {
     fn extended(&self) -> Option<([u64; 4], i32)> {
         Some((self.raw(), i32::from(S)))
+    }
+
+    #[cfg(feature = "alloc")]
+    fn as_decimal(&self) -> Cow<'_, Decimal> {
+        Cow::Owned((*self).into())
+    }
+}
+
+impl<const S: i16> SealedOperand for UFixed256<S> {}
+
+impl<const S: i16> DecimalOperand for UFixed256<S> {
+    fn wide_word(&self) -> Option<crate::interchange::Fields> {
+        // The top bit is an unsigned magnitude, not a two's-complement sign.
+        Some(self.fields())
     }
 
     #[cfg(feature = "alloc")]
@@ -1351,12 +1391,19 @@ macro_rules! fixed {
     (@constant) => { false };
     (@constant <$($scale:ident),+>) => { true };
     (@operand Fixed256<S>) => {};
+    (@operand UFixed256<S>) => {};
     (@operand Numeric<P,S>) => {};
     (@operand Scaled256) => {};
-    (@operand $t:ident $(<$($scale:ident),+>)?) => {
-        impl$(<$(const $scale: i16),+>)? SealedOperand for $t$(<$($scale),+>)? {}
+    (@operand $t:ident $(<$scale:ident>)?) => {
+        impl$(<const $scale: i16>)? SealedOperand for $t$(<$scale>)? {
+            $(
+                fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16> {
+                    Some($scale)
+                }
+            )?
+        }
 
-        impl$(<$(const $scale: i16),+>)? DecimalOperand for $t$(<$($scale),+>)? {
+        impl$(<const $scale: i16>)? DecimalOperand for $t$(<$scale>)? {
             fn bounded(&self) -> Option<Decoded> {
                 Some(self.fields())
             }
@@ -1538,8 +1585,10 @@ macro_rules! fixed {
     };
 }
 
+fixed!(@convert UScaled128);
 fixed!(@convert UFixed64<S>);
 fixed!(@convert UFixed128<S>);
+fixed!(@convert UFixed256<S>);
 fixed!(Fixed32<S>, Self::checked_neg, Rounding::HalfEven);
 fixed!(Fixed64<S>, Self::checked_neg, Rounding::HalfEven);
 fixed!(Fixed96<S>, Self::checked_neg, Rounding::HalfEven);
