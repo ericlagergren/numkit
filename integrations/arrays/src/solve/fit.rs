@@ -1,4 +1,4 @@
-//! Full column rank linear regression over exact ratios.
+//! Least squares and diagonal ridge regression over exact ratios.
 
 use core::fmt;
 
@@ -86,13 +86,112 @@ pub trait ExactLeastSquares<Rhs> {
     ) -> Result<LeastSquaresFit<Self::Coefficients>, FitError>;
 }
 
+/// A unique minimizer of a diagonally penalized sum of squared residuals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RidgeFit<V> {
+    /// Coefficients in design-column order, without an implicit intercept.
+    pub coefficients: V,
+    /// Sum of squared residuals weighted by the supplied row weights.
+    pub residual_sum_squares: Rational,
+    /// Sum of each squared coefficient times its column penalty.
+    pub penalty: Rational,
+    /// Number of rows with positive weight.
+    pub active_rows: usize,
+}
+
+impl<V> RidgeFit<V> {
+    /// Exact value minimized by the fit, without normalization.
+    pub fn objective(&self) -> Rational {
+        &self.residual_sum_squares + &self.penalty
+    }
+}
+
+/// Failures specific to the penalty vector, or a least-squares fit failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RidgeError {
+    /// A penalty must be supplied for each column, including an intercept.
+    PenaltyCount {
+        /// Number of columns in the design matrix.
+        columns: usize,
+        /// Number of penalties supplied.
+        penalties: usize,
+    },
+    /// The first negative penalty, in zero-based column order.
+    NegativePenalty(usize),
+    /// A response or weight error, capacity limit or singular penalized system.
+    Fit(FitError),
+}
+
+impl fmt::Display for RidgeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PenaltyCount { columns, penalties } => {
+                write!(f, "{columns} columns, {penalties} penalties")
+            }
+            Self::NegativePenalty(index) => write!(f, "negative penalty on column {index}"),
+            Self::Fit(FitError::RankDeficient) => {
+                f.write_str("penalized system has no unique minimizer")
+            }
+            Self::Fit(err) => err.fmt(f),
+        }
+    }
+}
+
+impl core::error::Error for RidgeError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        if let Self::Fit(error) = self {
+            Some(error)
+        } else {
+            None
+        }
+    }
+}
+
+/// Exact rational ridge regression with one nonnegative penalty per column.
+///
+/// For row weights w and penalties λ, minimize Σᵢ wᵢ(xᵢᵀβ − yᵢ)² +
+/// Σⱼ λⱼ βⱼ². No centering or normalization is applied. Include a
+/// column of ones with zero penalty for an unpenalized intercept.
+/// The columns with zero penalty must be linearly independent on the
+/// positive-weight rows. Other columns may be redundant. All-positive
+/// penalties give a unique fit even with no active rows.
+pub trait ExactRidge<Rhs>: ExactLeastSquares<Rhs> {
+    /// Use unit row weights. The penalty vector follows design-column order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a mismatched or negative penalty, incompatible dimensions,
+    /// nonunique coefficients or failure to reserve dense workspace.
+    fn exact_ridge(
+        &self,
+        rhs: &Rhs,
+        penalties: &[Rational],
+    ) -> Result<RidgeFit<Self::Coefficients>, RidgeError>;
+
+    /// Fit with nonnegative row weights. Zero-weight rows contribute
+    /// nothing. To preserve the fit when scaling every row weight by a
+    /// positive factor, also multiply every penalty by that factor.
+    ///
+    /// # Errors
+    ///
+    /// Checks penalty count and signs before fitting. Also rejects
+    /// incompatible dimensions, negative weights, a singular penalized
+    /// system or failure to reserve dense workspace.
+    fn exact_weighted_ridge<'a>(
+        &self,
+        rhs: &Rhs,
+        weights: impl IntoIterator<Item = &'a Rational, IntoIter: ExactSizeIterator>,
+        penalties: &[Rational],
+    ) -> Result<RidgeFit<Self::Coefficients>, RidgeError>;
+}
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod normal {
     use core::ops::Index;
 
     use super::{
         super::{SolveError, elimination},
-        FitError, LeastSquaresFit, Rational,
+        FitError, Rational, RidgeFit,
     };
 
     /// Build only the lower triangle. Elimination reads both triangles
@@ -113,8 +212,9 @@ mod normal {
         x: &impl Index<(usize, usize), Output = Rational>,
         y: impl ExactSizeIterator<Item = &'a Rational>,
         weights: impl ExactSizeIterator<Item = &'b Rational>,
+        penalties: &[Rational],
         vector: impl FnOnce(Vec<Rational>) -> V,
-    ) -> Result<LeastSquaresFit<V>, FitError> {
+    ) -> Result<RidgeFit<V>, FitError> {
         if rows != y.len() || rows != weights.len() {
             return Err(FitError::Length {
                 rows,
@@ -122,7 +222,12 @@ mod normal {
                 weights: weights.len(),
             });
         }
-        if cols > rows {
+        // An empty slice represents ordinary least squares. The ridge
+        // caller checks for one nonnegative entry per design column.
+        // A null vector must vanish in every positively penalized
+        // coordinate, leaving only the free columns to identify.
+        let free = cols - penalties.iter().filter(|p| **p != Rational::ZERO).count();
+        if free > rows {
             return Err(FitError::RankDeficient);
         }
         let len = cols
@@ -162,23 +267,36 @@ mod normal {
                 }
             }
         }
-        if active_rows < cols {
+        if active_rows < free {
             return Err(FitError::RankDeficient);
+        }
+        // Adding the diagonal is equivalent to appending p unit
+        // design rows with response zero and respective weights λ.
+        for (j, lambda) in penalties.iter().enumerate() {
+            gram.values[j * (j + 1) / 2 + j] += lambda;
         }
         let coefficients =
             elimination::solve((cols, cols), &gram, rhs.iter()).map_err(|e| match e {
                 SolveError::Singular { .. } => FitError::RankDeficient,
                 _ => FitError::Capacity,
             })?;
-        // At the optimum XᵀWXβ = XᵀWy. Eliminate the quadratic term
-        // from the objective to avoid replaying the input.
+        // At the optimum (XᵀWX + diag λ)β = XᵀWy, so yᵀWy − βᵀXᵀWy
+        // equals the entire objective. Deduct the penalty to recover
+        // just the data residual, without replaying the input.
         for (b, v) in coefficients.iter().zip(rhs) {
             yy -= b * v;
         }
-        Ok(LeastSquaresFit {
+        let mut penalty = Rational::ZERO;
+        for (b, lambda) in coefficients.iter().zip(penalties) {
+            if *lambda != Rational::ZERO {
+                penalty += lambda * b * b;
+            }
+        }
+        Ok(RidgeFit {
             coefficients: vector(coefficients),
-            residual_sum_squares: yy,
+            residual_sum_squares: yy - &penalty,
             active_rows,
+            penalty,
         })
     }
 }
@@ -205,8 +323,54 @@ macro_rules! methods {
                 self,
                 rhs.iter(),
                 weights.into_iter(),
+                &[],
                 $make,
             )
+            .map(|fit| LeastSquaresFit {
+                coefficients: fit.coefficients,
+                active_rows: fit.active_rows,
+                residual_sum_squares: fit.residual_sum_squares,
+            })
+        }
+    };
+}
+
+/// Share validation and fitting for owned and strided ridge inputs.
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+macro_rules! ridge_methods {
+    ($rhs:ty,$make:path) => {
+        fn exact_ridge(
+            &self,
+            rhs: &$rhs,
+            penalties: &[Rational],
+        ) -> Result<RidgeFit<Self::Coefficients>, RidgeError> {
+            let unit = Rational::ONE;
+            self.exact_weighted_ridge(rhs, core::iter::repeat_n(&unit, self.nrows()), penalties)
+        }
+        fn exact_weighted_ridge<'a>(
+            &self,
+            rhs: &$rhs,
+            weights: impl IntoIterator<Item = &'a Rational, IntoIter: ExactSizeIterator>,
+            penalties: &[Rational],
+        ) -> Result<RidgeFit<Self::Coefficients>, RidgeError> {
+            if penalties.len() != self.ncols() {
+                return Err(RidgeError::PenaltyCount {
+                    columns: self.ncols(),
+                    penalties: penalties.len(),
+                });
+            }
+            if let Some(i) = penalties.iter().position(Rational::is_sign_negative) {
+                return Err(RidgeError::NegativePenalty(i));
+            }
+            normal::fit(
+                (self.nrows(), self.ncols()),
+                self,
+                rhs.iter(),
+                weights.into_iter(),
+                penalties,
+                $make,
+            )
+            .map_err(RidgeError::Fit)
         }
     };
 }
@@ -215,12 +379,21 @@ macro_rules! methods {
 mod nd {
     use ndarray::{Array1, ArrayBase, Data, Ix1, Ix2};
 
-    use super::{ExactLeastSquares, FitError, LeastSquaresFit, Rational, normal};
+    use super::{
+        ExactLeastSquares, ExactRidge, FitError, LeastSquaresFit, Rational, RidgeError, RidgeFit,
+        normal,
+    };
 
     impl<S: Data<Elem = Rational>, B: Data<Elem = Rational>> ExactLeastSquares<ArrayBase<B, Ix1>>
         for ArrayBase<S, Ix2>
     {
         methods!(ArrayBase<B,Ix1>,Array1<Rational>,Array1::from_vec);
+    }
+
+    impl<S: Data<Elem = Rational>, B: Data<Elem = Rational>> ExactRidge<ArrayBase<B, Ix1>>
+        for ArrayBase<S, Ix2>
+    {
+        ridge_methods!(ArrayBase<B,Ix1>,Array1::from_vec);
     }
 }
 
@@ -228,11 +401,20 @@ mod nd {
 mod na {
     use nalgebra::{DVector, Dim, Matrix, Storage, U1, Vector};
 
-    use super::{ExactLeastSquares, FitError, LeastSquaresFit, Rational, normal};
+    use super::{
+        ExactLeastSquares, ExactRidge, FitError, LeastSquaresFit, Rational, RidgeError, RidgeFit,
+        normal,
+    };
 
     impl<R: Dim, C: Dim, S: Storage<Rational, R, C>, N: Dim, B: Storage<Rational, N, U1>>
         ExactLeastSquares<Vector<Rational, N, B>> for Matrix<Rational, R, C, S>
     {
         methods!(Vector<Rational,N,B>,DVector<Rational>,DVector::from_vec);
+    }
+
+    impl<R: Dim, C: Dim, S: Storage<Rational, R, C>, N: Dim, B: Storage<Rational, N, U1>>
+        ExactRidge<Vector<Rational, N, B>> for Matrix<Rational, R, C, S>
+    {
+        ridge_methods!(Vector<Rational,N,B>,DVector::from_vec);
     }
 }
