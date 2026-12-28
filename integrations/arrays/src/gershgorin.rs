@@ -1,6 +1,8 @@
 //! Certified eigenvalue counts for real and complex interval matrices.
 
-use numkit::{Complex, Rational as Q};
+use core::fmt;
+
+use numkit::{Complex, Decimal, Rational as Q};
 
 use crate::VerificationError;
 
@@ -24,7 +26,8 @@ impl GershgorinRegion {
         &self.diagonal_hi
     }
 
-    /// Sum of the individual off-diagonal modulus bounds in this row.
+    /// Sum of the off-diagonal modulus bounds in this row, including
+    /// any weight ratios used in the similarity transformation.
     pub const fn radius(&self) -> &Q {
         &self.radius
     }
@@ -105,13 +108,84 @@ pub trait VerifiedGershgorin {
     fn verified_gershgorin(&self, precision: usize) -> Result<GershgorinCover, VerificationError>;
 }
 
+/// Invalid diagonal scaling or a failure of the underlying verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WeightedGershgorinError {
+    /// The number of weights differs from the matrix order.
+    Length {
+        /// Number of rows.
+        expected: usize,
+        /// Number of supplied weights.
+        actual: usize,
+    },
+    /// First nonfinite or nonpositive weight, in zero-based row order.
+    InvalidWeight(usize),
+    /// Matrix shape, numeric limits or arithmetic prevented verification.
+    Verification(VerificationError),
+}
+
+impl fmt::Display for WeightedGershgorinError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Length { expected, actual } => {
+                write!(f, "expected {expected} weights, got {actual}")
+            }
+            Self::InvalidWeight(i) => write!(f, "weight {i} must be finite and positive"),
+            Self::Verification(e) => e.fmt(f),
+        }
+    }
+}
+
+impl core::error::Error for WeightedGershgorinError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Verification(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<VerificationError> for WeightedGershgorinError {
+    fn from(error: VerificationError) -> Self {
+        Self::Verification(error)
+    }
+}
+
+/// Verified eigenvalue counts after a positive diagonal similarity.
+pub trait VerifiedWeightedGershgorin: VerifiedGershgorin {
+    /// For D = diag(weights), enclose the spectrum of D⁻¹ A D, which
+    /// equals that of A with multiplicities. The diagonal rectangles
+    /// stay fixed. Multiply each off-diagonal bound in row i, column j
+    /// by wⱼ/wᵢ after bounding its magnitude as in [`VerifiedGershgorin`].
+    /// Scaling and summation are exact. Multiplying all weights by the
+    /// same positive factor leaves the cover unchanged.
+    ///
+    /// Different rows can widen or narrow. Component tests are exact
+    /// for the returned regions, which can overestimate the spectrum.
+    ///
+    /// # Errors
+    ///
+    /// Requires one positive finite weight per logical row. Weights
+    /// follow the same limits as nonzero endpoints in
+    /// [`VerifiedGershgorin::verified_gershgorin`]. The same matrix,
+    /// precision and arithmetic errors propagate.
+    fn verified_weighted_gershgorin(
+        &self,
+        weights: &[Decimal],
+        precision: usize,
+    ) -> Result<GershgorinCover, WeightedGershgorinError>;
+}
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel {
     use core::ops::Index;
 
     use numkit::{Complex, Context, ConversionError, Decimal, Interval, Rounding};
 
-    use super::{GershgorinCover, GershgorinRegion, Q, VerificationError, VerifiedGershgorin};
+    use super::{
+        GershgorinCover, GershgorinRegion, Q, VerificationError, VerifiedGershgorin,
+        VerifiedWeightedGershgorin, WeightedGershgorinError,
+    };
     use crate::solve::{verification_context, verification_endpoint};
 
     type Axis = Interval<Decimal>;
@@ -196,20 +270,53 @@ mod kernel {
         groups
     }
 
-    fn cover<T: Entry>(
+    fn weighted<T: Entry>(
         matrix: &impl Index<(usize, usize), Output = T>,
         shape: (usize, usize),
+        weights: &[Decimal],
         precision: usize,
+    ) -> Result<GershgorinCover, WeightedGershgorinError> {
+        let cx = verification_context(shape, None, precision)?;
+        if weights.len() != shape.0 {
+            return Err(WeightedGershgorinError::Length {
+                expected: shape.0,
+                actual: weights.len(),
+            });
+        }
+        let mut exact = Vec::with_capacity(shape.0);
+        for (i, weight) in weights.iter().enumerate() {
+            if !weight.is_finite() || weight.is_sign_negative() || weight.is_zero() {
+                return Err(WeightedGershgorinError::InvalidWeight(i));
+            }
+            exact.push(verification_endpoint(weight)?);
+        }
+        Ok(cover(matrix, shape.0, cx, Some(&exact))?)
+    }
+
+    fn cover<T: Entry>(
+        matrix: &impl Index<(usize, usize), Output = T>,
+        n: usize,
+        mut cx: Context,
+        weights: Option<&[Q]>,
     ) -> Result<GershgorinCover, VerificationError> {
-        let mut cx = verification_context(shape, None, precision)?;
-        let mut regions = Vec::with_capacity(shape.0);
-        for i in 0..shape.0 {
+        let mut regions = Vec::with_capacity(n);
+        for i in 0..n {
             let (diagonal_lo, diagonal_hi) = rectangle(&matrix[(i, i)])?;
             let mut radius = Q::ZERO;
-            for j in 0..shape.1 {
+            for j in 0..n {
                 if i != j {
-                    radius += magnitude(&matrix[(i, j)], &mut cx)?;
+                    let bound = magnitude(&matrix[(i, j)], &mut cx)?;
+                    radius += match weights {
+                        None => bound,
+                        Some(w) => bound * &w[j],
+                    };
                 }
+            }
+            // Divide once per row. All summands before this division
+            // are terminating decimals, even for irrational magnitudes
+            // bounded from above by a directed decimal square root.
+            if let Some(w) = weights {
+                radius = radius.checked_div(&w[i])?;
             }
             regions.push(GershgorinRegion {
                 diagonal_lo,
@@ -231,7 +338,21 @@ mod kernel {
             &self,
             precision: usize,
         ) -> Result<GershgorinCover, VerificationError> {
-            cover(self, self.dim(), precision)
+            let cx = verification_context(self.dim(), None, precision)?;
+            cover(self, self.nrows(), cx, None)
+        }
+    }
+
+    #[cfg(feature = "ndarray")]
+    impl<T: Entry, S: ndarray::Data<Elem = T>> VerifiedWeightedGershgorin
+        for ndarray::ArrayBase<S, ndarray::Ix2>
+    {
+        fn verified_weighted_gershgorin(
+            &self,
+            weights: &[Decimal],
+            precision: usize,
+        ) -> Result<GershgorinCover, WeightedGershgorinError> {
+            weighted(self, self.dim(), weights, precision)
         }
     }
 
@@ -247,7 +368,25 @@ mod kernel {
             &self,
             precision: usize,
         ) -> Result<GershgorinCover, VerificationError> {
-            cover(self, self.shape(), precision)
+            let cx = verification_context(self.shape(), None, precision)?;
+            cover(self, self.nrows(), cx, None)
+        }
+    }
+
+    #[cfg(feature = "nalgebra")]
+    impl<
+        T: Entry + nalgebra::Scalar,
+        R: nalgebra::Dim,
+        C: nalgebra::Dim,
+        S: nalgebra::Storage<T, R, C>,
+    > VerifiedWeightedGershgorin for nalgebra::Matrix<T, R, C, S>
+    {
+        fn verified_weighted_gershgorin(
+            &self,
+            weights: &[Decimal],
+            precision: usize,
+        ) -> Result<GershgorinCover, WeightedGershgorinError> {
+            weighted(self, self.shape(), weights, precision)
         }
     }
 }

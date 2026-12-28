@@ -16,6 +16,8 @@ pub use rational::{
     AlgebraicReal, DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter,
     SquareFreeFactorization,
 };
+#[cfg(feature = "alloc")]
+pub use rational::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].
 /// All [`DecimalClassify`] types support this, as does `Rational` with `alloc`.
