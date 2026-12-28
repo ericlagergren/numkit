@@ -1,6 +1,7 @@
 //! Dense exact polynomials over the rationals.
 
 mod basis;
+mod minimax;
 mod product;
 mod series;
 mod sturm;
@@ -10,7 +11,7 @@ use alloc::vec::Vec;
 use core::iter::{once, repeat_n};
 
 use num_integer::Integer;
-pub use sturm::{DiskRootCount, RealRootCount, RealRootCounter};
+pub use sturm::{AlgebraicReal, DiskRootCount, RealRootCount, RealRootCounter};
 
 use super::{Polynomial, PolynomialCoefficient};
 use crate::{
