@@ -35,6 +35,7 @@ mod newton;
 mod series;
 mod shifted;
 mod taylor;
+pub mod trajectory;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
 pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
