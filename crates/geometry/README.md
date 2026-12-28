@@ -92,6 +92,55 @@ nearly straight turn from a point on an edge. Each index enters and
 leaves a scan at most once, giving O(n) orientation tests in addition
 to O(n log n) sort comparisons and O(n) auxiliary indices.
 
+## Delaunay triangulation
+
+`delaunay` returns counterclockwise triangles of original indices.
+Each starts at its lexicographically smallest coordinate and the list
+is sorted by coordinate triples. The first copy of each coordinate
+represents that site. All distinct sites, including those on straight
+hull edges, participate unless the entire set is collinear. In that
+case, or for fewer than three sites, the list is empty.
+
+```rust
+use numkit_geometry::{delaunay, DelaunayError};
+
+let mut sites = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+assert_eq!(delaunay(&sites, 0)?.triangles, [[0, 1, 3], [3, 1, 2]]);
+
+// Move one point a single binary64 step outside the circle.
+sites[3][1] = 1.0_f64.next_up();
+assert_eq!(delaunay(&sites, 0), Err(DelaunayError::FlipLimit { flips: 0 }));
+let mesh = delaunay(&sites, 1)?;
+assert_eq!(mesh.flips, 1);
+assert_eq!(mesh.triangles, [[0, 1, 2], [0, 2, 3]]);
+# Ok::<(), DelaunayError>(())
+```
+
+Each successive site in sorted order lies outside the preceding hull.
+The initial triangulation joins it to each strictly visible edge. Two
+monotone scans enumerate those edges, preserving collinear chains until
+an off-line site arrives. This construction needs no extra coordinates.
+
+Lawson flips then process internal edges in lexicographic endpoint order.
+A strictly positive `incircle` result requires a diagonal change. An exact
+tie keeps the existing diagonal, so rearranging inputs preserves the
+geometric triangulation even for cocircular sites. Each change queues
+the new diagonal and the affected internal edges again.
+
+To see why this works, lift each site to height x² + y² and interpolate
+linearly over each triangle. A strict flip lowers this surface at the
+crossing of the diagonals and raises it nowhere. The old edge therefore
+cannot reappear. At termination the surface is convex across every
+interior edge and hence convex on the hull. Every triangular plane
+supports it from below, which is equivalent to an empty open circumdisk.
+
+Inputs are limited to 128 points including duplicates. The requested
+budget may be 0 through 8192 flips. Size and budget checks precede
+coordinate validation. There are at most 8128 distinct pairs of sites,
+so the maximum budget suffices. With n input points and f flips, the
+solver uses O(n + f) predicate calls, O((n + f) log n) sorting and
+adjacency work, and O(n) storage. An error returns no partial mesh.
+
 ## Checks
 
 Run `cargo test --locked -p numkit-geometry`. Unit tests exercise the
@@ -100,4 +149,6 @@ integer determinants from the raw binary64 encodings without translating
 points. They also cover nearly collinear and cocircular triples and
 quadruples across 675 scales. Hull tests use an independent gift-wrapping
 algorithm with integer determinants and squared distances, including
-every subset of a three-by-three grid.
+every subset of a three-by-three grid. Triangulation tests verify the
+area, boundary, Euler count and empty circumdisks on the same subsets,
+extreme coordinates and a 128-site case requiring 422 flips.
