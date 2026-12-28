@@ -178,6 +178,9 @@ zero divisors. Match on `SetImage` before using a result.
 For example, the [second-kind Bessel functions](BESSEL-SECOND.md)
 `x.bessel_y_at(0, p)` and `x.bessel_k_at(0, p)` on [0, 1] give partial
 rays unbounded below and above respectively.
+Their [Hankel counterparts](BESSEL-SECOND.md#cartesian-hankel-enclosures)
+`x.hankel_1_at(n, p)` and `x.hankel_2_at(n, p)` return a `ComplexSetImage`
+with separate real and imaginary bounds.
 
 The quotient [2, 4] / [−3, 6] at precision two gives the partial range
 (−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
