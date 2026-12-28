@@ -83,12 +83,12 @@ impl RationalPolynomial {
         if let Some(q) = x.known_point()? {
             return point(self.coefficients(), &q).map(Some);
         }
+        let mut source = (x.lower.clone(), x.upper.clone());
+        let bounds = enclose(lead, tail, &source)?;
         if let [constant] = tail {
             return x.checked_affine(lead, constant).map(Some);
         }
 
-        let mut source = (x.lower.clone(), x.upper.clone());
-        let bounds = enclose(lead, tail, &source)?;
         // For monic p, Res_z(p(z), t−f(z)) is the product of
         // t−f(α) over roots α of p, counted with multiplicity.
         let degree = x.polynomial.degree().ok_or(ConversionError::Invalid)?;

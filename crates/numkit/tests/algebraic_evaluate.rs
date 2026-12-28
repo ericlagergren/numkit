@@ -173,6 +173,10 @@ fn bounded_horner_products_sums_and_resultants() -> Test {
     assert_eq!(f.evaluate_algebraic(&x, 32), range);
     assert_eq!(x.bounds(), (&Q::ONE, &upper));
 
+    // The affine image fits, but its product endpoint 2^4096 does not.
+    let affine = A::new(f.clone(), Q::ONE..=q(2).checked_powi(4095)?)?;
+    assert_eq!(p([2, -1]).evaluate_algebraic(&affine, 0), range);
+
     let max = q(2).checked_powi(4096)? - Q::ONE;
     let y = A::new(f, Q::ONE..=max)?;
     assert_eq!(p([1, 1, 0]).evaluate_algebraic(&y, 1), range);
