@@ -135,6 +135,7 @@ pub use solve::{
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+    least_squares::{LeastSquaresEnclosure, VerifiedLeastSquares},
 };
 
 /// Pair elements by logical coordinates. The inputs may have different

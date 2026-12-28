@@ -163,6 +163,9 @@ const fn extreme(neg: bool, below: bool) -> Value {
 /// One at the second working precision, just under 289 decimal places.
 const Q: Int = Int::ONE.wrapping_shl(960);
 
+mod shifted_log;
+pub(crate) use shifted_log::fixed_log_p1;
+
 /// Floor of a*b/d. All quotients fit 16 limbs.
 const fn ratio(a: Int, b: Int, d: Int) -> Int {
     let (lo, hi) = limbs::mul(a.into_limbs(), b.into_limbs());

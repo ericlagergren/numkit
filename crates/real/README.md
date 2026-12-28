@@ -566,6 +566,9 @@ positive upper bound even when the density falls below the grid.
 
 ### Log-normal probabilities
 
+[`lognormal_pdf_at`](LOGNORMAL.md#measured-density) encloses the density
+at 1 through 256 digits, including a possible interior peak.
+
 For X with ln X normal of mean μ and standard deviation σ > 0, use
 [`lognormal_cdf_at` or `lognormal_sf_at`](LOGNORMAL.md) with fixed
 decimal parameters and measured x. Both include nonpositive inputs

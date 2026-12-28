@@ -2,6 +2,7 @@
 use core::fmt;
 
 use numkit::Rational;
+pub(crate) use verified::least_squares;
 
 mod verified;
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
