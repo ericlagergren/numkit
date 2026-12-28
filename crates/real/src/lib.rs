@@ -680,7 +680,7 @@ mod polynomial;
 mod sets;
 pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
-pub use sets::{PartialRange, RealSet, SetImage};
+pub use sets::{ComplexSetImage, PartialRange, RealSet, SetImage};
 
 mod disk_cover;
 pub use disk_cover::DiskCover;
