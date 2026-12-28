@@ -70,6 +70,42 @@ empty operand gives the empty set. The result retains the weaker decoration
 even if its bounds are finite. The [extrema tests](../crates/numkit/tests/interval_extrema.rs)
 check every pair of sets on a five-point grid with both unbounded sides.
 
+## Decimal powers of two
+
+With `alloc`, `exp2_with` encloses 2ˣ on finite intervals, extended
+intervals and balls with `Decimal` endpoints. The function is increasing.
+Missing lower and upper endpoints map to zero and an unbounded end.
+Capping the output decoration preserves any weaker input decoration.
+Empty and ill-formed inputs keep their state.
+
+At p significant digits, construct an exact coefficient for integral n
+with |n| ≤ min(max(4p, 50,000), MAX_PRECISION). This is the same size
+limit as [scalar integer powers](../crates/numkit/src/math/mod.rs)
+with a one-digit base. For n ≥ 0 form 2ⁿ. For n < 0 form 5⁻ⁿ × 10ⁿ.
+Round once, including at zero where the caller may clamp the exponent
+of one. In `Context::UNLIMITED` this permits up to 10,000,000 in
+magnitude. The next integer and all fractional inputs give `Range`
+with `INSUFFICIENT_STORAGE` in that context.
+
+For larger integers at finite precision and for fractional arguments,
+use the same [directed logarithm product](../crates/numkit/src/math/certified_exp.rs)
+as the base-ten function below, substituting ln(2). A bound on the
+argument of exp can widen the output. The 100,000-place working limit
+applies on this path. Since 2⁴ > 10, arguments at or above 4(Emax + 1)
+overflow and those at or below 4(Etiny − 1) give a value below one tenth
+of the minimum positive number. These cutoffs avoid multiplying huge
+exponents by ln(2). Overflow of a required finite endpoint returns
+`Range`, including when the finite bound saturates. Intermediate rounding
+flags stay local, including underflow of a tiny logarithm product.
+
+`Ball<Decimal>` supports both `exp2_with` and `exp10_with`. Round the
+input endpoints outward and enclose both output endpoints around the
+rounded midpoint. For example, at four digits
+the singleton exponent 0.5 gives [1.414, 1.415] for the square root
+of two, requiring radius 0.001 around 1.414. The [tests](../crates/numkit/tests/interval_exp2.rs)
+compare against MPFR images and use exact rational powers to check the
+endpoints, including the switch at ±50,000 for small p.
+
 ## Decimal powers of ten
 
 With `alloc`, `Interval<Decimal>` and `ExtendedInterval<Decimal>` support

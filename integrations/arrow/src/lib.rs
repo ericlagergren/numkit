@@ -1,5 +1,9 @@
 //! Exact conversion between nullable numkit decimals and Apache Arrow arrays.
 //!
+//! [`encode_parquet_payloads`] and [`decode_parquet_payloads`] convert
+//! individual Parquet DECIMAL cells with Arrow validity and offsets.
+//! A Parquet reader or writer handles file and page structure.
+//!
 //! Use Arrow's Decimal32Type, Decimal64Type, Decimal128Type or Decimal256Type
 //! to select the coefficient width. A scale of -2 counts hundreds.
 //!
@@ -16,6 +20,8 @@
 //! assert_eq!(back[0].unwrap().scale(), -2);
 //! # Ok::<(), numkit_arrow::Error>(())
 //! ```
+mod parquet;
+
 use core::fmt;
 
 use arrow_array::{
@@ -26,6 +32,7 @@ use arrow_array::{
 use arrow_schema::DataType;
 use num_traits::{FromBytes, ToBytes};
 use numkit::{ArrowDecimal, ByteOrder, ConversionError, DecimalOperand, Scaled256};
+pub use parquet::{decode_parquet_payloads, encode_parquet_payloads};
 
 /// Invalid metadata or the first non-null row that could not be converted.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -42,7 +49,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.row {
             Some(i) => write!(f, "{} at row {i} of {}", self.source, self.data_type),
-            None => write!(f, "invalid Arrow decimal metadata for {}", self.data_type),
+            None => write!(f, "invalid decimal metadata for {}", self.data_type),
         }
     }
 }

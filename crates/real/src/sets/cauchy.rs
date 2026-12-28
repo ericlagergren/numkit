@@ -4,6 +4,8 @@ use numkit::{Context, ConversionError, Decimal};
 
 use crate::{Bounds, Limits, RealError, RealSet, SetImage, adaptive::Meter, series};
 
+mod inverse;
+
 const HALF: Decimal = Decimal::new(5, 1);
 const QUARTER: Decimal = Decimal::new(25, 2);
 
