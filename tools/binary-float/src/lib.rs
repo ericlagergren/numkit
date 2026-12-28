@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod roots;
 mod transcendental;
 use core::cmp::Ordering;
 
