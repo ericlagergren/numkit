@@ -1,7 +1,7 @@
 //! Conversions of operands and comparisons between Python numbers.
 use std::{borrow::Cow, cmp::Ordering};
 
-use numkit::{BigUint, Decimal, MAX_PRECISION, Rational, Status};
+use numkit::{BigUint, Context, Decimal, Rational, Status};
 use pyo3::{
     Bound, Py, PyAny, PyResult,
     basic::CompareOp,
@@ -30,7 +30,7 @@ pub(crate) fn decimal<'a>(value: &'a Bound<'_, PyAny>) -> PyResult<Option<Cow<'a
     }
     if value.is_instance_of::<PyInt>() {
         let x = Decimal::from(integer::import(value)?);
-        if x.precision() > MAX_PRECISION {
+        if x.precision() > Context::MAX_PRECISION {
             return Err(PyOverflowError::new_err("too many decimal digits"));
         }
         return Ok(Some(Cow::Owned(x)));

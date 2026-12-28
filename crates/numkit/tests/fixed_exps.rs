@@ -29,8 +29,26 @@ fn integer(m: [u64; 4]) -> String {
 
 #[test]
 fn directed_endpoints_and_integer_powers() -> Test {
+    compare(include_str!("fixed_exps.txt"), ["exp2", "exp10"], 7300)
+}
+
+#[test]
+fn shifted_endpoint_and_integer_projections() -> Test {
+    compare(include_str!("fixed_shift.txt"), ["exp2m1", "exp10m1"], 8400)
+}
+
+#[test]
+fn natural_endpoints() -> Test {
+    compare(
+        include_str!("fixed_natural_exps.txt"),
+        ["exp", "exp_m1"],
+        10760,
+    )
+}
+
+fn compare(data: &str, ops: [&str; 2], expected: usize) -> Test {
     let mut count = 0;
-    for line in include_str!("fixed_exps.txt").lines() {
+    for line in data.lines() {
         let mut input = line.split_whitespace();
         let kind = input.next().ok_or("type")?;
         let m = input.next().ok_or("coefficient")?;
@@ -39,13 +57,17 @@ fn directed_endpoints_and_integer_powers() -> Test {
             ($x:expr, $parts:expr) => {{
                 let x = $x;
                 let parts = $parts;
-                for decimal in [false, true] {
+                for op in ops {
                     for mode in MODES {
                         let want = input.next().ok_or("missing reference")?;
-                        let value = if decimal {
-                            x.checked_exp10(mode)
-                        } else {
-                            x.checked_exp2(mode)
+                        let value = match op {
+                            "exp" => x.checked_exp(mode),
+                            "exp_m1" => x.checked_exp_m1(mode),
+                            "exp2" => x.checked_exp2(mode),
+                            "exp2m1" => x.checked_exp2m1(mode),
+                            "exp10" => x.checked_exp10(mode),
+                            "exp10m1" => x.checked_exp10m1(mode),
+                            _ => return Err("unknown operation".into()),
                         };
                         let got = match value {
                             Ok(v) => {
@@ -55,7 +77,7 @@ fn directed_endpoints_and_integer_powers() -> Test {
                             Err(ConversionError::Range) => String::from("range"),
                             Err(e) => return Err(e.into()),
                         };
-                        assert_eq!(got, want, "{kind} {m} {scale} decimal={decimal} {mode:?}");
+                        assert_eq!(got, want, "{kind} {m} {scale} {op} {mode:?}");
                         count += 1;
                     }
                 }
@@ -103,7 +125,7 @@ fn directed_endpoints_and_integer_powers() -> Test {
         }
         assert!(input.next().is_none());
     }
-    assert_eq!(count, 7300);
+    assert_eq!(count, expected);
     Ok(())
 }
 
@@ -111,7 +133,11 @@ fn directed_endpoints_and_integer_powers() -> Test {
 fn signed_zero_and_nearby_values() -> Test {
     let z = DotNetDecimal::new(true, 0, 28)?;
     for mode in MODES {
-        for v in [z.checked_exp2(mode)?, z.checked_exp10(mode)?] {
+        for v in [
+            z.checked_exp(mode)?,
+            z.checked_exp2(mode)?,
+            z.checked_exp10(mode)?,
+        ] {
             assert_eq!(v, DotNetDecimal::ONE);
             assert!(!v.is_sign_negative());
             assert_eq!(v.scale(), 0);
@@ -127,7 +153,11 @@ fn signed_zero_and_nearby_values() -> Test {
         (-1, Rounding::HalfEven, 0),
     ] {
         let x = Scaled128::new(input, i32::MAX);
-        for v in [x.checked_exp2(mode)?, x.checked_exp10(mode)?] {
+        for v in [
+            x.checked_exp(mode)?,
+            x.checked_exp2(mode)?,
+            x.checked_exp10(mode)?,
+        ] {
             assert_eq!(v.scale(), 38);
             assert_eq!(v.coefficient(), UNIT + delta);
         }
@@ -145,11 +175,16 @@ fn coarse_scales_and_clamped_tiny_results() -> Test {
             Rounding::Up | Rounding::Ceiling | Rounding::ZeroFiveUp
         );
         for x in [Coarse::from_raw(-1), Coarse::ZERO] {
+            assert_eq!(x.checked_exp(mode)?.raw(), i64::from(away));
             assert_eq!(x.checked_exp10(mode)?.raw(), i64::from(away));
             assert_eq!(x.checked_exp2(mode)?.raw(), i64::from(away));
         }
         let x = Scaled256::MIN;
-        for tiny in [x.checked_exp2(mode)?, x.checked_exp10(mode)?] {
+        for tiny in [
+            x.checked_exp(mode)?,
+            x.checked_exp2(mode)?,
+            x.checked_exp10(mode)?,
+        ] {
             assert_eq!(tiny.scale(), i32::MAX);
             assert_eq!(tiny, if away { least } else { Scaled256::ZERO });
         }
@@ -181,5 +216,112 @@ fn exact_quantum_and_const_midpoint() -> Test {
         Fixed256::<0>::from_i128(77).checked_exp10(Rounding::Down),
         Err(ConversionError::Range)
     );
+    Ok(())
+}
+
+#[test]
+fn shifted_signed_zero_and_tiny_increments() -> Test {
+    let z = DotNetDecimal::new(true, 0, 28)?;
+    let tiny = DotNetDecimal::new(true, 1, 28)?;
+    for mode in MODES {
+        for v in [
+            z.checked_exp_m1(mode)?,
+            z.checked_exp2m1(mode)?,
+            z.checked_exp10m1(mode)?,
+        ] {
+            assert!(v.is_sign_negative());
+            assert_eq!(v.coefficient(), 0);
+            assert_eq!(v.scale(), 28);
+        }
+        for v in [tiny.checked_exp_m1(mode)?, tiny.checked_exp2m1(mode)?] {
+            assert!(v.is_sign_negative());
+            assert_eq!(v.scale(), 28);
+            let zero = matches!(mode, Rounding::Ceiling | Rounding::Down);
+            assert_eq!(v.coefficient(), u128::from(!zero));
+        }
+    }
+    let x = Scaled128::new(-1, i32::MAX);
+    for (mode, binary, decimal) in [
+        (Rounding::Ceiling, 0, -2),
+        (Rounding::Floor, -1, -3),
+        (Rounding::HalfEven, -1, -2),
+        (Rounding::ZeroFiveUp, -1, -2),
+    ] {
+        for (y, coefficient) in [
+            (x.checked_exp2m1(mode)?, binary),
+            (x.checked_exp10m1(mode)?, decimal),
+        ] {
+            assert_eq!((y.coefficient(), y.scale()), (coefficient, i32::MAX));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shifted_extremes_and_midpoints() -> Test {
+    let x = Scaled128::MIN;
+    const UNIT: i128 = 10i128.pow(38);
+    for mode in MODES {
+        let nearer_zero = matches!(
+            mode,
+            Rounding::Ceiling | Rounding::Down | Rounding::ZeroFiveUp
+        );
+        for v in [
+            x.checked_exp_m1(mode)?,
+            x.checked_exp2m1(mode)?,
+            x.checked_exp10m1(mode)?,
+        ] {
+            assert_eq!(v.coefficient(), -UNIT + i128::from(nearer_zero));
+            assert_eq!(v.scale(), 38);
+        }
+    }
+    type T = Fixed64<1>;
+    const HALF: Result<T, ConversionError> = T::from_raw(-20).checked_exp2m1(Rounding::HalfEven);
+    assert_eq!(HALF?.raw(), -8);
+    assert_eq!(
+        T::from_raw(-20)
+            .checked_exp2m1(Rounding::HalfCeiling)?
+            .raw(),
+        -7
+    );
+    type N = Numeric<4, 0>;
+    let n = N::from_i128(4)?;
+    assert_eq!(n.checked_exp10(Rounding::Down), Err(ConversionError::Range));
+    assert_eq!(n.checked_exp10m1(Rounding::Up)?, N::MAX);
+    Ok(())
+}
+
+#[test]
+fn natural_correction_at_the_finest_scale() -> Test {
+    type Fine = Fixed128<{ i16::MAX }>;
+    const TINY: Result<Fine, ConversionError> = Fine::from_raw(1).checked_exp_m1(Rounding::Ceiling);
+    assert_eq!(TINY?.raw(), 2);
+    let positive = Scaled128::new(1, i32::MAX);
+    let negative = Scaled128::new(-1, i32::MAX);
+    let maximum = Scaled128::new(i128::MAX, i32::MAX);
+    for mode in MODES {
+        let outward = matches!(mode, Rounding::Up | Rounding::Ceiling);
+        let inward = matches!(mode, Rounding::Down | Rounding::Ceiling);
+        for (x, coefficient) in [
+            (positive, 1 + i128::from(outward)),
+            (negative, -1 + i128::from(inward)),
+        ] {
+            let v = x.checked_exp_m1(mode)?;
+            assert_eq!((v.coefficient(), v.scale()), (coefficient, i32::MAX));
+        }
+        let v = maximum.checked_exp_m1(mode)?;
+        let expected = if outward {
+            (i128::MAX / 10 + 1, i32::MAX - 1)
+        } else {
+            (i128::MAX, i32::MAX)
+        };
+        assert_eq!((v.coefficient(), v.scale()), expected);
+        let fixed = Fine::MAX.checked_exp_m1(mode);
+        if outward {
+            assert_eq!(fixed, Err(ConversionError::Range));
+        } else {
+            assert_eq!(fixed?, Fine::MAX);
+        }
+    }
     Ok(())
 }

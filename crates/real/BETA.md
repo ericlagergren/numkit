@@ -370,6 +370,26 @@ to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
 cargo test --locked -p numkit-real --test binomial --test beta
 ```
 
+### Mass over a measured success probability
+
+Use [`x.binomial_pmf_at(n, k, p)`](src/sets/beta/binomial.rs) for
+Pr(X = k) with the same trial and precision limits as the tails.
+For 0 ≤ k ≤ n form the mass C(n,k) x^k (1−x)^(n−k) directly using
+the original coordinates and 16 guard digits. Empty products equal one,
+including at x = 0 or 1. Counts outside the support have zero mass.
+The zero-trial and out-of-range constant cases still check the domain.
+
+In the open unit interval the derivative has the sign of k − n x.
+The minimum therefore occurs at an endpoint. For 0 < k < n include
+the peak whenever the outward enclosure of k/n overlaps the measured
+range. Round k/n and (n−k)/n upward separately to bound this maximum.
+For example, n = 3 and k = 1 over [1/4, 3/4] gives a maximum of 4/9
+at 1/3. Both endpoint masses are smaller.
+
+The [tests](tests/binomial.rs) check all 6,435 masses from independent
+Bernoulli convolutions, interior peaks, signed count limits, clipped
+measurements and masses down to 10^−7680.
+
 ### Quantiles for a fixed binomial law
 
 The [count methods](src/sets/beta/binomial.rs) take a fixed
@@ -397,6 +417,33 @@ The [tests](tests/binomial.rs) check both inverse conventions at 6,435
 exact cumulative levels from Bernoulli convolutions and across each
 of the 6,240 nonterminal jumps. Additional tests cover a probability of
 10^−7680, the trial limit, exterior contacts and remote exponents.
+
+## Beta density
+
+Use [`x.beta_pdf_at(a, b, p)`](src/sets/beta/density.rs) for the density
+of a beta law with positive integer shapes a + b − 1 ≤ 64 at 1 through
+4,096 significant digits. Every finite argument is valid. The density
+is zero outside [0,1], so a measurement crossing the support boundary
+includes zero in its image. At x = 0 use b if a = 1 and zero otherwise.
+At x = 1 use a if b = 1 and zero otherwise. Thus the uniform density
+is one throughout the closed unit interval, including its endpoints.
+
+On [0,1] put n = a + b − 2 and k = a − 1. The identity
+
+```text
+x^(a−1) (1−x)^(b−1) / B(a,b) = (n+1) C(n,k) x^k (1−x)^(n−k)
+```
+
+reduces the problem to the binomial mass above, including the check
+for an interior maximum. Scale the working interval with its 16 guard
+digits before the final outward rounding. The [tests](tests/beta_density.rs)
+check every supported shape pair at one half through the recurrence
+B(a+1,b−1) = a B(a,b)/(b−1), support contacts, interior extrema,
+reflection and small values.
+
+```sh
+cargo test --locked -p numkit-real --test beta_density
+```
 
 ## Independent checks
 
@@ -494,4 +541,126 @@ integrals and reciprocal symmetry, a survival probability of
 
 ```sh
 cargo test --locked -p numkit-real --test beta fisher
+```
+
+## Student t quantiles
+
+The [inverse Student methods](src/sets/beta/inverse/student.rs) accept
+fixed integer ν from 1 through 64 and 1 through 128 significant digits.
+Both `student_t_inv_at` and `student_t_isf_at` use the open probability
+interval (0, 1). Approaching an endpoint from the interior gives an
+unbounded partial image, while contact only at zero or one gives an
+undefined image. The inverse survival function reverses the direction.
+
+### Even-degree inverse
+
+For ν = 2m work with w = precision + 20 digits. Away from the center, invert the
+smaller probability using the symmetric beta distribution with shapes
+m and m. Its coordinate z = (1 + t/√(ν+t²))/2 is increasing, so apply
+the increasing transform
+
+```text
+t = √ν (z−1/2) / (√z √(1−z)).
+```
+
+For a complementary coordinate negate the result and reverse the
+direction of the bound. Taking separate square roots avoids underflow
+of the product before the division. The beta solver uses at most
+4(w + 8) iterations per endpoint and can return `RealError::Unresolved`
+on inconclusive comparisons.
+
+#### Close to the median
+
+Compute the directed shift p−1/2 from the original endpoint, using
+`DecimalSum` for balls. This preserves offsets smaller than one unit at
+the median, subject to the decimal span and exponent limits. For a
+shift of magnitude at most 1/128 put r = 2|p−1/2| and v = |t|/√(ν+t²).
+The normalized central mass satisfies
+
+```text
+r = v M(v),    M(v) = Σ(j = 0..m−1) choose(2j,j) ((1−v²)/4)^j.
+```
+
+Indeed, differentiate v M(v). Successive terms cancel by the coefficient
+ratio (2j−1)/(2j), leaving a constant times (1−v²)^(m−1). The values at
+zero and one fix the normalization. Since M ≥ 1, start with [0,r].
+Intersect the current interval V with r/M(V) up to w times. Every step
+retains the true solution. In exact arithmetic the derivative of r/M
+on [0,r] is nonnegative and at most 2(m−1)r²/(1−r²) < 1/64. Even when
+rounding stops contraction the remaining interval is valid. Convert
+back using |t| = v √(ν/(1−v²)) and apply the requested sign.
+
+The [tests](tests/beta.rs) check squared quantiles using exact rational
+density integrals, offsets as small as 10^−120 in measured balls,
+a survival probability of 10^−7680 and both open boundaries.
+
+```sh
+cargo test --locked -p numkit-real --test beta student
+```
+
+### Odd-degree inverse
+
+For ν = 2m + 1 the [solver](src/sets/beta/inverse/student/odd.rs)
+brackets s = |t|/√ν. Write N = π C_m. The normalized central mass
+from zero to s is
+
+```text
+D(s) = (1/N) ∫₀ˢ (1+v²)^(−m−1) dv.
+```
+
+First shift the original probability by −1/2 at p + 20 digits,
+directing the rounding by the requested bound and tail. Recover the
+sign from this shift and the choice of CDF or survival. Let δ denote
+its magnitude. A zero shift gives zero.
+
+For δ ≤ 1/8, solve D(s) = δ directly on [0, 4δ]. At s = 1
+the recurrence for A_m above gives A_m ≥ C_m A_0 = C_m π/4,
+so D(1) ≥ 1/4. The derivative of D decreases, hence D(s) ≥ s/4 on
+[0, 1]. This bracket preserves even very small offsets from the median.
+
+Otherwise use the smaller tail q, rounding the original probability or
+its exact complement down for a larger magnitude and up for a smaller
+one. For s ≥ 1 bound the integrand above by v^(−ν−1) for v ≥ s.
+The normalized tail is at most s^−ν/(νN) ≤ s^−ν, since the largest
+of 2m + 1 binomial coefficients is at least their average and thus
+ν C_m ≥ 1. Start on [0, 10^ceil(−adjusted(q)/ν)]. Require a working
+tail at least 10^(−10¹²), otherwise return `RealError::Limit`. This
+keeps all powers well inside the Decimal exponent range, including
+the reciprocal derivative below. At ν = 1 and q = 1/4 the magnitude
+is exactly one by the Cauchy identity atan(1) = π/4.
+
+Multiply the residual D(s) − δ or q − (1/2 − D(s)) by N. Up to s = 1
+evaluate the integral by the recurrence for A_m. For s > 1 subtract
+the direct reciprocal tail integral from q N, retaining the small
+coordinate. Both forms have derivative (1+s²)^(−m−1). For bracket X
+and its rounded interior midpoint v update with interval arithmetic
+
+```text
+X ← X ∩ (v − residual(v) (1+X²)^(m+1)).
+```
+
+By the mean value theorem the root remains enclosed even if the
+residual sign is inconclusive. A proven sign excludes the opposite
+half. Stop on a singleton or once the width is less than
+10^(−p−4) times the positive lower bound. Multiply by √ν and apply
+the selected sign and outward final rounding. Bounds need not be
+adjacent.
+
+Use w = p + ceil(p/2) + 48 digits for the inversion, allowing extra
+places for the absolute truncation bound near zero. Per endpoint
+evaluate π once and take at most 4(p + 16) steps. Each step uses
+one of the two series above, with at most 4w + 9 terms, and at most
+31 recurrence steps. An empty intersection, stalled refinement or
+iteration exhaustion gives `RealError::Unresolved`.
+
+The [tests](tests/student_odd_quantiles.rs) compare to twelve
+[brackets](tests/student_odd_quantiles.txt) obtained by
+[independent incomplete beta bisection](../../tools/student_odd_quantiles.py).
+They exercise both switches, Cauchy identities, the exponent limit,
+small measured median offsets and open endpoints. Reproduce with
+python-flint 0.9 and run with
+
+```sh
+python3 tools/student_odd_quantiles.py | diff -u crates/real/tests/student_odd_quantiles.txt -
+cargo test --locked -p numkit-real --test student_odd_quantiles
 ```

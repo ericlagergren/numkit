@@ -144,12 +144,26 @@ impl crate::Rational {
         mode: Rounding,
         mut style: Style,
     ) -> Result<Rounded<String>, ConversionError> {
-        if places > crate::MAX_PRECISION {
+        if places >= crate::Context::MAX_PRECISION {
             return Err(Range);
         }
         let x = match style {
-            Style::Fixed => self.to_decimal_scale(places as i64, mode)?.0,
-            Style::Percent => self.to_decimal_scale(places as i64 + 2, mode)?.0,
+            Style::Fixed => {
+                self.to_decimal_scale_with_limit(
+                    places as i64,
+                    mode,
+                    crate::Context::MAX_PRECISION,
+                )?
+                .0
+            }
+            Style::Percent => {
+                self.to_decimal_scale_with_limit(
+                    places as i64 + 2,
+                    mode,
+                    crate::Context::MAX_PRECISION,
+                )?
+                .0
+            }
             Style::Scientific(_) => {
                 let mut cx = crate::Context::new(places + 1)
                     .map_err(|_| Range)?
@@ -241,5 +255,5 @@ bounded!(crate::Rational256);
 adapters!(
     crate::Rational,
     core::convert::identity,
-    "Returns [`ConversionError::Range`] if the required scale (including two extra places for percent), scientific precision or coefficient length exceeds [`crate::MAX_PRECISION`]."
+    "Returns [`ConversionError::Range`] if the required scale (including two extra places for percent), scientific precision or coefficient length exceeds [`crate::Context::MAX_PRECISION`]."
 );

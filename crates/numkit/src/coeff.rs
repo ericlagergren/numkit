@@ -18,14 +18,16 @@ use num_traits::ToPrimitive;
 mod bridge;
 pub(crate) use bridge::{import, leaf};
 mod ntt;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
-pub(crate) use radix::Workspace;
+pub(crate) use radix::Destination;
+pub use radix::Scratch;
 pub(crate) mod uint;
 pub(crate) mod wide;
 mod words;
 use self::{
     Coeff::{Large, Small},
-    radix::{BASE, Scratch},
+    radix::{BASE, LimbScratch},
 };
 use crate::bounded::compact::{POW10, compact_digits};
 
@@ -197,7 +199,7 @@ impl Coeff {
         result
     }
 
-    /// Keep spare capacity for the next operation when the value fits inline.
+    /// Leave the vector with the caller when the value fits inline.
     fn pack_reusing(words: &mut Vec<u64>) -> Self {
         while words.last() == Some(&0) {
             words.pop();
@@ -505,11 +507,11 @@ impl Coeff {
 
     /// Multiply exactly, preserving the compact representation of zero.
     pub fn mul(&self, b: &Self) -> Self {
-        self.mul_with(b, &mut Scratch::default())
+        self.mul_with(b, &mut LimbScratch::default())
     }
 
     /// Borrow scratch for the promoted product only.
-    fn mul_with(&self, b: &Self, scratch: &mut Scratch) -> Self {
+    fn mul_with(&self, b: &Self, scratch: &mut LimbScratch) -> Self {
         if let (Small(x), Small(y)) = (self, b)
             && let Some(z) = x.checked_mul(*y)
         {
@@ -523,11 +525,11 @@ impl Coeff {
 
     /// Exact square when the operation already establishes equal factors.
     pub(crate) fn square(&self) -> Self {
-        self.square_with(&mut Scratch::default())
+        self.square_with(&mut LimbScratch::default())
     }
 
     /// Borrow scratch for the promoted square only.
-    fn square_with(&self, scratch: &mut Scratch) -> Self {
+    fn square_with(&self, scratch: &mut LimbScratch) -> Self {
         if let Small(x) = self
             && let Some(z) = x.checked_mul(*x)
         {
@@ -591,7 +593,7 @@ impl Coeff {
     pub(crate) fn shifted_residue(&self, d: &Self, mut shift: u64) -> Self {
         let modulus = d.add(d);
         let mut result = self.div_rem(&modulus).1;
-        let mut scratch = Scratch::default();
+        let mut scratch = LimbScratch::default();
         let mut factor = Small(10);
         while shift > 0 && result != Small(0) {
             if shift & 1 != 0 {
@@ -705,9 +707,8 @@ impl Coeff {
         twos -= a.remove_prime(2, twos);
         fives -= a.remove_prime(5, fives);
         let k = twos.max(fives);
-        if k > crate::MAX_PRECISION {
-            return Err(crate::ExactDivisionError::Limit);
-        }
+        // The remaining factors already occur in the supplied denominator.
+        // Fractional places are not the number of coefficient digits.
         if twos < k {
             a = a.mul(&Self::pow_word(2, k - twos));
         }

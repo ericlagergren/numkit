@@ -2,7 +2,7 @@
 
 use num_integer::Integer;
 
-use super::{MATH_PLACES, certified_log};
+use super::certified_log;
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
 /// Both endpoints are integers in units of 10^-places.
@@ -85,7 +85,7 @@ fn catalan(places: usize) -> Bounds {
 
 /// Alternating sum with exact term ratios less than one. Stop when
 /// the lower bound of the first omitted magnitude reaches zero.
-fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
+fn alternating(mut term: Bounds, step: impl Fn(&Bounds, u64) -> Bounds) -> Bounds {
     let mut sum = Bounds::point(BigUint::ZERO);
     let mut k = 0u64;
     while term.lo != BigUint::ZERO {
@@ -95,8 +95,7 @@ fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
             sum.lo -= &term.hi;
             sum.hi -= &term.lo;
         }
-        let (n, d) = ratio(k);
-        term = term.scaled(n, d);
+        term = step(&term, k);
         k += 1;
     }
     if k.is_multiple_of(2) {
@@ -109,16 +108,37 @@ fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
 
 /// Apéry's alternating series, starting at 5/4 for k = 1.
 fn apery(places: usize) -> Bounds {
-    alternating(Bounds::point(ten(places) * 5u8 / 4u8), |i| {
+    alternating(Bounds::point(ten(places) * 5u8 / 4u8), |term, i| {
         let k = i + 1;
-        (k.pow(3), 2 * (k + 1).pow(2) * (2 * k + 1))
+        if k < 1_000_000 {
+            return term.scaled(k.pow(3), 2 * (k + 1).pow(2) * (2 * k + 1));
+        }
+        let n = BigUint::from(k).pow(3);
+        let d = BigUint::from(k + 1).pow(2) * (2 * k + 1) * 2u8;
+        Bounds {
+            lo: &term.lo * &n / &d,
+            hi: (&term.hi * n).div_ceil(&d),
+        }
     })
 }
 
 /// Machin's identity, with the requested factor inside the enclosure.
 pub(super) fn circle(places: usize, numerator: u64, denominator: u64) -> Bounds {
     let scale = Bounds::point(ten(places));
-    let atan = |q| alternating(scale.scaled(1, q), |k| (2 * k + 1, (2 * k + 3) * q * q));
+    let atan = |q| {
+        alternating(scale.scaled(1, q), |term, k| {
+            let n = 2 * k + 1;
+            if let Some(d) = (n + 2).checked_mul(q * q) {
+                term.scaled(n, d)
+            } else {
+                let d = BigUint::from(n + 2) * (q * q);
+                Bounds {
+                    lo: &term.lo * n / &d,
+                    hi: (&term.hi * n).div_ceil(&d),
+                }
+            }
+        })
+    };
     let a = atan(5);
     let b = atan(239);
     Bounds {
@@ -172,7 +192,7 @@ impl Context {
     /// Euler–Mascheroni constant γ, the limit of Hₙ − ln n.
     ///
     /// The result is certified in the context's rounding mode. If
-    /// 100,000 working places cannot decide rounding and inexactness,
+    /// the working budget (default 100,000 places) cannot decide rounding and inexactness,
     /// this returns NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -199,10 +219,12 @@ impl Context {
 
     /// Refine until the final representation and flags are determined.
     fn constant(&mut self, enclose: impl Fn(usize) -> Bounds) -> Decimal {
-        if self.exact || self.p > MATH_PLACES {
+        // Apéry's 5/4 seed needs two places. At one place the lower
+        // bound for Euler's constant can also cross zero before subtraction.
+        if self.exact || self.p.max(2) > self.math_places() {
             return self.limit();
         }
-        let mut places = (self.p + 16).min(MATH_PLACES);
+        let mut places = (self.p + 16).min(self.math_places());
         loop {
             let bounds = enclose(places);
             let endpoint = |n: BigUint| Decimal::raw(false, n.into(), -(places as i64));
@@ -220,10 +242,10 @@ impl Context {
                 self.raise(left.status());
                 return a;
             }
-            if places == MATH_PLACES {
+            if places == self.math_places() {
                 return self.limit();
             }
-            places = (2 * places).min(MATH_PLACES);
+            places = (2 * places).min(self.math_places());
         }
     }
 }

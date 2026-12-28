@@ -1,5 +1,8 @@
 # Ordinary annuities and annuities due
 
+The 100,000-place work budget below is the default. Use
+`Context::with_work_limit` to set a different budget.
+
 The [Context methods](../../crates/numkit/src/math/compound/annuity.rs)
 take a rate per period, a `u32` count n and an amount. An ordinary
 annuity pays in arrears at times 1 through n. An annuity due pays in

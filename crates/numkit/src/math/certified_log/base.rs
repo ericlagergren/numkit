@@ -2,12 +2,12 @@
 
 use num_integer::Integer;
 
-use super::{MATH_PLACES, bounds};
+use super::bounds;
 use crate::{BigUint, Context, Decimal, Status};
 
 /// The exact rational test can require linearly many divisions of
 /// multiprecision integers. Bound their size independently of exponents.
-const COEFFICIENT_DIGITS: usize = 4096;
+pub(super) const COEFFICIENT_DIGITS: usize = 4096;
 
 /// x = 2^u 5^v a, with gcd(a,10) = 1. Keep the exponent symbolic.
 fn factors(x: &Decimal) -> (i128, i128, BigUint) {
@@ -78,12 +78,22 @@ fn magnitudes(x: &Decimal, places: usize) -> Option<(Decimal, Decimal)> {
     (lo > crate::BigInt::ZERO).then(|| (Decimal::from(lo), Decimal::from(hi)))
 }
 
+/// Request enclosing magnitudes for an ordinary logarithm ratio.
+fn attempt(cx: Context, x: &Decimal, b: &Decimal, places: usize) -> Option<(Decimal, Status)> {
+    let neg = (*x < Decimal::ONE) != (*b < Decimal::ONE);
+    ratio(cx, magnitudes(x, places)?, b, places, neg)
+}
+
 /// Round both extremal quotients in the actual destination. Sign the
 /// numerators before division so directed and signed tie rules apply.
-fn attempt(cx: Context, x: &Decimal, b: &Decimal, places: usize) -> Option<(Decimal, Status)> {
-    let (xl, xh) = magnitudes(x, places)?;
+pub(super) fn ratio(
+    cx: Context,
+    (xl, xh): (Decimal, Decimal),
+    b: &Decimal,
+    places: usize,
+    neg: bool,
+) -> Option<(Decimal, Status)> {
     let (bl, bh) = magnitudes(b, places)?;
-    let neg = (*x < Decimal::ONE) != (*b < Decimal::ONE);
     let round = |n: Decimal, d: Decimal| {
         let mut out = cx;
         out.clear_status();
@@ -103,7 +113,7 @@ impl Context {
     /// answers both enclosing quotients must agree on value and flags.
     ///
     /// At most 4,096 coefficient digits per operand for the rational test
-    /// and 100,000 fractional working places for the logarithms. Exhaustion
+    /// and by default 100,000 fractional working places for the logarithms. Exhaustion
     /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -115,7 +125,7 @@ impl Context {
     /// # Ok::<(),numkit::InvalidContext>(())
     /// ```
     pub fn log_base_certified(&mut self, x: &Decimal, base: &Decimal) -> Decimal {
-        self.log_base_certified_with_limit(x, base, MATH_PLACES)
+        self.log_base_certified_with_limit(x, base, self.math_places())
     }
 
     /// As [`Self::log_base_certified`], with an explicit limit on fractional
@@ -161,7 +171,7 @@ impl Context {
         if let Some((n, d)) = rational(x, base) {
             return self.div(&Decimal::from(n), &Decimal::from(d));
         }
-        let limit = max_precision.min(MATH_PLACES);
+        let limit = max_precision.min(Self::MAX_PRECISION);
         if self.exact || limit < self.p {
             return self.limit();
         }

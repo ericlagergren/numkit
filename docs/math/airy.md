@@ -55,3 +55,63 @@ Regenerate the initial data and test cases using python-flint 0.9.0.
 python3 -B tools/airy.py
 cargo test --locked -p numkit --features alloc --test airy
 ```
+
+## Negative zeros
+
+[`Context::airy_ai_zero(k)` and `Context::airy_bi_zero(k)`](../../crates/numkit/src/math/airy/roots.rs)
+return negative zeros in descending order. The first is the one closest
+to zero. At ten digits with ties to even these first zeros round to
+−2.338107410 and −1.173713223 respectively. The index runs from 1
+through 32 and the requested precision from 1 through 34 digits. Index
+zero signals `INVALID_OPERATION`. Excess work, unsupported precision
+and unresolved signs or rounding give quiet NaN with
+`INSUFFICIENT_STORAGE`.
+
+### Separation and enumeration
+
+For t = −x the equation becomes y″ + t y = 0. The initial values of
+both functions are positive. A zero with zero derivative would force
+the solution to vanish identically by uniqueness. All zeros in the
+search are simple. Between any two zeros a < b in [0,32], integration
+by parts and the Dirichlet Poincaré inequality give
+
+```text
+(π/(b−a))² ∫ y² ≤ ∫ (y′)² = ∫ t y² ≤ 32 ∫ y².
+```
+
+Thus b−a ≥ π/√32 > 1/2. Scan the 65 points x = 0, −1/2, …, −32.
+An unambiguous sign at each end of a cell determines its root count.
+Opposite signs imply one zero and equal signs exclude a zero. The full
+scan finds 38 zeros of Ai and 39 of Bi.
+
+### Signed refinement
+
+Enclose each signed value with the [two directed series](#initial-data-and-series).
+Grid signs start at 40 digits. A strict sign requires both bounds to be
+positive or both negative. On reaching the kth sign change, put the
+negative endpoints in increasing order and refine directly on that
+interval. This applies the chosen rounding direction to a negative
+root, including when the result overflows.
+
+The [shared search](../../crates/numkit/src/math/zeros.rs) uses the
+same [refinement and rounding test](bessel.md#refinement-and-rounding)
+as Bessel J zeros. Allow 176 probes, the first 16 with optional
+secant proposals. Use 12 guard digits for the coordinates. Refinement
+signs start with 52 guard digits, with ambiguous signs retried at
+doubled precision up to 192 digits. Every attempt retains the Airy
+limit of 2,048 paired series steps. Accept only matching rounded
+bracket endpoints with matching inexact flags and a rounded value
+outside the open bracket.
+
+The [generator](../../tools/airy_zeros.py) uses python-flint 0.9 to
+compare an independent Arb zero enclosure with a half-step sign scan
+and direct signs at each stored endpoint. The [64 brackets](../../crates/numkit/tests/airy_zeros.txt)
+are each 10⁻⁶⁰ wide. The [tests](../../crates/numkit/tests/airy_zeros.rs)
+check every supported index and exercise all ten modes near a midpoint
+and a representable grid value.
+
+```sh
+python3 -B tools/airy_zeros.py | diff -u crates/numkit/tests/airy_zeros.txt -
+cargo test --locked -p numkit --features alloc --test airy_zeros --test bessel_j_zeros
+cargo test --locked -p numkit --features alloc --lib full_sign_grid
+```

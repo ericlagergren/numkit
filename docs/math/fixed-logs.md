@@ -1,16 +1,44 @@
 # Checked logarithms at fixed and runtime scales
 
 The five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
-`Scaled128`, `Scaled256` and `DotNetDecimal` provide const
-[`checked_log2p1(mode)` and `checked_log10p1(mode)`](../../crates/numkit/src/fixed/shifted_logs.rs).
-They round log₂(1+x) and log₁₀(1+x) once at the destination, without
-allocation. Both preserve the sign and scale of zero. For other exact
-results runtime formats prefer scale zero. Inexact answers use the
-finest scale whose rounded coefficient fits.
+`Scaled128`, `Scaled256` and `DotNetDecimal` provide [six const
+methods](../../crates/numkit/src/fixed/shifted_logs.rs). Each rounds
+once at the destination, without allocation.
 
-An input of −1 gives `ConversionError::DivisionByZero`. Any smaller
-input gives `NonFinite`. Overflow gives `Range`. A rounding decision
-that the fixed workspace cannot resolve gives `Inexact`.
+| Base | Logarithm of x | Logarithm of 1+x |
+| --- | --- | --- |
+| e | `checked_ln(mode)` | `checked_ln_1p(mode)` |
+| 2 | `checked_log2(mode)` | `checked_log2p1(mode)` |
+| 10 | `checked_log10(mode)` | `checked_log10p1(mode)` |
+
+A zero argument to the logarithm gives `ConversionError::DivisionByZero`.
+A negative argument gives `NonFinite`. For shifted methods these tests
+apply to 1+x. Overflow gives `Range`. A rounding decision that the fixed
+workspace cannot resolve gives `Inexact`.
+
+The shifted methods preserve the sign and scale of zero. Other exact
+results prefer scale zero on runtime formats, including positive zero
+at x = 1 for the ordinary logarithms. Inexact answers use the finest
+scale whose rounded coefficient fits.
+
+## Ordinary arguments
+
+Write x = M × 10^e with positive integer coefficient M. Check whether
+M is a power of ten for `checked_log10`. For `checked_log2`, a positive
+e introduces a factor of five. Otherwise M must be divisible by 5^(−e)
+with power-of-two quotient. Since 5^111 exceeds every coefficient, test
+only −110 ≤ e ≤ 0. The coefficient can have fewer digits than the
+magnitude of e. For example 5^100 × 10^−100 is exactly 2^−100, although
+the coefficient has only 70 decimal digits.
+
+For the remaining inputs use the absolute logarithm bound below.
+An input other than one differs from it by at least 10^−77. By
+monotonicity and ln(1+t) ≥ t/(1+t) for positive t, all three log
+magnitudes then exceed 10^−78. Before transferring decimal endpoints
+multiply the center and error by ten together until the center reaches
+one. This takes at most 78 shifts, keeps the shifted center below ten
+and the shifted error below 2^313 units, and retains at least 100
+significant digits near one. No shift is needed for magnitudes above one.
 
 ## Shifted arguments
 
@@ -32,15 +60,25 @@ uses the exact coefficient and keeps the exponent separate. For
   fitting integer of this size has spacing greater than 10^−77, and
   coarse quanta preserve any midpoint direction.
 
-A rational logarithm of a rational in either base must be integral.
+A rational logarithm of a rational in base two or ten must be integral.
 Indeed, both bases have exactly one factor of two, so the reduced
-logarithm's denominator must divide one. This resolves all possible
-exact values and midpoint ties.
+logarithm's denominator must divide one. A nonzero rational natural
+logarithm is impossible by the Hermite–Lindemann theorem. This resolves
+all possible exact values and midpoint ties.
+
+For `checked_ln_1p` at a ≤ −84, 0 < x − ln(1+x) < x² < 10^(2a+2)
+by integrating t/(1+t) between zero and x. Use x − 10^(a−81) to
+preserve this strict direction. Any fitting decimal grid between
+these numbers has spacing at least 10^(a−77), including immediately
+below a power of ten. The input itself lies on its original grid.
+Even with directed or 05Up rounding, the true value and the witness
+therefore round identically. The witness needs at most 83 coefficient
+digits.
 
 ## Bounds
 
 Use the [power workspace](../power.md#bounds-for-the-two-working-precisions)
-with unit 2^−960. The shifted argument's adjusted exponent has magnitude
+with unit 2^−960. The logarithm argument's adjusted exponent has magnitude
 at most 2^31 + 76. The ln 10 error is below 8,192 units, so the absolute
 logarithm error including mantissa reduction is below 2^46 units.
 The remote displacement adds less than 2^34. The quotient has magnitude
@@ -78,10 +116,93 @@ The [reference generator](../../tools/fixed_logs.py) uses exact
 rational checks and directed MPFR 4.2 evaluations at 2,048 bits.
 Both endpoints must agree under libmpdec at the destination scale.
 The [tests](../../crates/numkit/tests/fixed_logs.rs) include near-pole
-values, both workspace transitions, the widest coefficient and the
+values, neighbors of one, reciprocal powers of two, the widest coefficient and the
 full signed scale range in all ten modes.
 
 ```sh
 python3 -B tools/fixed_logs.py | diff - crates/numkit/tests/fixed_logs.txt
+python3 -B tools/fixed_logs.py --standard | diff - crates/numkit/tests/fixed_standard_logs.txt
+cargo test --locked -p numkit --no-default-features --test fixed_logs
+```
+
+## Inverse hyperbolic functions
+
+All eleven [signed formats](../../crates/numkit/src/fixed/shifted_logs.rs)
+support the following const methods without allocation. They round
+once, using the finest fitting runtime scale for inexact results.
+They return `Range` for overflow and `Inexact` if the fixed workspace
+cannot establish the rounding decision.
+
+| Operation | Domain | Exact results |
+| --- | --- | --- |
+| `checked_asinh(mode)` | All inputs | Preserve zero sign and scale |
+| `checked_acosh(mode)` | x ≥ 1 | At one, positive zero with preferred scale zero |
+| `checked_atanh(mode)` | −1 < x < 1 | Preserve zero sign and scale |
+
+Inputs outside the domain give `NonFinite` except that both poles of
+atanh give `DivisionByZero`. Check these conditions before forming
+any approximate values. A nonzero rational result would make its
+exponential algebraic, contrary to the Hermite–Lindemann theorem.
+Indeed the defining formula for each hyperbolic function would give
+a polynomial of degree at most two in that exponential. This excludes
+all further exact results and midpoint ties.
+
+### Exact squares and aligned sums
+
+Let t = |x| and a be its adjusted exponent. Restore the sign for
+asinh and atanh after evaluating at t. For t ≥ 10^−42 the
+[integer kernel](../../crates/numkit/src/interchange/transcendental/power/shifted_log.rs)
+uses
+
+```text
+asinh(t) = ln(t + sqrt(t² + 1))
+acosh(t) = ln(t + sqrt(t² − 1))
+atanh(t) = (ln(1+t) + |ln(1−t)|) / 2.
+```
+
+For the first two, set k = max(a, 0) and m = t × 10^(150−k).
+This is an exact integer since the original exponent is at least
+k−118, including the smallest inputs reaching the kernel. Also
+10^108 ≤ m < 10^151. For k ≤ 150 take the integer square root q
+of m² ± 10^(300−2k), with plus for asinh. Both the square and
+the sum lie below 10^303 and fit in 1,024 bits. For k > 150 the
+perturbation has magnitude strictly between zero and one. The floor
+of the square root is then m for asinh and m−1 for acosh.
+
+In either case n = m+q lies in [10^150, 10^152). For k > 0 or
+t ≥ 1 the lower bound follows from m alone. Otherwise the plus
+sign gives q ≥ 10^150. The true logarithm argument lies in
+[n, n+1) × 10^(k−150), so using n introduces a logarithm error
+less than 1/n ≤ 10^−150. An allowance of 2^464 units of 2^−960
+covers this and the ordinary logarithm error.
+
+For atanh, 10^−42 ≤ t < 1 implies −118 ≤ e ≤ −1.
+Form 1±t at exponent e using at most 119 digits in 512 bits.
+Both log arguments are strictly positive and no subtraction of
+logarithms is needed after taking magnitudes. The allowance of
+2^53 units covers both logarithm errors and truncation in halving.
+
+Normalize the result and error together as for ordinary logarithms.
+For 0 ≤ t ≤ 1, asinh(t) ≥ t/2, and for 0 ≤ t < 1, atanh(t) ≥ t.
+For acosh, t > 1 implies t−1 ≥ 10^−77, and cosh(s)−1 ≤ s²
+for 0 ≤ s ≤ 1. At most 43 decimal shifts suffice. Even the larger
+error allowance then remains below 2^607 working units.
+
+### Tiny arguments
+
+For 0 < t < 10^−42, both t−asinh(t) and atanh(t)−t are positive
+and below t³. Integrate the derivative differences from zero to t,
+using 1−1/sqrt(1+s²) ≤ s² and s²/(1−s²) < 2s² for positive s in
+this interval. Since t³ < 10^(a−81), the same strict displacement
+used for ln(1+x) applies. Move the magnitude inward for asinh and
+outward for atanh, preserving the direction at the finest runtime
+scale and at a coefficient limit.
+
+The [additional vectors](../../crates/numkit/tests/fixed_inverse_hyperbolics.txt)
+cover both poles and their decimal neighbors, the transition at k = 150,
+the widest aligned sums, exact zeros and all ten rounding modes.
+
+```sh
+python3 -B tools/fixed_logs.py --inverse | diff - crates/numkit/tests/fixed_inverse_hyperbolics.txt
 cargo test --locked -p numkit --no-default-features --test fixed_logs
 ```

@@ -152,6 +152,22 @@ impl Total {
         self.insert(x, MAX_PRECISION, usize::MAX)
     }
 
+    /// Batch operations can discard distant bins after cancellation.
+    pub(super) fn push_sparse(&mut self, x: &Decimal) -> Result<(), ConversionError> {
+        self.insert(x, usize::MAX, usize::MAX)
+    }
+
+    /// Only occupied bins need dense alignment to the preferred quantum.
+    pub(super) fn dense(self, cx: &Context, mode: Rounding) -> Result<Decimal, ConversionError> {
+        if self
+            .active()
+            .any(|(_, b)| b.top() - self.e >= cx.expansion() as i64)
+        {
+            return Err(ConversionError::Range);
+        }
+        Ok(self.finish(mode))
+    }
+
     /// Check every limit before changing the count, quantum, signs or bins.
     fn insert(
         &mut self,
@@ -203,7 +219,7 @@ impl Total {
         high: i64,
         digits: usize,
     ) -> Result<u64, ConversionError> {
-        if self.high.max(high) - self.e.min(low) >= digits as i64 {
+        if self.high.max(high) - self.e.min(low) >= i64::try_from(digits).unwrap_or(i64::MAX) {
             return Err(ConversionError::Range);
         }
         self.count.checked_add(count).ok_or(ConversionError::Range)
@@ -425,11 +441,15 @@ pub(super) fn ratio(cx: &mut Context, n: Decimal, d: Decimal) -> Result<Decimal,
 impl Context {
     /// Finish a sum that will only be divided once and rounded. Multiples
     /// of the divisor by p+1 digits delimit the rounding intervals.
-    pub(super) fn dividend(&self, sum: Total, divisor: &Decimal) -> Decimal {
+    pub(super) fn dividend(
+        &self,
+        sum: Total,
+        divisor: &Decimal,
+    ) -> Result<Decimal, ConversionError> {
         if self.exact {
-            sum.finish(self.rounding)
+            sum.dense(self, self.rounding)
         } else {
-            sum.leading(self.p + divisor.precision() + 4, self.rounding)
+            Ok(sum.leading(self.p + divisor.precision() + 4, self.rounding))
         }
     }
 
@@ -445,10 +465,10 @@ impl Context {
         }
         let mut total = Total::new();
         for x in xs {
-            total.push(x)?;
+            total.push_sparse(x)?;
         }
         let count = Decimal::raw(false, Small(xs.len() as u128), 0);
-        let sum = self.dividend(total, &count);
+        let sum = self.dividend(total, &count)?;
         ratio(self, sum, count)
     }
 }

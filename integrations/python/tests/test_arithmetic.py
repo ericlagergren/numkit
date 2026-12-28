@@ -361,8 +361,11 @@ class Conversions(Contextual):
             round(huge, 10**30)
         with self.assertRaises(d.InvalidOperation):
             round(huge, 2)
-        with self.assertRaises(OverflowError):
-            N(1) + (1 << 40_000_000)
+        # A supplied integer can exceed the default expansion budget.
+        # Its low-order +1 is well below the rounding boundary here.
+        with nk.localcontext(prec=16, Emax=20_000_000):
+            value = N(1) + (1 << 40_000_000)
+            self.assertEqual(value.to_decimal(), d.Decimal("6.707477859670320E+12041199"))
 
     def test_text(self):
         for a in EDGES + (d.Decimal("1.5E-7"), d.Decimal("0.000001"), d.Decimal("12E+5"),

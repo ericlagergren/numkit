@@ -111,7 +111,26 @@ fn distant_tail_and_direct_scale() -> Result {
 #[test]
 fn rejected_updates_preserve_state() -> Result {
     assert!(DecimalSum::with_limits(0, 1).is_err());
-    assert!(DecimalDot::with_limits(MAX_PRECISION + 1, 1).is_err());
+    assert!(DecimalDot::with_limits(MAX_PRECISION + 1, 1).is_ok());
+    let mut wide = DecimalSum::with_limits(usize::MAX, 2)?;
+    let high = "1e10000000".parse::<Decimal>()?;
+    wide.push(&high)?;
+    wide.push(&Decimal::ONE)?;
+    let mut rounded = Context::DEFAULT.with_rounding(Rounding::Up);
+    assert_eq!(
+        wide.finish_round(&mut rounded),
+        "1.000000000000001e10000000".parse()?
+    );
+    assert_eq!(rounded.status(), Status::ROUNDED | Status::INEXACT);
+    let mut exact = Context::UNLIMITED;
+    assert!(wide.finish_round(&mut exact).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut exact = exact.with_work_limit(MAX_PRECISION + 1);
+    assert_eq!(
+        wide.finish_round(&mut exact),
+        exact.add(&high, &Decimal::ONE)
+    );
+    assert_eq!(exact.status(), Status::EMPTY);
     assert!(DecimalDot::with_limits(1, 0).is_err());
     let mut sum = DecimalSum::with_limits(4096, 1)?;
     sum.push(&Decimal::ONE)?;
