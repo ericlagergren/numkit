@@ -87,6 +87,10 @@ The paired run records compiler, host, flags and input hashes in
 `environment.txt`. The last column reports the median absolute deviation
 of paired speed ratios. A same-revision run measures host noise.
 
+For a full payment column, the [payment example](../../docs/batch-payments.md)
+checks and times parsing, conversion and packing together. It compares
+both paths on identical buffers and counts allocations during the calls.
+
 The separate `batch_parse` benchmark adds synthetic payment adjustments
 from seed 917203 at 7, 1,024 and 65,537 fields. Every seventh row is a
 credit before zeroing retries, every seventeenth is zero and every fifth
