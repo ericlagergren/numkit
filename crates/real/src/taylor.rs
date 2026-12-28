@@ -1,10 +1,12 @@
 //! Univariate Taylor models with a uniform interval remainder.
 
+mod inverse_circular;
+
 use alloc::{rc::Rc, vec, vec::Vec};
 
-use numkit::{Context, Decimal};
+use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding};
 
-use crate::{Bounds, RealError, RealSet, newton::midpoint};
+use crate::{Bounds, RealError, RealSet, newton::midpoint, polynomial::integral::add_powers};
 
 /// One independent measurement and the arithmetic used on its models.
 #[derive(Debug)]
@@ -14,11 +16,13 @@ struct Axis {
     cx: Context,
 }
 
+mod arctangent;
+
 /// A polynomial in the displacement from a common center plus a uniform
 /// interval remainder. All coefficients are outward-rounded intervals.
 /// Reuse a seed or its clones for repeated occurrences of one measurement.
-/// Two independently seeded inputs cannot be combined, even if their
-/// domains are numerically equal.
+/// Arithmetic requires a shared seed, even for equal domains. Use
+/// [`Self::compose`] to substitute one model into another explicitly.
 ///
 /// ```
 /// use numkit::Decimal;
@@ -37,6 +41,8 @@ pub struct TaylorModel {
     terms: Vec<Bounds>,
     remainder: Bounds,
 }
+
+mod trigonometric;
 
 impl RealSet {
     /// Seed a model of the identity on the outward-rounded measurement.
@@ -69,6 +75,8 @@ impl RealSet {
     }
 }
 
+mod reciprocal;
+
 /// Enclose the sum of c[k] h^k for k at least `first`. Power ranges
 /// preserve nonnegativity of even powers when h straddles zero.
 fn evaluate(
@@ -87,6 +95,8 @@ fn evaluate(
     }
     Ok(sum)
 }
+
+mod positive;
 
 impl TaylorModel {
     /// Outward-rounded domain of the original measurement.
@@ -110,7 +120,11 @@ impl TaylorModel {
     pub const fn remainder(&self) -> &Bounds {
         &self.remainder
     }
+}
 
+mod tangents;
+
+impl TaylorModel {
     /// Construct a constant on the same measurement.
     ///
     /// # Errors
@@ -157,39 +171,102 @@ impl TaylorModel {
         Ok(p.add_with(&self.remainder, &mut cx)?)
     }
 
-    /// Enclose the integral on the full (outward-rounded) seed domain.
-    /// Use outward-rounded antiderivative values at the endpoints
-    /// and bound the remainder contribution by its range times the width.
+    /// Enclose the integral on the full outward-rounded seed domain.
     /// The integrand must be integrable, as all built-in operations are.
     ///
     /// # Errors
     ///
-    /// Propagates arithmetic limits while evaluating endpoint powers.
+    /// Propagates arithmetic limits of [`Self::integral_between`].
     pub fn integral(&self) -> Result<Bounds, RealError> {
-        let mut cx = self.axis.cx;
-        let (a, b) = self.domain().as_bounds();
-        if a == b {
+        self.integral_on(self.domain())
+    }
+
+    /// Enclose the integral from the lower to the upper endpoint of a
+    /// closed subinterval. The uniform remainder still applies throughout.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] outside the original seed domain.
+    /// Propagates arithmetic limits of [`Self::integral_between`].
+    pub fn integral_on(&self, input: &Bounds) -> Result<Bounds, RealError> {
+        let (a, b) = input.as_bounds();
+        self.integral_between(a, b)
+    }
+
+    /// Enclose the signed integral between exact decimal endpoints on
+    /// the original domain. Reversing the endpoints negates the integral.
+    /// The remainder contributes its interval times the signed width.
+    /// This operation keeps the model's original working precision.
+    ///
+    /// ```
+    /// use numkit::Decimal as D;
+    /// use numkit_real::{Bounds, RealError, RealSet};
+    ///
+    /// let seed = RealSet::from(Bounds::new(-D::ONE, D::ONE)?);
+    /// let x = seed.taylor(1, 16)?.ok_or(RealError::Domain)?;
+    /// let square = x.mul(&x)?;
+    /// // At order one, x² is entirely in the remainder [0,1].
+    /// let half = D::new(5, 1);
+    /// let reverse = square.integral_between(&half, &D::ZERO)?;
+    /// assert_eq!(reverse, Bounds::new(-half, D::ZERO)?);
+    /// # Ok::<(), RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] for nonfinite or out-of-domain
+    /// endpoints, including equal endpoints. Propagates arithmetic
+    /// limits on intermediate powers and the final integral.
+    pub fn integral_between(&self, from: &Decimal, to: &Decimal) -> Result<Bounds, RealError> {
+        for x in [from, to] {
+            if !x.is_finite() || !self.domain().contains(x.clone()) {
+                return Err(RealError::Domain);
+            }
+        }
+        if from == to {
             return Ok(Bounds::singleton(Decimal::ZERO)?);
         }
-        let lower = Bounds::singleton(a.clone())?;
-        let upper = Bounds::singleton(b.clone())?;
-        let width = upper.sub_with(&lower, &mut cx)?;
-        let left = lower.sub_with(&self.axis.center, &mut cx)?;
-        let right = upper.sub_with(&self.axis.center, &mut cx)?;
-        let mut sum = width.mul_with(&self.remainder, &mut cx)?;
-        for (k, c) in self.terms.iter().enumerate() {
-            if c.is_singleton() && c.contains_zero() {
-                continue;
+        let mut out = self.axis.cx;
+        let mut cx = Context::new(out.precision() + 24).map_err(|_| RealError::Limit)?;
+        let a = Bounds::singleton(from.clone())?;
+        let b = Bounds::singleton(to.clone())?;
+        let width = b.sub_with(&a, &mut cx)?;
+
+        // Avoid powers beyond the last nonzero coefficient. In particular
+        // a constant model does not require any endpoint translation.
+        let higher = &self.terms[1..];
+        let nonzero = |c: &Bounds| !(c.is_singleton() && c.contains_zero());
+        let last = higher.iter().rposition(nonzero);
+        let mut average = match self.terms[0].add_with(&self.remainder, &mut cx) {
+            // A narrow interval can bring both contributions into range
+            // even when the unscaled enclosure overflows.
+            Err(ConversionError::Range) if last.is_none() => {
+                let constant = self.terms[0].mul_with(&width, &mut cx)?;
+                let tail = self.remainder.mul_with(&width, &mut cx)?;
+                return Ok(constant.add_with(&tail, &mut cx)?.round_with(&mut out)?);
             }
-            let exponent = (k + 1) as i32;
-            let hi = right.powi_with(exponent, &mut cx)?;
-            let lo = left.powi_with(exponent, &mut cx)?;
-            let power = hi.sub_with(&lo, &mut cx)?;
-            let divisor = Bounds::singleton(Decimal::from(exponent))?;
-            let weight = power.div_with(&divisor, &mut cx)?;
-            sum = c.mul_add_with(&weight, &sum, &mut cx)?;
+            result => result?,
+        };
+        if let Some(last) = last {
+            let left = a.sub_with(&self.axis.center, &mut cx)?;
+            let right = b.sub_with(&self.axis.center, &mut cx)?;
+            let sum = shifted_sum(from, to, self.center(), cx)
+                .or_else(|_| left.add_with(&right, &mut cx))?;
+            // The larger absolute displacement normally goes last. Either
+            // ordering is valid if the sign is unresolved by rounding.
+            let (lo, hi) = if from < to {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            let (u, v) = if sum.as_bounds().1 < &Decimal::ZERO {
+                (hi, lo)
+            } else {
+                (lo, hi)
+            };
+            average = add_powers(average, &higher[..=last], &u, &v, &sum, &mut cx)?;
         }
-        Ok(sum)
+        Ok(average.mul_with(&width, &mut cx)?.round_with(&mut out)?)
     }
 
     fn shared(&self, rhs: &Self) -> Result<Context, RealError> {
@@ -269,7 +346,11 @@ impl TaylorModel {
             remainder,
         })
     }
+}
 
+mod inverse_hyperbolic;
+
+impl TaylorModel {
     /// Evaluate a polynomial in this model by Horner's rule. Supply
     /// coefficients in descending order. An empty slice denotes zero.
     ///
@@ -285,6 +366,63 @@ impl TaylorModel {
         for c in coefficients {
             p = p.mul(self)?.add(&self.constant(c.clone())?)?;
         }
+        Ok(p)
+    }
+
+    /// Substitute `inner` into this model over the full inner domain.
+    ///
+    /// The result shares the inner seed, domain, center, order and
+    /// precision. The two input seeds may be independent. Require the
+    /// complete inner [range](Self::range), including its remainder, to
+    /// lie inside the outer domain. Endpoints are included.
+    ///
+    /// Evaluate every outer coefficient in the displacement of the inner
+    /// model from the outer center. Enclose truncation at each product and
+    /// add the outer uniform remainder once. The result bounds values
+    /// throughout the inner domain, including on later subintervals.
+    ///
+    /// ```
+    /// use numkit::Decimal as D;
+    /// use numkit_real::{Bounds, RealError, RealSet};
+    ///
+    /// let seed = RealSet::from(Bounds::new(-D::ONE, D::ONE)?);
+    /// let x = seed.taylor(4, 16)?.ok_or(RealError::Domain)?;
+    /// let inner = x.mul(&x)?.add(&x.constant(D::from(3))?)?;
+    /// let other = RealSet::from(Bounds::new(D::from(2), D::from(8))?);
+    /// let y = other.taylor(2, 12)?.ok_or(RealError::Domain)?;
+    /// let z = y.mul(&y)?.compose(&inner)?;
+    /// // (x² + 3)² = 9 + 6x² + x⁴
+    /// assert_eq!(z.range()?, Bounds::new(D::from(9), D::from(16))?);
+    /// # Ok::<(), RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] for disjoint intervals and
+    /// [`RealError::Unresolved`] for overlap without proved containment.
+    /// Arithmetic limits in range evaluation and substitution propagate.
+    pub fn compose(&self, inner: &Self) -> Result<Self, RealError> {
+        let range = inner.range()?;
+        let (lo, hi) = range.as_bounds();
+        let (a, b) = self.domain().as_bounds();
+        if hi < a || lo > b {
+            return Err(RealError::Domain);
+        }
+        if lo < a || hi > b {
+            return Err(RealError::Unresolved);
+        }
+
+        let mut cx = inner.axis.cx;
+        let mut delta = inner.clone();
+        delta.terms[0] = delta.terms[0].sub_with(&self.axis.center, &mut cx)?;
+        let mut p = inner.constant(Decimal::ZERO)?;
+        // A nonzero constant in delta lets even high outer powers
+        // contribute to low-degree coefficients in the inner variable.
+        for c in self.terms.iter().rev() {
+            p = p.mul(&delta)?;
+            p.terms[0] = p.terms[0].add_with(c, &mut cx)?;
+        }
+        p.remainder = p.remainder.add_with(&self.remainder, &mut cx)?;
         Ok(p)
     }
 
@@ -319,4 +457,25 @@ impl TaylorModel {
         p.remainder = slope.mul_add_with(&tail, &p.remainder, &mut cx)?;
         Ok(p)
     }
+}
+
+// Sum the original coordinates before rounding. Separately rounded
+// displacements can lose a small odd moment near symmetry. A span beyond
+// the exact accumulator limit falls back to ordinary interval addition.
+fn shifted_sum(
+    from: &Decimal,
+    to: &Decimal,
+    center: &Decimal,
+    cx: Context,
+) -> Result<Bounds, ConversionError> {
+    let mut total = DecimalSum::new();
+    let minus = -center;
+    for x in [from, to, &minus, &minus] {
+        if !x.is_zero() {
+            total.push(x)?;
+        }
+    }
+    let lo = total.finish_round(&mut cx.with_rounding(Rounding::Floor));
+    let hi = total.finish_round(&mut cx.with_rounding(Rounding::Ceiling));
+    Bounds::new(lo, hi)
 }
