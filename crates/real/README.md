@@ -400,6 +400,13 @@ decimal parameters and measured x. Both include nonpositive inputs
 in the domain. Beyond standardized arguments ±64 they return wider
 bounds by monotonicity.
 
+### Weibull probabilities
+
+[Weibull cumulative and strict survival probabilities](WEIBULL.md)
+use fixed positive shape and scale. The implementation evaluates
+`weibull_cdf_at` and `weibull_sf_at` with bounds on the log of the
+cumulative hazard and a positive series for a small CDF.
+
 ### Standard normal quantiles
 
 Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
