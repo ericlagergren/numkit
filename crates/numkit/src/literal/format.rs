@@ -81,6 +81,25 @@ fn put_groups<const K: usize>(out: &mut [u8], top: u128, lower: [u128; K]) -> Op
     Some(at)
 }
 
+/// Coefficient digits for fixed-scale batches, using the same 36-digit
+/// groups as the scalar formatter. A full 256-bit magnitude needs at most
+/// 78 bytes regardless of the decimal point or implicit zeros.
+#[inline]
+pub(crate) fn coefficient(out: &mut [u8], m: [u64; 4]) -> Option<&[u8]> {
+    let n = if let [a, b, 0, 0] = m {
+        put_groups(out, limbs::pair([a, b]), [])?
+    } else {
+        let (q, low) = limbs::split_half(m);
+        if let [a, b, 0, 0] = q {
+            put_groups(out, limbs::pair([a, b]), [low])?
+        } else {
+            let (q, middle) = limbs::split_half(q);
+            put_groups(out, limbs::pair(q), [middle, low])?
+        }
+    };
+    out.get(..n)
+}
+
 /// Round to a multiple of 10^finest, with ties to even. Return the
 /// coefficient and its exponent.
 #[inline]
