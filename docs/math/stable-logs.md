@@ -95,6 +95,47 @@ representation and flags, including inexactness. On disagreement, double
 the working precision and recompute from the original operands. This
 retry matters when a is negative and almost cancels the correction.
 
+## Certified log-sum-exp
+
+[`Context::logaddexp_certified`](../../crates/numkit/src/math/certified_exp/logaddexp.rs)
+encloses both the gap and the correction. It uses the same NaN and
+infinity rules as `logaddexp`. Every finite result must have an inexact
+projection. If x, y and the exact answer were rational with a common
+denominator D, the equality of exponentials would give a nonzero
+polynomial over the integers vanishing at exp(1/D), after clearing
+negative powers. This contradicts the transcendence of e.
+
+1. Round b−a toward both infinities in private contexts with w digits
+   and the full exponent range. Pass these endpoints through the
+   [directed exponential](certified-exp.md) without narrowing them
+   to the destination.
+2. Let t be an endpoint for exp(b−a). For t ≥ 10^−w, form 1+t exactly
+   and use the [directed logarithm](certified-log.md). For a smaller
+   nonnegative t, integrating 1/(1+s) from zero to t gives
+   t(1−10^−w) ≤ ln(1+t) ≤ t. The separate exponent keeps the correction
+   even when it lies below the smallest representable positive number.
+3. Add both bounds to a with the destination settings. Commit only
+   agreeing inexact representations and conditions, otherwise double w
+   up to the limit. If the upper gap is at most −10¹⁹, the correction
+   lies strictly between zero and 10^(−4·10¹⁸), since e⁵ > 100. Every
+   possible input quantum and every destination rounding boundary is on
+   a grid coarser than 10^(−2·10¹⁸). A positive perturbation below the
+   input quantum and the adjacent rounding boundaries therefore suffices.
+   For a = 0 round a positive value below half the least subnormal.
+
+For finite operands, `logaddexp_certified_with_limit` needs a finite
+destination precision p and a budget at least p. Start at p+24 places
+or the limit if smaller. Both methods cap w at 100,000. Exact products
+may use 2w digits plus carry space. The initial subtraction and final
+addition can also operate on full input coefficients. Failure to decide
+returns a quiet NaN and raises only `INSUFFICIENT_STORAGE`.
+
+The [MPFR generator](../../tools/certified_logaddexp.py) uses the direct
+expression, with MPFR `log1p` for extreme tails when one argument is zero.
+The [tests](../../crates/numkit/tests/certified_logaddexp.rs) exercise
+both argument orders, cancellation, signed zeros, the smallest stored
+exponent and exhaustion.
+
 ## Interchange words
 
 `exp10_round`, `exp2m1_round`, `exp10m1_round`, `log2p1_round` and
@@ -163,6 +204,59 @@ python3 -B tools/word_functions.py | diff - crates/numkit/tests/word_functions.t
 cargo test --locked --features alloc --test word_functions
 python3 -B tools/word_functions.py --full > /tmp/words.txt
 WORD_VECTORS=/tmp/words.txt cargo test --locked --test word_functions -- --ignored
+```
+
+### Two-argument logarithm on BID and DPD words
+
+All ten word types also have same-format `const` methods `logaddexp`
+and `logaddexp_round`. The first uses nearest rounding with ties to even.
+The second accepts a rounding mode and returns both the value and
+status. The [word implementation](../../crates/numkit/src/interchange/transcendental/logaddexp.rs)
+propagates NaNs first. Positive infinity dominates. Negative infinity
+returns the other operand with its quantum and any subnormal flag.
+
+For finite inputs let a ≥ b, D = a − b and t = exp(−D). The result
+a + ln(1+t) exceeds a by at most ln 2. At precision p, if a is nonzero
+and its adjusted exponent e exceeds p, even the spacing toward +∞
+at a negative power of ten is at least 10^(e−p) ≥ 10. Round the result
+from just above a. If D ≥ 4,000,000, the correction lies strictly
+between zero and 10^−1,700,000, below half the least subnormal in
+every word format. This includes a positive result for either sign
+of zero and a negative result for a negative least subnormal.
+
+Otherwise enclose the gap with 150 fractional places. Each scaled
+operand has magnitude below 10^222. Divide the lower gap by an upper
+bound on ln 10, taking the integer quotient k. This gives
+D = k ln 10 + r with 0 ≤ r < 2.31. Enclose exp(r/256) using a positive
+Taylor series, square eight times and take the reciprocal to get
+t = m × 10^−k. Keep k separate. With z = t/(2+t),
+
+```text
+ln(1+t) = m × 10^−k × 2/(2+t) × Σ z^(2j)/(2j+1),  j ≥ 0.
+```
+
+The exponential and logarithm series have successive ratios below
+1/100 and at most 1/9 respectively. A last included term bounds the
+remaining positive tail. Stop when this term fits one grid unit or
+after 64 and 160 updates respectively. All products fit in 1,024 bits.
+
+Add both correction bounds to a with the [fused sum](../../crates/numkit/src/fixed/scaled256.rs).
+Require equal signs, rounded representations and conditions. Two
+inexact endpoints with a common floor also exclude an exact destination
+value inside the enclosure. Independently, the Lindemann–Weierstrass
+theorem implies that a finite answer c is transcendental. Otherwise
+exp(a) + exp(b) − exp(c) = 0 would give a nontrivial algebraic relation
+linear in exponentials of distinct algebraic numbers, after collecting
+equal terms. Even so, severe cancellation may prevent a rounding decision.
+In that case the call returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+
+[Tests](../../crates/numkit/tests/word_logaddexp.rs) use [directed MPFR
+and libmpdec](../../tools/word_logaddexp.py) for all ten modes, including
+the subnormal range and near cancellation around −ln 2.
+
+```sh
+python3 -B tools/word_logaddexp.py | diff - crates/numkit/tests/word_logaddexp.txt
+cargo test --locked -p numkit --no-default-features --test word_logaddexp
 ```
 
 ## Independent checks
