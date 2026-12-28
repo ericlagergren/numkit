@@ -46,7 +46,16 @@ fn natural_endpoints() -> Test {
     )
 }
 
-fn compare(data: &str, ops: [&str; 2], expected: usize) -> Test {
+#[test]
+fn hyperbolic_endpoints() -> Test {
+    compare(
+        include_str!("fixed_hyperbolics.txt"),
+        ["sinh", "cosh", "tanh"],
+        14820,
+    )
+}
+
+fn compare<const N: usize>(data: &str, ops: [&str; N], expected: usize) -> Test {
     let mut count = 0;
     for line in data.lines() {
         let mut input = line.split_whitespace();
@@ -61,6 +70,9 @@ fn compare(data: &str, ops: [&str; 2], expected: usize) -> Test {
                     for mode in MODES {
                         let want = input.next().ok_or("missing reference")?;
                         let value = match op {
+                            "sinh" => x.checked_sinh(mode),
+                            "cosh" => x.checked_cosh(mode),
+                            "tanh" => x.checked_tanh(mode),
                             "exp" => x.checked_exp(mode),
                             "exp_m1" => x.checked_exp_m1(mode),
                             "exp2" => x.checked_exp2(mode),
@@ -322,6 +334,86 @@ fn natural_correction_at_the_finest_scale() -> Test {
         } else {
             assert_eq!(fixed?, Fine::MAX);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn hyperbolic_zero_and_tiny_corrections() -> Test {
+    type F = Fixed128<{ i16::MAX }>;
+    const TINY: Result<F, ConversionError> = F::from_raw(1).checked_sinh(Rounding::Up);
+    assert_eq!(TINY?.raw(), 2);
+    let z = DotNetDecimal::new(true, 0, 28)?;
+    let x = Scaled128::new(1, i32::MAX);
+    const UNIT: i128 = 10i128.pow(38);
+    for mode in MODES {
+        let away = matches!(mode, Rounding::Up | Rounding::Ceiling);
+        let inward = matches!(mode, Rounding::Down | Rounding::Floor);
+        for y in [z.checked_sinh(mode)?, z.checked_tanh(mode)?] {
+            assert_eq!(
+                (y.is_sign_negative(), y.coefficient(), y.scale()),
+                (true, 0, 28)
+            );
+        }
+        let cosh = z.checked_cosh(mode)?;
+        assert_eq!(
+            (cosh.is_sign_negative(), cosh.coefficient(), cosh.scale()),
+            (false, 1, 0)
+        );
+        let tiny = DotNetDecimal::new(true, 1, 28)?.checked_tanh(mode)?;
+        assert!(tiny.is_sign_negative());
+        assert_eq!(tiny.scale(), 28);
+        assert_eq!(
+            tiny.coefficient(),
+            u128::from(!matches!(mode, Rounding::Ceiling | Rounding::Down))
+        );
+        let sinh = x.checked_sinh(mode)?;
+        let tanh = x.checked_tanh(mode)?;
+        assert_eq!(
+            (sinh.coefficient(), sinh.scale()),
+            (1 + i128::from(away), i32::MAX)
+        );
+        assert_eq!(
+            (tanh.coefficient(), tanh.scale()),
+            (1 - i128::from(inward), i32::MAX)
+        );
+        let cosh = x.checked_cosh(mode)?;
+        let next = away || matches!(mode, Rounding::ZeroFiveUp);
+        assert_eq!(
+            (cosh.coefficient(), cosh.scale()),
+            (UNIT + i128::from(next), 38)
+        );
+        if away {
+            assert_eq!(F::MAX.checked_sinh(mode), Err(ConversionError::Range));
+        } else {
+            assert_eq!(F::MAX.checked_sinh(mode)?, F::MAX);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tanh_approaches_unit_from_inside() -> Test {
+    const UNIT: i128 = 10i128.pow(38);
+    type Coarse = Fixed64<{ i16::MIN }>;
+    for mode in MODES {
+        for sign in [-1, 1] {
+            let x = Scaled128::new(sign, i32::MIN);
+            assert_eq!(x.checked_sinh(mode), Err(ConversionError::Range));
+            assert_eq!(x.checked_cosh(mode), Err(ConversionError::Range));
+            let inward = matches!(mode, Rounding::Down | Rounding::ZeroFiveUp)
+                || (sign < 0 && mode == Rounding::Ceiling)
+                || (sign > 0 && mode == Rounding::Floor);
+            let v = x.checked_tanh(mode)?;
+            assert_eq!(v.scale(), 38);
+            assert_eq!(v.coefficient(), sign * (UNIT - i128::from(inward)));
+        }
+        let away = matches!(
+            mode,
+            Rounding::Up | Rounding::Ceiling | Rounding::ZeroFiveUp
+        );
+        let y = Coarse::from_raw(1).checked_tanh(mode)?;
+        assert_eq!(y.raw(), i64::from(away));
     }
     Ok(())
 }
