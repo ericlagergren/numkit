@@ -15,7 +15,7 @@ use crate::{
 use crate::{Context, Decimal};
 
 /// Borrow a decimal without exposing its allocator to a kernel.
-#[cfg(has_allocator_api)]
+#[cfg(feature = "alloc")]
 #[derive(Clone, Copy, Debug)]
 pub struct DecimalRef<'a> {
     /// Sign bit, including for zeros and diagnostics.
@@ -30,7 +30,7 @@ pub struct DecimalRef<'a> {
     pub(crate) small: Option<u128>,
 }
 
-#[cfg(has_allocator_api)]
+#[cfg(feature = "alloc")]
 impl<'a> DecimalRef<'a> {
     /// A fixed or interchange coefficient fits in five radix-10^19 words.
     /// Repeated division needs no temporary binary or decimal heap storage.
@@ -132,7 +132,7 @@ pub trait DecimalOperand: SealedOperand {
     fn as_decimal(&self) -> Cow<'_, Decimal>;
 
     /// Borrow the decimal representation, converting other formats only if needed.
-    #[cfg(has_allocator_api)]
+    #[cfg(feature = "alloc")]
     #[doc(hidden)]
     fn decimal_ref<'a>(&'a self, buf: &'a mut [u64; 5]) -> DecimalRef<'a> {
         if let Some((raw, scale)) = self.extended() {
@@ -184,7 +184,6 @@ impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> DecimalOperand
         Decoded::from_rounded(self)
     }
 
-    #[cfg(has_allocator_api)]
     fn decimal_ref<'a>(&'a self, buf: &'a mut [u64; 5]) -> DecimalRef<'a> {
         DecimalRef {
             neg: self.neg,

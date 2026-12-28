@@ -99,6 +99,43 @@ fn repeated_products_reuse_scratch() {
     assert!(ctx.status().is_empty());
 }
 
+/// The exact product exceeds u128, but the binary kernel can round it
+/// without growing even an empty scratch buffer.
+#[test]
+fn inline_operands_round_without_allocating() {
+    let x = "9".repeat(34).parse::<Decimal>().unwrap();
+    for p in [34, 38] {
+        let mut ctx = Context::new(p).unwrap();
+        let mut out = Decimal::ZERO;
+        let mut scratch = numkit::Scratch::new();
+        LARGEST.set(0);
+        ctx.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+        assert_eq!(LARGEST.get(), 0);
+        assert!(out.total_cmp(&ctx.mul(&x, &x)).is_eq());
+    }
+}
+
+/// Rounding leaves no heap storage in the result. The next product must
+/// reuse the full coefficient buffer in scratch instead.
+#[test]
+fn rounded_products_reuse_scratch() {
+    let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+    let y = Decimal::from_decimal_limbs(true, &[456; 512], -2).unwrap();
+    let mut control = Context::new(34).unwrap();
+    let expected = control.mul(&x, &y);
+    let mut ctx = Context::new(34).unwrap();
+    let mut scratch = numkit::Scratch::default();
+    let mut out = Decimal::ZERO;
+    ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    LARGEST.set(0);
+    for _ in 0..8 {
+        std::hint::black_box(ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch));
+    }
+    assert_eq!(LARGEST.get(), 0);
+    assert!(out.total_cmp(&expected).is_eq());
+    assert_eq!(ctx.status(), control.status());
+}
+
 #[cfg(has_allocator_api)]
 #[clippy::msrv = "1.100.0"]
 mod custom {
@@ -244,7 +281,12 @@ mod custom {
         let mut rounded = Context::new(34).unwrap();
         rounded.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
         let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+        // Changing to global operands and output must reuse the same scratch.
+        let a = x.clone_in(std::alloc::Global);
+        let b = y.clone_in(std::alloc::Global);
+        let mut global = Decimal::ZERO;
         super::LARGEST.set(0);
+        rounded.mul_into_with_scratch(&mut global, &a, &b, &mut scratch);
         rounded.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
         assert_eq!(super::LARGEST.get(), 0);
         assert_eq!(
@@ -253,10 +295,8 @@ mod custom {
         );
         assert_eq!(out.precision(), 34);
         let mut control = Context::new(34).unwrap();
-        let expected = control.mul(
-            &x.clone_in(std::alloc::Global),
-            &y.clone_in(std::alloc::Global),
-        );
+        let expected = control.mul(&a, &b);
+        assert!(global.total_cmp(&expected).is_eq());
         assert!(out.total_cmp(&expected).is_eq());
         assert_eq!(rounded.status(), control.status());
         for p in [34, 90] {

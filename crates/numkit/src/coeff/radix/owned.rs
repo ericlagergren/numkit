@@ -429,6 +429,13 @@ impl<A: Allocator + Clone> Scratch<A> {
         }
     }
 
+    /// The allocator used for temporary storage.
+    pub fn allocator(&self) -> &A {
+        self.temp.allocator()
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Keep a product that will round inline in scratch, including one
     /// explicit guard digit. Discard only digits below that guard.
     pub(crate) fn short_product(
@@ -455,13 +462,6 @@ impl<A: Allocator + Clone> Scratch<A> {
         (coefficient, drop, sticky)
     }
 
-    /// The allocator used for temporary storage.
-    pub fn allocator(&self) -> &A {
-        self.temp.allocator()
-    }
-}
-
-impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Write the product directly into the result allocator, independently of scratch.
     pub(crate) fn write_mul<#[cfg(has_allocator_api)] D: Allocator>(
         &mut self,
@@ -499,17 +499,6 @@ impl Destination {
         self.words.clear();
         self.words.extend_from_slice(a.words(&mut [0; 3]));
         Coeff::accumulate_into(&mut self.words, b, gap, subtract)
-    }
-
-    /// Multiply into the destination coefficient.
-    pub(crate) fn product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
-        &mut self,
-        work: &mut allocated!(A, Scratch),
-        a: &Coeff,
-        b: &Coeff,
-    ) -> Coeff {
-        self.multiply(work, a, b);
-        Coeff::pack_reusing(&mut self.words)
     }
 
     /// Add directly into a nonzero product without first packing it.

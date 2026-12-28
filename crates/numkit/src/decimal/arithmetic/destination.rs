@@ -1,6 +1,5 @@
 //! Arithmetic with a caller-owned result.
 
-#[cfg(has_allocator_api)]
 mod allocated;
 
 use super::{Context, Decimal, DecimalOperand, Large, RESIDUE, Rounding, Small};
@@ -204,26 +203,14 @@ impl Context {
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
-        store!(
+        self.product_in(
             out,
-            [x, y],
-            self.product_in(out, x, y, None, scratch),
-            |work| {
-                let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
-                if !x.is_finite()
-                || !y.is_finite()
-                || Self::inline_product(x, y)
-                // The short binary product kernel returns an inline result.
-                || (self.p <= 38 && matches!((&x.coeff, &y.coeff), (Small(_), Small(_))))
-                || x.is_zero()
-                || y.is_zero()
-                {
-                    return self.multiply(x, y);
-                }
-                let q = work.product(scratch, &x.coeff, &y.coeff);
-                self.finish_into(Decimal::raw(x.neg ^ y.neg, q, x.exp + y.exp), false)
-            }
-        )
+            x.decimal_ref(&mut [0; 5]),
+            y.decimal_ref(&mut [0; 5]),
+            None,
+            scratch,
+        );
+        out
     }
 
     /// Like [`Self::fma_into`], reusing temporary buffers in [`Scratch`].

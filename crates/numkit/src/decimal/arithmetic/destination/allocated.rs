@@ -3,7 +3,9 @@
 
 use alloc::vec::Vec;
 
-use super::{Allocator, Context, Decimal, DecimalAllocator, Large, Rounding, Scratch, Small};
+#[cfg(has_allocator_api)]
+use super::{Allocator, DecimalAllocator};
+use super::{Context, Decimal, Large, Rounding, Scratch, Small};
 use crate::{Coeff, Kind, Status, traits::number::DecimalRef};
 
 impl DecimalRef<'_> {
@@ -21,15 +23,15 @@ impl DecimalRef<'_> {
     }
 }
 
-impl<D: DecimalAllocator> Decimal<D> {
+impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
     /// Keep the old vector while replacing the magnitude.
-    fn result_words(&mut self) -> Vec<u64, D> {
+    fn result_words(&mut self) -> allocated!(D, Vec, u64) {
         match core::mem::replace(&mut self.coeff, Small(0)) {
             Large(mut words) => {
                 words.clear();
                 words
             }
-            Small(_) => Vec::new_in(self.alloc.clone()),
+            Small(_) => vec_in!(0, self.alloc.clone()),
         }
     }
 
@@ -55,15 +57,18 @@ impl<D: DecimalAllocator> Decimal<D> {
 
 impl Context {
     /// Signal invalid arithmetic and clear the previous coefficient.
-    fn invalid_in<D: DecimalAllocator>(&mut self, out: &mut Decimal<D>) {
+    fn invalid_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
+        &mut self,
+        out: &mut allocated!(D, Decimal),
+    ) {
         self.flags |= Status::INVALID_OPERATION;
         out.special(Kind::Quiet, false);
     }
 
     /// Preserve the first signaling diagnostic, or else the first quiet one.
-    fn nan_in<D: DecimalAllocator>(
+    fn nan_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
         args: &[DecimalRef<'_>],
     ) -> bool {
         let Some(x) = args
@@ -97,9 +102,9 @@ impl Context {
     }
 
     /// Round the completed magnitude, including the discarded quotient tail.
-    fn finish_in<D: DecimalAllocator>(
+    fn finish_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
         neg: bool,
         exp: i64,
         sticky: bool,
@@ -111,6 +116,7 @@ impl Context {
     }
 
     /// Copy only the result buffer before rounding.
+    #[cfg(has_allocator_api)]
     pub(super) fn round_in<D: DecimalAllocator>(
         &mut self,
         out: &mut Decimal<D>,
@@ -128,9 +134,9 @@ impl Context {
 
     /// Add a borrowed operand to the exact value already in the result
     /// buffer. For distant exponents retain two guards and a sticky digit.
-    fn accumulate_in<D: DecimalAllocator>(
+    fn accumulate_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
         y: DecimalRef<'_>,
         subtract: bool,
     ) {
@@ -174,7 +180,7 @@ impl Context {
             let mut words = match a {
                 Large(w) => w,
                 Small(_) => {
-                    let mut w = Vec::new_in(out.alloc.clone());
+                    let mut w = vec_in!(0, out.alloc.clone());
                     w.extend_from_slice(a.words(&mut [0; 3]));
                     w
                 }
@@ -191,6 +197,7 @@ impl Context {
     }
 
     /// Add or subtract without constructing ordinary decimal operands.
+    #[cfg(has_allocator_api)]
     pub(super) fn sum_in<D: DecimalAllocator>(
         &mut self,
         out: &mut Decimal<D>,
@@ -217,13 +224,16 @@ impl Context {
     }
 
     /// Form the full product before adding an optional third operand.
-    pub(super) fn product_in<D: DecimalAllocator, A: Allocator + Clone>(
+    pub(super) fn product_in<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
         x: DecimalRef<'_>,
         y: DecimalRef<'_>,
         z: Option<DecimalRef<'_>>,
-        scratch: &mut Scratch<A>,
+        scratch: &mut allocated!(A, Scratch),
     ) {
         if (x.kind == Kind::Infinite && y.zero()) || (x.zero() && y.kind == Kind::Infinite) {
             return self.invalid_in(out);
@@ -250,6 +260,24 @@ impl Context {
             && let Some(n) = a.checked_mul(b)
         {
             Small(n)
+        } else if z.is_none()
+            && self.p <= 38
+            && let (Some(a), Some(b)) = (x.small, y.small)
+            && let Some(Decimal {
+                coeff: Small(q),
+                exp,
+                ..
+            }) = self.product_limbs(
+                &Decimal::raw(x.neg, Small(a), x.exp),
+                &Decimal::raw(y.neg, Small(b), y.exp),
+            )
+        {
+            // The binary kernel has already rounded the product inline.
+            out.kind = Kind::Finite;
+            out.neg = neg;
+            out.exp = exp;
+            out.coeff = Small(q);
+            return;
         } else if z.is_none() && self.p < 38 {
             let (q, drop, sticky) = scratch.short_product(x.limbs, y.limbs, self.p + 1);
             out.coeff = Small(q);
@@ -270,6 +298,7 @@ impl Context {
 
     /// For a terminating ratio the reduced denominator contains only twos
     /// and fives. Fewer than four times its decimal length places suffice.
+    #[cfg(has_allocator_api)]
     pub(super) fn division_in<D: DecimalAllocator, A: Allocator + Clone>(
         &mut self,
         out: &mut Decimal<D>,
@@ -339,6 +368,7 @@ impl Context {
     }
 
     /// Compute a truncating remainder and check the integer quotient's width.
+    #[cfg(has_allocator_api)]
     pub(super) fn remainder_in<D: DecimalAllocator, A: Allocator + Clone>(
         &mut self,
         out: &mut Decimal<D>,

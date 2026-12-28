@@ -861,8 +861,11 @@ ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
 ```
 
 The first product grows the result and scratch buffers. The second
-operation reuses both. Larger inputs can grow either buffer. Conversions,
-fallback arithmetic and numeric values can still allocate separately.
+operation reuses both. At precisions up to 37 digits, `mul_into_with_scratch`
+keeps large products in scratch so rounding to an inline result leaves the
+buffer available for the next call. This works with both global and custom
+allocators. Larger inputs can grow either buffer. Conversions, fallback
+arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
 
 ### Allocators for values and reusable storage
@@ -920,9 +923,7 @@ For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)
 For decimal addition, subtraction, multiplication, fused multiply-add,
 division, remainder and rounding, the destination methods borrow the
 operands' digits. They round in place. Methods without an explicit
-`Scratch` use the destination allocator for temporary buffers. With
-`mul_into_with_scratch` at precisions up to 37 digits, scratch can keep
-the full product storage even when rounding leaves the result inline.
+`Scratch` use the destination allocator for temporary buffers.
 
 When these operations return an ordinary `Decimal`, the first custom
 operand supplies temporary storage and a promoted final result uses the
