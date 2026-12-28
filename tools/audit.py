@@ -46,7 +46,7 @@ def check(log, real):
     all_passed, ignored = witnesses(log, "crates/numkit")
     real_passed, real_ignored = witnesses(real, "crates/real")
     external = {"dectest/dectest", "dectest/native_words", "dpd/dpd", "transcendental/mpfr",
-                "native_power/mpfr", "serialization/decimal_binary_last_byte",
+                "interval_decimal_trig/mpfr", "native_power/mpfr", "serialization/decimal_binary_last_byte",
                 "word_functions/mpfr_full"}
     external.update(f"differential/{name}" for name in
                     ["arithmetic", "bid", "extended_math", "fixed", "fixed_trig", "rounding_policies", "trig"])
