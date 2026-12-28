@@ -15,15 +15,18 @@ mod decimal;
 mod integer;
 mod operand;
 mod rational;
+mod scaled;
 
 use context::PyContext;
 use decimal::PyDecimal;
 use rational::PyRational;
+use scaled::PyScaled;
 
 #[pymodule]
 fn numkit_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDecimal>()?;
     m.add_class::<PyRational>()?;
+    m.add_class::<PyScaled>()?;
     m.add_class::<PyContext>()?;
     m.add_function(wrap_pyfunction!(current::getcontext, m)?)?;
     m.add_function(wrap_pyfunction!(current::setcontext, m)?)?;
@@ -35,6 +38,9 @@ fn numkit_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     numbers
         .getattr("Number")?
         .call_method1("register", (py.get_type::<PyDecimal>(),))?;
+    numbers
+        .getattr("Number")?
+        .call_method1("register", (py.get_type::<PyScaled>(),))?;
     numbers
         .getattr("Rational")?
         .call_method1("register", (py.get_type::<PyRational>(),))?;
