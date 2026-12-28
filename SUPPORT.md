@@ -989,6 +989,12 @@ numerator and an unsigned denominator of the named width. Checked
 arithmetic reduces before checking the final range. Zero becomes 0/1,
 so converting a decimal loses its scale and any negative zero sign.
 
+`widen()` doubles the component width in one exact step, including in
+constant expressions. The sequence is `Rational32` → `Rational64` →
+`Rational128` → `Rational256`. For a specific larger destination use
+`From`, or chain `widen()` in a constant expression. Use `TryFrom` for
+checked narrowing.
+
 Enable `alloc` or `std` for arbitrary-precision [`Rational`](crates/numkit/src/rational/big.rs).
 Both magnitudes stay inline through 256 bits. Larger values use heap storage.
 Operators are exact on all five types. On the bounded ones they panic if
@@ -1040,10 +1046,10 @@ For a fixed-width decimal destination, choose how to round a fraction
 that falls between two representable values.
 
 ```rust
-use numkit::{Fixed64, Rational64, Rounding, Status};
+use numkit::{Fixed64, Rational64, Rational256, Rounding, Status};
 
 type Cents = Fixed64<2>;
-let fraction = Rational64::new(1, 3)?.widen();
+let fraction = Rational256::from(Rational64::new(1, 3)?);
 assert!(Cents::from_rational_exact(fraction).is_err());
 let (share, flags) = Cents::from_rational_round(fraction, Rounding::Ceiling)?;
 assert_eq!(share.raw(), 34);
