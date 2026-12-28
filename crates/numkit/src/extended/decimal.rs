@@ -110,15 +110,47 @@ impl ExtendedInterval<Decimal> {
     /// A finite endpoint can overflow or exhaust the working precision
     /// of [`Context::exp_certified`].
     pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        self.exponential(cx, Context::exp_certified)
+    }
+
+    /// Enclose ten raised to each value. A missing lower endpoint gives
+    /// zero as the closed lower bound. Fractional arguments use outward
+    /// estimates of x·ln(10) followed by [`Context::exp_certified`].
+    ///
+    /// # Errors
+    ///
+    /// Rejects finite overflow or exhaustion of the working precision.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Decoration, ExtendedInterval};
+    /// let x = ExtendedInterval::new(None, Some(Decimal::new(5, 1)));
+    /// let mut cx = Context::new(4)?;
+    /// let y = x.exp10_with(&mut cx)?;
+    /// assert_eq!(y.decoration(), Decoration::Dac);
+    /// assert_eq!(y.into_bounds(), Some((Some(Decimal::ZERO), Some(Decimal::new(3163, 3)))));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        self.exponential(cx, Context::exp10_bound)
+    }
+
+    /// Both exponentials are increasing with limits zero and positive infinity.
+    fn exponential(
+        &self,
+        cx: &mut Context,
+        evaluate: fn(&mut Context, &Decimal) -> Decimal,
+    ) -> Result<Self, ConversionError> {
         let Some((lo, hi)) = self.as_bounds() else {
             return Ok(self.clone());
         };
         let lower = match lo {
-            Some(x) => directed(cx, Floor, |c| c.exp_certified(x))?,
-            None => Decimal::ZERO,
+            Some(x) => directed(cx, Floor, |c| evaluate(c, x))?,
+            None => cx.round(&Decimal::ZERO),
         };
         let upper = hi
-            .map(|x| directed(cx, Ceiling, |c| c.exp_certified(x)))
+            .map(|x| directed(cx, Ceiling, |c| evaluate(c, x)))
             .transpose()?;
         Ok(Self::new(Some(lower), upper).capped(self.decoration))
     }
@@ -149,5 +181,59 @@ impl ExtendedInterval<Decimal> {
             .map(|x| directed(cx, Ceiling, |c| c.ln_certified(x)))
             .transpose()?;
         Ok(Self::new(lower, upper).capped(decoration))
+    }
+}
+
+impl ExtendedInterval<Decimal> {
+    /// Enclose products of two independent variables. Zero times any
+    /// nonempty set is zero, including when one or both bounds are missing.
+    ///
+    /// # Errors
+    ///
+    /// A required finite product bound must fit the supplied context.
+    pub fn mul_with(&self, other: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
+        if self.is_ill() || other.is_ill() {
+            return Ok(Self::ill());
+        }
+        let (Some(x), Some(y)) = (self.as_bounds(), other.as_bounds()) else {
+            return Ok(Self::empty());
+        };
+        let mut bound = |mode| {
+            super::arithmetic::product_extremum(x, y, &Decimal::ZERO, mode, |a, b| match (a, b) {
+                (Some(a), Some(b)) => directed(cx, mode, |c| c.mul(a, b)).map(Some),
+                (Some(z), None) | (None, Some(z)) if z.is_zero() => {
+                    Ok(Some(cx.round(&Decimal::ZERO)))
+                }
+                _ => Ok(None),
+            })
+        };
+        Ok(Self::new(bound(Floor)?, bound(Ceiling)?).capped(self.decoration.min(other.decoration)))
+    }
+
+    /// Enclose the square of one variable. Crossing zero gives a zero
+    /// lower bound, even on an unbounded interval.
+    ///
+    /// # Errors
+    ///
+    /// A required finite square bound must fit the supplied context.
+    pub fn square_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        let Some((lo, hi)) = self.as_bounds() else {
+            return Ok(self.clone());
+        };
+        let near = lo
+            .filter(|x| **x > Decimal::ZERO)
+            .or_else(|| hi.filter(|x| **x < Decimal::ZERO));
+        let lower = match near {
+            Some(x) => directed(cx, Floor, |c| c.mul(x, x))?,
+            None => cx.round(&Decimal::ZERO),
+        };
+        let upper = match (lo, hi) {
+            (Some(a), Some(b)) => {
+                let far = if a.total_cmp_abs(b).is_gt() { a } else { b };
+                Some(directed(cx, Ceiling, |c| c.mul(far, far))?)
+            }
+            _ => None,
+        };
+        Ok(Self::new(Some(lower), upper).capped(self.decoration))
     }
 }
