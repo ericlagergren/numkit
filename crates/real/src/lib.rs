@@ -37,6 +37,9 @@ pub use taylor::TaylorModel;
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
 
+mod isolation;
+pub use isolation::BallRootIsolation;
+
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
