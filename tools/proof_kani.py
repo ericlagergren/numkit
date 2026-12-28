@@ -116,7 +116,7 @@ def verify(root, alloc, selected=(), failure=None):
 
 def copy_workspace(root):
     # Copy only the workspace inputs. Reuse dependency builds across edits.
-    for directory in ("crates", "proofs", "docs/guides"):
+    for directory in ("crates", "integrations", "proofs", "docs/guides"):
         shutil.copytree(directory, root / directory, ignore=shutil.ignore_patterns("target"))
     for file in ("Cargo.toml", "Cargo.lock", "SUPPORT.md"):
         shutil.copy(file, root)

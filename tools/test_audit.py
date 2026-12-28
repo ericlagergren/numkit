@@ -1,9 +1,22 @@
 """The audit must reject disappeared, ignored and filtered-out checks."""
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
 from audit import check_floors, witnesses
+
+
+class DisposableWorkspace(unittest.TestCase):
+    def test_cargo_can_load_each_copy(self):
+        import mutations
+        import proof_kani
+
+        for tool in (mutations, proof_kani):
+            with self.subTest(tool=tool.__name__), tempfile.TemporaryDirectory() as tmp:
+                tool.copy_workspace(Path(tmp))
+                subprocess.run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+                               cwd=tmp, check=True, stdout=subprocess.DEVNULL)
 
 
 class Audit(unittest.TestCase):
