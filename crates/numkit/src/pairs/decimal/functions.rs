@@ -35,6 +35,8 @@ fn guarded_extra<T>(
     Ok(value)
 }
 
+mod inverse;
+
 /// Reflect the directional modes when a root will be negated.
 fn signed_root(cx: &mut Context, x: &Decimal, negative: bool) -> Decimal {
     if !negative {
@@ -101,6 +103,8 @@ fn dominant_root(work: &mut Context, x: &Decimal, y: &Decimal) -> Decimal {
     }
     root
 }
+
+mod principal;
 
 /// Elementary functions of finite complex decimals. The argument and
 /// imaginary part of the logarithm are in radians. The input imaginary

@@ -103,6 +103,21 @@ fn directed_radius_division_and_scale_gaps() -> Test {
 }
 
 #[test]
+fn sparse_singleton_over_broad_divisor() -> Test {
+    let x = ball("1e1000000000000", "0")?;
+    for (b, center) in [("1.5", "7.5e999999999999"), ("-1.5", "-7.5e999999999999")] {
+        let y = ball(b, "0.5")?;
+        let expected = ball(center, "2.5e999999999999")?;
+        let mut cx = Context::UNLIMITED;
+        assert_eq!(x.div_direct(&y, &mut cx), Ok(expected.clone()));
+        let full = Ball::from(x.clone()).div_direct(&Ball::from(y), &mut cx)?;
+        assert_eq!(full, Ball::from(expected));
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+    Ok(())
+}
+
+#[test]
 fn denominator_prefix_rounds_down() -> Test {
     let x = ball("0", "1")?;
     for digits in [17, 18, 19, 37, 38, 39, 40, 57, 58, 124, 1024] {
