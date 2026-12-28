@@ -187,11 +187,17 @@ numkit_decimal_free(two.value);
   `sqrt` and `quantize` round once to a precision from 1 to
   `NUMKIT_MAX_PRECISION` digits. Another precision is handled like an
   unknown rounding mode.
-- `rem` uses a truncated quotient. `pow`, `exp`, `log`, `sin`, `cos` and
-  `atan2(y, x)` also accept precision and rounding mode. Angles are in
-  radians. `exp` and `log` use the certified decimal kernels. The math
-  functions can return NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE` if
-  they exceed the working precision limit. See the
+- `rem` uses a truncated quotient. The math functions also accept
+  precision and rounding mode. `exp` and `log` use the certified decimal
+  kernels. For small `x`, use `expm1` and `log1p` to compute `exp(x) - 1`
+  and `log(1 + x)` directly. Other functions include `pow`, `sin`, `cos`,
+  `tan`, `atan`, `atan2(y, x)`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and
+  `atanh`. Angles are in radians.
+- `gamma` handles nonintegers up to 4096 requested digits. The `zeta`
+  series supports up to 128 requested digits. For negative arguments,
+  `zeta` supports even integers and odd integers down to −1023. Unsupported
+  arguments and working precision limits can return a NaN with
+  `NUMKIT_STATUS_INSUFFICIENT_STORAGE`. See the
   [MPFR adapter experiment](../mpfr/README.md) for a real consumer.
 - Calculations never change their operands. A null operand reads as a quiet
   NaN and raises `NUMKIT_STATUS_INVALID_OPERATION`.

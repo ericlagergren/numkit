@@ -152,6 +152,8 @@ static void rules(void) {
 static void elementary(void) {
     const uint32_t rounded = NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED;
     const int even = NUMKIT_ROUNDING_HALF_EVEN;
+    decimal *tiny = read("1e-50");
+    decimal *half = read("0.5");
     decimal *one = read("1");
     decimal *two = read("2");
     decimal *three = read("3");
@@ -159,9 +161,27 @@ static void elementary(void) {
     check_decimal(numkit_decimal_pow(two, three, 5, even), "8", 0);
     check_decimal(numkit_decimal_exp(one, 5, NUMKIT_ROUNDING_FLOOR), "2.7182", rounded);
     check_decimal(numkit_decimal_log(two, 5, NUMKIT_ROUNDING_CEILING), "0.69315", rounded);
+    /* Rounding exp(x) or 1+x first would lose the small correction. */
+    check_decimal(numkit_decimal_expm1(tiny, 5, NUMKIT_ROUNDING_CEILING), "1.0001E-50", rounded);
+    check_decimal(numkit_decimal_log1p(tiny, 5, NUMKIT_ROUNDING_FLOOR), "9.9999E-51", rounded);
     check_decimal(numkit_decimal_sin(one, 5, even), "0.84147", rounded);
     check_decimal(numkit_decimal_cos(one, 5, even), "0.54030", rounded);
+    check_decimal(numkit_decimal_tan(one, 5, even), "1.5574", rounded);
+    check_decimal(numkit_decimal_atan(one, 5, even), "0.78540", rounded);
     check_decimal(numkit_decimal_atan2(two, one, 5, even), "1.1071", rounded);
+    check_decimal(numkit_decimal_sinh(one, 5, even), "1.1752", rounded);
+    check_decimal(numkit_decimal_cosh(one, 5, even), "1.5431", rounded);
+    check_decimal(numkit_decimal_tanh(one, 5, even), "0.76159", rounded);
+    check_decimal(numkit_decimal_asinh(one, 5, even), "0.88137", rounded);
+    check_decimal(numkit_decimal_acosh(two, 5, even), "1.3170", rounded);
+    check_decimal(numkit_decimal_atanh(half, 5, even), "0.54931", rounded);
+    check_decimal(numkit_decimal_gamma(half, 5, even), "1.7725", rounded);
+    check_decimal(numkit_decimal_gamma(three, 5, even), "2", 0);
+    check_decimal(numkit_decimal_zeta(two, 5, even), "1.6449", rounded);
+    check_decimal(numkit_decimal_zeta(one, 5, even), "Infinity", NUMKIT_STATUS_DIVISION_BY_ZERO);
+    check_decimal(numkit_decimal_zeta(two, 129, even), "NaN", NUMKIT_STATUS_INSUFFICIENT_STORAGE);
+    numkit_decimal_free(tiny);
+    numkit_decimal_free(half);
     numkit_decimal_free(three);
     numkit_decimal_free(two);
     numkit_decimal_free(one);

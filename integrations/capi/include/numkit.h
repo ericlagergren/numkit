@@ -939,6 +939,20 @@ numkit_decimal_result numkit_decimal_exp(const numkit_decimal *x,
                                          uint32_t precision,
                                          int32_t mode);
 
+// Compute `exp(x) - 1`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_expm1(const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
+
 // Compute the natural logarithm of `x`.
 //
 // Uses `precision` decimal digits, from 1 to
@@ -952,6 +966,20 @@ numkit_decimal_result numkit_decimal_exp(const numkit_decimal *x,
 numkit_decimal_result numkit_decimal_log(const numkit_decimal *x,
                                          uint32_t precision,
                                          int32_t mode);
+
+// Compute the natural logarithm of `1 + x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_log1p(const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
 
 // Compute the sine of `x` radians.
 //
@@ -981,6 +1009,34 @@ numkit_decimal_result numkit_decimal_cos(const numkit_decimal *x,
                                          uint32_t precision,
                                          int32_t mode);
 
+// Compute the tangent of `x` radians.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_tan(const numkit_decimal *x,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Compute the inverse tangent of `x` in radians.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_atan(const numkit_decimal *x,
+                                          uint32_t precision,
+                                          int32_t mode);
+
 // Compute the angle in radians of the point (x, y).
 //
 // Uses `precision` decimal digits, from 1 to
@@ -995,6 +1051,121 @@ numkit_decimal_result numkit_decimal_atan2(const numkit_decimal *y,
                                            const numkit_decimal *x,
                                            uint32_t precision,
                                            int32_t mode);
+
+// Compute the hyperbolic sine of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_sinh(const numkit_decimal *x,
+                                          uint32_t precision,
+                                          int32_t mode);
+
+// Compute the hyperbolic cosine of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_cosh(const numkit_decimal *x,
+                                          uint32_t precision,
+                                          int32_t mode);
+
+// Compute the hyperbolic tangent of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_tanh(const numkit_decimal *x,
+                                          uint32_t precision,
+                                          int32_t mode);
+
+// Compute the inverse hyperbolic sine of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_asinh(const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute the inverse hyperbolic cosine of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_acosh(const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute the inverse hyperbolic tangent of `x`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_atanh(const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute the real gamma function at `x`. The noninteger path
+// supports up to 4096 requested digits.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_gamma(const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute the real Riemann zeta function at `x`. The series supports
+// up to 128 requested digits. Unsupported inputs return a quiet NaN
+// with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_zeta(const numkit_decimal *x,
+                                          uint32_t precision,
+                                          int32_t mode);
 
 // Round `x` to the exponent of `y`. A result that needs more digits than
 // `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.

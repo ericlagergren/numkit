@@ -129,14 +129,41 @@ operations! {
     fn numkit_decimal_pow(x, y) => |cx| cx.pow(x, y);
     /// Compute the exponential of `x`.
     fn numkit_decimal_exp(x) => |cx| cx.exp_certified(x);
+    /// Compute `exp(x) - 1`.
+    fn numkit_decimal_expm1(x) => |cx| cx.exp_m1(x);
     /// Compute the natural logarithm of `x`.
     fn numkit_decimal_log(x) => |cx| cx.ln_certified(x);
+    /// Compute the natural logarithm of `1 + x`.
+    fn numkit_decimal_log1p(x) => |cx| cx.ln_1p(x);
     /// Compute the sine of `x` radians.
     fn numkit_decimal_sin(x) => |cx| cx.sin(x);
     /// Compute the cosine of `x` radians.
     fn numkit_decimal_cos(x) => |cx| cx.cos(x);
+    /// Compute the tangent of `x` radians.
+    fn numkit_decimal_tan(x) => |cx| cx.tan(x);
+    /// Compute the inverse tangent of `x` in radians.
+    fn numkit_decimal_atan(x) => |cx| cx.atan(x);
     /// Compute the angle in radians of the point (x, y).
     fn numkit_decimal_atan2(y, x) => |cx| cx.atan2(y, x);
+    /// Compute the hyperbolic sine of `x`.
+    fn numkit_decimal_sinh(x) => |cx| cx.sinh(x);
+    /// Compute the hyperbolic cosine of `x`.
+    fn numkit_decimal_cosh(x) => |cx| cx.cosh(x);
+    /// Compute the hyperbolic tangent of `x`.
+    fn numkit_decimal_tanh(x) => |cx| cx.tanh(x);
+    /// Compute the inverse hyperbolic sine of `x`.
+    fn numkit_decimal_asinh(x) => |cx| cx.asinh(x);
+    /// Compute the inverse hyperbolic cosine of `x`.
+    fn numkit_decimal_acosh(x) => |cx| cx.acosh(x);
+    /// Compute the inverse hyperbolic tangent of `x`.
+    fn numkit_decimal_atanh(x) => |cx| cx.atanh(x);
+    /// Compute the real gamma function at `x`. The noninteger path
+    /// supports up to 4096 requested digits.
+    fn numkit_decimal_gamma(x) => |cx| cx.gamma(x);
+    /// Compute the real Riemann zeta function at `x`. The series supports
+    /// up to 128 requested digits. Unsupported inputs return a quiet NaN
+    /// with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
+    fn numkit_decimal_zeta(x) => |cx| cx.zeta(x);
     /// Round `x` to the exponent of `y`. A result that needs more digits than
     /// `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
     fn numkit_decimal_quantize(x, y) => |cx| cx.quantize_like(x, y);

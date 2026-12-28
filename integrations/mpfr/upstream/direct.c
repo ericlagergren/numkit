@@ -1,0 +1,88 @@
+/* Compile twice. Only the reference executable can use MPFR. Both take
+ * exact dyadic inputs and print results at the requested decimal precision. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef REFERENCE
+#include <mpfr.h>
+#define OP(name) {#name, mpfr_##name}
+typedef int (*operation)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t);
+static const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDD, MPFR_RNDU, MPFR_RNDZ, MPFR_RNDA};
+
+static void evaluate(operation op, const char *input, unsigned digits, unsigned mode) {
+    mpfr_t x, lo, hi;
+    mpfr_inits2(512, x, lo, hi, (mpfr_ptr)0);
+    char *end;
+    if (mpfr_strtofr(x, input, &end, 10, MPFR_RNDN) || *end) abort();
+    op(lo, x, MPFR_RNDD);
+    op(hi, x, MPFR_RNDU);
+    if (!mpfr_number_p(lo) || !mpfr_number_p(hi)) abort();
+    /* The entire enclosure must round to the same decimal. */
+    mpfr_exp_t e, f;
+    char *a = mpfr_get_str(NULL, &e, 10, digits, lo, modes[mode]);
+    char *b = mpfr_get_str(NULL, &f, 10, digits, hi, modes[mode]);
+    if (e != f || strcmp(a, b)) {
+        fprintf(stderr, "Inconclusive reference for %s: %s vs %s\n", input, a, b);
+        exit(1);
+    }
+    printf("%se%ld\n", a, (long)e - digits);
+    mpfr_free_str(a);
+    mpfr_free_str(b);
+    mpfr_clears(x, lo, hi, (mpfr_ptr)0);
+}
+#else
+#include <numkit.h>
+#define OP(name) {#name, numkit_decimal_##name}
+typedef numkit_decimal_result (*operation)(const numkit_decimal *, uint32_t, int32_t);
+static const int32_t modes[] = {
+    NUMKIT_ROUNDING_HALF_EVEN, NUMKIT_ROUNDING_FLOOR, NUMKIT_ROUNDING_CEILING,
+    NUMKIT_ROUNDING_DOWN, NUMKIT_ROUNDING_UP
+};
+
+static void evaluate(operation op, const char *input, unsigned digits, unsigned mode) {
+    numkit_decimal_result x = numkit_decimal_parse(input, strlen(input));
+    if (x.flags) abort();
+    numkit_decimal_result y = op(x.value, digits, modes[mode]);
+    if (y.flags & ~(NUMKIT_STATUS_ROUNDED | NUMKIT_STATUS_INEXACT)) {
+        fprintf(stderr, "Unexpected status for %s: %u\n", input, y.flags);
+        exit(1);
+    }
+    char text[128];
+    size_t n = numkit_decimal_format(y.value, text, sizeof text);
+    if (!n || n >= sizeof text) abort();
+    printf("%.*s\n", (int)n, text);
+    numkit_decimal_free(y.value);
+    numkit_decimal_free(x.value);
+}
+#endif
+
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+int main(void) {
+    static const struct { const char *name; operation op; } cases[] = {
+        OP(gamma), OP(zeta), OP(log1p), OP(expm1), OP(atan), OP(tan),
+        OP(sinh), OP(cosh), OP(tanh), OP(asinh), OP(acosh), OP(atanh)
+    };
+    static const unsigned prec[] = {7, 16, 34};
+    static const char *const values[] = {
+        "-0.875", "-0.25", "0.0009765625", "0.375", "0.5", "0.9990234375",
+        "1.0009765625", "1.5", "2.25", "7.75"
+    };
+    for (size_t i = 0; i < COUNT(cases); i++) {
+        const char *name = cases[i].name;
+        for (size_t j = 0; j < COUNT(values); j++) {
+            const char *v = values[j];
+            /* Restrict to common finite domains. Decimal zeta currently
+             * supports negative integers only on the negative half-line. */
+            if ((!strcmp(name, "zeta") && v[0] == '-') ||
+                (!strcmp(name, "acosh") && strtod(v, NULL) < 1) ||
+                (!strcmp(name, "atanh") && strtod(v, NULL) > 1)) continue;
+            for (size_t k = 0; k < COUNT(prec); k++) {
+                for (unsigned m = 0; m < COUNT(modes); m++) {
+                    printf("%s %s %u %c ", name, v, prec[k], "NDUZA"[m]);
+                    evaluate(cases[i].op, v, prec[k], m);
+                }
+            }
+        }
+    }
+}

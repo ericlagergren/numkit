@@ -32,6 +32,9 @@ jobs:
       - name: Compare all rational widths to Python fractions
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 integrations/capi/tests/rational.py "$RUNNER_TEMP/shim/target/release/libnumkit_capi.so"
+      - name: Compare the Decimal C API directly with stock MPFR
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 integrations/mpfr/upstream/direct.py "$RUNNER_TEMP/shim/target/release"
       - name: Test the MPFR adapter
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: integrations/mpfr
