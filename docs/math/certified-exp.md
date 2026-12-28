@@ -7,6 +7,9 @@ working decimal places to the smaller of `w` and 100,000. Both methods
 report a quiet NaN and `INSUFFICIENT_STORAGE` if the result cannot be
 certified in that budget.
 
+[Certified powers of two and ten](certified-powers.md) combine these
+exponential bounds with directed logarithms and exact integer powers.
+
 The [real exponential integrals](exp-integrals.md) use directed
 exponential evaluations to enclose E₀ and the recurrence for Eₙ.
 [`Context::exp_m1_certified`](certified-expm1.md) uses the same bounds
@@ -61,6 +64,10 @@ constants here are exact integers.
    the exponent and account for the shift. This preserves inclusion
    through every squaring. Checked exponent arithmetic fails the attempt
    if the workspace cannot represent a bound.
+
+The [certified hyperbolic sine and cosine](certified-hyperbolic.md)
+use these bounds on exp(|x|), enclosing the reciprocal and halving
+both terms before the final addition or subtraction.
 
 ## Decision and conditions
 

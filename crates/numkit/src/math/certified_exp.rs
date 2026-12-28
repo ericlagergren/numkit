@@ -1,5 +1,6 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
+mod pow;
 
 use super::MATH_PLACES;
 use crate::{Coeff, Context, Decimal, Rounding, Small, Status};
@@ -76,9 +77,15 @@ fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
     Some(Decimal::raw(false, q, exp))
 }
 
-/// Bound exp(x) at w working places. Four halvings per integer digit
-/// suffice since 16 > 10. Extra halvings shorten the Taylor series.
+/// Bound exp(x) at w working places.
 fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
+    signed_bounds(x, w, x.neg)
+}
+
+/// Apply the given sign to the input magnitude without copying it.
+/// Four halvings per integer digit suffice since 16 > 10. Extra
+/// halvings shorten the Taylor series.
+fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
     let digits = (x.adjusted() + 1).max(0) as usize;
     let extra = if x.adjusted() < -(w.isqrt() as i64) {
         0
@@ -87,7 +94,7 @@ fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
     };
     let k = 4 * (digits + 1) + extra;
     let (mut a, mut b) = series(reduce(x, w, k), w)?;
-    if x.neg {
+    if negative {
         let unit = Small(1).scale(2 * w);
         (a, b) = (
             quotient(&unit, &b, false, false),
@@ -102,6 +109,8 @@ fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
     }
     Some((lo, hi))
 }
+
+mod hyperbolic;
 
 impl Context {
     /// Correctly round the natural exponential in the context's rounding
@@ -257,3 +266,5 @@ impl Context {
         self.exp_certified(&arg)
     }
 }
+
+mod powers;

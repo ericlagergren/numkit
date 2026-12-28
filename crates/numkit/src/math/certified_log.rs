@@ -1,6 +1,7 @@
 //! Directed integer enclosures for natural and decimal logarithms.
 //! The derivation and work limits are in docs/math/certified-log.md.
 
+mod asinh;
 mod base;
 mod plus_one;
 
