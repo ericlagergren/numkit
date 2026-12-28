@@ -1275,6 +1275,9 @@ and `try_mignitude` return the largest and smallest absolute values.
   context and flags to the center only. [Direct quotients and reciprocals](docs/ball-arithmetic.md#compact-division)
   follow this rule for narrow divisors. Broad divisors use full decimal
   bounds and their context flags before the radius is compacted.
+  [Compact squares and square roots](docs/ball-arithmetic.md#compact-squares-and-square-roots)
+  use full bounds near zero or with insufficient division clearance.
+  If the exact image starts at zero, its enclosure also starts at zero.
 
 ### Complex enclosures
 
