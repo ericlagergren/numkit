@@ -151,7 +151,7 @@ mod numeric;
 mod reciprocal;
 mod reductions;
 pub use reductions::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, ExactSum};
-pub(crate) use transcendental::fixed_turn;
+pub(crate) use transcendental::{fixed_sinc, fixed_turn};
 mod rounding;
 mod transcendental;
 use transcendental::Math;
