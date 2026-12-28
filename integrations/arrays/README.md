@@ -500,6 +500,47 @@ can still increase memory and time. The [tests](tests/verified_component.rs)
 compare both methods on exact solutions over a 729-system grid, on
 a badly scaled system and on families with no strict inclusion.
 
+### Full-order cycle example
+
+Run the [verified cycles example](examples/verified_cycles.rs) from
+`integrations/arrays` to reproduce the [24 results](examples/data/verified_cycles.csv).
+
+```sh
+cargo run --locked --features nalgebra --example verified_cycles
+cargo test --locked --features nalgebra --example verified_cycles
+```
+
+The real example uses 32 equations and the complex one uses 16.
+Let P shift coordinates cyclically, with `(P x)[k] = x[(k+1) mod n]`
+and k starting at zero. Use A = (I + diag(u) P) D, where D is the identity for
+the real system and Dₖₖ = iᵏ for the complex system. The right-hand
+side is the last unit vector. Each uₖ varies independently in [−hₖ,hₖ].
+Set hₖ = 2 except for the final h = (1−ε) / 2ⁿ⁻¹. Then the uniform
+defect is two. The comparison matrix B shifts coordinates cyclically
+with factors hₖ, swapping axes in the complex case. Thus Bⁿ = (1−ε) I.
+
+For ε > 0 the componentwise test succeeds. Taking uₖ = −hₖ gives the
+exact witness w = D x with wₖ = 2ⁿ⁻¹⁻ᵏ / ε. The example checks every
+equation over the rationals. This witness reaches an exact bound on
+each active axis before rounding. For the complex solution the sequence
+is upper real, lower imaginary, lower real, upper imaginary and then
+repeats. The other axis stays at zero. The final active coordinate is
+real for order 32 and imaginary for order 16. It reaches 1/ε, with
+midpoint 1 and radius 1/ε − 1. All earlier active coordinates have
+midpoint zero and radius wₖ.
+
+The CSV gives relative excess (rounded upper bound − witness) / witness
+for the first and last active coordinates. The exact certificate is
+identical at 3 and 34 digits, and the 34-digit enclosure fits inside
+the 3-digit enclosure. At ε = 10⁻⁵⁰ the first relative excess at three
+digits is about 0.00117 for the real system and 0.000977 for the complex
+system. Both vanish at 34 digits. At ε = 3 × 10⁻⁵⁰ the final relative
+excess in both systems falls from 0.002 to 2 × 10⁻³⁴.
+
+For ε = 0 or −10⁻⁵⁰ the example checks a nonzero null vector of an
+admissible matrix by taking the final edge equal to −1 / 2ⁿ⁻¹.
+Both tests return `Unresolved`. The midpoint itself is still invertible.
+
 ### Inverse matrices
 
 Use `VerifiedInverse` to enclose every entry of A⁻¹ in one call. An

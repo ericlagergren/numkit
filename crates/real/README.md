@@ -134,10 +134,18 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
+[`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
+x ≥ −64. A nonpositive integer in the measurement can split the
+image into two rays. Exact pole contact determines domain coverage.
+
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
 `product_at(&other, p)` takes independent values and can give [−6, 9]
 even when both inputs refer to the same object. Cloning or sharing a point
 expression does not establish dependency in interval arithmetic either.
+
+For the [Airy functions](AIRY.md), use `x.airy_ai_at(p)` or
+`x.airy_bi_at(p)` on measurements in [−32, 32]. On negative intervals
+the bounds cover extrema between the two measured endpoints.
 
 [BallPolynomial](src/polynomial.rs) encloses coefficients of products,
 compositions and Taylor shifts. Use `mul_truncated_at` for a formal
@@ -259,7 +267,10 @@ For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
-zero divisors. Match on `SetImage` before using a result.
+zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
+`s.dirichlet_beta_at(p)` accepts nonnegative ranges and selected
+negative integer points. Unsupported inputs give `RealError::Limit`.
+Match on `SetImage` before using a result.
 
 | Result | Guarantee |
 | --- | --- |
@@ -648,15 +659,33 @@ rounding and the sign and decimal128 value of e^π − π^e.
 
 ## Count complex roots in a disk
 
+For [fixed-center refinement](EVIDENCE.md#fixed-center-disk-refinement),
+call `refine_root_disk_at(&center, &radius, budget, p)` with up to
+64 halvings. The report retains the last positive radius certified
+to contain the same roots with the same multiplicities. A rejected
+trial records the stopping reason. An inconclusive initial circle
+gives `None`.
+
 For a finite complex polynomial, call
 `count_roots_in_disk_at(&center, &radius, p)` with an exact
 `Complex<Decimal>` center and a positive finite decimal radius.
 The [dominance test](EVIDENCE.md#complex-disk-root-counts) returns
 `Some(k)` only when every allowed coefficient choice gives k roots
 counted with multiplicity in the open disk and no boundary roots.
+A second test, `count_roots_with_graeffe_at(&center, &radius, steps, p)`,
+allows [root squaring](EVIDENCE.md#graeffe-root-squaring) when the direct
+test is inconclusive. Supply 0 through 8 steps. For both methods,
 `Some(0)` excludes all roots from the closed disk. `None` leaves both
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
+
+To check a proposed cover of all roots, pass up to 64 exact
+`(center, radius)` pairs to `certify_root_cover_at(&disks, p)`.
+The [report](EVIDENCE.md#complete-complex-root-covers) retains
+individual counts in order, flags certified pairwise disjointness
+and separately flags complete coverage. A disk with count zero
+still participates in the disjointness check. Only a complete
+cover accounts for every root of every polynomial in the family.
 
 ## Certify a scalar root
 

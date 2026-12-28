@@ -1606,11 +1606,101 @@ In particular `None` cannot establish a boundary root. A positive
 degree-zero certificate `Some(0)` excludes roots on the entire closed
 disk.
 
+### Graeffe root squaring
+
+The [optional extension](src/complex_polynomial/disk/graeffe.rs) starts
+with the direct test and returns any certificate immediately. With
+a zero budget it returns that result even when inconclusive. If all
+coefficient boxes contain zero, the family includes the zero polynomial
+and the result is inconclusive.
+
+After an inconclusive test, substitute z = c + r w. For positive r
+this sends the unit disk and its boundary to the requested disk
+and its boundary. Write the new polynomial as
+
+    P(w) = E(w²) + w O(w²).
+
+For t = w² the next polynomial is
+
+    G(t) = E(t)² − t O(t)² = P(w) P(−w).
+
+For each fixed nonzero polynomial P of degree d with leading coefficient
+a and roots λⱼ, factorization gives
+
+    G(t) = (−1)ᵈ a² ∏ⱼ (t − λⱼ²).
+
+Thus every root inside the unit disk stays inside, every exterior
+root stays outside and every boundary root stays on the boundary.
+Coincident squares retain their combined multiplicity, including
+repeated zeros. The identity holds at each actual degree even if
+the input leading box contains zero. Outward polynomial operations
+enclose the transformed coefficients for every original choice.
+Any strict dominance certificate for G therefore applies to the
+original disk. A count of zero certifies an empty closed disk.
+Failure to certify within the budget makes no boundary claim.
+
+For roots 0.6 and 0.7 on the unit disk, neither the original monic
+quadratic nor the first transformed polynomial has a dominant term.
+After two squarings the two roots are 0.1296 and 0.2401 and the
+leading term dominates. The [tests](tests/complex_polynomial/graeffe.rs)
+also cover 192 translated disks with prescribed Gaussian roots,
+two colliding double roots, zero clusters, both degree parities,
+uncertain leading degree and boundary cases.
+
+Each step squares polynomials of degree at most 32. The odd part has
+degree at most 31, so even after multiplication by t its square has
+degree at most 63. The transformed degree stays at most 64. There are
+at most eight steps, each with quadratic work and linear storage in
+the original degree bound. Squaring can amplify interval widths and
+coefficient magnitudes rapidly. Arithmetic limits propagate.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial graeffe::
+```
+
+### Direct test costs and checks
+
 The precision range is 1 to 4,096 digits and the maximum degree is
 64. The translation takes quadratic work and linear storage. The
 dominance scan uses a linear number of operations and constant
 additional interval storage. Unrepresentable powers or intermediate
 bounds propagate arithmetic errors.
+
+### Fixed-center disk refinement
+
+The [refinement method](src/complex_polynomial/disk.rs) starts with
+the same single-disk test. If the initial circle is inconclusive,
+return `None`. A certified count of zero gives `Empty` with the
+original radius. Otherwise, each trial uses the lower endpoint of
+outward division of the retained radius by two. This allows a
+downward rounding step at the requested precision. The next disk is
+strictly nested once the trial radius is positive and smaller.
+
+Certify the count again using the same translated coefficient boxes.
+Every fixed polynomial has exactly the original roots inside the
+trial disk if the new count equals the old one. Indeed, a root
+lost by shrinking cannot be replaced by a root outside the original
+disk. Both boundary circles are free of zeros. Induction proves the
+retained root set and multiplicities after every accepted step.
+
+A smaller certified count gives `FewerRoots` with the rejected radius
+and count. A failed dominance test gives `Inconclusive` with the trial
+radius and no assertion about that circle. If the next downward
+radius is zero or fails to shrink, return `Resolution` and retain
+the previous positive radius. Subnormal trials use the same rules.
+Exhausting the budget, even a budget of zero, gives `Budget` for a
+nonempty certified disk. All stops retain the last accepted disk.
+Arithmetic errors still propagate. There is no claim that the
+retained radius is minimal.
+
+There is one initial test and at most 64 trials. For degree bound n
+and budget b the single translation and repeated scans use O(n² + bn)
+operations and O(n) storage. The tests cover a repeated root through
+64 reductions, a trial losing just one of two roots, uncertain
+coefficients, a boundary root and downward halving to the smallest
+positive subnormal at two digits.
+
+### Disk checks
 
 The [tests](tests/complex_polynomial/disk.rs) form cubics from known
 Gaussian integer roots and check 432 disks by squared distances,
@@ -1618,6 +1708,49 @@ including repeated roots. They also cover a translated quartic with
 a perturbed constant, an uncertain leading term, degree 64 and two
 equality cases. Both z + 1 and z² + z + 2 are undecided on the unit
 circle, although only the first has a boundary root.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial disk::
+```
+
+## Complete complex root covers
+
+The [cover method](src/disk_cover.rs) checks up to 64 caller-supplied
+disks and retains every result of the [single-disk test](#complex-disk-root-counts)
+in input order. A count of zero is an exclusion certificate and a
+missing count leaves that disk unresolved. Neither an overlap nor a
+missing count invalidates an individual certificate on another disk.
+
+For centers a, b and positive radii r, s, require the outward lower
+bound on |a − b|² to exceed the outward upper bound on (r + s)².
+The `disjoint` flag requires this strict test for every pair, including
+zero-count disks. Contact, overlap and insufficient precision all
+leave this flag false. In particular, z² − 1 on the two unit disks
+centered at ±1 has certified counts [1, 1] but the closed disks
+touch at zero.
+
+The `complete` flag also requires a leading coefficient box excluding
+zero, a count for every disk and a sum equal to the polynomial degree.
+Every fixed coefficient choice then has that degree. By the fundamental
+theorem of algebra, the disjoint interior counts exhaust all roots with
+multiplicity. Each disk with count one isolates a simple root. Larger
+counts can include multiple roots or clusters of distinct roots. A
+constant family excluding zero has a complete empty cover. An empty
+coefficient list, a family containing the zero polynomial or a leading
+box containing zero cannot pass.
+
+For m disks and degree bound n the work is O(m n² + m²) arithmetic
+operations with O(m + n) storage. The method neither chooses the disks
+nor refines them. An incomplete report leaves the caller free to adjust
+the disks or repeat with higher precision. Both input limits are 64.
+Precision ranges from 1 through 4,096 digits and the squared distances
+and radius sums must be representable.
+
+The [tests](tests/complex_polynomial/disk.rs) check a quartic with
+an uncertain constant and counts [2, 1, 1]. Omitting its last disk
+still certifies the first two counts. Further cases cover duplicated
+disks, repeated roots, a boundary root, close separation resolved at
+higher precision, uncertain degree and the 64-disk limit.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_polynomial disk::

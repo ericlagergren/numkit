@@ -20,6 +20,7 @@ mod hurwitz;
 mod powers;
 mod zeta;
 
+mod airy;
 mod cauchy;
 mod polylog;
 
@@ -69,6 +70,7 @@ impl<T> From<Ball<T>> for RealSet<T> {
     }
 }
 
+mod digamma;
 mod distributions;
 mod lambert;
 
@@ -107,6 +109,8 @@ pub enum PartialRange<T = Decimal> {
     /// No finite restriction, including when two rounded rays meet.
     Entire,
 }
+
+mod dirichlet;
 
 type Pair<T> = (Bounds<T>, Bounds<T>);
 

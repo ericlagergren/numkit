@@ -191,8 +191,8 @@ pub use fraction::{ContinuedFraction, Convergents, Fraction};
 pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
 pub use interchange::{
-    Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
-    context::InterchangeContext,
+    Bits96, Bits256, DecimalExpRound, DecimalGaussianRound, DecimalHyperbolicRound,
+    DecimalTrigRound, context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
@@ -211,6 +211,8 @@ pub use polynomial::{
     SquareFreeFactorization,
 };
 pub use polynomial::{Polynomial, PolynomialCoefficient};
+#[cfg(feature = "alloc")]
+pub use polynomial::{RectangleIsolation, RectangleRootCount, RootRectangle};
 #[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 pub use rational::{
@@ -288,15 +290,15 @@ pub mod prelude {
     pub use crate::{
         Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, Conversion,
         ConversionError, Convert, DecimalEncoding, DecimalExpRound, DecimalFixed,
-        DecimalHyperbolicRound, DecimalInterchange, DecimalTrigRound, Decompose, Digits, DivRem,
-        DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Exp, Fixed32, Fixed64, Fixed96,
-        Fixed128, Fixed256, Fraction, Fused, Hyperbolic, Inspect, Integrate, InterchangeContext,
-        Interpolate, Interval, IntervalEndpoint, IntervalTarget, Math, Mean, Moments, Neighbors,
-        Norm, Numeric, NumericPrecision, Operand, PolynomialEval, PolynomialRoot, Population,
-        Quantile, QuantileMethod, QuantileMethods, Rational32, Rational64, Rational128,
-        Rational256, RationalContext, RationalRounding, Roots, Round, Rounding, Scaled96,
-        Scaled128, Scaled256, Spacing, Special, Status, Trig, Ulps, WeightedMean, WeightedQuantile,
-        d32, d64, d96, d128, d256, dec,
+        DecimalGaussianRound, DecimalHyperbolicRound, DecimalInterchange, DecimalTrigRound,
+        Decompose, Digits, DivRem, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Exp,
+        Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Fraction, Fused, Hyperbolic, Inspect,
+        Integrate, InterchangeContext, Interpolate, Interval, IntervalEndpoint, IntervalTarget,
+        Math, Mean, Moments, Neighbors, Norm, Numeric, NumericPrecision, Operand, PolynomialEval,
+        PolynomialRoot, Population, Quantile, QuantileMethod, QuantileMethods, Rational32,
+        Rational64, Rational128, Rational256, RationalContext, RationalRounding, Roots, Round,
+        Rounding, Scaled96, Scaled128, Scaled256, Spacing, Special, Status, Trig, Ulps,
+        WeightedMean, WeightedQuantile, d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{BigFixed, Context, Decimal, Rational};

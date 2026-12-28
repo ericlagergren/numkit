@@ -127,15 +127,21 @@ impl RealSet<Float> {
     }
 
     measured! { 34;
+        chi_square_inv_at(df: u32);
+        chi_square_isf_at(df: u32);
+        gamma_inv_at() with shape, scale;
+        gamma_isf_at() with shape, scale;
         gamma_p_inv_at(n: u32);
         gamma_q_inv_at(n: u32);
     }
 
     measured! { 96;
+        dirichlet_beta_at();
         hurwitz_zeta_at() with s;
     }
 
     measured! { 128;
+        digamma_at();
         f_inv_at(df1: u32, df2: u32);
         f_isf_at(df1: u32, df2: u32);
         regularized_beta_inv_at(a: u32, b: u32);
@@ -162,6 +168,8 @@ impl RealSet<Float> {
     }
 
     measured! { 512;
+        airy_ai_at();
+        airy_bi_at();
         elliptic_k_at();
         elliptic_e_at();
         lambert_w0_at();

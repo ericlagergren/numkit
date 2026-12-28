@@ -56,6 +56,90 @@ fn every_capacity() {
 }
 
 #[test]
+fn fixed_fields_preserve_the_whole_coefficient_at_every_capacity() {
+    macro_rules! limits {
+        ($($t:ty),+ $(,)?) => {$(
+            check(&[<$t>::ZERO, <$t>::MIN, <$t>::MAX, <$t>::ZERO]);
+        )+};
+    }
+    limits!(
+        Fixed32<-4>, Fixed64<0>, Fixed96<9>, Fixed128<39>, Fixed256<19>,
+        Numeric<1, 3>, Numeric<18, -3>, Numeric<19, 0>, Numeric<38, 38>,
+        Numeric<39, 2>, Numeric<76, 75>,
+    );
+    // A mix of integer widths, including a zero inside a lower 36-digit group.
+    type F = Fixed256<60>;
+    check(&[
+        F::ZERO,
+        F::from_i128(-17),
+        F::from_i128(i128::MIN),
+        F::from_raw([0, 0, 1, 0]),
+        F::parse_exact("1000000000000000.01").unwrap(),
+        F::MIN,
+    ]);
+    // The first row takes one byte. The next needs more than the Display
+    // staging area, even for a single nonzero digit.
+    type G = Fixed64<-200>;
+    check(&[G::ZERO, G::from_raw(-9), G::MAX, G::ZERO]);
+}
+
+#[test]
+fn both_extreme_scales_check_the_complete_row_before_writing() {
+    fn check_pair<T: Classify + Copy + Display>(a: T, b: T, first: &str, second: &str) {
+        let n = first.len();
+        let size = n + second.len();
+        for cap in [0, n - 1, n, size - 1, size, size + 1] {
+            let mut bytes = vec![0xfe; size + 2];
+            let mut ends = [usize::MAX; 3];
+            let result = format(&[a, b], &mut bytes[..cap], &mut ends);
+            let (written, expected) = if cap < n {
+                (
+                    0,
+                    Err(FormatError::Capacity {
+                        index: 0,
+                        written: 0,
+                    }),
+                )
+            } else if cap < size {
+                (
+                    n,
+                    Err(FormatError::Capacity {
+                        index: 1,
+                        written: n,
+                    }),
+                )
+            } else {
+                (size, Ok(size))
+            };
+            assert_eq!(result, expected);
+            let text = [first, second].concat();
+            assert_eq!(bytes[..written], text.as_bytes()[..written]);
+            assert!(bytes[written..].iter().all(|&b| b == 0xfe));
+            let mut expected_ends = [0, usize::MAX, usize::MAX];
+            if written >= n {
+                expected_ends[1] = n;
+            }
+            if written == size {
+                expected_ends[2] = size;
+            }
+            assert_eq!(ends, expected_ends);
+        }
+    }
+
+    type Tiny = Numeric<1, 32767>;
+    let zeros = "0".repeat(32766);
+    check_pair(
+        Tiny::ZERO,
+        Tiny::MIN,
+        &format!("0.{zeros}0"),
+        &format!("-0.{zeros}9"),
+    );
+    type Huge = Fixed256<-32768>;
+    let integer = Fixed256::<0>::MIN.to_string();
+    check_pair(Huge::ZERO, Huge::MIN, "0", &(integer + &"0".repeat(32768)));
+}
+
+#[test]
 fn long_fields_and_staging_boundaries() {
     check(&[Fixed32::<125>::from_raw(-1)]);
     check(&[Fixed32::<126>::from_raw(-1)]);

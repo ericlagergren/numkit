@@ -15,9 +15,23 @@ use crate::{
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, binary::Float};
 
+/// Keep the scale query internal even through a generic `T: Operand`
+/// bound, which otherwise exposes methods of the private supertrait.
+#[derive(Debug)]
+pub struct BatchFormat;
+
 /// The number module is private. Only representations with a complete
 /// conversion path in every supported feature set implement this trait.
-pub trait SealedOperand {}
+pub trait SealedOperand {
+    /// Scale for packed plain text when every row has the same fixed scale.
+    /// Dynamic scales and scientific notation use the ordinary formatter.
+    fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16>
+    where
+        Self: Sized,
+    {
+        None
+    }
+}
 
 /// An operand for mixed arithmetic and conversions.
 ///
@@ -1394,7 +1408,11 @@ interchange!(Dpd64);
 interchange!(Dpd96);
 interchange!(Dpd128);
 
-impl<const S: i16> SealedOperand for Fixed256<S> {}
+impl<const S: i16> SealedOperand for Fixed256<S> {
+    fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16> {
+        Some(S)
+    }
+}
 impl SealedOperand for Scaled256 {}
 impl Operand for Scaled256 {
     fn extended(&self) -> Option<([u64; 4], i32)> {
@@ -1406,8 +1424,14 @@ impl Operand for Scaled256 {
     }
 }
 
-impl<const P: i16, const S: i16> SealedOperand for Numeric<P, S> where (): crate::NumericPrecision<P>
-{}
+impl<const P: i16, const S: i16> SealedOperand for Numeric<P, S>
+where
+    (): crate::NumericPrecision<P>,
+{
+    fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16> {
+        Some(S)
+    }
+}
 impl<const P: i16, const S: i16> Operand for Numeric<P, S>
 where
     (): crate::NumericPrecision<P>,
@@ -1461,10 +1485,16 @@ macro_rules! fixed {
     (@operand UFixed256<S>) => {};
     (@operand Numeric<P,S>) => {};
     (@operand Scaled256) => {};
-    (@operand $t:ident $(<$($scale:ident),+>)?) => {
-        impl$(<$(const $scale: i16),+>)? SealedOperand for $t$(<$($scale),+>)? {}
+    (@operand $t:ident $(<$scale:ident>)?) => {
+        impl$(<const $scale: i16>)? SealedOperand for $t$(<$scale>)? {
+            $(
+                fn __numkit_batch_fixed_scale(_: BatchFormat) -> Option<i16> {
+                    Some($scale)
+                }
+            )?
+        }
 
-        impl$(<$(const $scale: i16),+>)? Operand for $t$(<$($scale),+>)? {
+        impl$(<const $scale: i16>)? Operand for $t$(<$scale>)? {
             fn bounded(&self) -> Option<Decoded> {
                 Some(self.fields())
             }

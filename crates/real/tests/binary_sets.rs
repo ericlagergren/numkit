@@ -185,3 +185,31 @@ fn complex_images_and_cut_sides() -> Test {
     assert!(z.im.contains(F::ONE) && z.im.contains(-F::ONE));
     Ok(())
 }
+
+#[test]
+fn specialized_rays_and_quantile_scaling() -> Test {
+    let zero = BinarySet::from(Bounds::singleton(F::ZERO)?);
+    assert_eq!(zero.digamma_at(64)?, SetImage::Undefined);
+    assert!(defined(zero.dirichlet_beta_at(64)?)?.contains(F::from(0.5)));
+    assert!(defined(zero.airy_ai_at(64)?)?.as_bounds().0 > &F::ZERO);
+
+    let around_zero = BinarySet::from(Ball::new(F::ZERO, F::from(0.5))?);
+    let SetImage::Partial(PartialRange::Split {
+        left_upper,
+        right_lower,
+    }) = around_zero.digamma_at(3)?
+    else {
+        return Err("expected two disjoint digamma rays".into());
+    };
+    assert_eq!(left_upper, F::from(-1.75));
+    assert_eq!(right_lower, F::from(0.03125));
+
+    // For two degrees of freedom the chi-square median is 2 ln(2).
+    let half = BinarySet::from(Bounds::singleton(F::from(0.5))?);
+    let scale = F::from(2);
+    let gamma = half.gamma_inv_at(&F::ONE, &scale, 48)?;
+    assert_eq!(half.chi_square_isf_at(2, 48)?, gamma);
+    let median = BinaryReal::from(2) * BinaryReal::from(2).ln();
+    assert!(defined(gamma)?.encloses(median.enclose(80)?));
+    Ok(())
+}

@@ -1,7 +1,7 @@
 //! Pack decimal fields into caller-owned bytes with cumulative offsets.
 use core::fmt::{self, Display, Write};
 
-use crate::Classify;
+use crate::{Classify, Operand, limbs, literal, traits::number};
 
 /// Failure to pack a batch of decimal strings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,12 +58,91 @@ impl Write for Field<'_> {
     }
 }
 
+/// Decode only the coefficient. Numeric sign-extends its packed bytes in
+/// `extended`, which also handles the minimum two's-complement coefficient.
+#[inline]
+fn magnitude(x: &impl Operand) -> Option<(bool, [u64; 4])> {
+    if let Some(v) = x.bounded() {
+        return Some((v.neg, limbs::unpair(v.coeff)));
+    }
+    let v = number::extended(x)?;
+    let [a, b, c, d, 0, 0, 0, 0] = v.m.into_limbs() else {
+        return None;
+    };
+    Some((v.neg, [a, b, c, d]))
+}
+
+/// Reserve a complete fixed-scale field before writing the sign or any digits.
+/// Even at scale i16::MIN the row is at most 1 + 78 + 32768 bytes.
+#[inline]
+fn fixed_row(out: &mut [u8], neg: bool, digits: &[u8], scale: i16) -> Option<usize> {
+    let places = usize::from(scale.unsigned_abs());
+    let n = digits.len();
+    let size = usize::from(neg)
+        + if scale > 0 {
+            (n + 1).max(places + 2)
+        } else if digits == b"0" {
+            1
+        } else {
+            n + places
+        };
+    let row = out.get_mut(..size)?;
+    let body = if neg {
+        let (sign, rest) = row.split_first_mut()?;
+        *sign = b'-';
+        rest
+    } else {
+        row
+    };
+    if scale <= 0 {
+        let (whole, zeros) = body.split_at_mut_checked(n)?;
+        whole.copy_from_slice(digits);
+        zeros.fill(b'0');
+    } else if n > places {
+        let (high, low) = digits.split_at_checked(n - places)?;
+        let (whole, rest) = body.split_at_mut_checked(high.len())?;
+        let (dot, fraction) = rest.split_first_mut()?;
+        whole.copy_from_slice(high);
+        *dot = b'.';
+        fraction.copy_from_slice(low);
+    } else {
+        let (prefix, rest) = body.split_first_chunk_mut::<2>()?;
+        let (zeros, low) = rest.split_at_mut_checked(places - n)?;
+        *prefix = *b"0.";
+        zeros.fill(b'0');
+        low.copy_from_slice(digits);
+    }
+    Some(size)
+}
+
+/// Render only the explicit digits into scratch. Implicit zeros go directly
+/// to the caller's buffer after the row has passed its capacity check.
+fn fixed<T: Operand>(
+    values: &[T],
+    bytes: &mut [u8],
+    ends: &mut [usize],
+    scale: i16,
+) -> Result<usize, FormatError> {
+    let mut written = 0;
+    let mut scratch = [0; 78];
+    for (index, (value, end)) in values.iter().zip(ends).enumerate() {
+        let err = FormatError::Capacity { index, written };
+        let (neg, m) = magnitude(value).ok_or(err)?;
+        let digits = literal::format::coefficient(&mut scratch, m).ok_or(err)?;
+        let rest = bytes.get_mut(written..).ok_or(err)?;
+        written += fixed_row(rest, neg, digits, scale).ok_or(err)?;
+        *end = written;
+    }
+    Ok(written)
+}
+
 /// Pack the default `Display` text of each bounded decimal without separators.
 ///
 /// Provide `values.len() + 1` offsets. The first is set to zero and subsequent
 /// entries give the end of each field in bytes. Returns the total bytes used.
-/// No heap storage is needed. Long fields are rendered twice to verify that
-/// the whole row fits before committing it.
+/// No heap storage is needed. For `Fixed*` and `Numeric`, the coefficient
+/// digits and scale determine the space needed before writing the field.
+/// Other representations render long fields twice to verify that they fit.
 ///
 /// ```
 /// use numkit::{Fixed64, batch};
@@ -93,6 +172,9 @@ pub fn format<T: Classify + Copy + Display>(
         return Err(FormatError::Length);
     }
     *first = 0;
+    if let Some(scale) = T::__numkit_batch_fixed_scale(number::BatchFormat) {
+        return fixed(values, bytes, ends, scale);
+    }
     let mut written = 0;
     let mut scratch = [0; 128];
     for (index, (value, end)) in values.iter().zip(ends).enumerate() {
