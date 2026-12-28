@@ -15,6 +15,8 @@ pub use complex::{VerifiedComplexInverse, VerifiedComplexSolve};
 /// normal matrix AᵀA. Its reference point is MᵀM for the midpoint
 /// design M. The radius bounds coefficient displacement, while the
 /// returned loss interval encloses the optimal residual sum of squares.
+/// [`crate::VerifiedWeightedLeastSquares`] uses AᵀWA and MᵀCM for
+/// diagonal weights W and their midpoint C.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verification<V> {
     /// Every admissible matrix is nonsingular. The bounds enclose the

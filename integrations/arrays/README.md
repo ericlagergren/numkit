@@ -341,6 +341,54 @@ Bit sizes can grow, especially near rank loss. The
 [tests](tests/verified_least_squares.rs) compare against exact fits at
 all 4,096 corners of a four-row design and response.
 
+### Verified weighted least squares
+
+`VerifiedWeightedLeastSquares` accepts one nonnegative interval
+weight per observation. Each weight varies independently of every
+other input. The certificate bounds all optimal coefficients and
+the minimum weighted sum of squared residuals.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedWeightedLeastSquares};
+
+let one = Interval::singleton(D::ONE)?;
+let a = arr2(&[[one.clone()], [one.clone()]]);
+let b = arr1(&[Interval::singleton(D::ZERO)?, Interval::singleton(D::from(3))?]);
+let weights = [one, Interval::new(D::ONE, D::from(3))?];
+let Verification::Certified { bounds, defect, radius } =
+    a.verified_weighted_least_squares(&b, &weights, 6)? else {
+    panic!("expected a uniform fit");
+};
+assert_eq!(defect, Rational::new(1, 3)?);
+assert_eq!(radius, Rational::new(1, 2)?);
+assert_eq!(bounds.coefficients[0], Interval::new(D::new(15, 1), D::new(25, 1))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Let W denote the diagonal weights, C their midpoints and F their
+radii. Form R = (MᵀCM)⁻¹, P = RMᵀ and y = PCd with the same notation
+as for [unweighted fits](#verified-least-squares). The midpoint
+normal equations imply MᵀCe = 0. Since
+`RAᵀW − PC = P(W − C) + RΔᵀW`, its absolute value is bounded by
+`S = |P| F + |R| Eᵀ (C + F)`. Use the same contraction test with
+
+- `B = |P| C E + S (|M| + E)`
+- `h = |P| C w + S (|e| + w)`
+
+For the lower and upper loss bounds, multiply each squared term by
+its lower and upper weight respectively. A zero weight removes a
+row after validating its entries. A weight interval that includes
+zero and positive values remains in the test. Certification proves
+full column rank on the positive-weight rows of every assignment.
+The unweighted limits apply before omitting rows. The
+[tests](tests/verified_weighted_least_squares.rs) check exact integer
+replication, equality with unit weights, zero weights, and 4,096
+joint corners of design, response and weight intervals.
+
 ## Shape and scalar rules
 
 `CheckedArray` requires identical input dimensions. Owned inputs and views can
