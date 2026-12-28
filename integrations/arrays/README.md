@@ -110,6 +110,69 @@ O(np² + p³) rational operations and O(p²) stored ratios. Coefficient bit
 lengths can grow with the data. The reported residual sum uses
 yᵀWy − βᵀXᵀWy and needs no second pass.
 
+## Verified least squares
+
+Use `VerifiedLeastSquares` to fit an interval response b against a
+real interval design A. Every entry can vary independently. Include
+a column of ones for an intercept. A certificate proves that each
+admissible A has full column rank and encloses the unique minimizer
+of ‖Ax − b‖² and the minimum loss. A single precision controls the
+final outward decimal rounding.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedLeastSquares};
+
+let unit = Interval::singleton(D::ONE)?;
+let half = D::new(5, 1);
+let a = arr2(&[[unit.clone()], [Interval::new(-&half, half)?]]);
+let b = arr1(&[Interval::singleton(D::ZERO)?, unit]);
+let Verification::Certified { bounds, defect, radius } =
+    a.verified_least_squares(&b, 6)? else {
+    panic!("expected a uniform fit");
+};
+assert_eq!(defect, Rational::new(1, 4)?);
+assert_eq!(radius, Rational::new(2, 3)?);
+assert_eq!(bounds.residual_sum_squares,
+    Interval::new(D::new(444444, 6), D::ONE)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Write A = M + Δ and b = d + δ with |Δ| ≤ E and |δ| ≤ f entrywise.
+Use exact rational arithmetic for R = (MᵀM)⁻¹, P = RMᵀ, the midpoint
+fit y = Pd and e = d − My. With w = f + E|y|, the normal equations
+give Mᵀe = 0. Expanding the products therefore yields
+
+- `|I − RAᵀA| ≤ |P| E + |R| Eᵀ (|M| + E) = B`
+- `|RAᵀ(b − Ay)| ≤ |P| w + |R| Eᵀ (|e| + w) = h`
+
+The term involving |e| matters even for an exact response. In the
+example the midpoint fits zero and the nonzero second residual
+provides the entire coefficient uncertainty.
+
+When q = ‖B‖∞ < 1, every AᵀA is invertible. The coefficient displacement
+x − y equals `RAᵀ(b − Ay) + (I − RAᵀA)(x − y)`, so its infinity norm
+is bounded by ρ = ‖h‖∞/(1−q). The certificate reports q and ρ and
+uses component radii r = h + ρ B1, where 1 is the all-ones vector.
+For each row the absolute optimal residual is bounded below by
+`max(0, |e| − w − (|M| + E)r)`. Sum the squares for a lower bound on
+loss. Evaluating the objective at y gives the upper bound
+`Σᵢ (|eᵢ| + wᵢ)²`. For a certified square design the loss is zero.
+
+A deficient M (including any wide design) gives
+`Verification::SingularMidpoint`. When q ≥ 1 verification is
+`Unresolved`, even for some uniformly full-rank families. With zero
+columns the coefficient vector is empty and the loss range is that
+of bᵀb. Orders up to 32 rows and 16 columns use the [verified solve](#verified-interval-linear-systems)
+precision and endpoint limits. For m rows and n columns the algorithm
+uses O(m(n+1)² + n³) rational operations and O(m(n+1) + n²) storage.
+Bit sizes can grow, especially near rank loss. The
+[tests](tests/verified_least_squares.rs) compare against exact fits at
+all 4,096 corners of a four-row design and response.
+
 ## Shape and scalar rules
 
 `CheckedArray` requires identical input dimensions. Owned inputs and views can
