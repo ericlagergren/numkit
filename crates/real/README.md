@@ -189,7 +189,11 @@ can cross one, the result can contain two rays. For example, log of
 before decimal rounding. Invalid inputs in either measurement give
 a partial image when some valid input pair exists.
 
-The corresponding lazy point operations are `x.pow(y)` and `x.log(b)`.
+For the two real inverses of w exp(w), use `x.lambert_w0_at(p)` and
+`x.lambert_wm1_at(p)`. Both [Lambert W branches](LAMBERT.md) start
+at −1/e. The lower branch excludes zero.
+
+The lazy point methods for powers and logarithms are `x.pow(y)` and `x.log(b)`.
 Their series share the existing evaluation budget. Both power methods
 require strictly positive bases even when the exponent is integral.
 See the [domain rules and evidence](POWERS.md).
