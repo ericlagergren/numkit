@@ -85,6 +85,38 @@ fn lower_and_upper_tails() -> Test {
 }
 
 #[test]
+fn tiny_integer_shape_ignores_trailing_zeros() -> Test {
+    let a = "3".parse::<Bid256>()?;
+    let short = "3E-200".parse::<Bid256>()?;
+    let padded = format!("3{}E-250", "0".repeat(50)).parse::<Bid256>()?;
+    assert_eq!(short, padded);
+    assert_ne!(short.to_bits(), padded.to_bits());
+    // P lies just below x³/6, with relative loss less than x.
+    let y = "4.5E-600".parse::<Bid256>()?;
+    let flags = Status::INEXACT | Status::ROUNDED;
+    for mode in MODES {
+        let down = matches!(
+            mode,
+            Rounding::Floor | Rounding::Down | Rounding::ZeroFiveUp
+        );
+        let p = if down { y.next_down() } else { y };
+        let q = if down {
+            Bid256::ONE.next_down()
+        } else {
+            Bid256::ONE
+        };
+        for x in [short, padded] {
+            assert_eq!(a.gamma_p_round(x, mode), (p, flags), "{x}, {mode:?}");
+            assert_eq!(a.gamma_q_round(x, mode), (q, flags), "{x}, {mode:?}");
+            let (d, t) = (Dpd256::from(a), Dpd256::from(x));
+            assert_eq!(d.gamma_p_round(t, mode), (Dpd256::from(p), flags));
+            assert_eq!(d.gamma_q_round(t, mode), (Dpd256::from(q), flags));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn endpoints_and_invalid_arguments() -> Test {
     const ONE: Bid64 = Bid64::ONE.gamma_q(Bid64::ZERO);
     const ZERO: Bid64 = Bid64::ONE.gamma_p(Bid64::ZERO);

@@ -221,10 +221,12 @@ tⱼ x/(a+j+1−x) ≤ 272 tⱼ. Add this bound to the upper endpoint.
 
 For an integer shape n and tiny x, the leading term Y = x^n/n! can be
 an exact rounding boundary. The integrand bound 1−x < exp(−t) ≤ 1 on
-[0,x] gives (1−x)Y < P < Y. When x < 10^(−p−4), n ≤ 64 and n times
-the coefficient length of x is at most 150, evaluate Y by exact integer
-division with p+3 or p+4 quotient digits, where p is the destination
-precision. The strict loss from Y is then less than one quotient unit.
+[0,x] gives (1−x)Y < P < Y. For x < 10^(−p−4) and n ≤ 64, remove
+trailing zeros from the coefficient of x and adjust its exponent.
+If n times the remaining digit count is at most 150, evaluate Y by
+exact integer division with p+3 or p+4 quotient digits, where p is
+the destination precision. The strict loss from Y is then less than
+one quotient unit.
 At zero remainder decrement the quotient. For a nonzero remainder require
 that it covers the upper bound on the loss, otherwise use the general
 enclosure. In either successful case keep a sticky remainder to record
