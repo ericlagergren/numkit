@@ -515,6 +515,11 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(a.checked_mul_to::<3, 2>(b, numkit::Rounding::HalfEven));
     let _ = black_box(a.rescale_exact::<2>());
     exercise::<Fixed128<18>>();
+    let low = black_box(Fixed128::<18>::MIN);
+    let high = black_box(Fixed128::<18>::MAX);
+    let _ = black_box(low.widening_sub(high));
+    let _ = black_box(high.widening_add(high));
+    let _ = black_box(low.widening_mul(black_box(Fixed128::<-4>::MIN)));
     {
         let mut buf = [0u8; 32];
         let x = Numeric::<76, 2>::MIN;
