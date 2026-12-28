@@ -126,7 +126,7 @@ fn endpoint(t: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, 
 fn mills_ratio(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let one = Bounds::singleton(Decimal::ONE)?;
     let target = cx.precision().saturating_sub(8).max(1);
-    let cap = 4 * cx.precision() as u32 + 512;
+    let cap = 4 * cx.precision() as u64 + 512;
     let mut depth = 8;
     loop {
         meter.term()?;

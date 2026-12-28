@@ -198,3 +198,16 @@ fn argument_reduction_budgets() -> Result {
     assert!(log.evaluate(goal, limits).result()?.as_bounds().0 > &Decimal::ZERO);
     Ok(())
 }
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn wide_term_cap_respects_zero_work() {
+    let mut limits = Limits::new(1 << 30);
+    limits.initial_precision = limits.max_precision;
+    limits.max_terms = 0;
+    let tail = Real::from(12).normal_sf();
+    assert_eq!(
+        tail.evaluate(Accuracy::absolute(Decimal::ONE), limits).stop,
+        Stop::Work
+    );
+}
