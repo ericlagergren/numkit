@@ -156,6 +156,13 @@ Even strict floating-point parsers accept explicit infinities and NaNs.
 Check `is_finite()` when the field excludes them. `Decimal` parses exactly
 with `FromStr`. Use `Context::parse` to apply precision and exponent limits.
 
+Use `syntax::check_decimal(text)` to locate a syntax error in an ungrouped
+field. The result gives the cause and a zero-based byte offset. For an
+incomplete field the offset is its length. The check uses constant space
+and accepts the decimal grammar independently of destination limits.
+For example, `-1e+` lacks an exponent digit at byte four, while `1e500`
+has valid syntax even when it overflows the destination.
+
 ### Decimal literals
 
 `dec!(1_250.00 as Fixed64<2>)` checks the digits at compile time. With
@@ -805,7 +812,9 @@ the output unchanged.
 
 Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary
-base. `sqrt` always rounds half-even. `sqrt_round` takes a direction.
+base. `sqrt` always rounds half-even, as the General Decimal Arithmetic
+specification requires. `sqrt_round` takes a direction. `cbrt`, `nth_root`,
+`hypot` and `hypot3` use the context's direction.
 
 ### Limits on decimal input
 
@@ -1091,7 +1100,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
   split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
-- `Interval` over BID and DPD words also provides `try_exp2`, `try_exp_m1`,
+- `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
   Fixed-point endpoints lack these since their kernels round an approximation.
@@ -1156,6 +1165,24 @@ All bounded endpoints support `try_cbrt`. BID and DPD also support
 A partial domain weakens the decoration to `Trv`. For example, the natural
 logarithm of [0, 1] gives the ray (−∞, 0].
 
+For [real powers](crates/numkit/src/extended/real_power.rs), pass an
+independent exponent interval to `try_pow` on BID or DPD and `pow_with`
+on `Decimal`. The domain is x > 0 for every y, together with x = 0 for
+y > 0. Negative bases are outside this domain even at integer exponents.
+Discarding a pair of inputs gives `Trv`. For example, [0, 1] raised to
+[−1, 1] gives [0, +∞) with `Trv`. Restricting the exponent to [1, 2]
+gives [0, 1] with `Com` for common inputs.
+
+Select the extrema by comparing the base bounds to one and the exponent
+bounds to zero. Finite BID and DPD bounds use the directed
+[`powr` kernel](docs/power.md#ieee-754-powr) with the existing scalar
+error estimates. Decimal bounds use the identity, reciprocal, square
+or square root for exponents 1, −1, 2 or 0.5. Other nontrivial cases
+use certified logarithms and exponentials with directed multiplication.
+Intermediate results can widen the enclosure and must fit the context.
+[Tests](crates/numkit/tests/extended_real_power.rs) cover exact grids,
+partial domains, unbounded limits and fractional powers from Arb.
+
 `try_neg`, `try_add`, `try_sub`, `try_mul`, `try_mul_add` and `try_square`
 take all valid sets. Zero times an unbounded set is `{0}`. Finite endpoint
 overflow returns an error. An endpoint that does not affect a bound
@@ -1180,6 +1207,12 @@ with rational powers.
 closed components in increasing order. `try_div` gives their hull and
 `try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative
 part of the input. Use `hull` and `intersection` for set operations.
+
+For all endpoint types, [pointwise extrema](docs/extended-elementary.md#pointwise-extrema)
+`min` and `max` return exact ranges with the weaker decoration. To enclose
+powers of ten on finite or extended intervals, use `try_exp10` for BID
+and DPD or [`exp10_with`](docs/extended-elementary.md#decimal-powers-of-ten)
+for `Decimal`.
 
 With [decimal endpoints](crates/numkit/src/extended/decimal.rs), use
 `as_bounds()` to borrow the optional endpoints or `into_bounds()` to
@@ -1290,10 +1323,13 @@ aligned digits. Exceeding that budget returns `Range` and raises
 trailing zeros.
 
 [Complex Decimal elementary functions](docs/math/complex-decimal.md)
-include `arg_with`, `exp_with`, `ln_with` and `sqrt_with`. A signed
-imaginary zero selects the side of the negative real axis. Composite
-formulas round in stages, with up to 24 extra working digits before
-the final rounding in the caller's mode.
+include `arg_with`, `exp_with`, `ln_with`, `sqrt_with`, `sin_with`, `cos_with`,
+`tan_with`, `sinh_with`, `cosh_with` and `tanh_with`. A signed imaginary
+zero selects the side of the negative real axis. Composite
+formulas round in stages, starting with 24 extra working digits.
+The circular and hyperbolic sine, cosine and tangent can use up to
+128 additional digits for small arguments. The final rounding uses
+the caller's mode.
 
 For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
 `try_atan` in radians. At ±1 the inverse sine derivative divides the seed by
@@ -2031,6 +2067,12 @@ heuristic.
   pair. Inspect the stopping reason before using the last accepted state.
   The [method and examples](docs/math/ode.md) distinguish the local error
   estimate from the accumulated error at the target.
+  For stiff systems of up to 16 components,
+  [`ode::solve_stiff`](crates/numkit/src/ode/stiff.rs) uses a supplied
+  dense Jacobian and linearly implicit Euler step doubling. Each trial
+  needs up to three joint evaluations and pivoted solves. A zero pivot
+  rejects the trial and halves the step. The [tests](crates/numkit/tests/stiff.rs)
+  cover stability, singular retries and the attempt budget.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For multidimensional grids with `alloc`, [`MultilinearTable`](crates/numkit/src/reduction/grid.rs)
   borrows rational axes and a flat row-major array of values. Each axis
@@ -2229,6 +2271,10 @@ Use `batch_parse_exact`, `batch_parse_quantum` or `batch_parse_round`
 on a slice of borrowed fields. Rounded BID and DPD output uses
 `(T, Status)` rows. A malformed field gives `ConversionError::Invalid`.
 Use `const_batch_parse_*` or `const_parse_*` for compile-time input.
+
+After a failure, `error.syntax_error(&fields)` checks only the original
+`Invalid` row. Its offset is relative to that field. It returns `None`
+for valid syntax, another error or a missing field.
 
 ### Packed text output
 

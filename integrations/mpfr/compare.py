@@ -14,9 +14,10 @@ def check_suite(build):
     for executable in ("gawk", "extension/.libs/intdiv.so"):
         deps = subprocess.check_output(["ldd", build / executable], text=True)
         if build == candidate:
-            if "libmpfr." in deps or "libnumkit_capi.so" not in deps:
+            if ("libmpfr." in deps or "libnumkit_capi.so" not in deps
+                    or "libnumkit_mpfr.so" not in deps):
                 raise SystemExit(f"wrong replacement dependencies: {deps}")
-        elif "libmpfr.so" not in deps or "libnumkit_gawk" in deps:
+        elif "libmpfr.so" not in deps or "libnumkit_mpfr" in deps:
             raise SystemExit(f"wrong reference dependencies: {deps}")
     # gawk's Makefile ignores many cmp failures. Check residual output
     # files too, and fail if a feature check silently skips a test.

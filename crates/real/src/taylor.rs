@@ -1,10 +1,22 @@
 //! Univariate Taylor models with a uniform interval remainder.
 
+mod inverse_circular;
+
 use alloc::{rc::Rc, vec, vec::Vec};
 
 use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding};
 
 use crate::{Bounds, RealError, RealSet, newton::midpoint, polynomial::integral::add_powers};
+
+mod quadrature;
+pub use quadrature::{TaylorIntegral, TaylorStop, integrate_taylor};
+
+fn model_context(order: usize, precision: usize) -> Result<Context, RealError> {
+    if !(1..=16).contains(&order) || !(1..=4096).contains(&precision) {
+        return Err(RealError::Limit);
+    }
+    Context::new(precision).map_err(|_| RealError::Limit)
+}
 
 /// One independent measurement and the arithmetic used on its models.
 #[derive(Debug)]
@@ -13,6 +25,8 @@ struct Axis {
     center: Bounds,
     cx: Context,
 }
+
+mod arctangent;
 
 /// A polynomial in the displacement from a common center plus a uniform
 /// interval remainder. All coefficients are outward-rounded intervals.
@@ -51,10 +65,7 @@ impl RealSet {
     /// precisions 1 through 4,096 significant digits. Propagates arithmetic
     /// failures while enclosing the input and choosing the center.
     pub fn taylor(&self, order: usize, precision: usize) -> Result<Option<TaylorModel>, RealError> {
-        if !(1..=16).contains(&order) || !(1..=4096).contains(&precision) {
-            return Err(RealError::Limit);
-        }
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut cx = model_context(order, precision)?;
         let Some(domain) = self.bounds(&mut cx)? else {
             return Ok(None);
         };
@@ -92,6 +103,8 @@ fn evaluate(
     Ok(sum)
 }
 
+mod positive;
+
 impl TaylorModel {
     /// Outward-rounded domain of the original measurement.
     pub fn domain(&self) -> &Bounds {
@@ -114,7 +127,11 @@ impl TaylorModel {
     pub const fn remainder(&self) -> &Bounds {
         &self.remainder
     }
+}
 
+mod tangents;
+
+impl TaylorModel {
     /// Construct a constant on the same measurement.
     ///
     /// # Errors
@@ -336,7 +353,11 @@ impl TaylorModel {
             remainder,
         })
     }
+}
 
+mod inverse_hyperbolic;
+
+impl TaylorModel {
     /// Evaluate a polynomial in this model by Horner's rule. Supply
     /// coefficients in descending order. An empty slice denotes zero.
     ///
