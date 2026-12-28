@@ -5,7 +5,7 @@ use numkit::{Complex, Decimal, Interval, Rational as Q};
 
 use super::{
     super::kernel::{absolute, split},
-    CorrectionError, CorrectionEvidence, CorrectionVerification, VerificationError, kernel,
+    CorrectionError, CorrectionEvidence, VerificationError, kernel,
 };
 
 type Axis = Interval<Decimal>;
@@ -110,15 +110,14 @@ fn measure(
     })
 }
 
-pub(super) fn verify<'a, V>(
+pub(super) fn prepare<'a>(
     shapes: ((usize, usize), (usize, usize)),
     matrix: &impl Index<(usize, usize), Output = Rectangle>,
     rhs: impl ExactSizeIterator<Item = &'a Rectangle>,
     r: &impl Index<(usize, usize), Output = Point>,
     y: impl ExactSizeIterator<Item = &'a Point>,
     precision: usize,
-    output: impl FnOnce(Vec<Rectangle>) -> V,
-) -> Result<CorrectionVerification<V>, CorrectionError> {
+) -> Result<kernel::Prepared, CorrectionError> {
     let cx = kernel::context(shapes, rhs.len(), y.len(), precision)?;
     let n = rhs.len();
     if n > 16 {
@@ -141,14 +140,16 @@ pub(super) fn verify<'a, V>(
         right.push(b);
     }
     let evidence = measure(&rows, &right, r, &y)?;
-    let coordinates: Vec<_> = y.into_iter().flat_map(|x| [x.re, x.im]).collect();
-    Ok(kernel::enclose(cx, &coordinates, evidence, |data| {
-        let mut boxes = Vec::with_capacity(n);
-        let mut axes = data.into_iter();
-        while let Some(re) = axes.next() {
-            let im = axes.next().expect("two bounds per complex coordinate");
-            boxes.push(Rectangle::new(re, im));
-        }
-        output(boxes)
-    })?)
+    let y = y.into_iter().flat_map(|x| [x.re, x.im]).collect();
+    Ok(kernel::Prepared { cx, y, evidence })
+}
+
+pub(super) fn pack(data: Vec<Axis>) -> Vec<Rectangle> {
+    let mut boxes = Vec::with_capacity(data.len() / 2);
+    let mut axes = data.into_iter();
+    while let Some(re) = axes.next() {
+        let im = axes.next().expect("two bounds per complex coordinate");
+        boxes.push(Rectangle::new(re, im));
+    }
+    boxes
 }
