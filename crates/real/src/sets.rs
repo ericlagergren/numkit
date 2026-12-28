@@ -11,6 +11,8 @@ mod trig;
 mod gamma;
 mod powers;
 
+mod cauchy;
+
 /// A fixed set of possible values, including every point of an interval or ball.
 ///
 /// [`crate::Real`] and trusted [`crate::ComputableReal`] sources describe one
