@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "numkit-downstream"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+bounds = { package = "numkit-real", path = "../../crates/real", optional = true }
+num-traits = { version = "0.2.19", default-features = false, optional = true }
+numbers = { package = "numkit", path = "../../crates/numkit", default-features = false }
+postcard = { version = "1.1.3", default-features = false, optional = true }
+
+[features]
+alloc = ["numbers/alloc"]
+default = ["numbers/default"]
+real = ["dep:bounds"]
+std = ["numbers/std"]
+wire = [
+	"dep:num-traits",
+	"dep:postcard",
+	"numbers/large-dpd-tables",
+	"numbers/num-traits",
+	"numbers/serde",
+]
+
+[[test]]
+name = "consumer"

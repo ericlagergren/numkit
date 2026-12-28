@@ -4,22 +4,37 @@ use std::{hint::black_box, sync::atomic::Ordering::Relaxed, time::Instant};
 
 use numkit::CompactBall;
 
-use super::{B, Context, ConversionError, Decimal, Result, bounds, compact_product, counter};
+use super::{B, Context, ConversionError, Decimal, Result, Width, bounds, counter};
 
 #[derive(Clone, Copy)]
 enum Path {
     Full,
-    RangeOnly,
-    RejectTiny,
+    RangeOnly(Width),
+    RejectTiny(Width),
     Wide,
 }
 
 impl Path {
-    fn name(self) -> &'static str {
+    const ALL: [Self; 8] = [
+        Self::Full,
+        Self::RangeOnly(Width::Bid64),
+        Self::RejectTiny(Width::Bid64),
+        Self::Wide,
+        Self::RangeOnly(Width::Bid128),
+        Self::RejectTiny(Width::Bid128),
+        Self::RangeOnly(Width::Bid256),
+        Self::RejectTiny(Width::Bid256),
+    ];
+
+    const fn name(self) -> &'static str {
         match self {
             Self::Full => "direct",
-            Self::RangeOnly => "retry-overflow",
-            Self::RejectTiny => "retry-both",
+            Self::RangeOnly(Width::Bid64) => "retry-overflow",
+            Self::RejectTiny(Width::Bid64) => "retry-both",
+            Self::RangeOnly(Width::Bid128) => "bid128-retry-overflow",
+            Self::RejectTiny(Width::Bid128) => "bid128-retry-both",
+            Self::RangeOnly(Width::Bid256) => "bid256-retry-overflow",
+            Self::RejectTiny(Width::Bid256) => "bid256-retry-both",
             Self::Wide => "compact-18",
         }
     }
@@ -76,11 +91,13 @@ impl Chain {
         for (i, factor) in self.factors.iter().cycle().take(self.steps).enumerate() {
             let next = match path {
                 Path::Full => value.mul_direct(factor, &mut { cx })?,
-                _ => match compact_product(
+                Path::Wide => unreachable!(),
+                Path::RangeOnly(width) | Path::RejectTiny(width) => match width.product(
                     &value,
                     factor,
+                    None,
                     &mut { cx },
-                    matches!(path, Path::RejectTiny),
+                    matches!(path, Path::RejectTiny(_)),
                 ) {
                     Ok(out) => out,
                     Err(ConversionError::Range) => {
@@ -100,6 +117,22 @@ impl Chain {
 
     fn measure(&self, case: &str, path: Path, cx: Context) -> Result<()> {
         let (out, retries) = self.run::<true>(path, cx)?;
+        // Exact subnormal 1e-6176 must not trigger a BID128 retry.
+        // At 1e-6177 BID128 needs a retry to preserve the radius.
+        if matches!(case, "floor128" | "below128") {
+            let (exponent, expected_retries) = match path {
+                Path::RangeOnly(Width::Bid64) => (-398, 0),
+                Path::RejectTiny(Width::Bid64) => (self.initial.radius().exponent(), self.steps),
+                Path::RangeOnly(Width::Bid128) => (-6176, 0),
+                Path::RejectTiny(Width::Bid128) if case == "below128" => (-6177, self.steps),
+                _ => (self.initial.radius().exponent(), 0),
+            };
+            assert_eq!(
+                out.radius(),
+                &Decimal::from_parts(false, 1u8.into(), exponent)?
+            );
+            assert_eq!(retries, expected_retries);
+        }
         let width = out.radius() * &Decimal::from(2);
         let mut samples = [(0u128, 0usize, 0usize); 9];
         for sample in &mut samples {
@@ -152,8 +185,28 @@ pub(super) fn report() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 factors,
                 steps,
             };
-            for path in [Path::Full, Path::RangeOnly, Path::RejectTiny, Path::Wide] {
+            for path in Path::ALL {
                 chain.measure(case, path, cx)?;
+            }
+        }
+        if p == 34 {
+            let one = B::new(Decimal::ONE, Decimal::ZERO)?;
+            let identity = [one.clone(), one];
+            let unit = |scale| B::new(Decimal::ONE, Decimal::new(1, scale));
+            for (case, initial, factors) in [
+                ("floor128", unit(6176)?, identity.clone()),
+                ("below128", unit(6177)?, identity),
+                ("tiny128", power(-6190)?, [factor("7")?, factor("3")?]),
+                ("huge128", power(6150)?, [factor("7")?, factor("3")?]),
+            ] {
+                let chain = Chain {
+                    initial,
+                    factors,
+                    steps: 8,
+                };
+                for path in Path::ALL {
+                    chain.measure(case, path, cx)?;
+                }
             }
         }
     }
