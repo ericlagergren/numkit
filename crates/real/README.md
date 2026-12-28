@@ -68,10 +68,18 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
+[`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
+x ≥ −64. A nonpositive integer in the measurement can split the
+image into two rays. Exact pole contact determines domain coverage.
+
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
 `product_at(&other, p)` takes independent values and can give [−6, 9]
 even when both inputs refer to the same object. Cloning or sharing a point
 expression does not establish dependency in interval arithmetic either.
+
+For the [Airy functions](AIRY.md), use `x.airy_ai_at(p)` or
+`x.airy_bi_at(p)` on measurements in [−32, 32]. On negative intervals
+the bounds cover extrema between the two measured endpoints.
 
 [BallPolynomial](src/polynomial.rs) encloses coefficients of products,
 compositions and Taylor shifts. Use `mul_truncated_at` for a formal
@@ -193,7 +201,10 @@ For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
-zero divisors. Match on `SetImage` before using a result.
+zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
+`s.dirichlet_beta_at(p)` accepts nonnegative ranges and selected
+negative integer points. Unsupported inputs give `RealError::Limit`.
+Match on `SetImage` before using a result.
 
 | Result | Guarantee |
 | --- | --- |

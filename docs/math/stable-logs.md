@@ -206,6 +206,59 @@ python3 -B tools/word_functions.py --full > /tmp/words.txt
 WORD_VECTORS=/tmp/words.txt cargo test --locked --test word_functions -- --ignored
 ```
 
+### Two-argument logarithm on BID and DPD words
+
+All ten word types also have same-format `const` methods `logaddexp`
+and `logaddexp_round`. The first uses nearest rounding with ties to even.
+The second accepts a rounding mode and returns both the value and
+status. The [word implementation](../../crates/numkit/src/interchange/transcendental/logaddexp.rs)
+propagates NaNs first. Positive infinity dominates. Negative infinity
+returns the other operand with its quantum and any subnormal flag.
+
+For finite inputs let a ≥ b, D = a − b and t = exp(−D). The result
+a + ln(1+t) exceeds a by at most ln 2. At precision p, if a is nonzero
+and its adjusted exponent e exceeds p, even the spacing toward +∞
+at a negative power of ten is at least 10^(e−p) ≥ 10. Round the result
+from just above a. If D ≥ 4,000,000, the correction lies strictly
+between zero and 10^−1,700,000, below half the least subnormal in
+every word format. This includes a positive result for either sign
+of zero and a negative result for a negative least subnormal.
+
+Otherwise enclose the gap with 150 fractional places. Each scaled
+operand has magnitude below 10^222. Divide the lower gap by an upper
+bound on ln 10, taking the integer quotient k. This gives
+D = k ln 10 + r with 0 ≤ r < 2.31. Enclose exp(r/256) using a positive
+Taylor series, square eight times and take the reciprocal to get
+t = m × 10^−k. Keep k separate. With z = t/(2+t),
+
+```text
+ln(1+t) = m × 10^−k × 2/(2+t) × Σ z^(2j)/(2j+1),  j ≥ 0.
+```
+
+The exponential and logarithm series have successive ratios below
+1/100 and at most 1/9 respectively. A last included term bounds the
+remaining positive tail. Stop when this term fits one grid unit or
+after 64 and 160 updates respectively. All products fit in 1,024 bits.
+
+Add both correction bounds to a with the [fused sum](../../crates/numkit/src/fixed/scaled256.rs).
+Require equal signs, rounded representations and conditions. Two
+inexact endpoints with a common floor also exclude an exact destination
+value inside the enclosure. Independently, the Lindemann–Weierstrass
+theorem implies that a finite answer c is transcendental. Otherwise
+exp(a) + exp(b) − exp(c) = 0 would give a nontrivial algebraic relation
+linear in exponentials of distinct algebraic numbers, after collecting
+equal terms. Even so, severe cancellation may prevent a rounding decision.
+In that case the call returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+
+[Tests](../../crates/numkit/tests/word_logaddexp.rs) use [directed MPFR
+and libmpdec](../../tools/word_logaddexp.py) for all ten modes, including
+the subnormal range and near cancellation around −ln 2.
+
+```sh
+python3 -B tools/word_logaddexp.py | diff - crates/numkit/tests/word_logaddexp.txt
+cargo test --locked -p numkit --no-default-features --test word_logaddexp
+```
+
 ## Independent checks
 
 [The generator](../../tools/stable_logs.py) uses the five dedicated
