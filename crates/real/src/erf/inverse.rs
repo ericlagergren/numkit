@@ -114,7 +114,8 @@ impl Inverse {
             (None, Some(y)) => PartialRange::AtMost(self.endpoint(y, p)?.into_bounds().1),
             (Some(x), Some(y)) => {
                 let first = self.endpoint(x, p)?;
-                let range = if x == y {
+                // Opposite signed zeros select different sides of the atan2 cut.
+                let range = if x == y && x.is_sign_negative() == y.is_sign_negative() {
                     first
                 } else {
                     Bounds::new(first.into_bounds().0, self.endpoint(y, p)?.into_bounds().1)?

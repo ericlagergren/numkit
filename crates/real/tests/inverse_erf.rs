@@ -100,6 +100,19 @@ fn exact_open_domain_contact_singletons_and_clipping() -> Result {
 }
 
 #[test]
+fn opposite_zero_endpoints_preserve_both_sides_of_the_angle_cut() -> Result {
+    let x = RealSet::from(Bounds::new(-D::ZERO, D::ZERO)?);
+    let y = defined(x.erf_inv_at(8)?)?;
+    let (lo, hi) = y.as_bounds();
+    assert!(lo.total_cmp(&-D::ZERO).is_eq());
+    assert!(hi.total_cmp(&D::ZERO).is_eq());
+    let angles = defined(RealSet::from(y).atan2_at(&point(-D::ONE)?, 8)?)?;
+    assert!(angles.as_bounds().0 < &D::from(-3));
+    assert!(angles.as_bounds().1 > &D::from(3));
+    Ok(())
+}
+
+#[test]
 fn tiny_center_offsets_and_signed_zero() -> Result {
     for zero in [-D::ZERO, D::ZERO] {
         let z = defined(ball(zero.clone(), D::ZERO)?.erf_inv_at(8)?)?;
