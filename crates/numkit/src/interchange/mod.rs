@@ -7,7 +7,7 @@
 
 use core::{cmp::Ordering, fmt, ops, str::FromStr};
 
-pub(crate) use self::encoding::Decoded;
+pub(crate) use self::{encoding::Decoded, transcendental::fixed_root_bounds};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 use crate::{
@@ -20,6 +20,7 @@ pub use wide::Bits256;
 pub(crate) use wide::Fields;
 mod bits96;
 pub use bits96::Bits96;
+pub(crate) use transcendental::fixed_exp_bounds;
 
 /// Const conversions between a native word and the arithmetic scratch integer.
 macro_rules! widen {
@@ -142,6 +143,7 @@ pub(crate) use kernel::{double, quad};
 mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
+pub(crate) use transcendental::fixed_log_p1;
 mod neighbor;
 mod product_division;
 #[macro_use]

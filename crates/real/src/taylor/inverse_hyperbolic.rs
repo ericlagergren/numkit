@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use numkit::FloatContext;
+use numkit::{Context, Decimal, FloatContext};
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
 use crate::{Limits, RealEndpoint, adaptive::Meter, endpoint::ElementaryBounds, series};
@@ -68,6 +68,28 @@ enum Function {
 
 fn point<T: RealEndpoint>(k: usize) -> Result<Bounds<T>, RealError> {
     Ok(Bounds::singleton(T::from(k))?)
+}
+
+fn check_atanh(lo: &Decimal, hi: &Decimal) -> Result<(), RealError> {
+    if hi <= &-Decimal::ONE || lo >= &Decimal::ONE {
+        return Err(RealError::Domain);
+    }
+    if lo <= &-Decimal::ONE || hi >= &Decimal::ONE {
+        return Err(RealError::Unresolved);
+    }
+    Ok(())
+}
+
+/// Enclose the increasing inverse hyperbolic tangent at both endpoints.
+pub(crate) fn atanh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    let (lo, hi) = x.as_bounds();
+    check_atanh(lo, hi)?;
+    let left = Function::Atanh.value(lo, cx)?;
+    if x.is_singleton() {
+        Ok(left)
+    } else {
+        Ok(left.hull(Function::Atanh.value(hi, cx)?))
+    }
 }
 
 impl Function {
@@ -235,6 +257,33 @@ impl Function {
         } else {
             Ok(y)
         }
+    }
+}
+
+/// Real inverse hyperbolic sine on a finite interval.
+pub(crate) fn asinh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    increasing(Function::Asinh, x, cx)
+}
+
+/// Nonnegative inverse hyperbolic cosine, including the value at one.
+pub(crate) fn acosh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if hi < &Decimal::ONE {
+        return Err(RealError::Domain);
+    }
+    if lo < &Decimal::ONE {
+        return Err(RealError::Unresolved);
+    }
+    increasing(Function::Acosh, x, cx)
+}
+
+fn increasing(f: Function, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    let (lo, hi) = x.as_bounds();
+    let left = f.value(lo, cx)?;
+    if x.is_singleton() {
+        Ok(left)
+    } else {
+        Ok(left.hull(f.value(hi, cx)?))
     }
 }
 

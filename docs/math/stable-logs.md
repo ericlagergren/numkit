@@ -3,6 +3,7 @@
 The [allocation-backed Context methods](../../crates/numkit/src/math/extended/stable.rs)
 accept decimal operands and return a `Decimal` using the caller's rounding
 mode and exponent bounds.
+See [checked shifted logarithms](fixed-logs.md) for signed fixed and runtime scales.
 
 | Method | Real value | Exact and exceptional cases |
 | --- | --- | --- |
@@ -274,4 +275,69 @@ Regenerate on GNU/Linux with `libmpfr.so.6` installed.
 ```sh
 python3 -B tools/stable_logs.py > crates/numkit/tests/stable_logs.txt
 cargo test --locked --features alloc --test stable_logs
+```
+
+## Checked exponentials at fixed and runtime scales
+
+The five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
+`Scaled128`, `Scaled256` and `DotNetDecimal` support const
+`checked_exp2(mode)` and `checked_exp10(mode)` without allocation.
+Both [checked operations](../../crates/numkit/src/fixed/exponentials.rs)
+round once at the fixed scale or the finest fitting runtime scale for
+an inexact answer. An exact decimal power prefers coefficient one.
+An exact binary power prefers its terminating coefficient. For example,
+`Scaled128::new(30, 1).checked_exp10(Rounding::HalfEven)` gives
+coefficient 1 and scale −3. Both zero signs give positive one rounded
+to the destination.
+
+Overflow gives `ConversionError::Range`. If the bounded workspace
+cannot resolve rounding, the method returns `ConversionError::Inexact`.
+The existing guarded `try_exp2_round` approximation keeps its contract.
+
+### Exact cases and extreme arguments
+
+For an integer exponent n, represent 10^n by shifting the exponent
+and evaluate 2^n as an integer coefficient or a power of five with
+an exponent shift. At most 78 significant digits are needed to detect
+any representable result or midpoint. The
+[integer kernel](../../crates/numkit/src/elementary.rs) retains powers
+through 153 digits. A noninteger decimal exponent gives an irrational
+result for both bases because their prime factor 2 has multiplicity one.
+
+For |x| ≥ 10^11 even the smaller base gives a result beyond every
+scale in the growth or decay direction. A substitute with exponent
+±2^40 preserves overflow or the directed rounding below half the
+smallest quantum. For 0 < |x| < 10^−90 the mean value theorem gives
+0 < |b^x−1| < 3 × 10^−90. Use 1 ± 10^−80 on the same side of one.
+The distance stays below half a 10^−77 quantum, and a finer fixed
+scale cannot fit a value that close to one. This preserves directed
+rounding and the behavior of `ZeroFiveUp`.
+
+### Bounds and checks
+
+For the other inputs, evaluate exp(x ln b) with the
+[power workspace](../power.md#bounds-for-the-two-working-precisions).
+In units of 2^−960 the error of either logarithm is below 8,192.
+Multiply by the exact coefficient in double width. If the input
+exponent is negative, divide by its power of ten, at most 10^166.
+The scaled product after division fits in 999 bits and has error below
+2^50 units. Reduction by at most 10^11 + 1 decades costs less than
+another 2^50. With the reduced exponential derivative below 11 and
+series and squaring errors below 2^41, an allowance of 2^57 units
+encloses the reduced mantissa.
+
+Keep 100 fractional mantissa digits and a sticky bit per endpoint.
+Require equal coefficients and scales, or overflow at both ends. At
+each fixed candidate scale rounding is monotone. When both endpoints
+select the same scale, finer scales already overflowed at the lower
+endpoint and this scale fits even at the upper endpoint.
+
+The [generator](../../tools/fixed_exps.py) uses exact powers and
+directed 2048-bit MPFR evaluations. Both endpoints must round alike
+under libmpdec at the destination scale. [Additional tests](../../crates/numkit/tests/fixed_exps.rs)
+exercise signed zeros, const ties, extreme scales and all ten modes.
+
+```sh
+python3 -B tools/fixed_exps.py | diff - crates/numkit/tests/fixed_exps.txt
+cargo test --locked -p numkit --no-default-features --test fixed_exps
 ```

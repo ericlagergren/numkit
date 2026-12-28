@@ -4,6 +4,7 @@ mod inverse_circular;
 
 use alloc::{rc::Rc, vec, vec::Vec};
 
+pub(crate) use inverse_hyperbolic::{acosh_bounds, asinh_bounds};
 use numkit::{ConversionError, Decimal, FloatContext};
 
 use crate::{
@@ -363,6 +364,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
 }
 
 mod inverse_hyperbolic;
+pub(crate) use inverse_hyperbolic::atanh_bounds;
 
 impl<T: RealEndpoint> TaylorModel<T> {
     /// Evaluate a polynomial in this model by Horner's rule. Supply

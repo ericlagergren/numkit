@@ -736,6 +736,65 @@ P(z) = 1 − z⁶⁴/2 at both extreme orders.
 cargo test --locked -p numkit-real --test complex_series guarded::
 ```
 
+## Complex square root remainders
+
+The [square root series](src/complex_polynomial/roots.rs) use the
+analytic principal branch on the complement of the closed nonpositive
+real axis. The constant coefficient box must avoid this cut. A box
+entirely on the cut gives `Domain`, including the zero polynomial.
+Partial contact gives `Unresolved`. This branch condition applies
+even to order zero. It differs from taking just a scalar value with
+a convention for the cut.
+
+Fix a single choice of all coefficients of P = Σ aᵢ zⁱ. Write
+F = P^(σ/2) with σ = 1 for the square root and σ = −1 for its
+reciprocal. The constant q₀ follows from the
+[principal root enclosure](../numkit/src/ball/complex/sqrt.rs).
+Matching coefficients of 2P F′ = σ P′ F gives
+
+    qₖ = Σ_{i+j=k, i≥1} (σi − 2j)(aᵢ/a₀) qⱼ / (2k).
+
+This determines the Taylor polynomial Q through degree n. Coefficient
+boxes enclose every choice, including the effects of rounding. For a
+constant P or singleton argument zero the omitted terms vanish.
+
+Use the [logarithm disk test](#complex-reciprocal-and-logarithm-remainders)
+with V = Σ_{i≥1} |aᵢ| rⁱ on the disk of radius r covering the domain.
+The distance from the constant box to the cut must exceed V. Failure
+gives `Unresolved`, even if the original argument box is safe. Both
+the positive gap and the lower bound on |a₀| minus V bound |P| from
+below. Use their maximum L. For example, near −1 the distance to the
+cut can be tiny while |P| stays near one.
+
+For E = F − Q the relative error satisfies
+
+    (E/F)′ = (σ P′Q − 2PQ′)/(2PF).
+
+The numerator vanishes through degree n−1 for this exact realization.
+Integrate along t ↦ tz. Since E(0) = 0, a uniform modulus bound on E
+is a bound on |F(z)/(P(tz)F(tz))| times
+
+    Σ_{i+j>n} |σi − 2j| |aᵢ| |qⱼ| r^(i+j) / (2(i+j)).
+
+For the reciprocal, the prefactor has modulus
+1/√(|P(z)| |P(tz)|) ≤ 1/L. For the direct root, use
+|P(z)−P(tz)| ≤ V to bound it by √(1+V/L)/L. Enlarge **both**
+components of the prefix image by the returned bound when evaluating
+on any sub-box of the original domain.
+
+Input degree and order are at most 64. The sum includes all high terms
+through i+j = 128. Work is quadratic in degree plus order with linear
+storage. The precision range is 1 to 4,096 digits with 24 extra working
+digits before outward rounding. Unrepresentable intermediates propagate.
+The [tests](tests/complex_series/roots.rs) compare against exact
+Gaussian rational binomial expansions, including uncertain inputs and
+both signs across the cut. They also cover constants of order 10⁻¹⁰⁰⁰,
+perfect squares and the highest product of two degree-64 terms.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series roots::
+```
+
 ## Complex formal series
 
 The [complex recurrences](src/complex_polynomial/formal.rs) operate on
@@ -783,6 +842,69 @@ geometric series through degree 64.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_series
+```
+
+## Complex inverse tangent remainders
+
+The [inverse tangent series](src/complex_polynomial/inverse_tangents.rs)
+use W = P for atanh(P) and W = iP for atan(P) = −i atanh(iP).
+Require both 1+W₀ and 1−W₀ to avoid the entire closed nonpositive
+real axis. This excludes both real rays starting at ±1 for atanh and
+the imaginary rays starting at ±i for atan. A one-sided scalar value
+on a cut does not give a local analytic branch there. A shifted box
+entirely on the cut gives `Domain`. Partial contact, including contact
+from outward rounding, gives `Unresolved`.
+
+Fix one input realization. The principal identity is
+
+    F = atanh(W) = (log(1+W) − log(1−W))/2.
+
+For the constant term, shift each center before rounding. In particular
+a point at 1−10⁻⁷⁰ can retain its distance to the pole at low precision.
+For tiny W₀, adding to one could erase all significant digits. If both
+centers and both radii have magnitude at most τ = 10^(−ceil((p+2)/2)),
+then |w|² ≤ 8τ² on the entire box and |atanh′(w)−1| ≤ 16τ².
+The real part of atanh vanishes on the imaginary axis and the imaginary
+part vanishes on the real axis within this disk. Integrating horizontally
+from the first axis and vertically from the second bounds each output
+component by the corresponding input component times [1−16τ²,1+16τ²].
+
+For higher coefficients write sᵢ for the coefficient of W² and dₖ for
+that of F′. Matching terms of (1−W²)F′ = W′ gives
+
+    dₖ = ((k+1) W_{k+1} + Σ_{i=1}^k sᵢ d_{k−i}) / ((1+W₀)(1−W₀)).
+
+Divide by the two shifted constants separately. A box for 1−W₀²
+could include zero even when each factor excludes it. The next
+coefficient of F is dₖ/(k+1). This recurrence avoids subtracting
+nearly equal logarithmic coefficients.
+
+For the analytic tail use the full input, including degrees above
+the prefix order. The [two logarithm disk tests](#complex-reciprocal-and-logarithm-remainders)
+must both succeed. For this exact realization the derivative recurrence
+and the logarithmic identity give the same Taylor polynomial. Thus
+half the sum of the two log tail bounds covers the modulus of the
+omitted terms. The final rotation for atan preserves modulus. Enlarge
+both Cartesian components by the full bound on any sub-box of the
+original domain. A zero argument or constant polynomial has zero tail
+once its constant passes the analytic branch test.
+
+The maximum input degree and order are 64. The recurrence and log
+models use quadratic work and linear storage. For p from 1 to 4,096,
+use up to 24 extra digits for the recurrence and increase precision
+for the initial shifts of small constants, capped at 4,096. The log
+models retain their own working limits.
+
+The [tests](tests/complex_series/inverse_tangents.rs) compare with
+independent Gaussian rational logarithmic expansions. For W = c + az²,
+c = (1+2i)/5 and a = (1−i)/5, (1+W)/(1−W) is 1+i at zero and 2+i
+at one. [Acb logarithm boxes](tests/complex_log.txt) at those two
+values verify the constant and the analytic tail. Other cases include
+both cuts, a near pole and a 10⁻⁵⁰⁰ constant whose quadratic coefficient
+would lose its scale in a direct subtraction of log series.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series inverse_tangents::
 ```
 
 ## Complex exponential remainders
@@ -921,6 +1043,61 @@ monomial at unit radius gives bounds e and e/2 at orders 63 and 64.
 cargo test --locked -p numkit-real --test complex_series hyperbolic::
 ```
 
+## Complex tangent remainders
+
+The [tangent quotients](src/complex_polynomial/tangent.rs) use the
+[circular](#complex-sine-and-cosine-remainders) or
+[hyperbolic](#complex-hyperbolic-remainders) pair for a complex input P.
+Fix **one exact choice** of the input coefficients. Write the exact
+functions as S + εₛ and C + ε꜀, with S and C their Taylor polynomials
+through degree n. The joint tail bound B covers each error in modulus
+on the disk |z| ≤ r, where r is the largest modulus in the argument box.
+The proof for the pair uses the domain only through this radius.
+
+The formal quotient T is S times the reciprocal of C modulo zⁿ⁺¹.
+It requires the constant enclosure of C to exclude zero. For a uniform
+bound also require
+
+    G = lower |C₀| − B − Σⱼ₌₁ⁿ cⱼ > 0,
+
+where cⱼ and tⱼ bound |Cⱼ|rʲ and |Tⱼ|rʲ from above. This proves the
+denominator has magnitude at least G. An inconclusive test gives
+`Unresolved`. Even a single point away from a pole may require a disk
+containing a pole. A constant input or a singleton domain at zero has
+zero tail once the formal division succeeds.
+
+For the same exact choice of coefficients the low terms of S − TC
+vanish by formal division. No cancellation between independently
+rounded coefficient boxes is assumed. Therefore
+
+    (S + εₛ)/(C + ε꜀) − T = (εₛ − T ε꜀ − (TC)_{>n})/(C + ε꜀).
+
+The modulus of the right hand side is at most
+
+    (B (1 + Σᵢ₌₀ⁿ tᵢ) + Σᵢ₊ⱼ>ₙ tᵢ cⱼ) / G.
+
+The code accumulates the high product terms with a running sum of the
+last i weighted cosine coefficients for each tᵢ. This costs linear
+work after quadratic series arithmetic. The degree and order limits
+are 64, so the product can reach degree 128. Paired and quotient
+coefficients use up to 24 extra digits within the 4,096 digit cap
+before outward recentering. The modulus bound also uses directed interval
+arithmetic. Apply it to both Cartesian components on any sub-box.
+
+The [tests](tests/complex_series/tangent.rs) compare against the
+independent differential equations T′ = P′(1 ± T²), Acb constants,
+and exact Gaussian rational prefixes. For P = 1 + i − z at z = i/2,
+Acb at 384 bits and series length 12 gives degree-nine tail moduli
+below 0.000314176633 and 0.000162728039, using tan(P) and the
+exponential quotient for tanh(P). With P = 1 + z⁶⁴/10 at z = 1, the
+degree-64 tangent error exceeds 0.0648. Omitting the degree-128
+product would give a bound below 0.05. Other cases include real and
+imaginary poles, high input terms and boxes with uncertain constants.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series tangent::
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials
@@ -978,6 +1155,65 @@ python3 -B crates/real/tools/ball_series.py > crates/real/tests/ball_series.txt
 cargo test --locked -p numkit-real --test ball_series
 ```
 
+## Real inverse tangent series
+
+The [inverse tangent methods](src/polynomial/inverse_tangents.rs)
+enclose F = atan(P) or F = atanh(P) for a finite real polynomial P
+of degree d. Fix one admissible choice of coefficients aₖ throughout.
+Let D = 1 + P² for atan or 1 − P² for atanh. The constant term q₀
+comes from monotone endpoint evaluation. For atanh a constant
+enclosure wholly outside (−1, 1) gives `Domain`. A partial overlap
+gives `Unresolved`, including when rounding alone reaches an endpoint.
+Both the constant projection and the range check use 24 guard digits.
+For example, an input distance of 10⁻⁸⁵ from a pole may require more
+than 16 requested digits even to certify the domain.
+
+For k = 1 through n solve D F′ = P′ in ascending powers and integrate
+to obtain the exact prefix Q = Σ qₖ xᵏ. With bᵢ the coefficients of D,
+
+    k qₖ = (k aₖ − Σ_{i=1}^{k−1} bᵢ (k−i) q_{k−i}) / b₀.
+
+Take missing coefficients as zero. The computation encloses each
+derivative coefficient before dividing by k. A formal prefix uses
+only coefficients through degree n of P and degree n−1 of D.
+
+For a signed remainder on I, enclose P on the hull of I and zero
+using [Bernstein controls](#polynomial-ranges) with at most one split.
+Square this interval to bound D, retaining D ≥ 1 for atan across zero.
+If the lower bound on D is nonpositive, the atanh model returns
+`Unresolved`. Values at zero and on I alone can miss a pole in between.
+For constant P or I = {0}, the omitted terms contribute exactly zero.
+
+Since F(0) = Q(0), integrate (F − Q)′ = (P′ − D Q′)/D as in the
+[logarithm remainder](#reciprocal-and-logarithm-remainders). For
+each exact polynomial the numerator vanishes through degree n−1
+by the recurrence. No computed interval needs to cancel exactly.
+For x in I the full remaining error is
+
+    Σ_{k=n+1}^{n+2d} (aₖ − Σ_{i+j=k} bᵢ j qⱼ / k) xᵏ ∫₀¹ k t^(k−1)/D(tx) dt.
+
+Each integral is a weighted average of 1/D on the segment. Enclose
+the terms separately with this reciprocal range and evaluate using
+Horner's rule. This finite identity needs no assumption about the
+convergence of the infinite Taylor series. For atan(x) at x = 2
+and n = 1, it gives −8/3 ≤ atan(2) − 2 ≤ −8/15.
+
+Degree and order are at most 64. The full residual includes powers
+through 192. Convolution and the recurrence use O((d+n)²) interval
+operations and O(d+n) storage at 24 digits beyond the requested
+1 to 4,096. The scalar functions and range check have their own
+costs. Arithmetic limits on intermediate powers still apply.
+
+The [tests](tests/inverse_tangent_series.rs) check signs, poles, tiny
+constants, degree limits and [Arb enclosures](tests/inverse_tangent_series.txt)
+of coefficients, values and signed errors for 16 corners of a quintic.
+To regenerate using python-flint 0.9.0 with FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/inverse_tangent_series.py > crates/real/tests/inverse_tangent_series.txt
+cargo test --locked -p numkit-real --test inverse_tangent_series
+```
+
 ## Exponential segment integrals
 
 The [integrator](src/complex_polynomial/analytic_integral.rs) accepts a
@@ -1017,6 +1253,50 @@ a short displacement at large offsets, zero length and input limits.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_series analytic_integral::
+```
+
+## Reciprocal and logarithm segment integrals
+
+The [segment methods](src/complex_polynomial/analytic_integral.rs)
+also integrate 1/P(z) and the principal logarithm of P(z). Use the
+same centered parameterization, averaging formula and limits as the
+[exponential integral](#exponential-segment-integrals). Keep
+Δ = b − a complex and signed. An empty path returns zero after
+checking order, precision and endpoint finiteness, even when P(a)
+is zero. This case makes no claim about the integrand at a.
+
+For a nonempty path set H(t) = P((a+b)/2 + t Δ/2). Use the
+[reciprocal or logarithm remainder](#complex-reciprocal-and-logarithm-remainders)
+on the unit disk around t = 0. For each fixed choice of coefficients
+the variation of H on that disk is at most the sum of the nonconstant
+coefficient moduli. Require that upper bound to be strictly smaller
+than the distance from the enclosed H(0) to zero for the reciprocal
+or to the closed nonpositive real axis for the logarithm. This rules
+out poles and keeps a single principal log branch. The analytic tail
+bound for the full interval also bounds the modulus of its mean.
+Apply it to both Cartesian components before multiplying by Δ.
+
+A midpoint box wholly in the excluded set gives `Domain`. Partial
+contact or an inconclusive disk check gives `Unresolved`. For
+example, H(t) = 1 + it avoids zero on [−1, 1] but touches zero at
+t = i. Splitting the segment into halves allows certification. Both
+methods use one composition and one series through order 0 to 64.
+The working precision for these steps is min(p + 24, 4096) for
+requested precision p in 1 through 4096. Arithmetic limits propagate.
+
+The [tests](tests/guarded_segments.rs) enclose π/4 from 1/(1+z²)
+on [0, 1] and 1 − 2 ln(2) from ln(z) integrated from 2 to 1.
+Both component radii are below 10⁻¹⁹ at order 64
+and p = 28. Other checks include opposite sides of the cut at
+distance 10⁻⁸⁰ and the two half segments above. Independent
+[Acb quadrature](tests/guarded_segments.txt) covers 16 coefficient
+corners of a complex cubic in both orientations. The integration
+callback forwards Acb's analyticity flag to the logarithm. To
+regenerate with python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/guarded_segments.py > crates/real/tests/guarded_segments.txt
+cargo test --locked -p numkit-real --test guarded_segments
 ```
 
 ## Paired segment integrals
@@ -1166,6 +1446,74 @@ python3 -B crates/real/tools/root_series.py > crates/real/tests/root_series.txt
 cargo test --locked -p numkit-real --test root_series
 ```
 
+## Inverse sine and cosine series
+
+The [real inverse functions](src/polynomial/inverse_sines.rs) use
+the following derivatives for a polynomial P. Set R = 1/√D.
+
+| F | D | F′ | Required P for nonconstant inputs |
+| --- | --- | --- | --- |
+| asin(P) | 1 − P² | P′ R | (−1, 1) |
+| acos(P) | 1 − P² | −P′ R | (−1, 1) |
+| asinh(P) | 1 + P² | P′ R | all real |
+| acosh(P) | P² − 1 | P′ R | (1, ∞) |
+
+Monotone endpoint evaluation bounds F(0). A constant polynomial may
+include either endpoint of [−1, 1] for asin or acos and one for acosh.
+If P(0) misses the closed domain the result is `Domain`. Partial
+overlap gives `Unresolved`. For a nonconstant polynomial, require
+the strict condition in the table even at order zero. Check it at
+zero for a formal prefix and throughout the hull of zero and the
+requested interval I for a signed error. The path check uses
+[Bernstein controls](#polynomial-ranges) with at most one split.
+Outward rounding or an inconclusive check can give `Unresolved`
+even when the true image is strictly inside.
+
+Fix one admissible P of degree d. For n ≥ 1 compute the exact
+coefficients rᵢ of R through n−1 using the [reciprocal square root
+recurrence](#positive-square-roots-and-reciprocal-square-roots).
+Convolving with ±P′ and integrating term by term determines all
+coefficients of F through n. For a remainder, keep every term of D
+through degree 2d. Apply the same recurrence to this fixed prefix
+to get residual coefficients bᵢ, n ≤ i ≤ n−1+2d. For any y between
+zero and x in I, the reciprocal square root identity gives
+
+    R(y) = Σ_{i<n} rᵢ yⁱ + Σ_{i≥n} bᵢ yⁱ Wᵢ(y),
+    Wᵢ(y) = ∫₀¹ i s^(i−1) D(0) / √(D(y) D(sy)) ds.
+
+Let J enclose D along the full path, with inf J > 0. Both D(y)
+and D(sy) belong to J, so their geometric mean belongs to J too.
+Thus Wᵢ(y) is in D(0)/J for every y. Enclose each bᵢ Wᵢ(y)
+separately before convolution, allowing the factors to vary with y.
+
+Writing P = Σ aⱼ xʲ, each term in x F′(tx) with k = i+j > 0
+has the form ±j aⱼ xᵏ t^(k−1) times rᵢ or bᵢ Wᵢ(tx).
+Integrate in t from zero to one. Since k t^(k−1) is nonnegative
+with integral one, the average of the varying factor stays within
+the same enclosure. Divide each convolved coefficient by k, keep
+degrees through n and evaluate the remaining terms on I with
+Horner's rule. At n = 0 use 1/√J directly in this last integral.
+Neither step assumes convergence of an infinite series.
+
+Degrees d and n run through 64, giving integrated terms through
+n−1+3d ≤ 255 for n ≥ 1. The recurrence and convolution use
+O((d+n)²) interval operations with O(d+n) storage and 24 guard
+digits beyond the requested 1 to 4,096. Range and scalar evaluations
+have separate costs. Intermediate arithmetic limits propagate.
+
+The [tests](tests/inverse_sine_series.rs) cover endpoint policies,
+tiny values, real continuation beyond the Taylor disk and an order-64
+model of asin(3/5 + (x⁶³+x⁶⁴)/8). At x = 1, the degree-255 term
+alone contributes (15875/212795392) times [1,256/111] to the error
+bound. [Arb fixtures](tests/inverse_sine_series.txt) compare all four
+functions at 16 uncertain quintic corners. To regenerate using
+python-flint 0.9.0 with FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/inverse_sine_series.py > crates/real/tests/inverse_sine_series.txt
+cargo test --locked -p numkit-real --test inverse_sine_series
+```
+
 ## Sine and cosine remainders
 
 For the same finite real input and limits as above,
@@ -1308,6 +1656,61 @@ and 8 at three working precisions. To regenerate using python-flint
 ```sh
 python3 -B crates/real/tools/quotient_remainder.py > crates/real/tests/quotient_remainder.txt
 cargo test --locked -p numkit-real --test quotient_remainder
+```
+
+## Tangent and hyperbolic tangent remainders
+
+The [formal quotients](src/polynomial/tangent.rs) use either the
+[circular](#sine-and-cosine-remainders) or the
+[hyperbolic](#hyperbolic-sine-and-cosine-remainders) pair. Fix one
+input polynomial P and let S and C be the exact degree-n prefixes
+of the pair evaluated at P. If c₀ is nonzero the formal quotient Q
+exists uniquely. Its coefficients satisfy
+
+    qₖ = (sₖ − Σ_{i=1}^k cᵢ q_{k−i}) / c₀.
+
+Absent coefficients contribute zero. Interval induction encloses all
+coefficients of Q. For the hyperbolic pair the constant divisor is at
+least one and q₀ lies in [−1,1]. If the circular constant enclosure
+cannot exclude zero, division returns `RealError::Unresolved`.
+
+Write εs and εc for the analytic tails of S and C. For each x in the
+real domain the exact error is
+
+    (S + εs)/(C + εc) − Q = (εs − (CQ)_{>n} − εc Q)/(C + εc).
+
+All powers through n in S − CQ cancel. The [discarded product](#finite-polynomial-products)
+includes powers n+1 through 2n, up to 128. The two symmetric tail
+enclosures and a Horner enclosure of Q bound the rest of the numerator.
+Exact constant inputs and the singleton domain {0} have zero tail.
+
+For tangent, bound P over the hull of zero and the domain using Bernstein
+controls with one subdivision. Enclose the cosine over this range before
+inverting. If the enclosure contains zero the result is `Unresolved`,
+even if a requested subinterval beyond a pole is itself safe. A strictly
+negative cosine is admissible. For hyperbolic tangent the reciprocal
+of the true denominator always lies in [0,1]. These are direct real
+error bounds on finite prefixes. They imply no convergence disk in
+the complex plane. For example a model for tanh(x) at x = 2 bounds
+the error even though the poles ±iπ/2 are closer to the origin.
+
+Use order 0 through 64 and precision 1 through 4,096 digits. The quotient
+and denominator test use up to 24 extra digits within this precision
+range. The paired kernels retain their own guard digits, reduction and
+growth limits. The computation uses quadratic arithmetic work in the
+input degree and retained order. Unrepresentable bounds propagate.
+
+The [tests](tests/tangent_series.rs) cover rational odd coefficients,
+poles, a low-precision ambiguity, both signs of cosine, a signed
+degree-128 product, wide inputs and limits. [Arb bounds](tests/tangent_series.txt)
+cover coefficients, values and signed errors for 16 choices of input
+coefficients. The references use Arb's tangent series and the ratio
+(exp(2P) − 1)/(exp(2P) + 1) for hyperbolic tangent. Regenerate with
+python-flint 0.9.0 and FLINT 3.6.0.
+
+```sh
+python3 -B crates/real/tools/tangent_series.py > crates/real/tests/tangent_series.txt
+cargo test --locked -p numkit-real --test tangent_series
 ```
 
 ## Integrals of ball polynomials
@@ -1575,6 +1978,57 @@ n = 7390851332151606416553120876738734040134117589007574649656806357732846548835
 a, b = arb(n) / 10**80, arb(n + 1) / 10**80
 if not (a.cos() - a > 0 and b.cos() - b < 0):
     raise ValueError("Arb did not establish opposite signs")
+```
+
+## Rectangular winding counts
+
+The [rectangle test](src/complex_polynomial/winding.rs) follows the
+bottom, right, top and left edges counterclockwise. Each edge has
+one exact fixed coordinate. Enclose the varying coordinate by a ball,
+then evaluate P by complex interval Horner arithmetic. If the resulting
+box leaves either component strictly positive or strictly negative,
+the image lies in an open half-plane avoiding zero. Otherwise split
+the original closed segment at a common interior decimal point. The
+reverse traversal on top and left also reverses the order of the
+children. Rounding can widen an argument box but cannot open a gap.
+
+Choose one label for each accepted piece. Use 0, 1, 2 and 3 for
+positive real, positive imaginary, negative real and negative
+imaginary component, respectively. Each label ℓ describes arguments
+within one quarter turn of ℓπ/2. The inequalities are strict. For
+every fixed admissible polynomial, consecutive pieces share a
+nonzero endpoint image. Their labels therefore agree or are adjacent
+modulo four, including the last and first labels.
+
+Lift the angle on the first piece to its open interval of length π.
+Continue on each following piece by lifting the new center direction
+by the unique step −1, 0 or 1 quarter turn giving overlapping intervals.
+The angle at the shared endpoint belongs to both lifted intervals.
+After closing the cycle, the same starting value has a lifted angle
+shifted by the sum of the steps in quarter turns. Thus the sum divided
+by four is the winding number. By the argument principle it counts
+the roots inside with multiplicity, even if the leading coefficient
+can vanish. All coefficient choices share this certificate. The test
+returns `None` if the family admits the zero polynomial.
+
+The degree limit is 64 and precision runs from 1 to 4,096 digits.
+For a shared budget of s ≤ 1,024 splits, at most 4 + 2s pieces are
+evaluated and at most 4 + s labels stored. The work is O((1+s)(1+d))
+interval operations for degree d and the stack uses O(1+s) intervals.
+If no split remains or rounding prevents a strict midpoint, `None`
+leaves the count undecided. Arithmetic errors propagate. Reusing the
+same argument in Horner's rule can widen the image considerably.
+Even z¹⁶ on the square [−1,1]² can exhaust the full split budget.
+
+The [tests](tests/complex_polynomial/winding.rs) expand Gaussian
+integer factors and compare 125 rectangles with the prescribed
+roots, including multiplicities. They also check rotations, roots on
+edges and corners, a vanishing leading term, degree 64 and the
+global limit. For z² on [−1,1]², 11 splits are insufficient and
+12 certify two roots.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial winding::
 ```
 
 ## Complex disk root counts

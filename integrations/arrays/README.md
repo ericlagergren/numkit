@@ -110,6 +110,69 @@ O(np² + p³) rational operations and O(p²) stored ratios. Coefficient bit
 lengths can grow with the data. The reported residual sum uses
 yᵀWy − βᵀXᵀWy and needs no second pass.
 
+## Verified least squares
+
+Use `VerifiedLeastSquares` to fit an interval response b against a
+real interval design A. Every entry can vary independently. Include
+a column of ones for an intercept. A certificate proves that each
+admissible A has full column rank and encloses the unique minimizer
+of ‖Ax − b‖² and the minimum loss. A single precision controls the
+final outward decimal rounding.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedLeastSquares};
+
+let unit = Interval::singleton(D::ONE)?;
+let half = D::new(5, 1);
+let a = arr2(&[[unit.clone()], [Interval::new(-&half, half)?]]);
+let b = arr1(&[Interval::singleton(D::ZERO)?, unit]);
+let Verification::Certified { bounds, defect, radius } =
+    a.verified_least_squares(&b, 6)? else {
+    panic!("expected a uniform fit");
+};
+assert_eq!(defect, Rational::new(1, 4)?);
+assert_eq!(radius, Rational::new(2, 3)?);
+assert_eq!(bounds.residual_sum_squares,
+    Interval::new(D::new(444444, 6), D::ONE)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Write A = M + Δ and b = d + δ with |Δ| ≤ E and |δ| ≤ f entrywise.
+Use exact rational arithmetic for R = (MᵀM)⁻¹, P = RMᵀ, the midpoint
+fit y = Pd and e = d − My. With w = f + E|y|, the normal equations
+give Mᵀe = 0. Expanding the products therefore yields
+
+- `|I − RAᵀA| ≤ |P| E + |R| Eᵀ (|M| + E) = B`
+- `|RAᵀ(b − Ay)| ≤ |P| w + |R| Eᵀ (|e| + w) = h`
+
+The term involving |e| matters even for an exact response. In the
+example the midpoint fits zero and the nonzero second residual
+provides the entire coefficient uncertainty.
+
+When q = ‖B‖∞ < 1, every AᵀA is invertible. The coefficient displacement
+x − y equals `RAᵀ(b − Ay) + (I − RAᵀA)(x − y)`, so its infinity norm
+is bounded by ρ = ‖h‖∞/(1−q). The certificate reports q and ρ and
+uses component radii r = h + ρ B1, where 1 is the all-ones vector.
+For each row the absolute optimal residual is bounded below by
+`max(0, |e| − w − (|M| + E)r)`. Sum the squares for a lower bound on
+loss. Evaluating the objective at y gives the upper bound
+`Σᵢ (|eᵢ| + wᵢ)²`. For a certified square design the loss is zero.
+
+A deficient M (including any wide design) gives
+`Verification::SingularMidpoint`. When q ≥ 1 verification is
+`Unresolved`, even for some uniformly full-rank families. With zero
+columns the coefficient vector is empty and the loss range is that
+of bᵀb. Orders up to 32 rows and 16 columns use the [verified solve](#verified-interval-linear-systems)
+precision and endpoint limits. For m rows and n columns the algorithm
+uses O(m(n+1)² + n³) rational operations and O(m(n+1) + n²) storage.
+Bit sizes can grow, especially near rank loss. The
+[tests](tests/verified_least_squares.rs) compare against exact fits at
+all 4,096 corners of a four-row design and response.
+
 ## Shape and scalar rules
 
 `CheckedArray` requires identical input dimensions. Owned inputs and views can
@@ -698,6 +761,53 @@ The comparison step adds up to one more exact inverse of order 2n.
 Treating repeated block entries independently can still leave a regular
 complex family unresolved.
 
+### Componentwise inverse bounds
+
+Use `VerifiedComponentInverse` for real intervals and
+`VerifiedComplexComponentInverse` for complex rectangles. Both return
+`ComponentInverseVerification`. A certified result holds a column-major
+matrix of outward-rounded bounds and one exact `ComponentCertificate`
+per original column. Each certificate has the same coordinate order as
+the corresponding componentwise solve. The real order limit is 32 and
+the complex limit is 16. The precision and endpoint limits above apply.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix2;
+use numkit::{Decimal, Interval, Rational};
+use numkit_arrays::{ComponentInverseVerification, VerifiedComponentInverse};
+
+let one = Interval::singleton(Decimal::ONE)?;
+let u = Interval::new(Decimal::from(-2), Decimal::from(2))?;
+let v = Interval::new(Decimal::new(-125, 3), Decimal::new(125, 3))?;
+let a = Matrix2::new(one.clone(), u, v, one);
+let ComponentInverseVerification::Certified { columns, .. } =
+    a.verified_component_inverse(12)? else {
+    panic!("the comparison contracts with suitable weights");
+};
+assert_eq!(columns[0].radii, [Rational::new(1, 3)?, Rational::new(1, 6)?]);
+assert_eq!(columns[1].radii, [Rational::new(8, 3)?, Rational::new(1, 3)?]);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Compute the midpoint inverse R once and form B = |R|Δ. Invert I−B
+once, skipping this step if B = 0. For column j the exact right-hand
+side gives center y = R eⱼ and residual bound z = B|y|. For a complex
+inverse use real block column 2j, since the identity right-hand side
+has imaginary part zero. Verify the strict inclusion and tightened
+radii separately for each column. This costs O(n³) rational operations
+with O(n²) rational entries, including the certificates.
+
+A singular midpoint identifies the original column without a pivot.
+A singular comparison matrix or failed strict inclusion returns
+`Unresolved` for the whole inverse, including when a particular
+residual vanishes. The [comparison tests](tests/verified_component_inverse.rs)
+check these cases, the exact proof equations, and equality with separate
+solves. [Real cofactor tests](tests/verified_inverse.rs) and
+[complex adjugate tests](tests/verified_complex.rs) check containment
+at 512 and 256 corners respectively.
+
 ## Symmetric decimal eigenpairs
 
 Import `DecimalSymmetricEigen` to compute the spectrum of a small,
@@ -952,6 +1062,59 @@ mode or context using the returned numkit accumulator.
 | Decimal | `DecimalDot` | Default `MAX_PRECISION` span across exact products |
 | Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | 4,096 digits and absolute adjusted exponent 4,096 per nonzero endpoint, center or radius |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
+
+## Verified symmetric inertia
+
+Use `VerifiedInertia` to count eigenvalues below, at and above a
+chosen decimal shift. Both adapters accept symmetric matrices of
+`Interval<Decimal>`. Mirrored intervals must agree and share a single
+choice. Multiplicities count, including ties at the shift.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval};
+use numkit_arrays::VerifiedInertia;
+
+let two = Interval::singleton(D::from(2))?;
+let x = Interval::new(-D::ONE, D::ONE)?;
+let a = arr2(&[[two.clone(), x.clone()], [x, two]]);
+
+// All choices are positive definite. At shift 1 a tie is possible.
+assert_eq!(a.verified_inertia(&D::ZERO)?.positive, 2..=2);
+let at_one = a.verified_inertia(&D::ONE)?;
+assert_eq!(at_one.negative, 0..=0);
+assert_eq!(at_one.zero, 0..=2);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Let M be the midpoint and D the diagonal matrix of row sums of
+entry radii. Any symmetric perturbation F in the family satisfies
+`|vᵀFv| ≤ vᵀDv` by `2|vᵢvⱼ| ≤ vᵢ² + vⱼ²`. Thus each ordered eigenvalue
+of M + F lies between the corresponding eigenvalues of M − D and
+M + D. Counting the eigenvalues of these two comparison matrices
+strictly below and above the shift gives bounds on both counts.
+Subtract their sums from the order to bound the number of ties.
+The upper counts may occur for different matrices, so the lower
+tie bound is clamped at zero.
+
+Each comparison uses exact rational symmetric elimination after
+subtracting the shift. A nonzero diagonal gives a one-row pivot.
+With a zero diagonal throughout the remaining block, a nonzero
+off-diagonal b supplies a two-row pivot `[[0,b],[b,0]]` of opposite
+signs. Each Schur complement preserves the remaining inertia by
+congruence. A trailing zero block counts entirely as ties.
+
+Point matrices give exact counts with a single elimination. For
+uncertain entries the bounds can be conservative. In the example,
+the upper tie bound at one is two, although at most one eigenvalue
+can equal one. Empty matrices give zero counts. Orders through 32
+use cubic rational arithmetic and quadratic storage. Rational bit
+sizes can grow during elimination. The shift must be finite and both
+shift and entries use the [verified solve](#verified-interval-linear-systems)
+endpoint limits. [Tests](tests/inertia.rs) cover repeated roots, block
+pivots, low-order characteristic polynomials and uncertain families.
 
 ## Decimal Cholesky factorization
 

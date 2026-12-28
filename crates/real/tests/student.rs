@@ -141,7 +141,8 @@ fn empty_and_limits() -> Result {
     assert_eq!(x.student_t_cdf_at(64, 4096)?, SetImage::Empty);
     assert_eq!(x.student_t_sf_at(2, 1)?, SetImage::Empty);
     assert_eq!(x.student_t_cdf_at(0, 8), Err(RealError::Domain));
-    for (df, p) in [(1, 8), (66, 8), (u32::MAX, 8), (2, 0), (2, 4097)] {
+    assert_eq!(x.student_t_sf_at(1, 256)?, SetImage::Empty);
+    for (df, p) in [(1, 257), (65, 8), (66, 8), (u32::MAX, 8), (2, 0), (2, 4097)] {
         assert_eq!(x.student_t_sf_at(df, p), Err(RealError::Limit));
     }
     Ok(())

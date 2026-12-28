@@ -9,8 +9,10 @@ mod power;
 
 use core::marker::PhantomData;
 
+pub(crate) use power::fixed_root_bounds;
 use ruint::aliases::U1024 as Int;
 
+pub(crate) use self::power::fixed_log_p1;
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},
@@ -34,6 +36,7 @@ use crate::{
 
 /// One operation's result and conditions, before choosing BID or DPD.
 type Answer = (Word, Status);
+pub(crate) use power::fixed_exp_bounds;
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.

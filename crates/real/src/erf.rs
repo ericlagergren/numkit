@@ -1,4 +1,5 @@
 //! Gaussian error functions with a signed alternating-series remainder.
+mod inverse;
 mod normal;
 
 use numkit::{ConversionError, FloatContext};

@@ -50,6 +50,7 @@ pub use affine::Affine;
 mod complex_hyperbolic;
 pub use complex_hyperbolic::ComplexBoxHyperbolic;
 mod decision;
+mod densities;
 mod hypergeometric;
 mod newton;
 mod series;

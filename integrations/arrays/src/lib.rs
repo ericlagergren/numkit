@@ -7,6 +7,9 @@ use numkit::{Arithmetic, ConversionError, Rational};
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
 
+mod inertia;
+pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
+
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
@@ -130,10 +133,12 @@ pub trait CheckedMatMul<Rhs, U> {
 
 pub use solve::{
     component::{
-        ComponentCertificate, ComponentVerification, VerifiedComplexComponentSolve,
+        ComponentCertificate, ComponentInverseVerification, ComponentVerification,
+        VerifiedComplexComponentInverse, VerifiedComplexComponentSolve, VerifiedComponentInverse,
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+    least_squares::{LeastSquaresEnclosure, VerifiedLeastSquares},
 };
 
 /// Pair elements by logical coordinates. The inputs may have different

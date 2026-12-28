@@ -173,6 +173,14 @@ on the omitted terms. Keep the domain and enlarge both components
 of the prefix image on any sub-box by that bound. An inconclusive
 disk test gives `RealError::Unresolved`.
 
+For the principal square root and its reciprocal on a complex
+polynomial, use `sqrt_series_at(order, p)` or `recip_sqrt_series_at(order, p)`.
+The constant box must avoid the closed nonpositive real axis.
+`truncated_sqrt_on(order, &domain, p)` and `truncated_recip_sqrt_on(order, &domain, p)`
+also certify a [uniform modulus bound](EVIDENCE.md#complex-square-root-remainders)
+on the omitted terms. Keep the domain and enlarge both components of
+the evaluated prefix by that bound.
+
 On a complex polynomial, call `recip_series_at(order, p)`,
 `exp_series_at(order, p)`, `ln_series_at(order, p)`,
 `sin_cos_series_at(order, p)` or `sinh_cosh_series_at(order, p)`
@@ -181,6 +189,13 @@ for formal coefficients through degree
 zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
 guarantee coefficients only, even at order zero.
+
+For the principal inverse tangents use `atan_series_at(order, p)` or
+`atanh_series_at(order, p)`. The analytic branch must avoid both cuts,
+including their endpoints. The calls `truncated_atan_on(order, &domain, p)`
+and `truncated_atanh_on(order, &domain, p)` also return a
+[uniform modulus bound](EVIDENCE.md#complex-inverse-tangent-remainders).
+Enlarge both components of the polynomial image by that bound.
 
 For the exponential of a finite complex polynomial, use
 `truncated_exp_on(order, &domain, p)`. The result pairs the retained
@@ -200,6 +215,13 @@ For complex hyperbolic sine and cosine, use
 come in that order, followed by a [joint error bound](EVIDENCE.md#complex-hyperbolic-remainders).
 Apply it to both components just as for sine and cosine.
 
+For complex tangent in radians or hyperbolic tangent, use
+`tan_series_at(order, p)` or `tanh_series_at(order, p)` for coefficients.
+With `truncated_tan_on(order, &domain, p)` or `truncated_tanh_on(order, &domain, p)`,
+enlarge both components of the polynomial image by the returned modulus
+bound. An inconclusive [pole check](EVIDENCE.md#complex-tangent-remainders)
+on the covering disk gives `RealError::Unresolved`.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at`, `sin_cos_series_at`
 and `sinh_cosh_series_at`
@@ -217,6 +239,14 @@ For a strictly positive constant coefficient, use `sqrt_series_at` and
 [signed error bounds](EVIDENCE.md#positive-square-roots-and-reciprocal-square-roots).
 Both require positivity over the full interval joining zero to the domain.
 
+For real `asin`, `acos`, `asinh` and `acosh`, call `asin_series_at(order, p)`
+or the corresponding method for the other functions. For [signed
+remainders](EVIDENCE.md#inverse-sine-and-cosine-series) use
+`truncated_asin_on(order, &domain, p)` and its counterparts. Constant
+polynomials can include finite branch endpoints such as acos(1).
+For a nonconstant polynomial, the path from zero to the domain must
+stay strictly inside the function's real domain.
+
 For the exponential of a finite ball polynomial, use
 `truncated_exp_on(order, &domain, p)` to add a [uniform analytic
 tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
@@ -229,9 +259,24 @@ use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
 The polynomial must stay away from zero on the entire path from zero to
 the domain, and must be positive for the logarithm.
 
+For tangent in radians and hyperbolic tangent, use `tan_series_at`
+and `tanh_series_at` for coefficients, or `truncated_tan_on` and
+`truncated_tanh_on` for [signed error bounds](EVIDENCE.md#tangent-and-hyperbolic-tangent-remainders).
+The tangent model requires proof that the cosine stays away from zero
+all the way from the expansion point to the domain. A pole between
+zero and an otherwise safe interval gives `RealError::Unresolved`.
+
 Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.
+
+For real inverse tangents, `atan_series_at(order, p)` and
+`atanh_series_at(order, p)` give the coefficients about zero.
+Use `truncated_atan_on(order, &domain, p)` or `truncated_atanh_on`
+to include the [signed error](EVIDENCE.md#real-inverse-tangent-series).
+For example, an order-one model of atan(x) remains valid at x = 2.
+The atanh model requires −1 < P(x) < 1 on the entire interval joining
+zero to the domain. A possible pole along that path gives `Unresolved`.
 
 Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
 on its entire domain, including its signed tail. The method
@@ -451,7 +496,7 @@ explains why an inconclusive result can be a singleton. See the
 [tests](tests/krawczyk.rs) for a two-variable exponential system refined
 to an absolute width below 10⁻¹⁵.
 
-## Integrate a complex exponential
+## Integrate analytic functions of a complex polynomial
 
 For a `ComplexBallPolynomial` P and finite `Complex<Decimal>` points a and b,
 `P.integral_exp_between(&a, &b, order, p)` encloses the oriented integral
@@ -461,6 +506,12 @@ Use order 0 through 64 and precision 1 through 4096 significant digits.
 Both coefficient uncertainty and the omitted terms contribute to the
 resulting Cartesian box. If it is too wide, raise the order, increase
 precision or split the segment and sum the enclosures.
+
+Use `integral_recip_between` for 1/P and `integral_ln_between` for
+the principal logarithm of P. The [analyticity check](EVIDENCE.md#reciprocal-and-logarithm-segment-integrals)
+can give `Unresolved` even on a regular segment. For example, the
+segment from 1−i to 1+i has a covering disk that reaches zero.
+For P(z) = z, splitting at 1 certifies both halves.
 
 For paired integrals with the same arguments, call
 `integral_sin_cos_between` (radians) or `integral_sinh_cosh_between`.
@@ -576,6 +627,11 @@ lazy evaluation, use `Accuracy::relative` and allow enough working
 digits to resolve cancellation. A precision stop can leave the result
 undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
 
+For the [measured inverse functions](INVERSE_ERF.md), use
+`RealSet::erf_inv_at(p)` on (−1, 1) or `RealSet::erfc_inv_at(p)` on
+(0, 2). Either method accepts 1 through 128 digits and reports open
+domain contact separately from a finite tail beyond the work limit.
+
 ### Standard normal probabilities
 
 Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
@@ -590,7 +646,17 @@ try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
+### Standard normal and Cauchy densities
+
+Use [`normal_pdf_at(p)` or `cauchy_pdf_at(p)`](DENSITIES.md) over
+the whole real line at 1 through 4096 significant digits. Both
+include the peak when the measurement contains zero and preserve a
+positive upper bound even when the density falls below the grid.
+
 ### Log-normal probabilities
+
+[`lognormal_pdf_at`](LOGNORMAL.md#measured-density) encloses the density
+at 1 through 256 digits, including a possible interior peak.
 
 For X with ln X normal of mean μ and standard deviation σ > 0, use
 [`lognormal_cdf_at` or `lognormal_sf_at`](LOGNORMAL.md) with fixed
@@ -664,6 +730,17 @@ bounds on the difference and can prove equality of a shared expression
 once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
+
+## Count complex roots in a rectangle
+
+For a `ComplexBallPolynomial`, call
+`count_roots_in_rectangle_at(&real, &imag, max_splits, p)` with two
+nondegenerate coordinate intervals. A [winding count](EVIDENCE.md#rectangular-winding-counts)
+of `Some(k)` certifies k roots with multiplicity inside, and no
+boundary roots, for every allowed coefficient choice. The budget of
+0 through 1,024 bisections is shared by all edges. `None` makes no
+claim about the count or the boundary. Try a different rectangle,
+more splits or higher precision.
 
 ## Count complex roots in a disk
 
