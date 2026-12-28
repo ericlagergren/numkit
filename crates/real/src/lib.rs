@@ -31,6 +31,7 @@ pub use complex_hyperbolic::ComplexBoxHyperbolic;
 mod decision;
 mod hypergeometric;
 mod newton;
+pub mod picard;
 mod series;
 mod shifted;
 mod taylor;
