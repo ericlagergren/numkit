@@ -192,3 +192,49 @@ under libmpdec, including flags.
 python3 -B tools/word_normal.py > crates/numkit/tests/word_normal.txt
 cargo test --locked -p numkit --no-default-features --test word_normal
 ```
+
+### Error functions on interchange words
+
+`DecimalGaussianRound` also provides `erf_round` and `erfc_round`.
+The inherent methods are const. `InterchangeContext::erf` and
+`InterchangeContext::erfc` record the result flags. These directed APIs
+share the normal bounds above. The existing guarded methods on
+`DecimalSpecial` keep their original behavior.
+
+Both operations propagate NaNs before reflection. At either zero,
+`erf_round` preserves the input sign and exponent and `erfc_round`
+returns one. At ±∞, erf returns ±1. At −∞ and +∞, erfc returns two and
+zero respectively. These finite limits are exact.
+
+For a = √2 |x|, the positive error function equals 2Φ(a) − 1 and its
+complement equals 2Φ(−a). Bound √2 by integer square root, including the
+input uncertainty in the series, density and continued fraction.
+Use the center series only if the upper endpoint of a is at most 8.
+Otherwise the fraction is valid for the whole interval because its
+lower endpoint is positive.
+
+- In the center, retain the linear factor of a separately, scaling
+  |x| to a significand in [1, 10) for inputs below one. Restore the
+  original decade on the interval for erf before destination rounding.
+  This preserves the leading term even at the least subnormal.
+- For |x| < 10^(−p−1), 0 < erf(|x|) < 2|x| for nonzero x. Its magnitude
+  is below half either spacing at one, so round erfc on the side given
+  by the input sign. Otherwise use the full interval for the displacement.
+- In the tail, return the positive erfc enclosure directly. Recover
+  |erf(x)| and erfc(−|x|) from that interval by subtraction from one
+  or two. At |x| ≥ 15 the displacement is strictly between zero and
+  exp(−225), below half the smaller spacing for every word format.
+  At |x| ≥ 2200 even the positive erfc tail lies below half the least
+  decimal256 subnormal. The remaining arguments to the exponential
+  are bounded by 4,840,000 plus outward rounding error.
+
+The [tests](../../crates/numkit/tests/word_normal.rs) use independent
+[MPFR bounds](../../crates/numkit/tests/word_erf.txt) in both signs,
+including the immediate neighbors of √32 and the boundaries of
+subnormal outputs. The [generator](../../tools/word_erf.py) reverses
+the input direction for the decreasing complementary function.
+
+```sh
+python3 -B tools/word_erf.py > crates/numkit/tests/word_erf.txt
+cargo test --locked -p numkit --no-default-features --test word_normal
+```
