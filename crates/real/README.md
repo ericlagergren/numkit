@@ -454,6 +454,10 @@ boundary roots, for every allowed coefficient choice. The budget of
 claim about the count or the boundary. Try a different rectangle,
 more splits or higher precision.
 
+At degree eight and above, the test can also enclose variation around
+the center of each edge piece. On the square [−1,1]², 508 splits
+suffice for z⁶⁴ at 20 digits. The same budget covers both tests.
+
 ## Count complex roots in a disk
 
 For a finite complex polynomial, call
