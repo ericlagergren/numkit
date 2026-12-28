@@ -64,8 +64,10 @@ signed `Q64<F>` and `Q128<F>` and unsigned `UQ64<F>` and `UQ128<F>`.
 One raw unit is `2^(-F)`, with F ranging from zero to the word width.
 All support checked arithmetic and rescaling using only `core`. The
 64-bit types embed exactly into `Rational128` and the 128-bit types
-into `Rational256`. See the
-[ranges and rounding rules](docs/math/binary-fixed.md).
+into `Rational256`. All 21 bounded decimal formats round directly to and
+from both widths. With `alloc`, `Decimal::from(q)` preserves the entire
+terminating expansion. See the [ranges, rounding rules and conversion
+timings](docs/math/binary-fixed.md).
 
 ### Fixed point
 
