@@ -12,6 +12,45 @@ It encloses the range in [0, 1/4] with zero remainder. Restriction to
 [0.4, 0.6] yields [0.24, 0.25]. Restricting a model narrows the
 polynomial range while retaining the full remainder.
 
+## Certify a one-dimensional minimum
+
+[`global::minimize_taylor`](src/taylor/minimum.rs) uses local models for
+the box and point callbacks of the [global search](GLOBAL.md). Supply
+one function that rebuilds the same objective on every seed. A returned
+model must share the supplied axis. The seed encloses the exact requested
+subinterval and may be wider. This also applies to point probes with
+more significant digits than the working precision. The callback must
+be valid over the entire seed. Only points inside the original search
+interval can serve as witnesses.
+
+For each box X and model center c, let H enclose X − c. The polynomial
+P in h = x − c has interval coefficients, and R is the uniform additive
+remainder. In addition to the direct power range on X, enclose P on H by
+turning each coefficient into a covering ball and using the
+[Bernstein control hull](src/sets/polynomial.rs) with one bisection
+permitted. For every x in X the retained polynomial value belongs to
+this hull because the same h occurs in all powers and the Bernstein
+basis weights are nonnegative and sum to one. Add the entire signed
+R to that hull before intersecting with the direct model range.
+Singleton probes and already exact ranges need only the direct bound.
+No derivative of the discarded terms is assumed.
+
+Two [regressions](tests/global_taylor.rs) for x² − x illustrate different
+sources of improvement.
+
+* On [1,3], interval arithmetic gives [−2,8]. At order two the direct
+  range of 2 + 3h + h² is [−1,6]. The Bernstein controls 0, 1, 6 give
+  the sharp lower bound. The probe at 1 proves an exact minimum of 0.
+* On [0,1] at order one the model is −1/4 + R where R = [0,1/4].
+  Restricting this model to 1/2 still gives [−1/4,0]. A fresh point
+  model gives an exact value of −1/4 and closes the objective gap.
+
+Use order d from 1 through 16 and 1–512 digits. A search with s completed
+splits uses 1 + 2s box models and at most 3 + 2s point models, with
+s ≤ 256. Each extra Bernstein check needs at most d(d+1) interior
+control combinations. Model construction and arithmetic limits can
+dominate the cost. Check the returned objective gap and stop reason.
+
 ## Integrate a subinterval
 
 Use `integral()` for the full outward-rounded seed domain,

@@ -15,6 +15,8 @@ pub const MAX_PRECISION: usize = 512;
 /// Maximum coefficient length per input or callback endpoint.
 pub const MAX_DIGITS: usize = 4096;
 
+pub use crate::taylor::minimum::minimize_taylor;
+
 /// Reason for reporting the current bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
