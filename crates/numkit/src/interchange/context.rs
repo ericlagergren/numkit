@@ -238,6 +238,16 @@ impl InterchangeContext {
         round_to_int() => round_to_int;
     }
 
+    /// Gaussian error function, recording flags.
+    pub fn erf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erf_round(self.rounding))
+    }
+
+    /// Complementary error function, recording flags.
+    pub fn erfc<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erfc_round(self.rounding))
+    }
+
     /// Standard normal cumulative probability, recording flags.
     pub fn normal_cdf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
         self.record(x.normal_cdf_round(self.rounding))
