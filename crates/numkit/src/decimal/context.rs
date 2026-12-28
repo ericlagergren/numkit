@@ -542,15 +542,24 @@ impl Context {
     pub(crate) fn max_finite(&self, neg: bool) -> Decimal {
         Decimal::raw(
             neg,
-            Small(1).scale(self.p).sub(&Small(1)),
+            crate::Coeff::nines(
+                self.p,
+                #[cfg(has_allocator_api)]
+                &crate::allocator::Global,
+            ),
             self.emax - self.p as i64 + 1,
         )
     }
 
+    /// Raise overflow conditions and choose the result class.
+    fn overflow_is_infinite(&mut self, neg: bool) -> bool {
+        self.flags |= Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+        self.rounding.increment(neg, 9, Ordering::Greater)
+    }
+
     /// Signal overflow and select infinity or the largest finite magnitude.
     pub(crate) fn overflow(&mut self, neg: bool) -> Decimal {
-        self.flags |= Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
-        if self.rounding.increment(neg, 9, Ordering::Greater) {
+        if self.overflow_is_infinite(neg) {
             Decimal::INFINITY.with_sign(neg)
         } else {
             self.max_finite(neg)
@@ -576,7 +585,13 @@ impl Context {
         x: &allocated!(A, Decimal),
     ) -> Decimal {
         #[cfg(has_allocator_api)]
-        let value = crate::DecimalOperand::as_decimal(x).into_owned();
+        let value = if let Some(ordinary) = A::global(x) {
+            ordinary.clone()
+        } else {
+            let mut out = Decimal::zero_in(x.allocator());
+            self.round_into(&mut out, x);
+            return out.clone_in(crate::allocator::Global);
+        };
         #[cfg(not(has_allocator_api))]
         let value = x.clone();
         self.finish(value, false)
@@ -598,13 +613,33 @@ impl Context {
         if !x.is_finite() {
             return self.nan(&[&x]).unwrap_or(x);
         }
+        self.finish_finite(&mut x, sticky);
+        if !REUSE
+            && let crate::Coeff::Large(w) = &mut x.coeff
+            && w.capacity() / 4 > w.len()
+        {
+            w.shrink_to_fit();
+        }
+        x
+    }
+
+    /// Round an owned finite coefficient without changing allocators. The
+    /// same guard digit, exponent bounds and status rules apply to all outputs.
+    pub(crate) fn finish_finite<
+        #[cfg(has_allocator_api)] A: crate::allocator::Allocator + Clone,
+    >(
+        &mut self,
+        x: &mut allocated!(A, Decimal),
+        sticky: bool,
+    ) {
+        debug_assert!(x.is_finite());
         if x.is_zero() && !sticky {
             let e = x.exp.clamp(self.etiny(), self.etop());
             if e != x.exp {
                 self.flags |= Status::CLAMPED;
                 x.exp = e;
             }
-            return x;
+            return;
         }
 
         // Stored decimal limbs make the exact digit count constant time.
@@ -622,21 +657,26 @@ impl Context {
         let cut = (digits - self.p as i64).max(self.etiny() - x.exp).max(0);
         if cut > 0 || sticky {
             if self.exact {
-                return self.limit();
+                self.raise(Status::INSUFFICIENT_STORAGE);
+                x.kind = Kind::Quiet;
+                x.neg = false;
+                x.exp = 0;
+                x.coeff = Small(0);
+                return;
             }
             self.flags |= Status::ROUNDED;
-            let (mut q, inexact, half) = if REUSE {
-                x.coeff.discard_owned(cut, sticky, digits)
-            } else {
-                x.coeff.discard_known(cut, sticky, digits)
-            };
+            let coeff = core::mem::replace(&mut x.coeff, Small(0));
+            let (mut q, inexact, half) = coeff.discard_owned(cut, sticky, digits);
             if inexact {
                 self.flags |= Status::INEXACT;
                 if tiny {
                     self.flags |= Status::UNDERFLOW;
                 }
                 if self.rounding.increment(x.neg, q.last(), half) {
-                    q.increment();
+                    q.increment_in(
+                        #[cfg(has_allocator_api)]
+                        &x.alloc,
+                    );
                 }
             }
             x.exp += cut;
@@ -645,28 +685,40 @@ impl Context {
             // Rounding 99...9 up produces a power of ten.
             // Moving its last zero into the exponent is exact.
             if kept > self.p {
-                q = if REUSE {
-                    q.discard_owned(1, false, kept as i64).0
-                } else {
-                    q.div_rem(&Small(10)).0
-                };
+                q = q.discard_owned(1, false, kept as i64).0;
                 x.exp += 1;
             }
             x.coeff = q;
             if x.is_zero() {
                 self.flags |= Status::CLAMPED;
-                return x;
+                return;
             }
         }
         if adjusted > self.emax {
-            return self.overflow(x.neg);
+            if self.overflow_is_infinite(x.neg) {
+                x.kind = Kind::Infinite;
+                x.exp = 0;
+                x.coeff = Small(0);
+            } else {
+                x.coeff = crate::Coeff::nines(
+                    self.p,
+                    #[cfg(has_allocator_api)]
+                    &x.alloc,
+                );
+                x.exp = self.emax - self.p as i64 + 1;
+            }
+            return;
         }
         if x.exp > self.etop() {
-            x.coeff = x.coeff.scale((x.exp - self.etop()) as usize);
+            let q = core::mem::replace(&mut x.coeff, Small(0));
+            x.coeff = q.scale_owned(
+                (x.exp - self.etop()) as usize,
+                #[cfg(has_allocator_api)]
+                &x.alloc,
+            );
             x.exp = self.etop();
             self.flags |= Status::CLAMPED;
         }
-        x
     }
 
     /// Parses a literal and rounds it in this context.

@@ -589,8 +589,27 @@ fn write_product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
 
 /// Exact Euclidean division, with a nonzero canonical divisor.
 pub(super) fn quotient(a: &[u64], v: &[u64]) -> (Coeff, Coeff) {
+    quotient_in(
+        a,
+        v,
+        #[cfg(has_allocator_api)]
+        Global,
+    )
+}
+
+/// Divide borrowed operands and keep both outputs in the requested allocator.
+pub(super) fn quotient_in<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    a: &[u64],
+    v: &[u64],
+    #[cfg(has_allocator_api)] allocator: A,
+) -> (allocated!(A, Coeff), allocated!(A, Coeff)) {
+    let copy = |src: &[u64]| {
+        let mut dst = vec_in!(src.len(), allocator.clone());
+        dst.extend_from_slice(src);
+        dst
+    };
     if a.len() < v.len() {
-        return (Coeff::Small(0), Coeff::pack(a.to_vec()));
+        return (Coeff::Small(0), Coeff::pack(copy(a)));
     }
     // For v = d B^skip, divide the high dividend by d. Its remainder
     // occupies the high part of the result. The low words pass through
@@ -599,20 +618,22 @@ pub(super) fn quotient(a: &[u64], v: &[u64]) -> (Coeff, Coeff) {
     let v = &v[skip..];
     let (n, m) = (a.len() - skip, v.len());
     let k = n - m;
-    let mut q = vec![0; k + 1];
+    let mut q = vec_in!(k + 1, allocator.clone());
+    q.resize(k + 1, 0);
     if m == 1 {
         let r = short(&a[skip..], v[0], &mut q);
         if skip != 0 {
-            let mut result = Vec::with_capacity(skip + 1);
+            let mut result = vec_in!(skip + 1, allocator.clone());
             result.extend_from_slice(&a[..skip]);
             result.push(r);
             return (Coeff::pack(q), Coeff::pack(result));
         }
         return (Coeff::pack(q), Coeff::Small(r as u128));
     }
-    let mut result = a.to_vec();
+    let mut result = copy(a);
     let u = &mut result[skip..];
-    let mut s = vec![0; division_space(k, m)];
+    let mut s = vec_in!(division_space(k, m), allocator.clone());
+    s.resize(division_space(k, m), 0);
     divide_many(u, v, &mut q, &mut s);
     result.truncate(skip + m);
     (Coeff::pack(q), Coeff::pack(result))
@@ -648,7 +669,9 @@ const fn add(x: u64, y: u64, carry: bool) -> (u64, bool) {
 }
 
 /// Increment a rounded coefficient without copying its words.
-pub(super) fn increment(words: &mut Vec<u64>) {
+pub(super) fn increment<#[cfg(has_allocator_api)] A: Allocator>(
+    words: &mut allocated!(A, Vec, u64),
+) {
     if update_in::<false>(words, &[], true) {
         words.push(1);
     }

@@ -14,6 +14,59 @@ use crate::{
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 
+/// Borrow a decimal without exposing its allocator to a kernel.
+#[cfg(has_allocator_api)]
+#[derive(Clone, Copy, Debug)]
+pub struct DecimalRef<'a> {
+    /// Sign bit, including for zeros and diagnostics.
+    pub(crate) neg: bool,
+    /// Finite, infinity or NaN.
+    pub(crate) kind: Kind,
+    /// Unbiased exponent.
+    pub(crate) exp: i64,
+    /// Stored decimal digits, without the sign.
+    pub(crate) limbs: &'a [u64],
+    /// Inline value when the coefficient fits.
+    pub(crate) small: Option<u128>,
+}
+
+#[cfg(has_allocator_api)]
+impl<'a> DecimalRef<'a> {
+    /// A fixed or interchange coefficient fits in five radix-10^19 words.
+    /// Repeated division needs no temporary binary or decimal heap storage.
+    fn bounded(
+        neg: bool,
+        kind: Kind,
+        exp: i64,
+        mut binary: [u64; 4],
+        buf: &'a mut [u64; 5],
+    ) -> Self {
+        let [lo, hi, a, b] = binary;
+        let small = (a | b == 0).then_some(u128::from(lo) | (u128::from(hi) << 64));
+        let mut n = 0;
+        for slot in &mut *buf {
+            let mut carry = 0u128;
+            for word in binary.iter_mut().rev() {
+                let v = (carry << 64) | u128::from(*word);
+                *word = (v / u128::from(crate::DecimalUint::RADIX)) as u64;
+                carry = v % u128::from(crate::DecimalUint::RADIX);
+            }
+            *slot = carry as u64;
+            n += 1;
+            if binary == [0; 4] {
+                break;
+            }
+        }
+        Self {
+            neg,
+            kind,
+            exp,
+            limbs: buf.split_at(n).0,
+            small,
+        }
+    }
+}
+
 /// The number module is private. Only representations with a complete
 /// conversion path in every supported feature set implement this trait.
 pub trait SealedOperand {}
@@ -78,10 +131,41 @@ pub trait DecimalOperand: SealedOperand {
     /// Borrows or expands an operand, preserving its sign and exponent.
     fn as_decimal(&self) -> Cow<'_, Decimal>;
 
-    /// Borrow the words of a finite decimal for direct arithmetic.
+    /// Borrow the decimal representation, converting other formats only if needed.
     #[cfg(has_allocator_api)]
     #[doc(hidden)]
-    fn decimal_limbs(&self) -> Option<(bool, i64, crate::CoefficientLimbs<'_>)> {
+    fn decimal_ref<'a>(&'a self, buf: &'a mut [u64; 5]) -> DecimalRef<'a> {
+        if let Some((raw, scale)) = self.extended() {
+            let v = Fixed256::<0>::from_raw(raw).fields();
+            let [a, b, c, d, ..] = v.m.into_limbs();
+            return DecimalRef::bounded(v.neg, Kind::Finite, -i64::from(scale), [a, b, c, d], buf);
+        }
+        if let Some(w) = self.wide_word() {
+            return DecimalRef::bounded(w.neg, w.kind, w.exp, w.coeff.into_limbs(), buf);
+        }
+        // All remaining sealed formats have inline coefficients.
+        let x = self.as_decimal();
+        let mut tmp = [0; 3];
+        let words = x.coeff.words(&mut tmp);
+        let dst = buf.split_at_mut(words.len()).0;
+        dst.copy_from_slice(words);
+        DecimalRef {
+            neg: x.neg,
+            kind: x.kind,
+            exp: x.exp,
+            limbs: dst,
+            small: match x.coeff {
+                crate::Small(n) => Some(n),
+                _ => None,
+            },
+        }
+    }
+
+    /// Storage for temporary values when the result type defaults to Global.
+    #[cfg(has_allocator_api)]
+    #[doc(hidden)]
+    #[clippy::msrv = "1.100.0"]
+    fn decimal_allocator(&self) -> Option<&dyn core::alloc::Allocator> {
         None
     }
 }
@@ -101,9 +185,27 @@ impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> DecimalOperand
     }
 
     #[cfg(has_allocator_api)]
-    fn decimal_limbs(&self) -> Option<(bool, i64, crate::CoefficientLimbs<'_>)> {
-        self.is_finite()
-            .then(|| (self.neg, self.exp, self.coefficient_limbs()))
+    fn decimal_ref<'a>(&'a self, buf: &'a mut [u64; 5]) -> DecimalRef<'a> {
+        DecimalRef {
+            neg: self.neg,
+            kind: self.kind,
+            exp: self.exp,
+            limbs: self.coeff.words(buf),
+            small: match self.coeff {
+                crate::Small(n) => Some(n),
+                _ => None,
+            },
+        }
+    }
+
+    #[cfg(has_allocator_api)]
+    #[clippy::msrv = "1.100.0"]
+    fn decimal_allocator(&self) -> Option<&dyn core::alloc::Allocator> {
+        if A::global(self).is_some() {
+            None
+        } else {
+            Some(self.allocator())
+        }
     }
 
     #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]

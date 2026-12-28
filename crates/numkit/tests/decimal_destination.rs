@@ -13,11 +13,27 @@ fn check(
     y: &Decimal,
     z: &Decimal,
 ) {
+    #[cfg(has_allocator_api)]
+    let allocator = std::alloc::System;
+    #[cfg(has_allocator_api)]
+    let mut custom = Decimal::zero_in(&allocator);
+    #[cfg(has_allocator_api)]
+    let mut work = Scratch::new_in(&allocator);
     macro_rules! compare {
-        ($method:ident, $into:ident, $($arg:expr),+ $(; $extra:expr)?) => {{
+        ($method:ident, $into:ident, $($arg:ident),+ $(; $extra:ident)?) => {{
             let mut a = ctx;
             let mut b = ctx;
             let expected = a.$method($($arg),+);
+            #[cfg(has_allocator_api)]
+            {
+                let mut c=ctx;
+                $(let $arg=&$arg.clone_in(&allocator);)+
+                $(let $extra=&mut work;)?
+                let result=c.$into(&mut custom,$($arg),+ $(,$extra)?);
+                assert_eq!(expected.total_cmp(result),Ordering::Equal,
+                    "{} {ctx:?} {x} {y} {z} custom {result} vs {expected}",stringify!($method));
+                assert_eq!(a.status(),c.status(),"{} {ctx:?} {x} {y} {z}",stringify!($method));
+            }
             let result = b.$into(out, $($arg),+ $(, $extra)?);
             assert_eq!(
                 expected.total_cmp(result),

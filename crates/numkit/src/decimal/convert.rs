@@ -419,7 +419,28 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
         parts: &Parts<B>,
         allocator: A,
     ) -> Result<Self, ConversionError> {
-        Decimal::compose(parts).map(|x| x.clone_in(allocator))
+        let mut out = Self::zero_in(allocator);
+        out.neg = parts.negative;
+        match parts.form {
+            0 => {
+                out.exp = i64::from(parts.exponent);
+                Decimal::check_exponent(out.exp)?;
+                let words = parts.coefficient.rchunks(8).rev().map(|chunk| {
+                    chunk
+                        .iter()
+                        .fold(0u64, |n, &byte| (n << 8) | u64::from(byte))
+                });
+                out.coeff = if words.len() <= 2 {
+                    Small(words.fold(0u128, |n, w| (n << 64) | u128::from(w)))
+                } else {
+                    crate::coeff::import_words(words, out.alloc.clone())
+                };
+            }
+            1 => out.kind = crate::Kind::Infinite,
+            2 => out.kind = crate::Kind::Quiet,
+            _ => return Err(ConversionError::Invalid),
+        }
+        Ok(out)
     }
 
     /// Split a value into parts, storing coefficient bytes in `allocator`.
@@ -428,20 +449,34 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
     /// Rejects an exponent that does not fit an `i32`.
     #[cfg(has_allocator_api)]
     pub fn decompose_in<B: Allocator>(&self, allocator: B) -> Result<Parts<B>, ConversionError> {
-        let Parts {
-            form,
-            negative,
-            coefficient,
-            exponent,
-        } = self.decompose()?;
-        let mut bytes = vec_in!(coefficient.len(), allocator);
-        bytes.extend_from_slice(&coefficient);
+        let exponent = self.exp.try_into().map_err(|_| ConversionError::Range)?;
+        let form = self.parts_form();
+        let coefficient = if !self.is_finite() {
+            Vec::new_in(allocator)
+        } else if let Some(n) = self.mantissa().and_then(|n| u64::try_from(n).ok()) {
+            let mut out = Vec::with_capacity_in(8, allocator);
+            out.extend_from_slice(&n.to_be_bytes());
+            out
+        } else {
+            crate::coeff::export_bytes(self.coefficient_limbs().as_slice(), allocator)
+        };
         Ok(Parts {
             form,
-            negative,
-            coefficient: bytes,
+            negative: self.neg,
+            coefficient,
             exponent,
         })
+    }
+
+    /// Interchange collapses signaling and quiet NaNs to one tag.
+    const fn parts_form(&self) -> u8 {
+        if self.is_nan() {
+            2
+        } else if self.is_infinite() {
+            1
+        } else {
+            0
+        }
     }
 
     /// Split a value into [`Parts`]. NaNs lose signaling state and payload.
@@ -451,13 +486,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
     /// Returns [`ConversionError::Range`] if the exponent does not fit an
     /// `i32`.
     pub fn decompose(&self) -> Result<Parts, ConversionError> {
-        let form = if self.is_nan() {
-            2
-        } else if self.is_infinite() {
-            1
-        } else {
-            0
-        };
+        let form = self.parts_form();
         let coefficient = if self.is_finite() {
             match self.mantissa().and_then(|n| u64::try_from(n).ok()) {
                 Some(n) if n != u64::MAX => n.to_be_bytes().to_vec(),

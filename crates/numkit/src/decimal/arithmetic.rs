@@ -150,6 +150,12 @@ impl Context {
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
     pub fn add(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        #[cfg(has_allocator_api)]
+        if let Some(allocator) = x.decimal_allocator().or_else(|| y.decimal_allocator()) {
+            let mut out = Decimal::zero_in(allocator);
+            self.add_into(&mut out, x, y);
+            return out.clone_in(crate::allocator::Global);
+        }
         self.sum(&x.as_decimal(), &y.as_decimal(), false)
     }
 
@@ -166,6 +172,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sub(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        #[cfg(has_allocator_api)]
+        if let Some(allocator) = x.decimal_allocator().or_else(|| y.decimal_allocator()) {
+            let mut out = Decimal::zero_in(allocator);
+            self.sub_into(&mut out, x, y);
+            return out.clone_in(crate::allocator::Global);
+        }
         self.sum(&x.as_decimal(), &y.as_decimal(), true)
     }
 
@@ -362,6 +374,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn mul(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        #[cfg(has_allocator_api)]
+        if let Some(allocator) = x.decimal_allocator().or_else(|| y.decimal_allocator()) {
+            let mut out = Decimal::zero_in(allocator);
+            self.mul_into(&mut out, x, y);
+            return out.clone_in(crate::allocator::Global);
+        }
         self.multiply(&x.as_decimal(), &y.as_decimal())
     }
 
@@ -404,6 +422,16 @@ impl Context {
         y: &impl DecimalOperand,
         z: &impl DecimalOperand,
     ) -> Decimal {
+        #[cfg(has_allocator_api)]
+        if let Some(allocator) = x
+            .decimal_allocator()
+            .or_else(|| y.decimal_allocator())
+            .or_else(|| z.decimal_allocator())
+        {
+            let mut out = Decimal::zero_in(allocator);
+            self.fma_into(&mut out, x, y, z);
+            return out.clone_in(crate::allocator::Global);
+        }
         self.fused(&x.as_decimal(), &y.as_decimal(), &z.as_decimal())
     }
 
@@ -534,6 +562,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn div(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        #[cfg(has_allocator_api)]
+        if let Some(allocator) = x.decimal_allocator().or_else(|| y.decimal_allocator()) {
+            let mut out = Decimal::zero_in(allocator);
+            self.div_into(&mut out, x, y);
+            return out.clone_in(crate::allocator::Global);
+        }
         self.divide(&x.as_decimal(), &y.as_decimal())
     }
 
@@ -680,6 +714,12 @@ impl Context {
     /// assert_eq!(ctx.rem_near(&dec!(-7), &dec!(4)), dec!(1));
     /// ```
     pub fn rem(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        #[cfg(has_allocator_api)]
+        if let Some(allocator) = x.decimal_allocator().or_else(|| y.decimal_allocator()) {
+            let mut out = Decimal::zero_in(allocator);
+            self.rem_into(&mut out, x, y);
+            return out.clone_in(crate::allocator::Global);
+        }
         self.remainder(&x.as_decimal(), &y.as_decimal(), false)
     }
 

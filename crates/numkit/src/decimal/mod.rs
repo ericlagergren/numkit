@@ -448,7 +448,24 @@ impl<A: Allocator + Clone> Decimal<A> {
         exponent: i64,
         allocator: A,
     ) -> Result<Self, ConversionError> {
-        Decimal::from_parts(negative, coefficient, exponent).map(|x| x.clone_in(allocator))
+        Decimal::check_exponent(exponent)?;
+        let coeff = if coefficient.bits() <= 128 {
+            Small(
+                coefficient
+                    .iter_u64_digits()
+                    .rev()
+                    .fold(0u128, |n, w| (n << 64) | u128::from(w)),
+            )
+        } else {
+            crate::coeff::import_words(coefficient.iter_u64_digits().rev(), allocator.clone())
+        };
+        Ok(Self {
+            neg: negative,
+            coeff,
+            exp: exponent,
+            kind: Kind::Finite,
+            alloc: allocator,
+        })
     }
     /// The allocator retained for coefficient storage, including inline values.
     pub const fn allocator(&self) -> &A {

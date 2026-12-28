@@ -148,6 +148,15 @@ fn main() {
             &mut scratch,
         ));
     });
+    let mut rounded = Context::new(34).unwrap();
+    bench("512 limbs mul_into p34", || {
+        black_box(rounded.mul_into_with_scratch(
+            &mut out,
+            black_box(&lhs),
+            black_box(&rhs),
+            &mut scratch,
+        ));
+    });
     #[cfg(has_allocator_api)]
     {
         let arena = std::alloc::System;
@@ -157,6 +166,14 @@ fn main() {
         let mut scratch = numkit::Scratch::new_in(&arena);
         bench("512 limbs mul_into allocator", || {
             black_box(exact.mul_into_with_scratch(
+                &mut out,
+                black_box(&lhs),
+                black_box(&rhs),
+                &mut scratch,
+            ));
+        });
+        bench("512 limbs allocator p34", || {
+            black_box(rounded.mul_into_with_scratch(
                 &mut out,
                 black_box(&lhs),
                 black_box(&rhs),

@@ -299,7 +299,11 @@ impl<#[cfg(has_allocator_api)] A: DecimalAllocator> allocated!(A, DecimalUint) {
             );
         }
         let mut words = vec_in!(0, self.1.clone());
-        crate::Scratch::new().write_mul(&mut words, self.limbs().as_slice(), b.limbs().as_slice());
+        #[cfg(has_allocator_api)]
+        let mut scratch = crate::Scratch::new_in(&self.1);
+        #[cfg(not(has_allocator_api))]
+        let mut scratch = crate::Scratch::new();
+        scratch.write_mul(&mut words, self.limbs().as_slice(), b.limbs().as_slice());
         Self(
             Coeff::pack(words),
             #[cfg(has_allocator_api)]
@@ -314,9 +318,25 @@ impl<#[cfg(has_allocator_api)] A: DecimalAllocator> allocated!(A, DecimalUint) {
         let (q, r) = if let (Small(x), Small(y)) = (&self.0, &b.0) {
             (Small(x / y), Small(x % y))
         } else {
-            super::radix::quotient(self.limbs().as_slice(), b.limbs().as_slice())
+            super::radix::quotient_in(
+                self.limbs().as_slice(),
+                b.limbs().as_slice(),
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            )
         };
-        Some((self.result(q), self.result(r)))
+        Some((
+            Self(
+                q,
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            ),
+            Self(
+                r,
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            ),
+        ))
     }
     /// Floor square root and the remainder after subtracting its square.
     pub fn sqrt_rem(&self) -> (Self, Self) {

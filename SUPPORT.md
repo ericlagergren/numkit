@@ -917,10 +917,23 @@ An owned, cloneable local allocator can opt into decimal arithmetic with
 `FromStr`, and context methods returning `Decimal` use global storage.
 For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)`.
 
-These choices cover retained storage. Conversion, rounding, division and
-other intermediate calculations may still use global buffers. `DecimalSum`
-and `DecimalDot` keep their sparse bins in a globally allocated `BTreeMap`.
-Tape identities and nested big integers keep their own allocation policies.
+For decimal addition, subtraction, multiplication, fused multiply-add,
+division, remainder and rounding, the destination methods borrow the
+operands' digits. They round in place. Methods without an explicit
+`Scratch` use the destination allocator for temporary buffers. With
+`mul_into_with_scratch` at precisions up to 37 digits, scratch can keep
+the full product storage even when rounding leaves the result inline.
+
+When these operations return an ordinary `Decimal`, the first custom
+operand supplies temporary storage and a promoted final result uses the
+global allocator. `DecimalUint` multiplication and division use the left
+allocator. `decompose_in` writes the coefficient bytes directly into the
+requested allocator.
+
+Other operations, including binary float conversions and integer square
+roots, can still use global buffers. `DecimalSum` and `DecimalDot` keep
+their sparse bins in a globally allocated `BTreeMap`. Tape identities
+and nested big integers keep their own allocation policies.
 
 ## IEEE minimum and maximum
 

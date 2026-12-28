@@ -19,6 +19,8 @@ use num_traits::ToPrimitive;
 use crate::allocator::{Allocator, Global};
 
 mod bridge;
+#[cfg(has_allocator_api)]
+pub(crate) use bridge::{export_bytes, import_words};
 pub(crate) use bridge::{import, leaf};
 mod ntt;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
@@ -236,6 +238,20 @@ impl Coeff {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
+    /// Round upward in the coefficient's own allocator, including u128 overflow.
+    pub(crate) fn increment_in(&mut self, #[cfg(has_allocator_api)] allocator: &A) {
+        match self {
+            Large(words) => radix::increment(words),
+            Small(n) if *n < u128::MAX => *n += 1,
+            Small(_) => {
+                let mut words = vec_in!(3, allocator.clone());
+                words.extend_from_slice(self.words(&mut [0; 3]));
+                radix::increment(&mut words);
+                *self = Large(words);
+            }
+        }
+    }
+
     /// Canonicalize at every arithmetic boundary, including a three-word
     /// coefficient that fits in 128 bits after cancellation.
     pub(crate) fn pack(mut words: allocated!(A, Vec, u64)) -> Self {
@@ -294,7 +310,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
 
 impl<#[cfg(has_allocator_api)] A: Allocator> allocated!(A, Coeff) {
     /// Borrow promoted limbs or unpack an inline magnitude into a local buffer.
-    const fn words<'a>(&'a self, buf: &'a mut [u64; 3]) -> &'a [u64] {
+    pub(crate) const fn words<'a>(&'a self, buf: &'a mut [u64]) -> &'a [u64] {
         match self {
             Large(w) => w.as_slice(),
             Small(x) => {
@@ -530,11 +546,10 @@ impl Coeff {
 
     /// Add one unit to the magnitude, promoting on overflow.
     pub(crate) fn increment(&mut self) {
-        match self {
-            Large(words) => radix::increment(words),
-            Small(n) if *n < u128::MAX => *n += 1,
-            Small(_) => *self = self.add(&Small(1)),
-        }
+        self.increment_in(
+            #[cfg(has_allocator_api)]
+            &Global,
+        );
     }
 
     /// Add magnitudes without rounding.

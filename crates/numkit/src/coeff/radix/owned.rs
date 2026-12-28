@@ -283,7 +283,46 @@ impl Coeff {
     }
 }
 
-impl Coeff {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
+    /// Scale the owned buffer in place, promoting an inline value only when necessary.
+    pub(crate) fn scale_owned(
+        self,
+        places: usize,
+        #[cfg(has_allocator_api)] allocator: &A,
+    ) -> Self {
+        if places == 0 || matches!(self, Self::Small(0)) {
+            return self;
+        }
+        let mut words = match self {
+            Self::Large(w) => w,
+            Self::Small(n) => {
+                if places <= 38
+                    && let Some(scaled) = n.checked_mul(10u128.pow(places as u32))
+                {
+                    return Self::Small(scaled);
+                }
+                let mut w = vec_in!(places / 19 + 4, allocator.clone());
+                w.extend_from_slice(self.words(&mut [0; 3]));
+                w
+            }
+        };
+        scale(&mut words, places);
+        Self::Large(words)
+    }
+
+    /// Largest p-digit coefficient for a finite overflow result.
+    pub(crate) fn nines(p: usize, #[cfg(has_allocator_api)] allocator: &A) -> Self {
+        if p <= 38 {
+            return Self::Small(10u128.pow(p as u32) - 1);
+        }
+        let mut words = vec_in!(p.div_ceil(19), allocator.clone());
+        words.resize(p / 19, super::BASE - 1);
+        if !p.is_multiple_of(19) {
+            words.push(TEN[p % 19] - 1);
+        }
+        Self::Large(words)
+    }
+
     /// The result already owns its coefficient. Classify the tail before
     /// overwriting it in place.
     pub(crate) fn discard_owned(
@@ -296,8 +335,21 @@ impl Coeff {
         if cut == 0 {
             return (self, sticky, Ordering::Less);
         }
-        let Self::Large(mut a) = self else {
-            return self.discard_known(cut, sticky, digits);
+        let mut a = match self {
+            Self::Large(a) => a,
+            Self::Small(n) => {
+                // Even u128::MAX is less than half of 10^39.
+                if cut > 38 {
+                    return (Self::Small(0), sticky || n != 0, Ordering::Less);
+                }
+                let d = crate::bounded::compact::POW10[cut as usize];
+                let r = n % d;
+                return (
+                    Self::Small(n / d),
+                    sticky || r != 0,
+                    r.cmp(&(d / 2)).then(sticky.cmp(&false)),
+                );
+            }
         };
         if cut > digits {
             return (Self::Small(0), true, Ordering::Less);
@@ -375,6 +427,32 @@ impl<A: Allocator + Clone> Scratch<A> {
             temp: Vec::new_in(allocator.clone()),
             scratch: LimbScratch(Vec::new_in(allocator)),
         }
+    }
+
+    /// Keep a product that will round inline in scratch, including one
+    /// explicit guard digit. Discard only digits below that guard.
+    pub(crate) fn short_product(
+        &mut self,
+        a: &[u64],
+        b: &[u64],
+        keep: usize,
+    ) -> (u128, usize, bool) {
+        debug_assert!((1..=38).contains(&keep));
+        self.temp.clear();
+        self.temp.resize(a.len() + b.len(), 0);
+        write_product(&mut self.temp, a, b, &mut self.scratch);
+        self.temp.truncate(len(&self.temp));
+        let n = self.temp.len();
+        // Both inputs are nonzero, so the leading limb has a logarithm.
+        let digits = 19 * (n - 1) + 1 + self.temp[n - 1].ilog10() as usize;
+        let drop = digits.saturating_sub(keep);
+        let sticky = drop != 0 && truncate(&mut self.temp, drop);
+        let coefficient = self
+            .temp
+            .iter()
+            .rev()
+            .fold(0u128, |n, &d| n * super::B + u128::from(d));
+        (coefficient, drop, sticky)
     }
 
     /// The allocator used for temporary storage.
@@ -470,32 +548,12 @@ impl Destination {
         b: &Coeff,
         shift: i64,
     ) -> (Coeff, bool, usize) {
-        work.temp.clear();
-        work.temp.extend_from_slice(a.words(&mut [0; 3]));
-        let mut sticky = false;
-        if shift < 0 {
-            sticky = truncate(&mut work.temp, (-shift) as usize);
-        } else {
-            scale(&mut work.temp, shift as usize);
-        }
-        let mut buf = [0; 3];
-        let d = b.words(&mut buf);
-        let k = work.temp.len() - d.len();
-        self.words.resize(k + 1, 0);
-        if let &[word] = d {
-            sticky |= short(&work.temp, word, &mut self.words) != 0;
-        } else {
-            let s = work.scratch.words(super::division_space(k, d.len()));
-            super::divide_many(&mut work.temp, d, &mut self.words, s);
-            sticky |= len(&work.temp[..d.len()]) != 0;
-        }
-        if !sticky && shift > 0 {
-            self.words.truncate(len(&self.words));
-            let zeros = super::trailing(&self.words, shift as usize);
-            truncate(&mut self.words, zeros);
-            return (Coeff::pack_reusing(&mut self.words), sticky, zeros);
-        }
-        (Coeff::pack_reusing(&mut self.words), sticky, 0)
+        work.write_quotient(
+            &mut self.words,
+            a.words(&mut [0; 3]),
+            b.words(&mut [0; 3]),
+            shift,
+        )
     }
 
     /// Compute the truncating remainder when the quotient is known to fit.
@@ -506,33 +564,92 @@ impl Destination {
         b: &Coeff,
         gap: i64,
     ) -> Coeff {
-        self.words.clear();
-        self.words.extend_from_slice(a.words(&mut [0; 3]));
-        let mut buf = [0; 3];
-        let mut d = b.words(&mut buf);
-        if gap < 0 {
-            work.temp.clear();
-            work.temp.extend_from_slice(d);
-            scale(&mut work.temp, (-gap) as usize);
-            d = &work.temp;
+        work.write_remainder(
+            &mut self.words,
+            a.words(&mut [0; 3]),
+            b.words(&mut [0; 3]),
+            gap,
+        )
+        .0
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
+    /// Scale the dividend in scratch and write a guarded quotient directly to
+    /// the destination. Report sticky digits and any exact zeros removed.
+    pub(crate) fn write_quotient<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+        &mut self,
+        out: &mut allocated!(D, Vec, u64),
+        a: &[u64],
+        d: &[u64],
+        shift: i64,
+    ) -> (allocated!(D, Coeff), bool, usize) {
+        self.temp.clear();
+        self.temp.extend_from_slice(a);
+        let mut sticky = false;
+        if shift < 0 {
+            sticky = truncate(&mut self.temp, (-shift) as usize);
         } else {
-            scale(&mut self.words, gap as usize);
+            scale(&mut self.temp, shift as usize);
         }
-        if self.words.len() >= d.len() {
-            let k = self.words.len() - d.len();
+        let k = self.temp.len() - d.len();
+        out.resize(k + 1, 0);
+        if let &[word] = d {
+            sticky |= short(&self.temp, word, out) != 0;
+        } else {
+            let s = self.scratch.words(super::division_space(k, d.len()));
+            super::divide_many(&mut self.temp, d, out, s);
+            sticky |= len(&self.temp[..d.len()]) != 0;
+        }
+        if !sticky && shift > 0 {
+            out.truncate(len(out));
+            let zeros = super::trailing(out, shift as usize);
+            truncate(out, zeros);
+            return (Coeff::pack_reusing(out), sticky, zeros);
+        }
+        (Coeff::pack_reusing(out), sticky, 0)
+    }
+
+    /// Leave the remainder in the result allocator. The quotient length
+    /// determines whether an integer quotient fits the context precision.
+    pub(crate) fn write_remainder<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+        &mut self,
+        out: &mut allocated!(D, Vec, u64),
+        a: &[u64],
+        b: &[u64],
+        gap: i64,
+    ) -> (allocated!(D, Coeff), usize) {
+        out.clear();
+        out.extend_from_slice(a);
+        let mut d = b;
+        let mut digits = 1;
+        if gap < 0 {
+            self.temp.clear();
+            self.temp.extend_from_slice(d);
+            scale(&mut self.temp, (-gap) as usize);
+            d = &self.temp;
+        } else {
+            scale(out, gap as usize);
+        }
+        if out.len() >= d.len() {
+            let k = out.len() - d.len();
             let space = if d.len() == 1 {
                 0
             } else {
                 super::division_space(k, d.len())
             };
-            let (q, s) = work.scratch.words(k + 1 + space).split_at_mut(k + 1);
+            let (q, s) = self.scratch.words(k + 1 + space).split_at_mut(k + 1);
             if let &[word] = d {
-                self.words[0] = short(&self.words, word, q);
+                out[0] = short(out, word, q);
             } else {
-                super::divide_many(&mut self.words, d, q, s);
+                super::divide_many(out, d, q, s);
             }
-            self.words.truncate(d.len());
+            let n = len(q);
+            if n != 0 {
+                digits = 19 * (n - 1) + q[n - 1].ilog10() as usize + 1;
+            }
+            out.truncate(d.len());
         }
-        Coeff::pack_reusing(&mut self.words)
+        (Coeff::pack_reusing(out), digits)
     }
 }

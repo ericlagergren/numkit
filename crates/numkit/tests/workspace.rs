@@ -233,6 +233,87 @@ mod custom {
     }
 
     #[test]
+    fn rounded_arithmetic_uses_only_the_selected_allocators() {
+        let (inputs, storage, temp) = (Count::default(), Count::default(), Count::default());
+        let x = Decimal::from_decimal_limbs_in(false, &[123; 512], 0, &inputs).unwrap();
+        let y = Decimal::from_decimal_limbs_in(true, &[456; 512], -2, &inputs).unwrap();
+        let mut scratch = Scratch::new_in(&temp);
+        let mut out = Decimal::zero_in(&storage);
+        // A rounded inline result can release its coefficient without
+        // throwing away the product storage needed by the next operation.
+        let mut rounded = Context::new(34).unwrap();
+        rounded.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+        super::LARGEST.set(0);
+        rounded.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(
+            calls,
+            (inputs.calls.get(), temp.calls.get(), storage.calls.get())
+        );
+        assert_eq!(out.precision(), 34);
+        for p in [34, 90] {
+            let mut cx = Context::new(p).unwrap();
+            super::LARGEST.set(0);
+            cx.mul_into(&mut out, &x, &y);
+            cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            cx.fma_into_with_scratch(&mut out, &x, &y, &x, &mut scratch);
+            cx.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            cx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            cx.round_into(&mut out, &x);
+            cx.add_into(&mut out, &x, &y);
+            cx.sub_into(&mut out, &x, &y);
+            cx.div_into(&mut out, &x, &y);
+            cx.rem_into(&mut out, &x, &y);
+            assert_eq!(super::LARGEST.get(), 0);
+            assert!(temp.calls.get() > 0);
+            assert!(storage.calls.get() > 0);
+        }
+        // The default context returns an inline result. No ordinary copies
+        // of the 512-word operands are necessary.
+        let mut cx = Context::DEFAULT;
+        super::LARGEST.set(0);
+        assert_eq!(cx.mul(&x, &y).precision(), 16);
+        assert_eq!(cx.add(&x, &y).precision(), 16);
+        assert_eq!(cx.div(&x, &y).precision(), 16);
+        assert_eq!(cx.rem(&x, &y).precision(), 16);
+        assert_eq!(super::LARGEST.get(), 0);
+        let a = x.into_coefficient();
+        let b = y.into_coefficient();
+        let product = &a * &b;
+        let (q, r) = product.div_rem(&b).unwrap();
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(q, a);
+        assert_eq!(r, numkit::DecimalUint::new(0));
+    }
+
+    #[test]
+    fn custom_interchange_uses_only_the_byte_and_coefficient_allocators() {
+        let storage = Count::default();
+        let bytes = Count::default();
+        for text in [
+            "0.00",
+            "-1",
+            "18446744073709551615",
+            "18446744073709551616",
+            "340282366920938463463374607431768211456",
+            &"9".repeat(1300),
+            "Infinity",
+            "-NaN123",
+        ] {
+            let x = Decimal::parse_in(text, &storage).unwrap();
+            let ordinary = x.decompose().unwrap();
+            let expected = Decimal::compose(&ordinary).unwrap();
+            super::LARGEST.set(0);
+            let parts = x.decompose_in(&bytes).unwrap();
+            let round_trip = Decimal::compose_in(&parts, &storage).unwrap();
+            assert_eq!(super::LARGEST.get(), 0);
+            assert!(parts == ordinary);
+            assert!(round_trip.total_cmp(&expected).is_eq());
+        }
+    }
+
+    #[test]
     fn custom_results_match_global_rounding_and_flags() {
         let a = Count::default();
         let mut out = Decimal::zero_in(&a);
@@ -250,7 +331,7 @@ mod custom {
                 let mut control = cx;
                 macro_rules! compare {
                     ($dest:ident,$op:ident,$($arg:expr),+) => {{
-                        let expected=control.$op($($arg),+);
+                        let expected=control.$op($(&$arg.clone_in(std::alloc::Global)),+);
                         cx.$dest(&mut out,$($arg),+);
                         assert!(out.total_cmp(&expected).is_eq(),"{} {text} {p}: {out} vs {expected}",stringify!($op));
                         assert_eq!(cx.status(),control.status());
