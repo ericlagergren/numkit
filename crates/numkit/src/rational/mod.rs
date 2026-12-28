@@ -998,6 +998,18 @@ native!(Rational64, i64, u64);
 native!(Rational128, i128, u128);
 native!(Rational32, i32, u32);
 
+impl Rational64 {
+    /// Reduce word/2³² by its exact common power of two. The all-zero
+    /// word has 32 trailing zeros and yields 0/1.
+    pub(crate) const fn unit_word(word: u32) -> Self {
+        let shift = word.trailing_zeros();
+        Self {
+            n: (word as i64) >> shift,
+            d: (1u64 << 32) >> shift,
+        }
+    }
+}
+
 /// Reduced rational with a signed 256-bit numerator and a positive
 /// 256-bit denominator stored least significant word first.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]

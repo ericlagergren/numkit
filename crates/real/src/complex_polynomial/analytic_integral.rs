@@ -1,8 +1,14 @@
-//! Exponential, circular and hyperbolic integrals on complex segments.
+//! Integrals of analytic functions on complex polynomial segments.
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};
 
 use super::{Coefficient, ComplexBallPolynomial, RealError, context, real};
 use crate::Bounds;
+
+enum Integrand {
+    Exponential,
+    Reciprocal,
+    Logarithm,
+}
 
 impl ComplexBallPolynomial {
     /// Enclose the integral of exp(P(z)) dz along the oriented straight
@@ -42,10 +48,84 @@ impl ComplexBallPolynomial {
         order: usize,
         precision: usize,
     ) -> Result<Coefficient, RealError> {
+        self.integral_single(from, to, order, precision, Integrand::Exponential)
+    }
+
+    /// Enclose the oriented integral of 1/P(z) dz on the straight
+    /// segment with the given exact decimal endpoints. A uniform
+    /// [reciprocal remainder](Self::truncated_recip_on) bounds the
+    /// effect of discarded terms for every fixed coefficient choice.
+    /// Equal endpoints give zero without testing the integrand.
+    ///
+    /// ```
+    /// use numkit::{Ball, Complex, Decimal as D};
+    /// use numkit_real::{ComplexBallPolynomial, RealError};
+    /// let zero = Ball::new(D::ZERO, D::ZERO)?;
+    /// let one = Complex::new(Ball::new(D::ONE, D::ZERO)?, zero.clone());
+    /// let p = ComplexBallPolynomial::new(&[
+    ///     one.clone(), Complex::new(zero.clone(), zero), one,
+    /// ])?;
+    /// let a = Complex::new(D::ZERO, D::ZERO);
+    /// let b = Complex::new(D::ONE, D::ZERO);
+    /// // Integral of 1/(1+z²) on [0, 1] is π/4.
+    /// let value = p.integral_recip_between(&a, &b, 32, 16)?;
+    /// assert!(value.re.center() > &D::new(78, 2));
+    /// assert!(value.im.contains(&D::ZERO));
+    /// # Ok::<(), RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A midpoint box equal to zero gives [`RealError::Domain`].
+    /// If the midpoint box might include zero or the disk test cannot
+    /// exclude a pole, returns [`RealError::Unresolved`]. This sufficient
+    /// check can fail for a regular segment. The endpoint, order and
+    /// precision limits of [`Self::integral_exp_between`] apply.
+    /// Composition and arithmetic errors propagate.
+    pub fn integral_recip_between(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        order: usize,
+        precision: usize,
+    ) -> Result<Coefficient, RealError> {
+        self.integral_single(from, to, order, precision, Integrand::Reciprocal)
+    }
+
+    /// Enclose the oriented integral of the principal logarithm of P(z)
+    /// along a straight segment with exact decimal endpoints. The
+    /// [logarithm remainder](Self::truncated_ln_on) requires clearance
+    /// from the closed nonpositive real axis over a disk covering the
+    /// segment. Equal endpoints give zero without testing the integrand.
+    ///
+    /// # Errors
+    ///
+    /// A midpoint box entirely on the cut gives [`RealError::Domain`].
+    /// Partial or possible contact with the cut gives
+    /// [`RealError::Unresolved`]. Uses the same endpoint, order,
+    /// precision and arithmetic checks as [`Self::integral_recip_between`].
+    pub fn integral_ln_between(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        order: usize,
+        precision: usize,
+    ) -> Result<Coefficient, RealError> {
+        self.integral_single(from, to, order, precision, Integrand::Logarithm)
+    }
+
+    fn integral_single(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        order: usize,
+        precision: usize,
+        integrand: Integrand,
+    ) -> Result<Coefficient, RealError> {
         let Some(mut line) = self.on_segment(from, to, order, precision)? else {
             return Ok(real(Decimal::ZERO)?);
         };
-        let value = line.exp_average()?;
+        let value = line.series_average(integrand)?;
         Ok(line.integrate(&value)?)
     }
 
@@ -121,12 +201,12 @@ impl ComplexBallPolynomial {
                 z.re = negative(&z.re)?;
             }
         }
-        let positive = half(line.exp_average()?, &mut line.work)?;
+        let positive = half(line.series_average(Integrand::Exponential)?, &mut line.work)?;
         for z in &mut line.argument.coefficients {
             z.re = negative(&z.re)?;
             z.im = negative(&z.im)?;
         }
-        let opposite = half(line.exp_average()?, &mut line.work)?;
+        let opposite = half(line.series_average(Integrand::Exponential)?, &mut line.work)?;
         let mut odd = positive.sub_with(&opposite, &mut line.work)?;
         let even = positive.add_with(&opposite, &mut line.work)?;
         if circular {
@@ -175,13 +255,18 @@ struct Segment {
 }
 
 impl Segment {
-    fn exp_average(&mut self) -> Result<Coefficient, RealError> {
+    fn series_average(&mut self, integrand: Integrand) -> Result<Coefficient, RealError> {
         let unit = Complex::new(
             Ball::new(Decimal::ZERO, Decimal::ONE)?,
             Ball::new(Decimal::ZERO, Decimal::ZERO)?,
         );
         let digits = self.work.precision();
-        let (q, tail) = self.argument.truncated_exp_on(self.order, &unit, digits)?;
+        let p = &self.argument;
+        let (q, tail) = match integrand {
+            Integrand::Exponential => p.truncated_exp_on(self.order, &unit, digits)?,
+            Integrand::Reciprocal => p.truncated_recip_on(self.order, &unit, digits)?,
+            Integrand::Logarithm => p.truncated_ln_on(self.order, &unit, digits)?,
+        };
         Ok(average(&q, tail, &mut self.work)?)
     }
 
