@@ -4,7 +4,7 @@ use numkit::Rational as Q;
 
 use super::{
     CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, Storage, budget, buffer, bytes,
-    iterative::{SparseSolveError, apply, dot, validate},
+    iterative::{SparseSolveError, apply, dot, symmetric, validate},
 };
 
 /// Why the exact conjugate-gradient iteration stopped.
@@ -33,29 +33,6 @@ pub struct CgReport {
     pub steps: usize,
     /// Convergence, budget exhaustion or a detected breakdown.
     pub stop: CgStop,
-}
-
-// After the symmetry check, either storage order gives the rows of A.
-// The transpose may omit an explicitly stored zero. Every nonzero must
-// have an equal stored counterpart, including when the reverse is zero.
-fn symmetric<T: PartialEq>(a: &Storage<T>, csc: bool, zero: &T) -> Result<(), SparseSolveError> {
-    for (i, pair) in a.offsets.windows(2).enumerate() {
-        for k in pair[0]..pair[1] {
-            let j = a.indices[k];
-            if i == j || &a.values[k] == zero {
-                continue;
-            }
-            let range = a.offsets[j]..a.offsets[j + 1];
-            let equal = a.indices[range.clone()]
-                .binary_search(&i)
-                .is_ok_and(|index| a.values[range.start + index] == a.values[k]);
-            if !equal {
-                let (row, column) = if csc { (j, i) } else { (i, j) };
-                return Err(SparseSolveError::Asymmetric { row, column });
-            }
-        }
-    }
-    Ok(())
 }
 
 fn solve(
