@@ -627,6 +627,17 @@ once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
 
+## Count complex roots in a rectangle
+
+For a `ComplexBallPolynomial`, call
+`count_roots_in_rectangle_at(&real, &imag, max_splits, p)` with two
+nondegenerate coordinate intervals. A [winding count](EVIDENCE.md#rectangular-winding-counts)
+of `Some(k)` certifies k roots with multiplicity inside, and no
+boundary roots, for every allowed coefficient choice. The budget of
+0 through 1,024 bisections is shared by all edges. `None` makes no
+claim about the count or the boundary. Try a different rectangle,
+more splits or higher precision.
+
 ## Count complex roots in a disk
 
 For [fixed-center refinement](EVIDENCE.md#fixed-center-disk-refinement),

@@ -1753,6 +1753,57 @@ if not (a.cos() - a > 0 and b.cos() - b < 0):
     raise ValueError("Arb did not establish opposite signs")
 ```
 
+## Rectangular winding counts
+
+The [rectangle test](src/complex_polynomial/winding.rs) follows the
+bottom, right, top and left edges counterclockwise. Each edge has
+one exact fixed coordinate. Enclose the varying coordinate by a ball,
+then evaluate P by complex interval Horner arithmetic. If the resulting
+box leaves either component strictly positive or strictly negative,
+the image lies in an open half-plane avoiding zero. Otherwise split
+the original closed segment at a common interior decimal point. The
+reverse traversal on top and left also reverses the order of the
+children. Rounding can widen an argument box but cannot open a gap.
+
+Choose one label for each accepted piece. Use 0, 1, 2 and 3 for
+positive real, positive imaginary, negative real and negative
+imaginary component, respectively. Each label ℓ describes arguments
+within one quarter turn of ℓπ/2. The inequalities are strict. For
+every fixed admissible polynomial, consecutive pieces share a
+nonzero endpoint image. Their labels therefore agree or are adjacent
+modulo four, including the last and first labels.
+
+Lift the angle on the first piece to its open interval of length π.
+Continue on each following piece by lifting the new center direction
+by the unique step −1, 0 or 1 quarter turn giving overlapping intervals.
+The angle at the shared endpoint belongs to both lifted intervals.
+After closing the cycle, the same starting value has a lifted angle
+shifted by the sum of the steps in quarter turns. Thus the sum divided
+by four is the winding number. By the argument principle it counts
+the roots inside with multiplicity, even if the leading coefficient
+can vanish. All coefficient choices share this certificate. The test
+returns `None` if the family admits the zero polynomial.
+
+The degree limit is 64 and precision runs from 1 to 4,096 digits.
+For a shared budget of s ≤ 1,024 splits, at most 4 + 2s pieces are
+evaluated and at most 4 + s labels stored. The work is O((1+s)(1+d))
+interval operations for degree d and the stack uses O(1+s) intervals.
+If no split remains or rounding prevents a strict midpoint, `None`
+leaves the count undecided. Arithmetic errors propagate. Reusing the
+same argument in Horner's rule can widen the image considerably.
+Even z¹⁶ on the square [−1,1]² can exhaust the full split budget.
+
+The [tests](tests/complex_polynomial/winding.rs) expand Gaussian
+integer factors and compare 125 rectangles with the prescribed
+roots, including multiplicities. They also check rotations, roots on
+edges and corners, a vanishing leading term, degree 64 and the
+global limit. For z² on [−1,1]², 11 splits are insufficient and
+12 certify two roots.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial winding::
+```
+
 ## Complex disk root counts
 
 The [disk test](src/complex_polynomial/disk.rs) applies Rouché's theorem
