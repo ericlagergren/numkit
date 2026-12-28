@@ -27,25 +27,41 @@ pub(super) fn check(cases: &str, expected_count: usize) -> Test {
     let mut count = 0;
     for line in cases.lines() {
         let mut fields = line.split_whitespace();
-        let emin = fields.next().unwrap().parse()?;
-        let emax = fields.next().unwrap().parse()?;
-        let p = fields.next().unwrap().parse()?;
-        let op = fields.next().unwrap();
+        let emin = fields
+            .next()
+            .ok_or("missing Gaussian reference field")?
+            .parse()?;
+        let emax = fields
+            .next()
+            .ok_or("missing Gaussian reference field")?
+            .parse()?;
+        let p = fields
+            .next()
+            .ok_or("missing Gaussian reference field")?
+            .parse()?;
+        let op = fields.next().ok_or("missing Gaussian reference field")?;
         let f = match op {
             "erf" => Context::erf_certified_with_limit,
             "erfc" => Context::erfc_certified_with_limit,
             "cdf" => Context::normal_cdf_certified_with_limit,
             "sf" => Context::normal_sf_certified_with_limit,
             "pdf" => Context::normal_pdf_certified_with_limit,
-            _ => panic!("unknown operation {op}"),
+            _ => return Err(format!("unknown operation {op}").into()),
         };
-        let x: Decimal = fields.next().unwrap().parse()?;
+        let x: Decimal = fields
+            .next()
+            .ok_or("missing Gaussian reference field")?
+            .parse()?;
         let mut cx = Context::new(p)?
             .with_exponents(emin, emax)?
             .with_clamp(true);
         for mode in MODES {
             cx.rounding = mode;
-            let (number, bits) = fields.next().unwrap().split_once(':').unwrap();
+            let (number, bits) = fields
+                .next()
+                .ok_or("missing Gaussian reference field")?
+                .split_once(':')
+                .ok_or("missing reference flags")?;
             let mask = bits.parse::<u16>()?;
             let mut expected = Status::EMPTY;
             for (bit, flag) in [
