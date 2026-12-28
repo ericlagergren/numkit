@@ -8,6 +8,8 @@ use numkit::{Context, Decimal, Rounding, Status};
 use self::evaluate::endpoint;
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
+mod signed;
+
 /// Working digit cap for a ball endpoint close to an integer.
 const PROJECTION: usize = 8192;
 
