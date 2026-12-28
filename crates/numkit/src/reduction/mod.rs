@@ -304,6 +304,11 @@ mod barycentric;
 pub use barycentric::BarycentricTable;
 
 #[cfg(feature = "alloc")]
+mod bspline;
+#[cfg(feature = "alloc")]
+pub use bspline::BSpline;
+
+#[cfg(feature = "alloc")]
 mod pchip;
 #[cfg(feature = "alloc")]
 pub use pchip::{CubicSpline, PchipTable};
