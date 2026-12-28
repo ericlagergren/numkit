@@ -1,4 +1,5 @@
 //! Reusable exact real root counts on rational intervals.
+mod algebraic;
 mod disk;
 use alloc::{vec, vec::Vec};
 use core::{
@@ -6,6 +7,7 @@ use core::{
     ops::{Bound, RangeBounds},
 };
 
+pub use algebraic::AlgebraicReal;
 pub use disk::DiskRootCount;
 
 use super::{

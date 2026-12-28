@@ -1,6 +1,8 @@
 name: Kernel comparisons
+# Pull requests run this only with the full-ci label.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - '.github/workflows/kernels.yml'
       - 'tools/kernels/**'
@@ -19,10 +21,15 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: kernels-${{ github.ref }}
+  # Adding an unrelated label must not cancel a run.
+  group: kernels-${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   native:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     strategy:
       fail-fast: false
       matrix:

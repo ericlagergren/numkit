@@ -60,9 +60,11 @@ See the [word tests](crates/numkit/tests/nan_payload.rs).
 ### Binary fixed point
 
 The [binary fixed-point module](crates/numkit/src/binary_fixed.rs) provides
-signed `Q64<F>` and unsigned `UQ64<F>`. One raw unit is `2^(-F)` with
-0 to 64 fractional bits. Both support checked arithmetic, rescaling and
-exact exchange with `Rational128` using only `core`. See the
+signed `Q64<F>` and `Q128<F>` and unsigned `UQ64<F>` and `UQ128<F>`.
+One raw unit is `2^(-F)`, with F ranging from zero to the word width.
+All support checked arithmetic and rescaling using only `core`. The
+64-bit types embed exactly into `Rational128` and the 128-bit types
+into `Rational256`. See the
 [ranges and rounding rules](docs/math/binary-fixed.md).
 
 ### Fixed point
@@ -97,17 +99,33 @@ thousand. All [fixed-point types](crates/numkit/src/fixed/mod.rs) support numeri
 ### Unsigned fixed-point prototypes
 
 [`UFixed64<S>` and `UFixed128<S>`](crates/numkit/src/fixed/unsigned.rs) store
-a `u64` or `u128` in units of `10^(-S)`, including the top bit. They support
-checked arithmetic, mixed scales, `DecimalConvert`, integer conversion,
+a `u64` or `u128` in units of `10^(-S)`.
+[`UFixed256<S>`](crates/numkit/src/fixed/unsigned/wide.rs) uses four
+unsigned `u64` words, least significant first. The top bit contributes to
+the magnitude at every width. All three support checked arithmetic,
+mixed scales, `DecimalConvert`, integer conversion,
 parsing and display in `core`. Negative nonzero inputs and subtraction
 below zero return `Range`. Ordinary conversion accepts negative zero.
 `parse_quantum` requires the stored sign and exponent to match.
 Rounded results can underflow to zero. The exact methods reject lost digits
-with `Inexact`. See the [boundary tests](crates/numkit/tests/unsigned_fixed.rs).
+with `Inexact`. See the [native boundary tests](crates/numkit/tests/unsigned_fixed.rs)
+and [full-width tests](crates/numkit/tests/unsigned_fixed256.rs).
+
+For a proportional payout, `balance.checked_mul_div_to(held, total, mode)`
+retains all 512 product bits before division. The
+[unsigned storage guide](docs/math/unsigned-fixed.md) covers the rounding
+boundaries and measured cost.
 
 These prototypes are separate from the 21 formats with the full decimal
 trait suite. They omit arithmetic operators, elementary functions, reductions
 and adapter integration.
+
+[`UScaled128`](crates/numkit/src/fixed/uscaled.rs) carries a signed 32-bit
+scale beside an unsigned 128-bit coefficient in 20 bytes. Use it when
+decimal places vary between records. Compare the exact stored pairs via
+`coefficient()` and `scale()`. Equality and hashing compare numerical
+values. The same prototype limits apply. See the
+[scale rules and trade settlement example](docs/math/unsigned-runtime.md).
 
 ## Cargo features
 
@@ -155,6 +173,13 @@ assert_eq!(Cents::parse_round("12.345", Rounding::HalfUp)?.raw(), 1235);
 Even strict floating-point parsers accept explicit infinities and NaNs.
 Check `is_finite()` when the field excludes them. `Decimal` parses exactly
 with `FromStr`. Use `Context::parse` to apply precision and exponent limits.
+
+Use `syntax::check_decimal(text)` to locate a syntax error in an ungrouped
+field. The result gives the cause and a zero-based byte offset. For an
+incomplete field the offset is its length. The check uses constant space
+and accepts the decimal grammar independently of destination limits.
+For example, `-1e+` lacks an exponent digit at byte four, while `1e500`
+has valid syntax even when it overflows the destination.
 
 ### Decimal literals
 
@@ -508,6 +533,20 @@ count for ties to even, for example when rounding to a multiple of 0.05.
 For `Scaled*` and `Compact64`, `checked_mul_exact`, `checked_div_exact` and
 `rescale_exact` reject rounding.
 
+On these same types, append `_with_status` to `rescale`, `checked_mul`,
+`checked_div`, `checked_div_to` or `checked_mul_div_to` to get
+`Result<(Self, Status), ConversionError>`. The value, scale and errors
+match the original method. The preferred scale starts at the input scale,
+adds the factor scale for multiplication and subtracts the divisor scale
+for division. The [condition checks](crates/numkit/src/fixed/scaled/conditions.rs)
+compare exact terms in fixed storage, even for a full-width product.
+
+A numerical change raises `INEXACT` and `ROUNDED`. Reducing the preferred
+scale of an exact nonzero result raises only `ROUNDED`, as when storing
+`12.000 / 5` as `2.40`. Keeping or adding digits, computing `1 / 8` as
+`0.125`, and changing an exact zero's scale are quiet. Only these two
+conditions are reported. No context exponent limits or traps apply.
+
 [`Rounding`](crates/numkit/src/midpoint.rs) offers nearest with ties to even
 (`HalfEven`), away from or toward zero (`HalfUp`, `HalfDown`), or toward
 positive or negative infinity (`HalfCeiling`, `HalfFloor`). The other modes
@@ -542,6 +581,43 @@ coarser scale, down to zero. It becomes `MIN` or `MAX` only if the rounded
 integer does not fit either. `Scaled*` and `Compact64` have no saturating
 methods. There an exact sum can fail for lack of digits, far below the
 largest value at the coarsest scale.
+
+### Saturating expressions
+
+Use [`numkit::Saturating`](crates/numkit/src/fixed/saturating.rs) or
+`numkit::fixed::Saturating` for signed `Fixed*`, `Numeric` and
+`DotNetDecimal`. The wrapper preserves the size of its value. Import it
+under an alias alongside `core::num::Saturating` for integers. Each
+operator makes its own saturation decision. For example, with one
+decimal place and a 99.9 limit, 50 × 2 saturates before subtracting 1.
+Fusing the calculation preserves the exact product until the addition.
+
+```rust
+use numkit::{ConversionError, Numeric, Rounding, Saturating as Sat};
+
+type Amount = Numeric<3, 1>;
+let amount = Sat("50.0".parse::<Amount>()?);
+let twice = Sat("2.0".parse::<Amount>()?);
+let rebate = Sat("1.0".parse::<Amount>()?);
+assert_eq!((amount * twice - rebate).to_string(), "98.9");
+assert_eq!(amount.mul_add(twice, -rebate, Rounding::HalfEven).to_string(), "99.0");
+assert_eq!(amount.try_div(Sat(Amount::ZERO)), Err(ConversionError::DivisionByZero));
+# Ok::<(), ConversionError>(())
+```
+
+`+`, `-`, `*` and their assignments keep the declared scale on `Fixed*`
+and `Numeric`. Unary minus and `abs` saturate an asymmetric minimum.
+Multiplication and `try_div` use half-even rounding. Use `mul_round`,
+`mul_add` or `try_div_round` to choose the direction. Division has no
+operator because the result must preserve zero-divisor errors.
+
+On `DotNetDecimal`, addition and subtraction prefer the finer scale,
+multiplication prefers the sum of scales and division prefers the
+difference, bounded below by zero. Division can use extra places for
+fractional results. The scale stays within 0–28, and fitting can round
+to a coarser scale before saturation. The sign of zero is reversed by
+unary minus. The [wrapper tests](crates/numkit/tests/saturating.rs)
+include signed limits, ties, scale changes and signed zeros.
 
 ### Recovering the rounding error
 
@@ -732,6 +808,18 @@ unsigned or fixed-point weights. The largest discarded fractions receive
 the leftover units, with earlier entries winning ties. With `alloc`,
 `allocate` returns a vector. See [split_bill](crates/numkit/examples/split_bill.rs).
 
+### Currency tags and minor units
+
+[`money::Money<C, S>`](crates/numkit/src/money.rs) pairs a caller-defined
+currency tag with `Fixed128<S>` in the core build. A minor unit is
+`10^(-S)` major units. The caller chooses the scale and tag, including
+whether a negative scale (e.g. whole hundreds at `-2`) is appropriate.
+Distinct marker types and scales cannot be added. For runtime tags, both
+addition and subtraction check equality before arithmetic, even for zero.
+Use exact conversion or pass a rounding mode for fractional minor units.
+Equal and weighted shares keep the tag and sum to the original amount.
+The module has no currency table, exchange rates or date dependency.
+
 ## Arbitrary precision and Context
 
 Enable `alloc`. `Decimal` keeps the input's digits. A [`Context`](crates/numkit/src/decimal/context.rs)
@@ -805,7 +893,9 @@ the output unchanged.
 
 Most context arithmetic methods use the corresponding trait name without
 `try_`. Use `fma` for fused multiply-add and `log_base` for an arbitrary
-base. `sqrt` always rounds half-even. `sqrt_round` takes a direction.
+base. `sqrt` always rounds half-even, as the General Decimal Arithmetic
+specification requires. `sqrt_round` takes a direction. `cbrt`, `nth_root`,
+`hypot` and `hypot3` use the context's direction.
 
 ### Limits on decimal input
 
@@ -1134,7 +1224,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
   split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
-- `Interval` over BID and DPD words also provides `try_exp2`, `try_exp_m1`,
+- `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
   Fixed-point endpoints lack these since their kernels round an approximation.
@@ -1199,15 +1289,54 @@ All bounded endpoints support `try_cbrt`. BID and DPD also support
 A partial domain weakens the decoration to `Trv`. For example, the natural
 logarithm of [0, 1] gives the ray (−∞, 0].
 
+For [real powers](crates/numkit/src/extended/real_power.rs), pass an
+independent exponent interval to `try_pow` on BID or DPD and `pow_with`
+on `Decimal`. The domain is x > 0 for every y, together with x = 0 for
+y > 0. Negative bases are outside this domain even at integer exponents.
+Discarding a pair of inputs gives `Trv`. For example, [0, 1] raised to
+[−1, 1] gives [0, +∞) with `Trv`. Restricting the exponent to [1, 2]
+gives [0, 1] with `Com` for common inputs.
+
+Select the extrema by comparing the base bounds to one and the exponent
+bounds to zero. Finite BID and DPD bounds use the directed
+[`powr` kernel](docs/power.md#ieee-754-powr) with the existing scalar
+error estimates. Decimal bounds use the identity, reciprocal, square
+or square root for exponents 1, −1, 2 or 0.5. Other nontrivial cases
+use certified logarithms and exponentials with directed multiplication.
+Intermediate results can widen the enclosure and must fit the context.
+[Tests](crates/numkit/tests/extended_real_power.rs) cover exact grids,
+partial domains, unbounded limits and fractional powers from Arb.
+
 `try_neg`, `try_add`, `try_sub`, `try_mul`, `try_mul_add` and `try_square`
 take all valid sets. Zero times an unbounded set is `{0}`. Finite endpoint
 overflow returns an error. An endpoint that does not affect a bound
 cannot cause one.
 
+For [integer powers](crates/numkit/src/extended/pown.rs), call `try_pown(n)`
+on any bounded format or `powi_with(n, cx)` on `Decimal`. Every nonempty
+valid input to the zeroth power encloses one, even {0}. Negative exponents
+exclude zero and give the hull of the remaining image. Excluding zero
+gives `Trv`. For example, [−2, 1] to the power −2 gives [0.25, +∞),
+while the power −3 gives the entire line. The power −2 of {0} is empty.
+
+Even powers depend on the nearest and farthest points from zero. Select
+these before taking any reciprocal so the gap between opposite rays is
+preserved until the final hull. Intermediates use directed rounding at
+each reciprocal and product. They must fit and can widen the result.
+The [power tests](crates/numkit/tests/extended_pown.rs) check signs,
+limits and decorations against an exact grid and compare finite values
+with rational powers.
+
 `try_div_split` excludes zero from the divisor and returns up to two
 closed components in increasing order. `try_div` gives their hull and
 `try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative
 part of the input. Use `hull` and `intersection` for set operations.
+
+For all endpoint types, [pointwise extrema](docs/extended-elementary.md#pointwise-extrema)
+`min` and `max` return exact ranges with the weaker decoration. To enclose
+powers of ten on finite or extended intervals, use `try_exp10` for BID
+and DPD or [`exp10_with`](docs/extended-elementary.md#decimal-powers-of-ten)
+for `Decimal`.
 
 With [decimal endpoints](crates/numkit/src/extended/decimal.rs), use
 `as_bounds()` to borrow the optional endpoints or `into_bounds()` to
@@ -1224,6 +1353,12 @@ methods here require bounded endpoint formats.
 [Tests](crates/numkit/tests/extended_decimal.rs) compare set operations
 with fixed-point intervals and directed arithmetic with finite decimal
 intervals in every rounding mode.
+
+Use [`mul_add_with`](crates/numkit/tests/extended_decimal_fma.rs) for
+x·y + z with a single outward rounding per finite bound. The product
+may exceed the context's exponent range before cancellation. For
+example, at three digits with maximum exponent 2, 999 × 2 − 1997
+gives [1, 1].
 
 For a decimal divisor, [`div_split_with`](crates/numkit/src/extended/quotient.rs)
 excludes zero, rounds the quotient components outward and joins components
@@ -1297,6 +1432,33 @@ arithmetic failure during the transform can leave partially transformed
 data. The [tests](crates/numkit/tests/fft.rs) compare all ten formats
 against a [direct Acb sum](tools/fft.py).
 
+For any positive length, use
+[`Complex::try_fft_with_scratch`](crates/numkit/src/fft/bluestein.rs)
+with a buffer of `Complex::fft_scratch_len(N)?` complex elements, or let
+`Complex::try_fft_any` allocate that buffer with the `alloc` feature.
+Both delegate powers of two to the in-place method above with zero scratch
+and the same partial-mutation behavior. The scratch API works in core-only
+builds, ignores the buffer's previous contents and leaves any excess
+elements untouched.
+
+For other lengths Bluestein's algorithm uses a cyclic convolution of
+length M, the smallest power of two at least 2N − 1. The two buffers take
+2M complex elements in total. M must fit the scalar exactly, and the
+combined buffer must fit the platform's allocation size limit. Overflow,
+insufficient scratch or failed reservation gives `ConversionError::Range`.
+Input validation and workspace checks precede mutation. A later arithmetic
+failure can change the scratch prefix but leaves these samples unchanged.
+
+The convolution uses three radix-two transforms for O(N log N) work. The
+quadratic phase indices are reduced modulo 2N before scalar conversion.
+The inverse divides the result by N after the convolution. Large finite
+inputs can overflow during convolution even if every output would fit.
+Roundoff accumulates in the rotations, products and transforms, with
+potentially large relative errors near cancellation. The
+[arbitrary-length tests](crates/numkit/tests/bluestein.rs) check both
+directions against independent direct sums, including prime and composite
+lengths.
+
 ## Composite types
 
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
@@ -1318,10 +1480,13 @@ aligned digits. Exceeding that budget returns `Range` and raises
 trailing zeros.
 
 [Complex Decimal elementary functions](docs/math/complex-decimal.md)
-include `arg_with`, `exp_with`, `ln_with` and `sqrt_with`. A signed
-imaginary zero selects the side of the negative real axis. Composite
-formulas round in stages, with up to 24 extra working digits before
-the final rounding in the caller's mode.
+include `arg_with`, `exp_with`, `ln_with`, `sqrt_with`, `sin_with`, `cos_with`,
+`tan_with`, `sinh_with`, `cosh_with` and `tanh_with`. A signed imaginary
+zero selects the side of the negative real axis. Composite
+formulas round in stages, starting with 24 extra working digits.
+The circular and hyperbolic sine, cosine and tangent can use up to
+128 additional digits for small arguments. The final rounding uses
+the caller's mode.
 
 For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
 `try_atan` in radians. At ±1 the inverse sine derivative divides the seed by
@@ -2059,6 +2224,12 @@ heuristic.
   pair. Inspect the stopping reason before using the last accepted state.
   The [method and examples](docs/math/ode.md) distinguish the local error
   estimate from the accumulated error at the target.
+  For stiff systems of up to 16 components,
+  [`ode::solve_stiff`](crates/numkit/src/ode/stiff.rs) uses a supplied
+  dense Jacobian and linearly implicit Euler step doubling. Each trial
+  needs up to three joint evaluations and pivoted solves. A zero pivot
+  rejects the trial and halves the step. The [tests](crates/numkit/tests/stiff.rs)
+  cover stability, singular retries and the attempt budget.
 - `try_interpolate` evaluates or extrapolates a line through two points.
   For multidimensional grids with `alloc`, [`MultilinearTable`](crates/numkit/src/reduction/grid.rs)
   borrows rational axes and a flat row-major array of values. Each axis
@@ -2258,6 +2429,10 @@ on a slice of borrowed fields. Rounded BID and DPD output uses
 `(T, Status)` rows. A malformed field gives `ConversionError::Invalid`.
 Use `const_batch_parse_*` or `const_parse_*` for compile-time input.
 
+After a failure, `error.syntax_error(&fields)` checks only the original
+`Invalid` row. Its offset is relative to that field. It returns `None`
+for valid syntax, another error or a missing field.
+
 ### Packed text output
 
 `batch::format(&values, &mut bytes, &mut offsets)` concatenates `Display`
@@ -2278,10 +2453,10 @@ for input coverage and timings.
 
 On x86-64, [the SIMD module](crates/numkit/src/simd.rs) isolates the library's unsafe
 intrinsics. Parsing prefers AVX-512 VBMI2 for up to 32 bytes after
-the sign. On machines with AVX2 and without the full VBMI2 feature set,
-the [AVX2 scanner](crates/numkit/src/simd/avx2.rs) handles 16 to 32 bytes
-after the sign, including a decimal point and a signed exponent of up to
-nine digits. Other fields go to the scalar parser. With `std` the crate
+the sign. If unavailable, it tries [AVX2](crates/numkit/src/simd/avx2.rs)
+and then [SSSE3](crates/numkit/src/simd/ssse3.rs). Both handle 16 to 32
+bytes after the sign, including a decimal point and a signed exponent of
+up to nine digits. Other fields go to the scalar parser. With `std` the crate
 detects support at runtime. Without `std` enable features at compile time
 only for compatible CPUs. The scalar and const paths use the same syntax
 and rounding rules.

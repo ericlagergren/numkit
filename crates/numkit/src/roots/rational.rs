@@ -125,6 +125,13 @@ impl RationalPolynomial {
         max_width: &Rational,
         limit: u32,
     ) -> Result<RealRootIsolation, ConversionError> {
+        let radius = self.cauchy_radius()?;
+        self.isolate_real_roots(-&radius..=radius, max_width, limit)
+    }
+
+    /// Bound every real root by one plus the largest magnitude ratio
+    /// of a lower coefficient to the leading coefficient.
+    pub(crate) fn cauchy_radius(&self) -> Result<Rational, ConversionError> {
         let Some((lead, rest)) = self.coefficients().split_first() else {
             return Err(ConversionError::Invalid);
         };
@@ -134,12 +141,11 @@ impl RationalPolynomial {
             .max()
             .unwrap_or(Rational::ZERO);
         let ratio = largest.checked_div(lead)?;
-        let radius = if ratio < Rational::ZERO {
+        Ok(if ratio < Rational::ZERO {
             Rational::ONE - ratio
         } else {
             Rational::ONE + ratio
-        };
-        self.isolate_real_roots(-&radius..=radius, max_width, limit)
+        })
     }
 
     /// Isolate real roots on a closed interval using exact rational

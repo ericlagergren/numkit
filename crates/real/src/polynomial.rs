@@ -6,8 +6,10 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod roots;
+
 mod formal;
-mod integral;
+pub(super) mod integral;
 mod quotient;
 mod remainder;
 
