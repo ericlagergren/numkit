@@ -580,6 +580,20 @@ the floor case is 1 ± 1E−6176, and the contact case is
 | Contact | Direct | 1.41421E−3088 | 38 | 416 | 2141 (1397–2343) |
 | Contact | Compact18 | 1.41421E−3088 | 38 | 408 | 2488 (1591–2738) |
 
+The same 100-digit cases gave the following square costs.
+
+| Case | Path | Width | Calls | Peak bytes | Median ns (range) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Thin | Direct | 1.6E−79 | 2 | 96 | 200 (197–269) |
+| Thin | Compact18 | 1.6E−79 | 0 | 0 | 227 (225–293) |
+| Floor | Endpoints | 4E−99 | 20 | 400 | 1855 (1306–2112) |
+| Floor | Direct | 4E−6176 | 3 | 160 | 344 (256–372) |
+| Floor | Compact18 | 4E−6176 | 0 | 0 | 295 (227–311) |
+| Floor | BidOverflow | 6E−6176 | 0 | 0 | 391 (316–425) |
+| Floor | BidBoth | 4E−6176 | 3 | 160 | 812 (586–850) |
+| Contact | Direct | 4E−12352 | 0 | 0 | 130 (127–158) |
+| Contact | Compact18 | 4E−12352 | 0 | 0 | 471 (456–478) |
+
 Both compact and direct kernels retained exact lower endpoints of
 zero at contact. Two thin **positive gaps** in the input also matter.
 In `gap18` and `gap34` the lower endpoints are 5E−19 and 5E−35.
