@@ -214,11 +214,34 @@ impl Context {
         }
     }
 
+    /// One outward bound for 2^x at a finite interval endpoint.
+    pub(crate) fn exp2_bound(&mut self, x: &Decimal) -> Decimal {
+        // Both 2 and 5 have one digit. For n < 0 the terminating
+        // decimal is 5^|n| times 10^n. Round the exact coefficient once.
+        if let Ok(n) = i64::try_from(x)
+            && n.unsigned_abs() <= self.integer_power_limit()
+        {
+            let base = if n < 0 { Small(5) } else { Small(2) };
+            let coefficient = base.pow(n.unsigned_abs() as usize);
+            return self.finish(Decimal::raw(false, coefficient, n.min(0)), false);
+        }
+        if self.exact || self.p > MATH_PLACES {
+            return self.limit();
+        }
+        // 2^4 > 10. Outside these cutoffs the result either overflows
+        // or lies strictly below one tenth of the smallest positive value.
+        if *x >= Decimal::from(4 * (self.exponents().1 + 1)) {
+            return self.extreme(false, true);
+        }
+        if *x <= Decimal::from(4 * (self.etiny() - 1)) {
+            return self.extreme(false, false);
+        }
+        self.exp_from_log_bound(x, 2)
+    }
+
     /// One outward bound for 10^x at a finite interval endpoint. This
     /// composition need not give the tightest possible directed rounding.
     pub(crate) fn exp10_bound(&mut self, x: &Decimal) -> Decimal {
-        let mode = self.rounding;
-        debug_assert!(matches!(mode, Rounding::Floor | Rounding::Ceiling));
         // Only use the exact integer shift of exp10. Its general
         // fractional approximation has no enclosure.
         if i64::try_from(x).is_ok() {
@@ -235,6 +258,14 @@ impl Context {
         if *x < Decimal::from(self.etiny()) {
             return self.extreme(false, false);
         }
+        self.exp_from_log_bound(x, 10)
+    }
+
+    /// Enclose exp(x ln(base)) after exact cases and range cutoffs.
+    /// Both bases exceed one. Only the final exponential sets flags.
+    fn exp_from_log_bound(&mut self, x: &Decimal, base: u8) -> Decimal {
+        let mode = self.rounding;
+        debug_assert!(matches!(mode, Rounding::Floor | Rounding::Ceiling));
         // Use the full exponent range for the intermediate argument. The
         // extra places reduce widening when |x| has up to 19 integer digits.
         // For x < 0 the product reverses the logarithm's bounds.
@@ -249,7 +280,7 @@ impl Context {
             },
             ..Self::DEFAULT
         };
-        let log = work.ln_certified(&Decimal::from(10));
+        let log = work.ln_certified(&Decimal::from(base));
         if !log.is_finite() {
             return self.limit();
         }

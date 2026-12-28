@@ -193,7 +193,7 @@ impl<'a> BarycentricTable<'a> {
 }
 
 /// Inspect the component widths without copying either magnitude.
-fn check(x: &Rational) -> Result<(), ConversionError> {
+pub(super) fn check(x: &Rational) -> Result<(), ConversionError> {
     let words = BarycentricTable::MAX_COMPONENT_BITS / 64;
     if x.numerator_limbs().len() > words || x.denominator_limbs().len() > words {
         return Err(ConversionError::Range);
@@ -202,7 +202,7 @@ fn check(x: &Rational) -> Result<(), ConversionError> {
 }
 
 /// Limit growth after reduction and before using the next operand.
-fn bounded(x: Rational) -> Result<Rational, ConversionError> {
+pub(super) fn bounded(x: Rational) -> Result<Rational, ConversionError> {
     check(&x)?;
     Ok(x)
 }

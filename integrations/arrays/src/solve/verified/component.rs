@@ -4,6 +4,11 @@ use numkit::Rational;
 
 use super::VerificationError;
 
+mod inverse;
+pub use inverse::{
+    ComponentInverseVerification, VerifiedComplexComponentInverse, VerifiedComponentInverse,
+};
+
 /// Exact evidence for a componentwise verification of Ax = b.
 ///
 /// Let M and Δ be the matrix midpoint and radius, R = M⁻¹ and
@@ -106,7 +111,8 @@ mod kernel {
             BoxEntry, absolute, apply, checked_context, complex_bounds, complex_context,
             complex_entry, split,
         },
-        ComponentCertificate, ComponentVerification, VerificationError,
+        ComponentCertificate, ComponentInverseVerification as Inverse, ComponentVerification,
+        VerificationError,
     };
     use crate::solve::{SolveError, elimination};
 
@@ -125,18 +131,17 @@ mod kernel {
             .collect()
     }
 
-    // A positive test X with z + B X < X proves a contraction in the
-    // weighted infinity norm with weights X. Solve (I − B) r = z and
-    // (I − B) X = z + 1 with a single exact inverse. Check the actual
-    // inclusions, including when the right-hand side is identically zero.
-    fn certify(
-        center: Vec<Q>,
-        b: &[Vec<Q>],
-        z: &[Q],
-    ) -> Result<Option<ComponentCertificate>, VerificationError> {
-        let n = center.len();
-        let (radii, test_radii) = if b.iter().flatten().all(|v| *v == Q::ZERO) {
-            (z.to_vec(), z.iter().map(|v| v + Q::ONE).collect())
+    struct Comparison {
+        b: Vec<Vec<Q>>,
+        // None represents the identity, when B = 0.
+        inverse: Option<Vec<Vec<Q>>>,
+    }
+
+    // Form (I − B)⁻¹ once, independent of the number of right-hand sides.
+    fn comparison(b: Vec<Vec<Q>>) -> Result<Option<Comparison>, VerificationError> {
+        let n = b.len();
+        let inverse = if b.iter().flatten().all(|v| *v == Q::ZERO) {
+            None
         } else {
             let mut comparison = Vec::with_capacity(n * n);
             for i in 0..n {
@@ -145,17 +150,28 @@ mod kernel {
                     comparison.push(unit - &column[i]);
                 }
             }
-            let inverse = match elimination::inverse(&comparison, n) {
-                Ok(value) => value,
+            match elimination::inverse(&comparison, n) {
+                Ok(value) => Some(value),
                 Err(SolveError::Singular { .. }) => return Ok(None),
                 Err(e) => return Err(VerificationError::System(e)),
-            };
-            let inflated: Vec<_> = z.iter().map(|v| v + Q::ONE).collect();
-            (apply(&inverse, z), apply(&inverse, &inflated))
+            }
+        };
+        Ok(Some(Comparison { b, inverse }))
+    }
+
+    // A positive test X with z + B X < X proves a contraction in the
+    // weighted infinity norm with weights X. Solve (I − B) r = z and
+    // (I − B) X = z + 1 with a single exact inverse. Check the actual
+    // inclusions, including when the right-hand side is identically zero.
+    fn certify(center: Vec<Q>, system: &Comparison, z: &[Q]) -> Option<ComponentCertificate> {
+        let inflated: Vec<_> = z.iter().map(|v| v + Q::ONE).collect();
+        let (radii, test_radii) = match &system.inverse {
+            Some(inverse) => (apply(inverse, z), apply(inverse, &inflated)),
+            None => (z.to_vec(), inflated),
         };
 
         let image = |x: &[Q]| {
-            apply(b, x)
+            apply(&system.b, x)
                 .into_iter()
                 .zip(z)
                 .map(|(g, r)| g + r)
@@ -169,14 +185,27 @@ mod kernel {
                 .any(|(h, x)| h >= x || *x <= Q::ZERO)
             || image(&radii) != radii
         {
-            return Ok(None);
+            return None;
         }
-        Ok(Some(ComponentCertificate {
+        Some(ComponentCertificate {
             center,
             radii,
             test_radii,
             image_radii,
-        }))
+        })
+    }
+
+    fn append_bounds(
+        certificate: &ComponentCertificate,
+        cx: &mut Context,
+        bounds: &mut Vec<Bounds>,
+    ) -> Result<(), VerificationError> {
+        for (y, r) in certificate.center.iter().zip(&certificate.radii) {
+            let lo = Bounds::from_rational(&(y - r), cx)?.into_bounds().0;
+            let hi = Bounds::from_rational(&(y + r), cx)?.into_bounds().1;
+            bounds.push(Bounds::new(lo, hi)?);
+        }
+        Ok(())
     }
 
     pub(super) fn verify<'a, V>(
@@ -213,21 +242,13 @@ mod kernel {
         })
     }
 
-    fn enclose<'a, V>(
+    fn split_matrix(
         n: usize,
         entry: impl Fn(usize, usize) -> Result<(Q, Q), VerificationError>,
-        rhs: impl Iterator<Item = &'a Bounds>,
-        mut cx: Context,
-        output: impl FnOnce(Vec<Bounds>) -> V,
-    ) -> Result<ComponentVerification<V>, VerificationError> {
+    ) -> Result<(Vec<Q>, Vec<Vec<Q>>), VerificationError> {
         let mut mid = Vec::with_capacity(n * n);
         let mut delta = Vec::with_capacity(n);
-        let mut c = Vec::with_capacity(n);
-        let mut residual = Vec::with_capacity(n);
-        for (i, value) in rhs.enumerate() {
-            let (m, r) = split(value)?;
-            c.push(m);
-            residual.push(r);
+        for i in 0..n {
             let mut row = Vec::with_capacity(n);
             for j in 0..n {
                 let (m, r) = entry(i, j)?;
@@ -236,6 +257,24 @@ mod kernel {
             }
             delta.push(row);
         }
+        Ok((mid, delta))
+    }
+
+    fn enclose<'a, V>(
+        n: usize,
+        entry: impl Fn(usize, usize) -> Result<(Q, Q), VerificationError>,
+        rhs: impl Iterator<Item = &'a Bounds>,
+        mut cx: Context,
+        output: impl FnOnce(Vec<Bounds>) -> V,
+    ) -> Result<ComponentVerification<V>, VerificationError> {
+        let mut c = Vec::with_capacity(n);
+        let mut residual = Vec::with_capacity(n);
+        for value in rhs {
+            let (m, r) = split(value)?;
+            c.push(m);
+            residual.push(r);
+        }
+        let (mid, delta) = split_matrix(n, entry)?;
         let mut inverse = match elimination::inverse(&mid, n) {
             Ok(value) => value,
             Err(SolveError::Singular { column }) => {
@@ -254,19 +293,85 @@ mod kernel {
             }
         }
         let z = apply(&inverse, &residual);
-        let b = columns(&inverse, &delta);
-        let Some(certificate) = certify(center, &b, &z)? else {
+        let Some(system) = comparison(columns(&inverse, &delta))? else {
+            return Ok(ComponentVerification::Unresolved);
+        };
+        let Some(certificate) = certify(center, &system, &z) else {
             return Ok(ComponentVerification::Unresolved);
         };
         let mut bounds = Vec::with_capacity(n);
-        for (y, r) in certificate.center.iter().zip(&certificate.radii) {
-            let lo = Bounds::from_rational(&(y - r), &mut cx)?.into_bounds().0;
-            let hi = Bounds::from_rational(&(y + r), &mut cx)?.into_bounds().1;
-            bounds.push(Bounds::new(lo, hi)?);
-        }
+        append_bounds(&certificate, &mut cx, &mut bounds)?;
         Ok(ComponentVerification::Certified {
             bounds: output(bounds),
             certificate,
+        })
+    }
+
+    pub(super) fn inverse<V>(
+        shape: (usize, usize),
+        matrix: &impl Index<(usize, usize), Output = Bounds>,
+        precision: usize,
+        output: impl FnOnce(Vec<Bounds>) -> Result<V, VerificationError>,
+    ) -> Result<Inverse<V>, VerificationError> {
+        let cx = checked_context(shape, None, precision)?;
+        invert(shape.0, 1, |i, j| split(&matrix[(i, j)]), cx, output)
+    }
+
+    pub(super) fn complex_inverse<V>(
+        shape: (usize, usize),
+        matrix: &impl Index<(usize, usize), Output = BoxEntry>,
+        precision: usize,
+        output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
+    ) -> Result<Inverse<V>, VerificationError> {
+        let cx = complex_context(shape, None, precision)?;
+        invert(
+            2 * shape.0,
+            2,
+            |i, j| complex_entry(matrix, i, j),
+            cx,
+            |data| output(complex_bounds(data)),
+        )
+    }
+
+    fn invert<V>(
+        n: usize,
+        stride: usize,
+        entry: impl Fn(usize, usize) -> Result<(Q, Q), VerificationError>,
+        mut cx: Context,
+        output: impl FnOnce(Vec<Bounds>) -> Result<V, VerificationError>,
+    ) -> Result<Inverse<V>, VerificationError> {
+        let (mid, delta) = split_matrix(n, entry)?;
+        let inverse = match elimination::inverse(&mid, n) {
+            Ok(value) => value,
+            Err(SolveError::Singular { column }) => {
+                return Ok(Inverse::SingularMidpoint {
+                    column: column / stride,
+                });
+            }
+            Err(e) => return Err(VerificationError::System(e)),
+        };
+        let abs: Vec<Vec<_>> = inverse
+            .iter()
+            .map(|v| v.iter().map(absolute).collect())
+            .collect();
+        let Some(system) = comparison(columns(&abs, &delta))? else {
+            return Ok(Inverse::Unresolved);
+        };
+        let mut bounds = Vec::with_capacity(n * (n / stride));
+        let mut columns = Vec::with_capacity(n / stride);
+        // Real identity columns 0, 2, ... give the original complex
+        // inverse. Their right-hand sides are exact, so z = B |y|.
+        for (center, magnitude) in inverse.into_iter().zip(abs).step_by(stride) {
+            let z = apply(&system.b, &magnitude);
+            let Some(certificate) = certify(center, &system, &z) else {
+                return Ok(Inverse::Unresolved);
+            };
+            append_bounds(&certificate, &mut cx, &mut bounds)?;
+            columns.push(certificate);
+        }
+        Ok(Inverse::Certified {
+            bounds: output(bounds)?,
+            columns,
         })
     }
 }
