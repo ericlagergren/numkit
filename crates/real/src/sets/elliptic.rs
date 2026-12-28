@@ -1,5 +1,8 @@
-//! Complete elliptic integrals with an independent real measurement
-//! of the parameter m. K has an open pole where E has a closed endpoint.
+//! Legendre elliptic integrals with independent real measurements.
+//! K and Π have open poles where E has a closed endpoint.
+
+mod incomplete;
+mod third;
 
 use numkit::{Ball, Context, Decimal, Rounding, Status};
 
@@ -50,6 +53,11 @@ fn point(m: &Decimal, second: bool, mut cx: Context) -> Result<Decimal, RealErro
     } else {
         cx.elliptic_k(m)
     };
+    checked(y, cx)
+}
+
+/// Propagate failures of the scalar rounding test for all three kinds.
+fn checked(y: Decimal, cx: Context) -> Result<Decimal, RealError> {
     let failed = Status::INVALID_OPERATION | Status::INSUFFICIENT_STORAGE | Status::OVERFLOW;
     if !y.is_finite() || cx.status().intersects(failed) {
         return Err(RealError::Limit);

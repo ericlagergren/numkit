@@ -4,7 +4,7 @@ use numkit::{Context, Decimal, Rounding};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
-mod odd;
+pub(super) mod odd;
 
 /// Ratio v² : r = x² : ν without ever squaring a large input.
 pub(super) fn scaled(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {

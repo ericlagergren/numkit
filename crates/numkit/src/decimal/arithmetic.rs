@@ -1,7 +1,8 @@
 //! Basic arithmetic, quantization and adjacent representable values.
 
 pub(crate) mod assign;
-pub(crate) mod destination;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
+mod destination;
 mod product_division;
 
 use alloc::vec::Vec;
@@ -197,7 +198,7 @@ impl Context {
                 let (q, reversed, drop, sticky) =
                     b.coeff.aligned_sum(n, places, sub, self.p, out)?;
                 let z = Decimal::raw(neg ^ reversed, q, b.exp + drop as i64);
-                return Some(self.finish_into(z, sticky, out));
+                return Some(self.finish_into(z, sticky));
             }
             return None;
         }
@@ -213,7 +214,7 @@ impl Context {
         }
         if digits > self.p {
             // The extra leading digit leaves an explicit guard digit.
-            return Some(self.finish_into(Decimal::raw(neg, q, a.exp), r != 0, out));
+            return Some(self.finish_into(Decimal::raw(neg, q, a.exp), r != 0));
         }
         self.flags |= Status::ROUNDED;
         if r != 0 {
@@ -222,7 +223,7 @@ impl Context {
             if self.rounding.increment(neg, q.last(), half) {
                 q.increment();
                 if q.digits() > self.p {
-                    return Some(self.finish_into(Decimal::raw(neg, q, a.exp), false, out));
+                    return Some(self.finish_into(Decimal::raw(neg, q, a.exp), false));
                 }
             }
         }
@@ -295,6 +296,14 @@ impl Context {
             );
         }
 
+        // Limit only new zero padding. An already supplied coefficient
+        // may itself be longer than the default expansion budget.
+        if self.exact
+            && (!b.is_zero() || a.exp > e)
+            && a.exp.abs_diff(b.exp) > self.expansion() as u64
+        {
+            return self.limit();
+        }
         // Align in limbs when an inline coefficient would overflow.
         if !long
             && a.adjusted() - e >= 37
@@ -306,10 +315,9 @@ impl Context {
         // Beyond the last significant digit plus two guard positions the
         // smaller operand only contributes its sign and whether it is zero.
         let guard = a.exp.min(a.adjusted() - self.p as i64 - 1) - 1;
-        let right = if b.exp < guard && (b.is_zero() || b.adjusted() < guard) {
-            if self.exact {
-                return self.limit();
-            }
+        let right = if b.is_zero() && b.exp >= a.exp {
+            Small(0)
+        } else if !self.exact && b.exp < guard && (b.is_zero() || b.adjusted() < guard) {
             e = guard;
             Small(u128::from(!b.is_zero()))
         } else {
@@ -705,7 +713,7 @@ impl Context {
         if x.exp.saturating_sub(y.exp) >= RESIDUE
             && x.is_finite()
             && y.is_finite()
-            && x.adjusted() - y.adjusted() + 2 <= self.p as i64
+            && (self.exact || x.adjusted() - y.adjusted() + 2 <= self.p as i64)
             && let Some(x) = x.residue(y)
         {
             return self.quot_rem(&x, y, near, false).1;
@@ -776,7 +784,8 @@ impl Context {
             );
         }
         let delta = x.adjusted() - y.adjusted();
-        if !x.is_zero() && delta > self.p as i64 {
+        let width = if self.exact { self.expansion() } else { self.p };
+        if !x.is_zero() && delta > width as i64 {
             self.flags |= Status::DIVISION_IMPOSSIBLE;
             return both(self.invalid());
         }
@@ -797,7 +806,7 @@ impl Context {
                 .coeff
                 .inexact_prefix(&y.coeff, x.exp - y.exp, delta as usize + 1)
         {
-            if q.digits() > self.p {
+            if q.digits() > width {
                 self.flags |= Status::DIVISION_IMPOSSIBLE;
                 return both(self.invalid());
             }
@@ -830,7 +839,7 @@ impl Context {
                 sign = !sign;
             }
         }
-        if q.digits() > self.p {
+        if q.digits() > width {
             self.flags |= Status::DIVISION_IMPOSSIBLE;
             return both(self.invalid());
         }
@@ -953,8 +962,11 @@ impl Context {
         if x.is_zero() {
             return self.finish(Decimal::raw(x.neg, Small(0), e), false);
         }
-        if x.adjusted() - e >= self.p as i64 {
+        if !self.exact && x.adjusted() - e >= self.p as i64 {
             return self.invalid();
+        }
+        if self.exact && x.exp.saturating_sub(e) > self.expansion() as i64 {
+            return self.limit();
         }
         let (mut q, inexact, half) = if x.exp >= e {
             (x.coeff.scale((x.exp - e) as usize), false, Ordering::Less)
@@ -965,7 +977,7 @@ impl Context {
             q = q.add(&Small(1));
         }
         let z = Decimal::raw(x.neg, q, e);
-        if z.precision() > self.p || z.adjusted() > self.emax {
+        if (!self.exact && z.precision() > self.p) || z.adjusted() > self.emax {
             return self.invalid();
         }
         if e > x.exp {

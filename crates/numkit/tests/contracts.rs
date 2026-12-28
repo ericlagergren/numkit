@@ -200,9 +200,9 @@ fn component_products() -> Test {
 
 #[cfg(feature = "alloc")]
 #[test]
-fn reused_buffers_grow_and_shrink() -> Result<(), Box<dyn std::error::Error>> {
-    use numkit::{Context, Decimal, DecimalBuffer};
-    let mut dst = DecimalBuffer::default();
+fn reused_decimal_grows_and_shrinks() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Context, Decimal};
+    let mut dst = Decimal::ZERO;
     let mut cx = Context::new(100_000)?;
     // (10^k-1)^2 = 10^(2k) - 2*10^k + 1. Force carries across storage transitions.
     for k in [1, 19, 38, 39, 40, 76, 77, 256, 1024, 4096, 8192, 39, 1] {
@@ -292,11 +292,11 @@ fn factored_cubics_and_derivatives() -> Test {
 #[test]
 fn products_and_division_across_decimal_limb_thresholds() -> Result<(), Box<dyn std::error::Error>>
 {
-    use numkit::{BigUint, Context, Decimal, DecimalBuffer, DecimalUint};
+    use numkit::{BigUint, Context, Decimal, DecimalUint};
     // Exercise schoolbook, recursive, Toom and transform boundaries used by
     // either native architecture. num-bigint computes the expected product.
     let mut cx = Context::new(50_000)?;
-    let mut buffer = DecimalBuffer::default();
+    let mut buffer = Decimal::ZERO;
     for threshold in [14usize, 32, 40, 48, 128, 160, 320, 384, 448, 512, 960] {
         for n in threshold - 1..=threshold + 1 {
             let words = vec![DecimalUint::RADIX - 1; n];

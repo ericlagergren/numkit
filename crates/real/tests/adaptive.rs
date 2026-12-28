@@ -1,6 +1,6 @@
 //! Stopping tests, resource accounting and compatibility with grid output.
-use numkit::{Context, ConversionError, Decimal, MAX_PRECISION, Rational};
-use numkit_real::{Accuracy, Limits, Real, RealError, Stop};
+use numkit::{Context, ConversionError, Decimal, Rational};
+use numkit_real::{Accuracy, Limits, Real, RealError, ReductionLimits, Stop};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
@@ -152,7 +152,7 @@ fn invalid_inputs_and_domains() {
         );
         assert_eq!(report.passes, 0);
     }
-    for limit in [0, MAX_PRECISION + 1] {
+    for limit in [0, Context::MAX_PRECISION + 1] {
         let report = Real::from(1).evaluate(exact(), Limits::new(limit));
         assert_eq!(report.stop, Stop::Error(RealError::Limit));
         assert_eq!((report.precision, report.work.nodes), (0, 0));
@@ -175,4 +175,38 @@ fn only_enclose_formats_on_a_grid() -> Result {
     assert_ne!(raw, grid);
     assert!(grid.encloses(raw));
     Ok(())
+}
+
+#[test]
+fn argument_reduction_budgets() -> Result {
+    let x = Real::try_from(Decimal::from(2_147_483_649u64))?.cos();
+    let goal = Accuracy::absolute(Decimal::new(1, 8));
+    let run = |x: &Real, policy| {
+        x.evaluate_with_reductions(goal.clone(), Limits::new(80), policy)
+            .evaluation
+            .result()
+    };
+    let mut policy = ReductionLimits::default();
+    assert_eq!(run(&x, policy), Err(RealError::Limit));
+    policy.max_halvings = 33;
+    assert!(run(&x, policy)?.as_bounds().1 <= &Decimal::ONE);
+    let log = Real::from(2).ln();
+    policy.max_square_roots = 0;
+    assert_eq!(run(&log, policy), Err(RealError::Limit));
+    policy.max_square_roots = 1;
+    assert!(run(&log, policy)?.as_bounds().0 > &Decimal::ZERO);
+    Ok(())
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn wide_term_cap_respects_zero_work() {
+    let mut limits = Limits::new(1 << 30);
+    limits.initial_precision = limits.max_precision;
+    limits.max_terms = 0;
+    let tail = Real::from(12).normal_sf();
+    assert_eq!(
+        tail.evaluate(Accuracy::absolute(Decimal::ONE), limits).stop,
+        Stop::Work
+    );
 }

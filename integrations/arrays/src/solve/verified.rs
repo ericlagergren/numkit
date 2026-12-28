@@ -6,6 +6,7 @@ use numkit::{ConversionError, Rational};
 use super::SolveError;
 
 mod complex;
+pub(crate) mod condition;
 pub use complex::{VerifiedComplexInverse, VerifiedComplexSolve};
 
 /// Result of testing an entire family of square systems.
@@ -14,6 +15,8 @@ pub use complex::{VerifiedComplexInverse, VerifiedComplexSolve};
 /// normal matrix AᵀA. Its reference point is MᵀM for the midpoint
 /// design M. The radius bounds coefficient displacement, while the
 /// returned loss interval encloses the optimal residual sum of squares.
+/// [`crate::VerifiedWeightedLeastSquares`] uses AᵀWA and MᵀCM for
+/// diagonal weights W and their midpoint C.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verification<V> {
     /// Every admissible matrix is nonsingular. The bounds enclose the
@@ -42,6 +45,9 @@ pub enum Verification<V> {
         defect: Rational,
     },
 }
+
+mod pseudoinverse;
+pub use pseudoinverse::{VerifiedComplexPseudoinverse, VerifiedPseudoinverse};
 
 /// A malformed or unsupported verification request.
 #[derive(Debug, Clone, PartialEq, Eq)]

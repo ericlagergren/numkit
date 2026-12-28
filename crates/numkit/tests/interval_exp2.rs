@@ -60,6 +60,23 @@ fn mpfr_images() -> Test {
 }
 
 #[test]
+fn explicit_work_limits() -> Test {
+    let mut exact = Context::UNLIMITED.with_work_limit(3);
+    for n in [-16, 16] {
+        let x = I::singleton(D::from(n))?;
+        assert_eq!(x.exp2_with(&mut exact), Err(ConversionError::Range));
+        assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert!(x.exp2_with(&mut exact.with_work_limit(16))?.is_singleton());
+    }
+
+    let mut cx = Context::new(12)?.with_work_limit(3);
+    let half = I::singleton(D::new(5, 1))?;
+    assert_eq!(half.exp2_with(&mut cx), Err(ConversionError::Range));
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
 fn exact_powers_and_limits() -> Test {
     let mut exact = Context::UNLIMITED;
     for n in [-4096, -3, 0, 4096] {
