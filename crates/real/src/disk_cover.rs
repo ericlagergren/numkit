@@ -5,6 +5,8 @@ use numkit::{Complex, Context, Decimal};
 
 use crate::{Bounds, ComplexBallPolynomial, RealError, polynomial::context};
 
+mod simple_roots;
+
 const MAX_DISKS: usize = 64;
 
 /// A disk-by-disk certificate report in the original input order.
@@ -108,3 +110,6 @@ fn separated(disks: &[(Complex<Decimal>, Decimal)], cx: &mut Context) -> Result<
     }
     Ok(true)
 }
+
+mod clusters;
+pub use clusters::RootClusters;

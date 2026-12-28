@@ -91,6 +91,9 @@ pub trait DecimalQr {
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel;
 
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+pub(crate) use kernel::similarity;
+
 #[cfg(feature = "ndarray")]
 mod nd {
     use ndarray::{Array1, Array2, ArrayBase, Data, Ix1, Ix2};

@@ -1,5 +1,7 @@
 //! Integer-order Bessel functions of the second kind on measurements.
 
+mod hankel;
+
 use numkit::{Context, Decimal, Rounding, Status};
 
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
@@ -40,8 +42,9 @@ fn ordinary(
     b: &Decimal,
     order: i32,
     out: Context,
-) -> Result<SetImage, RealError> {
-    let reflect = order < 0 && order % 2 != 0;
+    conjugate: bool,
+) -> Result<(SetImage, Option<Decimal>), RealError> {
+    let reflect = (order < 0 && order % 2 != 0) != conjugate;
     let n = order.abs();
     let mut down = out.with_rounding(Rounding::Floor);
     let mut up = out.with_rounding(Rounding::Ceiling);
@@ -58,49 +61,37 @@ fn ordinary(
         hi = Decimal::ONE;
     }
     let Some(a) = a else {
-        return Ok(SetImage::Partial(if reflect {
+        let ray = if reflect {
             PartialRange::AtLeast(-hi)
         } else {
             PartialRange::AtMost(hi)
-        }));
+        };
+        return Ok((SetImage::Partial(ray), None));
     };
     let left = checked(down.bessel_y(n, a), down)?;
     let mut lo = checked(down.sub(&left, &pad), down)?;
-    if width >= Decimal::ONE
-        && let Some(cap) = envelope(n, a, &left, out)
-    {
-        if lo < -&cap {
-            lo = -&cap;
+    let cap = if width >= Decimal::ONE {
+        envelope(n, a, &left, out)
+    } else {
+        None
+    };
+    if let Some(bound) = &cap {
+        if lo < -bound {
+            lo = -bound;
         }
-        if hi > cap {
-            hi = cap;
+        if hi > *bound {
+            hi = bound.clone();
         }
     }
     let y = Bounds::new(lo, hi)?;
-    Ok(SetImage::Defined(if reflect { y.try_neg()? } else { y }))
+    Ok((
+        SetImage::Defined(if reflect { y.try_neg()? } else { y }),
+        cap,
+    ))
 }
 
-/// Every required endpoint must be inside the scalar work window.
 /// A missing lower endpoint means the original input touches zero.
-fn image(
-    a: Option<&Decimal>,
-    b: &Decimal,
-    n: i32,
-    modified: bool,
-    out: Context,
-) -> Result<SetImage, RealError> {
-    if *b <= Decimal::ZERO {
-        return Ok(SetImage::Undefined);
-    }
-    if *b > Decimal::from(64)
-        || b.adjusted() < -1000
-        || a.is_some_and(|x| *x <= Decimal::ZERO || x.adjusted() < -1000)
-    {
-        return Err(RealError::Limit);
-    }
-    if !modified {
-        return ordinary(a, b, n, out);
-    }
+fn modified(a: Option<&Decimal>, b: &Decimal, n: i32, out: Context) -> Result<SetImage, RealError> {
     // K_n(x) is decreasing by its positive integral (DLMF 10.32.9).
     let mut down = out.with_rounding(Rounding::Floor);
     let min = checked(down.bessel_k(n, b), down)?;
@@ -134,7 +125,13 @@ impl RealSet {
     /// [10⁻¹⁰⁰⁰, 64]. Unsupported work or a required scalar refusal
     /// gives [`RealError::Limit`]. Arithmetic errors propagate.
     pub fn bessel_y_at(&self, n: i32, precision: usize) -> Result<SetImage, RealError> {
-        self.bessel_second(n, false, precision)
+        self.on_positive(
+            n,
+            precision,
+            SetImage::Empty,
+            SetImage::Undefined,
+            |a, b, out| Ok(ordinary(a, b, n, out, false)?.0),
+        )
     }
 
     /// Enclose integer-order modified Kₙ on the positive part of a
@@ -144,29 +141,57 @@ impl RealSet {
     ///
     /// The limits of [`Self::bessel_y_at`] apply.
     pub fn bessel_k_at(&self, n: i32, precision: usize) -> Result<SetImage, RealError> {
-        self.bessel_second(n, true, precision)
+        self.on_positive(
+            n,
+            precision,
+            SetImage::Empty,
+            SetImage::Undefined,
+            |a, b, out| modified(a, b, n, out),
+        )
     }
 
     /// Classify zero contact before projection. Never form a discarded
     /// nonpositive lower endpoint, which can be outside the context.
-    fn bessel_second(&self, n: i32, modified: bool, p: usize) -> Result<SetImage, RealError> {
+    fn on_positive<T>(
+        &self,
+        n: i32,
+        p: usize,
+        empty: T,
+        undefined: T,
+        evaluate: impl FnOnce(Option<&Decimal>, &Decimal, Context) -> Result<T, RealError>,
+    ) -> Result<T, RealError> {
         if n.unsigned_abs() > 64 || !(1..=256).contains(&p) {
             return Err(RealError::Limit);
         }
+        if let Self::Ball(ball) = self
+            && *ball.center() < Decimal::ZERO
+            && ball.center().abs() >= *ball.radius()
+        {
+            return Ok(undefined);
+        }
         let out = Context::new(p).map_err(|_| RealError::Limit)?;
+        let image = |a: Option<&Decimal>, b: &Decimal| {
+            if *b <= Decimal::ZERO {
+                return Ok(undefined);
+            }
+            if *b > Decimal::from(64)
+                || b.adjusted() < -1000
+                || a.is_some_and(|x| *x <= Decimal::ZERO || x.adjusted() < -1000)
+            {
+                return Err(RealError::Limit);
+            }
+            evaluate(a, b, out)
+        };
         match self {
-            Self::Empty => Ok(SetImage::Empty),
+            Self::Empty => Ok(empty),
             Self::Interval(i) => {
                 let (a, b) = i.as_bounds();
-                image((*a > Decimal::ZERO).then_some(a), b, n, modified, out)
+                image((*a > Decimal::ZERO).then_some(a), b)
             }
             Self::Ball(ball) => {
                 let (c, r) = (ball.center(), ball.radius());
                 if r.is_zero() {
-                    return image(Some(c), c, n, modified, out);
-                }
-                if *c < Decimal::ZERO && c.abs() >= *r {
-                    return Ok(SetImage::Undefined);
+                    return image(Some(c), c);
                 }
                 let work = Context::new(p + 24).map_err(|_| RealError::Limit)?;
                 let mut up = work.with_rounding(Rounding::Ceiling);
@@ -182,7 +207,7 @@ impl RealSet {
                 } else {
                     None
                 };
-                image(a.as_ref(), &b, n, modified, out)
+                image(a.as_ref(), &b)
             }
         }
     }
