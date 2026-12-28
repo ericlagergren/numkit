@@ -121,6 +121,76 @@ inputs and the neighbors of inverse images of midpoints, against
 `mpfr_rootn_ui` and `mpfr_rootn_si`. The [commands](stable-logs.md#interchange-words)
 are in another guide.
 
+## Signed fixed and runtime roots
+
+All five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
+`Scaled128`, `Scaled256` and `DotNetDecimal` expose const
+`checked_nth_root(n, mode)` and `checked_recip_nth_root(n, mode)`.
+Both accept any positive `u32` degree. Each rounds the exact answer
+once at the destination. For example, on `Fixed64<2>` the cube root
+of 0.01 rounds to 0.22. The reciprocal cube root rounds to 4.64.
+Dividing by the rounded 0.22 would give 4.55.
+
+The [checked methods](../../crates/numkit/src/fixed/roots.rs) use the
+declared scale on fixed formats. A runtime nth root prefers the input
+scale divided by n and rounded up. Its reciprocal prefers the opposite
+scale. Exact results extend that scale if needed for the terminating
+coefficient and may shorten it to fit. Inexact results use the finest
+scale whose rounded coefficient fits. An ordinary root of zero uses
+the declared or preferred scale and retains the sign on `DotNetDecimal`.
+
+Degree zero and an even root of a negative nonzero input give
+`ConversionError::NonFinite`. A reciprocal at zero with positive degree
+gives `DivisionByZero`. Proven overflow gives `Range`. An irrational
+result with unresolved rounding gives `Inexact`.
+
+### Rounding argument
+
+Ordinary square roots delegate to `try_sqrt_round`. For other nonzero
+operands, strip coefficient zeros before applying the exact integer
+test above. The magnitude of every coefficient is at most 2^255.
+If the root is rational, the stripped exponent must be divisible by
+n and the stripped integer must be a perfect nth power. Restoring
+the preferred scale needs at most the removed zeros. For reciprocals
+divide one directly by this exact root. Keep at least 78 significant
+digits and a sticky remainder unless the division terminates sooner.
+
+For an irrational root evaluate exp(±ln|x| / n) in the
+[power workspace](../power.md#bounds-for-the-two-working-precisions)
+with unit 2^−960. Use an error allowance of 2^53 units at the reduced
+output mantissa. To verify this for every scale, let e be the exponent
+of the leading decimal digit. Then |e| ≤ 2^31 + 76 and |ln|x|| < 2^33.
+The scaled logarithm needs at most 994 bits, with double-width products
+before division. The earlier bound of 8,192 units on ln 10 gives less
+than 2^46 units for the logarithm including the mantissa. Dividing by
+n shrinks that bound and adds less than one unit. The exponential
+reduction uses fewer than 2^32 copies of ln 10 even after reflection,
+so it costs less than another 2^46 units. The reduced exponential
+has derivative below 11. Including the power kernel's Taylor and
+squaring errors of less than 2^41 units leaves the total below 2^53.
+
+Transfer each endpoint with 100 fractional mantissa digits and a sticky
+bit. This reaches beyond the guard digit for every coefficient of at
+most 77 digits. Accept only matching signs, coefficients and scales,
+or overflow at both ends. At each fixed candidate scale rounding is
+monotone. If both endpoints select the same finest scale, every finer
+scale already overflowed at the smaller magnitude. The chosen scale
+fits at the larger magnitude and gives the same rounding throughout.
+
+### Verification
+
+The [directed vectors](../../crates/numkit/tests/fixed_roots.rs)
+check all ten modes at coefficient boundaries, adjacent values around
+one, reciprocal ties, the largest degree and extreme scales. The
+[generator](../../tools/fixed_roots.py) uses integer powers and rational
+division on exact inputs. For irrational results both directed MPFR
+4.2 endpoints must give the same coefficient and scale.
+
+```sh
+python3 -B tools/fixed_roots.py | diff - crates/numkit/tests/fixed_roots.txt
+cargo test --locked -p numkit --no-default-features --test fixed_roots
+```
+
 ## Exact rational exponents
 
 `Context::pow_ratio(x, numerator, denominator)` takes an `i32` numerator
@@ -162,3 +232,49 @@ rational arithmetic. Comparing each against x^m independently establishes
 the correct half-gap or tie for all ten modes. Additional cases cover
 unreduced signs, extreme exponent products and the full signed numerator
 range.
+
+### Rational powers on interchange words
+
+All ten BID and DPD formats provide the const methods `pow_ratio(m, n)`
+(ties to even) and `pow_ratio_round(m, n, mode)` (value and status).
+`InterchangeContext::pow_ratio` records the flags. The domain, reduced
+sign and preferred exponent follow the Decimal rules above. For example,
+(−8.0000)^(4/6) yields 4.000 because floor(−4 × 2/3) = −3.
+
+The [word implementation](../../crates/numkit/src/interchange/transcendental/root.rs)
+accepts the full signed 32-bit numerator and unsigned 32-bit denominator
+range, excluding zero denominators. It uses bounded storage throughout.
+Write m and n for the magnitudes after reduction. For nonzero finite x,
+if |x|^(m/n) is rational, every prime exponent of |x| times m must be
+divisible by n. Coprimality then makes |x| a rational nth power, whose
+root terminates since its denominator can only contain factors 2 and 5.
+
+Test for that root exactly. Strip its trailing zeros before applying
+the [integer power](../../crates/numkit/src/elementary.rs), restoring
+the preferred exponent floor(am/n) for positive powers with one extra
+digit to record a cut. For negative powers the kernel can invert the
+root before powering when the reciprocal terminates. This catches every
+representable result and midpoint. They need at most 71 significant
+digits, while the integer kernel retains up to 153. Its exponent cutoff
+of 2^40 is far outside all destination ranges. In particular, even a
+short coefficient with such an exponent cannot be a rounding boundary.
+
+For all other inputs enclose exp(±m ln|x| / n) using the
+[power workspaces](../power.md#bounds-for-the-two-working-precisions).
+Scale each logarithm endpoint by m exactly and divide outwards. The
+first workspace uses 128 decimal places. In the second, |ln|x|| < 2^22
+and m ≤ 2^31, so the product scaled by 2^960 fits in 1013 bits. The
+error after division is below 2^34 m + 1 units, so B = m suffices in
+the exponential bound. If endpoint projections disagree, return a quiet
+NaN with `INSUFFICIENT_STORAGE`.
+
+The [word tests](../../crates/numkit/tests/word_ratio.rs) check exact
+midpoints, preferred exponents, the Decimal integer certificate and
+[fixtures](../../crates/numkit/tests/word_ratio.txt) from directed
+2048-bit MPFR roots and powers. Regenerate on Linux with GNU MPFR 4.2
+using the [generator](../../tools/word_ratio.py).
+
+```sh
+python3 -B tools/word_ratio.py > crates/numkit/tests/word_ratio.txt
+cargo test --locked -p numkit --features alloc --test word_ratio --test word_functions
+```

@@ -10,6 +10,9 @@ use crate::{
 #[cfg(feature = "alloc")]
 use crate::{Decimal, Small};
 
+mod wide;
+pub use wide::UFixed256;
+
 /// Define checked fixed-scale operations for an unsigned native word.
 macro_rules! unsigned {
     ($(#[$doc:meta])* $name:ident, $word:ty) => {
@@ -51,16 +54,6 @@ macro_rules! unsigned {
                 Decoded::finite(false, self.0 as u128, -(S as i64))
             }
 
-            /// Exact operand for the mixed-scale arithmetic kernels.
-            pub(super) const fn mixed_term(self) -> Value {
-                self.fields().wide()
-            }
-
-            /// Finite view for the shared quantum-preserving parser.
-            pub(crate) const fn finite_value(self) -> Option<Value> {
-                Some(self.mixed_term())
-            }
-
             /// Narrow only after rounding, including any carry into a new bit.
             const fn narrow(n: u128) -> Result<Self, ConversionError> {
                 let word = n as $word;
@@ -82,23 +75,6 @@ macro_rules! unsigned {
                 }
             }
 
-            /// Convert a mathematical integer, applying the destination scale.
-            pub(crate) const fn from_integer(n: Decoded) -> Result<Self, ConversionError> {
-                Self::fit(n.wide(), None)
-            }
-
-            /// Round to the nearest binary32 value, breaking ties to even.
-            pub const fn to_f32(&self) -> Conversion<f32> {
-                let v = self.mixed_term();
-                binary::signed32(false, binary::F32.bounded(v.m, v.e))
-            }
-
-            /// Round to the nearest binary64 value, breaking ties to even.
-            pub const fn to_f64(&self) -> Conversion<f64> {
-                let v = self.mixed_term();
-                binary::signed64(false, binary::F64.bounded(v.m, v.e))
-            }
-
             #[cfg(feature = "alloc")]
             /// Apply the same sign policy to arbitrary-precision input.
             fn from_decimal(x: &Decimal, mode: Option<Rounding>) -> Result<Self, ConversionError> {
@@ -106,23 +82,6 @@ macro_rules! unsigned {
                     return Err(ConversionError::Range);
                 }
                 Self::narrow(super::rescale(x, i32::from(S), mode)?)
-            }
-
-            #[cfg(feature = "alloc")]
-            /// Round an arbitrary-precision decimal once to this scale.
-            ///
-            /// # Errors
-            ///
-            /// Rejects nonfinite or negative nonzero inputs and overflow.
-            pub fn round_from(x: &Decimal, mode: Rounding) -> Result<Self, ConversionError> {
-                Self::from_decimal(x, Some(mode))
-            }
-
-            /// Apply a new scale directly to the original coefficient.
-            pub(super) const fn moved<const OUT: i16>(
-                self, mode: Option<Rounding>,
-            ) -> Result<$name<OUT>, ConversionError> {
-                $name::fit(self.mixed_term(), mode)
             }
 
             /// Add values of the same scale exactly.
@@ -149,49 +108,6 @@ macro_rules! unsigned {
                 }
             }
 
-            /// Round the exact product to this scale.
-            ///
-            /// # Errors
-            ///
-            /// Rejects overflow of the rounded coefficient.
-            pub const fn checked_mul(self, rhs: Self, mode: Rounding) -> Result<Self, ConversionError> {
-                self.checked_mul_to(rhs, mode)
-            }
-
-            /// Round the full product once at the output scale.
-            ///
-            /// # Errors
-            ///
-            /// Rejects overflow of the rounded coefficient.
-            pub const fn checked_mul_to<const B: i16, const OUT: i16>(
-                self, rhs: $name<B>, mode: Rounding,
-            ) -> Result<$name<OUT>, ConversionError> {
-                $name::fit(product(self.mixed_term(), rhs.mixed_term()), Some(mode))
-            }
-
-            /// Divide and round to this scale.
-            ///
-            /// # Errors
-            ///
-            /// Rejects a zero divisor or overflow.
-            pub const fn checked_div(self, rhs: Self, mode: Rounding) -> Result<Self, ConversionError> {
-                self.checked_div_to(rhs, mode)
-            }
-
-            /// Divide and round once at the output scale.
-            ///
-            /// # Errors
-            ///
-            /// Rejects a zero divisor or overflow of the rounded coefficient.
-            pub const fn checked_div_to<const B: i16, const OUT: i16>(
-                self, rhs: $name<B>, mode: Rounding,
-            ) -> Result<$name<OUT>, ConversionError> {
-                match ratio(self.mixed_term(), rhs.mixed_term(), OUT as i32, Some(mode)) {
-                    Ok(q) => $name::fit(q, None),
-                    Err(e) => Err(e),
-                }
-            }
-
             /// Exact remainder of truncating division at this scale.
             ///
             /// # Errors
@@ -202,14 +118,6 @@ macro_rules! unsigned {
                     Some(n) => Ok(Self(n)),
                     None => Err(ConversionError::DivisionByZero),
                 }
-            }
-        }
-
-        impl<const S: i16> FromStr for $name<S> {
-            type Err = ConversionError;
-
-            fn from_str(s: &str) -> Result<Self, ConversionError> {
-                Self::parse_exact(s)
             }
         }
 
@@ -226,6 +134,123 @@ macro_rules! unsigned {
             }
         }
 
+        operations!($name);
+    };
+}
+
+/// All coefficient widths use the same product, ratio and conversion paths.
+macro_rules! operations {
+    ($name:ident) => {
+        impl<const S: i16> $name<S> {
+            /// Exact operand for the mixed-scale arithmetic kernels.
+            pub(super) const fn mixed_term(self) -> Value {
+                self.fields().wide()
+            }
+
+            /// Finite view for the shared quantum-preserving parser.
+            pub(crate) const fn finite_value(self) -> Option<Value> {
+                Some(self.mixed_term())
+            }
+
+            /// Convert a mathematical integer, applying the destination scale.
+            pub(crate) const fn from_integer(n: Decoded) -> Result<Self, ConversionError> {
+                Self::fit(n.wide(), None)
+            }
+
+            /// Round to the nearest binary32 value, breaking ties to even.
+            pub const fn to_f32(&self) -> Conversion<f32> {
+                let v = self.mixed_term();
+                binary::signed32(false, binary::F32.bounded(v.m, v.e))
+            }
+
+            /// Round to the nearest binary64 value, breaking ties to even.
+            pub const fn to_f64(&self) -> Conversion<f64> {
+                let v = self.mixed_term();
+                binary::signed64(false, binary::F64.bounded(v.m, v.e))
+            }
+
+            #[cfg(feature = "alloc")]
+            /// Round an arbitrary-precision decimal once to this scale.
+            ///
+            /// # Errors
+            ///
+            /// Rejects nonfinite or negative nonzero inputs and overflow.
+            pub fn round_from(x: &Decimal, mode: Rounding) -> Result<Self, ConversionError> {
+                Self::from_decimal(x, Some(mode))
+            }
+
+            /// Apply a new scale directly to the original coefficient.
+            pub(super) const fn moved<const OUT: i16>(
+                self,
+                mode: Option<Rounding>,
+            ) -> Result<$name<OUT>, ConversionError> {
+                $name::fit(self.mixed_term(), mode)
+            }
+
+            /// Round the exact product to this scale.
+            ///
+            /// # Errors
+            ///
+            /// Rejects overflow of the rounded coefficient.
+            pub const fn checked_mul(
+                self,
+                rhs: Self,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                self.checked_mul_to(rhs, mode)
+            }
+
+            /// Round the full product once at the output scale.
+            ///
+            /// # Errors
+            ///
+            /// Rejects overflow of the rounded coefficient.
+            pub const fn checked_mul_to<const B: i16, const OUT: i16>(
+                self,
+                rhs: $name<B>,
+                mode: Rounding,
+            ) -> Result<$name<OUT>, ConversionError> {
+                $name::fit(product(self.mixed_term(), rhs.mixed_term()), Some(mode))
+            }
+
+            /// Divide and round to this scale.
+            ///
+            /// # Errors
+            ///
+            /// Rejects a zero divisor or overflow.
+            pub const fn checked_div(
+                self,
+                rhs: Self,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                self.checked_div_to(rhs, mode)
+            }
+
+            /// Divide and round once at the output scale.
+            ///
+            /// # Errors
+            ///
+            /// Rejects a zero divisor or overflow of the rounded coefficient.
+            pub const fn checked_div_to<const B: i16, const OUT: i16>(
+                self,
+                rhs: $name<B>,
+                mode: Rounding,
+            ) -> Result<$name<OUT>, ConversionError> {
+                match ratio(self.mixed_term(), rhs.mixed_term(), OUT as i32, Some(mode)) {
+                    Ok(q) => $name::fit(q, None),
+                    Err(e) => Err(e),
+                }
+            }
+        }
+
+        impl<const S: i16> FromStr for $name<S> {
+            type Err = ConversionError;
+
+            fn from_str(s: &str) -> Result<Self, ConversionError> {
+                Self::parse_exact(s)
+            }
+        }
+
         #[cfg(feature = "alloc")]
         impl<const S: i16> TryFrom<&Decimal> for $name<S> {
             type Error = ConversionError;
@@ -236,6 +261,8 @@ macro_rules! unsigned {
         }
     };
 }
+
+operations!(UFixed256);
 
 unsigned!(
     /// Unsigned 64-bit coefficient multiplied by `10^(-S)`.
