@@ -136,6 +136,14 @@ For a strictly positive constant coefficient, use `sqrt_series_at` and
 [signed error bounds](EVIDENCE.md#positive-square-roots-and-reciprocal-square-roots).
 Both require positivity over the full interval joining zero to the domain.
 
+For real `asin`, `acos`, `asinh` and `acosh`, call `asin_series_at(order, p)`
+or the corresponding method for the other functions. For [signed
+remainders](EVIDENCE.md#inverse-sine-and-cosine-series) use
+`truncated_asin_on(order, &domain, p)` and its counterparts. Constant
+polynomials can include finite branch endpoints such as acos(1).
+For a nonconstant polynomial, the path from zero to the domain must
+stay strictly inside the function's real domain.
+
 For the exponential of a finite ball polynomial, use
 `truncated_exp_on(order, &domain, p)` to add a [uniform analytic
 tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,

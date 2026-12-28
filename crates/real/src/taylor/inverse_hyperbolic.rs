@@ -238,6 +238,33 @@ impl Function {
     }
 }
 
+/// Real inverse hyperbolic sine on a finite interval.
+pub(crate) fn asinh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    increasing(Function::Asinh, x, cx)
+}
+
+/// Nonnegative inverse hyperbolic cosine, including the value at one.
+pub(crate) fn acosh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if hi < &Decimal::ONE {
+        return Err(RealError::Domain);
+    }
+    if lo < &Decimal::ONE {
+        return Err(RealError::Unresolved);
+    }
+    increasing(Function::Acosh, x, cx)
+}
+
+fn increasing(f: Function, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    let (lo, hi) = x.as_bounds();
+    let left = f.value(lo, cx)?;
+    if x.is_singleton() {
+        Ok(left)
+    } else {
+        Ok(left.hull(f.value(hi, cx)?))
+    }
+}
+
 // The input is nonnegative. Direct atanh stops at 1/2. For asinh,
 // t ≤ 1 and the denominator is at least 2. For acosh, the radicand
 // is at most (1/2)/2. Clip rounding excess by these exact inequalities.

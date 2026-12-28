@@ -6,6 +6,7 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod inverse_sines;
 mod roots;
 
 mod formal;

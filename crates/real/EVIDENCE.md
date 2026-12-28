@@ -1029,6 +1029,74 @@ python3 -B crates/real/tools/root_series.py > crates/real/tests/root_series.txt
 cargo test --locked -p numkit-real --test root_series
 ```
 
+## Inverse sine and cosine series
+
+The [real inverse functions](src/polynomial/inverse_sines.rs) use
+the following derivatives for a polynomial P. Set R = 1/√D.
+
+| F | D | F′ | Required P for nonconstant inputs |
+| --- | --- | --- | --- |
+| asin(P) | 1 − P² | P′ R | (−1, 1) |
+| acos(P) | 1 − P² | −P′ R | (−1, 1) |
+| asinh(P) | 1 + P² | P′ R | all real |
+| acosh(P) | P² − 1 | P′ R | (1, ∞) |
+
+Monotone endpoint evaluation bounds F(0). A constant polynomial may
+include either endpoint of [−1, 1] for asin or acos and one for acosh.
+If P(0) misses the closed domain the result is `Domain`. Partial
+overlap gives `Unresolved`. For a nonconstant polynomial, require
+the strict condition in the table even at order zero. Check it at
+zero for a formal prefix and throughout the hull of zero and the
+requested interval I for a signed error. The path check uses
+[Bernstein controls](#polynomial-ranges) with at most one split.
+Outward rounding or an inconclusive check can give `Unresolved`
+even when the true image is strictly inside.
+
+Fix one admissible P of degree d. For n ≥ 1 compute the exact
+coefficients rᵢ of R through n−1 using the [reciprocal square root
+recurrence](#positive-square-roots-and-reciprocal-square-roots).
+Convolving with ±P′ and integrating term by term determines all
+coefficients of F through n. For a remainder, keep every term of D
+through degree 2d. Apply the same recurrence to this fixed prefix
+to get residual coefficients bᵢ, n ≤ i ≤ n−1+2d. For any y between
+zero and x in I, the reciprocal square root identity gives
+
+    R(y) = Σ_{i<n} rᵢ yⁱ + Σ_{i≥n} bᵢ yⁱ Wᵢ(y),
+    Wᵢ(y) = ∫₀¹ i s^(i−1) D(0) / √(D(y) D(sy)) ds.
+
+Let J enclose D along the full path, with inf J > 0. Both D(y)
+and D(sy) belong to J, so their geometric mean belongs to J too.
+Thus Wᵢ(y) is in D(0)/J for every y. Enclose each bᵢ Wᵢ(y)
+separately before convolution, allowing the factors to vary with y.
+
+Writing P = Σ aⱼ xʲ, each term in x F′(tx) with k = i+j > 0
+has the form ±j aⱼ xᵏ t^(k−1) times rᵢ or bᵢ Wᵢ(tx).
+Integrate in t from zero to one. Since k t^(k−1) is nonnegative
+with integral one, the average of the varying factor stays within
+the same enclosure. Divide each convolved coefficient by k, keep
+degrees through n and evaluate the remaining terms on I with
+Horner's rule. At n = 0 use 1/√J directly in this last integral.
+Neither step assumes convergence of an infinite series.
+
+Degrees d and n run through 64, giving integrated terms through
+n−1+3d ≤ 255 for n ≥ 1. The recurrence and convolution use
+O((d+n)²) interval operations with O(d+n) storage and 24 guard
+digits beyond the requested 1 to 4,096. Range and scalar evaluations
+have separate costs. Intermediate arithmetic limits propagate.
+
+The [tests](tests/inverse_sine_series.rs) cover endpoint policies,
+tiny values, real continuation beyond the Taylor disk and an order-64
+model of asin(3/5 + (x⁶³+x⁶⁴)/8). At x = 1, the degree-255 term
+alone contributes (15875/212795392) times [1,256/111] to the error
+bound. [Arb fixtures](tests/inverse_sine_series.txt) compare all four
+functions at 16 uncertain quintic corners. To regenerate using
+python-flint 0.9.0 with FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/inverse_sine_series.py > crates/real/tests/inverse_sine_series.txt
+cargo test --locked -p numkit-real --test inverse_sine_series
+```
+
 ## Sine and cosine remainders
 
 For the same finite real input and limits as above,
