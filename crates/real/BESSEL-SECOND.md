@@ -92,3 +92,52 @@ from the repository root with python-flint 0.9 installed.
 python3 tools/bessel_second_ranges.py | diff -u crates/real/tests/bessel_second_ranges.txt -
 cargo test --locked -p numkit-real --test bessel_second
 ```
+
+## Cartesian Hankel enclosures
+
+On the same positive real domain, use `x.hankel_1_at(n, p)` for
+Hₙ⁽¹⁾ = Jₙ + i Yₙ, or `x.hankel_2_at(n, p)` for Hₙ⁽²⁾ = Jₙ − i Yₙ.
+The same order, endpoint and precision limits apply. The methods
+project the original input once for both components.
+
+* `ComplexSetImage::Defined` holds a `Complex<Bounds>` rectangle.
+* `ComplexSetImage::Partial` holds a `Complex<PartialRange>`. At zero
+  contact with some positive inputs, the real part stays bounded and
+  the imaginary part is a ray. Hₙ⁽²⁾ reverses that ray.
+* Empty measurements give `Empty`. Entirely nonpositive measurements
+  give `Undefined`.
+
+The Cartesian product contains all values, including extrema between
+the measured endpoints. It loses the correlation between J and Y.
+Reflect the whole imaginary enclosure to conjugate the result. Negating
+only one rounded endpoint would use the wrong direction.
+
+### Real component
+
+Evaluate a singleton directly with directed rounding. On [0, 1]
+use the monotonicity of J. For a nonnegative integer n let
+Tₙ = (x/2)ⁿ / n!. The alternating terms in the
+[J series](../../docs/math/bessel.md) give 3Tₙ/4 ≤ Jₙ ≤ Tₙ.
+For n ≥ 1 and x > 0 the ratio Tₙ₊₁ / Tₙ₋₁ = x² / (4n(n+1))
+is at most 1/8. Thus 2Jₙ′ = Jₙ₋₁ − Jₙ₊₁ > 0, whereas J₀′ = −J₁ < 0.
+Use the right limit at a clipped zero. Reflect the range for negative
+odd orders.
+
+On wider domains [DLMF 10.9.6](https://dlmf.nist.gov/10.9.E6) gives
+Jₙ(x) as the average of cos(x sin θ − nθ) over [0, π]. Hence
+|Jₙ| ≤ 1 and |Jₙ′| ≤ 2/π < 2/3. Enclose the positive part of the
+argument in a ball at p + 24 digits, including midpoint rounding
+in the radius r. Expand the directed midpoint bounds by 2r/3.
+Intersect with [−1, 1] and, when available, the Nicholson bound used
+for Y. At r ≥ 3 the expansion could never tighten these bounds,
+so no midpoint value is needed.
+
+The [Hankel tests](tests/bessel_second.rs) check [individual points](../numkit/tests/hankel.txt)
+and [interval and ball samples](tests/hankel_ranges.txt) using the
+independent continuation through complex K. Reproduce the
+[windows](../../tools/hankel_ranges.py) with python-flint 0.9.
+
+```sh
+python3 -B tools/hankel_ranges.py | diff -u crates/real/tests/hankel_ranges.txt -
+cargo test --locked -p numkit-real --test bessel_second
+```

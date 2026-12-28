@@ -39,7 +39,7 @@ where
     (): FractionalBits128<F>,
 {
     /// Preserve the asymmetric signed endpoint.
-    const fn magnitude(self) -> (bool, u128) {
+    pub(super) const fn magnitude(self) -> (bool, u128) {
         (self.0 < 0, self.0.unsigned_abs())
     }
 
@@ -73,7 +73,7 @@ where
     (): FractionalBits128<F>,
 {
     /// Keep the top bit of an unsigned input.
-    const fn magnitude(self) -> (bool, u128) {
+    pub(super) const fn magnitude(self) -> (bool, u128) {
         (false, self.0)
     }
 
@@ -125,11 +125,23 @@ const fn ratio(value: Rational256, f: u8) -> Option<(bool, u128, bool, Ordering)
         n.raw()
     };
     let [a, b, c, e, u, v, w, z] = limbs::shift_left([a, b, c, e, 0, 0, 0, 0], f as u32);
-    let high = [u, v, w, z];
+    match quotient([a, b, c, e], [u, v, w, z], d) {
+        Some((q, lost, half)) => Some((neg, q, lost, half)),
+        None => None,
+    }
+}
+
+/// Return a quotient fitting 128 bits and the exact rounding decision.
+/// The long divider requires the high half to be below the divisor.
+pub(super) const fn quotient<const N: usize>(
+    low: [u64; N],
+    high: [u64; N],
+    d: [u64; N],
+) -> Option<(u128, bool, Ordering)> {
     if !limbs::sub(high, d, false).1 {
         return None;
     }
-    let result = limbs::divide(([a, b, c, e], high), d);
+    let result = limbs::divide((low, high), d);
     if limbs::bits(&result.quotient) > 128 {
         return None;
     }
@@ -143,7 +155,6 @@ const fn ratio(value: Rational256, f: u8) -> Option<(bool, u128, bool, Ordering)
         Ordering::Greater
     };
     Some((
-        neg,
         limbs::pair(result.quotient),
         !limbs::is_zero(&result.rem),
         half,
@@ -315,6 +326,17 @@ macro_rules! wide {
                 let Some((neg, q, lost, half)) = ratio(x, F) else {
                     return Err(ConversionError::Range);
                 };
+                Self::convert(neg, q, lost, half, mode)
+            }
+
+            /// Common single rounding and status for rational and decimal inputs.
+            pub(super) const fn convert(
+                neg: bool,
+                q: u128,
+                lost: bool,
+                half: Ordering,
+                mode: Rounding,
+            ) -> Result<(Self, Status), ConversionError> {
                 let status = if lost {
                     Status(Status::ROUNDED.0 | Status::INEXACT.0)
                 } else {
