@@ -19,6 +19,8 @@ integers. A pole of tangent gives `ConversionError::DivisionByZero`.
 Overflow gives `Range`. If the bounded workspace cannot decide
 rounding the methods give `Inexact`.
 
+See also [inverse angles](fixed-arcs.md) for radians and half-turns.
+
 ## Exact reduction
 
 The [reduction](../../crates/numkit/src/interchange/transcendental/power/turns.rs)
