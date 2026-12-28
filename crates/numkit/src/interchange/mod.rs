@@ -20,6 +20,7 @@ pub use wide::Bits256;
 pub(crate) use wide::Fields;
 mod bits96;
 pub use bits96::Bits96;
+pub(crate) use transcendental::fixed_exp_bounds;
 
 /// Const conversions between a native word and the arithmetic scratch integer.
 macro_rules! widen {
