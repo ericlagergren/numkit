@@ -8,6 +8,7 @@ mod beta;
 mod polynomial;
 mod trig;
 
+mod exp_integrals;
 mod gamma;
 mod powers;
 

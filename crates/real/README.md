@@ -211,6 +211,10 @@ For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
 
+For [exponential integrals](EXP_INTEGRALS.md), use `ei_at(p)` and
+`expint_at(n, p)`. At zero, Ei diverges to −∞ and E₀ and E₁ diverge
+to +∞. Higher integer orders include the value 1/(n−1).
+
 [Standard Cauchy probabilities](CAUCHY.md) use these same arctangent
 series. For measured x, use `cauchy_cdf_at(p)` for Pr(X ≤ x) and
 `cauchy_sf_at(p)` for Pr(X > x). Both methods evaluate a small tail
