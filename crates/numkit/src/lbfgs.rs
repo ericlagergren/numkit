@@ -4,6 +4,8 @@
 
 use alloc::{collections::VecDeque, vec::Vec};
 
+pub use bounded::{BarrierOptions, BarrierReport, BarrierSample, BarrierStop};
+
 use crate::{Context, ConversionError, Decimal, DecimalDot};
 
 mod bounded;

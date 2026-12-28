@@ -6,6 +6,9 @@ use super::{
     finite, norm, sample, update, validate,
 };
 
+mod barrier;
+pub use barrier::{BarrierOptions, BarrierReport, BarrierSample, BarrierStop};
+
 mod model;
 use model::Model;
 
