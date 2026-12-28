@@ -144,6 +144,44 @@ fn compare_exact_rational_neighbors_and_midpoints() {
     }
 }
 
+fn separated_cases() -> [(Binary, Binary); 6] {
+    // At two bits, a = 5/4 - 2^-509 sits just below a midpoint.
+    // With b's leading exponent -255 the gap test meets equality.
+    // Increasing b's exponent by one moves the norm past the midpoint.
+    let a = scalar((BigInt::from(5) << 507u32) - 1, -509);
+    let small = scalar(-7, -257);
+    let larger = scalar(-7, -256);
+    [
+        (a.clone(), small),
+        (a, larger),
+        (scalar(5, -2), scalar(-1, -4100)), // just above the tie at 5/4
+        (scalar(7, -2), scalar(-1, -4100)), // carry at two bits
+        (scalar(1, 63), scalar(-1, -4096)),
+        (scalar(1, -101), scalar(-1, -4200)),
+    ]
+}
+
+#[test]
+fn separated_norms_preserve_the_half_step_and_strict_direction() {
+    let cases = separated_cases();
+    let [(a, small), (_, larger), ..] = &cases;
+    let two = Context::new(2, Round::NearestEven).unwrap();
+    assert_eq!(two.hypot(a, small).unwrap().value, scalar(1, 0));
+    assert_eq!(two.hypot(a, larger).unwrap().value, scalar(3, -1));
+    for (x, y) in cases {
+        let (u, v) = (fraction(&x), fraction(&y));
+        let squares = &u * &u + &v * &v;
+        for bits in WIDTHS {
+            for (mode, _) in MODES {
+                let cx = Context::new(bits, mode).unwrap();
+                let out = cx.hypot(&x, &y).unwrap();
+                assert_eq!(out, cx.hypot(&y, &x).unwrap());
+                check_root(out, &squares, bits, mode);
+            }
+        }
+    }
+}
+
 #[test]
 fn exponent_checks_follow_cancellation_norm_and_rounding() {
     let high = scalar(1, MAX_EXPONENT);
@@ -188,11 +226,13 @@ fn exponent_checks_follow_cancellation_norm_and_rounding() {
             }
         }
         let one = Context::new(1, mode).unwrap();
-        let carry = one.hypot(&high, &high);
-        if matches!(mode, Round::Up | Round::Away) {
-            assert_eq!(carry, Err(Error::Range));
-        } else {
-            assert_eq!(carry.unwrap().value, high);
+        for y in [&high, &low] {
+            let carry = one.hypot(&high, y);
+            if matches!(mode, Round::Up | Round::Away) {
+                assert_eq!(carry, Err(Error::Range));
+            } else {
+                assert_eq!(carry.unwrap().value, high);
+            }
         }
         // 0.75 times the minimum is a tie at one bit. Rounding up
         // reaches the supported exponent range.
@@ -221,6 +261,7 @@ fn mpfr_values_and_ternary_results() {
     }
 
     let mut inputs = cases();
+    inputs.extend(separated_cases().map(|(x, y)| (x, y, scalar(0, 0))));
     let high = scalar(1, MAX_EXPONENT);
     let low = scalar(1, -MAX_EXPONENT);
     let tiny = scalar((BigInt::one() << 8191u32) + 1, -MAX_EXPONENT - 8191);
@@ -271,5 +312,5 @@ fn mpfr_values_and_ternary_results() {
             }
         }
     }
-    assert_eq!((finite, range), (3005, 145));
+    assert_eq!((finite, range), (4265, 145));
 }

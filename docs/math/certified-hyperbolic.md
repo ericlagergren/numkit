@@ -1,6 +1,6 @@
-# Correct rounding of hyperbolic sine and cosine
+# Correct rounding of hyperbolic functions
 
-With `alloc`, [`Context::sinh_certified` and `Context::cosh_certified`](../../crates/numkit/src/math/certified_exp/hyperbolic.rs)
+With `alloc`, [`Context::sinh_certified`, `cosh_certified` and `tanh_certified`](../../crates/numkit/src/math/certified_exp/hyperbolic.rs)
 use the caller's rounding mode. For example, at six digits with a maximum
 adjusted exponent of two, exp(7) overflows. The two hyperbolic results
 fit and round to 548.316 and 548.317 in nearest-even mode.
@@ -9,25 +9,30 @@ fit and round to 548.316 and 548.317 in nearest-even mode.
 
 The domain includes the entire real line. Hyperbolic sine preserves the
 sign of zero and infinity. Hyperbolic cosine maps either zero to one and
-either infinity to positive infinity. Exact finite results respect the
+either infinity to positive infinity. Hyperbolic tangent preserves signed
+zeros and maps infinities to one with the input sign. Exact finite results respect the
 context's exponent limits. NaNs propagate, with signaling NaNs quieted
 and `INVALID_OPERATION` raised. These cases bypass the work limit.
 
 For finite nonzero x set t = |x| and z = exp(t). Since t is nonzero
 and algebraic, z is transcendental. An algebraic hyperbolic cosine
 would make z a root of z² − 2 cosh(t) z + 1. The corresponding equation
-for hyperbolic sine is z² − 2 sinh(t) z − 1. Thus both results are
-transcendental and their decimal roundings must be inexact.
+for hyperbolic sine is z² − 2 sinh(t) z − 1. For y = tanh(t) < 1,
+z² = (1 + y)/(1 − y). Thus all three results are transcendental
+and their decimal roundings must be inexact.
 
-`sinh_certified_with_limit` and `cosh_certified_with_limit` accept a
+`sinh_certified_with_limit`, `cosh_certified_with_limit` and
+`tanh_certified_with_limit` accept a
 budget in working decimal places, capped at the default 100,000.
-Exact products and divisions may use twice the working digits plus
-carry space. For finite nonzero x, an exact context, a budget below
+Exact products may use twice the working digits plus carry space.
+For the final tangent division the scaled numerator can have
+2w + p digits plus carry and guard digits. For finite nonzero x,
+an exact context, a budget below
 the requested precision p or an unresolved decision at the cap yields
 a quiet NaN with only `INSUFFICIENT_STORAGE`. Existing conditions
 and the trap mask are preserved.
 
-## Bounding the result
+## Bounding hyperbolic sine and cosine
 
 1. If t ≥ 3(emax + 2), exp(3) > 10 gives z > 10^(emax + 2).
    Even (z − 1/z)/2 exceeds 10^(emax + 1). Use the destination
@@ -61,28 +66,52 @@ the shortcuts below, the reduced argument is smaller than a working
 unit even at the cap. The lower bound on z stays exactly one, giving
 an exact endpoint that cannot certify the result.
 
+## Bounding hyperbolic tangent
+
+When t ≥ 3(p + 2)/2, exp(3) > 10 gives
+0 < 1 − tanh(t) = 2/(z² + 1) < 2 exp(−2t) < 10^(−p−1).
+Apply an inward correction to one with the input sign as described
+below. If emin is zero, the exact magnitude is subnormal even when
+rounding returns one.
+
+Otherwise use the same bounds on z and refinement rule as above.
+The ratio (z² − 1)/(z² + 1) increases on z ≥ 1. For each endpoint
+m × 10^e, first require −w ≤ e ≤ 2. A coarser bound outside this
+range triggers a retry. This test limits the stored exponent e before
+scaling. It allows a large adjusted exponent when m has many digits.
+
+Write the square of the endpoint as n/d, with n = m² and d = 10^(−2e)
+for negative e. For nonnegative e, take n = m² × 10^(2e) and d = 1.
+The two integers have at most 2w + 6 digits. Apply the input sign
+to n − d and round its [division](../../crates/numkit/src/decimal/arithmetic.rs)
+by n + d once in a copy of the destination context. The order reverses
+for negative inputs. Require the same encoding and flag agreement.
+
 ## Corrections at zero
 
 For 0 < t < 1/2, Taylor's theorem and cosh(1/2) < 2 give
-0 < sinh(t) − t < t³ and 0 < cosh(t) − 1 < t².
+0 < sinh(t) − t < t³ and 0 < cosh(t) − 1 < t². Integrating tanh²
+from zero to t gives 0 < t − tanh(t) < t³/3 since 0 < tanh(t) < t.
 Each of the following tests implies t < 1/2.
 
-- For hyperbolic sine, use the correction to t when
+- For hyperbolic sine and tangent, use the correction to t when
   3(a + 1) ≤ min(q, a − p − 1), with q the input exponent.
 - For hyperbolic cosine, use the correction to one when
   2(a + 1) ≤ −p − 1.
 
-Keep p + 2 significant digits of the leading magnitude. The positive
-correction is smaller than both the original quantum and the last kept
-unit. Any omitted input fraction leaves at least one original quantum
-before the next kept unit. Thus the corrected value has exactly the
-same leading digits and a strictly positive remaining fraction.
-A sticky bit suffices, including for directed rounding and tininess.
+Keep p + 2 significant digits of the leading magnitude. The correction
+has magnitude below both the original quantum and the last kept unit.
+Any nonzero omitted fraction is at least one original quantum from
+either boundary, so it stays inside the same unit. For an exact multiple,
+decrement the last kept unit only for the inward tangent correction.
+Even when this crosses a power of ten, at least p + 1 digits remain.
+A sticky bit then represents the strictly positive remaining fraction
+for every mode, including at the tininess boundary.
 
 ## Independent checks
 
 The [generator](../../tools/certified_hyperbolic.py) uses directed
-MPFR `sinh` and `cosh` directly, evaluating both endpoints on one side
+MPFR `sinh`, `cosh` and `tanh` directly, evaluating both endpoints on one side
 of zero. Libmpdec must agree on the value and flags across the bounds
 in every mode. The [tests](../../crates/numkit/tests/certified_hyperbolic.rs)
 also exercise signed zeros, directed overflow, tight work budgets,
