@@ -21,6 +21,9 @@ including for q = 1. Invalid tables in the size budget give quiet NaN
 with `INVALID_OPERATION`. Excess length or an order outside −32 through
 64 gives quiet NaN with `INSUFFICIENT_STORAGE`.
 
+The [quartic method](dirichlet-l-quartic.md) also accepts characters
+taking values ±i and rounds a complex result at integer orders.
+
 ## Residue progressions and the pole
 
 Group the defining series by positive representatives a = 1, …, q.
