@@ -244,6 +244,8 @@ pub(crate) fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, Co
     Ok(x)
 }
 
+#[cfg(feature = "alloc")]
+mod hyperbolic;
 mod inverse;
 mod logarithm;
 
