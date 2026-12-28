@@ -1,6 +1,8 @@
 #![no_std]
 #![doc = include_str!("../README.md")]
 
+extern crate alloc;
+
 use core::cmp::Ordering;
 
 pub use numkit::ConversionError;
@@ -8,6 +10,9 @@ use numkit::{QuadDouble, Rational};
 
 mod arithmetic;
 use arithmetic::{Bounds, Scalar};
+
+mod hull;
+pub use hull::{HullPolicy, convex_hull};
 
 /// Cartesian coordinates `[x, y]`, with y increasing upwards.
 pub type Point = [f64; 2];
