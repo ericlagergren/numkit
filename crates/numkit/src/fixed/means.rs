@@ -1,4 +1,4 @@
-//! One final destination rounding of pairwise geometric and harmonic means.
+//! One final destination rounding of pairwise means.
 //! All operands are nonnegative and have at most 77 coefficient digits.
 
 use super::{
@@ -13,6 +13,18 @@ use crate::{
         ten,
     },
 };
+
+mod agm;
+
+/// Operation sharing the nonnegative pair domain.
+enum Mean {
+    /// Square root of the exact product.
+    Geometric,
+    /// Twice the product divided by the sum.
+    Harmonic,
+    /// Common limit of arithmetic and geometric iteration.
+    ArithmeticGeometric,
+}
 
 /// Divide twice the coefficient product by the aligned sum. Equal
 /// scales have a divisor below 2^256 and need no wider alignment.
@@ -91,7 +103,7 @@ macro_rules! means {
             rhs: Self,
             mode: Rounding,
         ) -> Result<Self, ConversionError> {
-            self.checked_pair_mean(rhs, mode, true)
+            self.checked_pair_mean(rhs, mode, Mean::Geometric)
         }
 
         /// Round the harmonic mean 2xy/(x+y) once. Exact runtime
@@ -109,7 +121,51 @@ macro_rules! means {
             rhs: Self,
             mode: Rounding,
         ) -> Result<Self, ConversionError> {
-            self.checked_pair_mean(rhs, mode, false)
+            self.checked_pair_mean(rhs, mode, Mean::Harmonic)
+        }
+
+        /// Round the arithmetic-geometric mean of two nonnegative values.
+        /// Equal positive inputs prefer the finer input scale. Either
+        /// zero gives positive zero at the fixed scale or runtime scale zero.
+        ///
+        /// # Errors
+        ///
+        /// Negative nonzero inputs give [`ConversionError::NonFinite`].
+        /// If 64 steps with normalized 151-digit bounds do not resolve
+        /// the rounded result and scale, return [`ConversionError::Inexact`].
+        pub const fn checked_arithmetic_geometric_mean(
+            self,
+            rhs: Self,
+            mode: Rounding,
+        ) -> Result<Self, ConversionError> {
+            self.checked_pair_mean(rhs, mode, Mean::ArithmeticGeometric)
+        }
+
+        /// Compare full projections, including runtime scale. Both
+        /// endpoints are positive and the result is between the inputs.
+        const fn checked_agm_positive(
+            a: Value,
+            b: Value,
+            mode: Rounding,
+        ) -> Result<Self, ConversionError> {
+            let Some(mut bounds) = agm::Bounds::new(a, b) else {
+                return Self::fit(if a.e <= b.e { a } else { b }, Some(mode));
+            };
+            let mut steps = 0;
+            while steps < 64 {
+                let (lo, hi) = bounds.advance();
+                if let (Ok(lower), Ok(upper)) =
+                    (Self::fit(lo, Some(mode)), Self::fit(hi, Some(mode)))
+                {
+                    let l = lower.fields()$(.$wide())?;
+                    let h = upper.fields()$(.$wide())?;
+                    if l.e == h.e && l.m.const_eq(&h.m) {
+                        return Ok(lower);
+                    }
+                }
+                steps += 1;
+            }
+            Err(ConversionError::Inexact)
         }
 
         /// Check the shared domain before handling zero.
@@ -117,7 +173,7 @@ macro_rules! means {
             self,
             rhs: Self,
             mode: Rounding,
-            geometric: bool,
+            mean: Mean,
         ) -> Result<Self, ConversionError> {
             let a = self.fields()$(.$wide())?;
             let b = rhs.fields()$(.$wide())?;
@@ -127,9 +183,11 @@ macro_rules! means {
             if a.exact_zero() || b.exact_zero() {
                 return Ok(Self::ZERO);
             }
-            let ab = products::product(a, b);
-            let v = if geometric { ab.sqrt(77) } else { harmonic(a, b, ab) };
-            Self::fit(v, Some(mode))
+            match mean {
+                Mean::Geometric => Self::fit(products::product(a, b).sqrt(77), Some(mode)),
+                Mean::Harmonic => Self::fit(harmonic(a, b, products::product(a, b)), Some(mode)),
+                Mean::ArithmeticGeometric => Self::checked_agm_positive(a, b, mode),
+            }
         }
     }
 }

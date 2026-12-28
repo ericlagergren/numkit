@@ -2,6 +2,8 @@
 mod inverse;
 mod normal;
 
+pub(crate) use normal::mills_ratio;
+
 use crate::{
     Context, ConversionError, Decimal,
     real::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series},

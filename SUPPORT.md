@@ -1275,6 +1275,9 @@ and `try_mignitude` return the largest and smallest absolute values.
   context and flags to the center only. [Direct quotients and reciprocals](docs/ball-arithmetic.md#compact-division)
   follow this rule for narrow divisors. Broad divisors use full decimal
   bounds and their context flags before the radius is compacted.
+  [Compact squares and square roots](docs/ball-arithmetic.md#compact-squares-and-square-roots)
+  use full bounds near zero or with insufficient division clearance.
+  If the exact image starts at zero, its enclosure also starts at zero.
 
 ### Complex enclosures
 
@@ -2281,6 +2284,10 @@ heuristic.
   interval. A centered Chebyshev bound is available at zero steps.
   Each bisection halves the error gap by exact Sturm level tests.
   The degree limit is 16.
+- For a [rational approximant](docs/math/uniform-error.md#rational-approximants),
+  `target.quotient_error_bounds(&p, &q, domain, steps)` bounds the maximum
+  of |target − p/q|. The denominator must be nonzero over the entire
+  domain, including at points where the numerator also vanishes.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
@@ -2483,6 +2490,11 @@ The [log-normal and Weibull methods](docs/math/positive-distributions.md)
 provide densities, lower and upper probabilities, quantiles and inverse
 survival probabilities. They use up to 960 requested digits and evaluate
 small tails directly.
+
+The [Dirichlet law](docs/math/dirichlet-law.md) accepts 2–64 dimensions.
+It checks simplex membership exactly, distinguishes path-dependent limits
+from poles, and evaluates the density and log density. Means, covariances
+and mixed moments up to total order 64 divide exact integers once.
 
 Gamma has poles at nonpositive integers. Its arbitrary
 precision series path supports up to 4,096 requested digits.

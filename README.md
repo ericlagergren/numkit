@@ -36,6 +36,8 @@ includes `alloc`.
   for Serde, JSON numbers, PostgreSQL and other integrations.
 - [Enclose real expressions](docs/real/README.md) and refine the bounds to a
   requested accuracy.
+- [Check planar orientation and circle membership](crates/geometry/README.md)
+  exactly for binary64 points with `numkit-geometry`.
 - [Run the checks](VERIFICATION.md), inspect the [proofs](proofs/README.md)
   or [compare benchmarks](crates/comparison/README.md). The [roadmap](docs/roadmap/README.md)
   separates current capabilities from proposed work. The [testing plan](docs/roadmap/testing.md)

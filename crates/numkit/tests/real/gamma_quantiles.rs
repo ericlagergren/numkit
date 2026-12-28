@@ -154,7 +154,7 @@ fn empty_and_exact_parameter_checks() -> Result {
     let valid = x.gamma_inv_at(&D::from(64), &D::ONE, 34)?;
     assert_eq!(valid, SetImage::Empty);
     assert_eq!(x.chi_square_isf_at(0, 7), Err(RealError::Domain));
-    for df in [1, 127, 130, u32::MAX] {
+    for df in [129, 130, u32::MAX] {
         assert_eq!(x.chi_square_inv_at(df, 7), Err(RealError::Limit));
     }
     for bad in [D::ZERO, -D::ONE, D::NAN, D::INFINITY] {
@@ -165,7 +165,7 @@ fn empty_and_exact_parameter_checks() -> Result {
     }
     let mut exact = Context::UNLIMITED;
     let near = exact.add(&D::ONE, &D::new(1, 120));
-    for unsupported in [near, D::new(5, 1), D::from(65)] {
+    for unsupported in [near, D::new(25, 2), D::from(65)] {
         let image = x.gamma_isf_at(&unsupported, &D::ONE, 16);
         assert_eq!(image, Err(RealError::Limit));
     }

@@ -7,14 +7,23 @@ use crate::{
 
 /// At s = n + 1/2, P is the sum of t_j for j ≥ n and Q is
 /// erfc(√x) plus t_j for j < n, with t_j = exp(−x) x^(j+1/2) / Γ(j+3/2).
-fn endpoint(x: &Decimal, n: u32, upper: bool, cx: &mut Context) -> Result<Bounds, RealError> {
+/// Inverse probes beyond 64 use only the finite Q recurrence and
+/// a Mills ratio for the erfc term. The forward work limit stays 64.
+pub(super) fn endpoint(
+    x: &Decimal,
+    n: u32,
+    upper: bool,
+    cx: &mut Context,
+) -> Result<Bounds, RealError> {
     if x.is_zero() {
         let value = if upper { Decimal::ONE } else { Decimal::ZERO };
         return Ok(Bounds::singleton(value)?);
     }
     let arg = Bounds::singleton(x.clone())?;
     let root = arg.sqrt_with(cx)?;
-    let mut sum = if upper {
+    let large = *x > Decimal::from(64);
+    let via_q = upper || large;
+    let mut sum = if upper && !large {
         let image = RealSet::from(root.clone()).erfc_at(cx.precision())?;
         let SetImage::Defined(q) = image else {
             return Err(RealError::Unresolved);
@@ -29,24 +38,35 @@ fn endpoint(x: &Decimal, n: u32, upper: bool, cx: &mut Context) -> Result<Bounds
     let mut meter = Meter::new(Limits::new(cx.precision()));
     let sqrt_pi = series::pi(cx, &mut meter)?.sqrt_with(cx)?;
     let weight = arg.clone().try_neg()?.exp_with(cx)?;
+    if large {
+        // erfc(√x) = 2 SF_normal(√(2x))
+        //          = √2 exp(−x) M(√(2x)) / √π.
+        let z = arg.add_with(&arg, cx)?.sqrt_with(cx)?;
+        let ratio = crate::real::erf::mills_ratio(&z, cx, &mut meter)?;
+        let sqrt_two = Bounds::singleton(Decimal::from(2))?.sqrt_with(cx)?;
+        sum = weight
+            .mul_with(&ratio, cx)?
+            .mul_with(&sqrt_two, cx)?
+            .div_with(&sqrt_pi, cx)?;
+    }
     let mut term = root
         .add_with(&root, cx)?
         .mul_with(&weight, cx)?
         .div_with(&sqrt_pi, cx)?;
     let w = cx.precision() as u32;
-    let steps = if upper { n } else { 128 + 4 * w };
+    let steps = if via_q { n } else { 128 + 4 * w };
     for j in 0..steps {
         if j != 0 {
             let divisor = Decimal::new(i128::from(10 * j + 5), 1);
             let product = term.mul_with(&arg, cx)?;
             term = product.div_with(&Bounds::singleton(divisor)?, cx)?;
         }
-        if !upper && j < n {
+        if !via_q && j < n {
             continue;
         }
         // For j ≥ 127 every subsequent ratio is at most 64/128.5.
         // The stopping tests influence the width only.
-        if !upper && j >= 127 {
+        if !via_q && j >= 127 {
             let hi = term.as_bounds().1;
             let small = hi.adjusted() + i64::from(w) < sum.as_bounds().1.adjusted();
             if small || j + 1 == steps || cx.status().contains(Status::UNDERFLOW) {
@@ -57,6 +77,9 @@ fn endpoint(x: &Decimal, n: u32, upper: bool, cx: &mut Context) -> Result<Bounds
             }
         }
         sum = sum.add_with(&term, cx)?;
+    }
+    if large && !upper {
+        sum = Bounds::singleton(Decimal::ONE)?.sub_with(&sum, cx)?;
     }
     let unit = Bounds::new(Decimal::ZERO, Decimal::ONE)?;
     sum.intersection(unit).ok_or(RealError::Unresolved)

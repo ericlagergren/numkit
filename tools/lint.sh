@@ -32,13 +32,13 @@ lint() {
 
 if "$integrations"; then
   # The live feature of numkit-mysql links the native MySQL client.
-  lint --workspace --exclude numkit --exclude numkit-comparison \
+  lint --workspace --exclude numkit --exclude numkit-comparison --exclude numkit-geometry \
     --exclude numkit-mysql --all-features --all-targets
   lint -p numkit-mysql --features diesel,sqlx --all-targets
   exit
 fi
 
-lint -p numkit -p numkit-comparison --all-features --all-targets
+lint -p numkit -p numkit-comparison -p numkit-geometry --all-features --all-targets
 client=(--manifest-path tools/noalloc/Cargo.toml --release)
 
 if "$subset"; then
