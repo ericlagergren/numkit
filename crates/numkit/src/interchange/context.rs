@@ -51,6 +51,60 @@ impl InterchangeContext {
         }
     }
 
+    /// Lower regularized beta tail, recording flags. Arguments are (x, a, b).
+    /// See [`DecimalInterchange::regularized_beta_round`] for the shape limit.
+    pub fn regularized_beta<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        a: impl crate::DecimalEncoding<Bits = T::Bits>,
+        b: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.regularized_beta_round(a, b, self.rounding))
+    }
+
+    /// Upper regularized beta tail, recording flags. Arguments are (x, a, b).
+    /// See [`DecimalInterchange::regularized_beta_complement_round`] for the shape limit.
+    pub fn regularized_beta_complement<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        a: impl crate::DecimalEncoding<Bits = T::Bits>,
+        b: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.regularized_beta_complement_round(a, b, self.rounding))
+    }
+
+    /// Lower regularized incomplete gamma P(a, x), recording flags.
+    /// See [`DecimalInterchange::gamma_p_round`] for the shape limit.
+    pub fn gamma_p<T: DecimalInterchange>(
+        &mut self,
+        a: T,
+        x: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(a.gamma_p_round(x, self.rounding))
+    }
+
+    /// Upper regularized incomplete gamma Q(a, x), recording flags.
+    /// See [`DecimalInterchange::gamma_q_round`] for the shape limit.
+    pub fn gamma_q<T: DecimalInterchange>(
+        &mut self,
+        a: T,
+        x: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(a.gamma_q_round(x, self.rounding))
+    }
+
+    /// Return Γ′(x)/Γ(x), recording flags.
+    /// See [`DecimalInterchange::digamma_round`] for the domain.
+    pub fn digamma<T: DecimalInterchange>(&mut self, x: T) -> T {
+        self.record(x.digamma_round(self.rounding))
+    }
+
+    /// Return (ln|Γ(x)|, sign Γ(x)), recording flags.
+    /// See [`DecimalInterchange::log_gamma_round`] for the domain.
+    pub fn log_gamma<T: DecimalInterchange>(&mut self, x: T) -> (T, i8) {
+        self.record(x.log_gamma_round(self.rounding))
+    }
+
     /// Raise a word to a power, keeping the encoding of the base.
     pub fn pow<T: DecimalInterchange>(
         &mut self,
@@ -70,6 +124,17 @@ impl InterchangeContext {
         self.record(x.powr_round(y, self.rounding))
     }
 
+    /// Real rational power, recording flags.
+    /// See [`DecimalInterchange::pow_ratio_round`] for the domain.
+    pub fn pow_ratio<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        numerator: i32,
+        denominator: u32,
+    ) -> T {
+        self.record(x.pow_ratio_round(numerator, denominator, self.rounding))
+    }
+
     /// Real nth root, recording flags.
     /// See [`DecimalInterchange::nth_root_round`] for the domain.
     pub fn nth_root<T: DecimalInterchange>(&mut self, x: T, n: u32) -> T {
@@ -85,6 +150,11 @@ impl InterchangeContext {
     /// See [`DecimalInterchange::compound_round`] for the domain.
     pub fn compound<T: DecimalInterchange>(&mut self, x: T, n: i32) -> T {
         self.record(x.compound_round(n, self.rounding))
+    }
+
+    /// Compound increment (1 + x)^n − 1, recording flags.
+    pub fn compound_m1<T: DecimalInterchange>(&mut self, x: T, n: i32) -> T {
+        self.record(x.compound_m1_round(n, self.rounding))
     }
 
     /// Merge conditions, including those from another calculation.
@@ -236,6 +306,46 @@ impl InterchangeContext {
         quantize(scale:i64) => quantize_round;
         /// Round to a whole number.
         round_to_int() => round_to_int;
+    }
+
+    /// Gaussian error function, recording flags.
+    pub fn erf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erf_round(self.rounding))
+    }
+
+    /// Complementary error function, recording flags.
+    pub fn erfc<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erfc_round(self.rounding))
+    }
+
+    /// Inverse error function on [−1, 1], recording flags.
+    pub fn erf_inv<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erf_inv_round(self.rounding))
+    }
+
+    /// Inverse complementary error function on [0, 2], recording flags.
+    pub fn erfc_inv<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erfc_inv_round(self.rounding))
+    }
+
+    /// Standard normal quantile on [0, 1], recording flags.
+    pub fn normal_inv<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_inv_round(self.rounding))
+    }
+
+    /// Standard normal cumulative probability, recording flags.
+    pub fn normal_cdf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_cdf_round(self.rounding))
+    }
+
+    /// Standard normal survival probability, recording flags.
+    pub fn normal_sf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_sf_round(self.rounding))
+    }
+
+    /// Standard normal density, recording flags.
+    pub fn normal_pdf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_pdf_round(self.rounding))
     }
 
     /// Compute the logarithm of `x` to the supplied base, preserving

@@ -1,6 +1,4 @@
 //! Standalone Rust driver. See README.md for build instructions.
-#[cfg(not(any(baseline, plain)))]
-use numkit::DecimalBuffer;
 use numkit::{Context, Decimal};
 use std::{
     ffi::{CStr, CString, c_char},
@@ -63,13 +61,8 @@ fn assign(op: i32, x: &mut Decimal, y: &Decimal) {
     }
 }
 
-#[cfg(any(baseline, plain))]
-type Output = Decimal;
-#[cfg(not(any(baseline, plain)))]
-type Output = DecimalBuffer;
-
 #[cfg(not(baseline))]
-fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decimal) -> &'a Decimal {
+fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Decimal, x: &Decimal, y: &Decimal) -> &'a Decimal {
     match op {
         0 => c.add_into(d, x, y),
         1 => c.sub_into(d, x, y),
@@ -83,7 +76,7 @@ fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decima
 }
 
 #[cfg(baseline)]
-fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decimal) -> &'a Decimal {
+fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Decimal, x: &Decimal, y: &Decimal) -> &'a Decimal {
     *d = match op {
         0 => c.add(x, y),
         1 => c.sub(x, y),
@@ -100,7 +93,7 @@ fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decima
 fn bench(label: &str, width: usize, p: usize, op: i32, pairs: &[(Decimal, Decimal)]) {
     let alias = label.starts_with("assign");
     let mut cx = Context::new(p).unwrap();
-    let mut output = Output::default();
+    let mut output = Decimal::ZERO;
     assert_eq!(pairs.len(), N);
     // SAFETY: the driver is single threaded. All C calls occur between prepare
     // and finish. Indices are in 0..N and C reads each string during the call.

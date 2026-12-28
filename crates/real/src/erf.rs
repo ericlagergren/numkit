@@ -1,6 +1,8 @@
 //! Gaussian error functions with a signed alternating-series remainder.
+mod inverse;
 mod normal;
 
+pub(crate) use normal::mills_ratio;
 use numkit::{Context, ConversionError, Decimal};
 
 use crate::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series};
@@ -123,9 +125,9 @@ fn endpoint(
     meter.term()?;
     let mut power = Bounds::singleton(Decimal::ONE)?;
     let mut sum = power.clone();
-    // The context caps precision at numkit::MAX_PRECISION. Even 2*n+1
-    // fits in u32. The extra terms cover initial growth up to x² = 64.
-    for n in 1..=4 * cx.precision() as u32 + 512 {
+    // Context::MAX_PRECISION leaves room for 2*n+1 in u64.
+    // The extra terms cover initial growth up to x² = 64.
+    for n in 1..=4 * cx.precision() as u64 + 512 {
         meter.term()?;
         power = power
             .mul_with(&square, cx)?

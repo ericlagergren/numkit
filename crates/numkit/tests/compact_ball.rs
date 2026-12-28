@@ -2,8 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Ball, CompactBall, Context, ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION, Rational,
-    Rounding, Status,
+    Ball, CompactBall, Context, ConversionError, Decimal, MAX_EXPONENT, Rational, Rounding, Status,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -136,7 +135,7 @@ fn radius_sums_and_products_agree_with_directed_rounding() -> Test {
 #[test]
 fn raw_exponent_edges_and_wide_gaps() -> Test {
     let mut cx = Context::new(8)?;
-    let limit = MAX_EXPONENT + MAX_PRECISION as i64;
+    let limit = MAX_EXPONENT + Context::MAX_PRECISION as i64;
     let quantum = Decimal::from_parts(false, 1u8.into(), -limit)?;
     let tiny = CompactBall::new(Decimal::ZERO, quantum.clone())?;
     assert_eq!(tiny.mul_direct(&tiny, &mut cx)?.radius(), quantum);

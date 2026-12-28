@@ -143,3 +143,25 @@ fn fixed_status_bits() -> Test {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn extended_context_snapshot() -> Test {
+    use numkit::{Context, MAX_PRECISION};
+    for cx in [
+        Context::new(MAX_PRECISION + 1)?,
+        Context::UNLIMITED.with_work_limit(42),
+        Context::new(Context::MAX_PRECISION)?.with_work_limit(usize::MAX),
+    ] {
+        let json = serde_json::to_string(&cx)?;
+        let raw = postcard::to_allocvec(&cx)?;
+        for copy in [
+            serde_json::from_str::<Context>(&json)?,
+            postcard::from_bytes(&raw)?,
+        ] {
+            assert_eq!(copy.precision(), cx.precision());
+            assert_eq!(copy.work_limit(), cx.work_limit());
+        }
+    }
+    Ok(())
+}

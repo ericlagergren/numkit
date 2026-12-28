@@ -8,9 +8,9 @@ import decimal as d
 from transcendental import vector
 
 
-def near_boundaries():
-    # The tangent series only selects inputs near rounding boundaries.
-    # The oracle encloses atan at each selected decimal independently.
+def near_boundaries(op="atan"):
+    # The sine and cosine series only select inputs near rounding
+    # boundaries. The oracle encloses each inverse independently.
     for target in ("0.1245", "0.9995", "1.245", "0.01", "0.00005"):
         with d.localcontext(prec=110):
             x = d.Decimal(target)
@@ -21,7 +21,7 @@ def near_boundaries():
                 b *= -(x*x) / (n * (n - 1))
                 sine += a
                 cosine += b
-            t = sine / cosine
+            t = {"atan": sine / cosine, "asin": sine, "acos": cosine}[op]
         with d.localcontext(prec=86):
             yield t.next_minus()
             yield t.next_plus()

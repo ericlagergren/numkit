@@ -11,6 +11,9 @@ use crate::{
     limbs,
 };
 
+mod turns;
+pub(crate) use turns::{fixed_sinc, fixed_turn};
+
 impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// The fields of a GDA power and its conditions.
     pub(in crate::interchange) const fn power(self, x: Word, y: Word, r: Rounding) -> Answer {
@@ -163,6 +166,9 @@ const fn extreme(neg: bool, below: bool) -> Value {
 /// One at the second working precision, just under 289 decimal places.
 const Q: Int = Int::ONE.wrapping_shl(960);
 
+mod shifted_log;
+pub(crate) use shifted_log::{InverseHyperbolic, fixed_log};
+
 /// Floor of a*b/d. All quotients fit 16 limbs.
 const fn ratio(a: Int, b: Int, d: Int) -> Int {
     let (lo, hi) = limbs::mul(a.into_limbs(), b.into_limbs());
@@ -219,6 +225,79 @@ pub(super) const fn log_abs(n: Int, digits: i64, e: i64) -> Int {
     }
 }
 
+/// Base for an allocation-free fixed or runtime exponential.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ExpBase {
+    /// e raised to the input.
+    Natural,
+    /// Two raised to the input.
+    Binary,
+    /// Ten raised to the input.
+    Decimal,
+}
+
+impl ExpBase {
+    /// Natural logarithm of the base in units of 2^-960.
+    const fn log(self) -> Int {
+        match self {
+            Self::Natural => Q,
+            Self::Binary => TWO,
+            Self::Decimal => TEN,
+        }
+    }
+}
+
+/// Bound b^x on signed fixed/runtime inputs for b in {e, 2, 10}.
+/// 10^-90 <= |x| < 10^11, so -166 <= x.e <= 10. Scaling
+/// the log and subtracting decades each cost <2^50 units of
+/// 2^-960. The reduced exponential and its series fit 2^57.
+pub(crate) const fn fixed_exp_bounds(x: Value, base: ExpBase) -> (Value, Value) {
+    refine(argument(x, base), word(1 << 16), false, x.neg)
+}
+
+/// |x| ln b in units of 2^-960. Same limits as fixed_exp_bounds.
+const fn argument(x: Value, base: ExpBase) -> Int {
+    let log = base.log();
+    let c = extend(x.m);
+    if x.e < 0 {
+        ratio(log, c, ten(-x.e))
+    } else {
+        product(log, product(c, ten(x.e)))
+    }
+}
+
+/// Enclose |b^x-1| / 10^a for a = adjusted(x) <= -3, carrying
+/// the sign and decade separately. The first term is p < 24 and
+/// each subsequent term shrinks by at least 64. See stable-logs.md.
+pub(crate) const fn fixed_exp_m1_bounds(x: Value, base: ExpBase) -> (Value, Value) {
+    let a = x.adjusted();
+    let log = base.log();
+    let p = ratio(log, extend(x.m), ten(a - x.e));
+    // 24 Q < 10^291. Never expand a power at a remote scale.
+    let t = if a <= -291 {
+        Int::ZERO
+    } else {
+        div_rem(p, ten(-a)).0
+    };
+    let mut sum = p;
+    let mut term = p;
+    let mut k = 2;
+    while !term.const_is_zero() {
+        term = by_word(times(term, t), k);
+        sum = if x.neg && k.is_multiple_of(2) {
+            sum.wrapping_sub(term)
+        } else {
+            sum.wrapping_add(term)
+        };
+        k += 1;
+    }
+    let error = word(1 << 20);
+    (
+        endpoint(sum.wrapping_sub(error), a, x.neg),
+        endpoint(sum.wrapping_add(error), a, x.neg),
+    )
+}
+
 /// Transfer an endpoint with its first 100 fractional digits and an exact
 /// sticky bit. No destination rounding boundary needs that many digits.
 const fn endpoint(m: Int, e: i64, neg: bool) -> Value {
@@ -231,6 +310,16 @@ const fn endpoint(m: Int, e: i64, neg: bool) -> Value {
 
 /// Recompute a difficult rounding independently of the 128-place window.
 const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) {
+    let (m, e) = reduced_exp(arg, below);
+    let error = product(word(1 << 41), scale);
+    (
+        endpoint(m.wrapping_sub(error), e, neg),
+        endpoint(m.wrapping_add(error), e, neg),
+    )
+}
+
+/// Exponential center and the corresponding power of ten.
+const fn reduced_exp(arg: Int, below: bool) -> (Int, i64) {
     let (q, mut rem) = div_rem(arg, TEN);
     let mut e = q.as_limbs()[0] as i64;
     if below {
@@ -251,9 +340,77 @@ const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) 
         m = times(m, m);
         i += 1;
     }
-    let error = product(word(1 << 41), scale);
-    (
-        endpoint(m.wrapping_sub(error), e, neg),
-        endpoint(m.wrapping_add(error), e, neg),
-    )
+    (m, e)
+}
+
+/// Hyperbolic functions using one reduced exponential.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Hyperbolic {
+    /// Hyperbolic sine.
+    Sinh,
+    /// Hyperbolic cosine.
+    Cosh,
+    /// Hyperbolic tangent.
+    Tanh,
+}
+
+impl Hyperbolic {
+    /// Bound the magnitudes for 10^-42 <= |x| < 10^11. The caller
+    /// handles |x| >= 100 separately for tanh. See stable-logs.md.
+    pub(crate) const fn bounds(self, x: Value) -> (Value, Value) {
+        // exp(|x|) = u * 10^n with u at least one on the working
+        // grid. Put exp(-|x|) on the same scale as v = 10^(-2n)/u.
+        let (u, n) = reduced_exp(argument(x, ExpBase::Natural), false);
+        let v = if n >= 146 {
+            // 10^-292 is below one working unit.
+            Int::ZERO
+        } else {
+            div_rem(ratio(Q, Q, u), ten(2 * n)).0
+        };
+        let sum = u.wrapping_add(v);
+        let diff = u.wrapping_sub(v);
+        let (mut m, e) = match self {
+            Self::Sinh => (diff.wrapping_shr(1), n),
+            Self::Cosh => (sum.wrapping_shr(1), n),
+            Self::Tanh => (ratio(diff, Q, sum), 0),
+        };
+        // Reciprocal and quotient have positive denominators. The
+        // 2^57-unit input error grows to less than 2^62 units.
+        let mut error = word(1 << 62);
+        let mut shift = 0;
+        while shift < 43 && lt(m, Q) {
+            m = product(m, word(10));
+            error = product(error, word(10));
+            shift += 1;
+        }
+        let neg = x.neg && !matches!(self, Self::Cosh);
+        (
+            endpoint(m.wrapping_sub(error), e - shift, neg),
+            endpoint(m.wrapping_add(error), e - shift, neg),
+        )
+    }
+}
+
+/// Enclose a power of a fixed-format value after resolving exact cases.
+/// |ln x| < 2^33 and m <= 2^31, so even before division by n the
+/// product in units of 2^-960 fits in 1024 bits. See docs/math/roots.md.
+pub(crate) const fn fixed_power_bounds(
+    x: Value,
+    m: u32,
+    n: u32,
+    reciprocal: bool,
+) -> (Value, Value) {
+    let e = x.adjusted();
+    let log = log_abs(extend(x.m), crate::bounded::digits(x.m), e);
+    let arg = by_word(product(log, word(m as u64)), n as u64);
+    let below = (e < 0) ^ reciprocal;
+    if !lt(arg, Q.wrapping_shl(33)) {
+        // Absolute argument error is below one. Either magnitude is
+        // beyond every scale by more than a billion decimal decades.
+        let v = Value::new(x.neg, Wide::ONE, if below { -(1 << 40) } else { 1 << 40 });
+        return (v, v);
+    }
+    // The signed 32-bit scale budget adds 12 guard bits to the
+    // interchange allowance. Division by n cannot amplify the error.
+    refine(arg, word(4096 * m as u64), x.neg, below)
 }

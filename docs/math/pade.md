@@ -10,9 +10,14 @@ matches the first N = m + n + 1 coefficients of f by a ratio P/Q.
 
 This is a local statement. To use a Taylor expansion of a function, supply
 all coefficients through degree m + n, including zeros. Missing terms count
-as zero. At an evaluation point check Q for zeros and establish any needed
-approximation bound separately. For example, matching exp(x) through x²
-at m = n = 1 gives (1 + x/2)/(1 − x/2), which has a pole at x = 2.
+as zero. On a closed interval use
+[`quotient_error_bounds`](uniform-error.md#rational-approximants) to check
+for denominator zeros and bound the error against the input polynomial.
+Bound any omitted Taylor tail separately.
+
+For example, matching 1 + x + x²/2 at m = n = 1 gives (1 + x/2)/(1 − x/2).
+The maximum absolute difference on [0,1] is 1/2. On [0,2] the denominator
+vanishes at the right endpoint, so the error check returns `DivisionByZero`.
 
 ## Why the Euclidean steps work
 

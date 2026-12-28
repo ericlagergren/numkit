@@ -181,3 +181,104 @@ The incomplete gamma work limits above apply. Failure to represent the
 scaled argument or an intermediate quantile gives insufficient storage.
 Results are guarded approximations. The [reference generator](../../tools/gamma_distribution.py)
 evaluates the two integrals independently with mpmath at 145 and 210 digits.
+
+## BID and DPD words
+
+All ten formats provide allocation-free const `a.gamma_p(x)` and
+`a.gamma_q(x)` (ties to even), with `gamma_p_round` and `gamma_q_round`
+for explicit rounding and status. Generic `DecimalInterchange` and
+`InterchangeContext` methods accept either encoding of x at the same
+width. The result keeps the encoding of the shape a.
+
+These methods use the same domain, endpoint pairs and NaN rules
+described above. After endpoints, they require **10^−16 ≤ a ≤ 256**.
+An unsupported interior shape or unresolved rounding gives a quiet NaN
+with `INSUFFICIENT_STORAGE`. The
+[word kernel](../../crates/numkit/src/interchange/transcendental/gamma/incomplete.rs)
+uses a fixed workspace with a bounded number of steps.
+
+### Common factor
+
+For finite nonzero inputs, put
+
+    D = x + ln Γ(1+a) − a ln x.
+
+Use the 128-place [shifted log-gamma enclosure](log-gamma.md) for
+ln Γ(1+a), and enclose ln x from the original significand and exponent.
+Since the lower series starts at one, exp(−D) ≤ P ≤ 1, so D ≥ 0.
+Compute exp(D) = m × 10^k and divide the selected multiplier below
+by m. Retain the scale 10^−k separately until projection. The opposite
+tail uses subtraction from one before final rounding.
+
+### Lower tail for x ≤ a + 16
+
+Compute P = exp(−D) Σ tⱼ with t₀ = 1, tⱼ/tⱼ₋₁ = x/(a+j).
+Through j = 16 the ratio is at most 16/j. Afterward it is at most
+one, and from j = 288 it is at most 1/2. Thus the whole sum is below
+290 × 16^16 / 16! < 10^10. Stop after at most 832 terms beyond t₀.
+At every stop j ≥ 16. The remaining positive terms sum to at most
+tⱼ x/(a+j+1−x) ≤ 272 tⱼ. Add this bound to the upper endpoint.
+
+For an integer shape n and tiny x, the leading term Y = x^n/n! can be
+an exact rounding boundary. The integrand bound 1−x < exp(−t) ≤ 1 on
+[0,x] gives (1−x)Y < P < Y. For x < 10^(−p−4) and n ≤ 64, remove
+trailing zeros from the coefficient of x and adjust its exponent.
+If n times the remaining digit count is at most 150, evaluate Y by
+exact integer division with p+3 or p+4 quotient digits, where p is
+the destination precision. The strict loss from Y is then less than
+one quotient unit.
+At zero remainder decrement the quotient. For a nonzero remainder require
+that it covers the upper bound on the loss, otherwise use the general
+enclosure. In either successful case keep a sticky remainder to record
+that the true value is strictly between successive quotient integers.
+Here the power uses at most 150 digits, n! at most 90 and the scaled
+numerator and denominator at most 164. This path also places Q strictly
+below one within half the adjacent spacing.
+
+### Upper tail for x > a + 16
+
+Change variables in the integral from x to infinity by writing its
+integration variable as x(1+t). Then Q = exp(−D) a I₀, where
+
+    Iₖ = ∫₀^∞ exp(−xt) t^k (1+t)^(a−k−1) dt,
+    Jₖ = ∫₀^∞ exp(−xt) t^k (1+t)^(a−k) dt.
+
+We have Iₖ = Jₖ − Jₖ₊₁. Integration by parts gives
+x J₀ = 1 + a I₀ and x Jₖ = k Iₖ₋₁ + (a−k) Iₖ for k ≥ 1.
+Eliminating J gives a continued fraction with Rₖ = Iₖ/Iₖ₋₁,
+
+    Rₖ = k / (x + 2k + 1 − a + (a−k−1) Rₖ₊₁),
+    I₀ = 1 / (x + 1 − a + (a−1) R₁).
+
+Each ratio is strictly between zero and one because the integrands
+differ by the factor t/(1+t). Start at R₅₁₃ ∈ [0,1] and intersect every
+new ratio with [0,1]. When a is integral the coefficient vanishes at
+k = a−1, so start there instead. At every step including k = 0,
+the denominator is at least x+k if a < k+1 and at least x+2k+1−a
+otherwise. Both are above 16. This proves positivity and a I₀ ≤ 16
+without assuming convergence of successive approximations.
+
+### Extreme tails and checks
+
+For x ≥ 4,200,000, Markov's inequality applied to exp(0.9t) gives
+Q ≤ 10^a exp(−0.9x). This lies below half the least positive decimal256
+subnormal. The same bound on magnitude holds for the selected direct
+tail when D ≥ 4,200,000 because both multipliers are below 10^10.
+In these cases place the direct tail strictly above zero and the
+complement strictly below one, with the requested rounding and flags.
+For k ≥ 100 the omitted tail is below 10^−89 and the complement
+can be rounded directly from below one. Other cases require strict
+exclusion of exact results and matching endpoint projections.
+
+The [generator](../../tools/word_gamma_pq.py) uses python-flint 0.9.0
+for the smaller probability and libmpdec for the final rounding or
+complement. At tiny x with n ≤ 3 it uses the integral inequalities
+above and exp(−t) ≤ 1−t/2 on [0,1/2]. These give bounds on the loss
+from Y between xY/4 and xY. The
+[tests](../../crates/numkit/tests/word_gamma_pq.rs) exercise both sides
+of the switch, all ten rounding modes, subnormal tails and shape limits.
+
+```sh
+python3 -B tools/word_gamma_pq.py | diff - crates/numkit/tests/word_gamma_pq.txt
+cargo test --locked -p numkit --no-default-features --test word_gamma_pq
+```

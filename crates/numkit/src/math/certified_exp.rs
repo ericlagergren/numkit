@@ -2,7 +2,6 @@
 //! and independent vector generator are in docs/math/certified-exp.md.
 mod pow;
 
-use super::MATH_PLACES;
 use crate::{Coeff, Context, Decimal, Rounding, Small, Status};
 
 mod minus_one;
@@ -130,11 +129,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp_certified_with_limit(x, MATH_PLACES)
+        self.exp_certified_with_limit(x, self.math_places())
     }
 
     /// As [`Self::exp_certified`], with a limit on working decimal places.
-    /// The ceiling is 100,000 places. Exact products can use twice this
+    /// Exact products can use twice this
     /// many digits plus carry space. NaNs, infinities and zeros are handled
     /// before checking the budget. Other inputs require a finite-precision
     /// context and a budget at least as large as the target precision.
@@ -155,7 +154,7 @@ impl Context {
         if x.is_zero() {
             return self.round(&Decimal::ONE);
         }
-        let limit = max_precision.min(MATH_PLACES);
+        let limit = max_precision.min(Self::MAX_PRECISION);
         if self.exact || self.p > limit {
             return self.limit();
         }
@@ -214,17 +213,41 @@ impl Context {
         }
     }
 
+    /// One outward bound for 2^x at a finite interval endpoint.
+    pub(crate) fn exp2_bound(&mut self, x: &Decimal) -> Decimal {
+        // Both 2 and 5 have one digit. For n < 0 the terminating
+        // decimal is 5^|n| times 10^n. Round the exact coefficient once.
+        if let Ok(n) = i64::try_from(x)
+            && n.unsigned_abs() <= self.integer_power_limit() as u64
+        {
+            let base = if n < 0 { Small(5) } else { Small(2) };
+            let coefficient = base.pow(n.unsigned_abs() as usize);
+            return self.finish(Decimal::raw(false, coefficient, n.min(0)), false);
+        }
+        if self.exact || self.p > self.math_places() {
+            return self.limit();
+        }
+        // 2^4 > 10. Outside these cutoffs the result either overflows
+        // or lies strictly below one tenth of the smallest positive value.
+        if *x >= Decimal::from(4 * (self.exponents().1 + 1)) {
+            return self.extreme(false, true);
+        }
+        if *x <= Decimal::from(4 * (self.etiny() - 1)) {
+            return self.extreme(false, false);
+        }
+        self.exp_from_log_bound(x, 2)
+    }
+
     /// One outward bound for 10^x at a finite interval endpoint. This
     /// composition need not give the tightest possible directed rounding.
     pub(crate) fn exp10_bound(&mut self, x: &Decimal) -> Decimal {
-        let mode = self.rounding;
-        debug_assert!(matches!(mode, Rounding::Floor | Rounding::Ceiling));
         // Only use the exact integer shift of exp10. Its general
         // fractional approximation has no enclosure.
         if i64::try_from(x).is_ok() {
             return self.exp10(x);
         }
-        if self.exact || self.p > MATH_PLACES {
+        let limit = self.math_places();
+        if self.exact || self.p > limit {
             return self.limit();
         }
         // Exponents outside this range have known directed results. This
@@ -235,11 +258,20 @@ impl Context {
         if *x < Decimal::from(self.etiny()) {
             return self.extreme(false, false);
         }
+        self.exp_from_log_bound(x, 10)
+    }
+
+    /// Enclose exp(x ln(base)) after exact cases and range cutoffs.
+    /// Both bases exceed one. Only the final exponential sets flags.
+    fn exp_from_log_bound(&mut self, x: &Decimal, base: u8) -> Decimal {
+        let mode = self.rounding;
+        debug_assert!(matches!(mode, Rounding::Floor | Rounding::Ceiling));
         // Use the full exponent range for the intermediate argument. The
         // extra places reduce widening when |x| has up to 19 integer digits.
         // For x < 0 the product reverses the logarithm's bounds.
         let mut work = Self {
-            p: (self.p + 20).min(MATH_PLACES),
+            p: (self.p + 20).min(self.math_places()),
+            work_limit: self.work_limit,
             rounding: if !x.neg {
                 mode
             } else if mode == Rounding::Floor {
@@ -249,7 +281,7 @@ impl Context {
             },
             ..Self::DEFAULT
         };
-        let log = work.ln_certified(&Decimal::from(10));
+        let log = work.ln_certified(&Decimal::from(base));
         if !log.is_finite() {
             return self.limit();
         }

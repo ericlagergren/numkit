@@ -1,7 +1,7 @@
 //! Exact exponent-free Decimal output with bounded storage.
 #![cfg(feature = "alloc")]
 
-use numkit::{ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION};
+use numkit::{Context, ConversionError, Decimal, MAX_EXPONENT};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -60,7 +60,7 @@ fn special_values_leave_storage_untouched() -> Test {
 #[test]
 fn extreme_exponents_require_no_expansion() -> Test {
     let mut out = [0x80; 16];
-    let limit = MAX_EXPONENT + MAX_PRECISION as i64;
+    let limit = MAX_EXPONENT + Context::MAX_PRECISION as i64;
     for (literal, required) in [
         (format!("1e{limit}"), limit + 1),
         (format!("-1e-{limit}"), limit + 3),
