@@ -1,5 +1,7 @@
 //! Densities of the standard Student t and Fisher F distributions.
 
+mod odd;
+
 use numkit::{Context, Decimal};
 
 use super::{choose, fisher, student};
@@ -105,22 +107,27 @@ impl RealSet {
         Ok(SetImage::Defined(range.round_with(&mut out)?))
     }
 
-    /// Enclose the Fisher F density with fixed even numerator and
+    /// Enclose the Fisher F density with fixed integer numerator and
     /// denominator degrees of freedom. Negative arguments give zero.
     /// At zero the density is one for df1 = 2 and zero for larger df1.
+    /// For df1 = 1 exclude zero, with a partial ray for measurements
+    /// approaching it from the right.
     ///
     /// # Errors
     ///
-    /// The degree and precision limits are those of [`Self::f_cdf_at`].
+    /// A zero degree gives [`RealError::Domain`]. Require df1 + df2
+    /// at most 130 and 1 through 4,096 significant digits, reduced to
+    /// 1 through 256 when either degree is odd. Exceeding these limits
+    /// gives [`RealError::Limit`]. On the odd path loss of a positive
+    /// ball endpoint after 8192 projection digits gives
+    /// [`RealError::Unresolved`]. Arithmetic errors propagate.
     pub fn f_pdf_at(&self, df1: u32, df2: u32, precision: usize) -> Result<SetImage, RealError> {
         if df1 == 0 || df2 == 0 {
             return Err(RealError::Domain);
         }
-        if !df1.is_multiple_of(2)
-            || !df2.is_multiple_of(2)
-            || u64::from(df1) + u64::from(df2) > 130
-            || !(1..=4096).contains(&precision)
-        {
+        let odd = !df1.is_multiple_of(2) || !df2.is_multiple_of(2);
+        let limit = if odd { 256 } else { 4096 };
+        if u64::from(df1) + u64::from(df2) > 130 || !(1..=limit).contains(&precision) {
             return Err(RealError::Limit);
         }
         let (exterior, contact) = match self {
@@ -130,6 +137,9 @@ impl RealSet {
         };
         if exterior && !contact {
             return Ok(SetImage::Defined(point(0)?));
+        }
+        if odd {
+            return odd::density(self, df1, df2, precision, exterior, contact);
         }
         let mut cx = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
         let x = self.fisher_input(&mut cx)?.ok_or(RealError::Unresolved)?;
