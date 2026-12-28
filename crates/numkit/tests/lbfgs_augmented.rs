@@ -19,6 +19,42 @@ fn scalar(cx: &mut Context, x: &D) -> AugmentedSample<1> {
 }
 
 #[test]
+fn cancelling_constraint_gradients_preserve_stationarity_residual() -> Test {
+    // f = x and h = ±10^48 x + y + 10^−14. At the origin both updated
+    // multipliers are 10^−13. Their x terms cancel, leaving ∂L/∂x = 1.
+    let options = AugmentedOptions {
+        inner: Options {
+            max_iterations: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let report = options.minimize(
+        [D::ZERO, D::ZERO],
+        &[-D::ONE, -D::ONE],
+        &[D::ONE, D::ONE],
+        |cx, [x, y]| {
+            let a = D::new(1, -48);
+            let b = cx.add(y, &D::new(1, 14));
+            Ok(AugmentedSample {
+                value: x.clone(),
+                gradient: [D::ONE, D::ZERO],
+                equalities: vec![
+                    (cx.fma(&a, x, &b), [a.clone(), D::ONE]),
+                    (cx.fma(&-&a, x, &b), [-a, D::ONE]),
+                ],
+                inequalities: vec![],
+            })
+        },
+    )?;
+    assert_eq!(report.stop, AugmentedStop::Inner(Stop::Limit));
+    assert_eq!(report.equality_multipliers, [D::new(1, 13), D::new(1, 13)]);
+    assert_eq!(report.projected_gradient, [D::ONE, D::new(2, 13)]);
+    assert_eq!(report.stationarity, D::ONE);
+    Ok(())
+}
+
+#[test]
 fn exact_dual_sequence_and_callback_isolation() -> Test {
     // min (x−2)²/2 with x = 1, ρ = 1. Minimizing the augmented
     // quadratic gives x_k = 1 + 2^−k and λ_k = 1 − 2^−k for k ≥ 1.

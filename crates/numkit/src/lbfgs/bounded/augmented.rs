@@ -1,9 +1,8 @@
 //! Powell–Hestenes–Rockafellar augmented Lagrangians over a closed box.
 use alloc::{vec, vec::Vec};
 
-use super::{
-    Bounds, Context, D, Error, Options, Result, Sample, Stop, axpy, finite, norm, validate,
-};
+use super::{Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, validate};
+use crate::DecimalDot;
 
 /// One simultaneous evaluation of a smooth constrained objective.
 /// Keep both row counts and their order fixed throughout a solve.
@@ -176,12 +175,22 @@ impl Dual {
     /// ∇f + J_hᵀλ + J_cᵀμ. With shifted multipliers this is also the
     /// gradient of the current augmented objective.
     fn gradient<const N: usize>(&self, cx: &mut Context, s: &AugmentedSample<N>) -> Result<[D; N]> {
-        let mut g = s.gradient.clone();
+        let weights = self.lambda.iter().chain(&self.mu);
+        if weights.clone().all(D::is_zero) {
+            return Ok(s.gradient.clone());
+        }
         let rows = s.equalities.iter().chain(&s.inequalities);
-        for (weight, (_, row)) in self.lambda.iter().chain(&self.mu).zip(rows) {
-            if !weight.is_zero() {
-                axpy(cx, &mut g, weight, row)?;
+        let active = weights.zip(rows).filter(|(weight, _)| !weight.is_zero());
+        // Large opposing constraint terms can cancel. Round only after
+        // combining them with the original objective derivative.
+        let mut g = s.gradient.clone();
+        for (i, component) in g.iter_mut().enumerate() {
+            let mut sum = DecimalDot::with_limits(65_536, 64)?;
+            sum.add_product(component, &D::ONE)?;
+            for (weight, (_, row)) in active.clone() {
+                sum.add_product(weight, row.get(i).ok_or(Error::Invalid)?)?;
             }
+            *component = finite(sum.finish_round(cx))?;
         }
         Ok(g)
     }

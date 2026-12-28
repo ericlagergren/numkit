@@ -159,10 +159,15 @@ f(x) + λᵀh + ρ ‖h‖²/2 + (‖max(0, μ + ρ c)‖² − ‖μ‖²)/(2ρ
 ```
 
 At each trial, form λ′ = λ + ρ h and μ′ = max(0, μ + ρ c) componentwise.
-Use ∇f + J_hᵀλ′ + J_cᵀμ′ as the inner gradient. For each active inequality
-the change in the squared terms divided by 2ρ is cᵢ(μᵢ + μ′ᵢ)/2. An
-inactive row contributes the constant −μᵢ²/(2ρ). Each equality adds
-hᵢ(λᵢ + λ′ᵢ)/2. These forms avoid subtracting close squares.
+Use ∇f + J_hᵀλ′ + J_cᵀμ′ as the inner gradient. For both the inner gradient
+and the stationarity test, sum each objective derivative and its weighted
+constraint derivatives exactly before rounding once. These dot products
+have the same 65,536-place span limit as the bounded solver.
+
+For each active inequality the change in the squared terms divided by
+2ρ is cᵢ(μᵢ + μ′ᵢ)/2. An inactive row contributes the constant −μᵢ²/(2ρ).
+Each equality adds hᵢ(λᵢ + λ′ᵢ)/2. These forms avoid subtracting close
+squares.
 
 Reevaluate the original callback at the returned point and commit
 the multiplier update there, even if the inner solve stopped early.
