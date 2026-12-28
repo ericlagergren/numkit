@@ -21,6 +21,7 @@ mod hypergeometric;
 mod roots;
 
 mod cauchy;
+mod certified_atan;
 mod certified_exp;
 pub(crate) mod clenshaw_curtis;
 mod compound;
@@ -146,7 +147,7 @@ mod incomplete_gamma;
 mod weierstrass;
 
 /// Largest workspace, in decimal places including guard digits.
-const MATH_PLACES: usize = 100_000;
+pub(crate) const MATH_PLACES: usize = 100_000;
 
 impl Context {
     /// Budget for precision, cancellation, argument reduction and guard
@@ -669,7 +670,19 @@ impl Context {
 }
 
 impl Context {
-    /// Euclidean norm computed from the sum of squared coefficients.
+    /// Euclidean norm, rounded once in the direction of
+    /// [`Context::rounding`]. Unlike [`Context::sqrt`], it has no fixed
+    /// rounding in the General Decimal Arithmetic specification.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Rounding};
+    ///
+    /// let one = Decimal::ONE;
+    /// let mut ctx = Context::new(3)?.with_rounding(Rounding::Ceiling);
+    /// assert_eq!(ctx.hypot(&one, &one), Decimal::new(142, 2));
+    /// assert_eq!(ctx.sqrt(&Decimal::from(2)), Decimal::new(141, 2));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn hypot(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
         self.norm(&x.as_decimal(), &y.as_decimal())
     }
@@ -702,15 +715,12 @@ impl Context {
                 return self.limit();
             }
             let eps = Decimal::raw(false, Small(1), a.exp.min(a.adjusted() - self.p as i64) - 4);
-            let mut c = self.with_rounding(Rounding::HalfEven);
-            let z = c.add(&a.abs(), &eps);
-            self.flags = c.flags;
-            return z;
+            return self.add(&a.abs(), &eps);
         }
         let m = aa
             .coeff
             .scale((aa.exp - e) as usize)
             .add(&bb.coeff.scale((bb.exp - e) as usize));
-        self.sqrt(&Decimal::raw(false, m, e))
+        self.sqrt_with(&Decimal::raw(false, m, e), self.rounding)
     }
 }

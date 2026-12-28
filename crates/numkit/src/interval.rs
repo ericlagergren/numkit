@@ -80,13 +80,19 @@ impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEn
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+#[cfg(feature = "alloc")]
+mod atan;
 mod cancel;
 mod functions;
 mod overlap;
 pub(crate) use functions::reciprocal;
 pub use overlap::Overlap;
 mod powers;
+#[cfg(feature = "alloc")]
+mod queries;
 mod relations;
+#[cfg(feature = "alloc")]
+mod roots;
 mod text;
 mod trig;
 
@@ -244,6 +250,8 @@ pub(crate) fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, Co
     Ok(x)
 }
 
+#[cfg(feature = "alloc")]
+mod hyperbolic;
 mod inverse;
 mod logarithm;
 
