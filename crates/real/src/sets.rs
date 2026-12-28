@@ -9,6 +9,7 @@ mod polynomial;
 mod trig;
 
 mod gamma;
+mod hurwitz;
 mod powers;
 
 mod cauchy;

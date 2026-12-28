@@ -232,6 +232,13 @@ or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
 loses the original domain history. For a retry, start at the measurement.
 
+### Hurwitz zeta for measured shifts
+
+Use `a.hurwitz_zeta_at(&s, p)` for [Hurwitz zeta](HURWITZ.md) at
+fixed real order s and a measured shift a. Only strictly positive
+shifts contribute. At positive orders, a shift interval reaching
+zero from above has an upper-unbounded image.
+
 ### Gamma probabilities for measurements
 
 Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
