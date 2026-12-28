@@ -6,6 +6,11 @@ use numkit::{Context, Decimal};
 
 use crate::{Bounds, RealError};
 
+mod subdivision;
+pub use subdivision::{
+    Enclosure, MAX_STEPS, MAX_TERMS, Subdivided, Subdivision, enclose_subdivided,
+};
+
 /// Maximum number of state coordinates.
 pub const MAX_DIMENSION: usize = 8;
 /// Maximum Taylor degree before the first omitted vector.
@@ -75,6 +80,18 @@ pub fn enclose_affine<const N: usize>(
     order: usize,
     precision: usize,
 ) -> Result<Report<N>, RealError> {
+    validate(matrix, forcing, initial, elapsed, order, precision)?;
+    bounded(matrix, forcing, initial, elapsed, order, precision)
+}
+
+fn validate<const N: usize>(
+    matrix: &[[Bounds; N]; N],
+    forcing: &[Bounds; N],
+    initial: &[Bounds; N],
+    elapsed: &Bounds,
+    order: usize,
+    precision: usize,
+) -> Result<(), RealError> {
     if !(1..=MAX_DIMENSION).contains(&N)
         || order > MAX_ORDER
         || !(1..=MAX_PRECISION).contains(&precision)
@@ -93,7 +110,7 @@ pub fn enclose_affine<const N: usize>(
             return Err(RealError::Limit);
         }
     }
-    bounded(matrix, forcing, initial, elapsed, order, precision)
+    Ok(())
 }
 
 fn magnitude(x: &Bounds) -> Decimal {
@@ -143,17 +160,7 @@ fn tail<const N: usize>(
     if upper.is_zero() {
         return Ok((Decimal::ZERO, None));
     }
-    let mut largest = Decimal::ZERO;
-    for row in matrix {
-        let mut sum = Bounds::singleton(Decimal::ZERO)?;
-        for x in row {
-            sum = sum.add_with(&Bounds::singleton(magnitude(x))?, cx)?;
-        }
-        let (_, high) = sum.into_bounds();
-        if high > largest {
-            largest = high;
-        }
-    }
+    let largest = matrix_norm(matrix, cx)?;
     let divisor = Bounds::singleton(Decimal::from(order + 2))?;
     let (_, q) = Bounds::singleton(largest)?
         .div_with(&divisor, cx)?
@@ -167,6 +174,24 @@ fn tail<const N: usize>(
     }
     let (_, radius) = Bounds::singleton(upper)?.div_with(&gap, cx)?.into_bounds();
     Ok((radius, Some(q)))
+}
+
+fn matrix_norm<const N: usize>(
+    matrix: &[[Bounds; N]; N],
+    cx: &mut Context,
+) -> Result<Decimal, RealError> {
+    let mut largest = Decimal::ZERO;
+    for row in matrix {
+        let mut sum = Bounds::singleton(Decimal::ZERO)?;
+        for x in row {
+            sum = sum.add_with(&Bounds::singleton(magnitude(x))?, cx)?;
+        }
+        let (_, high) = sum.into_bounds();
+        if high > largest {
+            largest = high;
+        }
+    }
+    Ok(largest)
 }
 
 /// Allocate the square workspace only after validating the dimensions.
