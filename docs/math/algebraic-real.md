@@ -47,6 +47,66 @@ point if it encounters an exact root. A failed refinement leaves the
 original bounds unchanged. An interval of positive width can still
 represent a rational number.
 
+## Rounding to Decimal
+
+[`to_decimal(&mut cx)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/decimal.rs)
+rounds the selected root using the caller's mode, precision, exponent
+limits and clamp setting. Status accumulates in the context, including
+conditions selected by its deferred traps. The isolator is unchanged.
+
+```rust
+use numkit::{AlgebraicReal, Context, Rational as Q, RationalPolynomial as P, Status};
+
+let p = P::new([1, 0, 0, -2].map(Q::from_integer));
+let x = AlgebraicReal::new(p, Q::ZERO..=Q::from_integer(2))?;
+let mut cx = Context::new(8)?;
+assert_eq!(x.to_decimal(&mut cx).to_string(), "1.2599210");
+assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Decimal boundaries
+
+For a nonzero root α, the magnitude and its reciprocal are each at
+most 1 + (2⁵¹²−1)² by the [Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
+For the reciprocal, remove zero roots before reversing the polynomial.
+Each nonzero coefficient magnitude lies between 1/(2⁵¹²−1) and 2⁵¹²−1.
+Hence 10⁻³⁰⁹ < |α| < 10³⁰⁹. At most ten exact comparisons with powers
+of ten determine the adjusted exponent e.
+
+For precision p through `MAX_DECIMAL_PRECISION` (900), search the grid
+k·10^(e−p) for 0 ≤ k < 10^(p+1). On exact equality, convert the signed
+rational directly to preserve the preferred exponent and trailing
+zero behavior of `Rational::to_decimal`. Otherwise k for the greatest
+smaller magnitude has p+1 digits. The last digit is a guard digit
+and the remaining fraction is strictly positive and less than one
+grid step. The context uses these facts for a single rounding,
+including subnormal, carry and overflow cases.
+
+The coefficient search needs at most ⌈(p+1)·log₂(10)⌉ comparisons,
+or 2,994 at the limit. Its largest denominator is 10¹²⁰⁹, which
+has 4,017 bits. All cuts fit the 4,096-bit component budget. A cut
+inside the isolator can require an integer polynomial evaluation
+linear in the factor degree, with larger intermediate integers.
+
+### Higher precision and exact contexts
+
+For a larger precision or `Context::UNLIMITED`, clear the original
+polynomial's denominators. Its absolute integer leading coefficient D
+has at most 512 + 1,024 = 1,536 bits. By the rational root theorem,
+α is rational exactly when D·α is an integer. Search the grid k/D
+up to the strict upper index ⌊D·10^(e+1)⌋ + 1. This takes at most
+2,563 comparisons. A rational root delegates to `Rational::to_decimal`
+with the caller's full settings and usual resource limits. In exact
+mode a nonterminating rational is invalid.
+
+For an irrational root, a larger finite precision raises
+`INSUFFICIENT_STORAGE` and an exact context raises `INVALID_OPERATION`.
+Both return a quiet NaN. The [tests](../../crates/numkit/tests/algebraic_decimal.rs)
+cover all rounding modes, hidden rationals, exact ties, irrational
+neighbors and both precision limits. Run them with
+`cargo test --locked -p numkit --features alloc --test algebraic_decimal`.
+
 ## Equality and bounded ordering
 
 The overlap of two isolators is the only place where their roots
