@@ -1,6 +1,6 @@
 //! Correctly rounded logarithm of one plus a decimal.
 
-use super::{MATH_PLACES, bounds};
+use super::{super::MATH_PLACES, bounds};
 use crate::{BigInt, Context, Decimal, Rounding, Status, math::correction};
 
 /// Bound ln(1 + x) in units of 10^-places, given x > −1 and x ≠ 0.
