@@ -10,6 +10,7 @@ mod polynomial;
 mod trig;
 mod trig_integrals;
 
+mod exp_integrals;
 mod gamma;
 mod hurwitz;
 mod powers;
