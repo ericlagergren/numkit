@@ -155,7 +155,52 @@ least-squares rank condition applies. At the solution, yᵀWy − βᵀXᵀWy
 gives the entire objective. Subtracting the penalty gives the data
 residual sum without rereading the design.
 
-### Computational cost
+### Ridge leverage and leave-one-out errors
+
+Use `ExactRidgeDiagnostics` when you also need a residual and leverage
+for every design row. Pass zero penalties to diagnose ordinary least
+squares. The report includes the fitted model, the sum of the leverages
+(`effective_degrees_of_freedom`) and the weighted prediction residual sum
+of squares (`weighted_press`).
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::ExactRidgeDiagnostics;
+
+let x = arr2(&[[1],[1],[1]]).mapv(Q::from_integer);
+let y = arr1(&[2,4,100]).mapv(Q::from_integer);
+let weights = [1,3,0].map(Q::from_integer);
+let report = x.exact_weighted_ridge_diagnostics(&y, &weights, &[Q::ZERO])?;
+assert_eq!(report.rows[1].leverage, Q::new(3,4)?);
+// Removing the second row leaves a prediction of 2 at that row.
+assert_eq!(report.rows[1].leave_one_out_residual, Some(Q::from_integer(2)));
+assert_eq!(report.weighted_press, Some(Q::from_integer(16)));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Deleting a row removes its **entire weight**, with every other weight
+and penalty held fixed. In particular, removing a row of frequency
+three removes all three copies. A zero-weight row has leverage zero
+and keeps its original residual. In the example its residual is 193/2
+and its contribution to the weighted sum is zero.
+
+Let A = XᵀWX + diag(λ). The leverage hᵢ = wᵢ xᵢᵀA⁻¹xᵢ lies in [0, 1].
+Deleting row i subtracts wᵢ xᵢ xᵢᵀ from A. The resulting matrix is
+positive semidefinite with determinant det(A) (1 − hᵢ). When hᵢ = 1,
+the reduced fit is nonunique. The row's `leave_one_out_residual` and
+the overall `weighted_press` are both `None` even if its fitted residual
+is zero. Otherwise, a rank-one update gives the deleted residual
+(yᵢ − xᵢᵀβ) / (1 − hᵢ). The report sums its square times wᵢ over the rows.
+
+The diagnostic methods use one exact inverse for the coefficients and
+leverages. They take O(n + np² + p³) rational operations and O(n + p²)
+storage, with no separate fit per row. The fit-only methods avoid this
+inverse and the extra row storage.
+
+### Computational cost of the fit
 
 Each solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
 ratios throughout. For n observations and p predictors this takes
