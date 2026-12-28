@@ -264,3 +264,4 @@ fn convolve(
 }
 
 mod integral;
+mod inverse_tangents;

@@ -124,6 +124,13 @@ zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
 guarantee coefficients only, even at order zero.
 
+For the principal inverse tangents use `atan_series_at(order, p)` or
+`atanh_series_at(order, p)`. The analytic branch must avoid both cuts,
+including their endpoints. The calls `truncated_atan_on(order, &domain, p)`
+and `truncated_atanh_on(order, &domain, p)` also return a
+[uniform modulus bound](EVIDENCE.md#complex-inverse-tangent-remainders).
+Enlarge both components of the polynomial image by that bound.
+
 For the exponential of a finite complex polynomial, use
 `truncated_exp_on(order, &domain, p)`. The result pairs the retained
 polynomial with a [uniform modulus bound](EVIDENCE.md#complex-exponential-remainders)
