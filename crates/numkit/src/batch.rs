@@ -135,7 +135,7 @@ macro_rules! rows {
 /// the whole block. The kernel returns its results by value, so a rejected
 /// block is still unchanged when the scalar rows start.
 macro_rules! blocks {
-    ($out:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
+    ($out:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr $(; $tail:ident)?) => {{
         let len = $out.len();
         if $($input.len() != len)||+ {
             return Err(BatchError::Length);
@@ -144,8 +144,18 @@ macro_rules! blocks {
         $(let mut $input = $input;)+
         blocks!(@pass 64, len; dst; $($input => $x),+; $block; $op);
         blocks!(@pass 8, len; dst; $($input => $x),+; $block; $op);
+        blocks!(@tail $($tail)?; len; dst; $($input => $x),+; $block; $op);
+        Ok(())
+    }};
+    // Addition and subtraction need only a checked word operation per row.
+    (@tail scalar; $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
+        let start = $len - $dst.len();
+        rows!(@from start; $dst; $($input => $x),+; $op);
+    }};
+    // Multiplication and rescaling can still benefit from the block checks.
+    (@tail; $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
         // Repeat the first row to fill the last block.
-        let rest = dst.len();
+        let rest = $dst.len();
         if let ($(Some(($x, _)),)+) = ($($input.split_first(),)+) {
             $(
                 let mut fill = [*$x; 8];
@@ -153,13 +163,12 @@ macro_rules! blocks {
                 let $x = &fill;
             )+
             if let Some(values) = $block {
-                dst.copy_from_slice(values.split_at(rest).0);
+                $dst.copy_from_slice(values.split_at(rest).0);
             } else {
-                let start = len - rest;
-                rows!(@from start; dst; $($input => $x),+; $op);
+                let start = $len - rest;
+                rows!(@from start; $dst; $($input => $x),+; $op);
             }
         }
-        Ok(())
     }};
     (@pass $size:literal, $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {
         while $dst.len() >= $size {
@@ -261,10 +270,10 @@ macro_rules! arithmetic {
         }
     };
     (@sum Fixed32, $block:ident, $kernel:ident, $out:ident, $a:ident, $b:ident) => {
-        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y))
+        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y); scalar)
     };
     (@sum Fixed64, $block:ident, $kernel:ident, $out:ident, $a:ident, $b:ident) => {
-        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y))
+        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y); scalar)
     };
     (@sum $t:ident, $block:ident, $kernel:ident, $out:ident, $a:ident, $b:ident) => {
         rows!($out; $a => x, $b => y; x.$kernel(y))
