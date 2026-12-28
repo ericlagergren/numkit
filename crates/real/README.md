@@ -166,7 +166,10 @@ another model, including one from a different seed. The inner range
 must fit in the outer domain. The result shares the inner seed.
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
-zero divisors. Match on `SetImage` before using a result.
+zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
+`s.dirichlet_beta_at(p)` accepts nonnegative ranges and selected
+negative integer points. Unsupported inputs give `RealError::Limit`.
+Match on `SetImage` before using a result.
 
 | Result | Guarantee |
 | --- | --- |
