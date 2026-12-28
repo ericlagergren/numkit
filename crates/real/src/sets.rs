@@ -108,6 +108,8 @@ pub enum PartialRange {
     Entire,
 }
 
+mod dirichlet;
+
 impl RealSet {
     /// Round the original measurement outward at this precision.
     ///
