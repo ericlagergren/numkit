@@ -8,6 +8,8 @@ use super::{Context, Qr, QrError as Error, Status};
 
 const SIDE: usize = 64;
 
+pub(crate) mod similarity;
+
 fn input(x: &Decimal) -> Result<Decimal, Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);

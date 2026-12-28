@@ -68,9 +68,22 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
+Use [`gamma_real_at(p)`](GAMMA_STRIPS.md) for signed real Γ on
+x ≥ −64, excluding the nonpositive integer poles. A measurement
+crossing a pole can yield two disjoint rays.
+
+For [Γ and ln Γ](COMPLETE_GAMMA.md) on positive inputs, use
+`gamma_at(p)` and `ln_gamma_at(p)`. Both include the stationary
+minimum near 1.46163 when it lies inside the measurement.
+For [Euler beta](COMPLETE_GAMMA.md#complete-euler-beta) on two
+independent positive shapes use `x.beta_at(&y, p)` or `x.ln_beta_at(&y, p)`.
+
 [`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
 x ≥ −64. A nonpositive integer in the measurement can split the
 image into two rays. Exact pole contact determines domain coverage.
+[`polygamma_at(n, p)`](DIGAMMA.md#positive-orders) uses the same
+operation at order zero and supports positive arguments at orders
+1 through 32. `trigamma_at(p)` selects order one.
 
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
 `product_at(&other, p)` takes independent values and can give [−6, 9]
@@ -124,6 +137,13 @@ zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
 guarantee coefficients only, even at order zero.
 
+For the principal inverse tangents use `atan_series_at(order, p)` or
+`atanh_series_at(order, p)`. The analytic branch must avoid both cuts,
+including their endpoints. The calls `truncated_atan_on(order, &domain, p)`
+and `truncated_atanh_on(order, &domain, p)` also return a
+[uniform modulus bound](EVIDENCE.md#complex-inverse-tangent-remainders).
+Enlarge both components of the polynomial image by that bound.
+
 For the exponential of a finite complex polynomial, use
 `truncated_exp_on(order, &domain, p)`. The result pairs the retained
 polynomial with a [uniform modulus bound](EVIDENCE.md#complex-exponential-remainders)
@@ -142,6 +162,13 @@ For complex hyperbolic sine and cosine, use
 come in that order, followed by a [joint error bound](EVIDENCE.md#complex-hyperbolic-remainders).
 Apply it to both components just as for sine and cosine.
 
+For complex tangent in radians or hyperbolic tangent, use
+`tan_series_at(order, p)` or `tanh_series_at(order, p)` for coefficients.
+With `truncated_tan_on(order, &domain, p)` or `truncated_tanh_on(order, &domain, p)`,
+enlarge both components of the polynomial image by the returned modulus
+bound. An inconclusive [pole check](EVIDENCE.md#complex-tangent-remainders)
+on the covering disk gives `RealError::Unresolved`.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at`, `sin_cos_series_at`
 and `sinh_cosh_series_at`
@@ -159,6 +186,14 @@ For a strictly positive constant coefficient, use `sqrt_series_at` and
 [signed error bounds](EVIDENCE.md#positive-square-roots-and-reciprocal-square-roots).
 Both require positivity over the full interval joining zero to the domain.
 
+For real `asin`, `acos`, `asinh` and `acosh`, call `asin_series_at(order, p)`
+or the corresponding method for the other functions. For [signed
+remainders](EVIDENCE.md#inverse-sine-and-cosine-series) use
+`truncated_asin_on(order, &domain, p)` and its counterparts. Constant
+polynomials can include finite branch endpoints such as acos(1).
+For a nonconstant polynomial, the path from zero to the domain must
+stay strictly inside the function's real domain.
+
 For the exponential of a finite ball polynomial, use
 `truncated_exp_on(order, &domain, p)` to add a [uniform analytic
 tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
@@ -171,9 +206,24 @@ use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
 The polynomial must stay away from zero on the entire path from zero to
 the domain, and must be positive for the logarithm.
 
+For tangent in radians and hyperbolic tangent, use `tan_series_at`
+and `tanh_series_at` for coefficients, or `truncated_tan_on` and
+`truncated_tanh_on` for [signed error bounds](EVIDENCE.md#tangent-and-hyperbolic-tangent-remainders).
+The tangent model requires proof that the cosine stays away from zero
+all the way from the expansion point to the domain. A pole between
+zero and an otherwise safe interval gives `RealError::Unresolved`.
+
 Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.
+
+For real inverse tangents, `atan_series_at(order, p)` and
+`atanh_series_at(order, p)` give the coefficients about zero.
+Use `truncated_atan_on(order, &domain, p)` or `truncated_atanh_on`
+to include the [signed error](EVIDENCE.md#real-inverse-tangent-series).
+For example, an order-one model of atan(x) remains valid at x = 2.
+The atanh model requires −1 < P(x) < 1 on the entire interval joining
+zero to the domain. A possible pole along that path gives `Unresolved`.
 
 Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
 on its entire domain, including its signed tail. The method
@@ -196,6 +246,13 @@ polynomial. Check `is_complete()` before treating the length as an exact
 root count. The disjoint `unresolved` intervals retain all other possible
 roots, including any regions the node budget left unvisited.
 
+For a single candidate, use
+[`refine_simple_root_at(&candidate, p, &tolerance, max_steps)`](EVIDENCE.md#refining-a-simple-real-root).
+It rechecks the root count and returns a narrower or equal enclosure.
+`width` bounds its width from above. `minimum_width` bounds the spread
+of the family's roots from below. A stop of `Uncertainty` proves that
+no uniform enclosure meets the target, even with higher precision.
+
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
 and exponentials. Each model includes an interval remainder for the
@@ -207,6 +264,10 @@ must fit in the outer domain. The result shares the inner seed.
 For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 `m.elliptic_k_at(p)` and `m.elliptic_e_at(p)`. On [0, 1] the first kind
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
+For the third kind use `n.elliptic_pi_at(&m, p)` with an independent
+measurement of the characteristic n. Either coordinate can reach a pole.
+For [incomplete integrals](ELLIPTIC.md#incomplete-integrals), supply a
+measured amplitude in radians. Each input must lie in [−1, 1].
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
@@ -224,6 +285,9 @@ Match on `SetImage` before using a result.
 For example, the [second-kind Bessel functions](BESSEL-SECOND.md)
 `x.bessel_y_at(0, p)` and `x.bessel_k_at(0, p)` on [0, 1] give partial
 rays unbounded below and above respectively.
+Their [Hankel counterparts](BESSEL-SECOND.md#cartesian-hankel-enclosures)
+`x.hankel_1_at(n, p)` and `x.hankel_2_at(n, p)` return a `ComplexSetImage`
+with separate real and imaginary bounds.
 
 The quotient [2, 4] / [−3, 6] at precision two gives the partial range
 (−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
@@ -366,6 +430,14 @@ Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
 [regularized gamma probabilities](GAMMA.md) on the nonnegative part
 of a measurement. Both support positive integer shapes through 64.
 
+## Enclose affine trajectories
+
+Use [`trajectory::enclose_affine`](TRAJECTORY.md) for y′ = A y + b with
+up to eight components and uncertain constant coefficients. The time
+interval selects all elapsed times to enclose. Include zero to cover
+the path from the initial state. The returned bounds already include
+the certified tail of the Taylor series.
+
 ## Integrate over a half-line
 
 Use [`integrate_ray`](src/ray.rs) with an initial finite interval and
@@ -377,7 +449,19 @@ Check `ImproperStop::Target` for the requested total width. The returned
 `ImproperIntegral` also records the cutoff and the separate contributions
 of the finite part and tail.
 
+## Integrate up to a finite singular endpoint
+
+Use [`integrate_endpoint`](src/ray/endpoint.rs) with a closed initial panel
+and an open endpoint strictly to its left or right. Supply certified
+panel integrals and a signed [`EndpointPower` envelope](EVIDENCE.md#finite-endpoint-singularities)
+at each cutoff. Its power law uses the exact distance from the cutoff
+to the endpoint. Enclose that distance outward if you need it to prove
+the envelope. Check `ImproperStop::Target` for the combined width.
+
 ## Check a nonlinear system
+
+For a differential equation, use [`picard::enclose_step`](PICARD.md)
+to prove existence and uniqueness and enclose the path and final state.
 
 Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
 through eight equations. Supply a candidate point in a closed box, a
@@ -392,7 +476,7 @@ explains why an inconclusive result can be a singleton. See the
 [tests](tests/krawczyk.rs) for a two-variable exponential system refined
 to an absolute width below 10⁻¹⁵.
 
-## Integrate a complex exponential
+## Integrate analytic functions of a complex polynomial
 
 For a `ComplexBallPolynomial` P and finite `Complex<Decimal>` points a and b,
 `P.integral_exp_between(&a, &b, order, p)` encloses the oriented integral
@@ -403,12 +487,25 @@ Both coefficient uncertainty and the omitted terms contribute to the
 resulting Cartesian box. If it is too wide, raise the order, increase
 precision or split the segment and sum the enclosures.
 
+Use `integral_recip_between` for 1/P and `integral_ln_between` for
+the principal logarithm of P. The [analyticity check](EVIDENCE.md#reciprocal-and-logarithm-segment-integrals)
+can give `Unresolved` even on a regular segment. For example, the
+segment from 1−i to 1+i has a covering disk that reaches zero.
+For P(z) = z, splitting at 1 certifies both halves.
+
 For paired integrals with the same arguments, call
 `integral_sin_cos_between` (radians) or `integral_sinh_cosh_between`.
 Each pair contains the sine integral first and the cosine integral second.
 Both include the [errors of both exponential averages](EVIDENCE.md#paired-segment-integrals).
 Near cancellation can reduce relative accuracy. Increase precision when
 the component intervals widen from rounding.
+
+## Integrate over a box
+
+Use [`cubature::integrate`](CUBATURE.md) to bound a signed integral
+over up to eight finite real intervals. Supply a range enclosure on
+each complete box. Choose an absolute target for the full width of
+the result. Check `cubature::Stop::Target` before relying on that width.
 
 ## Read the result
 
@@ -516,6 +613,11 @@ lazy evaluation, use `Accuracy::relative` and allow enough working
 digits to resolve cancellation. A precision stop can leave the result
 undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
 
+For the [measured inverse functions](INVERSE_ERF.md), use
+`RealSet::erf_inv_at(p)` on (−1, 1) or `RealSet::erfc_inv_at(p)` on
+(0, 2). Either method accepts 1 through 128 digits and reports open
+domain contact separately from a finite tail beyond the work limit.
+
 ### Standard normal probabilities
 
 Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
@@ -530,7 +632,17 @@ try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
+### Standard normal and Cauchy densities
+
+Use [`normal_pdf_at(p)` or `cauchy_pdf_at(p)`](DENSITIES.md) over
+the whole real line at 1 through 4096 significant digits. Both
+include the peak when the measurement contains zero and preserve a
+positive upper bound even when the density falls below the grid.
+
 ### Log-normal probabilities
+
+[`lognormal_pdf_at`](LOGNORMAL.md#measured-density) encloses the density
+at 1 through 256 digits, including a possible interior peak.
 
 For X with ln X normal of mean μ and standard deviation σ > 0, use
 [`lognormal_cdf_at` or `lognormal_sf_at`](LOGNORMAL.md) with fixed
@@ -539,6 +651,9 @@ in the domain. Beyond standardized arguments ±64 they return wider
 bounds by monotonicity.
 
 ### Weibull probabilities
+
+[`weibull_pdf_at`](WEIBULL.md#measured-density) encloses the density
+at 1 through 256 digits and accounts for a possible peak or pole.
 
 [Weibull cumulative and strict survival probabilities](WEIBULL.md)
 use fixed positive shape and scale. The implementation evaluates
@@ -605,6 +720,21 @@ once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
 
+## Count complex roots in a rectangle
+
+For a `ComplexBallPolynomial`, call
+`count_roots_in_rectangle_at(&real, &imag, max_splits, p)` with two
+nondegenerate coordinate intervals. A [winding count](EVIDENCE.md#rectangular-winding-counts)
+of `Some(k)` certifies k roots with multiplicity inside, and no
+boundary roots, for every allowed coefficient choice. The budget of
+0 through 1,024 bisections is shared by all edges. `None` makes no
+claim about the count or the boundary. Try a different rectangle,
+more splits or higher precision.
+
+At degree eight and above, the test can also enclose variation around
+the center of each edge piece. On the square [−1,1]², 508 splits
+suffice for z⁶⁴ at 20 digits. The same budget covers both tests.
+
 ## Count complex roots in a disk
 
 For [fixed-center refinement](EVIDENCE.md#fixed-center-disk-refinement),
@@ -627,6 +757,15 @@ test is inconclusive. Supply 0 through 8 steps. For both methods,
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
 
+To check [isolated root clusters](EVIDENCE.md#natural-root-clusters),
+pass up to 64 `(center, radius)` pairs to
+`certify_root_clusters_at(&disks, p)`. A positive `cluster_size(i)`
+certifies that many roots, counting multiplicity, and a root-free
+closed annulus from the radius through three times the radius.
+Use `cover()` for the original counts, `expanded_disks()` for the
+outer radii and counts, and `is_complete()` for a full cover by
+isolated clusters. A certified empty disk contributes no cluster.
+
 To check a proposed cover of all roots, pass up to 64 exact
 `(center, radius)` pairs to `certify_root_cover_at(&disks, p)`.
 The [report](EVIDENCE.md#complete-complex-root-covers) retains
@@ -634,6 +773,21 @@ individual counts in order, flags certified pairwise disjointness
 and separately flags complete coverage. A disk with count zero
 still participates in the disjointness check. Only a complete
 cover accounts for every root of every polynomial in the family.
+
+When you have approximate centers and expect only simple roots, pass one
+center per root to `certify_simple_roots_at(&centers, max_halvings, p)`.
+On success, keep each positive radius with its original center. The
+[automatic search](EVIDENCE.md#simple-root-disks-from-approximate-centers)
+certifies that each disk contains one simple root and the disks cover all
+roots. A result of `None` leaves the candidates unverified. At most eight
+halvings are allowed per center.
+
+For rougher estimates, try
+`correct_simple_roots_at(&centers, max_steps, max_halvings, p)`. It checks
+the original candidates and can try up to eight [Newton sweeps](EVIDENCE.md#newton-corrections-for-complex-root-candidates).
+A successful vector contains the final centers and their certified radii.
+Keep both values from each pair. Only a complete cover of simple roots
+can succeed.
 
 ## Certify a scalar root
 
@@ -658,6 +812,13 @@ any exist. Only `NewtonStop::Tolerance` guarantees the requested width
 around a unique root. For example, the first step can already prove
 uniqueness without yet meeting the width goal. A later precision stall
 or step limit preserves that certificate.
+
+## Bound a global minimum
+
+Use [`global::minimize`](GLOBAL.md) on a closed box with up to eight
+coordinates. Supply both range and pointwise enclosures. The report
+keeps a feasible point, its value bounds, a global lower bound and
+the remaining absolute objective gap, including on early stops.
 
 ## Enclose all complex polynomial roots
 

@@ -1,8 +1,9 @@
-//! Run identical checks on both 16–32 byte scanners, even on VBMI2 hosts.
+//! Run identical checks on the 16–32 byte scanners, even on VBMI2 hosts.
 
 use crate::literal;
 
 /// Direct calls avoid cached dispatch and exercise every supported backend.
+#[cfg(target_arch = "x86_64")]
 fn check(bytes: &[u8], expected: Option<(u128, i64)>) {
     if std::is_x86_feature_detected!("ssse3") {
         // SAFETY: checked SSSE3 above.
@@ -14,6 +15,12 @@ fn check(bytes: &[u8], expected: Option<(u128, i64)>) {
         let actual = unsafe { super::avx2::read(bytes) };
         assert_eq!(actual, expected, "avx2: {bytes:?}");
     }
+}
+
+/// The test-only AArch64 module requires NEON at compile time.
+#[cfg(target_arch = "aarch64")]
+fn check(bytes: &[u8], expected: Option<(u128, i64)>) {
+    assert_eq!(super::read(bytes), expected, "neon: {bytes:?}");
 }
 
 /// Cover each overlap and alignment with all possible point positions,

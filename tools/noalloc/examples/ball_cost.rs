@@ -4,6 +4,8 @@
 mod chains;
 #[path = "../src/counter.rs"]
 mod counter;
+#[path = "roots/mod.rs"]
+mod roots;
 
 use std::{hint::black_box, sync::atomic::Ordering::Relaxed, time::Instant};
 
@@ -216,6 +218,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
         Some("--chains") => return chains::report(false),
         Some("--mag-input") => return chains::report(true),
+        Some("--roots") => return roots::report(),
         _ => {}
     }
     let ball = |x, r| B::new(x, r);

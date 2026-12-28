@@ -1,8 +1,10 @@
 //! Exact Hermite cubics with global curvature constraints or local Akima slopes.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
 use super::{ConversionError, Rational as Q, Secant, evaluate};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 
 /// An interpolating cubic spline on a strictly increasing rational grid.
 ///
@@ -24,11 +26,15 @@ use super::{ConversionError, Rational as Q, Secant, evaluate};
 /// # Ok::<(),numkit::ConversionError>(())
 /// ```
 #[derive(Clone, Debug)]
-pub struct CubicSpline<'a> {
+pub struct CubicSpline<'a, #[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Original samples in ascending order.
     points: &'a [(Q, Q)],
     /// Derivatives in sample order.
+    #[cfg(not(has_allocator_api))]
     slopes: Vec<Q>,
+    /// Storage allocated by the caller.
+    #[cfg(has_allocator_api)]
+    slopes: Vec<Q, A>,
 }
 
 /// One row of a strictly diagonally dominant tridiagonal system.
@@ -77,8 +83,11 @@ impl Row {
 
 /// Thomas elimination. Positive widths and strict row dominance guarantee
 /// positive pivots. Store normalized superdiagonal and ordinate pairs.
-fn solve(rows: impl Iterator<Item = Row>) -> Result<Vec<Q>, ConversionError> {
-    let mut reduced: Vec<(Q, Q)> = Vec::new();
+fn solve<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    rows: impl Iterator<Item = Row>,
+    #[cfg(has_allocator_api)] allocator: A,
+) -> Result<allocated!(A, Vec, Q), ConversionError> {
+    let mut reduced: allocated!(A, Vec, (Q, Q)) = vec_in!(rows.size_hint().0, allocator.clone());
     for Row {
         left,
         mut diagonal,
@@ -92,7 +101,7 @@ fn solve(rows: impl Iterator<Item = Row>) -> Result<Vec<Q>, ConversionError> {
         }
         reduced.push((right.checked_div(&diagonal)?, value.checked_div(&diagonal)?));
     }
-    let mut slopes = Vec::with_capacity(reduced.len());
+    let mut slopes = vec_in!(reduced.len(), allocator);
     let mut m = Q::ZERO;
     for (c, y) in reduced.into_iter().rev() {
         m = y - c * m;
@@ -103,15 +112,18 @@ fn solve(rows: impl Iterator<Item = Row>) -> Result<Vec<Q>, ConversionError> {
 }
 
 /// Require at least one interval and reject repeated or reversed knots.
-fn secants(points: &[(Q, Q)]) -> Result<Vec<Secant>, ConversionError> {
+fn secants<#[cfg(has_allocator_api)] A: Allocator>(
+    points: &[(Q, Q)],
+    #[cfg(has_allocator_api)] allocator: A,
+) -> Result<allocated!(A, Vec, Secant), ConversionError> {
     if points.len() < 2 {
         return Err(ConversionError::Invalid);
     }
-    points
-        .iter()
-        .zip(points.iter().skip(1))
-        .map(|(l, r)| Secant::new(l, r))
-        .collect()
+    let mut out = vec_in!(points.len() - 1, allocator);
+    for (l, r) in points.iter().zip(points.iter().skip(1)) {
+        out.push(Secant::new(l, r)?);
+    }
+    Ok(out)
 }
 
 impl<'a> CubicSpline<'a> {
@@ -121,7 +133,12 @@ impl<'a> CubicSpline<'a> {
     ///
     /// Requires two or more points with strictly increasing abscissas.
     pub fn natural(points: &'a [(Q, Q)]) -> Result<Self, ConversionError> {
-        Self::global(points, None)
+        Self::global(
+            points,
+            None,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
     }
 
     /// Interpolate with prescribed first derivatives at the left and right ends.
@@ -130,12 +147,74 @@ impl<'a> CubicSpline<'a> {
     ///
     /// Requires two or more points with strictly increasing abscissas.
     pub fn clamped(points: &'a [(Q, Q)], left: &Q, right: &Q) -> Result<Self, ConversionError> {
-        Self::global(points, Some((left, right)))
+        Self::global(
+            points,
+            Some((left, right)),
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+
+    /// Compute local Akima slopes. Extrapolate two secants linearly at
+    /// each end. When both slope-change weights vanish, use the arithmetic
+    /// mean of the two neighboring secants. Two points give a straight line.
+    ///
+    /// # Errors
+    ///
+    /// Requires two or more points with strictly increasing abscissas.
+    pub fn akima(points: &'a [(Q, Q)]) -> Result<Self, ConversionError> {
+        Self::local(
+            points,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<'a, #[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, CubicSpline, 'a) {
+    /// Build a natural spline using `allocator` for slopes and work arrays (Rust 1.100+).
+    ///
+    /// # Errors
+    /// Requires two or more points with strictly increasing abscissas.
+    #[cfg(has_allocator_api)]
+    pub fn natural_in(points: &'a [(Q, Q)], allocator: A) -> Result<Self, ConversionError> {
+        Self::global(points, None, allocator)
+    }
+
+    /// Build a clamped spline using `allocator` for slopes and work arrays (Rust 1.100+).
+    ///
+    /// # Errors
+    /// Requires two or more points with strictly increasing abscissas.
+    #[cfg(has_allocator_api)]
+    pub fn clamped_in(
+        points: &'a [(Q, Q)],
+        left: &Q,
+        right: &Q,
+        allocator: A,
+    ) -> Result<Self, ConversionError> {
+        Self::global(points, Some((left, right)), allocator)
+    }
+
+    /// Build an Akima spline using `allocator` for slopes and work arrays (Rust 1.100+).
+    ///
+    /// # Errors
+    /// Requires two or more points with strictly increasing abscissas.
+    #[cfg(has_allocator_api)]
+    pub fn akima_in(points: &'a [(Q, Q)], allocator: A) -> Result<Self, ConversionError> {
+        Self::local(points, allocator)
     }
 
     /// Assemble endpoint and matching equations in knot order.
-    fn global(points: &'a [(Q, Q)], ends: Option<(&Q, &Q)>) -> Result<Self, ConversionError> {
-        let s = secants(points)?;
+    fn global(
+        points: &'a [(Q, Q)],
+        ends: Option<(&Q, &Q)>,
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Result<Self, ConversionError> {
+        let s = secants(
+            points,
+            #[cfg(has_allocator_api)]
+            allocator.clone(),
+        )?;
         let first = s.first().ok_or(ConversionError::Invalid)?;
         let last = s.last().ok_or(ConversionError::Invalid)?;
         let left = Row::end(&first.slope, ends.map(|x| x.0), true);
@@ -148,30 +227,39 @@ impl<'a> CubicSpline<'a> {
             core::iter::once(left)
                 .chain(interior)
                 .chain(core::iter::once(right)),
+            #[cfg(has_allocator_api)]
+            allocator,
         )?;
         Ok(Self { points, slopes })
     }
 
-    /// Compute local Akima slopes. Extrapolate two secants linearly at
-    /// each end. When both slope-change weights vanish, use the arithmetic
-    /// mean of the two neighboring secants. Two points give a straight line.
-    ///
-    /// # Errors
-    ///
-    /// Requires two or more points with strictly increasing abscissas.
-    pub fn akima(points: &'a [(Q, Q)]) -> Result<Self, ConversionError> {
-        let s = secants(points)?;
+    /// Build the local interpolant in the selected storage.
+    fn local(
+        points: &'a [(Q, Q)],
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Result<Self, ConversionError> {
+        let s = secants(
+            points,
+            #[cfg(has_allocator_api)]
+            allocator.clone(),
+        )?;
         let ([a, b, ..], [.., c, d]) = (s.as_slice(), s.as_slice()) else {
-            return Self::natural(points);
+            return Self::global(
+                points,
+                None,
+                #[cfg(has_allocator_api)]
+                allocator,
+            );
         };
         let extrapolate = |x: &Q, y: &Q| x + x - y;
         let l = extrapolate(&a.slope, &b.slope);
         let r = extrapolate(&d.slope, &c.slope);
-        let mut padded = vec![extrapolate(&l, &a.slope), l];
+        let mut padded = vec_in!(s.len() + 4, allocator.clone());
+        padded.extend([extrapolate(&l, &a.slope), l]);
         padded.extend(s.iter().map(|x| x.slope.clone()));
         padded.push(r.clone());
         padded.push(extrapolate(&r, &d.slope));
-        let mut slopes = Vec::with_capacity(points.len());
+        let mut slopes = vec_in!(points.len(), allocator);
         let abs = |x: Q| if x < Q::ZERO { -x } else { x };
         for [a, b, c, d] in padded.array_windows::<4>() {
             let u = abs(d - c);

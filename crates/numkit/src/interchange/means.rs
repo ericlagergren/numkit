@@ -5,6 +5,19 @@ use crate::{
     bounded::{Value, Wide, digits, power, product_256},
 };
 
+mod agm;
+
+/// Choose the positive-input kernel after handling exceptional pairs.
+#[derive(Clone, Copy)]
+enum Mean {
+    /// Square root of the product.
+    Geometric,
+    /// Reciprocal of the average reciprocal.
+    Harmonic,
+    /// Common limit of the arithmetic and geometric iterates.
+    ArithmeticGeometric,
+}
+
 /// Guard the quotient 2ab/(a+b) for positive words of precision p <= 70.
 const fn harmonic(a: Value, b: Value, p: i64) -> Value {
     let gap = b.adjusted() - a.adjusted();
@@ -37,7 +50,7 @@ const fn harmonic(a: Value, b: Value, p: i64) -> Value {
     Value::guarded_quotient(n, d, p)
 }
 
-/// The two means share a domain and positive-zero convention.
+/// The means share a domain and positive-zero convention.
 macro_rules! means {
     ($($t:ty),+) => {$(
         impl $t {
@@ -55,7 +68,7 @@ macro_rules! means {
             /// signal [`Status::INVALID_OPERATION`]. For a valid pair either
             /// sign of zero produces positive zero.
             pub const fn geometric_mean_round(self, b: Self, mode: Rounding) -> (Self, Status) {
-                self.pair_mean(b, mode, false)
+                self.pair_mean(b, mode, Mean::Geometric)
             }
 
             /// Harmonic mean, rounded to nearest with ties to even.
@@ -68,11 +81,30 @@ macro_rules! means {
             /// input exponent. The domain follows [`Self::geometric_mean_round`],
             /// including a positive zero result for two zeros.
             pub const fn harmonic_mean_round(self, b: Self, mode: Rounding) -> (Self, Status) {
-                self.pair_mean(b, mode, true)
+                self.pair_mean(b, mode, Mean::Harmonic)
             }
 
-            /// Handle exceptions before either positive-input kernel.
-            const fn pair_mean(self, b: Self, mode: Rounding, use_harmonic: bool) -> (Self, Status) {
+            /// Arithmetic-geometric mean, rounded to nearest with ties to even.
+            /// Returns a quiet NaN on unresolved rounding. See
+            /// [`Self::arithmetic_geometric_mean_round`] for the limits.
+            pub const fn arithmetic_geometric_mean(self, b: Self) -> Self {
+                self.arithmetic_geometric_mean_round(b, Rounding::HalfEven).0
+            }
+
+            /// Round the common limit of simultaneous arithmetic and
+            /// geometric means in `mode`. The domain and zero rule follow
+            /// [`Self::geometric_mean_round`]. Equal positive inputs prefer
+            /// the finer exponent.
+            ///
+            /// For distinct positive inputs, enclose up to 64 steps at
+            /// 77 significant digits. If the value and status cannot be
+            /// certified, return a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn arithmetic_geometric_mean_round(self, b: Self, mode: Rounding) -> (Self, Status) {
+                self.pair_mean(b, mode, Mean::ArithmeticGeometric)
+            }
+
+            /// Handle exceptions before the positive-input kernels.
+            const fn pair_mean(self, b: Self, mode: Rounding, mean: Mean) -> (Self, Status) {
                 if self.is_nan() || b.is_nan() {
                     return self.const_add_round(b, mode);
                 }
@@ -88,12 +120,34 @@ macro_rules! means {
                     return (Self::ZERO, Status::EMPTY);
                 }
                 let p = Self::DIGITS as i64;
-                let value = if use_harmonic {
-                    harmonic(x, y, p)
-                } else {
-                    Value::new(false, product_256(x.m, y.m), x.e + y.e).sqrt(p)
+                let value = match mean {
+                    Mean::Geometric => Value::new(false, product_256(x.m, y.m), x.e + y.e).sqrt(p),
+                    Mean::Harmonic => harmonic(x, y, p),
+                    Mean::ArithmeticGeometric => return Self::agm_round(x, y, mode),
                 };
                 Self::reduction_round(value, mode)
+            }
+
+            /// Only a common projection of both open bounds can certify
+            /// the rounded value. Never publish the iteration's flags.
+            const fn agm_round(x: Value, y: Value, mode: Rounding) -> (Self, Status) {
+                if agm::compare(x, y).is_eq() {
+                    return Self::reduction_round(if x.e <= y.e { x } else { y }, mode);
+                }
+                let mut bounds = agm::Bounds::new(x, y);
+                let mut steps = 0;
+                while steps < 64 {
+                    let (lo, hi) = bounds.advance(Self::DIGITS as i64);
+                    let (a, flags) = Self::reduction_round(lo, mode);
+                    let (b, other) = Self::reduction_round(hi, mode);
+                    if a.is_finite() && a.total_cmp(&b).is_eq() && flags.0 == other.0
+                        && flags.contains(Status::INEXACT) && bounds.excludes(a.fields().wide())
+                    {
+                        return (a, flags);
+                    }
+                    steps += 1;
+                }
+                (Self::NAN, Status::INSUFFICIENT_STORAGE)
             }
         }
     )+};
