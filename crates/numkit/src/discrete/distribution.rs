@@ -19,6 +19,7 @@ use super::{BigUint, ConversionError, Rational, binomial};
 /// assert_eq!(b.cdf(1)?, Rational::new(1, 2)?);
 /// assert_eq!(b.sf(2)?, Rational::new(1, 8)?);
 /// assert_eq!(b.quantile(&Rational::new(1, 2)?)?, 1);
+/// assert_eq!(b.isf(&Rational::new(1, 8)?)?, 2);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
 #[derive(Debug, Clone)]
@@ -162,6 +163,25 @@ impl Binomial {
     /// Returns `Invalid` outside [0, 1] or `Range` for a denominator
     /// larger than [`Self::MAX_BITS`] bits.
     pub fn quantile(&self, q: &Rational) -> Result<u32, ConversionError> {
+        self.inverse(q, false)
+    }
+
+    /// First support point k for which P(X > k) ≤ q.
+    ///
+    /// At zero and one the result is the upper and lower support endpoint
+    /// respectively. Accumulation starts at the upper endpoint, so a small
+    /// tail probability can be supplied directly, including at a jump.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Invalid` outside [0, 1] or `Range` for a denominator
+    /// larger than [`Self::MAX_BITS`] bits.
+    pub fn isf(&self, q: &Rational) -> Result<u32, ConversionError> {
+        self.inverse(q, true)
+    }
+
+    /// Search cumulative integer weights from either end of the support.
+    fn inverse(&self, q: &Rational, upper: bool) -> Result<u32, ConversionError> {
         if q < &Rational::ZERO || q > &Rational::ONE {
             return Err(ConversionError::Invalid);
         }
@@ -170,21 +190,28 @@ impl Binomial {
         }
         let (min, max) = self.support();
         if min == max || q == &Rational::ZERO {
-            return Ok(min);
+            return Ok(if upper { max } else { min });
         }
         if q == &Rational::ONE {
-            return Ok(max);
+            return Ok(if upper { min } else { max });
         }
-        // Round up once to the first acceptable integer cumulative weight.
         let denominator = q.denominator();
-        let target = (q.numerator().magnitude() * &self.total + &denominator - 1u32) / denominator;
+        let scaled = q.numerator().magnitude() * &self.total;
+        let target = if upper {
+            // Descending through k, stop when P(X ≥ k) first exceeds q.
+            // Equality at k means the next lower count still qualifies.
+            scaled / denominator + 1u32
+        } else {
+            // Ascending through k, stop when P(X ≤ k) first reaches q.
+            (scaled + &denominator - 1u32) / denominator
+        };
         let mut sum = BigUint::ZERO;
-        for (k, w) in (0..self.n).zip(self.weights(false)) {
+        for (offset, w) in (0..self.n).zip(self.weights(upper)) {
             sum += w;
             if sum >= target {
-                return Ok(k);
+                return Ok(if upper { self.n - offset } else { offset });
             }
         }
-        Ok(self.n)
+        Ok(if upper { min } else { max })
     }
 }
