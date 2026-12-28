@@ -890,6 +890,54 @@ and pair checks. Coarser upper bounds can merge groups. The
 nonsymmetric conjugate pair, repeated eigenvalues, exact contacts,
 transitive overlap and a diagonal gap of 10⁻⁶⁰ beyond contact.
 
+### Positive diagonal weights
+
+Use `VerifiedWeightedGershgorin` when the off-diagonal entries in
+different rows have very different sizes. Here the original first
+radius is 100 and includes zero. The weights reduce it to 1/3 and
+increase the second radius to 3/10. The two resulting components
+exclude zero and each contains one eigenvalue.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::{VerifiedGershgorin, VerifiedWeightedGershgorin};
+
+let a = arr2(&[
+    [Interval::singleton(D::ONE)?, Interval::new(D::from(-100), D::from(100))?],
+    [Interval::new(D::new(-1, 3), D::new(1, 3))?, Interval::singleton(D::from(3))?],
+]);
+assert!(!a.verified_gershgorin(1)?.excludes_zero());
+let cover = a.verified_weighted_gershgorin(&[D::from(300), D::ONE], 1)?;
+assert_eq!(cover.regions()[0].radius(), &Rational::new(1, 3)?);
+assert_eq!(cover.regions()[1].radius(), &Rational::new(3, 10)?);
+assert_eq!(cover.components(), &[vec![0], vec![1]]);
+assert!(cover.excludes_zero());
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Given a positive finite weight per logical row, write D = diag(w).
+The similar matrix D⁻¹ A D has the same diagonal entries and the same
+eigenvalues with multiplicities as A. If mᵢⱼ bounds the magnitude of
+entry (i,j) as above, the new radius in row i is
+Σⱼ≠ᵢ mᵢⱼ wⱼ / wᵢ. Multiply and sum exactly, then divide once per row
+as a rational. This preserves even nonterminating weight ratios. A
+common positive scaling of all weights leaves every region unchanged.
+The component count proof applies to the transformed family. Exact
+intersection tests describe the returned regions. Overlap can arise
+from overestimation even for well-separated eigenvalues.
+
+The same precision, order and endpoint limits apply. Each weight
+must also meet the 1,024-digit, adjusted exponent and scale limits
+on nonzero endpoints before conversion. Weight ratios can exceed
+those scale limits. Weighting adds O(n) rational storage, O(n²)
+rational multiplications and O(n) rational divisions. The bit cost
+depends on the coefficients and scales. The [tests](tests/weighted_gershgorin.rs)
+include strided views, repeated eigenvalues in real and complex
+families of order 32, exact tangency and weights at both scale extremes.
+
 ## Exact products
 
 `exact_dot` sums the products at corresponding coordinates, including

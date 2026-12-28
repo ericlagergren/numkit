@@ -226,6 +226,8 @@ impl RealSet {
     }
 }
 
+mod jacobi;
+
 fn context(precision: usize) -> Result<Context, RealError> {
     Context::new(precision).map_err(|_| RealError::Limit)
 }
@@ -268,3 +270,5 @@ fn split(x: &Bounds, y: &Bounds, cx: &mut Context) -> Result<PartialRange, RealE
         _ => PartialRange::Entire,
     })
 }
+
+mod weierstrass;

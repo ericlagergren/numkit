@@ -285,8 +285,12 @@ For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
 obscures the pole test, retry the original measurement at higher precision.
 The [range tests](tests/measured_functions.rs) cover both intervals and
-decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
-either representation.
+decimal balls. For [Jacobi elliptic functions](JACOBI.md), use
+`u.jacobi_sn_at(&m, p)`, `u.jacobi_cn_at(&m, p)` or
+`u.jacobi_dn_at(&m, p)`. Both the argument and squared modulus m
+can vary independently.
+
+Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept either representation.
 
 For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
 and `atanh_at(p)`. Inverse hyperbolic sine accepts all finite inputs.
@@ -332,6 +336,10 @@ Use `s.zeta_at(p)` for [Riemann zeta](ZETA.md) over nonnegative
 measurements. The pole at one can split the image into two rays.
 
 These [set operations](tests/sets.rs) evaluate one step at a time.
+For example, [`x.weierstrass_p_at(&g2, &g3, p)`](WEIERSTRASS.md)
+takes three independent measurements. The local range of ℘ includes
+a ray when x contains both zero and nonzero values.
+
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and

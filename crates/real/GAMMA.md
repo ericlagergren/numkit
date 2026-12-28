@@ -198,6 +198,29 @@ the probability mass lies entirely at zero. Both methods share the
 gamma domain rules for measurements, the 4,096-digit precision ceiling
 and the same arithmetic and certification limits.
 
+Use [`poisson_pmf_at(k, p)`](src/sets/gamma/mass.rs) to enclose the mass
+at k directly. It shares the same count and precision limits and clips
+the rate measurement to nonnegative values before rounding. At λ = 0
+the mass is one for k = 0 and zero otherwise. At positive rates the
+derivative has the sign of k − λ. Thus the minimum occurs at an endpoint
+and the maximum at the rate closest to k, possibly in the interior.
+
+Evaluate with 36 guard digits, multiplying by λ/j at each step from
+j = 1 through k. For λ below 10^18 start from exp(−λ). From 10^18 up
+to 10^19 halve the working endpoint exactly, start from exp(−λ/2)
+and multiply by that factor once more at the end. This preserves masses
+that can still be represented when exp(−λ) alone underflows. For example
+at λ = 2,302,585,092,994,046,200 the exponential has adjusted decimal
+exponent −1,000,000,000,000,000,225, while the mass for k = 63 has
+exponent −999,999,999,999,999,155.
+
+At λ ≥ 10^19 the mass is at most Q(k+1, λ) ≤ 2^k exp(−λ/2), below
+the smallest positive working decimal under the full context exponent
+range even at 4,132 working digits. Use zero and that least positive
+decimal as directed bounds. Round the result outward again at p digits.
+Exponential certification failure gives `RealError::Limit` and endpoint
+arithmetic errors propagate.
+
 The [Poisson checks](tests/poisson.rs) sum individual masses at 130
 digits for every supported k at λ = 2. They also compare with the
 [mpmath references](../numkit/tests/poisson_distribution.txt) from
@@ -205,6 +228,43 @@ the [scalar test generator](../../tools/poisson_distribution.py).
 
 ```sh
 cargo test --locked -p numkit-real --test poisson
+```
+
+### Measured Poisson quantiles
+
+The [count methods](src/sets/beta/poisson.rs) take a fixed finite
+nonnegative rate λ and measured probability levels. They return an
+interval with exact integer endpoints, or a partial ray if valid levels
+give arbitrarily large counts. At positive rates use
+
+- `p.poisson_inv(&rate)` for the least k ≥ 0 with Pr(X ≤ k) ≥ p on [0,1).
+- `q.poisson_isf(&rate)` for the least k ≥ 0 with Pr(X > k) ≤ q on (0,1].
+
+Touching only the excluded endpoint gives an undefined image. Reaching
+it from the interior gives a partial ray. At λ = 0 both methods give zero
+throughout [0,1]. Empty, undefined and clipped measurements follow the
+[probability-domain conventions](BETA.md).
+
+Compute both the level and its complement directly from the original
+endpoint. An upward bound of zero identifies an exact zero coordinate,
+including when the downward bound alone could underflow. Compare on
+the smaller level by interchanging CDF and survival as needed. For
+example, accept a CDF trial only when its lower bound reaches the upper
+bound on the level. Discard the trial only when its upper bound is
+strictly below the lower bound on the level.
+
+Binary search uses at most seven trials per endpoint per pass. Retry
+ambiguous comparisons at 32, 80 and 160 significant digits, then return
+`RealError::Unresolved` on continuing overlap. A proven finite count
+above 63 gives `RealError::Limit`. The forward probability limits and
+the decimal sum span for ball endpoints also apply.
+
+The [tests](tests/poisson_inverse.rs) use separate mass sums for all
+64 counts at λ = 2 and exercise close jumps, tiny tails, open endpoints,
+underflow and ambiguous comparisons.
+
+```sh
+cargo test --locked -p numkit-real --test poisson_inverse
 ```
 
 ## Independent evidence
