@@ -65,6 +65,7 @@ impl From<Ball<Decimal>> for RealSet {
 }
 
 mod distributions;
+mod lambert;
 
 /// Enclosure and domain coverage for an operation on measured inputs.
 /// A precision or arithmetic failure is reported separately as [`RealError`].
