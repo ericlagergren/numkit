@@ -1,6 +1,7 @@
-//! Complete elliptic integrals with independent real measurements.
+//! Legendre elliptic integrals with independent real measurements.
 //! K and Π have open poles where E has a closed endpoint.
 
+mod incomplete;
 mod third;
 
 use numkit::{Ball, Context, Decimal, Rounding, Status};
