@@ -26,7 +26,7 @@ pub(super) fn guarded<T>(
 
 /// Recenter when the radius is within one decade of the center's
 /// leading position. Both proofs remain valid on either side of this cutoff.
-const fn broad(center: &Decimal, radius: &Decimal) -> bool {
+pub(super) const fn broad(center: &Decimal, radius: &Decimal) -> bool {
     !radius.is_zero() && radius.adjusted() >= center.adjusted() - 1
 }
 
