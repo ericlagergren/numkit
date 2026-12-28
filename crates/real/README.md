@@ -774,6 +774,13 @@ certifies that each disk contains one simple root and the disks cover all
 roots. A result of `None` leaves the candidates unverified. At most eight
 halvings are allowed per center.
 
+For rougher estimates, try
+`correct_simple_roots_at(&centers, max_steps, max_halvings, p)`. It checks
+the original candidates and can try up to eight [Newton sweeps](EVIDENCE.md#newton-corrections-for-complex-root-candidates).
+A successful vector contains the final centers and their certified radii.
+Keep both values from each pair. Only a complete cover of simple roots
+can succeed.
+
 ## Certify a scalar root
 
 Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
