@@ -12,6 +12,19 @@ use crate::{
 
 /// Write padding directly to the caller's formatter, even at a large precision.
 fn repeat(f: &mut fmt::Formatter<'_>, ch: char, n: usize) -> fmt::Result {
+    // Implicit zeros can span tens of thousands of positions even for a
+    // one-digit coefficient. Keep each write bounded and stop on error.
+    if ch == '0' {
+        const ZEROS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+        for _ in 0..n / ZEROS.len() {
+            f.write_str(ZEROS)?;
+        }
+        let tail = n % ZEROS.len();
+        if tail != 0 {
+            f.write_str(ZEROS.get(..tail).ok_or(fmt::Error)?)?;
+        }
+        return Ok(());
+    }
     for _ in 0..n {
         f.write_char(ch)?;
     }
@@ -27,7 +40,8 @@ pub(crate) fn display(x: Decoded, f: &mut fmt::Formatter<'_>, fixed: bool) -> fm
     if let Some(done) = plain_short(x.neg, x.coeff, x.exp, f, fixed) {
         return done;
     }
-    finite(x.wide(), f, fixed)
+    // Widening a u128 coefficient would make finite retry plain_short.
+    streamed(x.wide(), f, fixed)
 }
 
 /// All two-digit strings.
@@ -520,21 +534,11 @@ impl Default for Buffer {
 impl Buffer {
     /// Append an integer.
     fn integer(&mut self, m: Wide) -> fmt::Result {
-        let out = self.bytes.get_mut(self.len..).ok_or(fmt::Error)?;
-        let n = match m.into_limbs() {
-            [a, b, 0, 0, 0, 0, 0, 0] => put_groups(out, limbs::pair([a, b]), []),
-            [a, b, c, d, 0, 0, 0, 0] => {
-                let (q, low) = limbs::split_half([a, b, c, d]);
-                let (q, middle) = limbs::split_half(q);
-                if limbs::is_zero(&q) {
-                    put_groups(out, middle, [low])
-                } else {
-                    put_groups(out, limbs::pair(q), [middle, low])
-                }
-            }
-            _ => return write!(self, "{m}"),
+        let [a, b, c, d, 0, 0, 0, 0] = m.into_limbs() else {
+            return write!(self, "{m}");
         };
-        self.len += n.ok_or(fmt::Error)?;
+        let out = self.bytes.get_mut(self.len..).ok_or(fmt::Error)?;
+        self.len += coefficient(out, [a, b, c, d]).ok_or(fmt::Error)?.len();
         Ok(())
     }
     /// Borrow the initialized bytes as a string.
