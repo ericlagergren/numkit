@@ -949,6 +949,33 @@ macro_rules! numeric {
                 self.edge_products([Self::raw(b), Self::raw(c), Self::raw(d)], true, mode)
             }
 
+            /// Compute (ln|Γ(x)|, sign Γ(x)) with ties to even.
+            /// See [`Self::log_gamma_round`] for special cases.
+            pub const fn log_gamma(self) -> (Self, i8) {
+                self.log_gamma_round(Rounding::HalfEven).0
+            }
+
+            /// Return the rounded log magnitude and the independent sign of Γ.
+            /// The sign is ±1 for numeric results and zero for a NaN.
+            /// Either signed zero yields +∞ and the input sign, with division
+            /// by zero. Negative integers and negative infinity are invalid.
+            /// An unresolved rounding gives a quiet NaN and
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "-0.5".parse::<Bid64>()?;
+            /// let ((log, sign), flags) = x.log_gamma_round(Rounding::HalfEven);
+            /// assert_eq!((log.to_string(), sign), ("1.265512123484645".to_string(), -1));
+            /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status) {
+                let (answer, sign) = Self::MATH.log_gamma(self.fields().math_word(), mode);
+                let (value, flags) = Self::math_result(answer);
+                ((value, sign), flags)
+            }
+
             /// Square root rounded to nearest, ties to even.
             #[inline]
             pub const fn sqrt(self) -> Self {
