@@ -68,6 +68,10 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
+For [Γ and ln Γ](COMPLETE_GAMMA.md) on positive inputs, use
+`gamma_at(p)` and `ln_gamma_at(p)`. Both include the stationary
+minimum near 1.46163 when it lies inside the measurement.
+
 [`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
 x ≥ −64. A nonpositive integer in the measurement can split the
 image into two rays. Exact pole contact determines domain coverage.
