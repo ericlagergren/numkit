@@ -70,6 +70,17 @@ impl InterchangeContext {
         self.record(x.powr_round(y, self.rounding))
     }
 
+    /// Real rational power, recording flags.
+    /// See [`DecimalInterchange::pow_ratio_round`] for the domain.
+    pub fn pow_ratio<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        numerator: i32,
+        denominator: u32,
+    ) -> T {
+        self.record(x.pow_ratio_round(numerator, denominator, self.rounding))
+    }
+
     /// Real nth root, recording flags.
     /// See [`DecimalInterchange::nth_root_round`] for the domain.
     pub fn nth_root<T: DecimalInterchange>(&mut self, x: T, n: u32) -> T {
