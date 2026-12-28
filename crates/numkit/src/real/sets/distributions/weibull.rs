@@ -5,6 +5,23 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
+mod inverse;
+
+/// Common parameter and precision checks for both directions.
+fn check(shape: &Decimal, scale: &Decimal, precision: usize) -> Result<(), RealError> {
+    if !shape.is_finite()
+        || !scale.is_finite()
+        || *shape <= Decimal::ZERO
+        || *scale <= Decimal::ZERO
+    {
+        return Err(RealError::Domain);
+    }
+    if !(1..=4096).contains(&precision) {
+        return Err(RealError::Limit);
+    }
+    Ok(())
+}
+
 /// Evaluate exp(u) only on this interval. Outside it use the limiting
 /// probability on one side and the nearest boundary value on the other.
 const MIN: Decimal = Decimal::new(-1024, 0);
@@ -185,16 +202,7 @@ impl RealSet {
         precision: usize,
         upper: bool,
     ) -> Result<SetImage, RealError> {
-        if !shape.is_finite()
-            || !scale.is_finite()
-            || *shape <= Decimal::ZERO
-            || *scale <= Decimal::ZERO
-        {
-            return Err(RealError::Domain);
-        }
-        if !(1..=4096).contains(&precision) {
-            return Err(RealError::Limit);
-        }
+        check(shape, scale, precision)?;
         let extra = shape.adjusted().clamp(0, 512);
         let guard = usize::try_from(extra).map_err(|_| RealError::Limit)?;
         let mut work = Context::new(precision + 48 + guard).map_err(|_| RealError::Limit)?;

@@ -232,6 +232,13 @@ polynomial. Check `is_complete()` before treating the length as an exact
 root count. The disjoint `unresolved` intervals retain all other possible
 roots, including any regions the node budget left unvisited.
 
+For a single candidate, use
+[`refine_simple_root_at(&candidate, p, &tolerance, max_steps)`](EVIDENCE.md#refining-a-simple-real-root).
+It rechecks the root count and returns a narrower or equal enclosure.
+`width` bounds its width from above. `minimum_width` bounds the spread
+of the family's roots from below. A stop of `Uncertainty` proves that
+no uniform enclosure meets the target, even with higher precision.
+
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
 and exponentials. Each model includes an interval remainder for the
@@ -412,6 +419,15 @@ on the entire remaining ray. Power and exponential decay are supported.
 Check `ImproperStop::Target` for the requested total width. The returned
 `ImproperIntegral` also records the cutoff and the separate contributions
 of the finite part and tail.
+
+## Integrate up to a finite singular endpoint
+
+Use [`integrate_endpoint`](../../crates/numkit/src/real/ray/endpoint.rs) with a closed initial panel
+and an open endpoint strictly to its left or right. Supply certified
+panel integrals and a signed [`EndpointPower` envelope](EVIDENCE.md#finite-endpoint-singularities)
+at each cutoff. Its power law uses the exact distance from the cutoff
+to the endpoint. Enclose that distance outward if you need it to prove
+the envelope. Check `ImproperStop::Target` for the combined width.
 
 ## Check a nonlinear system
 

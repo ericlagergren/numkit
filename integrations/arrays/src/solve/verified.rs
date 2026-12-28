@@ -44,6 +44,9 @@ pub enum Verification<V> {
     },
 }
 
+mod pseudoinverse;
+pub use pseudoinverse::VerifiedPseudoinverse;
+
 /// A malformed or unsupported verification request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerificationError {

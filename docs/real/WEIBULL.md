@@ -59,3 +59,51 @@ series boundary, both signs of log-hazard overflow, common rescaling,
 nonpositive support and mixed measurements.
 
 Run `cargo test --locked --features alloc --test real weibull::`.
+
+## Inverse CDF and inverse survival
+
+[`weibull_inv_at` and `weibull_isf_at`](../../crates/numkit/src/real/sets/distributions/weibull/inverse.rs)
+use the same parameter and precision limits. For real-valued results
+the inverse CDF has domain [0, 1) and inverse survival has domain
+(0, 1]. CDF probability zero and survival probability one both map
+to zero. A set intersecting the domain and reaching the open end
+gives a partial ray unbounded above. Crossing only the closed end
+gives a bounded partial image. Contact solely at the excluded end
+is undefined.
+
+The [probability helper](../../crates/numkit/src/real/sets/distributions/quantiles.rs) checks
+original intervals and ball endpoints. Both zero and one are exactly
+representable. A negative downward endpoint proves strict negativity,
+and an upward endpoint above one proves strict excess. Exact boundary
+contact requires agreement in both directions. For an interior point
+retain the smaller probability directly. A ball complement uses the
+original center and signed offset, with the `DecimalSum` span limit
+when all three terms are needed.
+
+Given p = F(x) and q = S(x), evaluate
+
+```text
+h = −ln q                    when q is the smaller probability
+h = 2 atanh(p / (2 − p))     when p is the smaller probability
+x = exp(ln λ + (ln h)/k).
+```
+
+The second identity follows from (1+r)/(1−r) = 1/(1−p) at
+r = p/(2−p) ≤ 1/3. It avoids forming a near-unit complement.
+Use the [odd series](../../crates/numkit/src/real/series.rs) with an outward bound of twice
+the first omitted magnitude. The ratio of successive terms is at
+most 1/4 even allowing a rounded argument up to 1/2.
+
+For requested precision d let n = d + 48 + min(512, max(0, −adjusted(k))).
+Work at w = n + ceil(n/2) digits, with at most 4w + 9 metered terms
+per endpoint. This allows extra digits for a small shape and for the
+absolute truncation test. A positive probability or hazard whose
+lower bound touches zero gives `RealError::Unresolved`. A finite
+quantile can underflow to an interval with zero lower bound. Arithmetic
+and certification errors, including unrepresentable finite upper bounds,
+propagate.
+
+The [inverse tests](../../crates/numkit/tests/real/weibull_inverse.rs) cover both endpoints,
+probabilities within 10⁻¹²⁰ of one, all nine scalar inverse references,
+the exponential law, overflow and underflow. Run
+`cargo test --locked --features alloc --test real weibull_inverse::`.

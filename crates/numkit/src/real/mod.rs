@@ -40,13 +40,16 @@ pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
 pub type Bounds = Interval<Decimal>;
 
 mod isolation;
-pub use isolation::BallRootIsolation;
+pub use isolation::{BallRefinementStop, BallRootIsolation, BallRootRefinement};
 
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
 mod ray;
-pub use ray::{ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_ray};
+pub use ray::{
+    EndpointPower, ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_endpoint,
+    integrate_ray,
+};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

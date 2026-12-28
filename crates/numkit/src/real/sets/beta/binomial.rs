@@ -1,8 +1,8 @@
-//! Integer quantiles for a fixed rational binomial law and measured levels.
+//! Binomial mass over measured probabilities and counts at measured levels.
 
-use super::Endpoint;
+use super::{Endpoint, coordinates};
 use crate::{
-    Context, Decimal, Rational, Status,
+    Context, Decimal, Rational, Rounding, Status,
     discrete::Binomial,
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
@@ -93,6 +93,121 @@ impl RealSet {
             SetImage::Partial(PartialRange::Bounded(range))
         } else {
             SetImage::Defined(range)
+        })
+    }
+}
+
+/// C(n,k) x^k y^(n−k) is nondecreasing in both nonnegative coordinates.
+/// With n ≤ 64 even the binomial numerator before division fits in u128.
+fn mass(n: u32, k: u32, x: &Decimal, y: &Decimal, mut cx: Context) -> Result<Decimal, RealError> {
+    let mut choose = 1u128;
+    for j in 1..=k.min(n - k) {
+        choose = choose * u128::from(n + 1 - j) / u128::from(j);
+    }
+    let mut value = Decimal::from(choose);
+    for _ in 0..k {
+        value = cx.mul(&value, x);
+    }
+    for _ in k..n {
+        value = cx.mul(&value, y);
+    }
+    let failed = Status::OVERFLOW | Status::INVALID_OPERATION | Status::INSUFFICIENT_STORAGE;
+    if !value.is_finite() || cx.status().intersects(failed) {
+        return Err(RealError::Limit);
+    }
+    if value.is_zero() {
+        return Ok(Decimal::ZERO);
+    }
+    Ok(if value > Decimal::ONE {
+        Decimal::ONE
+    } else {
+        value
+    })
+}
+
+/// Enclose one endpoint and its mass. Compute the complement from
+/// the original data, including tiny distances between a ball and one.
+fn at(n: u32, k: u32, endpoint: &Endpoint, work: Context) -> Result<(Bounds, Bounds), RealError> {
+    let mut down = work.with_rounding(Rounding::Floor);
+    let mut up = work.with_rounding(Rounding::Ceiling);
+    let (x, y) = coordinates(endpoint, &mut down)?;
+    let (u, v) = coordinates(endpoint, &mut up)?;
+    let lo = mass(n, k, &x, &y, down)?;
+    let hi = mass(n, k, &u, &v, up)?;
+    Ok((Bounds::new(x, u)?, Bounds::new(lo, hi)?))
+}
+
+/// The derivative in the open unit interval has the sign of k − n x.
+/// Include the peak whenever outward rounding leaves its membership
+/// possible. The minimum always occurs at an endpoint.
+fn envelope(
+    n: u32,
+    k: u32,
+    l: &Endpoint,
+    h: &Endpoint,
+    work: Context,
+) -> Result<Bounds, RealError> {
+    let (left, a) = at(n, k, l, work)?;
+    if l == h {
+        return Ok(a);
+    }
+    let (right, b) = at(n, k, h, work)?;
+    let mut result = a.hull(b);
+    if k > 0 && k < n {
+        let mut down = work.with_rounding(Rounding::Floor);
+        let mut up = work.with_rounding(Rounding::Ceiling);
+        let lo = down.div(&Decimal::from(k), &Decimal::from(n));
+        let hi = up.div(&Decimal::from(k), &Decimal::from(n));
+        if &lo <= right.as_bounds().1 && left.as_bounds().0 <= &hi {
+            let y = up.div(&Decimal::from(n - k), &Decimal::from(n));
+            let peak = mass(n, k, &hi, &y, up)?;
+            if &peak > result.as_bounds().1 {
+                result = Bounds::new(result.into_bounds().0, peak)?;
+            }
+        }
+    }
+    Ok(result)
+}
+
+impl RealSet {
+    /// Enclose Pr(X = k) for n Bernoulli trials with the same measured
+    /// success probability. Clip to `[0, 1]` and include interior maxima.
+    /// Counts outside 0 through n have zero mass.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit::real::{Bounds, RealSet, SetImage};
+    /// let p = RealSet::from(Bounds::new(Decimal::ZERO, Decimal::ONE)?);
+    /// let mass = Bounds::new(Decimal::ZERO, Decimal::new(5, 1))?;
+    /// assert_eq!(p.binomial_pmf_at(2, 1, 8)?, SetImage::Defined(mass));
+    /// # Ok::<(), numkit::real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Requires up to 64 trials and 1 through 4,096 significant digits.
+    /// Excess work gives [`RealError::Limit`]. The measurement arithmetic
+    /// limits of [`Self::binomial_cdf_at`] also apply.
+    pub fn binomial_pmf_at(&self, n: u32, k: i64, precision: usize) -> Result<SetImage, RealError> {
+        if n > 64 || !(1..=4096).contains(&precision) {
+            return Err(RealError::Limit);
+        }
+        let Some((lo, hi, partial)) = self.probability_range()? else {
+            return Ok(self.outside_unit());
+        };
+        let result = if k < 0 || k > i64::from(n) {
+            Bounds::singleton(Decimal::ZERO)?
+        } else if n == 0 {
+            Bounds::singleton(Decimal::ONE)?
+        } else {
+            let work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
+            let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
+            envelope(n, k as u32, &lo, &hi, work)?.round_with(&mut out)?
+        };
+        Ok(if partial {
+            SetImage::Partial(PartialRange::Bounded(result))
+        } else {
+            SetImage::Defined(result)
         })
     }
 }

@@ -6,6 +6,7 @@ use crate::{
 };
 
 mod lognormal;
+mod quantiles;
 mod weibull;
 
 /// The probability at a negative argument is the probability at zero.
