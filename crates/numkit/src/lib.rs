@@ -218,8 +218,6 @@ pub use rational::{
     Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
     RationalVariance,
 };
-#[cfg(feature = "alloc")]
-pub use reduction::CubicSpline;
 #[doc(inline)]
 pub use reduction::ExactHigherMoments;
 #[doc(inline)]
@@ -227,6 +225,8 @@ pub use reduction::ExactRegression;
 #[doc(inline)]
 #[cfg(feature = "alloc")]
 pub use reduction::MultilinearTable;
+#[cfg(feature = "alloc")]
+pub use reduction::{BSpline, CubicSpline};
 #[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
