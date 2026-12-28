@@ -1,7 +1,7 @@
-/* Source adapter for GNU awk 5.3.2 only. Recompile the program and plugins.
+/* Private source adapter for selected MPFR consumers. Recompile the program and plugins.
  * This layout must never be exchanged with the real MPFR library. */
-#ifndef NUMKIT_GAWK_MPFR_H
-#define NUMKIT_GAWK_MPFR_H
+#ifndef NUMKIT_PRIVATE_MPFR_H
+#define NUMKIT_PRIVATE_MPFR_H
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -33,11 +33,12 @@ typedef struct {
     numkit_decimal *value;
     mpfr_prec_t prec;
 } nk_float;
+typedef nk_float __mpfr_struct;
 typedef nk_float mpfr_t[1];
 typedef nk_float *mpfr_ptr;
 typedef const nk_float *mpfr_srcptr;
 
-#define mpfr_get_version() "numkit-gawk"
+#define mpfr_get_version() "numkit-adapter"
 void mpfr_set_default_prec(long);
 void mpfr_set_default_rounding_mode(int);
 int mpfr_get_default_rounding_mode(void);
@@ -54,6 +55,16 @@ int mpfr_subnormalize(mpfr_ptr, int, int);
 int mpfr_set(mpfr_ptr, mpfr_srcptr, int);
 int mpfr_setsign(mpfr_ptr, mpfr_srcptr, int, int);
 int mpfr_set_z(mpfr_ptr, mpz_srcptr, int);
+int mpfr_init_set(mpfr_ptr, mpfr_srcptr, int);
+void mpfr_set_nanflag(void);
+int mpfr_nanflag_p(void);
+void mpfr_clear_nanflag(void);
+void mpfr_set_nan(mpfr_ptr);
+void mpfr_swap(mpfr_ptr, mpfr_ptr);
+int mpfr_set_si(mpfr_ptr, long, int);
+int mpfr_set_ui(mpfr_ptr, unsigned long, int);
+int mpfr_set_q(mpfr_ptr, mpq_srcptr, int);
+void mpfr_get_q(mpq_ptr, mpfr_srcptr);
 int mpfr_set_d(mpfr_ptr, double, int);
 int mpfr_strtofr(mpfr_ptr, const char *, char **, int, int);
 int mpfr_get_z(mpz_ptr, mpfr_srcptr, int);

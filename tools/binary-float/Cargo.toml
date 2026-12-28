@@ -33,3 +33,7 @@ required-features = ["compare"]
 [[example]]
 name = "transcendental_cost"
 required-features = ["compare"]
+
+[[example]]
+name = "roots_cost"
+required-features = ["compare"]
