@@ -9,7 +9,7 @@ use super::{Context, Decimal, EigenError as Error, Eigenpairs, SolveError, Statu
 const ORDER: usize = 16;
 const SPAN: usize = 32768;
 
-fn input(x: &Decimal) -> Result<Decimal, Error> {
+pub(super) fn input(x: &Decimal) -> Result<Decimal, Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);
     }
@@ -219,14 +219,12 @@ fn diagnostics(a: &[Decimal], d: &[Decimal], v: &[Decimal]) -> Result<(Decimal, 
     Ok((residual, orthogonality))
 }
 
-pub(super) fn compute<M>(
+pub(super) fn parameters(
     (rows, columns): (usize, usize),
-    matrix: &impl Index<(usize, usize), Output = Decimal>,
     tolerance: &Decimal,
     max_sweeps: usize,
-    cx: &mut Context,
-    wrap: impl FnOnce(Vec<Decimal>) -> Result<M, Error>,
-) -> Result<Eigenpairs<M>, Error> {
+    cx: &Context,
+) -> Result<Decimal, Error> {
     if rows != columns {
         return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
     }
@@ -236,7 +234,18 @@ pub(super) fn compute<M>(
     if !tolerance.is_finite() || tolerance < &Decimal::ZERO {
         return Err(Error::InvalidTolerance);
     }
-    let tolerance = input(tolerance)?;
+    input(tolerance)
+}
+
+pub(super) fn compute<M>(
+    (rows, columns): (usize, usize),
+    matrix: &impl Index<(usize, usize), Output = Decimal>,
+    tolerance: &Decimal,
+    max_sweeps: usize,
+    cx: &mut Context,
+    wrap: impl FnOnce(Vec<Decimal>) -> Result<M, Error>,
+) -> Result<Eigenpairs<M>, Error> {
+    let tolerance = parameters((rows, columns), tolerance, max_sweeps, cx)?;
     let mut a = Vec::with_capacity(rows * columns);
     for i in 0..rows {
         for j in 0..columns {
@@ -247,9 +256,21 @@ pub(super) fn compute<M>(
             a.push(x);
         }
     }
-    let mut state = Jacobi::new(rows, &a);
+    solve(rows, &a, &tolerance, max_sweeps, cx, wrap)
+}
+
+// Both callers supply a validated symmetric row-major matrix.
+pub(super) fn solve<M>(
+    rows: usize,
+    a: &[Decimal],
+    tolerance: &Decimal,
+    max_sweeps: usize,
+    cx: &mut Context,
+    wrap: impl FnOnce(Vec<Decimal>) -> Result<M, Error>,
+) -> Result<Eigenpairs<M>, Error> {
+    let mut state = Jacobi::new(rows, a);
     let mut guard = Context::new(cx.precision() + 12).map_err(|_| Error::Limit)?;
-    let result = state.iterate(&tolerance, max_sweeps, &mut guard);
+    let result = state.iterate(tolerance, max_sweeps, &mut guard);
     cx.raise(guard.status());
     let (sweeps, max_off_diagonal) = result?;
     // Ignore prior sticky flags when detecting new arithmetic failures.
@@ -259,7 +280,7 @@ pub(super) fn compute<M>(
     let result = state.sorted(&mut finalizer);
     cx.raise(finalizer.status());
     let (values, vectors) = result?;
-    let (max_residual, max_orthogonality_error) = diagnostics(&a, &values, &vectors)?;
+    let (max_residual, max_orthogonality_error) = diagnostics(a, &values, &vectors)?;
     Ok(Eigenpairs {
         values,
         vectors: wrap(vectors)?,
