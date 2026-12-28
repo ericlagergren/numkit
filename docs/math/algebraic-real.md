@@ -86,6 +86,81 @@ of the reversed polynomial, with the appropriate sign. A zero root
 gives `ConversionError::DivisionByZero`. Both transformations check
 the new polynomial and isolator again.
 
+## Arithmetic with another real algebraic number
+
+[`checked_add`, `checked_sub`, `checked_mul` and `checked_div`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/arithmetic.rs)
+take a second operand and a budget of at most 4,096 bisections.
+A successful `Some` result is exact. `Ok(None)` means more than
+one distinct candidate remains in the current result interval.
+No operation changes its operands. Division by zero returns
+`ConversionError::DivisionByZero`.
+
+```rust
+use numkit::{AlgebraicReal as A, Rational as Q, RationalPolynomial as P};
+
+let span = Q::ONE..=Q::from_integer(2);
+let a = A::new(P::new([1, 0, -2].map(Q::from_integer)), span.clone())?;
+let b = A::new(P::new([1, 0, -3].map(Q::from_integer)), span)?;
+let sum = a.checked_add(&b, 8)?.unwrap();
+let difference = a.checked_sub(&b, 8)?.unwrap();
+let product = sum.checked_mul(&difference, 32)?.unwrap();
+assert_eq!(product, A::try_from(-Q::ONE)?);
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The two radicals have several conjugate sums and differences. Both
+√2 + √3 and √2 − √3 satisfy t⁴ − 10t² + 1 = 0. The isolating
+interval identifies the intended root. A result polynomial need not
+be minimal. Repeated roots of a result polynomial are counted once
+during isolation, with their multiplicity available on the result.
+
+### Constructing the polynomial
+
+Exact points, zero and linear square-free factors allow rational
+arithmetic or a rational affine map. Equal operands have difference
+zero and, when nonzero, quotient one. For other quotients, use the
+reciprocal transformation first.
+
+For two general operands, make their polynomials p and q monic.
+Let m and n be their degrees. At each integer t from zero through
+d = mn, compute the [resultant in x](../../crates/numkit/src/polynomial/rational/subresultant.rs)
+of p(x) and the second polynomial in this table.
+
+| Operation | Second polynomial | Factors in the resultant for roots α of p and β of q |
+| --- | --- | --- |
+| Sum | q(t−x) | t−α−β |
+| Difference | q(x−t) | α−β−t |
+| Product | xⁿq(t/x) | t−αβ |
+
+The product substitution is a polynomial identity. Its coefficients
+are those of q in reverse order, multiplied by increasing powers
+of t. It requires no division by x. Since p is monic, its resultant
+with any polynomial g is the product of g(α) over all its roots with
+multiplicity. This remains valid if g loses degree at a sample or
+vanishes identically, including t = 0 when q has a zero root.
+Thus the resultant in t has degree d and leading coefficient ±1.
+Use [exact interpolation](../../crates/numkit/src/polynomial/rational/basis.rs)
+and normalize the leading sign.
+
+Before interpolation, require d ≤ 32. A monic output meeting the
+coefficient limits has magnitude at each node bounded by
+33·32³²·2⁵¹². The common denominator of the samples divides the
+common denominator of the coefficients. This gives an early
+1,702-bit numerator bound and a 1,024-bit common denominator bound.
+Check the actual coefficients again before constructing Sturm chains.
+
+### Selecting the root
+
+Enclose the result by adding the endpoint intervals, subtracting
+opposite endpoints or taking the extrema of four products.
+A single distinct root in that closed image certifies the result.
+Otherwise bisect one operand and recompute the image. Alternate
+between operands of positive width. Each bisection uses one step
+of the shared budget. The initial image and all later retained
+endpoints must respect the 4,096-bit component bound. Exceeding
+a size limit returns `ConversionError::Range`, even when a smaller
+defining polynomial could describe the same value.
+
 ## Limits and checks
 
 | Input or operation | Maximum |
@@ -100,14 +175,16 @@ The 512-bit limit applies to rational point conversions and both
 affine parameters. Limits on the transformed representation can reject
 a result even when another polynomial would fit. The limits bound
 inputs and stored results. Sturm chains, gcd calculations and changes
-of variable can use larger temporary integers. This API covers real
-roots, rational affine maps and reciprocals.
+of variable can use larger temporary integers.
 
 The [tests](../../crates/numkit/tests/algebraic_real.rs) cover repeated
 roots, shared factors outside the overlap, narrow separation, failure
 without partial refinement, and integer polynomial checks of 225
-rational maps. To reproduce the focused checks, run
+rational maps. The [arithmetic tests](../../crates/numkit/tests/algebraic_arithmetic.rs)
+also check independent quadratic and cubic polynomials, zero factors,
+99 pairs of hidden rational roots and budget failures.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
+cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test polynomial_bases
 ```
