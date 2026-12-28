@@ -1,6 +1,6 @@
 //! Range tests include stationary points, partial domains and uncertainty.
 use numkit::{Ball, Bid32, Decimal, Rounding};
-use numkit_real::{Bounds, PartialRange, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

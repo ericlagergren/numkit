@@ -2,12 +2,12 @@
 
 use alloc::vec::Vec;
 
-use numkit::{Context, Decimal};
+use numkit::FloatContext;
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
-use crate::{Limits, adaptive::Meter, series::Inverse};
+use crate::{Limits, RealEndpoint, adaptive::Meter, series::Inverse};
 
-impl TaylorModel {
+impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the principal arctangent in radians on the original seed.
     ///
     /// The model is valid across zero and for displacements outside the
@@ -34,24 +34,24 @@ impl TaylorModel {
     /// can still exceed the range of the displacement powers.
     pub fn atan(&self) -> Result<Self, RealError> {
         let mut cx = self.axis.cx;
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let a = midpoint(&self.terms[0], &mut cx)?;
-        let relative = a.as_bounds().0.abs() > Decimal::ONE;
+        let relative = a.as_bounds().0.abs() > T::ONE;
         let mut d = self.clone();
         if relative {
             // d = Y/a − 1, including every contribution to Y.
             for t in d.terms.iter_mut().chain(core::iter::once(&mut d.remainder)) {
                 *t = t.div_with(&a, &mut cx)?;
             }
-            d.terms[0] = d.terms[0].sub_with(&Bounds::singleton(Decimal::ONE)?, &mut cx)?;
+            d.terms[0] = d.terms[0].sub_with(&Bounds::singleton(T::ONE)?, &mut cx)?;
         } else {
             d.terms[0] = d.terms[0].sub_with(&a, &mut cx)?;
         }
 
         let m = self.terms.len();
         let angle = Inverse::Atan.enclose(&a, &mut work, &mut meter)?;
-        let mut p = self.constant(Decimal::ZERO)?;
+        let mut p = self.constant(T::ZERO)?;
         for c in coefficients(&a, relative, m, &mut work)?.iter().rev() {
             p.terms[0] = p.terms[0].add_with(c, &mut cx)?;
             p = p.mul(&d)?;
@@ -59,7 +59,7 @@ impl TaylorModel {
         p.terms[0] = p.terms[0].add_with(&angle, &mut cx)?;
 
         let error = tail(&a, relative, &d.range()?, m, &mut work)?;
-        let signs = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+        let signs = Bounds::new(-T::ONE, T::ONE)?;
         p.remainder = signs.mul_add_with(&error, &p.remainder, &mut cx)?;
         Ok(p)
     }
@@ -68,13 +68,13 @@ impl TaylorModel {
 // Write atan(a + s t) = atan(a) + sum c_k t^k locally. Comparing
 // coefficients in (1 + (a+s t)²) f'(t) = s gives a two-term recurrence
 // for b_k = k c_k, starting from b_0 = 0 and b_1 = s/(1+a²).
-fn coefficients(
-    a: &Bounds,
+fn coefficients<T: RealEndpoint>(
+    a: &Bounds<T>,
     relative: bool,
     m: usize,
-    cx: &mut Context,
-) -> Result<Vec<Bounds>, RealError> {
-    let one = Bounds::singleton(Decimal::ONE)?;
+    cx: &mut T::Context,
+) -> Result<Vec<Bounds<T>>, RealError> {
+    let one = Bounds::singleton(T::ONE)?;
     let u = if relative {
         one.div_with(a, cx)?
     } else {
@@ -87,7 +87,7 @@ fn coefficients(
     } else {
         q.clone()
     };
-    let mut previous = Bounds::singleton(Decimal::ZERO)?;
+    let mut previous = Bounds::singleton(T::ZERO)?;
     let second = q.try_neg()?;
     let mut first = second.add_with(&second, cx)?;
     if !relative {
@@ -95,7 +95,7 @@ fn coefficients(
     }
     let mut result = Vec::with_capacity(m - 1);
     for k in 1..m {
-        result.push(current.div_with(&Bounds::singleton(Decimal::from(k))?, cx)?);
+        result.push(current.div_with(&Bounds::singleton(T::from(k))?, cx)?);
         if k + 1 < m {
             let older = second.mul_with(&previous, cx)?;
             let next = first.mul_add_with(&current, &older, cx)?;
@@ -110,20 +110,20 @@ fn coefficients(
 // identity. Since |s/(a ± i)| ≤ 1, the omitted derivative is bounded by
 // |s| |t|^(m−1) / |a + s t ± i|. Integrate from 0 to d, in either direction.
 // The caller symmetrizes the result to cover both signs of the error.
-fn tail(
-    a: &Bounds,
+fn tail<T: RealEndpoint>(
+    a: &Bounds<T>,
     relative: bool,
-    d: &Bounds,
+    d: &Bounds<T>,
     m: usize,
-    cx: &mut Context,
-) -> Result<Bounds, RealError> {
-    let divisor = Bounds::singleton(Decimal::from(m))?;
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    let divisor = Bounds::singleton(T::from(m))?;
     let integral = d.powi_with(m as i32, cx)?.div_with(&divisor, cx)?;
     if !relative {
         return Ok(integral);
     }
     let scale = Bounds::singleton(a.as_bounds().0.abs())?;
-    let one = Bounds::singleton(Decimal::ONE)?;
+    let one = Bounds::singleton(T::ONE)?;
     let path = one.clone().hull(one.add_with(d, cx)?);
     let (lower, _) = path.into_bounds();
     // |a + a t ± i| ≥ max(1, |a| (1+t)). If the path can reach

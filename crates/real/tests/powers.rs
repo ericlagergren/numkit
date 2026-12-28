@@ -1,7 +1,8 @@
 //! Independent Arb references and exact witnesses through partial domains.
 use numkit::{Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational};
 use numkit_real::{
-    Accuracy, Bounds, DecimalReal as Real, Limits, PartialRange, RealError, RealSet, SetImage, Stop,
+    Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, PartialRange, RealError,
+    SetImage, Stop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;

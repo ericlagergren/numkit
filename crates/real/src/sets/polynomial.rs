@@ -3,14 +3,14 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use numkit::{Ball, Context, ConversionError, Decimal, Rounding};
+use numkit::{Ball, ConversionError, FloatContext, Rounding};
 
-use super::{RealSet, SetImage, context};
-use crate::{Bounds, RealError};
+use super::{RealSet, SetImage};
+use crate::{Bounds, RealEndpoint, RealError};
 
-impl RealSet {
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose a polynomial in one measured variable. Supply independent
-    /// decimal balls in descending power order, as for [`numkit::Polynomial`].
+    /// balls in descending power order, as for [`numkit::Polynomial`].
     /// Radius zero represents an exact coefficient. An empty slice gives
     /// the zero polynomial. The result is [`SetImage::Empty`] for an empty
     /// input set and [`SetImage::Defined`] otherwise.
@@ -41,10 +41,10 @@ impl RealSet {
     /// Propagates arithmetic limits including unrepresentable endpoints.
     pub fn polynomial_at(
         &self,
-        coefficients: &[Ball<Decimal>],
+        coefficients: &[Ball<T>],
         precision: usize,
         depth: u32,
-    ) -> Result<SetImage, RealError> {
+    ) -> Result<SetImage<T>, RealError> {
         self.polynomial(coefficients, precision, depth, false)
     }
 
@@ -58,21 +58,21 @@ impl RealSet {
     /// [`Self::polynomial_at`], before differentiation.
     pub fn polynomial_derivative_at(
         &self,
-        coefficients: &[Ball<Decimal>],
+        coefficients: &[Ball<T>],
         precision: usize,
         depth: u32,
-    ) -> Result<SetImage, RealError> {
+    ) -> Result<SetImage<T>, RealError> {
         self.polynomial(coefficients, precision, depth, true)
     }
 
     fn polynomial(
         &self,
-        coefficients: &[Ball<Decimal>],
+        coefficients: &[Ball<T>],
         precision: usize,
         depth: u32,
         derivative: bool,
-    ) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    ) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let degree = coefficients.len().saturating_sub(1);
         // Building the initial controls and each full de Casteljau
         // triangle take at most d(d+1)/2 interior combinations each.
@@ -122,20 +122,20 @@ impl RealSet {
     }
 }
 
-fn integer(n: usize) -> Result<Bounds, ConversionError> {
-    Bounds::singleton(Decimal::from(n))
+fn integer<T: RealEndpoint>(n: usize) -> Result<Bounds<T>, ConversionError> {
+    Bounds::singleton(T::from(n))
 }
 
 /// One Horner step xP+c in the Bernstein basis, with x=(1-t)a+tb.
 /// For the new degree d, interior control k is the convex combination
 /// (1-k/d)(a P_k+c) + (k/d)(b P_{k-1}+c). Form both weights outward.
-fn extend(
-    controls: &[Bounds],
-    a: &Bounds,
-    b: &Bounds,
-    c: &Bounds,
-    cx: &mut Context,
-) -> Result<Vec<Bounds>, ConversionError> {
+fn extend<T: RealEndpoint>(
+    controls: &[Bounds<T>],
+    a: &Bounds<T>,
+    b: &Bounds<T>,
+    c: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<Vec<Bounds<T>>, ConversionError> {
     let d = controls.len();
     let degree = integer(d)?;
     let mut next = Vec::with_capacity(d + 1);
@@ -159,12 +159,14 @@ fn extend(
     Ok(next)
 }
 
+type Polygon<T> = Vec<Bounds<T>>;
+
 /// Split the parameter at exactly 1/2. The left and right edges of
 /// the de Casteljau triangle are the two child polygons.
-fn split(
-    mut row: Vec<Bounds>,
-    cx: &Context,
-) -> Result<(Vec<Bounds>, Vec<Bounds>), ConversionError> {
+fn split<T: RealEndpoint>(
+    mut row: Vec<Bounds<T>>,
+    cx: &T::Context,
+) -> Result<(Polygon<T>, Polygon<T>), ConversionError> {
     let mut left = Vec::with_capacity(row.len());
     let mut right = Vec::with_capacity(row.len());
     let mut floor = cx.with_rounding(Rounding::Floor);
@@ -179,8 +181,8 @@ fn split(
         for current in row.iter_mut().rev() {
             let (lo, hi) = current.as_bounds();
             let (a, b) = next.into_bounds();
-            let lower = floor.mean(&[lo.clone(), a])?;
-            let upper = ceiling.mean(&[hi.clone(), b])?;
+            let lower = floor.midpoint(&[lo.clone(), a])?;
+            let upper = ceiling.midpoint(&[hi.clone(), b])?;
             if !lower.is_finite() || !upper.is_finite() {
                 return Err(ConversionError::Range);
             }
@@ -192,7 +194,11 @@ fn split(
 }
 
 /// Nonnegative Bernstein basis weights sum to one on the unit interval.
-fn range(controls: Vec<Bounds>, depth: u32, cx: &Context) -> Result<Bounds, ConversionError> {
+fn range<T: RealEndpoint>(
+    controls: Vec<Bounds<T>>,
+    depth: u32,
+    cx: &T::Context,
+) -> Result<Bounds<T>, ConversionError> {
     let first = controls.first().ok_or(ConversionError::Invalid)?;
     let last = controls.last().ok_or(ConversionError::Invalid)?;
     let endpoints = first.clone().hull(last.clone());

@@ -1,10 +1,11 @@
 //! Exact affine forms with one private noise symbol per new measurement.
 
 use alloc::{rc::Rc, vec::Vec};
+use core::marker::PhantomData;
 
-use numkit::{Context, Decimal, Rational as Q};
+use numkit::{Decimal, FloatContext, Rational as Q};
 
-use crate::{Bounds, RealError, RealSet, SetImage};
+use crate::{Bounds, RealEndpoint, RealError, RealSet, SetImage};
 
 /// An enclosure for expressions that reuse the same measured input.
 ///
@@ -26,7 +27,8 @@ use crate::{Bounds, RealError, RealSet, SetImage};
 /// # Ok::<(), numkit_real::RealError>(())
 /// ```
 #[derive(Clone, Debug)]
-pub struct Affine {
+pub struct Affine<T = Decimal> {
+    endpoint: PhantomData<T>,
     /// No form denotes an empty set.
     form: Option<Form>,
 }
@@ -43,8 +45,8 @@ struct Form {
 
 /// Check the bit budget after rational reduction.
 fn check(x: &Q) -> Result<(), RealError> {
-    if x.numerator_limbs().len() > Affine::MAX_BITS / 64
-        || x.denominator_limbs().len() > Affine::MAX_BITS / 64
+    if x.numerator_limbs().len() > Form::MAX_BITS / 64
+        || x.denominator_limbs().len() > Form::MAX_BITS / 64
     {
         Err(RealError::Limit)
     } else {
@@ -52,16 +54,8 @@ fn check(x: &Q) -> Result<(), RealError> {
     }
 }
 
-/// Bound decimal expansion before converting an input to a ratio.
-fn input(x: &Decimal) -> Result<Q, RealError> {
-    if x.is_zero() {
-        return Ok(Q::ZERO);
-    }
-    let x = x.trim();
-    if x.adjusted().unsigned_abs() > 4096 || x.scale() > 4096 {
-        return Err(RealError::Limit);
-    }
-    let r = x.to_rational()?;
+fn input<T: RealEndpoint>(x: &T) -> Result<Q, RealError> {
+    let r = x.affine_ratio()?;
     check(&r)?;
     Ok(r)
 }
@@ -71,18 +65,23 @@ fn magnitude(x: &Q) -> Q {
     if x.is_sign_negative() { -x } else { x.clone() }
 }
 
-impl RealSet {
+impl<T: RealEndpoint> RealSet<T> {
     /// Convert this measurement to an affine variable. Two calls create
     /// independent variables even on the same input. Exact singleton
     /// measurements use no symbol.
     ///
     /// # Errors
     ///
-    /// Returns `Limit` for nonzero decimal inputs with an adjusted exponent
+    /// Returns `Limit` for nonzero inputs with an adjusted exponent
     /// magnitude or trimmed scale above 4096, or for ratios over the bit cap.
-    pub fn affine(&self) -> Result<Affine, RealError> {
+    pub fn affine(&self) -> Result<Affine<T>, RealError> {
         let (center, radius) = match self {
-            Self::Empty => return Ok(Affine { form: None }),
+            Self::Empty => {
+                return Ok(Affine {
+                    endpoint: PhantomData,
+                    form: None,
+                });
+            }
             Self::Interval(x) => {
                 let (lo, hi) = x.as_bounds();
                 let a = input(lo)?;
@@ -94,11 +93,17 @@ impl RealSet {
         };
         let mut f = Form::new(center)?;
         f.remainder(radius)?;
-        Ok(Affine { form: Some(f) })
+        Ok(Affine {
+            endpoint: PhantomData,
+            form: Some(f),
+        })
     }
 }
 
 impl Form {
+    const MAX_SYMBOLS: usize = 64;
+    const MAX_BITS: usize = 4096;
+
     /// Start with an exact center.
     fn new(center: Q) -> Result<Self, RealError> {
         check(&center)?;
@@ -111,7 +116,7 @@ impl Form {
     /// Append a nonzero coefficient, retaining the current symbol.
     fn append(&mut self, id: &Rc<()>, coefficient: Q) -> Result<(), RealError> {
         if coefficient != Q::ZERO {
-            if self.terms.len() >= Affine::MAX_SYMBOLS {
+            if self.terms.len() >= Form::MAX_SYMBOLS {
                 return Err(RealError::Limit);
             }
             check(&coefficient)?;
@@ -147,12 +152,12 @@ impl Form {
     }
 }
 
-impl Affine {
+impl<T: RealEndpoint> Affine<T> {
     /// Maximum independent symbols in an input or result.
-    pub const MAX_SYMBOLS: usize = 64;
+    pub const MAX_SYMBOLS: usize = Form::MAX_SYMBOLS;
     /// Maximum bits in either part of each stored ratio. Temporary
     /// products, sums and exact bounds can exceed this size.
-    pub const MAX_BITS: usize = 4096;
+    pub const MAX_BITS: usize = Form::MAX_BITS;
 
     /// A fixed rational with no uncertainty.
     ///
@@ -161,6 +166,7 @@ impl Affine {
     /// Rejects a numerator magnitude or denominator beyond [`Self::MAX_BITS`].
     pub fn constant(value: Q) -> Result<Self, RealError> {
         Ok(Self {
+            endpoint: PhantomData,
             form: Some(Form::new(value)?),
         })
     }
@@ -174,14 +180,20 @@ impl Affine {
     /// Combine coefficients with matching identities.
     fn linear(&self, rhs: &Self, subtract: bool) -> Result<Self, RealError> {
         let (Some(x), Some(y)) = (&self.form, &rhs.form) else {
-            return Ok(Self { form: None });
+            return Ok(Self {
+                endpoint: PhantomData,
+                form: None,
+            });
         };
         let combine = |a: &Q, b: &Q| if subtract { a - b } else { a + b };
         let mut out = Form::new(combine(&x.center, &y.center))?;
         for (id, a, b) in x.align(y) {
             out.append(id, combine(&a, &b))?;
         }
-        Ok(Self { form: Some(out) })
+        Ok(Self {
+            endpoint: PhantomData,
+            form: Some(out),
+        })
     }
 
     /// Add while retaining common dependencies.
@@ -210,7 +222,10 @@ impl Affine {
     /// Returns `Limit` if the resulting form exceeds a storage limit.
     pub fn mul(&self, rhs: &Self) -> Result<Self, RealError> {
         let (Some(x), Some(y)) = (&self.form, &rhs.form) else {
-            return Ok(Self { form: None });
+            return Ok(Self {
+                endpoint: PhantomData,
+                form: None,
+            });
         };
         let pairs = x.align(y);
         let mut center = &x.center * &y.center;
@@ -231,7 +246,10 @@ impl Affine {
             out.append(id, a * &y.center + b * &x.center)?;
         }
         out.remainder(radius)?;
-        Ok(Self { form: Some(out) })
+        Ok(Self {
+            endpoint: PhantomData,
+            form: Some(out),
+        })
     }
 
     /// Exact endpoints of the affine enclosure, or None for the empty set.
@@ -246,8 +264,8 @@ impl Affine {
     /// # Errors
     ///
     /// Rejects an invalid precision or unrepresentable bounds.
-    pub fn bounds_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+    pub fn bounds_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some((a, b)) = self.exact_bounds() else {
             return Ok(SetImage::Empty);
         };

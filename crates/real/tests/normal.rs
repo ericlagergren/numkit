@@ -1,7 +1,7 @@
 //! Both standard normal tails, including inputs where a rounded CDF is one.
 use numkit::{Ball, Context, Decimal as D};
 use numkit_real::{
-    Accuracy, Bounds, DecimalReal as Real, Limits, RealError, RealSet, SetImage, Stop,
+    Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, RealError, SetImage, Stop,
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;

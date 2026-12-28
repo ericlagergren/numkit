@@ -1,11 +1,9 @@
 //! Standard normal probabilities with a positive continued fraction in the tails.
 mod inverse;
 
-use numkit::{ConversionError, Decimal, FloatContext};
+use numkit::{ConversionError, FloatContext};
 
 use crate::{Bounds, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series};
-
-const LIMIT: Decimal = Decimal::new(64, 0);
 
 impl<T: RealEndpoint> Real<T> {
     /// Standard normal cumulative probability Φ(x) on [−64, 64].
@@ -39,7 +37,7 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
-impl RealSet {
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the standard normal CDF over an interval or ball.
     ///
     /// # Errors
@@ -47,8 +45,8 @@ impl RealSet {
     /// Requires 1 to 4096 output digits and a measurement enclosed in
     /// [−64, 64]. Arithmetic and series limits propagate. Precision
     /// controls the output grid, without a guarantee of adjacent bounds.
-    pub fn normal_cdf_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, &LIMIT, cdf)
+    pub fn normal_cdf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        self.gaussian(precision, &T::from(64), cdf)
     }
 
     /// Enclose the decreasing standard normal survival function Φ(−x).
@@ -57,8 +55,8 @@ impl RealSet {
     /// # Errors
     ///
     /// The precision and argument limits are those of [Self::normal_cdf_at].
-    pub fn normal_sf_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, &LIMIT, sf)
+    pub fn normal_sf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        self.gaussian(precision, &T::from(64), sf)
     }
 }
 

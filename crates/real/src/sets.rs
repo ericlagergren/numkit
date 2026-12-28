@@ -1,11 +1,12 @@
 //! Eager operations on measured sets. Keep the original input for each retry.
 
-use numkit::{Ball, Context, Decimal};
+use numkit::{Ball, Decimal, FloatContext};
 
-use crate::{Bounds, RealError};
+use crate::{Bounds, RealEndpoint, RealError};
 
 mod bessel_second;
 mod beta;
+mod binary;
 mod fresnel;
 mod polynomial;
 
@@ -32,7 +33,8 @@ mod polylog;
 ///
 /// All operations start from the original endpoints or center and radius.
 /// Use a trusted working precision in `1..=numkit::MAX_PRECISION` significant
-/// digits. Increasing it can reduce arithmetic error without reducing the
+/// digits (bits for [`crate::BinarySet`], decimal digits for [`crate::DecimalSet`]).
+/// Increasing it can reduce arithmetic error without reducing the
 /// input uncertainty. Binary operations use independent values even when
 /// passed the same set twice. Use [`Self::square_at`] for a repeated variable.
 ///
@@ -46,23 +48,23 @@ mod polylog;
 /// # Ok::<(), numkit_real::RealError>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
-pub enum RealSet {
+pub enum RealSet<T = Decimal> {
     /// No input values.
     Empty,
     /// A nonempty closed interval.
-    Interval(Bounds),
+    Interval(Bounds<T>),
     /// All points within an absolute radius of the center.
-    Ball(Ball<Decimal>),
+    Ball(Ball<T>),
 }
 
-impl From<Bounds> for RealSet {
-    fn from(x: Bounds) -> Self {
+impl<T> From<Bounds<T>> for RealSet<T> {
+    fn from(x: Bounds<T>) -> Self {
         Self::Interval(x)
     }
 }
 
-impl From<Ball<Decimal>> for RealSet {
-    fn from(x: Ball<Decimal>) -> Self {
+impl<T> From<Ball<T>> for RealSet<T> {
+    fn from(x: Ball<T>) -> Self {
         Self::Ball(x)
     }
 }
@@ -74,46 +76,48 @@ mod lambert;
 /// A precision or arithmetic failure is reported separately as [`RealError`].
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
-pub enum SetImage {
+pub enum SetImage<T = Decimal> {
     /// At least one input was empty.
     Empty,
     /// The input was nonempty and no choice of values was in the domain.
     Undefined,
     /// Every input was in the domain. The bounds contain all outputs.
-    Defined(Bounds),
+    Defined(Bounds<T>),
     /// Some inputs were outside the domain. The range covers all valid outputs.
-    Partial(PartialRange),
+    Partial(PartialRange<T>),
 }
 
 /// Closed enclosure of the defined portion of a partial operation.
 /// Unbounded ends do not include infinite values.
 #[derive(Clone, Debug, PartialEq)]
-pub enum PartialRange {
+pub enum PartialRange<T = Decimal> {
     /// A finite interval, possibly a singleton.
-    Bounded(Bounds),
+    Bounded(Bounds<T>),
     /// All real numbers less than or equal to this bound.
-    AtMost(Decimal),
+    AtMost(T),
     /// All real numbers greater than or equal to this bound.
-    AtLeast(Decimal),
+    AtLeast(T),
     /// Two disjoint rays with an open gap.
     Split {
         /// Largest value of the left ray.
-        left_upper: Decimal,
+        left_upper: T,
         /// Smallest value of the right ray.
-        right_lower: Decimal,
+        right_lower: T,
     },
     /// No finite restriction, including when two rounded rays meet.
     Entire,
 }
 
-impl RealSet {
+type Pair<T> = (Bounds<T>, Bounds<T>);
+
+impl<T: RealEndpoint> RealSet<T> {
     /// Round the original measurement outward at this precision.
     ///
     /// # Errors
     ///
     /// Rejects invalid precision or unrepresentable bounds.
-    pub fn bounds_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    pub fn bounds_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         Ok(self
             .bounds(&mut cx)?
             .map_or(SetImage::Empty, SetImage::Defined))
@@ -124,8 +128,8 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision or unrepresentable bounds.
-    pub fn square_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    pub fn square_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
@@ -137,8 +141,8 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision or unrepresentable bounds.
-    pub fn product_at(&self, other: &Self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    pub fn product_at(&self, other: &Self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some((x, y)) = self.pair(other, &mut cx)? else {
             return Ok(SetImage::Empty);
         };
@@ -150,19 +154,19 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision or unrepresentable bounds.
-    pub fn sqrt_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    pub fn sqrt_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
         let (lo, hi) = x.as_bounds();
-        if lo >= &Decimal::ZERO {
+        if lo >= &T::ZERO {
             return Ok(SetImage::Defined(x.sqrt_with(&mut cx)?));
         }
-        if hi < &Decimal::ZERO || !self.contains_zero() {
+        if hi < &T::ZERO || !self.contains_zero() {
             return Ok(SetImage::Undefined);
         }
-        let valid = Bounds::new(Decimal::ZERO, hi.clone())?;
+        let valid = Bounds::new(T::ZERO, hi.clone())?;
         Ok(SetImage::Partial(PartialRange::Bounded(
             valid.sqrt_with(&mut cx)?,
         )))
@@ -176,8 +180,8 @@ impl RealSet {
     /// Returns [`RealError::Unresolved`] if rounding introduced zero into a
     /// divisor that excludes it. Also rejects invalid precision and
     /// unrepresentable bounds.
-    pub fn quotient_at(&self, divisor: &Self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    pub fn quotient_at(&self, divisor: &Self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some((x, y)) = self.pair(divisor, &mut cx)? else {
             return Ok(SetImage::Empty);
         };
@@ -198,11 +202,11 @@ impl RealSet {
         match self {
             Self::Empty => false,
             Self::Interval(x) => x.contains_zero(),
-            Self::Ball(x) => x.contains(&Decimal::ZERO),
+            Self::Ball(x) => x.contains(&T::ZERO),
         }
     }
 
-    pub(crate) fn bounds(&self, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
+    pub(crate) fn bounds(&self, cx: &mut T::Context) -> Result<Option<Bounds<T>>, RealError> {
         Ok(Some(match self {
             Self::Empty => return Ok(None),
             Self::Interval(x) => x.round_with(cx)?,
@@ -211,7 +215,7 @@ impl RealSet {
     }
 
     /// An empty Cartesian product needs no endpoint computations.
-    fn pair(&self, other: &Self, cx: &mut Context) -> Result<Option<(Bounds, Bounds)>, RealError> {
+    fn pair(&self, other: &Self, cx: &mut T::Context) -> Result<Option<Pair<T>>, RealError> {
         if matches!(other, Self::Empty) {
             return Ok(None);
         }
@@ -222,18 +226,18 @@ impl RealSet {
     }
 }
 
-fn context(precision: usize) -> Result<Context, RealError> {
-    Context::new(precision).map_err(|_| RealError::Limit)
-}
-
 /// The divisor contains zero and at least one other value. On either
 /// nonempty side, quotients extend to infinity unless the numerator is
 /// identically zero. The finite bound uses the numerator closest to zero
 /// and the denominator farthest from zero on that side.
-fn split(x: &Bounds, y: &Bounds, cx: &mut Context) -> Result<PartialRange, RealError> {
+fn split<T: RealEndpoint>(
+    x: &Bounds<T>,
+    y: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<PartialRange<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     let (a, b) = y.as_bounds();
-    let zero = &Decimal::ZERO;
+    let zero = &T::ZERO;
     if lo == zero && hi == zero {
         return Ok(PartialRange::Bounded(x.clone()));
     }
@@ -248,7 +252,7 @@ fn split(x: &Bounds, y: &Bounds, cx: &mut Context) -> Result<PartialRange, RealE
         (lo, negative, positive)
     };
     let numerator = Bounds::singleton(near.clone())?;
-    let mut endpoint = |d: &Decimal| numerator.div_with(&Bounds::singleton(d.clone())?, cx);
+    let mut endpoint = |d: &T| numerator.div_with(&Bounds::singleton(d.clone())?, cx);
     let upper = left
         .map(&mut endpoint)
         .transpose()?

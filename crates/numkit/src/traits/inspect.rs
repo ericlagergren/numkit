@@ -95,6 +95,8 @@ impl FusedIterator for Digits {}
 /// # Ok::<(), numkit::ParseError>(())
 /// ```
 pub trait Inspect {
+    /// Radix of the coefficient digits and their exponents.
+    const RADIX: u8 = 10;
     /// Digits from most to least significant.
     type DigitIter: DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator;
     /// Iterate the coefficient including stored trailing zeros.

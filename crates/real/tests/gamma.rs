@@ -1,7 +1,7 @@
 //! Measured gamma probabilities and independent density integrals.
 
 use numkit::{Ball, Context, Decimal as D};
-use numkit_real::{Bounds, PartialRange, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

@@ -1,7 +1,7 @@
 //! Standard Cauchy probabilities against rational alternating-series bounds.
 
 use numkit::{Ball, Decimal as D, MAX_EXPONENT, Rational as Q};
-use numkit_real::{Bounds, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalSet as RealSet, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

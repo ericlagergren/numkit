@@ -1,6 +1,6 @@
 //! Shared input dependence and uniform truncation errors.
 use numkit::{Ball, Context, Decimal as D};
-use numkit_real::{Bounds, RealError, RealSet, SetImage, TaylorModel};
+use numkit_real::{Bounds, DecimalSet as RealSet, RealError, SetImage, TaylorModel};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

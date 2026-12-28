@@ -1,7 +1,7 @@
 //! Signed inputs, a rational series oracle and independent Bessel values.
 
 use numkit::{Ball, Context, Decimal as D, Rational, Rounding};
-use numkit_real::{Bounds, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalSet as RealSet, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

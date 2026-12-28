@@ -1,10 +1,13 @@
 //! Complex elementary functions on Cartesian products of real balls.
 
-use numkit::{Ball, Complex, Context, Decimal};
+use numkit::{Ball, Complex, FloatContext};
 
-use crate::{Bounds, Limits, RealError, RealSet, SetImage, adaptive::Meter, series};
+use crate::{
+    Bounds, Limits, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter,
+    endpoint::ElementaryBounds, series,
+};
 
-type BoxValue = Complex<Ball<Decimal>>;
+type BoxValue<T> = Complex<Ball<T>>;
 
 /// Outward enclosures of entire functions on finite Cartesian boxes.
 ///
@@ -62,11 +65,11 @@ pub trait ComplexBoxFunctions: Sized {
     fn sin_cos_at(&self, precision: usize) -> Result<(Self, Self), RealError>;
 }
 
-impl ComplexBoxFunctions for BoxValue {
+impl<T: RealEndpoint> ComplexBoxFunctions for BoxValue<T> {
     fn exp_at(&self, precision: usize) -> Result<Self, RealError> {
-        let mut work = context(precision)?;
+        let mut work = context::<T>(precision)?;
         let (sin, cos) = factors(&self.im, true, &mut work)?;
-        let scale = self.re.interval_with(&mut work)?.exp_with(&mut work)?;
+        let scale = self.re.interval_with(&mut work)?.exp_bounds(&mut work)?;
         enclose(
             cos.mul_with(&scale, &mut work)?,
             sin.mul_with(&scale, &mut work)?,
@@ -124,7 +127,7 @@ pub trait ComplexBoxTangents: Sized {
     fn tanh_at(&self, precision: usize) -> Result<Self, RealError>;
 }
 
-impl ComplexBoxTangents for BoxValue {
+impl<T: RealEndpoint> ComplexBoxTangents for BoxValue<T> {
     fn tan_at(&self, precision: usize) -> Result<Self, RealError> {
         tangent(&self.re, &self.im, precision)
     }
@@ -136,13 +139,17 @@ impl ComplexBoxTangents for BoxValue {
     }
 }
 
-fn tangent(x: &Ball<Decimal>, y: &Ball<Decimal>, precision: usize) -> Result<BoxValue, RealError> {
-    let mut work = context(precision)?;
+fn tangent<T: RealEndpoint>(
+    x: &Ball<T>,
+    y: &Ball<T>,
+    precision: usize,
+) -> Result<BoxValue<T>, RealError> {
+    let mut work = context::<T>(precision)?;
     let p = work.precision();
-    if y.is_singleton() && y.contains(&Decimal::ZERO) {
+    if y.is_singleton() && y.contains(&T::ZERO) {
         // Take advantage of monotonicity on each real branch.
         return match RealSet::from(x.clone()).tan_at(p)? {
-            SetImage::Defined(re) => enclose(re, Bounds::singleton(Decimal::ZERO)?, precision),
+            SetImage::Defined(re) => enclose(re, Bounds::singleton(T::ZERO)?, precision),
             SetImage::Partial(_) => Err(RealError::Domain),
             _ => Err(RealError::Unresolved),
         };
@@ -164,7 +171,7 @@ fn tangent(x: &Ball<Decimal>, y: &Ball<Decimal>, precision: usize) -> Result<Box
     if denominator.contains_zero() {
         // Classify a pole only from the original balls. The rounded
         // component ranges alone may spuriously include zero.
-        if y.contains(&Decimal::ZERO)
+        if y.contains(&T::ZERO)
             && matches!(RealSet::from(x.clone()).tan_at(p)?, SetImage::Partial(_))
         {
             return Err(RealError::Domain);
@@ -176,7 +183,7 @@ fn tangent(x: &Ball<Decimal>, y: &Ball<Decimal>, precision: usize) -> Result<Box
     let correction = sin
         .square_with(&mut work)?
         .div_with(&denominator, &mut work)?;
-    let scale = Bounds::singleton(Decimal::ONE)?.add_with(&correction, &mut work)?;
+    let scale = Bounds::singleton(T::ONE)?.add_with(&correction, &mut work)?;
     enclose(
         sin.mul_with(&cos, &mut work)?
             .div_with(&denominator, &mut work)?,
@@ -185,28 +192,32 @@ fn tangent(x: &Ball<Decimal>, y: &Ball<Decimal>, precision: usize) -> Result<Box
     )
 }
 
-fn context(precision: usize) -> Result<Context, RealError> {
+fn context<T: RealEndpoint>(precision: usize) -> Result<T::Context, RealError> {
     if !(1..=4096).contains(&precision) {
         return Err(RealError::Limit);
     }
     // Guard digits reduce widening through repeated doubling. All bounds
     // include their own rounding and truncation errors regardless of this choice.
-    Context::new(precision + 24).map_err(|_| RealError::Limit)
+    T::Context::new(precision + 24).map_err(|_| RealError::Limit)
 }
 
-fn enclose(re: Bounds, im: Bounds, precision: usize) -> Result<BoxValue, RealError> {
-    let mut output = Context::new(precision).map_err(|_| RealError::Limit)?;
+fn enclose<T: RealEndpoint>(
+    re: Bounds<T>,
+    im: Bounds<T>,
+    precision: usize,
+) -> Result<BoxValue<T>, RealError> {
+    let mut output = T::Context::new(precision).map_err(|_| RealError::Limit)?;
     Ok(Complex::new(
         Ball::from_interval_with(re, &mut output)?,
         Ball::from_interval_with(im, &mut output)?,
     ))
 }
 
-fn factors(
-    x: &Ball<Decimal>,
+fn factors<T: RealEndpoint>(
+    x: &Ball<T>,
     circular: bool,
-    cx: &mut Context,
-) -> Result<(Bounds, Bounds), RealError> {
+    cx: &mut T::Context,
+) -> Result<(Bounds<T>, Bounds<T>), RealError> {
     let bounds = x.interval_with(cx)?;
     let p = cx.precision();
     if bounds.is_singleton() {
@@ -226,18 +237,18 @@ fn factors(
     }
 }
 
-struct Trig {
-    sin: Bounds,
-    cos: Bounds,
-    sinh: Bounds,
-    cosh: Bounds,
-    work: Context,
+struct Trig<T: RealEndpoint> {
+    sin: Bounds<T>,
+    cos: Bounds<T>,
+    sinh: Bounds<T>,
+    cosh: Bounds<T>,
+    work: T::Context,
     precision: usize,
 }
 
-impl Trig {
-    fn new(z: &BoxValue, precision: usize) -> Result<Self, RealError> {
-        let mut work = context(precision)?;
+impl<T: RealEndpoint> Trig<T> {
+    fn new(z: &BoxValue<T>, precision: usize) -> Result<Self, RealError> {
+        let mut work = context::<T>(precision)?;
         let (sin, cos) = factors(&z.re, true, &mut work)?;
         let (sinh, cosh) = factors(&z.im, false, &mut work)?;
         Ok(Self {
@@ -250,7 +261,7 @@ impl Trig {
         })
     }
 
-    fn sin(&mut self) -> Result<BoxValue, RealError> {
+    fn sin(&mut self) -> Result<BoxValue<T>, RealError> {
         enclose(
             self.sin.mul_with(&self.cosh, &mut self.work)?,
             self.cos.mul_with(&self.sinh, &mut self.work)?,
@@ -258,7 +269,7 @@ impl Trig {
         )
     }
 
-    fn cos(&mut self) -> Result<BoxValue, RealError> {
+    fn cos(&mut self) -> Result<BoxValue<T>, RealError> {
         enclose(
             self.cos.mul_with(&self.cosh, &mut self.work)?,
             self.sin.mul_with(&self.sinh, &mut self.work)?.try_neg()?,

@@ -1,5 +1,5 @@
 //! Monotone inversion of the direct standard normal tail.
-use numkit::{Context, ConversionError, Decimal, FloatContext};
+use numkit::{ConversionError, FloatContext};
 
 use super::endpoint;
 use crate::{
@@ -34,7 +34,7 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
-impl RealSet {
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose standard normal quantiles of every measured probability.
     /// The output grid is rounded outward, with no adjacency guarantee.
     /// A measurement wholly outside (0, 1) gives [`SetImage::Undefined`].
@@ -45,7 +45,7 @@ impl RealSet {
     /// touching 0 or 1 from the interior exceeds this range. Indecisive
     /// domain or range tests give [`RealError::Unresolved`]. Arithmetic
     /// and series limits propagate.
-    pub fn normal_inv_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn normal_inv_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.quantiles(precision, inv)
     }
 
@@ -54,38 +54,38 @@ impl RealSet {
     /// # Errors
     ///
     /// The same domain and work limits apply as for [`Self::normal_inv_at`].
-    pub fn normal_isf_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn normal_isf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.quantiles(precision, isf)
     }
 
-    fn quantiles(&self, precision: usize, op: crate::Unary) -> Result<SetImage, RealError> {
+    fn quantiles(&self, precision: usize, op: crate::Unary<T>) -> Result<SetImage<T>, RealError> {
         if !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
         }
         let work = precision + GUARDS;
-        let mut cx = Context::new(work).map_err(|_| RealError::Limit)?;
+        let mut cx = T::Context::new(work).map_err(|_| RealError::Limit)?;
         let Some(p) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
         let (lo, hi) = p.as_bounds();
-        if *hi <= Decimal::ZERO || *lo >= Decimal::ONE {
+        if *hi <= T::ZERO || *lo >= T::ONE {
             return Ok(SetImage::Undefined);
         }
         // Rounded endpoints alone cannot prove the original set met 0 or 1.
-        if *lo <= Decimal::ZERO || *hi >= Decimal::ONE {
-            let contains = |v: &Decimal| match self {
+        if *lo <= T::ZERO || *hi >= T::ONE {
+            let contains = |v: &T| match self {
                 Self::Empty => false,
                 Self::Interval(i) => i.contains(v.clone()),
                 Self::Ball(b) => b.contains(v),
             };
-            if contains(&Decimal::ZERO) || contains(&Decimal::ONE) {
+            if contains(&T::ZERO) || contains(&T::ONE) {
                 return Err(RealError::Limit);
             }
             return Err(RealError::Unresolved);
         }
         let mut meter = Meter::new(Limits::new(work));
         let result = op(&p, &mut cx, &mut meter)?;
-        let mut output = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut output = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         Ok(SetImage::Defined(result.round_with(&mut output)?))
     }
 }

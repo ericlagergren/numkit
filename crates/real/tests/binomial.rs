@@ -3,7 +3,7 @@
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational as Q, discrete::Binomial,
 };
-use numkit_real::{Bounds, PartialRange, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

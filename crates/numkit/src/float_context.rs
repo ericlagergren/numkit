@@ -78,6 +78,8 @@ pub trait FloatContext: Copy {
     fn precision(&self) -> usize;
     /// Inclusive adjusted exponent range for normal results.
     fn exponents(&self) -> (i64, i64);
+    /// Whether inexact results are rejected.
+    fn is_unlimited(&self) -> bool;
     /// Current rounding mode.
     fn rounding(&self) -> Rounding;
     /// Change the rounding direction.
@@ -155,6 +157,9 @@ macro_rules! context {
             }
             fn exponents(&self) -> (i64, i64) {
                 self.exponents()
+            }
+            fn is_unlimited(&self) -> bool {
+                self.exact
             }
             fn rounding(&self) -> Rounding {
                 self.rounding

@@ -1,7 +1,7 @@
 //! Gaussian error functions on lazy points and uncertain inputs.
 use numkit::{Ball, Bid64, Context, Decimal, Rounding};
 use numkit_real::{
-    Accuracy, Bounds, DecimalReal as Real, Limits, RealError, RealSet, SetImage, Stop,
+    Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, RealError, SetImage, Stop,
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;

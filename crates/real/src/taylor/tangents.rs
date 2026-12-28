@@ -2,12 +2,12 @@
 
 use alloc::vec::Vec;
 
-use numkit::{Context, Decimal};
+use numkit::FloatContext;
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
-use crate::{Limits, adaptive::Meter, series};
+use crate::{Limits, RealEndpoint, adaptive::Meter, series};
 
-impl TaylorModel {
+impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the tangent in radians on the original seed.
     ///
     /// The full argument range, including its remainder, must have
@@ -56,9 +56,9 @@ enum Function {
 }
 
 impl Function {
-    fn apply(self, y: &TaylorModel) -> Result<TaylorModel, RealError> {
+    fn apply<T: RealEndpoint>(self, y: &TaylorModel<T>) -> Result<TaylorModel<T>, RealError> {
         let mut cx = y.axis.cx;
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
@@ -71,7 +71,7 @@ impl Function {
                 }
             }
             Self::Hyperbolic => {
-                let limit = Decimal::from(2 * work.precision());
+                let limit = T::from(2 * work.precision());
                 if lo >= &limit || hi <= &-limit {
                     let (constant, error) = asymptote(lo, &work)?;
                     let mut p = y.constant(constant)?;
@@ -122,12 +122,12 @@ impl Function {
 
     // Return the point value and whether the denominator is negative.
     // Hyperbolic cosine is always positive.
-    fn value(
+    fn value<T: RealEndpoint>(
         self,
-        x: &Decimal,
-        cx: &mut Context,
+        x: &T,
+        cx: &mut T::Context,
         meter: &mut Meter,
-    ) -> Result<(Bounds, bool), RealError> {
+    ) -> Result<(Bounds<T>, bool), RealError> {
         let point = Bounds::singleton(x.clone())?;
         match self {
             Self::Circular => {
@@ -135,9 +135,9 @@ impl Function {
                 if c.contains_zero() {
                     return Err(RealError::Unresolved);
                 }
-                Ok((s.div_with(&c, cx)?, c.as_bounds().1 < &Decimal::ZERO))
+                Ok((s.div_with(&c, cx)?, c.as_bounds().1 < &T::ZERO))
             }
-            Self::Hyperbolic if x.abs() >= Decimal::from(2 * cx.precision()) => {
+            Self::Hyperbolic if x.abs() >= T::from(2 * cx.precision()) => {
                 let (constant, error) = asymptote(x, cx)?;
                 Ok((Bounds::singleton(constant)?.add_with(&error, cx)?, false))
             }
@@ -147,14 +147,14 @@ impl Function {
 
     // f' = 1 ± f². The same recurrence works for all values in a
     // certified interval, including at the unknown Lagrange point.
-    fn coefficients(
+    fn coefficients<T: RealEndpoint>(
         self,
-        value: Bounds,
+        value: Bounds<T>,
         degree: usize,
-        cx: &mut Context,
-    ) -> Result<Vec<Bounds>, RealError> {
+        cx: &mut T::Context,
+    ) -> Result<Vec<Bounds<T>>, RealError> {
         let mut terms = Vec::with_capacity(degree + 1);
-        let one = Bounds::singleton(Decimal::ONE)?;
+        let one = Bounds::singleton(T::ONE)?;
         let square = value.square_with(cx)?;
         terms.push(value);
         terms.push(match self {
@@ -162,25 +162,25 @@ impl Function {
             Self::Hyperbolic => one.sub_with(&square, cx)?,
         });
         for k in 1..degree {
-            let mut sum = Bounds::singleton(Decimal::ZERO)?;
+            let mut sum = Bounds::singleton(T::ZERO)?;
             for (a, b) in terms.iter().zip(terms.iter().rev()) {
                 sum = a.mul_add_with(b, &sum, cx)?;
             }
             if matches!(self, Self::Hyperbolic) {
                 sum = sum.try_neg()?;
             }
-            terms.push(sum.div_with(&Bounds::singleton(Decimal::from(k + 1))?, cx)?);
+            terms.push(sum.div_with(&Bounds::singleton(T::from(k + 1))?, cx)?);
         }
         Ok(terms)
     }
 }
 
 // For |x| ≥ 2p, 0 < 1−tanh(|x|) < 2 exp(−4p) < 2 × 10^−p.
-fn asymptote(x: &Decimal, cx: &Context) -> Result<(Decimal, Bounds), RealError> {
-    let error = Decimal::new(2, cx.precision() as i32);
+fn asymptote<T: RealEndpoint>(x: &T, cx: &T::Context) -> Result<(T, Bounds<T>), RealError> {
+    let error = T::from(2).try_mul(&T::unit(cx.precision() as i32)?)?;
     if x.is_sign_negative() {
-        Ok((-Decimal::ONE, Bounds::new(Decimal::ZERO, error)?))
+        Ok((-T::ONE, Bounds::new(T::ZERO, error)?))
     } else {
-        Ok((Decimal::ONE, Bounds::new(-error, Decimal::ZERO)?))
+        Ok((T::ONE, Bounds::new(-error, T::ZERO)?))
     }
 }

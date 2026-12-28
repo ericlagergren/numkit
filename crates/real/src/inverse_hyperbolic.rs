@@ -1,6 +1,6 @@
 //! Inverse hyperbolic functions of lazy points and measured sets.
 
-use numkit::{Ball, Context, Decimal};
+use numkit::{Ball, FloatContext};
 
 use crate::{
     Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
@@ -23,39 +23,14 @@ impl<T: RealEndpoint> Real<T> {
     /// Inverse hyperbolic cosine on [1, +∞). A point enclosure straddling
     /// one needs refinement, even if the exact answer is zero.
     pub fn acosh(self) -> Self {
-        self.unary(|x, cx, meter| {
-            let (lo, hi) = x.as_bounds();
-            if *hi < T::ONE {
-                return Err(RealError::Domain);
-            }
-            if *lo < T::ONE {
-                return Err(RealError::Unresolved);
-            }
-            if *hi == T::ONE {
-                return Ok(Bounds::singleton(T::ZERO)?);
-            }
-            // acosh(x) = 2 asinh(sqrt((x - 1)/2)).
-            let gap = x.sub_with(&Bounds::singleton(T::ONE)?, cx)?;
-            let half = gap.div_with(&Bounds::singleton(T::from(2))?, cx)?;
-            let y = asinh(&half.sqrt_with(cx)?, cx, meter)?;
-            Ok(y.add_with(&y, cx)?)
-        })
+        self.unary(acosh)
     }
 
     /// Inverse hyperbolic tangent strictly between −1 and 1. Refinement
     /// must exclude both poles. A point proven to be at or beyond either
     /// pole gives [RealError::Domain].
     pub fn atanh(self) -> Self {
-        self.unary(|x, cx, meter| {
-            let (lo, hi) = x.as_bounds();
-            if *hi <= -T::ONE || *lo >= T::ONE {
-                return Err(RealError::Domain);
-            }
-            if *lo <= -T::ONE || *hi >= T::ONE {
-                return Err(RealError::Unresolved);
-            }
-            Odd::Atanh.enclose(x, cx, meter)
-        })
+        self.unary(atanh)
     }
 }
 
@@ -139,18 +114,59 @@ impl Odd {
     }
 }
 
-impl RealSet {
+fn acosh<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if *hi < T::ONE {
+        return Err(RealError::Domain);
+    }
+    if *lo < T::ONE {
+        return Err(RealError::Unresolved);
+    }
+    if *hi == T::ONE {
+        return Ok(Bounds::singleton(T::ZERO)?);
+    }
+    // acosh(x) = 2 asinh(sqrt((x - 1)/2)).
+    let gap = x.sub_with(&Bounds::singleton(T::ONE)?, cx)?;
+    let half = gap.div_with(&Bounds::singleton(T::from(2))?, cx)?;
+    let y = asinh(&half.sqrt_with(cx)?, cx, meter)?;
+    Ok(y.add_with(&y, cx)?)
+}
+
+fn atanh<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if *hi <= -T::ONE || *lo >= T::ONE {
+        return Err(RealError::Domain);
+    }
+    if *lo <= -T::ONE || *hi >= T::ONE {
+        return Err(RealError::Unresolved);
+    }
+    Odd::Atanh.enclose(x, cx, meter)
+}
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the inverse hyperbolic sine of a measurement.
     ///
     /// # Errors
     ///
     /// Rejects invalid precision, exhausted working precision or arithmetic errors.
-    pub fn asinh_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+    pub fn asinh_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        Ok(SetImage::Defined(x.asinh_with(&mut cx)?))
+        Ok(SetImage::Defined(T::monotone(
+            &x,
+            &mut cx,
+            Bounds::asinh_with,
+            asinh,
+        )?))
     }
 
     /// Enclose the inverse hyperbolic cosine on the part at or above one.
@@ -159,28 +175,28 @@ impl RealSet {
     /// # Errors
     ///
     /// Same limits as [Self::asinh_at].
-    pub fn acosh_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+    pub fn acosh_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         // A rounded upper endpoint equal to one would not prove that
         // the exact measurement reaches one. Decide that first.
         let (x, full) = match self {
             Self::Empty => return Ok(SetImage::Empty),
             Self::Interval(x) => {
                 let (lo, hi) = x.as_bounds();
-                if *hi < Decimal::ONE {
+                if *hi < T::ONE {
                     return Ok(SetImage::Undefined);
                 }
                 // A discarded lower endpoint can exceed the context range.
-                let full = *lo >= Decimal::ONE;
+                let full = *lo >= T::ONE;
                 let valid = if full {
                     x.clone()
                 } else {
-                    Bounds::new(Decimal::ONE, hi.clone())?
+                    Bounds::new(T::ONE, hi.clone())?
                 };
                 (valid.round_with(&mut cx)?, full)
             }
-            Self::Ball(b) if *b.center() < Decimal::ONE => {
-                if !b.contains(&Decimal::ONE) {
+            Self::Ball(b) if *b.center() < T::ONE => {
+                if !b.contains(&T::ONE) {
                     return Ok(SetImage::Undefined);
                 }
                 // The entire lower half is invalid. Avoid forming its
@@ -188,18 +204,18 @@ impl RealSet {
                 let c = Bounds::singleton(b.center().clone())?;
                 let r = Bounds::singleton(b.radius().clone())?;
                 let upper = c.add_with(&r, &mut cx)?.into_bounds().1;
-                (Bounds::new(Decimal::ONE, upper)?, false)
+                (Bounds::new(T::ONE, upper)?, false)
             }
             Self::Ball(b) => {
                 // One is exactly representable even at one digit. Rounding
                 // the lower bound down preserves the test for full coverage.
                 let (lo, hi) = b.interval_with(&mut cx)?.into_bounds();
-                let full = lo >= Decimal::ONE;
-                let lower = if full { lo } else { Decimal::ONE };
+                let full = lo >= T::ONE;
+                let lower = if full { lo } else { T::ONE };
                 (Bounds::new(lower, hi)?, full)
             }
         };
-        let image = x.acosh_with(&mut cx)?;
+        let image = T::monotone(&x, &mut cx, Bounds::acosh_with, acosh)?;
         Ok(if full {
             SetImage::Defined(image)
         } else {
@@ -215,44 +231,61 @@ impl RealSet {
     /// Returns [RealError::Unresolved] if rounding alone introduced a
     /// pole. Retry the original measurement at higher precision. Other
     /// limits are those of [Self::asinh_at].
-    pub fn atanh_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+    pub fn atanh_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         // Select the intersection with the closed unit interval before
         // rounding. This avoids overflow on discarded ball endpoints.
         let (valid, left, right) = match self {
             Self::Empty => return Ok(SetImage::Empty),
             Self::Interval(x) => {
-                let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+                let unit = Bounds::new(-T::ONE, T::ONE)?;
                 let clipped = unit.intersection(x.clone());
                 let y = clipped.map(|b| b.round_with(&mut cx)).transpose()?;
-                (y, x.contains(-Decimal::ONE), x.contains(Decimal::ONE))
+                (y, x.contains(-T::ONE), x.contains(T::ONE))
             }
             Self::Ball(x) => {
-                let unit = Ball::new(Decimal::ZERO, Decimal::ONE)?;
+                let unit = Ball::new(T::ZERO, T::ONE)?;
                 let y = unit.intersection_with(x, &mut cx)?;
-                (y, x.contains(&-Decimal::ONE), x.contains(&Decimal::ONE))
+                (y, x.contains(&-T::ONE), x.contains(&T::ONE))
             }
         };
         let Some(x) = valid else {
             return Ok(SetImage::Undefined);
         };
         let (lo, hi) = x.as_bounds();
-        if *hi <= -Decimal::ONE || *lo >= Decimal::ONE {
+        if *hi <= -T::ONE || *lo >= T::ONE {
             return Ok(SetImage::Undefined);
         }
-        if (!left && *lo <= -Decimal::ONE) || (!right && *hi >= Decimal::ONE) {
+        if (!left && *lo <= -T::ONE) || (!right && *hi >= T::ONE) {
             return Err(RealError::Unresolved);
         }
 
         let range = match (left, right) {
-            (false, false) => return Ok(SetImage::Defined(x.atanh_with(&mut cx)?)),
+            (false, false) => {
+                return Ok(SetImage::Defined(T::monotone(
+                    &x,
+                    &mut cx,
+                    Bounds::atanh_with,
+                    atanh,
+                )?));
+            }
             (true, true) => PartialRange::Entire,
             (true, false) => {
-                let y = Bounds::singleton(hi.clone())?.atanh_with(&mut cx)?;
+                let y = T::monotone(
+                    &Bounds::singleton(hi.clone())?,
+                    &mut cx,
+                    Bounds::atanh_with,
+                    atanh,
+                )?;
                 PartialRange::AtMost(y.into_bounds().1)
             }
             (false, true) => {
-                let y = Bounds::singleton(lo.clone())?.atanh_with(&mut cx)?;
+                let y = T::monotone(
+                    &Bounds::singleton(lo.clone())?,
+                    &mut cx,
+                    Bounds::atanh_with,
+                    atanh,
+                )?;
                 PartialRange::AtLeast(y.into_bounds().0)
             }
         };

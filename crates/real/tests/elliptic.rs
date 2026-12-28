@@ -1,7 +1,7 @@
 //! Directed values, opposite monotonicity and the pole at m = 1.
 
 use numkit::{Ball, Context, Decimal as D, Rounding};
-use numkit_real::{Bounds, PartialRange, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 type Evaluate = fn(&RealSet, usize) -> core::result::Result<SetImage, RealError>;

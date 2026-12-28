@@ -1,7 +1,11 @@
 # Cartesian complex enclosures
 
-With `alloc`, build a [`Complex<Ball<Decimal>>`](../crates/numkit/src/ball/complex.rs)
-from independent real and imaginary balls. Each component contains every
+With `alloc`, build a [`Complex<Ball<T>>`](../crates/numkit/src/ball/complex.rs)
+from independent real and imaginary balls. Choose `Decimal` with
+`numkit::Context` or `binary::Float` with `numkit::binary::Context`.
+The precision for arithmetic and the `numkit-real` box functions counts
+significant digits in the selected radix, so 53 means 53 bits for binary.
+Each component contains every
 point from its center minus its radius to its center plus its radius.
 The four corners belong to the box. For example, a box centered at 3 + 4i
 with radii 1 and 2 contains 4 + 6i.
@@ -90,7 +94,7 @@ of `arg_at(p)` and `arg_lower_at(p)`. Both reject any input containing
 the origin and accept 1 through 4096 output digits.
 
 The result is `LogRange::Single` or `LogRange::Split`. Each rectangle
-is a `Complex<Interval<Decimal>>`. Keeping directed endpoints preserves
+is a `Complex<Interval<T>>`. Keeping directed endpoints preserves
 the angular gap even when a rounded midpoint and radius would widen
 a component. Calling `hull()` fills the gap. To reuse a rectangle in
 ball arithmetic, convert its components with
@@ -326,7 +330,7 @@ imaginary center and radius before using rounded endpoints.
 At each extreme, compute the larger component L from L² = (r + |x|)/2.
 For t > 0, the smaller component is t/(2L). This avoids subtracting
 near-equal quantities for inputs close to the real axis. At t = 0
-take the pair √|x| and zero. Near decimal exponent limits factor
+take the pair √|x| and zero. Near exponent limits factor
 √s out of L, with s = max(|x|, t), and calculate r/s by squaring
 only the ratio of the smaller input magnitude to s. All steps round
 outward at up to four extra digits. Final recentering retains known
@@ -350,7 +354,7 @@ cargo test --locked --features alloc --test complex_box_sqrt
 
 Import [`numkit_real::ComplexBoxInverseTangents`](../crates/real/src/complex_inverse_tangents.rs)
 to call `atanh_at(p)` and `atan_at(p)`. Both operations return a single
-`Complex<Ball<Decimal>>` for the entire input. Angles are in radians.
+`Complex<Ball<T>>` for the entire input. Angles are in radians.
 
 For the inverse hyperbolic tangent use
 
@@ -400,7 +404,9 @@ cargo test --locked -p numkit-real --test complex_inverse_tangents
 
 Use `add_with` and `sub_with` for [direct real ball arithmetic](ball-arithmetic.md)
 on each component. For `mul_with`, let the operands be a + bi and c + di.
-The centers of ac − bd and bc + ad each use one final rounding of two
+In binary, form directed interval bounds for ac − bd and bc + ad and
+recenter each component after the products. In decimal, the centers
+of ac − bd and bc + ad each use one final rounding of two
 products. If two factors have centers u, v and radii r, s, the perturbation
 of their product has magnitude at most |u|s + |v|r + rs. Add the two
 product bounds and the error of the rounded component center upward.
@@ -419,7 +425,7 @@ The numerator and denominator are bounded separately. This can widen
 the result near zero. Using the same uncertain box as both operands
 still covers independent draws.
 
-The modulus and quotient calculations use full decimal exponent limits
+The modulus and quotient calculations use the full exponent range
 and up to four extra significant digits internally. Directed rounding
 establishes containment. The guard digits reduce excess width. Even when
 the answer would fit, a temporary square or product can exceed these
@@ -433,7 +439,7 @@ caller's rounding mode or traps.
 
 Import [`numkit_real::ComplexBoxHyperbolic`](../crates/real/src/complex_hyperbolic.rs)
 to call `sinh_at(p)`, `cosh_at(p)` or the paired `sinh_cosh_at(p)` on
-a `Complex<Ball<Decimal>>`. For z = x + iy, use
+a `Complex<Ball<T>>`. For z = x + iy, use
 
     sinh(z) = −i sin(i z) = sinh(x) cos(y) + i cosh(x) sin(y),
     cosh(z) = cos(i z) = cosh(x) cos(y) + i sinh(x) sin(y).

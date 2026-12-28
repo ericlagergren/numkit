@@ -7,17 +7,17 @@
 use super::{Ball, Ceiling, Context, ConversionError, Decimal, Floor, Rounding, directed};
 use crate::{MAX_PRECISION, Status};
 
-/// Temporary exponents use the full decimal range, so a small residual
+/// Temporary exponents use the full working range, so a small residual
 /// survives even when its unscaled value would underflow in the destination.
 /// Guard digits reduce excess width only. Directed rounding proves the bounds.
-pub(super) fn guarded<T>(
-    cx: &mut Context,
-    f: impl FnOnce(&mut Context, &mut Context) -> Result<T, ConversionError>,
+pub(super) fn guarded<T, C: crate::FloatContext>(
+    cx: &mut C,
+    f: impl FnOnce(&mut C, &mut C) -> Result<T, ConversionError>,
 ) -> Result<T, ConversionError> {
-    let mut work = if cx.exact {
-        Context::UNLIMITED
+    let mut work = if cx.is_unlimited() {
+        C::UNLIMITED
     } else {
-        Context::new((cx.precision() + 4).min(MAX_PRECISION)).map_err(|_| ConversionError::Range)?
+        C::new((cx.precision() + 4).min(MAX_PRECISION)).map_err(|_| ConversionError::Range)?
     };
     let result = f(cx, &mut work);
     cx.raise(work.status());

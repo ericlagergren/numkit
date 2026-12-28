@@ -55,8 +55,36 @@ sign. Cross-radix inputs are subject to the exact conversion limits in
 [`numkit`](../../SUPPORT.md#binary-floating-point). Native binary inputs
 do not require decimal expansion.
 
-The radix choice applies to lazy point expressions. Measured `RealSet`
-values, Taylor models and complex boxes still use decimal bounds.
+For measurements choose `DecimalSet` or `BinarySet`, or let `RealSet::from`
+infer the radix from an interval or ball. A `RealSet<T>` keeps the same
+endpoint type in its images, affine forms and [Taylor models](TAYLOR.md).
+The [complex box](../../docs/complex-boxes.md) traits accept
+`Complex<Ball<T>>` with either endpoint type. Here `p` counts significant
+decimal digits or bits, independently of the uncertainty in the input.
+
+```rust
+use numkit::{Ball, Complex, binary::Float};
+use numkit_real::{BinarySet, ComplexBoxFunctions, RealError};
+
+let input = Ball::new(Float::ZERO, Float::from(0.25))?;
+let x = BinarySet::from(input.clone());
+let t = x.taylor(8, 80)?.ok_or(RealError::Domain)?;
+assert!(t.exp()?.range()?.contains(Float::ONE));
+
+let z = Complex::new(input, Ball::new(Float::ZERO, Float::ZERO)?);
+assert!(z.exp_at(80)?.contains(&Complex::new(Float::ONE, Float::ZERO)));
+# Ok::<(), RealError>(())
+```
+
+Elementary ranges, Gaussian functions, Taylor arithmetic and complex
+boxes use the selected radix throughout. Some [specialized measured
+functions](src/sets/binary.rs), including gamma, beta, Bessel and
+hypergeometric functions, use certified decimal kernels. Binary inputs
+and parameters convert exactly before domain checks. The output endpoints
+round outward to the requested bit precision. These methods can fail if
+exact conversion exceeds its limits or the requested precision exceeds
+the kernel's decimal budget. For example, the 34-digit limit on inverse
+gamma permits up to 112 bits.
 
 ## Choose the input contract
 
@@ -69,15 +97,15 @@ values, Taylor models and complex boxes still use decimal bounds.
   underlying point from the endpoints alone.
 - Use [`RealSet`](src/sets.rs) for a measured interval or ball. Every
   point in the input remains possible. Retain that source for each retry.
-  `bounds_at(p)` rounds outward at **p significant digits**. A measurement
+  `bounds_at(p)` rounds outward at **p significant digits or bits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
 - Import [`ComplexBoxHyperbolic`](src/complex_hyperbolic.rs) for
   `sinh_at(p)`, `cosh_at(p)` and `sinh_cosh_at(p)` on
-  `Complex<Ball<Decimal>>`. The [paired method](../../docs/complex-boxes.md#hyperbolic-sine-and-cosine)
+  `Complex<Ball<T>>`. The [paired method](../../docs/complex-boxes.md#hyperbolic-sine-and-cosine)
   shares real range calculations.
 - Import [`ComplexBoxFunctions`](src/complex.rs) for `exp_at(p)`, `sin_at(p)`,
   `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
-  of type `Complex<Ball<Decimal>>`. The output covers the whole input at
+  of type `Complex<Ball<T>>`. The output covers the whole input at
   1 through 4096 significant digits per component.
 - Import [`ComplexBoxTangents`](src/complex.rs) for `tan_at(p)` and
   `tanh_at(p)` on the same type. These calls enclose a whole box only
@@ -203,7 +231,7 @@ on its entire domain, including its signed tail. The method
 The same method on a finite `BallPolynomial` integrates only its terms.
 
 For a [polynomial in one variable](src/sets/polynomial.rs), pass
-independent `Ball<Decimal>` coefficients in descending power order to
+independent `Ball<T>` coefficients in descending power order to
 `polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
 coefficient. `polynomial_derivative_at` bounds the first derivative.
 Both methods use Bernstein control points and optional subdivision.
@@ -263,7 +291,8 @@ All series terms count against the shared budget. An unresolved input
 at −1 can require more precision. A point proven at or below −1 is
 outside the domain.
 
-Measured `exp_m1_at(p)` and `ln_1p_at(p)` use the [outward decimal
+Measured `exp_m1_at(p)` and `ln_1p_at(p)` use these series in binary
+and the [outward decimal
 kernels](../../docs/math/certified-exp.md#shifted-functions-on-decimal-intervals-and-balls).
 Both paths clip discarded lower endpoints before arithmetic. In
 particular, the exponential can replace an interval endpoint or a ball
@@ -312,7 +341,7 @@ For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
 obscures the pole test, retry the original measurement at higher precision.
 The [range tests](tests/measured_functions.rs) cover both intervals and
-decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
+balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
 either representation.
 
 For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
@@ -485,13 +514,13 @@ integral.
 
 Import [`ComplexBoxInverseSines`](src/complex_inverse_sines.rs)
 for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)` on
-`Complex<Ball<Decimal>>`. These [inverse functions](../../docs/complex-boxes.md#inverse-sines-and-cosines)
+`Complex<Ball<T>>`. These [inverse functions](../../docs/complex-boxes.md#inverse-sines-and-cosines)
 use the upper limit on real cuts and the right limit on imaginary
 cuts. Each returns one box enclosing the entire input image.
 
 Import [`ComplexBoxArgument`](src/argument.rs) for angles of a
 [Cartesian box](../../docs/complex-boxes.md#principal-argument)
-`Complex<Ball<Decimal>>` excluding the origin. `arg_at(p)` selects π
+`Complex<Ball<T>>` excluding the origin. `arg_at(p)` selects π
 on the negative real axis and `arg_lower_at(p)` selects −π. Check
 `ArgumentRange::Split` for separate lower and upper angle intervals
 when the box reaches both sides of the cut.

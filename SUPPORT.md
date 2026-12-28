@@ -1234,7 +1234,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
-  split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
+  split result from a decimal or binary measurement, use [RealSet](crates/real/README.md#measured-sets).
 - `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
@@ -1279,8 +1279,8 @@ and `try_mignitude` return the largest and smallest absolute values.
 
 ### Complex enclosures
 
-With `alloc`, [`Complex<Ball<Decimal>>`](docs/complex-boxes.md) represents
-a closed Cartesian box. Use `contains` for a complex point, `contains_box`
+With `alloc`, [`Complex<Ball<T>>`](docs/complex-boxes.md) represents
+a closed Cartesian box for `Decimal` or `binary::Float`. Use `contains` for a complex point, `contains_box`
 for another box and `conj` for reflection. The context methods `add_with`,
 `sub_with`, `mul_with` and `div_with` enclose independent operands.
 A divisor containing the origin gives `DivisionByZero`. The methods

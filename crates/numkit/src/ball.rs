@@ -60,7 +60,7 @@ operators! {
     * |a, b| check(a.try_mul(*b));
     / |a, b| check(a.try_div(*b));
 }
-negate!([T: IntervalEndpoint] Ball<T>, []; |a| check(Ball::new(check(a.center.try_neg()), a.radius)));
+negate!([T: Arithmetic] Ball<T>, []; |a| check(Ball::new(check(a.center.try_neg()), a.radius.clone())));
 accumulate!([T: IntervalEndpoint + Mean] Ball<T>, []; check(Self::new(T::ORIGIN, T::ORIGIN)), check(Self::new(one(), T::ORIGIN)));
 
 // Sums and products are exact. Quotients use the default precision.
@@ -72,8 +72,6 @@ operators! {
     * |a, b| check(a.mul_with(b, &mut { Context::UNLIMITED }));
     / |a, b| check(a.div_with(b, &mut { Context::DEFAULT }));
 }
-#[cfg(feature = "alloc")]
-negate!([] Ball<Decimal>, []; |a| check(Ball::new(-&a.center, a.radius.clone())));
 #[cfg(feature = "alloc")]
 accumulate!([] Ball<Decimal>, []; check(Self::new(Decimal::ZERO, Decimal::ZERO)), check(Self::new(Decimal::ONE, Decimal::ZERO)));
 
@@ -123,8 +121,8 @@ impl<T: Arithmetic> Ball<T> {
 /// Compare a sum of signed finite terms with zero. Each sign is ±1.
 /// After processing a position, every remaining suffix has magnitude
 /// strictly less than one unit there. Thus a prefix of magnitude N settles
-/// the sign. Across even one empty position the omitted total is below
-/// N/10 units, so a nonzero prefix already suffices. Skip wider gaps too.
+/// the sign. Advance through empty places only until the prefix dominates
+/// the remaining digits. In binary one empty place may be insufficient.
 pub(crate) fn sum_sign<T: Arithmetic + crate::Inspect, const N: usize>(
     terms: [(&T, i32); N],
 ) -> core::cmp::Ordering {
@@ -134,17 +132,23 @@ pub(crate) fn sum_sign<T: Arithmetic + crate::Inspect, const N: usize>(
         (x.adjusted(), T::iter_digits(x), sign)
     });
     let mut prefix = 0i32;
-    let mut previous = None;
+    let mut previous: Option<i64> = None;
     while let Some(pos) = terms
         .iter()
         .filter(|(_, digits, _)| digits.len() != 0)
         .map(|(pos, _, _)| *pos)
         .max()
     {
-        if prefix != 0 && previous != Some(pos + 1) {
-            break;
+        if prefix != 0
+            && let Some(prev) = previous
+        {
+            for _ in pos..prev {
+                prefix *= i32::from(T::RADIX);
+                if prefix.abs() >= N as i32 * i32::from(T::RADIX) {
+                    return prefix.cmp(&0);
+                }
+            }
         }
-        prefix *= 10;
         for (place, digits, sign) in &mut terms {
             if *place == pos
                 && let Some(digit) = digits.next()
@@ -182,11 +186,11 @@ impl<T: Arithmetic + crate::Inspect> Ball<T> {
         contains(&self.center, &self.radius, point)
     }
 
-    /// Number of full decimal orders by which the magnitude of the center
+    /// Number of full radix orders by which the magnitude of the center
     /// exceeds the radius, or `None` for an exact point (even exact zero).
     ///
     /// For a positive radius this is the largest positive integer `k` with
-    /// `radius * 10^k <= |center|`, or zero if no such integer exists.
+    /// `radius * radix^k <= |center|`, or zero if no such integer exists.
     /// It measures relative radius, not the common digits of the endpoints.
     pub fn relative_accuracy_digits(&self) -> Option<u64> {
         if self.is_singleton() {

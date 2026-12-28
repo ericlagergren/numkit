@@ -1,7 +1,7 @@
 //! Independent real polylogarithm bounds and exact contacts with the cut.
 
 use numkit::{Ball, Context, Decimal as D, Rounding};
-use numkit_real::{Bounds, PartialRange, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

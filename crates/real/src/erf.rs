@@ -1,13 +1,11 @@
 //! Gaussian error functions with a signed alternating-series remainder.
 mod normal;
 
-use numkit::{Context, ConversionError, Decimal, FloatContext};
+use numkit::{ConversionError, FloatContext};
 
 use crate::{
     Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
 };
-
-const MAX: Decimal = Decimal::new(8, 0);
 
 impl<T: RealEndpoint> Real<T> {
     /// Gaussian error function. The current enclosure kernel supports
@@ -30,7 +28,7 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
-impl RealSet {
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the Gaussian error function over the original measurement.
     /// Both interval and ball inputs use monotonicity at the endpoints.
     ///
@@ -38,8 +36,8 @@ impl RealSet {
     ///
     /// Requires 1 to 4096 output digits and an input enclosure in [−8, 8].
     /// Arithmetic and series limits also propagate.
-    pub fn erf_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, &MAX, erf)
+    pub fn erf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        self.gaussian(precision, &T::from(8), erf)
     }
 
     /// Enclose the complementary error function over the measurement.
@@ -48,32 +46,32 @@ impl RealSet {
     /// # Errors
     ///
     /// The precision and argument limits are the same as for [Self::erf_at].
-    pub fn erfc_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, &MAX, erfc)
+    pub fn erfc_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        self.gaussian(precision, &T::from(8), erfc)
     }
 
     fn gaussian(
         &self,
         precision: usize,
-        limit: &Decimal,
-        op: crate::Unary,
-    ) -> Result<SetImage, RealError> {
+        limit: &T,
+        op: crate::Unary<T>,
+    ) -> Result<SetImage<T>, RealError> {
         if !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
         }
         // Guard cancellation near 8 in the alternating sum and in 1 - erf.
         // Containment depends on outward rounding, never on the guard count.
-        let work = precision + 72;
-        let mut cx = Context::new(work).map_err(|_| RealError::Limit)?;
+        let work = precision + if T::RADIX == 2 { 240 } else { 72 };
+        let mut cx = T::Context::new(work).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        if x.as_bounds().0 < &-limit || x.as_bounds().1 > limit {
+        if x.as_bounds().0 < &-limit.clone() || x.as_bounds().1 > limit {
             return Err(RealError::Limit);
         }
         let mut meter = Meter::new(Limits::new(work));
         let result = op(&x, &mut cx, &mut meter)?;
-        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         Ok(SetImage::Defined(result.round_with(&mut out)?))
     }
 }

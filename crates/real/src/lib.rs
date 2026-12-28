@@ -68,6 +68,26 @@ pub type DecimalReal = Real<Decimal>;
 /// Lazy real with binary enclosures and precision in bits.
 pub type BinaryReal = Real<binary::Float>;
 
+/// A measurement with decimal endpoints.
+pub type DecimalSet = RealSet<Decimal>;
+
+/// A measurement with binary endpoints. Precision is in bits.
+///
+/// ```
+/// use numkit::{Ball, Complex, binary::Float};
+/// use numkit_real::{BinarySet, ComplexBoxFunctions, RealError};
+///
+/// let input = Ball::new(Float::ZERO, Float::from(0.25))?;
+/// let x = BinarySet::from(input.clone());
+/// let t = x.taylor(8, 80)?.ok_or(RealError::Domain)?;
+/// assert!(t.exp()?.range()?.contains(Float::ONE));
+///
+/// let z = Complex::new(input, Ball::new(Float::ZERO, Float::ZERO)?);
+/// assert!(z.exp_at(80)?.contains(&Complex::new(Float::ONE, Float::ZERO)));
+/// # Ok::<(), RealError>(())
+/// ```
+pub type BinarySet = RealSet<binary::Float>;
+
 mod isolation;
 pub use isolation::BallRootIsolation;
 

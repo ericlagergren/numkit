@@ -113,6 +113,7 @@ impl Decompose for Float {
 }
 
 impl Inspect for Float {
+    const RADIX: u8 = 2;
     type DigitIter = alloc::vec::IntoIter<u8>;
     fn digits(&self) -> Self::DigitIter {
         if self.is_finite() {

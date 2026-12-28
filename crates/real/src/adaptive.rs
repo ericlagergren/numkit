@@ -217,7 +217,8 @@ pub struct ReductionEvaluation<T = Decimal> {
 
 /// Counters are charged before starting each unit of work. A budget
 /// failure must remain distinct from a kernel's own implementation limit.
-pub(crate) struct Meter {
+#[derive(Debug)]
+pub struct Meter {
     limits: Limits,
     reductions: ReductionLimits,
     halvings: usize,

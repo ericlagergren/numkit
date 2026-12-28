@@ -2,12 +2,12 @@
 
 use alloc::vec::Vec;
 
-use numkit::{Context, Decimal};
+use numkit::FloatContext;
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
-use crate::{Limits, adaptive::Meter, series::Inverse};
+use crate::{Limits, RealEndpoint, adaptive::Meter, series::Inverse};
 
-impl TaylorModel {
+impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose arcsine and arccosine in radians, in that order.
     ///
     /// Share the nonconstant polynomial and its error. Evaluate each angle
@@ -60,22 +60,22 @@ impl TaylorModel {
 
 // At a singular endpoint the argument is the whole input range and
 // the increment is absent. Otherwise expand at a singleton in the range.
-struct Expansion {
-    argument: Bounds,
-    increment: Option<TaylorModel>,
+struct Expansion<T: RealEndpoint> {
+    argument: Bounds<T>,
+    increment: Option<TaylorModel<T>>,
 }
 
-impl Expansion {
-    fn new(y: &TaylorModel) -> Result<Self, RealError> {
+impl<T: RealEndpoint> Expansion<T> {
+    fn new(y: &TaylorModel<T>) -> Result<Self, RealError> {
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
-        if lo > &Decimal::ONE || hi < &-Decimal::ONE {
+        if lo > &T::ONE || hi < &-T::ONE {
             return Err(RealError::Domain);
         }
-        if lo < &-Decimal::ONE || hi > &Decimal::ONE {
+        if lo < &-T::ONE || hi > &T::ONE {
             return Err(RealError::Unresolved);
         }
-        if lo == &-Decimal::ONE || hi == &Decimal::ONE {
+        if lo == &-T::ONE || hi == &T::ONE {
             return Ok(Self {
                 argument: range,
                 increment: None,
@@ -83,14 +83,14 @@ impl Expansion {
         }
 
         let mut cx = y.axis.cx;
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let mut a = midpoint(&y.terms[0], &mut cx)?;
         if !range.encloses(a.clone()) {
             a = midpoint(&range, &mut cx)?;
         }
         let d = y.sub(&y.constant_interval(a.clone())?)?;
         let m = y.terms.len();
-        let mut p = y.constant(Decimal::ZERO)?;
+        let mut p = y.constant(T::ZERO)?;
         for c in coefficients(&a, m - 1, &mut work)?.iter().rev() {
             p.terms[0] = p.terms[0].add_with(c, &mut cx)?;
             p = p.mul(&d)?;
@@ -105,9 +105,9 @@ impl Expansion {
         })
     }
 
-    fn angle(&self, y: &TaylorModel, op: Inverse) -> Result<TaylorModel, RealError> {
+    fn angle(&self, y: &TaylorModel<T>, op: Inverse) -> Result<TaylorModel<T>, RealError> {
         let mut cx = y.axis.cx;
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let value = op.enclose(&self.argument, &mut work, &mut meter)?;
         let value = value.round_with(&mut cx)?;
@@ -119,7 +119,7 @@ impl Expansion {
                 base.add(p)
             }
         } else {
-            let mut result = y.constant(Decimal::ZERO)?;
+            let mut result = y.constant(T::ZERO)?;
             result.remainder = value;
             Ok(result)
         }
@@ -129,23 +129,27 @@ impl Expansion {
 // b_k is the coefficient of t^k in the derivative at a+t.
 // (1−x²)g'(x) = x g(x) for g(x) = 1/sqrt(1−x²). Factor the
 // denominator before rounding to preserve the gap to either endpoint.
-fn coefficients(a: &Bounds, n: usize, cx: &mut Context) -> Result<Vec<Bounds>, RealError> {
-    let one = Bounds::singleton(Decimal::ONE)?;
+fn coefficients<T: RealEndpoint>(
+    a: &Bounds<T>,
+    n: usize,
+    cx: &mut T::Context,
+) -> Result<Vec<Bounds<T>>, RealError> {
+    let one = Bounds::singleton(T::ONE)?;
     let gap = one.sub_with(a, cx)?.mul_with(&one.add_with(a, cx)?, cx)?;
-    let mut previous = Bounds::singleton(Decimal::ZERO)?;
+    let mut previous = Bounds::singleton(T::ZERO)?;
     let mut current = one.div_with(&gap.sqrt_with(cx)?, cx)?;
     let mut result = Vec::with_capacity(n);
     result.push(current.clone());
     for k in 1..n {
-        let left = Bounds::singleton(Decimal::from(k - 1))?.mul_with(&previous, cx)?;
-        let right = Bounds::singleton(Decimal::from(2 * k - 1))?.mul_with(a, cx)?;
-        let denominator = Bounds::singleton(Decimal::from(k))?.mul_with(&gap, cx)?;
+        let left = Bounds::singleton(T::from(k - 1))?.mul_with(&previous, cx)?;
+        let right = Bounds::singleton(T::from(2 * k - 1))?.mul_with(a, cx)?;
+        let denominator = Bounds::singleton(T::from(k))?.mul_with(&gap, cx)?;
         let next = right
             .mul_add_with(&current, &left, cx)?
             .div_with(&denominator, cx)?;
         previous = current;
         current = next;
-        result.push(current.div_with(&Bounds::singleton(Decimal::from(k + 1))?, cx)?);
+        result.push(current.div_with(&Bounds::singleton(T::from(k + 1))?, cx)?);
     }
     Ok(result)
 }
@@ -153,8 +157,12 @@ fn coefficients(a: &Bounds, n: usize, cx: &mut Context) -> Result<Vec<Bounds>, R
 // The recurrence makes b_k positive for even k and gives it the sign
 // of x for odd k. Since b_k' = (k+1)b_{k+1}, extrema occur at endpoints
 // or at zero. The Lagrange factor at order m is b_{m−1}/m.
-fn lagrange(range: &Bounds, m: usize, cx: &mut Context) -> Result<Bounds, RealError> {
-    let mut weight = |x: &Decimal| -> Result<Bounds, RealError> {
+fn lagrange<T: RealEndpoint>(
+    range: &Bounds<T>,
+    m: usize,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    let mut weight = |x: &T| -> Result<Bounds<T>, RealError> {
         coefficients(&Bounds::singleton(x.clone())?, m, cx)?
             .pop()
             .ok_or(RealError::Limit)
@@ -164,8 +172,8 @@ fn lagrange(range: &Bounds, m: usize, cx: &mut Context) -> Result<Bounds, RealEr
     if lo != hi {
         result = result.hull(weight(hi)?);
     }
-    if lo < &Decimal::ZERO && hi > &Decimal::ZERO {
-        result = result.hull(weight(&Decimal::ZERO)?);
+    if lo < &T::ZERO && hi > &T::ZERO {
+        result = result.hull(weight(&T::ZERO)?);
     }
     Ok(result)
 }

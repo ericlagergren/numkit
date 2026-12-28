@@ -4,9 +4,9 @@ use std::{fmt::Debug, hint::black_box, time::Instant};
 
 use numkit::{Bid32, Bid64, ConversionError, Convert, Fixed32, Fixed64, batch::BatchError};
 
-type Convert<T, U> = fn(&[T], &mut [U]) -> Result<(), BatchError>;
+type BatchConvert<T, U> = fn(&[T], &mut [U]) -> Result<(), BatchError>;
 
-fn time<T, U>(f: Convert<T, U>, a: &[T], out: &mut [U], calls: usize) -> u128 {
+fn time<T, U>(f: BatchConvert<T, U>, a: &[T], out: &mut [U], calls: usize) -> u128 {
     let start = Instant::now();
     for _ in 0..calls {
         let _ = black_box(f(black_box(a), black_box(out)));
@@ -20,7 +20,7 @@ fn measure<T, U: Debug + Copy + Eq>(
     seed: u64,
     a: &[T],
     sentinel: U,
-    methods: [Convert<T, U>; 3],
+    methods: [BatchConvert<T, U>; 3],
 ) {
     let n = a.len();
     let mut out = vec![sentinel; n];
@@ -87,7 +87,7 @@ macro_rules! compare {
                 }
                 Ok(())
             }
-            let methods: [Convert<T, U>; 3] =
+            let methods: [BatchConvert<T, U>; 3] =
                 [rows::<false>, rows::<true>, T::batch_to_fixed_exact];
             let sentinel = U::from_raw(-17);
             let rates = include_str!("../examples/data/ecb-dec-2025.csv");
