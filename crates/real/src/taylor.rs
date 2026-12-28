@@ -356,6 +356,7 @@ impl TaylorModel {
 }
 
 mod inverse_hyperbolic;
+pub(crate) use inverse_hyperbolic::atanh_bounds;
 
 impl TaylorModel {
     /// Evaluate a polynomial in this model by Horner's rule. Supply

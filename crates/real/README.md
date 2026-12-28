@@ -124,6 +124,13 @@ zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
 guarantee coefficients only, even at order zero.
 
+For the principal inverse tangents use `atan_series_at(order, p)` or
+`atanh_series_at(order, p)`. The analytic branch must avoid both cuts,
+including their endpoints. The calls `truncated_atan_on(order, &domain, p)`
+and `truncated_atanh_on(order, &domain, p)` also return a
+[uniform modulus bound](EVIDENCE.md#complex-inverse-tangent-remainders).
+Enlarge both components of the polynomial image by that bound.
+
 For the exponential of a finite complex polynomial, use
 `truncated_exp_on(order, &domain, p)`. The result pairs the retained
 polynomial with a [uniform modulus bound](EVIDENCE.md#complex-exponential-remainders)
@@ -174,6 +181,14 @@ the domain, and must be positive for the logarithm.
 Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.
+
+For real inverse tangents, `atan_series_at(order, p)` and
+`atanh_series_at(order, p)` give the coefficients about zero.
+Use `truncated_atan_on(order, &domain, p)` or `truncated_atanh_on`
+to include the [signed error](EVIDENCE.md#real-inverse-tangent-series).
+For example, an order-one model of atan(x) remains valid at x = 2.
+The atanh model requires −1 < P(x) < 1 on the entire interval joining
+zero to the domain. A possible pole along that path gives `Unresolved`.
 
 Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
 on its entire domain, including its signed tail. The method
@@ -529,6 +544,13 @@ Use `normal_sf_at` directly for measurements. For lazy points,
 try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
+
+### Standard normal and Cauchy densities
+
+Use [`normal_pdf_at(p)` or `cauchy_pdf_at(p)`](DENSITIES.md) over
+the whole real line at 1 through 4096 significant digits. Both
+include the peak when the measurement contains zero and preserve a
+positive upper bound even when the density falls below the grid.
 
 ### Log-normal probabilities
 
