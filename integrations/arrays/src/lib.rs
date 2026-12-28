@@ -92,7 +92,10 @@ mod eigen;
 pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
 
 mod gershgorin;
-pub use gershgorin::{GershgorinCover, GershgorinRegion, VerifiedGershgorin};
+pub use gershgorin::{
+    GershgorinCover, GershgorinRegion, VerifiedGershgorin, VerifiedWeightedGershgorin,
+    WeightedGershgorinError,
+};
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
