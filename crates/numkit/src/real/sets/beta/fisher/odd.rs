@@ -40,7 +40,7 @@ fn constant(i: u32, j: u32, cx: &mut Context) -> Result<Bounds, RealError> {
 }
 
 /// F distribution with its normalization factor enclosed.
-struct Law {
+pub(in crate::real::sets::beta) struct Law {
     /// Numerator degrees of freedom.
     i: u32,
     /// Denominator degrees of freedom.
@@ -50,6 +50,19 @@ struct Law {
 }
 
 impl Law {
+    /// Enclose the common normalization factor for these degrees of freedom.
+    pub(in crate::real::sets::beta) fn new(
+        i: u32,
+        j: u32,
+        cx: &mut Context,
+    ) -> Result<Self, RealError> {
+        Ok(Self {
+            i,
+            j,
+            factor: constant(i, j, cx)?,
+        })
+    }
+
     /// x > 0. The two arguments enclose √z and √(1−z).
     fn value(&self, s: &Bounds, t: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
         let y = if self.i == 1 {
@@ -178,11 +191,7 @@ pub(in crate::real::sets::beta) fn density(
     let mut out = Context::new(p).map_err(|_| RealError::Limit)?;
     let mut cx = Context::new(p + 24).map_err(|_| RealError::Limit)?;
     let x = project(input, cx.precision())?;
-    let law = Law {
-        i,
-        j,
-        factor: constant(i, j, &mut cx)?,
-    };
+    let law = Law::new(i, j, &mut cx)?;
     if singular {
         let y = law
             .endpoint(x.as_bounds().1, &mut cx)?
@@ -230,9 +239,7 @@ fn sum(i: u32, j: u32, z: &Bounds, cx: &mut Context) -> Result<Bounds, RealError
 }
 
 impl Law {
-    /// Use the positive series in the smaller coordinate. Its
-    /// complement has argument at least 0.49 so the beta integral
-    /// over [0.48,0.49] bounds it below by 0.48^65/400.
+    /// Enclose the lower or upper Fisher tail at a nonnegative argument.
     fn probability(&self, x: &Decimal, upper: bool, cx: &mut Context) -> Result<Bounds, RealError> {
         if x.is_zero() {
             return point(u32::from(upper));
@@ -241,11 +248,24 @@ impl Law {
             return Ok(Bounds::singleton(Decimal::new(5, 1))?);
         }
         let (s, t) = self.roots(x, cx)?;
+        self.beta_tail(&s, &t, upper, cx)
+    }
+
+    /// Use the positive series in the smaller coordinate. Its
+    /// complement has argument at least 0.49 so the beta integral
+    /// over [0.48,0.49] bounds it below by 0.48^65/400.
+    pub(in crate::real::sets::beta) fn beta_tail(
+        &self,
+        s: &Bounds,
+        t: &Bounds,
+        upper: bool,
+        cx: &mut Context,
+    ) -> Result<Bounds, RealError> {
         let swap = t.as_bounds().1 < s.as_bounds().1;
         let (i, j, root) = if swap {
-            (self.j, self.i, &t)
+            (self.j, self.i, t)
         } else {
-            (self.i, self.j, &s)
+            (self.i, self.j, s)
         };
         let series = sum(i, j, &root.square_with(cx)?, cx)?;
         // Recover 1/((i/2) B(i/2,j/2)) from the density factor
@@ -255,8 +275,8 @@ impl Law {
             .mul_with(&point(2 * self.j)?, cx)?
             .div_with(&point(self.i * i)?, cx)?;
         let y = factor.mul_with(&series, cx)?;
-        let y = multiply(y, &s, self.i, cx)?;
-        let y = multiply(y, &t, self.j, cx)?;
+        let y = multiply(y, s, self.i, cx)?;
+        let y = multiply(y, t, self.j, cx)?;
         let unit = Bounds::new(Decimal::ZERO, Decimal::ONE)?;
         let y = y.intersection(unit).ok_or(RealError::Unresolved)?;
         if swap == upper {
@@ -284,11 +304,7 @@ pub(super) fn tail(
     if hi.is_zero() {
         return Ok(SetImage::Defined(point(u32::from(upper))?));
     }
-    let law = Law {
-        i,
-        j,
-        factor: constant(i, j, &mut cx)?,
-    };
+    let law = Law::new(i, j, &mut cx)?;
     let (left, right) = if upper { (hi, lo) } else { (lo, hi) };
     let mut range = law.probability(left, upper, &mut cx)?;
     if left != right {

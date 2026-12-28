@@ -21,6 +21,48 @@ ball contains 1 then c ≥ 0.5, so we can form 1 − c exactly and compare
 it with r to distinguish contact from crossing. A rounded interval
 touching 1 alone cannot establish membership.
 
+## Beta distribution probabilities
+
+[`beta_cdf_at` and `beta_sf_at`](../../crates/numkit/src/real/sets/beta/distribution.rs) take
+fixed positive decimal shapes a and b in steps of 1/2 with a + b ≤ 65.
+Compare each shape to the exact half steps before any arithmetic, even
+on empty input. Both integer shapes allow 1 through 4,096 significant
+digits. A nonintegral shape limits the request to 1 through 256.
+
+Every real x is valid here. The CDF is zero for x ≤ 0 and one for
+x ≥ 1. Strict survival reverses these constants. Hence the endpoints
+of the measurement clamped to [0, 1] suffice, in increasing order
+for the CDF and decreasing order for survival. A nonempty measurement
+disjoint from [0, 1] gives the appropriate constant. Empty input
+remains empty. For two integer shapes use the same directed sums and
+16 guard digits as the regularized beta methods.
+
+For the other shapes use the [positive series](#fisher-f-probabilities-with-one-or-two-odd-degrees)
+with z = x, w = 1 − x and the same 40 guard digits, ratio check and
+term cap. For a singleton retain the original x until taking its
+square root. Likewise retain the raw offset for a ball centered at one
+when forming √w. Either root can be representable even when its square
+would underflow. For remaining ball endpoints at or below 1/2 use
+interval subtraction from one for w. Above that threshold form w from
+the original center and signed offset with a decimal sum, subject to
+its span limit. This preserves small differences near one.
+
+If projection encloses both zero and a positive coordinate, double
+its precision up to 8,192 digits and return `RealError::Unresolved`
+if still undecided. A proven zero coordinate gives an exact endpoint
+probability. For equal shapes at x = 1/2 symmetry gives exactly 1/2.
+The final bounds can be wider than adjacent grid points.
+
+The [tests](../../crates/numkit/tests/real/beta_distribution.rs) compare both tails to
+[Arb references](../../tools/beta_distribution.py) and check the exact
+identity Iₓ(i/2, 1)² = x^i and its reflection for every supported odd i
+with second shape one. With python-flint 0.9 run
+
+```sh
+python3 tools/beta_distribution.py | diff -u crates/numkit/tests/real/beta_distribution.txt -
+cargo test --locked -p numkit --features alloc --test real -- beta_distribution:: beta:: f_odd_tails::
+```
+
 ## Fisher F distribution
 
 [`f_cdf_at` and `f_sf_at`](../../crates/numkit/src/real/sets/beta/fisher.rs) take fixed positive

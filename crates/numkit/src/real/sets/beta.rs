@@ -1,10 +1,11 @@
-//! Regularized incomplete beta probabilities for positive integer shapes.
+//! Regularized incomplete beta probabilities and related distributions.
 
 use crate::{
     Context, Decimal, DecimalSum, Rounding, Status,
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
 
+mod distribution;
 mod inverse;
 
 /// A clipped endpoint, represented as the exact sum of two decimals.
