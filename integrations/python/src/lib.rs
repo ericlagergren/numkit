@@ -9,6 +9,7 @@ use pyo3::{
     types::{PyAnyMethods, PyModule, PyModuleMethods, PyType},
 };
 
+mod arrow;
 mod context;
 mod current;
 mod decimal;
@@ -29,6 +30,7 @@ fn numkit_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(current::setcontext, m)?)?;
     m.add_function(wrap_pyfunction!(current::localcontext, m)?)?;
     m.add_function(wrap_pyfunction!(rational::restore, m)?)?;
+    m.add_function(wrap_pyfunction!(arrow::arrow_rescale, m)?)?;
     // Python's own numbers then recognize these as comparison operands.
     let py = m.py();
     let numbers = py.import("numbers")?;

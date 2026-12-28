@@ -161,6 +161,59 @@ beyond about 10,000,000 digits. Decimal comparisons, `hash()`, `//`, `%`
 and `**` do not expand large exponents. Operations with many digits release
 the GIL.
 
+## PyArrow decimal arrays
+
+`arrow_rescale(array, precision, scale, context=None)` rounds each visible,
+nonnull coefficient once to the target scale. It accepts PyArrow
+`decimal128` arrays and chunked arrays on little-endian CPUs. Results
+preserve nulls and chunk boundaries, including empty chunks. Install
+PyArrow separately to use this function. The extension imports it on demand.
+
+```python
+import decimal
+import numkit_py as nk
+import pyarrow as pa
+
+amounts = pa.array(
+    [decimal.Decimal("3.505"), None, decimal.Decimal("-2.135")],
+    type=pa.decimal128(4, 3),
+)
+with nk.localcontext(rounding=decimal.ROUND_HALF_EVEN, traps=[]) as ctx:
+    ctx.clear_flags()
+    cents = nk.arrow_rescale(amounts, 3, 2)
+    assert cents.to_pylist() == [decimal.Decimal("3.50"), None, decimal.Decimal("-2.14")]
+    assert ctx.flags[decimal.Inexact]
+```
+
+Precision is 1 through 38 digits. Scale is a signed 32-bit integer and
+can exceed precision. A coefficient of 15 at scale −2 denotes 1,500.
+Very large scales can exceed the limits of downstream conversions or
+formatting. The kernel uses integer storage throughout and accepts only
+the 128-bit Arrow decimal layout.
+
+The supplied numkit context or the [current one](#current-context)
+controls rounding, flags and traps. Arrow metadata determines the
+result's precision and scale independently of context precision,
+exponent limits and clamp. Removing only trailing zeros from a nonzero
+value signals `Rounded`. A numerical change signals both `Inexact` and
+`Rounded`. Exact zero is quiet. Nulls skip coefficient validation and
+arithmetic.
+
+Rows are processed in logical order. A coefficient exceeding its source
+precision raises `ValueError`. A result too large for the target signals
+`Overflow`. Flags through the first failure stick, including any rounding
+at that row. A trapped condition raises the corresponding `decimal`
+exception. Without a trap, overflow raises `OverflowError`. These row
+errors carry a zero-based `.row` across all chunks, counting nulls and
+excluding sliced-away entries. No partial array is returned.
+
+Validation copies windows of at most 4,096 rows into temporary bytes.
+At unchanged scale the result shares the original values and validity
+buffers at their original offset and retains their owners. A changed
+scale writes new buffers starting at offset zero. Keep the source storage
+immutable throughout the operation and while a sharing result exists,
+including storage exposed through writable aliases.
+
 ## Build and test
 
 From this directory with Python 3.10 or later, Rust and a virtual environment
@@ -174,3 +227,7 @@ python -m venv .wheel-test
 .wheel-test/bin/python -I -m pip install --no-index --no-deps dist/*.whl
 .wheel-test/bin/python -I -m unittest discover -s tests -v
 ```
+
+To run the [optional Arrow tests](tests/test_arrow.py), install PyArrow
+in the wheel's environment and repeat the last command. These tests
+were exercised with PyArrow 27.0.0.
