@@ -837,6 +837,46 @@ reduction. The algorithm uses cubic rational work and quadratic storage.
 [Tests](tests/verified_cholesky.rs) compare 729 three-row matrices at
 three precisions using exact minors and signed squares.
 
+### Verified Hermitian Cholesky factors
+
+`VerifiedComplexCholesky` accepts Hermitian matrices of
+`Complex<Interval<Decimal>>`. Each diagonal imaginary interval must
+be exactly zero. A box and its transpose must be conjugates and
+represent a shared choice. A certificate bounds every factor L in
+`A = LL*` with real positive diagonal, where `*` denotes conjugate transpose.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Complex, Decimal as D, Interval};
+use numkit_arrays::{CholeskyVerification, VerifiedComplexCholesky};
+
+let entry = |a, b| Complex::new(
+    Interval::singleton(D::from(a)).unwrap(),
+    Interval::singleton(D::from(b)).unwrap(),
+);
+let a = arr2(&[[entry(4, 0), entry(2, 2)], [entry(2, -2), entry(6, 0)]]);
+let CholeskyVerification::Certified { lower, .. } =
+    a.verified_complex_cholesky(6)? else {
+    panic!("expected a positive definite matrix");
+};
+assert_eq!(lower[(1, 0)], entry(1, -1));
+assert_eq!(lower[(1, 1)], entry(2, 0));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The rational Schur update subtracts `vᵢ conj(vⱼ)/d`. On the diagonal,
+use the sum of the two coordinate squares for the squared modulus.
+This keeps the diagonal real and captures a zero minimum for any
+coordinate interval crossing zero. Divide each component of v by
+√d using the same signed-square bounds as for real inputs. The
+[real Cholesky limits](#verified-cholesky-factors) and pivot outcomes
+apply, including the 8,192-bit cap for each stored component endpoint.
+The [tests](tests/verified_complex_cholesky.rs) cover a Gaussian integer
+factor, 512 corners of a complex interval family, conjugacy violations
+and inconclusive or nonpositive pivots.
+
 ## Matrix products with scaling and addition
 
 `CheckedGemm` evaluates αAB + βC. A is m × k, B is k × n and C is

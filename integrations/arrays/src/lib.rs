@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky};
+pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky, VerifiedComplexCholesky};
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod cholesky;
