@@ -3,7 +3,7 @@
 use super::{Context, ConversionError, Decimal, Pcg32, input, midpoint};
 
 /// Require the same bounded shape range for both distributions.
-fn check_shape(x: &Decimal) -> Result<(), ConversionError> {
+pub(super) fn check_shape(x: &Decimal) -> Result<(), ConversionError> {
     input(x, true)?;
     if *x < Decimal::new(1, 16) || *x > Decimal::from(1_000_000) {
         return Err(ConversionError::Range);

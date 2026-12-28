@@ -1,21 +1,37 @@
 //! Kronecker substitution for dense products.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
 mod kronecker;
 
 use super::{RationalPolynomial, clear_denominators, common_denominator};
+#[cfg(has_allocator_api)]
+use crate::allocator::Allocator;
 use crate::{BigInt, ConversionError, Rational, coeff::wide, operators::check};
 
-impl RationalPolynomial {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, RationalPolynomial) {
     /// The leading terms cannot cancel over the rationals.
     pub(super) fn product(&self, rhs: &Self) -> Self {
         if self.is_zero() || rhs.is_zero() {
-            return Self::ZERO;
+            return self.zero_like();
         }
         let a = self.coefficients();
         let b = rhs.coefficients();
-        let coefficients = packed(a, b).unwrap_or_else(|| check(schoolbook(a, b, None)));
+        let coefficients = packed(
+            a,
+            b,
+            #[cfg(has_allocator_api)]
+            self.allocator().clone(),
+        )
+        .unwrap_or_else(|| {
+            check(schoolbook(
+                a,
+                b,
+                None,
+                #[cfg(has_allocator_api)]
+                self.allocator().clone(),
+            ))
+        });
         Self { coefficients }
     }
 
@@ -35,20 +51,29 @@ impl RationalPolynomial {
     ) -> Result<Self, ConversionError> {
         self.check_inputs(rhs, limit)?;
         if self.is_zero() || rhs.is_zero() {
-            return Ok(Self::ZERO);
+            return Ok(self.zero_like());
         }
-        let coefficients = schoolbook(self.coefficients(), rhs.coefficients(), Some(limit))?;
+        let coefficients = schoolbook(
+            self.coefficients(),
+            rhs.coefficients(),
+            Some(limit),
+            #[cfg(has_allocator_api)]
+            self.allocator().clone(),
+        )?;
         Ok(Self { coefficients })
     }
 }
 
 /// Terms at offsets i and j from the leading terms contribute at i+j.
-fn schoolbook(
+fn schoolbook<#[cfg(has_allocator_api)] A: Allocator>(
     a: &[Rational],
     b: &[Rational],
     limit: Option<u64>,
-) -> Result<Vec<Rational>, ConversionError> {
-    let mut out = vec![Rational::ZERO; a.len() + b.len() - 1];
+    #[cfg(has_allocator_api)] allocator: A,
+) -> Result<allocated!(A, Vec, Rational), ConversionError> {
+    let n = a.len() + b.len() - 1;
+    let mut out = vec_in!(n, allocator);
+    out.resize(n, Rational::ZERO);
     for (i, x) in a.iter().enumerate() {
         if *x == Rational::ZERO {
             continue;
@@ -91,10 +116,25 @@ fn dense(a: &[Rational]) -> Option<kronecker::Cleared> {
 }
 
 /// Clear denominators once, then use the existing large integer kernels.
-fn packed(a: &[Rational], b: &[Rational]) -> Option<Vec<Rational>> {
+/// Each output coefficient sums at most k products of magnitudes strictly
+/// below 2^(a_bits + b_bits). A further sign bit makes every coefficient
+/// strictly smaller than B/2 in magnitude, so decoding is unambiguous.
+fn packed<#[cfg(has_allocator_api)] A: Allocator>(
+    a: &[Rational],
+    b: &[Rational],
+    #[cfg(has_allocator_api)] allocator: A,
+) -> Option<allocated!(A, Vec, Rational)> {
     let k = a.len().min(b.len());
     if k < 32 || a.len().max(b.len()) > 2 * k {
         return None;
     }
-    kronecker::multiply(dense(a)?, dense(b)?, wide::multiply)
+    let result = kronecker::multiply(dense(a)?, dense(b)?, wide::multiply)?;
+    #[cfg(has_allocator_api)]
+    {
+        let mut out = vec_in!(result.len(), allocator);
+        out.extend(result);
+        Some(out)
+    }
+    #[cfg(not(has_allocator_api))]
+    Some(result)
 }

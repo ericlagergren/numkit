@@ -196,7 +196,7 @@ separately if their consumption must also be reproducible.
 
 ### Continuous distributions
 
-With `alloc`, [continuous draws](crates/numkit/src/sampling/continuous.rs)
+With `alloc`, [scalar continuous draws](crates/numkit/src/sampling/continuous.rs)
 use the same two consecutive words as `next_u64()`, least significant
 word first. For the resulting integer w, `unit_open()` returns the
 exact decimal U(w) = (2w + 1) / 2⁶⁵. Under an independent uniform
@@ -219,8 +219,8 @@ The midpoint grid excludes both endpoints and one half.
 These are discrete approximations. A sequence of two-word draws
 revisits the same state after 2⁶³ draws, so a stream cannot visit
 every possible 64-bit word pair in this pattern. More significant
-digits do not increase the randomness. Each successful call consumes
-exactly two words, including retries at higher working precision.
+digits do not increase the randomness. Each successful scalar draw
+consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
@@ -247,6 +247,36 @@ to independent 200- and 370-digit transforms, including at one
 significant digit. [Gamma and beta checks](crates/numkit/tests/sampling/shapes.rs)
 compare both inverse tails with [independent bisections](crates/numkit/tests/sampling/shapes.txt)
 of the regularized integrals.
+
+### Dirichlet sampling
+
+With `alloc`, [`dirichlet(shapes, places)`](crates/numkit/src/sampling/continuous/dirichlet.rs)
+samples a **quantized** simplex vector. Supply 2–64 shapes satisfying
+the gamma limits and request 1–72 fractional places. A successful
+d-dimensional draw consumes 2d words in coordinate order. An error
+leaves the stream at its original position, even if the final
+normalization fails.
+
+The ideal distribution normalizes independent positive gamma variables.
+This simulation draws unit-scale gamma weights at `places + 24`
+significant digits, subject to the same discrete probabilities and
+approximate inversions as scalar draws. If the largest and smallest
+coefficient exponents differ by more than 4,096, it returns `Range`
+before expanding the large shift.
+
+The normalization uses exact integer weights. Take the floor of
+each share of 10^places units, then assign leftover units to the
+largest remainders in descending order. Earlier components win ties.
+Every result has exponent `-places`, and the sum is exactly one.
+Each coordinate is within one grid unit of its share of the computed
+weights. That bound accounts only for quantization. Even with positive
+weights, a coordinate can become zero or one. On a tenths grid, at most
+ten coordinates can be positive.
+
+[Tests](crates/numkit/tests/sampling/dirichlet.rs) include
+[reference vectors](crates/numkit/tests/sampling/dirichlet.txt)
+from independent incomplete integral bisections followed by rational
+apportionment.
 
 ### Discrete sampling
 
@@ -1124,11 +1154,14 @@ ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
 ```
 
 The first product grows the result and scratch buffers. The second
-operation reuses both. Larger inputs can grow either buffer. Conversions,
-fallback arithmetic and numeric values can still allocate separately.
+operation reuses both. At precisions up to 37 digits, `mul_into_with_scratch`
+keeps large products in scratch so rounding to an inline result leaves the
+buffer available for the next call. This works with both global and custom
+allocators. Larger inputs can grow either buffer. Conversions, fallback
+arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
 
-### Allocators for reusable storage
+### Allocators for values and reusable storage
 
 With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
 constructor. For example, replace `Scratch::new()` above with
@@ -1139,6 +1172,12 @@ available on Rust 1.94.
 
 | Constructor | Storage using the allocator |
 | --- | --- |
+| `Decimal::new_in`, `zero_in`, `one_in`, `parse_in`, `parse_with_limits_in`, `from_decimal_limbs_in`, `from_parts_in`, `compose_in` | Coefficient or NaN payload above the inline range |
+| `DecimalUint::new_in`, `from_limbs_le_in` | Promoted unsigned integer limbs |
+| `Decimal::decompose_in` | Coefficient bytes in `Parts` |
+| `BigFixed::<S>::from_i128_in`, `from_raw_in`, `parse_exact_in` | Fixed-scale decimal coefficient |
+| `FloatExpansion::from_f64_in`, `from_components_in` | Normalized binary64 components |
+| `RationalPolynomial::new_in` | Descending coefficient vector |
 | `Scratch::new_in` | Scaled operands and recursive arithmetic scratch |
 | `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
 | `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
@@ -1147,9 +1186,51 @@ available on Rust 1.94.
 | `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
 | `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
 
-`DecimalSum` and `DecimalDot` keep their sparse bins in a globally allocated
-`BTreeMap`. Returned values, tape identities, nested big integers and other
-temporary calculations keep their own allocation policies.
+A decimal retains the allocator when its coefficient fits inline. On
+promotion, arithmetic operators use the left operand's allocator. Assignment,
+`clone_from` and `Context` methods ending in `_into` keep the destination's
+allocator. Use `clone_in` to copy a decimal or unsigned coefficient to another
+allocator. `into_coefficient` and `from_coefficient` move the limb buffer.
+
+```rust,ignore
+use numkit::{Context, Decimal, Scratch};
+use std::alloc::System;
+
+let values = System;
+let temps = System;
+let x = Decimal::parse_in("123456789012345678901234567890", &values).unwrap();
+let y = Decimal::new_in(123456789012345, 2, &values);
+let mut out = Decimal::zero_in(&values);
+let mut scratch = Scratch::new_in(&temps);
+let mut ctx = Context::UNLIMITED;
+ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+assert_eq!(out, &x * &y);
+```
+
+Shared references to allocators implement `DecimalAllocator` automatically.
+An owned, cloneable local allocator can opt into decimal arithmetic with
+`impl numkit::DecimalAllocator for MyAllocator {}`. The ordinary constants,
+`FromStr`, and context methods returning `Decimal` use global storage.
+For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)`.
+
+Decimal addition, subtraction, multiplication, fused multiply-add,
+division, remainder and rounding use the same arithmetic for global,
+custom and mixed allocators. The returning and destination methods
+borrow operand digits and round in place. Without an explicit `Scratch`,
+destination methods use the destination allocator for temporary buffers.
+Arithmetic operators use the left operand's allocator. Assignments can
+reuse its coefficient even when the right operand uses a different allocator.
+
+When these operations return an ordinary `Decimal`, the first custom
+operand supplies temporary storage and a promoted final result uses the
+global allocator. `DecimalUint` multiplication and division use the left
+allocator. `decompose_in` writes the coefficient bytes directly into the
+requested allocator.
+
+Other operations, including binary float conversions and integer square
+roots, can still use global buffers. `DecimalSum` and `DecimalDot` keep
+their sparse bins in a globally allocated `BTreeMap`. Tape identities
+and nested big integers keep their own allocation policies.
 
 ## IEEE minimum and maximum
 
