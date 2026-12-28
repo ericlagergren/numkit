@@ -194,6 +194,10 @@ Their series share the existing evaluation budget. Both power methods
 require strictly positive bases even when the exponent is integral.
 See the [domain rules and evidence](POWERS.md).
 
+The [sine and cosine integrals](TRIG_INTEGRALS.md) use `si_at(p)`
+and `ci_at(p)`. Only strictly positive arguments contribute to Ci.
+Both ranges include the effects of oscillations inside the measurement.
+
 For the [hypergeometric limit function](HYPERGEOMETRIC.md), use
 `x.hyp0f1_at(b, p)` with positive integer b on measurements in [−64, 64].
 

@@ -7,6 +7,7 @@ use crate::{Bounds, RealError};
 mod beta;
 mod polynomial;
 mod trig;
+mod trig_integrals;
 
 mod gamma;
 mod powers;
