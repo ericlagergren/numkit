@@ -306,7 +306,7 @@ pub use barycentric::BarycentricTable;
 #[cfg(feature = "alloc")]
 mod bspline;
 #[cfg(feature = "alloc")]
-pub use bspline::BSpline;
+pub use bspline::{BSpline, TensorBSpline};
 
 #[cfg(feature = "alloc")]
 mod pchip;

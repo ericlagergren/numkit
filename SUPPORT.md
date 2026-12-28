@@ -2449,6 +2449,9 @@ heuristic.
   It accepts degree zero through 511. At jumps it uses the right-hand
   polynomial, except at the last endpoint. The [B-spline notes](docs/math/bspline.md)
   cover multiplicities, one-sided derivatives and component limits.
+  [`TensorBSpline`](crates/numkit/src/reduction/bspline/tensor.rs)
+  extends these rules to exact values and gradients in up to 16
+  dimensions with a checked local work bound.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
   pieces preserve monotonicity and share a first derivative at each knot.

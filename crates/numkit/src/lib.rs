@@ -237,7 +237,7 @@ pub use reduction::Fir;
 #[cfg(feature = "alloc")]
 pub use reduction::MultilinearTable;
 #[cfg(feature = "alloc")]
-pub use reduction::{BSpline, CubicSpline};
+pub use reduction::{BSpline, CubicSpline, TensorBSpline};
 #[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
