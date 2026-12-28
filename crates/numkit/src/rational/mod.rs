@@ -898,11 +898,6 @@ macro_rules! native {
                 if d==0 {return Err(ConversionError::DivisionByZero);}
                 Self::fit(Self{n,d}.parts().reduced())
             }
-            /// Widen both components exactly before a decimal conversion.
-            pub const fn widen(self) -> Rational256 {
-                let d=self.d as u128;
-                Rational256{n:Fixed256::from_i128(self.n as i128),d:[d as u64,(d>>64) as u64,0,0]}
-            }
             /// Equality of reduced stored components.
             const fn same(self,rhs:Self)->bool { self.n==rhs.n && self.d==rhs.d }
             /// Add 128-bit magnitudes.
@@ -1132,6 +1127,8 @@ pub use big::RationalWeightedMoments;
 mod decimal;
 mod fused;
 pub use fused::BoundedRationalSum;
+mod halton;
+pub use halton::{Halton, HaltonPoint};
 
 mod approx;
 

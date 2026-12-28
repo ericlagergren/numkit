@@ -5,7 +5,7 @@
 //! changes quickly. Recenter those results from the two limiting values.
 
 use super::{Ball, Ceiling, Context, ConversionError, Decimal, Floor, Rounding, directed};
-use crate::{MAX_PRECISION, Status};
+use crate::Status;
 
 /// Temporary exponents use the full decimal range, so a small residual
 /// survives even when its unscaled value would underflow in the destination.
@@ -14,10 +14,11 @@ pub(super) fn guarded<T>(
     cx: &mut Context,
     f: impl FnOnce(&mut Context, &mut Context) -> Result<T, ConversionError>,
 ) -> Result<T, ConversionError> {
-    let mut work = if cx.exact {
-        Context::UNLIMITED
-    } else {
-        Context::new((cx.precision() + 4).min(MAX_PRECISION)).map_err(|_| ConversionError::Range)?
+    let mut work = Context {
+        p: if cx.exact { cx.p } else { cx.p + 4 },
+        exact: cx.exact,
+        work_limit: cx.work_limit,
+        ..Context::DEFAULT
     };
     let result = f(cx, &mut work);
     cx.raise(work.status());
@@ -26,7 +27,7 @@ pub(super) fn guarded<T>(
 
 /// Recenter when the radius is within one decade of the center's
 /// leading position. Both proofs remain valid on either side of this cutoff.
-const fn broad(center: &Decimal, radius: &Decimal) -> bool {
+pub(super) const fn broad(center: &Decimal, radius: &Decimal) -> bool {
     !radius.is_zero() && radius.adjusted() >= center.adjusted() - 1
 }
 
@@ -77,10 +78,10 @@ impl Ball<Decimal> {
     /// its two extreme magnitudes to bound and recenter the result.
     ///
     /// Center and radius use the caller's precision and exponent bounds.
-    /// Temporary bounds use the full decimal exponent range and up to
-    /// four extra digits, capped at [`MAX_PRECISION`]. Exact contexts
-    /// continue to require exact arithmetic. All arithmetic flags merge
-    /// into `cx`, without changing its traps or rounding direction.
+    /// Temporary bounds use the full decimal exponent range and four
+    /// extra digits. Exact contexts continue to require exact arithmetic.
+    /// All arithmetic flags merge into `cx`, without changing its traps
+    /// or rounding direction.
     ///
     /// # Errors
     ///
@@ -113,8 +114,16 @@ impl Ball<Decimal> {
                 // the minimum uses the far end. For a negative numerator
                 // the maximum does. A numerator spanning zero uses neither.
                 let a = if b.is_sign_negative() { -a } else { a.clone() };
-                let lo = directed(work, Floor, |c| c.sub(&a, r))?;
-                let hi = directed(work, Ceiling, |c| c.add(&a, r))?;
+                // A singleton needs no alignment with the zero radius,
+                // whose exponent can be far below the numerator's.
+                let (lo, hi) = if r.is_zero() {
+                    (a.clone(), a)
+                } else {
+                    (
+                        directed(work, Floor, |c| c.sub(&a, r))?,
+                        directed(work, Ceiling, |c| c.add(&a, r))?,
+                    )
+                };
                 let far = if lo > Decimal::ZERO || hi < Decimal::ZERO {
                     directed(work, Ceiling, |c| c.add(&magnitude, s))?
                 } else {

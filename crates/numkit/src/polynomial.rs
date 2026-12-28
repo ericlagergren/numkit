@@ -9,12 +9,15 @@ use crate::{
 };
 
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod rational;
 #[cfg(feature = "alloc")]
 pub use rational::{
     AlgebraicReal, DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter,
     SquareFreeFactorization,
 };
+#[cfg(feature = "alloc")]
+pub use rational::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].
 /// All [`DecimalClassify`] types support this, as does `Rational` with `alloc`.

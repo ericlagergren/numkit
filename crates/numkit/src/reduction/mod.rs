@@ -299,14 +299,24 @@ mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
 
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod barycentric;
 #[cfg(feature = "alloc")]
 pub use barycentric::BarycentricTable;
 
 #[cfg(feature = "alloc")]
+mod bspline;
+#[cfg(feature = "alloc")]
+pub use bspline::{BSpline, TensorBSpline};
+
+#[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod pchip;
 #[cfg(feature = "alloc")]
 pub use pchip::{CubicSpline, PchipTable};
+
+mod fir;
+pub use fir::{Fir, Iir};
 
 mod moments;
 pub use moments::{

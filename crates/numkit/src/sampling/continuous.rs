@@ -1,8 +1,9 @@
-//! Midpoint-grid variates using exactly two simulation words.
+//! Midpoint-grid variates using two simulation words per component.
 
 use super::{ConversionError, Pcg32};
 use crate::{BigUint, Context, Decimal};
 
+mod dirichlet;
 mod shapes;
 
 /// (2w+1)/2^65 = ((2w+1)·5^65)·10^-65. The odd numerator

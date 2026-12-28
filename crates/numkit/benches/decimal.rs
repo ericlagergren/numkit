@@ -7,8 +7,8 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{
-    Bid64, Bid128, Bid256, Context, Decimal, DecimalBuffer, DotNetDecimal, Fixed64, Fixed96,
-    Fixed128, Fixed256, Rounding,
+    Bid64, Bid128, Bid256, Context, Decimal, DotNetDecimal, Fixed64, Fixed96, Fixed128, Fixed256,
+    Rounding,
 };
 
 fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
@@ -131,6 +131,56 @@ fn main() {
     bench("Decimal add", || c.add(black_box(&x), black_box(&y)));
     bench("Decimal mul", || c.mul(black_box(&x), black_box(&y)));
     bench("Decimal div", || c.div(black_box(&x), black_box(&y)));
+    // Keep the result capacity warm in both runs. Only scratch reuse varies.
+    let lhs = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+    let rhs = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
+    let mut out = Decimal::ZERO;
+    let mut exact = Context::UNLIMITED;
+    bench("512 limbs mul_into", || {
+        black_box(exact.mul_into(&mut out, black_box(&lhs), black_box(&rhs)));
+    });
+    let mut scratch = numkit::Scratch::new();
+    bench("512 limbs mul_into reused", || {
+        black_box(exact.mul_into_with_scratch(
+            &mut out,
+            black_box(&lhs),
+            black_box(&rhs),
+            &mut scratch,
+        ));
+    });
+    let mut rounded = Context::new(34).unwrap();
+    bench("512 limbs mul_into p34", || {
+        black_box(rounded.mul_into_with_scratch(
+            &mut out,
+            black_box(&lhs),
+            black_box(&rhs),
+            &mut scratch,
+        ));
+    });
+    #[cfg(has_allocator_api)]
+    {
+        let arena = std::alloc::System;
+        let lhs = lhs.clone_in(&arena);
+        let rhs = rhs.clone_in(&arena);
+        let mut out = Decimal::zero_in(&arena);
+        let mut scratch = numkit::Scratch::new_in(&arena);
+        bench("512 limbs mul_into allocator", || {
+            black_box(exact.mul_into_with_scratch(
+                &mut out,
+                black_box(&lhs),
+                black_box(&rhs),
+                &mut scratch,
+            ));
+        });
+        bench("512 limbs allocator p34", || {
+            black_box(rounded.mul_into_with_scratch(
+                &mut out,
+                black_box(&lhs),
+                black_box(&rhs),
+                &mut scratch,
+            ));
+        });
+    }
     // Both coefficients fill the precision. Vary signs and scales so
     // the sums exercise alignment, cancellation and rounding.
     let mut seed = 72947u64;
@@ -157,7 +207,7 @@ fn main() {
             let (a, b) = inputs.next().unwrap();
             ctx.add(black_box(a), black_box(b))
         });
-        let mut out = DecimalBuffer::default();
+        let mut out = Decimal::ZERO;
         let mut inputs = pairs.iter().cycle();
         bench(&format!("{name} into"), || {
             let (a, b) = inputs.next().unwrap();

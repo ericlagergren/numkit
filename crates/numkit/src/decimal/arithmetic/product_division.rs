@@ -84,14 +84,14 @@ impl Context {
         let p = self.product(x, y);
         match scale {
             Some(s) => self.divide_at(&p, d, s),
-            None => self.divide(&p, d),
+            None => self.div(&p, d),
         }
     }
 
     /// Form only as many digits as the exact output scale requires.
     fn divide_at(&mut self, x: &Decimal, d: &Decimal, scale: i64) -> Decimal {
         if !x.is_finite() || d.is_nan() || d.is_zero() {
-            return self.divide(x, d);
+            return self.div(x, d);
         }
         let Some(e) = scale.checked_neg() else {
             return self.invalid();

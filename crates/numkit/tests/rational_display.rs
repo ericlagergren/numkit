@@ -42,6 +42,12 @@ fn grammar_and_limits() -> Result<(), ConversionError> {
     assert_eq!(Rational32::parse_decimal(&long)?, Rational32::new(1, 3)?);
     assert_eq!(Rational32::parse_decimal_with_limit(&long, 153), Err(Range));
     let longer = format!("0.({})", "3".repeat(154));
+    #[cfg(feature = "alloc")]
+    assert_eq!(
+        Rational256::parse_decimal_with_limit(&longer, usize::MAX)?,
+        "1/3".parse::<Rational256>()?
+    );
+    #[cfg(not(feature = "alloc"))]
     assert_eq!(
         Rational256::parse_decimal_with_limit(&longer, usize::MAX),
         Err(Range)
@@ -205,7 +211,7 @@ fn matches_arbitrary_precision() -> Result<(), ConversionError> {
     assert_eq!(a.percent(0, Rounding::HalfEven)?.to_string(), "125%");
     assert!(matches!(a.fixed(usize::MAX, Rounding::Down), Err(Range)));
     assert!(matches!(
-        a.scientific(numkit::MAX_PRECISION, Rounding::Down),
+        a.scientific(numkit::Context::MAX_PRECISION, Rounding::Down),
         Err(Range)
     ));
     Ok(())

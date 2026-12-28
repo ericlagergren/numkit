@@ -4,12 +4,11 @@ mod reverse;
 
 use num_integer::Integer;
 
-use super::MATH_PLACES;
-use crate::{BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Small};
+use crate::{Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Small, coeff::ten};
 
 /// Bound the degree independently of the radicand size. Integer Newton
 /// iteration can take many steps at high degrees.
-const MAX_DEGREE: u32 = 1024;
+const DEFAULT_DEGREE: usize = 1024;
 
 impl Context {
     /// Correctly round the real nth root of `x` in the context's mode.
@@ -20,9 +19,9 @@ impl Context {
     /// [`crate::Status::INVALID_OPERATION`]. An exact context also rejects
     /// irrational results. NaNs propagate as usual.
     ///
-    /// For finite nonzero inputs the degree is limited to 1024. Finite
-    /// precision and integer radicands are limited to 100,000 decimal
-    /// digits, including scaling. Exceeding a limit returns a quiet NaN
+    /// The default budgets are 1024 for the degree and 100,000 decimal digits
+    /// for precision and scaled radicands. [`Self::with_work_limit`] overrides
+    /// both budgets. Exceeding a limit returns a quiet NaN
     /// with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -42,8 +41,8 @@ impl Context {
     /// signed zeros as in [`Self::div`]. An exact context rejects a
     /// nonterminating reciprocal.
     ///
-    /// Other domains and limits follow [`Self::nth_root`]. The 100,000
-    /// digit limit includes the power of ten used for an irrational
+    /// Other domains and limits follow [`Self::nth_root`]. The
+    /// digit budget includes the power of ten used for an irrational
     /// reciprocal. Perfect powers use ordinary division by the exact root.
     ///
     /// ```
@@ -65,7 +64,7 @@ impl Context {
     /// Negative exponents follow [`Self::recip_nth_root`] at zero and
     /// infinity. Other rounding rules and limits follow [`Self::nth_root`].
     /// The reduced numerator magnitude times the coefficient digit count
-    /// plus exponent alignment must fit 100,000 digits. Powers of ten
+    /// plus exponent alignment must fit the digit budget. Powers of ten
     /// can bypass that product bound.
     ///
     /// ```
@@ -118,11 +117,14 @@ impl Context {
                 Decimal::INFINITY.with_sign(neg)
             };
         }
-        if n > MAX_DEGREE || (!self.exact && self.p > MATH_PLACES) || x.precision() > MATH_PLACES {
+        if n as usize > self.budget(DEFAULT_DEGREE)
+            || (!self.exact && self.p > self.math_places())
+            || x.precision() > self.math_places()
+        {
             return self.limit();
         }
         let pad = exponent.rem_euclid(i128::from(n)) as usize;
-        if power as usize <= (MATH_PLACES - pad) / x.precision() {
+        if power as usize <= self.math_places().saturating_sub(pad) / x.precision() {
             let m = x.coeff.pow(power as usize).scale(pad);
             return self.integer_root(neg, m, bounded(preferred), n, reciprocal);
         }
@@ -137,7 +139,7 @@ impl Context {
         let pad = exponent.rem_euclid(i128::from(n)) as usize;
         if pad == 0 && !reciprocal {
             let zeros = e - preferred;
-            if self.exact && zeros >= MATH_PLACES as i128 {
+            if self.exact && zeros >= self.math_places() as i128 {
                 return self.limit();
             }
             // One extra zero suffices to signal a precision cut.
@@ -180,21 +182,21 @@ impl Context {
             // 10^(width-1) < root(M) < 10^width. Dividing before
             // taking the integer root preserves its floor.
             let shift = self.p + width;
-            let k = shift * n as usize;
-            if k >= MATH_PLACES {
+            let k = shift.saturating_mul(n as usize);
+            if k >= self.math_places() {
                 return self.limit();
             }
-            let ratio = BigUint::from(10u8).pow(k as u32) / m;
+            let ratio = ten(k) / m;
             (ratio.nth_root(n), -e - shift as i64)
         } else if width > self.p {
             (root, e)
         } else {
             let shift = self.p + 1 - width;
-            let k = shift * n as usize;
-            if digits + k > MATH_PLACES {
+            let k = shift.saturating_mul(n as usize);
+            if digits.saturating_add(k) > self.math_places() {
                 return self.limit();
             }
-            let scaled = m * BigUint::from(10u8).pow(k as u32);
+            let scaled = m * ten(k);
             (scaled.nth_root(n), e - shift as i64)
         };
         self.finish(Decimal::raw(neg, q.into(), exp), true)

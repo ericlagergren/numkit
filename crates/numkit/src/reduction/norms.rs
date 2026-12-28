@@ -416,9 +416,9 @@ impl Context {
                     largest = Some(x);
                 }
             } else if op.squares() {
-                total.push(&Decimal::raw(false, x.coeff.square(), 2 * x.exp))?;
+                total.push_sparse(&Decimal::raw(false, x.coeff.square(), 2 * x.exp))?;
             } else {
-                total.push(&x.abs())?;
+                total.push_sparse(&x.abs())?;
             }
         }
         let count = if op.average() { xs.len() as u128 } else { 1 };
@@ -428,7 +428,7 @@ impl Context {
         let sum = if let Some(x) = largest {
             x.abs()
         } else if self.exact {
-            total.finish(self.rounding)
+            total.dense(self, self.rounding)?
         } else {
             total.leading(keep, self.rounding)
         };

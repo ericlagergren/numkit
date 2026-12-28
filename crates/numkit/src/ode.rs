@@ -1,16 +1,31 @@
 //! Adaptive integration of decimal initial value problems.
 //!
-//! [`solve`] uses the explicit Bogacki–Shampine 3(2) pair. For stiff
+//! [`solve`] uses the explicit Bogacki–Shampine 3(2) pair and [`solve_rk45`]
+//! uses Dormand–Prince 5(4). [`solve_rk78`] uses Fehlberg 8(7). For stiff
 //! systems [`solve_stiff`] uses linearly implicit Euler step doubling.
-//! Both report local numerical estimates without a global error bound.
+//! [`solve_rk45_until`] monitors one terminal event. All methods
+//! report local numerical estimates without a global error bound.
 
 use alloc::{vec, vec::Vec};
 use core::mem;
 
 use crate::{Context, ConversionError, Decimal, Rounding, Status};
 
+mod embedded;
+mod event;
+mod rk45;
+mod rk78;
 mod stiff;
+pub use event::{
+    EventDirection, EventHit, EventOptions, EventOutcome, EventPoint, EventReport, EventStatus,
+    solve_rk45_until,
+};
+pub use rk45::solve_rk45;
+pub use rk78::solve_rk78;
 pub use stiff::solve_stiff;
+
+mod bdf;
+pub use bdf::{BdfReport, solve_bdf2};
 
 /// Controls shared by every component and trial.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,14 +80,15 @@ pub struct Solution {
     pub rejected: u32,
     /// Number of calls to the system derivative.
     pub evaluations: u32,
-    /// Absent if no attempt was made or the last system was singular.
+    /// Absent before the first attempt or after a failed implicit solve.
     pub last: Option<Trial>,
     /// Termination condition.
     pub stop: Stop,
 }
 
 impl Options {
-    /// Maximum number of components for [`solve`]. [`solve_stiff`] allows 16.
+    /// Maximum number of components for all explicit solvers.
+    /// [`solve_stiff`] allows 16.
     pub const MAX_COMPONENTS: usize = 1024;
     /// Maximum dimension of the dense Jacobian for [`solve_stiff`].
     pub const MAX_STIFF_COMPONENTS: usize = crate::nonlinear::MAX_DIMENSION;
@@ -142,6 +158,37 @@ fn arithmetic(cx: &Context) -> Result<(), ConversionError> {
     }
 }
 
+/// A callback with the original context and a count of completed calls.
+struct Explicit<F> {
+    /// Fresh settings for every evaluation.
+    base: Context,
+    /// User's derivative function.
+    derivative: F,
+    /// Initial evaluation and all subsequent stage calls.
+    evaluations: u32,
+}
+
+impl<F> Explicit<F>
+where
+    F: FnMut(&mut Context, &Decimal, &[Decimal], &mut [Decimal]) -> Result<(), ConversionError>,
+{
+    /// Reset the output to catch unwritten entries, including on reuse.
+    fn evaluate(
+        &mut self,
+        time: &Decimal,
+        state: &[Decimal],
+        out: &mut [Decimal],
+    ) -> Result<(), ConversionError> {
+        let mut local = self.base;
+        out.fill(Decimal::NAN);
+        (self.derivative)(&mut local, time, state, out)?;
+        out.iter().try_for_each(validate)?;
+        arithmetic(&local)?;
+        self.evaluations += 1;
+        Ok(())
+    }
+}
+
 /// Euler stage of length dt using the preceding derivative.
 fn stage(cx: &mut Context, y: &[Decimal], dt: &Decimal, k: &[Decimal], out: &mut [Decimal]) {
     for ((v, slope), dest) in y.iter().zip(k).zip(out) {
@@ -195,7 +242,7 @@ fn estimate(
     scaled_trial(cx, options, state, candidate, step, errors)
 }
 
-/// Use the same component scales and upward-rounded ratios in both methods.
+/// Use the same component scales and upward-rounded ratios in every method.
 fn scaled_trial(
     cx: &mut Context,
     options: &Options,
@@ -239,7 +286,13 @@ fn endpoint(
     width: &Decimal,
     forward: bool,
 ) -> Decimal {
-    let remaining = cx.sub(end, time).abs();
+    // The initial proposal may have more digits than the working
+    // precision. Keep it representable so a distance within the
+    // proposal cannot round above it and leave a spurious final step.
+    let mut distance = *cx;
+    distance.p = distance.p.max(width.precision());
+    let remaining = distance.sub(end, time).abs();
+    cx.raise(distance.status());
     if *width >= remaining {
         end.clone()
     } else if forward {
@@ -303,7 +356,7 @@ pub fn solve(
     end: Decimal,
     initial: &[Decimal],
     options: &Options,
-    mut derivative: impl FnMut(
+    derivative: impl FnMut(
         &mut Context,
         &Decimal,
         &[Decimal],
@@ -311,15 +364,10 @@ pub fn solve(
     ) -> Result<(), ConversionError>,
 ) -> Result<Solution, ConversionError> {
     let base = options.context(&start, &end, initial)?;
-    let mut evaluations = 0;
-    let mut evaluate = |t: &Decimal, state: &[Decimal], out: &mut [Decimal]| {
-        let mut local = base;
-        out.fill(Decimal::NAN);
-        derivative(&mut local, t, state, out)?;
-        out.iter().try_for_each(validate)?;
-        arithmetic(&local)?;
-        evaluations += 1;
-        Ok::<_, ConversionError>(())
+    let mut system = Explicit {
+        base,
+        derivative,
+        evaluations: 0,
     };
 
     let mut cx = base;
@@ -357,18 +405,18 @@ pub fn solve(
             break Stop::Resolution;
         }
         if last.is_none() {
-            evaluate(&time, &state, &mut k1)?;
+            system.evaluate(&time, &state, &mut k1)?;
         }
         stage(&mut cx, &state, &half, &k1, &mut candidate);
         arithmetic(&cx)?;
-        evaluate(&t2, &candidate, &mut k2)?;
+        system.evaluate(&t2, &candidate, &mut k2)?;
         stage(&mut cx, &state, &three_quarters, &k2, &mut candidate);
         arithmetic(&cx)?;
-        evaluate(&t3, &candidate, &mut k3)?;
+        system.evaluate(&t3, &candidate, &mut k3)?;
 
         let stalled = advance(&mut cx, &state, &mut candidate, &step, [&k1, &k2, &k3]);
         arithmetic(&cx)?;
-        evaluate(&next, &candidate, &mut k4)?;
+        system.evaluate(&next, &candidate, &mut k4)?;
 
         let trial = estimate(
             &mut cx,
@@ -403,7 +451,7 @@ pub fn solve(
         state,
         accepted,
         rejected,
-        evaluations,
+        evaluations: system.evaluations,
         last,
         stop,
     })

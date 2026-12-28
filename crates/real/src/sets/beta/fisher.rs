@@ -1,8 +1,47 @@
-//! Fisher F tails with even degrees of freedom on measured arguments.
+//! Fisher F tails with integer degrees of freedom on measured arguments.
+
+pub(super) mod odd;
 
 use numkit::{Context, Decimal, Rounding, Status};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
+
+pub(super) fn point(n: u32) -> Result<Bounds, RealError> {
+    Ok(Bounds::singleton(Decimal::from(n))?)
+}
+
+/// Accumulate a short integer power into the normalization factor.
+/// Forming a positive power directly avoids a large reciprocal.
+pub(super) fn multiply(
+    mut value: Bounds,
+    x: &Bounds,
+    n: u32,
+    cx: &mut Context,
+) -> Result<Bounds, RealError> {
+    for _ in 0..n {
+        value = value.mul_with(x, cx)?;
+    }
+    Ok(value)
+}
+
+/// Weights proportional to (a x, b). Above one divide both through
+/// by x to avoid overflow and retain the small complementary weight.
+pub(super) fn weights(
+    x: &Decimal,
+    a: u32,
+    b: u32,
+    cx: &mut Context,
+) -> Result<(Bounds, Bounds), RealError> {
+    let u = Bounds::singleton(Decimal::from(a))?;
+    let v = Bounds::singleton(Decimal::from(b))?;
+    let arg = Bounds::singleton(x.clone())?;
+    let (u, v) = if *x > Decimal::ONE {
+        (u, v.div_with(&arg, cx)?)
+    } else {
+        (u.mul_with(&arg, cx)?, v)
+    };
+    Ok((u, v))
+}
 
 /// Bound both beta coordinates in the same direction. Divide both
 /// weights through by x above one so neither can overflow on large x.
@@ -17,14 +56,7 @@ fn fisher_endpoint(
     if x.is_zero() {
         return Ok(if upper { Decimal::ONE } else { Decimal::ZERO });
     }
-    let u = Bounds::singleton(Decimal::from(a))?;
-    let v = Bounds::singleton(Decimal::from(b))?;
-    let arg = Bounds::singleton(x.clone())?;
-    let (u, v) = if *x > Decimal::ONE {
-        (u, v.div_with(&arg, &mut cx)?)
-    } else {
-        (u.mul_with(&arg, &mut cx)?, v)
-    };
+    let (u, v) = weights(x, a, b, &mut cx)?;
     let total = u.add_with(&v, &mut cx)?;
     let (u, v, d) = if cx.rounding == Rounding::Floor {
         (u.as_bounds().0, v.as_bounds().0, total.as_bounds().1)
@@ -38,7 +70,7 @@ fn fisher_endpoint(
 
 impl RealSet {
     /// Enclose the Fisher F cumulative probability Pr(X ≤ x) for measured
-    /// x and fixed, even numerator and denominator degrees of freedom.
+    /// x and fixed integer numerator and denominator degrees of freedom.
     /// Nonpositive arguments have probability zero.
     ///
     /// ```
@@ -52,15 +84,20 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Zero degrees of freedom gives [`RealError::Domain`]. Odd degrees
-    /// of freedom, a sum above 130 or precision outside 1 through 4,096
-    /// digits give [`RealError::Limit`]. Arithmetic errors propagate.
+    /// Zero degrees of freedom gives [`RealError::Domain`]. Require a
+    /// sum at most 130 and 1 through 4,096 digits, reduced to 1 through
+    /// 256 when either degree is odd. Exceeding these limits gives
+    /// [`RealError::Limit`]. A positive ball endpoint lost at 8192
+    /// digits or an inconclusive series ratio bound on the odd path
+    /// gives [`RealError::Unresolved`]. Arithmetic errors propagate.
     pub fn f_cdf_at(&self, df1: u32, df2: u32, precision: usize) -> Result<SetImage, RealError> {
         self.f_tail(df1, df2, precision, false)
     }
 
-    /// Enclose the strict Fisher F survival probability Pr(X > x) directly.
-    /// Nonpositive arguments have probability one.
+    /// Enclose the strict Fisher F survival probability Pr(X > x).
+    /// Nonpositive arguments have probability one. For mixed and odd
+    /// degrees, evaluate the tail at the smaller beta coordinate and
+    /// complement its working bounds when needed.
     ///
     /// # Errors
     ///
@@ -80,12 +117,13 @@ impl RealSet {
         if df1 == 0 || df2 == 0 {
             return Err(RealError::Domain);
         }
-        if !df1.is_multiple_of(2)
-            || !df2.is_multiple_of(2)
-            || u64::from(df1) + u64::from(df2) > 130
-            || !(1..=4096).contains(&precision)
-        {
+        let odd = !df1.is_multiple_of(2) || !df2.is_multiple_of(2);
+        let limit = if odd { 256 } else { 4096 };
+        if u64::from(df1) + u64::from(df2) > 130 || !(1..=limit).contains(&precision) {
             return Err(RealError::Limit);
+        }
+        if odd {
+            return odd::tail(self, df1, df2, precision, upper);
         }
         let mut work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
         let Some(x) = self.fisher_input(&mut work)? else {
@@ -104,7 +142,7 @@ impl RealSet {
 
     /// Replace x by max(0, x) before rounding. A large negative endpoint
     /// need not fit the context. The original domain remains fully covered.
-    fn fisher_input(&self, work: &mut Context) -> Result<Option<Bounds>, RealError> {
+    pub(super) fn fisher_input(&self, work: &mut Context) -> Result<Option<Bounds>, RealError> {
         match self {
             Self::Interval(x) if *x.as_bounds().0 < Decimal::ZERO => {
                 let hi = x.as_bounds().1;

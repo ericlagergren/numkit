@@ -1,0 +1,276 @@
+//! Accuracy control and a piecewise quadratic enclosure of a certified prefix.
+
+use alloc::vec::Vec;
+
+use numkit::{Context, Decimal};
+
+use super::{Adaptive, AdaptiveReport, Derivatives, Field, advance, half_sum};
+use crate::{
+    Bounds, RealError,
+    picard::{MAX_DIGITS, MAX_DIMENSION, MAX_PRECISION, check, magnitude},
+};
+
+/// Certified prefix and a time-dependent enclosure of its trajectories.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct ControlledReport<const N: usize> {
+    /// Picard enclosures and trial counts. Inspect the stop before using the endpoint.
+    pub progress: AdaptiveReport<N>,
+    /// Number of otherwise certified trials rejected for local accuracy.
+    /// Included in [`AdaptiveReport::rejected`].
+    pub accuracy_rejections: usize,
+    /// One quadratic enclosure per accepted step, in integration order.
+    pub segments: Vec<FlowSegment<N>>,
+}
+
+/// A quadratic with a uniform error bound on a closed time interval.
+///
+/// In each coordinate the nominal path at τ = t − `from` is
+/// C + τ velocity + τ² acceleration / 2. The exact constant C starts
+/// at the chosen initial midpoint and thereafter equals the previous
+/// nominal endpoint. [`Self::constant`] encloses C including arithmetic
+/// rounding. [`Self::error`] bounds the distance from the exact nominal
+/// path to every admitted trajectory throughout this step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowSegment<const N: usize> {
+    /// Exact starting time.
+    pub from: Decimal,
+    /// Exact ending time, possibly before the start.
+    pub to: Decimal,
+    /// Outward bounds on the constant term of the nominal polynomial.
+    pub constant: [Bounds; N],
+    /// Chosen linear coefficient.
+    pub velocity: [Decimal; N],
+    /// Twice the chosen quadratic coefficient.
+    pub acceleration: [Decimal; N],
+    /// Local acceleration remainder with exact starting state and velocity.
+    pub local_error: [Decimal; N],
+    /// Cumulative discrepancy, including initial and velocity uncertainty.
+    pub error: [Decimal; N],
+}
+
+fn point(x: Decimal) -> Result<Bounds, RealError> {
+    Ok(Bounds::singleton(x)?)
+}
+
+fn elapsed(time: &Bounds, from: &Decimal, cx: &mut Context) -> Result<Bounds, RealError> {
+    Ok(time.sub_with(&point(from.clone())?, cx)?)
+}
+
+impl<const N: usize> FlowSegment<N> {
+    /// Enclose every state at every requested time in this segment.
+    ///
+    /// Use the unmodified certificate returned by [`integrate_controlled`].
+    /// Both neighboring segments cover their shared endpoint. The two
+    /// enclosures may differ.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] outside the closed segment,
+    /// [`RealError::Limit`] for precision outside 1–512 or more than
+    /// 4,096 digits per query endpoint. Arithmetic errors propagate.
+    pub fn enclose(&self, time: &Bounds, precision: usize) -> Result<[Bounds; N], RealError> {
+        if !(1..=MAX_PRECISION).contains(&precision) || !(1..=MAX_DIMENSION).contains(&N) {
+            return Err(RealError::Limit);
+        }
+        check(time)?;
+        let domain = point(self.from.clone())?.hull(point(self.to.clone())?);
+        if !domain.encloses(time.clone()) {
+            return Err(RealError::Domain);
+        }
+        let mut cx = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
+        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut values = self.nominal(time, &mut cx)?;
+        for (x, e) in values.iter_mut().zip(&self.error) {
+            let radius = Bounds::new(-e, e.clone())?;
+            *x = x.add_with(&radius, &mut cx)?.round_with(&mut out)?;
+        }
+        Ok(values)
+    }
+
+    fn nominal(&self, time: &Bounds, cx: &mut Context) -> Result<[Bounds; N], RealError> {
+        let tau = elapsed(time, &self.from, cx)?;
+        let half = point(Decimal::new(5, 1))?;
+        let mut values = self.constant.clone();
+        for (i, x) in values.iter_mut().enumerate() {
+            let v = point(self.velocity[i].clone())?;
+            let a = point(self.acceleration[i].clone())?;
+            let linear = tau.mul_add_with(&v, x, cx)?;
+            // Avoid forming τ² on very long steps.
+            let correction = tau.mul_with(&a, cx)?.mul_with(&half, cx)?;
+            *x = tau.mul_add_with(&correction, &linear, cx)?;
+        }
+        Ok(values)
+    }
+}
+
+// Measure the actual distance to the chosen decimal, including any
+// rounding of the midpoint. Preserve exact singleton data.
+fn center(x: &Bounds, cx: &mut Context) -> Result<(Decimal, Decimal), RealError> {
+    let (lo, hi) = x.as_bounds();
+    if lo == hi {
+        return Ok((lo.clone(), Decimal::ZERO));
+    }
+    let mid = half_sum(lo, hi, *cx)?;
+    let c = if &mid < lo {
+        lo.clone()
+    } else if &mid > hi {
+        hi.clone()
+    } else {
+        mid
+    };
+    let delta = x.sub_with(&point(c.clone())?, cx)?;
+    Ok((c, magnitude(&delta)))
+}
+
+struct Control<'a, const N: usize> {
+    initial: &'a [Bounds; N],
+    goals: &'a [Decimal; N],
+    rejected: usize,
+    segments: Vec<FlowSegment<N>>,
+}
+
+impl<const N: usize> Control<'_, N> {
+    fn accept(
+        &mut self,
+        from: &Decimal,
+        to: &Decimal,
+        data: Derivatives<N>,
+        mut cx: Context,
+    ) -> Result<(), RealError> {
+        let h = elapsed(&point(to.clone())?, from, &mut cx)?;
+        let length = point(magnitude(&h))?;
+        let half = point(Decimal::new(5, 1))?;
+        let mut acceleration = core::array::from_fn(|_| Decimal::ZERO);
+        let mut local_error = acceleration.clone();
+        for i in 0..N {
+            let (c, deviation) = center(&data.acceleration[i], &mut cx)?;
+            acceleration[i] = c;
+            let scaled = length
+                .mul_with(&point(deviation)?, &mut cx)?
+                .mul_with(&half, &mut cx)?;
+            local_error[i] = length.mul_with(&scaled, &mut cx)?.into_bounds().1;
+            if local_error[i] > self.goals[i] {
+                self.rejected += 1;
+                return Err(RealError::Unresolved);
+            }
+        }
+
+        let mut velocity = core::array::from_fn(|_| Decimal::ZERO);
+        let (constant, mut error) = if let Some(prior) = self.segments.last() {
+            (
+                prior.nominal(&point(from.clone())?, &mut cx)?,
+                prior.error.clone(),
+            )
+        } else {
+            let mut constant = self.initial.clone();
+            let mut error = velocity.clone();
+            for i in 0..N {
+                let (c, e) = center(&self.initial[i], &mut cx)?;
+                constant[i] = point(c)?;
+                error[i] = e;
+            }
+            (constant, error)
+        };
+        for i in 0..N {
+            let (v, deviation) = center(&data.start[i], &mut cx)?;
+            velocity[i] = v;
+            let previous = point(error[i].clone())?;
+            let linear = length.mul_add_with(&point(deviation)?, &previous, &mut cx)?;
+            error[i] = linear
+                .add_with(&point(local_error[i].clone())?, &mut cx)?
+                .into_bounds()
+                .1;
+        }
+        self.segments.push(FlowSegment {
+            from: from.clone(),
+            to: to.clone(),
+            constant,
+            velocity,
+            acceleration,
+            local_error,
+            error,
+        });
+        Ok(())
+    }
+}
+
+/// Adapt Picard step sizes to a componentwise local acceleration error goal.
+///
+/// Uses [`super::integrate`]'s callback contract, work limits and prefix
+/// semantics. For each proved step let A enclose y″ over the step and c
+/// be its chosen center. With **exact** starting state and velocity, the
+/// quadratic using acceleration c has componentwise error at most
+/// d = |h|² sup |A − c| / 2. Reject the step and request bisection if
+/// any outward d exceeds its corresponding absolute `goals` entry.
+/// Reuse the proof's field evaluations.
+///
+/// Each accepted segment also encloses the difference between the actual
+/// trajectories and a continuous piecewise quadratic. This cumulative
+/// bound includes the spread of initial conditions and velocities. It
+/// can exceed the local goal, as can the width of the Picard enclosures.
+/// Equal times and zero accepted steps produce no segments.
+///
+/// ```
+/// use numkit::Decimal as D;
+/// use numkit_real::{Bounds, picard::{Adaptive, AdaptiveStop, Field, integrate_controlled}};
+/// let zero = Bounds::singleton(D::ZERO)?;
+/// let limits = Adaptive {precision: 16, refinements: 0, max_trials: 3};
+/// // y′=3t², y(0)=0. On a half step d = 3/16.
+/// let r = integrate_controlled(&[zero.clone()], &D::ZERO, &D::ONE, limits,
+///     &[D::new(2,1)], |_,_,_,_| Ok([Bounds::new(D::ZERO,D::from(4))?]),
+///     |t,_,mut cx| Ok(Field {
+///         value:[t.square_with(&mut cx)?.mul_with(&Bounds::singleton(D::from(3))?, &mut cx)?],
+///         time:[t.mul_with(&Bounds::singleton(D::from(6))?, &mut cx)?],
+///         jacobian:[[zero.clone()]],
+///     }))?;
+/// assert_eq!(r.progress.stop, AdaptiveStop::Reached);
+/// assert_eq!(r.accuracy_rejections, 1);
+/// let half = Bounds::singleton(D::new(5,1))?;
+/// for segment in &r.segments {
+///     assert!(segment.enclose(&half, 16)?[0].contains(D::new(125,3)));
+/// }
+/// # Ok::<(),numkit_real::RealError>(())
+/// ```
+///
+/// # Errors
+///
+/// The same errors as [`super::integrate`] apply. Negative or nonfinite
+/// goals give [`RealError::Domain`], and more than 4,096 coefficient
+/// digits per goal gives [`RealError::Limit`]. Arithmetic errors forming
+/// the polynomial or its discrepancy bound propagate.
+pub fn integrate_controlled<const N: usize>(
+    initial: &[Bounds; N],
+    from: &Decimal,
+    to: &Decimal,
+    limits: Adaptive,
+    goals: &[Decimal; N],
+    tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
+    field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+) -> Result<ControlledReport<N>, RealError> {
+    if !(1..=MAX_DIMENSION).contains(&N) {
+        return Err(RealError::Limit);
+    }
+    for goal in goals {
+        if !goal.is_finite() || goal < &Decimal::ZERO {
+            return Err(RealError::Domain);
+        }
+        if goal.precision() > MAX_DIGITS {
+            return Err(RealError::Limit);
+        }
+    }
+    let mut control = Control {
+        initial,
+        goals,
+        rejected: 0,
+        segments: Vec::new(),
+    };
+    let progress = advance(initial, from, to, limits, tube, field, |a, b, d, cx| {
+        control.accept(a, b, d, cx)
+    })?;
+    Ok(ControlledReport {
+        progress,
+        accuracy_rejections: control.rejected,
+        segments: control.segments,
+    })
+}
