@@ -35,6 +35,7 @@ mod decision;
 mod densities;
 mod hypergeometric;
 mod newton;
+pub mod picard;
 mod series;
 mod shifted;
 mod taylor;
