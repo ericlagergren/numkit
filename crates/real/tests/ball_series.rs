@@ -28,6 +28,7 @@ fn arb_nonzero_constant() -> Test {
     ])?;
     for precision in [1, 16, 80] {
         let (sin, cos) = p.sin_cos_series_at(12, precision)?;
+        let (sinh, cosh) = p.sinh_cosh_series_at(12, precision)?;
         let recip = p.recip_series_at(12, precision)?;
         let exp = p.exp_series_at(12, precision)?;
         let ln = p.ln_series_at(12, precision)?;
@@ -40,6 +41,8 @@ fn arb_nonzero_constant() -> Test {
             let series = match cells.next() {
                 Some("sin") => &sin,
                 Some("cos") => &cos,
+                Some("sinh") => &sinh,
+                Some("cosh") => &cosh,
                 Some("exp") => &exp,
                 Some("ln") => &ln,
                 Some("recip") => &recip,
@@ -64,7 +67,7 @@ fn arb_nonzero_constant() -> Test {
             assert!(cells.next().is_none());
             count += 1;
         }
-        assert_eq!(count, 65);
+        assert_eq!(count, 91);
     }
     Ok(())
 }
@@ -74,8 +77,8 @@ const SCALE: i128 = 479_001_600; // 12!
 
 // Independently expand the scalar Taylor coefficients by powers of
 // t = ax + bx² + cx³. Multiply every coefficient by 12! to keep it integral.
-fn expanded(t: [i128; 3]) -> [[i128; ORDER + 1]; 5] {
-    let mut out = [[0; ORDER + 1]; 5];
+fn expanded(t: [i128; 3]) -> [[i128; ORDER + 1]; 7] {
+    let mut out = [[0; ORDER + 1]; 7];
     let mut power = [0; ORDER + 1];
     power[0] = 1;
     let mut factorial = 1;
@@ -91,6 +94,8 @@ fn expanded(t: [i128; 3]) -> [[i128; ORDER + 1]; 5] {
             if k == 0 { 0 } else { -sign * SCALE / k as i128 },
             [0, exp, 0, -exp][k % 4],
             [exp, 0, -exp, 0][k % 4],
+            [0, exp][k % 2],
+            [exp, 0][k % 2],
         ];
         for (row, factor) in out.iter_mut().zip(factors) {
             for (x, p) in row.iter_mut().zip(power) {
@@ -122,12 +127,15 @@ fn uncertain_cubic_contains_all_power_expansions() -> Test {
     let u = coefficients(1)?;
     for precision in [1, 7, 28] {
         let (s, c) = t.sin_cos_series_at(ORDER, precision)?;
+        let (sh, ch) = t.sinh_cosh_series_at(ORDER, precision)?;
         let images = [
             u.recip_series_at(ORDER, precision)?,
             t.exp_series_at(ORDER, precision)?,
             u.ln_series_at(ORDER, precision)?,
             s,
             c,
+            sh,
+            ch,
         ];
         for a in -1..=1 {
             for b in 2..=4 {
@@ -156,6 +164,10 @@ fn truncated_terms_and_normalization() -> Test {
     assert_eq!(zero.exp_series_at(64, 4096)?, one);
     assert_eq!(one.ln_series_at(64, 4096)?, zero);
     assert_eq!(x.sin_cos_series_at(0, 16)?, (zero.clone(), one.clone()));
+    assert_eq!(
+        zero.sinh_cosh_series_at(64, 4096)?,
+        (zero.clone(), one.clone())
+    );
     assert_eq!(x.exp_series_at(0, 16)?, one);
     let negative = Poly::new(&[point(1)?, point(-1)?])?;
     let q = negative.recip_series_at(64, 8)?;
@@ -180,6 +192,12 @@ fn extrema_in_the_constant_interval() -> Test {
         assert_eq!(term(&image, 1)?, Ball::new(D::ZERO, D::ONE)?);
         assert_eq!(term(&image, 2)?, Ball::new(D::ZERO, D::new(5, 1))?);
     }
+    let (s, c) = p.sinh_cosh_series_at(2, 19)?;
+    // cosh(0) = 1 is strictly below both endpoint values cosh(±4).
+    assert!(term(&s, 0)?.contains(&D::ZERO));
+    assert!(term(&c, 0)?.contains(&D::ONE));
+    assert!(term(&s, 1)?.contains(&D::ONE));
+    assert!(term(&c, 2)?.contains(&D::new(5, 1)));
     Ok(())
 }
 
@@ -200,6 +218,7 @@ fn domain_and_limits() -> Test {
         assert_eq!(zero.exp_series_at(order, p), Err(RealError::Limit));
         assert_eq!(zero.ln_series_at(order, p), Err(RealError::Limit));
         assert_eq!(zero.sin_cos_series_at(order, p), Err(RealError::Limit));
+        assert_eq!(zero.sinh_cosh_series_at(order, p), Err(RealError::Limit));
     }
     let large = Ball::new(D::from_parts(false, 9u8.into(), MAX_EXPONENT)?, D::ZERO)?;
     let p = Poly::new(&[large, point(0)?])?;
