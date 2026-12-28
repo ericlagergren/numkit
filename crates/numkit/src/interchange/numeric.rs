@@ -60,6 +60,24 @@ macro_rules! numeric {
                 Ok(Self(layout!(join $storage, bits)))
             }
 
+            /// Natural logarithm of the sum of the two exponentials, rounded
+            /// to nearest with ties to even. See [`Self::logaddexp_round`].
+            pub const fn logaddexp(self, y: Self) -> Self {
+                self.logaddexp_round(y, Rounding::HalfEven).0
+            }
+
+            /// Round `ln(exp(self) + exp(y))` once without forming large
+            /// exponentials. NaNs propagate, positive infinity dominates
+            /// and negative infinity is an identity. Finite inputs give
+            /// an inexact result. If the fixed working interval cannot
+            /// decide rounding, including after severe cancellation, return
+            /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn logaddexp_round(self, y: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.logaddexp(
+                    self.fields().math_word(), y.fields().math_word(), mode,
+                ))
+            }
+
             /// General Decimal Arithmetic power, rounded in the given direction.
             /// Nonintegral exponents signal inexact even for terminating roots.
             /// If the working interval cannot decide the result, returns a

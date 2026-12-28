@@ -4,6 +4,7 @@
 //! must give the same representation and range conditions. A narrow
 //! interval alone says nothing about its position relative to a midpoint.
 
+mod logaddexp;
 mod power;
 
 use core::marker::PhantomData;
