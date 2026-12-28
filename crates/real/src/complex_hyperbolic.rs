@@ -63,11 +63,12 @@ impl ComplexBoxHyperbolic for BoxValue {
     }
 }
 
-// Multiplication by ±i only exchanges axes and negates a ball center.
-fn counterclockwise(z: &BoxValue) -> BoxValue {
+/// Multiply by i exactly, exchanging axes and negating one ball center.
+pub(super) fn counterclockwise(z: &BoxValue) -> BoxValue {
     BoxValue::new(-z.im.clone(), z.re.clone())
 }
 
-fn clockwise(z: BoxValue) -> BoxValue {
+/// Multiply by −i exactly.
+pub(super) fn clockwise(z: BoxValue) -> BoxValue {
     BoxValue::new(z.im, -z.re)
 }

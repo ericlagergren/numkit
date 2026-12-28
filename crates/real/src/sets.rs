@@ -11,6 +11,8 @@ mod trig;
 mod gamma;
 mod powers;
 
+mod cauchy;
+
 /// A fixed set of possible values, including every point of an interval or ball.
 ///
 /// [`crate::Real`] and trusted [`crate::ComputableReal`] sources describe one
@@ -55,6 +57,8 @@ impl From<Ball<Decimal>> for RealSet {
         Self::Ball(x)
     }
 }
+
+mod distributions;
 
 /// Enclosure and domain coverage for an operation on measured inputs.
 /// A precision or arithmetic failure is reported separately as [`RealError`].
