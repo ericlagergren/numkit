@@ -1,4 +1,4 @@
-//! Exact substitution and compositional inverses about zero.
+//! Exact substitution, compositional inverses and Padé approximation about zero.
 
 use alloc::{vec, vec::Vec};
 
@@ -162,5 +162,81 @@ impl RationalPolynomial {
         }
         inverse.reverse();
         Ok(Self::new(inverse))
+    }
+}
+
+impl RationalPolynomial {
+    /// Maximum number of matched coefficients in [`Self::pade`].
+    pub const MAX_PADE_ORDER: usize = 256;
+
+    /// Exact [m/n] Padé approximant of this polynomial about zero.
+    ///
+    /// Returns a reduced numerator and denominator (P, Q) of degrees at
+    /// most m and n, normalized by Q(0) = 1. The coefficients of Q·self − P
+    /// through degree m + n vanish. Higher powers of the input are ignored.
+    /// Missing coefficients are treated as zero. This is a local series
+    /// identity and gives no bound on the error away from the origin.
+    ///
+    /// Uses polynomial Euclidean division with a linear number of rational
+    /// temporaries. Limit coefficient sizes separately for untrusted inputs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] when m + n + 1 exceeds
+    /// [`Self::MAX_PADE_ORDER`], or [`ConversionError::Invalid`] when
+    /// no pair with the required normalization matches all coefficients.
+    ///
+    /// ```
+    /// use numkit::{Rational as Q, RationalPolynomial as P};
+    ///
+    /// // Match exp(x) through x² with a ratio of linear polynomials.
+    /// let half = Q::new(1, 2)?;
+    /// let f = P::new([half.clone(), Q::ONE, Q::ONE]);
+    /// let (p, q) = f.pade(1, 1)?;
+    /// assert_eq!(p, P::new([half.clone(), Q::ONE]));
+    /// assert_eq!(q, P::new([-half, Q::ONE]));
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn pade(&self, m: usize, n: usize) -> Result<(Self, Self), ConversionError> {
+        let order = m.saturating_add(n).saturating_add(1);
+        if order > Self::MAX_PADE_ORDER {
+            return Err(ConversionError::Range);
+        }
+        let start = self.coefficients.len().saturating_sub(order);
+        let mut p = Self::new(self.coefficients.split_at(start).1);
+        let mut q = Self::new([Rational::ONE]);
+        if p.coefficients.len() <= m + 1 {
+            return Ok((p, q));
+        }
+        // The rows (x^order, 0) and (f, 1) generate all pairs with
+        // P = Q f modulo x^order. Euclidean steps preserve this basis.
+        let mut power = Vec::with_capacity(order + 1);
+        power.push(Rational::ONE);
+        power.resize(order + 1, Rational::ZERO);
+        let mut prev_p = Self::new(power);
+        let mut prev_q = Self::ZERO;
+        while p.coefficients.len() > m + 1 {
+            let (quotient, remainder) = prev_p.checked_div_rem(&p)?;
+            let next_q = prev_q - quotient * &q;
+            (prev_p, p) = (p, remainder);
+            (prev_q, q) = (q, next_q);
+        }
+        // deg Q = order − deg(prev_p) ≤ n. Any other solution within
+        // the degree bounds has zero cross product with this row, so it
+        // is a polynomial multiple of the row. A zero constant is fatal.
+        let scale = q
+            .coefficients
+            .last()
+            .ok_or(ConversionError::Invalid)?
+            .clone();
+        if scale == Rational::ZERO {
+            return Err(ConversionError::Invalid);
+        }
+        if scale != Rational::ONE {
+            for coefficient in p.coefficients.iter_mut().chain(&mut q.coefficients) {
+                *coefficient /= &scale;
+            }
+        }
+        Ok((p, q))
     }
 }
