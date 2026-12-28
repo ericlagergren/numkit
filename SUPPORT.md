@@ -2420,6 +2420,10 @@ bytes and can render longer rows twice.
 
 ### Vector instructions
 
+On AArch64 the parser uses scalar code. A [test-only NEON scanner](docs/neon-parser.md)
+checks 16–32 byte fields on little-endian AArch64 and includes a native
+comparison harness.
+
 For WebAssembly targets with SIMD128, enable `-Ctarget-feature=+simd128`
 at compile time. The [vector scanner](crates/numkit/src/simd_wasm.rs)
 handles an optional sign followed by exactly 16 or 32 ASCII bytes of
