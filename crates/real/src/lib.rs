@@ -32,6 +32,7 @@ mod decision;
 mod hypergeometric;
 mod newton;
 mod series;
+mod shifted;
 mod taylor;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};

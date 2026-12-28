@@ -203,6 +203,35 @@ For example, [2, 4] / [−3, 6] at precision two gives the partial range
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
 
+Near zero, use `x.exp_m1()` for exp(x) − 1 and `x.ln_1p()` for ln(1 + x).
+The [lazy expressions](src/shifted.rs) preserve signed zero. For |x| ≤ 1,
+put t = x/2 and evaluate 2 sinh(t) (sinh(t) + cosh(t)) with the paired
+series. This retains the linear term even at x = 10⁻⁵⁰⁰. At p digits,
+x ≤ −3(p + 1) places exp(x) − 1 in the gap immediately above −1.
+For other arguments use the exponential with its 32-halving limit.
+
+For −1/2 ≤ x ≤ 1, the logarithm uses twice the odd series at x/(2 + x).
+For larger positive arguments use ln(x) + ln(1 + 1/x). Other valid
+inputs use ln(1 + x) directly. The logarithms allow 64 square roots.
+All series terms count against the shared budget. An unresolved input
+at −1 can require more precision. A point proven at or below −1 is
+outside the domain.
+
+Measured `exp_m1_at(p)` and `ln_1p_at(p)` use the [outward decimal
+kernels](../../docs/math/certified-exp.md#shifted-functions-on-decimal-intervals-and-balls).
+Both paths clip discarded lower endpoints before arithmetic. In
+particular, the exponential can replace an interval endpoint or a ball
+center at or below −3(p + 1) with a lower limit of −1. A measurement
+entirely below that cutoff has the next neighbor above −1 as upper bound.
+Other required endpoints and the final outputs must fit the arithmetic
+range. The decimal kernels have a 100,000-place working limit.
+If rounding alone introduces −1 into a valid logarithm input, retry the
+original measurement at higher precision. The result of
+`exp_m1_at(5)` at −50 is [−1, −0.99999]. Passing that result as a new
+measurement to `ln_1p_at(5)` gives a partial range unbounded below.
+A lazy composition can refine until it excludes the pole. See the
+[tests of both cases](tests/shifted.rs).
+
 Use `exp_at(p)` and `ln_at(p)` for the natural exponential and
 logarithm. Measured `x.pow_at(&y, p)` evaluates xʸ for positive x
 and independent real exponents. `x.log_at(&b, p)` evaluates the
