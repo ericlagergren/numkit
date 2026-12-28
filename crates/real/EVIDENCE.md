@@ -674,6 +674,65 @@ P(z) = 1 − z⁶⁴/2 at both extreme orders.
 cargo test --locked -p numkit-real --test complex_series guarded::
 ```
 
+## Complex square root remainders
+
+The [square root series](src/complex_polynomial/roots.rs) use the
+analytic principal branch on the complement of the closed nonpositive
+real axis. The constant coefficient box must avoid this cut. A box
+entirely on the cut gives `Domain`, including the zero polynomial.
+Partial contact gives `Unresolved`. This branch condition applies
+even to order zero. It differs from taking just a scalar value with
+a convention for the cut.
+
+Fix a single choice of all coefficients of P = Σ aᵢ zⁱ. Write
+F = P^(σ/2) with σ = 1 for the square root and σ = −1 for its
+reciprocal. The constant q₀ follows from the
+[principal root enclosure](../numkit/src/ball/complex/sqrt.rs).
+Matching coefficients of 2P F′ = σ P′ F gives
+
+    qₖ = Σ_{i+j=k, i≥1} (σi − 2j)(aᵢ/a₀) qⱼ / (2k).
+
+This determines the Taylor polynomial Q through degree n. Coefficient
+boxes enclose every choice, including the effects of rounding. For a
+constant P or singleton argument zero the omitted terms vanish.
+
+Use the [logarithm disk test](#complex-reciprocal-and-logarithm-remainders)
+with V = Σ_{i≥1} |aᵢ| rⁱ on the disk of radius r covering the domain.
+The distance from the constant box to the cut must exceed V. Failure
+gives `Unresolved`, even if the original argument box is safe. Both
+the positive gap and the lower bound on |a₀| minus V bound |P| from
+below. Use their maximum L. For example, near −1 the distance to the
+cut can be tiny while |P| stays near one.
+
+For E = F − Q the relative error satisfies
+
+    (E/F)′ = (σ P′Q − 2PQ′)/(2PF).
+
+The numerator vanishes through degree n−1 for this exact realization.
+Integrate along t ↦ tz. Since E(0) = 0, a uniform modulus bound on E
+is a bound on |F(z)/(P(tz)F(tz))| times
+
+    Σ_{i+j>n} |σi − 2j| |aᵢ| |qⱼ| r^(i+j) / (2(i+j)).
+
+For the reciprocal, the prefactor has modulus
+1/√(|P(z)| |P(tz)|) ≤ 1/L. For the direct root, use
+|P(z)−P(tz)| ≤ V to bound it by √(1+V/L)/L. Enlarge **both**
+components of the prefix image by the returned bound when evaluating
+on any sub-box of the original domain.
+
+Input degree and order are at most 64. The sum includes all high terms
+through i+j = 128. Work is quadratic in degree plus order with linear
+storage. The precision range is 1 to 4,096 digits with 24 extra working
+digits before outward rounding. Unrepresentable intermediates propagate.
+The [tests](tests/complex_series/roots.rs) compare against exact
+Gaussian rational binomial expansions, including uncertain inputs and
+both signs across the cut. They also cover constants of order 10⁻¹⁰⁰⁰,
+perfect squares and the highest product of two degree-64 terms.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series roots::
+```
+
 ## Complex formal series
 
 The [complex recurrences](src/complex_polynomial/formal.rs) operate on
