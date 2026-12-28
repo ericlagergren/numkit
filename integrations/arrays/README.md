@@ -380,6 +380,64 @@ component intervals rounded outward, along with exact `defect = q` and
 `radius = ρ`. Thus a zero radius can still yield an interval of positive
 width if a point solution has a repeating decimal expansion.
 
+### Verify a supplied approximation
+
+Use `VerifiedCorrection` with independent interval entries for A and b
+and finite Decimal entries for a point preconditioner R and an
+approximation y. You can reuse the output of another solver. The
+verifier checks R and y directly without factoring the midpoint.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::{CorrectionVerification, VerifiedCorrection};
+
+let a = arr2(&[[Interval::new(D::from(3), D::from(5))?]]);
+let b = arr1(&[Interval::singleton(D::ONE)?]);
+let r = arr2(&[[D::new(2, 1)]]);
+let y = arr1(&[D::new(25, 2)]);
+let CorrectionVerification::Certified { bounds, radius, evidence } =
+    a.verified_correction(&b, &r, &y, 4)? else {
+    panic!("the supplied iteration contracts");
+};
+assert_eq!(evidence.defect(), Rational::new(2, 5)?);
+assert_eq!(evidence.residual_norm(), Rational::new(1, 20)?);
+assert_eq!(radius, Rational::new(1, 12)?);
+assert_eq!(bounds[0].to_string(), "[0.1666, 0.3334]");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+With the same midpoint and radius notation as above, the verifier
+returns two exact rational bounds in `CorrectionEvidence`.
+
+```text
+|I − RA|     ≤ B = |I − RM| + |R|Δ
+|R(b − Ay)| ≤ z = |R(c − My)| + |R|(δ + Δ|y|)
+```
+
+Absolute values are entrywise. The `comparison` field contains B by
+rows and `residual` contains z. Let g be the row sums of B and let
+q = max(g). For q < 1, the matrix RA is invertible by the Neumann
+series, so both square factors are invertible. For any admissible
+solution x, the error e = x − y satisfies e = R(b − Ay) + (I − RA)e.
+Hence ‖e‖∞ ≤ ρ = max(z)/(1−q). Substitution gives the tighter bound
+|eᵢ| ≤ zᵢ + gᵢρ. The solver rounds yᵢ ± (zᵢ + gᵢρ) outward only at
+the end. The reported `radius` is ρ before decimal rounding.
+
+At q ≥ 1, `Unresolved` returns the same evidence and leaves the
+solution error undecided. Even A = I with the exact solution fails
+this test when R = 2I. A zero residual cannot replace contraction.
+
+The order limit is 32 and precision is 1 through 4,096. Nonzero
+endpoints and point inputs require at most 1,024 coefficient digits,
+adjusted exponent below 1,024 and scale at most 1,024. The verifier
+uses O(n³) rational operations and O(n²) storage. Bit costs depend
+on the inputs. The [tests](tests/correction.rs) compare B, z and
+solution bounds with all 64 corners of a nonsymmetric family. They
+also check exact cancellation and q within 10⁻⁹⁰ of one on either side.
+
 ### Componentwise verification
 
 Use `VerifiedComponentSolve` if the uniform contraction test fails or
@@ -441,6 +499,47 @@ both extra operations. Large rational numerators and denominators
 can still increase memory and time. The [tests](tests/verified_component.rs)
 compare both methods on exact solutions over a 729-system grid, on
 a badly scaled system and on families with no strict inclusion.
+
+### Full-order cycle example
+
+Run the [verified cycles example](examples/verified_cycles.rs) from
+`integrations/arrays` to reproduce the [24 results](examples/data/verified_cycles.csv).
+
+```sh
+cargo run --locked --features nalgebra --example verified_cycles
+cargo test --locked --features nalgebra --example verified_cycles
+```
+
+The real example uses 32 equations and the complex one uses 16.
+Let P shift coordinates cyclically, with `(P x)[k] = x[(k+1) mod n]`
+and k starting at zero. Use A = (I + diag(u) P) D, where D is the identity for
+the real system and Dₖₖ = iᵏ for the complex system. The right-hand
+side is the last unit vector. Each uₖ varies independently in [−hₖ,hₖ].
+Set hₖ = 2 except for the final h = (1−ε) / 2ⁿ⁻¹. Then the uniform
+defect is two. The comparison matrix B shifts coordinates cyclically
+with factors hₖ, swapping axes in the complex case. Thus Bⁿ = (1−ε) I.
+
+For ε > 0 the componentwise test succeeds. Taking uₖ = −hₖ gives the
+exact witness w = D x with wₖ = 2ⁿ⁻¹⁻ᵏ / ε. The example checks every
+equation over the rationals. This witness reaches an exact bound on
+each active axis before rounding. For the complex solution the sequence
+is upper real, lower imaginary, lower real, upper imaginary and then
+repeats. The other axis stays at zero. The final active coordinate is
+real for order 32 and imaginary for order 16. It reaches 1/ε, with
+midpoint 1 and radius 1/ε − 1. All earlier active coordinates have
+midpoint zero and radius wₖ.
+
+The CSV gives relative excess (rounded upper bound − witness) / witness
+for the first and last active coordinates. The exact certificate is
+identical at 3 and 34 digits, and the 34-digit enclosure fits inside
+the 3-digit enclosure. At ε = 10⁻⁵⁰ the first relative excess at three
+digits is about 0.00117 for the real system and 0.000977 for the complex
+system. Both vanish at 34 digits. At ε = 3 × 10⁻⁵⁰ the final relative
+excess in both systems falls from 0.002 to 2 × 10⁻³⁴.
+
+For ε = 0 or −10⁻⁵⁰ the example checks a nonzero null vector of an
+admissible matrix by taking the final edge equal to −1 / 2ⁿ⁻¹.
+Both tests return `Unresolved`. The midpoint itself is still invertible.
 
 ### Inverse matrices
 
@@ -546,6 +645,59 @@ is the maximum over columns.
 with Cramer's rule and the adjugate over Gaussian integers, covering
 4,096 systems and 256 matrices at two output precisions.
 
+### Componentwise complex verification
+
+Use `VerifiedComplexComponentSolve` to verify strict inclusion in each
+real and imaginary coordinate separately. It uses the same real block
+system and input limits as `VerifiedComplexSolve`, then applies the
+[componentwise test](#componentwise-verification) to its 2n coordinates.
+Each exact certificate vector places the real and imaginary parts of
+component k at indices 2k and 2k+1. The radii bound coordinate errors
+before decimal rounding. The output rectangles also include outward
+rounding at the requested precision.
+
+For example, take A = [[i, u], [iv, 1]], with |u| ≤ 2 and |v| ≤ 1/8,
+and b = [i, 2]. The maximum row sum of the comparison matrix B is two,
+so the uniform test cannot conclude. But B² = I/4, and the weighted
+test succeeds.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Complex, Decimal, Interval, Rational};
+use numkit_arrays::{ComponentVerification, VerifiedComplexComponentSolve};
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let one = Interval::singleton(Decimal::ONE)?;
+let i = Complex::new(zero.clone(), one.clone());
+let u = Interval::new(Decimal::from(-2), Decimal::from(2))?;
+let v = Interval::new(Decimal::new(-125, 3), Decimal::new(125, 3))?;
+let a = arr2(&[
+    [i.clone(), Complex::new(u, zero.clone())],
+    [Complex::new(zero.clone(), v), Complex::new(one, zero.clone())],
+]);
+let b = arr1(&[i, Complex::new(Interval::singleton(Decimal::from(2))?, zero)]);
+let ComponentVerification::Certified { certificate, .. } =
+    a.verified_complex_component_solve(&b, 12)? else {
+    panic!("the weighted comparison contracts");
+};
+assert_eq!(certificate.radii, [
+    Rational::new(1, 3)?, Rational::new(16, 3)?,
+    Rational::new(2, 3)?, Rational::new(1, 6)?,
+]);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The [exact grid test](tests/verified_complex_component.rs) checks both
+complex residuals over integers for 1,105 choices of u and v. It verifies
+the strict inclusion and tightened radii independently. Each radius is
+attained at two grid points. The [corner tests](tests/verified_complex.rs)
+also check containment in the uniform enclosure when both tests succeed.
+The comparison step adds up to one more exact inverse of order 2n.
+Treating repeated block entries independently can still leave a regular
+complex family unresolved.
+
 ## Symmetric decimal eigenpairs
 
 Import `DecimalSymmetricEigen` to compute the spectrum of a small,
@@ -593,8 +745,78 @@ V and diagonal D of returned values, the diagnostics give the largest
 absolute entries of A V − V D and Vᵀ V − I. Each diagnostic uses exact
 decimal dot products with room for carry digits and rejects any inexact
 finalization. A small residual can coexist with poor accuracy in individual
-eigenvectors, particularly for clustered eigenvalues. The solver provides
-no certified enclosures.
+eigenvectors, particularly for clustered eigenvalues. To certify the
+eigenvalues, use the interval method below.
+
+### Verified ordered eigenvalues
+
+`VerifiedSymmetricEigenvalues` accepts a matrix of `Interval<Decimal>`
+with equal intervals in transposed positions. Choose one value per
+upper triangle entry and reflect it across the diagonal. The certificate
+covers **all such symmetric matrices**. Assigning different values to
+the two positions can destroy symmetry and invalidates the guarantee.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Interval};
+use numkit_arrays::{EigenvalueVerification, VerifiedSymmetricEigenvalues};
+
+// Diagonal 2, common off-diagonal entry in [−2, 0].
+let two = Decimal::from(2);
+let a = Interval::singleton(two.clone())?;
+let b = Interval::new(-&two, Decimal::ZERO)?;
+let matrix = arr2(&[[a.clone(), b.clone()], [b, a]]);
+let report = matrix.verified_symmetric_eigenvalues(&Decimal::ZERO, 1, 24)?;
+let EigenvalueVerification::Certified { values, input_radius, .. } = report else {
+    panic!("orthogonality bound too large");
+};
+assert_eq!(input_radius, Decimal::ONE);
+assert!(values[0].encloses(Interval::new(Decimal::ZERO, two.clone())?));
+assert!(values[1].encloses(Interval::new(two, Decimal::from(4))?));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+For each admissible matrix, interval i contains its ith eigenvalue in
+nondecreasing order, counting multiplicities. Intervals may overlap.
+The returned eigenvectors are approximate. The sweep tolerance controls
+the midpoint solve and places no direct bound on the enclosure widths.
+
+Compute the midpoint matrix A₀ at the requested precision, rounding
+ties to even and clipping each center to its input interval. Keep
+singleton entries exact. If opposite signs nearly cancel to a nonzero
+center below the solver's exponent range, choose zero. For each center
+take the larger distance to the two original endpoints. The maximum row
+sum of these distances bounds the spectral norm of A − A₀ by symmetry.
+This `input_radius` includes the effect of rounding the center.
+
+For the rounded midpoint eigenpairs D and V, the exact diagnostics
+give the largest absolute entries r of R = A₀V − VD and g of VᵀV − I.
+Use δ = n g as an upper bound on the latter matrix's spectral norm.
+If the upward bound reaches one, the result is `Unresolved`.
+Otherwise V has a polar decomposition UP with orthogonal U and
+positive definite P. Its smallest singular value is at least √(1−δ).
+For B = UᵀA₀U − D and E = UᵀR, symmetry gives
+
+```text
+E + Eᵀ = BP + PB.
+```
+
+On a unit eigenvector x of B with eigenvalue λ, this gives
+|λ| √(1−δ) ≤ |λ| xᵀPx = |xᵀEx| ≤ ‖R‖₂ ≤ n r.
+Thus `solver_radius` = n r / √(1−δ) bounds the spectral norm of B.
+Weyl's inequality, first for D and UᵀA₀U and then for A₀ and A, bounds
+each ordered displacement by the sum of the two radii. Evaluate the
+radii at 12 extra digits, rounding the square root and its argument
+down and upper bounds up. Subtract and add the total radius to each
+returned value, rounding endpoints outward at the requested precision.
+
+The [tests](tests/verified_eigen.rs) check exact rational inequalities
+for the solver radius and both ordered quadratic roots, repeated and
+crossing eigenvalues, strict rejection at δ = 1 and scale extremes.
+
+### Limits for both symmetric methods
 
 Symmetry is checked before rounding. Order is limited to 16, sweeps to
 64 and context precision to 512 digits. Nonzero inputs including the
@@ -605,6 +827,68 @@ and returned eigenpairs have an absolute adjusted exponent limit of
 Overflow and underflow are errors. The empty matrix has no eigenpairs
 and both error measures are zero. Each sweep and the final diagnostics
 cost O(n³) arithmetic with O(n²) storage.
+
+## Verified eigenvalue counts for interval matrices
+
+Use `VerifiedGershgorin` on square ndarray or nalgebra matrices with
+`Interval<Decimal>` or `Complex<Interval<Decimal>>` entries. Symmetry
+is unnecessary. The returned `GershgorinCover` gives one region per
+logical row. Each connected component contains exactly as many
+eigenvalues, counted with algebraic multiplicity, as it has rows.
+A single isolated region thus contains one eigenvalue even for a
+non-singleton diagonal interval. No eigenvectors are computed.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::Matrix3;
+use numkit::{Complex, Decimal, Interval, Rational};
+use numkit_arrays::VerifiedGershgorin;
+
+let mut a = Matrix3::new(6, -1, 0, 4, 6, 0, 0, 0, 20)
+    .map(|n| Interval::singleton(Decimal::from(n)).unwrap());
+a[(2, 2)] = Interval::new(Decimal::from(20), Decimal::from(21))?;
+let cover = a.verified_gershgorin(24)?;
+assert_eq!(cover.components(), &[vec![0, 1], vec![2]]);
+assert!(cover.excludes_zero());
+let lambda = Complex::new(Rational::from_integer(6), Rational::from_integer(2));
+assert!(cover.regions()[1].contains(&lambda));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A region consists of its diagonal rectangle expanded by a closed
+Euclidean disk. Real intervals have zero imaginary width. For each
+off-diagonal entry, take the largest absolute real and imaginary
+coordinates x and y. Their joint maximum occurs at a corner. Compute
+x²+y² exactly, convert the terminating result exactly and round its
+square root upward to the requested precision. Check that squaring
+the bound covers the original sum. If either axis is zero the other
+magnitude is exact. The radius is the exact rational **sum of these
+individual modulus bounds**.
+
+Two regions intersect precisely when the squared gaps between their
+real and imaginary intervals sum to at most the squared sum of their
+radii. Overlapping axes contribute zero gap. Comparisons use exact
+rationals, and tangency joins the same component. The read-only
+`components()` lists sort row indices within each component and order
+components by their first row. If no region contains zero, every
+admissible matrix is nonsingular. Zero containment is inconclusive.
+
+To see why the count holds, fix any admissible matrix and continuously
+scale its off-diagonal entries from zero to full size. The Gershgorin
+row disks stay inside the fixed cover throughout. Eigenvalues vary
+continuously as a multiset, so none can cross the gap between disjoint
+components. At zero scaling the eigenvalues are the diagonal entries,
+one per row. This argument applies to every matrix in the family.
+
+Order is limited to 32 and precision to 1 through 4,096 digits. Before
+expanding a nonzero endpoint, check at most 1,024 coefficient digits,
+adjusted exponent below 1,024 and scale at most 1,024. A zero endpoint
+becomes rational zero regardless of scale. The cover takes O(n²) entry
+and pair checks. Coarser upper bounds can merge groups. The
+[tests](tests/gershgorin.rs) include a dense complex family, a
+nonsymmetric conjugate pair, repeated eigenvalues, exact contacts,
+transitive overlap and a diagonal gap of 10⁻⁶⁰ beyond contact.
 
 ## Exact products
 
