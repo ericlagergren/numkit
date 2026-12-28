@@ -28,6 +28,28 @@ fn measure<T>(name: &str, mut op: impl FnMut() -> T) {
 }
 
 fn main() -> Result<(), numkit::ConversionError> {
+    let small = numkit::Rational32::new(i32::MIN, u32::MAX)?;
+    let edge = numkit::Rational64::new(i64::MIN, u64::MAX)?;
+    let large = numkit::Rational128::new(i128::MIN, u128::MAX)?;
+    measure("32/widen", || black_box(small).widen());
+    measure("64/widen", || black_box(edge).widen());
+    measure("128/widen", || black_box(large).widen());
+    measure("64/to-128", || numkit::Rational128::from(black_box(edge)));
+    measure("64/to-256", || numkit::Rational256::from(black_box(edge)));
+    // CI copies this benchmark to the base revision. Keep the final width
+    // fixed even when the return type of widen() changes between revisions.
+    measure("64/square-via-widen", || {
+        let x = black_box(edge).widen();
+        x.checked_mul(x).map(numkit::Rational256::from)
+    });
+    measure("64/square-via-128", || {
+        let x = numkit::Rational128::from(black_box(edge));
+        x.checked_mul(x).map(numkit::Rational128::widen)
+    });
+    measure("64/square-via-256", || {
+        let x = numkit::Rational256::from(black_box(edge));
+        x.checked_mul(x)
+    });
     let a = numkit::Rational64::new(71, 84)?;
     let b = numkit::Rational64::new(35, 132)?;
     measure("64/add", || black_box(a).checked_add(black_box(b)));
@@ -192,7 +214,7 @@ fn main() -> Result<(), numkit::ConversionError> {
             black_box(&price).to_rational()
         });
     }
-    let third = numkit::Rational64::new(1, 3)?.widen();
+    let third = numkit::Rational256::from(numkit::Rational64::new(1, 3)?);
     measure("fixed/round-third", || {
         numkit::Fixed64::<2>::from_rational_round(black_box(third), numkit::Rounding::HalfEven)
     });

@@ -65,11 +65,11 @@ impl ComplexBallPolynomial {
     }
 }
 
-fn modulus(z: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
+pub(super) fn modulus(z: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
     Ok(z.abs_with(cx)?.interval_with(cx)?)
 }
 
-fn variation(
+pub(super) fn variation(
     p: &ComplexBallPolynomial,
     r: &Bounds,
     cx: &mut Context,
@@ -81,6 +81,17 @@ fn variation(
         terms.push(modulus(c, cx)?.mul_with(&power, cx)?);
     }
     Ok(terms)
+}
+
+/// Bound the minimum distance to the closed nonpositive real axis.
+pub(super) fn cut_distance(c: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
+    if c.re.center() <= c.re.radius() {
+        // The real interval reaches the cut's horizontal extent.
+        let projected = Coefficient::new(Ball::new(Decimal::ZERO, Decimal::ZERO)?, c.im.clone());
+        modulus(&projected, cx)
+    } else {
+        modulus(c, cx)
+    }
 }
 
 fn remainder(
@@ -97,13 +108,12 @@ fn remainder(
     }
     let cx = &mut Context::new(precision + 24).map_err(|_| RealError::Limit)?;
     let log = matches!(function, Function::Logarithm);
-    let mut constant = p.coefficients.last().ok_or(RealError::Domain)?.clone();
-    // If the real interval reaches the nonpositive half-line, the
-    // distance to the cut is the distance of the imaginary interval to 0.
-    if log && constant.re.center() <= constant.re.radius() {
-        constant.re = Ball::new(Decimal::ZERO, Decimal::ZERO)?;
-    }
-    let mut gap = modulus(&constant, cx)?;
+    let constant = p.coefficients.last().ok_or(RealError::Domain)?;
+    let mut gap = if log {
+        cut_distance(constant, cx)?
+    } else {
+        modulus(constant, cx)?
+    };
     let r = modulus(domain, cx)?;
     let inputs = variation(p, &r, cx)?;
     for term in &inputs {
