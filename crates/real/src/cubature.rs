@@ -1,10 +1,13 @@
 //! Validated adaptive integration on finite Cartesian boxes.
 
-use alloc::vec;
+use alloc::{boxed::Box, vec};
 
 use numkit::{Context, ConversionError, Decimal, Status};
 
 use crate::{Bounds, RealError};
+
+mod curvature;
+pub use curvature::{Midpoint, integrate_midpoint};
 
 /// Maximum number of integration axes.
 pub const MAX_DIMENSION: usize = 8;
@@ -87,6 +90,37 @@ pub fn integrate<const N: usize>(
     max_panels: usize,
     mut range: impl FnMut(&[Bounds; N], Context) -> Result<Bounds, RealError>,
 ) -> Result<Report, RealError> {
+    run(
+        from,
+        to,
+        precision,
+        target,
+        max_panels,
+        &mut |domain, cx, _| {
+            Ok(Sample {
+                range: range(domain, cx)?,
+                center: None,
+            })
+        },
+    )
+}
+
+struct Sample<const N: usize> {
+    range: Bounds,
+    center: Option<(Bounds, [Bounds; N])>,
+}
+
+type Callback<'a, const N: usize> =
+    dyn FnMut(&[Bounds; N], Context, &mut Context) -> Result<Sample<N>, RealError> + 'a;
+
+fn run<const N: usize>(
+    from: &[Decimal; N],
+    to: &[Decimal; N],
+    precision: usize,
+    target: &Decimal,
+    max_panels: usize,
+    range: &mut Callback<'_, N>,
+) -> Result<Report, RealError> {
     if !(1..=MAX_DIMENSION).contains(&N)
         || !(1..=MAX_PRECISION).contains(&precision)
         || !(1..=MAX_PANELS).contains(&max_panels)
@@ -112,13 +146,14 @@ pub fn integrate<const N: usize>(
             stop: Stop::Target,
         });
     }
-    bounded(from, to, precision, target, max_panels, &mut range)
+    bounded(from, to, precision, target, max_panels, range)
 }
 
 struct Panel<const N: usize> {
     domain: [Bounds; N],
     depth: [usize; N],
     image: Bounds,
+    second: Option<Box<[Bounds; N]>>,
     integral: Bounds,
     uncertainty: Decimal,
     split: Option<(usize, Decimal)>,
@@ -157,29 +192,27 @@ impl<const N: usize> Panel<N> {
     fn build(
         domain: [Bounds; N],
         depth: [usize; N],
-        parent: Option<&Bounds>,
+        parent: Option<&Self>,
         base: Context,
         work: &mut Context,
-        range: &mut impl FnMut(&[Bounds; N], Context) -> Result<Bounds, RealError>,
+        range: &mut Callback<'_, N>,
     ) -> Result<Self, RealError> {
-        let mut image = range(&domain, base)?;
-        let (a, b) = image.as_bounds();
-        if a.precision().max(b.precision()) > MAX_DIGITS {
-            return Err(RealError::Limit);
-        }
-        if let Some(bound) = parent {
-            image = image.intersection(bound.clone()).ok_or(RealError::Domain)?;
-        }
+        let Sample { range, center } = range(&domain, base, work)?;
+        let image = restrict(range, parent.map(|p| &p.image))?;
+        let (mean, second) = if let Some((center, mut second)) = center {
+            let prior = parent.and_then(|p| p.second.as_deref());
+            let mean = curvature::mean(&domain, &image, center, &mut second, prior, work)?;
+            (mean, Some(Box::new(second)))
+        } else {
+            (image.clone(), None)
+        };
         let mut volume = Bounds::singleton(Decimal::ONE)?;
         for axis in &domain {
-            let (lo, hi) = axis.as_bounds();
             // The upper length alone would be unsafe for an image
             // bounded strictly above or below zero.
-            let length =
-                Bounds::singleton(hi.clone())?.sub_with(&Bounds::singleton(lo.clone())?, work)?;
-            volume = volume.mul_with(&length, work)?;
+            volume = volume.mul_with(&length(axis, work)?, work)?;
         }
-        let integral = volume.mul_with(&image, work)?;
+        let integral = volume.mul_with(&mean, work)?;
         let uncertainty = integral.width_with(work)?;
         let split = if uncertainty.is_zero() {
             None
@@ -190,6 +223,7 @@ impl<const N: usize> Panel<N> {
             domain,
             depth,
             image,
+            second,
             integral,
             uncertainty,
             split,
@@ -199,7 +233,13 @@ impl<const N: usize> Panel<N> {
     /// Adjacent closed boxes agree on shared faces, edges and corners.
     fn check(&self, others: &[Self]) -> Result<(), RealError> {
         for b in others {
-            if !overlap(&self.image, &b.image)
+            let incompatible = !overlap(&self.image, &b.image)
+                || self
+                    .second
+                    .as_deref()
+                    .zip(b.second.as_deref())
+                    .is_some_and(|(x, y)| x.iter().zip(y).any(|(a, b)| !overlap(a, b)));
+            if incompatible
                 && self
                     .domain
                     .iter()
@@ -210,6 +250,22 @@ impl<const N: usize> Panel<N> {
             }
         }
         Ok(())
+    }
+}
+
+fn length(axis: &Bounds, work: &mut Context) -> Result<Bounds, RealError> {
+    let (lo, hi) = axis.as_bounds();
+    Ok(Bounds::singleton(hi.clone())?.sub_with(&Bounds::singleton(lo.clone())?, work)?)
+}
+
+fn restrict(value: Bounds, parent: Option<&Bounds>) -> Result<Bounds, RealError> {
+    let (a, b) = value.as_bounds();
+    if a.precision().max(b.precision()) > MAX_DIGITS {
+        return Err(RealError::Limit);
+    }
+    match parent {
+        Some(bound) => value.intersection(bound.clone()).ok_or(RealError::Domain),
+        None => Ok(value),
     }
 }
 
@@ -239,7 +295,7 @@ fn bounded<const N: usize>(
     precision: usize,
     target: &Decimal,
     max_panels: usize,
-    range: &mut impl FnMut(&[Bounds; N], Context) -> Result<Bounds, RealError>,
+    range: &mut Callback<'_, N>,
 ) -> Result<Report, RealError> {
     let base = Context::new(precision).map_err(|_| RealError::Limit)?;
     let mut out = base;
@@ -269,7 +325,7 @@ fn bounded<const N: usize>(
             break Stop::Stalled;
         };
         let parent = panels.remove(index);
-        let (axis, mid) = parent.split.ok_or(RealError::Unresolved)?;
+        let (axis, mid) = parent.split.clone().ok_or(RealError::Unresolved)?;
         let (lo, hi) = parent.domain[axis].as_bounds();
         let mut depth = parent.depth;
         depth[axis] += 1;
@@ -282,7 +338,7 @@ fn bounded<const N: usize>(
         {
             let mut domain = parent.domain.clone();
             domain[axis] = child;
-            let panel = Panel::build(domain, depth, Some(&parent.image), base, &mut work, range)?;
+            let panel = Panel::build(domain, depth, Some(&parent), base, &mut work, range)?;
             panel.check(&panels)?;
             panels.insert(index + offset, panel);
         }
