@@ -1,7 +1,7 @@
 //! Directed inverse hyperbolic functions using scaled logarithm arguments.
 //! See docs/math/certified-inverse-hyperbolic.md.
 
-use super::{MATH_PLACES, bounds, rounded};
+use super::{super::MATH_PLACES, bounds, rounded};
 use crate::{BigInt, BigUint, Context, Decimal, Small, Status, coeff::ten};
 
 /// Which principal real inverse to enclose.
