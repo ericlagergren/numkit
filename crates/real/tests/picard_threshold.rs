@@ -347,3 +347,21 @@ fn invalid_query_and_work_limits() -> Test {
     assert_eq!(family(&goal), Err(RealError::Limit));
     Ok(())
 }
+
+#[test]
+fn oversized_dimension_is_rejected_before_field_storage() -> Test {
+    const N: usize = 256;
+    let zero = point(0)?;
+    let initial = core::array::from_fn::<_, N, _>(|_| zero.clone());
+    let result = locate_threshold(
+        &initial,
+        &initial,
+        &D::ZERO,
+        &D::ONE,
+        &[&[]; N],
+        &query(0),
+        |_, _, _| unreachable!(),
+    );
+    assert!(matches!(result, Err(RealError::Limit)));
+    Ok(())
+}

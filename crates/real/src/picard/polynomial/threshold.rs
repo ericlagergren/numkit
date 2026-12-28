@@ -106,7 +106,7 @@ pub struct ThresholdReport<const N: usize> {
 ///
 /// An invalid component, nonfinite level, negative or nonfinite
 /// target or detected contradiction gives [`RealError::Domain`].
-/// More than 128 passes or 4,096 digits in a query decimal gives
+/// More than eight dimensions, 128 passes or 4,096 digits in a query decimal gives
 /// [`RealError::Limit`]. Validation, field and arithmetic errors
 /// propagate. A failed trajectory proof is an error. A valid trajectory
 /// with an undecided threshold gives [`ThresholdOutcome::Unresolved`].
@@ -132,6 +132,24 @@ pub fn locate_threshold<const N: usize>(
     {
         return Err(RealError::Limit);
     }
+    if N > super::MAX_DIMENSION {
+        return Err(RealError::Limit);
+    }
+    bounded(initial, tube, from, to, coefficients, query, &mut field)
+}
+
+// Keep the quadratic Field storage out of the dimension check's stack frame.
+#[inline(never)]
+fn bounded<const N: usize>(
+    initial: &[Bounds; N],
+    tube: &[Bounds; N],
+    from: &Decimal,
+    to: &Decimal,
+    coefficients: &[&[Decimal]; N],
+    query: &Threshold,
+    field: &mut impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+) -> Result<ThresholdReport<N>, RealError> {
+    let i = query.component;
     let mut full = None;
     let validation = validate_polynomial(
         initial,
