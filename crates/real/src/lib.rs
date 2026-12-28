@@ -684,7 +684,7 @@ pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{ComplexSetImage, PartialRange, RealSet, SetImage};
 
 mod disk_cover;
-pub use disk_cover::DiskCover;
+pub use disk_cover::{DiskCover, RootClusters};
 
 pub mod krawczyk;
 
