@@ -26,6 +26,11 @@ name = "longley"
 test = true
 required-features = ["nalgebra"]
 
+[[example]]
+name = "verified_cycles"
+test = true
+required-features = ["nalgebra"]
+
 [lints.rust]
 missing_docs = "deny"
 unsafe_code = "deny"

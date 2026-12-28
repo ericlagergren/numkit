@@ -49,3 +49,41 @@ boundaries and for large inputs. They cover symmetry, measurements
 across zero and exponent limits, including reciprocal underflow.
 
 Run `cargo test --locked -p numkit-real --test cauchy`.
+
+## Inverse probabilities
+
+[`cauchy_inv_at` and `cauchy_isf_at`](src/sets/cauchy/inverse.rs)
+take measured probabilities p in the open interval (0, 1). Empty
+input stays empty. A measurement meeting only an excluded endpoint
+is undefined. If interior probabilities are present, contact with
+zero gives a left ray for the inverse CDF, contact with one a right
+ray, and contact with both the entire line. These are partial images.
+Inverse survival negates the results and reverses their order.
+
+Intervals compare exactly with zero and one. A ball with center c ≤ 0
+misses the domain when its radius r ≤ |c|. For c ≥ 1, floor(c−r) ≥ 1
+at working precision iff c−r ≥ 1 because one is representable. For
+an intersecting ball, use exact membership at zero and one to decide
+which limits to include. Rounding to an endpoint cannot by itself
+turn a finite quantile into a ray.
+
+On the middle half use tan(π(p−1/2)). Below 1/4 use −1/tan(πp) and
+above 3/4 use −1/tan(π(p−1)). At 1/4, 1/2 and 3/4 the exact inverse
+CDF is −1, 0 and 1 respectively. Form each difference from the
+original measurement so tiny offsets survive, using a single rounded
+`DecimalSum` for three nonzero terms. Its span limit applies.
+
+Angles have magnitude at most π/4 before rounding. The sine/cosine
+series bounds the first omitted term and the remaining tail before
+undoing any half-angle reduction. Allow w = 2p_out + 24 working
+digits for p_out in 1 through 4,096, since an absolute quadratic
+remainder can lose half the relative digits near zero. Two series for
+π and one per endpoint use at most 4(4w + 9) metered terms. If a
+tangent enclosure in either reciprocal contains zero, evaluation
+returns `RealError::Unresolved`. Arithmetic and series errors
+propagate. Finite endpoints need not be adjacent.
+
+The [inverse tests](tests/cauchy_inverse.rs) cover algebraic eighths,
+the [scalar reference table](../numkit/tests/cauchy_distribution.txt),
+tiny positive gaps from 0, 1/2 and 1, and open endpoint contacts.
+Run `cargo test --locked -p numkit-real --test cauchy_inverse`.
