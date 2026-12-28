@@ -168,21 +168,27 @@ fn endpoints_singletons_and_weak_brackets() -> Test {
 }
 
 #[test]
-fn stalled_newton_preserves_brackets_and_candidates() -> Test {
-    // The midpoint sum exceeds the alignment budget. The sign
-    // bracket for x survives. A constant perturbation may move the
-    // root out of the domain, so that case must remain undecided.
+fn extreme_exponent_gap_preserves_brackets_and_candidates() -> Test {
+    // A bounded midpoint calculation may stall or permit contraction.
+    // Either way the sign bracket certifies x = 0. A perturbation
+    // can move the root outside the domain, so that case is undecided.
     let a = D::from_parts(true, 1u8.into(), MAX_EXPONENT - 1)?;
     let b = D::from_parts(false, 1u8.into(), 1 - MAX_EXPONENT)?;
     let domain = Bounds::new(a, b)?;
     let line = poly(&[1, 0])?;
     let result = line.isolate_roots_at(&domain, 16, 1)?;
     assert!(result.is_complete());
-    assert_eq!(result.simple, core::slice::from_ref(&domain));
+    geometry(&result, &domain, 1);
+    assert_eq!(result.simple.len(), 1);
+    assert!(result.simple[0].contains_zero());
     let family = P::new(&[point(1)?, Ball::new(D::ZERO, D::ONE)?])?;
     let result = family.isolate_roots_at(&domain, 16, 1)?;
     assert!(result.simple.is_empty());
-    assert_eq!(result.unresolved, [domain]);
+    geometry(&result, &domain, 1);
+    assert_eq!(result.unresolved.len(), 1);
+    // For x + c with |c| <= 1 every point in [-1, b] is a possible root.
+    let possible = Bounds::new(-D::ONE, domain.as_bounds().1.clone())?;
+    assert!(result.unresolved[0].encloses(possible));
     Ok(())
 }
 
