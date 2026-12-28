@@ -6,6 +6,19 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 use super::{Coefficient, ComplexBallPolynomial, context, is_zero, real};
 use crate::{ComplexBoxFunctions, ComplexBoxLog, LogRange, RealError};
 
+/// Require an analytic principal branch for every constant in the box.
+pub(super) fn off_cut(c: &Coefficient) -> Result<(), RealError> {
+    if c.im.contains(&Decimal::ZERO) && c.re.center() <= c.re.radius() {
+        let on_cut = c.im.is_singleton() && c.re.center() <= &-c.re.radius();
+        return Err(if on_cut {
+            RealError::Domain
+        } else {
+            RealError::Unresolved
+        });
+    }
+    Ok(())
+}
+
 /// Formal coefficients about zero through degree `order` (0 to 64).
 /// The constant term selects the local branch. No convergence radius
 /// or bound for discarded terms is implied. Use 1 through 4096 digits.
@@ -69,14 +82,7 @@ impl ComplexBallPolynomial {
     pub fn ln_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         let mut s = Series::new(self, order, precision)?;
         let c = &s.constant;
-        if c.im.contains(&Decimal::ZERO) && c.re.center() <= c.re.radius() {
-            let on_cut = c.im.is_singleton() && c.re.center() <= &-c.re.radius();
-            return Err(if on_cut {
-                RealError::Domain
-            } else {
-                RealError::Unresolved
-            });
-        }
+        off_cut(c)?;
         let LogRange::Single(l) = c.ln_at(s.work.precision())? else {
             return Err(RealError::Unresolved);
         };

@@ -2,10 +2,14 @@
 
 use core::fmt;
 
+pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky};
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
+
+mod inertia;
+pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
 
 mod dot;
 pub use dot::{DotElement, GemmElement};
@@ -92,10 +96,16 @@ pub trait CheckedGemm<Rhs, Addend, U> {
 }
 
 mod eigen;
-pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
+pub use eigen::{
+    DecimalSymmetricEigen, EigenError, Eigenpairs,
+    verified::{EigenvalueVerification, VerifiedSymmetricEigenvalues},
+};
 
 mod gershgorin;
-pub use gershgorin::{GershgorinCover, GershgorinRegion, VerifiedGershgorin};
+pub use gershgorin::{
+    GershgorinCover, GershgorinRegion, VerifiedGershgorin, VerifiedWeightedGershgorin,
+    WeightedGershgorinError,
+};
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
@@ -127,10 +137,12 @@ pub trait CheckedMatMul<Rhs, U> {
 
 pub use solve::{
     component::{
-        ComponentCertificate, ComponentVerification, VerifiedComplexComponentSolve,
+        ComponentCertificate, ComponentInverseVerification, ComponentVerification,
+        VerifiedComplexComponentInverse, VerifiedComplexComponentSolve, VerifiedComponentInverse,
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+    least_squares::{LeastSquaresEnclosure, VerifiedLeastSquares},
 };
 
 /// Pair elements by logical coordinates. The inputs may have different
@@ -226,9 +238,13 @@ mod faer_adapter;
 
 mod determinant;
 pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
+pub use solve::condition::{
+    ConditionCertificate, ConditionVerification, VerifiedComplexCondition, VerifiedCondition,
+};
 
 mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
+    correction::{CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedCorrection},
 };

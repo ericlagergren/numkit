@@ -18,18 +18,22 @@ pub(crate) const fn truncating(a: Value, b: Value) -> Pair<Value> {
 
 impl Value {
     /// Exact quotient or at least p+1 digits and a sticky tail. The
-    /// dividend may be a full eight-word product. The nonzero divisor has
-    /// at most four words. Append at most 19 digits per step, keeping each
-    /// scaled remainder below 2^256 * 10^19. Only append digits if the
-    /// quotient would have at most p+2 digits (p <= 84).
+    /// dividend may be a full eight-word product. The nonzero divisor
+    /// has at most 143 digits. When digits are appended the resulting
+    /// quotient has at most p+2 digits (p <= 150).
     pub(crate) const fn guarded_quotient(a: Self, b: Self, p: i64) -> Self {
         use crate::bounded::{digits, div_small, mul_digit};
         let (mut q, mut r) = divide(a.m, b.m);
-        let mut places = p + 1 + digits(b.m) - digits(a.m);
+        // The remainder is smaller than the divisor. For widths up to
+        // 135 append 19 digits at a time, through 143 append 11. Both
+        // keep the scaled remainder below 10^154 < 2^512.
+        let width = digits(b.m);
+        let block = if width > 135 { 11 } else { 19 };
+        let mut places = p + 1 + width - digits(a.m);
         let preferred = a.e - b.e;
         let mut e = preferred;
         while places > 0 && r.bit_len() != 0 {
-            let n = if places > 19 { 19 } else { places };
+            let n = if places > block { block } else { places };
             let factor = 10u64.pow(n as u32);
             let (next, rem) = divide(mul_digit(r, factor), b.m);
             q = mul_digit(q, factor).wrapping_add(next);
