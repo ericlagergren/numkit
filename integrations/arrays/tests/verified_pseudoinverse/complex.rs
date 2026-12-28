@@ -29,7 +29,7 @@ fn norm((x, y): Gaussian) -> i128 {
 // [[x,y],[conj(y),z]]. Apply its adjugate directly to Aᴴ.
 fn inverse(a: [Gaussian; 6]) -> [[Q; 2]; 6] {
     let (mut x, mut y, mut z) = (0, (0, 0), 0);
-    for row in a.chunks_exact(2) {
+    for row in a.as_chunks::<2>().0 {
         x += norm(row[0]);
         z += norm(row[1]);
         let t = mul(conj(row[0]), row[1]);
