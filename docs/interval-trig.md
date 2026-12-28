@@ -121,6 +121,62 @@ MPFR_VECTORS=/tmp/numkit-angles.txt cargo test --locked -p numkit \
     --features alloc --test interval_decimal_trig mpfr -- --ignored
 ```
 
+## Decimal tangent and unbounded arcs
+
+For `ExtendedInterval<Decimal>`, an unbounded input spans every phase.
+The sine and cosine images are both [−1, 1] with the input decoration.
+Tangent gives the entire real line with `Trv`. Empty and NaI inputs
+propagate unchanged for all three operations.
+
+### Proving poles
+
+The [tangent methods](../crates/numkit/src/interval/trig/decimal/tangent.rs)
+use a downward width probe. A lower bound of four proves at least one
+full period. An overflowing positive width in the default exponent range
+has the same implication. Otherwise the width is below four, since four
+is exactly representable. Three poles would require a span of 2π.
+
+At each endpoint enclose cosine by the paired series. A finite decimal
+cannot be a pole. An interval containing zero leaves the sign unresolved
+and returns `Range` with `INSUFFICIENT_STORAGE`. Opposite certified signs
+prove exactly one pole. Equal signs allow zero or two poles.
+
+If an upward width bound is at most 3.14, two poles cannot fit.
+Otherwise choose a single representable split point near the left
+endpoint plus two. Verify both actual subarc widths have upward bounds
+at most 3.14. With equal signs at the original endpoints, a change
+at the split proves two poles. No change proves none. Failed split or
+sign checks leave the decision unresolved.
+
+### Images and gaps
+
+On a pole-free branch tangent increases, so the left endpoint gives
+the lower bound and the right endpoint gives the upper. For t in [0, 1]
+also use tan(t) ≥ t, which follows from the derivative 1 + tan²(t).
+Reflect this bound for negative arguments. Work and argument reduction
+follow the paired series above. The exact zero result and the full-period
+shortcut need no series.
+
+Finite intervals and balls reject proved poles with `Invalid`. For a
+ball, form both input endpoints exactly before testing them. This avoids
+introducing a pole by rounding the input to the caller's precision.
+Exceeding the library's endpoint limits gives `Range`.
+
+The decorated `tan_with` returns the entire hull with `Trv` at a pole.
+For one pole, `tan_split_with` retains the two outward rays
+
+```text
+(−∞, ceil(tan(hi))] and [floor(tan(lo)), +∞).
+```
+
+Both carry `Trv`. Merge them when the bounds overlap or meet, including
+after rounding. Two poles already cover the entire line. Selected
+finite boundaries must fit the caller's exponent range.
+
+The [tests](../crates/numkit/tests/interval_decimal_tangent.rs) cover
+rays separated at two digits but merged at one, two nearby endpoints on
+opposite sides of π/2, and a point where more precision resolves the sign.
+
 ## Verification
 
 [The tests](../crates/numkit/tests/interval_trig.rs) locate the axes on a
@@ -132,4 +188,35 @@ widths, the last narrow reduction window and the extended reduction path.
 ```sh
 cargo test --locked --test interval_trig
 cargo test --locked --features alloc --test interval_trig
+```
+
+## Decorated IEEE decimal intervals
+
+For [`ExtendedInterval` with BID or DPD endpoints](../crates/numkit/src/interval/trig/decorated.rs),
+`try_sin` and `try_cos` preserve the input decoration. Unbounded
+arguments span both full unit ranges. All four periodic methods propagate
+empty intervals and NaI.
+
+For tangent count the entries into quadrants one and three. Four or
+more quadrant crossings include both poles, and a single period
+already spans the full real line. A failed endpoint reduction still
+returns an error. Without a pole, preserve the input decoration and
+round tangent down at the lower endpoint and up at the upper endpoint.
+
+At a pole, `try_tan` returns the entire interval with `Trv`.
+For a single pole, `try_tan_split` retains the lower ray ending at
+the upward tangent of the right endpoint, followed by the upper ray
+starting at the downward tangent of the left endpoint. Both carry
+`Trv`. If the rounded rays overlap or touch, return the entire interval.
+This also covers a one-pole interval wider than π.
+
+The [decorated tests](../crates/numkit/tests/extended_trig.rs) count
+poles on a half-radian grid and check the finite limits of each ray.
+The interval [0.5000004, 3.641593] at seven digits gives two bounds
+that meet at 0.5463030. Increasing the left input by one unit in its
+last place leaves a gap.
+
+```sh
+cargo test --locked -p numkit --no-default-features --test extended_trig
+cargo test --locked -p numkit --features alloc --test extended_trig
 ```
