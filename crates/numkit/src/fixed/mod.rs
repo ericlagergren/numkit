@@ -97,6 +97,7 @@ use crate::{Decimal, Small};
 
 mod allocate;
 pub use allocate::{AllocationWeight, EvenShares};
+mod angles;
 mod arrow;
 pub use arrow::{ArrowDecimal, ByteOrder};
 #[cfg(feature = "alloc")]

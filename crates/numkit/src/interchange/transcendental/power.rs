@@ -11,6 +11,9 @@ use crate::{
     limbs,
 };
 
+mod turns;
+pub(crate) use turns::fixed_turn;
+
 impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// The fields of a GDA power and its conditions.
     pub(in crate::interchange) const fn power(self, x: Word, y: Word, r: Rounding) -> Answer {
