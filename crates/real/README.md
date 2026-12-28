@@ -336,6 +336,10 @@ Use `s.zeta_at(p)` for [Riemann zeta](ZETA.md) over nonnegative
 measurements. The pole at one can split the image into two rays.
 
 These [set operations](tests/sets.rs) evaluate one step at a time.
+For example, [`x.weierstrass_p_at(&g2, &g3, p)`](WEIERSTRASS.md)
+takes three independent measurements. The local range of ℘ includes
+a ray when x contains both zero and nonzero values.
+
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
