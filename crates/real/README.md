@@ -204,7 +204,10 @@ For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
-zero divisors. Match on `SetImage` before using a result.
+zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
+`s.dirichlet_beta_at(p)` accepts nonnegative ranges and selected
+negative integer points. Unsupported inputs give `RealError::Limit`.
+Match on `SetImage` before using a result.
 
 | Result | Guarantee |
 | --- | --- |
