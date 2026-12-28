@@ -369,8 +369,8 @@ impl Decimal {
         d.deserialize_bytes(Limited(max_digits))
     }
 
-    // log2(10) < 3.3219281. Round up to whole bytes.
-    fn coefficient_bytes(max_digits: usize) -> u128 {
+    /// log2(10) < 3.3219281. Round up to whole bytes.
+    const fn coefficient_bytes(max_digits: usize) -> u128 {
         (max_digits as u128 * 33_219_281).div_ceil(80_000_000)
     }
 
