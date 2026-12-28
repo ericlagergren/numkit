@@ -117,7 +117,9 @@ single rounding of products with two 76-digit coefficients.
 Polars uses its native 128-bit decimal columns.
 The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
 [Polars](../../integrations/polars/tests/queries.rs) query suites exercise
-null handling, grouping and invalid results.
+null handling, grouping and invalid results. Polars also supports
+`multiply_to` with a single rounding even when the full product exceeds
+the width of its decimal columns.
 
 **Available in [numkit-avro](../../integrations/avro/README.md).**
 `AvroDecimal` handles `bytes` and `fixed` decimals up to 10,000,000 digits and
