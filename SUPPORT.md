@@ -896,7 +896,7 @@ promotion, arithmetic operators use the left operand's allocator. Assignment,
 allocator. Use `clone_in` to copy a decimal or unsigned coefficient to another
 allocator. `into_coefficient` and `from_coefficient` move the limb buffer.
 
-```rust
+```rust,ignore
 use numkit::{Context, Decimal, Scratch};
 use std::alloc::System;
 

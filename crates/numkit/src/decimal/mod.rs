@@ -431,6 +431,21 @@ impl<A: Allocator + Clone> Decimal<A> {
         }
     }
     /// Positive zero retaining the supplied allocator.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Scratch};
+    /// use std::alloc::System;
+    ///
+    /// let values = System;
+    /// let temps = System;
+    /// let x = Decimal::parse_in("123456789012345678901234567890", &values).unwrap();
+    /// let y = Decimal::new_in(123456789012345, 2, &values);
+    /// let mut out = Decimal::zero_in(&values);
+    /// let mut scratch = Scratch::new_in(&temps);
+    /// let mut ctx = Context::UNLIMITED;
+    /// ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    /// assert_eq!(out, &x * &y);
+    /// ```
     pub const fn zero_in(allocator: A) -> Self {
         Self::new_in(0, 0, allocator)
     }
