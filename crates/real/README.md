@@ -121,7 +121,8 @@ Apply the full bound to each Cartesian component of either evaluated
 polynomial inside the original domain.
 
 For a [formal power series](src/polynomial/formal.rs) about zero,
-`recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
+`recip_series_at`, `exp_series_at`, `ln_series_at`, `sin_cos_series_at`
+and `sinh_cosh_series_at`
 take the highest retained degree (0 to 64) and the precision (1 to
 4,096 digits). The reciprocal requires a constant interval excluding
 zero and the logarithm requires a positive constant interval.
@@ -134,6 +135,8 @@ For the exponential of a finite ball polynomial, use
 tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
 `truncated_sin_cos_on(order, &domain, p)` returns a pair with a [shared
 bound on the joint error](EVIDENCE.md#sine-and-cosine-remainders).
+For hyperbolic sine and cosine, `truncated_sinh_cosh_on(order, &domain, p)`
+returns a pair with a [shared tail accounting for exponential growth](EVIDENCE.md#hyperbolic-sine-and-cosine-remainders).
 For a [signed remainder](EVIDENCE.md#reciprocal-and-logarithm-remainders),
 use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
 The polynomial must stay away from zero on the entire path from zero to
