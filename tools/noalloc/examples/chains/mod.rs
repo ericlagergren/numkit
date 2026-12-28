@@ -7,25 +7,39 @@ use std::{hint::black_box, sync::atomic::Ordering::Relaxed, time::Instant};
 use nine::Ball9;
 use numkit::{CompactBall, DecimalUint, Status};
 
-use super::{
-    B, Context, ConversionError, Decimal, Op, Result, bounds, compact_product, counter, measure,
-};
+use super::{B, Context, ConversionError, Decimal, Op, Result, Width, bounds, counter, measure};
 
 #[derive(Clone, Copy)]
 enum Path {
     Full,
-    RangeOnly,
-    RejectTiny,
+    RangeOnly(Width),
+    RejectTiny(Width),
     Wide,
     Nine,
 }
 
 impl Path {
-    fn name(self) -> &'static str {
+    const ALL: [Self; 9] = [
+        Self::Full,
+        Self::RangeOnly(Width::Bid64),
+        Self::RejectTiny(Width::Bid64),
+        Self::Wide,
+        Self::Nine,
+        Self::RangeOnly(Width::Bid128),
+        Self::RejectTiny(Width::Bid128),
+        Self::RangeOnly(Width::Bid256),
+        Self::RejectTiny(Width::Bid256),
+    ];
+
+    const fn name(self) -> &'static str {
         match self {
             Self::Full => "direct",
-            Self::RangeOnly => "retry-overflow",
-            Self::RejectTiny => "retry-both",
+            Self::RangeOnly(Width::Bid64) => "retry-overflow",
+            Self::RejectTiny(Width::Bid64) => "retry-both",
+            Self::RangeOnly(Width::Bid128) => "bid128-retry-overflow",
+            Self::RejectTiny(Width::Bid128) => "bid128-retry-both",
+            Self::RangeOnly(Width::Bid256) => "bid256-retry-overflow",
+            Self::RejectTiny(Width::Bid256) => "bid256-retry-both",
             Self::Wide => "compact-18",
             Self::Nine => "compact-9",
         }
@@ -184,11 +198,13 @@ impl Chain {
         for (i, factor) in self.factors.iter().cycle().take(self.steps).enumerate() {
             let next = match path {
                 Path::Full => value.mul_direct(factor, &mut { cx })?,
-                _ => match compact_product(
+                Path::Wide | Path::Nine => unreachable!(),
+                Path::RangeOnly(width) | Path::RejectTiny(width) => match width.product(
                     &value,
                     factor,
+                    None,
                     &mut { cx },
-                    matches!(path, Path::RejectTiny),
+                    matches!(path, Path::RejectTiny(_)),
                 ) {
                     Ok(out) => out,
                     Err(ConversionError::Range) => {
@@ -208,6 +224,22 @@ impl Chain {
 
     fn measure(&self, case: &str, path: Path, cx: Context) -> Result<()> {
         let (out, retries) = self.run::<true>(path, cx)?;
+        // Exact subnormal 1e-6176 must not trigger a BID128 retry.
+        // At 1e-6177 BID128 needs a retry to preserve the radius.
+        if matches!(case, "floor128" | "below128") {
+            let (exponent, expected_retries) = match path {
+                Path::RangeOnly(Width::Bid64) => (-398, 0),
+                Path::RejectTiny(Width::Bid64) => (self.initial.radius().exponent(), self.steps),
+                Path::RangeOnly(Width::Bid128) => (-6176, 0),
+                Path::RejectTiny(Width::Bid128) if case == "below128" => (-6177, self.steps),
+                _ => (self.initial.radius().exponent(), 0),
+            };
+            assert_eq!(
+                out.radius(),
+                &Decimal::from_parts(false, 1u8.into(), exponent)?
+            );
+            assert_eq!(retries, expected_retries);
+        }
         let width = out.radius() * &Decimal::from(2);
         let mut samples = [(0u128, 0usize, 0usize); 9];
         for sample in &mut samples {
@@ -236,15 +268,19 @@ impl Chain {
     }
 }
 
+fn factor(p: usize, digit: &str) -> std::result::Result<B, Box<dyn std::error::Error>> {
+    Ok(B::new(
+        format!("1.0000{}", digit.repeat(p - 5)).parse::<Decimal>()?,
+        Decimal::new(1, 38),
+    )?)
+}
+
+fn power(e: i32) -> Result<B> {
+    B::new(Decimal::new(1, -e), Decimal::new(1, 38 - e))
+}
+
 fn cases(p: usize) -> std::result::Result<[(&'static str, Chain); 4], Box<dyn std::error::Error>> {
-    let factor = |digit: &str| -> std::result::Result<B, Box<dyn std::error::Error>> {
-        Ok(B::new(
-            format!("1.0000{}", digit.repeat(p - 5)).parse::<Decimal>()?,
-            Decimal::new(1, 38),
-        )?)
-    };
-    let small = [factor("7")?, factor("3")?];
-    let power = |e: i32| B::new(Decimal::new(1, -e), Decimal::new(1, 38 - e));
+    let small = [factor(p, "7")?, factor(p, "3")?];
     let steps = if p == 1000 { 128 } else { 1024 };
     Ok([
         ("unit", power(0)?, small.clone()),
@@ -285,14 +321,28 @@ pub(super) fn report(mag_input: bool) -> std::result::Result<(), Box<dyn std::er
                 chain.mag_input(case, cx)?;
                 continue;
             }
-            for path in [
-                Path::Full,
-                Path::RangeOnly,
-                Path::RejectTiny,
-                Path::Wide,
-                Path::Nine,
-            ] {
+            for path in Path::ALL {
                 chain.measure(case, path, cx)?;
+            }
+        }
+        if !mag_input && p == 34 {
+            let one = B::new(Decimal::ONE, Decimal::ZERO)?;
+            let identity = [one.clone(), one];
+            let unit = |scale| B::new(Decimal::ONE, Decimal::new(1, scale));
+            for (case, initial, factors) in [
+                ("floor128", unit(6176)?, identity.clone()),
+                ("below128", unit(6177)?, identity),
+                ("tiny128", power(-6190)?, [factor(p, "7")?, factor(p, "3")?]),
+                ("huge128", power(6150)?, [factor(p, "7")?, factor(p, "3")?]),
+            ] {
+                let chain = Chain {
+                    initial,
+                    factors,
+                    steps: 8,
+                };
+                for path in Path::ALL {
+                    chain.measure(case, path, cx)?;
+                }
             }
         }
     }
@@ -308,9 +358,12 @@ fn bid64_chain_regressions() -> std::result::Result<(), Box<dyn std::error::Erro
             .find(|(case, _)| *case == name)
             .unwrap();
         let (full, _) = chain.run::<false>(Path::Full, cx)?;
-        assert_eq!(chain.run::<false>(Path::RejectTiny, cx)?.1, retries);
+        assert_eq!(
+            chain.run::<false>(Path::RejectTiny(Width::Bid64), cx)?.1,
+            retries
+        );
         if p == 34 {
-            let (wide, _) = chain.run::<false>(Path::RangeOnly, cx)?;
+            let (wide, _) = chain.run::<false>(Path::RangeOnly(Width::Bid64), cx)?;
             assert!(wide.radius() > &(full.radius() * &Decimal::new(5, -45)));
         }
         for (path, tolerance) in [(Path::Wide, 14), (Path::Nine, 5)] {
