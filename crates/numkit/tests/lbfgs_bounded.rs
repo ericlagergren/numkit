@@ -162,14 +162,11 @@ fn projection_tolerance_and_exact_endpoints() -> Test {
         precision: 2,
         ..Options::default()
     };
-    let narrow = D::new(1234567, 6);
-    let r = o.minimize_bounded(
-        [D::from(8)],
-        &[narrow.clone()],
-        &[narrow.clone()],
-        |_, [x]| Ok((x.clone(), [D::ONE])),
-    )?;
-    assert_eq!(r.point, [narrow]);
+    let narrow = [D::new(1234567, 6)];
+    let r = o.minimize_bounded([D::from(8)], &narrow, &narrow, |_, [x]| {
+        Ok((x.clone(), [D::ONE]))
+    })?;
+    assert_eq!(r.point, narrow);
     assert_eq!(r.stop, Stop::Zero);
     assert_eq!(r.iterations, 0);
     let near = D::new(1, 13);
