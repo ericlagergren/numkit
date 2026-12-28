@@ -112,7 +112,9 @@ and Diesel. Rescaling must be exact. Use `Option` for nullable columns.
 **Available.** [DataFusion](../../integrations/datafusion/README.md)
 and [Polars](../../integrations/polars/README.md) expose `round_to` and
 `divide_to` with explicit output metadata and rounding. DataFusion uses
-Arrow decimal arrays. Polars uses its native 128-bit decimal columns.
+Arrow decimal arrays and also supports `multiply_to`. Its SQL tests check
+single rounding of products with two 76-digit coefficients.
+Polars uses its native 128-bit decimal columns.
 The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
 [Polars](../../integrations/polars/tests/queries.rs) query suites exercise
 null handling, grouping and invalid results.
