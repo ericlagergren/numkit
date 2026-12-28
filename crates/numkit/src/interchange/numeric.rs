@@ -60,6 +60,24 @@ macro_rules! numeric {
                 Ok(Self(layout!(join $storage, bits)))
             }
 
+            /// Natural logarithm of the sum of the two exponentials, rounded
+            /// to nearest with ties to even. See [`Self::logaddexp_round`].
+            pub const fn logaddexp(self, y: Self) -> Self {
+                self.logaddexp_round(y, Rounding::HalfEven).0
+            }
+
+            /// Round `ln(exp(self) + exp(y))` once without forming large
+            /// exponentials. NaNs propagate, positive infinity dominates
+            /// and negative infinity is an identity. Finite inputs give
+            /// an inexact result. If the fixed working interval cannot
+            /// decide rounding, including after severe cancellation, return
+            /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn logaddexp_round(self, y: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.logaddexp(
+                    self.fields().math_word(), y.fields().math_word(), mode,
+                ))
+            }
+
             /// General Decimal Arithmetic power, rounded in the given direction.
             /// Nonintegral exponents signal inexact even for terminating roots.
             /// If the working interval cannot decide the result, returns a
@@ -81,6 +99,38 @@ macro_rules! numeric {
                 ))
             }
 
+            /// Real rational power with ties to even. See [`Self::pow_ratio_round`].
+            pub const fn pow_ratio(self, numerator: i32, denominator: u32) -> Self {
+                self.pow_ratio_round(numerator, denominator, Rounding::HalfEven).0
+            }
+
+            /// Raise this value to a rational exponent and round once.
+            /// Reduce the fraction first. A negative nonzero base requires an
+            /// odd denominator. An odd numerator preserves a negative sign,
+            /// including on zero. A negative power of zero signals division by
+            /// zero. A zero denominator and zero to the zeroth power are invalid.
+            ///
+            /// An exact positive power prefers the input exponent multiplied
+            /// by the fraction and rounded down. A negative power follows
+            /// division by the exact positive power. Undecided rounding returns
+            /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "-8.0000".parse::<Bid64>()?;
+            /// let (z, flags) = x.pow_ratio_round(4, 6, Rounding::Floor);
+            /// assert_eq!(z.to_string(), "4.000");
+            /// assert_eq!(flags, Status::EMPTY);
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn pow_ratio_round(
+                self, numerator: i32, denominator: u32, mode: Rounding,
+            ) -> (Self, Status) {
+                Self::math_result(Self::MATH.pow_ratio(
+                    self.fields().math_word(), numerator, denominator, mode,
+                ))
+            }
+
             /// Real nth root, rounded once. Zeros and infinities keep their
             /// sign. Degree zero and even roots of negative nonzero numbers
             /// are invalid. A rational root takes the exponent of the operand
@@ -94,7 +144,7 @@ macro_rules! numeric {
             /// # Ok::<(), numkit::ParseError>(())
             /// ```
             pub const fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
-                Self::math_result(Self::MATH.root(self.fields().math_word(), n, false, mode))
+                self.pow_ratio_round(1, n, mode)
             }
 
             /// Reciprocal of the real nth root, rounded once. Signed zeros give
@@ -108,7 +158,7 @@ macro_rules! numeric {
             /// # Ok::<(), numkit::ParseError>(())
             /// ```
             pub const fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
-                Self::math_result(Self::MATH.root(self.fields().math_word(), n, true, mode))
+                self.pow_ratio_round(-1, n, mode)
             }
 
             /// IEEE 754 compound, (1 + x)^n with one rounding. Rates below −1 are
@@ -125,6 +175,23 @@ macro_rules! numeric {
             /// ```
             pub const fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status) {
                 Self::math_result(Self::MATH.compound(self.fields().math_word(), n, mode))
+            }
+
+            /// Compound increment `(1+self)^n - 1`, rounded to nearest with
+            /// ties to even. See [`Self::compound_m1_round`] for limits.
+            pub const fn compound_m1(self, n: i32) -> Self {
+                self.compound_m1_round(n, Rounding::HalfEven).0
+            }
+
+            /// Round `(1+self)^n - 1` once, without rounding the growth
+            /// factor first. Rates below −1 are invalid. A negative count
+            /// at −1 signals division by zero. A zero count gives +0 for
+            /// valid rates. A zero rate retains its sign at positive n and
+            /// reverses it at negative n. If the 150-digit bounds cannot
+            /// decide rounding, return a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.compound_m1(self.fields().math_word(), n, mode))
             }
 
             /// Display in engineering notation without allocating. When an

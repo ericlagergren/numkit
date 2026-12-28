@@ -308,11 +308,13 @@ impl Context {
     }
 
     /// Inverse hyperbolic sine.
+    /// See [`Self::asinh_certified`] for a directed rounding check.
     pub fn asinh(&mut self, x: &impl DecimalOperand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), false)
     }
 
     /// Inverse hyperbolic cosine, defined for x >= 1.
+    /// See [`Self::acosh_certified`] for a directed rounding check.
     pub fn acosh(&mut self, x: &impl DecimalOperand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), true)
     }
@@ -373,6 +375,7 @@ impl Context {
     }
 
     /// Inverse hyperbolic tangent, with poles at ±1.
+    /// See [`Self::atanh_certified`] for a directed rounding check.
     pub fn atanh(&mut self, x: &impl DecimalOperand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
@@ -521,7 +524,8 @@ impl Context {
         })
     }
 
-    /// Three-dimensional norm. Square the unsigned coefficients exactly,
+    /// Three-dimensional norm, rounded once in the direction of
+    /// [`Context::rounding`]. Square the unsigned coefficients exactly,
     /// bounding the alignment for very distant terms by a guard window.
     pub fn hypot3(
         &mut self,
@@ -579,7 +583,7 @@ impl Context {
             };
             sum = sum.add(&term);
         }
-        self.sqrt(&Decimal::raw(false, sum, 2 * e))
+        self.sqrt_round(&Decimal::raw(false, sum, 2 * e), self.rounding)
     }
 
     /// Encode the direction of a correction smaller than the last
