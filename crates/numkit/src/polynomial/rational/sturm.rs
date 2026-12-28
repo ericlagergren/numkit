@@ -18,6 +18,8 @@ use super::{
 };
 use crate::{BigInt, Rational};
 
+mod uniform;
+
 /// Integer coefficient lists for a square-free factor and its Sturm remainders.
 type Chain = Vec<Vec<BigInt>>;
 

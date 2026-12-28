@@ -25,6 +25,7 @@ mod certified_atan;
 mod certified_exp;
 pub(crate) mod clenshaw_curtis;
 mod compound;
+mod correction;
 mod exp_integral;
 
 mod constants;
@@ -518,6 +519,12 @@ impl Context {
         self.power(&x.as_decimal(), &y.as_decimal())
     }
 
+    /// Bound the product of exponent magnitude and base coefficient
+    /// digits for directly constructed integer powers.
+    fn integer_power_limit(&self) -> u64 {
+        (self.p as u64 * 4).clamp(50_000, crate::MAX_PRECISION as u64)
+    }
+
     /// Separate integer powers and square roots from logarithmic evaluation.
     fn power(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
@@ -565,7 +572,7 @@ impl Context {
                 // Keep integer powers exact when their size is comparable to
                 // the requested precision. Avoid building unbounded products
                 // for small-precision requests with enormous integer exponents.
-                let work_limit = (self.p as u64 * 4).clamp(50_000, crate::MAX_PRECISION as u64);
+                let work_limit = self.integer_power_limit();
                 if n.unsigned_abs() <= work_limit / x.precision() as u64 {
                     let exponent = (i128::from(x.exp) * i128::from(n.unsigned_abs()))
                         .clamp(-2 * i128::from(MAX_EXPONENT), 2 * i128::from(MAX_EXPONENT))
