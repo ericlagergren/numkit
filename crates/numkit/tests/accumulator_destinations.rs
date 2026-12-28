@@ -274,3 +274,23 @@ fn exact_decimal_oracle_for_all_destinations_and_modes() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn same_format_finish_matches_direct_destination() -> Test {
+    let mut sum = ExactSum::<Bid128>::new();
+    let mut dot = ExactDot::<Bid128>::new();
+    for value in [Bid128::ONE, "1e2000".parse()?, "1e-2000".parse()?] {
+        sum.push(value)?;
+        dot.add_product(value, value)?;
+    }
+    for mode in MODES {
+        for (a, b) in [
+            (sum.finish_round(mode), sum.finish_to::<Bid128>(mode)),
+            (dot.finish_round(mode), dot.finish_to::<Bid128>(mode)),
+        ] {
+            assert_eq!(a.0.to_bits(), b.0.to_bits());
+            assert_eq!(a.1, b.1);
+        }
+    }
+    Ok(())
+}
