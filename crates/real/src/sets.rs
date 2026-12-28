@@ -58,6 +58,7 @@ impl From<Ball<Decimal>> for RealSet {
     }
 }
 
+mod digamma;
 mod distributions;
 
 /// Enclosure and domain coverage for an operation on measured inputs.
