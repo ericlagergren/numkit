@@ -61,7 +61,9 @@ mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
 
 mod sparse;
-pub use sparse::{CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError};
+pub use sparse::{
+    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, SparseSolveError,
+};
 
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {

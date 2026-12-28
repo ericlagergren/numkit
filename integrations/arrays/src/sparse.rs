@@ -5,6 +5,9 @@ use numkit::ConversionError;
 
 use crate::DotElement;
 
+mod cg;
+pub use cg::{CgReport, CgStop, SparseSolveError};
+
 /// Default byte limit for newly requested sparse operation buffers (256 MiB).
 ///
 /// Counts vector element storage, charging at least one byte per element.

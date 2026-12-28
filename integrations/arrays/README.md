@@ -68,6 +68,50 @@ scalar allocations. Each accumulator retains its own arithmetic limits.
 An exceeded budget gives `SparseError::Limit`. Unrepresentable sizes
 and reservation failures give `SparseError::Capacity`.
 
+### Exact sparse conjugate gradients
+
+For a **symmetric positive-definite** `Rational` matrix, use
+`conjugate_gradient(b, tolerance, max_steps)` in either storage direction.
+The solver checks numerical symmetry, allowing an explicit zero opposite
+an absent entry. Positive definiteness is a caller precondition.
+The returned report includes the last completed iterate, its exact
+squared Euclidean residual norm, the step count and the stopping reason.
+
+```rust
+use numkit::Rational as Q;
+use numkit_arrays::{CgStop, CsrMatrix};
+
+let a = CsrMatrix::new(2, 2, vec![0, 2, 4], vec![0, 1, 0, 1],
+                       [4, 1, 1, 3].map(Q::from_integer).to_vec())?;
+let b = [1, 2].map(Q::from_integer);
+let first = a.conjugate_gradient(&b, &Q::ZERO, 1)?;
+assert_eq!(first.stop, CgStop::StepLimit);
+assert_eq!(first.residual_squared, Q::new(5, 16)?);
+let solved = a.conjugate_gradient(&b, &Q::ZERO, 2)?;
+assert_eq!(solved.stop, CgStop::Converged);
+assert_eq!(solved.solution, [Q::new(1, 11)?, Q::new(7, 11)?]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Start at x = 0 with r = b and search direction p = r. At each step,
+α = (rᵀr)/(pᵀAp), x becomes x + αp and r becomes r − αAp. Since these
+updates are exact, r remains b − Ax. The new direction is r plus the
+previous p times the ratio of the new to the old squared residual norm.
+The solver checks ‖r‖₂ ≤ tolerance before the first update and after
+each completed update, comparing squared values. For positive-definite
+inputs the nonzero search directions are A-conjugate and hence linearly
+independent, so the iteration cap is min(max_steps, n) at order n.
+Nonpositive curvature pᵀAp violates the precondition and stops the run
+before the failed step. Convergence on one response alone does not
+establish positive definiteness.
+
+With s stored entries, symmetry checking takes O(n + s log(n + 1))
+comparisons using binary searches. Each update costs O(n + s) rational
+operations. `conjugate_gradient_with_limit` takes a fourth argument
+limiting the element storage of four length-n vectors, including the
+solution. The default is 256 MiB. Numerators and denominators can grow
+rapidly and internal allocations are outside that budget.
+
 ## faer matrices
 
 The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
