@@ -6,6 +6,8 @@ use crate::{Bounds, RealError};
 
 mod beta;
 mod polynomial;
+
+mod elliptic;
 mod trig;
 
 mod gamma;
