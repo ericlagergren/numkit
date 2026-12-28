@@ -169,6 +169,41 @@ The [polar tests](../crates/numkit/tests/interval_decimal_polar.rs)
 include the directed MPFR rectangles, both signs of zero, and coordinate
 pairs whose larger-to-smaller ratio exceeds the exponent range.
 
+### Decorated decimal polar angles
+
+For [`ExtendedInterval<Decimal>::atan2_with`](../crates/numkit/src/interval/atan/polar/extended.rs),
+NaI propagates before the empty check. An empty input or a rectangle
+containing only the origin has empty image. Omit the origin from any
+other rectangle. Apply the first applicable rule in the table, then
+cap the result by both input decorations.
+
+| Rectangle | Strongest decoration |
+| --- | --- |
+| Includes the origin | `Trv` |
+| Some x < 0 and y reaches both signed sides of zero | `Def` |
+| Some x < 0 and y touches zero from one side | `Dac` |
+| Other nonempty inputs | `Com` |
+
+A jump gives the full outward hull of [−π, π] even if the origin also
+occurs. Otherwise take the hull of the finite non-origin corner images
+and the axis limits of the unbounded sides. With x fixed, y tending to
+±∞ gives ±π/2. With y fixed, x tending to −∞ gives π with the sign of y,
+and x tending to +∞ gives zero with the sign of y. These limits also
+cover rays sharing only the origin as a finite corner. If two coordinates
+grow together, their possible directions stay between the two axis
+limits in that quadrant. The same argument covers approaches to the
+origin inside each quadrant.
+
+The [regressions](../crates/numkit/tests/extended_decimal_polar.rs) cover
+these edges and the cut. For comparison with the
+[ITF1788 polar vectors][itf-polar],
+use +0 at each zero ordinate endpoint to match their unsigned zero
+convention. The decimal API keeps the finite interval convention.
+At negative x, an ordinate interval [−1, −0] stays on the lower side,
+while [−1, +0] includes both limiting angles.
+
+[itf-polar]: https://github.com/JuliaIntervals/ITF1788.jl/blob/ecb6f58fdf0a3106931691f67463f6f75ebdad6a/src/itl/libieeep1788_elem.itl
+
 ## Rounding and verification
 
 Each bound uses the [directed word kernels](../crates/numkit/src/interchange/transcendental.rs).
