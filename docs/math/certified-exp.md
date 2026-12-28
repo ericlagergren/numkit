@@ -156,3 +156,42 @@ extend below zero near underflow.
 Each endpoint evaluation records fresh conditions and merges them into
 the supplied context. Existing flags do not cause a new operation to fail.
 The caller's rounding mode and trap mask are preserved.
+
+## Hyperbolic sine and cosine on finite intervals
+
+The [decimal interval methods](../../crates/numkit/src/interval/hyperbolic.rs)
+use the fact that sinh is increasing and odd. For cosh use the smallest
+and largest magnitudes in the interval, including zero when present.
+
+For a positive argument a, let u = exp(a). Both u − 1/u and u + 1/u
+increase on u ≥ 1. Round u in the requested direction, divide −1 or
++1 by that bound, add u and divide by two, all in the same direction.
+For a negative argument to sinh, reverse the direction before negating.
+The exponential, reciprocal and sum use the full exponent range. Only
+the final division uses the caller's limits. For example, exp(7) exceeds
+999.999 but both sinh(7) and cosh(7) fit in six digits with a maximum
+adjusted exponent of two.
+
+Near zero a subtraction can lose leading digits. At precision p we use
+p + 24 + max(0, −adjusted(a)) working digits for the exponential formula.
+For adjusted(a) < −p − 1 use the simpler bounds
+
+- a ≤ sinh(a) ≤ a + a²
+- 1 ≤ cosh(a) ≤ 1 + a².
+
+Indeed, for 0 < a < 1, every remaining series term is bounded by a²
+times its reciprocal factorial, and the sum of 1/k! for k ≥ 2 is
+e − 2 < 1. Round the leading term down and use an upward fused multiply-add
+for the upper bound. This keeps a positive upper correction even when
+exp(a) would round to one at the target precision.
+
+These are enclosures. They can be wider than the tightest representable
+interval. Zero is exact, including the sign of sinh. An exact context
+rejects nonzero inputs. If the exponential formula exceeds the 100,000-place
+certification budget, the operation returns `Range` with
+`INSUFFICIENT_STORAGE`. Working or final overflow returns `Range` with
+`OVERFLOW`. Intermediate and final flags accumulate in the caller.
+
+The [tests](../../crates/numkit/tests/interval_decimal_hyperbolic.rs)
+use [directed MPFR references](../../crates/numkit/tests/interval_inverse.txt)
+and check zero, tiny arguments, underflow, overflow and exhaustion.
