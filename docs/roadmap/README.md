@@ -15,8 +15,11 @@ correctness and performance checks for each milestone.
 
 ## Current roadmap
 
-[Issue #435](https://github.com/ericlagergren/numkit/issues/435) tracks
-the library and validated arithmetic in [`numkit-real`](../../crates/real/README.md).
+Use [issue #435](https://github.com/ericlagergren/numkit/issues/435) as
+the live tracker for priorities, open proposals and review status.
+The tables below summarize merged work in this checkout, including
+[`numkit-real`](../../crates/real/README.md) and the standalone adapters.
+Each linked implementation has its own domain and work limits.
 
 **First milestone reached.** The [balance example](../../crates/real/examples/balance.rs)
 certifies that 100 × exp(1/20) rounds half-even to **105.13**. At three
@@ -25,21 +28,29 @@ The [decision tests](../../crates/real/tests/decision.rs) check both outcomes.
 
 | Stage | Available now | Remaining work |
 | --- | --- | --- |
-| V1–V3 | [Measured sets](../../crates/real/tests/sets.rs), [adaptive evaluation](../../crates/real/tests/adaptive.rs) and certified rounding, signs and comparisons | Extend domain reporting as operations are added. Keep the [boundary tests](../../crates/real/tests/review_regressions.rs) passing. |
-| V4 | [Direct decimal balls](../ball-arithmetic.md) for sums, differences, products, FMA, squares, quotients, reciprocals and square roots. [Geometry](../../crates/numkit/tests/ball_geometry.rs) covers containment, overlap, hulls and intersections. | Keep [compact radii](../ball-arithmetic.md#choosing-the-radius-precision) opt-in. Test other workloads before changing defaults. |
-| V5–V7 | The point evaluator supports elementary functions. N5 and N6 document individual guarantees. [Complex boxes](../complex-boxes.md) cover arithmetic and modulus. | Share certified real kernels and add complex argument, branch-dependent functions and special functions. |
-| V8–V11 | N7 provides scalar root isolation and range integration. | Add ball polynomials and series, root certification, validated integration and verified matrices. |
-| V12 | [Exact and Arb reference cases](../../crates/real/EVIDENCE.md) for points and a reproducible cost report | Extend independent checks to uncertain inputs and each new operation. |
+| V1–V3 | [Measured sets](../../crates/real/tests/sets.rs), [adaptive evaluation](../../crates/real/tests/adaptive.rs), certified decisions, [affine arithmetic](../../crates/real/tests/affine.rs) and [Taylor models](../../crates/real/TAYLOR.md) | Carry dependencies and partial domains through more composed expressions. Extend [boundary checks](../../crates/real/tests/review_regressions.rs) to final flags. |
+| V4 | [Direct decimal ball arithmetic and chain measurements](../ball-arithmetic.md), [geometry](../../crates/numkit/tests/ball_geometry.rs) and a [compact radius experiment](../../crates/numkit/tests/compact_ball.rs) | Keep [compact radii](../ball-arithmetic.md#choosing-the-radius-precision) opt-in. Compare enclosure width and cost on more workloads before changing defaults. |
+| V5 | [Measured elementary functions](../../crates/real/tests/measured_functions.rs), [atan2](../../crates/real/tests/atan2.rs), [powers and logarithms](../../crates/real/tests/powers.rs) | Share reductions and error bounds across real expressions, measured sets and balls. |
+| V6 | [Complex boxes](../complex-boxes.md) support arithmetic, modulus, square root, argument, log, powers, exp, sin, cos, tan and tanh | Extend inverse and hyperbolic functions with explicit cut and pole tests. |
+| V7 | [Gaussian error functions](../../crates/real/EVIDENCE.md#gaussian-error-functions), [normal tails](../../crates/real/tests/normal.rs) and [quantiles](../../crates/real/tests/normal_inverse.rs) | Enclose more special functions, distribution tails and inverses. |
+| V8 | [Real ball polynomials and series](../../crates/real/EVIDENCE.md#formal-power-series) include analytic bounds for exp, sin, cos, reciprocal and log. [Complex ball polynomials](../../crates/real/EVIDENCE.md#complex-ball-polynomials) and [formal series](../../crates/real/EVIDENCE.md#complex-formal-series) enclose coefficients. [Complex products](../../crates/real/EVIDENCE.md#complex-product-remainders) also bound discarded terms. | Bound analytic tails for complex elementary functions, including near poles and cuts. |
+| V9 | [Scalar interval Newton](../../crates/real/EVIDENCE.md#scalar-interval-newton-certificates), [Krawczyk certificates](../krawczyk.md) and [exact real root counts](../../crates/numkit/tests/sturm_counts.rs) with multiplicities | Certify complex disk counts and root clusters under coefficient uncertainty. |
+| V10 | [Verified Simpson integration](../math/verified-integral.md), [real polynomial integrals with signed remainders](../../crates/real/EVIDENCE.md#integrals-of-ball-polynomials) and [complex polynomial segments](../../crates/real/EVIDENCE.md#complex-segment-integrals) | Extend validated quadrature, piecewise paths and integrals of composed functions. |
+| V11 | The array adapter verifies [real](../../integrations/arrays/README.md#verified-interval-linear-systems) and [complex](../../integrations/arrays/README.md#verified-complex-linear-systems) solves and inverses. It encloses [determinants](../../integrations/arrays/README.md#verified-interval-determinants) and [matrix products](../../integrations/arrays/README.md#verified-interval-matrix-products). | Increase supported dimensions and test certificate widths against exact solutions. |
+| V12 | [Exact, Arb and Acb reference cases](../../crates/real/EVIDENCE.md) and a reproducible cost report | Extend independent checks to new domains and measure time to a specified accuracy. |
 
 ## Status by area
 
+The area pages describe the original milestones. Follow the links in
+**Available now** for evidence of later additions.
+
 | Area | Available now | Proposed work |
 | --- | --- | --- |
-| [Rational arithmetic](ratios.md) | R1–R7 cover scale and width conversions, approximation, exact and simplest float input, directed binary output, fused arithmetic and mergeable reductions | Verify binary rounding against MPFR |
-| [Decimal formats](decimal.md) | D1–D6 plus D7 extrema, `powr` and NaN payloads | Single-rounding narrowing arithmetic and scaled products |
-| [Rust and external systems](ecosystem.md) | E1–E10 include rational traits, generators, Serde, archives, schemas, Arrow, DataFusion, Polars, MySQL, arrays, Python, C and decimal migration | Parquet round trips, additional checked traits, directed float output and shortest round-trip input |
-| [Numerical guarantees](enclosures.md) | N1–N4 include extended intervals and balls. N5–N6 provide operation-specific bounds. N7 covers root isolation and integration with a range bound | Extend coverage as independent bounds and reference tests become available |
-| [Algorithms](algorithms.md) | A1 growth and cash flows, A2 quantiles, regression, correlation, higher moments, skewness and excess kurtosis, A3 dual and complex functions including dual tangent and inverse trigonometry | Weighted statistics, more quantile conventions, complex branch handling and higher derivatives |
+| [Rational arithmetic](ratios.md) | R1–R7 include exact and simplest float input, [directed binary output](../../crates/numkit/tests/rational_binary.rs), fused arithmetic and mergeable reductions | Compare rational-to-binary rounding directly against MPFR. |
+| [Decimal formats](decimal.md) | BID and DPD round [mixed-width arithmetic](../../SUPPORT.md#choosing-a-floating-point-destination), [division](../../SUPPORT.md#mixed-width-floating-point-division), [square roots](../../crates/numkit/tests/destination_sqrt.rs) and [sums or differences of products](../../crates/numkit/tests/destination_products.rs) once at the destination width with `core` alone. [Scaled products](../../crates/numkit/tests/scaled_products.rs) and [augmented operations](../../crates/numkit/tests/augmented.rs) are available. | Evaluate wider formats and additional overflow policies. |
+| [Rust and external systems](ecosystem.md) | [Directed binary conversions and shortest round-trip input](../../SUPPORT.md#converting-binary-floating-point-values), [Parquet scalar codecs](../../crates/numkit/tests/parquet.rs), [adapters](../../SUPPORT.md#integrations) and [parallel reductions](../../integrations/rayon/tests/reductions.rs) | Test nullable, sliced Parquet columns with Arrow and extend query and database conformance checks. |
+| [Numerical guarantees](enclosures.md) | [Extended intervals](../../SUPPORT.md#extended-intervals), balls and operation-specific [certified exp](../math/certified-exp.md) and [logarithms](../math/certified-log.md) | Extend interval operations and rounding proofs by domain. |
+| [Algorithms](algorithms.md) | [All nine Hyndman–Fan quantiles and frequency weights](../../crates/numkit/tests/quantiles.rs), [weighted moments](../../crates/numkit/tests/weighted_moments.rs), [complex branches](../math/complex-decimal.md), [jets](../../crates/numkit/tests/jet.rs) and [reverse differentiation](../../crates/numkit/tests/reverse.rs) | Extend dated cash flows, bond schedules and tests of clustered roots. |
 
 [Issue #246](https://github.com/ericlagergren/numkit/issues/246) tracks
 kernel performance separately, including squares, transform plans, prepared
@@ -56,8 +67,11 @@ and describe the limits of each implementation.
 3. **Arithmetic across formats** added R5–R7, D4–D5 and N3–N4.
 4. **Verifiable elementary functions** connected N5 and N6 to D2.
 5. **Extended mathematics** added N7 and the first five
-   [math families](enclosures.md#additional-math-packages). Leave Bessel,
-   zeta, Airy and similar functions until a caller needs them.
+   [math families](enclosures.md#additional-math-packages). Later work
+   added [integer-order Bessel functions](../math/bessel.md),
+   [real Airy functions](../math/airy.md) and [Riemann zeta](../math/riemann-zeta.md)
+   on documented domains. Further work includes larger orders, scaled
+   values and wider argument ranges.
 
 The area pages link to the tests for each extension. Query engines,
 archives and migration adapters live in standalone packages under

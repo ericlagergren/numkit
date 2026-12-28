@@ -1,4 +1,11 @@
-//! Two-component binary64 expansions with exact, checked arithmetic.
+//! Binary64 expansions with exact, checked arithmetic.
+
+mod quad;
+#[cfg(feature = "alloc")]
+mod variable;
+pub use quad::QuadDouble;
+#[cfg(feature = "alloc")]
+pub use variable::FloatExpansion;
 
 use crate::{ConversionError, binary::finite_parts};
 
@@ -172,11 +179,17 @@ impl DoubleDouble {
         Self::collect([ll.lo, ll.hi, lh.lo, lh.hi, hl.lo, hl.hi, hh.lo, hh.hi])
     }
 
+    /// Collect the leading two components and check the remainder.
+    fn collect<const N: usize>(mut terms: [f64; N]) -> Result<Self, ConversionError> {
+        let [hi, lo] = Self::normalize(&mut terms)?;
+        Ok(Self { hi, lo })
+    }
+
     /// Grow a nonoverlapping expansion in place (Shewchuk's grow-expansion).
     /// Each new term sweeps the smaller partials first. Zeros can remain
     /// anywhere, but the nonzero partials are in increasing magnitude order.
-    fn collect<const N: usize>(mut terms: [f64; N]) -> Result<Self, ConversionError> {
-        for i in 1..N {
+    fn normalize<const K: usize>(terms: &mut [f64]) -> Result<[f64; K], ConversionError> {
+        for i in 1..terms.len() {
             let (partials, rest) = terms.split_at_mut(i);
             if let Some(x) = rest.first_mut() {
                 for y in partials {
@@ -186,12 +199,14 @@ impl DoubleDouble {
                 }
             }
         }
-        let hi = Self::take_high(&mut terms)?;
-        let lo = Self::take_high(&mut terms)?;
+        let mut result = [0.0; K];
+        for component in &mut result {
+            *component = Self::take_high(terms)?;
+        }
         if terms.iter().any(|&x| x != 0.0) {
             return Err(ConversionError::Inexact);
         }
-        Ok(Self { hi, lo })
+        Ok(result)
     }
 
     /// Remove the nearest binary64 component, retaining the exact remainder.

@@ -164,7 +164,9 @@ pub use dpd::{Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};
 #[cfg(feature = "alloc")]
 pub use errors::ExactDivisionError;
 pub use errors::{ConversionError, ParseError};
-pub use expansion::DoubleDouble;
+#[cfg(feature = "alloc")]
+pub use expansion::FloatExpansion;
+pub use expansion::{DoubleDouble, QuadDouble};
 pub use extended::{Decoration, ExtendedInterval};
 #[cfg(feature = "alloc")]
 pub use fixed::BigFixed;
@@ -182,7 +184,7 @@ pub use interchange::{
     Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
     context::InterchangeContext,
 };
-pub use interval::{Interval, IntervalEndpoint, IntervalTarget};
+pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
@@ -193,18 +195,21 @@ pub use ordered::{Finite, Total};
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 #[doc(inline)]
 pub use pairs::{DualN, HyperDual};
+#[cfg(feature = "alloc")]
+pub use polynomial::{
+    DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter, SquareFreeFactorization,
+};
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
-pub use polynomial::{RationalPolynomial, SquareFreeFactorization};
-#[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
+pub use rational::{
+    BoundedRationalSum, Rational32, Rational64, Rational128, Rational256, RationalContext,
+    RationalRounding,
+};
 #[cfg(feature = "alloc")]
 pub use rational::{
     Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
     RationalVariance,
-};
-pub use rational::{
-    Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
 };
 #[cfg(feature = "alloc")]
 pub use reduction::CubicSpline;
@@ -225,7 +230,7 @@ pub use reduction::{
 };
 pub use roots::{DecimalPolynomialRoot, RootBracket, RootStop};
 #[cfg(feature = "alloc")]
-pub use roots::{IsolationStop, RootIsolation};
+pub use roots::{IsolationStop, RealRootIsolation, RealRootRegion, RootIsolation};
 pub use status::Status;
 #[cfg(feature = "alloc")]
 pub use surd::{Biquadratic, QuadraticSurd};

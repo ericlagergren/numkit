@@ -57,6 +57,9 @@ pub struct Report<const N: usize> {
 /// A small row-major Jacobian.
 type Matrix<const N: usize> = [[Decimal; N]; N];
 
+/// Largest supported order of a square system.
+const MAX_DIMENSION: usize = 16;
+
 /// Require bounded coefficient sizes for all external inputs.
 const fn validate(x: &Decimal) -> Result<(), ConversionError> {
     if !x.is_finite() {
@@ -209,6 +212,20 @@ impl Options {
         f: impl FnMut(&mut Context, &[Decimal; N]) -> Result<[Decimal; N], ConversionError>,
         jacobian: impl FnMut(&mut Context, &[Decimal; N]) -> Result<[[Decimal; N]; N], ConversionError>,
     ) -> Result<Report<N>, ConversionError> {
+        if N > MAX_DIMENSION {
+            return Err(ConversionError::Range);
+        }
+        self.newton_bounded(start, f, jacobian)
+    }
+
+    /// Keep the quadratic workspace out of the caller's stack frame even
+    /// in unoptimized builds that reserve space before checking the limit.
+    fn newton_bounded<const N: usize>(
+        &self,
+        start: [Decimal; N],
+        f: impl FnMut(&mut Context, &[Decimal; N]) -> Result<[Decimal; N], ConversionError>,
+        jacobian: impl FnMut(&mut Context, &[Decimal; N]) -> Result<Matrix<N>, ConversionError>,
+    ) -> Result<Report<N>, ConversionError> {
         self.solve(
             start,
             f,
@@ -247,7 +264,7 @@ impl Options {
         >,
         mut matrix: Matrix<N>,
     ) -> Result<Report<N>, ConversionError> {
-        if N > 16 || self.precision > 4096 || self.max_halvings > 64 {
+        if N > MAX_DIMENSION || self.precision > 4096 || self.max_halvings > 64 {
             return Err(ConversionError::Range);
         }
         validate(&self.tolerance)?;

@@ -429,6 +429,578 @@ orders, 12 rational arguments per corner on [−3/2, 5/4] check both
 the discarded terms and full product. Other cases exercise constant
 and vanishing terms, asymmetric degrees, degree 128 and overflow.
 
+## Complex product remainders
+
+The [complex product model](src/complex_polynomial/product.rs) gives a
+uniform additive enclosure over a Cartesian box for two finite factors.
+The retained coefficients through degree n come from the same formal
+convolution as `mul_truncated_at`. Each input degree and n can reach
+64, so the full product can have degree 128.
+
+Let m = n + 1 and write Aₖ(z) = aₖ + aₖ₊₁ z + … and similarly for Bₖ.
+An empty suffix is zero. The discarded terms equal
+
+    zᵐ (Aₘ(z) B₀(z) + Σ_{0 ≤ i < m} aᵢ Bₘ₋ᵢ(z)).
+
+Every pair of powers with i ≥ m contributes to the first term.
+For i < m, a pair contributes exactly when its right degree j is
+at least m − i. The two groups are disjoint and cover all terms
+above n. Build the right suffixes once by Horner evaluation from
+the highest degree down. Multiply the resulting sum by z a total
+of m times. No step divides by z. Beyond the retained convolution
+this takes linear work in the degrees and the order.
+
+Outward box operations cover all independent choices of coefficients
+and all arguments in the original box. A singleton zero argument gives
+a zero tail. Further evaluations may use a sub-box after exact
+containment checks. They retain the original tail, which also covers
+its boundary. Repeated uses of a box can overestimate the range.
+The tail bounds values only and includes no approximation error in
+replacing a function by one of the finite factors.
+
+The [tests](tests/complex_polynomial/product.rs) expand two quadratics
+directly over Gaussian rationals. They compare the omitted terms and
+the full product at the centers and corners of four independent boxes
+for orders zero through four and three precisions. They also cover
+signed components, a degree-128 term, constants, a zero factor and
+a sub-box exceeding the domain by 10⁻²⁰ at one digit of precision.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial product::
+```
+
+## Complex ball polynomials
+
+The [complex polynomial operations](src/complex_polynomial.rs) use
+[Cartesian box arithmetic](../../docs/complex-boxes.md#arithmetic-and-limits).
+Every real and imaginary coordinate varies independently in its original
+ball. A leading coefficient can be discarded only when both coordinates
+are singleton zeros. A box containing zero and other values contributes
+to the degree bound even when some choices produce lower degree.
+
+After processing a prefix of the descending coefficients, let V denote
+its polynomial and D its derivative evaluated at z. Appending c gives
+
+```text
+V′ = z V + c
+D′ = z D + V.
+```
+
+Here primes denote the next step. Compute the derivative update with
+the previous value. Both recurrences start at zero. Outward addition
+and multiplication enclose each update, even if a box appears more
+than once. Lost correlations may widen a bound.
+
+Coefficient addition and subtraction align constant terms. Convolution
+accumulates each product aᵢ bⱼ into degree i + j. Stopping at a requested
+order k omits precisely the powers above k. The resulting polynomial
+represents the formal product modulo z^(k+1). No error estimate on a
+domain follows from that truncation.
+
+Composition uses the same value recurrence with a polynomial argument,
+adding each c to the constant coefficient. For degrees m and n, the
+degree after processing j ≥ 1 coefficients is at most (j − 1)n ≤ mn.
+Checking mn ≤ 64 before evaluation therefore retains all powers.
+Substituting z + s gives Taylor coefficients f⁽ᵏ⁾(s)/k! by the binomial
+theorem. The limits are 65 supplied coefficients including leading zeros,
+1 through 4096 significant digits and a maximum retained order of 64.
+A full product requires the sum of degree bounds to be at most 64.
+
+The [tests](tests/complex_polynomial.rs) expand a quadratic and a linear
+polynomial explicitly over exact Gaussian rationals. The centers and
+corners of four independent boxes give 625 choices at each of three
+precisions. Each witness is compared directly to the stored rational
+center plus and minus the radius. Other cases check a quartic composed
+with a quadratic, exact cancellation, uncertain leading zeros, constant
+inputs, the maximum degree and formal truncation.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial
+```
+
+## Complex reciprocal and logarithm remainders
+
+The [analytic methods](src/complex_polynomial/guarded.rs) take a
+finite complex polynomial P and a closed Cartesian argument box.
+They return the [formal coefficients](#complex-formal-series) through
+order n together with a uniform modulus bound on the omitted terms.
+Keep the original domain. Evaluate the prefix on a sub-box and add
+a zero-centered ball of the returned radius to **each** component
+using outward arithmetic. The bound covers neither an unknown error
+in P nor evaluation outside that domain.
+
+Fix one coefficient choice aᵢ and write Q for the corresponding
+exact Taylor prefix with coefficients qⱼ. Let r bound the modulus
+of every argument, Aᵢ and Bⱼ the respective coefficient moduli.
+Let d be a lower bound on the distance from the constant box to
+zero for a reciprocal or to the closed nonpositive real axis for
+a logarithm. If the box reaches into the left half-plane or touches
+the imaginary axis, its distance to the cut is the distance of its
+imaginary projection to zero. Otherwise the nearest cut point is zero.
+
+Require a strictly positive gap
+
+    g = d − Σ_{i≥1} Aᵢ rⁱ.
+
+By the triangle inequality, this lower bound on the distance to
+the forbidden set holds everywhere on the disk |z| ≤ r. Thus
+|P| ≥ g and the logarithm, when requested, stays on the principal
+branch along every segment from zero. Failure of this test gives
+`Unresolved` even if the original box itself is safe. For example,
+a disk covering −1 also contains the zero of P(z) = 1 − z at 1.
+The formal methods check the constant box first, including for
+a constant P or a domain containing only zero. Those two cases
+have zero tail on success.
+
+For the reciprocal, 1 − P Q has no terms through degree n. Dividing
+the remaining terms by P gives
+
+    |1/P − Q| ≤ (Σ_{i≥1, j≥0, i+j>n} Aᵢ Bⱼ r^(i+j)) / g.
+
+For the logarithm, (log P − Q)′ = (P′ − P Q′)/P. The numerator
+vanishes through degree n−1. Integrating along t ↦ tz yields
+
+    |log P − Q| ≤ (Σ_{i>n} Aᵢ rⁱ
+                 + Σ_{i≥1, j≥1, i+j>n} j/(i+j) Aᵢ Bⱼ r^(i+j)) / g.
+
+The first sum covers P′ itself, even when Q is identically zero.
+The second uses the integral of j t^(i+j−1) from zero to one.
+These bounds hold for each fixed coefficient choice, with all
+coefficient enclosure errors retained in the returned polynomial.
+
+The degree and order limits are 64, with residual terms through
+total degree 128. The methods take 1 to 4,096 digits and use outward
+interval arithmetic with 24 extra digits for the disk test and sums.
+Loose bounds or arithmetic limits can prevent certification.
+
+The [tests](tests/complex_series/guarded.rs) expand geometric and
+logarithmic series independently over Gaussian rationals. At z = i,
+P(z) = c + az² = c(1 − a/c), with c at the four points ±2 ± 2i.
+[Acb bounds](tests/complex_log.txt) supply the logarithms at c and
+c − a. Tests include equality at the cut and pole thresholds and
+P(z) = 1 − z⁶⁴/2 at both extreme orders.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series guarded::
+```
+
+## Complex formal series
+
+The [complex recurrences](src/complex_polynomial/formal.rs) operate on
+the ordinary power coefficients of f = Σ aⱼ zʲ. Work modulo z^(n+1)
+for order n from 0 through 64. A missing term of the input is zero.
+Use up to 24 extra working digits, capped at 4096. All box operations
+include their own rounding error, irrespective of the guard digits.
+
+The reciprocal requires a₀ ≠ 0 for every allowed input. Start with
+q₀ = 1/a₀ and use
+
+    qₖ = −(Σ_{j=1}^k aⱼ qₖ₋ⱼ) / a₀.
+
+This sets every positive-degree coefficient of f q through order n
+to zero. For each other function, take the constant term from its
+corresponding [complex box operation](../../docs/complex-boxes.md).
+If y′ = f′ v, compute the next coefficient by
+
+    yₖ = (1/k) Σ_{j=1}^k j aⱼ vₖ₋ⱼ.
+
+Take v = y for the exponential and v = q for the logarithm. For
+sine take v = cosine and for cosine take v = −sine. Each step only
+needs earlier coefficients. Inducting on k gives enclosures for all
+choices of the input coefficients, with possible loss of correlation.
+
+A principal logarithm value at a negative real point alone cannot
+justify complex differentiation across its cut. The constant box
+must avoid the entire closed nonpositive real axis, including at
+order zero. Check intersection with the cut using exact centers and
+radii before rounding. A box contained in the forbidden set gives
+`Domain`. Partial contact gives `Unresolved`. The reciprocal applies
+the same rule to the forbidden set {0}.
+
+These coefficient enclosures require neither a common convergence
+radius nor a chosen evaluation domain. They provide no bound for
+discarded terms at a nonzero argument.
+
+The [tests](tests/complex_series.rs) expand powers of
+h = (1+i)z + (−1+2i)z² with the binomial theorem over Gaussian
+rationals. Substituting h into the scalar Taylor series about each
+constant uses independent [Acb exponential and circular bounds](tests/complex_functions.txt)
+and [Acb logarithm bounds](tests/complex_log.txt). Checks include
+four coefficient-box corners, one lower-half-plane point and the
+geometric series through degree 64.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series
+```
+
+## Complex exponential remainders
+
+The [complex exponential method](src/complex_polynomial/exponential.rs)
+takes a finite polynomial P and a Cartesian argument box. Its result
+is a pair consisting of the formal coefficients through order n and
+a uniform upper bound M on the **modulus of the analytic remainder**.
+When evaluating the polynomial, keep its coefficient boxes. Add a
+zero-centered ball of radius M to each component of the evaluated
+box using outward addition. The bound applies only inside the original
+domain and covers no error from replacing a function by the input P.
+
+Fix one choice of aᵢ in each input coefficient box. Let Q have the
+corresponding exact Taylor coefficients qⱼ of exp(P) through degree n.
+For E = exp(P) − Q and R = P′Q − Q′,
+
+    E(0) = 0,      E′ = P′E + R.
+
+The formal recurrence cancels all residual coefficients below degree
+n. Each remaining term in R is a sum of contributions i aᵢ qⱼ z^(i+j−1)
+with i ≥ 1 and i + j > n. Since P and exp(P) are entire, integrating
+along t ↦ tz gives
+
+    E(z) = ∫₀¹ exp(P(z) − P(tz)) R(tz) z dt.
+
+Take r at least the largest modulus of any argument in the box. Let
+Aᵢ and Bⱼ bound the moduli in the input and output coefficient boxes,
+respectively. For 0 ≤ t ≤ 1 the constant term cancels and
+
+    Re(P(z) − P(tz)) ≤ Σ_{i≥1} Aᵢ rⁱ (1 − tⁱ) ≤ L = Σ_{i≥1} Aᵢ rⁱ.
+
+Taking moduli and integrating powers of t now gives
+
+    |E(z)| ≤ M = exp(L) Σ_{i≥1, j≥0, i+j>n} i/(i+j) Aᵢ Bⱼ r^(i+j).
+
+In particular, input powers above n still contribute with j = 0.
+This argument applies to every fixed choice of coefficients. The
+returned coefficient boxes bound the retained polynomial separately.
+An exactly zero argument or constant P has zero analytic tail.
+
+The method permits order and degree up to 64. It uses separate powers
+through degree 64 for the two factors but includes contributions up
+to degree 128. Magnitudes and the residual sum use 24 extra digits,
+with a certified exponential and final outward rounding. Wide boxes
+or large radii may give loose bounds or exhaust arithmetic limits.
+
+The [tests](tests/complex_series/exponential.rs) use P(z) = az² with
+a and z ranging over the square [−1, 1]². They compare exact Gaussian
+rational Taylor prefixes with [Acb exponential values](tests/complex_functions.txt)
+at centers and corners, checking the squared tail and the enlarged
+Cartesian image separately. At unit radius the formula gives e/9!
+for P(z) = z through degree eight and e/2 for P(z) = z⁶⁴ through
+degree 64.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series exponential::
+```
+
+## Complex sine and cosine remainders
+
+The [paired method](src/complex_polynomial/exponential.rs) returns
+the formal sine and cosine prefixes and one uniform upper bound M on
+the joint Euclidean norm of the two analytic tails. Keep the Cartesian
+coefficient enclosures and use the full M for each component of either
+polynomial image. The input is a finite complex polynomial and the
+domain is a closed box, as for complex exponentials.
+
+Fix one polynomial P in the input family. Set Y = (sin P, cos P),
+let Q = (S, C) consist of its exact Taylor prefixes through degree n,
+and write J(u, v) = (v, −u). Then E = Y − Q satisfies
+
+    E(0) = 0,      E′ = P′ J E + R,      R = P′ J Q − Q′.
+
+Since J is constant, the integrating factor exp(−P J) gives
+
+    E(z) = ∫₀¹ exp((P(z) − P(tz)) J) R(tz) z dt.
+
+Even though J preserves the Euclidean norm, the exponential of a
+complex multiple of J can amplify errors. For Δ = P(z) − P(tz), the
+matrix exponential series gives ||exp(Δ J)||₂ ≤ exp(|Δ|) ≤ exp(L).
+Here L is the sum of Aᵢ rⁱ over i ≥ 1 from the exponential proof.
+The recurrence cancels every coefficient of R below degree n.
+Bound ||J qⱼ||₂ by Bⱼ = sup |sⱼ| + sup |cⱼ| over the corresponding
+coefficient boxes. Each missing coefficient of a shorter prefix
+contributes zero. Integrating the remaining powers gives
+
+    sqrt(|sin(P(z)) − S(z)|² + |cos(P(z)) − C(z)|²)
+        ≤ M = exp(L) Σ_{i≥1, j≥0, i+j>n} i/(i+j) Aᵢ Bⱼ r^(i+j).
+
+The method shares the residual sum, certified exponential, outward
+rounding and resource limits of the exponential method. The degree
+and order limits are 64 and the precision range is 1 to 4,096 digits.
+
+The [tests](tests/complex_series/circular.rs) use exact Gaussian
+rational prefixes for P(z) = az² and pairs of [Acb reference boxes](tests/complex_functions.txt).
+They exercise both possible degree orderings for P(z) = z through
+every supported order. For P(z) = i + iz at z = 1 the order-zero
+joint error exceeds e. The formula gives e² because both the
+amplification factor and the coefficient sum B₀ equal e.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series circular::
+```
+
+## Formal power series
+
+The [formal operations](src/polynomial/formal.rs) return polynomials
+modulo xⁿ⁺¹ for n from 0 through 64. The order is inclusive. For example,
+the reciprocal of 1 − x through degree two gives 1 + x + x². Its value
+at x = 1/2 is 7/4, whereas the function value is 2. The difference
+belongs to the analytic tail and is outside the coefficient guarantee.
+
+Write P = Σ aₖ xᵏ. For a constant interval excluding zero, the
+reciprocal Q has q₀ = 1/a₀. Matching coefficients of P Q = 1 gives
+
+    qₖ = −(Σ_{j=1}^k aⱼ q_{k−j}) / a₀.
+
+For the remaining operations, start with the constant enclosure on the
+whole interval for a₀. The exponential and logarithm use certified
+directed endpoints. The logarithm requires the constant interval to be
+strictly positive. An input provably outside a domain gives `Domain`.
+A constant interval admitting both valid and invalid values gives
+`Unresolved`. The sine and cosine use measured ranges including interior
+extrema and inherit the circular argument reduction limits.
+
+With D = P′, use the ordinary chain rule to get successive coefficients.
+
+| Series | Derivative |
+| --- | --- |
+| E = exp(P) | D E |
+| L = ln(P) | D Q |
+| S = sin(P) | D C |
+| C = cos(P) | −D S |
+
+For coefficient k ≥ 1, divide coefficient k − 1 of the derivative by
+k. Each convolution uses input degrees at most k and output degrees
+strictly below k. Induction therefore gives containment for any fixed
+choice of the ball coefficients. Repeated uses can widen the result.
+Interval products, fused sums and divisions use outward rounding with
+24 guard digits. Final balls cover both interval endpoints at the
+requested 1 to 4,096 digits. The recurrences use quadratic work and
+linear storage in n, with arithmetic limits propagated on failure.
+
+The [tests](tests/ball_series.rs) independently expand integer powers
+of a cubic T with zero constant term. Scaling by 12! makes every
+coefficient through degree 12 integral for 1/(1+T), exp(T), ln(1+T),
+sin(T) and cos(T). The 27 endpoint and center combinations at three
+precisions supply 5,265 rational witnesses. For a cubic with nonzero
+constant term, the [Arb fixtures](tests/ball_series.txt) cover all five
+series through degree 12 at one, 16 and 80 digits. To regenerate with
+python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/ball_series.py > crates/real/tests/ball_series.txt
+cargo test --locked -p numkit-real --test ball_series
+```
+
+## Exponential remainder
+
+For a finite ball polynomial P, [`truncated_exp_on`](src/polynomial/remainder.rs)
+returns the same coefficient balls as `exp_series_at` and an additional
+interval enclosing the analytic tail. The degree n is 0 to 64. The
+domain is a finite closed interval, possibly away from zero. Let r be
+its largest endpoint magnitude. The expansion remains centered at zero.
+
+Fix one choice of input coefficients aᵢ. Write Q for the exact Taylor
+polynomial of exp(P) through degree n, with coefficients qⱼ. The returned
+balls cover each qⱼ. For E = exp(P) − Q the differential equation gives
+
+    E(0) = 0,       E′ = P′ E + R,       R = P′ Q − Q′.
+
+Coefficients below degree n of R vanish by the formal recurrence.
+Only products i aᵢ qⱼ with i+j > n remain. Multiplying by exp(−P)
+and integrating along the segment from zero to x gives
+
+    E(x) = ∫₀¹ exp(P(x) − P(tx)) R(tx) x dt.
+
+Let Aᵢ and Bⱼ bound the magnitudes of the corresponding input and
+retained coefficients. For |x| ≤ r and 0 ≤ t ≤ 1 the absolute change
+in P is at most M = Σ_{i≥1} Aᵢ rⁱ, since 0 ≤ 1−tⁱ ≤ 1. The constant
+term cancels. Integrating t^(i+j−1) yields
+
+    |E(x)| ≤ exp(M) Σ_{i≥1, j≥0, i+j>n} (i/(i+j)) Aᵢ Bⱼ r^(i+j).
+
+This finite sum covers powers of the input above n and all omitted
+products involving retained coefficients. Its maximum possible degree
+is 128. For P(x) = x only the term j = n remains, giving the familiar
+exp(r) r^(n+1)/(n+1)! when Bₙ = 1/n!. Constant inputs and r = 0 give
+zero analytic tail even when the retained coefficients have uncertainty.
+
+The implementation uses outward-rounded interval Horner evaluation
+and a certified exponential. As with the formal method, it accepts
+1 to 4,096 digits and uses 24 guard digits. Exponent, intermediate
+and certification limits propagate. A large M can cause failure even
+when exp(P) is small on the requested interval. On success, add the
+symmetric tail interval to the polynomial enclosure on that interval
+or a subinterval. The same bound need not apply to derivatives or to
+an unknown remainder on the input P.
+
+The [tests](tests/exp_remainder.rs) cover degree-128 terms, leading
+zeros in Q, intervals excluding zero, overflow and domain checks. For
+a degree-five polynomial with four uncertain coefficients, the [Arb
+fixtures](tests/exp_remainder.txt) enclose all 16 corners at nine points.
+The generator evaluates both exp(P(x)) and the difference after direct
+evaluation of the degree 0, 2, 5 and 8 prefixes. The Rust tests check
+the analytic tail separately and the full value at three precisions.
+To regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/exp_remainder.py > crates/real/tests/exp_remainder.txt
+cargo test --locked -p numkit-real --test exp_remainder
+```
+
+## Sine and cosine remainders
+
+For the same finite real input and limits as above,
+[`truncated_sin_cos_on`](src/polynomial/remainder.rs) returns two
+polynomials with a shared bound on the Euclidean length of the joint
+analytic error. Each component therefore has a valid additive tail on
+the entire domain. Coefficient uncertainty stays in the two polynomials.
+
+Fix the input coefficients and let Y = (sin(P), cos(P)), in radians.
+Write Q for its degree n Taylor polynomial and J(u,v) = (v,−u).
+Then E = Y − Q satisfies
+
+    E(0) = 0,       E′ = P′ J E + R,       R = P′ J Q − Q′.
+
+The recurrence cancels all residual coefficients below degree n.
+Integrating gives
+
+    E(x) = ∫₀¹ exp((P(x) − P(tx)) J) R(tx) x dt.
+
+For real arguments the matrix exponential is a rotation, which preserves
+length. The same integrated residual sum as above therefore suffices
+without amplification,
+
+    ‖E(x)‖₂ ≤ Σ_{i≥1, j≥0, i+j>n} (i/(i+j)) Aᵢ Bⱼ r^(i+j).
+
+Set B₀ = 1, since Y(0) lies on the unit circle. For j ≥ 1, bound the
+length of the coefficient vector by the sum of the two component
+magnitudes, rounded outward. Missing leading zeros contribute nothing.
+If Q is constant then Y and Q are both unit vectors, so their distance
+is also at most two. The implementation uses the smaller of the two
+bounds in this case. Intermediate arithmetic and argument reduction of
+the constant term can still reach their limits.
+
+The [tests](tests/trig_remainder.rs) compare with [Arb
+fixtures](tests/trig_remainder.txt) for the values and squared joint
+error across 16 coefficient corners at nine points, at orders 0, 2, 5
+and 8. They also check unequal prefix degrees, zero tails, a residual
+of degree 127 and rejection of evaluations outside the domain. To
+regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/trig_remainder.py > crates/real/tests/trig_remainder.txt
+cargo test --locked -p numkit-real --test trig_remainder
+```
+
+## Reciprocal and logarithm remainders
+
+For a finite real ball polynomial P of degree d and an interval I, the
+[reciprocal and logarithm methods](src/polynomial/quotient.rs) check
+the constant term as in the formal methods. The reciprocal accepts
+either sign and the logarithm requires a strictly positive value.
+For a constant P or I = {0}, the analytic error is zero.
+
+Otherwise, bound P on the hull of I and {0} using [Bernstein
+controls](#polynomial-ranges) and at most one subdivision. Call this
+range D. If D contains zero, return `Unresolved`. A second interval
+away from a pole can still fail this check if the path from zero
+passes through the pole. Even a pole-free path can require tighter
+bounds than one subdivision provides. On success D certifies the
+sign for every point of every segment from zero to x in I.
+
+Fix one choice of coefficients aᵢ in the input balls. Let Q have the
+exact coefficients qⱼ through degree n of the corresponding function.
+For the reciprocal, P Q = 1 through degree n, so
+
+    1/P(x) − Q(x) = −Σ_{i+j>n} aᵢ qⱼ x^(i+j) / P(x).
+
+Evaluate the discarded terms of the finite product on I, negate and
+divide by D. This preserves useful signs, for example the remainder
+after degree three for 1/(1−x) on [0, 1/2] lies in [0, 1/8].
+
+For E = ln(P) − Q, we have E(0) = 0 and E′ = (P′ − P Q′)/P. The
+coefficients of the numerator below degree n vanish. Write aₖ = 0
+for k > d. Integrating each remaining term along t ↦ tx gives
+
+    cₖ = aₖ − (1/k) Σ_{i+j=k} j aᵢ qⱼ,
+    E(x) = Σ_{k=n+1}^{n+d} cₖ xᵏ ∫₀¹ k t^(k−1) / P(tx) dt.
+
+The weight k t^(k−1) is nonnegative and integrates to one, so each
+integral lies in 1/D. Divide each cₖ enclosure independently by D,
+evaluate by Horner's rule and multiply by I^(n+1). The high terms
+of P itself contribute even when Q is zero. These finite residual
+identities hold outside the radius of convergence of the infinite
+series whenever the real path passes the sign check.
+
+Both methods allow d and n through 64, hence powers through 128.
+They use 24 guard digits beyond the requested 1 to 4,096 digits and
+propagate arithmetic limits. The interval tail covers values on I
+and its subintervals. It excludes any error from replacing an
+underlying function with the finite input P.
+
+The [tests](tests/quotient_remainder.rs) check signs, an interior pole,
+zero tails, orders 63 and 64 with a degree-64 input, and intervals
+beyond the radius of convergence. [Arb
+fixtures](tests/quotient_remainder.txt) cover the functions and signed
+errors at nine points over 16 coefficient corners, for orders 0, 2, 5
+and 8 at three working precisions. To regenerate using python-flint
+0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/quotient_remainder.py > crates/real/tests/quotient_remainder.txt
+cargo test --locked -p numkit-real --test quotient_remainder
+```
+
+## Integrals of ball polynomials
+
+For a finite real polynomial P = Σ cₖ xᵏ, each admissible choice of
+the ball coefficients is fixed throughout integration. A
+`TruncatedPolynomial` also supplies a uniform interval T enclosing the
+additive error on its entire domain. For a finite `BallPolynomial` take
+T = {0}. All the functions represented by these models are integrable
+on their certified intervals.
+
+The [integrator](src/polynomial/integral.rs) checks that both endpoints
+a, b are finite and lie in the certified domain, then returns zero if
+they coincide. Otherwise the mean value of the additive error lies
+in T. The monomial average follows by factoring the difference of
+endpoint powers. Thus the signed integral lies in
+
+    (b − a) (T + Σ cₖ Dₖ/(k+1)),      Dₖ = Σ_{j=0}^k aʲ b^(k−j).
+
+Multiplication by the signed width accounts for reversed endpoints,
+including reversal of an asymmetric remainder. This avoids subtracting
+nearly equal rounded antiderivative values. For endpoints u, v ordered
+by |u| ≤ |v|, set G₁ = 1 and D₀ = 1. Pair consecutive powers using
+
+    D₂ₘ₋₁ = (u + v) Gₘ,
+    D₂ₘ = v D₂ₘ₋₁ + u^(2m),
+    Gₘ₊₁ = v² Gₘ + u^(2m).
+
+These identities follow by grouping the even and odd powers of u.
+Since v(u + v) ≥ 0, both additions involving u^(2m) have nonnegative
+terms. The sum u + v is taken directly from the supplied endpoints,
+so odd powers over a symmetric interval cancel exactly. Every operation
+uses outward rounding at 24 digits beyond the requested 1 to 4,096,
+with a final outward rounding. The cost is linear in the retained
+degree, at most 64. Arithmetic limits can still affect intermediate
+powers. Higher integration precision leaves the original coefficient
+and tail uncertainty in place.
+
+The [tests](tests/model_integral.rs) compare all 65 monomial degrees
+with integer witnesses in both orientations. They include close and
+nearly opposite endpoints, signed tails, domain checks and arithmetic
+limits. [Arb references](tests/model_integral.txt) use antiderivative
+differences for exp(x), sin(x), cos(x), 1/(1+x) and ln(1+x).
+For 1/(1+x²) on [0,1], shift the denominator to each half's midpoint,
+form two order-64 reciprocal models on [−1/4,1/4] and add the two
+integral enclosures. The result includes the independently computed
+π/4 interval with width below 10⁻³⁵. To regenerate the references with
+python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/model_integral.py > crates/real/tests/model_integral.txt
+cargo test --locked -p numkit-real --test model_integral
+```
+
 ## Reproduce the endpoints
 
 Run from the workspace root. Rust tests read [committed decimal
@@ -458,6 +1030,52 @@ exact fraction. Integer division rounds outward to 140 decimal places,
 including for negative values. The generator parses the exported strings
 back as fractions, verifies both inequalities and rejects a width above
 10⁻¹⁴⁰. No binary64 conversion or midpoint formatting enters this path.
+
+## Complex segment integrals
+
+The [segment integrator](src/complex_polynomial/integral.rs) applies to
+finite polynomials f(z) = Σ cₖ zᵏ with complex box coefficients.
+Fix one choice of all coefficients throughout the segment. Every such
+polynomial is entire and has the global primitive Σ cₖ z^(k+1)/(k+1).
+This avoids any hypothesis about analyticity of a user callback.
+
+For exact finite complex endpoints a and b use the identity
+
+    ∫ₐᵇ f(z) dz = (b − a) Σ cₖ Dₖ/(k+1),
+    Dₖ = Σ_{j=0}^k aʲ b^(k−j).
+
+This follows by factoring b^(k+1) − a^(k+1). The complex displacement
+b − a includes the orientation and is formed directly from the given
+points. The computation never subtracts two rounded primitive values.
+If the endpoints coincide the result is zero.
+
+To use the same arithmetic for either orientation, order the endpoints
+lexicographically by real and then imaginary part, calling them u and v.
+Each Dₖ is symmetric in its arguments. Group even and odd powers of u
+with G₁ = 1 to obtain
+
+    D₂ₘ₋₁ = (u + v) Gₘ,
+    D₂ₘ = v D₂ₘ₋₁ + u^(2m),
+    Gₘ₊₁ = v² Gₘ + u^(2m).
+
+Here Gₘ = Σ_{j=0}^{m−1} u^(2j) v^(2m−2−2j). These polynomial identities
+hold over the complex numbers. Opposite endpoints give D₂ₘ₋₁ = 0 even
+at finite precision. Each operation uses outward complex boxes, with
+positive real integer division on the individual components. The method
+uses 24 extra digits and rounds outward to the requested precision.
+It requires linear work in the degree and constant additional boxes.
+Cancellation and repeated use of boxes may widen the result. Intermediate
+powers can still exhaust arithmetic limits.
+
+The [tests](tests/complex_polynomial/integral.rs) use direct Gaussian
+rational differences of primitive values for all degrees through 64
+in both orientations. They also include 125 choices of independent
+quadratic coefficients, exact odd cancellation, a short translated
+segment, invalid precision and nonfinite coordinates.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial integral::
+```
 
 ## Scalar interval Newton certificates
 

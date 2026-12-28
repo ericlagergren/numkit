@@ -1,0 +1,116 @@
+# Regularized incomplete beta for measured probabilities
+
+The [two methods](src/sets/beta.rs) accept a measured x, positive integer
+shapes a and b with n = a + b − 1 ≤ 64, and 1 through 4,096 significant
+digits. `regularized_beta_at` encloses Iₓ(a,b). The decreasing
+`regularized_beta_complement_at` encloses 1 − Iₓ(a,b) directly.
+
+## Coverage before rounding
+
+The domain is the closed unit interval. Empty measurements remain empty.
+Disjoint inputs are undefined. Inputs crossing either boundary give a
+bounded partial image, including a singleton if only one endpoint is
+valid. Both methods reject invalid shapes or precision even for an
+empty measurement.
+
+Interval endpoints compare directly with 0 and 1. For a ball with center
+c and radius r, exact membership at 0 and 1 decides whether the center
+can reach the domain and which endpoints to clip. If c < r or c > 1,
+an intersecting ball extends outside. Otherwise 0 ≤ r ≤ c ≤ 1. If the
+ball contains 1 then c ≥ 0.5, so we can form 1 − c exactly and compare
+it with r to distinguish contact from crossing. A rounded interval
+touching 1 alone cannot establish membership.
+
+## Bounds
+
+For nonnegative x and y = 1 − x, the lower probability equals
+
+```text
+Σ(j = 0..b−1) C(n,j) x^(n−j) y^j.
+```
+
+Differentiating cancels consecutive terms, leaving
+a C(n,a) x^(a−1) (1−x)^(b−1), the normalized density. The sum vanishes
+at x = 0. Interchanging x with y and a with b gives the upper tail.
+Thus the lower probability increases and the upper decreases, and
+each range requires only the two clipped endpoints.
+
+The implementation starts with S = 1 and successively forms
+S ← Sx + C(n,j)y^j for j from 1 to b−1. Multiplying by x a more times
+completes the sum. All terms are nonnegative. Rounding both coordinates,
+powers, products and sums downward bounds an endpoint from below.
+Rounding everything upward bounds it from above. The binomial recurrence
+uses exact integer arithmetic. For balls the complement coordinate is
+a single rounding of 1 − c ∓ r using `DecimalSum`, subject to its
+`MAX_PRECISION` span. This retains distances much smaller than one
+working unit at 1.
+
+The working precision is the requested precision plus 16 digits.
+Intersect the result with [0, 1] and round outward to the requested
+grid. The bounds need not be adjacent. Neither tail calls a scalar
+special-function estimate. The methods are eager and do not support
+noninteger shapes or lazy `Real` expressions.
+
+## Independent checks
+
+The [tests](tests/beta.rs) expand (1−t)^(b−1) before integration and
+evaluate the alternating polynomial with exact rational arithmetic.
+They cover both tails for all 2,080 shape pairs at x = 1/2, a grid
+including both extremes, direct probabilities down to 10⁻⁷⁶⁸⁰, and
+balls separated from 1 by less than a working unit.
+
+```sh
+cargo test --locked -p numkit-real --test beta
+```
+
+## Inverting either probability
+
+The [inverse methods](src/sets/beta/inverse.rs) accept the same shapes
+and measured domain, with 1 through 128 output digits. Use
+`regularized_beta_inv_at(a, b, precision)` for the increasing lower
+probability and `regularized_beta_complement_inv_at` for the decreasing
+upper probability. A small upper probability enters the solve directly.
+Both methods share the original endpoint clipping rules above.
+
+At each endpoint use the smaller probability t. A target above 1/2
+is replaced by its complement formed from the original data. Use
+I₁₋ₓ(b,a) = 1 − Iₓ(a,b) to select the shapes and whether to reflect the
+result. A lower bound on 1 − x needs an upper bound on x and conversely.
+Round t toward the required bound on its increasing inverse, then solve
+for that rounded target. This preserves the requested inequality.
+
+For 0 < t ≤ 1/2 let F(x) = Iₓ(a,b) with the selected shapes. Interpreting
+F as the probability of at least a successes in n independent trials,
+the event that the first a succeed gives the lower bound and the union
+over a-subsets gives the upper bound
+
+```text
+x^a ≤ F(x) ≤ C(n,a) x^a < 10^20 x^a.
+```
+
+If e is the adjusted exponent of t, start with L = 0 and
+H = 10^ceil((e+1)/a). This encloses the root and H is less than
+10^22 times its value, independent of e. Use the full signed 64-bit
+decimal exponent. By Bernoulli's inequality, x^a ≤ 1/2 also implies
+1 − x ≥ 1/(2a), limiting relative accuracy loss on reflection.
+
+At a strictly interior trial m, compute directed bounds on F(m). If
+the upper bound is at most t, m can replace L. If the lower bound is
+at least t, m can replace H. Equality of both with t certifies a root.
+Otherwise try two more points between L and m and between m and H.
+Keep this inner bracket only after proving both endpoint inequalities.
+Rounded trial locations need not be exact midpoints.
+
+For p output digits the solver uses p + 16 digits and at most
+4(p + 24) iterations per endpoint, at most 608. Each iteration makes
+at most four directed polynomial evaluations. Apart from exact cases,
+stop when L is positive and the upward width has adjusted exponent
+strictly below the adjusted exponent of L minus (p + 4), meaning
+the width is less than L × 10^−(p+4). Indecisive comparisons, a missing
+interior trial and iteration exhaustion return `RealError::Unresolved`.
+The final grid enclosure need not be adjacent.
+
+The [tests](tests/beta.rs) invert both exact rational polynomial values
+at 56 combinations of shapes and roots. Additional cases cover ties,
+an unresolvable subnormal root, a probability of 10⁻⁷⁶⁸⁰ and a root
+whose exponent is below the signed 32-bit range.

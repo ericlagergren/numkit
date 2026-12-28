@@ -4,9 +4,11 @@ use numkit::{Ball, Context, Decimal};
 
 use crate::{Bounds, RealError};
 
+mod beta;
 mod polynomial;
 mod trig;
 
+mod gamma;
 mod powers;
 
 /// A fixed set of possible values, including every point of an interval or ball.
