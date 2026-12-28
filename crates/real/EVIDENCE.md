@@ -826,6 +826,39 @@ amplification factor and the coefficient sum B₀ equal e.
 cargo test --locked -p numkit-real --test complex_series circular::
 ```
 
+## Complex hyperbolic remainders
+
+For a finite input polynomial P, [`sinh_cosh_series_at` and
+`truncated_sinh_cosh_on`](src/complex_polynomial/hyperbolic.rs)
+apply the [complex sine and cosine construction](#complex-sine-and-cosine-remainders)
+to iP. Multiplying a Cartesian coefficient by i exchanges its two
+balls and negates the new real center. This maps every coefficient
+box exactly, preserving the choice of P without rotating z or its domain.
+Because sinh(P) = −i sin(iP) and cosh(P) = cos(iP), the inverse rotation
+on the first prefix gives the requested series. For S = sinh(P) and
+C = cosh(P), the transformed recurrences give S′ = P′ C and C′ = P′ S.
+
+Formal coefficients through degree n depend only on terms up to n in P.
+The analytic bound requires **all** terms of P in the residual calculation.
+If (u, v) are the sine and cosine tails at iP, the hyperbolic tails are
+(−iu, v). Their joint norm is exactly sqrt(|u|² + |v|²), so the same
+bound covers the omitted terms for each input choice on the entire
+original box. The coefficient enclosures account separately for rounding
+and uncertain inputs. Keep the domain and enlarge each Cartesian component
+of either evaluated prefix on a sub-box by the full bound. Order, precision
+and reduction limits are those for the circular pair at iP.
+
+The [tests](tests/complex_series/hyperbolic.rs) combine the corners of
+[Acb exponential boxes](tests/complex_functions.txt) at w and −w to
+test the coefficients of sinh(c + az) and cosh(c + az) for nonzero c.
+For P(z) = (1 + bi)z² they compare exact Gaussian rational prefixes
+with both Acb values jointly on samples of an offset box. A degree-64
+monomial at unit radius gives bounds e and e/2 at orders 63 and 64.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series hyperbolic::
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials

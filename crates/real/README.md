@@ -100,8 +100,9 @@ of the prefix image on any sub-box by that bound. An inconclusive
 disk test gives `RealError::Unresolved`.
 
 On a complex polynomial, call `recip_series_at(order, p)`,
-`exp_series_at(order, p)`, `ln_series_at(order, p)` or
-`sin_cos_series_at(order, p)` for formal coefficients through degree
+`exp_series_at(order, p)`, `ln_series_at(order, p)`,
+`sin_cos_series_at(order, p)` or `sinh_cosh_series_at(order, p)`
+for formal coefficients through degree
 `order` (0 to 64). The reciprocal requires a constant box excluding
 zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
@@ -119,6 +120,11 @@ For complex sine and cosine in radians, call
 sine and cosine polynomials in that order and a [joint error bound](EVIDENCE.md#complex-sine-and-cosine-remainders).
 Apply the full bound to each Cartesian component of either evaluated
 polynomial inside the original domain.
+
+For complex hyperbolic sine and cosine, use
+`truncated_sinh_cosh_on(order, &domain, p)`. The two polynomials
+come in that order, followed by a [joint error bound](EVIDENCE.md#complex-hyperbolic-remainders).
+Apply it to both components just as for sine and cosine.
 
 For a [formal power series](src/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
