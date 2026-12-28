@@ -196,7 +196,7 @@ separately if their consumption must also be reproducible.
 
 ### Continuous distributions
 
-With `alloc`, [continuous draws](crates/numkit/src/sampling/continuous.rs)
+With `alloc`, [scalar continuous draws](crates/numkit/src/sampling/continuous.rs)
 use the same two consecutive words as `next_u64()`, least significant
 word first. For the resulting integer w, `unit_open()` returns the
 exact decimal U(w) = (2w + 1) / 2⁶⁵. Under an independent uniform
@@ -219,8 +219,8 @@ The midpoint grid excludes both endpoints and one half.
 These are discrete approximations. A sequence of two-word draws
 revisits the same state after 2⁶³ draws, so a stream cannot visit
 every possible 64-bit word pair in this pattern. More significant
-digits do not increase the randomness. Each successful call consumes
-exactly two words, including retries at higher working precision.
+digits do not increase the randomness. Each successful scalar draw
+consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
@@ -247,6 +247,36 @@ to independent 200- and 370-digit transforms, including at one
 significant digit. [Gamma and beta checks](crates/numkit/tests/sampling/shapes.rs)
 compare both inverse tails with [independent bisections](crates/numkit/tests/sampling/shapes.txt)
 of the regularized integrals.
+
+### Dirichlet sampling
+
+With `alloc`, [`dirichlet(shapes, places)`](crates/numkit/src/sampling/continuous/dirichlet.rs)
+samples a **quantized** simplex vector. Supply 2–64 shapes satisfying
+the gamma limits and request 1–72 fractional places. A successful
+d-dimensional draw consumes 2d words in coordinate order. An error
+leaves the stream at its original position, even if the final
+normalization fails.
+
+The ideal distribution normalizes independent positive gamma variables.
+This simulation draws unit-scale gamma weights at `places + 24`
+significant digits, subject to the same discrete probabilities and
+approximate inversions as scalar draws. If the largest and smallest
+coefficient exponents differ by more than 4,096, it returns `Range`
+before expanding the large shift.
+
+The normalization uses exact integer weights. Take the floor of
+each share of 10^places units, then assign leftover units to the
+largest remainders in descending order. Earlier components win ties.
+Every result has exponent `-places`, and the sum is exactly one.
+Each coordinate is within one grid unit of its share of the computed
+weights. That bound accounts only for quantization. Even with positive
+weights, a coordinate can become zero or one. On a tenths grid, at most
+ten coordinates can be positive.
+
+[Tests](crates/numkit/tests/sampling/dirichlet.rs) include
+[reference vectors](crates/numkit/tests/sampling/dirichlet.txt)
+from independent incomplete integral bisections followed by rational
+apportionment.
 
 ### Discrete sampling
 
