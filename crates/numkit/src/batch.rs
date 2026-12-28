@@ -4,6 +4,9 @@
 //! [`Fixed64::batch_mul_to`](crate::Fixed64::batch_mul_to). The destination
 //! slice determines the output scale. For formatting, [`format()`] writes
 //! adjacent fields and records the byte offsets separating them.
+//! [`Bid32::batch_to_fixed_exact`](crate::Bid32::batch_to_fixed_exact) and
+//! [`Bid64::batch_to_fixed_exact`](crate::Bid64::batch_to_fixed_exact) convert
+//! to signed fixed point of the same width without rounding.
 //!
 //! # Recover a partial result
 //!
