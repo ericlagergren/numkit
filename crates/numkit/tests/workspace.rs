@@ -118,12 +118,14 @@ mod custom {
     struct Count {
         calls: Cell<usize>,
         live: Cell<usize>,
+        fail: Cell<bool>,
     }
 
     // SAFETY: System handles every block and layout. Counters are local to
     // this instance and do not affect block ownership or lifetime.
     unsafe impl Allocator for Count {
         fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+            assert!(!self.fail.get(), "simulated allocator panic");
             let block = System.allocate(layout)?;
             self.calls.set(self.calls.get() + 1);
             self.live.set(self.live.get() + 1);
@@ -134,6 +136,24 @@ mod custom {
             // SAFETY: The block was allocated by System with this layout.
             unsafe { System.deallocate(ptr, layout) };
         }
+    }
+
+    #[test]
+    fn clone_from_preserves_value_if_growth_panics() {
+        let arena = Count::default();
+        let mut dst = Decimal::parse_in(&"7".repeat(80), &arena).unwrap();
+        let src = Decimal::parse_in(&"9".repeat(1024), &arena).unwrap();
+        let before = dst.clone();
+        arena.fail.set(true);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            dst.clone_from(&src);
+        }));
+        arena.fail.set(false);
+        assert!(result.is_err());
+        assert_eq!(dst.precision(), before.precision());
+        assert_eq!(dst, before);
+        dst.clone_from(&src);
+        assert_eq!(dst, src);
     }
 
     #[test]

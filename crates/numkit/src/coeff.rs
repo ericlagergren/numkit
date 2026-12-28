@@ -1020,6 +1020,8 @@ impl<A: Allocator + Clone> Coeff<A> {
     pub(crate) fn copy_in<B: Allocator>(&mut self, other: &Coeff<B>, allocator: &A) {
         match (self, other) {
             (Large(out), Large(src)) => {
+                // Keep the old coefficient valid if allocator growth unwinds.
+                out.reserve(src.len().saturating_sub(out.len()));
                 out.clear();
                 out.extend_from_slice(src);
             }
