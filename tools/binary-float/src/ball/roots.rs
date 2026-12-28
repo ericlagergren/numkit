@@ -1,6 +1,6 @@
 //! Norms, nonnegative square roots and fused products of compact balls.
 
-use super::{Ball, Binary, ComplexBox, Context, Error, Mag, TOP};
+use super::{Ball, Binary, ComplexBox, Context, Error, Mag};
 
 impl Mag {
     // Smallest compact upper bound on √(x² + y²). Both squares fit
@@ -27,21 +27,6 @@ impl Mag {
         Self::from_parts(g + u64::from(g * g != n), x.exponent)
     }
 
-    // A nonzero midpoint has an odd significand, so conversion to
-    // Mag was exact precisely when it had at most 30 bits. Otherwise
-    // use the predecessor of the upward bound, allowing for a carry.
-    fn floor_abs(x: &Binary) -> Self {
-        let mut m = Self::from_abs(x);
-        if x.significand.bits() > 30 {
-            if m.mantissa == TOP {
-                m.mantissa *= 2;
-                m.exponent -= 1;
-            }
-            m.mantissa -= 1;
-        }
-        m
-    }
-
     // Bound √m − √(m−r) = r / (√m + √(m−r)), which dominates the
     // distance on the other side by concavity. The two integer roots
     // in the denominator are rounded down on the same grid.
@@ -53,11 +38,7 @@ impl Mag {
             return Ok(self);
         }
         let m = Self::floor_abs(midpoint);
-        if m.is_zero() || (self.exponent, self.mantissa) > (m.exponent, m.mantissa) {
-            return Err(Error::Domain);
-        }
-        let gap = (m.exponent - self.exponent).min(30);
-        let lo = m.mantissa - self.mantissa.div_ceil(1u32 << gap);
+        let lo = m.difference_units(self).ok_or(Error::Domain)?;
         let shift = 29 + (m.exponent - 29).rem_euclid(2);
         let root = |n| (u64::from(n) << shift).isqrt();
         let denominator = root(m.mantissa) + root(lo); // [2^29, 2^31)
