@@ -33,6 +33,9 @@ pub enum Error {
     },
 }
 
+mod full_svd;
+pub use full_svd::{DecimalFullSvd, FullSvd, FullSvdError};
+
 mod svd;
 pub use svd::{DecimalSvd, Svd, SvdError};
 

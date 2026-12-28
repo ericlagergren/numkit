@@ -58,6 +58,8 @@ fn norm(x: &[Decimal], cx: &mut Context) -> Result<Decimal, Error> {
     check(cx.sqrt(&square), cx)
 }
 
+pub(super) mod completion;
+
 // At each step x approximates A v. Only columns above the absolute
 // cutoff participate. A discarded column never re-enters the iteration.
 struct Column {
