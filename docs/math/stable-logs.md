@@ -186,8 +186,9 @@ cargo test --locked --features alloc --test stable_logs
 
 The five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
 `Scaled128`, `Scaled256` and `DotNetDecimal` support const
-`checked_exp2(mode)` and `checked_exp10(mode)` without allocation.
-Both [checked operations](../../crates/numkit/src/fixed/exponentials.rs)
+`checked_exp(mode)`, `checked_exp2(mode)` and `checked_exp10(mode)`
+without allocation. All three
+[checked operations](../../crates/numkit/src/fixed/exponentials.rs)
 round once at the fixed scale or the finest fitting runtime scale for
 an inexact answer. An exact decimal power prefers coefficient one.
 An exact binary power prefers its terminating coefficient. For example,
@@ -201,15 +202,20 @@ The existing guarded `try_exp2_round` approximation keeps its contract.
 
 ### Exact cases and extreme arguments
 
+The natural exponential is transcendental at every nonzero rational
+input by the Hermite–Lindemann theorem. This excludes exact results
+and midpoint ties for both exp(x) and exp(x) − 1 at such inputs.
+
 For an integer exponent n, represent 10^n by shifting the exponent
 and evaluate 2^n as an integer coefficient or a power of five with
 an exponent shift. At most 78 significant digits are needed to detect
 any representable result or midpoint. The
 [integer kernel](../../crates/numkit/src/elementary.rs) retains powers
 through 153 digits. A noninteger decimal exponent gives an irrational
-result for both bases because their prime factor 2 has multiplicity one.
+result for bases two and ten because their prime factor 2 has
+multiplicity one.
 
-For |x| ≥ 10^11 even the smaller base gives a result beyond every
+For |x| ≥ 10^11 even the smallest base gives a result beyond every
 scale in the growth or decay direction. A substitute with exponent
 ±2^40 preserves overflow or the directed rounding below half the
 smallest quantum. For 0 < |x| < 10^−90 the mean value theorem gives
@@ -222,7 +228,8 @@ rounding and the behavior of `ZeroFiveUp`.
 
 For the other inputs, evaluate exp(x ln b) with the
 [power workspace](../power.md#bounds-for-the-two-working-precisions).
-In units of 2^−960 the error of either logarithm is below 8,192.
+In units of 2^−960 the errors of ln 2 and ln 10 are below 8,192.
+For the natural exponential the factor ln e is exactly 2^960 units.
 Multiply by the exact coefficient in double width. If the input
 exponent is negative, divide by its power of ten, at most 10^166.
 The scaled product after division fits in 999 bits and has error below
@@ -249,14 +256,16 @@ cargo test --locked -p numkit --no-default-features --test fixed_exps
 
 ### Checked powers minus one
 
-Use `checked_exp2m1(mode)` and `checked_exp10m1(mode)` on the same
-eleven formats. Both preserve the sign and scale of zero. They report
-`Range` on overflow and `Inexact` on unresolved rounding. The one
-subtraction occurs before the only destination rounding. For example,
-10^4 is too large for `Numeric<4, 0>`, but 10^4 − 1 fits exactly.
+Use `checked_exp_m1(mode)`, `checked_exp2m1(mode)` and
+`checked_exp10m1(mode)` on the same eleven formats. All three preserve
+the sign and scale of zero. They report `Range` on overflow and
+`Inexact` on unresolved rounding. Subtracting one before the only
+destination rounding lets `Numeric<4, 0>` represent 10^4 − 1 exactly
+even though 10^4 would overflow.
 
-**Integer exponents.** Subtract one from the exact coefficient and
-exponent pair using the [guarded sum](../../crates/numkit/src/fixed/scaled256.rs).
+**Integer exponents in bases two and ten.** Subtract one from the
+exact coefficient and exponent pair using the
+[guarded sum](../../crates/numkit/src/fixed/scaled256.rs).
 For 10^n − 1 this retains the required nines and the positive tail
 of any nonempty omitted suffix. For a negative n the magnitude is
 1 − 10^n. The binary coefficient path also resolves every possible
@@ -266,7 +275,7 @@ n with k = −n, the magnitude coefficient 10^k − 5^k ends in 5 and has
 k digits, again more than 78 in every remaining case.
 
 **Outside the cancellation region.** When |x| ≥ 0.01 the magnitude of
-b^x − 1 exceeds 0.006 for either base. Expand each truncated power
+b^x − 1 exceeds 0.006 for all three bases. Expand each truncated power
 endpoint outwards before subtracting one. The 100 retained fractional
 mantissa digits more than cover the loss near one. Limit remote
 exponents to ±3 × 10^9 for subtraction. This stays within the
@@ -302,12 +311,26 @@ within 2^20 units. Transfer both mantissas with the original sign and
 the separate exponent a, including tiny negative results that round
 to negative zero on `DotNetDecimal`.
 
+**Tiny natural increments.** If a ≤ −84, Taylor's theorem gives
+0 < exp(x) − 1 − x < x² < 10^(2a+2). Use x + 10^(a−81) to keep
+that strict direction even when the small quadratic term would fall
+below the workspace resolution. Every usable quantum near x has
+spacing at least 10^(a−77), including when moving toward zero from
+a negative power of ten. The grid points and halfway points on every
+such scale are multiples of 10^(a−78), as is x. Thus no other grid
+point or halfway point lies between x and the witness. Its coefficient
+needs at most 83 digits. The correction can force a coarser runtime
+scale or fixed-scale overflow at the maximum coefficient.
+
 [The additional vectors](../../crates/numkit/tests/fixed_shift.txt)
 use the dedicated MPFR 4.2 functions, exact powers and one-sided
 bounds at very negative integers. Both directions must agree in all
-ten modes.
+ten modes. The [natural exponentials](../../crates/numkit/tests/fixed_natural_exps.txt)
+also sample both sides of ln 2, ln(3/2), the correction threshold
+and the extreme runtime scales.
 
 ```sh
+python3 -B tools/fixed_exps.py --natural | diff - crates/numkit/tests/fixed_natural_exps.txt
 python3 -B tools/fixed_exps.py --shifted | diff - crates/numkit/tests/fixed_shift.txt
 cargo test --locked -p numkit --no-default-features --test fixed_exps
 ```
