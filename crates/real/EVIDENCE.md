@@ -413,6 +413,63 @@ and 14 rational inputs each on [−7/4, 5/4], including both endpoints.
 The tests compare values and derivatives at 1, 4 and 19 significant
 digits and depths 0, 1, 2 and 4 for both interval and ball measurements.
 
+## Real root isolation for ball polynomials
+
+[`BallPolynomial::isolate_roots_at`](src/isolation.rs) searches a finite
+closed interval breadth first. Fix any choice of coefficients in the
+input balls. A [Bernstein range](#polynomial-ranges) excluding zero
+discards the whole box. A derivative range excluding zero proves strict
+monotonicity and simplicity. Endpoint ranges with ordered opposite
+weak signs prove existence, including roots at the original endpoints.
+For decreasing functions exchange the endpoints before testing signs.
+An exact endpoint zero gives a singleton. A singleton with uncertain
+derivative remains unresolved if it may contain a root.
+
+On a monotone box, one [interval Newton step](#scalar-interval-newton-certificates)
+can exclude roots, certify a unique root or narrow the candidate. Its
+mean value and inclusion arguments apply separately to every fixed
+polynomial because all enclosures are uniform. A valid bracket survives
+an inconclusive Newton step or an arithmetic range failure. A narrow
+candidate alone proves no existence.
+
+If the derivative range contains zero, try interior midpoints down to
+sixteenths. At a pivot m, let d > 0 be a lower bound for |P(m)| and
+L > 0 an upper bound for |P′| on the original box. The mean value theorem
+gives |P(t)| ≥ d − L |t−m| ≥ d/2 for |t−m| ≤ d/(2L) in the box.
+Round the left edge of this gap up and the right edge down. Split only
+if the rounded edges remain strictly separated around m. Both children
+are closed and disjoint. If no gap can be proved, retain the whole box.
+This also handles an exact root at a proposed pivot without assigning
+that root to both children.
+
+Each visit charges one node, with up to two range tests, one for P and
+one for P′, and at most 15 additional point evaluations. These use up
+to one Bernstein subdivision per evaluation. At fixed precision, degree
+d and v visits, arithmetic takes O((d+1)² v) interval operations and the
+final ordering takes O(v log v) comparisons. Storage holds O(d+v+1)
+intervals. Degree is at most 64 and precision is 1 through 4,096 digits.
+
+The simple and unresolved boxes together cover every possible root and
+remain pairwise disjoint. Only an empty unresolved list certifies a full
+count. `exhausted` indicates that the budget left queued boxes, all of
+which appear in the unresolved list. Repeated roots or uncertainty can
+leave unresolved boxes even with an empty queue. If all coefficient
+balls contain zero the family includes the identically zero polynomial,
+so the entire domain remains unresolved.
+
+The [tests](tests/ball_root_isolation.rs) check exact boundary roots,
+weak signs, a failed Newton contraction, zero and low budgets and both
+lists against [rational root brackets](tests/ball_root_isolation.txt).
+SymPy isolates real roots with multiplicities and independently counts
+distinct roots on the closed domain. The fixture contains 28 exact
+polynomials, including coefficient samples with changing degree, close
+roots and repeated roots. Reproduce with SymPy 1.14.0.
+
+```sh
+python3 -B crates/real/tools/ball_root_isolation.py > crates/real/tests/ball_root_isolation.txt
+cargo test --locked -p numkit-real --test ball_root_isolation
+```
+
 ## Finite polynomial products
 
 The [coefficient operations](src/polynomial.rs) take real balls in
@@ -957,6 +1014,44 @@ a short displacement at large offsets, zero length and input limits.
 cargo test --locked -p numkit-real --test complex_series analytic_integral::
 ```
 
+## Paired segment integrals
+
+The [paired methods](src/complex_polynomial/analytic_integral.rs) use
+the same centered path and limits as the [exponential integral](#exponential-segment-integrals).
+Compute H once, then take K = iH for circular functions or K = H for
+hyperbolic ones. Multiplication by i permutes the Cartesian axes and
+negates one center, preserving the radii.
+
+Let A₊ and A₋ denote the averages of exp(K) and exp(−K) over [−1, 1].
+Each exponential uses its own Taylor polynomial through the requested
+order and its own uniform tail. Include the full tail on both axes of
+each average, even at order zero. Then form
+
+    U = A₊/2 − A₋/2,    V = A₊/2 + A₋/2.
+
+The hyperbolic integrals are (Δ U, Δ V), since U averages sinh(H) and
+V averages cosh(H) when K = H. For K = iH the circular integrals are
+(−i Δ U, Δ V) by the identities sinh(iH) = i sin(H) and cosh(iH) = cos(H).
+Here Δ is the signed complex displacement of the original segment.
+
+The same fixed polynomial determines both averages. Independent interval
+operations can lose correlations, so nearly cancelling exponentials can
+give a wide relative error. The guard digits are capped by the polynomial
+precision limit of 4096. Large arguments can exceed the limits of either
+exponential. Each method requires two exponential series after one affine
+composition. A zero-length path returns two zeros after validation.
+
+The [paired tests](tests/complex_series/paired_integrals.rs) compare
+diagonal affine paths, reversed limits and uncertain slopes with Acb
+values of independent primitives. Quadratic arguments use direct Gaussian
+rational series on both coordinate axes with the same bound 4/(51·25!)
+as the exponential test. A constant argument of 10⁻¹⁵ checks cancellation
+in the odd component. Other cases cover zero inputs and resource limits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series paired_integrals::
+```
+
 ## Exponential remainder
 
 For a finite ball polynomial P, [`truncated_exp_on`](src/polynomial/remainder.rs)
@@ -1011,6 +1106,59 @@ To regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
 ```sh
 python3 -B crates/real/tools/exp_remainder.py > crates/real/tests/exp_remainder.txt
 cargo test --locked -p numkit-real --test exp_remainder
+```
+
+## Positive square roots and reciprocal square roots
+
+The [root operations](src/polynomial/roots.rs) require P(0) > 0,
+including for the direct square root. A wholly nonpositive constant
+box gives `Domain`, and uncertain positivity gives `Unresolved`.
+The formal methods enclose the coefficients about zero. The truncated
+models additionally require a Bernstein enclosure R of P strictly above
+zero on the hull of zero and the domain. This test allows one subdivision
+and can be inconclusive. It returns `Unresolved` even for a safe endpoint
+if a segment to it reaches zero.
+
+Fix an input polynomial P with coefficients aᵢ. Write σ = 1 for the
+positive root and σ = −1 for its reciprocal. Then F = P^(σ/2) satisfies
+2P F′ = σP′ F. For its Taylor prefix Q of degree n, take q₀ = F(0)
+and define, for k ≥ 1,
+
+    bₖ = Σ_{i+j=k, i≥1, 0≤j≤n} (σi − 2j) (aᵢ/a₀) qⱼ / (2k).
+
+For k ≤ n, matching coefficients gives qₖ = bₖ. Normalization by a₀
+removes a common scale before products with qⱼ. Directed arithmetic
+encloses each coefficient by induction. For k > n, the residual
+σP′Q − 2P Q′ has coefficient 2k a₀ bₖ at degree k−1. Its lower
+coefficients vanish. Integrating the derivative of (F − Q)/F from
+zero to x gives the exact identity
+
+    F(x) − Q(x) = Σ_{k=n+1}^{n+degree(P)} bₖ xᵏ Wₖ(x),
+    Wₖ(x) = ∫₀¹ k t^(k−1) a₀ F(x) / (P(tx) F(tx)) dt.
+
+The weights k t^(k−1) are nonnegative and integrate to one. For the
+reciprocal root the other factor is a₀/√(P(x) P(tx)), enclosed by
+a₀/R. For the direct root it lies in (a₀/R) · (√R/√R), with the two
+square roots ranging independently. Apply the appropriate interval
+to each coefficient before Horner evaluation. This includes terms
+through degree 128. The sign of Q is unrestricted, and no complex
+disk of convergence is required. A constant input or singleton
+domain {0} has zero tail.
+
+Use order 0 through 64 and precision 1 through 4,096 digits. Enclosures
+use 24 guard digits and propagate arithmetic limits. Work is quadratic
+in the input degree and order in units of interval arithmetic.
+
+The [tests](tests/root_series.rs) check exact squares, signed degree-128
+residuals, scales near both exponent limits, and the negative prefixes
+of √(1 + 4x) and 1/√(1 + 4x) at x = 1. [Arb bounds](tests/root_series.txt)
+cover the coefficients, values and signed errors for 16 coefficient
+corners of a degree-five polynomial. Regenerate with python-flint
+0.9.0 and FLINT 3.6.0.
+
+```sh
+python3 -B crates/real/tools/root_series.py > crates/real/tests/root_series.txt
+cargo test --locked -p numkit-real --test root_series
 ```
 
 ## Sine and cosine remainders
@@ -1330,6 +1478,61 @@ limits.
 ```sh
 cargo test --locked -p numkit-real --test complex_polynomial integral::
 ```
+
+## Improper integrals on rays
+
+[`integrate_ray`](src/ray.rs) assumes one locally integrable function
+throughout the run. Given a positive-length initial interval [a,b],
+the right ray covers [a,+∞) and the left ray covers (−∞,b]. Both
+integrals use increasing orientation. The panel callback must bound
+the **integral** over every requested closed interval. One option is
+a certified function range times an enclosure of the panel length.
+For a smoother function use a validated rule with a proved derivative
+bound or a Taylor model with a uniform remainder.
+
+At the current cutoff c, put x = c + t on the right and x = c − t on
+the left. The caller must establish f(x) ∈ E w(t) for every t ≥ 0, for
+one finite signed envelope E and one of these nonnegative weights.
+
+| Tail | Weight w(t) | Conditions | Integrated weight |
+| --- | --- | --- | --- |
+| `Power` | (1 + t/s)⁻ⁿ | s > 0, integer n ≥ 2 | s/(n−1) |
+| `Exponential` | exp(−r t) | r > 0 | 1/r |
+
+Both weights imply absolute convergence. Integrate the two endpoint
+inequalities with outward arithmetic. On the left ray the reversed
+t limits cancel the minus sign in dx. The power exponent enters only
+as n−1 and can use the full supported `u32` range. Finite samples
+cannot establish the unbounded estimate. The result is conditional
+on both callbacks satisfying these obligations.
+
+Refine the widest contribution that allows progress, prioritizing the
+tail on a tie. Split a finite panel at a rounded strictly interior mean,
+or move c to twice its distance from the fixed endpoint, rounded away
+from that endpoint. Evaluate the new slab between the cutoffs and
+recompute the tail. Check that the two replacement integrals together
+overlap the previous contribution, even when the rest of the integral
+has much wider uncertainty. Reject disjoint bounds. Sum finite panels
+outward with twelve extra digits. At the requested precision add the
+current tail and intersect with all previous complete enclosures.
+Only the upward width of this intersection determines success.
+
+A zero budget still evaluates both initial contributions. At most 255
+steps add one panel each, using at most two more callbacks per step.
+After s steps, storage is O(s+1) intervals and scanning the contributions
+and recomputing sums costs O((s+1)²) arithmetic operations, excluding
+callback work. Precision is 1 through 4,096. Nonzero arguments and
+callback values need at most 4,096 digits and absolute adjusted exponent
+at most 16,384, bounding the input scale by 20,479. Zeros are normalized.
+When no uncertain contribution can be refined within those coordinate
+limits, return `Stalled`. A callback returning `RealError::Unresolved`
+after initialization retains the last complete certificate. Without
+an initial proof this error propagates.
+
+The [tests](tests/ray.rs) check both orientations of the Cauchy integral
+against π/2, signed exponential integrals, exact cancellation, overlapping
+totals with contradictory local contributions, callback counts, stalls,
+invalid decay laws and incomplete refinements.
 
 ## Scalar interval Newton certificates
 
