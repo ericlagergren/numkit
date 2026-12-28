@@ -140,7 +140,7 @@ fn log_density(w: &mut Context, f: &Factors, df: &Decimal) -> Decimal {
     let ln_s = w.ln(&f.scale);
     let ln_two = w.ln(&two);
     let trace = w.div(&f.numerator, &f.denominator);
-    let mut log = w.fma(&exponent, &ln_x, &-trace);
+    let mut log = w.mul(&exponent, &ln_x);
     log = w.fma(&-df, &ln_s, &log);
     let dimension = exact.mul(df, &n);
     log = w.fma(&-dimension, &ln_two, &log);
@@ -157,7 +157,10 @@ fn log_density(w: &mut Context, f: &Factors, df: &Decimal) -> Decimal {
         let gamma = w.log_gamma(&a).0;
         log = w.sub(&log, &gamma);
     }
-    log
+    // Do not lose the normalization when the trace alone lands on a
+    // directed rounding boundary. The input limits bound this alignment.
+    let half_trace = exact.div(&trace, &two);
+    exact.sub(&log, &half_trace)
 }
 
 /// Wishart law with scale matrix S and real degrees of freedom ν.

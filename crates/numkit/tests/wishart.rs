@@ -182,3 +182,20 @@ fn domain_and_size_checks() -> Test {
     assert_eq!(high.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
+
+#[test]
+fn directed_log_density_keeps_normalization() -> Test {
+    // With two degrees of freedom and unit scale the log is -x/2 - ln(2).
+    let mut cx = Context::new(5)?.with_rounding(Rounding::Floor);
+    assert_eq!(
+        cx.wishart_log_pdf(&[D::new(1, -100)], &[D::ONE], &D::from(2)),
+        D::new(-50001, -95)
+    );
+    let mut cx = Context::new(1)?
+        .with_exponents(-99, 99)?
+        .with_rounding(Rounding::Floor);
+    let log = cx.wishart_log_pdf(&[D::new(18, -99)], &[D::ONE], &D::from(2));
+    assert!(log.is_infinite() && log.is_sign_negative());
+    assert!(cx.status().contains(Status::OVERFLOW));
+    Ok(())
+}
