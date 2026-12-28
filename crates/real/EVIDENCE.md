@@ -1118,6 +1118,52 @@ segment, invalid precision and nonfinite coordinates.
 cargo test --locked -p numkit-real --test complex_polynomial integral::
 ```
 
+## Piecewise polynomial paths
+
+The [path integrator](src/complex_polynomial/integral.rs) accepts m + 1
+exact finite complex vertices z₀ through zₘ and m finite polynomials.
+The polynomial fⱼ uses the **global** coordinate z on the oriented
+straight edge from zⱼ to zⱼ₊₁. Each coefficient is chosen independently
+per piece and remains fixed on its edge. The vertices specify a
+continuous path. The values of neighboring polynomials need not agree
+at a join since changing the integrand at a point does not affect the
+integral. A repeated vertex contributes a zero-length edge. With only
+one vertex the empty sum gives zero.
+
+Apply the [segment identity](#complex-segment-integrals) separately
+on each edge. For a primitive Fⱼ of fⱼ the exact result is
+
+    Σ_{j=0}^{m−1} (Fⱼ(zⱼ₊₁) − Fⱼ(zⱼ)).
+
+Reversing both slices negates this value. With one fixed polynomial
+throughout, the sum telescopes. With different pieces, even a closed
+path can give a nonzero result. For example, traveling from 0 to 1 + i
+with f = 1 and returning with f = i gives 2. Repeating the same box
+on two edges still admits independent coefficient choices, so exact
+cancellation of a shared uncertain polynomial can be lost.
+
+The method checks the path shape and finiteness before integration.
+It permits 0 to 64 pieces, degree at most 64 on each edge and 1 through
+4,096 output digits. The segment evaluations and the two directed
+interval sums use 24 additional digits. Convert the sums to balls at
+the requested precision only at the end. The arithmetic work is linear
+in the number of vertices and total number of coefficients with
+constant additional box storage. Arithmetic limits still apply.
+No quadrature error estimate or global analytic continuation across
+joins is required for this finite polynomial model.
+
+The [tests](tests/complex_polynomial/integral.rs) independently evaluate
+Gaussian rational primitive differences on a triangle. The three
+polynomials are az² + b, cz and d with five samples per coefficient,
+giving 625 choices in both orientations at each of three precisions.
+Other cases cover a nonzero closed integral, repeated vertices,
+cancellation, malformed paths and the segment, degree and precision
+limits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial integral::
+```
+
 ## Scalar interval Newton certificates
 
 The [solver](src/newton.rs) assumes a continuously differentiable real
