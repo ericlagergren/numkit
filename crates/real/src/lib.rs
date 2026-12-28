@@ -38,7 +38,10 @@ pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
 pub use taylor::{
     TaylorIntegral, TaylorModel, TaylorStop,
-    arcsine::{ArcsineIntegral, ArcsineStop, integrate_arcsine_tanh_sinh},
+    arcsine::{
+        ArcsineIntegral, ArcsineStop, PowerLog, TanhSinhIntegral, TanhSinhStop,
+        integrate_arcsine_tanh_sinh, integrate_power_log_tanh_sinh,
+    },
     integrate_taylor,
 };
 
