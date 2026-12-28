@@ -3,6 +3,9 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
+#[path = "certified_atan/polar.rs"]
+mod polar;
+
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
     Rounding::HalfUp,
@@ -20,14 +23,22 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn directed_mpfr() -> Test {
-    let mut count = 0;
-    for line in include_str!("certified_atan.txt").lines() {
+    let mut counts = [0, 0];
+    for line in include_str!("certified_atan.txt")
+        .lines()
+        .chain(include_str!("certified_atan2.txt").lines())
+    {
         let mut fields = line.split_whitespace();
         let emin = fields.next().unwrap().parse()?;
         let emax = fields.next().unwrap().parse()?;
         let p = fields.next().unwrap().parse()?;
-        assert_eq!(fields.next(), Some("atan"));
-        let x: Decimal = fields.next().unwrap().parse()?;
+        let op = fields.next().unwrap();
+        let x = if op == "atan" {
+            Decimal::ONE
+        } else {
+            op.strip_prefix("atan2/").unwrap().parse()?
+        };
+        let y: Decimal = fields.next().unwrap().parse()?;
         let mut cx = Context::new(p)?
             .with_exponents(emin, emax)?
             .with_clamp(true);
@@ -48,15 +59,20 @@ fn directed_mpfr() -> Test {
                     expected |= flag;
                 }
             }
-            let got = cx.atan_certified(&x);
-            let flags = cx.clear_status();
-            assert_eq!(got.to_string(), number, "{x} {mode:?} {flags:?}");
-            assert_eq!(flags, expected, "{x} {mode:?}");
-            count += 1;
+            if op == "atan" {
+                let got = cx.atan_certified(&y);
+                assert_eq!(got.to_string(), number, "atan({y}) {mode:?}");
+                assert_eq!(cx.clear_status(), expected, "atan({y}) {mode:?}");
+                counts[0] += 1;
+            }
+            let got = cx.atan2_certified(&y, &x);
+            assert_eq!(got.to_string(), number, "atan2({y},{x}) {mode:?}");
+            assert_eq!(cx.clear_status(), expected, "atan2({y},{x}) {mode:?}");
+            counts[1] += 1;
         }
         assert!(fields.next().is_none());
     }
-    assert_eq!(count, 840);
+    assert_eq!(counts, [840, 1760]);
     Ok(())
 }
 

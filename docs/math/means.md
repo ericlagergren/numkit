@@ -153,6 +153,72 @@ python3 -B tools/fixed_means.py | diff - crates/numkit/tests/fixed_means.txt
 cargo test --locked -p numkit --no-default-features --test fixed_means
 ```
 
+### Arithmetic-geometric mean at fixed and runtime scales
+
+`x.checked_arithmetic_geometric_mean(y, mode)` is a const operation
+on the same eleven formats. It shares the nonnegative domain and
+positive zero rules above. Equal positive inputs return their common
+value, preserving the finer runtime scale. Distinct inputs use the
+finest fitting scale or the declared fixed scale.
+
+The [iteration](../../crates/numkit/src/fixed/means/agm.rs) maintains
+two pairs of positive coordinates. Represent each coordinate as
+m × 10^e with 10^150 ≤ m < 10^151. Each input is exact on this
+grid. Signed 64-bit exponents cover all sums and differences of
+the adjusted input exponents, including opposite signed i32 scales.
+From the **old** pair compute both means with downward rounding in
+the lower pair and upward rounding in the upper pair.
+
+- For the geometric mean use the integer square root of the product.
+  If the exponent sum is odd, multiply the product by ten and decrease
+  the exponent sum by one first. The product stays below 10^303,
+  fitting in 1024 bits. Increase the upper root by one exactly when
+  its square is too small. A root reaching 10^151 needs one directed
+  division by ten to normalize.
+- For the arithmetic mean round the smaller operand onto the coarser
+  grid, then halve the sum with the same rounding direction. An
+  exponent gap above 150 puts the aligned smaller operand strictly
+  between zero and one working unit, so these are valid endpoints
+  without forming a large power. The new significand is at least
+  10^150/2 and below 10^151. If needed normalize by multiplying by ten.
+
+Both operations are increasing in each operand. Thus the exact
+iterates from distinct positive inputs strictly bracket their common
+limit at every finite step, and the directed bounds still bracket
+that limit. Approach the lower geometric and upper arithmetic
+endpoints from inside when projecting. A positive sticky fraction
+above the lower endpoint represents the right limit. Decrementing
+the upper significand and setting the sticky bit gives the left
+limit. Every relevant decimal grid point and midpoint lies on the
+working grid, since even the predecessor of a power of ten retains
+150 digits and at most 77 are needed to fit the destination.
+
+Accept only a common coefficient and scale. Each rounding mode is
+monotone for a fixed scale, and a scale that cannot fit the lower
+projection cannot fit anything larger. After 64 inconclusive steps
+return `ConversionError::Inexact`. Storage is constant, including
+two pairs of normalized coordinates and arithmetic scratch space.
+
+For an example where the budget matters, take B = 2 × 10^76 and
+inputs B + 1 ± 2 × 10^38. The first exact geometric coordinate is
+√(B² + 1). The second exceeds B + 1/2 because
+(B + 1)²(B² + 1) > (B + 1/2)⁴. But the first lower coordinate
+rounds to B and its next geometric iterate lies below the midpoint.
+At fixed scale zero, the nearest modes refuse while the directed
+modes decide.
+
+The [generator](../../tools/fixed_agm.py) extends MPFR's exponent
+range for the full i32 scale gap, then evaluates directed endpoints
+and projects both with decimal rounding. The
+[tests](../../crates/numkit/tests/fixed_agm.rs) cover both operand
+orders, all ten modes, scale shifts, zero signs, domain checks and
+the ambiguous midpoint.
+
+```sh
+python3 -B tools/fixed_agm.py | diff - crates/numkit/tests/fixed_agm.txt
+cargo test --locked -p numkit --no-default-features --test fixed_agm
+```
+
 ## Arithmetic-geometric mean
 
 [`Context::arithmetic_geometric_mean`](../../crates/numkit/src/math/means/agm.rs)
@@ -211,4 +277,54 @@ with `libmpfr.so.6` installed.
 ```sh
 python3 -B tools/decimal_agm.py > crates/numkit/tests/decimal_agm.txt
 cargo test --locked --features alloc --test decimal_agm
+```
+
+## Arithmetic-geometric mean on BID and DPD words
+
+[`arithmetic_geometric_mean` and `arithmetic_geometric_mean_round`](../../crates/numkit/src/interchange/means.rs)
+use the same format for both operands. The first rounds to nearest
+with ties to even. The second takes a rounding mode and reports status.
+Zero and equal positive inputs follow the context rules above.
+
+For distinct positive inputs the [word iteration](../../crates/numkit/src/interchange/means/agm.rs)
+uses two pairs of positive endpoints with independent decimal exponents.
+Each endpoint has at most 77 significant digits. Its coefficient fits
+in 256 bits and a pair's product fits in 512. This allows the full
+exponent gap of every format. For the arithmetic coordinate, retain
+81 leading positions of the sum, round any lost fraction outward,
+then multiply by 5 and decrease the exponent by one. For the geometric
+coordinate use the integer square root with a guard digit and sticky
+remainder. Round both coordinates outward to 77 digits, adjusting the
+exponent for any carry.
+
+Distinct positive inputs have strictly unequal arithmetic and geometric
+means. At every finite step the exact geometric iterate increases
+strictly and the arithmetic iterate decreases strictly. The limit
+therefore lies in the **open** interval between the lower geometric and
+upper arithmetic bounds. This matters even for adjacent inputs with an
+arithmetic mean exactly at a midpoint.
+
+To round from the inside of each bound, write it as M × U with at least
+p + 2 digits in M for a destination precision p. Use M with a positive
+sticky fraction at the lower end and M − 1 with a positive sticky
+fraction at the upper end. Even a borrow across a power of ten leaves a
+guard digit. These fractions fix the one-sided projections, including
+at ties and at the normal threshold. Require both projections to agree
+on representation and conditions. Also require the result to lie
+outside the open interval to prove inexactness.
+
+After at most 64 simultaneous steps an unresolved result is a quiet
+NaN with `INSUFFICIENT_STORAGE`. For example, let C = 18000000001 × 10^59
+and take the 70-digit inputs C ± 6 × 10^34. The limit lies just above
+C − 0.5. At 77 digits the bounds can settle floor and ceiling while
+nearest rounding remains unresolved.
+
+[Word tests](../../crates/numkit/tests/word_agm.rs) cover all ten modes,
+signed zeros, exceptional values, adjacent inputs and the refusal above.
+Regenerate the [directed MPFR cases](../../tools/word_agm.py) on GNU/Linux
+with `libmpfr.so.6` installed.
+
+```sh
+python3 -B tools/word_agm.py > crates/numkit/tests/word_agm.txt
+cargo test --locked -p numkit --no-default-features --test word_agm
 ```
