@@ -173,6 +173,9 @@ pub trait Sealed: Sized {
     /// Forward the correctly rounded cube root to generic callers.
     #[doc(hidden)]
     fn cube_root(self, mode: Rounding) -> (Self, Status);
+    /// Round a signed accumulator prefix and its sticky bit to this format.
+    #[doc(hidden)]
+    fn finish_accumulated(x: reductions::Accumulated, mode: Rounding) -> (Self, Status);
 }
 
 impl Fields {
