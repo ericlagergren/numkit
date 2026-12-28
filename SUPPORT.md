@@ -2001,8 +2001,10 @@ heuristic.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
-  inputs use schoolbook multiplication. Run `cargo bench --features alloc
-  --bench rational_polynomial` to compare both paths including conversion.
+  inputs use schoolbook multiplication. The [polynomial benchmark](docs/math/rational-polynomial-products.md)
+  compares the operator with schoolbook and coefficient Karatsuba,
+  plus Kronecker packing with BigUint or forced NTT multiplication.
+  Timings include denominator clearing and reduction.
 - `checked_mul_with_max_bits` and `checked_div_rem_with_max_bits` cap the
   absolute numerator and denominator of each input and each stored
   coefficient after reduction. A zero limit gives `Invalid`. Exceeding
