@@ -214,3 +214,26 @@ certification budget, the operation returns `Range` with
 The [tests](../../crates/numkit/tests/interval_decimal_hyperbolic.rs)
 use [directed MPFR references](../../crates/numkit/tests/interval_inverse.txt)
 and check zero, tiny arguments, underflow, overflow and exhaustion.
+
+## Hyperbolic tangent on finite intervals
+
+[`Interval<Decimal>::tanh_with`](../../crates/numkit/src/interval/hyperbolic.rs)
+uses monotonicity and odd symmetry, including for signed zeros. For a
+positive argument a, set t = exp(−a)². Then tanh(a) = (1 − t)/(1 + t).
+The numerator is nonnegative and the denominator is positive. For a
+lower bound round the exponential, square and denominator up, then
+round the numerator and final quotient down. Reverse all directions
+for the upper bound. This avoids a growing exponential.
+
+- For adjusted(a) < −p − 1, use a − a² ≤ tanh(a) ≤ a. The derivative of
+  a − tanh(a) is tanh(a)², bounded by a², so the difference is at most
+  a³/3. A downward fused multiply-add preserves the lower correction.
+- For a ≥ 2(p + 2), use 0 < 1 − tanh(a) < 2 exp(−2a) < 10^(−p−1),
+  since exp(3) > 10. Both tanh(a) and 1 − 10^(−p−1) lie strictly
+  between 1 − 10^(−p) and 1. No p-digit decimal lies in that gap.
+  Subtracting 10^(−p−1) from one in the caller's context therefore
+  gives the same directed result, even with a narrower exponent range.
+
+Neither shortcut needs an exponential evaluation. Other nonzero inputs
+use the same working precision and certification budget as `sinh_with`.
+An exact context accepts only zero arguments.
