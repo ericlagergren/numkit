@@ -254,3 +254,5 @@ fn split(x: &Bounds, y: &Bounds, cx: &mut Context) -> Result<PartialRange, RealE
         _ => PartialRange::Entire,
     })
 }
+
+mod weierstrass;
