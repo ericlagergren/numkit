@@ -206,7 +206,7 @@ macro_rules! declare {
 /// assert_eq!(T::variance_exact(&xs, Population::Sample)?.raw(), 8);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait NumMoments: Sized {
+pub trait Moments: Sized {
     operations!(declare);
 }
 
@@ -430,7 +430,7 @@ macro_rules! bounded {
             }
             operations!(concrete);
         }
-        impl$(<$(const $s:i16),+>)? NumMoments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Moments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             operations!(forward);
         }
     };
@@ -445,7 +445,7 @@ macro_rules! ieee {
         /// # Errors
         ///
         /// Rejects nonfinite, mismatched or insufficient observations.
-        pub fn $name<T:crate::DecimalInterchange+NumMoments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
+        pub fn $name<T:crate::DecimalInterchange+Moments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
             Ok(self.record(T::$tr($($xs,)+p,self.rounding)?))
         }
     };
@@ -492,7 +492,7 @@ impl Decimal {
     operations!(decimal);
 }
 #[cfg(feature = "alloc")]
-impl NumMoments for Decimal {
+impl Moments for Decimal {
     operations!(forward);
 }
 

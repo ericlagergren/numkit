@@ -7,8 +7,8 @@
 use core::{cmp::Ordering, iter::FusedIterator};
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
-    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, NumDecompose, Numeric,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decompose, DotNetDecimal,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
     Scaled96, Scaled128, Scaled256,
 };
 #[cfg(feature = "alloc")]
@@ -48,7 +48,7 @@ pub struct Convergents<I = Fixed256<0>> {
 }
 
 /// Exact rational approximations independent of the rounding context.
-pub trait NumFraction: NumDecompose {
+pub trait Fraction: Decompose {
     /// Signed partial quotient type.
     type Integer;
     /// Fused iterator over individual partial quotients.
@@ -59,13 +59,13 @@ pub trait NumFraction: NumDecompose {
     ///
     /// # Errors
     ///
-    /// As for [`NumDecompose::try_to_ratio`].
+    /// As for [`Decompose::try_to_ratio`].
     fn try_continued_fraction(&self) -> Result<Self::Terms, ConversionError>;
     /// Successive reduced rational approximations.
     ///
     /// # Errors
     ///
-    /// As for [`NumDecompose::try_to_ratio`].
+    /// As for [`Decompose::try_to_ratio`].
     fn try_convergents(&self) -> Result<Self::Prefixes, ConversionError>;
     /// Closest rational with denominator in `1..=max`. Ties prefer the smaller
     /// denominator, then the smaller numerator.
@@ -346,7 +346,7 @@ expansion!(big, BigInt, BigUint,);
 /// Forward the same operations to generic callers.
 macro_rules! forward {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $i:ty) => {
-        impl$(<$(const $s:i16),+>)? NumFraction for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Fraction for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             type Integer = $i;
             type Terms = ContinuedFraction<$i>;
             type Prefixes = Convergents<$i>;

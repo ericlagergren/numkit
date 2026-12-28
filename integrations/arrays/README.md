@@ -115,7 +115,7 @@ yᵀWy − βᵀXᵀWy and needs no second pass.
 `CheckedArray` requires identical input dimensions. Owned inputs and views can
 have different strides. There is no implicit broadcasting or flattening.
 `checked_add`, `checked_sub`, `checked_mul` and `checked_div` apply numkit's
-`NumArithmetic` elementwise, including scalar rounding and IEEE special
+`Arithmetic` elementwise, including scalar rounding and IEEE special
 values. Use `checked_zip` for rational arithmetic and custom checks.
 The result is an owned ndarray with the left operand's dimension type,
 a nalgebra `DMatrix` or a faer `Mat` with the same row and column counts.

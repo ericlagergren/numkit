@@ -11,7 +11,7 @@ pub(crate) use self::encoding::Decoded;
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 use crate::{
-    ConversionError, DecimalEncoding, Kind, NumOperand, ParseError, Rounding, Status, limbs::Term,
+    ConversionError, DecimalEncoding, Kind, Operand, ParseError, Rounding, Status, limbs::Term,
     literal,
 };
 

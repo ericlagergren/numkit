@@ -13,12 +13,12 @@ use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAss
 
 pub use text::ComplexParseError;
 
+use crate::{
+    Arithmetic, ConversionError, DecimalInterchange, Exp, Hyperbolic, Roots, Rounding, Trig,
+    operators::accumulate,
+};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rational};
-use crate::{
-    ConversionError, DecimalInterchange, NumArithmetic, NumExp, NumHyperbolic, NumRoots, NumTrig,
-    Rounding, operators::accumulate,
-};
 
 mod complex_power;
 mod gradient;
@@ -431,7 +431,7 @@ impl Dual<Rational> {
     }
 }
 
-impl<T: NumArithmetic + NumExp> Dual<T> {
+impl<T: Arithmetic + Exp> Dual<T> {
     /// Natural exponential and its derivative.
     ///
     /// # Errors
@@ -456,7 +456,7 @@ impl<T: NumArithmetic + NumExp> Dual<T> {
     }
 }
 
-impl<T: NumArithmetic + NumRoots> Dual<T> {
+impl<T: Arithmetic + Roots> Dual<T> {
     /// Square root and its derivative on positive inputs.
     ///
     /// # Errors
@@ -469,7 +469,7 @@ impl<T: NumArithmetic + NumRoots> Dual<T> {
     }
 }
 
-impl<T: NumArithmetic + NumTrig> Dual<T> {
+impl<T: Arithmetic + Trig> Dual<T> {
     /// Sine in radians and its derivative.
     ///
     /// # Errors
@@ -491,7 +491,7 @@ impl<T: NumArithmetic + NumTrig> Dual<T> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic + crate::NumFloat> Dual<T> {
+impl<T: PairScalar + Arithmetic + crate::Neighbors> Dual<T> {
     /// The predecessor of one is 0.99…9 at the scalar working precision.
     /// Skip squares far below its last place. This also keeps Decimal's
     /// exact multiply-add from spanning an arbitrarily large exponent gap.
@@ -526,7 +526,7 @@ impl<T: PairScalar + NumArithmetic + crate::NumFloat> Dual<T> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic + NumTrig + crate::NumFloat> Dual<T> {
+impl<T: PairScalar + Arithmetic + Trig + crate::Neighbors> Dual<T> {
     /// Tangent in radians, with derivative `x′ (1 + tan²(x))`.
     ///
     /// # Errors
@@ -557,7 +557,7 @@ impl<T: PairScalar + NumArithmetic + NumTrig + crate::NumFloat> Dual<T> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic + NumTrig + crate::NumFloat + NumRoots> Dual<T> {
+impl<T: PairScalar + Arithmetic + Trig + crate::Neighbors + Roots> Dual<T> {
     /// Common factor for the inverse sine and cosine derivatives.
     fn asin_slope(&self, value: &T) -> Result<T, ConversionError> {
         if value.is_nan() {
@@ -670,7 +670,7 @@ impl Complex<Rational> {
     }
 }
 
-impl<T: NumRoots> Complex<T> {
+impl<T: Roots> Complex<T> {
     /// Modulus, using the scalar hypotenuse operation.
     ///
     /// # Errors
@@ -681,7 +681,7 @@ impl<T: NumRoots> Complex<T> {
     }
 }
 
-impl<T: NumTrig> Complex<T> {
+impl<T: Trig> Complex<T> {
     /// Principal argument in radians, following the scalar `atan2` convention.
     ///
     /// # Errors
@@ -692,7 +692,7 @@ impl<T: NumTrig> Complex<T> {
     }
 }
 
-impl<T: NumArithmetic + NumExp + NumTrig> Complex<T> {
+impl<T: Arithmetic + Exp + Trig> Complex<T> {
     /// Complex exponential in Cartesian form.
     ///
     /// # Errors
@@ -705,7 +705,7 @@ impl<T: NumArithmetic + NumExp + NumTrig> Complex<T> {
     }
 }
 
-impl<T: NumRoots + NumTrig + NumExp + NumArithmetic> Complex<T> {
+impl<T: Roots + Trig + Exp + Arithmetic> Complex<T> {
     /// Principal logarithm, with imaginary part given by [`Complex::try_arg`].
     /// Factor out the larger component when the modulus overflows or is
     /// small enough that subnormal rounding could distort its logarithm.
@@ -735,7 +735,7 @@ impl<T: NumRoots + NumTrig + NumExp + NumArithmetic> Complex<T> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic + NumRoots> Complex<T> {
+impl<T: PairScalar + Arithmetic + Roots> Complex<T> {
     /// Principal square root. The imaginary part takes the sign of
     /// the input imaginary part, including a signed zero on the branch cut.
     ///
@@ -764,7 +764,7 @@ impl<T: PairScalar + NumArithmetic + NumRoots> Complex<T> {
     }
 }
 
-impl<T: NumArithmetic + NumTrig + NumHyperbolic> Complex<T> {
+impl<T: Arithmetic + Trig + Hyperbolic> Complex<T> {
     /// Complex sine in radians.
     ///
     /// # Errors

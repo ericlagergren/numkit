@@ -1,6 +1,6 @@
 //! Guarded log-normal and Weibull probabilities at the caller's precision.
 
-use crate::{Context, Decimal, NumOperand, Status};
+use crate::{Context, Decimal, Operand, Status};
 
 /// The standard normal kernels accept at most 1,024 working digits.
 /// Two exponential steps can each amplify error by up to 19 decimal places.
@@ -45,9 +45,9 @@ macro_rules! distribution {
         $(#[$doc])*
         pub fn $name(
             &mut self,
-            $arg: &impl NumOperand,
-            $a: &impl NumOperand,
-            $b: &impl NumOperand,
+            $arg: &impl Operand,
+            $a: &impl Operand,
+            $b: &impl Operand,
         ) -> Decimal {
             self.distribution(
                 Law::$law, Request::$request, &$arg.as_decimal(), &$a.as_decimal(), &$b.as_decimal(),

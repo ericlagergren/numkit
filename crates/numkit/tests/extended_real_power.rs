@@ -2,8 +2,8 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Decoration, Dpd32, Dpd64, Dpd96, Dpd128,
-    Dpd256, ExtendedInterval as E, Fixed64, NumArithmetic, NumConvert, Rounding,
+    Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Convert, Decoration, Dpd32,
+    Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E, Fixed64, Rounding,
 };
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -22,7 +22,7 @@ fn sets(grid: [i32; 7]) -> Vec<(i32, i32)> {
     v
 }
 
-fn set<T: NumArithmetic + NumConvert>(a: i32, b: i32) -> Result<E<T>, ConversionError> {
+fn set<T: Arithmetic + Convert>(a: i32, b: i32) -> Result<E<T>, ConversionError> {
     let number = |v: i32| {
         (v.abs() != INF)
             .then(|| {
@@ -36,7 +36,7 @@ fn set<T: NumArithmetic + NumConvert>(a: i32, b: i32) -> Result<E<T>, Conversion
     Ok(E::new(number(a)?, number(b)?))
 }
 
-fn grid<T: NumArithmetic + NumConvert + Debug>(
+fn grid<T: Arithmetic + Convert + Debug>(
     mut power: impl FnMut(E<T>, E<T>) -> Result<E<T>, ConversionError>,
 ) -> Test {
     for (a, b) in sets(BASE) {
@@ -146,7 +146,7 @@ fn decorations_signs_and_limits() -> Test {
 
 #[cfg(feature = "alloc")]
 mod decimal {
-    use numkit::{Context, Decimal as D, NumOperand, Status};
+    use numkit::{Context, Decimal as D, Operand, Status};
 
     use super::{
         Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Decoration, Dpd32, Dpd64, Dpd96,

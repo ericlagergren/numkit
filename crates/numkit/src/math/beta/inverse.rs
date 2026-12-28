@@ -4,7 +4,7 @@
 use core::mem;
 
 use super::{binomial, direct, normalization, separated};
-use crate::{Context, Decimal, NumOperand, Status};
+use crate::{Context, Decimal, Operand, Status};
 
 /// The interval on which the endpoint distance is searched ends at 1/2.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -183,9 +183,9 @@ impl Context {
     /// ```
     pub fn regularized_beta_inv(
         &mut self,
-        p: &impl NumOperand,
-        a: &impl NumOperand,
-        b: &impl NumOperand,
+        p: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.inverse_beta(&p.as_decimal(), &a.as_decimal(), &b.as_decimal(), false)
     }
@@ -196,9 +196,9 @@ impl Context {
     /// follow [`Self::regularized_beta_inv`].
     pub fn regularized_beta_complement_inv(
         &mut self,
-        q: &impl NumOperand,
-        a: &impl NumOperand,
-        b: &impl NumOperand,
+        q: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.inverse_beta(&q.as_decimal(), &a.as_decimal(), &b.as_decimal(), true)
     }

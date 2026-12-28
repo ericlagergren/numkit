@@ -3,12 +3,12 @@ use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
     Bid32, Bid64, Bid128, Compact64, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32, Fixed64,
-    Fixed96, Fixed128, Fixed256, NumMath, Scaled96, Scaled128, Scaled256,
+    Fixed96, Fixed128, Fixed256, Math, Scaled96, Scaled128, Scaled256,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
-fn queries<T: NumMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn queries<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let x = "-12.300".parse::<T>()?;
     assert_eq!(x.digits().collect::<Vec<_>>(), [1, 2, 3, 0, 0]);
     let mut it = x.digits();

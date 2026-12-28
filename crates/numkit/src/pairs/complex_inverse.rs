@@ -1,13 +1,10 @@
 //! Principal inverse functions on finite Cartesian decimal components.
 
 use crate::{
-    Complex, ConversionError, NumArithmetic, NumExp, NumFloat, NumHyperbolic, NumRoots, NumTrig,
-    PairScalar,
+    Arithmetic, Complex, ConversionError, Exp, Hyperbolic, Neighbors, PairScalar, Roots, Trig,
 };
 
-impl<T: PairScalar + NumArithmetic + NumFloat + NumExp + NumRoots + NumTrig + NumHyperbolic>
-    Complex<T>
-{
+impl<T: PairScalar + Arithmetic + Neighbors + Exp + Roots + Trig + Hyperbolic> Complex<T> {
     /// Beyond this scale the relative quadratic corrections are below
     /// working precision. Avoid squaring the components or adding one.
     fn far_from_unit(&self) -> bool {

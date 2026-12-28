@@ -1,6 +1,6 @@
 //! Poisson probabilities and integer quantiles for a decimal mean.
 
-use crate::{Context, Decimal, NumOperand, Rounding, Status};
+use crate::{Context, Decimal, Operand, Rounding, Status};
 
 /// Upper limit on the number of terms visited in a single sweep.
 const TERMS: u32 = 16_384;
@@ -171,7 +171,7 @@ fn search(rate: &Decimal, prob: &Decimal, upper: bool, p: usize) -> Search {
 /// ```
 impl Context {
     /// Probability P(X = k). Negative counts have zero probability.
-    pub fn poisson_pmf(&mut self, k: i64, rate: &impl NumOperand) -> Decimal {
+    pub fn poisson_pmf(&mut self, k: i64, rate: &impl Operand) -> Decimal {
         let rate = rate.as_decimal();
         if let Some(n) = self.nan(&[&rate]) {
             return n;
@@ -219,12 +219,12 @@ impl Context {
     }
 
     /// Cumulative probability P(X ≤ k), using [`Self::gamma_q`].
-    pub fn poisson_cdf(&mut self, k: i64, rate: &impl NumOperand) -> Decimal {
+    pub fn poisson_cdf(&mut self, k: i64, rate: &impl Operand) -> Decimal {
         self.poisson_tail(k, &rate.as_decimal(), false)
     }
 
     /// Strict survival probability P(X > k), using [`Self::gamma_p`].
-    pub fn poisson_sf(&mut self, k: i64, rate: &impl NumOperand) -> Decimal {
+    pub fn poisson_sf(&mut self, k: i64, rate: &impl Operand) -> Decimal {
         self.poisson_tail(k, &rate.as_decimal(), true)
     }
 
@@ -256,13 +256,13 @@ impl Context {
 
     /// Least nonnegative k with P(X ≤ k) ≥ p. Compare directed mass
     /// sums independently of the caller's probability precision.
-    pub fn poisson_inv(&mut self, p: &impl NumOperand, rate: &impl NumOperand) -> Decimal {
+    pub fn poisson_inv(&mut self, p: &impl Operand, rate: &impl Operand) -> Decimal {
         self.poisson_quantile(&p.as_decimal(), &rate.as_decimal(), false)
     }
 
     /// Least nonnegative k with P(X > k) ≤ q. Pass a tiny upper probability
     /// directly to preserve its significant digits.
-    pub fn poisson_isf(&mut self, q: &impl NumOperand, rate: &impl NumOperand) -> Decimal {
+    pub fn poisson_isf(&mut self, q: &impl Operand, rate: &impl Operand) -> Decimal {
         self.poisson_quantile(&q.as_decimal(), &rate.as_decimal(), true)
     }
 

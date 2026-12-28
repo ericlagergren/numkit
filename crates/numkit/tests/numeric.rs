@@ -1,6 +1,6 @@
 //! NUMERIC precision applies at every destination boundary.
 use numkit::{
-    ConversionError as Error, ExactDot, ExactSum, Fixed256, NumConvert, Numeric, PostgresNumeric,
+    ConversionError as Error, Convert, ExactDot, ExactSum, Fixed256, Numeric, PostgresNumeric,
     Rounding::HalfEven, Scaled96,
 };
 type Money = Numeric<5, 2>;

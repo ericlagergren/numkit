@@ -1,6 +1,6 @@
 //! Gamma and chi-square distributions from direct incomplete gamma tails.
 
-use crate::{Context, Decimal, NumOperand, Status};
+use crate::{Context, Decimal, Operand, Status};
 
 /// Allow enough extra precision for argument scaling and for cancellation
 /// between the terms of the log density near the mode.
@@ -28,9 +28,9 @@ macro_rules! methods {
         #[doc = concat!($doc, " for a gamma distribution with positive shape and scale.")]
         pub fn $gamma(
             &mut self,
-            $arg: &impl NumOperand,
-            shape: &impl NumOperand,
-            scale: &impl NumOperand,
+            $arg: &impl Operand,
+            shape: &impl Operand,
+            scale: &impl Operand,
         ) -> Decimal {
             self.gamma_distribution(
                 Request::$op,
@@ -41,7 +41,7 @@ macro_rules! methods {
         }
 
         #[doc = concat!($doc, " for a chi-square distribution with positive degrees of freedom.")]
-        pub fn $chi(&mut self, $arg: &impl NumOperand, df: &impl NumOperand) -> Decimal {
+        pub fn $chi(&mut self, $arg: &impl Operand, df: &impl Operand) -> Decimal {
             let x = $arg.as_decimal();
             let df = df.as_decimal();
             if let Some(n) = self.nan(&[&x, &df]) {

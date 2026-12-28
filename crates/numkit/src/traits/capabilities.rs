@@ -3,16 +3,16 @@
 use core::cmp::Ordering;
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
-    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, NumArithmetic,
-    NumConvert, NumOperand, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Convert,
+    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
+    Fixed256, Kind, Numeric, Operand, Rounding, Scaled96, Scaled128, Scaled256, Status,
     bounded::Value, interchange::Decoded,
 };
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 
 /// Inspect a number without changing its precision.
-pub trait NumClassify: NumOperand + PartialOrd + Sized {
+pub trait Classify: Operand + PartialOrd + Sized {
     /// True for negative values, including negative zero where supported.
     fn is_sign_negative(&self) -> bool;
     /// True for numbers other than infinities and NaNs.
@@ -52,7 +52,7 @@ pub trait NumClassify: NumOperand + PartialOrd + Sized {
 }
 
 /// Rounding in the native radix or to a whole number.
-pub trait NumRound: NumClassify {
+pub trait Round: Classify {
     /// Round to `scale` fractional places. Negative scales select positive
     /// powers of the radix. A fixed scale retains its storage quantum,
     /// so rounding to whole units can still leave fractional zeros.
@@ -63,10 +63,10 @@ pub trait NumRound: NumClassify {
     /// Floating formats return NaN for an impossible quantum.
     ///
     /// ```
-    /// use numkit::{NumRound, Fixed64, Rounding, dec};
+    /// use numkit::{Round, Fixed64, Rounding, dec};
     ///
     /// let amount = dec!(12.55 as Fixed64<2>);
-    /// let whole = NumRound::try_quantize(&amount, 0, Rounding::HalfEven)?;
+    /// let whole = Round::try_quantize(&amount, 0, Rounding::HalfEven)?;
     /// assert_eq!(whole.to_string(), "13.00");
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -81,10 +81,10 @@ pub trait NumRound: NumClassify {
     /// Fixed-point results must fit the coefficient and storage scale.
     ///
     /// ```
-    /// use numkit::{NumRound, Fixed64, Rounding, dec};
+    /// use numkit::{Round, Fixed64, Rounding, dec};
     ///
     /// let x = dec!(1.25 as Fixed64<2>);
-    /// let tenth = NumRound::try_scaleb(&x, -1, Rounding::HalfEven)?;
+    /// let tenth = Round::try_scaleb(&x, -1, Rounding::HalfEven)?;
     /// assert_eq!(tenth.raw(), 12);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -98,11 +98,11 @@ pub trait NumRound: NumClassify {
     /// The rounded integer may exceed the fixed-point range.
     ///
     /// ```
-    /// use numkit::{NumRound, Fixed64, Rounding, dec};
+    /// use numkit::{Round, Fixed64, Rounding, dec};
     ///
     /// let x = dec!(-2.50 as Fixed64<2>);
-    /// assert_eq!(NumRound::try_round_to_int(&x, Rounding::HalfEven)?.raw(), -200);
-    /// assert_eq!(NumRound::try_round_to_int(&x, Rounding::HalfUp)?.raw(), -300);
+    /// assert_eq!(Round::try_round_to_int(&x, Rounding::HalfEven)?.raw(), -200);
+    /// assert_eq!(Round::try_round_to_int(&x, Rounding::HalfUp)?.raw(), -300);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_round_to_int(&self, mode: Rounding) -> Result<Self, ConversionError>;
@@ -115,11 +115,11 @@ pub trait NumRound: NumClassify {
     /// The integer may be below the fixed-point minimum.
     ///
     /// ```
-    /// use numkit::{NumRound, Fixed64, dec};
+    /// use numkit::{Round, Fixed64, dec};
     ///
     /// let x = dec!(-1.25 as Fixed64<2>);
-    /// assert_eq!(NumRound::try_floor(&x)?.raw(), -200);
-    /// assert_eq!(NumRound::try_trunc(&x)?.raw(), -100);
+    /// assert_eq!(Round::try_floor(&x)?.raw(), -200);
+    /// assert_eq!(Round::try_trunc(&x)?.raw(), -100);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_floor(&self) -> Result<Self, ConversionError> {
@@ -134,11 +134,11 @@ pub trait NumRound: NumClassify {
     /// The integer may exceed the fixed-point maximum.
     ///
     /// ```
-    /// use numkit::{NumRound, Fixed64, dec};
+    /// use numkit::{Round, Fixed64, dec};
     ///
     /// let x = dec!(1.25 as Fixed64<2>);
-    /// assert_eq!(NumRound::try_ceil(&x)?.raw(), 200);
-    /// assert_eq!(NumRound::try_ceil(&dec!(-1.25 as Fixed64<2>))?.raw(), -100);
+    /// assert_eq!(Round::try_ceil(&x)?.raw(), 200);
+    /// assert_eq!(Round::try_ceil(&dec!(-1.25 as Fixed64<2>))?.raw(), -100);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_ceil(&self) -> Result<Self, ConversionError> {
@@ -154,10 +154,10 @@ pub trait NumRound: NumClassify {
     /// Propagates errors from the destination's integral conversion.
     ///
     /// ```
-    /// use numkit::{NumRound, Fixed64, dec};
+    /// use numkit::{Round, Fixed64, dec};
     ///
     /// for x in [dec!(-1.99 as Fixed64<2>), dec!(1.99 as Fixed64<2>)] {
-    ///     assert_eq!(NumRound::try_trunc(&x)?.raw(), x.raw().signum() * 100);
+    ///     assert_eq!(Round::try_trunc(&x)?.raw(), x.raw().signum() * 100);
     /// }
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -168,7 +168,7 @@ pub trait NumRound: NumClassify {
 
 /// Adjacent representable floating-point numbers. Arbitrary precision
 /// uses the default context. Use a context directly for other precisions.
-pub trait NumFloat: NumRound {
+pub trait Neighbors: Round {
     /// Next value toward positive infinity.
     fn next_up(&self) -> Self;
     /// Next value toward negative infinity.
@@ -236,7 +236,7 @@ pub trait DecimalEncoding: crate::interchange::Sealed + Copy {
 /// assert_eq!(flags, Status::DIVISION_BY_ZERO);
 /// ```
 pub trait DecimalInterchange:
-    NumFloat + NumArithmetic + NumConvert + DecimalEncoding + crate::NumFused
+    Neighbors + Arithmetic + Convert + DecimalEncoding + crate::Fused
 {
     /// Number of significant decimal digits.
     const DIGITS: usize;
@@ -332,7 +332,7 @@ pub trait DecimalInterchange:
     ///
     /// Rejects an operand with no usable representation.
     fn try_from_with_status(
-        x: &impl NumOperand,
+        x: &impl Operand,
         mode: Rounding,
     ) -> Result<(Self, Status), ConversionError>;
     /// Parse with an explicit rounding mode and observable flags.
@@ -459,7 +459,7 @@ pub trait DecimalInterchange:
 }
 
 /// Operations for finite fixed-point numbers, including variable scale.
-pub trait DecimalFixed: NumRound + NumArithmetic + crate::NumFused + Ord + Copy {
+pub trait DecimalFixed: Round + Arithmetic + crate::Fused + Ord + Copy {
     /// Number of fractional decimal places in this representation.
     fn scale(&self) -> i32;
 
@@ -542,7 +542,7 @@ macro_rules! classify {
             /// Whether this value is finite with no fractional part.
             pub const fn is_integer(&self) -> bool { self.fields().integer() }
         }
-        impl$(<const $s: i16>)? NumClassify for $t$(<$s>)? {
+        impl$(<const $s: i16>)? Classify for $t$(<$s>)? {
             fn is_sign_negative(&self) -> bool {
                 self.fields().neg
             }
@@ -674,7 +674,7 @@ macro_rules! floating {
             }
 
             fn try_from_with_status(
-                x: &impl NumOperand,
+                x: &impl Operand,
                 mode: Rounding,
             ) -> Result<(Self, Status), ConversionError> {
                 Self::try_from_with_status(x, mode)
@@ -812,7 +812,7 @@ macro_rules! floating {
                 self.round_to_int(mode)
             }
         }
-        impl NumFloat for $t {
+        impl Neighbors for $t {
             fn next_up(&self) -> Self {
                 Self::next_up(*self)
             }
@@ -906,7 +906,7 @@ fixed!(DotNetDecimal, checked_mul_round, checked_div_round);
 #[cfg(feature = "alloc")]
 macro_rules! classify {
     ($t:ty) => {
-        impl NumClassify for $t {
+        impl Classify for $t {
             fn is_sign_negative(&self) -> bool {
                 self.is_sign_negative()
             }
@@ -963,7 +963,7 @@ classify!(Decimal);
 classify!(crate::binary::Float);
 
 #[cfg(feature = "alloc")]
-impl NumRound for Decimal {
+impl Round for Decimal {
     fn try_scaleb(&self, power: i32, mode: Rounding) -> Result<Self, ConversionError> {
         let mut ctx = Context::UNLIMITED.with_rounding(mode);
         Ok(ctx.scaleb(self, &Decimal::from(power)))
@@ -981,7 +981,7 @@ impl NumRound for Decimal {
 }
 
 #[cfg(feature = "alloc")]
-impl NumFloat for Decimal {
+impl Neighbors for Decimal {
     fn next_up(&self) -> Self {
         let mut ctx = Context::DEFAULT;
         ctx.next_plus(self)
@@ -1018,7 +1018,7 @@ macro_rules! wide_fixed {
                 v.e >= 0 || !v.cut(-v.e).1
             }
         }
-        impl$(<$(const $s: i16),+>)? NumClassify for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s: i16),+>)? Classify for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn is_sign_negative(&self) -> bool {
                 Self::is_sign_negative(*self)
             }

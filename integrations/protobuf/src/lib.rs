@@ -5,7 +5,7 @@ extern crate alloc;
 
 use alloc::string::{String, ToString};
 
-use numkit::{ConversionError, Decimal, NumConvert, NumOperand, Rounding};
+use numkit::{ConversionError, Convert, Decimal, Operand, Rounding};
 use prost::{Message, Name};
 
 /// The `google.type.Decimal` message.
@@ -46,7 +46,7 @@ impl GoogleDecimal {
     ///
     /// Returns [`ConversionError::NonFinite`] for infinities and NaNs, which
     /// the grammar cannot express.
-    pub fn new(value: &impl NumOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         let value = value.as_decimal();
         if !value.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -74,7 +74,7 @@ impl GoogleDecimal {
     /// Returns [`ConversionError::Invalid`] for text outside the grammar or
     /// beyond the limits of [`Decimal`]. Also rejects values that do not
     /// fit T exactly.
-    pub fn to_exact<T: NumConvert>(&self) -> Result<T, ConversionError> {
+    pub fn to_exact<T: Convert>(&self) -> Result<T, ConversionError> {
         T::try_from_exact(&self.parse()?)
     }
 
@@ -85,7 +85,7 @@ impl GoogleDecimal {
     /// Rejects the same text as [`Self::to_exact`]. Fixed-point types also
     /// reject overflow. Floating-point types follow the rounding mode, so a
     /// large value can become infinite.
-    pub fn to_rounded<T: NumConvert>(&self, mode: Rounding) -> Result<T, ConversionError> {
+    pub fn to_rounded<T: Convert>(&self, mode: Rounding) -> Result<T, ConversionError> {
         T::try_from_rounded(&self.parse()?, mode)
     }
 

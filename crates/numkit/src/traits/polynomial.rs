@@ -20,7 +20,7 @@ use crate::{Context, Decimal, Rational};
 /// With `alloc`, `Rational` computes exact values and derivatives in every mode.
 ///
 /// ```
-/// use numkit::{NumPolynomial, Fixed64};
+/// use numkit::{PolynomialEval, Fixed64};
 /// type T = Fixed64<2>;
 /// let x = T::from_raw(150);
 /// let coefficients = [200, -300, 100].map(T::from_raw);
@@ -28,7 +28,7 @@ use crate::{Context, Decimal, Rational};
 /// assert_eq!((value.raw(), slope.raw()), (100, 300));
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait NumPolynomial: Sized {
+pub trait PolynomialEval: Sized {
     /// Evaluate a polynomial with ties to even. Arbitrary precision uses
     /// unlimited arithmetic within the library's resource bounds.
     ///
@@ -110,7 +110,7 @@ pub(crate) fn rational_horner<const BOTH: bool>(
 }
 
 #[cfg(feature = "alloc")]
-impl NumPolynomial for Rational {
+impl PolynomialEval for Rational {
     fn try_polyval_round(&self, c: &[Self], _: Rounding) -> Result<Self, ConversionError> {
         Ok(rational_horner::<false>(self, c).0)
     }
@@ -168,7 +168,7 @@ impl InterchangeContext {
 /// formats propagate errors from the selected checked FMA kernel.
 macro_rules! dispatch {
     ($t:ident, ieee) => {
-        impl NumPolynomial for $t {
+        impl PolynomialEval for $t {
             fn try_polyval_round(&self, c: &[Self], mode: Rounding) -> Result<Self, ConversionError> {
                 Ok(InterchangeContext::new(mode).polyval(*self, c))
             }
@@ -180,7 +180,7 @@ macro_rules! dispatch {
         }
     };
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $kind:ident) => {
-        impl$(<$(const $s:i16),+>)? NumPolynomial for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? PolynomialEval for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_polyval_round(&self, c: &[Self], mode: Rounding) -> Result<Self, ConversionError> {
                 Ok(horner::<false, _, _>(c, Self::ZERO, |a, b| a.try_mul_add_round(self, b, mode))?.0)
             }
@@ -227,7 +227,7 @@ macro_rules! arbitrary {
             }
         }
 
-        impl NumPolynomial for $t {
+        impl PolynomialEval for $t {
             fn try_polyval_round(
                 &self,
                 c: &[Self],

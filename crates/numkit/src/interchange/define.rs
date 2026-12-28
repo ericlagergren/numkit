@@ -154,7 +154,7 @@ macro_rules! interchange {
         /// [`Self::parse_round`] for explicit rounding and flags or
         /// [`Self::parse_exact`] to reject loss of value.
         /// For decimal operands, use [`Self::try_from_with_status`] or
-        /// [`crate::NumConvert::try_from_exact`].
+        /// [`crate::Convert::try_from_exact`].
         #[repr(transparent)]
         #[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
         #[derive(Copy, Clone, Debug)]

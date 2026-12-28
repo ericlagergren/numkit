@@ -1,6 +1,6 @@
 //! Arbitrary-precision dyadic values and explicitly rounded arithmetic.
 //!
-//! [`Float`] implements [`crate::NumMath`]. Its elementary and special
+//! [`Float`] implements [`crate::Math`]. Its elementary and special
 //! functions use [`Context::DEFAULT`] unless called through an explicit
 //! context. The transcendental functions share guarded fixed-point kernels
 //! with [`crate::Decimal`]. They do not guarantee correct rounding for

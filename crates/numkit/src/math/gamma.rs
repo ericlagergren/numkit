@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use num_traits::Signed;
 
 use super::Work;
-use crate::{BigInt, BigUint, Coeff, Context, Decimal, MAX_PRECISION, NumOperand, Small, Status};
+use crate::{BigInt, BigUint, Coeff, Context, Decimal, MAX_PRECISION, Operand, Small, Status};
 
 mod digamma;
 mod log_gamma;
@@ -109,7 +109,7 @@ impl Context {
     /// integers and negative infinity signal invalid operation. The noninteger
     /// path uses guard digits and at most 4096 requested digits because its
     /// coefficient workspace grows quadratically with precision.
-    pub fn gamma(&mut self, x: &impl NumOperand) -> Decimal {
+    pub fn gamma(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(n) = self.nan(&[&x]) {
             return n;

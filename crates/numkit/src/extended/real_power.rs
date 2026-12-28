@@ -2,8 +2,7 @@
 //! or x = 0 and y > 0. A negative base is outside even for integral y.
 
 use super::{
-    Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, NumArithmetic, NumConvert,
-    Rounding,
+    Arithmetic, Ceiling, ConversionError, Convert, Decoration, ExtendedInterval, Floor, Rounding,
 };
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, interval::directed};
@@ -12,7 +11,7 @@ use crate::{
     interval::{finite, max, min},
 };
 
-impl<T: NumArithmetic + NumConvert> ExtendedInterval<T> {
+impl<T: Arithmetic + Convert> ExtendedInterval<T> {
     /// Select the extreme values of y ln(x) by comparing x to one and y
     /// to zero. A missing base bound represents a missing bound of ln(x),
     /// so the lower limit is x → 0 from above.

@@ -3,7 +3,7 @@
 use core::ops::Range;
 
 use crate::{
-    Context, ConversionError, Decimal, Factors, NumMath, Rational, Rounding, Status, Term, binary,
+    Context, ConversionError, Decimal, Factors, Math, Rational, Rounding, Status, Term, binary,
 };
 
 /// Declare and forward the same function signatures for both contexts.
@@ -61,7 +61,7 @@ macro_rules! forward {
 /// ```
 pub trait FloatContext: Copy {
     /// Value stored at each step.
-    type Value: NumMath;
+    type Value: Math;
     /// Additive identity.
     const ZERO: Self::Value;
     /// Multiplicative identity.

@@ -1,5 +1,5 @@
 //! Import a .NET ledger entry without silently rounding a fractional cent.
-use numkit::{ConversionError, DotNetDecimal, Fixed64, NumConvert};
+use numkit::{ConversionError, Convert, DotNetDecimal, Fixed64};
 
 type Cents = Fixed64<2>;
 

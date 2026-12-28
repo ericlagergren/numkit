@@ -3,7 +3,7 @@
 //! numkit supports [fixed-point decimals](fixed), decimal floating point
 //! ([`d64`], [`d128`]), and exact fractions ([`Rational64`]). It also provides
 //! [interval arithmetic](Interval), [complex](Complex) and [dual](Dual) numbers,
-//! [elementary functions](NumMath), and [statistics](NumMoments).
+//! [elementary functions](Math), and [statistics](Moments).
 //!
 //! The default build uses only `core`. The `alloc` feature adds arbitrary-precision
 //! `Decimal`, `binary::Float` and `Rational`. The `std` feature includes `alloc`.
@@ -181,7 +181,7 @@ pub use fixed::{
 };
 #[cfg(feature = "alloc")]
 pub use float_context::FloatContext;
-pub use fraction::{ContinuedFraction, Convergents, NumFraction};
+pub use fraction::{ContinuedFraction, Convergents, Fraction};
 #[cfg(feature = "alloc")]
 pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
@@ -229,31 +229,26 @@ pub use reduction::MultilinearTable;
 #[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
-    ExactCovariance, ExactVariance, LinearTable, NumInterpolate, NumMean, NumMoments, NumNorm,
-    NumQuadrature, NumQuantile, NumQuantileMethods, NumWeightedMean, NumWeightedQuantile,
-    Population, Quadrature, QuantileMethod, SparseDot, SparseSum,
+    ExactCovariance, ExactVariance, Integrate, Interpolate, LinearTable, Mean, Moments, Norm,
+    Population, Quadrature, Quantile, QuantileMethod, QuantileMethods, SparseDot, SparseSum,
+    WeightedMean, WeightedQuantile,
 };
 #[cfg(feature = "alloc")]
 pub use roots::{IsolationStop, RealRootIsolation, RealRootRegion, RootIsolation};
-pub use roots::{NumPolynomialRoot, RootBracket, RootStop};
+pub use roots::{PolynomialRoot, RootBracket, RootStop};
 pub use status::Status;
 #[cfg(feature = "alloc")]
 pub use surd::{Biquadratic, QuadraticSurd};
 pub use traits::{
-    capabilities::{
-        DecimalEncoding, DecimalFixed, DecimalInterchange, NumClassify, NumFloat, NumRound,
-    },
+    capabilities::{Classify, DecimalEncoding, DecimalFixed, DecimalInterchange, Neighbors, Round},
     const_convert::ConstOperand,
-    decompose::NumDecompose,
-    fused::NumFused,
-    inspect::{Digits, NumInspect},
-    integer::NumDivRem,
-    number::{
-        NumArithmetic, NumConvert, NumExp, NumHyperbolic, NumMath, NumOperand, NumRoots,
-        NumSpecial, NumTrig,
-    },
-    polynomial::NumPolynomial,
-    spacing::{NumSpacing, Ulps},
+    decompose::Decompose,
+    fused::Fused,
+    inspect::{Digits, Inspect},
+    integer::DivRem,
+    number::{Arithmetic, Convert, Exp, Hyperbolic, Math, Operand, Roots, Special, Trig},
+    polynomial::PolynomialEval,
+    spacing::{Spacing, Ulps},
 };
 
 #[doc(inline)]
@@ -262,38 +257,16 @@ pub use crate::interchange::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, Exa
 #[doc(inline)]
 pub use crate::rational::RationalWeightedMoments;
 
-/// Compatibility aliases for imports from the crate root and prelude.
-mod legacy_traits {
-    #[doc(hidden)]
-    pub use crate::{
-        NumArithmetic as DecimalArithmetic, NumClassify as DecimalClassify,
-        NumConvert as DecimalConvert, NumDecompose as DecimalDecompose, NumDivRem as DecimalDivRem,
-        NumExp as DecimalExp, NumFloat as DecimalFloat, NumFraction as DecimalFraction,
-        NumFused as DecimalFused, NumHyperbolic as DecimalHyperbolic, NumInspect as DecimalInspect,
-        NumInterpolate as DecimalInterpolate, NumMath as DecimalMath, NumMean as DecimalMean,
-        NumMoments as DecimalMoments, NumNorm as DecimalNorm, NumOperand as DecimalOperand,
-        NumPolynomial as DecimalPolynomial, NumPolynomialRoot as DecimalPolynomialRoot,
-        NumQuadrature as DecimalQuadrature, NumQuantile as DecimalQuantile,
-        NumQuantileMethods as DecimalQuantileMethods, NumRoots as DecimalRoots,
-        NumRound as DecimalRound, NumSpacing as DecimalSpacing, NumSpecial as DecimalSpecial,
-        NumTrig as DecimalTrig, NumWeightedMean as DecimalWeightedMean,
-        NumWeightedQuantile as DecimalWeightedQuantile,
-    };
-}
-
-#[doc(hidden)]
-pub use legacy_traits::*;
-
 /// Numeric types, literals, rounding policies and the traits for method calls.
 ///
 /// Import the trait that defines a method on a concrete type. For generic
 /// functions, put that trait in the bound. This example works for any
-/// representation that implements [`NumArithmetic`].
+/// representation that implements [`Arithmetic`].
 ///
 /// ```
-/// use numkit::prelude::{ConversionError, NumArithmetic, Fixed64, d64, dec};
+/// use numkit::prelude::{ConversionError, Arithmetic, Fixed64, d64, dec};
 ///
-/// fn twice<T: NumArithmetic>(x: &T) -> Result<T, ConversionError> {
+/// fn twice<T: Arithmetic>(x: &T) -> Result<T, ConversionError> {
 ///     x.try_add(x)
 /// }
 ///
@@ -305,23 +278,20 @@ pub use legacy_traits::*;
 /// With `alloc` the prelude also includes `Decimal`, `Context` and `Rational`.
 /// Import specialized tools such as [`crate::ExactDot`] from the crate root.
 pub mod prelude {
-    #[doc(hidden)]
-    pub use crate::legacy_traits::*;
     #[doc(inline)]
     pub use crate::rat;
     pub use crate::{
-        Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError,
-        DecimalEncoding, DecimalExpRound, DecimalFixed, DecimalHyperbolicRound, DecimalInterchange,
-        DecimalTrigRound, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32,
-        Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval, IntervalEndpoint,
-        IntervalTarget, NumArithmetic, NumClassify, NumConvert, NumDecompose, NumDivRem, NumExp,
-        NumFloat, NumFraction, NumFused, NumHyperbolic, NumInspect, NumInterpolate, NumMath,
-        NumMean, NumMoments, NumNorm, NumOperand, NumPolynomial, NumPolynomialRoot, NumQuadrature,
-        NumQuantile, NumQuantileMethods, NumRoots, NumRound, NumSpacing, NumSpecial, NumTrig,
-        NumWeightedMean, NumWeightedQuantile, Numeric, NumericPrecision, Population,
-        QuantileMethod, Rational32, Rational64, Rational128, Rational256, RationalContext,
-        RationalRounding, Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps, d32, d64, d96,
-        d128, d256, dec,
+        Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, Conversion,
+        ConversionError, Convert, DecimalEncoding, DecimalExpRound, DecimalFixed,
+        DecimalHyperbolicRound, DecimalInterchange, DecimalTrigRound, Decompose, Digits, DivRem,
+        DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Exp, Fixed32, Fixed64, Fixed96,
+        Fixed128, Fixed256, Fraction, Fused, Hyperbolic, Inspect, Integrate, InterchangeContext,
+        Interpolate, Interval, IntervalEndpoint, IntervalTarget, Math, Mean, Moments, Neighbors,
+        Norm, Numeric, NumericPrecision, Operand, PolynomialEval, PolynomialRoot, Population,
+        Quantile, QuantileMethod, QuantileMethods, Rational32, Rational64, Rational128,
+        Rational256, RationalContext, RationalRounding, Roots, Round, Rounding, Scaled96,
+        Scaled128, Scaled256, Spacing, Special, Status, Trig, Ulps, WeightedMean, WeightedQuantile,
+        d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{BigFixed, Context, Decimal, Rational};

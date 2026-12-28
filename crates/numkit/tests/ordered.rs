@@ -6,8 +6,8 @@ use std::{
 };
 
 use numkit::{
-    ConversionError, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Finite, NumFloat, ParseError, Total, d32,
-    d64, d96, d128, d256,
+    ConversionError, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Finite, Neighbors, ParseError, Total,
+    d32, d64, d96, d128, d256,
 };
 
 fn hash(x: &impl Hash) -> u64 {
@@ -18,7 +18,7 @@ fn hash(x: &impl Hash) -> u64 {
 
 fn keys<T>() -> Result<(), ConversionError>
 where
-    T: NumFloat + FromStr<Err = ParseError> + Debug,
+    T: Neighbors + FromStr<Err = ParseError> + Debug,
     Total<T>: Hash,
     Finite<T>: Hash,
 {

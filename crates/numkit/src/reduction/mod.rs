@@ -44,7 +44,7 @@ type Rounded<T> = Result<(T, Status), ConversionError>;
 /// assert_eq!(Cents::mean_round(&xs,Rounding::Ceiling)?.0.raw(),3);
 /// # Ok::<(),numkit::ConversionError>(())
 /// ```
-pub trait NumMean: Sized {
+pub trait Mean: Sized {
     /// Arithmetic mean with ties to even.
     ///
     /// # Errors
@@ -68,7 +68,7 @@ pub trait NumMean: Sized {
 /// Forward concrete methods to generic callers.
 macro_rules! forward {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?) => {
-        impl$(<$(const $s:i16),+>)? NumMean for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Mean for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_mean(xs:&[Self])->Result<Self,ConversionError>{Self::mean(xs)}
             fn try_mean_round(xs:&[Self],mode:Rounding)->Rounded<Self>{Self::mean_round(xs,mode)}
             fn try_mean_exact(xs:&[Self])->Result<Self,ConversionError>{Self::mean_exact(xs)}
@@ -266,7 +266,7 @@ impl InterchangeContext {
     /// # Errors
     ///
     /// Rejects empty or nonfinite samples.
-    pub fn mean<T: crate::DecimalInterchange + NumMean>(
+    pub fn mean<T: crate::DecimalInterchange + Mean>(
         &mut self,
         xs: &[T],
     ) -> Result<T, ConversionError> {
@@ -276,17 +276,17 @@ impl InterchangeContext {
 
 mod total;
 mod weighted;
-pub use weighted::NumWeightedMean;
+pub use weighted::WeightedMean;
 
 mod norms;
-pub use norms::NumNorm;
+pub use norms::Norm;
 pub(crate) use norms::length;
 
 mod quadrature;
-pub use quadrature::{NumQuadrature, Quadrature};
+pub use quadrature::{Integrate, Quadrature};
 
 mod quantile;
-pub use quantile::{NumQuantile, NumQuantileMethods, NumWeightedQuantile, QuantileMethod};
+pub use quantile::{Quantile, QuantileMethod, QuantileMethods, WeightedQuantile};
 
 #[cfg(feature = "alloc")]
 mod grid;
@@ -294,7 +294,7 @@ mod grid;
 pub use grid::MultilinearTable;
 
 mod interpolate;
-pub use interpolate::{LinearTable, NumInterpolate};
+pub use interpolate::{Interpolate, LinearTable};
 
 #[cfg(feature = "alloc")]
 mod barycentric;
@@ -308,6 +308,6 @@ pub use pchip::{CubicSpline, PchipTable};
 
 mod moments;
 pub use moments::{
-    ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance, NumMoments, Population,
+    ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance, Moments, Population,
     SparseDot, SparseSum,
 };

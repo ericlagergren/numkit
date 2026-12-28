@@ -1,6 +1,6 @@
 //! The common numeric API and its implementations for concrete formats.
 //!
-//! Start in number for operands, conversion and the NumMath bounds.
+//! Start in number for operands, conversion and the Math bounds.
 //! Capabilities separates floating, interchange and fixed-point contracts.
 //! Inherent methods expose operations on concrete types in constant expressions.
 //! Keep those paths consistent with the runtime trait implementations.

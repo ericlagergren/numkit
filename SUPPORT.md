@@ -98,7 +98,7 @@ thousand. All [fixed-point types](crates/numkit/src/fixed/mod.rs) support numeri
 
 [`UFixed64<S>` and `UFixed128<S>`](crates/numkit/src/fixed/unsigned.rs) store
 a `u64` or `u128` in units of `10^(-S)`, including the top bit. They support
-checked arithmetic, mixed scales, `NumConvert`, integer conversion,
+checked arithmetic, mixed scales, `Convert`, integer conversion,
 parsing and display in `core`. Negative nonzero inputs and subtraction
 below zero return `Range`. Ordinary conversion accepts negative zero.
 `parse_quantum` requires the stored sign and exponent to match.
@@ -182,9 +182,9 @@ It preserves digits and ignores the formatter's precision.
 
 The last stored place and the distance to the next value can differ.
 For `1.00` in `d64`, `quantum()` gives 0.01, `spacing_up()` gives 10⁻¹⁵
-and `spacing_down()` gives 10⁻¹⁶. [`NumSpacing`](crates/numkit/src/traits/spacing.rs)
+and `spacing_down()` gives 10⁻¹⁶. [`Spacing`](crates/numkit/src/traits/spacing.rs)
 counts equal values once, including both zero signs. `Decimal` uses the
-default context grid for spacing. [`NumInspect`](crates/numkit/src/traits/inspect.rs)
+default context grid for spacing. [`Inspect`](crates/numkit/src/traits/inspect.rs)
 counts all stored digits in `coefficient_digits()` and removes trailing
 zeros in `significant_digits()`.
 
@@ -196,7 +196,7 @@ preserves the quantum. Widening preserves signed zeros, signaling NaNs
 and diagnostic digits. It canonicalizes redundant encodings. For
 narrowing, choose the exact or rounded conversion below.
 
-Import `NumConvert`. `D::try_from_exact(&x)` allows changes in scale,
+Import `Convert`. `D::try_from_exact(&x)` allows changes in scale,
 zero sign and redundant bits when they preserve the value. It rejects
 unsupported special values, lost significant digits and oversized NaN
 payloads. `D::try_from_rounded(&x, mode)` rounds directly to the destination.
@@ -205,7 +205,7 @@ infinite input. Rounded NaNs retain their signaling kind and the low
 diagnostic digits that fit.
 
 ```rust
-use numkit::{NumConvert, Dpd64, Fixed64, Rounding, d64, dec};
+use numkit::{Convert, Dpd64, Fixed64, Rounding, d64, dec};
 
 let length = dec!(2.5 as Dpd64);
 let cost: d64 = dec!(1.25 as d64) * length;
@@ -360,8 +360,8 @@ assert_eq!(Cents::from_f64_shortest(0.1)?, Cents::from_raw(10));
 # Ok::<(), numkit::ConversionError>(())
 ```
 
-For generic decimal code, `NumConvert::to_f32(&x)` and
-`NumConvert::to_f64(&x)` retain the exactness information.
+For generic decimal code, `Convert::to_f32(&x)` and
+`Convert::to_f64(&x)` retain the exactness information.
 The optional `num-traits` interfaces return `Option` as required by that crate.
 Use `ToPrimitive::to_f64(&x)` or `<Bid64 as FromPrimitive>::from_f64(x)`
 to call those adapters explicitly.
@@ -769,12 +769,12 @@ the value. `precision()` counts the remaining bits.
   through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
   Both spellings parse exactly. Use `Context::parse` for inexact decimals.
 
-Binary floats implement `NumMath` and its constituent traits.
+Binary floats implement `Math` and its constituent traits.
 Digits, precision, `quantize` and `scaleb` use base two. Spacing and
 neighbor operations on values use the default 53-bit grid.
 `binary::Context` supports `checked`, `eval` and `eval_with` for binary
 calculations. The decimal context accepts binary inputs through
-`NumOperand` and returns decimal results. If the exact expansion
+`Operand` and returns decimal results. If the exact expansion
 exceeds the conversion budget, `try_as_decimal` returns a range error
 and `as_decimal` supplies a signaling NaN.
 
@@ -798,7 +798,7 @@ to `Decimal` when the type parameter is omitted.
 
 Enable `alloc`. `Decimal` keeps the input's digits. A [`Context`](crates/numkit/src/decimal/context.rs)
 selects the precision, exponent bounds, rounding, clamping and trap mask for
-each operation. Arithmetic accepts mixed `NumOperand` inputs and returns
+each operation. Arithmetic accepts mixed `Operand` inputs and returns
 `Decimal`. Each operator inside `eval` or `eval_with` uses that context.
 
 ```rust
@@ -1544,20 +1544,19 @@ Use `checked_div` to reject a zero denominator without panicking.
 
 ## Shared arithmetic
 
-Shared traits use the `Num` prefix across fixed-point, decimal and binary
-representations. Existing imports such as `DecimalMath` remain aliases for
-the new names at the crate root and in the prelude.
+The crate root and `numkit::prelude` export the same shared traits for
+fixed-point, decimal and binary arithmetic.
 
 Use the defining trait for a concrete method call. A generic function
-can require one trait, several bounds, or [`NumMath`](crates/numkit/src/traits/number.rs)
+can require one trait, several bounds, or [`Math`](crates/numkit/src/traits/number.rs)
 for the common groups. Arithmetic on `T` normally returns `T` and
 `try_*` reports `ConversionError`. Check floating-point results for special
 values separately.
 
 ```rust
-use numkit::{ConversionError, NumRoots, Fixed64, d64, dec};
+use numkit::{ConversionError, Fixed64, d64, dec};
 
-fn distance<T: NumRoots>(dx: &T, dy: &T) -> Result<T, ConversionError> {
+fn distance<T: numkit::Roots>(dx: &T, dy: &T) -> Result<T, ConversionError> {
     dx.try_hypot(dy)
 }
 
@@ -1569,36 +1568,37 @@ assert_eq!(distance(&dec!(3 as d64), &dec!(4 as d64))?, dec!(5 as d64));
 
 | Trait | Methods |
 |---|---|
-| `NumConvert` | `try_from_exact` and `try_from_rounded` from any `NumOperand` |
-| `NumClassify` | `is_sign_negative`, `is_finite`, `is_infinite`, `is_nan`, `is_signaling`, `is_zero`, `is_integer`, `exponent`, `precision`, `adjusted`, `same_quantum`, `total_cmp`, `total_cmp_abs` |
-| `NumInspect` | `digits`, `coefficient_digits`, `integer_digits`, `fractional_digits`, `significant_digits`, `trailing_zeros`, `digit_at`, `is_power_of_ten`, `is_even`, `is_odd`, `fits_precision_scale` |
-| `NumDecompose` | `try_split`, `try_fract`, `try_reduce`, `try_significand`, `try_to_ratio` |
-| `NumSpacing` | `try_quantum`, `try_ulp`, `try_spacing_up`, `try_spacing_down`, `try_ulp_distance`, `try_next_up_by`, `try_next_down_by`, `try_next_up_by_wide`, `try_next_down_by_wide` |
-| `NumArithmetic` | `try_abs`, `try_neg`, `try_copy_sign`, `try_add`, `try_sub`, `try_mul`, `try_div`, `try_rem`, `try_mul_add` |
-| `NumRound` | `try_quantize`, `try_scaleb`, `try_round_to_int`, `try_floor`, `try_ceil`, `try_trunc` |
-| `NumDivRem` | `try_div_rem`, `try_div_int`, `try_div_floor`, `try_div_ceil`, `try_div_euclid`, `try_rem_euclid`, `try_div_rem_euclid`, `try_rem_near`, `try_is_multiple_of` |
-| `NumFused` | `cmp_products`, `try_mul_add_mul`, `try_mul_sub_mul` and both arithmetic methods with a `_round` suffix |
-| `NumFraction` | `try_continued_fraction`, `try_convergents`, `try_limit_denominator` |
-| `NumPolynomial` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
-| `NumQuantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
-| `NumQuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
-| `NumWeightedQuantile` | `try_weighted_quantile`, with `_round` and `_exact` variants |
-| `NumMean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
-| `NumMoments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
-| `NumWeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
-| `NumPolynomialRoot` | `try_polyroot` |
-| `NumQuadrature` | `try_integrate`, `try_integrate_round`, `try_integrate_exact` |
-| `NumInterpolate` | `try_interpolate`, `try_interpolate_round`, `try_interpolate_exact` |
-| `NumSpecial` | `try_erf`, `try_erfc`, `try_gamma` |
-| `NumNorm` | `try_norm_l1`, `try_norm_l2`, `try_norm_inf`, `try_sum_squares`, `try_mean_square`, `try_rms`, each with `_round` and `_exact` variants |
-| `NumRoots` | `try_sqrt`, `try_cbrt`, `try_hypot`, `try_hypot3` |
-| `NumExp` | `try_e`, `try_pow`, `try_powi`, `try_exp`, `try_exp2`, `try_exp_m1`, `try_ln`, `try_ln_1p`, `try_log2`, `try_log10`, `try_log` |
-| `NumTrig` | `try_pi`, `try_sin`, `try_cos`, `try_sin_cos`, `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` in radians. `try_sin_pi` and `try_cos_pi` in half-turns |
-| `NumHyperbolic` | `try_sinh`, `try_cosh`, `try_tanh`, `try_asinh`, `try_acosh`, `try_atanh` |
+| `Convert` | `try_from_exact` and `try_from_rounded` from any `Operand` |
+| `Classify` | `is_sign_negative`, `is_finite`, `is_infinite`, `is_nan`, `is_signaling`, `is_zero`, `is_integer`, `exponent`, `precision`, `adjusted`, `same_quantum`, `total_cmp`, `total_cmp_abs` |
+| `Inspect` | `digits`, `coefficient_digits`, `integer_digits`, `fractional_digits`, `significant_digits`, `trailing_zeros`, `digit_at`, `is_power_of_ten`, `is_even`, `is_odd`, `fits_precision_scale` |
+| `Decompose` | `try_split`, `try_fract`, `try_reduce`, `try_significand`, `try_to_ratio` |
+| `Spacing` | `try_quantum`, `try_ulp`, `try_spacing_up`, `try_spacing_down`, `try_ulp_distance`, `try_next_up_by`, `try_next_down_by`, `try_next_up_by_wide`, `try_next_down_by_wide` |
+| `Arithmetic` | `try_abs`, `try_neg`, `try_copy_sign`, `try_add`, `try_sub`, `try_mul`, `try_div`, `try_rem`, `try_mul_add` |
+| `Round` | `try_quantize`, `try_scaleb`, `try_round_to_int`, `try_floor`, `try_ceil`, `try_trunc` |
+| `DivRem` | `try_div_rem`, `try_div_int`, `try_div_floor`, `try_div_ceil`, `try_div_euclid`, `try_rem_euclid`, `try_div_rem_euclid`, `try_rem_near`, `try_is_multiple_of` |
+| `Fused` | `cmp_products`, `try_mul_add_mul`, `try_mul_sub_mul` and both arithmetic methods with a `_round` suffix |
+| `Fraction` | `try_continued_fraction`, `try_convergents`, `try_limit_denominator` |
+| `PolynomialEval` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
+| `Quantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
+| `QuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
+| `WeightedQuantile` | `try_weighted_quantile`, with `_round` and `_exact` variants |
+| `Mean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
+| `Moments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
+| `WeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
+| `PolynomialRoot` | `try_polyroot` |
+| `Integrate` | `try_integrate`, `try_integrate_round`, `try_integrate_exact` |
+| `Interpolate` | `try_interpolate`, `try_interpolate_round`, `try_interpolate_exact` |
+| `Special` | `try_erf`, `try_erfc`, `try_gamma` |
+| `Norm` | `try_norm_l1`, `try_norm_l2`, `try_norm_inf`, `try_sum_squares`, `try_mean_square`, `try_rms`, each with `_round` and `_exact` variants |
+| `Roots` | `try_sqrt`, `try_cbrt`, `try_hypot`, `try_hypot3` |
+| `Exp` | `try_e`, `try_pow`, `try_powi`, `try_exp`, `try_exp2`, `try_exp_m1`, `try_ln`, `try_ln_1p`, `try_log2`, `try_log10`, `try_log` |
+| `Trig` | `try_pi`, `try_sin`, `try_cos`, `try_sin_cos`, `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` in radians. `try_sin_pi` and `try_cos_pi` in half-turns |
+| `Hyperbolic` | `try_sinh`, `try_cosh`, `try_tanh`, `try_asinh`, `try_acosh`, `try_atanh` |
 
 [Format-specific bounds](crates/numkit/src/traits/capabilities.rs) add capabilities.
-`NumFloat` supplies neighbors. `DecimalEncoding` exposes `Bits` and
-`Bytes`. `DecimalInterchange` adds format limits and operations with flags.
+`Neighbors` provides `next_up`, `next_down`, and `next_toward`.
+`DecimalEncoding` exposes `Bits` and `Bytes`. `DecimalInterchange` adds
+format limits and operations with flags.
 `DecimalFixed` exposes a signed scale and explicitly rounded arithmetic.
 
 ## Finite slice reductions
@@ -2444,7 +2444,7 @@ special values.
   and must fit fixed point exactly. Binary float input rounds the exact
   binary value to nearest even. Rationals accept integers and binary floats
   only if they fit exactly. For decimal-to-decimal conversion use
-  `NumConvert`.
+  `Convert`.
 - `num-traits` arithmetic matches the operators. `CheckedMul` and
   `CheckedDiv` on fixed point round to nearest even and return `None` where
   `*` and `/` panic. `Pow<i32>` and `Inv` on floats return IEEE results, and

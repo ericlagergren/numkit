@@ -4,8 +4,8 @@ use num_integer::Integer;
 
 use super::{Context, Float};
 use crate::{
-    BigUint, ConversionError, NumInterpolate, NumMean, NumMoments, NumNorm, NumQuadrature,
-    NumWeightedMean, Population, Quadrature, Rounding, Status,
+    BigUint, ConversionError, Integrate, Interpolate, Mean, Moments, Norm, Population, Quadrature,
+    Rounding, Status, WeightedMean,
 };
 
 /// Checked reduction result.
@@ -52,9 +52,9 @@ macro_rules! reductions {
     };
 }
 
-reductions!(NumMean; mean, mean_round, mean_exact, try_mean, try_mean_round, try_mean_exact(xs:&[Self]););
-reductions!(NumWeightedMean; weighted_mean,weighted_mean_round,weighted_mean_exact,try_weighted_mean,try_weighted_mean_round,try_weighted_mean_exact(xs:&[Self],weights:&[Self]););
-reductions!(NumNorm;
+reductions!(Mean; mean, mean_round, mean_exact, try_mean, try_mean_round, try_mean_exact(xs:&[Self]););
+reductions!(WeightedMean; weighted_mean,weighted_mean_round,weighted_mean_exact,try_weighted_mean,try_weighted_mean_round,try_weighted_mean_exact(xs:&[Self],weights:&[Self]););
+reductions!(Norm;
     norm_l1,norm_l1_round,norm_l1_exact,try_norm_l1,try_norm_l1_round,try_norm_l1_exact(xs:&[Self]);
     norm_l2,norm_l2_round,norm_l2_exact,try_norm_l2,try_norm_l2_round,try_norm_l2_exact(xs:&[Self]);
     norm_inf,norm_inf_round,norm_inf_exact,try_norm_inf,try_norm_inf_round,try_norm_inf_exact(xs:&[Self]);
@@ -62,13 +62,13 @@ reductions!(NumNorm;
     mean_square,mean_square_round,mean_square_exact,try_mean_square,try_mean_square_round,try_mean_square_exact(xs:&[Self]);
     rms,rms_round,rms_exact,try_rms,try_rms_round,try_rms_exact(xs:&[Self]);
 );
-reductions!(NumMoments;
+reductions!(Moments;
     variance,variance_round,variance_exact,try_variance,try_variance_round,try_variance_exact(xs:&[Self],p:Population);
     std_dev,std_dev_round,std_dev_exact,try_std_dev,try_std_dev_round,try_std_dev_exact(xs:&[Self],p:Population);
     covariance,covariance_round,covariance_exact,try_covariance,try_covariance_round,try_covariance_exact(xs:&[Self],ys:&[Self],p:Population);
 );
 
-impl NumInterpolate for Float {
+impl Interpolate for Float {
     fn try_interpolate_round(
         &self,
         a: &(Self, Self),
@@ -84,7 +84,7 @@ impl NumInterpolate for Float {
     }
 }
 
-impl NumQuadrature for Float {
+impl Integrate for Float {
     fn try_integrate_round(
         xs: &[Self],
         step: Self,

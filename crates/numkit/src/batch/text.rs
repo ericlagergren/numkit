@@ -1,7 +1,7 @@
 //! Pack decimal fields into caller-owned bytes with cumulative offsets.
 use core::fmt::{self, Display, Write};
 
-use crate::NumClassify;
+use crate::Classify;
 
 /// Failure to pack a batch of decimal strings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -81,7 +81,7 @@ impl Write for Field<'_> {
 /// A length mismatch leaves both slices unchanged. On insufficient space,
 /// bytes and offsets up through the last complete field are valid. Remaining
 /// bytes and offsets are untouched.
-pub fn format<T: NumClassify + Copy + Display>(
+pub fn format<T: Classify + Copy + Display>(
     values: &[T],
     bytes: &mut [u8],
     offsets: &mut [usize],

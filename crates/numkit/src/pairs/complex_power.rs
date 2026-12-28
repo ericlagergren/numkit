@@ -3,11 +3,11 @@
 use core::ops::Div;
 
 use crate::{
-    Complex, ConversionError, Fixed32, NumArithmetic, NumConvert, NumExp, NumFloat, NumInspect,
-    NumRoots, NumTrig, PairScalar, Rounding,
+    Arithmetic, Complex, ConversionError, Convert, Exp, Fixed32, Inspect, Neighbors, PairScalar,
+    Roots, Rounding, Trig,
 };
 
-impl<T: PairScalar + NumArithmetic + NumTrig + NumRoots> Complex<T> {
+impl<T: PairScalar + Arithmetic + Trig + Roots> Complex<T> {
     /// Modulus and principal argument in radians, including the scalar
     /// `atan2` convention for signed zeros.
     ///
@@ -62,9 +62,7 @@ impl<T: PairScalar + NumArithmetic + NumTrig + NumRoots> Complex<T> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig + NumRoots + NumExp + Div<Output = T>>
-    Complex<T>
-{
+impl<T: PairScalar + Arithmetic + Neighbors + Trig + Roots + Exp + Div<Output = T>> Complex<T> {
     /// Raise a finite complex decimal to a signed integer power by
     /// repeated squaring. Negative powers invert the base first.
     /// Decimal products round at the default context precision.
@@ -138,7 +136,7 @@ impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig + NumRoots + NumExp + Di
     /// intermediate ranges and scalar failures.
     pub fn try_powf(&self, p: &T) -> Result<Self, ConversionError>
     where
-        T: NumInspect,
+        T: Inspect,
     {
         self.finite_components()?;
         if !p.is_finite() {
@@ -218,7 +216,7 @@ impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig + NumRoots + NumExp + Di
     /// range failures and scalar errors.
     pub fn try_powc(&self, w: &Self) -> Result<Self, ConversionError>
     where
-        T: NumInspect,
+        T: Inspect,
     {
         self.finite_components()?;
         w.finite_components()?;

@@ -1,6 +1,6 @@
 //! Compact word layout and checked arithmetic at both scale boundaries.
 use numkit::{
-    Compact64 as D, ConversionError as Error, NumConvert,
+    Compact64 as D, ConversionError as Error, Convert,
     Rounding::{Ceiling, HalfEven},
     Scaled96,
 };

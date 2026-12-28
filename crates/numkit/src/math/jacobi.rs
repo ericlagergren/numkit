@@ -1,6 +1,6 @@
 //! Jacobi elliptic functions by repeated argument doubling.
 
-use crate::{BigUint, Context, ConversionError, Decimal, Interval, NumOperand, Status};
+use crate::{BigUint, Context, ConversionError, Decimal, Interval, Operand, Status};
 
 /// Maximum requested digits for nontrivial results.
 const PRECISION: usize = 96;
@@ -172,20 +172,20 @@ impl Context {
     /// assert_eq!(c.jacobi_dn(&Decimal::ONE, &m).to_string(), "0.8231610016");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn jacobi_sn(&mut self, u: &impl NumOperand, m: &impl NumOperand) -> Decimal {
+    pub fn jacobi_sn(&mut self, u: &impl Operand, m: &impl Operand) -> Decimal {
         self.jacobi(&u.as_decimal(), &m.as_decimal(), Component::Sn)
     }
 
     /// Jacobi elliptic cosine cn(u|m). This reduces to cos(u) for m = 0
     /// and 1/cosh(u) for m = 1. Same limits as [`Self::jacobi_sn`].
-    pub fn jacobi_cn(&mut self, u: &impl NumOperand, m: &impl NumOperand) -> Decimal {
+    pub fn jacobi_cn(&mut self, u: &impl Operand, m: &impl Operand) -> Decimal {
         self.jacobi(&u.as_decimal(), &m.as_decimal(), Component::Cn)
     }
 
     /// Jacobi delta amplitude dn(u|m), the positive square root of
     /// 1−m sn²(u|m). This is one for m = 0 and 1/cosh(u) for m = 1.
     /// Same limits as [`Self::jacobi_sn`].
-    pub fn jacobi_dn(&mut self, u: &impl NumOperand, m: &impl NumOperand) -> Decimal {
+    pub fn jacobi_dn(&mut self, u: &impl Operand, m: &impl Operand) -> Decimal {
         self.jacobi(&u.as_decimal(), &m.as_decimal(), Component::Dn)
     }
 

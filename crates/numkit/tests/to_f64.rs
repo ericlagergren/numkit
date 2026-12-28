@@ -3,14 +3,14 @@
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64,
     Conversion::{self, Exact, Inexact},
-    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, NumConvert, Numeric, Rational32, Rational64, Rational128, Rational256, Scaled96,
+    Convert, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96,
+    Fixed128, Fixed256, Numeric, Rational32, Rational64, Rational128, Rational256, Scaled96,
     Scaled128, Scaled256,
 };
 
 #[test]
 fn decimal_formats() {
-    fn check(x: &impl NumConvert) {
+    fn check(x: &impl Convert) {
         assert_eq!(x.to_f32(), Exact(-0.125));
         assert_eq!(x.to_f64(), Exact(-0.125));
     }

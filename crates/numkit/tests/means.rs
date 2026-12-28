@@ -3,13 +3,13 @@ use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
     Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128,
-    ExactSum, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, NumMath, Rounding,
+    ExactSum, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Math, Rounding,
     Scaled96, Scaled128, Scaled256, Status,
 };
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 type Checked<T> = core::result::Result<T, ConversionError>;
 
-fn common<T: NumMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn common<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let xs = ["1.00".parse::<T>()?, "0".parse()?, "0".parse()?];
     assert_eq!(T::try_mean_exact(&xs), Err(ConversionError::Inexact));
     let (n, s) = T::try_mean_round(&xs, Rounding::HalfEven)?;

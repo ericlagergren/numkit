@@ -5,7 +5,7 @@ use core::{
     ops::{Add, Div, Mul, Neg, Sub},
 };
 
-use crate::{ConversionError, NumArithmetic, NumExp, NumTrig, PairScalar};
+use crate::{Arithmetic, ConversionError, Exp, PairScalar, Trig};
 
 /// The first `N` coefficients of a Taylor series in a formal increment `h`.
 /// Coefficient `k` is the derivative of order `k` divided by `k!`.
@@ -189,7 +189,7 @@ impl<T: PairScalar, const N: usize> Mul for Jet<T, N> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic, const N: usize> Jet<T, N> {
+impl<T: PairScalar + Arithmetic, const N: usize> Jet<T, N> {
     /// Given y' = x' z, integrate coefficient n−1 of the product using
     /// the known prefix of z. The caller supplies exactly n known terms.
     fn integrate_product(&self, z: &[T]) -> Result<T, ConversionError> {
@@ -209,7 +209,7 @@ impl<T: PairScalar + NumArithmetic, const N: usize> Jet<T, N> {
     /// Propagates scalar exponential and arithmetic errors.
     pub fn try_exp(&self) -> Result<Self, ConversionError>
     where
-        T: NumExp,
+        T: Exp,
     {
         let Some(x) = self.coeffs.first() else {
             return Ok(self.clone());
@@ -231,7 +231,7 @@ impl<T: PairScalar + NumArithmetic, const N: usize> Jet<T, N> {
     /// Propagates scalar trigonometric and arithmetic errors.
     pub fn try_sin_cos(&self) -> Result<(Self, Self), ConversionError>
     where
-        T: NumTrig,
+        T: Trig,
     {
         let Some(x) = self.coeffs.first() else {
             return Ok((self.clone(), self.clone()));

@@ -1,5 +1,5 @@
 //! Negative and extreme fixed scales.
-use numkit::{ConversionError, Fixed64, Fixed96, Fixed128, NumArithmetic, NumConvert, Rounding};
+use numkit::{Arithmetic, ConversionError, Convert, Fixed64, Fixed96, Fixed128, Rounding};
 
 #[test]
 fn thousands() -> Result<(), ConversionError> {

@@ -1,6 +1,6 @@
 //! Integer-order Hankel functions on the positive real axis.
 
-use crate::{Complex, Context, Decimal, NumOperand, Rounding};
+use crate::{Complex, Context, Decimal, Operand, Rounding};
 
 /// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
 /// also depend on the sign, including when the result is a signed zero.
@@ -34,7 +34,7 @@ impl Context {
     /// assert_eq!(h.im.to_string(), "0.08825696422");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn hankel_1(&mut self, n: i32, x: &impl NumOperand) -> Complex<Decimal> {
+    pub fn hankel_1(&mut self, n: i32, x: &impl Operand) -> Complex<Decimal> {
         self.hankel(n, &x.as_decimal(), false)
     }
 
@@ -43,7 +43,7 @@ impl Context {
     /// Round the signed imaginary component in the requested direction.
     /// Conjugating an already rounded [`Self::hankel_1`] may give a
     /// different result. The domain and limits match [`Self::hankel_1`].
-    pub fn hankel_2(&mut self, n: i32, x: &impl NumOperand) -> Complex<Decimal> {
+    pub fn hankel_2(&mut self, n: i32, x: &impl Operand) -> Complex<Decimal> {
         self.hankel(n, &x.as_decimal(), true)
     }
 

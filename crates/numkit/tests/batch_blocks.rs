@@ -2,9 +2,7 @@
 
 use core::iter::repeat_with;
 
-use numkit::{
-    ConversionError, Fixed32, Fixed64, Fixed128, NumConvert, Rounding, batch::BatchError,
-};
+use numkit::{ConversionError, Convert, Fixed32, Fixed64, Fixed128, Rounding, batch::BatchError};
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,

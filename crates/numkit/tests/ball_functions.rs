@@ -4,8 +4,8 @@ use core::fmt::Debug;
 
 use numkit::{
     Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalExpRound,
-    DecimalHyperbolicRound, DecimalTrigRound, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Interval,
-    IntervalEndpoint, NumInspect, NumMean, Rounding,
+    DecimalHyperbolicRound, DecimalTrigRound, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Inspect,
+    Interval, IntervalEndpoint, Mean, Rounding,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -13,11 +13,11 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 fn check<T>() -> Test
 where
     T: IntervalEndpoint
-        + NumMean
+        + Mean
         + DecimalExpRound
         + DecimalTrigRound
         + DecimalHyperbolicRound
-        + NumInspect
+        + Inspect
         + Debug,
 {
     let zero = Ball::new(T::ZERO, T::ZERO)?;

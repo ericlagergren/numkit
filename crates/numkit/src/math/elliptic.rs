@@ -1,7 +1,7 @@
 //! Complete real elliptic integrals using the arithmetic-geometric mean.
 mod third;
 
-use crate::{Context, Decimal, NumOperand, Rounding, Small, Status};
+use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 
 /// Maximum result precision, in digits.
 const PRECISION: usize = 512;
@@ -137,7 +137,7 @@ impl Context {
     /// assert_eq!(cx.elliptic_e(&m).to_string(), "1.350643881");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn elliptic_k(&mut self, m: &impl NumOperand) -> Decimal {
+    pub fn elliptic_k(&mut self, m: &impl Operand) -> Decimal {
         self.elliptic(&m.as_decimal(), false)
     }
 
@@ -146,7 +146,7 @@ impl Context {
     /// 0 ≤ θ ≤ π/2. The value at m = 1 is exactly 1. At negative infinity
     /// the limit is positive infinity. The domain and work limits are the
     /// same as for [`Self::elliptic_k`].
-    pub fn elliptic_e(&mut self, m: &impl NumOperand) -> Decimal {
+    pub fn elliptic_e(&mut self, m: &impl Operand) -> Decimal {
         self.elliptic(&m.as_decimal(), true)
     }
 

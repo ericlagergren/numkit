@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use crate::{
-    Context, Decimal, ExactDivisionError, NumOperand, Rounding, Small, Status, coeff::Coeff::Large,
+    Context, Decimal, ExactDivisionError, Operand, Rounding, Small, Status, coeff::Coeff::Large,
 };
 
 /// Exponent gap below which aligning a dividend always beats reducing the
@@ -147,7 +147,7 @@ impl Context {
     /// assert_eq!(ctx.add(&x, &-&x).to_string(), "0.00");
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
-    pub fn add(&mut self, x: &impl NumOperand, y: &impl NumOperand) -> Decimal {
+    pub fn add(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.sum(&x.as_decimal(), &y.as_decimal(), false)
     }
 
@@ -163,7 +163,7 @@ impl Context {
     /// assert!(ctx.status().is_empty());
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn sub(&mut self, x: &impl NumOperand, y: &impl NumOperand) -> Decimal {
+    pub fn sub(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.sum(&x.as_decimal(), &y.as_decimal(), true)
     }
 
@@ -359,7 +359,7 @@ impl Context {
     /// assert_eq!(ctx.mul(&dec!(1.234), &dec!(2.5)), dec!(3.085));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn mul(&mut self, x: &impl NumOperand, y: &impl NumOperand) -> Decimal {
+    pub fn mul(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.multiply(&x.as_decimal(), &y.as_decimal())
     }
 
@@ -396,12 +396,7 @@ impl Context {
     /// assert_eq!(ctx.add(&rounded, &z), Decimal::from(3));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn fma(
-        &mut self,
-        x: &impl NumOperand,
-        y: &impl NumOperand,
-        z: &impl NumOperand,
-    ) -> Decimal {
+    pub fn fma(&mut self, x: &impl Operand, y: &impl Operand, z: &impl Operand) -> Decimal {
         self.fused(&x.as_decimal(), &y.as_decimal(), &z.as_decimal())
     }
 
@@ -421,10 +416,10 @@ impl Context {
     /// ```
     pub fn mul_add_mul(
         &mut self,
-        a: &impl NumOperand,
-        b: &impl NumOperand,
-        c: &impl NumOperand,
-        d: &impl NumOperand,
+        a: &impl Operand,
+        b: &impl Operand,
+        c: &impl Operand,
+        d: &impl Operand,
     ) -> Decimal {
         self.products(
             &a.as_decimal(),
@@ -450,10 +445,10 @@ impl Context {
     /// ```
     pub fn mul_sub_mul(
         &mut self,
-        a: &impl NumOperand,
-        b: &impl NumOperand,
-        c: &impl NumOperand,
-        d: &impl NumOperand,
+        a: &impl Operand,
+        b: &impl Operand,
+        c: &impl Operand,
+        d: &impl Operand,
     ) -> Decimal {
         self.products(
             &a.as_decimal(),
@@ -531,7 +526,7 @@ impl Context {
     /// assert!(ctx.status().contains(Status::INEXACT | Status::ROUNDED));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn div(&mut self, x: &impl NumOperand, y: &impl NumOperand) -> Decimal {
+    pub fn div(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.divide(&x.as_decimal(), &y.as_decimal())
     }
 
@@ -677,7 +672,7 @@ impl Context {
     /// assert_eq!(ctx.rem(&dec!(-7), &dec!(4)), dec!(-3));
     /// assert_eq!(ctx.rem_near(&dec!(-7), &dec!(4)), dec!(1));
     /// ```
-    pub fn rem(&mut self, x: &impl NumOperand, y: &impl NumOperand) -> Decimal {
+    pub fn rem(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.remainder(&x.as_decimal(), &y.as_decimal(), false)
     }
 

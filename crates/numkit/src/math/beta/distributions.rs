@@ -1,6 +1,6 @@
 //! Continuous laws reducible to the regularized incomplete beta integral.
 
-use super::{Context, Decimal, NumOperand, Status, normalization};
+use super::{Context, Decimal, Operand, Status, normalization};
 
 /// Half, including the symmetry point of Student's t.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -35,15 +35,15 @@ enum Op {
 macro_rules! methods{
     ($beta:ident,$t:ident,$f:ident,$x:ident,$op:ident,$doc:literal)=>{
         #[doc=concat!($doc," for the beta distribution with positive shapes a and b.")]
-        pub fn $beta(&mut self,$x:&impl NumOperand,a:&impl NumOperand,b:&impl NumOperand)->Decimal{
+        pub fn $beta(&mut self,$x:&impl Operand,a:&impl Operand,b:&impl Operand)->Decimal{
             self.beta_law(Law::Beta,Op::$op,&$x.as_decimal(),&a.as_decimal(),&b.as_decimal())
         }
         #[doc=concat!($doc," for the standard Student t distribution with positive degrees of freedom.")]
-        pub fn $t(&mut self,$x:&impl NumOperand,df:&impl NumOperand)->Decimal{
+        pub fn $t(&mut self,$x:&impl Operand,df:&impl Operand)->Decimal{
             self.beta_law(Law::Student,Op::$op,&$x.as_decimal(),&df.as_decimal(),&Decimal::ONE)
         }
         #[doc=concat!($doc," for the F distribution with positive numerator and denominator degrees of freedom.")]
-        pub fn $f(&mut self,$x:&impl NumOperand,df1:&impl NumOperand,df2:&impl NumOperand)->Decimal{
+        pub fn $f(&mut self,$x:&impl Operand,df1:&impl Operand,df2:&impl Operand)->Decimal{
             self.beta_law(Law::Fisher,Op::$op,&$x.as_decimal(),&df1.as_decimal(),&df2.as_decimal())
         }
     }

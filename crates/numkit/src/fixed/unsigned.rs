@@ -16,7 +16,7 @@ macro_rules! unsigned {
         $(#[$doc])*
         ///
         /// This prototype supports checked arithmetic, parsing, formatting and
-        /// [decimal conversion](crate::NumConvert) using only `core`.
+        /// [decimal conversion](crate::Convert) using only `core`.
         /// Negative nonzero inputs are rejected even if rounding would produce
         /// zero. Negative zero becomes zero unless parsing with
         /// [`Self::parse_quantum`]. A positive fraction of one unit can round

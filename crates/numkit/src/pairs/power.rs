@@ -3,8 +3,7 @@
 #[cfg(feature = "alloc")]
 use crate::Rational;
 use crate::{
-    ConversionError, Dual, Fixed64, NumArithmetic, NumConvert, NumExp, NumFloat, PairScalar,
-    Rounding,
+    Arithmetic, ConversionError, Convert, Dual, Exp, Fixed64, Neighbors, PairScalar, Rounding,
 };
 
 /// Keep the exponent separate until the final derivative is assembled.
@@ -13,7 +12,7 @@ fn split<T: PairScalar>(value: &T) -> (T, i64) {
     value.power_split()
 }
 
-impl<T: PairScalar + NumArithmetic + NumExp + NumFloat + NumConvert> Dual<T> {
+impl<T: PairScalar + Arithmetic + Exp + Neighbors + Convert> Dual<T> {
     /// Construct a constant dual base without passing through binary floating point.
     fn base(n: i64) -> Result<Self, ConversionError> {
         Ok(Self::constant(T::try_from_rounded(

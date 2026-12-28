@@ -1,6 +1,6 @@
 //! Discrete Fourier transforms on decimal complex samples.
 
-use crate::{Complex, ConversionError, DecimalInterchange, Fixed128, NumTrig, PairScalar};
+use crate::{Complex, ConversionError, DecimalInterchange, Fixed128, PairScalar, Trig};
 
 mod bluestein;
 
@@ -13,7 +13,7 @@ pub enum FftDirection {
     Inverse,
 }
 
-impl<T: DecimalInterchange + NumTrig + PairScalar> Complex<T> {
+impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
     /// Transform a nonempty power-of-two slice in place, in natural order.
     /// Uses O(N log N) scalar work and constant auxiliary storage. Each
     /// stage computes each distinct rotation once at the scalar precision.

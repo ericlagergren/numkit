@@ -5,7 +5,7 @@ use super::{
     Scaled256,
     arrow::{coefficient, read_signed, validate, write_signed},
 };
-use crate::{ConversionError, NumOperand, bounded::Wide};
+use crate::{ConversionError, Operand, bounded::Wide};
 
 /// Physical representation of a Parquet DECIMAL.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,7 +77,7 @@ impl ParquetDecimal {
     /// Rejects short buffers, overflow, nonfinite inputs and inexact rescaling.
     pub fn write<'a>(
         self,
-        value: &impl NumOperand,
+        value: &impl Operand,
         out: &'a mut [u8],
     ) -> Result<&'a [u8], ConversionError> {
         let x = coefficient(value, self.precision, i32::from(self.scale))?;

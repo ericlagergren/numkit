@@ -1,11 +1,11 @@
 //! The public bound accepts all crate representations, including raw DPD.
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Compact64, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96, Dpd128,
-    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, NumConvert, NumOperand, Numeric, Scaled96,
-    Scaled128, Scaled256,
+    Bid32, Bid64, Bid96, Bid128, Compact64, Convert, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96,
+    Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Operand, Scaled96, Scaled128,
+    Scaled256,
 };
 
-fn check(x: &impl NumOperand) {
+fn check(x: &impl Operand) {
     assert_eq!(Fixed64::<2>::try_from_exact(x), Ok(Fixed64::from_raw(125)));
     #[cfg(feature = "alloc")]
     assert_eq!(x.as_decimal().as_ref(), &numkit::Decimal::new(125, 2));

@@ -3,7 +3,7 @@
 use num_integer::Integer;
 
 use super::{certified_log, constants};
-use crate::{BigInt, BigUint, Context, Decimal, NumOperand, Status, coeff::ten};
+use crate::{BigInt, BigUint, Context, Decimal, Operand, Status, coeff::ten};
 
 /// Maximum requested significant digits for an inexact result.
 const PRECISION: usize = 512;
@@ -92,7 +92,7 @@ impl Context {
     /// assert_eq!(c.ci(&Decimal::ONE).to_string(), "0.3374039229");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn si(&mut self, x: &impl NumOperand) -> Decimal {
+    pub fn si(&mut self, x: &impl Operand) -> Decimal {
         self.trig_integral(&x.as_decimal(), false)
     }
 
@@ -100,7 +100,7 @@ impl Context {
     /// for x > 0. Either zero returns negative infinity, as for [`Self::ln`].
     /// Negative inputs raise [`Status::INVALID_OPERATION`]. The limit at
     /// positive infinity is +0. The work limits match [`Self::si`].
-    pub fn ci(&mut self, x: &impl NumOperand) -> Decimal {
+    pub fn ci(&mut self, x: &impl Operand) -> Decimal {
         self.trig_integral(&x.as_decimal(), true)
     }
 

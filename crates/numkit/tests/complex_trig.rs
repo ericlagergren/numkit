@@ -1,6 +1,6 @@
 //! Complex tangent and direct hyperbolic functions, including range limits.
 
-use numkit::{Complex, ConversionError, Dpd32, Dpd128, NumFloat, d32, d64, dec};
+use numkit::{Complex, ConversionError, Dpd32, Dpd128, Neighbors, d32, d64, dec};
 
 type Result = core::result::Result<(), ConversionError>;
 
@@ -8,7 +8,7 @@ type Result = core::result::Result<(), ConversionError>;
 // strings, then mp.tan, mp.sinh, mp.cosh or mp.tanh. Allow a few steps
 // around the nearest decimal for rounding in the intermediate operations.
 #[track_caller]
-fn check<T: NumFloat + core::fmt::Debug>(actual: Complex<T>, re: T, im: T) {
+fn check<T: Neighbors + core::fmt::Debug>(actual: Complex<T>, re: T, im: T) {
     for (v, expected) in [(actual.re, re), (actual.im, im)] {
         let mut lo = expected.next_down();
         let mut hi = expected.next_up();

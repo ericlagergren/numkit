@@ -3,9 +3,7 @@
 //! Coefficients run from the highest power to the constant term. Evaluation,
 //! derivatives and bracketing delegate to the same traits as direct slice calls.
 
-use crate::{
-    ConversionError, NumClassify, NumPolynomial, NumPolynomialRoot, RootBracket, Rounding,
-};
+use crate::{Classify, ConversionError, PolynomialEval, PolynomialRoot, RootBracket, Rounding};
 
 #[cfg(feature = "alloc")]
 mod rational;
@@ -16,13 +14,13 @@ pub use rational::{
 };
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].
-/// All [`NumClassify`] types support this, as does `Rational` with `alloc`.
+/// All [`Classify`] types support this, as does `Rational` with `alloc`.
 pub trait PolynomialCoefficient {
     /// Whether this coefficient contributes no term to the polynomial.
     fn is_zero_coefficient(&self) -> bool;
 }
 
-impl<T: NumClassify> PolynomialCoefficient for T {
+impl<T: Classify> PolynomialCoefficient for T {
     fn is_zero_coefficient(&self) -> bool {
         self.is_zero()
     }
@@ -75,13 +73,13 @@ impl<'a, T> Polynomial<'a, T> {
     /// Propagates invalid brackets, inconclusive endpoint signs and range errors.
     pub fn root(&self, lower: T, upper: T, limit: u32) -> Result<RootBracket<T>, ConversionError>
     where
-        T: NumPolynomialRoot,
+        T: PolynomialRoot,
     {
         T::try_polyroot(self.coefficients, lower, upper, limit)
     }
 }
 
-impl<T: NumPolynomial> Polynomial<'_, T> {
+impl<T: PolynomialEval> Polynomial<'_, T> {
     /// Evaluate using fused Horner steps with the type's default precision.
     ///
     /// # Errors

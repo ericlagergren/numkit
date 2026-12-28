@@ -1,6 +1,6 @@
 //! Regularized incomplete beta probabilities. Parameter order is x, a, b.
 
-use crate::{BigUint, Coeff, Context, Decimal, NumOperand, Rounding, Status};
+use crate::{BigUint, Coeff, Context, Decimal, Operand, Rounding, Status};
 
 mod distributions;
 mod inverse;
@@ -258,9 +258,9 @@ impl Context {
     /// ```
     pub fn regularized_beta(
         &mut self,
-        x: &impl NumOperand,
-        a: &impl NumOperand,
-        b: &impl NumOperand,
+        x: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.beta_probability(&x.as_decimal(), &a.as_decimal(), &b.as_decimal(), false)
     }
@@ -270,9 +270,9 @@ impl Context {
     /// and limits are those of [`Self::regularized_beta`].
     pub fn regularized_beta_complement(
         &mut self,
-        x: &impl NumOperand,
-        a: &impl NumOperand,
-        b: &impl NumOperand,
+        x: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.beta_probability(&x.as_decimal(), &a.as_decimal(), &b.as_decimal(), true)
     }

@@ -2,13 +2,13 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32,
-    Fixed64, Fixed96, Fixed128, Fixed256, NumDivRem, NumMath, Scaled96, Scaled128, Scaled256,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, DivRem, DotNetDecimal, Dpd32, Dpd64, Dpd128,
+    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Math, Scaled96, Scaled128, Scaled256,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
-fn signs<T: NumMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn signs<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let a = "-10.25".parse::<T>()?;
     for (n, t, e) in [("3", "-3", "-4"), ("-3", "3", "4")] {
         let b = n.parse::<T>()?;

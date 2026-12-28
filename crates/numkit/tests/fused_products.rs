@@ -3,13 +3,13 @@ use core::{cmp::Ordering, fmt::Debug, str::FromStr};
 
 use numkit::{
     Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32,
-    Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, NumFused, NumMath, Rounding,
-    Scaled96, Scaled128, Scaled256, Status,
+    Fixed64, Fixed96, Fixed128, Fixed256, Fused, InterchangeContext, Math, Rounding, Scaled96,
+    Scaled128, Scaled256, Status,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
-fn parity<T: NumMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn parity<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let a = "0.25".parse::<T>()?;
     let b = "0.50".parse::<T>()?;
     assert_eq!(a.try_mul_add_mul(&b, &b, &a)?, a);

@@ -4,11 +4,11 @@ use core::fmt;
 
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decimal, DecimalDot,
-    NumMoments, DecimalSum, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
-    ExactCovariance, ExactDot, ExactHigherMoments, ExactRegression, ExactSum, ExactVariance,
-    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, Rational, Rational32,
-    Rational64, Rational128, Rational256, RationalDot, RationalSum, Scaled96, Scaled128, Scaled256,
-    SparseDot, SparseSum,
+    DecimalSum, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExactCovariance, ExactDot,
+    ExactHigherMoments, ExactRegression, ExactSum, ExactVariance, Fixed32, Fixed64, Fixed96,
+    Fixed128, Fixed256, Moments, Numeric, NumericPrecision, Rational, Rational32, Rational64,
+    Rational128, Rational256, RationalDot, RationalSum, Scaled96, Scaled128, Scaled256, SparseDot,
+    SparseSum,
 };
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 
@@ -90,7 +90,7 @@ pub trait ParallelReduce {
 /// empty states. Each method uses the current Rayon pool.
 pub trait ParallelMoments {
     /// Bounded decimal input format.
-    type Item: NumMoments + Copy;
+    type Item: Moments + Copy;
 
     /// Accumulate unrounded sums for variance and standard deviation.
     ///

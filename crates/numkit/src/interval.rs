@@ -9,14 +9,14 @@
 use core::fmt;
 
 use crate::{
-    Bid32, ConversionError, DecimalExpRound, DecimalInterchange, NumArithmetic, NumConvert,
-    NumMean, NumOperand, Rounding,
+    Arithmetic, Bid32, ConversionError, Convert, DecimalExpRound, DecimalInterchange, Mean,
+    Operand, Rounding,
     Rounding::{Ceiling, Floor},
     Status,
     operators::{accumulate, check, negate, operators},
 };
 #[cfg(feature = "alloc")]
-use crate::{Context, Decimal, FloatContext, NumClassify};
+use crate::{Classify, Context, Decimal, FloatContext};
 
 /// A pair of ordered, finite endpoints. Both endpoints are included.
 ///
@@ -69,8 +69,8 @@ accumulate!([] Interval<Decimal>, []; check(Self::singleton(Decimal::ZERO)), che
 
 /// Types with directed arithmetic suitable for interval endpoints.
 /// Implemented by the fixed-width numeric types, including runtime scales.
-pub trait IntervalEndpoint: NumArithmetic + NumConvert + Copy + sealed::Directed {}
-impl<T: NumArithmetic + NumConvert + Copy + sealed::Directed> IntervalEndpoint for T {}
+pub trait IntervalEndpoint: Arithmetic + Convert + Copy + sealed::Directed {}
+impl<T: Arithmetic + Convert + Copy + sealed::Directed> IntervalEndpoint for T {}
 
 /// A destination with monotone numerical rounding for [`Interval::try_round_to`].
 ///
@@ -97,20 +97,20 @@ mod trig;
 /// Keep all outward rounding in the existing decimal kernels.
 mod sealed {
     use crate::{
-        Compact64, ConversionError, DecimalFixed, DecimalInterchange, DotNetDecimal, Fixed32,
-        Fixed64, Fixed96, Fixed128, Fixed256, NumConvert, NumOperand, Numeric, Rounding, Scaled96,
+        Compact64, ConversionError, Convert, DecimalFixed, DecimalInterchange, DotNetDecimal,
+        Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Operand, Rounding, Scaled96,
         Scaled128, Scaled256,
     };
 
     /// Reject overflow even if the requested mode saturates to a finite word.
-    pub trait Round: NumConvert {
+    pub trait Round: Convert {
         /// Round an endpoint onto the destination grid.
-        fn round_bound(x: &impl NumOperand, mode: Rounding) -> Result<Self, ConversionError> {
+        fn round_bound(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
             Self::try_from_rounded(x, mode)
         }
     }
     impl<T: DecimalInterchange> Round for T {
-        fn round_bound(x: &impl NumOperand, mode: Rounding) -> Result<Self, ConversionError> {
+        fn round_bound(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
             super::finite(Self::try_from_with_status(x, mode)?)
         }
     }
@@ -255,7 +255,7 @@ mod logarithm;
 
 /// Opposite zeros compare equal numerically, but a rounding decision
 /// needs both signs. Keep the first quantum on all other ties.
-pub(crate) fn min<T: NumArithmetic>(a: T, b: T) -> T {
+pub(crate) fn min<T: Arithmetic>(a: T, b: T) -> T {
     if b < a || (a.is_zero() && b.is_zero() && !a.is_sign_negative() && b.is_sign_negative()) {
         b
     } else {
@@ -264,7 +264,7 @@ pub(crate) fn min<T: NumArithmetic>(a: T, b: T) -> T {
 }
 
 /// Prefer positive zero for the upper bound when both signs occur.
-pub(crate) fn max<T: NumArithmetic>(a: T, b: T) -> T {
+pub(crate) fn max<T: Arithmetic>(a: T, b: T) -> T {
     if b > a || (a.is_zero() && b.is_zero() && a.is_sign_negative() && !b.is_sign_negative()) {
         b
     } else {
@@ -272,7 +272,7 @@ pub(crate) fn max<T: NumArithmetic>(a: T, b: T) -> T {
     }
 }
 
-impl<T: NumArithmetic + NumConvert> Interval<T> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Construct a closed interval, retaining the supplied endpoint quanta.
     ///
     /// # Errors
@@ -305,7 +305,7 @@ impl<T: NumArithmetic + NumConvert> Interval<T> {
     /// # Errors
     ///
     /// Both endpoints must fit and be finite.
-    pub fn enclose(x: &impl NumOperand) -> Result<Self, ConversionError> {
+    pub fn enclose(x: &impl Operand) -> Result<Self, ConversionError> {
         Self::new(
             T::try_from_rounded(x, Floor)?,
             T::try_from_rounded(x, Ceiling)?,
@@ -613,7 +613,7 @@ impl<T: IntervalEndpoint> Interval<T> {
     }
 }
 
-impl<T: IntervalEndpoint + NumMean> Interval<T> {
+impl<T: IntervalEndpoint + Mean> Interval<T> {
     /// Arithmetic midpoint with a single round to nearest, ties to even.
     ///
     /// The mean kernel accumulates the endpoints exactly before dividing
@@ -762,7 +762,7 @@ pub(crate) fn directed<C: FloatContext>(
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "alloc")]
-impl<T: NumArithmetic + NumConvert> Interval<T> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Enclose a rational with one division per endpoint.
     ///
     /// # Errors

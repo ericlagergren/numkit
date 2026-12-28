@@ -1,8 +1,8 @@
 //! The two encodings must agree on the value, quantum and diagnostics.
 
 use numkit::{
-    Bid32, Bid64, Bid128, ConversionError, Dpd, Dpd32, Dpd64, Dpd128, Fixed64, NumConvert,
-    Rounding, Status,
+    Bid32, Bid64, Bid128, ConversionError, Convert, Dpd, Dpd32, Dpd64, Dpd128, Fixed64, Rounding,
+    Status,
 };
 
 #[test]

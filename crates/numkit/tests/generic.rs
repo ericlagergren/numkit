@@ -4,16 +4,16 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Compact64, ConversionError, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96, Dpd128, Fixed32, Fixed64,
-    Fixed96, Fixed128, Fixed256, NumArithmetic, NumConvert, Numeric, Scaled96, Scaled128,
-    Scaled256, d32, d64, d96, d128, prelude::NumMath,
+    Arithmetic, Compact64, ConversionError, Convert, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96,
+    Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96, Scaled128, Scaled256,
+    d32, d64, d96, d128, prelude::Math,
 };
 #[cfg(feature = "alloc")]
 use numkit::{Context, Decimal, Rounding, Status};
 
 fn arithmetic<T>()
 where
-    T: NumMath + FromStr + Debug,
+    T: Math + FromStr + Debug,
     T::Err: Debug,
 {
     let n = |s: &str| s.parse::<T>().unwrap();
@@ -46,14 +46,20 @@ where
 
 #[test]
 fn shared_trait_imports() {
-    // Old and new names denote the same trait at both public paths.
-    fn squared<T: NumMath>(x: &T) -> Result<T, ConversionError> {
-        numkit::DecimalArithmetic::try_mul(x, x)
+    fn diagonal<T: numkit::Roots>(x: &T, y: &T) -> Result<T, ConversionError> {
+        x.try_hypot(y)
     }
-    fn legacy<T: numkit::prelude::DecimalMath>(x: &T) -> Result<T, ConversionError> {
-        squared(x)
+
+    fn length<T: Math>(x: &T, y: &T) -> Result<T, ConversionError> {
+        diagonal(x, y)
     }
-    assert_eq!(legacy(&d64::ONE), Ok(d64::ONE));
+
+    assert_eq!(length(&d64::ONE, &d64::ZERO), Ok(d64::ONE));
+    #[cfg(feature = "alloc")]
+    {
+        use numkit::binary::Float;
+        assert_eq!(length(&Float::from(3), &Float::from(4)), Ok(Float::from(5)));
+    }
 }
 
 #[test]

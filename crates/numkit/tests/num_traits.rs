@@ -5,13 +5,13 @@ use core::fmt::Debug;
 
 use num_traits::{ConstOne, ConstZero, FromPrimitive, Signed, ToPrimitive};
 use numkit::{
-    Bid32, Bid64, Bid128, Bid256, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd128, Dpd256, Fixed32,
-    Fixed64, Fixed128, Fixed256, NumClassify, Numeric, Scaled96, Scaled256,
+    Bid32, Bid64, Bid128, Bid256, Classify, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd128, Dpd256,
+    Fixed32, Fixed64, Fixed128, Fixed256, Numeric, Scaled96, Scaled256,
 };
 
 fn signs<T>()
 where
-    T: Signed + ConstZero + ConstOne + NumClassify + PartialOrd + ToString + Debug,
+    T: Signed + ConstZero + ConstOne + Classify + PartialOrd + ToString + Debug,
     T::FromStrRadixErr: Debug,
 {
     let n = |s| T::from_str_radix(s, 10).unwrap();

@@ -1,7 +1,5 @@
 //! All forty wider BID and DPD destinations, including cross-encoding pairs.
-use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, NumConvert,
-};
+use numkit::{Bid32, Bid64, Bid96, Bid128, Bid256, Convert, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};
 
 #[test]
 fn every_wider_word() -> Result<(), Box<dyn std::error::Error>> {

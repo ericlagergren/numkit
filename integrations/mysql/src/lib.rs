@@ -16,7 +16,7 @@
 
 use std::fmt;
 
-use numkit::{Context, ConversionError, Decimal, NumOperand, Status};
+use numkit::{Context, ConversionError, Decimal, Operand, Status};
 
 /// A finite signed DECIMAL(P,S) with 1 ≤ P ≤ 65 and 0 ≤ S ≤ min(P,30).
 /// The server has no signed zero, so either zero becomes positive.
@@ -36,7 +36,7 @@ impl<const P: u8, const S: u8> MysqlDecimal<P, S> {
     ///
     /// Rejects invalid metadata, nonfinite values, discarded nonzero digits
     /// and coefficients that need more than P digits.
-    pub fn new(value: &impl NumOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         if !(1..=65).contains(&P) || S > 30 || S > P {
             return Err(ConversionError::Invalid);
         }

@@ -2,10 +2,10 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Ball, BigInt, BigUint, Complex, ConversionError, Decimal, Dual, Factors, Fixed64, Interval,
-    LinearTable, MAX_EXPONENT, NumConvert, NumDivRem, NumFloat, NumMath, NumQuadrature, NumRound,
-    NumSpacing, Polynomial, Population, QuadraticSurd, Quadrature, Rational, RootStop, Rounding,
-    Status, Term,
+    Ball, BigInt, BigUint, Complex, ConversionError, Convert, Decimal, DivRem, Dual, Factors,
+    Fixed64, Integrate, Interval, LinearTable, MAX_EXPONENT, Math, Neighbors, Polynomial,
+    Population, QuadraticSurd, Quadrature, Rational, RootStop, Round, Rounding, Spacing, Status,
+    Term,
     binary::{Context, Float},
 };
 
@@ -218,7 +218,7 @@ fn extreme_exponents_and_directions() {
 
 #[test]
 fn shared_math() {
-    fn calculation<T: NumMath + From<i32> + core::fmt::Debug>() {
+    fn calculation<T: Math + From<i32> + core::fmt::Debug>() {
         let (a, b, c) = (T::from(3), T::from(4), T::from(5));
         assert_eq!(a.try_hypot(&b).unwrap(), c);
         assert_eq!(b.try_gamma().unwrap(), T::from(6));

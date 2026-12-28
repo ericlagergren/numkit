@@ -1,7 +1,7 @@
 //! Order and set relations with the IEEE 1788 rules for empty and
 //! unbounded sets.
 
-use super::{ExtendedInterval, NumArithmetic, NumConvert};
+use super::{Arithmetic, Convert, ExtendedInterval};
 use crate::interval::{max, min};
 
 /// Every relation is false if either operand is ill-formed. Otherwise the
@@ -26,7 +26,7 @@ use crate::interval::{max, min};
 /// assert!(I::empty().is_subset(ray) && !I::ill().is_subset(ray));
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-impl<T: NumArithmetic + NumConvert> ExtendedInterval<T> {
+impl<T: Arithmetic + Convert> ExtendedInterval<T> {
     /// Compare nonempty sets, or return the entry for empty operands.
     fn relate(
         self,

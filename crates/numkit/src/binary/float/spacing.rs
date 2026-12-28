@@ -5,7 +5,7 @@
 use num_traits::ToPrimitive;
 
 use super::{Context, Float};
-use crate::{BigUint, ConversionError, MAX_EXPONENT, NumFloat, NumSpacing, Rounding, Ulps};
+use crate::{BigUint, ConversionError, MAX_EXPONENT, Neighbors, Rounding, Spacing, Ulps};
 
 /// Stored fraction bits on the default grid.
 const WIDTH: i64 = Context::DEFAULT.precision() as i64 - 1;
@@ -115,7 +115,7 @@ impl Context {
     }
 }
 
-impl NumFloat for Float {
+impl Neighbors for Float {
     fn next_up(&self) -> Self {
         Context::default().next_plus(self)
     }
@@ -127,7 +127,7 @@ impl NumFloat for Float {
     }
 }
 
-impl NumSpacing for Float {
+impl Spacing for Float {
     fn try_quantum(&self) -> Result<Self, ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);

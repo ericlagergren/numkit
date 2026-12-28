@@ -94,7 +94,7 @@ impl FusedIterator for Digits {}
 /// assert!(x.fits_precision_scale(2, 3));
 /// # Ok::<(), numkit::ParseError>(())
 /// ```
-pub trait NumInspect {
+pub trait Inspect {
     /// Digits from most to least significant.
     type DigitIter: DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator;
     /// Iterate the coefficient including stored trailing zeros.
@@ -195,7 +195,7 @@ macro_rules! inspect {
                 } else { 0 })
             }
         }
-        impl$(<$(const $s:i16),+>)? NumInspect for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Inspect for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             type DigitIter = $iter;
             inspect!(@borrowed $t);
             fn digits(&self) -> Self::DigitIter { Self::digits(self) }

@@ -22,7 +22,7 @@
 use alloc::{rc::Rc, vec::Vec};
 use core::ops::Div;
 
-use crate::{ConversionError, NumArithmetic, NumExp, NumTrig, PairScalar};
+use crate::{Arithmetic, ConversionError, Exp, PairScalar, Trig};
 
 /// Handle to a recorded scalar. Cloning a handle does not add a node.
 #[derive(Debug, Clone)]
@@ -250,7 +250,7 @@ impl<T: PairScalar> Tape<T> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic> Tape<T> {
+impl<T: PairScalar + Arithmetic> Tape<T> {
     /// Record an exponential and its local derivative.
     ///
     /// # Errors
@@ -258,7 +258,7 @@ impl<T: PairScalar + NumArithmetic> Tape<T> {
     /// Rejects invalid handles, an exhausted tape and scalar operation errors.
     pub fn exp(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: NumExp,
+        T: Exp,
     {
         let y = self.value(x)?.try_exp()?;
         self.record(Node {
@@ -274,7 +274,7 @@ impl<T: PairScalar + NumArithmetic> Tape<T> {
     /// Rejects nonpositive inputs, invalid handles, scalar errors or an exhausted tape.
     pub fn ln(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: NumExp,
+        T: Exp,
     {
         let a = self.value(x)?;
         if a <= &T::PAIR_ZERO {
@@ -295,7 +295,7 @@ impl<T: PairScalar + NumArithmetic> Tape<T> {
     /// Rejects invalid handles, an exhausted tape and scalar operation errors.
     pub fn sin(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: NumTrig,
+        T: Trig,
     {
         let (value, slope) = self.value(x)?.try_sin_cos()?;
         self.record(Node {
@@ -311,7 +311,7 @@ impl<T: PairScalar + NumArithmetic> Tape<T> {
     /// Rejects invalid handles, an exhausted tape and scalar operation errors.
     pub fn cos(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: NumTrig,
+        T: Trig,
     {
         let (sin, value) = self.value(x)?.try_sin_cos()?;
         self.record(Node {

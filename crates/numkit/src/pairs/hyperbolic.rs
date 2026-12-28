@@ -1,10 +1,8 @@
 //! Chain rules for the real hyperbolic functions.
 
-use crate::{
-    ConversionError, Dual, NumArithmetic, NumExp, NumFloat, NumHyperbolic, NumRoots, PairScalar,
-};
+use crate::{Arithmetic, ConversionError, Dual, Exp, Hyperbolic, Neighbors, PairScalar, Roots};
 
-impl<T: PairScalar + NumArithmetic + NumHyperbolic + NumExp> Dual<T> {
+impl<T: PairScalar + Arithmetic + Hyperbolic + Exp> Dual<T> {
     /// Once sinh or cosh overflows at a finite x, the relative correction
     /// exp(−2|x|) to exp(|x|)/2 is far below the scalar precision. Split
     /// the latter as a³b. Even half the argument can overflow exp when
@@ -102,7 +100,7 @@ impl<T: PairScalar + NumArithmetic + NumHyperbolic + NumExp> Dual<T> {
     }
 }
 
-impl<T: PairScalar + NumArithmetic + NumHyperbolic + NumFloat + NumRoots> Dual<T> {
+impl<T: PairScalar + Arithmetic + Hyperbolic + Neighbors + Roots> Dual<T> {
     /// Inverse hyperbolic sine with derivative `x′ / √(1 + x²)`.
     ///
     /// # Errors
@@ -142,7 +140,7 @@ impl<T: PairScalar + NumArithmetic + NumHyperbolic + NumFloat + NumRoots> Dual<T
     }
 }
 
-impl<T: PairScalar + NumArithmetic + NumHyperbolic + NumFloat> Dual<T> {
+impl<T: PairScalar + Arithmetic + Hyperbolic + Neighbors> Dual<T> {
     /// Inverse hyperbolic tangent with derivative `x′ / (1 − x²)`.
     ///
     /// At ±1 the denominator is positive zero. A nonzero seed gives

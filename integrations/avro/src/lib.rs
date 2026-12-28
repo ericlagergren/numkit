@@ -5,8 +5,7 @@ use apache_avro::{
     schema::{DecimalSchema, InnerDecimalSchema},
 };
 use numkit::{
-    BigInt, Context, ConversionError, Decimal, NumConvert, NumOperand, MAX_PRECISION,
-    Rounding, Status,
+    BigInt, Context, ConversionError, Convert, Decimal, MAX_PRECISION, Operand, Rounding, Status,
 };
 
 /// Bytes that hold every signed coefficient of [`MAX_PRECISION`] digits.
@@ -130,7 +129,7 @@ impl AvroDecimal {
     /// Rejects infinities, NaNs and coefficients with more digits than the
     /// precision. Returns [`ConversionError::Inexact`] for nonzero digits
     /// below the scale unless you chose a rounding mode.
-    pub fn write(&self, value: &impl NumOperand) -> Result<Vec<u8>, ConversionError> {
+    pub fn write(&self, value: &impl Operand) -> Result<Vec<u8>, ConversionError> {
         let value = value.as_decimal();
         if !value.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -174,7 +173,7 @@ impl AvroDecimal {
     /// differs from the `fixed` width, and [`ConversionError::Range`] for
     /// more digits than the declared precision. Also rejects values that do
     /// not fit T exactly.
-    pub fn read<T: NumConvert>(&self, bytes: &[u8]) -> Result<T, ConversionError> {
+    pub fn read<T: Convert>(&self, bytes: &[u8]) -> Result<T, ConversionError> {
         if self.size.is_some_and(|n| n != bytes.len()) {
             return Err(ConversionError::Invalid);
         }
@@ -187,10 +186,7 @@ impl AvroDecimal {
     /// # Errors
     ///
     /// See [`Self::write`].
-    pub fn to_avro(
-        &self,
-        value: &impl NumOperand,
-    ) -> Result<apache_avro::Decimal, ConversionError> {
+    pub fn to_avro(&self, value: &impl Operand) -> Result<apache_avro::Decimal, ConversionError> {
         apache_avro::Decimal::new(self.write(value)?).map_err(|_| ConversionError::Invalid)
     }
 
@@ -204,14 +200,14 @@ impl AvroDecimal {
     ///
     /// Rejects more digits than the declared precision and values that do
     /// not fit T exactly.
-    pub fn from_avro<T: NumConvert>(
+    pub fn from_avro<T: Convert>(
         &self,
         value: &apache_avro::Decimal,
     ) -> Result<T, ConversionError> {
         self.number(&Vec::try_from(value).map_err(|_| ConversionError::Invalid)?)
     }
 
-    fn number<T: NumConvert>(&self, mut bytes: &[u8]) -> Result<T, ConversionError> {
+    fn number<T: Convert>(&self, mut bytes: &[u8]) -> Result<T, ConversionError> {
         if bytes.is_empty() {
             return Err(ConversionError::Invalid);
         }

@@ -6,8 +6,8 @@ use core::{
 
 use super::{Context, Float};
 use crate::{
-    BigInt, BigUint, ConversionError, MAX_EXPONENT, MAX_PRECISION, NumDecompose, NumInspect,
-    NumRound, Rounding, Status, Total,
+    BigInt, BigUint, ConversionError, Decompose, Inspect, MAX_EXPONENT, MAX_PRECISION, Round,
+    Rounding, Status, Total,
 };
 
 impl Float {
@@ -87,7 +87,7 @@ impl Hash for Total<Float> {
     }
 }
 
-impl NumDecompose for Float {
+impl Decompose for Float {
     type Ratio = (BigInt, BigUint);
     fn try_split(&self) -> Result<(Self, Self), ConversionError> {
         self.split()
@@ -112,7 +112,7 @@ impl NumDecompose for Float {
     }
 }
 
-impl NumInspect for Float {
+impl Inspect for Float {
     type DigitIter = alloc::vec::IntoIter<u8>;
     fn digits(&self) -> Self::DigitIter {
         if self.is_finite() {
@@ -264,7 +264,7 @@ impl Context {
     }
 }
 
-impl NumRound for Float {
+impl Round for Float {
     fn try_quantize(&self, scale: i64, mode: Rounding) -> Result<Self, ConversionError> {
         let mut c = Context::new(MAX_PRECISION)
             .unwrap_or_default()

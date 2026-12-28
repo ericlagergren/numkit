@@ -5,7 +5,7 @@
 use core::cmp::Ordering;
 
 use crate::{
-    DecimalEncoding, DecimalInterchange, InterchangeContext, Kind, NumDivRem, Status,
+    DecimalEncoding, DecimalInterchange, DivRem, InterchangeContext, Kind, Status,
     bounded::{Wide, div_small, ten},
     interchange::Fields,
 };
@@ -210,7 +210,7 @@ impl InterchangeContext {
     /// Integer part of the quotient, at exponent zero. Raises
     /// [`Status::DIVISION_IMPOSSIBLE`] when it needs more digits than the
     /// format provides.
-    pub fn div_int<T: DecimalInterchange + NumDivRem>(&mut self, x: T, y: T) -> T {
+    pub fn div_int<T: DecimalInterchange + DivRem>(&mut self, x: T, y: T) -> T {
         if let Some(n) = self.nan(&[x, y]) {
             return n;
         }
@@ -238,9 +238,9 @@ impl InterchangeContext {
 
     /// Remainder from the nearest integer quotient, ties to even. Raises
     /// [`Status::DIVISION_IMPOSSIBLE`] when that quotient needs more digits
-    /// than the format provides. [`NumDivRem::try_rem_near`] is the IEEE
+    /// than the format provides. [`DivRem::try_rem_near`] is the IEEE
     /// 754 operation, which is defined for every quotient.
-    pub fn rem_near<T: DecimalInterchange + NumDivRem>(&mut self, x: T, y: T) -> T {
+    pub fn rem_near<T: DecimalInterchange + DivRem>(&mut self, x: T, y: T) -> T {
         if let Some(n) = self.nan(&[x, y]) {
             return n;
         }

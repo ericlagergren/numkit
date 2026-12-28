@@ -1,9 +1,9 @@
 //! Linear interpolation and lookup on nonuniform calibration grids.
 use super::Rounded;
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
-    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext,
-    NumClassify, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, ConversionError, DotNetDecimal,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
+    InterchangeContext, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
 };
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
@@ -11,7 +11,7 @@ use crate::{Context, Decimal};
 /// Interpolate or extrapolate a straight line given two (x,y) points.
 /// The input coordinates must be distinct. Either order is accepted.
 /// No slope, difference or product is rounded before the final division.
-pub trait NumInterpolate: Sized {
+pub trait Interpolate: Sized {
     /// Evaluate the line at this coordinate, rounding ties to even.
     ///
     /// # Errors
@@ -57,7 +57,7 @@ pub trait NumInterpolate: Sized {
 #[derive(Clone, Copy, Debug)]
 pub struct LinearTable<'a, T>(&'a [(T, T)]);
 
-impl<'a, T: NumClassify + NumInterpolate + Clone> LinearTable<'a, T> {
+impl<'a, T: Classify + Interpolate + Clone> LinearTable<'a, T> {
     /// Validate the coordinates and ordinates once.
     ///
     /// # Errors
@@ -134,7 +134,7 @@ macro_rules! bounded {
                 exact!(self.interpolate_round(a, b, Rounding::HalfEven))
             }
         }
-        impl$(<$(const $s:i16),+>)? NumInterpolate for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Interpolate for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_interpolate_round(&self, a: &(Self,Self), b: &(Self,Self), mode: Rounding) -> Rounded<Self> {
                 self.interpolate_round(a, b, mode)
             }
@@ -151,8 +151,8 @@ impl InterchangeContext {
     ///
     /// # Errors
     ///
-    /// As for [`NumInterpolate::try_interpolate`].
-    pub fn interpolate<T: crate::DecimalInterchange + NumInterpolate>(
+    /// As for [`Interpolate::try_interpolate`].
+    pub fn interpolate<T: crate::DecimalInterchange + Interpolate>(
         &mut self,
         x: T,
         a: &(T, T),
@@ -168,7 +168,7 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// As for [`NumInterpolate::try_interpolate`]. An exact context
+    /// As for [`Interpolate::try_interpolate`]. An exact context
     /// also rejects nonterminating answers.
     pub fn interpolate(
         &mut self,
@@ -184,7 +184,7 @@ impl Context {
 }
 
 #[cfg(feature = "alloc")]
-impl NumInterpolate for Decimal {
+impl Interpolate for Decimal {
     fn try_interpolate_round(
         &self,
         a: &(Self, Self),

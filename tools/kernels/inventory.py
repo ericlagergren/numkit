@@ -61,7 +61,7 @@ def full(directories):
     for directory, build in zip(directories, ["core", "alloc", "all", "real"], strict=True):
         rows = list(public(directory, build))
         paths = {r[1] for r in rows}
-        required = {"Real"} if build == "real" else {"Bid64", "DecimalArithmetic", "Rounding", "dec"}
+        required = {"Real"} if build == "real" else {"Bid64", "Arithmetic", "Rounding", "dec"}
         if build in ("alloc", "all"):
             required.update(["Decimal", "Rational"])
         if build == "all":

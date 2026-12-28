@@ -1,9 +1,9 @@
 //! Measure a tool move in millimeters using either fixed or floating point.
 use std::error::Error;
 
-use numkit::{Bid64, ConversionError, Fixed64, NumArithmetic, NumRoots};
+use numkit::{Arithmetic, Bid64, ConversionError, Fixed64, Roots};
 
-fn distance<T: NumArithmetic + NumRoots>(
+fn distance<T: Arithmetic + Roots>(
     [x0, y0, z0]: &[T; 3],
     [x1, y1, z1]: &[T; 3],
 ) -> Result<T, ConversionError> {

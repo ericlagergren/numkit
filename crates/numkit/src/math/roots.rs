@@ -3,7 +3,7 @@
 use num_integer::Integer;
 
 use super::MATH_PLACES;
-use crate::{BigUint, Coeff, Context, Decimal, MAX_EXPONENT, NumOperand, Small};
+use crate::{BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Operand, Small};
 
 /// Bound the degree independently of the radicand size. Integer Newton
 /// iteration can take many steps at high degrees.
@@ -30,7 +30,7 @@ impl Context {
     /// assert_eq!(cx.nth_root(&Decimal::from(2), 4), Decimal::new(1189, 3));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn nth_root(&mut self, x: &impl NumOperand, n: u32) -> Decimal {
+    pub fn nth_root(&mut self, x: &impl Operand, n: u32) -> Decimal {
         self.root_power(&x.as_decimal(), 1, n, false)
     }
 
@@ -50,7 +50,7 @@ impl Context {
     /// assert_eq!(cx.recip_nth_root(&Decimal::from(16), 4), Decimal::new(5, 1));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn recip_nth_root(&mut self, x: &impl NumOperand, n: u32) -> Decimal {
+    pub fn recip_nth_root(&mut self, x: &impl Operand, n: u32) -> Decimal {
         self.root_power(&x.as_decimal(), 1, n, true)
     }
 
@@ -73,7 +73,7 @@ impl Context {
     /// assert_eq!(cx.pow_ratio(&Decimal::from(-8), -1, 3), Decimal::new(-5, 1));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn pow_ratio(&mut self, x: &impl NumOperand, numerator: i32, denominator: u32) -> Decimal {
+    pub fn pow_ratio(&mut self, x: &impl Operand, numerator: i32, denominator: u32) -> Decimal {
         self.root_power(
             &x.as_decimal(),
             numerator.unsigned_abs(),

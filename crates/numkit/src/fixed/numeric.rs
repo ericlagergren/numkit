@@ -142,7 +142,7 @@ macro_rules! narrow {
 /// four sign-extended words, independent of the storage width.
 ///
 /// ```
-/// use numkit::{ConversionError, NumConvert, Numeric, Rounding, Scaled96};
+/// use numkit::{ConversionError, Convert, Numeric, Rounding, Scaled96};
 /// type Price = Numeric<5, 2>;
 /// let value: Scaled96 = "999.995".parse()?;
 /// assert_eq!(Price::try_from_rounded(&value, Rounding::HalfEven),

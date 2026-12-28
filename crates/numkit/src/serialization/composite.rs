@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::{Ball, Complex, Dual, Interval, NumArithmetic, NumConvert};
+use crate::{Arithmetic, Ball, Complex, Convert, Dual, Interval};
 #[cfg(feature = "alloc")]
 use crate::{QuadraticSurd, Rational};
 
@@ -27,26 +27,26 @@ macro_rules! pair {
 pair!(Complex, re, im);
 pair!(Dual, value, derivative);
 
-impl<T: Serialize + NumArithmetic + NumConvert> Serialize for Interval<T> {
+impl<T: Serialize + Arithmetic + Convert> Serialize for Interval<T> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         self.as_bounds().serialize(s)
     }
 }
 
-impl<'de, T: Deserialize<'de> + NumArithmetic + NumConvert> Deserialize<'de> for Interval<T> {
+impl<'de, T: Deserialize<'de> + Arithmetic + Convert> Deserialize<'de> for Interval<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (lo, hi) = <(T, T)>::deserialize(d)?;
         Self::new(lo, hi).map_err(de::Error::custom)
     }
 }
 
-impl<T: Serialize + NumArithmetic> Serialize for Ball<T> {
+impl<T: Serialize + Arithmetic> Serialize for Ball<T> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         (self.center(), self.radius()).serialize(s)
     }
 }
 
-impl<'de, T: Deserialize<'de> + NumArithmetic> Deserialize<'de> for Ball<T> {
+impl<'de, T: Deserialize<'de> + Arithmetic> Deserialize<'de> for Ball<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (center, radius) = <(T, T)>::deserialize(d)?;
         Self::new(center, radius).map_err(de::Error::custom)

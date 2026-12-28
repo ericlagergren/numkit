@@ -21,7 +21,7 @@
 
 use std::fmt;
 
-use numkit::{ConversionError, Decimal, NumOperand, Fixed128};
+use numkit::{ConversionError, Decimal, Fixed128, Operand};
 use tiberius::{ColumnData, FromSql, FromSqlOwned, IntoSql, ToSql, error::Error, numeric::Numeric};
 
 /// A signed SQL Server decimal with precision 1–38 and scale 0–P.
@@ -46,7 +46,7 @@ impl<const P: i16, const S: i16> SqlDecimal<P, S> {
     ///
     /// Rejects invalid precision or scale, nonfinite operands, lost nonzero
     /// digits and coefficients that require more than P digits.
-    pub fn new(value: &impl NumOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         Self::validate()?;
         let fixed = Fixed128::try_from(value.as_decimal().as_ref())?;
         if fixed.raw().unsigned_abs() >= 10_u128.pow(P as u32) {
