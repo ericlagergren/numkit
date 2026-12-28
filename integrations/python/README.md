@@ -1,9 +1,9 @@
 # numkit-py
 
-The standalone PyO3 extension provides numkit decimals and fractions with
-Python operators, and exchanges exact values with the Python standard
-library. It uses numkit's `alloc` feature. Python tooling is only
-needed to build or use this extension.
+The standalone PyO3 extension provides numkit decimals, [fixed-point values](#scaled128)
+and fractions with Python operators. It exchanges exact values with
+the Python standard library and uses numkit's `alloc` feature.
+Python tooling is only needed to build or use this extension.
 
 ```python
 import decimal
@@ -46,10 +46,65 @@ assert third + 1 == Fraction(4, 3)
   `InvalidOperation` and quiets if untrapped. The payload keeps its low
   `precision - clamp` digits, as with decimal arithmetic.
 
+## Scaled128
+
+`Scaled128(coefficient, scale=0)` stores the value
+`coefficient × 10**(-scale)`. Both attributes are read-only. The signed
+coefficient uses 128 bits and the signed scale uses 32. An integer
+coefficient has only one zero, so importing negative zero preserves the
+scale and clears the sign. `from_decimal` requires a finite
+`decimal.Decimal` whose coefficient and scale fit as supplied, including
+trailing zeros. `to_decimal()` exports the stored parts without rounding.
+
+```python
+import decimal
+import numkit_py as nk
+
+total = nk.Scaled128.from_decimal(decimal.Decimal("12.000"))
+with nk.localcontext(rounding=decimal.ROUND_HALF_EVEN, traps=[]) as ctx:
+    ctx.clear_flags()
+    share = total.div_to(5, 2)
+    assert (share.coefficient, share.scale) == (240, 2)
+    assert ctx.flags[decimal.Rounded] and not ctx.flags[decimal.Inexact]
+    tax = share.mul_div_to(825, 10000, 2)
+    assert tax.to_decimal() == decimal.Decimal("0.20")
+    assert ctx.flags[decimal.Inexact]
+```
+
+Use another `Scaled128` or an integer fitting the coefficient for arithmetic.
+Addition and subtraction are exact and prefer the finer scale.
+Multiplication prefers the sum of the scales. Division prefers the
+dividend scale minus the divisor scale. Both round once to fit.
+`rescale(scale)`, `div_to(divisor, scale)` and
+`mul_div_to(factor, divisor, scale)` accept an optional final `context`.
+They round once at that scale, even if the intermediate product exceeds
+128 bits. Operators use the [current context](#current-context).
+Only the rounding mode, flags and traps affect arithmetic. Context
+precision, exponent limits and clamp do not resize these values.
+
+Changing the numerical value raises `Inexact` and `Rounded`. Removing only
+trailing zeros from an exact nonzero value raises `Rounded`. Changing an
+exact zero's scale is quiet. Flags are sticky and recorded before traps.
+A failed operation has no finite result, so it still raises a built-in
+exception if its signal is untrapped.
+
+| Arithmetic failure | Signal and trap | Untrapped exception |
+| --- | --- | --- |
+| Out of range | `decimal.Overflow` | `OverflowError` |
+| Exact sum or difference would lose nonzero digits | `decimal.Inexact` | `ArithmeticError` |
+| Nonzero divided by zero | `decimal.DivisionByZero` | `ZeroDivisionError` |
+| Zero divided by zero | `decimal.InvalidOperation` | `ValueError` |
+
+Conversion errors, including oversized integer operands, leave flags
+unchanged. Comparisons support other `Scaled128` values and integers of
+any size. Equal values have equal hashes across scales. Copying and
+pickling preserve both parts. Display switches to scientific notation
+for extreme scales.
+
 ## Operators
 
-Both types are immutable. They support arithmetic, comparisons, `hash()`,
-`bool()`, `int()`, `float()`, `round()`, `math.floor()`, `math.ceil()`,
+`Decimal` and `Rational` are immutable. They support arithmetic, comparisons,
+`hash()`, `bool()`, `int()`, `float()`, `round()`, `math.floor()`, `math.ceil()`,
 `math.trunc()`, copying and pickling.
 
 - `Decimal` follows `decimal.Decimal`. Operands can be a numkit `Decimal`,
@@ -82,8 +137,8 @@ assert str(ctx.sin(1)) == "0.841470984807896506652502321630"
 
 | Context methods | Rounding |
 | --- | --- |
-| `sqrt`, `exp`, `ln`, `log10`, `hypot` | Half to even, like `decimal` |
-| `fma`, `pi`, `cbrt`, `exp2`, `expm1`, `log2`, `log1p` | Context mode |
+| `sqrt`, `exp`, `ln`, `log10` | Half to even, like `decimal` |
+| `fma`, `pi`, `hypot`, `cbrt`, `exp2`, `expm1`, `log2`, `log1p` | Context mode |
 | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` | Context mode, in radians |
 | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | Context mode |
 
@@ -104,8 +159,7 @@ function that needs more than 100,000 working digits raises `OverflowError`.
 - `Rational ** x` needs an integral exponent. `Fraction` returns a `float`
   for others.
 - `Rational + float` raises `TypeError`. `Fraction` returns a `float`.
-- There is no fixed-point type. Use `quantize` or `round()` to keep a scale.
-- The constructors accept only the matching standard type.
+- The `Decimal` and `Rational` constructors accept only the matching standard type.
 - `format()` accepts only an empty format string.
 
 ## Contexts
@@ -161,6 +215,59 @@ beyond about 10,000,000 digits. Decimal comparisons, `hash()`, `//`, `%`
 and `**` do not expand large exponents. Operations with many digits release
 the GIL.
 
+## PyArrow decimal arrays
+
+`arrow_rescale(array, precision, scale, context=None)` rounds each visible,
+nonnull coefficient once to the target scale. It accepts PyArrow
+`decimal128` arrays and chunked arrays on little-endian CPUs. Results
+preserve nulls and chunk boundaries, including empty chunks. Install
+PyArrow separately to use this function. The extension imports it on demand.
+
+```python
+import decimal
+import numkit_py as nk
+import pyarrow as pa
+
+amounts = pa.array(
+    [decimal.Decimal("3.505"), None, decimal.Decimal("-2.135")],
+    type=pa.decimal128(4, 3),
+)
+with nk.localcontext(rounding=decimal.ROUND_HALF_EVEN, traps=[]) as ctx:
+    ctx.clear_flags()
+    cents = nk.arrow_rescale(amounts, 3, 2)
+    assert cents.to_pylist() == [decimal.Decimal("3.50"), None, decimal.Decimal("-2.14")]
+    assert ctx.flags[decimal.Inexact]
+```
+
+Precision is 1 through 38 digits. Scale is a signed 32-bit integer and
+can exceed precision. A coefficient of 15 at scale −2 denotes 1,500.
+Very large scales can exceed the limits of downstream conversions or
+formatting. The kernel uses integer storage throughout and accepts only
+the 128-bit Arrow decimal layout.
+
+The supplied numkit context or the [current one](#current-context)
+controls rounding, flags and traps. Arrow metadata determines the
+result's precision and scale independently of context precision,
+exponent limits and clamp. Removing only trailing zeros from a nonzero
+value signals `Rounded`. A numerical change signals both `Inexact` and
+`Rounded`. Exact zero is quiet. Nulls skip coefficient validation and
+arithmetic.
+
+Rows are processed in logical order. A coefficient exceeding its source
+precision raises `ValueError`. A result too large for the target signals
+`Overflow`. Flags through the first failure stick, including any rounding
+at that row. A trapped condition raises the corresponding `decimal`
+exception. Without a trap, overflow raises `OverflowError`. These row
+errors carry a zero-based `.row` across all chunks, counting nulls and
+excluding sliced-away entries. No partial array is returned.
+
+Validation copies windows of at most 4,096 rows into temporary bytes.
+At unchanged scale the result shares the original values and validity
+buffers at their original offset and retains their owners. A changed
+scale writes new buffers starting at offset zero. Keep the source storage
+immutable throughout the operation and while a sharing result exists,
+including storage exposed through writable aliases.
+
 ## Build and test
 
 From this directory with Python 3.10 or later, Rust and a virtual environment
@@ -174,3 +281,7 @@ python -m venv .wheel-test
 .wheel-test/bin/python -I -m pip install --no-index --no-deps dist/*.whl
 .wheel-test/bin/python -I -m unittest discover -s tests -v
 ```
+
+To run the [optional Arrow tests](tests/test_arrow.py), install PyArrow
+in the wheel's environment and repeat the last command. These tests
+were exercised with PyArrow 27.0.0.

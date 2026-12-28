@@ -7,6 +7,9 @@ use binary_float_lab::{
 use num_bigint::{BigInt, BigUint};
 use numkit::Rational;
 
+#[path = "ball/roots.rs"]
+mod roots;
+
 fn exact(x: &Binary) -> Rational {
     let (n, d) = x.to_ratio();
     Rational::from_ratio(n, d).unwrap()

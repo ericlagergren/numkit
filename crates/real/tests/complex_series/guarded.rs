@@ -5,14 +5,14 @@ use super::{Ball, D, G, P, RealError, Test, Z, corners, g, point, power, rect};
 
 const DATA: &str = include_str!("../complex_log.txt");
 
-fn enlarge((q, bound): (P, D), z: &Z, p: usize) -> Test<(Z, D)> {
+pub(super) fn enlarge((q, bound): (P, D), z: &Z, p: usize) -> Test<(Z, D)> {
     let pad = Ball::new(D::ZERO, bound.clone())?;
     let err = Z::new(pad.clone(), pad);
     let image = q.evaluate_at(z, p)?.add_with(&err, &mut Context::new(p)?)?;
     Ok((image, bound))
 }
 
-fn verify((image, bound): &(Z, D), target: &G, prefix: &G) -> Test {
+pub(super) fn verify((image, bound): &(Z, D), target: &G, prefix: &G) -> Test {
     let r = bound.to_rational()?;
     assert!((target - prefix).norm_sqr() <= &r * &r);
     for (axis, q) in [(&image.re, &target.re), (&image.im, &target.im)] {

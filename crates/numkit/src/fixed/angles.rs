@@ -4,7 +4,12 @@ use super::{
     Compact64, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
     NumericPrecision, Scaled96, Scaled128, Scaled256,
 };
-use crate::{ConversionError, Rounding, bounded::Value, elementary::Trig, interchange::fixed_turn};
+use crate::{
+    ConversionError, Rounding,
+    bounded::Value,
+    elementary::Trig,
+    interchange::{fixed_sinc, fixed_turn},
+};
 
 /// Compare full representations including stored scales.
 const fn agree(a: Value, b: Value) -> bool {
@@ -190,17 +195,36 @@ macro_rules! turns {
             self.round_turn(Trig::Tan, mode)
         }
 
-        /// A single overflowing endpoint leaves the result unresolved.
+        /// Round the normalized sinc sin(πx)/(πx) once.
+        /// Both signs of zero give one rounded to the destination.
+        /// Nonzero integers give positive zero at preferred scale zero.
+        ///
+        /// # Errors
+        ///
+        /// Overflow gives [`ConversionError::Range`]. Unresolved rounding
+        /// in the fixed workspace gives [`ConversionError::Inexact`].
+        pub const fn checked_sinc_pi(self, mode: Rounding) -> Result<Self, ConversionError> {
+            Self::fit_turn(fixed_sinc(self.fields()$(.$wide())?), mode)
+        }
+
+        /// Check the exact decimal reduction before projection.
         const fn round_turn(
             self,
             op: Trig,
             mode: Rounding,
         ) -> Result<Self, ConversionError> {
             let x = self.fields()$(.$wide())?;
-            let (a, b) = match fixed_turn(x, op) {
-                Ok(bounds) => bounds,
-                Err(e) => return Err(e),
-            };
+            match fixed_turn(x, op) {
+                Ok(bounds) => Self::fit_turn(bounds, mode),
+                Err(e) => Err(e),
+            }
+        }
+
+        /// A single overflowing endpoint leaves the result unresolved.
+        const fn fit_turn(
+            (a,b): (Value, Option<Value>),
+            mode: Rounding,
+        ) -> Result<Self, ConversionError> {
             let lo = Self::fit(a, Some(mode));
             let Some(b) = b else {
                 return lo;

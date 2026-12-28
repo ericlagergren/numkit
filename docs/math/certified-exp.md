@@ -7,8 +7,13 @@ working decimal places to the smaller of `w` and 100,000. Both methods
 report a quiet NaN and `INSUFFICIENT_STORAGE` if the result cannot be
 certified in that budget.
 
+[Certified powers of two and ten](certified-powers.md) combine these
+exponential bounds with directed logarithms and exact integer powers.
+
 The [real exponential integrals](exp-integrals.md) use directed
 exponential evaluations to enclose E₀ and the recurrence for Eₙ.
+[`Context::exp_m1_certified`](certified-expm1.md) uses the same bounds
+and checks the final subtraction of one in the requested rounding mode.
 
 ## Special and extreme inputs
 
@@ -60,6 +65,10 @@ constants here are exact integers.
    through every squaring. Checked exponent arithmetic fails the attempt
    if the workspace cannot represent a bound.
 
+The [certified hyperbolic sine and cosine](certified-hyperbolic.md)
+use these bounds on exp(|x|), enclosing the reciprocal and halving
+both terms before the final addition or subtraction.
+
 ## Decision and conditions
 
 Round both endpoints in copies of the destination context with cleared
@@ -102,9 +111,19 @@ cargo test --locked --features alloc --test certified_exp
 With `alloc`, [`exp_m1_with` and `ln_1p_with`](../../crates/numkit/src/interval/functions/shifted.rs)
 enclose exp(x) − 1 and ln(1 + x). Both increase, so evaluate the lower
 endpoint downward and the upper endpoint upward. For the logarithm,
-reject any interval reaching −1 before arithmetic. Balls use the outward
+reject a finite interval reaching −1 before arithmetic. Balls use the outward
 input interval and cover both result endpoints after recentering. A ball
 can fail the domain test when rounding alone introduces −1.
+
+On `ExtendedInterval<Decimal>`, `exp_m1_with` maps a missing lower bound
+to −1 and leaves a missing upper bound unbounded. A finite image of
+an unbounded input retains at most `Dac`. For `ln_1p_with` intersect
+the original domain with (−1, +∞) before computing endpoints. An input
+ending at or below −1 gives the empty set. Approaching −1 from above
+with invalid values present gives an unbounded lower end and `Trv`.
+The [decorated tests](../../crates/numkit/tests/extended_decimal_shifted.rs)
+exercise MPFR images, both rays, clamped limits and saturation. Neither
+operation strengthens a decoration. Both preserve empty inputs and NaI.
 
 Both functions preserve signed zero. For nonzero inputs at precision p,
 the following two shortcuts avoid subtracting nearly equal quantities or
@@ -156,3 +175,65 @@ extend below zero near underflow.
 Each endpoint evaluation records fresh conditions and merges them into
 the supplied context. Existing flags do not cause a new operation to fail.
 The caller's rounding mode and trap mask are preserved.
+
+## Hyperbolic sine and cosine on finite intervals
+
+The [decimal interval methods](../../crates/numkit/src/interval/hyperbolic.rs)
+use the fact that sinh is increasing and odd. For cosh use the smallest
+and largest magnitudes in the interval, including zero when present.
+
+For a positive argument a, let u = exp(a). Both u − 1/u and u + 1/u
+increase on u ≥ 1. Round u in the requested direction, divide −1 or
++1 by that bound, add u and divide by two, all in the same direction.
+For a negative argument to sinh, reverse the direction before negating.
+The exponential, reciprocal and sum use the full exponent range. Only
+the final division uses the caller's limits. For example, exp(7) exceeds
+999.999 but both sinh(7) and cosh(7) fit in six digits with a maximum
+adjusted exponent of two.
+
+Near zero a subtraction can lose leading digits. At precision p we use
+p + 24 + max(0, −adjusted(a)) working digits for the exponential formula.
+For adjusted(a) < −p − 1 use the simpler bounds
+
+- a ≤ sinh(a) ≤ a + a²
+- 1 ≤ cosh(a) ≤ 1 + a².
+
+Indeed, for 0 < a < 1, every remaining series term is bounded by a²
+times its reciprocal factorial, and the sum of 1/k! for k ≥ 2 is
+e − 2 < 1. Round the leading term down and use an upward fused multiply-add
+for the upper bound. This keeps a positive upper correction even when
+exp(a) would round to one at the target precision.
+
+These are enclosures. They can be wider than the tightest representable
+interval. Zero is exact, including the sign of sinh. An exact context
+rejects nonzero inputs. If the exponential formula exceeds the 100,000-place
+certification budget, the operation returns `Range` with
+`INSUFFICIENT_STORAGE`. Working or final overflow returns `Range` with
+`OVERFLOW`. Intermediate and final flags accumulate in the caller.
+
+The [tests](../../crates/numkit/tests/interval_decimal_hyperbolic.rs)
+use [directed MPFR references](../../crates/numkit/tests/interval_inverse.txt)
+and check zero, tiny arguments, underflow, overflow and exhaustion.
+
+## Hyperbolic tangent on finite intervals
+
+[`Interval<Decimal>::tanh_with`](../../crates/numkit/src/interval/hyperbolic.rs)
+uses monotonicity and odd symmetry, including for signed zeros. For a
+positive argument a, set t = exp(−a)². Then tanh(a) = (1 − t)/(1 + t).
+The numerator is nonnegative and the denominator is positive. For a
+lower bound round the exponential, square and denominator up, then
+round the numerator and final quotient down. Reverse all directions
+for the upper bound. This avoids a growing exponential.
+
+- For adjusted(a) < −p − 1, use a − a² ≤ tanh(a) ≤ a. The derivative of
+  a − tanh(a) is tanh(a)², bounded by a², so the difference is at most
+  a³/3. A downward fused multiply-add preserves the lower correction.
+- For a ≥ 2(p + 2), use 0 < 1 − tanh(a) < 2 exp(−2a) < 10^(−p−1),
+  since exp(3) > 10. Both tanh(a) and 1 − 10^(−p−1) lie strictly
+  between 1 − 10^(−p) and 1. No p-digit decimal lies in that gap.
+  Subtracting 10^(−p−1) from one in the caller's context therefore
+  gives the same directed result, even with a narrower exponent range.
+
+Neither shortcut needs an exponential evaluation. Other nonzero inputs
+use the same working precision and certification budget as `sinh_with`.
+An exact context accepts only zero arguments.

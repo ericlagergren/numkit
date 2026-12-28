@@ -1,6 +1,13 @@
-//! In-place radix-two transforms on decimal complex samples.
+//! Discrete Fourier transforms on decimal complex samples.
+
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
 
 use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, Fixed128, PairScalar};
+
+mod axes;
+mod bluestein;
+mod real;
 
 /// Sign and normalization of a discrete Fourier transform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +109,16 @@ impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
         Ok(())
     }
 
+    /// Reserve the checked workspace before initializing any samples.
+    #[cfg(feature = "alloc")]
+    fn fft_buffer(len: usize) -> Result<Vec<Self>, ConversionError> {
+        let mut work = Vec::new();
+        work.try_reserve_exact(len)
+            .map_err(|_| ConversionError::Range)?;
+        work.resize(len, Self::new(T::ZERO, T::ZERO));
+        Ok(work)
+    }
+
     /// Power-of-two lengths have no trailing decimal zeros. If a length
     /// fits exactly then every smaller nonnegative index does as well.
     fn index(k: usize) -> Result<T, ConversionError> {
@@ -135,3 +152,5 @@ impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
         Ok(w)
     }
 }
+
+mod cosine_sine;

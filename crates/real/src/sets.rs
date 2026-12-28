@@ -1,17 +1,27 @@
 //! Eager operations on measured sets. Keep the original input for each retry.
 
-use numkit::{Ball, Context, Decimal};
+use numkit::{Ball, Complex, Context, Decimal};
 
 use crate::{Bounds, RealError};
 
+mod bessel_second;
 mod beta;
+mod fresnel;
 mod polynomial;
+
+mod elliptic;
 mod trig;
+mod trig_integrals;
 
+mod exp_integrals;
 mod gamma;
+mod hurwitz;
 mod powers;
+mod zeta;
 
+mod airy;
 mod cauchy;
+mod polylog;
 
 /// A fixed set of possible values, including every point of an interval or ball.
 ///
@@ -58,7 +68,9 @@ impl From<Ball<Decimal>> for RealSet {
     }
 }
 
+mod digamma;
 mod distributions;
+mod lambert;
 
 /// Enclosure and domain coverage for an operation on measured inputs.
 /// A precision or arithmetic failure is reported separately as [`RealError`].
@@ -73,6 +85,24 @@ pub enum SetImage {
     Defined(Bounds),
     /// Some inputs were outside the domain. The range covers all valid outputs.
     Partial(PartialRange),
+}
+
+/// Domain coverage and a Cartesian enclosure of a complex-valued
+/// function on measured inputs. The real and imaginary bounds apply
+/// simultaneously, but their product can include points that cannot
+/// occur together. Keep the original measurement for refinement.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub enum ComplexSetImage {
+    /// At least one input was empty.
+    Empty,
+    /// No choice of values lay in the domain.
+    Undefined,
+    /// Every input was valid. The rectangle encloses all outputs.
+    Defined(Complex<Bounds>),
+    /// Some inputs were invalid. Both component ranges enclose the
+    /// outputs for every valid input and may have unbounded ends.
+    Partial(Complex<PartialRange>),
 }
 
 /// Closed enclosure of the defined portion of a partial operation.
@@ -95,6 +125,8 @@ pub enum PartialRange {
     /// No finite restriction, including when two rounded rays meet.
     Entire,
 }
+
+mod dirichlet;
 
 impl RealSet {
     /// Round the original measurement outward at this precision.
@@ -212,6 +244,8 @@ impl RealSet {
     }
 }
 
+mod jacobi;
+
 fn context(precision: usize) -> Result<Context, RealError> {
     Context::new(precision).map_err(|_| RealError::Limit)
 }
@@ -254,3 +288,5 @@ fn split(x: &Bounds, y: &Bounds, cx: &mut Context) -> Result<PartialRange, RealE
         _ => PartialRange::Entire,
     })
 }
+
+mod weierstrass;

@@ -5,9 +5,11 @@
 //! - [`Fixed32`], [`Fixed64`], [`Fixed96`], [`Fixed128`] and [`Fixed256`]
 //!   store a signed integer. The type supplies the scale. A raw 12 means
 //!   0.12 in `Fixed64<2>` and 12,000 in `Fixed64<-3>`.
-//! - [`UFixed64`] and [`UFixed128`] are unsigned prototypes with checked
+//! - [`UFixed64`], [`UFixed128`] and [`UFixed256`] are unsigned prototypes with checked
 //!   arithmetic and conversions. Every bit contributes to the magnitude.
 //!   Use the checked methods directly. The prototypes omit arithmetic operators.
+//! - [`UScaled128`] stores an unsigned coefficient with a signed runtime
+//!   scale. It supports checked arithmetic with an explicit output scale.
 //! - [`Numeric`] also limits the number of decimal digits. For example,
 //!   `Numeric<5, 2>` can hold 999.99. Generic code over precision `P` needs
 //!   the bound `(): NumericPrecision<P>`.
@@ -16,6 +18,22 @@
 //!   of .NET `System.Decimal`, including a separate sign and scale 0 to 28.
 //! - With `alloc`, `BigFixed<S>` keeps the scale in the type and grows
 //!   its signed coefficient beyond 256 bits.
+//!
+//! # Keep an exact wider result
+//!
+//! `Fixed32` through `Fixed128` can widen before addition, subtraction
+//! or multiplication. Sums and differences keep the input scale. Products
+//! carry the sum of scales as an `i32`, even when it is outside `i16`.
+//!
+//! ```
+//! use numkit::{Fixed64, Fixed96, Scaled128};
+//! let price = Fixed64::<2>::from_raw(125);
+//! let quantity = Fixed64::<3>::from_raw(1500);
+//! let cost: Scaled128 = price.widening_mul(quantity);
+//! assert_eq!((cost.coefficient(), cost.scale()), (187500, 5));
+//! let total: Fixed96<2> = price.widening_add(Fixed64::MAX);
+//! assert_eq!(total.raw(), i128::from(i64::MAX) + 125);
+//! ```
 //!
 //! # Round into the destination
 //!
@@ -106,12 +124,16 @@ mod cbor;
 pub use cbor::{read_cbor_decimal, write_cbor_decimal};
 mod dotnet;
 mod dotnet_convenience;
+mod exponentials;
 mod fit;
 mod kernel;
+mod means;
 mod mixed;
 mod numeric;
 mod operators;
 mod overflow;
+mod saturating;
+pub use saturating::Saturating;
 mod packed;
 mod parquet;
 pub(crate) use numeric::BinCount;
@@ -120,11 +142,16 @@ pub use packed::PackedDecimal;
 pub use parquet::{ParquetDecimal, ParquetStorage};
 mod postgres;
 mod products;
+mod roots;
 mod scaled;
 mod scaled256;
+mod shifted_logs;
 mod sign;
 mod unsigned;
+mod uscaled;
+pub use uscaled::UScaled128;
 mod wide;
+mod widening;
 #[doc(inline)]
 pub use dotnet::DotNetDecimal;
 use kernel::Shift;
@@ -133,7 +160,7 @@ pub use postgres::PostgresNumeric;
 pub use scaled::{Compact64, Scaled96, Scaled128};
 pub use scaled256::Scaled256;
 pub(crate) use scaled256::fused_sum;
-pub use unsigned::{UFixed64, UFixed128};
+pub use unsigned::{UFixed64, UFixed128, UFixed256};
 pub use wide::Fixed256;
 
 /// The magnitude of i128::MIN cannot be cast to a positive
@@ -319,10 +346,12 @@ impl<const S: i16> Fixed96<S> {
         if x < -(1 << 95) || x >= 1 << 95 {
             return Err(ConversionError::Range);
         }
-        // Store the least significant word first. The range
-        // check guarantees that the discarded high bits are
-        // copies of the sign bit.
-        Ok(Self([x as u32, (x >> 32) as u32, (x >> 64) as u32]))
+        Ok(Self::pack(x))
+    }
+
+    /// Store a coefficient known to fit signed 96 bits, low word first.
+    const fn pack(x: i128) -> Self {
+        Self([x as u32, (x >> 32) as u32, (x >> 64) as u32])
     }
 
     /// Sign-extended scaled coefficient.

@@ -76,13 +76,13 @@ mod wire {
         assert_eq!(postcard::to_allocvec(&x).unwrap(), bytes);
         assert_eq!(
             postcard::from_bytes::<Rational256>(&bytes).unwrap(),
-            x.widen()
+            Rational256::from(x)
         );
         let large = Rational64::from_integer(i64::from(i32::MAX) + 1);
         let bytes = postcard::to_allocvec(&large).unwrap();
         assert!(postcard::from_bytes::<Rational32>(&bytes).is_err());
         assert_eq!(
-            postcard::from_bytes::<Rational128>(&bytes).unwrap().widen(),
+            postcard::from_bytes::<Rational128>(&bytes).unwrap(),
             large.widen()
         );
         Ok(())
