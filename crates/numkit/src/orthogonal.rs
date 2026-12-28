@@ -15,6 +15,10 @@
 
 use crate::{ConversionError, Rational};
 
+mod series;
+
+pub use series::{ChebyshevSeries, ChebyshevTruncation};
+
 /// Largest accepted polynomial degree. This limits the number of
 /// recurrence steps independently of the size of the supplied rationals.
 pub const MAX_DEGREE: u32 = 10_000;

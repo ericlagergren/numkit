@@ -7,6 +7,15 @@ use numkit::{Context, ConversionError, Decimal};
 use super::{BallPolynomial, context};
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+/// Select the initial ranges and the sign in the cosine derivative.
+#[derive(Clone, Copy)]
+pub(super) enum Pair {
+    /// Sine and cosine, with a negative sign.
+    Circular,
+    /// Hyperbolic sine and cosine, with a positive sign.
+    Hyperbolic,
+}
+
 /// Enclose formal coefficients through degree `order` about zero. The
 /// arguments are the highest retained degree (0 to 64) and the number of
 /// significant digits (1 to 4,096). These results carry no bound on the
@@ -97,23 +106,54 @@ impl BallPolynomial {
         order: usize,
         precision: usize,
     ) -> Result<(Self, Self), RealError> {
+        self.pair_series(order, precision, Pair::Circular)
+    }
+
+    /// Enclose the coefficients of sinh(P) and cosh(P), in that order.
+    /// The constant enclosure for cosh includes the minimum at zero.
+    /// For a uniform tail bound, use [`Self::truncated_sinh_cosh_on`].
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid order or precision, exhausted argument reduction
+    /// or unrepresentable bounds.
+    pub fn sinh_cosh_series_at(
+        &self,
+        order: usize,
+        precision: usize,
+    ) -> Result<(Self, Self), RealError> {
+        self.pair_series(order, precision, Pair::Hyperbolic)
+    }
+
+    /// Integrate the two coupled derivatives one coefficient at a time.
+    pub(super) fn pair_series(
+        &self,
+        order: usize,
+        precision: usize,
+        pair: Pair,
+    ) -> Result<(Self, Self), RealError> {
         let mut s = Series::new(self, order, precision)?;
         let argument = RealSet::from(s.constant.clone());
         let p = s.work.precision();
-        let (SetImage::Defined(sine), SetImage::Defined(cosine)) =
-            (argument.sin_at(p)?, argument.cos_at(p)?)
-        else {
+        let initial = match pair {
+            Pair::Circular => (argument.sin_at(p)?, argument.cos_at(p)?),
+            Pair::Hyperbolic => (argument.sinh_at(p)?, argument.cosh_at(p)?),
+        };
+        let (SetImage::Defined(sine), SetImage::Defined(cosine)) = initial else {
             return Err(RealError::Unresolved);
         };
         let mut sin = vec![sine];
         let mut cos = vec![cosine];
         let derivative = s.derivative()?;
         for n in 1..=s.order {
-            // s' = p' c and c' = −p' s. Both use only prior coefficients.
+            // s' = p' c and c' = ±p' s. Both use only prior coefficients.
             let a = integrated(&derivative, &cos, n, &mut s.work)?;
             let b = integrated(&derivative, &sin, n, &mut s.work)?;
             sin.push(a);
-            cos.push(b.try_neg()?);
+            cos.push(match pair {
+                Pair::Circular => b.try_neg()?,
+                Pair::Hyperbolic => b,
+            });
         }
         Ok((
             Self::from_terms(sin, &mut s.output)?,
