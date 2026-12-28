@@ -2012,6 +2012,10 @@ heuristic.
   interval. A centered Chebyshev bound is available at zero steps.
   Each bisection halves the error gap by exact Sturm level tests.
   The degree limit is 16.
+- For a [rational approximant](docs/math/uniform-error.md#rational-approximants),
+  `target.quotient_error_bounds(&p, &q, domain, steps)` bounds the maximum
+  of |target − p/q|. The denominator must be nonzero over the entire
+  domain, including at points where the numerator also vanishes.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
