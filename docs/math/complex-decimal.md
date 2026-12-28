@@ -4,6 +4,9 @@ Use a mutable `Context` with the [finite decimal functions](../../crates/numkit/
 when the precision, exponent range or final rounding mode must be explicit.
 The `alloc` feature is required.
 
+See [inverse tangents](complex-inverse-tangents.md) for the real and
+imaginary cuts of `atanh_with` and `atan_with`.
+
 ## Principal values
 
 For `z = x + i y`, `arg_with` returns `atan2(y, x)` in radians. This is

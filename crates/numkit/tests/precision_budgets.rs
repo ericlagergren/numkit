@@ -2,8 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Ball, Complex, Context, ConversionError::Range, Decimal, DecimalRound, MAX_PRECISION, Rational,
-    Rounding, Status, Term,
+    Ball, Complex, Context, ConversionError::Range, Decimal, DecimalRound, Interval, MAX_PRECISION,
+    Rational, Rounding, Status, Term,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -200,6 +200,18 @@ fn complex_functions_keep_the_callers_budget() -> Test {
     assert_eq!(far.abs_with(&mut cx), Err(Range));
     let mut cx = Context::new(16)?.with_work_limit(200);
     assert_eq!(far.abs_with(&mut cx)?, "1e50".parse()?);
+    Ok(())
+}
+
+#[test]
+fn interval_powers_of_ten_keep_the_callers_budget() -> Test {
+    let half = Interval::new(Decimal::new(5, 1), Decimal::new(5, 1))?;
+    let want = half.exp10_with(&mut Context::new(60)?)?;
+    let mut cx = Context::new(60)?.with_work_limit(70);
+    assert_eq!(half.exp10_with(&mut cx), Err(Range));
+    assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
+    let mut cx = cx.with_work_limit(400);
+    assert_eq!(half.exp10_with(&mut cx)?, want);
     Ok(())
 }
 

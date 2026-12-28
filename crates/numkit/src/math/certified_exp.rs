@@ -1,7 +1,7 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
 
-use crate::{Coeff, Context, Decimal, Small, Status};
+use crate::{Coeff, Context, Decimal, Rounding, Small, Status};
 
 /// Floor or ceiling of a nonnegative integer ratio. A discarded fraction
 /// below one unit of the numerator affects only the ceiling.
@@ -182,5 +182,63 @@ impl Context {
             }
             w = (2 * w).min(limit);
         }
+    }
+
+    /// One outward bound for 10^x at a finite interval endpoint. This
+    /// composition need not give the tightest possible directed rounding.
+    pub(crate) fn exp10_bound(&mut self, x: &Decimal) -> Decimal {
+        let mode = self.rounding;
+        debug_assert!(matches!(mode, Rounding::Floor | Rounding::Ceiling));
+        // Only use the exact integer shift of exp10. Its general
+        // fractional approximation has no enclosure.
+        if i64::try_from(x).is_ok() {
+            return self.exp10(x);
+        }
+        let limit = self.math_places();
+        if self.exact || self.p > limit {
+            return self.limit();
+        }
+        // Exponents outside this range have known directed results. This
+        // also bounds the intermediate argument for the squaring routine.
+        if *x >= Decimal::from(self.exponents().1 + 1) {
+            return self.extreme(false, true);
+        }
+        if *x < Decimal::from(self.etiny()) {
+            return self.extreme(false, false);
+        }
+        // Use the full exponent range for the intermediate argument. The
+        // extra places reduce widening when |x| has up to 19 integer digits.
+        // For x < 0 the product reverses the logarithm's bounds.
+        let mut work = Self {
+            p: (self.p + 20).min(limit),
+            work_limit: self.work_limit,
+            rounding: if !x.neg {
+                mode
+            } else if mode == Rounding::Floor {
+                Rounding::Ceiling
+            } else {
+                Rounding::Floor
+            },
+            ..Self::DEFAULT
+        };
+        let log = work.ln_certified(&Decimal::from(10));
+        if !log.is_finite() {
+            return self.limit();
+        }
+        work.rounding = mode;
+        let arg = work.mul(x, &log);
+        if !arg.is_finite()
+            || work
+                .status()
+                .intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+        {
+            return self.limit();
+        }
+        if arg.is_zero() {
+            // A nonzero fractional argument may round to zero even at the
+            // widest exponent limits. The resulting bound of one is inexact.
+            self.raise(Status::INEXACT | Status::ROUNDED);
+        }
+        self.exp_certified(&arg)
     }
 }

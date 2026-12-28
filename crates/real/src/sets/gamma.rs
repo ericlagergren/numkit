@@ -4,6 +4,8 @@ use numkit::{Context, Decimal, Rounding, Status};
 
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
+mod inverse;
+
 /// Sum x^j/j! for 0 ≤ j < n by Horner's rule.
 fn finite(n: u32, x: &Decimal, cx: &mut Context) -> Decimal {
     let mut sum = Decimal::ONE;
@@ -45,7 +47,13 @@ fn series(n: u32, x: &Decimal, cx: &mut Context) -> Decimal {
 
 /// Evaluate one directed endpoint. Beyond 10^19 the bound
 /// Q ≤ 2^(n−1) exp(−x/2) is below the smallest positive working decimal.
-fn endpoint(n: u32, x: &Decimal, upper: bool, mut cx: Context) -> Result<Decimal, RealError> {
+fn endpoint(
+    n: u32,
+    x: &Decimal,
+    upper: bool,
+    mut cx: Context,
+    places: usize,
+) -> Result<Decimal, RealError> {
     let direction = cx.rounding;
     if x.is_zero() {
         return Ok(if upper { Decimal::ONE } else { Decimal::ZERO });
@@ -68,7 +76,7 @@ fn endpoint(n: u32, x: &Decimal, upper: bool, mut cx: Context) -> Result<Decimal
             Rounding::Floor
         };
     }
-    let weight = cx.exp_certified(&(-x));
+    let weight = cx.exp_certified_with_limit(&(-x), places);
     if !weight.is_finite() {
         return Err(RealError::Limit);
     }
@@ -118,7 +126,7 @@ impl RealSet {
     }
 
     /// Enclose the decreasing upper regularized gamma probability Q(n, x)
-    /// using a finite positive sum and [`Context::exp_certified`].
+    /// using a finite positive sum and [`Context::exp_certified_with_limit`].
     /// For x ≥ 10¹⁹ the result uses a subnormal upper bound.
     ///
     /// # Errors
@@ -155,8 +163,10 @@ impl RealSet {
         }
         work.clear_status();
         let (left, right) = if upper { (hi, lo) } else { (lo, hi) };
-        let low = endpoint(n, &left, upper, work.with_rounding(Rounding::Floor))?;
-        let high = endpoint(n, &right, upper, work.with_rounding(Rounding::Ceiling))?;
+        let floor = work.with_rounding(Rounding::Floor);
+        let ceiling = work.with_rounding(Rounding::Ceiling);
+        let low = endpoint(n, &left, upper, floor, 100_000)?;
+        let high = endpoint(n, &right, upper, ceiling, 100_000)?;
         let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
         let range = Bounds::new(low, high)?.round_with(&mut out)?;
         Ok(if partial {
