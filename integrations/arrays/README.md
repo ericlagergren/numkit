@@ -1868,6 +1868,50 @@ Hessenberg reduction applies. The spectrum described by the blocks is
 that of T. The eigenvalues of a nonnormal input may be highly sensitive
 to rounding and the perturbations from deflation.
 
+### Schur spectrum and backward error
+
+Call `DecimalSpectrum::decimal_spectrum` with the same arguments as
+[`decimal_schur`](#real-schur-decomposition). It computes fresh factors
+and returns them in `schur` alongside the spectrum of the **single
+nearby matrix B = Q T Q⁻¹**. The rectangles cover the eigenvalues of B
+with algebraic multiplicity in Schur block order. An empty input gives
+an empty spectrum and zero error.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal, Rational};
+use numkit_arrays::DecimalSpectrum;
+
+let a = arr2(&[[1, 2], [-1, 1]]).mapv(Decimal::from);
+let r = a.decimal_spectrum(&Decimal::ZERO, 0, &mut Context::new(3)?)?;
+// The eigenvalues are 1 ± i√2. The positive imaginary part comes first.
+assert_eq!(r.eigenvalues[0].im.as_bounds(),
+           (&Decimal::new(141, 2), &Decimal::new(142, 2)));
+assert_eq!(r.backward_error_squared_upper, Rational::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each real singleton is exact. In a complex block `[[a, b], [c, d]]`
+the real part (a + d) / 2 and squared imaginary magnitude
+−((a − d)² + 4 b c) / 4 are terminating decimals. Compute both exactly
+and round the square root outward. Check both endpoint squares against
+the exact radicand and reflect the interval for the conjugate root.
+As diagnostics, real parts can exceed caller precision. Imaginary
+endpoints use caller precision with wide exponent limits, including
+when cancellation gives an imaginary part below the caller's exponent
+range. Arithmetic conditions accumulate with deferred traps.
+
+For order n let r and e be the largest absolute entries of A Q − Q T
+and QᵀQ − I. The spectral norm of QᵀQ − I is at most n e < 1, so the
+squared smallest singular value of Q is at least 1 − n e. Since
+A − B = (A Q − Q T) Q⁻¹ and the Frobenius norm of A Q − Q T is at most
+n r, the exact rational `backward_error_squared_upper` = (n r)² / (1 − n e)
+bounds the **absolute squared Frobenius norm** of A − B. This measures
+the input perturbation. A highly nonnormal A may have eigenvalues
+outside these rectangles even when the bound is small.
+
 ## Verified eigenvalue counts for interval matrices
 
 Use `VerifiedGershgorin` on square ndarray or nalgebra matrices with

@@ -95,6 +95,9 @@ pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
 mod schur;
 pub use schur::{DecimalSchur, RealSchur, SchurError};
 
+mod spectrum;
+pub use spectrum::{DecimalSpectrum, SchurSpectrum};
+
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
 
