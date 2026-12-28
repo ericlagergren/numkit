@@ -43,6 +43,9 @@ pub type Bounds = Interval<Decimal>;
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
+mod ray;
+pub use ray::{ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_ray};
+
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RealError {

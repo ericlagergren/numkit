@@ -238,6 +238,17 @@ Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
 [regularized gamma probabilities](GAMMA.md) on the nonnegative part
 of a measurement. Both support positive integer shapes through 64.
 
+## Integrate over a half-line
+
+Use [`integrate_ray`](src/ray.rs) with an initial finite interval and
+`RaySide::Left` or `RaySide::Right`. Both integrals run from the lower
+limit to the upper limit. Supply a certified integral on each finite
+panel and a [pointwise bound](EVIDENCE.md#improper-integrals-on-rays)
+on the entire remaining ray. Power and exponential decay are supported.
+Check `ImproperStop::Target` for the requested total width. The returned
+`ImproperIntegral` also records the cutoff and the separate contributions
+of the finite part and tail.
+
 ## Check a nonlinear system
 
 Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
