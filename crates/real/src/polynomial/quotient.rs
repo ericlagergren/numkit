@@ -1,4 +1,4 @@
-//! Taylor remainders with the input polynomial in the denominator.
+//! Taylor remainders with polynomial denominators.
 
 use numkit::{Context, ConversionError, Decimal};
 
@@ -97,12 +97,7 @@ impl BallPolynomial {
             // The formal method has already checked the sign at zero.
             // A connected enclosure excluding zero proves the same sign
             // for every coefficient choice and every intermediate point.
-            let path = RealSet::from(zero.hull(domain.clone()));
-            let SetImage::Defined(range) =
-                path.polynomial_at(self.coefficients(), cx.precision(), 1)?
-            else {
-                return Err(RealError::Unresolved);
-            };
+            let range = self.path_range(domain, cx.precision())?;
             if range.contains_zero() {
                 return Err(RealError::Unresolved);
             }
@@ -115,7 +110,9 @@ impl BallPolynomial {
                         .try_neg()?
                         .div_with(&range, &mut cx)?
                 }
-                Operation::Logarithm => log_error(&a, &q, order, domain, &range, &mut cx)?,
+                Operation::Logarithm => {
+                    derivative_error(&a, &a, &q, order, domain, &range, &mut cx)?
+                }
             };
             error.round_with(&mut output)?
         };
@@ -125,14 +122,30 @@ impl BallPolynomial {
             domain: domain.clone(),
         })
     }
+
+    /// Bernstein enclosure on the real segments from zero to the domain.
+    pub(super) fn path_range(
+        &self,
+        domain: &Bounds,
+        precision: usize,
+    ) -> Result<Bounds, RealError> {
+        let path = RealSet::from(Bounds::singleton(Decimal::ZERO)?.hull(domain.clone()));
+        let SetImage::Defined(range) = path.polynomial_at(self.coefficients(), precision, 1)?
+        else {
+            return Err(RealError::Unresolved);
+        };
+        Ok(range)
+    }
 }
 
-// For E = ln(P) − Q, E' = (P' − P Q') / P. The residual starts at
-// degree n. For k > n, integrate its degree k−1 term along t ↦ tx.
-// The coefficient of x^k then has a factor ∫₀¹ k t^(k−1)/P(tx) dt,
-// a weighted average enclosed by 1/range separately for every k.
-fn log_error(
+/// For F' = P'/D and its order n prefix Q, the numerator of
+/// (F − Q)' = (P' − D Q')/D starts at degree n for each exact input.
+/// For k > n, integrate its degree k−1 term along t ↦ tx. The
+/// coefficient of x^k then has a factor ∫₀¹ k t^(k−1)/D(tx) dt,
+/// a weighted average enclosed by 1/range separately for every k.
+pub(super) fn derivative_error(
     a: &[Bounds],
+    d: &[Bounds],
     q: &[Bounds],
     n: usize,
     domain: &Bounds,
@@ -140,12 +153,13 @@ fn log_error(
     cx: &mut Context,
 ) -> Result<Bounds, ConversionError> {
     let zero = Bounds::singleton(Decimal::ZERO)?;
-    // Store only degrees k = n+1, ..., n+degree(P) of x P Q'.
-    let mut high = alloc::vec![zero.clone(); a.len() - 1];
+    // All nonconstant inputs here satisfy degree(P) ≤ degree(D).
+    // Store only degrees k = n+1, ..., n+degree(D) of x D Q'.
+    let mut high = alloc::vec![zero.clone(); d.len() - 1];
     for (j, qj) in q.iter().enumerate().skip(1) {
         let factor = qj.mul_with(&Bounds::singleton(Decimal::from(j))?, cx)?;
-        for (slot, ai) in high.iter_mut().zip(a.iter().skip(n + 1 - j)) {
-            *slot = factor.mul_add_with(ai, slot, cx)?;
+        for (slot, di) in high.iter_mut().zip(d.iter().skip(n + 1 - j)) {
+            *slot = factor.mul_add_with(di, slot, cx)?;
         }
     }
     let mut result = zero.clone();

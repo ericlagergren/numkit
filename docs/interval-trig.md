@@ -48,6 +48,79 @@ values together with the attained extrema suffice for sine and cosine.
 On an interval free of poles tangent is increasing, so evaluate it directly
 at the endpoints with `Floor` and `Ceiling`.
 
+## Decimal intervals and balls
+
+With `alloc`, [`sin_cos_with`](../crates/numkit/src/interval/trig/decimal.rs)
+returns the sine enclosure followed by the cosine enclosure. The separate
+`sin_with` and `cos_with` methods select one component of the same pair.
+A ball first forms its outward input interval. Each output radius covers
+both endpoint distances from the rounded center. Point inputs at signed
+zero preserve that sign for sine and give exactly one for cosine.
+
+### Short arcs
+
+A separate upward width calculation allows an overflowing width or a
+width above 6.28 radians to select both full ranges [−1, 1]. This is a
+conservative shortcut even a little below a full turn. It never requires
+reduction of those large endpoints. For a shorter interval of width above
+3.14, split once near the left endpoint plus 3.14. Check that the split
+is strictly interior and that both upward subarc widths are at most
+3.141, hence less than π. A failed check uses the full ranges.
+
+On each short arc enclose both endpoint values and their derivatives.
+An interior maximum needs positive slope on the left and negative slope
+on the right, since consecutive stationary points are π apart. At least
+one endpoint value must also be positive, since at least one endpoint
+lies within π/2 of the maximum. If the endpoint enclosures permit these
+signs, include +1. Reverse all signs for a minimum. Sine's derivative is
+cosine and cosine's is negative sine. Take the hull across both arcs.
+
+### Paired endpoint evaluation
+
+Reduce t = |x| to z = t/2ⁿ by at most 64 halvings. Check the rounded
+bounds are in [0, 1/2]. Starting with 1 and z, generate the nonnegative
+terms zᵏ/k! by directed multiplication by z and division by k. Even
+and odd terms give alternating series for cosine and sine. In either
+series magnitudes decrease, so on stopping include the interval between
+zero and the next term with that term's sign. Reconstruct by doubling
+both components together and intersect with [−1, 1] after each step.
+
+```text
+sin(2z) = 2 sin(z) cos(z)
+cos(2z) = 2 cos²(z) − 1
+```
+
+For adjusted(t) below minus the working precision, the first two terms
+of each series imply t − t² ≤ sin(t) ≤ t and 1 − t² ≤ cos(t) ≤ 1.
+Use a fused multiply-add for the lower bounds. Reflect sine for negative
+arguments.
+
+Except at zero, request 1 to 4096 significant digits. Working precision
+is w = p + 64 digits with at most w even and odd term pairs after the
+initial terms. Narrow inputs require |x| ≤ 2⁶³. Exceeding the precision
+or reduction limit gives `Range` with `INSUFFICIENT_STORAGE`. Near a zero
+the returned interval can be wider than the tightest representable
+enclosure. Evaluation and final flags accumulate in the caller. A width
+probe that selects the full codomain leaves its own flags private.
+
+The [decimal tests](../crates/numkit/tests/interval_decimal_trig.rs) use
+independent values on the half-radian grid. To reproduce those floors,
+bound π/2 by 8 atan(1/5) − 2 atan(1/239) with alternating remainders.
+Reduce each input by the nearest multiple of π/2, retaining the interval
+width as a bound on either output error. On the reduced argument of
+magnitude below one, Taylor terms through degree 300 leave a remainder
+below 1/301!. Using 480 decimal places gives unambiguous seven-digit
+floors for all 15 positive grid points.
+
+To check the supported input range against directed MPFR vectors,
+run from the repository root with GNU MPFR installed.
+
+```sh
+python3 tools/transcendental.py > /tmp/numkit-angles.txt
+MPFR_VECTORS=/tmp/numkit-angles.txt cargo test --locked -p numkit \
+    --features alloc --test interval_decimal_trig mpfr -- --ignored
+```
+
 ## Verification
 
 [The tests](../crates/numkit/tests/interval_trig.rs) locate the axes on a
@@ -59,4 +132,35 @@ widths, the last narrow reduction window and the extended reduction path.
 ```sh
 cargo test --locked --test interval_trig
 cargo test --locked --features alloc --test interval_trig
+```
+
+## Decorated IEEE decimal intervals
+
+For [`ExtendedInterval` with BID or DPD endpoints](../crates/numkit/src/interval/trig/decorated.rs),
+`try_sin` and `try_cos` preserve the input decoration. Unbounded
+arguments span both full unit ranges. All four periodic methods propagate
+empty intervals and NaI.
+
+For tangent count the entries into quadrants one and three. Four or
+more quadrant crossings include both poles, and a single period
+already spans the full real line. A failed endpoint reduction still
+returns an error. Without a pole, preserve the input decoration and
+round tangent down at the lower endpoint and up at the upper endpoint.
+
+At a pole, `try_tan` returns the entire interval with `Trv`.
+For a single pole, `try_tan_split` retains the lower ray ending at
+the upward tangent of the right endpoint, followed by the upper ray
+starting at the downward tangent of the left endpoint. Both carry
+`Trv`. If the rounded rays overlap or touch, return the entire interval.
+This also covers a one-pole interval wider than π.
+
+The [decorated tests](../crates/numkit/tests/extended_trig.rs) count
+poles on a half-radian grid and check the finite limits of each ray.
+The interval [0.5000004, 3.641593] at seven digits gives two bounds
+that meet at 0.5463030. Increasing the left input by one unit in its
+last place leaves a gap.
+
+```sh
+cargo test --locked -p numkit --no-default-features --test extended_trig
+cargo test --locked -p numkit --features alloc --test extended_trig
 ```

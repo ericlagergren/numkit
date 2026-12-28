@@ -249,6 +249,10 @@ name = "batch"
 harness = false
 
 [[bench]]
+name = "batch_convert"
+harness = false
+
+[[bench]]
 name = "batch_format"
 harness = false
 
