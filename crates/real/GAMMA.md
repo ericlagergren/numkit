@@ -226,3 +226,66 @@ intervals and balls, extreme arguments and parameter limits.
 node tools/measured_gamma.mjs > crates/real/tests/gamma.txt
 cargo test --locked -p numkit-real --test gamma
 ```
+
+## Inverse probabilities
+
+The [inverse methods](src/sets/gamma/inverse.rs) support shapes 1 through
+64 and 1 through 34 output digits. The increasing `gamma_p_inv_at`
+accepts probabilities in [0, 1). The decreasing `gamma_q_inv_at` accepts
+(0, 1]. Both return zero at the closed endpoint.
+
+An empty measurement remains empty. A set meeting only the open endpoint
+is undefined. Reaching the open endpoint from inside the domain gives a
+partial ray with a finite lower bound and no finite upper bound. Crossing
+only the closed endpoint gives a bounded partial image. For balls use
+exact membership and the original center and radius. When a ball meets
+1, rounding c − r down and c + r up distinguishes contact from crossing
+because 1 is exactly representable.
+
+Evaluate only the clipped endpoints. An endpoint strictly between zero
+and one must be at least 10⁻¹⁰⁰⁰ from either boundary. This restriction
+applies to evaluated endpoints, so a range may still extend to the
+closed or open boundary. Use the smaller probability t and its matching
+forward function. At a ball endpoint form the complement 1 − c ∓ r
+with `DecimalSum` before rounding, subject to the accumulator's span
+limit. Check the downward bound against the exactly representable cutoff.
+For a lower quantile bound round a lower-tail target down and an upper-tail
+target up. Reverse both choices for an upper quantile bound.
+
+### Initial bounds
+
+Let k be minus the adjusted exponent of the rounded target t, so
+10^(−k) ≤ t < 10^(1−k) and 1 ≤ k ≤ 1,000. The lower root bound is zero.
+
+- For Q use H = 2(n + 3k). Then Q(n,H) ≤ 2^(n−1) exp(−n−3k) < 10^(−k)
+  by the upper-tail inequality above, exp(1) > 2 and exp(3) > 10.
+- For P try H = 3n × 10^ceil((1−k)/n). If H ≤ 1, the first positive
+  term gives P(n,H) ≥ H^n/(3 × n!) ≥ (H/(3n))^n ≥ t. Otherwise use
+  H = 2n since Q(n,2n) ≤ (2/exp(1))^n / 2 < 1/2.
+
+Thus H never exceeds 6,128 and the exponent calculation is bounded.
+These inequalities establish a starting bracket independently of any
+subsequent convergence test.
+
+### Refinement and limits
+
+For a trial x, prove x ≤ root by bounding P(n,x) from above or Q(n,x)
+from below. The opposite directions prove x ≥ root. On an inconclusive
+midpoint, accept the two inner quarter probes only when both comparisons
+prove a bracket. A missing interior point, indecisive quarter probes or
+exhaustion returns `RealError::Unresolved`.
+
+Use w = p + 16 working digits for p requested digits. Stop after at most
+4w iterations per endpoint, at most 200. Each iteration uses at most
+four directed probability evaluations. Each exponential has a separate
+256-place certification cap. A failed certification returns
+`RealError::Limit`. The positive series has at most 2n + 4w ≤ 328 terms.
+The forward methods retain their original exponential budget.
+These caps bound the work without promising convergence.
+
+A successful finite interior solve requires positive bracket endpoints
+and an upward width whose adjusted exponent is less than that of the
+lower endpoint minus (p + 4). Round the resulting image outward.
+The [inverse tests](tests/gamma.rs) invert independent density integral
+intervals, check the exponential quantile at the probability cutoff,
+and cover endpoint-only, unbounded and out-of-window measurements.
