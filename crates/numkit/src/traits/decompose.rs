@@ -254,6 +254,17 @@ macro_rules! bounded {
                 Self::finish_reduction(x.quotient(bounded!(@places $kind $(, $($s),+)?),bounded!(@digits $kind,$t)),mode)
             }
 
+            /// Round an exact bounded rational sum or dot product directly
+            /// to this format. A partial result need not fit `Rational256`.
+            /// The accumulator remains available for additional updates.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Range`] on fixed-point overflow.
+            pub fn from_rational_sum_round(sum:&crate::BoundedRationalSum,mode:crate::Rounding)->Result<(Self,crate::Status),ConversionError>{
+                Self::finish_reduction(sum.quotient()?,mode)
+            }
+
             /// Require an exactly representable rational value.
             ///
             /// # Errors

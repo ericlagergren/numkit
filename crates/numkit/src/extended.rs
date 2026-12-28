@@ -11,8 +11,12 @@ mod analytic;
 mod arithmetic;
 #[cfg(feature = "alloc")]
 mod decimal;
+mod pown;
 mod quotient;
+mod real_power;
 mod relations;
+#[cfg(feature = "alloc")]
+mod reverse_square;
 mod rounding;
 
 /// Guarantee retained by an interval operation. Combining operands retains
@@ -175,6 +179,19 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
         self
     }
 
+    /// Coalesce touching or overlapping quotient components after rounding.
+    fn join_quotient(left: Self, right: Self) -> (Self, Option<Self>) {
+        if right.bounds.is_none() {
+            return (left, None);
+        }
+        if let (Some((_, Some(u))), Some((Some(v), _))) = (left.as_bounds(), right.as_bounds())
+            && u < v
+        {
+            return (left, Some(right));
+        }
+        (left.hull(right), None)
+    }
+
     /// Smallest closed interval containing both operands.
     pub fn hull(self, other: Self) -> Self {
         if self.is_ill() || other.is_ill() {
@@ -226,15 +243,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Finite quotient bounds must fit the endpoint format.
     pub fn try_div_split(self, divisor: Self) -> Result<(Self, Option<Self>), ConversionError> {
         let (left, right) = self.quotient_pair(divisor)?;
-        if right.bounds.is_none() {
-            return Ok((left, None));
-        }
-        if let (Some((_, Some(u))), Some((Some(v), _))) = (left.bounds, right.bounds)
-            && u < v
-        {
-            return Ok((left, Some(right)));
-        }
-        Ok((left.hull(right), None))
+        Ok(Self::join_quotient(left, right))
     }
 
     /// Hull of [`Self::try_div_split`], including any gap between components.

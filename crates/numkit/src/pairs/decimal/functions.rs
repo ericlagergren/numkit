@@ -1,5 +1,7 @@
 //! Elementary functions of a finite complex decimal.
 
+mod trig;
+
 use super::{components, directed};
 use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Rounding, Status};
 
@@ -7,8 +9,17 @@ use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Rounding,
 /// caller exact. Never use an overflow or underflow of the workspace as
 /// an estimate of a component.
 fn guarded<T>(cx: &mut Context, f: impl FnOnce(&mut Context) -> T) -> Result<T, ConversionError> {
+    guarded_extra(cx, 0, f)
+}
+
+/// Allow additional working places for a known small correction.
+fn guarded_extra<T>(
+    cx: &mut Context,
+    extra: usize,
+    f: impl FnOnce(&mut Context) -> T,
+) -> Result<T, ConversionError> {
     let mut work = Context {
-        p: (cx.precision() + 24).min(MAX_PRECISION),
+        p: (cx.precision() + 24 + extra).min(MAX_PRECISION),
         exact: cx.exact,
         ..Context::DEFAULT
     };
@@ -23,6 +34,8 @@ fn guarded<T>(cx: &mut Context, f: impl FnOnce(&mut Context) -> T) -> Result<T, 
     }
     Ok(value)
 }
+
+mod inverse;
 
 /// Reflect the directional modes when a root will be negated.
 fn signed_root(cx: &mut Context, x: &Decimal, negative: bool) -> Decimal {
@@ -95,8 +108,8 @@ fn dominant_root(work: &mut Context, x: &Decimal, y: &Decimal) -> Decimal {
 /// imaginary part of the logarithm are in radians. The input imaginary
 /// sign selects the side of the negative real axis, including at zero.
 ///
-/// Composite formulas use nearest-even intermediates with up to 24 extra
-/// significant digits. Each final component uses the caller's rounding
+/// Argument, exponential, logarithm and root formulas use nearest-even
+/// intermediates with up to 24 extra significant digits. Each final component uses the caller's rounding
 /// mode and exponent range. The staged results can differ from rounding
 /// an exact value once. Working and final conditions accumulate in the
 /// caller without changing its settings.
@@ -210,5 +223,78 @@ impl Complex<Decimal> {
         } else {
             components(cx, |c| c.round(&t), |c| c.div(&self.im, &twice))
         }
+    }
+}
+
+impl Complex<Decimal> {
+    /// Return the magnitude and principal argument in radians. The
+    /// argument uses [`Self::arg_with`], including at signed zeros.
+    /// Both calculations contribute to the caller's flags.
+    ///
+    /// # Errors
+    ///
+    /// Rejects nonfinite components, overflow and exhausted work limits.
+    /// An irrational magnitude in [`Context::UNLIMITED`] is invalid.
+    pub fn to_polar_with(&self, cx: &mut Context) -> Result<(Decimal, Decimal), ConversionError> {
+        self.require_finite()?;
+        let radius = self.abs_with(cx);
+        let angle = self.arg_with(cx);
+        Ok((radius?, angle?))
+    }
+
+    /// Convert a nonnegative radius and an angle in radians to Cartesian
+    /// coordinates. A negative zero radius is treated as positive zero.
+    /// The signs of cosine and sine select the signs of zero components.
+    /// At angle ±0 the imaginary component has the angle's sign.
+    ///
+    /// The unit vector uses nearest-even rounding with 24 guard digits
+    /// plus twice the number of fractional places, up to 512 additional
+    /// digits and subject to [`MAX_PRECISION`]. The final products use
+    /// the caller's mode and exponent range. Rounding occurs in stages.
+    ///
+    /// ```
+    /// use numkit::{Complex, Context, Decimal};
+    /// let mut cx = Context::new(16)?;
+    /// let r = Decimal::from(5);
+    /// let z = Complex::from_polar_with(&r, &-Decimal::ZERO, &mut cx)?;
+    /// let (radius, angle) = z.to_polar_with(&mut cx)?;
+    /// assert_eq!(radius, r);
+    /// assert!(angle.is_zero() && angle.is_sign_negative());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Nonfinite inputs and negative nonzero radii (`Invalid`) fail
+    /// before updating flags. Overflow, working underflow and exhausted
+    /// trigonometric work limits return `Range`, even for zero radius.
+    pub fn from_polar_with(
+        radius: &Decimal,
+        angle: &Decimal,
+        cx: &mut Context,
+    ) -> Result<Self, ConversionError> {
+        if !radius.is_finite() || !angle.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        if radius.is_sign_negative() && !radius.is_zero() {
+            return Err(ConversionError::Invalid);
+        }
+        if angle.is_zero() {
+            let x = radius.abs();
+            return components(cx, |c| c.round(&x), |c| c.round(angle));
+        }
+        let (sin, cos) = guarded(cx, |w| {
+            // Near zero the relative corrections to 1 and θ are O(θ²).
+            let places = (-angle.exp).clamp(0, 256) as usize;
+            w.p = (w.p + 2 * places).min(MAX_PRECISION);
+            w.sin_cos(angle)
+        })?;
+        if radius.is_zero() {
+            // Keep the radius quantum, independent of guard precision.
+            let x = radius.copy_sign(&cos);
+            let y = radius.copy_sign(&sin);
+            return components(cx, |c| c.round(&x), |c| c.round(&y));
+        }
+        components(cx, |c| c.mul(radius, &cos), |c| c.mul(radius, &sin))
     }
 }
