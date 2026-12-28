@@ -1245,9 +1245,10 @@ impl Rational {
         }
         match k {
             0 => return Ok(Self::ONE),
-            // The general representation still needs the size check below.
-            1 if self.bounded().is_some() => return Ok(self.clone()),
-            -1 if self.bounded().is_some() => return self.checked_recip(),
+            // Inline components have at most 256 bits. For a smaller
+            // budget apply the same estimate as for general powers.
+            1 if limit >= 255 && self.bounded().is_some() => return Ok(self.clone()),
+            -1 if limit >= 255 && self.bounded().is_some() => return self.checked_recip(),
             _ => {}
         }
         let e = k.unsigned_abs();

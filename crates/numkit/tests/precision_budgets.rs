@@ -201,3 +201,53 @@ fn large_workspaces() -> Test {
     assert_eq!(cx.status(), Status::EMPTY);
     Ok(())
 }
+
+#[test]
+fn single_place_constants_report_insufficient_storage() -> Test {
+    let mut cx = Context::new(1)?.with_work_limit(1);
+    assert!(cx.euler_gamma().is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(cx.apery().is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn unit_exponents_respect_the_power_estimate() -> Test {
+    for x in [Rational::from_integer(1024), Rational::new(1, 1024)?] {
+        for k in [1, -1] {
+            assert_eq!(x.checked_powi_with_limit(k, 1), Err(Range));
+            assert_eq!(x.checked_powi_with_limit(k, 4)?, x.checked_powi(k)?);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn near_one_power_needs_the_full_logarithm_guard() -> Test {
+    let x: Decimal = format!("1.{}1", "0".repeat(99)).parse()?;
+    let mut cx = Context::new(16)?.with_work_limit(48);
+    let y = Decimal::new(1, -100);
+    assert!(cx.pow(&x, &y).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(
+        cx.with_work_limit(256).pow(&x, &y).to_string(),
+        "2.718281828459045"
+    );
+    Ok(())
+}
+
+#[test]
+fn padded_square_does_not_claim_inexactness() -> Test {
+    let x: Decimal = format!("2.{}", "0".repeat(100)).parse()?;
+    let mut cx = Context::new(16)?.with_work_limit(48);
+    let square = cx.powi(&x, 2);
+    assert!(!cx.status().contains(Status::INEXACT));
+    if square.is_nan() {
+        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    } else {
+        assert_eq!(square, Decimal::from(4));
+        assert_eq!(cx.status(), Status::ROUNDED);
+    }
+    Ok(())
+}

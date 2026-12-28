@@ -631,7 +631,10 @@ impl Context {
                     false,
                 );
             }
-            if self.exact {
+            // Padding can exhaust a small work budget even when the
+            // power is exactly representable. The logarithmic fallback
+            // would spuriously flag an exact result as inexact.
+            if self.exact || (zeros != 0 && self.work_limit().is_some()) {
                 return self.limit();
             }
         }
@@ -681,8 +684,9 @@ impl Context {
         }
         // The exponent multiplies the absolute error of the logarithm.
         let order = usize::try_from(y.adjusted()).unwrap_or(0);
-        let room = self.math_places().saturating_sub(self.p + 32);
-        let extra = (Self::near_one(&mag) + order).min(room);
+        // Never truncate the required guard: rounding the base to one
+        // before multiplying its logarithm can erase the entire exponent.
+        let extra = Self::near_one(&mag).saturating_add(order);
         let Some(w) = self.math_work(extra) else {
             return Decimal::NAN;
         };

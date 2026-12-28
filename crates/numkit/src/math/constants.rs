@@ -219,7 +219,9 @@ impl Context {
 
     /// Refine until the final representation and flags are determined.
     fn constant(&mut self, enclose: impl Fn(usize) -> Bounds) -> Decimal {
-        if self.exact || self.p > self.math_places() {
+        // Apéry's 5/4 seed needs two places. At one place the lower
+        // bound for Euler's constant can also cross zero before subtraction.
+        if self.exact || self.p.max(2) > self.math_places() {
             return self.limit();
         }
         let mut places = (self.p + 16).min(self.math_places());
