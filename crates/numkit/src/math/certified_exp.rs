@@ -62,6 +62,8 @@ fn series(t: (Coeff, Coeff), w: usize) -> Option<(Coeff, Coeff)> {
     None
 }
 
+mod logaddexp;
+
 /// Square positive endpoints independently. A separate exponent keeps
 /// working precision independent of the final exponent range.
 fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
