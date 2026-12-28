@@ -26,7 +26,11 @@ pub enum SparseSolveError {
     NegativeTolerance,
     /// GMRES requires a positive cycle length.
     ZeroRestart,
-    /// Response length, workspace budget or allocation failure.
+    /// Lanczos requires a nonzero starting vector.
+    ZeroSeed,
+    /// Unsupported Lanczos step or bisection count.
+    LanczosLimit,
+    /// Vector length, workspace budget or allocation failure.
     Storage(SparseError),
 }
 
@@ -48,6 +52,8 @@ impl fmt::Display for SparseSolveError {
             ),
             Self::NegativeTolerance => f.write_str("negative residual tolerance"),
             Self::ZeroRestart => f.write_str("zero GMRES restart length"),
+            Self::ZeroSeed => f.write_str("Lanczos needs a nonzero seed"),
+            Self::LanczosLimit => f.write_str("Lanczos step or bisection limit exceeded"),
             Self::Storage(error) => error.fmt(f),
         }
     }
@@ -63,12 +69,7 @@ impl core::error::Error for SparseSolveError {
     }
 }
 
-pub(super) fn validate(
-    a: &Storage<Q>,
-    csc: bool,
-    length: usize,
-    tolerance: &Q,
-) -> Result<(), SparseSolveError> {
+pub(super) fn square<T>(a: &Storage<T>, csc: bool, length: usize) -> Result<(), SparseSolveError> {
     let n = a.segments;
     if n != a.bound {
         let (rows, columns) = if csc { (a.bound, n) } else { (n, a.bound) };
@@ -81,6 +82,43 @@ pub(super) fn validate(
         }
         .into());
     }
+    Ok(())
+}
+
+// After the symmetry check, either storage order gives the rows of A.
+// The transpose may omit an explicitly stored zero. Every nonzero must
+// have an equal stored counterpart, including when the reverse is zero.
+pub(super) fn symmetric<T: PartialEq>(
+    a: &Storage<T>,
+    csc: bool,
+    zero: &T,
+) -> Result<(), SparseSolveError> {
+    for (i, pair) in a.offsets.windows(2).enumerate() {
+        for k in pair[0]..pair[1] {
+            let j = a.indices[k];
+            if i == j || &a.values[k] == zero {
+                continue;
+            }
+            let range = a.offsets[j]..a.offsets[j + 1];
+            let equal = a.indices[range.clone()]
+                .binary_search(&i)
+                .is_ok_and(|index| a.values[range.start + index] == a.values[k]);
+            if !equal {
+                let (row, column) = if csc { (j, i) } else { (i, j) };
+                return Err(SparseSolveError::Asymmetric { row, column });
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate(
+    a: &Storage<Q>,
+    csc: bool,
+    length: usize,
+    tolerance: &Q,
+) -> Result<(), SparseSolveError> {
+    square(a, csc, length)?;
     if tolerance < &Q::ZERO {
         return Err(SparseSolveError::NegativeTolerance);
     }
