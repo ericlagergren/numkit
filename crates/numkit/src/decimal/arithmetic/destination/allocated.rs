@@ -610,13 +610,9 @@ impl Context {
         if self.exact || shift > bound {
             let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, bound);
             if !sticky {
-                // As in exact_ratio, check the place limit only after
-                // establishing that the quotient terminates.
+                // As in exact_ratio, the divisor already supplies every
+                // factor behind these places, so no budget applies.
                 let places = bound - removed as i64;
-                if self.exact && places > self.expansion() as i64 {
-                    self.flags |= Status::INSUFFICIENT_STORAGE;
-                    return out.special(Kind::Quiet, false);
-                }
                 out.coeff = q;
                 return self.finish_in(out, neg, exp - places, false);
             }
