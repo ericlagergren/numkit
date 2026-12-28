@@ -31,13 +31,15 @@ Three tests exercise different parts of the implementation.
 | Hybrid upstream suite | The 80 replacements inside the upstream MPFR library | The combined library satisfied the test. MPFR gamma and zeta exercise lower-level numkit arithmetic. |
 | Standalone upstream suite | Original MPFR test objects and test support linked to our C adapter, numkit, GMP and libm | The program passed without any MPFR implementation objects or shared library. Some programs exercise only compatibility code. |
 
-The [direct test](direct.py) runs 1,710 comparisons across twelve functions,
+The [direct test](direct.py) runs 4,680 comparisons across 33 functions,
 including gamma and zeta. Each input is exactly representable in both
 radices. Stock MPFR computes 512-bit lower and upper bounds. They must
 agree after rounding to 7, 16 or 34 decimal digits in the requested mode.
 The reference uses MPFR's widest upper exponent bound to compare
 finite values at −400000001 and −400000003. The test checks numerical
-values in five modes. The
+values in five modes. The comparison includes degree-based angles,
+Bessel functions of order three, cube roots and reciprocal square roots.
+It also compares the real part of Li₂ on both sides of 1. The
 [C API tests](../../capi/tests/c/decimal.c) cover flags and exceptional cases.
 Run with a stock MPFR development package and the release C API library.
 
@@ -71,20 +73,45 @@ indirect calls. A conversion alone can set `decimal_conversion`. Use
 `rust_arithmetic` to see which arithmetic functions actually ran.
 The [GNU workflow](../../../.github/workflows/gnu-arithmetic.yml) defaults
 to `--subset`, which requires 15 upstream programs to pass and each one
-to reach its expected Rust arithmetic function. Select `full` to inventory
+to reach its expected Rust arithmetic function. The full run also checks
+for the corresponding Rust calls in the longer special-function, root,
+rounding and angle tests listed in `EXPECTED`. Select `full` to inventory
 outstanding failures. The workflow defaults to 300 seconds per program.
 
 ### Standalone coverage on MPFR 4.2.1
 
-On x86-64 Linux with GMP 6.3.0, 121 of 198 programs passed without
-libmpfr. Of those 121, 92 recorded at least one Rust arithmetic call.
-The remaining 29 tested other behavior. The full run still exits nonzero.
+On x86-64 Linux with GMP 6.3.0, 171 of 198 programs passed without
+libmpfr. Of those 171, 137 recorded at least one Rust arithmetic call.
+The other 34 tested behavior such as conversion, flags, storage and
+diagnostic output. The full run still exits nonzero.
 
-- 75 programs could not link, with 98 distinct unresolved symbols.
+- 17 programs could not link, with 29 distinct unresolved symbols.
+  The gaps include beta and incomplete gamma, formatted output, random
+  distributions, binary interchange and native floating-point conversions.
 - Two programs failed build configuration checks. The test objects expect
   C decimal and float128 conversions, which are missing from the adapter.
   `tversion` also expects MPFR's architecture-specific tuning profile.
-- No programs stopped on unsupported inputs.
+- Eight programs stopped at unsupported inputs. The first observed
+  blockers are listed below. Later cases may expose other limits.
+
+| Program | First blocker |
+| --- | --- |
+| `tai` | Ai(96) exceeds the Rust series limit of 32 in magnitude. |
+| `teint` | Ei(256) exceeds the Rust argument limit of 128. |
+| `tj0` | J₀ at approximately 255.25 exceeds the argument limit of 64. |
+| `tjn` | Order 65,536 exceeds the Rust limit of 256. |
+| `ty0`, `ty1` | Y₀ and Y₁ at 96 exceed the argument limit of 64. |
+| `tj1`, `tli2` | The adapter cannot expand a dyadic at the minimum or maximum MPFR exponent, respectively. |
+
+Standalone angle functions use [Rust angle reduction](../../../docs/math/half-turn.md)
+and the C adapter translates MPFR's exceptional conventions, including
+`atan2u` at zero scale. The [real dilogarithm](../../../docs/math/polylog.md)
+uses Rust interval arithmetic above 1. The standalone root path uses
+numkit's integer roots and Rust arithmetic for the logarithmic fallback.
+It reports unsupported when the fallback cannot establish exactness.
+Private MPFR entry points such as `mpfr_exp_2` and `mpfr_exp_3` share the
+same Rust implementation. Agreement between those aliases provides no
+independent check of the numerical result.
 
 The default subset requires `tzeta` and `tgamma` to call Rust zeta and gamma,
 respectively. The adapter converts exact dyadic inputs, rounds the decimal
