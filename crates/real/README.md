@@ -204,7 +204,11 @@ zero divisors. Match on `SetImage` before using a result.
 | `Defined(bounds)` | Every tuple is valid and the bounds enclose all outputs. |
 | `Partial(range)` | Both valid and invalid tuples exist. The range encloses every valid output, possibly as two unbounded rays. |
 
-For example, [2, 4] / [−3, 6] at precision two gives the partial range
+For example, the [second-kind Bessel functions](BESSEL-SECOND.md)
+`x.bessel_y_at(0, p)` and `x.bessel_k_at(0, p)` on [0, 1] give partial
+rays unbounded below and above respectively.
+
+The quotient [2, 4] / [−3, 6] at precision two gives the partial range
 (−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
