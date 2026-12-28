@@ -1,8 +1,11 @@
-//! Signed line integrals of finite complex polynomials.
+//! Signed integrals along segments and piecewise polynomial paths.
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};
 
 use super::{Coefficient, ComplexBallPolynomial, RealError, context, real};
+use crate::Bounds;
+
+const MAX_SEGMENTS: usize = 64;
 
 impl ComplexBallPolynomial {
     /// Enclose the line integral of this polynomial times dz along
@@ -38,22 +41,91 @@ impl ComplexBallPolynomial {
         precision: usize,
     ) -> Result<Coefficient, RealError> {
         let mut out = context(precision, 0)?;
-        for z in [from, to] {
-            if !z.re.is_finite() || !z.im.is_finite() {
-                return Err(RealError::Domain);
-            }
-        }
-        let zero = real(Decimal::ZERO)?;
-        let Some((constant, higher)) = self.coefficients.split_last() else {
-            return Ok(zero);
-        };
-        if from == to {
-            return Ok(zero);
+        if !finite(from) || !finite(to) {
+            return Err(RealError::Domain);
         }
         let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let value = self.segment(from, to, &mut work)?;
+        Ok(value.add_with(&real(Decimal::ZERO)?, &mut out)?)
+    }
+
+    /// Enclose a piecewise polynomial line integral along an oriented
+    /// polygonal path. Piece j is evaluated in the global coordinate z
+    /// on the segment from vertex j to vertex j + 1. Each piece has
+    /// independent coefficient choices fixed for that entire segment.
+    ///
+    /// Supply one more vertex than pieces, including for a path of
+    /// length zero. Adjacent segments share their endpoint. Repeating
+    /// a vertex gives a zero integral on that segment. The pieces can
+    /// disagree at a join. Reverse both slices to reverse the integral.
+    ///
+    /// ```
+    /// use numkit::{Ball, Complex, Decimal};
+    /// use numkit_real::ComplexBallPolynomial;
+    ///
+    /// let zero = Ball::new(Decimal::ZERO, Decimal::ZERO)?;
+    /// let one = Ball::new(Decimal::ONE, Decimal::ZERO)?;
+    /// let f = ComplexBallPolynomial::new(&[Complex::new(one, zero)])?;
+    /// let g = ComplexBallPolynomial::new(&[])?;
+    /// let a = Complex::new(Decimal::ZERO, Decimal::ZERO);
+    /// let b = Complex::new(Decimal::ONE, Decimal::ZERO);
+    /// // Travel from 0 to 1 with f = 1, then return with g = 0.
+    /// let vertices = [a.clone(), b.clone(), a];
+    /// let value = ComplexBallPolynomial::integral_along(&vertices, &[f, g], 16)?;
+    /// assert!(value.contains(&b));
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Limit`] for precision outside 1 through 4096
+    /// digits, more than 64 pieces or more than 65 vertices. Returns
+    /// [`RealError::Domain`] for inconsistent lengths or nonfinite
+    /// coordinates. Arithmetic limits propagate.
+    pub fn integral_along(
+        vertices: &[Complex<Decimal>],
+        pieces: &[Self],
+        precision: usize,
+    ) -> Result<Coefficient, RealError> {
+        let mut out = context(precision, 0)?;
+        if pieces.len() > MAX_SEGMENTS || vertices.len() > MAX_SEGMENTS + 1 {
+            return Err(RealError::Limit);
+        }
+        if vertices.len() != pieces.len() + 1 || !vertices.iter().all(finite) {
+            return Err(RealError::Domain);
+        }
+        let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut re = Bounds::singleton(Decimal::ZERO)?;
+        let mut im = re.clone();
+        let edges = vertices.iter().zip(vertices.iter().skip(1));
+        for (piece, (from, to)) in pieces.iter().zip(edges) {
+            let value = piece.segment(from, to, &mut work)?;
+            let x = value.re.interval_with(&mut work)?;
+            let y = value.im.interval_with(&mut work)?;
+            re = re.add_with(&x, &mut work)?;
+            im = im.add_with(&y, &mut work)?;
+        }
+        Ok(Complex::new(
+            Ball::from_interval_with(re, &mut out)?,
+            Ball::from_interval_with(im, &mut out)?,
+        ))
+    }
+
+    fn segment(
+        &self,
+        from: &Complex<Decimal>,
+        to: &Complex<Decimal>,
+        work: &mut Context,
+    ) -> Result<Coefficient, ConversionError> {
+        let Some((constant, higher)) = self.coefficients.split_last() else {
+            return real(Decimal::ZERO);
+        };
+        if from == to {
+            return real(Decimal::ZERO);
+        }
         let a = endpoint(from)?;
         let b = endpoint(to)?;
-        let displacement = b.sub_with(&a, &mut work)?;
+        let displacement = b.sub_with(&a, work)?;
         let mut average = constant.clone();
         if !higher.is_empty() {
             // Evaluate the symmetric average in the same order for either
@@ -63,11 +135,14 @@ impl ComplexBallPolynomial {
             } else {
                 (&b, &a)
             };
-            average = add_powers(average, higher, u, v, &mut work)?;
+            average = add_powers(average, higher, u, v, work)?;
         }
-        let integral = average.mul_with(&displacement, &mut work)?;
-        Ok(integral.add_with(&zero, &mut out)?)
+        average.mul_with(&displacement, work)
     }
+}
+
+fn finite(z: &Complex<Decimal>) -> bool {
+    z.re.is_finite() && z.im.is_finite()
 }
 
 fn endpoint(z: &Complex<Decimal>) -> Result<Coefficient, ConversionError> {
