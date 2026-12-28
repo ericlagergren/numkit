@@ -3,6 +3,11 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
+#[path = "certified_trig/tangent.rs"]
+mod tangent;
+#[path = "certified_trig/turn.rs"]
+mod turn;
+
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
     Rounding::HalfUp,

@@ -1,7 +1,43 @@
 //! Exact changes of rational width. All source pairs are already reduced.
 
-use super::{Rational32, Rational64, Rational128, Rational256};
-use crate::ConversionError;
+use super::{Rational32, Rational64, Rational128, Rational256, words};
+use crate::{ConversionError, Fixed256};
+
+// Sign and zero extension preserve both integers, including signed minima.
+// The denominator stays positive and the gcd stays one.
+impl Rational32 {
+    /// Widen both components exactly to [`Rational64`].
+    #[inline]
+    pub const fn widen(self) -> Rational64 {
+        Rational64 {
+            n: self.n as i64,
+            d: self.d as u64,
+        }
+    }
+}
+
+impl Rational64 {
+    /// Widen both components exactly to [`Rational128`].
+    #[inline]
+    pub const fn widen(self) -> Rational128 {
+        Rational128 {
+            n: self.n as i128,
+            d: self.d as u128,
+        }
+    }
+}
+
+impl Rational128 {
+    /// Widen both components exactly to [`Rational256`].
+    #[inline]
+    pub const fn widen(self) -> Rational256 {
+        let [lo, hi] = words(self.d);
+        Rational256 {
+            n: Fixed256::from_i128(self.n),
+            d: [lo, hi, 0, 0],
+        }
+    }
+}
 
 /// Widen native fields directly and reuse the existing four-word widening.
 /// Narrow through the same signed and unsigned range checks as arithmetic.
@@ -9,6 +45,7 @@ macro_rules! bounded {
     ($small:ty => $($large:ty),*) => {
         $(
             impl From<$small> for $large {
+                #[inline]
                 fn from(x: $small) -> Self {
                     Self {
                         n: x.n.into(),
@@ -27,8 +64,9 @@ macro_rules! bounded {
         )*
 
         impl From<$small> for Rational256 {
+            #[inline]
             fn from(x: $small) -> Self {
-                x.widen()
+                Rational128::from(x).widen()
             }
         }
 

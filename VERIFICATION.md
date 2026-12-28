@@ -17,6 +17,19 @@ cargo test --locked --all-features
 cargo test --locked -p numkit-real
 ```
 
+### Downstream compatibility
+
+Run the [isolated consumer](tools/downstream/check.py) on the minimum Rust
+version and stable. It has a separate workspace and lockfile. It exercises
+renamed dependencies, feature resolution, result and flag checks, byte
+fixtures and the experimental real crate. See [compatibility](docs/compatibility.md)
+for the feature sets and adapter-specific compiler requirements.
+
+```sh
+rustup run 1.94.0 python3 tools/downstream/check.py
+rustup run stable python3 tools/downstream/check.py
+```
+
 ### Documenting an operation
 
 Explain what the result means, where rounding happens and how callers can

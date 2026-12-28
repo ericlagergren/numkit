@@ -4,10 +4,15 @@ use numkit_real::{ComplexBallPolynomial as P, RealError};
 
 #[path = "complex_series/guarded.rs"]
 mod guarded;
+#[path = "complex_series/roots.rs"]
+mod roots;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;
 type G = Complex<Q>;
+
+#[path = "complex_series/inverse_tangents.rs"]
+mod inverse_tangents;
 
 fn rect(x: &str, r: &str, y: &str, s: &str) -> Test<Z> {
     Ok(Z::new(
@@ -230,3 +235,5 @@ mod circular;
 mod exponential;
 #[path = "complex_series/hyperbolic.rs"]
 mod hyperbolic;
+#[path = "complex_series/tangent.rs"]
+mod tangent;
