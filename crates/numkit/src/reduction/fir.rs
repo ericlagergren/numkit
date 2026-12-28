@@ -1,4 +1,4 @@
-//! Streaming FIR filters using exact products and one final rounding.
+//! Streaming FIR and IIR filters using exact products and one final rounding.
 
 use super::Bins;
 use crate::{
@@ -36,6 +36,13 @@ pub struct Fir<'a, T> {
     /// Nonempty coefficients from newest to oldest sample.
     taps: &'a [T],
     /// Exactly n−1 slots, with initial contents ignored.
+    history: Delay<'a, T>,
+}
+
+/// A finite circular delay line shared by FIR and IIR filters.
+#[derive(Debug)]
+struct Delay<'a, T> {
+    /// Caller storage limited to the configured delay.
     history: &'a mut [T],
     /// Slot for the next successful push.
     next: usize,
@@ -54,22 +61,16 @@ impl<'a, T: Classify + Copy> Fir<'a, T> {
     /// [`ConversionError::NonFinite`]. Construction never writes the buffer.
     pub fn new(taps: &'a [T], history: &'a mut [T]) -> Result<Self, ConversionError> {
         let delay = taps.len().checked_sub(1).ok_or(ConversionError::Invalid)?;
-        let history = history.get_mut(..delay).ok_or(ConversionError::Range)?;
+        let history = Delay::new(history, delay)?;
         if !taps.iter().all(T::is_finite) {
             return Err(ConversionError::NonFinite);
         }
-        Ok(Self {
-            taps,
-            history,
-            next: 0,
-            active: 0,
-        })
+        Ok(Self { taps, history })
     }
 
     /// Forget all preceding samples without clearing the borrowed buffer.
     pub const fn reset(&mut self) {
-        self.next = 0;
-        self.active = 0;
+        self.history.reset();
     }
 
     /// Compute each product in full precision and accumulate it into
@@ -80,17 +81,24 @@ impl<'a, T: Classify + Copy> Fir<'a, T> {
         x: T,
         mode: Rounding,
         decode: fn(T) -> Option<Value>,
+        feedback: impl Iterator<Item = (T, T)> + Clone,
     ) -> Result<Value, ConversionError> {
-        let (start, end) = self.history.split_at(self.next);
-        let newest = core::iter::once(&x)
-            .chain(start.iter().rev())
-            .chain(end.iter().rev())
-            .take(self.active + 1);
-        let pairs = self.taps.iter().zip(newest).map(|(&a, &b)| {
-            let a = decode(a).ok_or(ConversionError::NonFinite)?;
-            let b = decode(b).ok_or(ConversionError::NonFinite)?;
-            Ok::<_, ConversionError>((a, b))
-        });
+        let newest = core::iter::once(x).chain(self.history.previous());
+        let pairs = self
+            .taps
+            .iter()
+            .copied()
+            .zip(newest)
+            .map(|(a, b)| (a, b, false))
+            .chain(feedback.map(|(a, b)| (a, b, true)))
+            .map(|(a, b, subtract)| {
+                let a = decode(a).ok_or(ConversionError::NonFinite)?;
+                let mut b = decode(b).ok_or(ConversionError::NonFinite)?;
+                // Toggle the decoded sign, so a signed minimum never
+                // needs a positive representation in the sample type.
+                b.neg ^= subtract;
+                Ok::<_, ConversionError>((a, b))
+            });
         let mut low = i64::MAX;
         let mut signs = 0;
         for pair in pairs.clone() {
@@ -111,8 +119,37 @@ impl<'a, T: Classify + Copy> Fir<'a, T> {
         let (head, neg) = bins.finish(signs, mode);
         Ok(head.value(neg, low))
     }
+}
 
-    /// Commit a sample to the circular delay line. One-tap filters
+impl<'a, T: Copy> Delay<'a, T> {
+    /// Reserve the requested prefix, ignoring its initial contents.
+    fn new(history: &'a mut [T], len: usize) -> Result<Self, ConversionError> {
+        let history = history.get_mut(..len).ok_or(ConversionError::Range)?;
+        Ok(Self {
+            history,
+            next: 0,
+            active: 0,
+        })
+    }
+
+    /// Retain the borrowed storage but discard all observed entries.
+    const fn reset(&mut self) {
+        self.next = 0;
+        self.active = 0;
+    }
+
+    /// Newest observation first, stopping before unused storage.
+    fn previous(&self) -> impl Iterator<Item = T> + Clone {
+        let (start, end) = self.history.split_at(self.next);
+        start
+            .iter()
+            .rev()
+            .chain(end.iter().rev())
+            .take(self.active)
+            .copied()
+    }
+
+    /// Commit a sample to the circular delay line. Zero-length delays
     /// have no history slots.
     fn record(&mut self, x: T) {
         if let Some(target) = self.history.get_mut(self.next) {
@@ -153,12 +190,121 @@ macro_rules! filter {
             /// nor any change to history is committed. IEEE overflow
             /// returns the IEEE result and flags and accepts the sample.
             pub fn push_round(&mut self,x:$t$(<$($s),+>)?,mode:Rounding)->Result<($t$(<$($s),+>)?,Status),ConversionError>{
-                let value=self.dot(x,mode,<$t$(<$($s),+>)?>::finite_value)?;
+                let value=self.dot(x,mode,<$t$(<$($s),+>)?>::finite_value,core::iter::empty())?;
                 let result=<$t$(<$($s),+>)?>::finish_reduction(value,mode)?;
-                self.record(x);
+                self.history.record(x);
                 Ok(result)
             }
         }
     };
 }
 formats!(filter);
+
+/// A normalized direct-form I filter using two borrowed delay lines.
+///
+/// Supply feedforward taps b₀ through bₘ and feedback taps a₁ through
+/// aₙ. The leading denominator coefficient a₀ is implicitly one.
+/// Each output is the once-rounded sum of observed feedforward products
+/// **minus** the observed feedback products. Only accepted, rounded
+/// outputs enter the feedback line. Stability depends on the coefficients
+/// and rounding. This filter never allocates.
+///
+/// ```
+/// use numkit::{Fixed64, Iir};
+/// type T = Fixed64<2>;
+/// // y[t] = (x[t] + y[t−1]) / 2, rounded to cents.
+/// let b = [T::from_raw(50)];
+/// let a = [T::from_raw(-50)];
+/// let mut outputs = [T::from_raw(0)];
+/// let mut f = Iir::new(&b, &a, &mut [], &mut outputs)?;
+/// assert_eq!(f.push(T::from_raw(100))?.raw(), 50);
+/// assert_eq!(f.push(T::from_raw(100))?.raw(), 75);
+/// assert_eq!(f.push(T::from_raw(100))?.raw(), 88);
+/// # Ok::<(), numkit::ConversionError>(())
+/// ```
+#[derive(Debug)]
+pub struct Iir<'a, T> {
+    /// Feedforward taps and previous accepted input samples.
+    forward: Fir<'a, T>,
+    /// Coefficients of past outputs, omitting the implicit leading one.
+    feedback: &'a [T],
+    /// Previous finite, rounded outputs.
+    outputs: Delay<'a, T>,
+}
+
+impl<'a, T: Classify + Copy> Iir<'a, T> {
+    /// Borrow finite taps in increasing order of delay. For m+1
+    /// feedforward and n feedback taps reserve m input slots and n
+    /// output slots. Initial contents and extra slots are ignored.
+    /// Feedback may be empty. Overflow always rejects a sample, even
+    /// in this case, to maintain finite state.
+    ///
+    /// # Errors
+    ///
+    /// Empty feedforward taps give [`ConversionError::Invalid`], short
+    /// history gives [`ConversionError::Range`] and nonfinite taps give
+    /// [`ConversionError::NonFinite`]. Construction never writes history.
+    pub fn new(
+        feedforward: &'a [T],
+        feedback: &'a [T],
+        input_history: &'a mut [T],
+        output_history: &'a mut [T],
+    ) -> Result<Self, ConversionError> {
+        let forward = Fir::new(feedforward, input_history)?;
+        let outputs = Delay::new(output_history, feedback.len())?;
+        if !feedback.iter().all(T::is_finite) {
+            return Err(ConversionError::NonFinite);
+        }
+        Ok(Self {
+            forward,
+            feedback,
+            outputs,
+        })
+    }
+
+    /// Forget both input and output histories without clearing either buffer.
+    pub const fn reset(&mut self) {
+        self.forward.reset();
+        self.outputs.reset();
+    }
+}
+
+/// Adapt final projection to each bounded format.
+macro_rules! recursive_filter {
+    ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $kind:ident) => {
+        impl$(<$(const $s:i16),+>)? Iir<'_,$t$(<$($s),+>)?> $(where (): crate::NumericPrecision<$prec>)? {
+            /// Compute and store one output with nearest, ties-to-even rounding.
+            ///
+            /// # Errors
+            ///
+            /// Nonfinite input or output overflow leaves both histories
+            /// unchanged, as with `push_round`.
+            pub fn push(&mut self,x:$t$(<$($s),+>)?)->Result<$t$(<$($s),+>)?,ConversionError>{
+                Ok(self.push_round(x,Rounding::HalfEven)?.0)
+            }
+
+            /// Round the exact recurrence once and commit that rounded
+            /// output for feedback. Return flags for this sample alone.
+            ///
+            /// # Errors
+            ///
+            /// A nonfinite sample gives [`ConversionError::NonFinite`].
+            /// A result outside the destination range or IEEE overflow
+            /// gives [`ConversionError::Range`], even if the rounding mode
+            /// would select a finite endpoint. Errors preserve both
+            /// history buffers and their positions.
+            pub fn push_round(&mut self,x:$t$(<$($s),+>)?,mode:Rounding)->Result<($t$(<$($s),+>)?,Status),ConversionError>{
+                let feedback=self.feedback.iter().copied().zip(self.outputs.previous());
+                let value=self.forward.dot(x,mode,<$t$(<$($s),+>)?>::finite_value,feedback)?;
+                let (y,flags)=<$t$(<$($s),+>)?>::finish_reduction(value,mode)?;
+                if flags.contains(Status::OVERFLOW) || !y.is_finite(){
+                    return Err(ConversionError::Range);
+                }
+                self.forward.history.record(x);
+                self.outputs.record(y);
+                Ok((y,flags))
+            }
+        }
+    };
+}
+formats!(recursive_filter);

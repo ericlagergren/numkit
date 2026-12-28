@@ -146,6 +146,42 @@ tail dispatch. Chi-square keeps its existing limits below.
 
 Run `cargo test --locked -p numkit-real --test gamma_distribution --test chi_square`.
 
+### Densities at integer shapes
+
+[`gamma_pdf_at`](src/sets/gamma/distribution.rs) accepts integer shapes
+from 1 through 64 and a positive finite scale θ. Use `chi_square_pdf_at`
+for even degrees of freedom from 2 through 128, equivalent to shape
+df/2 and scale two. Both methods allow 1 through 4,096 significant digits.
+Negative arguments contribute zero. At zero the density is 1/θ for
+shape one and zero for larger integer shapes. A measurement extending
+across zero includes both the exterior zero and the value at zero.
+
+For shape k+1 and u = x/θ the density is the Poisson mass at k with
+rate u divided by θ. Apply the [mass envelope](src/sets/gamma/mass.rs)
+on outward bounds for u, including the mode at u = k if present.
+Use 36 guard digits. For θ ≥ 1 divide after the mass calculation.
+For θ < 1 divide the initial exponential factor by θ before the
+remaining products so a tiny tail can become representable.
+
+In the latter case for 10^18 ≤ u < 10^19, form exp(−u/8) at the exact
+eighth of the working argument. This exponential stays normal in the
+full context exponent range. Apply the scale division and the k factors
+u/j, then multiply by the exponential seven more times. For u ≥ 10^19
+the density is bounded by 2^63 exp(−u/2)/θ. Even with the smallest
+positive scale, 1/θ ≤ 10^(MAX_EXPONENT + MAX_PRECISION), so this is
+below the smallest positive working decimal. Enclose it between zero
+and that decimal. Working overflow gives `RealError::Limit`. Scaling
+and measurement arithmetic can also fail if an intermediate argument
+cannot be enclosed by finite bounds.
+
+The [tests](tests/gamma_distribution.rs) include scalar density
+references, all 64 even chi-square degrees, a shape-one endpoint and
+two cases where scaling recovers a representable far-tail density.
+
+```sh
+cargo test --locked -p numkit-real --test gamma_distribution --test poisson
+```
+
 ## Chi-square probabilities for measured arguments
 
 Use [`chi_square_cdf_at(df, p)` and `chi_square_sf_at(df, p)`](src/sets/gamma/chi_square.rs)

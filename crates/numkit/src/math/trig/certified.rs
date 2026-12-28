@@ -1,5 +1,7 @@
 //! Directed radian sine, cosine and tangent. See docs/math/certified-trig.md.
 
+mod turn;
+
 use num_integer::Integer;
 use num_traits::Signed;
 
@@ -18,6 +20,14 @@ struct Angle {
     magnitude: BigUint,
     /// Absolute phase error in decimal units.
     error: BigUint,
+}
+
+/// Return the parity of the reduced series and the final sign.
+const fn orientation(quadrant: u8, below: bool, neg: bool, cosine: bool) -> (bool, bool) {
+    let swap = quadrant & 1 != 0;
+    let even = cosine ^ swap;
+    let negative = (quadrant >= 2) ^ (cosine && swap) ^ (!even && below) ^ (!cosine && neg);
+    (even, negative)
 }
 
 impl Angle {
@@ -69,10 +79,7 @@ impl Angle {
 
     /// Retain the unrounded magnitude bounds for use in quotients.
     fn bounds(&self, neg: bool, cosine: bool) -> Option<SignedBounds> {
-        let swap = self.quadrant & 1 != 0;
-        let even = cosine ^ swap;
-        let negative =
-            (self.quadrant >= 2) ^ (cosine && swap) ^ (!even && self.negative) ^ (!cosine && neg);
+        let (even, negative) = orientation(self.quadrant, self.negative, neg, cosine);
         let (mid, radius) = series(&self.magnitude, &self.scale, even);
         let radius = radius + &self.error;
         if mid <= radius {
@@ -110,11 +117,16 @@ struct SignedBounds {
 }
 
 impl SignedBounds {
-    /// The three functions are transcendental at nonzero rational
-    /// inputs. An exact endpoint projection cannot certify the result.
+    /// Project a bound in units of 10^-w after excluding rational answers.
     fn project(self, cx: &mut Context, w: usize) -> Option<Decimal> {
+        self.project_at(cx, -(w as i64))
+    }
+
+    /// Apply a separate exponent for tiny half-turn distances and their
+    /// reciprocals. An exact endpoint projection cannot certify the result.
+    fn project_at(self, cx: &mut Context, exponent: i64) -> Option<Decimal> {
         let Self { negative, lo, hi } = self;
-        let endpoint = |m: BigUint| Decimal::raw(negative, m.into(), -(w as i64));
+        let endpoint = |m: BigUint| Decimal::raw(negative, m.into(), exponent);
         let mut trial = *cx;
         trial.clear_status();
         let a = trial.finish(endpoint(lo), false);

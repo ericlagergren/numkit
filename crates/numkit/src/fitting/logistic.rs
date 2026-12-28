@@ -4,15 +4,12 @@
 //! predictor of one and a zero penalty for an unpenalized intercept.
 //! See [`fit`] for the objective, stopping rules and arithmetic limits.
 
-use super::{accumulator, dot, finite, validate};
+pub use super::glm::{MAX_ADJUSTED, MAX_ROWS, MAX_SCORE};
+use super::{
+    finite,
+    glm::{self, GUARD, context, input, score},
+};
 use crate::{Context, ConversionError, Decimal, lbfgs};
-
-/// Maximum number of observations, including zero-weight rows.
-pub const MAX_ROWS: usize = 4096;
-/// Maximum absolute adjusted exponent of each numerical input or coefficient.
-pub const MAX_ADJUSTED: u64 = 8192;
-/// Maximum absolute linear predictor at guarded working precision.
-pub const MAX_SCORE: i32 = 32768;
 
 /// A row of predictors with a binary response and a nonnegative weight.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,8 +56,9 @@ impl<const N: usize> Report<N> {
         predictors.iter().try_for_each(input)?;
         self.optimizer.point.iter().try_for_each(input)?;
         let mut cx = context(self.precision)?;
-        let mut work = context(self.precision + 12)?;
-        let (z, t) = score(&mut work, predictors, &self.optimizer.point)?;
+        let mut work = context(self.precision + GUARD)?;
+        let z = score(&mut work, predictors, &self.optimizer.point)?;
+        let t = tail(&mut work, &z)?;
         let denominator = finite(work.add(&Decimal::ONE, &t))?;
         let small = finite(cx.div(&t, &denominator))?;
         let large = finite(cx.div(&Decimal::ONE, &denominator))?;
@@ -118,154 +116,52 @@ pub fn fit<const N: usize>(
     penalties: &[Decimal; N],
     options: &lbfgs::Options,
 ) -> Result<Report<N>, ConversionError> {
-    if rows.len() > MAX_ROWS || N > 64 {
-        return Err(ConversionError::Range);
-    }
-    let mut active_rows = 0;
-    for row in rows {
-        row.predictors.iter().try_for_each(input)?;
-        nonnegative(&row.weight)?;
-        if !row.weight.is_zero() {
-            active_rows += 1;
-        }
-    }
-    if active_rows == 0 || N == 0 {
-        return Err(ConversionError::Invalid);
-    }
-    penalties.iter().try_for_each(nonnegative)?;
-    let mut first = true;
-    let optimizer = options.minimize(start, |cx, point| {
-        let initial = core::mem::take(&mut first);
-        match evaluate(cx, rows, point, penalties) {
-            Ok(m) => Ok((m.value, m.gradient)),
-            Err(ConversionError::Range) if !initial => {
-                Ok((Decimal::INFINITY, [const { Decimal::ZERO }; N]))
-            }
-            Err(e) => Err(e),
-        }
-    })?;
-    let mut cx = context(options.precision)?;
-    let metrics = evaluate(&mut cx, rows, &optimizer.point, penalties)?;
+    let r = glm::fit(rows, start, penalties, options)?;
     Ok(Report {
-        optimizer,
-        deviance: metrics.deviance,
-        penalty: metrics.penalty,
-        active_rows,
+        optimizer: r.optimizer,
+        deviance: r.deviance,
+        penalty: r.penalty,
+        active_rows: r.active_rows,
         precision: options.precision,
     })
 }
 
-/// Objective and first derivatives from one set of linear predictors.
-struct Metrics<const N: usize> {
-    /// Deviance plus penalty at optimizer precision.
-    value: Decimal,
-    /// Derivative of the total objective in each coordinate.
-    gradient: [Decimal; N],
-    /// Data contribution to the objective.
-    deviance: Decimal,
-    /// Regularization contribution.
-    penalty: Decimal,
-}
-
-/// Keep exponent spans and the size of the arithmetic bounded.
-fn input(x: &Decimal) -> Result<(), ConversionError> {
-    validate(x)?;
-    if x.adjusted().unsigned_abs() > MAX_ADJUSTED {
-        return Err(ConversionError::Range);
-    }
-    Ok(())
-}
-
-/// Weights and penalties must be nonnegative and finite.
-fn nonnegative(x: &Decimal) -> Result<(), ConversionError> {
-    input(x)?;
-    if x < &Decimal::ZERO {
-        return Err(ConversionError::Invalid);
-    }
-    Ok(())
-}
-
-/// Use an isolated nearest-even context for model computations.
-fn context(precision: usize) -> Result<Context, ConversionError> {
-    Context::new(precision).map_err(|_| ConversionError::Range)
-}
-
-/// Return η and exp(−|η|), with a direct guard against an unavailable tail.
-fn score<const N: usize>(
-    cx: &mut Context,
-    x: &[Decimal; N],
-    point: &[Decimal; N],
-) -> Result<(Decimal, Decimal), ConversionError> {
-    let z = dot(cx, x.iter().zip(point))?;
-    let a = z.abs();
-    if a > Decimal::from(MAX_SCORE) {
-        return Err(ConversionError::Range);
-    }
-    let t = finite(cx.exp(&-a))?;
+/// Compute exp(−|η|) and guard against an unavailable tail.
+fn tail(cx: &mut Context, z: &Decimal) -> Result<Decimal, ConversionError> {
+    let t = finite(cx.exp(&-z.abs()))?;
     if t.is_zero() {
         return Err(ConversionError::Range);
     }
-    Ok((z, t))
+    Ok(t)
 }
 
-/// Evaluate the loss, its derivative in each column and both diagnostics.
-/// For a correctly classified row the absolute score derivative of half
-/// the deviance is t/(1+t). On the opposite side it is 1/(1+t). Never
-/// obtain the small derivative by subtracting a probability from one.
-fn evaluate<const N: usize>(
-    cx: &mut Context,
-    rows: &[Observation<N>],
-    point: &[Decimal; N],
-    penalties: &[Decimal; N],
-) -> Result<Metrics<N>, ConversionError> {
-    point.iter().try_for_each(input)?;
-    let mut work = context(cx.precision() + 12)?;
-    let mut data = accumulator()?;
-    let mut regularizer = accumulator()?;
-    let mut slopes: [_; N] = core::array::from_fn(|_| data.clone());
-    for row in rows {
-        if row.weight.is_zero() {
-            continue;
-        }
-        let (z, t) = score(&mut work, &row.predictors, point)?;
-        let aligned = (z >= Decimal::ZERO) == row.success;
+impl<const N: usize> glm::Family<N> for Observation<N> {
+    type Prepared = ();
+    fn design(&self) -> (&[Decimal; N], &Decimal) {
+        (&self.predictors, &self.weight)
+    }
+    fn prepare(&self, _: &mut Context) -> Result<(), ConversionError> {
+        Ok(())
+    }
+
+    // For a correctly classified row the absolute score derivative of half
+    // the deviance is t/(1+t). On the opposite side it is 1/(1+t). Never
+    // obtain the small derivative by subtracting a probability from one.
+    fn terms(
+        &self,
+        work: &mut Context,
+        z: &Decimal,
+        _: &(),
+    ) -> Result<(Decimal, Decimal), ConversionError> {
+        let t = tail(work, z)?;
+        let aligned = (z >= &Decimal::ZERO) == self.success;
         let mut loss = finite(work.ln_1p(&t))?;
         if !aligned {
             loss = finite(work.add(&loss, &z.abs()))?;
         }
-        data.add_product(&row.weight, &loss)?;
-
         let denominator = finite(work.add(&Decimal::ONE, &t))?;
         let numerator = if aligned { t } else { Decimal::ONE };
         let magnitude = finite(work.div(&numerator, &denominator))?;
-        let factor = finite(work.mul(&row.weight, &magnitude))?;
-        let signed = if row.success { -factor } else { factor };
-        for (slope, x) in slopes.iter_mut().zip(&row.predictors) {
-            slope.add_product(&signed, x)?;
-        }
+        Ok((loss, if self.success { -magnitude } else { magnitude }))
     }
-    let mut gradient = [const { Decimal::ZERO }; N];
-    for (((b, lambda), slope), g) in point
-        .iter()
-        .zip(penalties)
-        .zip(&mut slopes)
-        .zip(&mut gradient)
-    {
-        if !lambda.is_zero() {
-            let term = finite(work.mul(lambda, b))?;
-            regularizer.add_product(&term, b)?;
-            slope.add_product(lambda, b)?;
-        }
-        let half = finite(slope.finish_round(&mut work))?;
-        *g = finite(cx.add(&half, &half))?;
-    }
-    let half = finite(data.finish_round(&mut work))?;
-    let deviance = finite(work.add(&half, &half))?;
-    let penalty = finite(regularizer.finish_round(&mut work))?;
-    Ok(Metrics {
-        value: finite(cx.add(&deviance, &penalty))?,
-        gradient,
-        deviance: finite(cx.round(&deviance))?,
-        penalty: finite(cx.round(&penalty))?,
-    })
 }

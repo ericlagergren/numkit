@@ -1,13 +1,14 @@
 # Adaptive decimal initial value problems
 
-With `alloc`, [`ode::solve`](../../crates/numkit/src/ode.rs) and
-[`ode::solve_rk45`](../../crates/numkit/src/ode/rk45.rs) advance
+With `alloc`, [`ode::solve`](../../crates/numkit/src/ode.rs),
+[`ode::solve_rk45`](../../crates/numkit/src/ode/rk45.rs) and
+[`ode::solve_rk78`](../../crates/numkit/src/ode/rk78.rs) advance
 y′ = f(t, y) from an initial time and nonempty state toward a target.
 Choose a positive first step magnitude. The solver determines the
 direction from the times, and clips the last step to the target.
 These explicit methods are intended for smooth, nonstiff problems.
 
-For either method, supply a callback that fills a derivative slice with the
+For each explicit method, supply a callback that fills a derivative slice with the
 same length as the state. Each call receives a fresh decimal context at the chosen precision.
 Incomplete or nonfinite output is an error. Callback errors propagate.
 The solver reuses slopes, so the mathematical derivative should depend
@@ -100,6 +101,65 @@ one and no relative tolerance, one rejection and two accepted half steps
 reach the endpoint in 19 calls. The same tests check growth at the exact
 threshold, endpoint reuse on y′ = y, convergence, a coupled oscillator,
 stiff decay, resolution, invalid inputs and failed callbacks.
+
+## Fehlberg 8(7)
+
+**For a derivative depending only on time, the embedded difference is
+always zero.** For example, for y′ = t⁸ on [0,1] starting at zero,
+the single-step result in exact arithmetic is 4321/38880. The true
+integral is 1/9, giving an error of 1/38880. The estimate remains zero
+even if the requested tolerance is 10⁻³⁰. Use a separate quadrature rule
+or limit steps by splitting the interval and passing the accepted state
+to the next call. Check `Stop::Reached` after each call and repeat with
+finer intervals. In this example two half steps reduce the error by a
+factor of 256 in exact arithmetic. The initial step alone cannot enforce
+a maximum since the solver can grow it.
+
+`solve_rk78` uses Fehlberg's thirteen-stage pair from NASA TR R-287
+(1968). It shares the [embedded solver loop](../../crates/numkit/src/ode/embedded.rs)
+with Dormand–Prince, including component scaling, endpoint clipping,
+validation and the 12,288-place bound on nonzero products per row.
+The callback visits nodes in this order, as fractions of the signed step.
+
+    0, 2/27, 1/9, 1/6, 5/12, 1/2, 5/6, 1/6, 2/3, 1/3, 1, 0, 1
+
+Check the distinct nodes for strict order before the trial. Callback
+times can reverse direction within a trial. Calls at the same time
+generally have different states. In particular k₁₂ is evaluated at the
+starting time and k₁₃ at the same time as k₁₁. This accounts for the
+zero estimate when the derivative depends only on time.
+
+    S = 272 k₆ + 216 (k₇ + k₈) + 27 (k₉ + k₁₀)
+    eighth-order state = y + h (S + 41 (k₁₂ + k₁₃)) / 840
+    seventh-order state = y + h (S + 41 (k₁ + k₁₁)) / 840
+    error = |41 h (k₁₂ + k₁₃ − k₁ − k₁₁) / 840|
+
+Compute the difference directly. Accept the eighth-order update for
+ratios at most one when no nonzero increment vanishes. For larger
+ratios reject and halve. The leading embedded difference on a smooth
+system scales as h⁸, so allow doubling at a ratio at most 1/256.
+After acceptance, recompute the starting derivative because neither
+endpoint stage uses the accepted state. A retry reuses only k₁.
+
+The [generator](../../tools/rk78.py) checks the rational tableau using
+all rooted trees with at most eight vertices. For a tree T with child
+trees U, let γ(T) = |T| ∏ γ(U). Compute the stage weights and compare
+the final weighted sum against the exact solution coefficient.
+
+    Fᵢ(T) = ∏ over U of (Σⱼ aᵢⱼ Fⱼ(U))
+    Σᵢ bᵢ Fᵢ(T) = 1 / γ(T)
+
+An empty product is one. The accepted weights satisfy all 200 conditions.
+The embedded weights satisfy the 85 through order seven and fail 40 of
+the 115 at order eight. The [tests](../../crates/numkit/tests/rk78.rs)
+compare all stage times and states, final values and errors against
+[rational traces](../../crates/numkit/tests/rk78.txt) for y′ = y and
+y′ = t + y² in both directions. Regenerate from the repository root.
+
+```sh
+python3 -B tools/rk78.py | diff -u crates/numkit/tests/rk78.txt -
+cargo test --locked -p numkit --features alloc --test ode --test stiff --test rk45 --test rk78
+```
 
 ## Stiff systems with a supplied Jacobian
 
@@ -250,12 +310,14 @@ in the rounded system alone does not establish the rank of the exact
 system. A time resolution stop before the first trial makes no calls.
 
 All solvers permit up to 4,096 digits of precision or input and callback
-coefficient length and 1,000,000 total attempts. Both explicit solvers
+coefficient length and 1,000,000 total attempts. All explicit solvers
 accept up to 1,024 components. Attempts include both accepted and
 rejected trials. With K > 0 completed trials, `solve` uses 1 + 3K
-derivative evaluations and `solve_rk45` uses 1 + 6K. Neither calls
-the derivative when K = 0. Storage scales linearly with the dimension
-for fixed working precision in both explicit solvers.
+derivative evaluations and `solve_rk45` uses 1 + 6K. For `solve_rk78`
+each new step uses 13 calls and each retry uses 12, giving 12K plus
+the accepted count and one more if the last completed trial was rejected.
+No explicit solver calls the derivative for K = 0. Storage scales
+linearly with the dimension for fixed working precision.
 
 For `solve_stiff`, each trial makes up to three joint callback evaluations
 and dense solves. `Solution::evaluations` counts joint calls, including

@@ -4,6 +4,7 @@ use super::{Ceiling, Context, ConversionError, Decimal, Floor, Interval, Roundin
 use crate::{Ball, ExtendedInterval, Status};
 
 mod asin_acos;
+mod polar;
 
 /// Keep the linear series work bounded independently of input exponents.
 const MAX_DIGITS: usize = 4096;

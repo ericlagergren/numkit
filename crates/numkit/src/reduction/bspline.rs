@@ -1,6 +1,10 @@
 //! Exact B-spline evaluation on a nondecreasing rational knot sequence.
 
+mod tensor;
+
 use alloc::vec::Vec;
+
+pub use tensor::TensorBSpline;
 
 use super::barycentric::{bounded, check};
 use crate::{BarycentricTable, Context, ConversionError, Decimal, Rational as Q};
@@ -130,7 +134,7 @@ impl<'a> BSpline<'a> {
         row.try_reserve_exact(controls.len())
             .map_err(|_| ConversionError::Range)?;
         row.extend_from_slice(controls);
-        self.axis.blend(x, span, row, derivative)
+        self.axis.blend(x, span, &mut row, derivative)
     }
 }
 
@@ -195,7 +199,7 @@ impl<'a> Axis<'a> {
         &self,
         x: &Q,
         span: usize,
-        mut row: Vec<Q>,
+        row: &mut [Q],
         derivative: bool,
     ) -> Result<(Q, Q), ConversionError> {
         let p = self.degree;
@@ -235,7 +239,7 @@ impl<'a> Axis<'a> {
                 *a = bounded(&*a + bounded(t * delta)?)?;
             }
         }
-        let value = row.into_iter().next().ok_or(ConversionError::Invalid)?;
+        let value = core::mem::replace(row.first_mut().ok_or(ConversionError::Invalid)?, Q::ZERO);
         Ok((value, slope))
     }
 }

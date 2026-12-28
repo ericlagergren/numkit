@@ -68,6 +68,50 @@ scalar allocations. Each accumulator retains its own arithmetic limits.
 An exceeded budget gives `SparseError::Limit`. Unrepresentable sizes
 and reservation failures give `SparseError::Capacity`.
 
+### Exact sparse conjugate gradients
+
+For a **symmetric positive-definite** `Rational` matrix, use
+`conjugate_gradient(b, tolerance, max_steps)` in either storage direction.
+The solver checks numerical symmetry, allowing an explicit zero opposite
+an absent entry. Positive definiteness is a caller precondition.
+The returned report includes the last completed iterate, its exact
+squared Euclidean residual norm, the step count and the stopping reason.
+
+```rust
+use numkit::Rational as Q;
+use numkit_arrays::{CgStop, CsrMatrix};
+
+let a = CsrMatrix::new(2, 2, vec![0, 2, 4], vec![0, 1, 0, 1],
+                       [4, 1, 1, 3].map(Q::from_integer).to_vec())?;
+let b = [1, 2].map(Q::from_integer);
+let first = a.conjugate_gradient(&b, &Q::ZERO, 1)?;
+assert_eq!(first.stop, CgStop::StepLimit);
+assert_eq!(first.residual_squared, Q::new(5, 16)?);
+let solved = a.conjugate_gradient(&b, &Q::ZERO, 2)?;
+assert_eq!(solved.stop, CgStop::Converged);
+assert_eq!(solved.solution, [Q::new(1, 11)?, Q::new(7, 11)?]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Start at x = 0 with r = b and search direction p = r. At each step,
+α = (rᵀr)/(pᵀAp), x becomes x + αp and r becomes r − αAp. Since these
+updates are exact, r remains b − Ax. The new direction is r plus the
+previous p times the ratio of the new to the old squared residual norm.
+The solver checks ‖r‖₂ ≤ tolerance before the first update and after
+each completed update, comparing squared values. For positive-definite
+inputs the nonzero search directions are A-conjugate and hence linearly
+independent, so the iteration cap is min(max_steps, n) at order n.
+Nonpositive curvature pᵀAp violates the precondition and stops the run
+before the failed step. Convergence on one response alone does not
+establish positive definiteness.
+
+With s stored entries, symmetry checking takes O(n + s log(n + 1))
+comparisons using binary searches. Each update costs O(n + s) rational
+operations. `conjugate_gradient_with_limit` takes a fourth argument
+limiting the element storage of four length-n vectors, including the
+solution. The default is 256 MiB. Numerators and denominators can grow
+rapidly and internal allocations are outside that budget.
+
 ## faer matrices
 
 The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
@@ -299,7 +343,52 @@ least-squares rank condition applies. At the solution, yᵀWy − βᵀXᵀWy
 gives the entire objective. Subtracting the penalty gives the data
 residual sum without rereading the design.
 
-### Computational cost
+### Ridge leverage and leave-one-out errors
+
+Use `ExactRidgeDiagnostics` when you also need a residual and leverage
+for every design row. Pass zero penalties to diagnose ordinary least
+squares. The report includes the fitted model, the sum of the leverages
+(`effective_degrees_of_freedom`) and the weighted prediction residual sum
+of squares (`weighted_press`).
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::ExactRidgeDiagnostics;
+
+let x = arr2(&[[1],[1],[1]]).mapv(Q::from_integer);
+let y = arr1(&[2,4,100]).mapv(Q::from_integer);
+let weights = [1,3,0].map(Q::from_integer);
+let report = x.exact_weighted_ridge_diagnostics(&y, &weights, &[Q::ZERO])?;
+assert_eq!(report.rows[1].leverage, Q::new(3,4)?);
+// Removing the second row leaves a prediction of 2 at that row.
+assert_eq!(report.rows[1].leave_one_out_residual, Some(Q::from_integer(2)));
+assert_eq!(report.weighted_press, Some(Q::from_integer(16)));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Deleting a row removes its **entire weight**, with every other weight
+and penalty held fixed. In particular, removing a row of frequency
+three removes all three copies. A zero-weight row has leverage zero
+and keeps its original residual. In the example its residual is 193/2
+and its contribution to the weighted sum is zero.
+
+Let A = XᵀWX + diag(λ). The leverage hᵢ = wᵢ xᵢᵀA⁻¹xᵢ lies in [0, 1].
+Deleting row i subtracts wᵢ xᵢ xᵢᵀ from A. The resulting matrix is
+positive semidefinite with determinant det(A) (1 − hᵢ). When hᵢ = 1,
+the reduced fit is nonunique. The row's `leave_one_out_residual` and
+the overall `weighted_press` are both `None` even if its fitted residual
+is zero. Otherwise, a rank-one update gives the deleted residual
+(yᵢ − xᵢᵀβ) / (1 − hᵢ). The report sums its square times wᵢ over the rows.
+
+The diagnostic methods use one exact inverse for the coefficients and
+leverages. They take O(n + np² + p³) rational operations and O(n + p²)
+storage, with no separate fit per row. The fit-only methods avoid this
+inverse and the extra row storage.
+
+### Computational cost of the fit
 
 Each solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
 ratios throughout. For n observations and p predictors this takes
@@ -480,6 +569,70 @@ and denominators may each use up to 512 bits. Reduced arithmetic results
 are checked at 8192 bits per component, including during verification.
 Temporary arithmetic can use more bits. Exhausting a limit returns
 `LpError` without a certificate.
+
+## Exact strictly convex quadratic programming
+
+`ExactQuadraticProgram` on the constraint matrix A minimizes
+½xᵀHx + cᵀx subject to Ax ≤ b and x ≥ 0. Use ndarray or nalgebra
+rational matrices for both A and H. The following problem has an
+unconstrained minimum at (5/7, 8/7). Adding x₁ + x₂ ≤ 1 moves it to
+the interior of an edge.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::Rational as Q;
+use numkit_arrays::{ExactQuadraticProgram, QpCertificate};
+
+let a = arr2(&[[1, 1]]).mapv(Q::from_integer);
+let h = arr2(&[[4, 1], [1, 2]]).mapv(Q::from_integer);
+let c = [-4, -3].map(Q::from_integer);
+let result = a.exact_minimize(&h, &c, &[Q::ONE], 32, 8)?;
+let QpCertificate::Optimal { solution, objective, dual, .. } = result.certificate
+    else { panic!("expected a minimum") };
+assert_eq!(solution, [Q::new(1, 2)?, Q::new(1, 2)?]);
+assert_eq!(objective, Q::new(-5, 2)?);
+assert_eq!(dual, [Q::new(3, 2)?]);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The solver requires a symmetric positive definite H. It checks symmetry
+and positive LDLᵀ pivots exactly before checking feasibility. Asymmetric,
+singular semidefinite and indefinite costs are errors. Order zero is
+allowed. The linear solver above checks feasibility with zero objective.
+Infeasible problems return its normalized multipliers without testing any
+active sets. On a nonempty feasible region the cost is coercive and
+strictly convex, so there is one minimizer even on an unbounded region.
+
+For a minimum, the solver verifies the Karush–Kuhn–Tucker conditions from
+the original data. It checks that x, s = b − Ax, the multipliers y and
+z = Hx + c + Aᵀy are all nonnegative, yᵀs = zᵀx = 0 and the objective
+equals the dual value −½xᵀHx − bᵀy. The multipliers can be nonunique.
+
+At the minimum the negative gradient belongs to the cone generated by
+the active rows of A and −I. If a nonnegative representation uses
+dependent rows, subtract a dependence scaled to make one positive
+multiplier zero while keeping all others nonnegative. Repeat to obtain
+at most n independent rows. For each candidate subset with normals G
+and bounds h, solve G H⁻¹ Gᵀλ = Gx₀ − h where Hx₀ = −c. The coefficient
+matrix is positive definite exactly for independent rows. Skipping
+singular subsets therefore preserves a witness even for duplicate
+constraints. The candidate point is x₀ − H⁻¹Gᵀλ.
+
+For m ≤ 10 rows and n ≤ 6 columns, the solver accepts budgets up to
+4096 feasibility pivots and 16,384 subsets. `pivots` and `active_sets`
+count work separately. Subsets of the m+n rows, A before −I, are tried
+by size then lexicographically. The empty set costs one attempt, as
+does each singular subset. The full search through size n takes at most
+14,893 attempts. A zero subset budget still permits an infeasibility
+certificate. Exhaustion is an error. The 512-bit input and 8192-bit
+reduced component limits above apply throughout.
+
+Beyond the linear solve, preparing all pairwise products of constraint
+normals under H⁻¹ takes O((m+n)²(n+1)) rational operations. Each attempt
+uses O((n+1)³ + m(n+1)) operations. Storage is O((m+n+1)²) ratios.
+These counts exclude the cost of arithmetic on growing integers.
 
 ## Verified interval determinants
 
@@ -1061,6 +1214,56 @@ of each axis in the real block as independent would increase ρ from
 difference, all 128 corners of a two-equation family, repeated input
 coordinates and contraction thresholds within 10⁻⁹⁰ of one.
 
+### Check a supplied error box
+
+Use `VerifiedCorrectionBox` with the same A, b, R and y as
+`VerifiedCorrection`. Supply a positive vector X of absolute error
+limits. For example, a row sum of 1.5 prevents a uniform certificate
+here. Separate test radii of 2 and 1 suffice.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::VerifiedCorrectionBox;
+
+let a = arr2(&[
+    [Interval::singleton(D::ONE)?, Interval::singleton(D::new(-15, 1))?],
+    [Interval::singleton(D::new(2, 1))?, Interval::singleton(D::ONE)?],
+]);
+let b = arr1(&[
+    Interval::new(D::new(38, 1), D::new(42, 1))?,
+    Interval::new(D::new(-21, 1), D::new(-15, 1))?,
+]);
+let r = arr2(&[[D::ONE, D::ZERO], [D::ZERO, D::ONE]]);
+let y = arr1(&[D::ONE, D::from(-2)]);
+let test = a.verified_correction_box(&b, &r, &y, &[D::from(2), D::ONE], 2)?;
+assert_eq!(test.evidence.defect(), Rational::new(3, 2)?);
+assert_eq!(test.image_radii, [Rational::new(17, 10)?, Rational::new(7, 10)?]);
+assert_eq!(test.bounds.unwrap()[0].to_string(), "[-0.7, 2.7]");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The exact comparison matrix B and residual bound z are the same as
+in the uniform check. For |e| ≤ X, the next error
+`R(b − Ay) + (I − RA)e` has absolute coordinates bounded by G = z + B X.
+Require Gᵢ < Xᵢ on every axis. The iteration then maps the closed box
+into itself and contracts in the weighted norm maxᵢ |eᵢ| / Xᵢ because
+each (B X)ᵢ / Xᵢ ≤ Gᵢ / Xᵢ < 1. The unique fixed point lies in the
+image box. As above, contraction implies that both A and R are
+invertible. Return y ± G rounded outward. A rounded endpoint can
+fall outside y ± X even though the exact inclusion is strict.
+
+`VerifiedComplexCorrectionBox` uses the complex residual above and
+accepts two radii per coordinate in real, imaginary order. Each
+method returns X, G and the exact evidence. The `bounds` field is
+`None` when any axis fails, including equality. That leaves the
+solution undecided. The radii must be finite and positive and meet
+the corresponding point input limits. The inclusion test adds O(n²)
+rational operations to the evidence calculation. The [tests](tests/correction_box.rs)
+cover exact contact, nearby inputs, signed corners and singular cases.
+
 ### Componentwise verification
 
 Use `VerifiedComponentSolve` if the uniform contraction test fails or
@@ -1548,6 +1751,74 @@ uses the caller's context. Conditions accumulate with deferred traps.
 The routine checks a working absolute adjusted exponent limit of
 8,192 and a dot product span of 32,768 places. Reduction and checks
 take O(n³) arithmetic operations and O(n²) decimal storage.
+
+## Real Schur decomposition
+
+With `DecimalSchur`, call `decimal_schur(tolerance, max_steps, cx)` to
+compute A Q ≈ Q T. The real block upper triangular T contains scalar
+real eigenvalues and 2 × 2 blocks for complex conjugate pairs. Each
+nonzero subdiagonal entry marks one such block. No ordering, balancing
+or equal-diagonal normalization of complex blocks is assumed.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalSchur;
+
+// The eigenvalues are 1 ± i even though the subdiagonal is tiny.
+let a = arr2(&[
+    [Decimal::ONE, Decimal::new(1, -40)],
+    [Decimal::new(-1, 40), Decimal::ONE],
+]);
+let r = a.decimal_schur(&Decimal::new(1, 16), 0, &mut Context::new(30)?)?;
+assert_eq!(r.complex_pairs, 1);
+assert_eq!(r.t, a);
+assert_eq!(r.max_residual, Decimal::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Start with the [upper Hessenberg reduction](#upper-hessenberg-reduction)
+before final rounding. In an active block of order ≥3, test a candidate
+link c in neighboring entries `[[a, b], [c, d]]` against both
+|c| ≤ τ (|a| + |d|) and |b c| ≤ τ |d (a − d)|, where τ is the relative
+tolerance. The latter is the Ahues–Tisseur product check after
+cancelling a common scale and omitting the machine underflow floor.
+Both comparisons use exact ratios. This guards against splitting
+on a small c amplified by a large b.
+
+For an unreduced block, apply a Francis implicit double-shift QR
+sweep. The trailing pair determines a quadratic shift polynomial.
+Evaluate its first column exactly on the active block before rounding
+the three entries for the initial reflection. Chase the bulge with
+short Householder similarities. On every tenth consecutive sweep
+without deflation, use an exceptional repeated shift d ± 3 |c| / 4,
+alternating the sign. This can break cycles such as the companion
+matrix of x⁴ − 1.
+
+Classify isolated 2 × 2 blocks **before** tolerance splitting, using
+the exact discriminant Δ = (a − d)² + 4 b c. For Δ ≥ 0 triangularize
+by a reflection from the eigenvector (λ − d, c), choosing the root
+that avoids cancellation in λ − d. Otherwise keep the block and
+recheck Δ < 0 on the returned decimals. If rounding loses the pair,
+`UnresolvedPair` identifies its starting row.
+
+Order is limited to 16. Choose 0 ≤ τ < 1 and 0–512 global steps.
+Each sweep or real pair reduction counts once. Classifying a complex
+pair or splitting a negligible link costs no step. Convergence is
+not guaranteed, especially with zero tolerance or extreme scaling.
+`NoConvergence` gives the step count and active row range `start..end`.
+The Hessenberg precision and arithmetic limits apply. The method uses
+16 guard digits and final caller rounding, preserving deferred traps.
+For order n and k steps the work is O(n³ + k n²) arithmetic operations
+with O(n²) decimal storage, excluding coefficient bit growth.
+
+Inspect the exact maximum entrywise errors in A Q − Q T and QᵀQ − I
+for the rounded output. The same strict independence check as in the
+Hessenberg reduction applies. The spectrum described by the blocks is
+that of T. The eigenvalues of a nonnormal input may be highly sensitive
+to rounding and the perturbations from deflation.
 
 ## Verified eigenvalue counts for interval matrices
 

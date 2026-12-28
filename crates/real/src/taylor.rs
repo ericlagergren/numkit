@@ -12,6 +12,7 @@ use crate::{
     polynomial::integral::add_powers,
 };
 
+pub(crate) mod minimum;
 mod quadrature;
 pub use quadrature::{TaylorIntegral, TaylorStop, integrate_taylor};
 

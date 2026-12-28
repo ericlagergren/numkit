@@ -127,3 +127,14 @@ impl CompactBall {
         })
     }
 }
+
+/// A positive spread below the compact floor must round up to one quantum.
+#[cfg(test)]
+#[test]
+fn raw_radius_floor() -> Result<(), ConversionError> {
+    let mut cx = Context::new(34).map_err(|_| ConversionError::Invalid)?;
+    let quantum = Decimal::from_parts(false, 1u8.into(), super::MIN)?;
+    let x = CompactBall::new(Decimal::from(4), quantum.clone())?;
+    assert_eq!(x.sqrt_direct(&mut cx)?.radius(), quantum);
+    Ok(())
+}

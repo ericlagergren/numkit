@@ -193,6 +193,36 @@ statistical independence. The optional `rand` adapter implements
 `TryRng` with infallible word and byte methods. Pin external distributions
 separately if their consumption must also be reproducible.
 
+### Discrete sampling
+
+[`Categorical`](crates/numkit/src/sampling/discrete.rs) samples indices
+with replacement. Supply a slice of nonnegative integer weights and
+an equally long or longer `u32` scratch buffer. The constructor validates
+everything before writing inclusive cumulative weights, one slot
+per weight in order. An empty or all-zero distribution is invalid.
+A short buffer or a total above `u32::MAX` gives `Range`. Extra slots
+are untouched. Construction takes O(n) time and retains only a borrow
+of the prefix table.
+
+Each `draw` calls `sample_below(total)` once, even for a single positive
+weight. Binary search finds the first cumulative value strictly above
+the ticket in O(log n) comparisons. Each category therefore owns exactly
+its weight in tickets, including none for a zero weight.
+
+Use `Pcg32::sample_without_replacement(values, count)` to select positions
+uniformly in place. The return value splits the slice into the selected
+prefix in draw order and the unselected remainder. The order of that
+remainder may change. Duplicate values remain distinct by position.
+
+Given n positions and k requested samples, partial Fisher–Yates moves
+a uniformly selected remaining element into each successive slot.
+Every ordered k-tuple of distinct positions thus has probability
+1 / (n · (n−1) · … · (n−k+1)) under the independent uniform word model.
+There are k bounded draws and swaps, except that a final singleton
+requires neither. No heap allocation is needed. A count above n gives
+`Invalid` and lengths above `u32::MAX` give `Range`. On error the stream
+and the caller's storage are unchanged.
+
 ## Auditing decimal input
 
 Choose a parser according to what a successful read must guarantee.
@@ -1105,6 +1135,30 @@ above five times the precision. `with_exponents` also accepts asymmetric
 limits. `parse_simplified` and `simplified` select the older arithmetic
 rules, including operand rounding before subtraction.
 
+## Exact Halton points
+
+[`Halton::new(dimensions, start)`](crates/numkit/src/rational/halton.rs)
+starts an unscrambled sequence in the unit cube. A point at index i
+uses the first 1 to 64 prime bases. Reverse the digits of i in each
+base across the radix point. For example, index 5 starts with 5/8,
+7/9 and 1/25. Index 0 gives the origin. Start at 1 for points in the
+open cube. The last index is `u64::MAX`, after which the stream stays
+exhausted.
+
+Use `take` to bound a run. The full sequence has 2⁶⁴ points, so its
+length can exceed `usize`. The iterator skips directly to `nth` and
+`last`. Use `point_at(i)` for absolute access without changing the
+cursor. The returned `HaltonPoint` iterates lazily in either direction,
+yielding exact `Rational128` values. Even in base 311 a denominator
+needs at most 73 bits. Each coordinate costs at most 64 digit steps,
+and neither iterator allocates. Both are available in the core build.
+
+The [tests](crates/numkit/tests/halton.rs) recover each coordinate's
+digits and check one point per cell in a grid with 8 × 9 × 5 bins.
+These stratification properties do not give independent random samples
+or an error estimate. Short prefixes in the higher coordinates can be
+strongly correlated.
+
 ## Rational arithmetic
 
 [`Rational32` through `Rational256`](crates/numkit/src/rational/mod.rs) use a signed
@@ -1895,13 +1949,16 @@ step visits at most half as many rows as the preceding step. Selection
 is linear in the number of rows, even for highly unequal counts. It
 never expands the sample. Only actual row indices need to fit `usize`.
 
-## Streaming FIR filters
+## Streaming FIR and IIR filters
 
 [`Fir`](crates/numkit/src/reduction/fir.rs) takes finite taps and a
 borrowed history buffer. It uses exact products and rounds each
 output once, without allocating, for all 21 bounded decimal formats.
 The [filter guide](docs/math/fir.md) describes startup, reset,
 rounding flags, recovery from errors and replay costs.
+[`Iir`](crates/numkit/src/reduction/fir.rs) adds normalized direct-form I
+feedback with a separate output history. It rejects overflow before
+committing either history, including directed IEEE overflow.
 
 ## Streaming accumulation
 
@@ -2163,6 +2220,14 @@ for up to 64 predictors and 4,096 observations. Specify any intercept and
 per-column quadratic penalties explicitly. The fit reports the last
 accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
 reason. Request both probabilities directly to retain small tails.
+
+### Poisson regression
+
+Use [Poisson regression with exposure](docs/math/poisson-regression.md)
+for counts collected over different observation windows. The `alloc`
+feature supplies `fitting::poisson::fit`. Each row can carry a separate
+exposure and nonnegative weight. The log-link model shares the logistic
+optimizer limits and reports the expected count for a new exposure.
 
 ### Linear regression
 
@@ -2483,6 +2548,9 @@ heuristic.
   It accepts degree zero through 511. At jumps it uses the right-hand
   polynomial, except at the last endpoint. The [B-spline notes](docs/math/bspline.md)
   cover multiplicities, one-sided derivatives and component limits.
+  [`TensorBSpline`](crates/numkit/src/reduction/bspline/tensor.rs)
+  extends these rules to exact values and gradients in up to 16
+  dimensions with a checked local work bound.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
   pieces preserve monotonicity and share a first derivative at each knot.

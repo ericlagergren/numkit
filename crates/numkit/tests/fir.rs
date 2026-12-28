@@ -1,4 +1,7 @@
-//! Streaming FIR output, exact reference products and commit semantics.
+//! Streaming FIR and IIR output, exact reference products and commit semantics.
+
+#[path = "fir/iir.rs"]
+mod iir;
 
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64,

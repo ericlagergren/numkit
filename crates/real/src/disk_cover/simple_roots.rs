@@ -7,6 +7,8 @@ use numkit::{Ball, Complex, Context, Decimal};
 use super::MAX_DISKS;
 use crate::{Bounds, ComplexBallPolynomial, RealError, polynomial::context};
 
+mod correction;
+
 const MAX_HALVINGS: usize = 8;
 
 impl ComplexBallPolynomial {
