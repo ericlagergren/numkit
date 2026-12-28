@@ -19,6 +19,8 @@ static void layouts(void) {
     CHECK(offsetof(numkit_comparison, flags) == 4 && sizeof(numkit_comparison) == 8);
     CHECK(offsetof(numkit_scaled128_result, error) == 24);
     CHECK(offsetof(numkit_decimal_result, flags) == sizeof(void *));
+    CHECK(offsetof(numkit_decimal_log_gamma_result, sign) == sizeof(void *));
+    CHECK(offsetof(numkit_decimal_log_gamma_result, flags) == sizeof(void *) + 4);
     if (alignof(uint64_t) == 8) {
         CHECK(sizeof(numkit_bid32_result) == 8);
         CHECK(sizeof(numkit_bid64_result) == 16);

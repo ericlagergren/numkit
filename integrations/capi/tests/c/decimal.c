@@ -47,6 +47,13 @@ static void check_decimal(numkit_decimal_result z, const char *expected, uint32_
     check_text(z.value, expected);
 }
 
+static void check_log_gamma(numkit_decimal_log_gamma_result z, const char *expected,
+                            int sign, uint32_t flags) {
+    CHECK(z.sign == sign);
+    CHECK_SAME(z.flags, flags);
+    check_text(z.value, expected);
+}
+
 static numkit_decimal_result call(const entry *e, decimal *const *x, uint32_t precision,
                                   int32_t mode) {
     return e->unary != NULL    ? e->unary(x[0], precision, mode)
@@ -127,6 +134,8 @@ static void rules(void) {
             check_decimal(call(&table[i], ones, precisions[j], modes[j]), "NaN", context);
         }
     }
+    check_log_gamma(numkit_decimal_log_gamma(one, 0, 0), "NaN", 0, context);
+    check_log_gamma(numkit_decimal_log_gamma(NULL, 9, 0), "NaN", 0, invalid);
     check_decimal(numkit_decimal_add(one, NULL, 9, 0), "NaN", invalid);
     check_decimal(numkit_decimal_add(one, one, NUMKIT_MAX_PRECISION, 0), "2", 0);
 
@@ -177,6 +186,10 @@ static void elementary(void) {
     check_decimal(numkit_decimal_atanh(half, 5, even), "0.54931", rounded);
     check_decimal(numkit_decimal_gamma(half, 5, even), "1.7725", rounded);
     check_decimal(numkit_decimal_gamma(three, 5, even), "2", 0);
+    decimal *negative = read("-0.5");
+    check_log_gamma(numkit_decimal_log_gamma(negative, 5, even), "1.2655", -1, rounded);
+    check_log_gamma(numkit_decimal_log_gamma(one, 5, even), "0", 1, 0);
+    numkit_decimal_free(negative);
     check_decimal(numkit_decimal_zeta(two, 5, even), "1.6449", rounded);
     check_decimal(numkit_decimal_zeta(one, 5, even), "Infinity", NUMKIT_STATUS_DIVISION_BY_ZERO);
     check_decimal(numkit_decimal_zeta(two, 129, even), "NaN", NUMKIT_STATUS_INSUFFICIENT_STORAGE);

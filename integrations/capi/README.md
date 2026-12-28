@@ -193,9 +193,11 @@ numkit_decimal_free(two.value);
   and `log(1 + x)` directly. Other functions include `pow`, `sin`, `cos`,
   `tan`, `atan`, `atan2(y, x)`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and
   `atanh`. Angles are in radians.
-- `gamma` handles nonintegers up to 4096 requested digits. The `zeta`
-  series supports up to 128 requested digits. For negative arguments,
-  `zeta` supports even integers and odd integers down to −1023. Unsupported
+- `gamma` handles nonintegers up to 4096 requested digits. `log_gamma`
+  returns ln|Γ(x)| at the same precision limit. Its `sign` field gives
+  the sign of Γ(x), or zero for a NaN result.
+- The `zeta` series supports up to 128 requested digits. Reflection for
+  negative arguments supports up to 256 requested digits. Unsupported
   arguments and working precision limits can return a NaN with
   `NUMKIT_STATUS_INSUFFICIENT_STORAGE`. See the
   [MPFR adapter experiment](../mpfr/README.md) for a real consumer.

@@ -322,6 +322,16 @@ typedef struct {
   uint32_t flags;
 } numkit_decimal_result;
 
+// Logarithm of the magnitude of gamma, with a separate sign.
+typedef struct {
+  // Caller-owned logarithm, released with `numkit_decimal_free`.
+  numkit_decimal *value;
+  // Sign of Γ(x), +1 or −1, or zero for a NaN result.
+  int32_t sign;
+  // Status bits for this call.
+  uint32_t flags;
+} numkit_decimal_log_gamma_result;
+
 // Both components of a trigonometric result.
 typedef struct {
   // Sine.
@@ -1152,8 +1162,8 @@ numkit_decimal_result numkit_decimal_gamma(const numkit_decimal *x,
                                            int32_t mode);
 
 // Compute the real Riemann zeta function at `x`. The series supports
-// up to 128 requested digits. Unsupported inputs return a quiet NaN
-// with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
+// up to 128 requested digits and reflection for negative inputs up
+// to 256. Unsupported inputs return a quiet NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
 //
 // Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
@@ -1182,6 +1192,17 @@ numkit_decimal_result numkit_decimal_quantize(const numkit_decimal *x,
                                               const numkit_decimal *y,
                                               uint32_t precision,
                                               int32_t mode);
+
+// Compute ln|Γ(x)| and the sign of Γ(x). The caller owns the returned
+// decimal. The operation supports up to 4096 requested digits.
+//
+// # Safety
+//
+// `x` must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or a live pointer from this library.
+numkit_decimal_log_gamma_result numkit_decimal_log_gamma(const numkit_decimal *x,
+                                                         uint32_t precision,
+                                                         int32_t mode);
 
 // Read `len` bytes such as `-1.50` or `1E+3`, keeping every digit. No
 // terminator is needed and none may be counted. Malformed text and adjusted

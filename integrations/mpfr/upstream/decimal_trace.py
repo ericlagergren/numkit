@@ -12,18 +12,20 @@ def build(directory):
     # native algorithms. Ignore conversions, classification and memory handling.
     include = integrations / "capi/include"
     header = (include / "numkit.h").read_text()
-    declarations = re.findall(r"numkit_decimal_result (numkit_decimal_\w+)\(([^()]+)\);", header)
+    declarations = re.findall(
+        r"(numkit_decimal_(?:log_gamma_)?result) (numkit_decimal_\w+)\(([^()]+)\);", header
+    )
     source = ['#include "numkit.h"', '#include "trace.h"']
     wrappers = []
-    for name, params in declarations:
+    for result_type, name, params in declarations:
         if "uint32_t precision" not in params:
             continue
         args = ", ".join(re.search(r"\w+$", p.strip())[0] for p in params.split(","))
         source.append(f"""
 extern __typeof__({name}) __real_{name};
 __attribute__((visibility("hidden")))
-numkit_decimal_result __wrap_{name}({params}) {{
-    numkit_decimal_result result = __real_{name}({args});
+{result_type} __wrap_{name}({params}) {{
+    {result_type} result = __real_{name}({args});
     TRACE("decimal.{name.removeprefix('numkit_decimal_')}");
     return result;
 }}

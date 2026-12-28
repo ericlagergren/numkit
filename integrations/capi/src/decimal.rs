@@ -60,19 +60,17 @@ fn present<const N: usize>(operands: [Option<&Decimal>; N]) -> ([&Decimal; N], S
 
 /// Run an operation in a new context. A precision out of range is reported
 /// like a bad rounding mode.
-fn calculate<const N: usize>(
+fn calculate<const N: usize, T: Clone + UnwindSafe>(
+    nan: T,
     operands: [Option<&Decimal>; N],
     precision: u32,
     mode: i32,
-    f: impl FnOnce(&mut Context, [&Decimal; N]) -> Decimal + UnwindSafe,
-) -> (Decimal, u32) {
-    guard(Decimal::NAN, mode, move |mode| {
+    f: impl FnOnce(&mut Context, [&Decimal; N]) -> T + UnwindSafe,
+) -> (T, u32) {
+    guard(nan.clone(), mode, move |mode| {
         let context = usize::try_from(precision).map(Context::new);
         let Ok(Ok(context)) = context else {
-            return (
-                Decimal::NAN,
-                Status::INVALID_CONTEXT | Status::INVALID_OPERATION,
-            );
+            return (nan, Status::INVALID_CONTEXT | Status::INVALID_OPERATION);
         };
         let mut cx = context.with_rounding(mode);
         let (operands, missing) = present(operands);
@@ -103,7 +101,7 @@ macro_rules! operations {
             // SAFETY: the caller upholds the same condition on the operands,
             // which are not used after this call.
             let operands = unsafe { [$(operand($x)),*] };
-            let (z, status) = calculate(operands, precision, mode, |$cx, [$($x),*]| $body);
+            let (z, status) = calculate(Decimal::NAN, operands, precision, mode, |$cx, [$($x),*]| $body);
             Flagged { value: own(z), flags: status }
         }
     )*};
@@ -161,12 +159,50 @@ operations! {
     /// supports up to 4096 requested digits.
     fn numkit_decimal_gamma(x) => |cx| cx.gamma(x);
     /// Compute the real Riemann zeta function at `x`. The series supports
-    /// up to 128 requested digits. Unsupported inputs return a quiet NaN
-    /// with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
+    /// up to 128 requested digits and reflection for negative inputs up
+    /// to 256. Unsupported inputs return a quiet NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
     fn numkit_decimal_zeta(x) => |cx| cx.zeta(x);
     /// Round `x` to the exponent of `y`. A result that needs more digits than
     /// `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
     fn numkit_decimal_quantize(x, y) => |cx| cx.quantize_like(x, y);
+}
+
+/// Logarithm of the magnitude of gamma, with a separate sign.
+#[repr(C)]
+#[derive(Debug)]
+pub struct LogGamma {
+    /// Caller-owned logarithm, released with `numkit_decimal_free`.
+    pub value: *mut Handle,
+    /// Sign of Γ(x), +1 or −1, or zero for a NaN result.
+    pub sign: i32,
+    /// Status bits for this call.
+    pub flags: u32,
+}
+
+/// Compute ln|Γ(x)| and the sign of Γ(x). The caller owns the returned
+/// decimal. The operation supports up to 4096 requested digits.
+///
+/// # Safety
+///
+/// `x` must be null, which reads as a quiet NaN and raises
+/// `NUMKIT_STATUS_INVALID_OPERATION`, or a live pointer from this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_log_gamma(
+    x: *const Handle,
+    precision: u32,
+    mode: i32,
+) -> LogGamma {
+    // SAFETY: the caller keeps any non-null operand live during the call.
+    let operands = [unsafe { operand(x) }];
+    let ((value, sign), flags) =
+        calculate((Decimal::NAN, 0), operands, precision, mode, |cx, [x]| {
+            cx.log_gamma(x)
+        });
+    LogGamma {
+        value: own(value),
+        sign: i32::from(sign),
+        flags,
+    }
 }
 
 /// Read `len` bytes such as `-1.50` or `1E+3`, keeping every digit. No
