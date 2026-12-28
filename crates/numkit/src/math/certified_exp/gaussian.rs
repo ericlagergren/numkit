@@ -1,5 +1,6 @@
 //! Certified Gaussian functions. See docs/math/certified-erf.md.
 
+mod inverse;
 mod normal;
 
 use super::{bounds, quotient, term};
@@ -70,6 +71,13 @@ fn denominator(x: &Endpoints, square: u64, w: usize) -> Endpoints {
     for k in (1..depth).rev() {
         (lo, hi) = (a.add(&step(k, &hi, false)), b.add(&step(k, &lo, true)));
     }
+    (lo, hi)
+}
+
+/// Directed bounds on √2 in units of 10^-w.
+fn root_two(w: usize) -> Endpoints {
+    let lo = Small(2).scale(2 * w).sqrt().0;
+    let hi = lo.add(&Small(1));
     (lo, hi)
 }
 

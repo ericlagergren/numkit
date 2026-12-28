@@ -4,12 +4,10 @@ use numkit::{Context, Decimal, Rounding};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
-mod odd;
+pub(super) mod odd;
 
-/// Return large and small beta coordinates for x = |t|. Use a scaled
-/// square root above one. The smaller coordinate uses the conjugate
-/// identity to avoid subtracting two nearly equal numbers.
-fn coordinates(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
+/// Ratio v² : r = x² : ν without ever squaring a large input.
+pub(super) fn scaled(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
     let nu = Bounds::singleton(Decimal::from(df))?;
     let arg = Bounds::singleton(x)?;
     let (v, r) = if *arg.as_bounds().0 > Decimal::ONE {
@@ -18,6 +16,21 @@ fn coordinates(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds)
     } else {
         (arg, nu)
     };
+    Ok((v, r))
+}
+
+/// C_m = choose(2m,m) / 4^m. Here m ≤ 32.
+pub(super) fn cosine_factor(m: u32, cx: &mut Context) -> Result<Bounds, RealError> {
+    let numerator = Bounds::singleton(Decimal::from(super::choose(2 * m, m)))?;
+    let denominator = Bounds::singleton(Decimal::from(4u128.pow(m)))?;
+    Ok(numerator.div_with(&denominator, cx)?)
+}
+
+/// Return large and small beta coordinates for x = |t|. Use a scaled
+/// square root above one. The smaller coordinate uses the conjugate
+/// identity to avoid subtracting two nearly equal numbers.
+fn coordinates(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
+    let (v, r) = scaled(x, df, cx)?;
     let root = v.square_with(cx)?.add_with(&r, cx)?.sqrt_with(cx)?;
     let plus = root.add_with(&v, cx)?;
     let double = root.add_with(&root, cx)?;

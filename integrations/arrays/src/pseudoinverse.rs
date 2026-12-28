@@ -3,7 +3,7 @@ use numkit::Rational;
 
 use crate::SolveError;
 
-/// The rational Moore–Penrose inverse and rank of a matrix.
+/// The exact Moore–Penrose inverse and rank of a matrix.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pseudoinverse<M> {
     /// Owned column-major matrix A⁺, with the input dimensions exchanged.
@@ -17,13 +17,15 @@ pub struct Pseudoinverse<M> {
 pub struct MinimumNormFit<V> {
     /// Unique minimum-Euclidean-norm least-squares coefficients.
     pub coefficients: V,
-    /// Minimum squared Euclidean distance between Ax and the response.
+    /// Minimum sum of squared residual magnitudes, always real.
     pub residual_sum_squares: Rational,
     /// Exact rank of the design matrix.
     pub rank: usize,
 }
 
-/// Compute the Moore–Penrose inverse of a matrix of [`Rational`] entries.
+/// Compute the Moore–Penrose inverse of a matrix of [`Rational`] or
+/// `Complex<Rational>` entries. Complex orthogonality uses the Hermitian
+/// inner product. The rank is over the input field.
 pub trait ExactPseudoinverse {
     /// Owned matrix in the input array library.
     type Output;
@@ -40,7 +42,8 @@ pub trait ExactPseudoinverse {
     fn exact_pseudoinverse(&self) -> Result<Pseudoinverse<Self::Output>, SolveError>;
 }
 
-/// Solve rectangular least-squares problems of any rank over [`Rational`].
+/// Solve rectangular least-squares problems of any rank over [`Rational`]
+/// or `Complex<Rational>`. Responses use the same scalar type.
 pub trait ExactMinimumNorm<Rhs> {
     /// Owned vector in the input array library.
     type Coefficients;
@@ -62,11 +65,61 @@ pub trait ExactMinimumNorm<Rhs> {
 
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel {
-    use core::ops::Index;
+    use core::{
+        fmt::Debug,
+        ops::{AddAssign, Index, SubAssign},
+    };
+
+    use numkit::Complex;
 
     use super::{MinimumNormFit, Pseudoinverse, Rational as Q, SolveError};
 
-    fn workspace(len: usize) -> Result<Vec<Q>, SolveError> {
+    // Both fields use positive real denominators. Keep products by
+    // reference in the real kernel even for large rational entries.
+    pub(super) trait Scalar:
+        Clone + Debug + PartialEq + AddAssign + SubAssign + 'static
+    {
+        const ZERO: Self;
+        fn product(&self, rhs: &Self) -> Self;
+        fn squared(&self) -> Q;
+        fn conjugate(&mut self);
+        fn divide(&mut self, denominator: &Q);
+    }
+
+    impl Scalar for Q {
+        const ZERO: Self = Q::ZERO;
+
+        fn product(&self, rhs: &Self) -> Self {
+            self * rhs
+        }
+        fn squared(&self) -> Q {
+            self * self
+        }
+        fn conjugate(&mut self) {}
+        fn divide(&mut self, denominator: &Q) {
+            *self = &*self / denominator;
+        }
+    }
+
+    impl Scalar for Complex<Q> {
+        const ZERO: Self = Self::new(Q::ZERO, Q::ZERO);
+
+        fn product(&self, rhs: &Self) -> Self {
+            self * rhs
+        }
+        fn squared(&self) -> Q {
+            self.norm_sqr()
+        }
+        fn conjugate(&mut self) {
+            self.im = -&self.im;
+        }
+        fn divide(&mut self, denominator: &Q) {
+            self.re = &self.re / denominator;
+            self.im = &self.im / denominator;
+        }
+    }
+
+    fn workspace<T>(len: usize) -> Result<Vec<T>, SolveError> {
         let mut values = Vec::new();
         values
             .try_reserve_exact(len)
@@ -76,15 +129,15 @@ mod kernel {
 
     // Greville's column recursion. Orient the input so the number of
     // updates is min(rows, columns). Store P in row-major order.
-    fn decompose(
+    fn decompose<T: Scalar>(
         (rows, columns): (usize, usize),
-        matrix: &impl Index<(usize, usize), Output = Q>,
-    ) -> Result<(Vec<Q>, usize), SolveError> {
+        matrix: &impl Index<(usize, usize), Output = T>,
+    ) -> Result<(Vec<T>, usize), SolveError> {
         let (long, short) = (rows.max(columns), rows.min(columns));
         if short == 0 {
             return Ok((Vec::new(), 0));
         }
-        let mut p = workspace(long.checked_mul(short).ok_or(SolveError::Capacity)?)?;
+        let mut p = workspace::<T>(long.checked_mul(short).ok_or(SolveError::Capacity)?)?;
         let mut d = workspace(short)?;
         let mut c = workspace(long)?;
         let entry = |i, j| {
@@ -99,9 +152,9 @@ mod kernel {
             // For the next column a, d = P a and c = (I − A P)a.
             d.clear();
             for row in p.chunks_exact(long) {
-                let mut sum = Q::ZERO;
+                let mut sum = T::ZERO;
                 for (i, x) in row.iter().enumerate() {
-                    sum += x * entry(i, k);
+                    sum += x.product(entry(i, k));
                 }
                 d.push(sum);
             }
@@ -109,32 +162,38 @@ mod kernel {
             for i in 0..long {
                 let mut residual = entry(i, k).clone();
                 for (j, x) in d.iter().enumerate() {
-                    residual -= entry(i, j) * x;
+                    residual -= entry(i, j).product(x);
                 }
                 c.push(residual);
             }
 
-            // Reuse c for the new last row bᵀ. Both denominators are
+            // Reuse c for the new last row bᴴ. Both denominators are
             // strictly positive in their respective branches.
-            let denominator = if c.iter().any(|x| x != &Q::ZERO) {
+            let denominator = if c.iter().any(|x| x != &T::ZERO) {
                 rank += 1;
-                c.iter().fold(Q::ZERO, |s, x| s + x * x)
+                // bᴴ = cᴴ / (cᴴ c).
+                for x in &mut c {
+                    x.conjugate();
+                }
+                c.iter().fold(Q::ZERO, |s, x| s + x.squared())
             } else {
-                // Dependent column, including a leading or interior zero.
+                // Dependent column, bᴴ = dᴴ P / (1 + dᴴ d).
                 for (row, x) in p.chunks_exact(long).zip(&d) {
+                    let mut adjoint = x.clone();
+                    adjoint.conjugate();
                     for (v, y) in c.iter_mut().zip(row) {
-                        *v += x * y;
+                        *v += adjoint.product(y);
                     }
                 }
-                d.iter().fold(Q::ONE, |s, x| s + x * x)
+                d.iter().fold(Q::ONE, |s, x| s + x.squared())
             };
             for x in &mut c {
-                *x = &*x / &denominator;
+                x.divide(&denominator);
             }
-            // [A a]⁺ = [P − d bᵀ; bᵀ].
+            // [A a]⁺ = [P − d bᴴ; bᴴ].
             for (row, x) in p.chunks_exact_mut(long).zip(&d) {
                 for (v, y) in row.iter_mut().zip(&c) {
-                    *v -= x * y;
+                    *v -= x.product(y);
                 }
             }
             p.append(&mut c);
@@ -142,10 +201,10 @@ mod kernel {
         Ok((p, rank))
     }
 
-    pub(super) fn inverse<M>(
+    pub(super) fn inverse<T: Scalar, M>(
         shape: (usize, usize),
-        matrix: &impl Index<(usize, usize), Output = Q>,
-        output: impl FnOnce(Vec<Q>) -> Result<M, SolveError>,
+        matrix: &impl Index<(usize, usize), Output = T>,
+        output: impl FnOnce(Vec<T>) -> Result<M, SolveError>,
     ) -> Result<Pseudoinverse<M>, SolveError> {
         let (mut data, rank) = decompose(shape, matrix)?;
         let (rows, columns) = shape;
@@ -155,7 +214,7 @@ mod kernel {
             let mut ordered = workspace(data.len())?;
             for j in 0..rows {
                 for row in data.chunks_exact_mut(rows) {
-                    ordered.push(core::mem::replace(&mut row[j], Q::ZERO));
+                    ordered.push(core::mem::replace(&mut row[j], T::ZERO));
                 }
             }
             data = ordered;
@@ -166,12 +225,12 @@ mod kernel {
         })
     }
 
-    pub(super) fn fit<V>(
+    pub(super) fn fit<T: Scalar, V>(
         (rows, columns): (usize, usize),
-        matrix: &impl Index<(usize, usize), Output = Q>,
-        rhs: &impl Index<usize, Output = Q>,
+        matrix: &impl Index<(usize, usize), Output = T>,
+        rhs: &impl Index<usize, Output = T>,
         len: usize,
-        output: impl FnOnce(Vec<Q>) -> V,
+        output: impl FnOnce(Vec<T>) -> V,
     ) -> Result<MinimumNormFit<V>, SolveError> {
         if len != rows {
             return Err(SolveError::Length {
@@ -182,14 +241,14 @@ mod kernel {
         let (data, rank) = decompose((rows, columns), matrix)?;
         let mut x = workspace(columns)?;
         for i in 0..columns {
-            let mut value = Q::ZERO;
+            let mut value = T::ZERO;
             for j in 0..rows {
                 let index = if rows < columns {
                     j * columns + i
                 } else {
                     i * rows + j
                 };
-                value += &data[index] * &rhs[j];
+                value += data[index].product(&rhs[j]);
             }
             x.push(value);
         }
@@ -197,9 +256,9 @@ mod kernel {
         for i in 0..rows {
             let mut r = rhs[i].clone();
             for (j, v) in x.iter().enumerate() {
-                r -= &matrix[(i, j)] * v;
+                r -= matrix[(i, j)].product(v);
             }
-            residual_sum_squares += &r * &r;
+            residual_sum_squares += r.squared();
         }
         Ok(MinimumNormFit {
             coefficients: output(x),
@@ -214,12 +273,11 @@ mod nd {
     use ndarray::{Array1, Array2, ArrayBase, Data, Ix1, Ix2, ShapeBuilder};
 
     use super::{
-        ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse, Rational as Q,
-        SolveError, kernel,
+        ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse, SolveError, kernel,
     };
 
-    impl<S: Data<Elem = Q>> ExactPseudoinverse for ArrayBase<S, Ix2> {
-        type Output = Array2<Q>;
+    impl<T: kernel::Scalar, S: Data<Elem = T>> ExactPseudoinverse for ArrayBase<S, Ix2> {
+        type Output = Array2<T>;
         fn exact_pseudoinverse(&self) -> Result<Pseudoinverse<Self::Output>, SolveError> {
             kernel::inverse(self.dim(), self, |v| {
                 Array2::from_shape_vec((self.ncols(), self.nrows()).f(), v)
@@ -227,10 +285,10 @@ mod nd {
             })
         }
     }
-    impl<S: Data<Elem = Q>, B: Data<Elem = Q>> ExactMinimumNorm<ArrayBase<B, Ix1>>
-        for ArrayBase<S, Ix2>
+    impl<T: kernel::Scalar, S: Data<Elem = T>, B: Data<Elem = T>>
+        ExactMinimumNorm<ArrayBase<B, Ix1>> for ArrayBase<S, Ix2>
     {
-        type Coefficients = Array1<Q>;
+        type Coefficients = Array1<T>;
         fn exact_minimum_norm(
             &self,
             rhs: &ArrayBase<B, Ix1>,
@@ -245,25 +303,26 @@ mod na {
     use nalgebra::{DMatrix, DVector, Dim, Matrix, Storage, U1, Vector};
 
     use super::{
-        ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse, Rational as Q,
-        SolveError, kernel,
+        ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse, SolveError, kernel,
     };
 
-    impl<R: Dim, C: Dim, S: Storage<Q, R, C>> ExactPseudoinverse for Matrix<Q, R, C, S> {
-        type Output = DMatrix<Q>;
+    impl<T: kernel::Scalar, R: Dim, C: Dim, S: Storage<T, R, C>> ExactPseudoinverse
+        for Matrix<T, R, C, S>
+    {
+        type Output = DMatrix<T>;
         fn exact_pseudoinverse(&self) -> Result<Pseudoinverse<Self::Output>, SolveError> {
             kernel::inverse(self.shape(), self, |v| {
                 Ok(DMatrix::from_vec(self.ncols(), self.nrows(), v))
             })
         }
     }
-    impl<R: Dim, C: Dim, S: Storage<Q, R, C>, N: Dim, B: Storage<Q, N, U1>>
-        ExactMinimumNorm<Vector<Q, N, B>> for Matrix<Q, R, C, S>
+    impl<T: kernel::Scalar, R: Dim, C: Dim, S: Storage<T, R, C>, N: Dim, B: Storage<T, N, U1>>
+        ExactMinimumNorm<Vector<T, N, B>> for Matrix<T, R, C, S>
     {
-        type Coefficients = DVector<Q>;
+        type Coefficients = DVector<T>;
         fn exact_minimum_norm(
             &self,
-            rhs: &Vector<Q, N, B>,
+            rhs: &Vector<T, N, B>,
         ) -> Result<MinimumNormFit<Self::Coefficients>, SolveError> {
             kernel::fit(self.shape(), self, rhs, rhs.len(), DVector::from_vec)
         }

@@ -2071,8 +2071,9 @@ bottom, right, top and left edges counterclockwise. Each edge has
 one exact fixed coordinate. Enclose the varying coordinate by a ball,
 then evaluate P by complex interval Horner arithmetic. If the resulting
 box leaves either component strictly positive or strictly negative,
-the image lies in an open half-plane avoiding zero. Otherwise split
-the original closed segment at a common interior decimal point. The
+the image lies in an open half-plane avoiding zero. If neither this
+nor the optional variation test below proves a sign, split the
+original closed segment at a common interior decimal point. The
 reverse traversal on top and left also reverses the order of the
 children. Rounding can widen an argument box but cannot open a gap.
 
@@ -2097,12 +2098,51 @@ returns `None` if the family admits the zero polynomial.
 
 The degree limit is 64 and precision runs from 1 to 4,096 digits.
 For a shared budget of s ≤ 1,024 splits, at most 4 + 2s pieces are
-evaluated and at most 4 + s labels stored. The work is O((1+s)(1+d))
-interval operations for degree d and the stack uses O(1+s) intervals.
+visited and at most 4 + s labels stored. The work is O((1+s)(1+d))
+interval operations for degree d, with O(1+s+d) extra storage.
 If no split remains or rounding prevents a strict midpoint, `None`
-leaves the count undecided. Arithmetic errors propagate. Reusing the
-same argument in Horner's rule can widen the image considerably.
-Even z¹⁶ on the square [−1,1]² can exhaust the full split budget.
+leaves the count undecided. Arithmetic errors in the ordinary test
+propagate.
+
+### Variation on high-degree pieces
+
+Reusing the same interval argument in Horner's rule can widen the
+image considerably. At degree eight or above, try a [second
+enclosure](src/complex_polynomial/winding/variation.rs) on each
+inconclusive piece before splitting it. This threshold limits extra
+work for small polynomials. The test needs no additional splits.
+
+Write m for the represented center of the argument box and r for
+the radius of its varying coordinate. Outward ball conversion covers
+both endpoint distances even if m differs from the exact midpoint.
+Thus |w−m| ≤ r on the whole piece. Enclose |m| from above by U
+using the complex modulus. For a fixed realization of the current
+Horner prefix A, let M bound |A(m)| and δ bound |A(w)−A(m)|.
+Starting from zero, B(w) = w A(w) + a gives
+
+    B(w) − B(m) = w (A(w) − A(m)) + (w − m) A(m),
+    δ_new = (U + r) δ + r M,
+    M_new = U M + C,
+
+where C bounds |Re a| + |Im a|. Compute the nonnegative majorants
+once per coefficient and round every operation upward. Perform a
+point Horner evaluation at m with the original coefficient boxes
+and enlarge each component by δ. If the resulting image has a
+strict sign in either coordinate, its label certifies the entire
+piece. If δ ≥ M even an exact center cannot give a strict sign by
+this rule, so the extra evaluation can be skipped. Any arithmetic
+failure in this optional test leaves ordinary bisection available.
+
+For zᵈ on [−1,1]² the exact variation bound is
+(|m| + r)ᵈ − |m|ᵈ. With 2d equal pieces per edge, r/|m| ≤ 1/(2d).
+The bound divided by |m|ᵈ is at most exp(1/2) − 1 < 1/√2, so at
+least one component has a strict sign before rounding. The tests
+verify that 20-digit enclosures suffice at d = 16 and 64 with
+budgets 124 and 508. Interval Horner alone can exhaust all 1,024
+splits at d = 16. Loose coefficient bounds or cancellation can
+still make both tests inconclusive. Midpoint evaluation retains
+the full coefficient uncertainty, which can prevent a sign proof
+even as the piece shrinks.
 
 The [tests](tests/complex_polynomial/winding.rs) expand Gaussian
 integer factors and compare 125 rectangles with the prescribed
@@ -2373,6 +2413,48 @@ centers with initial radii differing by a factor of 97. The distant
 center needs one halving. Further tests include uncertain coefficients,
 a boundary root and one just outside, repeated roots, linear and constant
 families, vanishing subnormal separation and invalid inputs.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial disk::
+```
+
+## Newton corrections for complex root candidates
+
+The [correction method](src/disk_cover/simple_roots/correction.rs) first
+checks the supplied centers with the [simple-root disk search](#simple-root-disks-from-approximate-centers).
+If this fails, a bounded Newton iteration proposes new centers. A small
+step, small residual or apparent convergence cannot certify a root. Every
+successful vector has passed the complete independent cover test against
+the original coefficient boxes, with one simple root per disk.
+
+For every old center z, enclose P(z) and P′(z) by simultaneous Horner
+evaluation. Require the derivative box and its squared modulus to exclude
+zero before division. Compute the quotient box D = P(z) / P′(z). Select
+the center of the box z − D as a new estimate. Keep z unchanged if the
+quotient is centered at zero. Uncertainty and rounding can change the
+estimate and the eventual ordering of roots. Each output slot follows
+one numerical iterate, with no assertion about a particular root or
+basin of attraction.
+
+All proposals are formed together from the old vector. An unresolved
+derivative discards the sweep. One stationary seed can coexist with
+moving seeds. Total stagnation, duplicate centers, a failed final cover
+or exhaustion of the sweep budget leaves the result inconclusive.
+Repeated roots cannot pass the cover test. Invalid inputs and arithmetic
+failures are errors.
+
+For degree n, sweep budget S and halving budget B, the algorithm attempts
+at most S + 1 covers. Each cover makes at most n(B + 1) individual disk
+tests, including its final verification. At the limits n = 64 and
+S = B = 8, this is at most 5,184 disk tests and 512 simultaneous value
+and derivative evaluations. Reusing Taylor shifts keeps the arithmetic
+cost at O((S + 1)(n³ + B n²)) with O(n) extra storage.
+
+The [tests](tests/complex_polynomial/disk.rs) include a nonreal quadratic,
+a stationary exact root, a case requiring three sweeps, an uncertain
+constant coefficient and a collision after an update. They also exercise
+singular derivatives, repeated roots, stagnation, invalid parameters
+and zero budgets.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_polynomial disk::

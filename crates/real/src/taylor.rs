@@ -9,6 +9,7 @@ use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding};
 
 use crate::{Bounds, RealError, RealSet, newton::midpoint, polynomial::integral::add_powers};
 
+pub(crate) mod minimum;
 mod quadrature;
 pub use quadrature::{TaylorIntegral, TaylorStop, integrate_taylor};
 

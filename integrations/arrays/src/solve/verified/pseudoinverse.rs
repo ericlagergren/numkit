@@ -32,6 +32,33 @@ pub trait VerifiedPseudoinverse {
     ) -> Result<Verification<Self::Output>, VerificationError>;
 }
 
+/// Uniform pseudoinverse enclosures for `Complex<Interval<Decimal>>`.
+pub trait VerifiedComplexPseudoinverse {
+    /// Owned column-major matrix of rectangular complex intervals.
+    type Output;
+
+    /// Prove full rank for the entire family and enclose each A⁺.
+    /// The real block normal equations allow repeated entries to
+    /// vary independently, which can make the test inconclusive.
+    /// The defect uses the interleaved real infinity norm. The radius
+    /// bounds displacement in each real and imaginary coordinate from
+    /// the exact midpoint pseudoinverse, before rounding.
+    ///
+    /// A singular midpoint reports a zero-based complex column in the
+    /// normal matrix AᴴA for tall or square inputs and AAᴴ for wide inputs.
+    /// A defect of at least one leaves full rank unresolved.
+    ///
+    /// # Errors
+    ///
+    /// Limits the longer axis to 16 and the shorter to 8. Precision
+    /// and endpoint limits match [`VerifiedPseudoinverse`]. Arithmetic
+    /// and workspace errors propagate.
+    fn verified_complex_pseudoinverse(
+        &self,
+        precision: usize,
+    ) -> Result<Verification<Self::Output>, VerificationError>;
+}
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod normal {
     use core::ops::Index;
@@ -41,7 +68,9 @@ mod normal {
     use super::{Verification, VerificationError};
     use crate::solve::{
         SolveError, elimination,
-        verified::kernel::{absolute, apply, checked_context, max, split},
+        verified::kernel::{
+            BoxEntry, absolute, apply, checked_context, complex_bounds, complex_entry, max, split,
+        },
     };
 
     type Entry = Interval<Decimal>;
@@ -133,8 +162,39 @@ mod normal {
     }
 
     pub(super) fn verify<V>(
-        (height, width): (usize, usize),
+        shape: (usize, usize),
         a: &impl Index<(usize, usize), Output = Entry>,
+        precision: usize,
+        output: impl FnOnce(Vec<Entry>) -> Result<V, VerificationError>,
+    ) -> Result<Verification<V>, VerificationError> {
+        enclose(shape, 1, |i, j| split(&a[(i, j)]), precision, output)
+    }
+
+    pub(super) fn complex<V>(
+        (height, width): (usize, usize),
+        a: &impl Index<(usize, usize), Output = BoxEntry>,
+        precision: usize,
+        output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
+    ) -> Result<Verification<V>, VerificationError> {
+        // Check before doubling, including extremely long empty shapes.
+        if height.max(width) > 16 {
+            return Err(VerificationError::Limit);
+        }
+        enclose(
+            (2 * height, 2 * width),
+            2,
+            |i, j| complex_entry(a, i, j),
+            precision,
+            |data| output(complex_bounds(data)),
+        )
+    }
+
+    // Keep one column per scalar of the output. In the interleaved
+    // representation a real unit response gives both complex axes.
+    fn enclose<V>(
+        (height, width): (usize, usize),
+        stride: usize,
+        entry: impl Fn(usize, usize) -> Result<(Q, Q), VerificationError>,
         precision: usize,
         output: impl FnOnce(Vec<Entry>) -> Result<V, VerificationError>,
     ) -> Result<Verification<V>, VerificationError> {
@@ -149,8 +209,8 @@ mod normal {
             let mut mid = Vec::with_capacity(n);
             let mut radii = Vec::with_capacity(n);
             for j in 0..n {
-                let index = if wide { (j, i) } else { (i, j) };
-                let (x, e) = split(&a[index])?;
+                // Real block transposition is complex conjugate transposition.
+                let (x, e) = if wide { entry(j, i)? } else { entry(i, j)? };
                 mid.push(x);
                 radii.push(e);
             }
@@ -159,7 +219,9 @@ mod normal {
         let inverse = match elimination::inverse(&gram(&rows, n), n) {
             Ok(r) => r,
             Err(SolveError::Singular { column }) => {
-                return Ok(Verification::SingularMidpoint { column });
+                return Ok(Verification::SingularMidpoint {
+                    column: column / stride,
+                });
             }
             Err(e) => return Err(VerificationError::System(e)),
         };
@@ -171,13 +233,21 @@ mod normal {
 
         let gap = Q::ONE - &defect;
         let mut radius = Q::ZERO;
-        let mut data = vec![Entry::singleton(Decimal::ZERO)?; m * n];
+        let mut data = vec![Entry::singleton(Decimal::ZERO)?; m * n / stride];
         for (j, column) in columns.iter().enumerate() {
+            if !wide && !j.is_multiple_of(stride) {
+                continue;
+            }
             let h = forcing(j, &rows, &columns);
             let bound = max(&h).checked_div(&gap)?;
             for (i, ((p, u), g)) in column.point.iter().zip(&h).zip(&growth).enumerate() {
-                // Transpose B⁺ back to A⁺ for wide inputs.
-                let index = if wide { i * m + j } else { j * n + i };
+                // After transposing B⁺ back for a wide input, its
+                // original row index selects the output column.
+                let (row, col) = if wide { (j, i) } else { (i, j) };
+                if !col.is_multiple_of(stride) {
+                    continue;
+                }
+                let index = (col / stride) * width + row;
                 data[index] = outward(p, &(u + g * &bound), &mut cx)?;
             }
             radius = radius.max(bound);
@@ -195,7 +265,10 @@ mod nd {
     use ndarray::{Array2, ArrayBase, Data, Ix2, ShapeBuilder};
     use numkit::{Decimal, Interval};
 
-    use super::{Verification, VerificationError, VerifiedPseudoinverse, normal};
+    use super::{
+        Verification, VerificationError, VerifiedComplexPseudoinverse, VerifiedPseudoinverse,
+        normal,
+    };
     use crate::SolveError;
 
     type Entry = Interval<Decimal>;
@@ -212,6 +285,19 @@ mod nd {
             })
         }
     }
+
+    impl<S: Data<Elem = numkit::Complex<Entry>>> VerifiedComplexPseudoinverse for ArrayBase<S, Ix2> {
+        type Output = Array2<numkit::Complex<Entry>>;
+        fn verified_complex_pseudoinverse(
+            &self,
+            precision: usize,
+        ) -> Result<Verification<Self::Output>, VerificationError> {
+            normal::complex(self.dim(), self, precision, |data| {
+                Array2::from_shape_vec((self.ncols(), self.nrows()).f(), data)
+                    .map_err(|_| VerificationError::System(SolveError::Capacity))
+            })
+        }
+    }
 }
 
 #[cfg(feature = "nalgebra")]
@@ -219,7 +305,10 @@ mod na {
     use nalgebra::{DMatrix, Dim, Matrix, Storage};
     use numkit::{Decimal, Interval};
 
-    use super::{Verification, VerificationError, VerifiedPseudoinverse, normal};
+    use super::{
+        Verification, VerificationError, VerifiedComplexPseudoinverse, VerifiedPseudoinverse,
+        normal,
+    };
 
     type Entry = Interval<Decimal>;
 
@@ -230,6 +319,20 @@ mod na {
             precision: usize,
         ) -> Result<Verification<Self::Output>, VerificationError> {
             normal::verify(self.shape(), self, precision, |data| {
+                Ok(DMatrix::from_vec(self.ncols(), self.nrows(), data))
+            })
+        }
+    }
+
+    impl<R: Dim, C: Dim, S: Storage<numkit::Complex<Entry>, R, C>> VerifiedComplexPseudoinverse
+        for Matrix<numkit::Complex<Entry>, R, C, S>
+    {
+        type Output = DMatrix<numkit::Complex<Entry>>;
+        fn verified_complex_pseudoinverse(
+            &self,
+            precision: usize,
+        ) -> Result<Verification<Self::Output>, VerificationError> {
+            normal::complex(self.shape(), self, precision, |data| {
                 Ok(DMatrix::from_vec(self.ncols(), self.nrows(), data))
             })
         }

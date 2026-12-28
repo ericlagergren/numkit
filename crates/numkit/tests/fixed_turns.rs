@@ -29,8 +29,21 @@ fn integer(m: [u64; 4]) -> String {
 
 #[test]
 fn directed_endpoints_and_exact_axes() -> Test {
+    compare(
+        include_str!("fixed_turns.txt"),
+        &["sinpi", "cospi", "tanpi"],
+        10740,
+    )
+}
+
+#[test]
+fn sinc_directed_endpoints() -> Test {
+    compare(include_str!("fixed_sinc.txt"), &["sincpi"], 6700)
+}
+
+fn compare(data: &str, operations: &[&str], expected: usize) -> Test {
     let mut count = 0;
-    for line in include_str!("fixed_turns.txt").lines() {
+    for line in data.lines() {
         let mut input = line.split_whitespace();
         let kind = input.next().ok_or("type")?;
         let m = input.next().ok_or("coefficient")?;
@@ -39,10 +52,11 @@ fn directed_endpoints_and_exact_axes() -> Test {
             ($x:expr, $parts:expr) => {{
                 let x = $x;
                 let parts = $parts;
-                for op in ["sinpi", "cospi", "tanpi"] {
+                for &op in operations {
                     for mode in MODES {
                         let want = input.next().ok_or("missing reference")?;
                         let value = match op {
+                            "sincpi" => x.checked_sinc_pi(mode),
                             "sinpi" => x.checked_sin_pi(mode),
                             "cospi" => x.checked_cos_pi(mode),
                             "tanpi" => x.checked_tan_pi(mode),
@@ -105,7 +119,7 @@ fn directed_endpoints_and_exact_axes() -> Test {
         }
         assert!(input.next().is_none());
     }
-    assert_eq!(count, 10740);
+    assert_eq!(count, expected);
     Ok(())
 }
 
@@ -199,5 +213,68 @@ fn extreme_scales_and_const_paths() -> Test {
         assert_eq!(huge.checked_sin_pi(mode)?, Scaled128::new(0, 0));
         assert_eq!(huge.checked_tan_pi(mode)?, Scaled128::new(0, 0));
     }
+    Ok(())
+}
+
+#[test]
+fn sinc_at_the_finest_integer_neighbors() -> Test {
+    // h = 10^-76. In |sinc(1 ± h)| the correction after h ∓ h²
+    // is negative and changes the directed projection on both sides.
+    let below = "9".repeat(76);
+    let above = format!("1{:076}", 1);
+    for sign in ["", "-"] {
+        let lo = Scaled256::new(words(&format!("{sign}{below}"))?, 76);
+        let hi = Scaled256::new(words(&format!("{sign}{above}"))?, 76);
+        for (x, down, up) in [
+            (lo, format!("1{:076}", 0), above.clone()),
+            (hi, format!("-{}8", "9".repeat(75)), format!("-{below}")),
+        ] {
+            for (mode, want) in [(Rounding::Down, down), (Rounding::Up, up)] {
+                let y = x.checked_sinc_pi(mode)?;
+                assert_eq!((integer(y.coefficient()), y.scale()), (want, 152));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sinc_sign_zero_and_extremes() -> Test {
+    let z = DotNetDecimal::new(true, 0, 28)?;
+    let n = DotNetDecimal::new(true, 100, 2)?;
+    let near = DotNetDecimal::new(false, 3 * 10u128.pow(28) + 1, 28)?;
+    for mode in MODES {
+        let unit = z.checked_sinc_pi(mode)?;
+        assert_eq!(
+            (unit.is_sign_negative(), unit.coefficient(), unit.scale()),
+            (false, 1, 0)
+        );
+        let zero = n.checked_sinc_pi(mode)?;
+        assert_eq!(
+            (zero.is_sign_negative(), zero.coefficient(), zero.scale()),
+            (false, 0, 0)
+        );
+        let tiny = near.checked_sinc_pi(mode)?;
+        let away = matches!(mode, Rounding::Floor | Rounding::Up | Rounding::ZeroFiveUp);
+        assert_eq!(
+            (tiny.is_sign_negative(), tiny.coefficient(), tiny.scale()),
+            (true, u128::from(away), 28)
+        );
+
+        let huge = Scaled128::new(i128::MIN, i32::MIN).checked_sinc_pi(mode)?;
+        assert_eq!((huge.coefficient(), huge.scale()), (0, 0));
+        let v = Scaled128::new(-1, i32::MAX).checked_sinc_pi(mode)?;
+        let inside = matches!(
+            mode,
+            Rounding::Down | Rounding::Floor | Rounding::ZeroFiveUp
+        );
+        assert_eq!(
+            (v.coefficient(), v.scale()),
+            (10i128.pow(38) - i128::from(inside), 38)
+        );
+    }
+    type Fine = Fixed32<{ i16::MAX }>;
+    const OVERFLOW: Result<Fine, ConversionError> = Fine::ZERO.checked_sinc_pi(Rounding::HalfEven);
+    assert_eq!(OVERFLOW, Err(ConversionError::Range));
     Ok(())
 }

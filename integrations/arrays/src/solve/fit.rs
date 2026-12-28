@@ -4,6 +4,9 @@ use core::fmt;
 
 use numkit::Rational;
 
+mod diagnostics;
+pub use diagnostics::{ExactRidgeDiagnostics, RidgeDiagnostics, RidgeRow};
+
 /// An exact fit to all columns of a design matrix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeastSquaresFit<V> {
@@ -191,7 +194,7 @@ mod normal {
 
     use super::{
         super::{SolveError, elimination},
-        FitError, Rational, RidgeFit,
+        FitError, Rational, RidgeError, RidgeFit,
     };
 
     /// Build only the lower triangle. Elimination reads both triangles
@@ -207,21 +210,67 @@ mod normal {
         }
     }
 
+    pub(super) fn validate_penalties(
+        columns: usize,
+        penalties: &[Rational],
+    ) -> Result<(), RidgeError> {
+        if penalties.len() != columns {
+            return Err(RidgeError::PenaltyCount {
+                columns,
+                penalties: penalties.len(),
+            });
+        }
+        if let Some(i) = penalties.iter().position(Rational::is_sign_negative) {
+            return Err(RidgeError::NegativePenalty(i));
+        }
+        Ok(())
+    }
+
+    pub(super) fn lengths(rows: usize, responses: usize, weights: usize) -> Result<(), FitError> {
+        if responses != rows || weights != rows {
+            return Err(FitError::Length {
+                rows,
+                responses,
+                weights,
+            });
+        }
+        Ok(())
+    }
+
+    fn solve_error(e: SolveError) -> FitError {
+        match e {
+            SolveError::Singular { .. } => FitError::RankDeficient,
+            _ => FitError::Capacity,
+        }
+    }
+
+    // Only diagnostics need the inverse. Keep a single elimination
+    // by using it for the coefficients and the leverages.
+    fn invert(gram: &Gram, n: usize) -> Result<Vec<Vec<Rational>>, FitError> {
+        let len = n.checked_mul(n).ok_or(FitError::Capacity)?;
+        // The elimination workspace augments this square matrix
+        // by adding the identity on its right.
+        len.checked_mul(2).ok_or(FitError::Capacity)?;
+        let mut matrix = Vec::new();
+        matrix
+            .try_reserve_exact(len)
+            .map_err(|_| FitError::Capacity)?;
+        for i in 0..n {
+            matrix.extend((0..n).map(|j| gram[(i, j)].clone()));
+        }
+        elimination::inverse(&matrix, n).map_err(solve_error)
+    }
+
     pub(super) fn fit<'a, 'b, V>(
         (rows, cols): (usize, usize),
         x: &impl Index<(usize, usize), Output = Rational>,
         y: impl ExactSizeIterator<Item = &'a Rational>,
         weights: impl ExactSizeIterator<Item = &'b Rational>,
         penalties: &[Rational],
+        inverse: Option<&mut Vec<Vec<Rational>>>,
         vector: impl FnOnce(Vec<Rational>) -> V,
     ) -> Result<RidgeFit<V>, FitError> {
-        if rows != y.len() || rows != weights.len() {
-            return Err(FitError::Length {
-                rows,
-                responses: y.len(),
-                weights: weights.len(),
-            });
-        }
+        lengths(rows, y.len(), weights.len())?;
         // An empty slice represents ordinary least squares. The ridge
         // caller checks for one nonnegative entry per design column.
         // A null vector must vanish in every positively penalized
@@ -275,11 +324,16 @@ mod normal {
         for (j, lambda) in penalties.iter().enumerate() {
             gram.values[j * (j + 1) / 2 + j] += lambda;
         }
-        let coefficients =
-            elimination::solve((cols, cols), &gram, rhs.iter()).map_err(|e| match e {
-                SolveError::Singular { .. } => FitError::RankDeficient,
-                _ => FitError::Capacity,
-            })?;
+        let coefficients = if let Some(out) = inverse {
+            *out = invert(&gram, cols)?;
+            let mut beta = zeros(cols)?;
+            for (row, coefficient) in out.iter().zip(&mut beta) {
+                *coefficient = row.iter().zip(&rhs).map(|(a, b)| a * b).sum();
+            }
+            beta
+        } else {
+            elimination::solve((cols, cols), &gram, rhs.iter()).map_err(solve_error)?
+        };
         // At the optimum (XᵀWX + diag λ)β = XᵀWy, so yᵀWy − βᵀXᵀWy
         // equals the entire objective. Deduct the penalty to recover
         // just the data residual, without replaying the input.
@@ -324,6 +378,7 @@ macro_rules! methods {
                 rhs.iter(),
                 weights.into_iter(),
                 &[],
+                None,
                 $make,
             )
             .map(|fit| LeastSquaresFit {
@@ -353,21 +408,14 @@ macro_rules! ridge_methods {
             weights: impl IntoIterator<Item = &'a Rational, IntoIter: ExactSizeIterator>,
             penalties: &[Rational],
         ) -> Result<RidgeFit<Self::Coefficients>, RidgeError> {
-            if penalties.len() != self.ncols() {
-                return Err(RidgeError::PenaltyCount {
-                    columns: self.ncols(),
-                    penalties: penalties.len(),
-                });
-            }
-            if let Some(i) = penalties.iter().position(Rational::is_sign_negative) {
-                return Err(RidgeError::NegativePenalty(i));
-            }
+            normal::validate_penalties(self.ncols(), penalties)?;
             normal::fit(
                 (self.nrows(), self.ncols()),
                 self,
                 rhs.iter(),
                 weights.into_iter(),
                 penalties,
+                None,
                 $make,
             )
             .map_err(RidgeError::Fit)

@@ -50,6 +50,70 @@ working digits. Stop when the omitted term is smaller than the
 leading term by at least w decimal orders, or at index 4w + 8, using
 the same proven remainder in either case. Bounds need not be adjacent.
 
+## Measured density
+
+[`weibull_pdf_at`](src/sets/distributions/weibull/density.rs) takes the
+same positive finite shape k and scale λ at 1 through 256 significant
+digits. Negative x contribute zero. At x = 0, k > 1 gives zero and
+k = 1 gives 1/λ. For k < 1 the pole has no finite value.
+
+| Input when k < 1 | Image |
+| --- | --- |
+| Only zero | Undefined |
+| Negative values and zero | Partial singleton zero |
+| Zero through b > 0 | Partial ray from a lower bound on f(b) |
+| Both signs | Partial ray from zero |
+
+Classify the original interval or ball before projection. If rounding
+introduces zero into a strictly positive ball, retry its bounds at
+8,192 digits. Continued uncertainty gives `RealError::Unresolved`.
+Keep positive singleton centers unchanged.
+
+For x > 0 use the log hazard u above and evaluate
+
+```text
+ln f(x) = ln k − ln x + g(u)
+g(u) = u − exp(u).
+```
+
+This permits a representable result even when exp(−exp(u)) underflows.
+Enclose g by endpoints, including −1 when u spans zero. The derivative
+of ln f with respect to ln x is k − 1 − k exp(u), so the density
+decreases for k ≤ 1. When k > 1 it increases and then decreases,
+with a maximum at exp(u) = q = (k−1)/k. Include that peak whenever
+the endpoint bounds permit it. Its logarithm is
+ln k − ln λ + q ln q − q. Evaluate q as (k−1)/k for k < 2 to retain
+small differences, otherwise as 1 − 1/k.
+
+The stored exponent alone does not account for coefficient digits.
+For positive k and x let d = adjusted(k) − adjusted(x). Since
+k < 10^(adjusted(k)+1) and x ≥ 10^adjusted(x), we have
+ln k − ln x < (d+1) ln 10. Whenever the remote tail bound is needed,
+require d ≤ 2.6 × 10¹⁸ so that (d+1) ln 10 < 6.1 × 10¹⁸.
+A larger difference gives `RealError::Limit`. For u ≤ −10¹⁹
+we have g(u) ≤ −10¹⁹. For u ≥ 50 use g(u) ≤ 50 − exp(50) < −10¹⁹
+since e > 5/2. Thus ln f < −3.9 × 10¹⁸ outside that window, below
+the log of the first positive grid value at exponent
+−MAX_EXPONENT − w + 1 for w ≤ 816. Use [0, nextPlus(0)] there,
+including it in the hull when a bound crosses a cutoff.
+
+Use w = p + 48 + min(512, max(0, adjusted(k))) digits. Project
+logarithm inputs near one outward to w digits, preserving u = 0
+when x = λ. The interval ln and exp calls use certified scalar
+kernels capped at 100,000 working places. Arithmetic overflow or
+failed certification gives `RealError::Limit`. Cancellation near
+the scale can widen the result.
+
+The [density tests](tests/weibull_pdf.rs) include five scalar checks
+and twelve [Arb reference cases](tests/weibull_pdf.txt), using
+the [direct formula](../../tools/weibull_pdf.py) at endpoints and
+interior modes. Reproduce with python-flint 0.9 and run with
+
+```sh
+python3 tools/weibull_pdf.py | diff -u crates/real/tests/weibull_pdf.txt -
+cargo test --locked -p numkit-real --test weibull_pdf
+```
+
 ## Checks
 
 The [tests](tests/weibull.rs) cover the

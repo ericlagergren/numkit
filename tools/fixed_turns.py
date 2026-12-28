@@ -1,8 +1,10 @@
 """Generate fixed half-turn vectors with GNU MPFR 4.2 and libmpdec.
 
 Run python3 -B tools/fixed_turns.py > crates/numkit/tests/fixed_turns.txt.
+Use --sinc to generate fixed_sinc.txt.
 """
 
+import argparse
 import ctypes as c
 import decimal as d
 from fractions import Fraction
@@ -31,7 +33,7 @@ def verify_pi():
         raise ArithmeticError("PI_FINE is not the 150-place floor of π")
 
 
-def endpoint(op, x, q, side):
+def endpoint(op, x, q, side, sinc=False):
     """Evaluate at a directed input endpoint in the same open half-period."""
     with real() as z, real() as cut:
         if lib.mpfr_set_str(z, str(x).encode(), 10, side):
@@ -42,6 +44,9 @@ def endpoint(op, x, q, side):
             if lib.mpfr_div_2ui(cut, cut, c.c_ulong(1), DOWN):
                 raise ArithmeticError("inexact axis")
             cmp = lib.mpfr_cmp(z, cut)
+            # Sinc may use the exact numerator ±1 at a half-integer.
+            if sinc and i == q and not cmp and 2*Fraction(x) == q:
+                continue
             if (i == q and cmp <= 0) or (i != q and cmp >= 0):
                 raise ArithmeticError((op, x, q, side))
         # The derivative sign is constant between consecutive half-integers.
@@ -50,6 +55,17 @@ def endpoint(op, x, q, side):
         if decreasing:
             side = UP if side == DOWN else DOWN
         getattr(lib, "mpfr_" + op)(z, z, side)
+        if sinc:
+            # Positive denominator. Opposite direction to a positive
+            # numerator, same direction as a negative numerator.
+            reverse = UP if side == DOWN else DOWN
+            den = reverse if lib.mpfr_sgn(z) > 0 else side
+            with real() as pi:
+                if lib.mpfr_set_str(cut, str(x).encode(), 10, den):
+                    raise ValueError(x)
+                lib.mpfr_const_pi(pi, den)
+                lib.mpfr_mul(cut, cut, pi, den)
+                lib.mpfr_div(z, z, cut, side)
         if not lib.mpfr_number_p(z) or lib.mpfr_zero_p(z):
             raise ArithmeticError((op, x))
         digits = c.create_string_buffer(520)
@@ -60,6 +76,12 @@ def endpoint(op, x, q, side):
 
 def bounds(op, x):
     """Exact signed axes and tangent quarters. A pole has no finite value."""
+    if op == "sincpi":
+        if x == x.to_integral_value():
+            return [d.Decimal(int(not x))], 0
+        x = x.copy_abs()
+        q = int(2*Fraction(x))
+        return [endpoint("sinpi", x, q, side, True) for side in (DOWN, UP)], None
     if not x and op != "cospi":
         return [x], -x.as_tuple().exponent
     q, r = divmod(2*Fraction(x), 1)
@@ -99,10 +121,10 @@ def project(y, preferred, mode, name, minimum, maximum, limit):
     return "range"
 
 
-def vector(name, coeff, scale, *limits):
+def vector(ops, name, coeff, scale, *limits):
     x = d.Decimal(f"{coeff}E{-scale}")
     results = []
-    for op in ("sinpi", "cospi", "tanpi"):
+    for op in ops:
         values, preferred = bounds(op, x)
         for mode in modes:
             projected = {project(y, preferred, mode, name, *limits) for y in values}
@@ -145,7 +167,23 @@ def cases(minimum, maximum, limit):
             yield sign*limit, -5
 
 
+def near_integers(maximum, limit):
+    for s in (14, 28, 32, 33, 34, 38, 65, 70, 75, 76):
+        if s > maximum:
+            continue
+        for k in (1, 2, 3, 10):
+            for delta in (-1, 1):
+                m = k*10**s + delta
+                if m <= limit:
+                    yield m, s
+                    yield -m, s
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sinc", action="store_true")
+    sinc = parser.parse_args().sinc
+    operations = ("sincpi",) if sinc else ("sinpi", "cospi", "tanpi")
     verify_pi()
     with d.localcontext(prec=600, Emax=10**12, Emin=-10**12):
         for name, minimum, maximum, limit in [
@@ -156,4 +194,7 @@ if __name__ == "__main__":
             *[(f"scaled{b}", I32_MIN, I32_MAX, 2**(b-1)-1) for b in [96, 128, 256]],
         ]:
             for row in cases(minimum, maximum, limit):
-                vector(name, *row, minimum, maximum, limit)
+                vector(operations, name, *row, minimum, maximum, limit)
+            if sinc:
+                for row in near_integers(maximum, limit):
+                    vector(operations, name, *row, minimum, maximum, limit)

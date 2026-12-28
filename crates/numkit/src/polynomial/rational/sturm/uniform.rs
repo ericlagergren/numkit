@@ -1,5 +1,7 @@
 //! Bracket the uniform error of a given approximant by exact level tests.
 
+mod quotient;
+
 use alloc::vec::Vec;
 use core::ops::{Bound::Excluded, RangeInclusive};
 
@@ -14,17 +16,41 @@ fn magnitude(x: Rational) -> Rational {
     if x < Rational::ZERO { -x } else { x }
 }
 
+/// Magnitude of the constant and sum of remaining magnitudes in
+/// the first-kind Chebyshev basis.
+fn chebyshev_parts(f: &RationalPolynomial) -> (Rational, Rational) {
+    let mut c = f.to_chebyshev();
+    let constant = c.pop().map_or(Rational::ZERO, magnitude);
+    let tail = c
+        .into_iter()
+        .fold(Rational::ZERO, |sum, x| sum + magnitude(x));
+    (constant, tail)
+}
+
 /// A lower bound from the endpoints and midpoint and an upper bound
 /// from |Tₖ(t)| ≤ 1 on the centered interval [−1, 1].
 fn initial(f: &RationalPolynomial) -> (Rational, Rational) {
     let low = magnitude(f.evaluate(&-Rational::ONE))
         .max(magnitude(f.evaluate(&Rational::ONE)))
         .max(magnitude(f.evaluate(&Rational::ZERO)));
-    let high = f
-        .to_chebyshev()
-        .into_iter()
-        .fold(Rational::ZERO, |sum, x| sum + magnitude(x));
-    (low, high)
+    let (constant, tail) = chebyshev_parts(f);
+    (low, constant + tail)
+}
+
+/// Differentiate a descending integer polynomial.
+fn derivative(f: &[BigInt]) -> Vec<BigInt> {
+    f.iter()
+        .zip((1..f.len()).rev())
+        .map(|(c, i)| c * i)
+        .collect()
+}
+
+/// Detect a root in (−1, 1) given nonzero endpoint values and a
+/// positive multiple of the derivative.
+fn interior_root(f: Vec<BigInt>, derivative: Vec<BigInt>) -> bool {
+    let chain = signed_chain(f, derivative);
+    variations(&chain, Excluded(&-Rational::ONE), true)
+        != variations(&chain, Excluded(&Rational::ONE), false)
 }
 
 /// Test an interior level contact, including one of even multiplicity.
@@ -35,9 +61,7 @@ fn contact(f: &[BigInt], derivative: &[BigInt], level: &BigInt) -> bool {
     if let Some(c) = shifted.last_mut() {
         *c -= level;
     }
-    let chain = signed_chain(shifted, derivative.to_vec());
-    variations(&chain, Excluded(&-Rational::ONE), true)
-        != variations(&chain, Excluded(&Rational::ONE), false)
+    interior_root(shifted, derivative.to_vec())
 }
 
 /// Lift a rational to a scale known to contain its denominator.
@@ -64,11 +88,7 @@ fn bisect(
     }
     let degree = coefficients.len() - 1;
     // A positive multiple of every shifted polynomial's derivative.
-    let derivative = coefficients
-        .iter()
-        .zip((1..=degree).rev())
-        .map(|(c, i)| c * i)
-        .collect::<Vec<_>>();
+    let derivative = derivative(&coefficients);
     // Each Chebyshev Horner step uses at most one extra factor of two
     // in the denominator. Reserve one more bit for each bisection.
     let shift = degree + steps as usize;
@@ -88,6 +108,33 @@ fn bisect(
         }
     }
     Ok(Rational::from_ratio(lo, scale.clone())?..=Rational::from_ratio(hi, scale)?)
+}
+
+/// Check input limits and map [−1,1] onto the requested interval.
+fn affine_map(
+    target: &RationalPolynomial,
+    candidate: &RationalPolynomial,
+    domain: RangeInclusive<Rational>,
+    steps: u32,
+) -> Result<RationalPolynomial, ConversionError> {
+    if steps > 128
+        || target.degree().is_some_and(|n| n > 16)
+        || candidate.degree().is_some_and(|n| n > 16)
+    {
+        return Err(ConversionError::Range);
+    }
+    target.check_inputs(candidate, 256)?;
+    let (a, b) = domain.into_inner();
+    a.check_bits(256)?;
+    b.check_bits(256)?;
+    if a > b {
+        return Err(ConversionError::Invalid);
+    }
+    let half = Rational::new(1, 2)?;
+    Ok(RationalPolynomial::new([
+        (&b - &a) * &half,
+        (&a + &b) * half,
+    ]))
 }
 
 impl RationalPolynomial {
@@ -130,21 +177,7 @@ impl RationalPolynomial {
         domain: RangeInclusive<Rational>,
         steps: u32,
     ) -> Result<RangeInclusive<Rational>, ConversionError> {
-        if steps > 128
-            || self.degree().is_some_and(|n| n > 16)
-            || candidate.degree().is_some_and(|n| n > 16)
-        {
-            return Err(ConversionError::Range);
-        }
-        self.check_inputs(candidate, 256)?;
-        let (a, b) = domain.into_inner();
-        a.check_bits(256)?;
-        b.check_bits(256)?;
-        if a > b {
-            return Err(ConversionError::Invalid);
-        }
-        let half = Rational::new(1, 2)?;
-        let affine = Self::new([(&b - &a) * &half, (&a + &b) * half]);
+        let affine = affine_map(self, candidate, domain, steps)?;
         let residual = (self - candidate).compose(&affine);
         let (low, high) = initial(&residual);
         if steps == 0 || low == high {

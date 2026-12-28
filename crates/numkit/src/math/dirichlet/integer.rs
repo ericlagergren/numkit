@@ -1,4 +1,6 @@
-//! L-values at bounded integer orders for real Dirichlet characters.
+//! L-values at bounded integer orders for real and quartic characters.
+
+mod quartic;
 
 use alloc::vec::Vec;
 
@@ -9,7 +11,7 @@ use crate::{
 
 /// A real character is zero off the units and a homomorphism on
 /// them. Check every entry before multiplying any two signed values.
-fn valid(chi: &[i8]) -> bool {
+pub(super) fn valid(chi: &[i8]) -> bool {
     let q = chi.len();
     if q == 0 {
         return false;
@@ -32,7 +34,7 @@ fn valid(chi: &[i8]) -> bool {
 
 /// Positive representatives of the units. The sole class modulo one
 /// has representative 1 even though it occupies index zero.
-fn units(chi: &[i8]) -> impl Iterator<Item = (u32, i8)> {
+pub(super) fn units(chi: &[i8]) -> impl Iterator<Item = (u32, i8)> {
     chi.iter().enumerate().filter_map(|(index, &sign)| {
         let a = if index == 0 { chi.len() } else { index };
         (sign != 0).then_some((a as u32, sign))
@@ -41,7 +43,7 @@ fn units(chi: &[i8]) -> impl Iterator<Item = (u32, i8)> {
 
 /// L(1−n,χ) = −Σ χ(a) q^n B_n(a/q)/(nq). The coefficient
 /// of a^(n−k) is binomial(n,k) q^k B_k before the final division.
-fn continued(n: u32, chi: &[i8]) -> Result<Rational, ConversionError> {
+pub(super) fn continued(n: u32, chi: &[i8]) -> Result<Rational, ConversionError> {
     let q = chi.len() as u32;
     let mut weight = Rational::ONE;
     let mut polynomial = Vec::with_capacity(n as usize + 1);
@@ -121,15 +123,21 @@ impl Context {
         if !(-32..=64).contains(&order) {
             return self.limit();
         }
+        if order == 1 && !chi.contains(&-1) {
+            self.raise(Status::DIVISION_BY_ZERO);
+            return Decimal::INFINITY;
+        }
+        self.dirichlet_component(order, chi)
+    }
+
+    /// One nonempty signed residue sum with a checked modulus and
+    /// order. At order one the coefficients must sum to zero.
+    fn dirichlet_component(&mut self, order: i32, chi: &[i8]) -> Decimal {
         if order <= 0 {
             return match continued(order.unsigned_abs() + 1, chi) {
                 Ok(x) => x.to_decimal(self),
                 Err(_) => self.limit(),
             };
-        }
-        if order == 1 && !chi.contains(&-1) {
-            self.raise(Status::DIVISION_BY_ZERO);
-            return Decimal::INFINITY;
         }
         self.refine_hurwitz(|p| bounds(order as u32, chi, p))
     }

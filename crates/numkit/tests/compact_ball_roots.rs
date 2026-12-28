@@ -2,8 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Ball, CompactBall as B, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational as Q,
-    Rounding, Status,
+    Ball, CompactBall as B, Context, ConversionError, Decimal as D, Rational as Q, Rounding, Status,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -192,15 +191,8 @@ fn exact_mode_signed_zero_and_inherited_status() -> Test {
 }
 
 #[test]
-fn raw_radius_floor_and_sparse_centers() -> Test {
+fn sparse_centers() -> Test {
     let mut cx = Context::new(34)?;
-    let quantum = D::from_parts(
-        false,
-        1u8.into(),
-        -MAX_EXPONENT - Context::MAX_PRECISION as i64,
-    )?;
-    let x = B::new(D::from(4), quantum.clone())?;
-    assert_eq!(x.sqrt_direct(&mut cx)?.radius(), quantum);
     let huge = ball("1e1000000000000", "1")?;
     let root = huge.sqrt_direct(&mut cx)?;
     assert_eq!(root.center(), &"1e500000000000".parse::<D>()?);

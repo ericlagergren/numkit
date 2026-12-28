@@ -191,6 +191,63 @@ python3 -B tools/fixed_roots.py | diff - crates/numkit/tests/fixed_roots.txt
 cargo test --locked -p numkit --no-default-features --test fixed_roots
 ```
 
+### Checked powers with rational exponents
+
+The same eleven formats provide const `checked_pow_ratio(numerator,
+denominator, mode)`. The numerator is an `i32` and the denominator
+a nonzero `u32`. Reduce the fraction to ±m/n before deciding parity.
+A negative nonzero input requires odd n. A negative input, including
+a signed zero, gives a negative result exactly when m is odd.
+For example, (−8.0000)^(2/6) gives −2.00 and (−8.0000)^(4/6) gives
+4.000 at runtime scale.
+
+A zero denominator, zero to the zeroth power and nonreal powers give
+`ConversionError::NonFinite`. Other bases to the zeroth power give one
+rounded at the destination. Zero to a negative power gives
+`DivisionByZero`. Overflow gives `Range`. If bounded storage cannot
+decide rounding, the result is `Inexact`.
+
+For input exponent a, an exact positive power prefers exponent
+floor(am/n). Reciprocal powers use the opposite preference. The product
+am fits in a signed 64-bit integer even at the scale and numerator
+limits. Restore at most 78 digits including padding, since one more
+digit than the largest coefficient suffices to locate any cut.
+
+The reduced power is rational only if |x| has a rational nth root,
+since each prime exponent of |x| times m must be divisible by n.
+Strip the exact root's trailing zeros. For powers of ten multiply
+the exponent directly. Beyond ±2^40 a same-side substitute with
+exponent ±2^40 preserves overflow or the side of zero below half of
+the smallest quantum. Otherwise use the
+[integer power kernel](../../crates/numkit/src/elementary.rs), inverting
+a terminating reciprocal before raising it to a power. A representable
+answer or a midpoint has at most 78 significant digits. The kernel
+retains powers through 153 digits, and 2^509 already has 154. For
+m ≤ 508 even the stripped exponent with up to 255 additional places
+from inversion stays below 2^40 in magnitude after multiplication
+by m. A nonterminating reciprocal cannot be a midpoint.
+
+For other powers use the [logarithm and exponential bounds](../../crates/numkit/src/interchange/transcendental/power.rs)
+above. Multiplying by m before dividing by n fits the workspace because
+|ln|x|| < 2^33 and m ≤ 2^31, with 960 fractional bits. Scale the
+2^53-unit allowance by m. Division by n adds less than one unit to
+the argument error. When the computed argument magnitude reaches 2^33
+the true magnitude exceeds 2^33−1, far beyond every scale's overflow
+and underflow thresholds. Use the same extreme substitute as for a
+power of ten. Otherwise reduction subtracts fewer than 2^32 decades,
+so the preceding exponential error bound applies. Compare endpoint
+representations including their scales as for roots.
+
+The [test vectors](../../crates/numkit/tests/fixed_ratio.txt) use exact
+fractions or directed 2048-bit MPFR powers of directed roots. Both ends
+must agree in every mode. [Additional tests](../../crates/numkit/tests/fixed_roots.rs)
+exercise signed zeros, midpoint ties and full-width exponents.
+
+```sh
+python3 -B tools/fixed_ratio.py | diff - crates/numkit/tests/fixed_ratio.txt
+cargo test --locked -p numkit --no-default-features --test fixed_roots
+```
+
 ## Exact rational exponents
 
 `Context::pow_ratio(x, numerator, denominator)` takes an `i32` numerator

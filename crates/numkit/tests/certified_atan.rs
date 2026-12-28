@@ -3,6 +3,8 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
+#[path = "certified_atan/arcs.rs"]
+mod arcs;
 #[path = "certified_atan/polar.rs"]
 mod polar;
 
@@ -23,21 +25,22 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn directed_mpfr() -> Test {
-    let mut counts = [0, 0];
+    let mut counts = [0; 4];
     for line in include_str!("certified_atan.txt")
         .lines()
         .chain(include_str!("certified_atan2.txt").lines())
+        .chain(include_str!("certified_arcs.txt").lines())
     {
         let mut fields = line.split_whitespace();
         let emin = fields.next().unwrap().parse()?;
         let emax = fields.next().unwrap().parse()?;
         let p = fields.next().unwrap().parse()?;
         let op = fields.next().unwrap();
-        let x = if op == "atan" {
-            Decimal::ONE
-        } else {
-            op.strip_prefix("atan2/").unwrap().parse()?
-        };
+        let x = op
+            .strip_prefix("atan2/")
+            .map(str::parse)
+            .transpose()?
+            .unwrap_or(Decimal::ONE);
         let y: Decimal = fields.next().unwrap().parse()?;
         let mut cx = Context::new(p)?
             .with_exponents(emin, emax)?
@@ -59,6 +62,18 @@ fn directed_mpfr() -> Test {
                     expected |= flag;
                 }
             }
+            if matches!(op, "asin" | "acos") {
+                let got = if op == "asin" {
+                    counts[2] += 1;
+                    cx.asin_certified(&y)
+                } else {
+                    counts[3] += 1;
+                    cx.acos_certified(&y)
+                };
+                assert_eq!(got.to_string(), number, "{op}({y}) {mode:?}");
+                assert_eq!(cx.clear_status(), expected, "{op}({y}) {mode:?}");
+                continue;
+            }
             if op == "atan" {
                 let got = cx.atan_certified(&y);
                 assert_eq!(got.to_string(), number, "atan({y}) {mode:?}");
@@ -72,7 +87,7 @@ fn directed_mpfr() -> Test {
         }
         assert!(fields.next().is_none());
     }
-    assert_eq!(counts, [840, 1760]);
+    assert_eq!(counts, [840, 1760, 680, 680]);
     Ok(())
 }
 
