@@ -40,6 +40,49 @@ guard digits. Large input coefficients and exact arithmetic can use
 additional storage. Unsupported exact-context computations and exhausted
 workspaces signal `INSUFFICIENT_STORAGE` and return a quiet NaN.
 
+## Certified shifted powers
+
+[`exp2m1_certified` and `exp10m1_certified`](../../crates/numkit/src/math/certified_exp/powers/minus_one.rs)
+round the entire shifted expression once. Their `_with_limit` forms cap
+working places at the smaller of the requested limit and 100,000. Except
+for NaNs, infinities and signed zeros, finite-precision contexts require
+at least the destination precision p. Exact contexts support integers of
+absolute value up to the cap. An unresolved decision raises only
+`INSUFFICIENT_STORAGE` and returns a quiet NaN.
+
+For a nonzero integer n of magnitude k, the coefficient of 10^n − 1
+has k nines and exponent min(n, 0). Keep at most p+1 nines and adjust
+the exponent for the removed suffix. A discarded nine proves a nonzero
+tail beyond half. This includes n = Emax + 1, where the exact shifted
+answer can still fit. The binary coefficients are 2^k − 1 for positive
+n and 10^k − 5^k for negative n. Compute them through k = 4(p+1) and
+k = p+1 respectively. Beyond those cutoffs at least two digits are
+discarded including a nonzero last digit, excluding exact answers and
+ties. Very negative inputs with b^x below 10^(−p−2) can use a smaller
+positive perturbation of −1.
+
+For other inputs use the [power bounds](certified-exp.md), subtracting
+one outwards **before** destination rounding. A nonintegral decimal
+power of either base is irrational since 2 divides each base exactly
+once. Commit only if both resulting endpoints round inexactly to the
+same signed representation with matching conditions. Double the working
+places w on ambiguity, up to the cap. Alignment for subtraction stops at
+4w+32 places. A long input can still require scanning its full coefficient.
+
+For a tiny input with adjusted exponent a ≤ −w−3, enclose t = x ln(b)
+directly. Convexity and the absolute Taylor tail give
+0 < exp(t)−1−t < t² < 10^(2a+3) ≤ 10^(a−w). Add the last bound to the
+upper endpoint only. This keeps the quadratic correction enclosed even
+when the leading term lies extremely close to a rounding boundary.
+
+The [directed MPFR generator](../../tools/certified_shifted_powers.py)
+covers near-ties, narrow exponent limits and tiny inputs. The
+[regression tests](../../crates/numkit/tests/certified_shifted_powers.rs)
+also compare integer cases with exact coefficients and exercise budget
+failures and sticky flags.
+
+## Guarded functions
+
 ### One-argument functions
 
 The ordinary evaluation has 32 extra places plus an allowance for
