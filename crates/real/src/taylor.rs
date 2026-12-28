@@ -14,6 +14,8 @@ struct Axis {
     cx: Context,
 }
 
+mod arctangent;
+
 /// A polynomial in the displacement from a common center plus a uniform
 /// interval remainder. All coefficients are outward-rounded intervals.
 /// Reuse a seed or its clones for repeated occurrences of one measurement.
