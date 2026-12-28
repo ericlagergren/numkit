@@ -1,7 +1,8 @@
-//! Binary fixed point in one signed or unsigned 64-bit word.
+//! Binary fixed point in one signed or unsigned 64-bit or 128-bit word.
 //!
-//! A raw integer `n` represents `n / 2^F` for `0 <= F <= 64`. Choose
-//! [`Q64`] for signed values or [`UQ64`] for unsigned values. Arithmetic
+//! A raw integer `n` represents `n / 2^F` for `F` from zero through the
+//! word width. Choose [`Q64`] or [`Q128`] for signed values and [`UQ64`]
+//! or [`UQ128`] for unsigned values. Arithmetic
 //! checks the raw range after rounding. [`Rounding::ZeroFiveUp`] uses
 //! the last binary digit and rounds inexact results to an odd raw integer.
 //!
@@ -31,6 +32,8 @@
 //! ```
 
 mod decimal;
+mod wide;
+pub use wide::{Q128, UQ128};
 
 use crate::{
     ConversionError, Rational128, Rounding, Status,
@@ -47,14 +50,36 @@ use crate::{
 /// ```
 pub trait FractionalBits<const F: u8> {}
 
+/// A fractional width supported by a 128-bit word. Generic functions
+/// over `F` need the bound `where (): FractionalBits128<F>`.
+///
+/// ```compile_fail
+/// use numkit::binary_fixed::Q128;
+/// let _ = Q128::<129>::ZERO;
+/// ```
+pub trait FractionalBits128<const F: u8> {}
+
 /// Restrict the type parameter itself so every shift fits a wide word.
 macro_rules! widths {
-    ($($f:literal),*) => { $(impl FractionalBits<$f> for () {})* };
+    ($($f:literal),*) => { $(
+        impl FractionalBits<$f> for () {}
+        impl FractionalBits128<$f> for () {}
+    )* };
 }
 widths!(
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
     26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
     50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64
+);
+
+/// Only the wider formats admit fractional widths above 64.
+macro_rules! wide_widths {
+    ($($f:literal),*) => { $(impl FractionalBits128<$f> for () {})* };
+}
+wide_widths!(
+    65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
+    89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+    110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128
 );
 
 /// Signed binary fixed point. At `F = 64` the range is `[-1/2, 1/2)`.
@@ -74,10 +99,10 @@ where
     (): FractionalBits<F>;
 
 /// Divide `n * 2^f` by `d` for a rational input. The scaled numerator
-/// can use 192 bits. The wide divider normalizes the remainder and divisor
+/// can use all 256 bits. The wide divider normalizes the remainder and divisor
 /// by the same factor, preserving the fraction needed for rounding.
 const fn scaled_parts(n: u128, d: u128, f: u8) -> Option<(u128, u128, u128)> {
-    let lo = n << f;
+    let lo = if f == 128 { 0 } else { n << f };
     let hi = if f == 0 { 0 } else { n >> (128 - f) };
     if hi == 0 {
         return Some((lo / d, lo % d, d));
