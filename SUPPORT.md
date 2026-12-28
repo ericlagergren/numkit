@@ -982,6 +982,30 @@ above five times the precision. `with_exponents` also accepts asymmetric
 limits. `parse_simplified` and `simplified` select the older arithmetic
 rules, including operand rounding before subtraction.
 
+## Exact Halton points
+
+[`Halton::new(dimensions, start)`](crates/numkit/src/rational/halton.rs)
+starts an unscrambled sequence in the unit cube. A point at index i
+uses the first 1 to 64 prime bases. Reverse the digits of i in each
+base across the radix point. For example, index 5 starts with 5/8,
+7/9 and 1/25. Index 0 gives the origin. Start at 1 for points in the
+open cube. The last index is `u64::MAX`, after which the stream stays
+exhausted.
+
+Use `take` to bound a run. The full sequence has 2⁶⁴ points, so its
+length can exceed `usize`. The iterator skips directly to `nth` and
+`last`. Use `point_at(i)` for absolute access without changing the
+cursor. The returned `HaltonPoint` iterates lazily in either direction,
+yielding exact `Rational128` values. Even in base 311 a denominator
+needs at most 73 bits. Each coordinate costs at most 64 digit steps,
+and neither iterator allocates. Both are available in the core build.
+
+The [tests](crates/numkit/tests/halton.rs) recover each coordinate's
+digits and check one point per cell in a grid with 8 × 9 × 5 bins.
+These stratification properties do not give independent random samples
+or an error estimate. Short prefixes in the higher coordinates can be
+strongly correlated.
+
 ## Rational arithmetic
 
 [`Rational32` through `Rational256`](crates/numkit/src/rational/mod.rs) use a signed

@@ -1120,6 +1120,8 @@ pub use big::RationalWeightedMoments;
 mod decimal;
 mod fused;
 pub use fused::BoundedRationalSum;
+mod halton;
+pub use halton::{Halton, HaltonPoint};
 
 mod approx;
 
