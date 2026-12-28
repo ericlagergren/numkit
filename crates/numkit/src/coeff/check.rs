@@ -478,7 +478,7 @@ fn shifted_residue_reuses_scratch() {
 
 #[test]
 fn reduce_owned_products() {
-    let mut scratch = super::Scratch::default();
+    let mut scratch = super::LimbScratch::default();
     for n in [129, 1, 65, 3, 16, 2] {
         // The remaining divisor can be just one word after the shift.
         for skip in [0, 7, 51] {

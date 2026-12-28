@@ -1,7 +1,6 @@
 //! Finite sums and dot products in signed base 10^18. Each bin stays
 //! strictly between -RADIX and RADIX. Opposite signs can cancel across
 //! arbitrary exponent gaps, even after merging independently built chunks.
-
 #![expect(
     clippy::indexing_slicing,
     reason = "limb counts stay below eight and shifts below eighteen"
@@ -12,6 +11,8 @@ use core::fmt::Debug;
 use hybrid_array::Array;
 
 use self::sealed::{Bins, Layout, Owned};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 #[cfg(feature = "alloc")]
 use crate::{Bid256, Dpd256};
 mod borrowed;
@@ -49,6 +50,8 @@ const fn accumulate(slot: &mut i64, add: i64) -> i64 {
 
 /// Internal shape of the two workspaces for a single input format.
 mod sealed {
+    #[cfg(has_allocator_api)]
+    use super::{Allocator, Global};
     use super::{ConversionError, Debug};
 
     /// Logical indices refer to the complete format, even when only
@@ -76,11 +79,21 @@ mod sealed {
     pub trait Owned: Bins + Clone {
         /// Construct without allocating, including in const contexts.
         const EMPTY: Self;
+        /// Same layout with a caller-selected spill allocator.
+        #[cfg(has_allocator_api)]
+        type With<A: Allocator + Clone>: Bins + Clone;
+        /// Const constructor for the default allocator.
+        #[cfg(has_allocator_api)]
+        const GLOBAL: Self::With<Global>;
     }
 
     impl<const N: usize> Bins for [i64; N] {}
     impl<const N: usize> Owned for [i64; N] {
         const EMPTY: Self = [0; N];
+        #[cfg(has_allocator_api)]
+        type With<A: Allocator + Clone> = Self;
+        #[cfg(has_allocator_api)]
+        const GLOBAL: Self = Self::EMPTY;
     }
 
     /// Bins are sized by exponent range, precision and the count bound.
@@ -97,6 +110,10 @@ mod sealed {
 impl<N: crate::fixed::BinCount> Bins for Array<i64, N> {}
 impl<N: crate::fixed::BinCount> Owned for Array<i64, N> {
     const EMPTY: Self = N::EMPTY;
+    #[cfg(has_allocator_api)]
+    type With<A: Allocator + Clone> = Self;
+    #[cfg(has_allocator_api)]
+    const GLOBAL: Self = Self::EMPTY;
 }
 
 /// A fixed-scale or IEEE type with bounded exact accumulation storage.
@@ -123,11 +140,12 @@ struct State<B> {
 }
 
 /// Copy straight into the destination, even in unoptimized builds.
-impl<B: Owned> Clone for State<B> {
+impl<B: Clone> Clone for State<B> {
     fn clone(&self) -> Self {
-        let mut z = Self::EMPTY;
-        z.clone_from(self);
-        z
+        Self {
+            bins: self.bins.clone(),
+            ..*self
+        }
     }
 
     fn clone_from(&mut self, other: &Self) {
@@ -145,6 +163,7 @@ impl<const N: usize> State<[i64; N]> {
     }
 }
 
+#[cfg(any(not(has_allocator_api), test))]
 impl<B: Owned> State<B> {
     /// An empty state. The dense layout is entirely zero, so a constructor
     /// can clear its destination without building the bins elsewhere.
@@ -157,6 +176,17 @@ impl<B: Owned> State<B> {
 }
 
 impl<B: Bins> State<B> {
+    /// Start an empty reduction around the supplied bins.
+    #[cfg(has_allocator_api)]
+    const fn empty(bins: B) -> Self {
+        Self {
+            bins,
+            len: 0,
+            quantum: 0,
+            signs: 0,
+        }
+    }
+
     /// The first exponent has no predecessor to compare with.
     fn lower(&self, e: i64) -> i64 {
         if self.len == 0 {
@@ -326,8 +356,15 @@ macro_rules! accumulator {
     ($(#[$doc:meta])* $name:ident, $layout:ident) => {
         $(#[$doc])*
         #[derive(Debug)]
-        pub struct $name<T: Accumulate>(State<T::$layout>);
-        impl<T: Accumulate> Clone for $name<T> {
+        pub struct $name<T: Accumulate, #[cfg(has_allocator_api)] A: Allocator + Clone = Global>(
+            #[cfg(not(has_allocator_api))] State<T::$layout>,
+            #[cfg(has_allocator_api)] State<<T::$layout as Owned>::With<A>>,
+        );
+        impl<T: Accumulate, #[cfg(has_allocator_api)] A: Allocator + Clone> Clone for allocated!(A, $name, T) {
+            #[cfg(has_allocator_api)]
+            fn clone(&self) -> Self { Self(self.0.clone()) }
+
+            #[cfg(not(has_allocator_api))]
             fn clone(&self) -> Self {
                 let mut z = Self::EMPTY;
                 z.clone_from(self);
@@ -345,7 +382,13 @@ macro_rules! accumulator {
             /// Start an empty accumulator without allocating.
             pub const fn new() -> Self { Self::EMPTY }
             /// Avoid intermediate copies of the bins in unoptimized builds.
+            #[cfg(not(has_allocator_api))]
             const EMPTY: Self = Self(State::EMPTY);
+            /// The global layout is const constructible even for adaptive bins.
+            #[cfg(has_allocator_api)]
+            const EMPTY: Self = Self(State::empty(T::$layout::GLOBAL));
+        }
+        impl<T: Accumulate, #[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, $name, T) {
             /// Number of accepted inputs, including zeros.
             pub const fn len(&self) -> u64 { self.0.len }
             /// Whether the next input would be the first.
@@ -445,9 +488,22 @@ impl super::Decoded {
 }
 /// Use the native IEEE final rounding and status kernel for each encoding.
 macro_rules! ieee {
+    (@allocator $t:ident, $storage:ident, $name:ident) => {
+        #[cfg(has_allocator_api)]
+        impl $name<$t> {
+            /// Use `allocator` when the exponent span outgrows inline storage (Rust 1.100+).
+            pub fn new_in<A: Allocator + Clone>(allocator: A) -> $name<$t,A> {
+                $name(State::empty($storage::new_in(allocator)))
+            }
+        }
+    };
     ($t:ident,$n:literal,$m:literal $(,$storage:ident)?) => {
+        $(
+            ieee!(@allocator $t, $storage, ExactSum);
+            ieee!(@allocator $t, $storage, ExactDot);
+        )?
         layout!($t, $n, $m, $t::ETINY $(,$storage)?);
-        impl ExactSum<$t> {
+        impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, ExactSum, $t) {
             /// Divide the exact sum by its count and round only the result.
             ///
             /// # Errors
@@ -488,7 +544,7 @@ macro_rules! ieee {
                 self.0.finish_to($t::LOW, mode)
             }
         }
-        impl ExactDot<$t> {
+        impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, ExactDot, $t) {
             /// Accumulate the unrounded product of two finite inputs.
             ///
             /// # Errors
