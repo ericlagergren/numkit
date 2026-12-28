@@ -14,7 +14,7 @@ python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch d
 Select only relevant suites. `storage` requests both core and `alloc`
 builds. The
 [workflow](../../.github/workflows/kernels.yml) compares the tested
-merge and its base on pull requests.
+merge and its base on pull requests labeled `full-ci`.
 
 ## Read the output
 

@@ -126,6 +126,7 @@ macro_rules! layout {
 #[macro_use]
 mod define;
 mod augmented;
+mod batch_fixed;
 mod codec;
 pub(crate) mod context;
 mod destination;
