@@ -9,7 +9,8 @@ header = """
 // numkit_rounding value. Any other number gives a quiet NaN with
 // NUMKIT_STATUS_INVALID_CONTEXT, or NUMKIT_ERROR_INVALID_ROUNDING.
 //
-// The numkit_decimal_* functions require the default "decimal" feature.
+// The numkit_decimal_* and numkit_rational_* functions require the
+// default "decimal" feature. Bounded fractions are always available.
 // A "Safety" section lists what the caller must guarantee. Keep each input in a
 // single readable, unmodified object, output buffers exclusively writable,
 // and borrowed handles live throughout the call. No buffer is retained.
@@ -55,6 +56,16 @@ include = ["Mode"]
 "SinCos_Word32" = "numkit_bid32_sincos_result"
 "SinCos_Word64" = "numkit_bid64_sincos_result"
 "SinCos_Word128" = "numkit_bid128_sincos_result"
+"Fraction32" = "numkit_rational32"
+"Checked_Fraction32" = "numkit_rational32_result"
+"Fraction64" = "numkit_rational64"
+"Checked_Fraction64" = "numkit_rational64_result"
+"Fraction128" = "numkit_rational128"
+"Checked_Fraction128" = "numkit_rational128_result"
+"Fraction256" = "numkit_rational256"
+"Checked_Fraction256" = "numkit_rational256_result"
+"Fraction" = "numkit_rational"
+"Checked_____Fraction" = "numkit_rational_result"
 
 [enum]
 rename_variants = "QualifiedScreamingSnakeCase"

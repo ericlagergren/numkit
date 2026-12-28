@@ -244,7 +244,10 @@ pub(crate) fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, Co
     Ok(x)
 }
 
+#[cfg(feature = "alloc")]
+mod hyperbolic;
 mod inverse;
+mod logarithm;
 
 /// Opposite zeros compare equal numerically, but a rounding decision
 /// needs both signs. Keep the first quantum on all other ties.
@@ -920,6 +923,20 @@ impl Interval<Decimal> {
         Self::new(
             directed(cx, Floor, |c| c.exp_certified(&self.lo))?,
             directed(cx, Ceiling, |c| c.exp_certified(&self.hi))?,
+        )
+    }
+
+    /// Enclose ten raised to each value. Integer exponents use a decimal
+    /// shift. For fractional inputs outward estimates of x·ln(10) followed
+    /// by [`Context::exp_certified`] can widen the enclosure.
+    ///
+    /// # Errors
+    ///
+    /// Rejects finite overflow or exhaustion of the working precision.
+    pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::new(
+            directed(cx, Floor, |c| c.exp10_bound(&self.lo))?,
+            directed(cx, Ceiling, |c| c.exp10_bound(&self.hi))?,
         )
     }
 
