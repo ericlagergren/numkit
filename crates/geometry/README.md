@@ -62,10 +62,42 @@ vectors. These are the determinants with rows (x, y, 1) and
    most 8,400. These bounds describe the determinant on that grid,
    excluding temporary arithmetic storage.
 
+## Convex hull
+
+`convex_hull` returns indices into the original input. The first
+index wins for duplicate coordinates, including either sign of zero.
+The path starts at the lexicographically smallest point (x then y)
+and goes counterclockwise without repeating its start.
+
+```rust
+use numkit_geometry::{HullPolicy, convex_hull};
+
+let points = [
+    [1.0, 0.0], [2.0, 2.0], [0.0, 0.0], [2.0, 0.0],
+    [0.0, 2.0], [1.0, 1.0], [-0.0, 0.0],
+];
+assert_eq!(convex_hull(&points, HullPolicy::Vertices)?, [2, 3, 1, 4]);
+assert_eq!(convex_hull(&points, HullPolicy::Boundary)?, [2, 0, 3, 1, 4]);
+# Ok::<(), numkit_geometry::ConversionError>(())
+```
+
+Empty input gives an empty path. A single distinct point gives just
+its index. For collinear input, `Vertices` keeps the two endpoints
+and `Boundary` returns all distinct points in increasing order.
+
+Andrew's monotone chain algorithm sorts the indices and scans twice,
+once in each direction. Each scan removes clockwise turns, and removes
+straight turns for `Vertices`. Exact `orient2d` decisions distinguish a
+nearly straight turn from a point on an edge. Each index enters and
+leaves a scan at most once, giving O(n) orientation tests in addition
+to O(n log n) sort comparisons and O(n) auxiliary indices.
+
 ## Checks
 
 Run `cargo test --locked -p numkit-geometry`. Unit tests exercise the
 three paths individually. Integration tests compare against independent
 integer determinants from the raw binary64 encodings without translating
 points. They also cover nearly collinear and cocircular triples and
-quadruples across 675 scales.
+quadruples across 675 scales. Hull tests use an independent gift-wrapping
+algorithm with integer determinants and squared distances, including
+every subset of a three-by-three grid.
