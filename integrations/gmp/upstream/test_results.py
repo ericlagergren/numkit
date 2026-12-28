@@ -1,5 +1,6 @@
 """Exercise GNU suite accounting without building the upstream packages."""
 
+import csv
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,7 @@ class Results(unittest.TestCase):
             # Normalization alone and traces from unrelated programs do not count.
             events = logs / "events" / "gmp_tests-t-add"
             events.write_text("gmp.reduce\n")
+            (logs / "decimal-kernels.txt").write_text("add\nlog\n")
             decimal = logs / "decimal.txt"
             decimal.write_text("/usr/bin/cc\n")
             empty = report()
@@ -41,8 +43,21 @@ class Results(unittest.TestCase):
             self.assertNotEqual(partial.returncode, 0)
             self.assertIn("mpfr", partial.stderr)
             decimal.write_text(f"{root}/mpfr/tests/t-add\n")
+            # Conversion and non-arithmetic C API calls alone do not
+            # establish that a Rust arithmetic operation ran.
+            mpfr = logs / "events" / "mpfr_tests-t-add"
+            mpfr.write_text("decimal.parse\n")
+            no_kernels = report()
+            self.assertNotEqual(no_kernels.returncode, 0)
+            self.assertIn("mpfr Decimal operations", no_kernels.stderr)
+            mpfr.write_text("decimal.add\ndecimal.add\n")
             full = report()
             self.assertEqual(full.returncode, 0, full.stderr)
+            with (logs / "mpfr.csv").open() as f:
+                row, = csv.DictReader(f)
+            self.assertEqual(row["completed_arithmetic"], "1")
+            self.assertEqual(row["decimal_add"], "1")
+            self.assertEqual(row["decimal_log"], "0")
 
 
 if __name__ == "__main__":
