@@ -112,3 +112,84 @@ signed zero, overflow and runtime scales at both i32 limits.
 python3 -B tools/fixed_arcs.py | diff - crates/numkit/tests/fixed_arcs.txt
 cargo test --locked -p numkit --no-default-features --test fixed_arcs
 ```
+
+## Two-argument angles
+
+`y.checked_atan2(x, mode)` returns the principal angle of (x, y)
+in [−π, π]. `y.checked_atan2_pi(x, mode)` returns that angle divided
+by π. The inputs have the same type and can have different runtime
+scales. The sign of the result follows y. All four signed origins
+follow the first two rows below. Other exact axes and half-turn
+diagonals also prefer the shortest nonnegative scale.
+
+| Condition | Magnitude in radians | Magnitude in half-turns |
+| --- | --- | --- |
+| y = 0, sign of x positive | 0 | 0 |
+| y = 0, sign of x negative | π | 1 |
+| y ≠ 0, x = 0 | π/2 | 0.5 |
+| 0 < x = \|y\| | π/4 | 0.25 |
+| x = −\|y\| < 0 | 3π/4 | 0.75 |
+
+For nonzero coordinates set d = adj(y) − adj(x) using 64-bit signed
+arithmetic. Compare the adjusted exponents and exact significands,
+then put the shorter leg over the longer. Integer division followed
+by a decimal shift truncates this ratio once. A shift of 151 or more
+places gives zero since the significand ratio is below ten. The
+larger leg is exactly one and the smaller has error below u. The
+first-quadrant bound above therefore applies, including reflection
+for x < 0 and optional normalization.
+
+At d ≥ 84 the normalized magnitude differs from 1/2 by less than
+10^−83. It is above 1/2 precisely when x < 0. At d ≤ −84 with x < 0
+it is strictly below one by less than 10^−83. Use the corresponding
+one-sided witnesses with displacement 10^−80.
+
+### Small positive-axis angles
+
+For x > 0 and d ≤ −43 write t = |y|/x = q × 10^d where q is the
+ratio of the significands, strictly between 0.1 and 10. Compute
+the magnitude in units of 10^d. In half-turns the small-argument
+branch above applies with factor 1−t²/3. Truncating q to the
+ordinary grid adds at most u of input error. The 2^20 u radius
+covers the quotient and factor errors.
+
+In radians the displacement of atan(t) × 10^−d below q is positive
+and less than 10^(2d+3) ≤ 10^−83. If m and L denote the coefficient
+magnitude and its decimal digit count, the denominator of q divides
+m_x × 10^max(0,L_y−L_x) < 10^77. In particular q is above 0.1 by
+more than 10^−78, so both values remain above 0.1. All fitting
+decimal boundaries and midpoints here belong to the grid of step
+10^−78. Distinct grid points are farther from q than 10^−155 by
+the denominator bound.
+
+Divide m_y × 10^(165+L_x−L_y) by m_x exactly with remainder.
+The dividend is below 10^242. The quotient Q = floor(10^165 q)
+retains the complete boundary comparison.
+
+- When the remainder is zero and Q is divisible by 10^87, q is
+  on the grid. Use Q−1 as a strict witness below q.
+- Off the grid at d ≤ −84 the displacement is less than 10^−165.
+  The truncation of q also costs less than 10^−165, so Q gives
+  the same rounding decision.
+- Otherwise −83 ≤ d ≤ −43. Subtract the cubic correction
+  q³ × 10^(165+2d)/3 from Q, truncating q first to 90 fractional
+  digits. The cubed integer is below 10^273 and the power of ten
+  in the divisor is at most 10^271. The error from the 90-place
+  truncation is below 100 × 10^−90 × 10^79 < 1 unit. The alternating
+  remainder is bounded by q⁵ × 10^(165+4d)/5 < 1 unit. Including
+  both integer truncations gives a radius of four units.
+
+Keep 100 fractional digits and a sticky bit to project each
+magnitude. This retains its relation to every relevant boundary.
+
+The [polar generator](../../tools/fixed_atan2.py) selects directed
+input endpoints using the signs of the two partial derivatives
+within each quadrant. The [tests](../../crates/numkit/tests/fixed_atan2.rs)
+include a ratio q = (2.5 B + 2)/(B + 1) with B = 10^76. Its distance
+above the midpoint 2.5 − 1/(2B) is only 1/(2B(B+1)). The correction
+crosses that midpoint at d = −76 but stays above it at d = −77.
+
+```sh
+python3 -B tools/fixed_atan2.py | diff - crates/numkit/tests/fixed_atan2.txt
+cargo test --locked -p numkit --no-default-features --test fixed_atan2
+```

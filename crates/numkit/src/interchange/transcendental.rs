@@ -913,7 +913,7 @@ const fn quarter_turn(neg: bool, q: u8, op: Trig) -> Answer {
 }
 
 mod fixed_angle;
-pub(crate) use fixed_angle::fixed_inverse_angle;
+pub(crate) use fixed_angle::{fixed_inverse_angle, fixed_polar};
 
 /// Enclose atan(a/b) for a right triangle with a hypotenuse of
 /// at least one. One leg has magnitude >= 1/sqrt(2), so errors in
