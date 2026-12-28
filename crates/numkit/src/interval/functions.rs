@@ -132,6 +132,15 @@ impl<T: DecimalExpRound> Interval<T> {
         self.increasing(T::exp2_round)
     }
 
+    /// Enclose ten raised to each value using directed endpoint rounding.
+    ///
+    /// # Errors
+    ///
+    /// Rejects finite overflow and undecidable rounding.
+    pub fn try_exp10(self) -> Result<Self, ConversionError> {
+        self.increasing(T::exp10_round)
+    }
+
     /// Enclose the natural exponential minus one, keeping relative
     /// precision near zero.
     ///
