@@ -203,6 +203,15 @@ fn exercise<T: DecimalMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>(
     }
 }
 
+/// Select the destination without importing a carrier or enabling alloc.
+fn finish_accumulators<D: numkit::DecimalInterchange>(
+    sum: &numkit::ExactSum<d64>,
+    dot: &numkit::ExactDot<Dpd128>,
+) {
+    let _ = black_box(sum.finish_to::<D>(numkit::Rounding::HalfEven));
+    let _ = black_box(dot.finish_to::<D>(numkit::Rounding::Floor));
+}
+
 /// Exercise all fixed-width representations without heap storage.
 // SAFETY: This standalone wasm executable defines its only entry point here.
 #[cfg_attr(not(feature = "count"), unsafe(no_mangle))]
@@ -372,7 +381,9 @@ pub extern "C" fn exercise_decimals() {
         numkit::Rounding::HalfEven,
     ));
     let q = black_box(numkit::Rational32::from_integer(i32::MIN));
-    let wide = numkit::Rational256::from(black_box(numkit::Rational64::from(q)));
+    let r = black_box(q.widen());
+    let wide = black_box(r.widen()).widen();
+    let _ = black_box(numkit::Rational256::from(r));
     let _ = black_box(numkit::Rational128::try_from(black_box(wide)));
     let edge = black_box(numkit::Rational256::new(Fixed256::MIN, [u64::MAX; 4]).unwrap());
     let _ = black_box(edge.checked_mul_sub_mul(edge, edge, edge));
@@ -504,6 +515,11 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(a.checked_mul_to::<3, 2>(b, numkit::Rounding::HalfEven));
     let _ = black_box(a.rescale_exact::<2>());
     exercise::<Fixed128<18>>();
+    let low = black_box(Fixed128::<18>::MIN);
+    let high = black_box(Fixed128::<18>::MAX);
+    let _ = black_box(low.widening_sub(high));
+    let _ = black_box(high.widening_add(high));
+    let _ = black_box(low.widening_mul(black_box(Fixed128::<-4>::MIN)));
     {
         let mut buf = [0u8; 32];
         let x = Numeric::<76, 2>::MIN;
@@ -573,6 +589,8 @@ pub extern "C" fn exercise_decimals() {
     let mut dot = numkit::ExactDot::<Dpd128>::new();
     let _ = black_box(dot.add_product(black_box(Dpd128::ONE), black_box(Dpd128::ONE)));
     let _ = black_box(dot.finish_round(numkit::Rounding::HalfEven));
+    finish_accumulators::<Dpd32>(&sum, &dot);
+    finish_accumulators::<numkit::Bid256>(&sum, &dot);
     let mut fixed = numkit::ExactDot::<Fixed256<2>>::new();
     let _ = black_box(fixed.add_product(black_box(Fixed256::MIN), black_box(Fixed256::MAX)));
     let _ = black_box(fixed.finish_round::<2>(numkit::Rounding::HalfEven));

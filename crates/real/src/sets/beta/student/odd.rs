@@ -13,7 +13,7 @@ fn point(n: u32) -> Result<Bounds, RealError> {
 
 /// Integrate cos(angle)^(2m) from zero to atan(s) by parts.
 /// Near one use atan(s) = π/4 + atan((s−1)/(s+1)).
-fn central(
+pub(in super::super) fn central(
     s: Bounds,
     m: u32,
     pi: &Bounds,
@@ -42,7 +42,7 @@ fn central(
 
 /// For r = √ν / |t| < 1 integrate sin(angle)^(2m) from zero to atan(r).
 /// Expanding (1−z²)^(-1/2) after z = sin(angle) gives a positive series.
-fn tail(r: Bounds, m: u32, cx: &mut Context) -> Result<Bounds, RealError> {
+pub(in super::super) fn tail(r: Bounds, m: u32, cx: &mut Context) -> Result<Bounds, RealError> {
     let square = r.square_with(cx)?;
     let denominator = point(1)?.add_with(&square, cx)?;
     // The exact y ≤ 1/2. Keep the geometric majorant valid even when
@@ -98,13 +98,7 @@ pub(super) fn bounds(
     let pi = series::pi(cx, &mut meter)?;
     let root = point(df)?.sqrt_with(cx)?;
     let m = df / 2;
-    // m ≤ 31, so even the numerator before division fits in i128.
-    let mut binomial = 1i128;
-    for j in 1..=m {
-        binomial = binomial * i128::from(4 * j - 2) / i128::from(j);
-    }
-    let factor = Bounds::singleton(Decimal::new(binomial, 0))?
-        .div_with(&Bounds::singleton(Decimal::new(4i128.pow(m), 0))?, cx)?;
+    let factor = super::cosine_factor(m, cx)?;
     let norm = pi.mul_with(&factor, cx)?;
     let mut endpoint = |v: &Decimal| -> Result<Bounds, RealError> {
         if v.is_zero() {

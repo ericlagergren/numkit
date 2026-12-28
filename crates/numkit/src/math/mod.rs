@@ -49,6 +49,7 @@ mod trig;
 mod trig_integrals;
 pub(crate) mod window;
 mod work;
+mod zeros;
 mod zeta;
 pub(crate) use trig::Reduced;
 

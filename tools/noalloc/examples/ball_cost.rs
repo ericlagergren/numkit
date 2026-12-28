@@ -4,6 +4,8 @@
 mod chains;
 #[path = "../src/counter.rs"]
 mod counter;
+#[path = "roots/mod.rs"]
+mod roots;
 
 use std::{hint::black_box, sync::atomic::Ordering::Relaxed, time::Instant};
 
@@ -213,8 +215,10 @@ fn measure(
 }
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("--chains") {
-        return chains::report();
+    match std::env::args().nth(1).as_deref() {
+        Some("--chains") => return chains::report(),
+        Some("--roots") => return roots::report(),
+        _ => {}
     }
     let ball = |x, r| B::new(x, r);
     let ops = [

@@ -9,6 +9,7 @@ use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding};
 
 use crate::{Bounds, RealError, RealSet, newton::midpoint, polynomial::integral::add_powers};
 
+pub(crate) mod minimum;
 mod quadrature;
 pub use quadrature::{TaylorIntegral, TaylorStop, integrate_taylor};
 
@@ -27,6 +28,7 @@ struct Axis {
     cx: Context,
 }
 
+pub(crate) mod arcsine;
 mod arctangent;
 
 /// A polynomial in the displacement from a common center plus a uniform

@@ -101,6 +101,58 @@ any size. Equal values have equal hashes across scales. Copying and
 pickling preserve both parts. Display switches to scientific notation
 for extreme scales.
 
+### NumPy ufuncs
+
+Install NumPy separately to use `scaled_ufuncs(context=None)`. It returns
+a namespace of NumPy object ufuncs. Inputs broadcast, so the rate and
+target scale can vary by entry. For example, apply two fee schedules in
+basis points to every price and round each fee once to cents.
+
+```python
+import decimal
+import numpy as np
+import numkit_py as nk
+
+ops = nk.scaled_ufuncs()
+D = decimal.Decimal
+prices = ops.from_decimal([D("19.99"), D("20.40")])
+with nk.localcontext(rounding=decimal.ROUND_HALF_EVEN, traps=[]) as ctx:
+    ctx.clear_flags()
+    fees = ops.mul_div_to(prices[:, None], [125, 250], 10000, 2)
+    assert ops.to_decimal(fees).tolist() == [
+        [D("0.25"), D("0.50")],
+        [D("0.26"), D("0.51")],
+    ]
+    assert ctx.flags[decimal.Inexact]
+```
+
+| Ufunc | Scalar call at each selected entry |
+| --- | --- |
+| `from_decimal(x)` | `Scaled128.from_decimal(x)` |
+| `to_decimal(x)` | `x.to_decimal()` |
+| `rescale(x, scale)` | `x.rescale(scale, context)` |
+| `div_to(x, divisor, scale)` | `x.div_to(divisor, scale, context)` |
+| `mul_div_to(x, factor, divisor, scale)` | `x.mul_div_to(factor, divisor, scale, context)` |
+
+The first operand must be a `Scaled128` except for `from_decimal`, which
+takes a `decimal.Decimal`. Factors and divisors follow the scalar rules.
+Scales are signed 32-bit integers. The three arithmetic ufuncs retain an
+explicit numkit context by reference, so its flags accumulate. With no
+explicit context they look up the current one at each scalar call.
+Conversions are exact and independent of the context.
+
+Use `dtype=object` for stored values and any `out` array. Pass an
+initialized `out` with `where` to preserve masked positions. Unselected
+elements skip the scalar operation. On failure, earlier elements in
+NumPy's traversal order may already have written outputs and raised
+flags. The order can depend on strides. Use these ufuncs elementwise.
+
+These loops use `numpy.frompyfunc` and call a Python scalar method for
+each selected element. Budget for boxed objects and Python dispatch.
+The [tests](tests/test_ufuncs.py) run when NumPy is installed in the
+wheel's environment. NumPy versions with read-only ufunc docstrings keep
+their generated signatures. The factory documents the operands as well.
+
 ## Operators
 
 `Decimal` and `Rational` are immutable. They support arithmetic, comparisons,
@@ -215,6 +267,59 @@ beyond about 10,000,000 digits. Decimal comparisons, `hash()`, `//`, `%`
 and `**` do not expand large exponents. Operations with many digits release
 the GIL.
 
+## PyArrow decimal arrays
+
+`arrow_rescale(array, precision, scale, context=None)` rounds each visible,
+nonnull coefficient once to the target scale. It accepts PyArrow
+`decimal128` arrays and chunked arrays on little-endian CPUs. Results
+preserve nulls and chunk boundaries, including empty chunks. Install
+PyArrow separately to use this function. The extension imports it on demand.
+
+```python
+import decimal
+import numkit_py as nk
+import pyarrow as pa
+
+amounts = pa.array(
+    [decimal.Decimal("3.505"), None, decimal.Decimal("-2.135")],
+    type=pa.decimal128(4, 3),
+)
+with nk.localcontext(rounding=decimal.ROUND_HALF_EVEN, traps=[]) as ctx:
+    ctx.clear_flags()
+    cents = nk.arrow_rescale(amounts, 3, 2)
+    assert cents.to_pylist() == [decimal.Decimal("3.50"), None, decimal.Decimal("-2.14")]
+    assert ctx.flags[decimal.Inexact]
+```
+
+Precision is 1 through 38 digits. Scale is a signed 32-bit integer and
+can exceed precision. A coefficient of 15 at scale −2 denotes 1,500.
+Very large scales can exceed the limits of downstream conversions or
+formatting. The kernel uses integer storage throughout and accepts only
+the 128-bit Arrow decimal layout.
+
+The supplied numkit context or the [current one](#current-context)
+controls rounding, flags and traps. Arrow metadata determines the
+result's precision and scale independently of context precision,
+exponent limits and clamp. Removing only trailing zeros from a nonzero
+value signals `Rounded`. A numerical change signals both `Inexact` and
+`Rounded`. Exact zero is quiet. Nulls skip coefficient validation and
+arithmetic.
+
+Rows are processed in logical order. A coefficient exceeding its source
+precision raises `ValueError`. A result too large for the target signals
+`Overflow`. Flags through the first failure stick, including any rounding
+at that row. A trapped condition raises the corresponding `decimal`
+exception. Without a trap, overflow raises `OverflowError`. These row
+errors carry a zero-based `.row` across all chunks, counting nulls and
+excluding sliced-away entries. No partial array is returned.
+
+Validation copies windows of at most 4,096 rows into temporary bytes.
+At unchanged scale the result shares the original values and validity
+buffers at their original offset and retains their owners. A changed
+scale writes new buffers starting at offset zero. Keep the source storage
+immutable throughout the operation and while a sharing result exists,
+including storage exposed through writable aliases.
+
 ## Build and test
 
 From this directory with Python 3.10 or later, Rust and a virtual environment
@@ -228,3 +333,7 @@ python -m venv .wheel-test
 .wheel-test/bin/python -I -m pip install --no-index --no-deps dist/*.whl
 .wheel-test/bin/python -I -m unittest discover -s tests -v
 ```
+
+To run the [optional Arrow tests](tests/test_arrow.py), install PyArrow
+in the wheel's environment and repeat the last command. These tests
+were exercised with PyArrow 27.0.0.

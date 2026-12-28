@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, Fixed128, PairScalar};
 
+mod axes;
 mod bluestein;
 mod real;
 
@@ -151,3 +152,5 @@ impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
         Ok(w)
     }
 }
+
+mod cosine_sine;

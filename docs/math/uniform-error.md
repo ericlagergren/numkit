@@ -87,3 +87,50 @@ Wall times include the complete call on prebuilt polynomials, five runs
 after one warm-up on a shared AMD EPYC 9V74 runner pinned to one logical
 CPU with Rust 1.94.0 in release mode. These samples illustrate coefficient
 growth and timing variation. They provide no worst-case time guarantee.
+
+## Rational approximants
+
+[`target.quotient_error_bounds(&p, &q, domain, steps)`](../../crates/numkit/src/polynomial/rational/sturm/uniform/quotient.rs)
+bounds the maximum of |target − P/Q|. The [Padé example](pade.md)
+illustrates a finite polynomial target. The check rejects any zero
+of Q in the closed interval with `DivisionByZero`, including a removable
+singularity. Work limits can prevent a decision.
+
+Divide P and Q by the leading coefficient of Q, then center both the
+residual R = target·Q − P and Q on [−1,1]. This normalization preserves
+the same bracket and work checks under common nonzero rescaling of
+the original pair, provided all inputs meet the size limits.
+
+Write ‖·‖ for the Chebyshev coefficient one-norm and c for the magnitude
+of the constant Chebyshev coefficient of Q. Use the largest ratio |R/Q|
+at −1, 0 and 1 as the sample lower bound L. If 2c > ‖Q‖, the reverse
+triangle inequality gives |Q| ≥ 2c − ‖Q‖ > 0 everywhere. An initial
+upper bound is then ‖R‖/(2c − ‖Q‖).
+
+Otherwise, check for interior zeros of Q by Sturm's theorem. After
+excluding denominator zeros, an identically zero R gives zero error.
+For nonzero R start from max(L, ‖R‖/‖Q‖), which is positive even if
+all samples vanish. Double this seed at most 32 times. At each doubled
+level E, test R−EQ and R+EQ for roots. A contact proves a new lower
+bound E. The first absence of contacts proves an upper bound E.
+Exhaustion returns `Range`. These trials are separate from the requested
+bisections, which use the same contact test to halve the gap.
+
+For example, R = x−x³ and Q = (2x−1)²+1 on [−1,1] have zero samples
+of R/Q. The initial bracket is [1/5,2/5]. After eight bisections it is
+[486/1280,487/1280]. The [tests](../../crates/numkit/tests/quotient_error_bounds.rs)
+exercise this case after both positive and negative rescaling, plus
+double roots, degree drops and a near-pole at the doubling limit.
+
+The input degree, bit and step limits above apply. The degree of
+target·Q is also at most 16. Unless centered R and Q are both constant,
+their joint least common denominator and each cleared integer coefficient
+are limited to 256 bits. These checks apply even at zero steps.
+There are at most 1 + 2(32 + steps) Sturm chains. After multiplying
+cleared Chebyshev norms by 2¹⁶, each integer norm uses at most 277 bits
+(17 terms). Thus both seed components use at most 277 bits. Doubling
+adds at most 32 numerator bits. Putting both bounds over the product
+of their denominators and allowing 128 halvings gives at most 714 bits
+per trial component. Each cleared level polynomial therefore starts
+with at most 971 bits per coefficient. As in the polynomial case,
+actual bit costs also depend on the size of intermediate remainders.

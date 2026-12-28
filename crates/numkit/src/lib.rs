@@ -68,6 +68,8 @@ mod interchange;
 mod interval;
 mod jet;
 #[cfg(feature = "alloc")]
+mod kalman;
+#[cfg(feature = "alloc")]
 pub mod lbfgs;
 mod limbs;
 mod literal;
@@ -92,6 +94,7 @@ mod rates;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 pub mod reverse;
 mod roots;
+pub mod sampling;
 
 pub mod bid;
 #[cfg(feature = "alloc")]
@@ -204,6 +207,8 @@ pub use interchange::{
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
+#[cfg(feature = "alloc")]
+pub use kalman::{KalmanInnovation, RationalKalman};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
@@ -224,8 +229,8 @@ pub use polynomial::{RectangleIsolation, RectangleRootCount, RootRectangle};
 #[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 pub use rational::{
-    BoundedRationalSum, Rational32, Rational64, Rational128, Rational256, RationalContext,
-    RationalRounding,
+    BoundedRationalSum, Halton, HaltonPoint, Rational32, Rational64, Rational128, Rational256,
+    RationalContext, RationalRounding,
 };
 #[cfg(feature = "alloc")]
 pub use rational::{
@@ -237,10 +242,14 @@ pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
 #[doc(inline)]
+pub use reduction::Fir;
+#[doc(inline)]
+pub use reduction::Iir;
+#[doc(inline)]
 #[cfg(feature = "alloc")]
 pub use reduction::MultilinearTable;
 #[cfg(feature = "alloc")]
-pub use reduction::{BSpline, CubicSpline};
+pub use reduction::{BSpline, CubicSpline, TensorBSpline};
 #[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{

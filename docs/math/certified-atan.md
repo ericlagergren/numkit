@@ -87,6 +87,45 @@ cover both sides of the reduction thresholds, positive and negative
 limits, midpoint crossings, long prefixes, exact tiny witnesses,
 untouched flags on retries and trapped exhaustion.
 
+## Certified half-turn angles
+
+[`atan_pi_certified` and `atan2_pi_certified`](../../crates/numkit/src/math/certified_atan/polar/turn.rs)
+give the principal angles divided by π. Both have a `_with_limit` form,
+with the same 100,000-place ceiling. Inputs on an axis or a diagonal,
+including infinite arguments, give exact multiples of ¼ before final
+rounding. Preserve the sign of y even on the negative axis. These
+cases and NaNs bypass the work budget.
+
+For the remaining finite inputs the slope t is rational and nonzero
+with |t| ≠ 1. If θ/π were rational, 2cos(2θ) would be an algebraic
+integer as a sum of roots of unity. It is also rational because
+cos(2θ) = (1−t²)/(1+t²). Only 0, ±1/2 or ±1 could be the cosine.
+The half values require irrational slopes of magnitude √3 or 1/√3.
+The others require a diagonal or axis. This proves inexactness for
+the general branch.
+
+Enclose the angle in radians as below, then divide the unsigned bounds
+outward by the opposite endpoints for π. For x positive and an exponent
+gap a = adjusted(y)−adjusted(x) satisfying 2a+3 ≤ −w, keep the ratio
+on a 10^(a−w) grid. The difference between |t| and atan(|t|) is smaller
+than |t|³/3, hence below one such unit. Subtract one from the lower
+coefficient before division. Restore the sign and the exponent when
+testing the two endpoint projections.
+
+For a gap larger than p+3 in magnitude, the smaller ratio is below
+10^(−p−3). When the limiting axis angle is nonzero this places the
+answer strictly on a known side within half the smaller adjacent
+spacing. For a near-diagonal test use k = p+2 places when available.
+If the smaller ratio is at least 1−3·10^−k and strictly below one, the
+normalized angle differs from the diagonal by less than 10^−k since
+the slope is bounded by 1/π. The exact ordering of the magnitudes
+determines the side, even when ¼ or ¾ is a midpoint at p = 1.
+
+The [direct MPFR generator](../../tools/certified_atan_pi.py) checks
+all quadrants. The [tests](../../crates/numkit/tests/certified_atan_pi.rs)
+cover gaps at the storage limits, 10,000-place diagonal neighbors,
+clamped and subnormal projections and exhaustion.
+
 ## Polar angles
 
 [`Context::atan2_certified(y, x)`](../../crates/numkit/src/math/certified_atan/polar.rs)
@@ -147,3 +186,47 @@ each single-argument reference with x = 1. Dedicated
 [polar cases](../../crates/numkit/tests/certified_atan/polar.rs) cover
 the signed axes, both infinite limits, exponent gaps in both directions
 and perturbations above and below a tiny quotient tie.
+
+## Inverse sine and cosine
+
+[The principal inverse functions](../../crates/numkit/src/math/certified_atan/arcs.rs)
+`asin_certified` and `acos_certified` return radians. Their
+`_with_limit` variants share the arctangent budget and retry rules.
+Check |x| ≤ 1 on the exact input, including any digits beyond the
+working budget. NaNs, invalid arguments and exact zero answers bypass
+that budget. For sine, either zero retains its sign and exponent
+subject to destination clamping. For cosine, +1 gives +0 starting
+at exponent zero. The remaining special angles use π or ±π/2.
+
+For 0 < u = |x| < 1, use positive half-angle tangents
+
+    asin(u) = 2 atan(u / (1 + √(1−u²)))
+    acos(u) = 2 atan(√(1−u²) / (1 + u)).
+
+Both arguments lie in [0,1]. The first increases with u and the
+second decreases. For each rounded endpoint a/B of u, enclose
+B√(1−(a/B)²) by the integer square root of (B−a)(B+a), increasing
+its upper bound by one when the square root is inexact. Divide
+outwards, reversing the endpoints of any denominator interval.
+The denominators on this grid are at least B. Apply the arctangent
+enclosure above and double its endpoints. Use odd symmetry for
+negative sine inputs and π − acos(u) for negative cosine inputs.
+Near +1 the small cosine angle is computed directly. Its budget
+may have to reach the first non-nine after the decimal point before
+the input enclosure can exclude +1.
+
+For u < 1/2 the derivative of asin(u) − u lies between 0 and u².
+The outward correction is therefore less than u³, so the same
+tiny-input grid test applies. An off-grid input is at least one
+input quantum from the next grid line. At a grid point use the
+cell immediately above it. Both cases use the floor and a sticky
+remainder without a decrement.
+
+Every nonzero result θ is transcendental. Both sine and cosine
+of θ are algebraic, so exp(iθ) is algebraic and Hermite–Lindemann
+applies. Check inexactness, all other flags and the representation
+as for arctangent. The [generator](../../tools/certified_arcs.py)
+uses directed MPFR and libmpdec on both sides of decimal rounding
+boundaries and near ±1. The [additional checks](../../crates/numkit/tests/certified_atan/arcs.rs)
+exercise exact signed zeros, domain failures, long tails, outward
+tiny corrections and a budget retry at 1−10^−300.

@@ -29,8 +29,17 @@ fn integer(m: [u64; 4]) -> String {
 
 #[test]
 fn directed_endpoints_and_integer_powers() -> Test {
+    compare(include_str!("fixed_exps.txt"), false, 7300)
+}
+
+#[test]
+fn shifted_endpoint_and_integer_projections() -> Test {
+    compare(include_str!("fixed_shift.txt"), true, 8400)
+}
+
+fn compare(data: &str, shifted: bool, expected: usize) -> Test {
     let mut count = 0;
-    for line in include_str!("fixed_exps.txt").lines() {
+    for line in data.lines() {
         let mut input = line.split_whitespace();
         let kind = input.next().ok_or("type")?;
         let m = input.next().ok_or("coefficient")?;
@@ -42,10 +51,11 @@ fn directed_endpoints_and_integer_powers() -> Test {
                 for decimal in [false, true] {
                     for mode in MODES {
                         let want = input.next().ok_or("missing reference")?;
-                        let value = if decimal {
-                            x.checked_exp10(mode)
-                        } else {
-                            x.checked_exp2(mode)
+                        let value = match (decimal, shifted) {
+                            (true, false) => x.checked_exp10(mode),
+                            (false, false) => x.checked_exp2(mode),
+                            (true, true) => x.checked_exp10m1(mode),
+                            (false, true) => x.checked_exp2m1(mode),
                         };
                         let got = match value {
                             Ok(v) => {
@@ -103,7 +113,7 @@ fn directed_endpoints_and_integer_powers() -> Test {
         }
         assert!(input.next().is_none());
     }
-    assert_eq!(count, 7300);
+    assert_eq!(count, expected);
     Ok(())
 }
 
@@ -181,5 +191,68 @@ fn exact_quantum_and_const_midpoint() -> Test {
         Fixed256::<0>::from_i128(77).checked_exp10(Rounding::Down),
         Err(ConversionError::Range)
     );
+    Ok(())
+}
+
+#[test]
+fn shifted_signed_zero_and_tiny_increments() -> Test {
+    let z = DotNetDecimal::new(true, 0, 28)?;
+    let tiny = DotNetDecimal::new(true, 1, 28)?;
+    for mode in MODES {
+        for v in [z.checked_exp2m1(mode)?, z.checked_exp10m1(mode)?] {
+            assert!(v.is_sign_negative());
+            assert_eq!(v.coefficient(), 0);
+            assert_eq!(v.scale(), 28);
+        }
+        let v = tiny.checked_exp2m1(mode)?;
+        assert!(v.is_sign_negative());
+        assert_eq!(v.scale(), 28);
+        let zero = matches!(mode, Rounding::Ceiling | Rounding::Down);
+        assert_eq!(v.coefficient(), u128::from(!zero));
+    }
+    let x = Scaled128::new(-1, i32::MAX);
+    for (mode, binary, decimal) in [
+        (Rounding::Ceiling, 0, -2),
+        (Rounding::Floor, -1, -3),
+        (Rounding::HalfEven, -1, -2),
+        (Rounding::ZeroFiveUp, -1, -2),
+    ] {
+        for (y, coefficient) in [
+            (x.checked_exp2m1(mode)?, binary),
+            (x.checked_exp10m1(mode)?, decimal),
+        ] {
+            assert_eq!((y.coefficient(), y.scale()), (coefficient, i32::MAX));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shifted_extremes_and_midpoints() -> Test {
+    let x = Scaled128::MIN;
+    const UNIT: i128 = 10i128.pow(38);
+    for mode in MODES {
+        let nearer_zero = matches!(
+            mode,
+            Rounding::Ceiling | Rounding::Down | Rounding::ZeroFiveUp
+        );
+        for v in [x.checked_exp2m1(mode)?, x.checked_exp10m1(mode)?] {
+            assert_eq!(v.coefficient(), -UNIT + i128::from(nearer_zero));
+            assert_eq!(v.scale(), 38);
+        }
+    }
+    type T = Fixed64<1>;
+    const HALF: Result<T, ConversionError> = T::from_raw(-20).checked_exp2m1(Rounding::HalfEven);
+    assert_eq!(HALF?.raw(), -8);
+    assert_eq!(
+        T::from_raw(-20)
+            .checked_exp2m1(Rounding::HalfCeiling)?
+            .raw(),
+        -7
+    );
+    type N = Numeric<4, 0>;
+    let n = N::from_i128(4)?;
+    assert_eq!(n.checked_exp10(Rounding::Down), Err(ConversionError::Range));
+    assert_eq!(n.checked_exp10m1(Rounding::Up)?, N::MAX);
     Ok(())
 }

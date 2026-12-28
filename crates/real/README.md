@@ -68,9 +68,22 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
+Use [`gamma_real_at(p)`](GAMMA_STRIPS.md) for signed real Γ on
+x ≥ −64, excluding the nonpositive integer poles. A measurement
+crossing a pole can yield two disjoint rays.
+
+For [Γ and ln Γ](COMPLETE_GAMMA.md) on positive inputs, use
+`gamma_at(p)` and `ln_gamma_at(p)`. Both include the stationary
+minimum near 1.46163 when it lies inside the measurement.
+For [Euler beta](COMPLETE_GAMMA.md#complete-euler-beta) on two
+independent positive shapes use `x.beta_at(&y, p)` or `x.ln_beta_at(&y, p)`.
+
 [`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
 x ≥ −64. A nonpositive integer in the measurement can split the
 image into two rays. Exact pole contact determines domain coverage.
+[`polygamma_at(n, p)`](DIGAMMA.md#positive-orders) uses the same
+operation at order zero and supports positive arguments at orders
+1 through 32. `trigamma_at(p)` selects order one.
 
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
 `product_at(&other, p)` takes independent values and can give [−6, 9]
@@ -251,6 +264,10 @@ must fit in the outer domain. The result shares the inner seed.
 For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 `m.elliptic_k_at(p)` and `m.elliptic_e_at(p)`. On [0, 1] the first kind
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
+For the third kind use `n.elliptic_pi_at(&m, p)` with an independent
+measurement of the characteristic n. Either coordinate can reach a pole.
+For [incomplete integrals](ELLIPTIC.md#incomplete-integrals), supply a
+measured amplitude in radians. Each input must lie in [−1, 1].
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
@@ -268,6 +285,9 @@ Match on `SetImage` before using a result.
 For example, the [second-kind Bessel functions](BESSEL-SECOND.md)
 `x.bessel_y_at(0, p)` and `x.bessel_k_at(0, p)` on [0, 1] give partial
 rays unbounded below and above respectively.
+Their [Hankel counterparts](BESSEL-SECOND.md#cartesian-hankel-enclosures)
+`x.hankel_1_at(n, p)` and `x.hankel_2_at(n, p)` return a `ComplexSetImage`
+with separate real and imaginary bounds.
 
 The quotient [2, 4] / [−3, 6] at precision two gives the partial range
 (−∞, −0.66] ∪ [0.33, +∞). Dividing by [0, 0] is undefined. When rounding
@@ -410,6 +430,14 @@ Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
 [regularized gamma probabilities](GAMMA.md) on the nonnegative part
 of a measurement. Both support positive integer shapes through 64.
 
+## Enclose affine trajectories
+
+Use [`trajectory::enclose_affine`](TRAJECTORY.md) for y′ = A y + b with
+up to eight components and uncertain constant coefficients. The time
+interval selects all elapsed times to enclose. Include zero to cover
+the path from the initial state. The returned bounds already include
+the certified tail of the Taylor series.
+
 ## Integrate over a half-line
 
 Use [`integrate_ray`](src/ray.rs) with an initial finite interval and
@@ -431,6 +459,9 @@ to the endpoint. Enclose that distance outward if you need it to prove
 the envelope. Check `ImproperStop::Target` for the combined width.
 
 ## Check a nonlinear system
+
+For a differential equation, use [`picard::enclose_step`](PICARD.md)
+to prove existence and uniqueness and enclose the path and final state.
 
 Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
 through eight equations. Supply a candidate point in a closed box, a
@@ -468,6 +499,13 @@ Each pair contains the sine integral first and the cosine integral second.
 Both include the [errors of both exponential averages](EVIDENCE.md#paired-segment-integrals).
 Near cancellation can reduce relative accuracy. Increase precision when
 the component intervals widen from rounding.
+
+## Integrate over a box
+
+Use [`cubature::integrate`](CUBATURE.md) to bound a signed integral
+over up to eight finite real intervals. Supply a range enclosure on
+each complete box. Choose an absolute target for the full width of
+the result. Check `cubature::Stop::Target` before relying on that width.
 
 ## Read the result
 
@@ -614,6 +652,9 @@ bounds by monotonicity.
 
 ### Weibull probabilities
 
+[`weibull_pdf_at`](WEIBULL.md#measured-density) encloses the density
+at 1 through 256 digits and accounts for a possible peak or pole.
+
 [Weibull cumulative and strict survival probabilities](WEIBULL.md)
 use fixed positive shape and scale. The implementation evaluates
 `weibull_cdf_at` and `weibull_sf_at` with bounds on the log of the
@@ -690,6 +731,10 @@ boundary roots, for every allowed coefficient choice. The budget of
 claim about the count or the boundary. Try a different rectangle,
 more splits or higher precision.
 
+At degree eight and above, the test can also enclose variation around
+the center of each edge piece. On the square [−1,1]², 508 splits
+suffice for z⁶⁴ at 20 digits. The same budget covers both tests.
+
 ## Count complex roots in a disk
 
 For [fixed-center refinement](EVIDENCE.md#fixed-center-disk-refinement),
@@ -712,6 +757,15 @@ test is inconclusive. Supply 0 through 8 steps. For both methods,
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
 
+To check [isolated root clusters](EVIDENCE.md#natural-root-clusters),
+pass up to 64 `(center, radius)` pairs to
+`certify_root_clusters_at(&disks, p)`. A positive `cluster_size(i)`
+certifies that many roots, counting multiplicity, and a root-free
+closed annulus from the radius through three times the radius.
+Use `cover()` for the original counts, `expanded_disks()` for the
+outer radii and counts, and `is_complete()` for a full cover by
+isolated clusters. A certified empty disk contributes no cluster.
+
 To check a proposed cover of all roots, pass up to 64 exact
 `(center, radius)` pairs to `certify_root_cover_at(&disks, p)`.
 The [report](EVIDENCE.md#complete-complex-root-covers) retains
@@ -719,6 +773,21 @@ individual counts in order, flags certified pairwise disjointness
 and separately flags complete coverage. A disk with count zero
 still participates in the disjointness check. Only a complete
 cover accounts for every root of every polynomial in the family.
+
+When you have approximate centers and expect only simple roots, pass one
+center per root to `certify_simple_roots_at(&centers, max_halvings, p)`.
+On success, keep each positive radius with its original center. The
+[automatic search](EVIDENCE.md#simple-root-disks-from-approximate-centers)
+certifies that each disk contains one simple root and the disks cover all
+roots. A result of `None` leaves the candidates unverified. At most eight
+halvings are allowed per center.
+
+For rougher estimates, try
+`correct_simple_roots_at(&centers, max_steps, max_halvings, p)`. It checks
+the original candidates and can try up to eight [Newton sweeps](EVIDENCE.md#newton-corrections-for-complex-root-candidates).
+A successful vector contains the final centers and their certified radii.
+Keep both values from each pair. Only a complete cover of simple roots
+can succeed.
 
 ## Certify a scalar root
 
@@ -743,6 +812,13 @@ any exist. Only `NewtonStop::Tolerance` guarantees the requested width
 around a unique root. For example, the first step can already prove
 uniqueness without yet meeting the width goal. A later precision stall
 or step limit preserves that certificate.
+
+## Bound a global minimum
+
+Use [`global::minimize`](GLOBAL.md) on a closed box with up to eight
+coordinates. Supply both range and pointwise enclosures. The report
+keeps a feasible point, its value bounds, a global lower bound and
+the remaining absolute objective gap, including on early stops.
 
 ## Enclose all complex polynomial roots
 

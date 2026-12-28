@@ -4,6 +4,7 @@ use numkit::{Context, ConversionError, Decimal, Rounding, Status};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod density;
 mod inverse;
 
 /// Common parameter and precision checks for both directions.
