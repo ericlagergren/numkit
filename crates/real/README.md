@@ -355,6 +355,11 @@ lazy evaluation, use `Accuracy::relative` and allow enough working
 digits to resolve cancellation. A precision stop can leave the result
 undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
 
+For the [measured inverse functions](INVERSE_ERF.md), use
+`RealSet::erf_inv_at(p)` on (−1, 1) or `RealSet::erfc_inv_at(p)` on
+(0, 2). Either method accepts 1 through 128 digits and reports open
+domain contact separately from a finite tail beyond the work limit.
+
 ### Standard normal probabilities
 
 Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
