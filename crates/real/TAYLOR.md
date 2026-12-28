@@ -31,6 +31,22 @@ arithmetic on bounds uses outward rounding.
   n. Add the range of the discarded powers and the ranges of P S and
   (Q + S) R to the new remainder. This includes the R S term. The
   retained coefficients are still fixed by the two input polynomials.
+- For `Y.recip()`, require the full range of Y including its remainder
+  to exclude zero. A singleton zero gives `RealError::Domain`. If the
+  enclosure contains zero and other values, return `RealError::Unresolved`.
+  Choose a at the midpoint of the constant coefficient when this point
+  belongs to the certified range. Otherwise use the midpoint of the
+  range, ensuring that a is nonzero. Put D = (a − Y)/a. The finite
+  identity 1/Y = (1 + D + … + Dⁿ)/a + D^(n+1)/Y holds for either sign
+  and for any magnitude of D. Use Horner products with their complete
+  errors and divide the coefficients and remainder together. Bound the
+  last term directly from the original range with 24 extra digits and
+  add it to the uniform remainder. Even powers of D preserve their
+  nonnegative sign. Large displacements can give wide results or exceed
+  arithmetic limits. For `X.div(&Y)`, require a shared seed and use the
+  product rule on X and the reciprocal model. The [quotient tests](tests/taylor_quotient.rs)
+  check 3,024 exact grid witnesses by cross multiplication, a geometric
+  ratio of magnitude two, signed errors and cancellation in Y/Y − 1.
 - Compute power ranges using integer interval powers. In particular,
   even powers stay nonnegative across zero. Compose polynomials by
   Horner evaluation with the preceding operations.
