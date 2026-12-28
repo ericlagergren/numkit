@@ -506,6 +506,63 @@ theorem. The limits are 65 supplied coefficients including leading zeros,
 1 through 4096 significant digits and a maximum retained order of 64.
 A full product requires the sum of degree bounds to be at most 64.
 
+### Complex root radii
+
+The [radius method](src/complex_polynomial/radius.rs) bounds all roots
+of all polynomials in the coefficient boxes. For the requested center
+c, translate to P(c + w) and write bⱼ for the coefficient of wʲ.
+Translation preserves the leading coefficient bₙ. Take L as the
+larger of the distances from zero to its two original component
+intervals, rounded downward. Thus |bₙ| ≥ L. An empty polynomial, a
+leading box containing zero or failure to certify L > 0 gives `None`.
+A nonzero constant has no roots and receives radius one.
+
+For each positive degree gap i let Uᵢ bound both component magnitudes
+of bₙ₋ᵢ. Use the larger of the two farthest endpoint magnitudes. When
+every lower coefficient lies on an axis, |bₙ₋ᵢ| ≤ Uᵢ. Otherwise use
+|bₙ₋ᵢ| ≤ sqrt(2) Uᵢ throughout. Component comparisons avoid squaring
+very large or tiny numbers. If all Uᵢ vanish, all roots coincide
+with c and radius one suffices.
+
+First, an ordinary Cauchy bound is R = 1 + K max Uᵢ / L, rounded
+upward, with K = 1 in the axis case and K = 2 otherwise. At any
+|w| ≥ R the lower terms, relative to the leading term, sum in
+modulus to at most (R − 1) Σ R^(−i) < 1 by the finite geometric sum.
+
+For a bound retaining scale, let adj(x) be the decimal order of a
+positive value, so 10^adj(x) ≤ x < 10^(adj(x)+1). Take
+
+    M = max_{i with Uᵢ > 0} ceil((adj(Uᵢ) + 1 − adj(L)) / i).
+
+Then Uᵢ/L < 10^(i M). Use R = 2 × 10^M in the axis case, so the
+relative contribution of all lower terms is at most Σ 2^(−i) < 1.
+In the general case R = 3 × 10^M gives the bound
+sqrt(2) Σ 3^(−i) < sqrt(2)/2. The leading term strictly dominates
+on and outside either circle. The signed ceiling calculation uses
+wide integer exponents and needs no magnitude quotient. A tiny
+exponent can be raised to the smallest subnormal exponent of the
+output context, preserving strict containment.
+
+Use the smaller available bound. A scaled radius below one already
+beats Cauchy. A coefficient quotient too large for the arithmetic
+can still yield a finite scaled bound at degree gap greater than one.
+The method propagates failure if neither radius fits. Translation and
+component bounds use up to 24 extra digits capped at 4,096. The
+translation costs quadratic work in the degree and the scan takes
+linear work. Translation itself can widen boxes or exhaust arithmetic
+limits.
+
+The [tests](tests/complex_polynomial/radius.rs) check prescribed Gaussian
+roots by squared distance, uncertain coefficients by exact rational
+fourth powers, a cluster at distance 10⁻²⁰ from a translated center,
+maximum degree, large exponent gaps, signed ceilings and subnormals.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial radius::
+```
+
+### Complex polynomial checks
+
 The [tests](tests/complex_polynomial.rs) expand a quadratic and a linear
 polynomial explicitly over exact Gaussian rationals. The centers and
 corners of four independent boxes give 625 choices at each of three

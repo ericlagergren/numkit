@@ -445,6 +445,15 @@ around a unique root. For example, the first step can already prove
 uniqueness without yet meeting the width goal. A later precision stall
 or step limit preserves that certificate.
 
+## Enclose all complex polynomial roots
+
+Call `ComplexBallPolynomial::root_radius_at(&center, p)` with an exact
+finite `Complex<Decimal>` center. A [certified radius](EVIDENCE.md#complex-root-radii)
+places every root of every allowed polynomial strictly inside the
+disk. The common degree follows from the normalized coefficient count.
+A zero polynomial or an uncertified leading coefficient gives `None`.
+Choosing a center near a cluster can give a much smaller disk.
+
 ## Handle an unsuccessful evaluation
 
 | `RealError` | What to check |
