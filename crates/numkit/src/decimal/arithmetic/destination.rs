@@ -215,6 +215,7 @@ impl Context {
                         (Small(_), Small(_), Small(_))
                     ))
                 || gap.unsigned_abs() > self.p as u64 + 1
+                || (self.exact && self.work_limit.is_some())
             {
                 return self.fused(x, y, z);
             }

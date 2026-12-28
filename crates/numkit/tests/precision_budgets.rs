@@ -204,6 +204,23 @@ fn complex_functions_keep_the_callers_budget() -> Test {
 }
 
 #[test]
+fn fused_destination_keeps_the_callers_budget() -> Test {
+    let x = "123456789012345678901234567890123456789e100".parse::<Decimal>()?;
+    let z = Decimal::from(-7);
+    let mut out = Decimal::ZERO;
+    let mut cx = Context::UNLIMITED.with_work_limit(50);
+    assert!(cx.fma_into(&mut out, &x, &x, &z).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(cx.fma(&x, &x, &z).is_nan());
+    let mut cx = Context::UNLIMITED;
+    let want = cx.fma(&x, &x, &z);
+    let mut cx = cx.with_work_limit(400);
+    assert_eq!(cx.fma_into(&mut out, &x, &x, &z), &want);
+    assert!(cx.status().is_empty());
+    Ok(())
+}
+
+#[test]
 fn interval_powers_of_ten_keep_the_callers_budget() -> Test {
     let half = Interval::new(Decimal::new(5, 1), Decimal::new(5, 1))?;
     let want = half.exp10_with(&mut Context::new(60)?)?;
