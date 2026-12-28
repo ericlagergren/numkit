@@ -42,6 +42,59 @@ residual in each case is 0.000001. Reevaluate the original polynomial
 at higher precision when roots are clustered. Certification of isolation,
 multiplicity and root counts requires separate bounds.
 
+## Certifying clusters from estimates
+
+Call [`report.certify(&p)`](../../crates/numkit/src/complex_roots/certificate.rs)
+with the original `Polynomial<Decimal>`. This uses only the reported points
+and the supplied polynomial. It works with either method, even after zero
+sweeps. Passing a different polynomial certifies that polynomial. For
+rational coefficients and coordinates use
+`RationalPolynomial::certify_root_estimates` directly.
+
+The result lists closed disks in estimate order. Its components contain
+the **indices** of disks connected by overlap or tangency. A component
+of k disks contains exactly k roots with multiplicity. A singleton
+component proves a simple root. A group of two can contain two simple
+roots or one double root. Even a disk of radius zero can touch a larger
+disk. Individual members of a connected group may contain no roots.
+
+### Why the component counts hold
+
+For distinct estimates zᵢ let Q(x) = ∏(x − zᵢ) and compute
+wᵢ = P(zᵢ)/(a₀ Q′(zᵢ)) with rational real and imaginary parts. Then
+
+```text
+P(x)/a₀ = Q(x) + Σᵢ wᵢ ∏ⱼ≠ᵢ (x − zⱼ).
+```
+
+Both sides are monic of degree n and agree at the n distinct estimates.
+The right side is the characteristic polynomial of the matrix
+diag(z) − w 1ᵀ by the determinant lemma. Row i has diagonal zᵢ − wᵢ
+and n − 1 off-diagonal entries −wᵢ. The Gershgorin theorem gives a disk
+of radius (n − 1)|wᵢ| about that diagonal. Scaling the off-diagonals
+continuously from zero to one keeps all eigenvalues inside the final
+disks. The count in each connected component therefore equals the
+number of its original diagonal entries, including multiplicities.
+
+Exact squared radii suffice. For radii r and s and center distance d,
+the disks meet if g = d² − r² − s² is nonpositive or g² ≤ 4r²s².
+The [tests](../../crates/numkit/tests/root_certificates.rs) include a
+chain of tangent disks and perturbations by 10⁻⁸⁰. For (z − 1)²
+and the guesses 0.999 and 1.001, the radii are both 0.0005. The
+disks touch at 1, even when the solver reports two zero residuals.
+
+### Certificate limits
+
+Degree is limited to 16. Every reduced numerator and denominator must
+fit in 1,024 bits. The least common denominator across **all** coefficients
+and estimate coordinates must also fit in 1,024 bits. The decimal adapter
+checks each nonzero finite input before expansion. It allows at most
+308 coefficient digits, an exponent of at least −308 and an adjusted
+exponent of at most 307. All denominators then divide 10³⁰⁸. Signed
+zeros agree at every exponent. The work is quadratic in the number
+of estimates and uses linear storage in rational numbers. Integer bit
+lengths can grow well beyond the input limits.
+
 ## Comparison on clustered roots
 
 The [tests](../../crates/numkit/tests/complex_roots.rs) include
@@ -55,7 +108,28 @@ Sweep costs differ between methods. These counts describe this input.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test complex_roots -- --nocapture
+cargo test --locked -p numkit --features alloc --test root_certificates simultaneous_cluster_progress -- --nocapture
 ```
+
+The second command checks certificates for (z² + 1)(z² + b²) with
+b = 1 + gap. Each run uses default seeds, 64 digits, tolerance 10⁻⁴⁵,
+and a sweep limit from 0, 8, 16, 24, 32, 40, 52 and 80. Both methods
+gave a single component of four disks at zero sweeps and two components
+of two disks at eight sweeps. The table gives the first **tested limit**
+that isolated four simple roots and the actual sweep count when allowed
+up to 80 sweeps. These measures can differ because a cluster can separate
+before the correction meets the tolerance.
+
+| Gap | Durand–Kerner first limit | Durand–Kerner sweeps | Aberth–Ehrlich first limit | Aberth–Ehrlich sweeps |
+| --- | ---: | ---: | ---: | ---: |
+| 10⁻⁴ | 24 | 24 | 16 | 16 |
+| 10⁻⁸ | 32 | 38 | 24 | 24 |
+| 10⁻¹² | 52 | 51 | 32 | 32 |
+| 0 | None | 80 | None | 80 |
+
+With zero gap the two double roots remained in separate components
+of two disks each at the final limit. Each test independently verifies
+the multiplicity in each component against the known roots.
 
 ## Certifying the number of roots in a disk
 
