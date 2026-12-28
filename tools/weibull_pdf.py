@@ -1,4 +1,4 @@
-"""Generate crates/real/tests/weibull_pdf.txt with python-flint 0.9."""
+"""Generate crates/numkit/tests/real/weibull_pdf.txt with python-flint 0.9."""
 
 from flint import arb, ctx
 

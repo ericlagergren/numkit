@@ -1,5 +1,6 @@
 //! Independent Hermitian inertia tests on point and uncertain boxes.
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 
 use numkit::{Complex, Decimal as D, Interval, MAX_EXPONENT};
 use numkit_arrays::{

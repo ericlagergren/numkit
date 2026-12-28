@@ -1,4 +1,10 @@
 //! Maximum-order interval cycles with independent exact witnesses.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should stop the program"
+)]
 
 use std::fmt::Write;
 

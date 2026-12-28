@@ -58,12 +58,12 @@ def public(directory, build):
 def full(directories):
     writer = csv.writer(sys.stdout)
     writer.writerow(["build", "path", "kind", "anchor", "signature"])
-    for directory, build in zip(directories, ["core", "alloc", "all", "real"], strict=True):
+    for directory, build in zip(directories, ["core", "alloc", "all"], strict=True):
         rows = list(public(directory, build))
         paths = {r[1] for r in rows}
-        required = {"Real"} if build == "real" else {"Bid64", "Arithmetic", "Rounding", "dec"}
+        required = {"Bid64", "Arithmetic", "Rounding", "dec"}
         if build in ("alloc", "all"):
-            required.update(["Decimal", "Rational"])
+            required.update(["Decimal", "Rational", "real::Real"])
         if build == "all":
             required.add("deserialize_exact")
         kinds = {r[2] for r in rows}

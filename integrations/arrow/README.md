@@ -1,6 +1,6 @@
 # numkit-arrow
 
-This standalone workspace converts nullable decimals to and from Apache
+This crate converts nullable decimals to and from Apache
 Arrow arrays. It uses Arrow Rust 60.3.0 and the existing
 [`ArrowDecimal` codec](../../crates/numkit/src/fixed/arrow.rs). Adding
 `numkit-arrow` as a path dependency opts into Arrow and the standard library.

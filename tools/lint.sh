@@ -2,13 +2,16 @@
 # Run from the workspace root. rust-lint.txt pins the toolchain, since each
 # release changes the lints. It needs clippy and the wasm32-unknown-unknown target.
 # --subset lints a few representative feature sets, as pull requests do.
+# --integrations lints only the packages under integrations/.
 set -euo pipefail
 
 subset=false
+integrations=false
 case "$*" in
   "") ;;
   --subset) subset=true ;;
-  *) echo "usage: $0 [--subset]" >&2; exit 2 ;;
+  --integrations) integrations=true ;;
+  *) echo "usage: $0 [--subset | --integrations]" >&2; exit 2 ;;
 esac
 
 export CARGO_BUILD_WARNINGS=deny
@@ -27,7 +30,15 @@ lint() {
   fi
 }
 
-lint --workspace --all-features --all-targets
+if "$integrations"; then
+  # The live feature of numkit-mysql links the native MySQL client.
+  lint --workspace --exclude numkit --exclude numkit-comparison --exclude numkit-geometry \
+    --exclude numkit-mysql --all-features --all-targets
+  lint -p numkit-mysql --features diesel,sqlx --all-targets
+  exit
+fi
+
+lint -p numkit -p numkit-comparison -p numkit-geometry --all-features --all-targets
 client=(--manifest-path tools/noalloc/Cargo.toml --release)
 
 if "$subset"; then

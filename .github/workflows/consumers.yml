@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/consumers.yml"
+      - "Cargo.lock"
       - "integrations/capi/**"
       - "integrations/mpfr/**"
   workflow_dispatch:

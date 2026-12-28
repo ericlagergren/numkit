@@ -4,8 +4,10 @@ members = [
 	"crates/numkit",
 	"crates/comparison",
 	"crates/geometry",
-	"crates/real",
+	"integrations/*",
 ]
+# C sources that build against numkit-capi.
+exclude = ["integrations/mpfr"]
 default-members = ["crates/numkit"]
 
 [workspace.package]
@@ -36,3 +38,10 @@ transmute_ptr_to_ptr = "warn"
 undocumented_unsafe_blocks = "warn"
 unwrap_used = "warn"
 wildcard_imports = "deny"
+
+# numkit-capi catches panics at the C boundary, which needs unwinding.
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"

@@ -7,7 +7,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 // C is selected from A, F has pivot columns I, and A = C F.
 // The free rows of the nullspace basis are I and A K = 0.
-fn verify(m: usize, n: usize, a: &[Q], pivots: &[usize]) -> Result<(), SolveError> {
+fn verify(m: usize, n: usize, a: &[Q], pivots: &[usize]) -> Test {
     macro_rules! check {
         ($matrix:expr) => {{
             let factors = $matrix.exact_rank_factorization()?;
@@ -49,7 +49,7 @@ fn verify(m: usize, n: usize, a: &[Q], pivots: &[usize]) -> Result<(), SolveErro
         }};
     }
     #[cfg(feature = "ndarray")]
-    check!(ndarray::ArrayView2::from_shape((m, n), a).unwrap());
+    check!(ndarray::ArrayView2::from_shape((m, n), a)?);
     #[cfg(feature = "nalgebra")]
     check!(nalgebra::DMatrix::from_row_slice(m, n, a));
     Ok(())

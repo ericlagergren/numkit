@@ -14,7 +14,7 @@ CASES = [
     (CORE + ["--features", "wire"], WIRE),
     (CORE + ["--features", "alloc"], {"alloc"}),
     (CORE + ["--features", "std"], {"alloc", "std"}),
-    # The real crate requests the default features and alloc itself.
+    # The bounds fixture requests the default features and alloc itself.
     (CORE + ["--features", "real"], {"alloc", "default"}),
     (["--all-features"], WIRE | {"alloc", "default", "std"}),
 ]

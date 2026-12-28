@@ -1,6 +1,6 @@
 # Checking a nonlinear root with a Krawczyk enclosure
 
-[`numkit_real::krawczyk::certify`](../crates/real/src/krawczyk.rs)
+[`numkit::real::krawczyk::certify`](../crates/numkit/src/real/krawczyk.rs)
 takes one step on a closed box X. All conclusions concern the original
 X for that call. The caller supplies a point m in X and a square decimal
 matrix R. An approximate inverse of the Jacobian at m is usually effective.
@@ -61,7 +61,7 @@ not search for candidate points or subdivide around multiple roots.
 
 ## Independent checks
 
-The [tests](../crates/real/tests/krawczyk.rs) compare every nonsingular
+The [tests](../crates/numkit/tests/real/krawczyk.rs) compare every nonsingular
 2 × 2 matrix with entries from −2 through 2 against exact rational
 solutions by Cramer's rule. The 496 cases include certifications,
 exclusions and unresolved boxes. Additional cases exercise singular
@@ -85,4 +85,4 @@ if not (arb(n) / 10**80 < w < arb(n + 1) / 10**80):
 ```
 
 Run the checks from the repository root with
-`cargo test --locked -p numkit-real --test krawczyk`.
+`cargo test --locked --features alloc --test real krawczyk::`.

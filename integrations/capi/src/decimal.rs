@@ -3,7 +3,7 @@
 use core::ffi::c_char;
 use std::panic::{UnwindSafe, catch_unwind};
 
-use numkit::{Context, Decimal, Classify, Status};
+use numkit::{Classify, Context, Decimal, Status};
 
 use crate::{
     abi::{Class, Flagged, Order, status_bits},

@@ -22,6 +22,7 @@
 //! The official client validates the storage width for Decimal32/64/128.
 //! Its 0.15.3 validator does not support Decimal256. For that width use
 //! plain RowBinary only with a known, matching schema and field order.
+#![forbid(unsafe_code)]
 
 use std::{fmt, str::FromStr};
 

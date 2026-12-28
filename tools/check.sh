@@ -11,8 +11,7 @@ external_tests() {
   grep -Fq "test result: ok. $expected passed; 0 failed; 0 ignored;" "$dir/external.log"
 }
 cargo test --locked --all-features 2>&1 | tee "$dir/all.log"
-cargo test --locked -p numkit-real 2>&1 | tee "$dir/real.log"
-python3 tools/audit.py --tests "$dir/all.log" "$dir/real.log"
+python3 tools/audit.py --tests "$dir/all.log"
 cargo test --locked
 if [[ -z "${DEC_TEST_ARCHIVE:-}" ]]; then
   curl --fail --location --retry 3 https://speleotrove.com/decimal/dectest.zip -o "$dir/dectest.zip"

@@ -18,6 +18,7 @@
 //! Use an explicit SQL cast when the parameter type matters. Tiberius
 //! infers precision from each individual value. At scale 38 this adapter
 //! binds fixed-point text to avoid Tiberius inferring precision 39.
+#![forbid(unsafe_code)]
 
 use std::fmt;
 
