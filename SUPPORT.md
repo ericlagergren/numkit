@@ -877,7 +877,6 @@ available on Rust 1.94.
 | Constructor | Storage using the allocator |
 | --- | --- |
 | `Workspace::new_in` | Scaled operands and recursive arithmetic scratch |
-| `DecimalSum`, `DecimalDot` with `new_in` or `with_limits_in` | Sparse exponent bins |
 | `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
 | `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
 | `CubicSpline::natural_in`, `clamped_in`, `akima_in` | Slopes and construction buffers |
@@ -885,11 +884,9 @@ available on Rust 1.94.
 | `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
 | `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
 
-The sparse decimal accumulators use a tree by default. Explicit allocators
-use a sorted vector because `BTreeMap::new_in` is unstable. Inserting or
-removing an exponent group can move the following bins. Returned values,
-tape identities, nested big integers and other temporary calculations keep
-their own allocation policies.
+`DecimalSum` and `DecimalDot` keep their sparse bins in a globally allocated
+`BTreeMap`. Returned values, tape identities, nested big integers and other
+temporary calculations keep their own allocation policies.
 
 ## IEEE minimum and maximum
 

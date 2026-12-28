@@ -4,10 +4,6 @@
 //! needs only a window of leading digits and the sign of everything below
 //! it, so a wide exponent span costs no more than the digits supplied.
 
-#[cfg(has_allocator_api)]
-use crate::allocator::{Allocator, Global};
-#[cfg(has_allocator_api)]
-mod index;
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::{borrow::Borrow, cmp::Ordering};
 
@@ -110,17 +106,13 @@ impl Bin {
 
 /// Exact signed sum with a separately tracked preferred exponent.
 #[derive(Clone, Debug)]
-pub(crate) struct Total<#[cfg(has_allocator_api)] A: Allocator = Global> {
+pub(crate) struct Total {
     /// Bin of the latest term, kept out of the map for repeated scales.
     near: Bin,
     /// Key of the latest bin.
     key: i64,
     /// Remaining bins in increasing exponent order.
-    #[cfg(not(has_allocator_api))]
     far: BTreeMap<i64, Bin>,
-    /// Remaining bins in increasing exponent order.
-    #[cfg(has_allocator_api)]
-    far: index::Index<A>,
     /// Common exponent of an exact result.
     e: i64,
     /// Greatest input place, independent of cancellation or order.
@@ -134,23 +126,10 @@ pub(crate) struct Total<#[cfg(has_allocator_api)] A: Allocator = Global> {
 impl Total {
     /// Start before the first term.
     pub(crate) const fn new() -> Self {
-        Self::empty(
-            #[cfg(has_allocator_api)]
-            index::Index::Tree(BTreeMap::new()),
-        )
-    }
-}
-
-impl<#[cfg(has_allocator_api)] A: Allocator> allocated!(A, Total) {
-    /// Initialize the metadata independently of the bin allocator.
-    const fn empty(#[cfg(has_allocator_api)] far: index::Index<A>) -> Self {
         Self {
             near: Bin::EMPTY,
             key: 0,
-            #[cfg(not(has_allocator_api))]
             far: BTreeMap::new(),
-            #[cfg(has_allocator_api)]
-            far,
             e: i64::MAX,
             high: i64::MIN,
             signs: 0,

@@ -254,30 +254,4 @@ mod custom {
         drop((part, sum, dot));
         assert_eq!(alloc.live.get(), 0);
     }
-
-    #[test]
-    fn sparse_bins_preserve_order_limits_and_cancellation() {
-        use numkit::{DecimalDot, DecimalSum};
-        let alloc = Count::default();
-        let mut sum = DecimalSum::with_limits_in(20_000, 3, &alloc).unwrap();
-        let mut dot = DecimalDot::new_in(&alloc);
-        let mut ctx = Context::new(12).unwrap();
-        for x in [Decimal::ONE, Decimal::new(1, -5000), Decimal::new(1, 5000)] {
-            sum.push(&x).unwrap();
-            dot.add_product(&x, &Decimal::ONE).unwrap();
-        }
-        assert_eq!(alloc.live.get(), 2);
-        assert!(sum.push(&Decimal::new(1, 8000)).is_err());
-        assert_eq!(sum.occupied_bins(), 3);
-        let mut part = DecimalSum::new_in(&alloc);
-        for x in [Decimal::new(-1, 5000), Decimal::new(-1, -5000)] {
-            part.push(&x).unwrap();
-            dot.add_product(&x, &Decimal::ONE).unwrap();
-        }
-        sum.merge(&part).unwrap();
-        assert_eq!(sum.finish_round(&mut ctx), Decimal::ONE);
-        assert_eq!(dot.finish_round(&mut ctx), Decimal::ONE);
-        drop((sum, dot, part));
-        assert_eq!(alloc.live.get(), 0);
-    }
 }
