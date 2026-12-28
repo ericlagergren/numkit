@@ -119,6 +119,7 @@ mod simd;
 mod status;
 #[cfg(feature = "alloc")]
 mod surd;
+pub mod syntax;
 mod traits;
 
 /// Short name for [`Bid32`].
@@ -142,7 +143,7 @@ pub use binary::{Conversion, HalfFormat};
 #[cfg(feature = "alloc")]
 pub use brent::{BrentRoot, BrentRoot as BracketedRoot, BrentStop, BrentStop as BracketStop};
 #[cfg(feature = "alloc")]
-pub use cash_flow::bond::{BondMeasures, BondSettlement, FixedCouponBond};
+pub use cash_flow::bond::{BondMeasures, BondSettlement, CouponEntitlement, FixedCouponBond};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]

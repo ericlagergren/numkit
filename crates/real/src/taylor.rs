@@ -1,5 +1,7 @@
 //! Univariate Taylor models with a uniform interval remainder.
 
+mod inverse_circular;
+
 use alloc::{rc::Rc, vec, vec::Vec};
 
 use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding};
@@ -13,6 +15,8 @@ struct Axis {
     center: Bounds,
     cx: Context,
 }
+
+mod arctangent;
 
 /// A polynomial in the displacement from a common center plus a uniform
 /// interval remainder. All coefficients are outward-rounded intervals.
@@ -92,6 +96,8 @@ fn evaluate(
     Ok(sum)
 }
 
+mod positive;
+
 impl TaylorModel {
     /// Outward-rounded domain of the original measurement.
     pub fn domain(&self) -> &Bounds {
@@ -114,7 +120,11 @@ impl TaylorModel {
     pub const fn remainder(&self) -> &Bounds {
         &self.remainder
     }
+}
 
+mod tangents;
+
+impl TaylorModel {
     /// Construct a constant on the same measurement.
     ///
     /// # Errors
@@ -336,7 +346,11 @@ impl TaylorModel {
             remainder,
         })
     }
+}
 
+mod inverse_hyperbolic;
+
+impl TaylorModel {
     /// Evaluate a polynomial in this model by Horner's rule. Supply
     /// coefficients in descending order. An empty slice denotes zero.
     ///

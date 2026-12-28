@@ -1,4 +1,4 @@
-//! Strict inclusion for the error in a real interval linear system.
+//! Strict inclusion for real and complex interval linear systems.
 
 use numkit::Rational;
 
@@ -9,6 +9,8 @@ use super::VerificationError;
 /// Let M and Δ be the matrix midpoint and radius, R = M⁻¹ and
 /// B = |R|Δ. At the midpoint solution y, let z = |R|(rad(b) + Δ|y|).
 /// All absolute values are entrywise. Vectors use logical row order.
+/// For complex systems these formulas apply to the real block matrix.
+/// Every vector interleaves real and imaginary coordinates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComponentCertificate {
     /// Exact midpoint solution y = R mid(b).
@@ -34,7 +36,7 @@ pub enum ComponentVerification<V> {
     },
     /// At least the midpoint matrix is singular.
     SingularMidpoint {
-        /// First zero-based column without a pivot.
+        /// First zero-based column without a pivot in the original matrix.
         column: usize,
     },
     /// The comparison system was singular or failed strict inclusion.
@@ -66,14 +68,44 @@ pub trait VerifiedComponentSolve<Rhs> {
     ) -> Result<ComponentVerification<Self::Output>, VerificationError>;
 }
 
+/// Verify complex interval systems with a separate bound per real axis.
+pub trait VerifiedComplexComponentSolve<Rhs> {
+    /// Owned vector of Cartesian solution enclosures.
+    type Output;
+
+    /// Enclose all solutions of Ax = b for independent rectangular
+    /// `Complex<Interval<Decimal>>` entries. Use strict componentwise
+    /// inclusion on the real block system. This can succeed when the
+    /// uniform test in [`crate::VerifiedComplexSolve`] fails.
+    ///
+    /// Each [`ComponentCertificate`] vector contains 2n exact rationals,
+    /// with component k at positions 2k (real) and 2k+1 (imaginary).
+    /// A singular midpoint reports the original zero-based complex
+    /// column. An unresolved comparison leaves invertibility undecided.
+    ///
+    /// # Errors
+    ///
+    /// The shape, order (at most 16), precision (1 to 4,096 digits) and
+    /// endpoint limits match [`crate::VerifiedComplexSolve::verified_complex_solve`].
+    /// Arithmetic and workspace errors propagate.
+    fn verified_complex_component_solve(
+        &self,
+        rhs: &Rhs,
+        precision: usize,
+    ) -> Result<ComponentVerification<Self::Output>, VerificationError>;
+}
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel {
     use core::ops::Index;
 
-    use numkit::{Decimal, Interval, Rational as Q};
+    use numkit::{Context, Decimal, Interval, Rational as Q};
 
     use super::{
-        super::kernel::{absolute, apply, checked_context, split},
+        super::kernel::{
+            BoxEntry, absolute, apply, checked_context, complex_bounds, complex_context,
+            complex_entry, split,
+        },
         ComponentCertificate, ComponentVerification, VerificationError,
     };
     use crate::solve::{SolveError, elimination};
@@ -154,8 +186,40 @@ mod kernel {
         precision: usize,
         output: impl FnOnce(Vec<Bounds>) -> V,
     ) -> Result<ComponentVerification<V>, VerificationError> {
-        let mut cx = checked_context(shape, Some(rhs.len()), precision)?;
-        let n = shape.0;
+        let cx = checked_context(shape, Some(rhs.len()), precision)?;
+        enclose(shape.0, |i, j| split(&matrix[(i, j)]), rhs, cx, output)
+    }
+
+    pub(super) fn complex<'a, V>(
+        shape: (usize, usize),
+        matrix: &impl Index<(usize, usize), Output = BoxEntry>,
+        rhs: impl ExactSizeIterator<Item = &'a BoxEntry>,
+        precision: usize,
+        output: impl FnOnce(Vec<BoxEntry>) -> V,
+    ) -> Result<ComponentVerification<V>, VerificationError> {
+        let cx = complex_context(shape, Some(rhs.len()), precision)?;
+        let result = enclose(
+            2 * shape.0,
+            |i, j| complex_entry(matrix, i, j),
+            rhs.flat_map(|z| [&z.re, &z.im]),
+            cx,
+            |data| output(complex_bounds(data)),
+        )?;
+        Ok(match result {
+            ComponentVerification::SingularMidpoint { column } => {
+                ComponentVerification::SingularMidpoint { column: column / 2 }
+            }
+            other => other,
+        })
+    }
+
+    fn enclose<'a, V>(
+        n: usize,
+        entry: impl Fn(usize, usize) -> Result<(Q, Q), VerificationError>,
+        rhs: impl Iterator<Item = &'a Bounds>,
+        mut cx: Context,
+        output: impl FnOnce(Vec<Bounds>) -> V,
+    ) -> Result<ComponentVerification<V>, VerificationError> {
         let mut mid = Vec::with_capacity(n * n);
         let mut delta = Vec::with_capacity(n);
         let mut c = Vec::with_capacity(n);
@@ -166,7 +230,7 @@ mod kernel {
             residual.push(r);
             let mut row = Vec::with_capacity(n);
             for j in 0..n {
-                let (m, r) = split(&matrix[(i, j)])?;
+                let (m, r) = entry(i, j)?;
                 mid.push(m);
                 row.push(r);
             }
@@ -212,9 +276,26 @@ mod nd {
     use ndarray::{Array1, ArrayBase, Data, Ix1, Ix2};
     use numkit::{Decimal, Interval};
 
-    use super::{ComponentVerification, VerificationError, VerifiedComponentSolve, kernel};
+    use super::{
+        super::kernel::BoxEntry, ComponentVerification, VerificationError,
+        VerifiedComplexComponentSolve, VerifiedComponentSolve, kernel,
+    };
 
     type Bounds = Interval<Decimal>;
+
+    impl<S: Data<Elem = BoxEntry>, B: Data<Elem = BoxEntry>>
+        VerifiedComplexComponentSolve<ArrayBase<B, Ix1>> for ArrayBase<S, Ix2>
+    {
+        type Output = Array1<BoxEntry>;
+
+        fn verified_complex_component_solve(
+            &self,
+            rhs: &ArrayBase<B, Ix1>,
+            precision: usize,
+        ) -> Result<ComponentVerification<Self::Output>, VerificationError> {
+            kernel::complex(self.dim(), self, rhs.iter(), precision, Array1::from_vec)
+        }
+    }
 
     impl<S: Data<Elem = Bounds>, B: Data<Elem = Bounds>> VerifiedComponentSolve<ArrayBase<B, Ix1>>
         for ArrayBase<S, Ix2>
@@ -236,9 +317,26 @@ mod na {
     use nalgebra::{DVector, Dim, Matrix, Storage, U1, Vector};
     use numkit::{Decimal, Interval};
 
-    use super::{ComponentVerification, VerificationError, VerifiedComponentSolve, kernel};
+    use super::{
+        super::kernel::BoxEntry, ComponentVerification, VerificationError,
+        VerifiedComplexComponentSolve, VerifiedComponentSolve, kernel,
+    };
 
     type Bounds = Interval<Decimal>;
+
+    impl<R: Dim, C: Dim, S: Storage<BoxEntry, R, C>, N: Dim, B: Storage<BoxEntry, N, U1>>
+        VerifiedComplexComponentSolve<Vector<BoxEntry, N, B>> for Matrix<BoxEntry, R, C, S>
+    {
+        type Output = DVector<BoxEntry>;
+
+        fn verified_complex_component_solve(
+            &self,
+            rhs: &Vector<BoxEntry, N, B>,
+            precision: usize,
+        ) -> Result<ComponentVerification<Self::Output>, VerificationError> {
+            kernel::complex(self.shape(), self, rhs.iter(), precision, DVector::from_vec)
+        }
+    }
 
     impl<R: Dim, C: Dim, S: Storage<Bounds, R, C>, N: Dim, B: Storage<Bounds, N, U1>>
         VerifiedComponentSolve<Vector<Bounds, N, B>> for Matrix<Bounds, R, C, S>

@@ -50,6 +50,37 @@ The [tests](tests/fisher.rs) compare both tails with exact integrals
 and check reciprocal symmetry, mixed measurements and exponent limits.
 Run `cargo test --locked -p numkit-real --test fisher`.
 
+## Student t distribution
+
+[`student_t_cdf_at` and `student_t_sf_at`](src/sets/beta/student.rs)
+enclose cumulative and strict survival probabilities of the standard
+Student t distribution for measured t and fixed even degrees of freedom
+ν = 2m from 2 through 64. They accept 1 through 4,096 significant digits.
+Every real argument is valid. Empty input stays empty, after parameter
+checks. Measurement arithmetic errors propagate.
+
+Put s = t/√(ν + t²). The Student density is proportional to
+(1 + t²/ν)^(−m−1/2). Since t = √ν s/√(1−s²), the transformed density
+is proportional to (1−s²)^(m−1) on [−1, 1]. Therefore z = (1+s)/2
+has the beta distribution with shapes m and m. The CDF is I_z(m,m),
+the strict survival probability is I_(1−z)(m,m), and both are exactly
+1/2 at zero. The CDF increases throughout and survival decreases, so
+opposite endpoints give their lower bounds.
+
+For x = |t| ≤ 1 set v = x, r = ν. Otherwise scale by x, setting v = 1
+and computing r = (ν/x)/x without forming x². Write h = √(v²+r). The
+two coordinates in decreasing order are (h+v)/(2h) and r/(2h(h+v)).
+The identity (h−v)(h+v) = r avoids subtraction in the smaller one.
+Take interval bounds throughout with 16 guard digits. Swap tails for
+negative t, then evaluate the positive polynomial below with directed
+rounding. Underflow may produce a zero lower bound, and bounds need
+not be adjacent.
+
+The [tests](tests/student.rs) integrate the transformed density exactly
+when √(ν + t²) is rational. They also verify an algebraic identity for
+ν = 2, reflection, measurements spanning zero and extreme inputs.
+Run `cargo test --locked -p numkit-real --test student`.
+
 ## Bounds
 
 For nonnegative x and y = 1 − x, the lower probability equals
