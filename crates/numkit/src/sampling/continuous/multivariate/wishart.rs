@@ -136,8 +136,8 @@ mod tests {
     fn last_shape_before_rounding() -> Result<(), Box<dyn std::error::Error>> {
         let df = "15.0000000000000002".parse::<D>()?;
         let v = shapes(16, &df)?;
-        assert_eq!(v[0], "7.5000000000000001".parse::<D>()?);
-        assert_eq!(v[15], D::new(1, 16));
+        assert_eq!(v.first(), Some(&"7.5000000000000001".parse::<D>()?));
+        assert_eq!((v.len(), v.last()), (16, Some(&D::new(1, 16))));
         let smaller = "15.000000000000000199999999999999".parse::<D>()?;
         assert_eq!(shapes(16, &smaller), Err(ConversionError::Range));
         assert_eq!(shapes(16, &D::from(15)), Err(ConversionError::Invalid));
