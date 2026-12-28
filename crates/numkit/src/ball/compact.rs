@@ -1,6 +1,6 @@
 //! Direct ball arithmetic with a fixed-size upward decimal radius.
 
-use super::{Ball, Context, ConversionError, Decimal, contains, products};
+use super::{Ball, Context, ConversionError, Decimal, contains, division::broad, products};
 use crate::{
     DecimalUint, MAX_EXPONENT, Small,
     bounded::compact::{POW10, compact_digits},
@@ -60,19 +60,26 @@ impl Radius {
         })
     }
 
-    /// Bound the absolute value of a finite decimal in constant work.
-    /// The unseen low words represent strictly less than one unit of
-    /// the two-word prefix. Charge the full unit even for zero padding.
-    fn upper(x: &Decimal) -> Result<Self, ConversionError> {
+    /// Leading magnitude, its exponent and whether to allow for an
+    /// unread tail. Dropping any tail gives a lower bound on |x|.
+    fn prefix(x: &Decimal) -> Result<(u128, i64, bool), ConversionError> {
         if let Some(n) = x.mantissa() {
-            return Self::round(n, x.exponent());
+            return Ok((n, x.exponent(), false));
         }
         let words = x.coefficient_limbs();
         let [low @ .., next, hi] = words.as_slice() else {
             return Err(ConversionError::Invalid);
         };
         let prefix = u128::from(*hi) * u128::from(DecimalUint::RADIX) + u128::from(*next);
-        Self::round(prefix + 1, x.exponent() + 19 * low.len() as i64)
+        Ok((prefix, x.exponent() + 19 * low.len() as i64, true))
+    }
+
+    /// Bound the absolute value of a finite decimal in constant work.
+    /// The unseen low words represent strictly less than one unit of
+    /// the two-word prefix. Charge the full unit even for zero padding.
+    fn upper(x: &Decimal) -> Result<Self, ConversionError> {
+        let (prefix, e, tail) = Self::prefix(x)?;
+        Self::round(prefix + u128::from(tail), e)
     }
 
     /// Recover the stored upper bound exactly using inline storage.
@@ -80,8 +87,22 @@ impl Radius {
         Decimal::raw(false, Small(self.c as u128), self.e)
     }
 
-    /// Align upward at the coarser quantum. A positive contribution
-    /// smaller than this quantum adds one unit, even across enormous gaps.
+    /// Ceiling in units of a coarser quantum. A positive contribution
+    /// smaller than this quantum costs one unit, even across enormous gaps.
+    const fn units(self, exponent: i64) -> u64 {
+        if self.c == 0 {
+            return 0;
+        }
+        let gap = exponent - self.e;
+        debug_assert!(gap >= 0);
+        if gap >= DIGITS {
+            1
+        } else {
+            self.c.div_ceil(10_u64.pow(gap as u32))
+        }
+    }
+
+    /// Align upward at the coarser quantum before adding.
     fn add(self, other: Self) -> Result<Self, ConversionError> {
         if self.c == 0 {
             return Ok(other);
@@ -94,13 +115,40 @@ impl Radius {
         } else {
             (other, self)
         };
-        let gap = a.e - b.e;
-        let increment = if gap >= DIGITS {
-            1
+        Self::round(u128::from(a.c + b.units(a.e)), a.e)
+    }
+
+    /// Bound self / (|b| − s) from above for a narrow, nonzero divisor.
+    /// Floor the magnitude and subtract the radius rounded up in the
+    /// same units. The denominator is a lower bound, never a stored radius.
+    fn quotient(self, b: &Decimal, s: Self) -> Result<Self, ConversionError> {
+        if self.c == 0 {
+            return Ok(self);
+        }
+        let (prefix, e, _) = Self::prefix(b)?;
+        let shift = (compact_digits(prefix) as i64 - DIGITS).max(MIN - e);
+        let factor = *POW10
+            .get(shift.unsigned_abs() as usize)
+            .ok_or(ConversionError::Range)?;
+        let head = if shift < 0 {
+            prefix * factor
         } else {
-            b.c.div_ceil(10_u64.pow(gap as u32))
+            prefix / factor
         };
-        Self::round(u128::from(a.c + increment), a.e)
+        // The aligned exponent is max(MIN, adjusted(b) − 17). A nonzero
+        // narrow s has adjusted(s) ≤ adjusted(b) − 2, hence s.e ≤ aligned.
+        let aligned = e + shift;
+        let lower = head
+            .checked_sub(u128::from(s.units(aligned)))
+            .filter(|&v| v != 0)
+            .ok_or(ConversionError::Range)?;
+
+        // Produce at least 18 quotient digits before upward normalization.
+        // The scaled numerator has 18 + digits(lower) ≤ 36 digits.
+        let n = u128::from(self.c);
+        let places = DIGITS as usize + compact_digits(lower) - compact_digits(n);
+        let scaled = n * POW10.get(places).ok_or(ConversionError::Range)?;
+        Self::round(scaled.div_ceil(lower), self.e - aligned - places as i64)
     }
 
     /// The full product has at most 36 digits.
@@ -121,14 +169,16 @@ impl Radius {
 /// A finite decimal center with an upward radius of at most 18 digits.
 ///
 /// Use this opt-in alternative to [`Ball<Decimal>`] when carrying a
-/// full-precision radius is expensive. Radius arithmetic uses fixed-size
-/// integers and examines at most two leading limbs of a large coefficient.
+/// full-precision radius is expensive. Except for broad division, radius
+/// arithmetic uses fixed-size integers and examines at most two leading
+/// limbs of a large coefficient.
 /// It can widen even an exact decimal written with many trailing zeros.
 ///
-/// The context supplied to arithmetic governs only the center, rounded
-/// half-even with its rounding error included in the radius. Its flags
-/// track center arithmetic only. Radius updates always round upward with
-/// their own wide exponent range, including for an unlimited context.
+/// The context normally governs only the center, rounded half-even with
+/// its rounding error included in the radius. Its flags then track center
+/// arithmetic only. Compact radius updates round upward with their own wide
+/// exponent range, including for an unlimited context. [`Self::div_direct`]
+/// documents the fallback for broad divisors.
 ///
 /// ```
 /// use numkit::{CompactBall, Context, Decimal};
@@ -266,5 +316,65 @@ impl CompactBall {
             |c| c.fma(&self.center, &b.center, &z.center),
             self.spread(b)?.add(z.radius)?,
         )
+    }
+
+    /// Enclose the reciprocal of a ball strictly to one side of zero.
+    ///
+    /// # Errors
+    ///
+    /// Uses [`Self::div_direct`] with numerator one, including its
+    /// broad-divisor fallback, domain checks and arithmetic limits.
+    pub fn recip_direct(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self {
+            center: Decimal::ONE,
+            radius: Radius::ZERO,
+        }
+        .div_direct(self, cx)
+    }
+
+    /// Divide independent balls a ± r and b ± s. For narrow divisors,
+    /// let m be the half-even center a/b with rounding error at most e.
+    /// The radius bounds e + (r + (|m| + e)s) / (|b| − s) from above.
+    /// Only the center calculation contributes context flags.
+    ///
+    /// If s is nonzero and its adjusted exponent is at least that of b
+    /// minus one, use [`Ball::div_direct`] on the stored inputs, then round
+    /// its radius upward to compact precision. This avoids cancellation
+    /// near zero and recenters broad results. The fallback uses full
+    /// decimal bounds and their context limits, flags and traps.
+    ///
+    /// ```
+    /// use numkit::{CompactBall, Context, Decimal};
+    ///
+    /// let b = CompactBall::new(Decimal::from(2), Decimal::new(1, 30))?;
+    /// let r = b.recip_direct(&mut Context::new(40)?)?;
+    /// assert_eq!(r.center(), &Decimal::new(5, 1));
+    /// assert!(r.radius() > Decimal::new(25, 32));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A divisor containing zero raises [`crate::Status::DIVISION_BY_ZERO`]
+    /// and returns [`ConversionError::DivisionByZero`]. Unrepresentable
+    /// centers, intermediate radius bounds or directed endpoints also fail.
+    pub fn div_direct(&self, other: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
+        if other.center.is_zero() || broad(&other.center, &other.radius()) {
+            let a = Ball::from(self.clone());
+            let b = Ball::from(other.clone());
+            return a.div_direct(&b, cx)?.try_into();
+        }
+        let (center, error) = products::center(cx, |c| c.div(&self.center, &other.center))?;
+        let e = Radius::upper(&error)?;
+        let s = other.radius;
+        let top = if s.c == 0 {
+            self.radius
+        } else {
+            self.radius.add(Radius::upper(&center)?.add(e)?.mul(s)?)?
+        };
+        Ok(Self {
+            center,
+            radius: top.quotient(&other.center, s)?.add(e)?,
+        })
     }
 }

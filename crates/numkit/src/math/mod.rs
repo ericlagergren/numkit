@@ -531,6 +531,15 @@ impl Context {
         self.power(&x.as_decimal(), &y.as_decimal())
     }
 
+    /// Working digits available for directly constructed integer powers.
+    fn integer_power_limit(&self) -> usize {
+        if self.exact {
+            self.expansion()
+        } else {
+            self.budget((self.p * 4).max(50_000))
+        }
+    }
+
     /// Separate integer powers and square roots from logarithmic evaluation.
     fn power(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
@@ -578,11 +587,7 @@ impl Context {
                 // Keep integer powers exact when their size is comparable to
                 // the requested precision. Avoid building unbounded products
                 // for small-precision requests with enormous integer exponents.
-                let work_limit = if self.exact {
-                    self.expansion()
-                } else {
-                    self.budget((self.p * 4).max(50_000))
-                };
+                let work_limit = self.integer_power_limit();
                 // Bound one-digit bases in blocks. Every such base to
                 // the 38th power fits u128. If b^38 < 10^d, then b^n
                 // fits the budget whenever n*d <= 38*budget.

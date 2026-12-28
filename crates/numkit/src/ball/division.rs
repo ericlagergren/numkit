@@ -27,7 +27,7 @@ pub(super) fn guarded<T>(
 
 /// Recenter when the radius is within one decade of the center's
 /// leading position. Both proofs remain valid on either side of this cutoff.
-const fn broad(center: &Decimal, radius: &Decimal) -> bool {
+pub(super) const fn broad(center: &Decimal, radius: &Decimal) -> bool {
     !radius.is_zero() && radius.adjusted() >= center.adjusted() - 1
 }
 
@@ -114,8 +114,16 @@ impl Ball<Decimal> {
                 // the minimum uses the far end. For a negative numerator
                 // the maximum does. A numerator spanning zero uses neither.
                 let a = if b.is_sign_negative() { -a } else { a.clone() };
-                let lo = directed(work, Floor, |c| c.sub(&a, r))?;
-                let hi = directed(work, Ceiling, |c| c.add(&a, r))?;
+                // A singleton needs no alignment with the zero radius,
+                // whose exponent can be far below the numerator's.
+                let (lo, hi) = if r.is_zero() {
+                    (a.clone(), a)
+                } else {
+                    (
+                        directed(work, Floor, |c| c.sub(&a, r))?,
+                        directed(work, Ceiling, |c| c.add(&a, r))?,
+                    )
+                };
                 let far = if lo > Decimal::ZERO || hi < Decimal::ZERO {
                     directed(work, Ceiling, |c| c.add(&magnitude, s))?
                 } else {
