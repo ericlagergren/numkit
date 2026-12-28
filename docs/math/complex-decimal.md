@@ -4,6 +4,9 @@ Use a mutable `Context` with the [finite decimal functions](../../crates/numkit/
 when the precision, exponent range or final rounding mode must be explicit.
 The `alloc` feature is required.
 
+See [inverse tangents](complex-inverse-tangents.md) for the real and
+imaginary cuts of `atanh_with` and `atan_with`.
+
 ## Principal values
 
 For `z = x + i y`, `arg_with` returns `atan2(y, x)` in radians. This is
@@ -26,12 +29,48 @@ the imaginary zero sign. The logarithm fails with `DivisionByZero`.
 Nonfinite components and the logarithm of zero are rejected before
 updating the context.
 
+## Circular and hyperbolic functions
+
+The [Cartesian formulas](../../crates/numkit/src/pairs/decimal/functions/trig.rs)
+use radians. Write s = sin(x), c = cos(x), h = sinh(y) and k = cosh(y).
+Then `sin_with` gives sk + i ch and `cos_with` gives ck − i sh.
+The imaginary product of the cosine has its final sign before rounding.
+On either axis, scalar functions handle the nonzero component directly.
+The zero component retains the sign of the corresponding product.
+
+For `tan_with`, use (sc + i hk)/(c² + h²). Divide numerator and
+denominator by the larger of c and h in magnitude, retaining its sign.
+This avoids cancellation near a pole and avoids forming h² for large y.
+If the smaller factor divided by the larger has adjusted exponent below
+minus the working precision, omit its squared ratio in the denominator.
+A tiny imaginary perturbation can still affect the numerator.
+
+Exchanging x and y and then swapping the output coordinates gives
+`sinh_with` from sine and `tanh_with` from tangent. For `cosh_with`,
+exchange x and y and reverse the sign of the imaginary cosine product
+before rounding. At large magnitudes the small difference between a
+tangent component and ±1 can be lost in the intermediate rounding.
+
 ## Intermediate precision
 
-Composite formulas use nearest-even working precision with 24 extra
-significant digits, capped at `MAX_PRECISION`, over the full Decimal
-exponent range. The final components round in the caller's mode and
-range. A small term below working precision can still decide the exact
+Composite formulas use nearest-even working precision over the full
+Decimal exponent range, capped at `MAX_PRECISION`. They start with
+24 extra significant digits. Off the axes, circular and hyperbolic
+functions add at most 128 further digits. Write d(t) for the larger of
+zero and the negated adjusted exponent of |t|.
+
+- Sine and cosine add 2 d(y) digits for the relative y² corrections
+  in cosh(y) and sinh(y)/y.
+- Cosine uses 4 d(y) instead when the adjusted exponents differ by at
+  most one. At |x| = |y| near zero, quadratic terms cancel in both
+  cos(x) cosh(y) and sin(x) sinh(y)/(x y). The first corrections have
+  order y⁴.
+- Tangent adds twice the smaller of d(x) and d(y) to preserve the
+  first relative corrections near the origin.
+
+Apply the same allowances after exchanging x and y for hyperbolic
+functions. The final components round in the caller's mode and range.
+A small term below working precision can still decide the exact
 rounding direction. Treat these staged results as approximations,
 including when the final mode is directed.
 
@@ -85,6 +124,8 @@ An exact context requires a terminating reciprocal. Working overflow
 or underflow returns `Range`. The [tests](../../crates/numkit/tests/complex_decimal_powi.rs)
 compare signed powers against repeated Gaussian integer products and
 exact integer denominators before scalar division.
+See [principal powers](complex-decimal-powers.md) for real and complex
+exponents, signed cuts and guard limits.
 
 ## Checks
 
@@ -96,4 +137,16 @@ the repository root.
 
 ```sh
 python3 tools/complex_decimal_functions.py > crates/numkit/tests/complex_decimal_functions.txt
+```
+
+The [circular and hyperbolic tests](../../crates/numkit/tests/complex_decimal_trig.rs)
+use a [second Acb table](../../crates/numkit/tests/complex_decimal_trig.txt)
+at the same precisions and rounding modes. The 24 cases include both
+axes, perturbations near the first tangent and hyperbolic tangent poles,
+and (10⁻²⁰, 10⁻²⁰) and (−10⁻²³, 10⁻²³) near the origin. The latter cases
+test the sign of corrections lost to cancellation in directed modes.
+Regenerate with the same FLINT versions.
+
+```sh
+python3 tools/complex_decimal_trig.py > crates/numkit/tests/complex_decimal_trig.txt
 ```
