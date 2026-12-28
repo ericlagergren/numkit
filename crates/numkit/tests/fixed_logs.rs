@@ -1,4 +1,4 @@
-//! Checked logarithm projections from exact coefficients and directed MPFR endpoints.
+//! Logarithm and inverse hyperbolic projections from exact coefficients and directed MPFR endpoints.
 
 use numkit::{
     Compact64, ConversionError, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
@@ -40,8 +40,15 @@ fn check(vectors: &str, operations: &[&str], expected: usize) -> Test {
                 let parts = $parts;
                 for &op in operations {
                     for mode in MODES {
-                        let want = input.next().ok_or("missing reference")?;
+                        let want = match input.next().ok_or("missing reference")? {
+                            "zero" => "pole",
+                            "negative" => "domain",
+                            v => v,
+                        };
                         let value = match op {
+                            "asinh" => x.checked_asinh(mode),
+                            "acosh" => x.checked_acosh(mode),
+                            "atanh" => x.checked_atanh(mode),
                             "ln" => x.checked_ln(mode),
                             "log2" => x.checked_log2(mode),
                             "log10" => x.checked_log10(mode),
@@ -56,8 +63,8 @@ fn check(vectors: &str, operations: &[&str], expected: usize) -> Test {
                                 format!("{coefficient}:{s}")
                             }
                             Err(ConversionError::Range) => String::from("range"),
-                            Err(ConversionError::DivisionByZero) => String::from("zero"),
-                            Err(ConversionError::NonFinite) => String::from("negative"),
+                            Err(ConversionError::DivisionByZero) => String::from("pole"),
+                            Err(ConversionError::NonFinite) => String::from("domain"),
                             Err(e) => return Err(e.into()),
                         };
                         assert_eq!(got, want, "{kind} {m} {scale} {op} {mode:?}");
@@ -281,6 +288,94 @@ fn tiny_negative_limit_rounds_before_scale_selection() -> Test {
         } else {
             assert_eq!(fixed?, Fine::MIN);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn inverse_hyperbolic_endpoints() -> Test {
+    check(
+        include_str!("fixed_inverse_hyperbolics.txt"),
+        &["asinh", "acosh", "atanh"],
+        9210,
+    )
+}
+
+#[test]
+fn exact_domain_boundaries() -> Test {
+    let z = DotNetDecimal::new(true, 0, 28)?;
+    let one = DotNetDecimal::new(false, 100, 2)?;
+    let mode = Rounding::HalfEven;
+    for v in [z.checked_asinh(mode)?, z.checked_atanh(mode)?] {
+        assert_eq!(
+            (v.is_sign_negative(), v.coefficient(), v.scale()),
+            (true, 0, 28)
+        );
+    }
+    let v = one.checked_acosh(mode)?;
+    assert_eq!(
+        (v.is_sign_negative(), v.coefficient(), v.scale()),
+        (false, 0, 0)
+    );
+    assert_eq!(z.checked_acosh(mode), Err(ConversionError::NonFinite));
+
+    let below = Scaled256::new(words(&"9".repeat(76))?, 76);
+    let above = Scaled256::new(words(&format!("1{:076}", 1))?, 76);
+    assert_eq!(below.checked_acosh(mode), Err(ConversionError::NonFinite));
+    assert_eq!(above.checked_atanh(mode), Err(ConversionError::NonFinite));
+    let acosh = above.checked_acosh(mode)?;
+    assert!(acosh > Scaled256::from_i128(1, 38));
+    assert!(acosh < Scaled256::from_i128(2, 38));
+    let atanh = below.checked_atanh(mode)?;
+    assert!(atanh > Scaled256::from_i128(87, 0));
+    assert!(atanh < Scaled256::from_i128(88, 0));
+    for sign in [-1, 1] {
+        let pole = Scaled256::from_i128(100 * sign, 2);
+        assert_eq!(
+            pole.checked_atanh(mode),
+            Err(ConversionError::DivisionByZero)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn inverse_full_scale_and_cubic_corrections() -> Test {
+    type Fine = Fixed128<{ i16::MAX }>;
+    const ASINH: Result<Fine, ConversionError> = Fine::from_raw(1).checked_asinh(Rounding::Floor);
+    const ATANH: Result<Fine, ConversionError> = Fine::from_raw(1).checked_atanh(Rounding::Ceiling);
+    assert_eq!(ASINH?.raw(), 0);
+    assert_eq!(ATANH?.raw(), 2);
+
+    let big = Scaled128::new(1, i32::MIN);
+    let tiny = Scaled128::new(1, i32::MAX);
+    let min = Scaled128::new(i128::MIN, i32::MAX);
+    for mode in MODES {
+        for y in [big.checked_asinh(mode)?, big.checked_acosh(mode)?] {
+            assert!(y > Scaled128::new(4_940_000_000, 0));
+            assert!(y < Scaled128::new(4_950_000_000, 0));
+        }
+        assert_eq!(big.checked_atanh(mode), Err(ConversionError::NonFinite));
+        let inward = matches!(mode, Rounding::Down | Rounding::Floor);
+        let outward = matches!(mode, Rounding::Up | Rounding::Ceiling);
+        let a = tiny.checked_asinh(mode)?;
+        let t = tiny.checked_atanh(mode)?;
+        assert_eq!(
+            (a.coefficient(), a.scale()),
+            (1 - i128::from(inward), i32::MAX)
+        );
+        assert_eq!(
+            (t.coefficient(), t.scale()),
+            (1 + i128::from(outward), i32::MAX)
+        );
+
+        let y = min.checked_atanh(mode)?;
+        let expected = if matches!(mode, Rounding::Floor | Rounding::Up) {
+            (i128::MIN / 10 - 1, i32::MAX - 1)
+        } else {
+            (i128::MIN, i32::MAX)
+        };
+        assert_eq!((y.coefficient(), y.scale()), expected);
     }
     Ok(())
 }

@@ -182,6 +182,68 @@ two cases where scaling recovers a representable far-tail density.
 cargo test --locked -p numkit --features alloc --test real -- gamma_distribution:: poisson::
 ```
 
+### Densities at half-integer shapes
+
+The same [density methods](../../crates/numkit/src/real/sets/gamma/distribution.rs) support
+Gamma shape n + 1/2 for n = 0 through 63 and chi-square degrees
+2n + 1. Use 1 through 256 significant digits. The chi-square density
+uses scale θ = 2. All negative arguments give zero. For n ≥ 1 the
+density at zero is also zero.
+
+At n = 0 the density tends to infinity from the positive side.
+The [implementation](../../crates/numkit/src/real/sets/gamma/distribution/half_density.rs)
+classifies zero on the original measurement. For a and b positive,
+the singular cases are
+
+| Measurement | Result |
+| --- | --- |
+| Zero alone | `Undefined` |
+| [−a, 0] | `Partial(Bounded([0, 0]))` |
+| [0, b] | `Partial(AtLeast(lower))` with a lower bound at b |
+| [−a, b] | `Partial(AtLeast(0))`, enclosing zero and the positive ray |
+
+An interval or singleton ball retains its original endpoints. Other
+balls project outward at p + 44 digits. When a strictly positive
+lower endpoint rounds down to zero, double the precision of the
+projection and retry from the original ball. If the endpoint still
+vanishes at 8192 digits, return `RealError::Unresolved`.
+
+For x > 0 set u = x/θ, h = n−1/2. The density f satisfies
+
+```text
+ln f(x) = h (ln x − ln θ) − u − ln Γ(n+1/2) − ln θ,
+Γ(n+1/2) = √π ∏_{j=1..n} (j−1/2).
+```
+
+Form ln x − ln θ separately so a positive u rounding down to zero
+can still be used. Include the scale in the logarithm before
+exponentiation to preserve representable far-tail densities. The
+logarithmic derivative is (h−u)/x. In addition to both endpoints,
+include the value at u = h if h > 0 and the outward bounds for u
+contain it. At n = 0 the density is decreasing for positive x.
+
+For u ≥ 10¹⁹ use 63 ln u ≤ u/10. This holds at the cutoff and the
+right side grows faster thereafter. The half-integer gamma factor
+is always above 1/2, with its smallest value at n = 1. Consequently
+f(x) ≤ 2 exp(−0.9u)/θ. Even the largest possible reciprocal scale
+cannot bring this onto the working grid. As for integer shapes, use
+zero and the smallest positive working decimal as bounds.
+
+Arithmetic uses w = p + 44 digits. The Machin series for π permits
+8w + 18 terms. Each certified logarithm and exponential allows
+1024 working places. Failed certification and unrepresentable
+finite values can give `RealError::Limit`.
+
+The [tests](../../crates/numkit/tests/real/half_density.rs) compare every odd degree through
+127 with [Arb](../../tools/half_density.py), cover the interior
+maximum and both contacts at zero, and check two densities restored
+by tiny scales. From the workspace root with python-flint 0.9, run
+
+```sh
+python3 tools/half_density.py | diff -u crates/numkit/tests/real/half_density.txt -
+cargo test --locked -p numkit --features alloc --test real -- half_density:: gamma_distribution::
+```
+
 ## Chi-square probabilities for measured arguments
 
 Use [`chi_square_cdf_at(df, p)` and `chi_square_sf_at(df, p)`](../../crates/numkit/src/real/sets/gamma/chi_square.rs)

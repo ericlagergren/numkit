@@ -55,7 +55,9 @@ def check(log):
     all_passed, ignored = witnesses(log, "crates/numkit")
     external = {"dectest/dectest", "dectest/native_words", "dpd/dpd", "transcendental/mpfr",
                 "interval_decimal_trig/mpfr", "native_power/mpfr", "serialization/decimal_binary_last_byte",
-                "word_functions/mpfr_full", "real/evidence::cost_by_width"}
+                "word_functions/mpfr_full", "real/evidence::cost_by_width",
+                "precision_budgets/large_workspaces",
+                "precision_budgets/wide_complex_powers_and_balls_keep_every_digit"}
     external.update(f"differential/{name}" for name in
                     ["arithmetic", "bid", "extended_math", "fixed", "fixed_trig", "rounding_policies", "trig"])
     if ignored != external:

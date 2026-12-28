@@ -3,8 +3,109 @@
 use alloc::{vec, vec::Vec};
 use core::mem;
 
-use super::{Explicit, Options, Solution, Stop, arithmetic, endpoint, scaled_trial};
-use crate::{Context, ConversionError, Decimal, DecimalDot};
+use super::{Explicit, Options, Solution, Stop, Trial, arithmetic, endpoint, scaled_trial};
+use crate::{Context, ConversionError, Decimal, DecimalDot, Rounding};
+
+/// Endpoint data of an accepted FSAL step.
+pub(super) struct End<'a> {
+    /// Time of the endpoint.
+    pub(super) time: &'a Decimal,
+    /// State at this time.
+    pub(super) state: &'a [Decimal],
+    /// Derivative of the accepted state.
+    pub(super) slope: &'a [Decimal],
+}
+
+/// Borrowed observations before the endpoint slope replaces the first.
+pub(super) struct Step<'a> {
+    /// Start and end in integration order.
+    pub(super) ends: [End<'a>; 2],
+    /// Estimate for this step.
+    pub(super) trial: &'a Trial,
+    /// Accepted steps, including this one.
+    pub(super) accepted: u32,
+    /// Earlier rejections.
+    pub(super) rejected: u32,
+    /// Derivative calls to date.
+    pub(super) evaluations: u32,
+}
+
+/// Optional terminal events for pairs with an accepted endpoint slope.
+pub(super) trait Monitor {
+    /// Public result for the selected integration mode.
+    type Report;
+
+    /// Optional cap on accepted step lengths.
+    fn cap(&self) -> Option<&Decimal> {
+        None
+    }
+
+    /// Return an early result only at an accepted FSAL step.
+    fn observe(&mut self, _: Step<'_>) -> Result<Option<Self::Report>, ConversionError> {
+        Ok(None)
+    }
+
+    /// Report an ordinary integration stop.
+    fn finish(self, solution: Solution) -> Self::Report;
+}
+
+impl Monitor for () {
+    type Report = Solution;
+
+    fn finish(self, solution: Solution) -> Solution {
+        solution
+    }
+}
+
+/// Compare the exact distance to the target against the proposal before
+/// rounding a new time. Round time ± cap inward if nearest overshoots.
+fn capped_endpoint(
+    cx: &mut Context,
+    time: &Decimal,
+    end: &Decimal,
+    width: &Decimal,
+    cap: &Decimal,
+    forward: bool,
+) -> Result<Decimal, ConversionError> {
+    let proposal = if cap < width { cap } else { width };
+    let mut up = cx.with_rounding(Rounding::Ceiling);
+    up.p = up.p.max(cap.precision()).max(proposal.precision());
+    let remaining = if forward {
+        up.sub(end, time)
+    } else {
+        up.sub(time, end)
+    };
+    arithmetic(&up)?;
+    if remaining <= *proposal {
+        return Ok(end.clone());
+    }
+    let next = endpoint(cx, time, end, proposal, forward);
+    let width = if forward {
+        up.sub(&next, time)
+    } else {
+        up.sub(time, &next)
+    };
+    arithmetic(&up)?;
+    if width <= *cap {
+        return Ok(next);
+    }
+    let mut inward = cx.with_rounding(if forward {
+        Rounding::Floor
+    } else {
+        Rounding::Ceiling
+    });
+    let bound = if forward {
+        inward.add(time, cap)
+    } else {
+        inward.sub(time, cap)
+    };
+    arithmetic(&inward)?;
+    Ok(if (forward && next > bound) || (!forward && next < bound) {
+        bound
+    } else {
+        next
+    })
+}
 
 /// Integer coefficients with one common positive denominator.
 pub(super) type Row = (&'static [i32], u32);
@@ -102,7 +203,7 @@ fn advance(
 
 impl<const N: usize> Pair<N> {
     /// Integrate with fixed nodes, stage rows and a local controller.
-    pub(super) fn integrate(
+    pub(super) fn integrate<M: Monitor>(
         &self,
         start: Decimal,
         end: Decimal,
@@ -114,7 +215,8 @@ impl<const N: usize> Pair<N> {
             &[Decimal],
             &mut [Decimal],
         ) -> Result<(), ConversionError>,
-    ) -> Result<Solution, ConversionError> {
+        mut monitor: M,
+    ) -> Result<M::Report, ConversionError> {
         let base = options.context(&start, &end, initial)?;
         let mut system = Explicit {
             base,
@@ -138,7 +240,10 @@ impl<const N: usize> Pair<N> {
             if accepted + rejected == options.max_attempts {
                 break Stop::Limit;
             }
-            let next = endpoint(&mut cx, &time, &end, &width, forward);
+            let next = match monitor.cap() {
+                Some(cap) => capped_endpoint(&mut cx, &time, &end, &width, cap, forward)?,
+                None => endpoint(&mut cx, &time, &end, &width, forward),
+            };
             let step = cx.sub(&next, &time);
             let Some(times) = interior(&mut cx, &time, &next, &step, forward, self.nodes)? else {
                 break Stop::Resolution;
@@ -173,22 +278,57 @@ impl<const N: usize> Pair<N> {
             let accept = trial.ratio <= Decimal::ONE;
             let grow = trial.ratio <= self.growth;
             width = trial.step.abs();
-            last = Some(trial);
             if accept && !stalled {
                 accepted += 1;
-                time = next;
-                mem::swap(&mut state, &mut candidate);
                 have_start = self.advance.is_none();
                 if have_start {
                     let [first, .., final_slope] = slopes.as_mut_slice() else {
                         return Err(ConversionError::Range);
                     };
+                    let step = Step {
+                        ends: [
+                            End {
+                                time: &time,
+                                state: &state,
+                                slope: first,
+                            },
+                            End {
+                                time: &next,
+                                state: &candidate,
+                                slope: final_slope,
+                            },
+                        ],
+                        trial: &trial,
+                        accepted,
+                        rejected,
+                        evaluations: system.evaluations,
+                    };
+                    if let Some(report) = monitor.observe(step)? {
+                        return Ok(report);
+                    }
                     mem::swap(first, final_slope);
                 }
+                last = Some(trial);
+                time = next;
+                mem::swap(&mut state, &mut candidate);
                 if grow && time != end && accepted + rejected < options.max_attempts {
-                    width = cx.add(&width, &width);
+                    if let Some(limit) = monitor.cap() {
+                        // A doubled width can overflow even when the
+                        // capped next step is representable.
+                        let mut scratch = base;
+                        let doubled = scratch.add(&width, &width);
+                        if doubled.is_infinite() {
+                            width = limit.clone();
+                        } else {
+                            arithmetic(&scratch)?;
+                            width = doubled;
+                        }
+                    } else {
+                        width = cx.add(&width, &width);
+                    }
                 }
             } else {
+                last = Some(trial);
                 rejected += 1;
                 if accept {
                     break Stop::Resolution;
@@ -199,7 +339,7 @@ impl<const N: usize> Pair<N> {
             }
             arithmetic(&cx)?;
         };
-        Ok(Solution {
+        Ok(monitor.finish(Solution {
             time,
             state,
             accepted,
@@ -207,6 +347,6 @@ impl<const N: usize> Pair<N> {
             evaluations: system.evaluations,
             last,
             stop,
-        })
+        }))
     }
 }

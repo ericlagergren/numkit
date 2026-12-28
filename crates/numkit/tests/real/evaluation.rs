@@ -62,16 +62,22 @@ fn limits_and_domains() -> Result {
         Err(RealError::Domain)
     );
     assert_eq!(Real::from(2).enclose(usize::MAX), Err(RealError::Limit));
-    assert_eq!(
-        Real::from(1).enclose_with_limit(1, numkit::MAX_PRECISION + 1),
-        Err(RealError::Limit)
+    assert!(
+        Real::from(1)
+            .enclose_with_limit(1, numkit::MAX_PRECISION + 1)?
+            .is_singleton()
     );
     let mut x = Real::from(1);
     for _ in 0..256 {
         x = x.clone() * x;
     }
     assert!(x.enclose(0)?.contains(Decimal::ONE));
-    assert_eq!(x.sqrt().enclose(1), Err(RealError::Limit));
+    assert!(x.sqrt().enclose(1)?.is_singleton());
+    let mut deep = Real::from(1);
+    for _ in 0..50_000 {
+        deep = -deep;
+    }
+    drop(deep);
     Ok(())
 }
 
@@ -107,7 +113,7 @@ fn operators() -> Result {
     );
     let product: Real = (1..=5).map(Real::from).product();
     assert!(product.enclose(3)?.contains(Decimal::from(120)));
-    // The operands form a balanced tree, well inside the nesting limit.
+    // The operands form a balanced tree.
     let sum: Real = (1..=1000).map(Real::from).sum();
     assert!(sum.enclose(3)?.contains(Decimal::from(500_500)));
     // Subtraction order is irrelevant here, but term order must not change.

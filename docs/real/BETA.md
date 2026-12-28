@@ -24,8 +24,9 @@ touching 1 alone cannot establish membership.
 ## Fisher F distribution
 
 [`f_cdf_at` and `f_sf_at`](../../crates/numkit/src/real/sets/beta/fisher.rs) take fixed positive
-even numerator and denominator degrees of freedom 2a and 2b, with their
-sum at most 130. Precision is 1 through 4,096 significant digits. All real
+integer numerator and denominator degrees of freedom 2a and 2b, with
+their sum at most 130. Precision is 1 through 4,096 significant digits
+for two even degrees and 1 through 256 if either is odd. All real
 x are in the domain. For x ≤ 0 the CDF is zero and the strict survival
 probability is one. A measurement crossing zero is fully defined, and
 an empty measurement stays empty. Invalid parameters and precision are
@@ -37,7 +38,7 @@ the survival probability is I_w(b,a). These follow by substituting z
 in the F density. Since z increases with x, the CDF uses the measured
 endpoints in increasing order and survival uses them in reverse.
 
-Use weights (ax, b) up to x = 1 and (a, b/x) above one. Both weights
+For two even degrees use (ax, b) up to x = 1 and (a, b/x) above one. Both weights
 stay below 65 and their sum is at least one. Divide each lower weight
 by the upper total for lower coordinates, and each upper weight by
 the lower total for upper coordinates. Evaluate the positive polynomial
@@ -49,6 +50,60 @@ outward upper bounds and do not promise adjacent endpoints.
 The [tests](../../crates/numkit/tests/real/fisher.rs) compare both tails with exact integrals
 and check reciprocal symmetry, mixed measurements and exponent limits.
 Run `cargo test --locked --features alloc --test real fisher::`.
+
+### Fisher F probabilities with one or two odd degrees
+
+For at least one odd degree the [implementation](../../crates/numkit/src/real/sets/beta/fisher/odd.rs)
+uses the [density's square-root coordinates](#fisher-f-density-with-one-or-two-odd-degrees)
+and its normalization factor C = (a/b)/B(a,b). Select the smaller of
+the two upper bounds for √z and √w. When selecting √w, exchange the
+roles of z and w, and of a and b, in the formula below. Verify that
+the squared upper bound on the selected coordinate is at most 0.51.
+
+Integration by parts gives
+
+```text
+I_z(a,b) − I_z(a+1,b) = z^a w^b / (a B(a,b)).
+```
+
+The remainder after k steps is I_z(a+k,b). Its numerator is at most
+z^k B(a,b). Its denominator B(a+k,b) is at least (3/4)^k times the
+positive integral of t^(a−1)(1−t)^(b−1) over [3/4, 7/8]. Hence the
+remainder vanishes. With rising factorials the result is
+
+```text
+I_z(a,b) = (√z)^(2a) (√w)^(2b) / (a B(a,b))
+           × Σ_{k≥0} (a+b)_k z^k / (a+1)_k.
+```
+
+For k ≥ 160 the ratio to the next term is at most
+0.51 (65+k)/(1.5+k) < 3/4. Add zero through four times the first
+omitted term to the partial sum. Work at d = p + 40 digits with at
+most 160 + 6d recurrence steps per endpoint, including the omitted
+term. The series stop changes the width only. Using the roots directly
+for the powers keeps half powers available even when z itself rounds
+down to zero.
+
+For the opposite probability, subtract the resulting working
+interval from one before rounding outward. Its beta coordinate is
+at least 0.49. On [0.48, 0.49] the beta integrand is at least
+0.48^(a+b) ≥ 0.48^65, while B(a,b) ≤ B(1/2,1/2) = π < 4. Thus a
+probability obtained by complement is at least 0.48^65/400.
+The very small probabilities always use the direct series. Equal
+degrees at x = 1 give 1/2 exactly by symmetry. The projection and
+π budgets match the density method at the indicated working precision.
+An unproved coordinate bound gives `RealError::Unresolved`.
+
+The [tests](../../crates/numkit/tests/real/f_odd_tails.rs) check 56 [Arb pairs](../../tools/f_odd_tails.py)
+including the switch at 1:129 and 129:1 and the decimal exponent
+limits. They verify reciprocal tail squares by exact rational
+arithmetic at all 64 odd degrees paired with two. From the root
+with python-flint 0.9, run
+
+```sh
+python3 tools/f_odd_tails.py | diff -u crates/numkit/tests/real/f_odd_tails.txt -
+cargo test --locked -p numkit --features alloc --test real -- f_odd_tails:: fisher:: f_odd_density::
+```
 
 ## Student t distribution
 
@@ -169,7 +224,7 @@ cargo test --locked --features alloc --test real beta_law_density::
 For `f_pdf_at(i, j, p)` with at least one odd degree use positive
 integers i and j with i + j ≤ 130 and 1 through 256 digits. Write
 a = i/2 and b = j/2. At x > 0 the
-[odd-degree calculation](../../crates/numkit/src/real/sets/beta/pdf/odd.rs) uses
+[odd-degree calculation](../../crates/numkit/src/real/sets/beta/fisher/odd.rs) uses
 
 ```text
 f(x) = (a/b) Γ(a+b)/(Γ(a) Γ(b)) (√z)^(i−2) (√w)^(j+2).

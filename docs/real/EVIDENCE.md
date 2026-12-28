@@ -94,7 +94,8 @@ The [evaluator](../../crates/numkit/src/real/mod.rs) starts from exact inputs an
 decimal interval operations. A square root whose argument straddles zero
 can require refinement. A definitely negative argument fails. Precision
 starts at d + 16 significant digits, capped by the budget, and doubles
-up to the ceiling (4,096 by default). Nesting stops at 256 operations.
+up to the ceiling (4,096 by default). Evaluation and destruction are
+iterative, with no separate limit on nesting.
 
 The [series implementation](../../crates/numkit/src/real/series.rs) reduces exp and both circular
 and hyperbolic sine and cosine to
@@ -164,7 +165,7 @@ refinement before evaluating a point.
 
 A proven invalid input yields `Domain`. An inconclusive denominator or
 a width still too large at the precision ceiling can yield `Unresolved`.
-Invalid budgets, depth and reduction limits can yield `Limit`. Underlying
+Invalid budgets and reduction limits can yield `Limit`. Underlying
 conversion errors are reported as `Arithmetic`. See also the existing
 [evaluator](../../crates/numkit/tests/real/evaluation.rs) and [series](../../crates/numkit/tests/real/series.rs) tests.
 

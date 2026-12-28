@@ -9,7 +9,7 @@ use super::{Ball, Binary, Context, Error, Mag};
 impl Mag {
     // Positive lower bound on |y| - r. The radius exponent range
     // includes every possible low bit of a nonzero midpoint.
-    fn gap(self, y: &Binary) -> Result<Self, Error> {
+    pub(super) fn gap(self, y: &Binary) -> Result<Self, Error> {
         let m = Self::floor_abs(y);
         if m.is_zero() {
             return Err(Error::DivisionByZero);
@@ -38,7 +38,7 @@ impl Mag {
     // Upper bound on a × b / d for d > 0, without rounding or range
     // checking an intermediate product. The shifted numerator fits in
     // 61 bits and a nonzero quotient has at least 30 significant bits.
-    fn product_over(self, b: Self, d: Self) -> Result<Self, Error> {
+    pub(super) fn product_over(self, b: Self, d: Self) -> Result<Self, Error> {
         let n = (u64::from(self.mantissa) * u64::from(b.mantissa)) << 1;
         let q = n.div_ceil(u64::from(d.mantissa));
         Self::from_parts(q, self.exponent + b.exponent - d.exponent - 1)

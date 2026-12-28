@@ -118,8 +118,8 @@ pub trait ComputableReal {
 }
 
 /// A lazy expression over exact inputs. Cloning shares subexpressions.
-/// Each evaluation pass computes a shared node only once. Up to 256 nested
-/// operations are supported. Errors are reported during evaluation.
+/// Each evaluation pass computes a shared node only once. Use
+/// [Limits::max_nodes] to bound evaluation of deep expressions.
 ///
 /// ```
 /// use numkit::real::Real;
@@ -164,8 +164,6 @@ enum Node {
     Apply(Unary, Real),
     /// A function of two expressions.
     Combine(Binary, Real, Real),
-    /// Replaces an expression that is too deep. Evaluation fails.
-    Limit,
 }
 
 impl From<i32> for Real {
@@ -197,12 +195,40 @@ impl TryFrom<Decimal> for Real {
     }
 }
 
+// Detach uniquely owned children before their Rc drops. Shared subtrees
+// stay intact until the last owner visits them. Pi is a childless
+// placeholder in a node which can no longer be observed.
+impl Drop for Real {
+    fn drop(&mut self) {
+        /// Queue the children of a uniquely owned node for iterative destruction.
+        fn detach(value: &mut Real, pending: &mut Vec<Real>) {
+            value.depth = 0;
+            if let Some(node) = Rc::get_mut(&mut value.node) {
+                match core::mem::replace(node, Node::Pi) {
+                    Node::Apply(_, a) => pending.push(a),
+                    Node::Combine(_, a, b) => {
+                        pending.push(a);
+                        pending.push(b);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if self.depth != 0 {
+            let mut pending = Vec::new();
+            detach(self, &mut pending);
+            while let Some(mut child) = pending.pop() {
+                detach(&mut child, &mut pending);
+            }
+        }
+    }
+}
+
 impl Real {
-    /// Wrap a node, or [`Node::Limit`] if it is too deep.
+    /// Wrap a node and record the depth of its expression.
     fn new(node: Node, depth: usize) -> Self {
-        // Also bound the depth of recursive Rc destruction.
         Self {
-            node: Rc::new(if depth > 256 { Node::Limit } else { node }),
+            node: Rc::new(node),
             depth,
         }
     }
@@ -484,7 +510,7 @@ impl Real {
     /// doubling the working precision as needed up to `limit` significant
     /// digits. Cancellation can require many more working digits than
     /// the requested number of decimal places. Use a trusted limit in
-    /// `1..=numkit::MAX_PRECISION`. Memory and runtime grow with precision.
+    /// `1..=Context::MAX_PRECISION`. Memory and runtime grow with precision.
     ///
     /// # Errors
     ///
@@ -503,11 +529,11 @@ impl Real {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn enclose_with_limit(&self, digits: usize, limit: usize) -> Result<Bounds, RealError> {
-        let scale = i32::try_from(digits).map_err(|_| RealError::Limit)?;
+        let scale = i64::try_from(digits).map_err(|_| RealError::Limit)?;
         if digits > limit || Context::new(limit).is_err() {
             return Err(RealError::Limit);
         }
-        let tolerance = Decimal::new(1, scale);
+        let tolerance = Decimal::from_parts(false, 1u8.into(), -scale)?;
         let mut limits = Limits::new(limit);
         limits.initial_precision = digits.saturating_add(16).min(limit);
         // A power of ten is representable even at one digit. Comparing
@@ -525,12 +551,8 @@ impl Real {
         // expression straddles a grid point or the grid does not fit.
         let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
         let (lo, hi) = bounds.as_bounds();
-        let floor = cx
-            .with_rounding(Rounding::Floor)
-            .quantize(lo, i64::from(scale));
-        let ceil = cx
-            .with_rounding(Rounding::Ceiling)
-            .quantize(hi, i64::from(scale));
+        let floor = cx.with_rounding(Rounding::Floor).quantize(lo, scale);
+        let ceil = cx.with_rounding(Rounding::Ceiling).quantize(hi, scale);
         if let Ok(grid) = Bounds::new(floor, ceil)
             && grid.width_with(&mut cx)? <= tolerance
         {
@@ -658,7 +680,7 @@ forward!(Mul, mul, MulAssign, mul_assign);
 forward!(Div, div, DivAssign, div_assign);
 
 /// Combine neighbors in rounds. The depth grows with the logarithm of the
-/// number of terms, while a left fold would soon reach the nesting limit.
+/// number of terms.
 fn balanced(terms: impl Iterator<Item = Real>, op: fn(Real, Real) -> Real) -> Option<Real> {
     let mut terms: Vec<_> = terms.collect();
     while terms.len() > 1 {

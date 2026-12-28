@@ -2,11 +2,14 @@
 
 use alloc::vec;
 
-use super::{Field, enclose_step, validate};
+use super::{Derivatives, Field, checked_step, validate};
 use crate::{
     Context, ConversionError, Decimal, Status,
     real::{Bounds, RealError},
 };
+
+mod control;
+pub use control::{ControlledReport, FlowSegment, integrate_controlled};
 
 /// Maximum total number of attempted steps, including rejections.
 pub const MAX_TRIALS: usize = 256;
@@ -45,7 +48,8 @@ pub struct AdaptiveReport<const N: usize> {
     pub path: [Bounds; N],
     /// Successful steps contributing to the result.
     pub accepted: usize,
-    /// Trials ending in [`RealError::Unresolved`], including failed tube calls.
+    /// Trials ending in [`RealError::Unresolved`], including failed tube calls
+    /// and accuracy rejections under [`integrate_controlled`].
     pub rejected: usize,
     /// All field callback invocations, including those in rejected trials.
     pub evaluations: usize,
@@ -53,13 +57,13 @@ pub struct AdaptiveReport<const N: usize> {
     pub stop: AdaptiveStop,
 }
 
-/// Advance through certified [`enclose_step`] calls, bisecting on uncertainty.
+/// Advance through certified [`super::enclose_step`] calls, bisecting on uncertainty.
 ///
 /// Try the whole interval first, in either direction. The `tube` callback
 /// receives the exact start and end of each trial, the **entire** current
 /// state box and a fresh context with 16 guard digits. Supply a candidate
 /// closed box containing that starting box. The same field and regularity
-/// requirements as [`enclose_step`] apply throughout. Bounds for a family
+/// requirements as [`super::enclose_step`] apply throughout. Bounds for a family
 /// of fields must cover every admissible member on every call. Propagating
 /// state boxes independently of fixed parameter values can widen later
 /// enclosures.
@@ -97,7 +101,7 @@ pub struct AdaptiveReport<const N: usize> {
 ///
 /// # Errors
 ///
-/// The same limits as [`enclose_step`] apply. More than 256 trials
+/// The same limits as [`super::enclose_step`] apply. More than 256 trials
 /// gives [`RealError::Limit`]. Invalid tubes, arithmetic failures and
 /// errors other than [`RealError::Unresolved`] from the step or callbacks
 /// propagate, even after a successful prefix.
@@ -106,8 +110,21 @@ pub fn integrate<const N: usize>(
     from: &Decimal,
     to: &Decimal,
     limits: Adaptive,
+    tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
+    field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+) -> Result<AdaptiveReport<N>, RealError> {
+    advance(initial, from, to, limits, tube, field, |_, _, _, _| Ok(()))
+}
+
+/// Bisect unresolved trials and retain only steps approved by `accept`.
+fn advance<const N: usize>(
+    initial: &[Bounds; N],
+    from: &Decimal,
+    to: &Decimal,
+    limits: Adaptive,
     mut tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
     mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+    mut accept: impl FnMut(&Decimal, &Decimal, Derivatives<N>, Context) -> Result<(), RealError>,
 ) -> Result<AdaptiveReport<N>, RealError> {
     if limits.max_trials > MAX_TRIALS {
         return Err(RealError::Limit);
@@ -135,7 +152,7 @@ pub fn integrate<const N: usize>(
             break;
         }
         let trial = tube(&report.time, &end, &report.endpoint, base).and_then(|candidate| {
-            enclose_step(
+            let trial = checked_step(
                 &report.endpoint,
                 &candidate,
                 &report.time,
@@ -146,7 +163,10 @@ pub fn integrate<const N: usize>(
                     report.evaluations += 1;
                     field(time, state, cx)
                 },
-            )
+            )?;
+            let data = trial.derivatives.ok_or(RealError::Domain)?;
+            accept(&report.time, &end, data, base)?;
+            Ok(trial.report)
         });
         match trial {
             Ok(step) => {
@@ -176,8 +196,8 @@ pub fn integrate<const N: usize>(
     Ok(report)
 }
 
-/// Choose a strictly interior time or stop subdivision.
-fn midpoint(a: &Decimal, b: &Decimal, mut cx: Context) -> Result<Option<Decimal>, RealError> {
+/// Round the average in one operation and check its range.
+fn half_sum(a: &Decimal, b: &Decimal, mut cx: Context) -> Result<Decimal, RealError> {
     let half = Decimal::new(5, 1);
     let mid = cx.mul_add_mul(a, &half, b, &half);
     if !mid.is_finite()
@@ -187,5 +207,11 @@ fn midpoint(a: &Decimal, b: &Decimal, mut cx: Context) -> Result<Option<Decimal>
     {
         return Err(ConversionError::Range.into());
     }
+    Ok(mid)
+}
+
+/// Choose a strictly interior time or stop subdivision.
+fn midpoint(a: &Decimal, b: &Decimal, cx: Context) -> Result<Option<Decimal>, RealError> {
+    let mid = half_sum(a, b, cx)?;
     Ok(((a < &mid && &mid < b) || (b < &mid && &mid < a)).then_some(mid))
 }

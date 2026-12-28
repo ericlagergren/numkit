@@ -1,26 +1,14 @@
 //! Densities of the standard Student t and Fisher F distributions.
 
-mod odd;
-
-use super::{choose, fisher, student};
+use super::{
+    choose,
+    fisher::{self, multiply, point},
+    student,
+};
 use crate::{
     Context, Decimal,
     real::{Bounds, Limits, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
-
-/// Enclose a small integer exactly.
-fn point(n: u32) -> Result<Bounds, RealError> {
-    Ok(Bounds::singleton(Decimal::from(n))?)
-}
-
-/// Accumulate a short integer power into the normalization factor.
-/// Forming a positive power directly avoids a large reciprocal.
-fn multiply(mut value: Bounds, x: &Bounds, n: u32, cx: &mut Context) -> Result<Bounds, RealError> {
-    for _ in 0..n {
-        value = value.mul_with(x, cx)?;
-    }
-    Ok(value)
-}
 
 /// The density at zero depends on the parity of ν. At ν = 2m it
 /// equals m C_m / √ν. At ν = 2m+1 it is 1 / (π C_m √ν).
@@ -141,7 +129,7 @@ impl RealSet {
             return Ok(SetImage::Defined(point(0)?));
         }
         if odd {
-            return odd::density(self, df1, df2, precision, exterior, contact);
+            return fisher::odd::density(self, df1, df2, precision, exterior, contact);
         }
         let mut cx = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
         let x = self.fisher_input(&mut cx)?.ok_or(RealError::Unresolved)?;

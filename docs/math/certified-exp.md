@@ -3,7 +3,7 @@
 With `alloc`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
 uses the caller's rounding mode. The existing `Context::exp` keeps its
 guarded half-even contract. `exp_certified_with_limit(x, w)` limits the
-working decimal places to the smaller of `w` and 100,000. Both methods
+working decimal places to `w`. The default is 100,000. Both methods
 report a quiet NaN and `INSUFFICIENT_STORAGE` if the result cannot be
 certified in that budget.
 

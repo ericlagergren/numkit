@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// Exact integer constant.
-fn point(n: u32) -> Result<Bounds, RealError> {
+fn point(n: u64) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(Decimal::from(n))?)
 }
 
@@ -38,9 +38,9 @@ fn tail(term: &Bounds, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
 }
 
 /// Allow slightly more than the 3.322 terms per digit required by the
-/// slowest geometric majorant. Precision is bounded by numkit::MAX_PRECISION.
-const fn terms(cx: &Context) -> u32 {
-    4 * cx.precision() as u32 + 8
+/// slowest geometric majorant. Precision is bounded by Context::MAX_PRECISION.
+const fn terms(cx: &Context) -> u64 {
+    4 * cx.precision() as u64 + 8
 }
 
 /// Largest argument magnitude the series accept.

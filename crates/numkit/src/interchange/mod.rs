@@ -143,10 +143,10 @@ pub(crate) use kernel::{double, quad};
 mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
-pub(crate) use transcendental::fixed_log;
+pub(crate) use transcendental::{InverseHyperbolic, fixed_log};
 mod neighbor;
 mod product_division;
-pub(crate) use transcendental::fixed_inverse_angle;
+pub(crate) use transcendental::{fixed_inverse_angle, fixed_polar};
 #[macro_use]
 mod numeric;
 mod reciprocal;

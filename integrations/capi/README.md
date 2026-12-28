@@ -185,8 +185,10 @@ numkit_decimal_free(two.value);
   another independently owned handle use `numkit_decimal_clone`.
 - `parse` keeps every digit. `round`, `add`, `sub`, `mul`, `div`, `fma`,
   `sqrt` and `quantize` round once to a precision from 1 to
-  `NUMKIT_MAX_PRECISION` digits. Another precision is handled like an
-  unknown rounding mode.
+  `NUMKIT_MAX_PRECISION` digits (the full unsigned 32-bit range on
+  64-bit targets). On smaller targets the native indexing range also
+  applies. Invalid precisions are handled like an unknown rounding mode.
+  Use trusted precision values as some operations allocate for every digit.
 - `rem` uses a truncated quotient. `pow`, `exp`, `log`, `sin`, `cos` and
   `atan2(y, x)` also accept precision and rounding mode. Angles are in
   radians. `exp` and `log` use the certified decimal kernels. The math

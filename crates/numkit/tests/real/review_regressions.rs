@@ -122,7 +122,7 @@ fn compare_at_the_supported_expression_depth() -> Test {
     assert_eq!(less.value, Ordering::Less);
     assert!(less.bounds.contains(-Decimal::ONE));
     assert_eq!(two.compare(&one, 64)?.value, Ordering::Greater);
-    assert_eq!((-one).compare(&two, 64), Err(RealError::Limit));
+    assert_eq!((-one).compare(&two, 64)?.value, Ordering::Less);
     Ok(())
 }
 

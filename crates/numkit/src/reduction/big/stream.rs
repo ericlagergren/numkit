@@ -4,7 +4,7 @@ use super::{Bin, Context, ConversionError, Decimal, MAX_PRECISION, Small, Total}
 
 impl Total {
     /// Visit every nonzero bin once without moving its coefficient.
-    fn active(&self) -> impl Iterator<Item = (i64, &Bin)> {
+    pub(super) fn active(&self) -> impl Iterator<Item = (i64, &Bin)> {
         self.far
             .iter()
             .map(|(&key, bin)| (key, bin))
@@ -44,8 +44,12 @@ impl Total {
 
     /// A valid quantization or context rounding retains at most p digits.
     /// The leading window preserves the side of every such rounding boundary.
-    fn for_context(&self, cx: &Context) -> Decimal {
-        self.clone().leading(cx.p + 4, cx.rounding)
+    fn for_context(&self, cx: &Context) -> Result<Decimal, ConversionError> {
+        if cx.exact {
+            self.clone().dense(cx, cx.rounding)
+        } else {
+            Ok(self.clone().leading(cx.p + 4, cx.rounding))
+        }
     }
 }
 
@@ -81,9 +85,9 @@ macro_rules! accumulator {
             ///
             /// # Errors
             ///
-            /// Rejects zero limits and spans above [`MAX_PRECISION`].
+            /// Rejects zero limits.
             pub const fn with_limits(max_digits: usize, max_bins: usize) -> Result<Self, ConversionError> {
-                if max_digits == 0 || max_digits > MAX_PRECISION || max_bins == 0 {
+                if max_digits == 0 || max_bins == 0 {
                     return Err(ConversionError::Range);
                 }
                 Ok(Self { total: Total::new(), digits: max_digits, capacity: max_bins })
@@ -112,13 +116,13 @@ macro_rules! accumulator {
             /// Round once and update the context's status. The empty result
             /// is positive zero. The accumulator remains available for reuse.
             pub fn finish_round(&self, cx: &mut Context) -> Decimal {
-                cx.finish(self.total.for_context(cx), false)
+                match self.total.for_context(cx) { Ok(x) => cx.finish(x, false), Err(_) => cx.limit() }
             }
 
             /// Quantize directly to a signed scale with [`Context::quantize`],
             /// including its precision checks and status flags.
             pub fn finish_to(&self, scale: i64, cx: &mut Context) -> Decimal {
-                cx.quantize(&self.total.for_context(cx), scale)
+                match self.total.for_context(cx) { Ok(x) => cx.quantize(&x, scale), Err(_) => cx.limit() }
             }
         }
     };

@@ -12,11 +12,18 @@ impl Context {
     /// the guard digits cannot distinguish a rounded value or midpoint.
     fn turn_eval(&mut self, f: impl Fn(&mut Self) -> Decimal) -> Decimal {
         let first = self.p + 32;
-        if self.exact || first > 99_900 {
+        if self.exact || first > self.math_places().saturating_sub(100) {
             return self.limit();
         }
-        for p in [first, (2 * first).min(99_900)] {
-            let mut guard = Self { p, ..Self::DEFAULT };
+        for p in [
+            first,
+            (2 * first).min(self.math_places().saturating_sub(100)),
+        ] {
+            let mut guard = Self {
+                p,
+                work_limit: self.work_limit,
+                ..Self::DEFAULT
+            };
             let z = f(&mut guard);
             if !z.is_finite() || guard.status().contains(Status::INSUFFICIENT_STORAGE) {
                 break;

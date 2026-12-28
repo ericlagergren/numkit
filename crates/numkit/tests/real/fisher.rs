@@ -150,8 +150,8 @@ fn empty_and_limits() -> Result {
     }
     let large = u32::MAX - 1;
     let invalid = [
-        (1, 2, 8),
-        (2, 3, 8),
+        (1, 2, 0),
+        (2, 3, 257),
         (4, 128, 8),
         (large, large, 8),
         (2, 2, 0),

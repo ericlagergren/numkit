@@ -68,7 +68,7 @@ impl Accuracy {
 pub struct Limits {
     /// Significant digits to try first, capped at `max_precision`.
     pub initial_precision: usize,
-    /// Last precision to try, in `1..=numkit::MAX_PRECISION`.
+    /// Last precision to try, in `1..=Context::MAX_PRECISION`.
     pub max_precision: usize,
     /// Maximum number of expression nodes computed.
     pub max_nodes: usize,
@@ -471,7 +471,6 @@ impl Node {
                     charge()?;
                     series::pi(cx, meter)?
                 }
-                Node::Limit => return Err(RealError::Limit),
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
                         stack.extend([x, &a.node]);

@@ -1,11 +1,14 @@
 //! Deterministic pseudorandom sampling for simulation.
 //!
-//! [`Pcg32`] needs no allocation or platform entropy. Use explicit
-//! seeds and streams to reproduce simulations. Never use this generator
-//! for security-sensitive randomness.
+//! The [`Pcg32`] word stream and discrete draws need no allocation
+//! or platform entropy. The `alloc` feature adds continuous variates.
+//! Reproduce simulations with explicit seeds and streams. Never use
+//! this generator for security-sensitive randomness.
 
 use crate::{ConversionError, Rational64};
 
+#[cfg(feature = "alloc")]
+mod continuous;
 mod discrete;
 pub use discrete::Categorical;
 
