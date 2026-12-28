@@ -17,6 +17,8 @@ fn quotient(n: &Coeff, d: &Coeff, lost: bool, up: bool) -> Coeff {
     q
 }
 
+mod gaussian;
+
 /// Enclose |x| / 2^k in units of 10^-w. Shift before division to avoid
 /// materializing an exponent gap in the divisor.
 fn reduce(x: &Decimal, w: usize, k: usize) -> (Coeff, Coeff) {
