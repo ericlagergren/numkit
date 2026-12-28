@@ -13,6 +13,9 @@ clipping the measurement. Both the original input and the outward
 working bounds are checked. Empty measurements remain empty for
 supported parameters and precision.
 
+For the related [confluent function ₁F₁](KUMMER.md), use
+`x.hyp1f1_at(a, b, p)` with integer 0 ≤ a ≤ b and b positive.
+
 ## Remainder bound
 
 Write (b)ⱼ for the rising factorial. At a fixed x, the series terms
@@ -29,6 +32,9 @@ division and fused multiply-add in Horner order, then add the symmetric
 remainder interval. The stopping tolerance controls absolute series
 error. Near a zero the relative accuracy may be much lower. Work at
 higher precision to distinguish a small value from zero.
+
+For the related [Gauss function ₂F₁](GAUSS.md), use
+`x.hyp2f1_at(a, b, c, p)` on measurements in [−1/2, 1/2].
 
 ## Handling oscillations
 
@@ -53,3 +59,40 @@ samples inside intervals and balls, and independent high-precision
 ₀F₁(; n+1; ±x²/4) = n! (2/x)ⁿ times Iₙ(x) for the positive argument
 or Jₙ(x) for the negative argument, including two points on opposite
 sides of the first positive zero of J₀.
+
+## Integer-order Bessel functions
+
+`x.bessel_j_at(n, p)` and `x.bessel_i_at(n, p)` enclose the ordinary
+and modified Bessel functions of the first kind on the entire measured
+interval or ball. They require |n| ≤ 256, |x| ≤ 16 and 1 to 256 digits.
+The order limit applies even at zero. Work outside these limits gives
+`RealError::Limit`. Negative arguments and orders are supported.
+
+For m = |n|, use
+
+```text
+Jₘ(x) = (x/2)ᵐ / m! × ₀F₁(; m+1; −x²/4)
+Iₘ(x) = (x/2)ᵐ / m! × ₀F₁(; m+1;  x²/4).
+```
+
+The outward square divided by four lies in [0, 64]. The same series
+kernel as above bounds the normalized factor. Multiply the signed
+factors x/(2j) for 1 ≤ j ≤ m at p + 24 digits to enclose the prefactor
+without constructing a large factorial. A negative argument reverses
+the sign for odd m. A negative order reverses it again for J of odd
+order only. Both functions equal one at zero for order zero and vanish
+there for every other supported order.
+
+Split measurements crossing zero before forming the powers. For
+example, I₋₁ on [−3, 1] extends below −3.95 and above 0.56, while I₂
+on the same domain is nonnegative. For J, the normalized factor can
+change sign, even within a single branch. The Laurent coefficient of
+zᵐ in exp(xz/2) exp(−x/(2z)) equals the Jₘ series. On the unit circle
+the product is exp(i x sin θ) with modulus one. The coefficient is a
+Fourier average against exp(−i m θ), so |Jₘ(x)| ≤ 1. Intersect the
+directed J result with [−1, 1] before taking the hull. The independent
+ranges of the two factors can still make a wide enclosure.
+
+The [Bessel tests](tests/bessel.rs) check signed reference values,
+interior extrema, cancellation across the first zero of J₀ and a
+tiny input at order 256 with output near 10⁻¹²⁸⁰⁵⁸⁴.
