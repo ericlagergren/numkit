@@ -252,6 +252,11 @@ the result. When necessary remove groups of 75 low digits, retaining
 at least 76 digits and a sticky remainder. The resulting coefficient
 fits in 512 bits for final rounding at up to 70 digits.
 
+For a requested tail x^n or (1−x)^n, the bound on ns is unnecessary
+if the base coefficient has at most floor(300/n) digits. Keep the
+denominator entirely in the exponent. For example, the upper tail at
+x = 0.99999 and (a,b) = (1,64) is 10^−320, exact on decimal64.
+
 ### Positive series
 
 Use (t,u,v) = (x,a,b) for x ≤ 1/2 and (1−x,b,a) otherwise. The latter

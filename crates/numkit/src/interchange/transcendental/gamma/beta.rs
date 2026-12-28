@@ -91,11 +91,25 @@ const fn binomial(x: Word, a: Bounds, b: Bounds, upper: bool) -> Option<Value> {
         m = q;
         s -= 1;
     }
-    let mut scale = s * n as i64;
-    if scale > 300 {
+    let scale = s * n as i64;
+    // The requested tail may be just x^n or (1−x)^n. Keep its
+    // denominator as an exponent even when 10^(n·s) would not fit.
+    let sum = if (a == n && !upper) || (a == 1 && upper && s <= 300) {
+        let base = if upper { ten(s).wrapping_sub(m) } else { m };
+        if scale > 300 && !lt(base, ten(300 / n as i64)) {
+            return None;
+        }
+        power(base, n)
+    } else if scale <= 300 {
+        binomial_sum(a, n, m, ten(s).wrapping_sub(m), upper)
+    } else {
         return None;
-    }
-    let rest = ten(s).wrapping_sub(m);
+    };
+    Some(probability_value(sum, scale))
+}
+
+/// Sum of integer weights in the requested tail at a common denominator.
+const fn binomial_sum(a: u32, n: u32, m: Int, rest: Int, upper: bool) -> Int {
     let mut choose = 1_u128;
     let mut sum = Int::ZERO;
     let mut j = 0;
@@ -108,6 +122,11 @@ const fn binomial(x: Word, a: Bounds, b: Bounds, upper: bool) -> Option<Value> {
         choose = choose * (n - j) as u128 / (j + 1) as u128;
         j += 1;
     }
+    sum
+}
+
+/// Strip trailing zeros and keep a guard and sticky remainder.
+const fn probability_value(mut sum: Int, mut scale: i64) -> Value {
     while scale > 0 {
         let (q, r) = div_rem(sum, word(10));
         if !r.const_is_zero() {
@@ -124,10 +143,10 @@ const fn binomial(x: Word, a: Bounds, b: Bounds, upper: bool) -> Option<Value> {
         sum = q;
         scale -= 75;
     }
-    Some(Value {
+    Value {
         tail,
         ..Value::new(false, narrow(sum), -scale)
-    })
+    }
 }
 
 impl<T: Layout<N>, const N: usize> Math<T, N> {

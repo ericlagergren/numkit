@@ -82,7 +82,7 @@ fn lower_and_upper_tails() -> Test {
         }
         assert!(fields.next().is_none());
     }
-    assert_eq!(count, 6200);
+    assert_eq!(count, 6600);
     Ok(())
 }
 
