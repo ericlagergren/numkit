@@ -5,6 +5,7 @@ use numkit::{Ball, Context, Decimal};
 use crate::{Bounds, RealError};
 
 mod beta;
+mod fresnel;
 mod polynomial;
 mod trig;
 

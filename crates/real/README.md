@@ -220,6 +220,10 @@ See the [domain rules and evidence](POWERS.md).
 For the [hypergeometric limit function](HYPERGEOMETRIC.md), use
 `x.hyp0f1_at(b, p)` with positive integer b on measurements in [−64, 64].
 
+For the [normalized Fresnel integrals](FRESNEL.md), call
+`x.fresnel_c_at(p)` or `x.fresnel_s_at(p)` on measurements in
+[−16, 16]. The result includes stationary values between endpoints.
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
