@@ -223,7 +223,7 @@ impl Context {
         if scale.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
             return self.invalid();
         }
-        if x.exp >= -scale {
+        if x.is_zero() || x.exp >= -scale {
             return self.round(x);
         }
         if self.exact {

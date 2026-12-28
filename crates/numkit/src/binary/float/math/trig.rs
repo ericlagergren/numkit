@@ -227,7 +227,12 @@ impl Context {
         }
         let gap = x.adjusted() - y.adjusted();
         let special = axis || x.is_zero() || y.is_infinite();
-        if !special && !x.neg && gap > self.precision() as i64 + 10 {
+        // The quotient differs from a rounding boundary by a relative
+        // 2^-max(p_y, p_x+p+2) or more, unless it lies on one. The first
+        // correction is below 2^(-2 gap), so it cannot cross a boundary.
+        let p = self.precision() as i64;
+        let near = (y.precision() as i64).max(x.precision() as i64 + p) + 4;
+        if !special && !x.neg && gap > p + 10 && 2 * gap > near {
             let mut c = *self;
             c.clear_status();
             let ratio = c.div(y, x);

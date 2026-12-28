@@ -490,3 +490,24 @@ fn mixed_destination_preserves_long_binary_input() {
     cx.add_into(&mut dst, &x, &Decimal::ZERO);
     assert_eq!(dst, x.to_decimal_exact().unwrap());
 }
+
+#[test]
+fn small_angles_from_long_operands() {
+    // y/x lies just above a rounding boundary and atan(y/x) just below.
+    let y = Float::from_parts(false, BigUint::ONE, -15).unwrap();
+    let x = Float::from(2) - Float::from_parts(false, 7u8.into(), -53).unwrap();
+    let mut c = Context::new(1).unwrap().with_rounding(Rounding::Down);
+    assert_eq!(
+        c.atan2(&y, &x),
+        Float::from_parts(false, BigUint::ONE, -17).unwrap()
+    );
+    assert_eq!(
+        c.atan2(&-&y, &x),
+        Float::from_parts(true, BigUint::ONE, -17).unwrap()
+    );
+    c.rounding = Rounding::Up;
+    assert_eq!(
+        c.atan2(&y, &x),
+        Float::from_parts(false, BigUint::ONE, -16).unwrap()
+    );
+}

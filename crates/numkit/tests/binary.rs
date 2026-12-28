@@ -275,3 +275,15 @@ fn operators_and_exact_context() {
     assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     assert_eq!(&huge % Float::from(3), Float::from(2));
 }
+
+#[test]
+fn zero_lies_on_every_grid() {
+    for zero in [Float::ZERO, -Float::ZERO] {
+        for scale in [-3, 0, 3] {
+            let mut c = Context::UNLIMITED;
+            let x = c.quantize(&zero, scale);
+            assert_eq!(x.total_cmp(&zero), core::cmp::Ordering::Equal);
+            assert_eq!(c.status(), Status::EMPTY);
+        }
+    }
+}
