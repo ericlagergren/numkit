@@ -221,6 +221,8 @@ fn invalid_inputs_checked_even_for_zero() -> Test {
     Ok(())
 }
 
+mod clusters;
+
 fn disk(x: i32, y: i32, radius: i32) -> (Complex<D>, D) {
     (center(x, y), D::from(radius))
 }
@@ -321,5 +323,210 @@ fn cover_limits_and_empty_inputs() -> Test {
     let invalid = [disk(0, 0, 1), disk(2, 0, 0)];
     let domain = Err(RealError::Domain);
     assert_eq!(constant.certify_root_cover_at(&invalid, 16), domain);
+    Ok(())
+}
+
+#[test]
+fn shuffled_centers_and_unequal_separations() -> Test {
+    let roots = [(0, 0), (1, 0), (2, 0), (3, 0), (100, 0)];
+    let f = P::new(&coefficients(&roots)?)?;
+    let centers = [100, 1, 3, 0, 2].map(|x| center(x, 0));
+    // At 100 the higher terms exceed the linear one at 97/4.
+    // At half that radius the linear term dominates.
+    assert_eq!(f.certify_simple_roots_at(&centers, 0, 24)?, None);
+    for budget in [1, 8] {
+        let radii = f
+            .certify_simple_roots_at(&centers, budget, 24)?
+            .ok_or("missing certificate")?;
+        let quarter = D::new(25, 2);
+        assert_eq!(radii[0], D::new(12125, 3));
+        assert_eq!(radii[1..], vec![quarter; 4]);
+        let disks: Vec<_> = centers.iter().cloned().zip(radii).collect();
+        let report = f.certify_root_cover_at(&disks, 24)?;
+        assert!(report.complete);
+        assert_eq!(report.counts, [Some(1); 5]);
+    }
+    Ok(())
+}
+
+#[test]
+fn approximate_centers_and_uncertain_coefficients() -> Test {
+    // z² + c with c in a small square around −1. At both centers
+    // the linear term dominates on the initial circle of radius 1/2.
+    let c = rect("-1", "0.01", "0", "0.01")?;
+    let f = P::new(&[point(1, 0)?, point(0, 0)?, c])?;
+    let centers = [1, -1].map(|x| Complex::new(D::from(x), D::new(1, 1)));
+    for budget in [0, 8] {
+        let result = f.certify_simple_roots_at(&centers, budget, 24)?;
+        assert_eq!(result, Some(vec![D::new(5, 1); 2]));
+    }
+
+    // A lone center has no neighbor. For P(z) = 2z − 6 − 8i the
+    // origin has residual magnitude ten and root distance five.
+    let linear = P::new(&[point(2, 0)?, point(-6, -8)?])?;
+    let at_zero = linear.certify_simple_roots_at(&[center(0, 0)], 0, 24)?;
+    let at_root = linear.certify_simple_roots_at(&[center(3, 4)], 1, 24)?;
+    assert_eq!(at_zero, Some(vec![D::from(10)]));
+    assert_eq!(at_root, Some(vec![D::ONE]));
+    Ok(())
+}
+
+#[test]
+fn no_certificate_for_ambiguous_or_missing_roots() -> Test {
+    let centers = [center(-1, 0), center(1, 0)];
+    let simple = P::new(&coefficients(&[(-1, 0), (1, 0)])?)?;
+    let duplicate = [center(1, 0), center(1, 0)];
+    assert_eq!(simple.certify_simple_roots_at(&duplicate, 8, 16)?, None);
+    assert_eq!(simple.certify_simple_roots_at(&centers[..1], 8, 16)?, None);
+    let repeated = P::new(&coefficients(&[(1, 0), (1, 0)])?)?;
+    let uncertain = P::new(&[rect("0", "1", "0", "0")?, point(1, 0)?, point(0, 0)?])?;
+    for f in [repeated, uncertain] {
+        assert_eq!(f.certify_simple_roots_at(&centers, 8, 16)?, None);
+    }
+
+    // Roots 1 and −n/10000. The negative root lies on or just outside
+    // the initial disk of radius 0.5 about −1. No retry may recover it.
+    for n in [15000, 15001] {
+        let f = P::new(&[point(10000, 0)?, point(n - 10000, 0)?, point(-n, 0)?])?;
+        for budget in [0, 1, 8] {
+            assert_eq!(f.certify_simple_roots_at(&centers, budget, 24)?, None);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn constant_families_limits_and_vanishing_separation() -> Test {
+    let constant = P::new(&[point(0, 2)?])?;
+    let empty = P::new(&[])?;
+    let maybe_zero = P::new(&[rect("0", "0", "1", "1")?])?;
+    assert_eq!(
+        constant.certify_simple_roots_at(&[], 0, 4096)?,
+        Some(vec![])
+    );
+    assert_eq!(empty.certify_simple_roots_at(&[], 8, 1)?, None);
+    assert_eq!(maybe_zero.certify_simple_roots_at(&[], 8, 1)?, None);
+    let limit = Err(RealError::Limit);
+    let too_many = vec![center(0, 0); 65];
+    assert_eq!(empty.certify_simple_roots_at(&too_many, 0, 16), limit);
+    for (budget, p) in [(9, 1), (usize::MAX, 1), (0, 0), (0, 4097)] {
+        assert_eq!(empty.certify_simple_roots_at(&[], budget, p), limit);
+    }
+    for x in [D::INFINITY, -D::INFINITY, D::NAN] {
+        let z = Complex::new(x, D::ZERO);
+        let result = empty.certify_simple_roots_at(&[z], 0, 16);
+        assert_eq!(result, Err(RealError::Domain));
+    }
+    let least = "1e-1000000000000000000".parse::<D>()?;
+    let close = [center(0, 0), Complex::new(D::ZERO, least)];
+    let quadratic = P::new(&coefficients(&[(0, 0), (0, 1)])?)?;
+    assert_eq!(quadratic.certify_simple_roots_at(&close, 8, 2)?, None);
+    Ok(())
+}
+
+#[test]
+fn one_sweep_moves_complex_seeds_and_certifies_against_original() -> Test {
+    // z² − 2i has roots ±(1+i). The initial radius one misses both.
+    let f = P::new(&coefficients(&[(1, 1), (-1, -1)])?)?;
+    let seeds = [center(2, 2), center(-2, -2)];
+    assert_eq!(f.correct_simple_roots_at(&seeds, 0, 8, 24)?, None);
+    let disks = f
+        .correct_simple_roots_at(&seeds, 1, 0, 24)?
+        .ok_or("missing corrected disks")?;
+    assert_eq!(disks.len(), 2);
+    for ((z, r), sign) in disks.iter().zip([1, -1]) {
+        assert_eq!(z.re, D::new(sign * 125, 2));
+        assert_eq!(z.im, z.re);
+        assert_eq!(r, &D::new(625, 3));
+    }
+    let report = f.certify_root_cover_at(&disks, 24)?;
+    assert!(report.complete);
+    assert_eq!(report.counts, [Some(1), Some(1)]);
+
+    // An already certified set is returned unchanged even with no steps.
+    let exact = [center(-1, -1), center(1, 1)];
+    let result = f.correct_simple_roots_at(&exact, 0, 0, 24)?;
+    let initial = exact.map(|z| (z, D::new(5, 1)));
+    assert_eq!(result, Some(initial.to_vec()));
+    Ok(())
+}
+
+#[test]
+fn stationary_seed_sweep_budget_and_all_coefficients() -> Test {
+    let f = P::new(&coefficients(&[(1, 0), (-1, 0)])?)?;
+    let seeds = [center(1, 0), Complex::new(D::new(-25, 1), D::ZERO)];
+    let disks = f
+        .correct_simple_roots_at(&seeds, 1, 0, 24)?
+        .ok_or("stationary seed stopped a sweep")?;
+    assert_eq!(disks[0].0, seeds[0]);
+    assert_eq!(disks[1].0.re, D::new(-145, 2));
+
+    // Newton starts at ±8. The third sweep first brings both centers
+    // inside absolute value two, where their initial disks certify.
+    let wide = [center(8, 0), center(-8, 0)];
+    assert_eq!(f.correct_simple_roots_at(&wide, 2, 0, 24)?, None);
+    let disks = f
+        .correct_simple_roots_at(&wide, 3, 0, 24)?
+        .ok_or("missing third sweep")?;
+    assert!(f.certify_root_cover_at(&disks, 24)?.complete);
+
+    // The derivative at each initial seed is exact but the correction
+    // is a box. Recheck the certificate against the entire family.
+    let c = rect("-1", "0.01", "0", "0.01")?;
+    let family = P::new(&[point(1, 0)?, point(0, 0)?, c])?;
+    let seeds = [center(-2, 0), center(2, 0)];
+    let disks = family
+        .correct_simple_roots_at(&seeds, 1, 0, 24)?
+        .ok_or("missing family cover")?;
+    let report = family.certify_root_cover_at(&disks, 24)?;
+    assert!(report.complete);
+    assert_eq!(report.counts, [Some(1), Some(1)]);
+    Ok(())
+}
+
+#[test]
+fn repeated_roots_singular_sweeps_collisions_and_stagnation() -> Test {
+    let f = P::new(&coefficients(&[(1, 0), (-1, 0)])?)?;
+    // The second seed has zero derivative. No partial update escapes.
+    let singular = [center(3, 0), center(0, 0)];
+    let duplicate = [center(2, 0), center(2, 0)];
+    // Both Newton steps land at 1.25.
+    let collide = [center(2, 0), Complex::new(D::new(5, 1), D::ZERO)];
+    for seeds in [singular, duplicate, collide] {
+        assert_eq!(f.correct_simple_roots_at(&seeds, 8, 8, 24)?, None);
+    }
+    let symmetric = [center(-1, 0), center(1, 0)];
+    let repeated = P::new(&coefficients(&[(0, 0), (0, 0)])?)?;
+    let retry = repeated.correct_simple_roots_at(&symmetric, 8, 8, 24)?;
+    assert_eq!(retry, None);
+    // At ±1 the corrections for z² + [−2, 0] are centered at zero.
+    let a = rect("-1", "1", "0", "0")?;
+    let broad = P::new(&[point(1, 0)?, point(0, 0)?, a])?;
+    assert_eq!(broad.correct_simple_roots_at(&symmetric, 8, 8, 24)?, None);
+    Ok(())
+}
+
+#[test]
+fn validate_newton_limits_before_accepting_or_skipping_iterations() -> Test {
+    let empty = P::new(&[])?;
+    let one = P::new(&[point(1, 0)?])?;
+    let a = rect("0", "1", "0", "0")?;
+    let uncertain = P::new(&[a, point(1, 0)?])?;
+    assert_eq!(one.correct_simple_roots_at(&[], 8, 8, 4096)?, Some(vec![]));
+    assert_eq!(empty.correct_simple_roots_at(&[], 8, 8, 1)?, None);
+    let seed = [center(1, 0)];
+    assert_eq!(uncertain.correct_simple_roots_at(&seed, 8, 8, 24)?, None);
+    assert_eq!(one.correct_simple_roots_at(&seed, 8, 8, 24)?, None);
+    let limit = Err(RealError::Limit);
+    let excessive = one.correct_simple_roots_at(&[], usize::MAX, 8, 1);
+    assert_eq!(excessive, limit);
+    for (steps, budget, p) in [(9, 0, 1), (0, 9, 1), (0, 0, 0), (8, 8, 4097)] {
+        assert_eq!(one.correct_simple_roots_at(&[], steps, budget, p), limit);
+    }
+    let too_many = vec![center(0, 0); 65];
+    assert_eq!(one.correct_simple_roots_at(&too_many, 0, 0, 16), limit);
+    let bad = [Complex::new(D::ZERO, D::NAN)];
+    let invalid = Err(RealError::Domain);
+    assert_eq!(one.correct_simple_roots_at(&bad, 0, 0, 16), invalid);
     Ok(())
 }

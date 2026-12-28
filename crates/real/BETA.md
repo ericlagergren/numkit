@@ -119,7 +119,10 @@ I_z(a,b) = (√z)^(2a) (√w)^(2b) / (a B(a,b))
 ```
 
 For k ≥ 160 the ratio to the next term is at most
-0.51 (65+k)/(1.5+k) < 3/4. Add zero through four times the first
+0.51 (65+k)/(1.5+k) < 3/4. If the upper bound on the argument is
+at most 0.01, the ratio is at most 0.01 × 65/1.5 < 1/2 for all
+k ≥ 0 and the same stopping test can start immediately.
+Add zero through four times the first
 omitted term to the partial sum. Work at d = p + 40 digits with at
 most 160 + 6d recurrence steps per endpoint, including the omitted
 term. The series stop changes the width only. Using the roots directly
@@ -552,11 +555,22 @@ whose exponent is below the signed 32-bit range.
 ## Fisher F quantiles
 
 The [inverse Fisher methods](src/sets/beta/inverse/fisher.rs) take
-positive even degrees of freedom 2a and 2b with a + b ≤ 65. Use
+positive integer degrees of freedom with sum at most 130. Use
 `f_inv_at(df1, df2, precision)` for a cumulative probability p on
 [0, 1) and `f_isf_at(df1, df2, precision)` for a survival probability q
-on (0, 1]. Both accept 1 through 128 significant digits and use the
-same solver and iteration limits as the beta inverse.
+on (0, 1]. Both accept 1 through 128 significant digits.
+
+The endpoints p = 0 and q = 1 give zero. A measurement reaching the
+open probability endpoint from within has a partial image extending to
+positive infinity. A measurement touching only that endpoint is undefined.
+For exterior tangent balls the remaining endpoint can still be expressed
+as a sum of center and signed radius. Detect exact contact by rounding
+a clipped endpoint downward at one or upward at zero. A strictly interior
+value cannot round to the tested boundary in that direction.
+
+### Even-degree Fisher quantiles
+
+For degrees 2a and 2b use the solver and iteration limits of the beta inverse.
 
 The change of variable z = aX/(aX + b) gives the beta density with
 shapes a and b. If the solver returns z, form X = b z / (a (1−z)).
@@ -567,13 +581,69 @@ for the upper bound. A zero denominator or nonrepresentable working ratio
 gives `RealError::Limit`. Arithmetic errors and unresolved comparisons
 propagate. The final enclosure need not be adjacent.
 
-The endpoints p = 0 and q = 1 give zero. A measurement reaching the
-open probability endpoint from within has a partial image extending to
-positive infinity. A measurement touching only that endpoint is undefined.
-For exterior tangent balls the remaining endpoint can still be expressed
-as a sum of center and signed radius. Detect exact contact by rounding
-a clipped endpoint downward at one or upward at zero. A strictly interior
-value cannot round to the tested boundary in that direction.
+### Fisher quantiles with one or two odd degrees
+
+The [mixed solver](src/sets/beta/fisher/odd/inverse.rs) uses the
+smaller tail, with original endpoints or their direct complements.
+Since 1/X has the law with swapped degrees, invert a small upper
+probability by swapping degrees and taking the reciprocal of the
+resulting lower-tail root. Reverse the rounding direction for this
+step. Equal degrees give median one exactly.
+
+For the resulting degrees i, j and small probability r ≤ 1/2,
+start in the coordinate t = √(iX/j). Its CDF is
+
+```text
+G(t) = (2/B) ∫₀ᵗ v^(i−1) (1+v²)^(−(i+j)/2) dv,
+B = B(i/2,j/2).
+```
+
+For 1 ≤ i,j and i+j ≤ 130, B ≤ π since both beta parameters
+are at least 1/2. Restrict the beta integral to u in [0, 1/128].
+Here (1−u)^(j/2−1) ≥ (1−u)^64 ≥ 1−64u ≥ 1/2, so
+B ≥ 128^(−i/2)/i. This gives G(t) ≤ 2 (√128 t)^i for all t ≥ 0.
+For 0 ≤ t ≤ 1/10 the integrand factor (1+v²)^(−(i+j)/2)
+is at least 1−65v² ≥ 0.35, giving G(t) ≥ 10^−3 t^i.
+
+Write a = adjusted(r), so 10^a ≤ r < 10^(a+1). Take
+
+```text
+L = 10^(floor(a/i)−2)
+H = 10^ceil((a+4)/i) if this is at most 1/10, otherwise 64.
+```
+
+Then G(L) ≤ 2 (√128/100)^i 10^a < r. The small choice of H
+gives G(H) ≥ 10^(a+1). At H = 64 use the swapped upper bound
+1−G(64) ≤ 2 (√128/64)^j < 1/2. Map the bracket outward to
+X = (j/i) [L,H]², with a strictly positive lower endpoint.
+
+At interior midpoint v intersect X with
+`v − (CDF(v) − r) / PDF(X)`. The mean value theorem retains the
+root, including when the residual overlaps zero. Use the full
+density envelope with a possible interior maximum. Check that
+its lower bound is positive before division.
+
+Work at w = precision + 52 digits. Require the working r ≥ 10^(−10¹²)
+so the starting powers, positive densities and reciprocals stay within
+the exponent range. A smaller interior value gives `RealError::Limit`.
+Take at most 4(w + 8) steps, each with at most 160 + 6w series terms
+after the seed. Stop at a singleton or a width below 10^(−precision−4)
+times the lower bound. An invalid, stalled or exhausted bracket gives
+`RealError::Unresolved`.
+
+The [mixed tests](tests/f_odd_quantiles.rs) use twelve
+[independent brackets](tests/f_odd_quantiles.txt) from
+[incomplete beta bisection](../../tools/f_odd_quantiles.py).
+They also check closed forms, reciprocal symmetry, both sides of the
+half-probability switch, support contacts and the series cutoff.
+Reproduce with python-flint 0.9 and run with
+
+```sh
+python3 tools/f_odd_quantiles.py | diff -u crates/real/tests/f_odd_quantiles.txt -
+cargo test --locked -p numkit-real --test f_odd_quantiles
+```
+
+### Even-degree checks
 
 The [tests](tests/beta.rs) include 105 exact comparisons from rational
 integrals and reciprocal symmetry, a survival probability of
@@ -581,4 +651,126 @@ integrals and reciprocal symmetry, a survival probability of
 
 ```sh
 cargo test --locked -p numkit-real --test beta fisher
+```
+
+## Student t quantiles
+
+The [inverse Student methods](src/sets/beta/inverse/student.rs) accept
+fixed integer ν from 1 through 64 and 1 through 128 significant digits.
+Both `student_t_inv_at` and `student_t_isf_at` use the open probability
+interval (0, 1). Approaching an endpoint from the interior gives an
+unbounded partial image, while contact only at zero or one gives an
+undefined image. The inverse survival function reverses the direction.
+
+### Even-degree inverse
+
+For ν = 2m work with w = precision + 20 digits. Away from the center, invert the
+smaller probability using the symmetric beta distribution with shapes
+m and m. Its coordinate z = (1 + t/√(ν+t²))/2 is increasing, so apply
+the increasing transform
+
+```text
+t = √ν (z−1/2) / (√z √(1−z)).
+```
+
+For a complementary coordinate negate the result and reverse the
+direction of the bound. Taking separate square roots avoids underflow
+of the product before the division. The beta solver uses at most
+4(w + 8) iterations per endpoint and can return `RealError::Unresolved`
+on inconclusive comparisons.
+
+#### Close to the median
+
+Compute the directed shift p−1/2 from the original endpoint, using
+`DecimalSum` for balls. This preserves offsets smaller than one unit at
+the median, subject to the decimal span and exponent limits. For a
+shift of magnitude at most 1/128 put r = 2|p−1/2| and v = |t|/√(ν+t²).
+The normalized central mass satisfies
+
+```text
+r = v M(v),    M(v) = Σ(j = 0..m−1) choose(2j,j) ((1−v²)/4)^j.
+```
+
+Indeed, differentiate v M(v). Successive terms cancel by the coefficient
+ratio (2j−1)/(2j), leaving a constant times (1−v²)^(m−1). The values at
+zero and one fix the normalization. Since M ≥ 1, start with [0,r].
+Intersect the current interval V with r/M(V) up to w times. Every step
+retains the true solution. In exact arithmetic the derivative of r/M
+on [0,r] is nonnegative and at most 2(m−1)r²/(1−r²) < 1/64. Even when
+rounding stops contraction the remaining interval is valid. Convert
+back using |t| = v √(ν/(1−v²)) and apply the requested sign.
+
+The [tests](tests/beta.rs) check squared quantiles using exact rational
+density integrals, offsets as small as 10^−120 in measured balls,
+a survival probability of 10^−7680 and both open boundaries.
+
+```sh
+cargo test --locked -p numkit-real --test beta student
+```
+
+### Odd-degree inverse
+
+For ν = 2m + 1 the [solver](src/sets/beta/inverse/student/odd.rs)
+brackets s = |t|/√ν. Write N = π C_m. The normalized central mass
+from zero to s is
+
+```text
+D(s) = (1/N) ∫₀ˢ (1+v²)^(−m−1) dv.
+```
+
+First shift the original probability by −1/2 at p + 20 digits,
+directing the rounding by the requested bound and tail. Recover the
+sign from this shift and the choice of CDF or survival. Let δ denote
+its magnitude. A zero shift gives zero.
+
+For δ ≤ 1/8, solve D(s) = δ directly on [0, 4δ]. At s = 1
+the recurrence for A_m above gives A_m ≥ C_m A_0 = C_m π/4,
+so D(1) ≥ 1/4. The derivative of D decreases, hence D(s) ≥ s/4 on
+[0, 1]. This bracket preserves even very small offsets from the median.
+
+Otherwise use the smaller tail q, rounding the original probability or
+its exact complement down for a larger magnitude and up for a smaller
+one. For s ≥ 1 bound the integrand above by v^(−ν−1) for v ≥ s.
+The normalized tail is at most s^−ν/(νN) ≤ s^−ν, since the largest
+of 2m + 1 binomial coefficients is at least their average and thus
+ν C_m ≥ 1. Start on [0, 10^ceil(−adjusted(q)/ν)]. Require a working
+tail at least 10^(−10¹²), otherwise return `RealError::Limit`. This
+keeps all powers well inside the Decimal exponent range, including
+the reciprocal derivative below. At ν = 1 and q = 1/4 the magnitude
+is exactly one by the Cauchy identity atan(1) = π/4.
+
+Multiply the residual D(s) − δ or q − (1/2 − D(s)) by N. Up to s = 1
+evaluate the integral by the recurrence for A_m. For s > 1 subtract
+the direct reciprocal tail integral from q N, retaining the small
+coordinate. Both forms have derivative (1+s²)^(−m−1). For bracket X
+and its rounded interior midpoint v update with interval arithmetic
+
+```text
+X ← X ∩ (v − residual(v) (1+X²)^(m+1)).
+```
+
+By the mean value theorem the root remains enclosed even if the
+residual sign is inconclusive. A proven sign excludes the opposite
+half. Stop on a singleton or once the width is less than
+10^(−p−4) times the positive lower bound. Multiply by √ν and apply
+the selected sign and outward final rounding. Bounds need not be
+adjacent.
+
+Use w = p + ceil(p/2) + 48 digits for the inversion, allowing extra
+places for the absolute truncation bound near zero. Per endpoint
+evaluate π once and take at most 4(p + 16) steps. Each step uses
+one of the two series above, with at most 4w + 9 terms, and at most
+31 recurrence steps. An empty intersection, stalled refinement or
+iteration exhaustion gives `RealError::Unresolved`.
+
+The [tests](tests/student_odd_quantiles.rs) compare to twelve
+[brackets](tests/student_odd_quantiles.txt) obtained by
+[independent incomplete beta bisection](../../tools/student_odd_quantiles.py).
+They exercise both switches, Cauchy identities, the exponent limit,
+small measured median offsets and open endpoints. Reproduce with
+python-flint 0.9 and run with
+
+```sh
+python3 tools/student_odd_quantiles.py | diff -u crates/real/tests/student_odd_quantiles.txt -
+cargo test --locked -p numkit-real --test student_odd_quantiles
 ```

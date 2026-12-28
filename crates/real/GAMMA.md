@@ -109,6 +109,175 @@ node tools/measured_gamma_half.mjs > crates/real/tests/gamma_half.txt
 cargo test --locked -p numkit-real --test gamma_half --test gamma --test poisson
 ```
 
+## Gamma probabilities with a fixed scale
+
+[`gamma_cdf_at` and `gamma_sf_at`](src/sets/gamma/distribution.rs)
+accept a measured argument x, fixed positive finite decimal shape a and
+scale θ, and a precision in significant digits. The scale is the divisor,
+consistent with the [scalar gamma law](../numkit/src/math/incomplete_gamma/distribution.rs).
+Nonpositive arguments give zero cumulative probability and one for strict
+survival. A measurement crossing zero remains fully defined. An empty
+measurement stays empty after parameter and precision validation.
+
+For positive x the CDF is P(a, x/θ) and strict survival is Q(a, x/θ).
+Recognize the supported shapes by exact decimal comparisons. In
+particular, a nearly half-integral input cannot round to a supported
+shape. Zero, negative or nonfinite parameters give a domain error.
+Other shapes or work outside the limits give a limit error.
+
+| Shape | Precision | Argument limit |
+| --- | --- | --- |
+| Integer 1 through 64 | 1 through 4,096 | Integer gamma kernel limits |
+| n + 1/2 for n from 0 through 63 | 1 through 256 | Outward upper bound on x/θ ≤ 64 |
+
+Clip negative extent before rounding to the working precision of p + 16
+digits, then divide outward by θ. Directed division retains a positive
+upper bound even when the lower result underflows to zero. The half-step
+test on the scaled upper endpoint can conservatively reject a measurement
+near the limit. Unrepresentable measurement bounds, scaling failures and
+gamma certification errors propagate. The bounds need not be adjacent.
+
+The [tests](tests/gamma_distribution.rs) compare both tails against six
+[scalar reference pairs](../numkit/tests/gamma_distribution.txt) and all
+24 [integrated half-integer pairs](tests/gamma_half.txt) at scale 3.125.
+They check the exponential law at shape one and agreement with chi-square
+at scale two on the common domain. Both laws use the same scaling and
+tail dispatch. Chi-square keeps its existing limits below.
+
+Run `cargo test --locked -p numkit-real --test gamma_distribution --test chi_square`.
+
+### Densities at integer shapes
+
+[`gamma_pdf_at`](src/sets/gamma/distribution.rs) accepts integer shapes
+from 1 through 64 and a positive finite scale θ. Use `chi_square_pdf_at`
+for even degrees of freedom from 2 through 128, equivalent to shape
+df/2 and scale two. Both methods allow 1 through 4,096 significant digits.
+Negative arguments contribute zero. At zero the density is 1/θ for
+shape one and zero for larger integer shapes. A measurement extending
+across zero includes both the exterior zero and the value at zero.
+
+For shape k+1 and u = x/θ the density is the Poisson mass at k with
+rate u divided by θ. Apply the [mass envelope](src/sets/gamma/mass.rs)
+on outward bounds for u, including the mode at u = k if present.
+Use 36 guard digits. For θ ≥ 1 divide after the mass calculation.
+For θ < 1 divide the initial exponential factor by θ before the
+remaining products so a tiny tail can become representable.
+
+In the latter case for 10^18 ≤ u < 10^19, form exp(−u/8) at the exact
+eighth of the working argument. This exponential stays normal in the
+full context exponent range. Apply the scale division and the k factors
+u/j, then multiply by the exponential seven more times. For u ≥ 10^19
+the density is bounded by 2^63 exp(−u/2)/θ. Even with the smallest
+positive scale, 1/θ ≤ 10^(MAX_EXPONENT + MAX_PRECISION), so this is
+below the smallest positive working decimal. Enclose it between zero
+and that decimal. Working overflow gives `RealError::Limit`. Scaling
+and measurement arithmetic can also fail if an intermediate argument
+cannot be enclosed by finite bounds.
+
+The [tests](tests/gamma_distribution.rs) include scalar density
+references, all 64 even chi-square degrees, a shape-one endpoint and
+two cases where scaling recovers a representable far-tail density.
+
+```sh
+cargo test --locked -p numkit-real --test gamma_distribution --test poisson
+```
+
+### Densities at half-integer shapes
+
+The same [density methods](src/sets/gamma/distribution.rs) support
+Gamma shape n + 1/2 for n = 0 through 63 and chi-square degrees
+2n + 1. Use 1 through 256 significant digits. The chi-square density
+uses scale θ = 2. All negative arguments give zero. For n ≥ 1 the
+density at zero is also zero.
+
+At n = 0 the density tends to infinity from the positive side.
+The [implementation](src/sets/gamma/distribution/half_density.rs)
+classifies zero on the original measurement. For a and b positive,
+the singular cases are
+
+| Measurement | Result |
+| --- | --- |
+| Zero alone | `Undefined` |
+| [−a, 0] | `Partial(Bounded([0, 0]))` |
+| [0, b] | `Partial(AtLeast(lower))` with a lower bound at b |
+| [−a, b] | `Partial(AtLeast(0))`, enclosing zero and the positive ray |
+
+An interval or singleton ball retains its original endpoints. Other
+balls project outward at p + 44 digits. When a strictly positive
+lower endpoint rounds down to zero, double the precision of the
+projection and retry from the original ball. If the endpoint still
+vanishes at 8192 digits, return `RealError::Unresolved`.
+
+For x > 0 set u = x/θ, h = n−1/2. The density f satisfies
+
+```text
+ln f(x) = h (ln x − ln θ) − u − ln Γ(n+1/2) − ln θ,
+Γ(n+1/2) = √π ∏_{j=1..n} (j−1/2).
+```
+
+Form ln x − ln θ separately so a positive u rounding down to zero
+can still be used. Include the scale in the logarithm before
+exponentiation to preserve representable far-tail densities. The
+logarithmic derivative is (h−u)/x. In addition to both endpoints,
+include the value at u = h if h > 0 and the outward bounds for u
+contain it. At n = 0 the density is decreasing for positive x.
+
+For u ≥ 10¹⁹ use 63 ln u ≤ u/10. This holds at the cutoff and the
+right side grows faster thereafter. The half-integer gamma factor
+is always above 1/2, with its smallest value at n = 1. Consequently
+f(x) ≤ 2 exp(−0.9u)/θ. Even the largest possible reciprocal scale
+cannot bring this onto the working grid. As for integer shapes, use
+zero and the smallest positive working decimal as bounds.
+
+Arithmetic uses w = p + 44 digits. The Machin series for π permits
+8w + 18 terms. Each certified logarithm and exponential allows
+1024 working places. Failed certification and unrepresentable
+finite values can give `RealError::Limit`.
+
+The [tests](tests/half_density.rs) compare every odd degree through
+127 with [Arb](../../tools/half_density.py), cover the interior
+maximum and both contacts at zero, and check two densities restored
+by tiny scales. From the workspace root with python-flint 0.9, run
+
+```sh
+python3 tools/half_density.py | diff -u crates/real/tests/half_density.txt -
+cargo test --locked -p numkit-real --test half_density --test gamma_distribution
+```
+
+## Chi-square probabilities for measured arguments
+
+Use [`chi_square_cdf_at(df, p)` and `chi_square_sf_at(df, p)`](src/sets/gamma/chi_square.rs)
+with 1 through 128 integer degrees of freedom and 1 through 256 digits.
+The measured argument x may be negative. Every x ≤ 0 has CDF zero
+and strict survival one, following the [scalar distribution](../numkit/src/math/incomplete_gamma/distribution.rs).
+An interval crossing zero gives a fully defined image because all its
+nonpositive arguments contribute the same endpoints as zero. Empty
+measurements remain empty.
+
+For x > 0, χ² with ν degrees of freedom is a gamma law with shape
+ν/2 and scale 2. The CDF is P(ν/2, x/2) and the strict survival
+probability is Q(ν/2, x/2). Even ν uses the integer-shape methods.
+Odd ν uses the half-integer methods with index (ν−1)/2. Each tail
+is evaluated directly. The bounds need not be adjacent on the final grid.
+
+Both parities use the same positive argument limit of 128. Check the
+upper bound before halving, then divide the interval outward at p + 16
+digits. Underflow may give a zero lower bound and positive upper bound
+for a tiny positive argument. The two directed bounds retain that
+uncertainty. An unrepresentable measurement bound or an arithmetic
+failure propagates as an error. The method returns a set image and
+does not expose a scalar status flag.
+
+The [tests](tests/chi_square.rs) compare 46 pairs from the two density
+integrals above and three scale-two rows of [mpmath references](../numkit/tests/gamma_distribution.txt)
+generated by [the scalar distribution tool](../../tools/gamma_distribution.py).
+They check contact at zero from both sides, subnormal halving, and
+the argument limit at ν = 1, 2, 127 and 128.
+
+```sh
+cargo test --locked -p numkit-real --test chi_square
+```
+
 ## Poisson probabilities for measured rates
 
 For an integer count k from 0 to 63 and a nonnegative mean λ, the
@@ -279,21 +448,75 @@ The [inverse tests](tests/gamma.rs) invert independent density integral
 intervals, check the exponential quantile at the probability cutoff,
 and cover endpoint-only, unbounded and out-of-window measurements.
 
-### Scaled Gamma and even-degree chi-square quantiles
+### Half-integer Gamma and odd chi-square inversion
 
-For fixed positive finite decimal scale θ and integer shape n = 1
+For s = n + 1/2 with 0 ≤ n ≤ 63, the
+[half-integer solver](src/sets/gamma/inverse/half.rs) brackets the
+unit-scale root for the smaller tail t. Let a = adjusted(t), so
+10^a ≤ t < 10^(a+1) and −1000 ≤ a ≤ −1.
+
+The integral of u^(s−1) from 0 to x is x^s/s. Also,
+1/2 ≤ Γ(s+1) ≤ 64^s by the product starting at Γ(3/2) = √π/2.
+Consequently P(s,x) ≤ 2 x^s, and on [0,1] the bound exp(−u) ≥ 1/3
+gives P(s,x) ≥ (x/64)^s / 3.
+
+- For P take L = 10^floor((a−1)/s). This gives P(s,L) ≤ 2 × 10^(a−1).
+  Try H = 64 × 10^ceil((a+2)/s). If H ≤ 1, then P(s,H) ≥ 10^(a+2)/3.
+  Otherwise take H = 2s since the unit-scale mean s gives Q(s,2s) ≤ 1/2
+  by Markov's inequality.
+- For Q take L = 0.01 since P(s,L) ≤ 0.2. The exponential moment
+  E[exp(X/2)] = 2^s gives Q(s,x) ≤ 2^64 exp(−x/2). Thus
+  H = 2(64−3a) suffices, with H ≤ 6128.
+
+At x ≤ 64 use the existing [half-integer sums](src/sets/gamma/half.rs).
+Larger inverse probes use the finite Q recurrence. Its initial term
+is erfc(√x) = 2 Pr(Z > √(2x)) for standard normal Z. With the
+[Mills ratio](src/erf/normal.rs) M, this equals
+√2 exp(−x) M(√(2x)) / √π. Use the continued fraction on the positive
+argument without first forming a rounded normal tail. A request for
+P at such a probe uses 1 − Q. The public forward half-integer methods
+retain their x ≤ 64 unit-scale limit.
+
+For the increasing residual R(x) = P(s,x) − t or t − Q(s,x), enclose
+its derivative exp(−x) x^n / (√x Γ(s)) over the entire positive bracket
+X. At an interior midpoint v intersect X with v − R(v) / R′(X). The
+mean value theorem retains the root even if the sign at v is uncertain.
+A nonpositive slope bound, stalled intersection or work exhaustion
+gives `RealError::Unresolved`.
+
+Use w = p + 16 digits and at most 4w steps with the same relative width
+test as the integer path. Each step needs one probability evaluation,
+using at most 128 + 4w terms for P or at most 63 recurrence terms
+for Q. The continued fraction uses depths doubling from 8 up to
+4w + 512. Interval exponentials use certified scalar bounds with
+the 100,000-place ceiling. Rounded bounds need not be adjacent.
+
+The [half-step tests](tests/gamma_half_quantiles.rs) compare twelve
+[brackets](tests/gamma_half_quantiles.txt) from independent
+[Arb bisection](../../tools/gamma_half_quantiles.py), including
+both sides of the switch at x = 64 and both tails at 10⁻¹⁰⁰⁰.
+Reproduce with python-flint 0.9 and run with
+
+```sh
+python3 tools/gamma_half_quantiles.py | diff -u crates/real/tests/gamma_half_quantiles.txt -
+cargo test --locked -p numkit-real --test gamma_half_quantiles
+```
+
+### Scaled Gamma and chi-square quantiles
+
+For fixed positive finite decimal scale θ and shape s = 1/2, 1, 3/2, …
 through 64, [`gamma_inv_at` and `gamma_isf_at`](src/sets/gamma/inverse/quantiles.rs)
 enclose θ times the corresponding unit-scale quantile. Shape selection
-uses exact decimal equality. For even degrees of freedom ν from 2 through
+uses exact decimal equality. For integer degrees of freedom ν from 1 through
 128, use `chi_square_inv_at` and `chi_square_isf_at` with the equivalent
 shape ν/2 and scale two.
 
-The same support and work limits apply as above. Use 1 through 34 digits
+Use the same support and probability checks as above, with 1 through 34 digits
 and keep each interior endpoint at least 10⁻¹⁰⁰⁰ away from zero and one.
 CDF probability zero and survival probability one give exactly zero.
 A set reaching the open end from inside the domain gives a partial ray
-unbounded above. Odd chi-square degrees and fractional gamma shapes give
-a limit error. Nonpositive or nonfinite parameters give a domain error.
+unbounded above. Unsupported shapes give a limit error.
+Nonpositive or nonfinite parameters give a domain error.
 
 Positive scaling preserves the order of the proven bracket. Multiply
 the working lower endpoint downward and the upper endpoint upward
