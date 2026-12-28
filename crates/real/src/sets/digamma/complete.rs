@@ -1,5 +1,6 @@
 //! Gamma and its logarithm restricted to positive measured arguments.
 
+mod beta;
 mod stirling;
 
 use numkit::{Context, ConversionError, Decimal, Rounding, Status, discrete::factorial};
@@ -12,18 +13,18 @@ const LEFT: &str = "146163214496836234126265954232572132846819620400644635129598
 const WIDTH: Decimal = Decimal::new(1, 110);
 
 #[derive(Clone, Copy)]
-enum Function {
-    Gamma,
+enum Scale {
+    Natural,
     Log,
 }
 
-impl Function {
+impl Scale {
     /// Round a log enclosure endpoint or exponentiate it directly
     /// in the final direction.
     fn finish(self, y: &Decimal, mut out: Context) -> Result<Decimal, RealError> {
         let z = match self {
             Self::Log => out.round(y),
-            Self::Gamma => out.exp_certified_with_limit(y, 1024),
+            Self::Natural => out.exp_certified_with_limit(y, 1024),
         };
         if !z.is_finite() || out.status().contains(Status::OVERFLOW) {
             return Err(RealError::Limit);
@@ -32,7 +33,7 @@ impl Function {
     }
 
     fn point(self, x: &Decimal, mut out: Context) -> Result<Bounds, RealError> {
-        if matches!(self, Self::Gamma) && x.is_integer() && *x <= Decimal::from(257) {
+        if matches!(self, Self::Natural) && x.is_integer() && *x <= Decimal::from(257) {
             let n = u32::try_from(x).map_err(|_| RealError::Limit)?;
             let value = Decimal::from(factorial(n - 1)?);
             return Ok(Bounds::singleton(value)?.round_with(&mut out)?);
@@ -178,7 +179,7 @@ impl RealSet {
     /// positive endpoint gives [`RealError::Limit`]. Other arithmetic
     /// errors propagate. Ranges can widen near a log zero.
     pub fn gamma_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        checked(Function::Gamma.range(self, precision))
+        checked(Scale::Natural.range(self, precision))
     }
 
     /// Enclose ln Γ on x > 0 directly, including values where Γ would
@@ -188,7 +189,7 @@ impl RealSet {
     ///
     /// The same domain and limits apply as for [`Self::gamma_at`].
     pub fn ln_gamma_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        checked(Function::Log.range(self, precision))
+        checked(Scale::Log.range(self, precision))
     }
 }
 
