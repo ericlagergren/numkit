@@ -79,3 +79,77 @@ forcing, extreme time scales and the strict ratio threshold. Independent
 Arb intervals for sin, cos and exp at ±1/2 and ±1 use adjacent decimal
 endpoints 10⁻⁶⁰ apart. The fixture comments specify the precision and
 integer extraction used to reproduce them.
+
+## Subdivide a longer time interval
+
+[`enclose_subdivided`](src/trajectory/subdivision.rs) accepts a
+`Subdivision` with `steps`, `order`, `precision` and `include_path`.
+For s steps it divides both endpoints of T outward by s to obtain
+Δ. The initial box of each step is the preceding endpoint box with
+all its uncertainty and Taylor padding.
+
+* `endpoint.state` encloses y(t) for every t in T. Each trajectory
+  with time t uses s increments of t/s, each of which lies in Δ.
+* If requested, `path.state` encloses y on the entire interval joining
+  zero to T. Each segment starts at its own preceding endpoint box.
+  Its elapsed subinterval joins zero to Δ, so it covers all fractions
+  of the step. The returned box is the coordinatewise hull over those
+  segments and the initial state.
+
+For example, a single Taylor step for y′ = y, y(0) = 1 at t = 12
+and degree 8 gives q = 12/10. Twelve equal steps reduce q to 1/10
+on every step. Increasing the step count can make the bounds *wider*
+on some problems. Interval operations lose the dependence between
+successive uses of the same elapsed time, matrix and forcing. Even
+constant velocity can give a nonsingleton result if t/s requires
+outward rounding.
+
+### Accumulated truncation
+
+For a fixed realization and elapsed increment h, let Fₕ denote the
+exact flow and Pₕ its exact Taylor polynomial through degree m. The
+linear part of Pₕ as a function of the starting state is
+
+    I + hA + (hA)²/2! + … + (hA)ᵐ/m!.
+
+For every segment time, |h| ≤ d = max |Δ|. With M bounding ‖d A‖∞,
+the operator norm of the polynomial's linear part is at most
+
+    G = 1 + M + M²/2! + … + Mᵐ/m!.
+
+The code bounds G by outward evaluation in nested form. It skips
+this calculation while the inherited truncation is zero.
+
+Write z for the true initial state of a segment, w for the result of
+composing the preceding **exact polynomials** and E for a bound on
+‖z − w‖∞. The step's input box includes z. Its local tail R therefore
+bounds ‖Fₕ(z) − Pₕ(z)‖∞. The triangle inequality gives
+
+    ‖Fₕ(z) − Pₕ(w)‖∞ ≤ R + G E.
+
+Begin with E = 0 and carry this upper bound forward. When requesting
+the path, also apply it with the local tail on the whole segment,
+using the **incoming** endpoint value of E. Take the maximum over
+all segments. The endpoint and path reports each have their own
+`accumulated_remainder`.
+
+This diagnostic describes truncation alone. It is independent of any
+claim about the width of the final interval, which also accounts for
+uncertainty and rounding. The state box already includes the effects
+of previous truncation. Adding G E to the state box again would count
+that contribution twice.
+
+The same degree, input and precision limits apply as for one step.
+Choose 1 through 128 steps. The product s(m + 1), doubled when
+requesting the path, must fit 4,096. This budget is checked before
+reserving the step workspaces. Inter-step enclosures use p + 16 digits
+and each local series uses another 16 guard digits. The solver stores
+only the current endpoint and path hull. A failure in a later segment
+or in bounding the propagated tail returns an error for the whole call.
+
+The [subdivision tests](tests/trajectory_subdivision.rs) check the error
+recurrence directly. At t = 2 with two degree-one steps for y′ = y,
+y(0) = 1, the first remainder bound is 3/4. The next local bound is
+33/16 and G = 2. Their combination gives 57/16 before outward rounding.
+Other tests cover rotations in both directions, exact nilpotent flows,
+uncertain data, the step budget and a nonterminating time increment.
