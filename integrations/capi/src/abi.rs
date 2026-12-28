@@ -205,7 +205,7 @@ pub struct SinCos<T> {
     pub flags: u32,
 }
 
-/// Result of a checked conversion or fixed-point calculation.
+/// Result of a checked calculation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Checked<T> {
@@ -216,7 +216,7 @@ pub struct Checked<T> {
     pub error: Error,
 }
 
-/// Error from a checked conversion or fixed-point calculation.
+/// Error from a checked calculation.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {

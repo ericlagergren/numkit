@@ -7,6 +7,9 @@
 //! qualify. Fixed-point elementary functions and `powi` round a guarded
 //! approximation and therefore have no counterpart here.
 
+#[cfg(feature = "alloc")]
+mod shifted;
+
 use super::{
     Ceiling, ConversionError, DecimalConvert, DecimalExpRound, DecimalInterchange, Floor, Interval,
     IntervalEndpoint, Rounding, finite,
@@ -127,6 +130,15 @@ impl<T: DecimalExpRound> Interval<T> {
     /// Rejects overflow and undecidable rounding.
     pub fn try_exp2(self) -> Result<Self, ConversionError> {
         self.increasing(T::exp2_round)
+    }
+
+    /// Enclose ten raised to each value using directed endpoint rounding.
+    ///
+    /// # Errors
+    ///
+    /// Rejects finite overflow and undecidable rounding.
+    pub fn try_exp10(self) -> Result<Self, ConversionError> {
+        self.increasing(T::exp10_round)
     }
 
     /// Enclose the natural exponential minus one, keeping relative
