@@ -257,6 +257,9 @@ A ball tangent to the axis uses its center’s sign at zero. A point
 evaluation can remain unresolved if refinement cannot establish a
 side of the cut. See the [angle bounds and checks](EVIDENCE.md#polar-angles).
 
+Use `s.zeta_at(p)` for [Riemann zeta](ZETA.md) over nonnegative
+measurements. The pole at one can split the image into two rays.
+
 These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
