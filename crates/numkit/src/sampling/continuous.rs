@@ -33,28 +33,35 @@ fn context(precision: usize) -> Result<Context, ConversionError> {
     Context::new(precision).map_err(|_| ConversionError::Range)
 }
 
+/// Both scalar and vector projections revisit the same words at most twice.
+const NORMAL_GUARDS: [usize; 3] = [24, 80, 160];
+
 /// Reflect at one half before inversion so complementary words give
-/// exactly opposite standard scores. Retry cancellation against μ
-/// without consuming further words. This guard is an accuracy heuristic.
+/// exactly opposite standard scores.
+fn score(word: u64, work: &mut Context) -> Option<Decimal> {
+    let lower = word.min(!word);
+    let z = work.normal_inv(&midpoint(lower));
+    if !z.is_finite() || z.is_zero() {
+        return None;
+    }
+    Some(if word == lower { z } else { -z })
+}
+
+/// Retry cancellation against μ without consuming further words.
+/// This guard is an accuracy heuristic.
 fn normal(
     word: u64,
     mean: &Decimal,
     sigma: &Decimal,
     out: &mut Context,
 ) -> Result<Decimal, ConversionError> {
-    let lower = word.min(!word);
-    let p = midpoint(lower);
     let zero = Decimal::ZERO;
     let location = if mean.is_zero() { &zero } else { mean };
-    for guard in [24, 80, 160] {
+    for guard in NORMAL_GUARDS {
         let mut work = context(out.precision() + guard)?;
-        let mut z = work.normal_inv(&p);
-        if !z.is_finite() || z.is_zero() {
+        let Some(z) = score(word, &mut work) else {
             continue;
-        }
-        if lower != word {
-            z = -z;
-        }
+        };
         let projected = out.fma(sigma, &z, location);
         let top = sigma.adjusted() + z.adjusted() + 1;
         if projected.is_finite()
@@ -79,7 +86,7 @@ fn exponential(word: u64, rate: &Decimal, out: &mut Context) -> Result<Decimal, 
     }
 }
 
-/// Continuous-law simulation with the `alloc` feature. Each successful
+/// Scalar continuous-law simulation with the `alloc` feature. Each successful
 /// call uses exactly two consecutive raw words, least significant first.
 /// An error consumes none. The source is a discrete midpoint grid with
 /// finite tails. Increasing the arithmetic precision does not add random
@@ -164,6 +171,8 @@ impl Pcg32 {
         Ok(result)
     }
 }
+
+mod multivariate;
 
 #[cfg(test)]
 mod tests {
