@@ -126,6 +126,7 @@ macro_rules! layout {
 #[macro_use]
 mod define;
 mod augmented;
+mod batch_fixed;
 mod codec;
 pub(crate) mod context;
 mod destination;
@@ -138,6 +139,7 @@ mod gda;
 mod kernel;
 #[cfg(feature = "alloc")]
 pub(crate) use kernel::{double, quad};
+mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
 mod neighbor;
@@ -150,7 +152,9 @@ pub use reductions::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, ExactSum};
 mod rounding;
 mod transcendental;
 use transcendental::Math;
-pub use transcendental::{DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound};
+pub use transcendental::{
+    DecimalExpRound, DecimalGaussianRound, DecimalHyperbolicRound, DecimalTrigRound,
+};
 
 /// Only the IEEE word types may feed decoded fields directly to the
 /// format kernels. They must satisfy the coefficient and exponent bounds.

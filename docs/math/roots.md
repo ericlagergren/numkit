@@ -289,3 +289,49 @@ rational arithmetic. Comparing each against x^m independently establishes
 the correct half-gap or tie for all ten modes. Additional cases cover
 unreduced signs, extreme exponent products and the full signed numerator
 range.
+
+### Rational powers on interchange words
+
+All ten BID and DPD formats provide the const methods `pow_ratio(m, n)`
+(ties to even) and `pow_ratio_round(m, n, mode)` (value and status).
+`InterchangeContext::pow_ratio` records the flags. The domain, reduced
+sign and preferred exponent follow the Decimal rules above. For example,
+(−8.0000)^(4/6) yields 4.000 because floor(−4 × 2/3) = −3.
+
+The [word implementation](../../crates/numkit/src/interchange/transcendental/root.rs)
+accepts the full signed 32-bit numerator and unsigned 32-bit denominator
+range, excluding zero denominators. It uses bounded storage throughout.
+Write m and n for the magnitudes after reduction. For nonzero finite x,
+if |x|^(m/n) is rational, every prime exponent of |x| times m must be
+divisible by n. Coprimality then makes |x| a rational nth power, whose
+root terminates since its denominator can only contain factors 2 and 5.
+
+Test for that root exactly. Strip its trailing zeros before applying
+the [integer power](../../crates/numkit/src/elementary.rs), restoring
+the preferred exponent floor(am/n) for positive powers with one extra
+digit to record a cut. For negative powers the kernel can invert the
+root before powering when the reciprocal terminates. This catches every
+representable result and midpoint. They need at most 71 significant
+digits, while the integer kernel retains up to 153. Its exponent cutoff
+of 2^40 is far outside all destination ranges. In particular, even a
+short coefficient with such an exponent cannot be a rounding boundary.
+
+For all other inputs enclose exp(±m ln|x| / n) using the
+[power workspaces](../power.md#bounds-for-the-two-working-precisions).
+Scale each logarithm endpoint by m exactly and divide outwards. The
+first workspace uses 128 decimal places. In the second, |ln|x|| < 2^22
+and m ≤ 2^31, so the product scaled by 2^960 fits in 1013 bits. The
+error after division is below 2^34 m + 1 units, so B = m suffices in
+the exponential bound. If endpoint projections disagree, return a quiet
+NaN with `INSUFFICIENT_STORAGE`.
+
+The [word tests](../../crates/numkit/tests/word_ratio.rs) check exact
+midpoints, preferred exponents, the Decimal integer certificate and
+[fixtures](../../crates/numkit/tests/word_ratio.txt) from directed
+2048-bit MPFR roots and powers. Regenerate on Linux with GNU MPFR 4.2
+using the [generator](../../tools/word_ratio.py).
+
+```sh
+python3 -B tools/word_ratio.py > crates/numkit/tests/word_ratio.txt
+cargo test --locked -p numkit --features alloc --test word_ratio --test word_functions
+```
