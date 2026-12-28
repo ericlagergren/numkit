@@ -830,6 +830,50 @@ a short displacement at large offsets, zero length and input limits.
 cargo test --locked -p numkit-real --test complex_series analytic_integral::
 ```
 
+## Reciprocal and logarithm segment integrals
+
+The [segment methods](src/complex_polynomial/analytic_integral.rs)
+also integrate 1/P(z) and the principal logarithm of P(z). Use the
+same centered parameterization, averaging formula and limits as the
+[exponential integral](#exponential-segment-integrals). Keep
+Δ = b − a complex and signed. An empty path returns zero after
+checking order, precision and endpoint finiteness, even when P(a)
+is zero. This case makes no claim about the integrand at a.
+
+For a nonempty path set H(t) = P((a+b)/2 + t Δ/2). Use the
+[reciprocal or logarithm remainder](#complex-reciprocal-and-logarithm-remainders)
+on the unit disk around t = 0. For each fixed choice of coefficients
+the variation of H on that disk is at most the sum of the nonconstant
+coefficient moduli. Require that upper bound to be strictly smaller
+than the distance from the enclosed H(0) to zero for the reciprocal
+or to the closed nonpositive real axis for the logarithm. This rules
+out poles and keeps a single principal log branch. The analytic tail
+bound for the full interval also bounds the modulus of its mean.
+Apply it to both Cartesian components before multiplying by Δ.
+
+A midpoint box wholly in the excluded set gives `Domain`. Partial
+contact or an inconclusive disk check gives `Unresolved`. For
+example, H(t) = 1 + it avoids zero on [−1, 1] but touches zero at
+t = i. Splitting the segment into halves allows certification. Both
+methods use one composition and one series through order 0 to 64.
+The working precision for these steps is min(p + 24, 4096) for
+requested precision p in 1 through 4096. Arithmetic limits propagate.
+
+The [tests](tests/guarded_segments.rs) enclose π/4 from 1/(1+z²)
+on [0, 1] and 1 − 2 ln(2) from ln(z) integrated from 2 to 1.
+Both component radii are below 10⁻¹⁹ at order 64
+and p = 28. Other checks include opposite sides of the cut at
+distance 10⁻⁸⁰ and the two half segments above. Independent
+[Acb quadrature](tests/guarded_segments.txt) covers 16 coefficient
+corners of a complex cubic in both orientations. The integration
+callback forwards Acb's analyticity flag to the logarithm. To
+regenerate with python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/guarded_segments.py > crates/real/tests/guarded_segments.txt
+cargo test --locked -p numkit-real --test guarded_segments
+```
+
 ## Paired segment integrals
 
 The [paired methods](src/complex_polynomial/analytic_integral.rs) use

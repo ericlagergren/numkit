@@ -248,7 +248,7 @@ explains why an inconclusive result can be a singleton. See the
 [tests](tests/krawczyk.rs) for a two-variable exponential system refined
 to an absolute width below 10⁻¹⁵.
 
-## Integrate a complex exponential
+## Integrate analytic functions of a complex polynomial
 
 For a `ComplexBallPolynomial` P and finite `Complex<Decimal>` points a and b,
 `P.integral_exp_between(&a, &b, order, p)` encloses the oriented integral
@@ -258,6 +258,12 @@ Use order 0 through 64 and precision 1 through 4096 significant digits.
 Both coefficient uncertainty and the omitted terms contribute to the
 resulting Cartesian box. If it is too wide, raise the order, increase
 precision or split the segment and sum the enclosures.
+
+Use `integral_recip_between` for 1/P and `integral_ln_between` for
+the principal logarithm of P. The [analyticity check](EVIDENCE.md#reciprocal-and-logarithm-segment-integrals)
+can give `Unresolved` even on a regular segment. For example, the
+segment from 1−i to 1+i has a covering disk that reaches zero.
+For P(z) = z, splitting at 1 certifies both halves.
 
 For paired integrals with the same arguments, call
 `integral_sin_cos_between` (radians) or `integral_sinh_cosh_between`.
