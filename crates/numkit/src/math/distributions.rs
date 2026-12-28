@@ -1,6 +1,8 @@
-//! Guarded log-normal and Weibull probabilities at the caller's precision.
+//! Log-normal, Weibull and Dirichlet distributions at the caller's precision.
 
 use crate::{Context, Decimal, DecimalOperand, Status};
+
+mod dirichlet;
 
 /// The standard normal kernels accept at most 1,024 working digits.
 /// Two exponential steps can each amplify error by up to 19 decimal places.
