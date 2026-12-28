@@ -26,7 +26,7 @@ from decimal_trace import build
 # These upstream programs must exercise the corresponding Rust function
 # even when setup or an independent cross-check invokes other operations.
 REQUIRED = {"tadd_ui": "add", "tmul_ui": "mul", "tdiv_ui": "div"}
-for op in ("log1p", "expm1", "atan", "tan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"):
+for op in ("gamma", "zeta", "log1p", "expm1", "atan", "tan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"):
     REQUIRED["t" + op] = op
 
 

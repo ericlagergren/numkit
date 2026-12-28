@@ -59,6 +59,10 @@ static void evaluate(operation op, const char *input, unsigned digits, unsigned 
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 int main(void) {
+#ifdef REFERENCE
+    /* Compare large reflected zeta values before binary range clipping. */
+    if (mpfr_set_emax(mpfr_get_emax_max())) abort();
+#endif
     static const struct { const char *name; operation op; } cases[] = {
         OP(gamma), OP(zeta), OP(log1p), OP(expm1), OP(atan), OP(tan),
         OP(sinh), OP(cosh), OP(tanh), OP(asinh), OP(acosh), OP(atanh)
@@ -66,16 +70,17 @@ int main(void) {
     static const unsigned prec[] = {7, 16, 34};
     static const char *const values[] = {
         "-0.875", "-0.25", "0.0009765625", "0.375", "0.5", "0.9990234375",
-        "1.0009765625", "1.5", "2.25", "7.75"
+        "1.0009765625", "1.5", "2.25", "7.75",
+        "-1025", "-1027", "-400000001", "-400000003"
     };
     for (size_t i = 0; i < COUNT(cases); i++) {
         const char *name = cases[i].name;
         for (size_t j = 0; j < COUNT(values); j++) {
             const char *v = values[j];
-            /* Restrict to common finite domains. Decimal zeta currently
-             * supports negative integers only on the negative half-line. */
-            if ((!strcmp(name, "zeta") && v[0] == '-') ||
-                (!strcmp(name, "acosh") && strtod(v, NULL) < 1) ||
+            /* Only zeta needs the large negative integer cases. */
+            if (strtod(v, NULL) < -1 && strcmp(name, "zeta")) continue;
+            /* Restrict to common finite domains. */
+            if ((!strcmp(name, "acosh") && strtod(v, NULL) < 1) ||
                 (!strcmp(name, "atanh") && strtod(v, NULL) > 1)) continue;
             for (size_t k = 0; k < COUNT(prec); k++) {
                 for (unsigned m = 0; m < COUNT(modes); m++) {

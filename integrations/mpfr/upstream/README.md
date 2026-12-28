@@ -31,11 +31,13 @@ Three tests exercise different parts of the implementation.
 | Hybrid upstream suite | The 80 replacements inside the upstream MPFR library | The combined library satisfied the test. MPFR gamma and zeta exercise lower-level numkit arithmetic. |
 | Standalone upstream suite | Original MPFR test objects and test support linked to our C adapter, numkit, GMP and libm | The program passed without any MPFR implementation objects or shared library. Some programs exercise only compatibility code. |
 
-The [direct test](direct.py) runs 1,620 comparisons across twelve functions,
+The [direct test](direct.py) runs 1,710 comparisons across twelve functions,
 including gamma and zeta. Each input is exactly representable in both
 radices. Stock MPFR computes 512-bit lower and upper bounds. They must
 agree after rounding to 7, 16 or 34 decimal digits in the requested mode.
-The test checks numerical values in five modes. The
+The reference uses MPFR's widest upper exponent bound to compare
+finite values at −400000001 and −400000003. The test checks numerical
+values in five modes. The
 [C API tests](../../capi/tests/c/decimal.c) cover flags and exceptional cases.
 Run with a stock MPFR development package and the release C API library.
 
@@ -66,32 +68,37 @@ operations per program. The list includes calls from test setup and
 indirect calls. A conversion alone can set `decimal_conversion`. Use
 `rust_arithmetic` to see which arithmetic functions actually ran.
 The [GNU workflow](../../../.github/workflows/gnu-arithmetic.yml) defaults
-to `--subset`, which requires 13 upstream programs to pass and each one
+to `--subset`, which requires 15 upstream programs to pass and each one
 to reach its expected Rust arithmetic function. Select `full` to inventory
 outstanding failures. The workflow defaults to 300 seconds per program.
 
 ### Standalone coverage on MPFR 4.2.1
 
-On x86-64 Linux with GMP 6.3.0, 111 of 198 programs passed without
-libmpfr. Of those 111, 84 recorded at least one call to Rust arithmetic.
-The remaining 27 tested other behavior. The complete suite returned a
-failure status as expected for this partial implementation.
+On x86-64 Linux with GMP 6.3.0, 121 of 198 programs passed without
+libmpfr. Of those 121, 92 recorded at least one Rust arithmetic call.
+The remaining 29 tested other behavior. The full run still exits nonzero.
 
-- 81 programs could not link, with 109 distinct unresolved symbols.
-  For example, `tgamma` requires `mpfr_lgamma` and `mpfr_subnormalize`.
-- Four programs failed checks. The reported build options differed for
-  `tversion` and `tbuildopt`, `tget_str` found a digit-count mismatch
-  and `turandom` found a different seeded sequence.
-- Two programs reached unsupported cases. `tstrtofr` exceeded an input
-  exponent limit. `tzeta` reached Rust, which returned insufficient storage
-  at −400000001. That argument is outside the supported range of negative
-  odd integers. The separate `tzeta_ui` program passed through Rust zeta.
+- 75 programs could not link, with 98 distinct unresolved symbols.
+- Two programs failed build configuration checks. The test objects expect
+  C decimal and float128 conversions, which are missing from the adapter.
+  `tversion` also expects MPFR's architecture-specific tuning profile.
+- No programs stopped on unsupported inputs.
+
+The default subset requires `tzeta` and `tgamma` to call Rust zeta and gamma,
+respectively. The adapter converts exact dyadic inputs, rounds the decimal
+result to binary and translates status flags. It bounds large powers of ten
+with integer arithmetic to avoid expanding the exponent. At binary exponent
+extremes outside the conversion range it handles the limiting zeta values
+near −1/2 or 1 and the trivial zeros. Rust handles the negative odd integers
+and negative fractions by [reflection](../../../docs/math/riemann-zeta.md)
+or an exact Bernoulli ratio. Both `tlgamma` and `tlngamma` exercise the Rust
+log-gamma operation.
 
 In the hybrid run, 198 programs passed and 158 invoked at least one of
 23 Rust arithmetic operations. With the original algorithms in place,
 `tgamma` used ten of these operations and `tzeta` used eleven. Both used
 addition, subtraction, multiplication and division. Direct Decimal tests
-separately covered 150 gamma and 120 zeta comparisons.
+separately covered 150 gamma and 210 zeta comparisons.
 
 ## Results from the full run
 

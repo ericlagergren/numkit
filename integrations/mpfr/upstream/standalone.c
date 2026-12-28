@@ -8,6 +8,10 @@
 #define MPFR_USE_NO_MACRO
 #include <mpfr.h>
 
+/* Tests compare directly against this private two-bit constant. */
+static mp_limb_t one_limb = (mp_limb_t)1 << (GMP_NUMB_BITS - 1);
+const mpfr_t __gmpfr_one = {{2, 1, 1, &one_limb}};
+
 void mpfr_assert_fail(const char *file, int line, const char *expr) {
     fprintf(stderr, "%s:%d: assertion failed: %s\n", file, line, expr);
     abort();
@@ -144,3 +148,49 @@ double mpfr_get_d1(mpfr_srcptr x) {
     }
 SPLIT(double, d)
 SPLIT(long double, ld)
+
+/* The custom interface borrows a caller-owned array of limbs. There is
+ * no allocation header to initialize, and relocation only changes the
+ * pointer since the caller moves the bytes. */
+size_t mpfr_custom_get_size(mpfr_prec_t p) {
+    return (1 + (p - 1) / GMP_NUMB_BITS) * sizeof(mp_limb_t);
+}
+
+void mpfr_custom_init(void *storage, mpfr_prec_t p) {
+    if (!storage || (uintptr_t)storage % _Alignof(mp_limb_t) ||
+        p < MPFR_PREC_MIN || p > MPFR_PREC_MAX)
+        abort();
+}
+
+void mpfr_custom_move(mpfr_ptr x, void *storage) {
+    x->_mpfr_d = storage;
+}
+
+void *mpfr_custom_get_significand(mpfr_srcptr x) {
+    return x->_mpfr_d;
+}
+
+mpfr_exp_t mpfr_custom_get_exp(mpfr_srcptr x) {
+    return x->_mpfr_exp;
+}
+
+void mpfr_custom_init_set(mpfr_ptr x, int kind, mpfr_exp_t e,
+                          mpfr_prec_t p, void *storage) {
+    x->_mpfr_prec = p;
+    x->_mpfr_sign = kind < 0 ? -1 : 1;
+    x->_mpfr_d = storage;
+    switch (abs(kind)) {
+    case MPFR_NAN_KIND: x->_mpfr_exp = __MPFR_EXP_NAN; break;
+    case MPFR_INF_KIND: x->_mpfr_exp = __MPFR_EXP_INF; break;
+    case MPFR_ZERO_KIND: x->_mpfr_exp = __MPFR_EXP_ZERO; break;
+    case MPFR_REGULAR_KIND: x->_mpfr_exp = e; break;
+    default: abort();
+    }
+}
+
+int mpfr_custom_get_kind(mpfr_srcptr x) {
+    if (mpfr_nan_p(x)) return MPFR_NAN_KIND;
+    if (mpfr_inf_p(x)) return x->_mpfr_sign * MPFR_INF_KIND;
+    if (mpfr_zero_p(x)) return x->_mpfr_sign * MPFR_ZERO_KIND;
+    return x->_mpfr_sign * MPFR_REGULAR_KIND;
+}
