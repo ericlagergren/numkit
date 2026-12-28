@@ -1,18 +1,38 @@
 //! Arithmetic with a caller-owned result.
 
+#[cfg(has_allocator_api)]
+use alloc::vec::Vec;
+
 use super::{Context, Decimal, DecimalOperand, Large, RESIDUE, Rounding, Small};
 #[cfg(has_allocator_api)]
-use crate::allocator::Allocator;
+use crate::allocator::{Allocator, DecimalAllocator};
 use crate::{Scratch, coeff::Destination};
 
 /// Lend the previous result's heap allocation to this operation.
-fn store(out: &mut Decimal, f: impl FnOnce(&mut Destination) -> Decimal) -> &Decimal {
+fn store<#[cfg(has_allocator_api)] D: DecimalAllocator>(
+    out: &mut allocated!(D, Decimal),
+    f: impl FnOnce(&mut Destination) -> Decimal,
+) -> &allocated!(D, Decimal) {
+    #[cfg(has_allocator_api)]
+    {
+        if let Some(global) = D::global_mut(out) {
+            store_global(global, f);
+        } else {
+            out.copy_value(&f(&mut Destination::default()));
+        }
+    }
+    #[cfg(not(has_allocator_api))]
+    store_global(out, f);
+    out
+}
+
+/// Transfer a compatible buffer to the result, preserving its capacity.
+fn store_global(out: &mut Decimal, f: impl FnOnce(&mut Destination) -> Decimal) {
     let mut work = Destination::default();
     if let Large(words) = core::mem::take(out).coeff {
         work.words = words;
     }
     *out = f(&mut work);
-    out
 }
 
 impl Context {
@@ -30,24 +50,32 @@ impl Context {
     /// assert_eq!(out, Decimal::from(2));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn add_into<'a>(
+    pub fn add_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
+        #[cfg(has_allocator_api)]
+        if D::global_mut(out).is_none() && self.add_in(out, x, y, false) {
+            return out;
+        }
         store(out, |work| {
             self.sum_into(work, &x.as_decimal(), &y.as_decimal(), false)
         })
     }
 
     /// Like [`Self::sub`], reusing the destination as in [`Self::add_into`].
-    pub fn sub_into<'a>(
+    pub fn sub_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
+        #[cfg(has_allocator_api)]
+        if D::global_mut(out).is_none() && self.add_in(out, x, y, true) {
+            return out;
+        }
         store(out, |work| {
             self.sum_into(work, &x.as_decimal(), &y.as_decimal(), true)
         })
@@ -91,53 +119,58 @@ impl Context {
 
     /// Like [`Self::mul`], reusing the destination as in [`Self::add_into`].
     /// Use [`Self::mul_into_with_scratch`] to reuse temporary storage across calls.
-    pub fn mul_into<'a>(
+    pub fn mul_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
         self.mul_into_with_scratch(out, x, y, &mut Scratch::new())
     }
 
     /// Like [`Self::fma`], accumulating into the exact product before
     /// the single rounding step.
     /// Use [`Self::fma_into_with_scratch`] to reuse temporary storage across calls.
-    pub fn fma_into<'a>(
+    pub fn fma_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
         z: &impl DecimalOperand,
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
         self.fma_into_with_scratch(out, x, y, z, &mut Scratch::new())
     }
 
     /// Like [`Self::div`], reusing the destination as in [`Self::add_into`].
     /// Use [`Self::div_into_with_scratch`] to reuse temporary storage across calls.
-    pub fn div_into<'a>(
+    pub fn div_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
         self.div_into_with_scratch(out, x, y, &mut Scratch::new())
     }
 
     /// Like [`Self::rem`], reusing the destination as in [`Self::add_into`].
     /// Use [`Self::rem_into_with_scratch`] to reuse temporary storage across calls.
-    pub fn rem_into<'a>(
+    pub fn rem_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
         self.rem_into_with_scratch(out, x, y, &mut Scratch::new())
     }
 
     /// Like [`Self::round`], reusing the destination as in [`Self::add_into`].
-    pub fn round_into<'a>(&mut self, out: &'a mut Decimal, x: &Decimal) -> &'a Decimal {
+    pub fn round_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
+        &mut self,
+        out: &'a mut allocated!(D, Decimal),
+        x: &impl DecimalOperand,
+    ) -> &'a allocated!(D, Decimal) {
         store(out, |work| {
+            let x = &*x.as_decimal();
             if !x.is_finite() {
                 return self.round(x);
             }
@@ -147,13 +180,21 @@ impl Context {
     }
 
     /// Like [`Self::mul_into`], reusing temporary buffers in [`Scratch`].
-    pub fn mul_into_with_scratch<'a, #[cfg(has_allocator_api)] A: Allocator + Clone>(
+    pub fn mul_into_with_scratch<
+        'a,
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
+        #[cfg(has_allocator_api)]
+        if D::global_mut(out).is_none() && self.product_in(out, x, y, None::<&Decimal>, scratch) {
+            return out;
+        }
         store(out, |work| {
             let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
             if !x.is_finite()
@@ -172,14 +213,22 @@ impl Context {
     }
 
     /// Like [`Self::fma_into`], reusing temporary buffers in [`Scratch`].
-    pub fn fma_into_with_scratch<'a, #[cfg(has_allocator_api)] A: Allocator + Clone>(
+    pub fn fma_into_with_scratch<
+        'a,
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
         z: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
+        #[cfg(has_allocator_api)]
+        if D::global_mut(out).is_none() && self.product_in(out, x, y, Some(z), scratch) {
+            return out;
+        }
         store(out, |work| {
             let (x, y, z) = (&*x.as_decimal(), &*y.as_decimal(), &*z.as_decimal());
             let exp = x.exp + y.exp;
@@ -213,13 +262,17 @@ impl Context {
     }
 
     /// Like [`Self::div_into`], reusing temporary buffers in [`Scratch`].
-    pub fn div_into_with_scratch<'a, #[cfg(has_allocator_api)] A: Allocator + Clone>(
+    pub fn div_into_with_scratch<
+        'a,
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
         store(out, |work| {
             let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
             if self.exact
@@ -255,13 +308,17 @@ impl Context {
     }
 
     /// Like [`Self::rem_into`], reusing temporary buffers in [`Scratch`].
-    pub fn rem_into_with_scratch<'a, #[cfg(has_allocator_api)] A: Allocator + Clone>(
+    pub fn rem_into_with_scratch<
+        'a,
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
         &mut self,
-        out: &'a mut Decimal,
+        out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
-    ) -> &'a Decimal {
+    ) -> &'a allocated!(D, Decimal) {
         store(out, |work| {
             let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
             let gap = x.exp - y.exp;
@@ -283,6 +340,121 @@ impl Context {
             };
             self.finish_into(Decimal::raw(x.neg, r, x.exp.min(y.exp)), false)
         })
+    }
+}
+
+#[cfg(has_allocator_api)]
+impl<D: DecimalAllocator> Decimal<D> {
+    /// Lend the current allocation to the next result.
+    fn result_words(&mut self) -> Vec<u64, D> {
+        if let Large(mut words) = core::mem::replace(&mut self.coeff, Small(0)) {
+            words.clear();
+            words
+        } else {
+            Vec::new_in(self.alloc.clone())
+        }
+    }
+}
+
+#[cfg(has_allocator_api)]
+impl Context {
+    /// Use the existing rounding and exception machinery outside the exact,
+    /// normal range. A normal result already occupies the right buffer.
+    fn finish_in<D: DecimalAllocator>(&mut self, out: &mut Decimal<D>, neg: bool, exp: i64) {
+        out.kind = crate::Kind::Finite;
+        out.neg = neg;
+        out.exp = exp;
+        if out.precision() > self.p
+            || exp < self.etiny()
+            || exp > self.etop()
+            || !(self.emin..=self.emax).contains(&out.adjusted())
+        {
+            let rounded = self.finish_into(out.clone_in(crate::allocator::Global), false);
+            out.copy_value(&rounded);
+        }
+    }
+
+    /// Align directly from borrowed decimal digits without converting either operand.
+    fn add_in<D: DecimalAllocator>(
+        &mut self,
+        out: &mut Decimal<D>,
+        x: &impl DecimalOperand,
+        y: &impl DecimalOperand,
+        subtract: bool,
+    ) -> bool {
+        let (Some((xs, xe, a)), Some((ys, ye, b))) = (x.decimal_limbs(), y.decimal_limbs()) else {
+            return false;
+        };
+        let gap = xe - ye;
+        if gap.unsigned_abs() > self.p as u64 + 1
+            || (gap == 0 && a.as_slice().len() + b.as_slice().len() <= 3)
+            || (gap.unsigned_abs() < 19 && a.as_slice().len() == 1 && b.as_slice().len() == 1)
+        {
+            return false;
+        }
+        let mut words = out.result_words();
+        words.extend_from_slice(a.as_slice());
+        let difference = xs ^ ys ^ subtract;
+        let (q, reversed) = crate::Coeff::combine_words(&mut words, b.as_slice(), gap, difference);
+        let neg = if difference && matches!(q, Small(0)) {
+            self.rounding == Rounding::Floor
+        } else {
+            xs ^ reversed
+        };
+        out.coeff = q;
+        self.finish_in(out, neg, xe.min(ye));
+        true
+    }
+
+    /// Multiply into the output, optionally adding a third operand before rounding.
+    fn product_in<D: DecimalAllocator, A: Allocator + Clone>(
+        &mut self,
+        out: &mut Decimal<D>,
+        x: &impl DecimalOperand,
+        y: &impl DecimalOperand,
+        z: Option<&impl DecimalOperand>,
+        scratch: &mut Scratch<A>,
+    ) -> bool {
+        let (Some((xs, xe, a)), Some((ys, ye, b))) = (x.decimal_limbs(), y.decimal_limbs()) else {
+            return false;
+        };
+        let exp = xe + ye;
+        let sign = xs ^ ys;
+        let (a, b) = (a.as_slice(), b.as_slice());
+        if a == [0] || b == [0] || a.len() + b.len() <= 2 {
+            return false;
+        }
+        let addend = if let Some(z) = z {
+            let Some((zs, ze, c)) = z.decimal_limbs() else {
+                return false;
+            };
+            if (exp - ze).unsigned_abs() > self.p as u64 + 1 {
+                return false;
+            }
+            Some((zs, ze, c))
+        } else {
+            None
+        };
+        let mut words = out.result_words();
+        scratch.write_mul(&mut words, a, b);
+        if let Some((zs, ze, c)) = addend {
+            while words.last() == Some(&0) {
+                words.pop();
+            }
+            let (q, reversed) =
+                crate::Coeff::combine_words(&mut words, c.as_slice(), exp - ze, sign != zs);
+            let neg = if matches!(q, Small(0)) {
+                self.rounding == Rounding::Floor
+            } else {
+                sign ^ reversed
+            };
+            out.coeff = q;
+            self.finish_in(out, neg, exp.min(ze));
+        } else {
+            out.coeff = crate::Coeff::pack_reusing(&mut words);
+            self.finish_in(out, sign, exp);
+        }
+        true
     }
 }
 

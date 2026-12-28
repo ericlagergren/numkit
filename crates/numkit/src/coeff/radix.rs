@@ -264,12 +264,18 @@ impl Coeff {
         });
         (result, lost)
     }
+}
 
+impl<#[cfg(has_allocator_api)] A: Allocator> allocated!(A, Coeff) {
     /// Compare self × 10^places with b, given equal decimal lengths
     /// after scaling and nonzero operands. Read b from the top so that
     /// the first differing word decides the order without allocating.
-    pub(crate) fn cmp_scaled(&self, places: usize, b: &Self) -> Ordering {
-        if let (Self::Small(x), Self::Small(y)) = (self, b) {
+    pub(crate) fn cmp_scaled<#[cfg(has_allocator_api)] B: Allocator>(
+        &self,
+        places: usize,
+        b: &allocated!(B, Coeff),
+    ) -> Ordering {
+        if let (Self::Small(x), Coeff::Small(y)) = (self, b) {
             // The digit counts imply places <= 38. Overflow beats any y.
             return x
                 .checked_mul(super::POW10[places])

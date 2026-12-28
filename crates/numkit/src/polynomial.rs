@@ -9,6 +9,7 @@ use crate::{
 };
 
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod rational;
 #[cfg(feature = "alloc")]
 pub use rational::{

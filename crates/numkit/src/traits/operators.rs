@@ -16,25 +16,76 @@ macro_rules! op {
     // Division needs a finite precision for repeating quotients.
     (@context div) => { Context::DEFAULT };
     (@context $name:ident) => { Context::UNLIMITED };
-    (Decimal, $trait:ident, $name:ident, $assign:ident, $method:ident) => {
-        impl ops::$trait for &Decimal {
-            type Output = Decimal;
+    (Decimal, $trait:ident, $name:ident, $assign:ident, $method:ident, $into:ident) => {
+        op!(@decimal [#[cfg(has_allocator_api)] A: crate::DecimalAllocator,
+                      #[cfg(has_allocator_api)] B: crate::DecimalAllocator]
+                      allocated!(A, Decimal), allocated!(B, Decimal),
+                      $trait, $name, $assign, $method, $into);
+    };
+    (@decimal [$($g:tt)*] $left:ty, $right:ty, $trait:ident, $name:ident,
+              $assign:ident, $method:ident, $into:ident) => {
+        impl<$($g)*> ops::$trait<&$right> for &$left {
+            type Output = $left;
 
-            fn $name(self, rhs: Self) -> Decimal {
+            fn $name(self, rhs: &$right) -> Self::Output {
                 let mut ctx = op!(@context $name);
+                #[cfg(has_allocator_api)]
+                {
+                    let mut out = Decimal::zero_in(self.allocator().clone());
+                    if let Some(global) = A::global_mut(&mut out) {
+                        *global = ctx.$name(self, rhs);
+                    } else {
+                        ctx.$into(&mut out, self, rhs);
+                    }
+                    out
+                }
+                #[cfg(not(has_allocator_api))]
                 ctx.$name(self, rhs)
             }
         }
 
-        impl ops::$trait for Decimal {
+        impl<$($g)*> ops::$trait<$right> for $left {
             type Output = Self;
 
-            fn $name(self, rhs: Self) -> Self {
+            fn $name(self, rhs: $right) -> Self {
                 ops::$trait::$name(&self, &rhs)
             }
         }
 
-        op!(@forward Decimal, Decimal, $trait, $name, $assign, $method);
+        impl<$($g)*> ops::$trait<&$right> for $left {
+            type Output = Self;
+
+            fn $name(self, rhs: &$right) -> Self {
+                ops::$trait::$name(&self, rhs)
+            }
+        }
+
+        impl<$($g)*> ops::$trait<$right> for &$left {
+            type Output = $left;
+
+            fn $name(self, rhs: $right) -> Self::Output {
+                ops::$trait::$name(self, &rhs)
+            }
+        }
+
+        impl<$($g)*> ops::$assign<&$right> for $left {
+            fn $method(&mut self, rhs: &$right) {
+                #[cfg(has_allocator_api)]
+                if let (Some(x), Some(y)) = (A::global_mut(self), B::global(rhs)) {
+                    crate::decimal::arithmetic::assign::$method(x, y);
+                } else {
+                    *self = ops::$trait::$name(&*self, rhs);
+                }
+                #[cfg(not(has_allocator_api))]
+                crate::decimal::arithmetic::assign::$method(self, rhs);
+            }
+        }
+
+        impl<$($g)*> ops::$assign<$right> for $left {
+            fn $method(&mut self, rhs: $right) {
+                self.$method(&rhs);
+            }
+        }
     };
     // Pass the right word in its own encoding. Converting it to the left
     // type first would pack a coefficient only to unpack it in the kernel.
@@ -60,12 +111,6 @@ macro_rules! op {
 
         op!(@forward $ty, $rhs, $trait, $name, $assign, $method);
     };
-    (@write Decimal, $trait:ident, $name:ident, $method:ident, $x:ident, $y:ident) => {
-        crate::decimal::arithmetic::assign::$method($x, $y)
-    };
-    (@write $ty:ident, $trait:ident, $name:ident, $method:ident, $x:ident, $y:ident) => {
-        *$x = ops::$trait::$name(&*$x, $y)
-    };
     (@forward $ty:ident, $rhs:ident, $trait:ident, $name:ident, $assign:ident, $method:ident) => {
         impl ops::$trait<&$rhs> for $ty {
             type Output = Self;
@@ -85,7 +130,7 @@ macro_rules! op {
 
         impl ops::$assign<&$rhs> for $ty {
             fn $method(&mut self, rhs: &$rhs) {
-                op!(@write $ty, $trait, $name, $method, self, rhs)
+                *self = ops::$trait::$name(&*self, rhs)
             }
         }
 
@@ -137,11 +182,11 @@ macro_rules! arithmetic {
         $iter.copied().reduce(ops::Add::add).unwrap_or(Self::ZERO)
     };
     (@ops Decimal) => {
-        op!(Decimal, Add, add, AddAssign, add_assign);
-        op!(Decimal, Sub, sub, SubAssign, sub_assign);
-        op!(Decimal, Mul, mul, MulAssign, mul_assign);
-        op!(Decimal, Div, div, DivAssign, div_assign);
-        op!(Decimal, Rem, rem, RemAssign, rem_assign);
+        op!(Decimal, Add, add, AddAssign, add_assign, add_into);
+        op!(Decimal, Sub, sub, SubAssign, sub_assign, sub_into);
+        op!(Decimal, Mul, mul, MulAssign, mul_assign, mul_into);
+        op!(Decimal, Div, div, DivAssign, div_assign, div_into);
+        op!(Decimal, Rem, rem, RemAssign, rem_assign, rem_into);
     };
     (@ops $ty:ident, $other:ident, $same:ident) => {
         arithmetic!(@pair $ty, $ty, $same);

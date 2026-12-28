@@ -25,7 +25,10 @@
 extern crate alloc;
 
 #[macro_use]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod allocator;
+#[cfg(has_allocator_api)]
+pub use allocator::DecimalAllocator;
 
 #[doc(hidden)]
 #[path = "dec.rs"]
@@ -91,8 +94,10 @@ mod roots;
 
 pub mod bid;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod coeff;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod decimal;
 #[cfg(feature = "alloc")]
 pub mod discrete;

@@ -865,7 +865,7 @@ operation reuses both. Larger inputs can grow either buffer. Conversions,
 fallback arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
 
-### Allocators for reusable storage
+### Allocators for values and reusable storage
 
 With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
 constructor. For example, replace `Scratch::new()` above with
@@ -876,6 +876,12 @@ available on Rust 1.94.
 
 | Constructor | Storage using the allocator |
 | --- | --- |
+| `Decimal::new_in`, `zero_in`, `one_in`, `parse_in`, `parse_with_limits_in`, `from_decimal_limbs_in`, `from_parts_in`, `compose_in` | Coefficient or NaN payload above the inline range |
+| `DecimalUint::new_in`, `from_limbs_le_in` | Promoted unsigned integer limbs |
+| `Decimal::decompose_in` | Coefficient bytes in `Parts` |
+| `BigFixed::<S>::from_i128_in`, `from_raw_in`, `parse_exact_in` | Fixed-scale decimal coefficient |
+| `FloatExpansion::from_f64_in`, `from_components_in` | Normalized binary64 components |
+| `RationalPolynomial::new_in` | Descending coefficient vector |
 | `Scratch::new_in` | Scaled operands and recursive arithmetic scratch |
 | `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
 | `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
@@ -884,9 +890,37 @@ available on Rust 1.94.
 | `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
 | `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
 
-`DecimalSum` and `DecimalDot` keep their sparse bins in a globally allocated
-`BTreeMap`. Returned values, tape identities, nested big integers and other
-temporary calculations keep their own allocation policies.
+A decimal retains the allocator when its coefficient fits inline. On
+promotion, arithmetic operators use the left operand's allocator. Assignment,
+`clone_from` and `Context` methods ending in `_into` keep the destination's
+allocator. Use `clone_in` to copy a decimal or unsigned coefficient to another
+allocator. `into_coefficient` and `from_coefficient` move the limb buffer.
+
+```rust
+use numkit::{Context, Decimal, Scratch};
+use std::alloc::System;
+
+let values = System;
+let temps = System;
+let x = Decimal::parse_in("123456789012345678901234567890", &values).unwrap();
+let y = Decimal::new_in(123456789012345, 2, &values);
+let mut out = Decimal::zero_in(&values);
+let mut scratch = Scratch::new_in(&temps);
+let mut ctx = Context::UNLIMITED;
+ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+assert_eq!(out, &x * &y);
+```
+
+Shared references to allocators implement `DecimalAllocator` automatically.
+An owned, cloneable local allocator can opt into decimal arithmetic with
+`impl numkit::DecimalAllocator for MyAllocator {}`. The ordinary constants,
+`FromStr`, and context methods returning `Decimal` use global storage.
+For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)`.
+
+These choices cover retained storage. Conversion, rounding, division and
+other intermediate calculations may still use global buffers. `DecimalSum`
+and `DecimalDot` keep their sparse bins in a globally allocated `BTreeMap`.
+Tape identities and nested big integers keep their own allocation policies.
 
 ## IEEE minimum and maximum
 

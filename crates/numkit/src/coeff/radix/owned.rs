@@ -58,7 +58,12 @@ fn multiply_word<#[cfg(has_allocator_api)] A: Allocator + Clone>(
 
 /// Add or subtract b times a decimal power. Feed the scaled digits
 /// directly into the sum, including a possible high word.
-fn combine<const SUB: bool>(a: &mut Vec<u64>, b: &[u64], places: usize) -> bool {
+fn combine<const SUB: bool>(
+    #[cfg(has_allocator_api)] a: &mut Vec<u64, impl Allocator>,
+    #[cfg(not(has_allocator_api))] a: &mut Vec<u64>,
+    b: &[u64],
+    places: usize,
+) -> bool {
     let count = places / 19;
     let n = count + b.len();
     if n > a.len() {
@@ -159,15 +164,25 @@ impl Coeff {
 
     /// Keep temporary words available even when the sum cancels.
     fn accumulate_into(a: &mut Vec<u64>, b: &Self, gap: i64, subtract: bool) -> (Self, bool) {
+        Self::combine_words(a, b.words(&mut [0; 3]), gap, subtract)
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
+    /// Combine borrowed digits with the output buffer and report a sign reversal.
+    pub(crate) fn combine_words(
+        a: &mut allocated!(A, Vec, u64),
+        b: &[u64],
+        gap: i64,
+        subtract: bool,
+    ) -> (Self, bool) {
         if gap > 0 && a.as_slice() != [0] {
             scale(a, gap as usize);
         }
-        if *b == Self::Small(0) {
+        if b == [0] {
             return (Self::pack_reusing(a), false);
         }
         let places = (-gap).max(0) as usize;
-        let mut buf = [0; 3];
-        let b = b.words(&mut buf);
         let reversed = if subtract {
             let borrow = combine::<true>(a, b, places);
             if borrow {
@@ -185,7 +200,9 @@ impl Coeff {
         };
         (Self::pack_reusing(a), reversed)
     }
+}
 
+impl Coeff {
     /// Preserve the left operand as the product buffer. Wider kernels
     /// require disjoint inputs, so save the original row before writing.
     pub(crate) fn product_owned(mut a: Vec<u64>, b: &Self) -> Self {
@@ -366,6 +383,20 @@ impl<A: Allocator + Clone> Scratch<A> {
     }
 }
 
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
+    /// Write the product directly into the result allocator, independently of scratch.
+    pub(crate) fn write_mul<#[cfg(has_allocator_api)] D: Allocator>(
+        &mut self,
+        words: &mut allocated!(D, Vec, u64),
+        a: &[u64],
+        b: &[u64],
+    ) {
+        words.clear();
+        words.resize(a.len() + b.len(), 0);
+        write_product(words, a, b, &mut self.scratch);
+    }
+}
+
 /// Global storage that can be transferred to the resulting decimal.
 #[derive(Default)]
 pub(crate) struct Destination {
@@ -427,9 +458,7 @@ impl Destination {
     ) {
         let (mut left, mut right) = ([0; 3], [0; 3]);
         let (a, b) = (a.words(&mut left), b.words(&mut right));
-        self.words.clear();
-        self.words.resize(a.len() + b.len(), 0);
-        write_product(&mut self.words, a, b, &mut work.scratch);
+        work.write_mul(&mut self.words, a, b);
     }
 
     /// Generate a guarded quotient. A negative shift truncates the

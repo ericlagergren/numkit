@@ -7,6 +7,8 @@ use alloc::{
 
 use num_bigint::Sign;
 
+#[cfg(has_allocator_api)]
+use crate::allocator::Allocator;
 use crate::{
     BigInt, BigUint, Context, ConversionError, Decimal, MAX_PRECISION, Small, coeff::fives,
 };
@@ -358,17 +360,33 @@ impl Context {
 
 /// Decimal parts for database interchange. A single NaN form represents both
 /// signaling and quiet NaNs without diagnostic digits.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Parts {
+#[derive(Clone, Debug)]
+pub struct Parts<#[cfg(has_allocator_api)] A: Allocator = crate::allocator::Global> {
     /// 0 for finite, 1 for infinity, 2 for NaN.
     pub form: u8,
     /// Sign bit.
     pub negative: bool,
     /// Big-endian absolute coefficient.
+    #[cfg(not(has_allocator_api))]
     pub coefficient: Vec<u8>,
+    /// Big-endian absolute coefficient in the selected allocator.
+    #[cfg(has_allocator_api)]
+    pub coefficient: Vec<u8, A>,
     /// Decimal exponent.
     pub exponent: i32,
 }
+
+impl<#[cfg(has_allocator_api)] A: Allocator, #[cfg(has_allocator_api)] B: Allocator>
+    PartialEq<allocated!(B, Parts)> for allocated!(A, Parts)
+{
+    fn eq(&self, other: &allocated!(B, Parts)) -> bool {
+        self.negative == other.negative
+            && self.form == other.form
+            && self.exponent == other.exponent
+            && self.coefficient == other.coefficient
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator> Eq for allocated!(A, Parts) {}
 
 impl Decimal {
     /// Construct a value from its sign, form, coefficient bytes and exponent.
@@ -376,7 +394,9 @@ impl Decimal {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for an unknown form.
-    pub fn compose(parts: &Parts) -> Result<Self, ConversionError> {
+    pub fn compose<#[cfg(has_allocator_api)] A: Allocator>(
+        parts: &allocated!(A, Parts),
+    ) -> Result<Self, ConversionError> {
         match parts.form {
             0 => Self::from_parts(
                 parts.negative,
@@ -387,6 +407,41 @@ impl Decimal {
             2 => Ok(Self::NAN.with_sign(parts.negative)),
             _ => Err(ConversionError::Invalid),
         }
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
+    /// Compose a decimal with the specified allocator.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Decimal::compose`].
+    #[cfg(has_allocator_api)]
+    pub fn compose_in<B: Allocator>(
+        parts: &Parts<B>,
+        allocator: A,
+    ) -> Result<Self, ConversionError> {
+        Decimal::compose(parts).map(|x| x.clone_in(allocator))
+    }
+
+    /// Split a value into parts, storing coefficient bytes in `allocator`.
+    ///
+    /// # Errors
+    /// Rejects an exponent that does not fit an `i32`.
+    #[cfg(has_allocator_api)]
+    pub fn decompose_in<B: Allocator>(&self, allocator: B) -> Result<Parts<B>, ConversionError> {
+        let Parts {
+            form,
+            negative,
+            coefficient,
+            exponent,
+        } = self.decompose()?;
+        let mut bytes = vec_in!(coefficient.len(), allocator);
+        bytes.extend_from_slice(&coefficient);
+        Ok(Parts {
+            form,
+            negative,
+            coefficient: bytes,
+            exponent,
+        })
     }
 
     /// Split a value into [`Parts`]. NaNs lose signaling state and payload.

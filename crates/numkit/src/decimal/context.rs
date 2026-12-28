@@ -571,8 +571,15 @@ impl Context {
     /// assert!(ctx.status().contains(Status::INEXACT));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn round(&mut self, x: &Decimal) -> Decimal {
-        self.finish(x.clone(), false)
+    pub fn round<#[cfg(has_allocator_api)] A: crate::DecimalAllocator>(
+        &mut self,
+        x: &allocated!(A, Decimal),
+    ) -> Decimal {
+        #[cfg(has_allocator_api)]
+        let value = crate::DecimalOperand::as_decimal(x).into_owned();
+        #[cfg(not(has_allocator_api))]
+        let value = x.clone();
+        self.finish(value, false)
     }
 
     /// A sticky remainder is strictly less than one unit of the input coefficient.

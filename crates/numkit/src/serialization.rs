@@ -325,12 +325,12 @@ impl Binary for Decimal {
             return Err(ConversionError::Range);
         }
         Self::check_exponent(header.exp)?;
-        let x = Self {
-            neg: header.neg,
-            kind: header.kind,
-            exp: header.exp,
-            coeff: crate::BigUint::from_bytes_be(coefficient).into(),
-        };
+        let x = Self::from_fields(
+            header.neg,
+            crate::BigUint::from_bytes_be(coefficient).into(),
+            header.exp,
+            header.kind,
+        );
         // The last allowed byte can encode a few extra decimal digits.
         if x.precision() > crate::MAX_PRECISION {
             return Err(ConversionError::Range);

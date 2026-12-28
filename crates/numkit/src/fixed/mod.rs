@@ -98,6 +98,7 @@ pub use allocate::{AllocationWeight, EvenShares};
 mod arrow;
 pub use arrow::{ArrowDecimal, ByteOrder};
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod big;
 #[cfg(feature = "alloc")]
 pub use big::BigFixed;

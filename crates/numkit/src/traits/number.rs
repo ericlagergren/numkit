@@ -77,18 +77,45 @@ pub trait DecimalOperand: SealedOperand {
     #[cfg(feature = "alloc")]
     /// Borrows or expands an operand, preserving its sign and exponent.
     fn as_decimal(&self) -> Cow<'_, Decimal>;
+
+    /// Borrow the words of a finite decimal for direct arithmetic.
+    #[cfg(has_allocator_api)]
+    #[doc(hidden)]
+    fn decimal_limbs(&self) -> Option<(bool, i64, crate::CoefficientLimbs<'_>)> {
+        None
+    }
 }
 
 #[cfg(feature = "alloc")]
-impl SealedOperand for Decimal {}
+impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> SealedOperand
+    for allocated!(A, Decimal)
+{
+}
 
 #[cfg(feature = "alloc")]
-impl DecimalOperand for Decimal {
+impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> DecimalOperand
+    for allocated!(A, Decimal)
+{
     fn bounded(&self) -> Option<Decoded> {
         Decoded::from_rounded(self)
     }
 
+    #[cfg(has_allocator_api)]
+    fn decimal_limbs(&self) -> Option<(bool, i64, crate::CoefficientLimbs<'_>)> {
+        self.is_finite()
+            .then(|| (self.neg, self.exp, self.coefficient_limbs()))
+    }
+
+    #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
     fn as_decimal(&self) -> Cow<'_, Decimal> {
+        #[cfg(has_allocator_api)]
+        {
+            match A::global(self) {
+                Some(value) => Cow::Borrowed(value),
+                None => Cow::Owned(self.clone_in(crate::allocator::Global)),
+            }
+        }
+        #[cfg(not(has_allocator_api))]
         Cow::Borrowed(self)
     }
 }
