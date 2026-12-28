@@ -142,6 +142,7 @@ mod narrow;
 pub(crate) use narrow::split_group;
 mod neighbor;
 mod product_division;
+pub(crate) use transcendental::fixed_inverse_angle;
 #[macro_use]
 mod numeric;
 mod reciprocal;
