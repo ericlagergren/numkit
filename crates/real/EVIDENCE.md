@@ -723,6 +723,69 @@ geometric series through degree 64.
 cargo test --locked -p numkit-real --test complex_series
 ```
 
+## Complex inverse tangent remainders
+
+The [inverse tangent series](src/complex_polynomial/inverse_tangents.rs)
+use W = P for atanh(P) and W = iP for atan(P) = −i atanh(iP).
+Require both 1+W₀ and 1−W₀ to avoid the entire closed nonpositive
+real axis. This excludes both real rays starting at ±1 for atanh and
+the imaginary rays starting at ±i for atan. A one-sided scalar value
+on a cut does not give a local analytic branch there. A shifted box
+entirely on the cut gives `Domain`. Partial contact, including contact
+from outward rounding, gives `Unresolved`.
+
+Fix one input realization. The principal identity is
+
+    F = atanh(W) = (log(1+W) − log(1−W))/2.
+
+For the constant term, shift each center before rounding. In particular
+a point at 1−10⁻⁷⁰ can retain its distance to the pole at low precision.
+For tiny W₀, adding to one could erase all significant digits. If both
+centers and both radii have magnitude at most τ = 10^(−ceil((p+2)/2)),
+then |w|² ≤ 8τ² on the entire box and |atanh′(w)−1| ≤ 16τ².
+The real part of atanh vanishes on the imaginary axis and the imaginary
+part vanishes on the real axis within this disk. Integrating horizontally
+from the first axis and vertically from the second bounds each output
+component by the corresponding input component times [1−16τ²,1+16τ²].
+
+For higher coefficients write sᵢ for the coefficient of W² and dₖ for
+that of F′. Matching terms of (1−W²)F′ = W′ gives
+
+    dₖ = ((k+1) W_{k+1} + Σ_{i=1}^k sᵢ d_{k−i}) / ((1+W₀)(1−W₀)).
+
+Divide by the two shifted constants separately. A box for 1−W₀²
+could include zero even when each factor excludes it. The next
+coefficient of F is dₖ/(k+1). This recurrence avoids subtracting
+nearly equal logarithmic coefficients.
+
+For the analytic tail use the full input, including degrees above
+the prefix order. The [two logarithm disk tests](#complex-reciprocal-and-logarithm-remainders)
+must both succeed. For this exact realization the derivative recurrence
+and the logarithmic identity give the same Taylor polynomial. Thus
+half the sum of the two log tail bounds covers the modulus of the
+omitted terms. The final rotation for atan preserves modulus. Enlarge
+both Cartesian components by the full bound on any sub-box of the
+original domain. A zero argument or constant polynomial has zero tail
+once its constant passes the analytic branch test.
+
+The maximum input degree and order are 64. The recurrence and log
+models use quadratic work and linear storage. For p from 1 to 4,096,
+use up to 24 extra digits for the recurrence and increase precision
+for the initial shifts of small constants, capped at 4,096. The log
+models retain their own working limits.
+
+The [tests](tests/complex_series/inverse_tangents.rs) compare with
+independent Gaussian rational logarithmic expansions. For W = c + az²,
+c = (1+2i)/5 and a = (1−i)/5, (1+W)/(1−W) is 1+i at zero and 2+i
+at one. [Acb logarithm boxes](tests/complex_log.txt) at those two
+values verify the constant and the analytic tail. Other cases include
+both cuts, a near pole and a 10⁻⁵⁰⁰ constant whose quadratic coefficient
+would lose its scale in a direct subtraction of log series.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series inverse_tangents::
+```
+
 ## Complex exponential remainders
 
 The [complex exponential method](src/complex_polynomial/exponential.rs)

@@ -9,6 +9,9 @@ type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;
 type G = Complex<Q>;
 
+#[path = "complex_series/inverse_tangents.rs"]
+mod inverse_tangents;
+
 fn rect(x: &str, r: &str, y: &str, s: &str) -> Test<Z> {
     Ok(Z::new(
         Ball::new(x.parse()?, r.parse()?)?,
