@@ -6,8 +6,8 @@ Choose a positive first step magnitude. The solver determines the
 direction from the times, and clips the last step to the target.
 This explicit method is intended for smooth, nonstiff problems.
 
-Supply a callback that fills a derivative slice of the same length as the
-state. Each call receives a fresh decimal context at the chosen precision.
+For `solve`, supply a callback that fills a derivative slice with the
+same length as the state. Each call receives a fresh decimal context at the chosen precision.
 Incomplete or nonfinite output is an error. Callback errors propagate.
 The solver reuses slopes, so the mathematical derivative should depend
 only on the time and state. Callbacks can see a rejected trial endpoint
@@ -39,6 +39,45 @@ A ratio above one rejects the trial and halves the step. After an accepted
 step the next magnitude doubles if the ratio was at most 0.1.
 The solver reuses d after acceptance or a after rejection.
 
+## Stiff systems with a supplied Jacobian
+
+For 1 to 16 components, [`ode::solve_stiff`](../../crates/numkit/src/ode/stiff.rs)
+uses linearly implicit Euler steps with a dense Jacobian. The callback
+receives a fresh context, time, state, derivative array and N × N array.
+Fill every derivative and Jacobian entry, including zeros. Row i,
+column j contains ∂fᵢ/∂yⱼ. Repeated calls at the same arguments must agree.
+
+A substep from (t, y) to time s = t + h starts from the backward Euler
+equation Δ = h f(s, y + Δ). Linearize its right hand side once in the
+state. Both callback outputs use the proposed **end time** and the
+**starting state**, including for time-dependent forcing.
+
+    (I − h J(s, y)) Δ = h f(s, y)
+    next state = y + Δ
+
+Partial row pivoting solves this system. Each trial computes a full
+increment Δ and then two half steps Δ₁ and Δ₂, recomputing the derivative
+and Jacobian each time. The second half starts from y + Δ₁. The method
+accepts the result of the two half steps, with the same component scales
+and step controls as the explicit solver. The estimated local error is
+|Δ₁ + Δ₂ − Δ|. The three computed increments are accumulated exactly
+before rounding their difference once. This avoids subtracting two large
+rounded states. Rounding a midpoint can make the two represented
+substeps slightly unequal, so the solver uses their actual widths.
+
+For smooth solutions the method is first order. The two-half-step local
+error has the same leading magnitude as the difference from the full step.
+For y′ = λy and z = hλ, a single step multiplies the state by 1/(1 − z).
+Two equal half steps multiply by 1/(1 − z/2)². Its modulus is at most
+one for Re(z) ≤ 0 and tends to zero as |z| grows there. This L-stability
+statement concerns the scalar test equation in exact arithmetic. Rapid
+transients, ill-conditioned linear solves, inaccurate Jacobians and
+rounding can all make the local estimate unreliable.
+
+The [tests](../../crates/numkit/tests/stiff.rs) include decay rates up to
+10⁹, an exact moving equilibrium, row swaps, nonlinear convergence,
+singular systems, and forward and backward clipping.
+
 ## Reading the result
 
 `Solution::state` belongs to `Solution::time`, the last accepted point.
@@ -48,15 +87,25 @@ solver could no longer form strictly ordered stage times, or a nonzero
 increment vanished when added to a component on an otherwise acceptable
 trial. In the latter case the trial counts as rejected. The optional
 `last` record describes the last completed trial, including a rejected
-one. A time resolution stop before the first trial makes no calls.
+one. A zero pivot in a stiff trial rejects that trial, halves the step
+and clears `last` because no error estimate was available. A zero pivot
+in the rounded system alone does not establish the rank of the exact
+system. A time resolution stop before the first trial makes no calls.
 
-The solver permits up to 1,024 components, 4,096 digits of precision
-or input coefficient length and 1,000,000 total attempts. An attempt
-can be accepted or rejected. With N completed trials there are 1 + 3N
-derivative evaluations for N > 0 and none when N = 0. Storage scales
-linearly with the dimension for a fixed working precision. The callback
-controls its own work. Arithmetic overflow, underflow or exhausted
-storage can cause a range error.
+Both solvers permit up to 4,096 digits of precision or input and callback
+coefficient length and 1,000,000 total attempts. The explicit solver
+accepts up to 1,024 components. Attempts include both accepted and
+rejected trials. With K completed explicit trials there are 1 + 3K
+derivative evaluations for K > 0 and none when K = 0. Storage scales
+linearly with the dimension for a fixed working precision in `solve`.
+
+For `solve_stiff`, each trial makes up to three joint callback evaluations
+and dense solves. `Solution::evaluations` counts joint calls, including
+those before a zero pivot. An attempt costs O(N³) arithmetic operations
+and O(N²) decimal storage for dimension N. A zero budget or zero time
+span makes no calls in either method. The callback controls its own
+work. Arithmetic overflow, underflow or exhausted storage can cause a
+range error.
 
 ## Reference problems
 
