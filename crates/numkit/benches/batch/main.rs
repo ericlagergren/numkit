@@ -7,7 +7,8 @@ mod measure;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("operation,rows,median_ns_per_row");
-    for n in [7, 1024, 65537] {
+    // Compare short slices and partial blocks with their full-block neighbors.
+    for n in [1, 7, 8, 64, 65, 71, 72, 1024, 65537] {
         let a: Vec<_> = (0..n)
             .map(|i| Fixed64::<3>::from_raw(i as i64 - 345))
             .collect();
