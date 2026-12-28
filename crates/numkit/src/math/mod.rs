@@ -146,7 +146,7 @@ mod incomplete_gamma;
 mod weierstrass;
 
 /// Largest workspace, in decimal places including guard digits.
-const MATH_PLACES: usize = 100_000;
+pub(crate) const MATH_PLACES: usize = 100_000;
 
 impl Context {
     /// Budget for precision, cancellation, argument reduction and guard
