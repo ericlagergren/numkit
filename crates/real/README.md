@@ -33,6 +33,10 @@ fn main() -> Result<(), RealError> {
   point in the input remains possible. Retain that source for each retry.
   `bounds_at(p)` rounds outward at **p significant digits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
+- Import [`ComplexBoxHyperbolic`](src/complex_hyperbolic.rs) for
+  `sinh_at(p)`, `cosh_at(p)` and `sinh_cosh_at(p)` on
+  `Complex<Ball<Decimal>>`. The [paired method](../../docs/complex-boxes.md#hyperbolic-sine-and-cosine)
+  shares real range calculations.
 - Import [`ComplexBoxFunctions`](src/complex.rs) for `exp_at(p)`, `sin_at(p)`,
   `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../../docs/complex-boxes.md)
   of type `Complex<Ball<Decimal>>`. The output covers the whole input at
@@ -156,7 +160,10 @@ with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
 and exponentials. Each model includes an interval remainder for the
-whole domain. It also supplies an integral bound.
+whole domain. It also supplies an integral bound. Use
+[`outer.compose(&inner)`](TAYLOR.md#compose-two-models) to substitute
+another model, including one from a different seed. The inner range
+must fit in the outer domain. The result shares the inner seed.
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
@@ -187,6 +194,9 @@ Their series share the existing evaluation budget. Both power methods
 require strictly positive bases even when the exponent is integral.
 See the [domain rules and evidence](POWERS.md).
 
+For the [hypergeometric limit function](HYPERGEOMETRIC.md), use
+`x.hyp0f1_at(b, p)` with positive integer b on measurements in [−64, 64].
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
@@ -200,6 +210,11 @@ intersect the original interval or ball with [−1, 1] before rounding.
 For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
+
+[Standard Cauchy probabilities](CAUCHY.md) use these same arctangent
+series. For measured x, use `cauchy_cdf_at(p)` for Pr(X ≤ x) and
+`cauchy_sf_at(p)` for Pr(X > x). Both methods evaluate a small tail
+directly at large |x|.
 
 For the principal angle of (x, y), use `y.atan2(x)` on lazy points
 or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
@@ -238,6 +253,17 @@ explains why an inconclusive result can be a singleton. See the
 [tests](tests/krawczyk.rs) for a two-variable exponential system refined
 to an absolute width below 10⁻¹⁵.
 
+## Integrate a complex exponential
+
+For a `ComplexBallPolynomial` P and finite `Complex<Decimal>` points a and b,
+`P.integral_exp_between(&a, &b, order, p)` encloses the oriented integral
+of exp(P(z)) dz from a to b. It uses a midpoint series on a single
+straight segment, with a [bound on every omitted term together](EVIDENCE.md#exponential-segment-integrals).
+Use order 0 through 64 and precision 1 through 4096 significant digits.
+Both coefficient uncertainty and the omitted terms contribute to the
+resulting Cartesian box. If it is too wide, raise the order, increase
+precision or split the segment and sum the enclosures.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
@@ -271,6 +297,13 @@ For a finite [`ComplexBallPolynomial`](src/complex_polynomial.rs),
 from a to b. Both endpoints are exact `Complex<Decimal>` points.
 The result is a Cartesian complex box. Use 1 through 4096 significant
 digits. Reversing the path negates the integral.
+
+Use `ComplexBallPolynomial::integral_along(&vertices, &pieces, p)`
+for [piecewise polynomial paths](EVIDENCE.md#piecewise-polynomial-paths).
+Pass up to 64 pieces in path order and one more exact vertex than
+pieces. A single vertex gives zero. Reverse both slices to reverse
+the integral. A closed path with different pieces can have a nonzero
+integral.
 
 ## Complex arguments
 
@@ -416,6 +449,15 @@ any exist. Only `NewtonStop::Tolerance` guarantees the requested width
 around a unique root. For example, the first step can already prove
 uniqueness without yet meeting the width goal. A later precision stall
 or step limit preserves that certificate.
+
+## Enclose all complex polynomial roots
+
+Call `ComplexBallPolynomial::root_radius_at(&center, p)` with an exact
+finite `Complex<Decimal>` center. A [certified radius](EVIDENCE.md#complex-root-radii)
+places every root of every allowed polynomial strictly inside the
+disk. The common degree follows from the normalized coefficient count.
+A zero polynomial or an uncertified leading coefficient gives `None`.
+Choosing a center near a cluster can give a much smaller disk.
 
 ## Handle an unsuccessful evaluation
 
