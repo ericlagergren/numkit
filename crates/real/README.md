@@ -202,8 +202,12 @@ For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
 obscures the pole test, retry the original measurement at higher precision.
 The [range tests](tests/measured_functions.rs) cover both intervals and
-decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
-either representation.
+decimal balls. For [Jacobi elliptic functions](JACOBI.md), use
+`u.jacobi_sn_at(&m, p)`, `u.jacobi_cn_at(&m, p)` or
+`u.jacobi_dn_at(&m, p)`. Both the argument and squared modulus m
+can vary independently.
+
+Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept either representation.
 
 The domain of `atan_at(p)` is the real line. `asin_at(p)` and `acos_at(p)`
 intersect the original interval or ball with [−1, 1] before rounding.
