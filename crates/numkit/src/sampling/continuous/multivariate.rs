@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 
 use super::{ConversionError, Decimal, NORMAL_GUARDS, Pcg32, context, input, score};
 use crate::{Context, DecimalDot};
+mod wishart;
 
 /// Check the full factor before using its rows or reserving storage.
 fn check_lower(d: usize, lower: &[Decimal]) -> Result<(), ConversionError> {
