@@ -2,13 +2,16 @@
 
 use core::cmp::Ordering;
 
-use super::{Context, Decimal, MATH_PLACES, MAX_DEGREE};
+use super::{super::MATH_PLACES, Context, Decimal};
 use crate::{
     ConversionError, Decoration, ExtendedInterval, Rounding,
     Rounding::{Ceiling, Floor},
     Status,
     interval::directed,
 };
+
+/// Degree cap for the exact comparisons used to clip inverse images.
+const MAX_DEGREE: u32 = 1024;
 
 /// Target, domain or outward enclosure.
 type Set = ExtendedInterval<Decimal>;
