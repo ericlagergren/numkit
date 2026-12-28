@@ -51,6 +51,28 @@ impl InterchangeContext {
         }
     }
 
+    /// Lower regularized beta tail, recording flags. Arguments are (x, a, b).
+    /// See [`DecimalInterchange::regularized_beta_round`] for the shape limit.
+    pub fn regularized_beta<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        a: impl crate::DecimalEncoding<Bits = T::Bits>,
+        b: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.regularized_beta_round(a, b, self.rounding))
+    }
+
+    /// Upper regularized beta tail, recording flags. Arguments are (x, a, b).
+    /// See [`DecimalInterchange::regularized_beta_complement_round`] for the shape limit.
+    pub fn regularized_beta_complement<T: DecimalInterchange>(
+        &mut self,
+        x: T,
+        a: impl crate::DecimalEncoding<Bits = T::Bits>,
+        b: impl crate::DecimalEncoding<Bits = T::Bits>,
+    ) -> T {
+        self.record(x.regularized_beta_complement_round(a, b, self.rounding))
+    }
+
     /// Lower regularized incomplete gamma P(a, x), recording flags.
     /// See [`DecimalInterchange::gamma_p_round`] for the shape limit.
     pub fn gamma_p<T: DecimalInterchange>(

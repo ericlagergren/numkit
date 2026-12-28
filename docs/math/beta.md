@@ -215,3 +215,90 @@ invert the reference probabilities and exercise endpoints and limits.
 python3 -B tools/beta_laws.py | cmp - crates/numkit/tests/beta_laws.txt
 cargo test --locked --features alloc --test beta_laws --test inverse_beta --test decimal_beta
 ```
+
+## BID and DPD words
+
+The word methods use the same order (x, a, b). All ten formats provide
+const `x.regularized_beta(a,b)` and `x.regularized_beta_complement(a,b)`
+for ties to even. Their `_round` variants take an explicit rounding mode
+and return flags. The `DecimalInterchange` and `InterchangeContext` methods
+accept either encoding for each shape at the width of x.
+
+The [word implementation](../../crates/numkit/src/interchange/transcendental/gamma/beta.rs)
+requires no allocation. It checks NaNs and the same mathematical domain
+as the decimal context. After endpoints, symmetry and the exact laws
+below, the shape range is **10^−16 through 64 inclusive** for each shape.
+Exceeding these limits or failing to resolve a rounding returns a quiet
+NaN with `INSUFFICIENT_STORAGE`.
+
+### Exact probabilities and scales
+
+At either signed zero return (0,1) and at one return (1,0). The uniform
+law keeps the input quantum for x and forms 1−x before rounding.
+At x = 1/2 and a = b both probabilities are 0.5. For shapes (1/2,1)
+or (1,1/2) test the integer radicand for a perfect square after making
+the exponent even. The reflected radicand uses at most 300 fractional
+places. When the square root terminates, preserve the square-root quantum
+and form its complement before rounding. For a terminating
+probability of scale above 150 handled here, at most 70 coefficient
+digits give a probability below 10^−80. Its complement is strictly
+within half a spacing below one.
+
+For integral shapes let n = a+b−1 and write x = m × 10^−s after
+removing trailing coefficient zeros. When n ≤ 64 and ns ≤ 300, use the
+binomial identity from the decimal method. Every term and partial sum
+is at most 10^(ns), which fits in 1024 bits. Strip trailing zeros from
+the result. When necessary remove groups of 75 low digits, retaining
+at least 76 digits and a sticky remainder. The resulting coefficient
+fits in 512 bits for final rounding at up to 70 digits.
+
+### Positive series
+
+Use (t,u,v) = (x,a,b) for x ≤ 1/2 and (1−x,b,a) otherwise. The latter
+subtraction is exact at the workspace scale. For smaller x use its
+original mantissa and exponent in ln x. Write
+
+    I_t(u,v) = t^u (1−t)^v S(t) / [u B(u,v)],
+    S(t) = Σ cₖ t^k,     c₀ = 1,     cₖ₊₁/cₖ = (u+v+k)/(u+1+k).
+
+Indeed, the coefficient recurrence gives
+t(1−t)S′ + [u−(u+v)t]S = u. Differentiating the probability formula
+then gives the beta density and the initial value at zero is zero.
+
+The ratios of coefficients are at most (64+k)/(1+k), so the sum
+is bounded by (1−t)^−64 ≤ 2^64. From k = 126 onward, each term ratio
+is at most (1+63/127)/2 < 3/4. After at most 1,536 steps add three
+times the last upper term to the upper sum. This geometric bound
+applies even if the terms have stopped decreasing on the working grid.
+
+### Rounding and verification
+
+Compute the negative logarithm of the prefactor via
+
+    D = −u ln t − v ln(1−t) + ln Γ(1+u) + ln Γ(1+v)
+        − ln Γ(1+u+v) + ln((u+v)/v).
+
+Use [shifted log-gamma enclosures](log-gamma.md) on the three positive
+arguments. The sum u+v is at most 128. As S(t) ≥ 1, D is nonnegative.
+Use the [incomplete gamma](incomplete-gamma.md) exponential reduction
+and keep its decade separate. Even with the larger multiplier, for
+D ≥ 4,200,000 the direct probability is below half the smallest
+positive subnormal of any word. For an exponential decade of at least
+100 the direct probability is below 10^−79. Either condition places
+its complement strictly within half a spacing below one.
+
+Elsewhere, require agreement of the outward endpoint projections
+and strict exclusion of exact results before reporting inexactness.
+For example I_(1/16)(1/4,1) = 1/2 lies outside the recognized exact
+paths. That case returns `INSUFFICIENT_STORAGE`.
+
+The [generator](../../tools/word_beta.py) integrates integer shapes
+as exact rational polynomials. Other inputs use Arb through
+python-flint 0.9.0 and libmpdec for final projections. The
+[tests](../../crates/numkit/tests/word_beta.rs) cover both encodings,
+all ten modes, exact ties, subnormals, and mixed encodings.
+
+```sh
+python3 -B tools/word_beta.py | diff - crates/numkit/tests/word_beta.txt
+cargo test --locked -p numkit --no-default-features --test word_beta --test word_gamma_pq
+```

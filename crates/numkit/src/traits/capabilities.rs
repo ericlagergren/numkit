@@ -407,6 +407,24 @@ pub trait DecimalInterchange:
     }
     /// Square root with rounding and flags.
     fn sqrt_round(self, mode: Rounding) -> (Self, Status);
+    /// Lower regularized beta tail at self with flags. Requires self
+    /// in [0,1] and finite positive shapes. Outside exact paths, both
+    /// shapes must be between 10⁻¹⁶ and 64 inclusive.
+    fn regularized_beta_round(
+        self,
+        a: impl DecimalEncoding<Bits = Self::Bits>,
+        b: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
+    /// Upper regularized beta tail at self with flags. Requires self
+    /// in [0,1] and finite positive shapes. Outside exact paths, both
+    /// shapes must be between 10⁻¹⁶ and 64 inclusive.
+    fn regularized_beta_complement_round(
+        self,
+        a: impl DecimalEncoding<Bits = Self::Bits>,
+        b: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
     /// Lower regularized incomplete gamma P(self, x) with flags.
     /// Shape must be finite and positive, and x nonnegative. At finite
     /// positive x, shape outside 10⁻¹⁶ through 256 or unresolved rounding
@@ -779,6 +797,32 @@ macro_rules! floating {
                 mode: Rounding,
             ) -> (Self, Status) {
                 self.powr_round(Self::from_bid_bits(y.to_bid_bits()), mode)
+            }
+
+            fn regularized_beta_round(
+                self,
+                a: impl DecimalEncoding<Bits = Self::Bits>,
+                b: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.regularized_beta_round(
+                    Self::from_bid_bits(a.to_bid_bits()),
+                    Self::from_bid_bits(b.to_bid_bits()),
+                    mode,
+                )
+            }
+
+            fn regularized_beta_complement_round(
+                self,
+                a: impl DecimalEncoding<Bits = Self::Bits>,
+                b: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.regularized_beta_complement_round(
+                    Self::from_bid_bits(a.to_bid_bits()),
+                    Self::from_bid_bits(b.to_bid_bits()),
+                    mode,
+                )
             }
 
             fn gamma_p_round(

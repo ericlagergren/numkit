@@ -3,19 +3,14 @@
 //! See docs/math/incomplete-gamma.md for the series and integral bounds.
 
 use super::{
-    super::{Wide, diagnostic},
-    Answer, Bounds, INVALID, Kind, Layout, Math, ONE, Rounding, UNCERTAIN, UNIT, Value, Word,
-    div_rem, integer, logarithm, lt, narrow, order, product, shifted, ten, word,
+    super::diagnostic, Answer, Bounds, INVALID, Kind, Layout, Math, ONE, Rounding, UNCERTAIN, UNIT,
+    Value, Word, div_rem, integer, logarithm, lt, narrow, natural, order, product, shifted, ten,
+    word,
 };
 use crate::{
     bounded::digits,
     elementary::arith::{extend, power},
 };
-
-/// Whole number in the fixed workspace.
-const fn natural(k: u64) -> Bounds {
-    Bounds::exact(product(ONE, word(k)))
-}
 
 /// For x ≤ a+16 the sum is below 10^10. From term 16 on, the
 /// geometric majorant for all subsequent terms is at most 272 times
@@ -83,16 +78,6 @@ const fn attenuation(a: Bounds, x: Word, t: Bounds) -> Bounds {
 }
 
 impl<T: Layout<N>, const N: usize> Math<T, N> {
-    /// A nonzero tail smaller than half the least positive subnormal
-    /// for every destination. Its complement is strictly below one.
-    const fn saturated_gamma(self, direct: bool, r: Rounding) -> Answer {
-        if direct {
-            self.round(&Value::new(false, Wide::ONE, -2_000_000), r)
-        } else {
-            self.beside(Word::finite(false, 1, 0), false, r)
-        }
-    }
-
     /// For a small integer shape n and tiny x, (1−x)Y < P < Y
     /// with Y = x^n/n!. Preserve the side of exact rational boundaries
     /// even if the correction is far beyond the working precision.
@@ -142,7 +127,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     const fn gamma_tail(self, a: Bounds, x: Word, upper: bool, r: Rounding) -> Answer {
         if x.magnitude(Word::finite(false, 4_200_000, 0)).is_ge() {
             // Markov on exp(0.9t) gives Q ≤ 10^a exp(−0.9x).
-            return self.saturated_gamma(upper, r);
+            return self.saturated_tail(upper, r);
         }
         if let Some(answer) = self.tiny_lower(a, x, upper, r) {
             return answer;
@@ -151,24 +136,12 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         let use_q = lt(a.plus(natural(16)).lo, t.lo);
         let direct = upper == use_q;
         let d = attenuation(a, x, t);
-        if !lt(d.lo, natural(4_200_000).lo) {
-            // Either multiplier is below 10^10.
-            return self.saturated_gamma(direct, r);
-        }
-        if lt(natural(6_000_000).lo, d.hi) || lt(ten(50), d.hi.wrapping_sub(d.lo)) {
-            return UNCERTAIN;
-        }
-        let (m, k) = d.exp();
-        if !direct && k >= 100 {
-            return self.beside(Word::finite(false, 1, 0), false, r);
-        }
+        let (m, k) = match self.decay(d, direct, r) {
+            Ok(pair) => pair,
+            Err(answer) => return answer,
+        };
         let factor = if use_q { fraction(a, t) } else { series(a, t) };
-        let v = factor.ratio(m);
-        if direct {
-            self.gamma_project(false, v, -k, r)
-        } else {
-            self.gamma_project(false, UNIT.minus(v.shift(-k)), 0, r)
-        }
+        self.probability(factor.ratio(m), k, direct, r)
     }
 
     /// Require finite positive shape and nonnegative argument. Exact
