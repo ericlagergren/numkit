@@ -339,6 +339,14 @@ Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
 [regularized gamma probabilities](GAMMA.md) on the nonnegative part
 of a measurement. Both support positive integer shapes through 64.
 
+## Enclose affine trajectories
+
+Use [`trajectory::enclose_affine`](TRAJECTORY.md) for y′ = A y + b with
+up to eight components and uncertain constant coefficients. The time
+interval selects all elapsed times to enclose. Include zero to cover
+the path from the initial state. The returned bounds already include
+the certified tail of the Taylor series.
+
 ## Integrate over a half-line
 
 Use [`integrate_ray`](src/ray.rs) with an initial finite interval and
