@@ -223,7 +223,8 @@ pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
     correction::{
-        CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedComplexCorrection,
-        VerifiedCorrection,
+        CorrectionBox, CorrectionBoxError, CorrectionError, CorrectionEvidence,
+        CorrectionVerification, VerifiedComplexCorrection, VerifiedComplexCorrectionBox,
+        VerifiedCorrection, VerifiedCorrectionBox,
     },
 };

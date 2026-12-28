@@ -5,6 +5,11 @@ use numkit::Rational;
 
 use super::VerificationError;
 
+mod box_test;
+pub use box_test::{
+    CorrectionBox, CorrectionBoxError, VerifiedComplexCorrectionBox, VerifiedCorrectionBox,
+};
+
 /// Bounds for the map T(x) = x + R(b − Ax) at a supplied point y.
 ///
 /// Write A = M ± Δ and b = c ± δ with exact midpoints and radii.
@@ -258,15 +263,20 @@ mod kernel {
         Ok(cx)
     }
 
-    pub(super) fn verify<'a, V>(
+    pub(super) struct Prepared {
+        pub(super) cx: Context,
+        pub(super) y: Vec<Q>,
+        pub(super) evidence: CorrectionEvidence,
+    }
+
+    pub(super) fn prepare<'a>(
         shapes: ((usize, usize), (usize, usize)),
         matrix: &impl Index<(usize, usize), Output = Bounds>,
         rhs: impl ExactSizeIterator<Item = &'a Bounds>,
         r: &impl Index<(usize, usize), Output = Decimal>,
         y: impl ExactSizeIterator<Item = &'a Decimal>,
         precision: usize,
-        output: impl FnOnce(Vec<Bounds>) -> V,
-    ) -> Result<CorrectionVerification<V>, CorrectionError> {
+    ) -> Result<Prepared, CorrectionError> {
         let cx = context(shapes, rhs.len(), y.len(), precision)?;
         let n = rhs.len();
         let y = y.map(point).collect::<Result<Vec<_>, _>>()?;
@@ -286,23 +296,20 @@ mod kernel {
             residual.push((center, radius));
         }
         let evidence = measure(&rows, &residual, r)?;
-        Ok(enclose(cx, &y, evidence, output)?)
+        Ok(Prepared { cx, y, evidence })
     }
 
-    pub(super) fn enclose<V>(
+    pub(super) fn pack(data: Vec<Bounds>) -> Vec<Bounds> {
+        data
+    }
+
+    pub(super) fn bounds(
         mut cx: Context,
         y: &[Q],
-        evidence: CorrectionEvidence,
-        output: impl FnOnce(Vec<Bounds>) -> V,
-    ) -> Result<CorrectionVerification<V>, VerificationError> {
-        let q = evidence.defect();
-        if q >= Q::ONE {
-            return Ok(CorrectionVerification::Unresolved { evidence });
-        }
-        let radius = evidence.residual_norm().checked_div(&(Q::ONE - q))?;
+        radii: impl Iterator<Item = Q>,
+    ) -> Result<Vec<Bounds>, VerificationError> {
         let mut bounds = Vec::with_capacity(y.len());
-        for ((x, row), z) in y.iter().zip(&evidence.comparison).zip(&evidence.residual) {
-            let delta = z + row_sum(row) * &radius;
+        for (x, delta) in y.iter().zip(radii) {
             let lo = Bounds::from_rational(&(x - &delta), &mut cx)?
                 .into_bounds()
                 .0;
@@ -311,6 +318,28 @@ mod kernel {
                 .1;
             bounds.push(Bounds::new(lo, hi)?);
         }
+        Ok(bounds)
+    }
+
+    pub(super) fn uniform<V>(
+        system: Prepared,
+        output: impl FnOnce(Vec<Bounds>) -> V,
+    ) -> Result<CorrectionVerification<V>, CorrectionError> {
+        let Prepared { cx, y, evidence } = system;
+        let q = evidence.defect();
+        if q >= Q::ONE {
+            return Ok(CorrectionVerification::Unresolved { evidence });
+        }
+        let radius = evidence
+            .residual_norm()
+            .checked_div(&(Q::ONE - q))
+            .map_err(VerificationError::from)?;
+        let radii = evidence
+            .comparison
+            .iter()
+            .zip(&evidence.residual)
+            .map(|(row, z)| z + row_sum(row) * &radius);
+        let bounds = bounds(cx, &y, radii)?;
         Ok(CorrectionVerification::Certified {
             bounds: output(bounds),
             radius,
@@ -319,19 +348,71 @@ mod kernel {
     }
 }
 
+// Each adapter supplies the shape and owned vector constructor. Both
+// inclusion tests use exactly the same preparation for a given domain.
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+macro_rules! corrections {
+    () => {
+        adapter!(
+            VerifiedCorrection,
+            verified_correction,
+            Bounds,
+            Decimal,
+            kernel,
+            kernel::uniform,
+            CorrectionVerification,
+            CorrectionError
+        );
+        adapter!(
+            VerifiedComplexCorrection,
+            verified_complex_correction,
+            Complex<Bounds>,
+            Complex<Decimal>,
+            complex,
+            kernel::uniform,
+            CorrectionVerification,
+            CorrectionError
+        );
+        adapter!(
+            VerifiedCorrectionBox,
+            verified_correction_box,
+            Bounds,
+            Decimal,
+            kernel,
+            box_test::check,
+            CorrectionBox,
+            CorrectionBoxError,
+            radii
+        );
+        adapter!(
+            VerifiedComplexCorrectionBox,
+            verified_complex_correction_box,
+            Complex<Bounds>,
+            Complex<Decimal>,
+            complex,
+            box_test::check,
+            CorrectionBox,
+            CorrectionBoxError,
+            radii
+        );
+    };
+}
+
 #[cfg(feature = "ndarray")]
 mod nd {
     use ndarray::{Array1, ArrayBase, Data, Ix1, Ix2};
     use numkit::{Complex, Decimal, Interval};
 
     use super::{
-        CorrectionError, CorrectionVerification, VerifiedComplexCorrection, VerifiedCorrection,
-        complex, kernel,
+        CorrectionBox, CorrectionBoxError, CorrectionError, CorrectionVerification,
+        VerifiedComplexCorrection, VerifiedComplexCorrectionBox, VerifiedCorrection,
+        VerifiedCorrectionBox, box_test, complex, kernel,
     };
     type Bounds = Interval<Decimal>;
 
     macro_rules! adapter {
-        ($name:ident, $method:ident, $box:ty, $point:ty, $module:ident) => {
+        ($name:ident, $method:ident, $box:ty, $point:ty, $module:ident,
+            $check:path, $result:ident, $error:ident $(,$radii:ident)?) => {
             impl<
                 A: Data<Elem = $box>,
                 B: Data<Elem = $box>,
@@ -345,36 +426,24 @@ mod nd {
                     rhs: &ArrayBase<B, Ix1>,
                     r: &ArrayBase<R, Ix2>,
                     y: &ArrayBase<Y, Ix1>,
+                    $($radii: &[Decimal],)?
                     precision: usize,
-                ) -> Result<CorrectionVerification<Self::Output>, CorrectionError> {
-                    $module::verify(
+                ) -> Result<$result<Self::Output>, $error> {
+                    let prepared = $module::prepare(
                         (self.dim(), r.dim()),
                         self,
                         rhs.iter(),
                         r,
                         y.iter(),
                         precision,
-                        Array1::from_vec,
-                    )
+                    )?;
+                    $check(prepared, $($radii,)? |data| Array1::from_vec($module::pack(data)))
                 }
             }
         };
     }
 
-    adapter!(
-        VerifiedCorrection,
-        verified_correction,
-        Bounds,
-        Decimal,
-        kernel
-    );
-    adapter!(
-        VerifiedComplexCorrection,
-        verified_complex_correction,
-        Complex<Bounds>,
-        Complex<Decimal>,
-        complex
-    );
+    corrections!();
 }
 
 #[cfg(feature = "nalgebra")]
@@ -383,13 +452,15 @@ mod na {
     use numkit::{Complex, Decimal, Interval};
 
     use super::{
-        CorrectionError, CorrectionVerification, VerifiedComplexCorrection, VerifiedCorrection,
-        complex, kernel,
+        CorrectionBox, CorrectionBoxError, CorrectionError, CorrectionVerification,
+        VerifiedComplexCorrection, VerifiedComplexCorrectionBox, VerifiedCorrection,
+        VerifiedCorrectionBox, box_test, complex, kernel,
     };
     type Bounds = Interval<Decimal>;
 
     macro_rules! adapter {
-        ($name:ident, $method:ident, $box:ty, $point:ty, $module:ident) => {
+        ($name:ident, $method:ident, $box:ty, $point:ty, $module:ident,
+            $check:path, $result:ident, $error:ident $(,$radii:ident)?) => {
             impl<
                 M: Dim,
                 N: Dim,
@@ -410,34 +481,22 @@ mod na {
                     rhs: &Vector<$box, L, B>,
                     r: &Matrix<$point, P, Q, R>,
                     y: &Vector<$point, K, Y>,
+                    $($radii: &[Decimal],)?
                     precision: usize,
-                ) -> Result<CorrectionVerification<Self::Output>, CorrectionError> {
-                    $module::verify(
+                ) -> Result<$result<Self::Output>, $error> {
+                    let prepared = $module::prepare(
                         (self.shape(), r.shape()),
                         self,
                         rhs.iter(),
                         r,
                         y.iter(),
                         precision,
-                        DVector::from_vec,
-                    )
+                    )?;
+                    $check(prepared, $($radii,)? |data| DVector::from_vec($module::pack(data)))
                 }
             }
         };
     }
 
-    adapter!(
-        VerifiedCorrection,
-        verified_correction,
-        Bounds,
-        Decimal,
-        kernel
-    );
-    adapter!(
-        VerifiedComplexCorrection,
-        verified_complex_correction,
-        Complex<Bounds>,
-        Complex<Decimal>,
-        complex
-    );
+    corrections!();
 }

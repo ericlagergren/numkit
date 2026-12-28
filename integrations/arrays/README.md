@@ -493,6 +493,56 @@ of each axis in the real block as independent would increase ρ from
 difference, all 128 corners of a two-equation family, repeated input
 coordinates and contraction thresholds within 10⁻⁹⁰ of one.
 
+### Check a supplied error box
+
+Use `VerifiedCorrectionBox` with the same A, b, R and y as
+`VerifiedCorrection`. Supply a positive vector X of absolute error
+limits. For example, a row sum of 1.5 prevents a uniform certificate
+here. Separate test radii of 2 and 1 suffice.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::VerifiedCorrectionBox;
+
+let a = arr2(&[
+    [Interval::singleton(D::ONE)?, Interval::singleton(D::new(-15, 1))?],
+    [Interval::singleton(D::new(2, 1))?, Interval::singleton(D::ONE)?],
+]);
+let b = arr1(&[
+    Interval::new(D::new(38, 1), D::new(42, 1))?,
+    Interval::new(D::new(-21, 1), D::new(-15, 1))?,
+]);
+let r = arr2(&[[D::ONE, D::ZERO], [D::ZERO, D::ONE]]);
+let y = arr1(&[D::ONE, D::from(-2)]);
+let test = a.verified_correction_box(&b, &r, &y, &[D::from(2), D::ONE], 2)?;
+assert_eq!(test.evidence.defect(), Rational::new(3, 2)?);
+assert_eq!(test.image_radii, [Rational::new(17, 10)?, Rational::new(7, 10)?]);
+assert_eq!(test.bounds.unwrap()[0].to_string(), "[-0.7, 2.7]");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The exact comparison matrix B and residual bound z are the same as
+in the uniform check. For |e| ≤ X, the next error
+`R(b − Ay) + (I − RA)e` has absolute coordinates bounded by G = z + B X.
+Require Gᵢ < Xᵢ on every axis. The iteration then maps the closed box
+into itself and contracts in the weighted norm maxᵢ |eᵢ| / Xᵢ because
+each (B X)ᵢ / Xᵢ ≤ Gᵢ / Xᵢ < 1. The unique fixed point lies in the
+image box. As above, contraction implies that both A and R are
+invertible. Return y ± G rounded outward. A rounded endpoint can
+fall outside y ± X even though the exact inclusion is strict.
+
+`VerifiedComplexCorrectionBox` uses the complex residual above and
+accepts two radii per coordinate in real, imaginary order. Each
+method returns X, G and the exact evidence. The `bounds` field is
+`None` when any axis fails, including equality. That leaves the
+solution undecided. The radii must be finite and positive and meet
+the corresponding point input limits. The inclusion test adds O(n²)
+rational operations to the evidence calculation. The [tests](tests/correction_box.rs)
+cover exact contact, nearby inputs, signed corners and singular cases.
+
 ### Componentwise verification
 
 Use `VerifiedComponentSolve` if the uniform contraction test fails or
