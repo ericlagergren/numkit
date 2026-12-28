@@ -2497,18 +2497,18 @@ special values.
   `CheckedDiv` on fixed point round to nearest even and return `None` where
   `*` and `/` panic. `Pow<i32>` and `Inv` on floats return IEEE results, and
   like `try_powi` they give NaN for 0⁰.
-- `Euclid` and `CheckedEuclid` cover the bounded decimals and `Decimal`.
+- `Euclid` and `CheckedEuclid` cover the 21 signed bounded decimals and `Decimal`.
   On fixed point the quotient must fit the scale, so most quotients of a type like
   `Fixed64<-3>` are errors. On floats, `CheckedEuclid` requires exact finite
   results and a quotient that fits at scale zero. `Euclid` otherwise rounds or
   follows the special cases of `f64`.
-- `Zero` covers the bounded decimals, `Decimal` and rationals. `BigFixed`
-  has an inherent `ZERO` but no `num-traits` implementations.
-  `One` and `ConstOne` require an exact multiplicative identity. All BID,
-  DPD, runtime-scale decimals, `Decimal` and rationals have one.
+- `Zero` covers those same 21 formats, `Decimal` and rationals.
+  `BigFixed`, `UFixed*` and `UScaled128` have no `num-traits` implementations.
+  `One` and `ConstOne` require an exact multiplicative identity. BID, DPD,
+  `Compact64`, `Scaled*`, `DotNetDecimal`, `Decimal` and rationals have one.
   A compile-time scale S can store one only when S ≥ 0 and the coefficient
-  can hold 10^S. That means S ≤ 9, 18,
-  28, 38 or 76 for `Fixed32` through `Fixed256` respectively, and S < P
+  can hold 10^S. That means S ≤ 9, 18, 28, 38 or 76 for `Fixed32` through
+  `Fixed256` respectively, and S < P
   for `Numeric<P, S>`. Both families omit `One`, `ConstOne`, `Num` and
   `Signed` at every scale. Use `parse_exact("1")` to check a particular type.
 - Enable `num-traits` explicitly, even with `alloc` or `std`, for all 19
