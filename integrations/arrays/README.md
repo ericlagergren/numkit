@@ -1606,6 +1606,46 @@ mode or context using the returned numkit accumulator.
 | Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | 4,096 digits and absolute adjusted exponent 4,096 per nonzero endpoint, center or radius |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
+## Verified Hermitian inertia
+
+Use `VerifiedHermitianInertia` on matrices of
+`Complex<Interval<Decimal>>` to count eigenvalues below, at and above
+a real decimal shift. Every diagonal imaginary interval must be the
+singleton zero. Mirrored boxes must have equal real intervals and
+opposite imaginary intervals with the endpoint order reversed.
+Each choice below the diagonal determines its conjugate above.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Complex, Decimal as D, Interval};
+use numkit_arrays::VerifiedHermitianInertia;
+
+let axis = |x| Interval::singleton(D::from(x)).unwrap();
+let z = |a, b| Complex::new(axis(a), axis(b));
+let a = arr2(&[[z(0, 0), z(3, -4)], [z(3, 4), z(0, 0)]]);
+let counts = a.verified_hermitian_inertia(&D::from(5))?;
+assert_eq!(counts.negative, 1..=1);
+assert_eq!(counts.zero, 1..=1);
+assert_eq!(counts.positive, 0..=0);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Represent each entry a + ib by `[[a, −b], [b, a]]` and apply the
+[symmetric inertia](#verified-symmetric-inertia) comparison to the
+real matrix of twice the order. Both real rows receive the sum of
+the component radii. This representation takes a unitary spectral
+decomposition to an orthogonal one with each eigenvalue repeated
+twice. Halving the bounds and restricting them to integers recovers
+counts for the original order.
+
+The real kernel's endpoint and work limits therefore allow complex
+orders through 16. Point matrices give exact counts. Interval bounds
+can be conservative. The [tests](tests/hermitian_inertia.rs) use
+Gaussian integer congruences and compare uncertain boxes against
+the characteristic polynomial of two-row Hermitian matrices.
+
 ## Verified symmetric inertia
 
 Use `VerifiedInertia` to count eigenvalues below, at and above a
