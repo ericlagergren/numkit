@@ -9,6 +9,8 @@ certified in that budget.
 
 The [real exponential integrals](exp-integrals.md) use directed
 exponential evaluations to enclose E₀ and the recurrence for Eₙ.
+[`Context::exp_m1_certified`](certified-expm1.md) uses the same bounds
+and checks the final subtraction of one in the requested rounding mode.
 
 ## Special and extreme inputs
 
