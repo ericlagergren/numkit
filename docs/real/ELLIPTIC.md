@@ -1,7 +1,11 @@
-# Complete elliptic integrals on measurements
+# Legendre elliptic integrals on measurements
 
 Use the parameter m, equal to the squared modulus when the modulus is
-real. Negative parameters are valid. Both integrals run from θ = 0 to
+real. Negative parameters are valid.
+
+## Complete first and second kinds
+
+Both complete integrals run from θ = 0 to
 π/2, with d = 1 − m sin²θ.
 
 | Method | Integrand | Real domain | Direction |
@@ -93,4 +97,57 @@ from the repository root with python-flint 0.9 installed.
 python3 tools/elliptic_ranges.py | diff -u crates/numkit/tests/real/elliptic_ranges.txt -
 python3 tools/elliptic_third.py | diff -u crates/numkit/tests/elliptic_third.txt -
 cargo test --locked --features alloc --test real elliptic::
+```
+
+## Incomplete integrals
+
+Supply independent measurements of the amplitude φ in radians,
+parameter m and, for the third kind, characteristic n.
+
+| Method | Integrand | Dependence at positive φ |
+| --- | --- | --- |
+| `phi.elliptic_f_at(&m, p)` | 1 / √d | Increasing in m |
+| `phi.elliptic_e_inc_at(&m, p)` | √d | Decreasing in m |
+| `n.elliptic_pi_inc_at(&phi, &m, p)` | 1 / ((1 − n sin²θ) √d) | Increasing in n and m |
+
+Integrate from zero to φ. Use 1 to 96 significant output digits.
+Every input must lie in [−1, 1]. This is a work limit, so exceeding
+it gives `RealError::Limit` without clipping. An empty Cartesian product
+stays empty. A unit parameter or characteristic is safe because
+|θ| ≤ 1 radian throughout.
+
+Every integrand is positive, so the minimum occurs at the smallest
+amplitude and the maximum at the largest. Choose the other coordinates
+on each face separately. At negative φ, odd symmetry reverses the
+directions in the table. For example, on an amplitude interval
+straddling zero, F uses the **largest** parameter at both ends.
+
+Retain exact intervals and singleton balls. Project all other balls
+outward at p + 24 digits. Both work boundaries are representable, so
+this projection detects exactly whether any input exceeds the window.
+An exact zero amplitude retains its sign. At a ball tangent to zero,
+use the sign of the nonzero side.
+
+For all supported arguments, cos θ ≥ 1 − θ²/2 ≥ 1/2, so d and
+1 − n sin²θ are at least 1/4. Also d ≤ 2. All three integrands
+are bounded by 8. If the amplitude magnitude is less than one tenth
+of the first positive output subnormal, the integral lies strictly
+below that subnormal in magnitude and has the same sign. Directed
+rounding of the amplitude then gives the required endpoint.
+
+Otherwise apply [directed scalar evaluation](../../docs/math/elliptic-incomplete.md)
+with up to 256 working digits, 256 sine steps and 10 times the working
+precision in integrated terms per attempt. A refused rounding gives
+`RealError::Limit`. Numerical work and comparison tests do not
+constitute a formal proof of the implementation.
+
+The [Acb fixtures](../../crates/numkit/tests/real/elliptic_incomplete_ranges.txt) sample each of
+seven boxes at the two endpoints and midpoint in every coordinate.
+The [point references](../../crates/numkit/tests/elliptic_incomplete.txt) exercise
+the precision limit. Regenerate the [boxes](../../tools/elliptic_incomplete_ranges.py)
+with python-flint 0.9 and run the tests from the repository root.
+
+```sh
+python3 tools/elliptic_incomplete_ranges.py | diff -u crates/numkit/tests/real/elliptic_incomplete_ranges.txt -
+cargo test --locked -p numkit --features alloc --test real elliptic::
 ```

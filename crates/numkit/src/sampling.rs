@@ -6,6 +6,9 @@
 
 use crate::{ConversionError, Rational64};
 
+mod discrete;
+pub use discrete::Categorical;
+
 /// Multiplier of the PCG 64-bit linear congruential transition.
 const MULTIPLIER: u64 = 6364136223846793005;
 
@@ -135,11 +138,16 @@ impl Pcg32 {
         if upper == 0 {
             return Err(ConversionError::Invalid);
         }
+        Ok(self.draw_below(upper))
+    }
+
+    /// Rejection sampling after the caller has checked a positive bound.
+    const fn draw_below(&mut self, upper: u32) -> u32 {
         let threshold = upper.wrapping_neg() % upper;
         loop {
             let word = self.next_u32();
             if word >= threshold {
-                return Ok(word % upper);
+                return word % upper;
             }
         }
     }
@@ -168,10 +176,7 @@ impl Pcg32 {
         if numerator == 0 || numerator == denominator {
             return Ok(numerator != 0);
         }
-        match self.sample_below(denominator) {
-            Ok(x) => Ok(x < numerator),
-            Err(error) => Err(error),
-        }
+        Ok(self.draw_below(denominator) < numerator)
     }
 }
 

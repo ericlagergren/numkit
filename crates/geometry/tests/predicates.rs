@@ -4,28 +4,8 @@ use core::cmp::Ordering::{Equal, Greater, Less};
 use num_bigint::BigInt;
 use numkit_geometry::{ConversionError, Point, incircle, orient2d};
 
-fn integer(x: f64) -> BigInt {
-    // x × 2¹⁰⁷⁴ directly from its binary encoding.
-    let bits = x.to_bits();
-    let e = ((bits >> 52) & 2047) as usize;
-    assert!(e < 2047);
-    let mut m = bits & ((1 << 52) - 1);
-    if e != 0 {
-        m |= 1 << 52;
-    }
-    let z = BigInt::from(m) << e.saturating_sub(1);
-    if bits >> 63 == 0 { z } else { -z }
-}
-
-type Pair = [BigInt; 2];
-
-fn det([x, y]: &Pair, [u, v]: &Pair, [a, b]: &Pair) -> BigInt {
-    x * v + u * b + a * y - y * u - v * a - b * x
-}
-
-fn norm([x, y]: &Pair) -> BigInt {
-    x * x + y * y
-}
+mod common;
+use common::{det, integer, norm};
 
 fn check([a, b, c, d]: [Point; 4]) {
     let [u, v, w, z] = [a, b, c, d].map(|p| p.map(integer));
@@ -151,3 +131,5 @@ fn integer_determinants_for_mixed_exponents() {
         check(points);
     }
 }
+
+mod spatial;

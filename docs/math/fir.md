@@ -1,4 +1,6 @@
-# Streaming finite impulse response filters
+# Streaming FIR and IIR filters
+
+## Finite impulse response filters
 
 [`Fir`](../../crates/numkit/src/reduction/fir.rs) accepts all 21 bounded
 decimal formats. Borrow n finite taps and a mutable buffer with at least
@@ -72,3 +74,48 @@ history wrapping and error recovery.
 cargo test --locked -p numkit --no-default-features --test fir
 cargo test --locked -p numkit --features alloc --test fir
 ```
+
+## Normalized recursive filters
+
+[`Iir`](../../crates/numkit/src/reduction/fir.rs) implements direct form I
+for the same 21 formats. Supply nonempty feedforward taps b[0] through
+b[m] and feedback taps a[1] through a[n] in order of increasing delay.
+The leading denominator coefficient a[0] is implicitly one. Normalize
+coefficients before construction if needed. Each accepted input at t
+immediately produces
+
+```text
+y[t] = round( Σⱼ b[j] x[t−j] − Σₖ a[k] y[t−k] )
+         0 ≤ j ≤ min(t, m)     1 ≤ k ≤ min(t, n).
+```
+
+Both sums use one exact accumulator. Subtraction flips the product sign
+inside the accumulator, even at a signed minimum. There is only one
+final rounding. The returned value enters the feedback history,
+including its sign and scale where supported.
+
+Pass separate mutable buffers with at least m input slots and n output
+slots. Extra slots remain untouched. Missing terms are omitted, so
+`reset()` can forget both histories without clearing storage. Both
+buffers are unchanged if a push fails. The constructor checks both
+lengths and the finiteness of both tap arrays.
+
+All the rounding and startup rules above apply, with one change for
+IEEE overflow. `Iir` rejects **any** overflow with
+`ConversionError::Range`, even for empty feedback or when directed
+rounding would return a finite endpoint. Clamping without overflow
+and rounded underflow are successful outputs. Their flags are available
+from `push_round`. Exact cancellation or opposing zero signs may
+produce positive zero after a negative zero sample.
+
+The caller is responsible for stability. Quantization alone can sustain
+a cycle. For example, at scale two with b[0] = 1 and a[1] = 0.50, an
+initial input of 0.01 followed by zeros produces 0.01, −0.01, 0.01, …
+with `HalfUp`. Ties to even give 0.01, 0, 0, … instead. In general
+there is no finite number of trailing zeros that flushes an IIR filter.
+
+The same work bounds apply with k counting observed products from
+**both** histories and the current sample. The
+[recursive filter tests](../../crates/numkit/tests/fir/iir.rs) use
+independently rounded integer feedback, full-width cancellation and
+overflow recovery.

@@ -144,3 +144,52 @@ python3 -B tools/certified_trig.py | cmp - crates/numkit/tests/certified_trig.tx
 python3 -B tools/certified_tangent.py | cmp - crates/numkit/tests/certified_tangent.txt
 cargo test --locked -p numkit --features alloc --test certified_trig
 ```
+
+## Certified multiples of π
+
+[`sin_pi_certified`, `cos_pi_certified` and `tan_pi_certified`](../../crates/numkit/src/math/trig/certified/turn.rs)
+use the same destination projection and 100,000-place ceiling. Their
+`_with_limit` forms accept a smaller work budget. Exact axes and
+tangent at odd quarter-integers bypass the budget.
+
+| x | sin(πx) | cos(πx) | tan(πx) |
+| --- | --- | --- | --- |
+| Integer | Zero with sign of x | (−1)^x | Signed zero |
+| Odd half-integer | ±1 | Positive zero | Signed infinity and `DIVISION_BY_ZERO` |
+| Odd quarter-integer | Irrational | Irrational | ±1 |
+
+The tangent signs at zeros and poles follow x with reversal for an odd
+integer part of |x|, matching `tan_pi`. The remaining projections must
+be inexact. For rational x, twice the sine and twice the cosine are
+algebraic integers by the root-of-unity expressions. If rational they
+are integers, leaving only 0, ±1 or ±1/2 for each component. The last
+possibility requires a factor of three in the reduced denominator of x,
+which excludes finite decimals. Rational tangent implies rational
+cos(2πx) by the double-angle identity, leaving only the cases above.
+
+Extract the integer parity and fractional digits of |x| exactly.
+Measure the signed offset d from its nearest half-integer before
+multiplication by π. This reduction uses the input coefficient, with no
+expansion of a positive exponent. It works beyond the adjusted exponent
+limit for radians. On the B = 10^w grid, truncating |d| costs less than
+π units in radians. With L ≤ Bπ ≤ H, the product division costs less
+than one more unit. H−L+5 therefore covers the entire phase error for
+the reused series on |πd| ≤ π/4.
+
+For a = adjusted(|d|) with 2a+6 ≤ −w, put t = π|d|. Here t² < 10^(−w−2)
+and t·10^−a < 40. Bound this normalized angle directly by multiplying
+outward endpoints. The inequalities t−t³ < sin(t) < t and
+t < tan(t) < t+t³ cost less than one unit on this grid. For tangent
+near a pole, take the directed reciprocal before restoring the exponent.
+The cosine of t lies strictly below one by less than t², so a tiny
+decrement suffices to determine the value and conditions.
+
+Near an odd quarter-integer with distance less than 10^(−p−2), the
+tangent slope in x is bounded by 4π < 16. Its magnitude therefore lies
+strictly on the known side of one inside half the smaller adjacent
+spacing, even at p = 1.
+
+[Directed MPFR cases](../../tools/certified_turn.py) exercise all ten
+rounding modes. The [tests](../../crates/numkit/tests/certified_trig/turn.rs)
+also probe shifts of 10^−10000 on either side of axes, the minimum
+stored exponent, pole signs, clamps and exhausted budgets.

@@ -29,8 +29,7 @@ const fn probability(x: &Decimal, upper: bool) -> Quantity {
 /// Divide both endpoints by √2 on the w-place grid, using the upper
 /// denominator for the lower endpoint and vice versa.
 fn over_root_two(m: &Endpoints, w: usize) -> Endpoints {
-    let lo = Small(2).scale(2 * w).sqrt().0;
-    let hi = lo.add(&Small(1));
+    let (lo, hi) = super::root_two(w);
     (
         quotient(&m.0.scale(w), &hi, false, false),
         quotient(&m.1.scale(w), &lo, false, true),

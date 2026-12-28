@@ -1647,7 +1647,9 @@ operations! {
 operations! {
     /// Directed Gaussian functions on BID and DPD formats.
     /// At either signed zero the two normal probabilities are exactly 1/2.
-    /// At infinity the limiting values are exact.
+    /// Forward functions have exact limits at infinity. Inverse functions
+    /// signal division by zero at poles and invalid operation outside
+    /// their domains. Finite nontrivial inverses require a verified bracket.
     ///
     /// ```
     /// use numkit::{Bid64, DecimalGaussianRound, Rounding};
@@ -1678,6 +1680,21 @@ operations! {
         normal_sf_round => normal(normal::Normal::Sf);
         /// Standard normal density exp(−x²/2)/√(2π).
         normal_pdf_round => normal(normal::Normal::Pdf);
+        /// Standard normal quantile on [0, 1]. Its value at 1/2 is +0.
+        ///
+        /// ```
+        /// use numkit::{Bid64, Rounding, Status};
+        /// let p = "0.975".parse::<Bid64>()?;
+        /// let (z, f) = p.normal_inv_round(Rounding::HalfEven);
+        /// assert_eq!(z.to_string(), "1.959963984540054");
+        /// assert_eq!(f, Status::INEXACT | Status::ROUNDED);
+        /// # Ok::<(), numkit::ParseError>(())
+        /// ```
+        normal_inv_round => quantile(normal::Quantile::Normal);
+        /// Inverse error function on [−1, 1]. Preserve sign and exponent of zero.
+        erf_inv_round => quantile(normal::Quantile::Erf);
+        /// Inverse complementary error function on [0, 2]. Its value at one is +0.
+        erfc_inv_round => quantile(normal::Quantile::Erfc);
     }
 }
 

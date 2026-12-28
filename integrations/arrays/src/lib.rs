@@ -22,7 +22,7 @@ mod rank;
 pub use rank::{ExactRankFactorization, RankFactorization};
 
 mod lu;
-pub use lu::{DecimalLu, Lu, LuError};
+pub use lu::{DecimalBlockedLu, DecimalLu, Lu, LuError};
 
 mod pseudoinverse;
 pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
@@ -68,8 +68,14 @@ impl fmt::Display for Error {
     }
 }
 
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod optimization;
+
 mod linear_program;
 pub use linear_program::{ExactLinearProgram, LinearProgram, LpCertificate, LpError};
+
+mod quadratic_program;
+pub use quadratic_program::{ExactQuadraticProgram, QpCertificate, QpError, QuadraticProgram};
 
 mod complex_product;
 pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
@@ -85,6 +91,9 @@ impl core::error::Error for Error {
 
 mod hessenberg;
 pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
+
+mod schur;
+pub use schur::{DecimalSchur, RealSchur, SchurError};
 
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
@@ -163,7 +172,9 @@ pub trait CheckedMatMul<Rhs, U> {
 }
 
 #[doc(inline)]
-pub use solve::fit::{ExactRidge, RidgeError, RidgeFit};
+pub use solve::fit::{
+    ExactRidge, ExactRidgeDiagnostics, RidgeDiagnostics, RidgeError, RidgeFit, RidgeRow,
+};
 pub use solve::{
     component::{
         ComponentCertificate, ComponentInverseVerification, ComponentVerification,
@@ -286,7 +297,8 @@ pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
     correction::{
-        CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedComplexCorrection,
-        VerifiedCorrection,
+        CorrectionBox, CorrectionBoxError, CorrectionError, CorrectionEvidence,
+        CorrectionVerification, VerifiedComplexCorrection, VerifiedComplexCorrectionBox,
+        VerifiedCorrection, VerifiedCorrectionBox,
     },
 };

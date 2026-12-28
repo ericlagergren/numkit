@@ -6,6 +6,9 @@ use super::{
     Wide, Word, ceil, integer, lt, narrow, order, product, quiet, quotient, same, word,
 };
 
+mod inverse;
+pub(super) use inverse::Quantile;
+
 /// Standard normal functions, all nonnegative.
 #[derive(Clone, Copy)]
 pub(super) enum Normal {

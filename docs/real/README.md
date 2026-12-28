@@ -67,9 +67,15 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
+Use [`gamma_real_at(p)`](GAMMA_STRIPS.md) for signed real Γ on
+x ≥ −64, excluding the nonpositive integer poles. A measurement
+crossing a pole can yield two disjoint rays.
+
 For [Γ and ln Γ](COMPLETE_GAMMA.md) on positive inputs, use
 `gamma_at(p)` and `ln_gamma_at(p)`. Both include the stationary
 minimum near 1.46163 when it lies inside the measurement.
+For [Euler beta](COMPLETE_GAMMA.md#complete-euler-beta) on two
+independent positive shapes use `x.beta_at(&y, p)` or `x.ln_beta_at(&y, p)`.
 
 [`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
 x ≥ −64. A nonpositive integer in the measurement can split the
@@ -259,6 +265,8 @@ For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
 For the third kind use `n.elliptic_pi_at(&m, p)` with an independent
 measurement of the characteristic n. Either coordinate can reach a pole.
+For [incomplete integrals](ELLIPTIC.md#incomplete-integrals), supply a
+measured amplitude in radians. Each input must lie in [−1, 1].
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
@@ -772,6 +780,13 @@ On success, keep each positive radius with its original center. The
 certifies that each disk contains one simple root and the disks cover all
 roots. A result of `None` leaves the candidates unverified. At most eight
 halvings are allowed per center.
+
+For rougher estimates, try
+`correct_simple_roots_at(&centers, max_steps, max_halvings, p)`. It checks
+the original candidates and can try up to eight [Newton sweeps](EVIDENCE.md#newton-corrections-for-complex-root-candidates).
+A successful vector contains the final centers and their certified radii.
+Keep both values from each pair. Only a complete cover of simple roots
+can succeed.
 
 ## Certify a scalar root
 

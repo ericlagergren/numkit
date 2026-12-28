@@ -1,9 +1,12 @@
-//! A verified step for a continuously differentiable nonlinear ODE.
+//! Verified integration for continuously differentiable nonlinear ODEs.
 
 use crate::{
     Context, Decimal,
     real::{Bounds, RealError},
 };
+
+mod adaptive;
+pub use adaptive::{Adaptive, AdaptiveReport, AdaptiveStop, MAX_TRIALS, integrate};
 
 /// Maximum number of state variables.
 pub const MAX_DIMENSION: usize = 8;
@@ -13,6 +16,9 @@ pub const MAX_PRECISION: usize = 512;
 pub const MAX_REFINEMENTS: usize = 32;
 /// Maximum number of digits in each supplied endpoint.
 pub const MAX_DIGITS: usize = 4096;
+
+mod polynomial;
+pub use polynomial::{PolynomialOptions, PolynomialReport, validate_polynomial};
 
 /// Joint bounds for a vector field and its first derivatives.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,19 +126,8 @@ pub fn enclose_step<const N: usize>(
     max_refinements: usize,
     mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
 ) -> Result<Report<N>, RealError> {
-    if !(1..=MAX_DIMENSION).contains(&N)
-        || !(1..=MAX_PRECISION).contains(&precision)
-        || max_refinements > MAX_REFINEMENTS
-    {
-        return Err(RealError::Limit);
-    }
-    if !from.is_finite() || !to.is_finite() {
-        return Err(RealError::Domain);
-    }
-    if from.precision().max(to.precision()) > MAX_DIGITS {
-        return Err(RealError::Limit);
-    }
-    initial.iter().chain(tube).try_for_each(check)?;
+    validate(initial, from, to, precision, max_refinements)?;
+    tube.iter().try_for_each(check)?;
     if !contains(tube, initial) {
         return Err(RealError::Domain);
     }
@@ -145,6 +140,29 @@ pub fn enclose_step<const N: usize>(
         max_refinements,
         &mut field,
     )
+}
+
+/// Check the initial enclosure, times and iteration limits.
+fn validate<const N: usize>(
+    initial: &[Bounds; N],
+    from: &Decimal,
+    to: &Decimal,
+    precision: usize,
+    max_refinements: usize,
+) -> Result<(), RealError> {
+    if !(1..=MAX_DIMENSION).contains(&N)
+        || !(1..=MAX_PRECISION).contains(&precision)
+        || max_refinements > MAX_REFINEMENTS
+    {
+        return Err(RealError::Limit);
+    }
+    if !from.is_finite() || !to.is_finite() {
+        return Err(RealError::Domain);
+    }
+    if from.precision().max(to.precision()) > MAX_DIGITS {
+        return Err(RealError::Limit);
+    }
+    initial.iter().try_for_each(check)
 }
 
 /// Enforce the digit budget on both interval endpoints.
@@ -207,7 +225,12 @@ impl<const N: usize> Field<N> {
     }
 
     /// Multiply before summing so a short step can scale a large Jacobian.
-    fn contraction(&self, h: &Bounds, cx: &mut Context) -> Result<Decimal, RealError> {
+    fn scaled_lipschitz(
+        &self,
+        h: &Bounds,
+        cx: &mut Context,
+        require_contraction: bool,
+    ) -> Result<Decimal, RealError> {
         let distance = Bounds::singleton(magnitude(h))?;
         let mut q = Decimal::ZERO;
         for row in &self.jacobian {
@@ -215,7 +238,7 @@ impl<const N: usize> Field<N> {
             for entry in row {
                 let upper = Bounds::singleton(magnitude(entry))?;
                 sum = distance.mul_add_with(&upper, &sum, cx)?;
-                if *sum.as_bounds().1 >= Decimal::ONE {
+                if require_contraction && *sum.as_bounds().1 >= Decimal::ONE {
                     return Err(RealError::Unresolved);
                 }
             }
@@ -330,7 +353,7 @@ fn bounded<const N: usize>(
     if !contains(tube, &image) {
         return Err(RealError::Unresolved);
     }
-    let contraction = full.contraction(&h, &mut cx)?;
+    let contraction = full.scaled_lipschitz(&h, &mut cx, true)?;
     let mut start = field(&t0, initial, base)?;
     start.check()?;
     start.restrict(&full)?;

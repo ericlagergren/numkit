@@ -286,3 +286,161 @@ fn third_kind_empty_and_outside_domains_precede_unsupported_work() -> Result {
     }
     Ok(())
 }
+
+fn incomplete(phi: &RealSet, m: &RealSet, n: &RealSet, p: usize) -> Result<[Bounds; 3]> {
+    Ok([
+        defined(phi.elliptic_f_at(m, p)?)?,
+        defined(phi.elliptic_e_inc_at(m, p)?)?,
+        defined(n.elliptic_pi_inc_at(phi, m, p)?)?,
+    ])
+}
+
+#[test]
+fn acb_boxes_include_negative_and_mixed_amplitudes() -> Result {
+    let mut count = 0;
+    for line in include_str!("elliptic_incomplete_ranges.txt").lines() {
+        let [a, b, c, d, e, f, fl, fh, el, eh, pl, ph]: [D; 12] = line
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<core::result::Result<Vec<_>, _>>()?
+            .try_into()
+            .map_err(|_| "expected twelve columns")?;
+        let mut out = Context::new(32)?;
+        let first = Bounds::new(fl, fh)?.round_with(&mut out)?;
+        let second = Bounds::new(el, eh)?.round_with(&mut out)?;
+        let third = Bounds::new(pl, ph)?.round_with(&mut out)?;
+        let parameters = pair(c, d)?;
+        let characteristics = pair(e, f)?;
+        for phi in pair(a, b)? {
+            for m in &parameters {
+                assert_eq!(defined(phi.elliptic_f_at(m, 32)?)?, first);
+                assert_eq!(defined(phi.elliptic_e_inc_at(m, 32)?)?, second);
+                for n in &characteristics {
+                    assert_eq!(defined(n.elliptic_pi_inc_at(&phi, m, 32)?)?, third);
+                }
+                count += 4;
+            }
+        }
+    }
+    assert_eq!(count, 112);
+    Ok(())
+}
+
+#[test]
+fn acb_incomplete_points_through_96_digits() -> Result {
+    let mut count = 0;
+    for line in include_str!("../elliptic_incomplete.txt").lines() {
+        let [x, y, z, fl, fh, el, eh, pl, ph]: [D; 9] = line
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<core::result::Result<Vec<_>, _>>()?
+            .try_into()
+            .map_err(|_| "expected nine columns")?;
+        let p = if x == D::ONE && y == D::new(5, 1) {
+            96
+        } else {
+            34
+        };
+        let phi = ball(x, D::ZERO)?;
+        let m = ball(y, D::ZERO)?;
+        let n = ball(z, D::ZERO)?;
+        let mut out = Context::new(p)?;
+        for (value, (lo, hi)) in
+            incomplete(&phi, &m, &n, p)?
+                .into_iter()
+                .zip([(fl, fh), (el, eh), (pl, ph)])
+        {
+            assert_eq!(value, Bounds::new(lo, hi)?.round_with(&mut out)?);
+            count += 1;
+        }
+    }
+    assert_eq!(count, 33);
+    Ok(())
+}
+
+#[test]
+fn incomplete_signed_zero_and_true_underflow() -> Result {
+    let one = ball(D::ONE, D::ZERO)?;
+    let first = Context::new(12)?.next_plus(&D::ZERO);
+    for negative in [false, true] {
+        let sign = |x: D| if negative { -x } else { x };
+        let zero = sign(D::ZERO);
+        let single = ball(zero.clone(), D::ZERO)?;
+        let half = D::new(5, 1);
+        let tangent = ball(sign(half.clone()), half)?;
+        let tiny = ball(sign("1e-1000000000000004000".parse()?), D::ZERO)?;
+        for phi in [&single, &tangent, &tiny] {
+            for range in incomplete(phi, &one, &one, 12)? {
+                let (lo, hi) = range.as_bounds();
+                let (near, far) = if negative { (hi, lo) } else { (lo, hi) };
+                assert!(near.is_zero() && near.is_sign_negative() == negative);
+                assert_eq!(far.is_sign_negative(), negative);
+                if phi == &tiny {
+                    assert_eq!(*far, sign(first.clone()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn incomplete_tiny_corrections_and_scalar_refusal() -> Result {
+    let x = D::new(1, 3000);
+    let phi = ball(x.clone(), D::ZERO)?;
+    let half = ball(D::new(5, 1), D::ZERO)?;
+    let neg = ball(D::new(-5, 1), D::ZERO)?;
+    let n = ball(D::new(25, 2), D::ZERO)?;
+    let mut cx = Context::new(17)?;
+    let above = Bounds::new(x.clone(), cx.next_plus(&x))?;
+    let below = Bounds::new(cx.next_minus(&x), x)?;
+    assert_eq!(defined(phi.elliptic_f_at(&half, 17)?)?, above);
+    assert_eq!(defined(phi.elliptic_e_inc_at(&half, 17)?)?, below);
+    // The cubic term vanishes for m + 2n = 0.
+    assert_eq!(defined(n.elliptic_pi_inc_at(&phi, &neg, 17)?)?, above);
+    let almost: D = format!("0.{}e-400", "9".repeat(300)).parse()?;
+    let hard = ball(almost, D::ZERO)?;
+    assert_eq!(
+        hard.elliptic_f_at(&ball(D::ONE, D::ZERO)?, 34),
+        Err(RealError::Limit)
+    );
+    Ok(())
+}
+
+#[test]
+fn incomplete_box_is_a_work_limit() -> Result {
+    let zero = ball(D::ZERO, D::ZERO)?;
+    let empty = RealSet::Empty;
+    for bad in [
+        ball(D::from(2), D::ZERO)?,
+        ball(D::new(-1, 400), D::ONE)?,
+        ball(D::ONE, D::new(1, 400))?,
+    ] {
+        assert_eq!(bad.elliptic_f_at(&zero, 1), Err(RealError::Limit));
+        assert_eq!(zero.elliptic_e_inc_at(&bad, 1), Err(RealError::Limit));
+        assert_eq!(
+            bad.elliptic_pi_inc_at(&zero, &zero, 1),
+            Err(RealError::Limit)
+        );
+        assert_eq!(
+            zero.elliptic_pi_inc_at(&bad, &zero, 1),
+            Err(RealError::Limit)
+        );
+        assert_eq!(
+            zero.elliptic_pi_inc_at(&zero, &bad, 1),
+            Err(RealError::Limit)
+        );
+        assert_eq!(empty.elliptic_f_at(&bad, 1)?, SetImage::Empty);
+        assert_eq!(bad.elliptic_e_inc_at(&empty, 1)?, SetImage::Empty);
+        assert_eq!(bad.elliptic_pi_inc_at(&empty, &bad, 1)?, SetImage::Empty);
+    }
+    for p in [0, 97, usize::MAX] {
+        assert_eq!(zero.elliptic_f_at(&zero, p), Err(RealError::Limit));
+        assert_eq!(zero.elliptic_e_inc_at(&zero, p), Err(RealError::Limit));
+        assert_eq!(
+            zero.elliptic_pi_inc_at(&zero, &zero, p),
+            Err(RealError::Limit)
+        );
+    }
+    Ok(())
+}

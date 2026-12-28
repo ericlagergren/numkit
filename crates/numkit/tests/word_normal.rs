@@ -25,6 +25,7 @@ fn directed_mpfr_and_reflection() -> Test {
     for line in include_str!("word_normal.txt")
         .lines()
         .chain(include_str!("word_erf.txt").lines())
+        .chain(include_str!("word_gaussian_inverse.txt").lines())
     {
         let mut fields = line.split_whitespace();
         let p = fields.next().ok_or("precision")?.parse::<usize>()?;
@@ -54,6 +55,9 @@ fn directed_mpfr_and_reflection() -> Test {
                         "pdf" => (a.normal_pdf_round(mode), cx.normal_pdf(-b)),
                         "erf" => (a.erf_round(mode), cx.erf(b)),
                         "erfc" => (a.erfc_round(mode), cx.erfc(b)),
+                        "normal_inv" => (a.normal_inv_round(mode), cx.normal_inv(b)),
+                        "erf_inv" => (a.erf_inv_round(mode), cx.erf_inv(b)),
+                        "erfc_inv" => (a.erfc_inv_round(mode), cx.erfc_inv(b)),
                         _ => return Err("unknown operation".into()),
                     };
                     for pair in [(x.to_string(), f), (y.to_string(), cx.status())] {
@@ -77,7 +81,7 @@ fn directed_mpfr_and_reflection() -> Test {
         }
         assert!(fields.next().is_none());
     }
-    assert_eq!(count, 11700);
+    assert_eq!(count, 14400);
     Ok(())
 }
 
@@ -260,5 +264,65 @@ fn erfc_uses_the_positive_tail_when_erf_rounds_to_one() -> Test {
     assert_eq!(cx.erf(x), Bid64::ONE);
     assert_eq!(cx.erfc(x).to_string(), "2.088487583762545E-45");
     assert_eq!(cx.check(), Err(Status::INEXACT));
+    Ok(())
+}
+
+#[test]
+fn inverse_centers_poles_and_domains() -> Test {
+    const EXACT: (Bid64, Status) = Bid64::ONE.erfc_inv_round(Rounding::Down);
+    assert_eq!(EXACT, (Bid64::ZERO, Status::EMPTY));
+    let pole = Status::DIVISION_BY_ZERO;
+    let invalid = Status::INVALID_OPERATION;
+    let ok = Status::EMPTY;
+    for (op, input, expected, flags) in [
+        ("normal", "0.500000", "0", ok),
+        ("normal", "-0.00", "-Infinity", pole),
+        ("normal", "0", "-Infinity", pole),
+        ("normal", "1.000", "Infinity", pole),
+        ("normal", "-1E-398", "NaN", invalid),
+        ("normal", "1.000000000000001", "NaN", invalid),
+        ("erf", "-0E-398", "-0E-398", ok),
+        ("erf", "0E+369", "0E+369", ok),
+        ("erf", "-1.0", "-Infinity", pole),
+        ("erf", "1", "Infinity", pole),
+        ("erf", "1.000000000000001", "NaN", invalid),
+        ("erf", "-1.000000000000001", "NaN", invalid),
+        ("erfc", "1.000000", "0", ok),
+        ("erfc", "-0.00", "Infinity", pole),
+        ("erfc", "2", "-Infinity", pole),
+        ("erfc", "-1E-398", "NaN", invalid),
+        ("erfc", "2.000000000000001", "NaN", invalid),
+    ] {
+        let x = input.parse::<Bid64>()?;
+        let mut cx = InterchangeContext::new(Rounding::Floor);
+        cx.traps = pole | invalid;
+        let z = match op {
+            "normal" => cx.normal_inv(x),
+            "erf" => cx.erf_inv(x),
+            _ => cx.erfc_inv(x),
+        };
+        assert_eq!(
+            (z.to_string(), cx.status()),
+            (expected.to_string(), flags),
+            "{op}({input})"
+        );
+        assert_eq!(cx.check(), if flags == ok { Ok(()) } else { Err(flags) });
+    }
+    for (input, expected, flags) in [
+        ("-sNaN3", "-NaN3", invalid),
+        ("NaN8", "NaN8", ok),
+        ("Infinity", "NaN", invalid),
+        ("-Infinity", "NaN", invalid),
+    ] {
+        let x = input.parse::<Dpd64>()?;
+        let mode = Rounding::Down;
+        for (z, f) in [
+            x.normal_inv_round(mode),
+            x.erf_inv_round(mode),
+            x.erfc_inv_round(mode),
+        ] {
+            assert_eq!((z.to_string(), f), (expected.to_string(), flags));
+        }
+    }
     Ok(())
 }

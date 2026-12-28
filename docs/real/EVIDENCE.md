@@ -2417,6 +2417,48 @@ families, vanishing subnormal separation and invalid inputs.
 cargo test --locked --features alloc --test real complex_polynomial::disk::
 ```
 
+## Newton corrections for complex root candidates
+
+The [correction method](../../crates/numkit/src/real/disk_cover/simple_roots/correction.rs) first
+checks the supplied centers with the [simple-root disk search](#simple-root-disks-from-approximate-centers).
+If this fails, a bounded Newton iteration proposes new centers. A small
+step, small residual or apparent convergence cannot certify a root. Every
+successful vector has passed the complete independent cover test against
+the original coefficient boxes, with one simple root per disk.
+
+For every old center z, enclose P(z) and P′(z) by simultaneous Horner
+evaluation. Require the derivative box and its squared modulus to exclude
+zero before division. Compute the quotient box D = P(z) / P′(z). Select
+the center of the box z − D as a new estimate. Keep z unchanged if the
+quotient is centered at zero. Uncertainty and rounding can change the
+estimate and the eventual ordering of roots. Each output slot follows
+one numerical iterate, with no assertion about a particular root or
+basin of attraction.
+
+All proposals are formed together from the old vector. An unresolved
+derivative discards the sweep. One stationary seed can coexist with
+moving seeds. Total stagnation, duplicate centers, a failed final cover
+or exhaustion of the sweep budget leaves the result inconclusive.
+Repeated roots cannot pass the cover test. Invalid inputs and arithmetic
+failures are errors.
+
+For degree n, sweep budget S and halving budget B, the algorithm attempts
+at most S + 1 covers. Each cover makes at most n(B + 1) individual disk
+tests, including its final verification. At the limits n = 64 and
+S = B = 8, this is at most 5,184 disk tests and 512 simultaneous value
+and derivative evaluations. Reusing Taylor shifts keeps the arithmetic
+cost at O((S + 1)(n³ + B n²)) with O(n) extra storage.
+
+The [tests](../../crates/numkit/tests/real/complex_polynomial/disk.rs) include a nonreal quadratic,
+a stationary exact root, a case requiring three sweeps, an uncertain
+constant coefficient and a collision after an update. They also exercise
+singular derivatives, repeated roots, stagnation, invalid parameters
+and zero budgets.
+
+```sh
+cargo test --locked -p numkit --features alloc --test real complex_polynomial::disk::
+```
+
 ## Optional cost report
 
 ```sh

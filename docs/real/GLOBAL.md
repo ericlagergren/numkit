@@ -83,3 +83,51 @@ The [tests](../../crates/numkit/tests/real/global.rs) include a two-well polynom
 mixed-corner minimum, a quadratic on a box crossing zero, equal upper
 bounds with different point values, an unattained infimum, stalled
 leaves, contradictory callbacks and the full 256-split budget.
+
+## Simultaneous inequalities
+
+[`global::minimize_constrained`](../../crates/numkit/src/real/global/constraints.rs) minimizes f
+on the portion of a closed box where every gᵢ ≤ 0. Use 1–8 inequalities.
+Both callbacks return `Values` for f and all gᵢ in a fixed order. Enclose
+these functions on the **entire** input box, including infeasible points.
+The algorithm probes even excluded boxes and checks for contradictions
+across their boundaries. It cannot handle an objective that is undefined
+on part of a supplied box.
+
+Intersect the ranges of every function with the corresponding parent
+range. If a constraint's lower endpoint is **strictly positive**, no
+point of that leaf is feasible. Count the leaf in `infeasible_boxes`
+and omit it from the lower-bound scan. This is separate from `pruned`,
+which counts remaining leaves strictly worse than a feasible point. A
+zero lower endpoint can be an equality contact. All nonexcluded leaves
+still cover the feasible set, even when different inequalities eliminate
+different leaves.
+
+A point may supply U only if **every** constraint upper endpoint there
+is nonpositive. As new boxes tighten the bounds at existing probes,
+the search rechecks their feasibility. At a singleton domain both
+callbacks contribute to the proof. A positive lower bound at the sole
+point can therefore exclude the whole domain.
+
+* `Infeasible` requires exclusion of every leaf. The search stops
+  immediately on proving this, even at the split limit.
+* `Unresolved` means some leaves remain but no point is certified.
+  Their least objective lower bound L satisfies L ≤ inf f **if there
+  is a feasible point**. No upper bound or objective gap is claimed.
+* `Feasible` carries a certified point x with the same guarantee
+  L ≤ inf f ≤ f(x) ≤ U as above, now on the constrained domain.
+
+Before a point is certified, select the shallowest splittable nonexcluded
+leaf, breaking ties first by the least objective lower bound and then
+by leaf order. This keeps a loose but promising objective bound from
+monopolizing the search for a witness. After certification, use the
+objective-first order above. Budget exhaustion or a precision stall
+can leave either a feasible or an unresolved result. For M constraints,
+storage and comparison costs scale with N + M in place of N.
+
+See the [example](../../crates/numkit/src/real/global/constraints.rs) minimizing x subject to x ≥ 1
+and [tests](../../crates/numkit/tests/real/global_constraints.rs) on a curved feasible region,
+exclusion by different constraints, and equalities imposed by pairs
+of inequalities. For example, the set 3x = 1 is nonempty but contains
+no finite decimal probe. The search can bound x from below and still
+leave feasibility undecided.

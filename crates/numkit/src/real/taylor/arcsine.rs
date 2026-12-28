@@ -1,10 +1,11 @@
 //! Double-exponential panels with exact-weight moment enclosures.
 
 mod moments;
-
+mod power_log;
 use alloc::{rc::Rc, vec, vec::Vec};
 
 use moments::Node;
+pub use power_log::{PowerLog, integrate_power_log_tanh_sinh};
 
 use super::{TaylorModel, model_context};
 use crate::{
@@ -14,7 +15,7 @@ use crate::{
 
 /// Reason for retaining the final partition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArcsineStop {
+pub enum TanhSinhStop {
     /// The returned enclosure meets the requested absolute width.
     Target,
     /// No further split was allowed.
@@ -24,10 +25,10 @@ pub enum ArcsineStop {
     Stalled,
 }
 
-/// Certified integral with weight 1/√(x(1−x)) on the unit interval.
+/// Certified weighted integral on the unit interval.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
-pub struct ArcsineIntegral {
+pub struct TanhSinhIntegral {
     /// Outward bounds on the whole integral, including both endpoint tails.
     pub bounds: Bounds,
     /// Number of subdivisions after the two initial half-intervals.
@@ -35,8 +36,11 @@ pub struct ArcsineIntegral {
     /// Of these subdivisions, how many split an endpoint panel.
     pub tail_splits: usize,
     /// Whether the requested width was proved.
-    pub stop: ArcsineStop,
+    pub stop: TanhSinhStop,
 }
+
+pub use TanhSinhIntegral as ArcsineIntegral;
+pub use TanhSinhStop as ArcsineStop;
 
 /// One interval on either side of the midpoint.
 #[derive(Clone)]
@@ -79,6 +83,8 @@ struct Work {
     precision: usize,
     /// Arcsine mass of either half of the domain.
     half_pi: Bounds,
+    /// Power-log weight, or the arcsine weight when absent.
+    weight: Option<PowerLog>,
     /// Arithmetic context with guard digits.
     base: Context,
 }
@@ -124,8 +130,7 @@ impl Panel {
                 .intersection(parent.clone())
                 .ok_or(RealError::Domain)?;
         }
-        let bounds =
-            moments::integrate(&self.near, &self.far, self.right, &value, &range, &mut cx)?;
+        let bounds = moments::integrate(&self, work.weight, &value, &range, &mut cx)?;
         let width = bounds.width_with(&mut cx)?;
         let cut = self.cut(&mut cx)?;
         let index = areas.len();
@@ -143,7 +148,7 @@ impl Panel {
     }
 }
 
-/// Adjacent callbacks must enclose g at their shared exact boundary.
+/// Adjacent models must agree at their shared boundary.
 fn check_contacts(leaves: &[Leaf]) -> Result<(), RealError> {
     for (a, b) in leaves.iter().zip(leaves.iter().skip(1)) {
         let (lo, hi) = a.range.as_bounds();
@@ -155,7 +160,7 @@ fn check_contacts(leaves: &[Leaf]) -> Result<(), RealError> {
     Ok(())
 }
 
-/// Choose the widest refinable integral enclosure.
+/// Choose the widest panel that can still be refined.
 fn select(leaves: &[Leaf]) -> Option<usize> {
     let mut best = None;
     let mut width = &Decimal::ZERO;
@@ -225,17 +230,29 @@ fn total(areas: &mut [Area], mut cx: Context) -> Result<Bounds, RealError> {
 /// A negative or nonfinite target, mismatched seed or a detected
 /// contradiction gives [`RealError::Domain`]. Arithmetic and callback
 /// failures propagate, including during later refinements.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "each leaf retains the index of its area in the append-only tree"
-)]
 pub fn integrate_arcsine_tanh_sinh(
     order: usize,
     precision: usize,
     target: &Decimal,
     max_splits: usize,
-    mut model: impl FnMut(&TaylorModel) -> Result<TaylorModel, RealError>,
+    model: impl FnMut(&TaylorModel) -> Result<TaylorModel, RealError>,
 ) -> Result<ArcsineIntegral, RealError> {
+    integrate(None, order, precision, target, max_splits, model)
+}
+
+/// Integrate either weight with the same partition and subdivision limits.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "each leaf retains the index of its area in the append-only tree"
+)]
+fn integrate(
+    weight: Option<PowerLog>,
+    order: usize,
+    precision: usize,
+    target: &Decimal,
+    max_splits: usize,
+    mut model: impl FnMut(&TaylorModel) -> Result<TaylorModel, RealError>,
+) -> Result<TanhSinhIntegral, RealError> {
     if !(1..=8).contains(&order) || !(1..=128).contains(&precision) || max_splits > 128 {
         return Err(RealError::Limit);
     }
@@ -247,25 +264,25 @@ pub fn integrate_arcsine_tanh_sinh(
     }
     let mut out = model_context(order, precision)?;
     let mut base = model_context(order, precision + 24)?;
-    let center = Rc::new(Node::center(order, &mut base)?);
+    let (center, half_pi) = Node::center(order, weight, &mut base)?;
     let work = Work {
         order,
         precision,
-        half_pi: center.half_pi().clone(),
+        half_pi,
+        weight,
         base,
     };
-    let half = Panel {
-        near: center,
-        far: Rc::new(Node::endpoint(order)?),
-        right: false,
+    let center = Rc::new(center);
+    let half = |right| -> Result<Panel, RealError> {
+        Ok(Panel {
+            near: center.clone(),
+            far: Rc::new(Node::endpoint(&work, right)?),
+            right,
+        })
     };
     let mut areas = Vec::new();
-    let left = half.clone().build(&work, None, &mut areas, &mut model)?;
-    let right = Panel {
-        right: true,
-        ..half
-    }
-    .build(&work, None, &mut areas, &mut model)?;
+    let left = half(false)?.build(&work, None, &mut areas, &mut model)?;
+    let right = half(true)?.build(&work, None, &mut areas, &mut model)?;
     let mut leaves = vec![left, right];
     let mut splits = 0;
     let mut tail_splits = 0;
@@ -273,13 +290,13 @@ pub fn integrate_arcsine_tanh_sinh(
         check_contacts(&leaves)?;
         let bounds = total(&mut areas, base)?.round_with(&mut out)?;
         let stop = if bounds.width_with(&mut out)? <= *target {
-            ArcsineStop::Target
+            TanhSinhStop::Target
         } else if splits == max_splits {
-            ArcsineStop::Budget
+            TanhSinhStop::Budget
         } else if let Some(i) = select(&leaves) {
             let leaf = leaves.remove(i);
             let cut = leaf.cut.ok_or(RealError::Unresolved)?;
-            let shared = Rc::new(Node::interior(cut, &work.half_pi, order, &mut base)?);
+            let shared = Rc::new(Node::interior(cut, &work, leaf.panel.right)?);
             if leaf.panel.far.t.is_none() {
                 tail_splits += 1;
             }
@@ -301,9 +318,9 @@ pub fn integrate_arcsine_tanh_sinh(
             splits += 1;
             continue;
         } else {
-            ArcsineStop::Stalled
+            TanhSinhStop::Stalled
         };
-        return Ok(ArcsineIntegral {
+        return Ok(TanhSinhIntegral {
             bounds,
             splits,
             tail_splits,

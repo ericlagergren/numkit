@@ -8,6 +8,8 @@ use crate::{
     real::{Bounds, ComplexBallPolynomial, RealError, polynomial::context},
 };
 
+mod correction;
+
 /// Maximum number of radius reductions at each supplied center.
 const MAX_HALVINGS: usize = 8;
 

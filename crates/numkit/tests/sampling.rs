@@ -1,5 +1,8 @@
 //! Reproducible simulation words and range mapping.
 
+#[path = "sampling/discrete.rs"]
+mod discrete;
+
 use numkit::{
     ConversionError::{DivisionByZero, Invalid, Range},
     Rational64,
