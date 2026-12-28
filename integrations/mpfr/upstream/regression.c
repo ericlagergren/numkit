@@ -397,6 +397,29 @@ static void trig_ranges(void) {
     mpfr_t x, y;
     mpfr_inits2(24, x, y, (mpfr_ptr)0);
 
+#ifdef NUMKIT_MPFR_STANDALONE
+    /* The private adapter lacks the unit-angle entry points. Even a
+     * displacement below the guard precision must affect directed rounding. */
+    mpfr_t a, d;
+    mpfr_inits2(800, a, d, (mpfr_ptr)0);
+    assert(mpfr_set_ui_2exp(d, 1, -760, MPFR_RNDN) == 0);
+    assert(mpfr_add_ui(a, d, 1, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui(y, 45, MPFR_RNDN) == 0);
+    mpfr_nextabove(y);
+    assert(mpfr_atanu(x, a, 360, MPFR_RNDU) > 0 && mpfr_equal_p(x, y));
+    assert(mpfr_neg(a, a, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui(d, 1, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui(y, 135, MPFR_RNDN) == 0);
+    mpfr_nextabove(y);
+    assert(mpfr_atan2u(x, d, a, 360, MPFR_RNDU) > 0 && mpfr_equal_p(x, y));
+    assert(mpfr_add_ui(a, a, 2, MPFR_RNDN) == 0);
+    assert(mpfr_neg(a, a, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui(y, 180, MPFR_RNDN) == 0);
+    mpfr_nextbelow(y);
+    assert(mpfr_acosu(x, a, 360, MPFR_RNDD) < 0 && mpfr_equal_p(x, y));
+    mpfr_clears(a, d, (mpfr_ptr)0);
+#endif
+
     /* Large integer argument, independently rounded by MPFR 4.2.1. */
     assert(mpfr_set_ui_2exp(x, 1, 262142, MPFR_RNDN) == 0);
     mpfr_clear_flags();

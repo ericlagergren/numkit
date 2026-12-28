@@ -157,7 +157,8 @@ def main():
     # Exercise the standalone exponent limits separately from the upstream counts.
     regression = out / "regression"
     subprocess.run(["cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-I", root / "install/include", here / "regression.c", *link_args,
+                    "-DNUMKIT_MPFR_STANDALONE", "-I", root / "install/include",
+                    here / "regression.c", *link_args,
                     "-o", regression], check=True, env=env)
     subprocess.run([regression], check=True, timeout=args.timeout, env=env)
     return int(counts["pass"] != len(names))

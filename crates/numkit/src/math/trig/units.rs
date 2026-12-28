@@ -43,7 +43,12 @@ impl Context {
         }
         let units = Decimal::from(u);
         let mut exact = Self::UNLIMITED;
-        let r = x.residue(&units).unwrap_or_else(|| exact.rem(x, &units));
+        // The fast residue keeps quotient parity modulo *two* turns.
+        // Finish the reduction even when the input scale is enormous.
+        let r = match x.residue(&units) {
+            Some(reduced) => exact.rem(&reduced, &units),
+            None => exact.rem(x, &units),
+        };
         if !r.is_finite() {
             return self.limit();
         }
@@ -134,9 +139,14 @@ impl Context {
         if self.exact || self.p > 99_850 {
             return self.limit();
         }
-        // Preserve the side of the axis for tiny displacements.
+        // Round away from a nearby exact angle so scaling cannot erase
+        // the side of a diagonal or axis. A negative cosine input near
+        // zero gives just over a quarter turn, near −1 just under half.
         let above = match op {
-            Circular::Cos => y.neg,
+            Circular::Cos => y.neg && y.abs() < HALF,
+            Circular::Tan if y.adjusted().abs_diff(x.adjusted()) <= 1 => {
+                (y.abs() > x.abs()) ^ x.neg
+            }
             Circular::Tan => x.neg && y.abs() > x.abs(),
             Circular::Sin => false,
         };

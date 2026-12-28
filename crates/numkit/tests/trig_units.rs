@@ -49,3 +49,36 @@ fn rounded_angles() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn exact_twelfth_after_large_scale_reduction() -> Test {
+    let mut c = Context::new(4)?.with_rounding(Rounding::Floor);
+    // 10^1000 mod 24 is 16, so the residue modulo a 12-unit turn is 4.
+    let x = "1e1000".parse::<Decimal>()?;
+    assert_eq!(c.cos_u(&x, 12), Decimal::new(-5, 1));
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn near_diagonal_preserves_direction() -> Test {
+    let mut c = Context::new(4)?.with_rounding(Rounding::Ceiling);
+    let greater = Decimal::ONE + Decimal::new(1, 100);
+    assert_eq!(c.atan_u(&greater, 360), Decimal::new(4501, 2));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        c.atan2_u(&Decimal::ONE, &-greater, 360),
+        Decimal::new(1351, 1)
+    );
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
+fn near_negative_endpoint_preserves_direction() -> Test {
+    let mut c = Context::new(4)?.with_rounding(Rounding::Floor);
+    let x = Decimal::new(1, 200) - Decimal::ONE;
+    assert_eq!(c.acos_u(&x, 360), Decimal::new(1799, 1));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}

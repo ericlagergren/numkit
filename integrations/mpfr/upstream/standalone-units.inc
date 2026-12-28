@@ -28,9 +28,13 @@ static int unit_angle(mpfr_ptr x, mpfr_srcptr y, unsigned long u, mpfr_rnd_t r,
         m._mpfr_exp = 8L * p;
     }
     numkit_decimal *a = decimal(&m);
-    /* cos approaches 1 from below. atan and acos can approach an
-     * exact quarter turn from either side. */
-    int guard = cosine && inverse && m._mpfr_sign < 0 ? NUMKIT_ROUNDING_UP : NUMKIT_ROUNDING_DOWN;
+    /* Preserve tiny displacements from exact angles until the final
+     * binary rounding. acos approaches a quarter turn from above for
+     * small negatives, but a half turn from below near −1. atan just
+     * above one approaches an eighth turn from above in magnitude. */
+    int above = (cosine && inverse && m._mpfr_sign < 0 && m._mpfr_exp < 0) ||
+                (op == numkit_decimal_atan_u && m._mpfr_exp == 1);
+    int guard = above ? NUMKIT_ROUNDING_UP : NUMKIT_ROUNDING_DOWN;
     numkit_decimal_result z = op(a, u, p, guard);
     numkit_decimal_free(a);
     return finish_scaled(x, z, r, shift);
@@ -69,7 +73,12 @@ int mpfr_atan2u(mpfr_ptr z, mpfr_srcptr y, mpfr_srcptr x, unsigned long u, mpfr_
         if (mpfr_regular_p(x)) b._mpfr_exp = 0;
     }
     numkit_decimal *left = decimal(&a), *right = decimal(&b);
-    int guard = b._mpfr_sign < 0 && a._mpfr_exp > 0 ? NUMKIT_ROUNDING_UP : NUMKIT_ROUNDING_DOWN;
+    /* When exponents are close the diagonal
+     * determines which side of the exact angle to keep. */
+    int above = b._mpfr_sign < 0 && a._mpfr_exp > 0;
+    if (mpfr_regular_p(&a) && mpfr_regular_p(&b) && labs(a._mpfr_exp) <= 1)
+        above = (mpfr_cmpabs(&a, &b) > 0) ^ (b._mpfr_sign < 0);
+    int guard = above ? NUMKIT_ROUNDING_UP : NUMKIT_ROUNDING_DOWN;
     numkit_decimal_result result = numkit_decimal_atan2_u(left, right, u, p, guard);
     numkit_decimal_free(left);
     numkit_decimal_free(right);
