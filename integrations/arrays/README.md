@@ -438,6 +438,61 @@ on the inputs. The [tests](tests/correction.rs) compare B, z and
 solution bounds with all 64 corners of a nonsymmetric family. They
 also check exact cancellation and q within 10⁻⁹⁰ of one on either side.
 
+### Verify a supplied complex approximation
+
+Use `VerifiedComplexCorrection` with rectangular entries for A and b
+and point `Complex<Decimal>` entries for R and y. The order limit is
+16. Other input and work limits match the real verifier.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::{Matrix1, Vector1};
+use numkit::{Complex, Decimal as D, Interval, Rational};
+use numkit_arrays::{CorrectionVerification, VerifiedComplexCorrection};
+
+let a = Matrix1::new(Complex::new(
+    Interval::new(D::new(9, 1), D::new(11, 1))?,
+    Interval::new(D::new(-12, 1), D::new(-8, 1))?,
+));
+let b = Vector1::new(Complex::new(
+    Interval::singleton(D::from(2))?, Interval::singleton(D::ZERO)?,
+));
+let r = Matrix1::new(Complex::new(D::new(5, 1), D::new(5, 1)));
+let y = Vector1::new(Complex::new(D::ONE, D::ONE));
+let CorrectionVerification::Certified { radius, evidence, .. } =
+    a.verified_complex_correction(&b, &r, &y, 4)? else {
+    panic!("the supplied complex iteration contracts");
+};
+assert_eq!(evidence.defect(), Rational::new(3, 10)?);
+assert_eq!(evidence.residual, [Rational::new(1, 5)?, Rational::new(1, 10)?]);
+assert_eq!(radius, Rational::new(2, 7)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The evidence uses 2n real coordinates in the order Re x₀, Im x₀,
+Re x₁, Im x₁, and so on. A scalar u + iv acts by the real block
+`[[u, −v], [v, u]]`. For each rectangular entry of I − RA, take
+the largest absolute real and imaginary projections U and V. Its
+comparison block is `[[U, V], [V, U]]`. The real contraction argument
+above applies to this B. The infinity norm is the largest absolute
+coordinate, so ρ bounds each real and imaginary error separately.
+A complex error of 1+i has coordinate norm 1 and modulus √2.
+
+For a point multiplier u + iv, a rectangle with half-widths h and k
+contributes half-widths |u|h + |v|k and |v|h + |u|k. Apply this rule
+to each independent uncertainty in the residual R(b − Ay). The
+coefficient of bₖ in row i is Rᵢₖ and that of Aₖⱼ is −Rᵢₖ yⱼ.
+Combine the signed complex factors exactly before taking absolute
+values. Add these half-widths to the absolute coordinates of R(c − My).
+
+In the example, Ry = i. The coefficient uncertainty rotates through
+a quarter turn, swapping its two half-widths. Treating both copies
+of each axis in the real block as independent would increase ρ from
+2/7 to 3/7. The [tests](tests/complex_correction.rs) verify this
+difference, all 128 corners of a two-equation family, repeated input
+coordinates and contraction thresholds within 10⁻⁹⁰ of one.
+
 ### Componentwise verification
 
 Use `VerifiedComponentSolve` if the uniform contraction test fails or
