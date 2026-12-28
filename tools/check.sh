@@ -55,6 +55,7 @@ python3 tools/oracle.py fixed-trig > "$dir/fixed-trig"
 python3 tools/extended.py > "$dir/extended"
 python3 tools/transcendental.py > "$dir/mpfr"
 MPFR_VECTORS="$dir/mpfr" external_tests 1 --test transcendental -- --ignored --nocapture
+MPFR_VECTORS="$dir/mpfr" external_tests 1 --features alloc --test interval_decimal_trig -- --ignored --nocapture
 python3 tools/native_power.py > "$dir/powers"
 POWER_VECTORS="$dir/powers" external_tests 1 --test native_power -- --ignored --nocapture
 external_tests 1 --features alloc,serde --test serialization -- --ignored --exact decimal_binary_last_byte

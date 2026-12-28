@@ -32,13 +32,59 @@ numerator or denominator yields exactly the requested number of quotient
 bits. Compare twice the remainder with the divisor to resolve ties.
 All operations round once, using the result sign and rounding mode.
 
-Each input integer is limited to 131,072 bits. The leading bit of a rounded
-nonzero result must lie between exponents −32,768 and +32,768 inclusive,
+Each external input integer is limited to 131,072 bits. The leading bit
+of a rounded nonzero result must lie between −32,768 and +32,768 inclusive,
 including any carry. These limits bound exact alignment to 73,728 bits
 before addition, products to 16,384 bits and scaled ratio operands to
 139,264 bits. Lower-level integer kernels may use more temporary space.
 Out-of-range results and division by zero return errors. Large exponent
 gaps can still be expensive.
+
+## Square root, fused multiply-add and hypotenuse
+
+The [integer kernels](src/roots.rs) provide `cx.sqrt(&x)`,
+`cx.mul_add(&x, &y, &z)` and `cx.hypot(&x, &y)`. They accept operands
+from other precisions and return the rounded value and its comparison
+with the exact answer. Negative square roots give `Error::Domain`.
+The exponent check applies to the final rounded result. For example,
+with h = 2³²⁷⁶⁸, the fused result h × 2 − h is exactly h although
+the product alone would be out of range. The norm of (h, h) fits
+at three bits even though both squares exceed the exponent bound.
+
+For the root of a positive dyadic N × 2^e, divide the leading exponent
+by two and round down, including for negative odd exponents. This gives
+the leading exponent of the exact root. Let u be the target spacing
+there. Compute the integer floor of twice the root in units of u, using
+integer Newton iteration on the scaled radicand. Truncating the radicand
+to an integer preserves its integer square root because consecutive
+integer squares are integers. The scaled integer uses at most 2p + 2
+bits for precision p.
+
+An odd floor means the discarded fraction is at least one half.
+Equality at the half step requires both a perfect square and no bits
+lost while scaling. An even floor gives an exact target value under
+those same two conditions. All other cases have a strict direction.
+The usual signed rounding kernel handles carries and reports the
+comparison with the exact result.
+
+The fused operation adds the unrounded product to z at their common
+lowest exponent. The norm uses the root algorithm on the exact sum of
+two aligned squares. The lowest possible operand bit is −40,959 and
+the highest is 32,768. Each magnitude is strictly below 2^32769, so
+each product is strictly below 2^65538. Its bits lie between −81,918
+and 65,537. A sum of squares can carry into bit 65,538 and thus needs
+at most 147,457 bits. For multiply-add only one term is a product.
+The two possible spans before a carry have at most 65,537 + 40,959 + 1
+or 32,768 + 81,918 + 1 bits. Allowing for one carry gives an upper
+bound of 114,688 bits. These bounds describe
+integer widths, excluding lower-level arithmetic scratch storage.
+
+The [grid tests](tests/roots.rs) make 2,100 checks with exact rational
+values, squared neighbors and squared midpoints at 14 precisions from
+1 to 8,192 bits. The optional MPFR comparison checks 3,005 finite
+values and ternary directions plus 145 final range errors across all
+five modes. See [measured costs](roots-cost.md) for the effect of wide
+exponent gaps.
 
 ## Exponential and logarithm
 
