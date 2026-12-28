@@ -163,7 +163,9 @@ pub trait CheckedMatMul<Rhs, U> {
 }
 
 #[doc(inline)]
-pub use solve::fit::{ExactRidge, RidgeError, RidgeFit};
+pub use solve::fit::{
+    ExactRidge, ExactRidgeDiagnostics, RidgeDiagnostics, RidgeError, RidgeFit, RidgeRow,
+};
 pub use solve::{
     component::{
         ComponentCertificate, ComponentInverseVerification, ComponentVerification,
