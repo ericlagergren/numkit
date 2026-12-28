@@ -62,6 +62,53 @@ requested grid. Results need not be adjacent. The methods propagate
 certification failures and measurement arithmetic limits. They do
 not cover noninteger shapes or lazy `Real` expressions.
 
+## Half-integer shapes
+
+Use [`gamma_p_half_at(n, p)` and `gamma_q_half_at(n, p)`](src/sets/gamma/half.rs)
+for shape s = n + 1/2. The index n ranges from 0 through 63, so n = 0
+uses shape 1/2. The shared domain check clips negative inputs before
+rounding. The valid portion must lie within [0, 64]. A representable
+endpoint above 64 gives `RealError::Limit`. Arithmetic errors forming
+a valid bound propagate. Request 1 to 256 significant digits.
+
+At x = 0 the probabilities are exactly zero and one. For x > 0 write
+
+```text
+t₀ = 2√x exp(−x)/√π
+tⱼ₊₁ = tⱼ x/(j + 3/2)
+Q(n+1/2, x) = erfc(√x) + Σ(0 ≤ j < n) tⱼ
+P(n+1/2, x) = Σ(j ≥ n) tⱼ.
+```
+
+The substitution t = u² in the density gives Q(1/2, x) = erfc(√x).
+Integration by parts adds tⱼ when the shape increases from j + 1/2
+to j + 3/2. P tends to zero as the shape grows at fixed x, since
+P(s, x) ≤ xˢ/Γ(s+1) by bounding exp(−t) by one in the integral.
+The recurrence therefore gives a positive series for P at every x
+in the supported range. Neither tail needs subtraction of the other.
+
+Evaluate with directed intervals at w = p + 16 digits, using the
+existing certified exponential and a Machin series for π. The
+[complementary error function](src/erf.rs) uses 72 additional digits
+to guard cancellation at √x = 8. For P, once j ≥ 127, all subsequent
+ratios are at most 64/128.5 < 1/2. Add [0, 2 sup(tⱼ)] for the
+remainder beginning with the first omitted term j. Stop when that
+term is small compared with the sum, underflow occurs or j reaches
+127 + 4w, at most 1,215. The tail bound holds for every such stop.
+
+The [independent generator](../../tools/measured_gamma_half.mjs)
+integrates the alternating exponential series with directed integer
+arithmetic. The first term is xˢ/Γ(s+1), and subsequent absolute
+ratios are x(s+j−1)/(j(s+j)). Integer square roots bound √(x/π).
+The [tests](tests/gamma_half.rs) check both tails against the
+[reference bounds](tests/gamma_half.txt), including Q(1/2, 64)
+near 1.12 × 10⁻²⁹ and P(63.5, 10⁻¹²⁰) near 6.32 × 10⁻⁷⁷⁰⁹.
+
+```sh
+node tools/measured_gamma_half.mjs > crates/real/tests/gamma_half.txt
+cargo test --locked -p numkit-real --test gamma_half --test gamma --test poisson
+```
+
 ## Poisson probabilities for measured rates
 
 For an integer count k from 0 to 63 and a nonnegative mean λ, the

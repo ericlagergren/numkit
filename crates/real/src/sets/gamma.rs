@@ -1,4 +1,4 @@
-//! Regularized gamma probabilities at positive integer shapes.
+//! Regularized gamma probabilities at integer and half-integer shapes.
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -146,31 +146,10 @@ impl RealSet {
             return Err(RealError::Limit);
         }
         let mut work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
-        // Clip before rounding. An invalid negative endpoint can overflow
-        // even though every admissible input fits the working context.
-        let (x, partial) = match self {
-            Self::Empty => return Ok(SetImage::Empty),
-            Self::Interval(i) if *i.as_bounds().0 < Decimal::ZERO => {
-                if !i.contains_zero() {
-                    return Ok(SetImage::Undefined);
-                }
-                let clipped = Bounds::new(Decimal::ZERO, i.as_bounds().1.clone())?;
-                (clipped.round_with(&mut work)?, true)
-            }
-            Self::Ball(b) if b.center() < b.radius() => {
-                if !b.contains(&Decimal::ZERO) {
-                    return Ok(SetImage::Undefined);
-                }
-                let mut up = work.with_rounding(Rounding::Ceiling);
-                let hi = up.add(b.center(), b.radius());
-                let failed = Status::OVERFLOW | Status::INSUFFICIENT_STORAGE;
-                if !hi.is_finite() || up.status().intersects(failed) {
-                    return Err(RealError::Arithmetic(numkit::ConversionError::Range));
-                }
-                (Bounds::new(Decimal::ZERO, hi)?, true)
-            }
-            Self::Interval(i) => (i.round_with(&mut work)?, false),
-            Self::Ball(b) => (b.interval_with(&mut work)?, false),
+        let (x, partial) = match self.gamma_input(&mut work)? {
+            SetImage::Defined(x) => (x, false),
+            SetImage::Partial(PartialRange::Bounded(x)) => (x, true),
+            other => return Ok(other),
         };
         let (lo, hi) = x.into_bounds();
         work.clear_status();
@@ -229,3 +208,43 @@ impl RealSet {
         self.gamma_p_at(k + 1, precision)
     }
 }
+
+impl RealSet {
+    /// Restrict the original measurement to nonnegative arguments.
+    /// The only partial image returned here is a bounded interval.
+    fn gamma_input(&self, work: &mut Context) -> Result<SetImage, RealError> {
+        // Clip before rounding. An invalid negative endpoint can overflow
+        // even though every admissible input fits the working context.
+        let (x, partial) = match self {
+            Self::Empty => return Ok(SetImage::Empty),
+            Self::Interval(i) if *i.as_bounds().0 < Decimal::ZERO => {
+                if !i.contains_zero() {
+                    return Ok(SetImage::Undefined);
+                }
+                let clipped = Bounds::new(Decimal::ZERO, i.as_bounds().1.clone())?;
+                (clipped.round_with(work)?, true)
+            }
+            Self::Ball(b) if b.center() < b.radius() => {
+                if !b.contains(&Decimal::ZERO) {
+                    return Ok(SetImage::Undefined);
+                }
+                let mut up = work.with_rounding(Rounding::Ceiling);
+                let hi = up.add(b.center(), b.radius());
+                let failed = Status::OVERFLOW | Status::INSUFFICIENT_STORAGE;
+                if !hi.is_finite() || up.status().intersects(failed) {
+                    return Err(RealError::Arithmetic(numkit::ConversionError::Range));
+                }
+                (Bounds::new(Decimal::ZERO, hi)?, true)
+            }
+            Self::Interval(i) => (i.round_with(work)?, false),
+            Self::Ball(b) => (b.interval_with(work)?, false),
+        };
+        Ok(if partial {
+            SetImage::Partial(PartialRange::Bounded(x))
+        } else {
+            SetImage::Defined(x)
+        })
+    }
+}
+
+mod half;
