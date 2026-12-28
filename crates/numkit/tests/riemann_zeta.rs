@@ -13,7 +13,8 @@ fn independent_mpmath_values() -> Test {
         let s: Decimal = input.parse()?;
         let expected: Decimal = reference.parse()?;
         for r in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
-            let mut cx = Context::new(40)?.with_rounding(r);
+            let precision = if input == "-1025" { 256 } else { 40 };
+            let mut cx = Context::new(precision)?.with_rounding(r);
             let mut exact = cx;
             assert_eq!(
                 cx.zeta(&s),
@@ -25,7 +26,7 @@ fn independent_mpmath_values() -> Test {
         }
         count += 1;
     }
-    assert_eq!(count, 25);
+    assert_eq!(count, 34);
     Ok(())
 }
 
@@ -92,11 +93,43 @@ fn special_cases_and_limits() -> Test {
         assert!(c.zeta(&Decimal::from(3)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    let mut c = Context::new(20)?;
-    for s in [Decimal::from(-1025), Decimal::new(-15, 1)] {
-        assert!(c.zeta(&s).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for mut c in [Context::UNLIMITED, Context::new(257)?] {
+        for s in [Decimal::from(-1025), Decimal::new(-15, 1)] {
+            assert!(c.zeta(&s).is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn reflection_range_and_rounding() -> Test {
+    let flags = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    let mut c = Context::new(12)?.with_exponents(-2, 2)?;
+    let largest: Decimal = "999.999999999".parse()?;
+    for (s, negative) in [
+        ("-1025", true),
+        ("-1027", false),
+        ("-9223372036854775809", true),
+        ("-9223372036854775811", false),
+    ] {
+        let s: Decimal = s.parse()?;
+        c.rounding = Rounding::HalfEven;
+        assert_eq!(c.zeta(&s), Decimal::INFINITY.with_sign(negative));
+        assert_eq!(c.clear_status(), flags);
+        c.rounding = Rounding::Down;
+        assert_eq!(c.zeta(&s), largest.clone().with_sign(negative));
+        assert_eq!(c.clear_status(), flags);
+    }
+
+    let tiny: Decimal = "-1e-999999999999999999".parse()?;
+    let half = Decimal::new(-5, 1);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.zeta(&tiny), c.next_plus(&half));
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    c.rounding = Rounding::Floor;
+    assert_eq!(c.zeta(&tiny), half);
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
     Ok(())
 }
 
