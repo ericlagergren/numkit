@@ -22,7 +22,7 @@ mod rank;
 pub use rank::{ExactRankFactorization, RankFactorization};
 
 mod lu;
-pub use lu::{DecimalLu, Lu, LuError};
+pub use lu::{DecimalBlockedLu, DecimalLu, Lu, LuError};
 
 mod pseudoinverse;
 pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
