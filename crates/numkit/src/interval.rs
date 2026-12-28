@@ -924,6 +924,20 @@ impl Interval<Decimal> {
         )
     }
 
+    /// Enclose ten raised to each value. Integer exponents use a decimal
+    /// shift. For fractional inputs outward estimates of x·ln(10) followed
+    /// by [`Context::exp_certified`] can widen the enclosure.
+    ///
+    /// # Errors
+    ///
+    /// Rejects finite overflow or exhaustion of the working precision.
+    pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::new(
+            directed(cx, Floor, |c| c.exp10_bound(&self.lo))?,
+            directed(cx, Ceiling, |c| c.exp10_bound(&self.hi))?,
+        )
+    }
+
     /// Enclose square roots, overriding the ordinary nearest-even rule.
     ///
     /// # Errors
