@@ -49,7 +49,7 @@ const fn accumulate(slot: &mut i64, add: i64) -> i64 {
 
 /// Internal shape of the two workspaces for a single input format.
 mod sealed {
-    use super::{Accumulated, ConversionError, Debug, Rounding, Status};
+    use super::{ConversionError, Debug};
 
     /// Logical indices refer to the complete format, even when only
     /// part of the exponent range is materialized.
@@ -93,9 +93,9 @@ mod sealed {
         const LOW: i64;
         /// Apply this layout's checked finalizer to a guarded total.
         fn finish_checked(
-            total: Accumulated,
-            mode: Rounding,
-        ) -> Result<(Self, Status), ConversionError>
+            total: super::Accumulated,
+            mode: super::Rounding,
+        ) -> Result<(Self, super::Status), ConversionError>
         where
             Self: Sized;
     }
