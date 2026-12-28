@@ -87,6 +87,11 @@ impl InterchangeContext {
         self.record(x.compound_round(n, self.rounding))
     }
 
+    /// Compound increment (1 + x)^n − 1, recording flags.
+    pub fn compound_m1<T: DecimalInterchange>(&mut self, x: T, n: i32) -> T {
+        self.record(x.compound_m1_round(n, self.rounding))
+    }
+
     /// Merge conditions, including those from another calculation.
     pub const fn raise(&mut self, status: Status) {
         self.flags.0 |= status.0;

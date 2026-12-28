@@ -127,6 +127,23 @@ macro_rules! numeric {
                 Self::math_result(Self::MATH.compound(self.fields().math_word(), n, mode))
             }
 
+            /// Compound increment `(1+self)^n - 1`, rounded to nearest with
+            /// ties to even. See [`Self::compound_m1_round`] for limits.
+            pub const fn compound_m1(self, n: i32) -> Self {
+                self.compound_m1_round(n, Rounding::HalfEven).0
+            }
+
+            /// Round `(1+self)^n - 1` once, without rounding the growth
+            /// factor first. Rates below −1 are invalid. A negative count
+            /// at −1 signals division by zero. A zero count gives +0 for
+            /// valid rates. A zero rate retains its sign at positive n and
+            /// reverses it at negative n. If the 150-digit bounds cannot
+            /// decide rounding, return a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.compound_m1(self.fields().math_word(), n, mode))
+            }
+
             /// Display in engineering notation without allocating. When an
             /// exponent is needed it is a multiple of three. Output is exact,
             /// so a formatter precision is ignored. Width and sign are honored.

@@ -544,6 +544,7 @@ const fn shifted_power(x: Word, op: Log) -> Option<i64> {
 
 mod compound;
 mod half_turn;
+mod increment;
 mod log_base;
 mod root;
 
