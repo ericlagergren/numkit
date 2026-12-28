@@ -19,6 +19,9 @@ pub const MAX_REFINEMENTS: usize = 32;
 /// Maximum number of digits in each supplied endpoint.
 pub const MAX_DIGITS: usize = 4096;
 
+mod polynomial;
+pub use polynomial::{PolynomialOptions, PolynomialReport, validate_polynomial};
+
 /// Joint bounds for a vector field and its first derivatives.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field<const N: usize> {
@@ -241,7 +244,12 @@ impl<const N: usize> Field<N> {
     }
 
     // Multiply before summing so a short step can scale a large Jacobian.
-    fn contraction(&self, h: &Bounds, cx: &mut Context) -> Result<Decimal, RealError> {
+    fn scaled_lipschitz(
+        &self,
+        h: &Bounds,
+        cx: &mut Context,
+        require_contraction: bool,
+    ) -> Result<Decimal, RealError> {
         let distance = Bounds::singleton(magnitude(h))?;
         let mut q = Decimal::ZERO;
         for row in &self.jacobian {
@@ -249,7 +257,7 @@ impl<const N: usize> Field<N> {
             for entry in row {
                 let upper = Bounds::singleton(magnitude(entry))?;
                 sum = distance.mul_add_with(&upper, &sum, cx)?;
-                if *sum.as_bounds().1 >= Decimal::ONE {
+                if require_contraction && *sum.as_bounds().1 >= Decimal::ONE {
                     return Err(RealError::Unresolved);
                 }
             }
@@ -359,7 +367,7 @@ fn bounded<const N: usize>(
     if !contains(tube, &image) {
         return Err(RealError::Unresolved);
     }
-    let contraction = full.contraction(&h, &mut cx)?;
+    let contraction = full.scaled_lipschitz(&h, &mut cx, true)?;
     let mut start = field(&t0, initial, base)?;
     start.check()?;
     start.restrict(&full)?;

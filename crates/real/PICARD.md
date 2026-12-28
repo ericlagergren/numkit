@@ -22,6 +22,10 @@ on T and `endpoint` covers every final state at b. Interval dependency
 can overestimate both sets. Neither box asserts that each enclosed
 state is reachable. See the [tests](tests/picard.rs) for examples.
 
+For a proposed trajectory, [validate a polynomial](PICARD-POLYNOMIAL.md)
+by bounding its differential equation residual. This also applies when
+the scaled Lipschitz bound reaches or exceeds one.
+
 ## Existence and uniqueness
 
 Let h = b − a and H be the interval joining 0 and h. Compute an

@@ -7,7 +7,7 @@ use crate::{BigUint, Context, Decimal, Status};
 
 /// The exact rational test can require linearly many divisions of
 /// multiprecision integers. Bound their size independently of exponents.
-const COEFFICIENT_DIGITS: usize = 4096;
+pub(super) const COEFFICIENT_DIGITS: usize = 4096;
 
 /// x = 2^u 5^v a, with gcd(a,10) = 1. Keep the exponent symbolic.
 fn factors(x: &Decimal) -> (i128, i128, BigUint) {
@@ -78,12 +78,22 @@ fn magnitudes(x: &Decimal, places: usize) -> Option<(Decimal, Decimal)> {
     (lo > crate::BigInt::ZERO).then(|| (Decimal::from(lo), Decimal::from(hi)))
 }
 
+/// Request enclosing magnitudes for an ordinary logarithm ratio.
+fn attempt(cx: Context, x: &Decimal, b: &Decimal, places: usize) -> Option<(Decimal, Status)> {
+    let neg = (*x < Decimal::ONE) != (*b < Decimal::ONE);
+    ratio(cx, magnitudes(x, places)?, b, places, neg)
+}
+
 /// Round both extremal quotients in the actual destination. Sign the
 /// numerators before division so directed and signed tie rules apply.
-fn attempt(cx: Context, x: &Decimal, b: &Decimal, places: usize) -> Option<(Decimal, Status)> {
-    let (xl, xh) = magnitudes(x, places)?;
+pub(super) fn ratio(
+    cx: Context,
+    (xl, xh): (Decimal, Decimal),
+    b: &Decimal,
+    places: usize,
+    neg: bool,
+) -> Option<(Decimal, Status)> {
     let (bl, bh) = magnitudes(b, places)?;
-    let neg = (*x < Decimal::ONE) != (*b < Decimal::ONE);
     let round = |n: Decimal, d: Decimal| {
         let mut out = cx;
         out.clear_status();
