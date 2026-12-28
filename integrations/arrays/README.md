@@ -1178,6 +1178,85 @@ indexes the output in row-major order for ndarray and column-major order
 for nalgebra and faer. No partial matrix is returned. Changes made by earlier calls,
 such as flags set in a captured context, remain visible.
 
+### Parallel accumulation
+
+Enable the optional `rayon` feature alongside the desired matrix adapter.
+Import `ParallelMatMul` for `par_checked_matmul` on ndarray, nalgebra
+and faer. For scaled products αAB + βC, import `ParallelGemm` for
+`par_checked_gemm` on ndarray and nalgebra. The arguments match the
+corresponding serial operations. The default feature set is unchanged.
+
+```rust
+# #[cfg(all(feature = "ndarray", feature = "rayon"))] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::ParallelMatMul;
+
+let a = arr2(&[[Decimal::from(2), Decimal::from(3)],
+               [Decimal::from(5), Decimal::from(7)]]);
+let mut cx = Context::new(8)?;
+let gram = a.par_checked_matmul(&a.t(), |dot| Ok(dot.finish_round(&mut cx)))?;
+assert_eq!(gram[(0, 1)], Decimal::from(31));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Workers on the current Rayon pool produce independent entries. Each
+entry follows the serial order along the inner dimension, including
+when that dimension is empty. The calling thread invokes `finish` in
+logical order, preserving mutable captures such as a decimal context.
+An accumulator error skips finalization of that entry. An error from
+either phase stops subsequent finalizers and reports the first logical
+failure. Workers may already have computed later entries. Keep custom
+`DotElement` and `GemmElement` implementations free of side effects.
+
+The result and one window of exact states are reserved before arithmetic.
+Each window holds at most 256 entries, reduced to fit 1 MiB of inline
+state or a single larger entry. Heap storage inside the accumulators
+depends on the values and their precision. A failed reservation gives
+`Error::Shape`. The extra scheduling, storage and ordered finalization
+can outweigh the benefit of parallel accumulation for small products.
+
+#### Timing the crossover
+
+Run from `integrations/arrays` to compare the serial and parallel paths.
+
+```sh
+cargo run --release --locked --features ndarray,rayon --example matrix_timings
+```
+
+The example compares equal results, then alternates which operation runs
+first in seven sample pairs on prebuilt Rayon pools. Times include result
+allocation, finalization and destruction. Inputs are dense n × n ndarray
+matrices of `Fixed32<1>`. Matrix products round to the input scale using
+ties-to-even. GEMM computes (2/3)AB − (3/5)A and returns exact rationals.
+
+The following local sample used Rust 1.94.0 in release mode on a shared
+AMD EPYC 9V74 runner with affinity restricted to three logical CPUs.
+For each of five runs, divide the serial median by the parallel median
+from the same pool. The first three result columns show the median
+of those five ratios. The last shows the full timing range of the 35
+three-worker parallel samples, in microseconds per product.
+
+| Product | n | 1 worker | 2 workers | 3 workers | 3 workers (μs) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AB | 2 | 0.81× | 0.51× | 0.36× | 1.67–3.18 |
+| GEMM | 2 | 1.04× | 0.76× | 0.59× | 1.63–7.57 |
+| AB | 4 | 0.86× | 1.00× | 0.76× | 4.56–10.61 |
+| GEMM | 4 | 1.09× | 1.15× | 0.97× | 4.60–15.49 |
+| AB | 8 | 0.96× | 1.31× | 1.60× | 16.54–30.78 |
+| GEMM | 8 | 1.04× | 1.20× | 1.14× | 20.48–256.44 |
+| AB | 16 | 1.00× | 1.44× | 1.74× | 112.66–573.49 |
+| GEMM | 16 | 1.05× | 1.77× | 1.62× | 143.25–1770.31 |
+| AB | 32 | 0.96× | 1.64× | 1.83× | 813.62–2932.98 |
+| AB | 64 | 0.99× | 1.81× | 2.45× | 6446.13–15912.16 |
+
+For three workers both operations were faster by 8 × 8 on these inputs.
+The 64 × 64 AB ratios varied from 1.47× to 2.61× between runs. CPU
+load, scheduling, coefficient sizes and the cost of the serial finalizer
+can move the crossover. Choose the parallel call explicitly and measure
+with representative inputs.
+
 ## Verified interval matrix products
 
 For matrices of `Interval<Decimal>`, import `VerifiedMatMul` and pass a

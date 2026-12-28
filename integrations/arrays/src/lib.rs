@@ -223,6 +223,11 @@ pub trait CheckedArray<Rhs = Self> {
 mod interval_product;
 pub use interval_product::{IntervalDot, VerifiedMatMul};
 
+#[cfg(feature = "rayon")]
+mod parallel;
+#[cfg(feature = "rayon")]
+pub use parallel::{ParallelGemm, ParallelMatMul};
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
 #[cfg(feature = "faer")]
