@@ -303,6 +303,54 @@ error gives the first failing zero-based offset in logical iteration
 order, row-major for ndarray and column-major for nalgebra and faer. No partial
 array or accumulator escapes.
 
+## Exact linear programming
+
+`ExactLinearProgram` on an ndarray or nalgebra matrix A maximizes cᵀx
+subject to Ax ≤ b and x ≥ 0. Both b and c can have either sign. For
+example, the last row below imposes a lower bound on x₁.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::Rational as Q;
+use numkit_arrays::{ExactLinearProgram, LpCertificate};
+
+let a = arr2(&[[2, 1], [1, 2], [-1, 0]]).mapv(Q::from_integer);
+let b = [4, 4, -1].map(Q::from_integer);
+let result = a.exact_maximize(&b, &[Q::ONE, Q::ONE], 32)?;
+let LpCertificate::Optimal { solution, objective, .. } = result.certificate
+    else { panic!("expected a finite optimum") };
+assert_eq!(solution, [Q::new(4, 3)?, Q::new(4, 3)?]);
+assert_eq!(objective, Q::new(8, 3)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Every certificate is checked against the original inputs.
+
+* `Optimal` gives x ≥ 0, dual multipliers y ≥ 0, and nonnegative slacks
+  b − Ax and Aᵀy − c. Equality cᵀx = bᵀy attains the dual upper bound.
+* `Infeasible` gives y ≥ 0 with Aᵀy ≥ 0 and bᵀy = −1. A feasible x
+  would imply 0 ≤ yᵀAx ≤ −1.
+* `Unbounded` gives a feasible x and a direction d ≥ 0 with Ad ≤ 0
+  and cᵀd = 1. Each x + td for t ≥ 0 is feasible and gains t.
+
+The two-phase simplex solver reverses rows with negative bounds and
+maximizes the negative sum of their artificial variables. At value zero
+it removes any remaining basic artificials before optimizing cᵀx.
+Both phases use Bland's rule, choosing the lowest eligible variable
+index on entry and the lowest basic index among minimum-ratio ties.
+The pivot budget counts degenerate steps and cleanup across both phases.
+Zero permits any outcome provable from the initial basis.
+
+For m rows and n columns, each at most 32, the solver accepts up to
+4096 pivots. It uses O((m+1)(m+n+1)) stored ratios and that many
+rational operations per pivot or certificate check. Input numerators
+and denominators may each use up to 512 bits. Reduced arithmetic results
+are checked at 8192 bits per component, including during verification.
+Temporary arithmetic can use more bits. Exhausting a limit returns
+`LpError` without a certificate.
+
 ## Verified interval determinants
 
 Use `VerifiedDeterminant` on square matrices of `Interval<Decimal>`.
@@ -1280,6 +1328,57 @@ and returned eigenpairs have an absolute adjusted exponent limit of
 Overflow and underflow are errors. The empty matrix has no eigenpairs
 and both error measures are zero. Each sweep and the final diagnostics
 cost O(n³) arithmetic with O(n²) storage.
+
+## Upper Hessenberg reduction
+
+Use `DecimalHessenberg::decimal_hessenberg` with a square matrix of
+`Decimal` entries. It returns H with zeros below the first subdiagonal
+and a full, approximately orthogonal matrix Q satisfying A Q ≈ Q H.
+The input may be nonsymmetric and have nonreal eigenvalues.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalHessenberg;
+
+// A single reflection reveals a rotation block with eigenvalues ±25i.
+let a = arr2(&[[0, -15, 20], [15, 32, 24], [-20, 24, 18]]).mapv(Decimal::from);
+let r = a.decimal_hessenberg(&mut Context::new(24)?)?;
+assert_eq!(r.h, arr2(&[[0, 25, 0], [-25, 0, 0], [0, 0, 50]]).mapv(Decimal::from));
+assert_eq!(r.reflections, 1);
+assert_eq!(r.max_residual, Decimal::ZERO);
+assert_eq!(r.max_orthogonality_error, Decimal::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+For each column j, start a Householder reflector F at row j+1 and
+stop at the last nonzero entry. Skip the reflection when the column
+already has the required zeros. This preserves existing upper block
+triangular splits. Choose the target subdiagonal sign opposite to
+the leading component to avoid cancellation. Replacing H by F H F
+and Q by Q F preserves A Q = Q H in exact arithmetic because F² = I.
+Already processed columns remain unchanged. A zero subdiagonal of
+the returned H allows a split into diagonal blocks. A general block
+may still need further reduction to determine its eigenvalues.
+
+The two diagnostics are exact for the rounded outputs. `max_residual`
+is the maximum absolute entry of A Q − Q H. `max_orthogonality_error`
+is the maximum absolute entry e of QᵀQ − I. The reduction requires
+n e < 1 for order n, bounding the infinity norm of QᵀQ − I strictly
+below one and proving Q is invertible. Failure of this sufficient
+condition gives `UnresolvedBasis`. A small residual alone does not
+bound individual eigenvalue errors for general nonsymmetric matrices.
+
+Order is limited to 32 and precision to 512 digits. Nonzero inputs
+require at most 512 digits and absolute adjusted exponent ≤512.
+The shared QR reflectors use exact dot product accumulation, fused
+updates, 16 extra working digits and ties to even. Final rounding
+uses the caller's context. Conditions accumulate with deferred traps.
+The routine checks a working absolute adjusted exponent limit of
+8,192 and a dot product span of 32,768 places. Reduction and checks
+take O(n³) arithmetic operations and O(n²) decimal storage.
 
 ## Verified eigenvalue counts for interval matrices
 
