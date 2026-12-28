@@ -1,14 +1,15 @@
-//! Elementwise Polars expressions for decimal rounding and division.
+//! Elementwise Polars expressions for decimal rounding, multiplication and division.
 //!
-//! Both expressions preserve input nulls. They report precision overflow
+//! All expressions preserve input nulls. They report precision overflow
 //! and a non-null zero divisor as query errors.
 //!
 //! ```
 //! use numkit::Rounding;
-//! use numkit_polars::{divide_to, round_to};
+//! use numkit_polars::{divide_to, multiply_to, round_to};
 //! use polars_lazy::prelude::col;
 //!
 //! let price = round_to(col("price"), 18, 2, Rounding::HalfEven);
+//! let line_cost = multiply_to(col("price"), col("units"), 18, 2, Rounding::HalfEven);
 //! let unit_price = divide_to(col("price"), col("units"), 18, 2, Rounding::HalfUp);
 //! ```
 
@@ -22,7 +23,15 @@ use polars_lazy::prelude::{Expr, map_multiple};
 /// Round a decimal to the declared output scale. The planner checks
 /// 1 ≤ precision ≤ 38 and 0 ≤ scale ≤ precision.
 pub fn round_to(value: Expr, precision: usize, scale: usize, mode: Rounding) -> Expr {
-    build(&[value], precision, scale, mode)
+    build(Operation::Round, &[value], precision, scale, mode)
+}
+
+/// Multiply two decimals, rounding the full product once at the output
+/// scale. A scalar operand broadcasts across the other column. The
+/// exact product may exceed 128 bits if the rounded coefficient fits
+/// the output precision. Output metadata follows [round_to].
+pub fn multiply_to(lhs: Expr, rhs: Expr, precision: usize, scale: usize, mode: Rounding) -> Expr {
+    build(Operation::Multiply, &[lhs, rhs], precision, scale, mode)
 }
 
 /// Divide two decimals, rounding the exact quotient once to the output
@@ -35,7 +44,20 @@ pub fn divide_to(
     scale: usize,
     mode: Rounding,
 ) -> Expr {
-    build(&[numerator, denominator], precision, scale, mode)
+    build(
+        Operation::Divide,
+        &[numerator, denominator],
+        precision,
+        scale,
+        mode,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Round,
+    Multiply,
+    Divide,
 }
 
 fn validate(ty: &DataType) -> PolarsResult<()> {
@@ -47,9 +69,9 @@ fn validate(ty: &DataType) -> PolarsResult<()> {
     }
 }
 
-fn build(inputs: &[Expr], p: usize, s: usize, mode: Rounding) -> Expr {
+fn build(op: Operation, inputs: &[Expr], p: usize, s: usize, mode: Rounding) -> Expr {
     map_multiple(
-        move |columns| evaluate(columns, p, s, mode),
+        move |columns| evaluate(op, columns, p, s, mode),
         inputs,
         move |_, fields| {
             let Some(first) = fields.first() else {
@@ -67,17 +89,23 @@ fn build(inputs: &[Expr], p: usize, s: usize, mode: Rounding) -> Expr {
     )
 }
 
-fn evaluate(columns: &[Column], p: usize, s: usize, mode: Rounding) -> PolarsResult<Column> {
+fn evaluate(
+    op: Operation,
+    columns: &[Column],
+    p: usize,
+    s: usize,
+    mode: Rounding,
+) -> PolarsResult<Column> {
     validate(&DataType::Decimal(p, s))?;
     for column in columns {
         validate(column.dtype())?;
     }
-    let (a, b) = match columns {
-        [x] => (x, None),
-        [x, y] => (x, Some(y.decimal()?)),
+    let (a, b) = match (op, columns) {
+        (Operation::Round, [x]) => (x, None),
+        (Operation::Multiply | Operation::Divide, [x, y]) => (x, Some(y.decimal()?)),
         _ => {
             return Err(PolarsError::InvalidOperation(
-                "expected one or two decimal inputs".into(),
+                "wrong number of decimal inputs".into(),
             ));
         }
     };
@@ -94,7 +122,8 @@ fn evaluate(columns: &[Column], p: usize, s: usize, mode: Rounding) -> PolarsRes
     };
     let bound = 10u128.pow(p as u32);
     let a_bound = 10u128.pow(a.precision() as u32);
-    let b_bound = b.map(|d| 10u128.pow(d.precision() as u32));
+    let b = b.map(|d| (d, 10u128.pow(d.precision() as u32)));
+    let one = Scaled128::new(1, 0);
     let mut output = Vec::with_capacity(n);
     for row in 0..n {
         let read = |d: &DecimalChunked, limit: u128| -> PolarsResult<_> {
@@ -107,17 +136,19 @@ fn evaluate(columns: &[Column], p: usize, s: usize, mode: Rounding) -> PolarsRes
             Ok(coefficient.map(|v| Scaled128::new(v, d.scale() as i32)))
         };
         let x = read(a, a_bound)?;
-        let y = b
-            .zip(b_bound)
-            .map(|(d, limit)| read(d, limit))
-            .transpose()?;
-        let result = match (x, y) {
-            (None, _) | (_, Some(None)) => {
-                output.push(None);
-                continue;
-            }
-            (Some(x), None) => x.rescale(s as i32, mode),
-            (Some(x), Some(Some(y))) => x.checked_div_to(y, s as i32, mode),
+        let y = match b {
+            Some((d, limit)) => read(d, limit)?,
+            None => Some(one),
+        };
+        let (Some(x), Some(y)) = (x, y) else {
+            output.push(None);
+            continue;
+        };
+        let result = match op {
+            Operation::Round => x.rescale(s as i32, mode),
+            // Dividing by one rounds the full product directly at s.
+            Operation::Multiply => x.checked_mul_div_to(y, one, s as i32, mode),
+            Operation::Divide => x.checked_div_to(y, s as i32, mode),
         }
         .map_err(|e| PolarsError::ComputeError(format!("decimal at row {row}: {e}").into()))?;
         if result.coefficient().unsigned_abs() >= bound {
