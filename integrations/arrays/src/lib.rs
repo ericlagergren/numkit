@@ -128,7 +128,10 @@ pub use solve::{
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
-    least_squares::{LeastSquaresEnclosure, VerifiedLeastSquares},
+    least_squares::{
+        LeastSquaresEnclosure, VerifiedLeastSquares, VerifiedWeightedLeastSquares,
+        WeightedLeastSquaresError,
+    },
 };
 
 /// Pair elements by logical coordinates. The inputs may have different
