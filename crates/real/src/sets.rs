@@ -68,6 +68,7 @@ impl From<Ball<Decimal>> for RealSet {
     }
 }
 
+mod digamma;
 mod distributions;
 mod lambert;
 
