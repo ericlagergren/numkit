@@ -194,6 +194,9 @@ Their series share the existing evaluation budget. Both power methods
 require strictly positive bases even when the exponent is integral.
 See the [domain rules and evidence](POWERS.md).
 
+For the [hypergeometric limit function](HYPERGEOMETRIC.md), use
+`x.hyp0f1_at(b, p)` with positive integer b on measurements in [−64, 64].
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
