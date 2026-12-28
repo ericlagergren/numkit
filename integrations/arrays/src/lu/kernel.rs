@@ -34,9 +34,15 @@ fn check(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
     Ok(x)
 }
 
-fn eliminate(a: &mut [Decimal], permutation: &mut [usize], cx: &mut Context) -> Result<(), Error> {
+fn panel(
+    a: &mut [Decimal],
+    permutation: &mut [usize],
+    start: usize,
+    end: usize,
+    cx: &mut Context,
+) -> Result<(), Error> {
     let n = permutation.len();
-    for k in 0..n {
+    for k in start..end {
         let mut pivot = k;
         for i in k + 1..n {
             if a[i * n + k].abs() > a[pivot * n + k].abs() {
@@ -59,10 +65,124 @@ fn eliminate(a: &mut [Decimal], permutation: &mut [usize], cx: &mut Context) -> 
             }
             let multiplier = check(cx.div(&row[k], &head[k]), cx)?;
             let minus = -&multiplier;
-            for (entry, upper) in row[k + 1..].iter_mut().zip(&head[k + 1..]) {
+            for (entry, upper) in row[k + 1..end].iter_mut().zip(&head[k + 1..end]) {
                 *entry = check(cx.fma(&minus, upper, entry), cx)?;
             }
             row[k] = multiplier;
+        }
+    }
+    Ok(())
+}
+
+/// Order of row operations within a panel and its trailing block.
+#[derive(Clone, Copy)]
+pub(super) enum Plan {
+    Plain,
+    Blocked(usize),
+    #[cfg(feature = "rayon")]
+    Parallel(usize),
+}
+
+impl Plan {
+    fn width(self, n: usize, p: usize) -> Result<usize, Error> {
+        // Same total rounded coefficient-digit budget as the original
+        // 128 × 128 factorization at its maximum precision.
+        if n > 512 || p > 1024 || n * n * p > 128 * 128 * 1024 {
+            return Err(Error::Limit);
+        }
+        let block = match self {
+            Self::Plain if n > 128 => return Err(Error::Limit),
+            Self::Plain => n.max(1),
+            Self::Blocked(w) => w,
+            #[cfg(feature = "rayon")]
+            Self::Parallel(w) => w,
+        };
+        if !(1..=128).contains(&block) {
+            return Err(Error::Limit);
+        }
+        Ok(block)
+    }
+}
+
+// Apply one sequence of rank-one corrections to the trailing part
+// of a row. The pivot order within each output is always increasing.
+// In the top block, upper contains only preceding rows of the panel.
+fn update(
+    row: &mut [Decimal],
+    upper: &[Decimal],
+    start: usize,
+    end: usize,
+    width: usize,
+    cx: &mut Context,
+) -> Result<(), Error> {
+    let n = row.len();
+    let (multipliers, trailing) = row.split_at_mut(end);
+    for (tile, chunk) in trailing.chunks_mut(width).enumerate() {
+        let first = end + tile * width;
+        for (m, u) in multipliers[start..].iter().zip(upper.chunks_exact(n)) {
+            if m.is_zero() {
+                continue;
+            }
+            let minus = -m;
+            for (value, v) in chunk.iter_mut().zip(&u[first..]) {
+                *value = check(cx.fma(&minus, v, value), cx)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn eliminate(
+    a: &mut [Decimal],
+    permutation: &mut [usize],
+    plan: Plan,
+    width: usize,
+    cx: &mut Context,
+) -> Result<(), Error> {
+    let n = permutation.len();
+    for start in (0..n).step_by(width) {
+        let end = n.min(start + width);
+        panel(a, permutation, start, end, cx)?;
+        if end == n {
+            break;
+        }
+
+        // Form U12 by forward substitution on the pivoted panel.
+        let (top, bottom) = a[start * n..].split_at_mut((end - start) * n);
+        for i in 1..end - start {
+            let (known, rest) = top.split_at_mut(i * n);
+            update(&mut rest[..n], known, start, end, width, cx)?;
+        }
+
+        // Schur complement A22 − L21 U12. No row depends on another.
+        let row_update =
+            |row: &mut [Decimal], work: &mut Context| update(row, top, start, end, width, work);
+        match plan {
+            Plan::Plain | Plan::Blocked(_) => {
+                for row in bottom.chunks_exact_mut(n) {
+                    row_update(row, cx)?;
+                }
+            }
+            #[cfg(feature = "rayon")]
+            Plan::Parallel(_) => {
+                use rayon::{iter::ParallelIterator, slice::ParallelSliceMut};
+                let outcomes: Vec<_> = bottom
+                    .par_chunks_exact_mut(n)
+                    .map(|row| {
+                        let mut work = *cx;
+                        work.clear_status();
+                        let result = row_update(row, &mut work);
+                        (work.status(), result)
+                    })
+                    .collect();
+                for (flags, result) in outcomes {
+                    cx.raise(flags);
+                    if let Err(Error::Arithmetic(_)) = result {
+                        return Err(Error::Arithmetic(cx.status()));
+                    }
+                    result?;
+                }
+            }
         }
     }
     Ok(())
@@ -72,13 +192,12 @@ pub(super) fn factor(
     (rows, columns): (usize, usize),
     matrix: &impl Index<(usize, usize), Output = Decimal>,
     cx: &mut Context,
+    plan: Plan,
 ) -> Result<(Vec<Decimal>, Vec<usize>), Error> {
     if rows != columns {
         return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
     }
-    if rows > 128 || cx.precision() > 1024 {
-        return Err(Error::Limit);
-    }
+    let width = plan.width(rows, cx.precision())?;
     for i in 0..rows {
         for j in 0..columns {
             input(&matrix[(i, j)])?;
@@ -97,7 +216,7 @@ pub(super) fn factor(
             }
         }
         let mut permutation: Vec<_> = (0..rows).collect();
-        eliminate(&mut a, &mut permutation, work)?;
+        eliminate(&mut a, &mut permutation, plan, width, work)?;
         Ok((a, permutation))
     })
 }

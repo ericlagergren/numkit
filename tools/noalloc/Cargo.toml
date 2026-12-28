@@ -34,6 +34,10 @@ name = "rational_reductions"
 required-features = ["count"]
 
 [[example]]
+name = "q_conversion"
+required-features = ["count"]
+
+[[example]]
 name = "ball_cost"
 required-features = ["count"]
 

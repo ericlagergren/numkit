@@ -14,7 +14,7 @@ from transcendental import DOWN, UP, finish, lib, modes
 
 
 def check_coefficients():
-    """Check the omitted term and the two constants used near one and two."""
+    """Check both omitted terms and the constants used near one and two."""
     b = [Fraction(1)]
     for n in range(1, 61):
         b.append(-sum(comb(n + 1, k) * v for k, v in enumerate(b)) / (n + 1))
@@ -23,9 +23,10 @@ def check_coefficients():
         v = abs(b[n]) / (n * (n - 1))
         if f"({v.numerator}, {v.denominator})," not in coefficients:
             raise ArithmeticError((n, v))
-    omitted = b[60] / (60 * 59 * 256**59)
-    if not -Fraction(1, 10**111) < omitted < 0:
-        raise ArithmeticError(omitted)
+    for divisor in (60 * 59 * 256**59, 60 * 256**60):
+        omitted = b[60] / divisor
+        if not -Fraction(1, 10**111) < omitted < 0:
+            raise ArithmeticError(omitted)
     constants = Path("crates/numkit/src/elementary/constants.rs").read_text()
     for name, digits in [("EULER", 128), ("ZETA3", 129)]:
         for side in [DOWN, UP]:

@@ -25,6 +25,7 @@ mod certified_atan;
 mod certified_exp;
 pub(crate) mod clenshaw_curtis;
 mod compound;
+mod correction;
 mod exp_integral;
 
 mod constants;
@@ -48,6 +49,7 @@ mod trig;
 mod trig_integrals;
 pub(crate) mod window;
 mod work;
+mod zeros;
 mod zeta;
 pub(crate) use trig::Reduced;
 

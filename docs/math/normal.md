@@ -2,8 +2,9 @@
 
 With `alloc`, [these Context methods](../../crates/numkit/src/math/gaussian/normal.rs)
 accept a decimal operand and use the caller's rounding mode. Each returns
-a `Decimal`. For directed bounds and certified rounding of the forward
-error functions, see [certified Decimal error functions](certified-erf.md).
+a `Decimal`. For certified rounding, see [standard normal probabilities
+and density](certified-normal.md), [forward error functions](certified-erf.md)
+and [inverse Gaussian functions](certified-gaussian-inverse.md).
 
 | Method | Domain | Left endpoint | Center | Right endpoint |
 | --- | --- | --- | --- | --- |
@@ -190,5 +191,117 @@ under libmpdec, including flags.
 
 ```sh
 python3 -B tools/word_normal.py > crates/numkit/tests/word_normal.txt
+cargo test --locked -p numkit --no-default-features --test word_normal
+```
+
+### Error functions on interchange words
+
+`DecimalGaussianRound` also provides `erf_round` and `erfc_round`.
+The inherent methods are const. `InterchangeContext::erf` and
+`InterchangeContext::erfc` record the result flags. These directed APIs
+share the normal bounds above. The existing guarded methods on
+`DecimalSpecial` keep their original behavior.
+
+Both operations propagate NaNs before reflection. At either zero,
+`erf_round` preserves the input sign and exponent and `erfc_round`
+returns one. At ±∞, erf returns ±1. At −∞ and +∞, erfc returns two and
+zero respectively. These finite limits are exact.
+
+For a = √2 |x|, the positive error function equals 2Φ(a) − 1 and its
+complement equals 2Φ(−a). Bound √2 by integer square root, including the
+input uncertainty in the series, density and continued fraction.
+Use the center series only if the upper endpoint of a is at most 8.
+Otherwise the fraction is valid for the whole interval because its
+lower endpoint is positive.
+
+- In the center, retain the linear factor of a separately, scaling
+  |x| to a significand in [1, 10) for inputs below one. Restore the
+  original decade on the interval for erf before destination rounding.
+  This preserves the leading term even at the least subnormal.
+- For |x| < 10^(−p−1), 0 < erf(|x|) < 2|x| for nonzero x. Its magnitude
+  is below half either spacing at one, so round erfc on the side given
+  by the input sign. Otherwise use the full interval for the displacement.
+- In the tail, return the positive erfc enclosure directly. Recover
+  |erf(x)| and erfc(−|x|) from that interval by subtraction from one
+  or two. At |x| ≥ 15 the displacement is strictly between zero and
+  exp(−225), below half the smaller spacing for every word format.
+  At |x| ≥ 2200 even the positive erfc tail lies below half the least
+  decimal256 subnormal. The remaining arguments to the exponential
+  are bounded by 4,840,000 plus outward rounding error.
+
+The [tests](../../crates/numkit/tests/word_normal.rs) use independent
+[MPFR bounds](../../crates/numkit/tests/word_erf.txt) in both signs,
+including the immediate neighbors of √32 and the boundaries of
+subnormal outputs. The [generator](../../tools/word_erf.py) reverses
+the input direction for the decreasing complementary function.
+
+```sh
+python3 -B tools/word_erf.py > crates/numkit/tests/word_erf.txt
+cargo test --locked -p numkit --no-default-features --test word_normal
+```
+
+### Gaussian inverses on interchange words
+
+The const methods `normal_inv_round`, `erf_inv_round` and
+`erfc_inv_round` share the `DecimalGaussianRound` trait and each has
+a corresponding method on `InterchangeContext`. The domain and poles
+match the table above. At zero the inverse error function preserves the
+input sign and exponent. The other two functions give +0 at their centers.
+
+The [inverse kernel](../../crates/numkit/src/interchange/transcendental/normal/inverse.rs)
+uses the positive normal coordinate a. Its value is the magnitude of
+the normal quantile or √2 times the magnitude of an inverse error
+function. Restore sign and scale only after verifying a bracket.
+
+For an interior argument away from the center, reduce the problem to
+a positive center distance d or positive tail probability t, each at
+most 1/2. For inverse erf use |x| for d and 1 − |x| for t. For inverse
+erfc first reflect x around 1 to obtain t = min(x, 2 − x), and set
+d = 1 − t. For the normal quantile use the same reflection on 2x.
+Only the smaller distance is needed. Inputs below 0.1 in magnitude
+can keep their full significand and separate exponent. All subtractions
+for the other inputs are exact at the 128-place working scale because
+their fractional parts occupy at most 70 places.
+
+The two equations are strictly increasing on the search domain.
+
+- At the center write d = m × 10^e with 1 ≤ m < 10. Solve
+  (2Φ(a) − 1) / 10^e = m for z = a / 10^e. Carry the scale separately
+  through the positive series to preserve even the smallest subnormals.
+  The derivative with respect to z is 2φ(a). The initial estimate is
+  m / (2φ(0)).
+- In the tail solve −ln(2Φ(−a)) = −ln(t) for z = a. Start from
+  √(−2 ln(t)). The inverse derivative is Φ(−a) / φ(a), available directly
+  from the continued fraction. Near the center use the series to compute
+  this ratio. For the log of the small tail, retain the separate decade
+  from the density and normalize the mantissa before applying the
+  [directed logarithm](../../crates/numkit/src/interchange/transcendental.rs).
+
+Take at most 12 Newton steps. Each evaluation first requires z in
+[1/4, 16] for the scaled center or [1/4, 3000] for the tail. Thus a
+is at most 1.6 or 3000 respectively. Normalize the tail mantissa only
+if it is at least 10^−20, limiting the adjustment to 20 decades. The
+logarithm requires a positive normalized interval within [1, 100].
+The small argument of a center calculation never needs an expansion
+proportional to its exponent.
+
+A step below 10^−96 is a reason to try verification. Evaluate two
+fresh forward intervals at z ± 10^−90 and require the left interval
+to lie strictly below the target interval and the right strictly above.
+This proves containment independently of the starting estimate and
+the Newton steps. Divide the resulting bracket by √2 when appropriate,
+restore the sign and any separate center scale, and apply the same
+strict inexactness and rounding checks as for the forward functions.
+A failed guard, bracket or rounding test gives a quiet NaN with
+`INSUFFICIENT_STORAGE`.
+
+The [reference generator](../../tools/word_gaussian_inverse.py) uses
+mpmath 1.3 to propose decimal brackets. GNU MPFR independently verifies
+strict forward inequalities at 2048 bits. libmpdec must agree on the
+[results and flags](../../crates/numkit/tests/word_gaussian_inverse.txt)
+at both endpoints in all ten modes.
+
+```sh
+python3 -B tools/word_gaussian_inverse.py > crates/numkit/tests/word_gaussian_inverse.txt
 cargo test --locked -p numkit --no-default-features --test word_normal
 ```
