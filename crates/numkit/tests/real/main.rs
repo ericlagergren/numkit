@@ -20,6 +20,7 @@ mod beta;
 mod beta_density;
 mod beta_distribution;
 mod beta_law_density;
+mod beta_quantiles;
 mod binomial;
 mod cauchy;
 mod cauchy_inverse;
