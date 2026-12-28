@@ -1098,7 +1098,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
   split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
-- `Interval` over BID and DPD words also provides `try_exp2`, `try_exp_m1`,
+- `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
   Fixed-point endpoints lack these since their kernels round an approximation.
@@ -1205,6 +1205,12 @@ with rational powers.
 closed components in increasing order. `try_div` gives their hull and
 `try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative
 part of the input. Use `hull` and `intersection` for set operations.
+
+For all endpoint types, [pointwise extrema](docs/extended-elementary.md#pointwise-extrema)
+`min` and `max` return exact ranges with the weaker decoration. To enclose
+powers of ten on finite or extended intervals, use `try_exp10` for BID
+and DPD or [`exp10_with`](docs/extended-elementary.md#decimal-powers-of-ten)
+for `Decimal`.
 
 With [decimal endpoints](crates/numkit/src/extended/decimal.rs), use
 `as_bounds()` to borrow the optional endpoints or `into_bounds()` to
