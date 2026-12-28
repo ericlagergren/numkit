@@ -164,6 +164,13 @@ polynomial. Check `is_complete()` before treating the length as an exact
 root count. The disjoint `unresolved` intervals retain all other possible
 roots, including any regions the node budget left unvisited.
 
+For a single candidate, use
+[`refine_simple_root_at(&candidate, p, &tolerance, max_steps)`](EVIDENCE.md#refining-a-simple-real-root).
+It rechecks the root count and returns a narrower or equal enclosure.
+`width` bounds its width from above. `minimum_width` bounds the spread
+of the family's roots from below. A stop of `Uncertainty` proves that
+no uniform enclosure meets the target, even with higher precision.
+
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
 and exponentials. Each model includes an interval remainder for the
