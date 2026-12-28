@@ -251,6 +251,8 @@ must fit in the outer domain. The result shares the inner seed.
 For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 `m.elliptic_k_at(p)` and `m.elliptic_e_at(p)`. On [0, 1] the first kind
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
+For the third kind use `n.elliptic_pi_at(&m, p)` with an independent
+measurement of the characteristic n. Either coordinate can reach a pole.
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. [Dirichlet beta](DIRICHLET.md) has no real pole.
