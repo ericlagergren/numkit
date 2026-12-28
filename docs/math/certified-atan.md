@@ -86,3 +86,64 @@ libmpdec. The [tests](../../crates/numkit/tests/certified_atan.rs)
 cover both sides of the reduction thresholds, positive and negative
 limits, midpoint crossings, long prefixes, exact tiny witnesses,
 untouched flags on retries and trapped exhaustion.
+
+## Polar angles
+
+[`Context::atan2_certified(y, x)`](../../crates/numkit/src/math/certified_atan/polar.rs)
+and `atan2_certified_with_limit(y, x, w)` use the same refinement and
+failure rules. NaNs and exact zero outputs bypass the budget. The sign
+of y selects the sign of the angle even on either side of the negative
+axis. Exact zero outputs start at exponent zero and respect clamping.
+All angles are in radians.
+
+| Condition, checked in order | Magnitude |
+| --- | --- |
+| y = ±0, or finite y with infinite x | 0 for positive sign of x, π for negative sign of x |
+| x = ±0, or infinite y with finite x | π/2 |
+| Both infinite, or equal nonzero magnitudes | π/4 for x positive, 3π/4 for x negative |
+
+For the remaining finite arguments, let n and d be the smaller and
+larger magnitudes. Enclose atan(n/d) by the unit-interval method above.
+Subtract it from π/2 if |y| exceeds |x|. If x is negative, subtract
+the resulting first-quadrant angle from π. Every nonzero polar angle θ
+is transcendental. In the finite case with x nonzero,
+exp(2iθ) = (x+iy)/(x−iy), and all nonzero special cases are rational
+multiples of π.
+
+The enclosure divides normalized prefixes. Write n = m × 10^a and
+d = r × 10^b with m and r in [1,10). The first w+1 significant digits
+give outward bounds on Bm and Br by a floor and a possible unit
+increment, where B = 10^w. For b−a > w use [0,1] for Bn/d. Otherwise
+multiply the numerator bounds by 10^(w+a−b) and divide by opposite
+denominator bounds, rounding outwards. This avoids expanding the full
+exponent gap or rounding the quotient in the destination context.
+
+### A small first-quadrant angle
+
+For x positive and t = |y/x| very small, the absolute grid may lose
+every significant digit. Let h be the adjusted exponent of |y| minus
+that of x. Then 10^(h−1) < t < 10^(h+1). Choose g between p and w
+such that 3(h+1) ≤ h−g−2, if possible. For G = 10^(h−g−2),
+the inward correction t − atan(t) is strictly between zero and G.
+
+Multiply the normalized numerator prefix bounds by 10^(g+2) before
+the outward division to get integers L ≤ t/G ≤ H. Consequently
+
+    L−1 < atan(t)/G < H.
+
+The prefix bounds imply L ≥ 10^(g+1). Both extreme open cells, from
+L−1 to L and from H−1 to H, therefore have an explicit guard digit even
+after decrementing across a power of ten. Round each cell using its
+integer part and a sticky remainder. No destination boundary lies in
+either cell. Agreement on the representation and conditions covers
+every interior value by monotonicity and inexactness. In particular,
+when L = H the answer is on the inward side of an exact quotient tie.
+If the projections disagree, try the absolute grid and then refine.
+
+The [polar generator](../../tools/certified_atan2.py) uses exact dyadic
+second inputs and directed MPFR bounds on the first. The
+[angle tests](../../crates/numkit/tests/certified_atan.rs) also check
+each single-argument reference with x = 1. Dedicated
+[polar cases](../../crates/numkit/tests/certified_atan/polar.rs) cover
+the signed axes, both infinite limits, exponent gaps in both directions
+and perturbations above and below a tiny quotient tie.

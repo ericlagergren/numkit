@@ -249,4 +249,6 @@ impl RealSet {
     }
 }
 
+mod chi_square;
+mod distribution;
 mod half;
