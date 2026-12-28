@@ -21,6 +21,35 @@ ball contains 1 then c ≥ 0.5, so we can form 1 − c exactly and compare
 it with r to distinguish contact from crossing. A rounded interval
 touching 1 alone cannot establish membership.
 
+## Fisher F distribution
+
+[`f_cdf_at` and `f_sf_at`](src/sets/beta/fisher.rs) take fixed positive
+even numerator and denominator degrees of freedom 2a and 2b, with their
+sum at most 130. Precision is 1 through 4,096 significant digits. All real
+x are in the domain. For x ≤ 0 the CDF is zero and the strict survival
+probability is one. A measurement crossing zero is fully defined, and
+an empty measurement stays empty. Invalid parameters and precision are
+checked first. Arithmetic errors, including overflow while bounding a
+positive measurement, propagate.
+
+For x > 0 let z = ax/(ax+b) and w = b/(ax+b). The CDF is I_z(a,b) and
+the survival probability is I_w(b,a). These follow by substituting z
+in the F density. Since z increases with x, the CDF uses the measured
+endpoints in increasing order and survival uses them in reverse.
+
+Use weights (ax, b) up to x = 1 and (a, b/x) above one. Both weights
+stay below 65 and their sum is at least one. Divide each lower weight
+by the upper total for lower coordinates, and each upper weight by
+the lower total for upper coordinates. Evaluate the positive polynomial
+below at these directed coordinates with 16 guard digits. Neither tail
+requires subtracting a rounded probability or a rounded coordinate
+from one. Underflow can give a zero lower bound. The methods retain
+outward upper bounds and do not promise adjacent endpoints.
+
+The [tests](tests/fisher.rs) compare both tails with exact integrals
+and check reciprocal symmetry, mixed measurements and exponent limits.
+Run `cargo test --locked -p numkit-real --test fisher`.
+
 ## Bounds
 
 For nonnegative x and y = 1 − x, the lower probability equals
@@ -50,6 +79,37 @@ Intersect the result with [0, 1] and round outward to the requested
 grid. The bounds need not be adjacent. Neither tail calls a scalar
 special-function estimate. The methods are eager and do not support
 noninteger shapes or lazy `Real` expressions.
+
+## Binomial tails for a measured probability
+
+For n independent trials with a common success probability x, let
+X count the successes. Use `x.binomial_cdf_at(n, k, p)` for Pr(X ≤ k)
+and `x.binomial_sf_at(n, k, p)` for the strict survival probability
+Pr(X > k). Both methods allow 0 through 64 trials, any signed 64-bit
+count and 1 through 4,096 output digits.
+
+For 0 ≤ k < n, take a = k + 1 and b = n − k. The lower beta
+probability sums the cases with at least k + 1 successes. The
+complementary beta probability sums at most k successes. Thus the
+CDF decreases in x and survival increases. Both are evaluated directly,
+including small tails when the other probability rounds to one.
+
+For k < 0 the CDF is zero and survival is one. For k ≥ n those
+values reverse. This covers zero trials without constructing a beta
+distribution with a zero shape. Both methods still classify the
+original input in [0, 1]. A measurement just touching the unit
+interval can give a partial singleton even for a constant probability.
+An empty input stays empty and an entirely invalid one is undefined.
+The constant cases require no arithmetic on complement coordinates.
+
+The [tests](tests/binomial.rs) use independent rational Bernoulli
+convolutions at 1/4, 1/2 and 3/4 for every trial count through 64
+and every k from 0 through n. They also check measured tails down
+to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
+
+```sh
+cargo test --locked -p numkit-real --test binomial --test beta
+```
 
 ## Independent checks
 
