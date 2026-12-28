@@ -920,6 +920,236 @@ numkit_decimal_result numkit_decimal_rem(const numkit_decimal *x,
                                          uint32_t precision,
                                          int32_t mode);
 
+// Remainder with quotient rounded to the nearest integer, ties to even.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_rem_near(const numkit_decimal *x,
+                                              const numkit_decimal *y,
+                                              uint32_t precision,
+                                              int32_t mode);
+
+// Compute the real nth root of x.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_nth_root(const numkit_decimal *x,
+                                              uint32_t n,
+                                              uint32_t precision,
+                                              int32_t mode);
+
+// Compute the reciprocal of the real nth root of x.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_recip_nth_root(const numkit_decimal *x,
+                                                    uint32_t n,
+                                                    uint32_t precision,
+                                                    int32_t mode);
+
+// Compute (1 + x) raised to the signed integer power n.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_compound(const numkit_decimal *x,
+                                              int32_t n,
+                                              uint32_t precision,
+                                              int32_t mode);
+
+// Compute 2^x − 1.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_exp2m1(const numkit_decimal *x,
+                                            uint32_t precision,
+                                            int32_t mode);
+
+// Compute 10^x − 1.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_exp10m1(const numkit_decimal *x,
+                                             uint32_t precision,
+                                             int32_t mode);
+
+// Compute the base-two logarithm of 1 + x.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_log2p1(const numkit_decimal *x,
+                                            uint32_t precision,
+                                            int32_t mode);
+
+// Compute the base-ten logarithm of 1 + x.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_log10p1(const numkit_decimal *x,
+                                             uint32_t precision,
+                                             int32_t mode);
+
+// Compute the error function.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_erf(const numkit_decimal *x,
+                                         uint32_t precision,
+                                         int32_t mode);
+
+// Compute the complementary error function.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_erfc(const numkit_decimal *x,
+                                          uint32_t precision,
+                                          int32_t mode);
+
+// Compute the logarithmic derivative of gamma.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_digamma(const numkit_decimal *x,
+                                             uint32_t precision,
+                                             int32_t mode);
+
+// Compute the real exponential integral Ei(x).
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_ei(const numkit_decimal *x,
+                                        uint32_t precision,
+                                        int32_t mode);
+
+// Compute the real part of the dilogarithm on the real axis.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_dilog(const numkit_decimal *x,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute the Airy function Ai(x).
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_airy_ai(const numkit_decimal *x,
+                                             uint32_t precision,
+                                             int32_t mode);
+
+// Compute the Bessel function of the first kind of integer order n.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_bessel_j(const numkit_decimal *x,
+                                              int32_t n,
+                                              uint32_t precision,
+                                              int32_t mode);
+
+// Compute the Bessel function of the second kind of integer order n.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_bessel_y(const numkit_decimal *x,
+                                              int32_t n,
+                                              uint32_t precision,
+                                              int32_t mode);
+
 // Raise `x` to the power `y`.
 //
 // Uses `precision` decimal digits, from 1 to
@@ -990,6 +1220,112 @@ numkit_decimal_result numkit_decimal_log(const numkit_decimal *x,
 numkit_decimal_result numkit_decimal_log1p(const numkit_decimal *x,
                                            uint32_t precision,
                                            int32_t mode);
+
+// Compute sin with u units per full turn.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_sin_u(const numkit_decimal *x,
+                                           uint64_t u,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute cos with u units per full turn.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_cos_u(const numkit_decimal *x,
+                                           uint64_t u,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute tan with u units per full turn.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_tan_u(const numkit_decimal *x,
+                                           uint64_t u,
+                                           uint32_t precision,
+                                           int32_t mode);
+
+// Compute asin with u units per full turn.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_asin_u(const numkit_decimal *x,
+                                            uint64_t u,
+                                            uint32_t precision,
+                                            int32_t mode);
+
+// Compute acos with u units per full turn.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_acos_u(const numkit_decimal *x,
+                                            uint64_t u,
+                                            uint32_t precision,
+                                            int32_t mode);
+
+// Compute atan with u units per full turn.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_atan_u(const numkit_decimal *x,
+                                            uint64_t u,
+                                            uint32_t precision,
+                                            int32_t mode);
+
+// Compute atan2 with u units per full turn.
+//
+// Uses `precision` decimal digits, from 1 to
+// `NUMKIT_MAX_PRECISION`. The caller owns the result.
+//
+// # Safety
+//
+// Each operand must be null, which reads as a quiet NaN and raises
+// `NUMKIT_STATUS_INVALID_OPERATION`, or be a pointer from this
+// library that has not been released.
+numkit_decimal_result numkit_decimal_atan2_u(const numkit_decimal *y,
+                                             const numkit_decimal *x,
+                                             uint64_t u,
+                                             uint32_t precision,
+                                             int32_t mode);
 
 // Compute the sine of `x` radians.
 //

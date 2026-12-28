@@ -81,7 +81,7 @@ fn calculate<const N: usize, T: Clone + UnwindSafe>(
 
 /// Define arithmetic with a precision, a rounding mode and flags.
 macro_rules! operations {
-    ($($(#[$doc:meta])* fn $name:ident($($x:ident),*) => |$cx:ident| $body:expr;)*) => {$(
+    ($($(#[$doc:meta])* fn $name:ident($($x:ident),* $(; $n:ident: $ty:ty)?) => |$cx:ident| $body:expr;)*) => {$(
         $(#[$doc])*
         ///
         /// Uses `precision` decimal digits, from 1 to
@@ -95,6 +95,7 @@ macro_rules! operations {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             $($x: *const Handle,)*
+            $($n: $ty,)?
             precision: u32,
             mode: i32,
         ) -> Flagged<*mut Handle> {
@@ -123,6 +124,38 @@ operations! {
     fn numkit_decimal_sqrt(x) => |cx| cx.sqrt_round(x, cx.rounding);
     /// Remainder after division with the quotient truncated toward zero.
     fn numkit_decimal_rem(x, y) => |cx| cx.rem(x, y);
+    /// Remainder with quotient rounded to the nearest integer, ties to even.
+    fn numkit_decimal_rem_near(x, y) => |cx| cx.rem_near(x, y);
+    /// Compute the real nth root of x.
+    fn numkit_decimal_nth_root(x; n: u32) => |cx| cx.nth_root(x, n);
+    /// Compute the reciprocal of the real nth root of x.
+    fn numkit_decimal_recip_nth_root(x; n: u32) => |cx| cx.recip_nth_root(x, n);
+    /// Compute (1 + x) raised to the signed integer power n.
+    fn numkit_decimal_compound(x; n: i32) => |cx| cx.compound(x, n);
+    /// Compute 2^x − 1.
+    fn numkit_decimal_exp2m1(x) => |cx| cx.exp2m1(x);
+    /// Compute 10^x − 1.
+    fn numkit_decimal_exp10m1(x) => |cx| cx.exp10m1(x);
+    /// Compute the base-two logarithm of 1 + x.
+    fn numkit_decimal_log2p1(x) => |cx| cx.log2p1(x);
+    /// Compute the base-ten logarithm of 1 + x.
+    fn numkit_decimal_log10p1(x) => |cx| cx.log10p1(x);
+    /// Compute the error function.
+    fn numkit_decimal_erf(x) => |cx| cx.erf(x);
+    /// Compute the complementary error function.
+    fn numkit_decimal_erfc(x) => |cx| cx.erfc(x);
+    /// Compute the logarithmic derivative of gamma.
+    fn numkit_decimal_digamma(x) => |cx| cx.digamma(x);
+    /// Compute the real exponential integral Ei(x).
+    fn numkit_decimal_ei(x) => |cx| cx.ei(x);
+    /// Compute the real part of the dilogarithm on the real axis.
+    fn numkit_decimal_dilog(x) => |cx| cx.dilog_real(x);
+    /// Compute the Airy function Ai(x).
+    fn numkit_decimal_airy_ai(x) => |cx| cx.airy_ai(x);
+    /// Compute the Bessel function of the first kind of integer order n.
+    fn numkit_decimal_bessel_j(x; n: i32) => |cx| cx.bessel_j(n, x);
+    /// Compute the Bessel function of the second kind of integer order n.
+    fn numkit_decimal_bessel_y(x; n: i32) => |cx| cx.bessel_y(n, x);
     /// Raise `x` to the power `y`.
     fn numkit_decimal_pow(x, y) => |cx| cx.pow(x, y);
     /// Compute the exponential of `x`.
@@ -133,6 +166,20 @@ operations! {
     fn numkit_decimal_log(x) => |cx| cx.ln_certified(x);
     /// Compute the natural logarithm of `1 + x`.
     fn numkit_decimal_log1p(x) => |cx| cx.ln_1p(x);
+    /// Compute sin with u units per full turn.
+    fn numkit_decimal_sin_u(x; u: u64) => |cx| cx.sin_u(x, u);
+    /// Compute cos with u units per full turn.
+    fn numkit_decimal_cos_u(x; u: u64) => |cx| cx.cos_u(x, u);
+    /// Compute tan with u units per full turn.
+    fn numkit_decimal_tan_u(x; u: u64) => |cx| cx.tan_u(x, u);
+    /// Compute asin with u units per full turn.
+    fn numkit_decimal_asin_u(x; u: u64) => |cx| cx.asin_u(x, u);
+    /// Compute acos with u units per full turn.
+    fn numkit_decimal_acos_u(x; u: u64) => |cx| cx.acos_u(x, u);
+    /// Compute atan with u units per full turn.
+    fn numkit_decimal_atan_u(x; u: u64) => |cx| cx.atan_u(x, u);
+    /// Compute atan2 with u units per full turn.
+    fn numkit_decimal_atan2_u(y, x; u: u64) => |cx| cx.atan2_u(y, x, u);
     /// Compute the sine of `x` radians.
     fn numkit_decimal_sin(x) => |cx| cx.sin(x);
     /// Compute the cosine of `x` radians.
