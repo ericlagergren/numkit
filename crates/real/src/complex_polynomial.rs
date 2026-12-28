@@ -1,6 +1,7 @@
 //! Finite polynomials with independent Cartesian complex coefficients.
 
 mod product;
+mod winding;
 use alloc::vec::Vec;
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};
@@ -16,10 +17,12 @@ mod exponential;
 mod formal;
 mod guarded;
 mod hyperbolic;
+mod tangent;
 
 type Coefficient = Complex<Ball<Decimal>>;
 
 mod radius;
+mod roots;
 
 /// A univariate polynomial of degree at most 64 with complex box coefficients.
 ///
@@ -263,3 +266,4 @@ fn convolve(
 }
 
 mod integral;
+mod inverse_tangents;

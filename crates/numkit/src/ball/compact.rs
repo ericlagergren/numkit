@@ -1,5 +1,7 @@
 //! Direct ball arithmetic with a fixed-size upward decimal radius.
 
+mod roots;
+
 use super::{Ball, Context, ConversionError, Decimal, contains, division::broad, products};
 use crate::{
     DecimalUint, MAX_EXPONENT, Small,
@@ -169,16 +171,17 @@ impl Radius {
 /// A finite decimal center with an upward radius of at most 18 digits.
 ///
 /// Use this opt-in alternative to [`Ball<Decimal>`] when carrying a
-/// full-precision radius is expensive. Except for broad division, radius
-/// arithmetic uses fixed-size integers and examines at most two leading
-/// limbs of a large coefficient.
+/// full-precision radius is expensive. Except for the full decimal
+/// fallbacks, radius arithmetic uses fixed-size integers and examines at
+/// most two leading limbs of a large coefficient.
 /// It can widen even an exact decimal written with many trailing zeros.
 ///
 /// The context normally governs only the center, rounded half-even with
 /// its rounding error included in the radius. Its flags then track center
 /// arithmetic only. Compact radius updates round upward with their own wide
-/// exponent range, including for an unlimited context. [`Self::div_direct`]
-/// documents the fallback for broad divisors.
+/// exponent range, including for an unlimited context. [`Self::div_direct`],
+/// [`Self::square_direct`] and [`Self::sqrt_direct`] document when full
+/// decimal bounds and flags apply instead.
 ///
 /// ```
 /// use numkit::{CompactBall, Context, Decimal};

@@ -15,6 +15,7 @@ fn directed_mpfr_images() -> Test {
         let evaluate = match op {
             "sinh" => I::sinh_with,
             "cosh" => I::cosh_with,
+            "tanh" => I::tanh_with,
             _ => continue,
         };
         let x = I::new(a.parse()?, b.parse()?)?;
@@ -34,7 +35,7 @@ fn directed_mpfr_images() -> Test {
             count += 1;
         }
     }
-    assert_eq!(count, 16);
+    assert_eq!(count, 20);
     Ok(())
 }
 
@@ -46,6 +47,9 @@ fn signed_zero_and_tiny_arguments() -> Test {
     assert!(lo.is_zero() && lo.is_sign_negative());
     assert!(hi.is_zero() && !hi.is_sign_negative());
     assert_eq!(zero.cosh_with(&mut exact)?, I::singleton(D::ONE)?);
+    let (lo, hi) = zero.tanh_with(&mut exact)?.into_bounds();
+    assert!(lo.is_zero() && lo.is_sign_negative());
+    assert!(hi.is_zero() && !hi.is_sign_negative());
     assert!(exact.status().is_empty());
 
     let mut cx = Context::new(5)?;
@@ -54,6 +58,10 @@ fn signed_zero_and_tiny_arguments() -> Test {
         let next = D::new(10001, k + 4);
         let positive = I::singleton(a.clone())?;
         let negative = I::singleton(-&a)?;
+        let prev = D::new(99999, k + 5);
+        let tanh = I::new(prev, a.clone())?;
+        assert_eq!(positive.tanh_with(&mut cx)?, tanh);
+        assert_eq!(negative.tanh_with(&mut cx)?, tanh.try_neg()?);
         let bounds = I::new(a.clone(), next.clone())?;
         assert_eq!(positive.sinh_with(&mut cx)?, bounds);
         assert_eq!(negative.sinh_with(&mut cx)?, I::new(-next, -a)?);
@@ -83,6 +91,11 @@ fn range_and_precision_limits() -> Test {
     assert!(hi.is_zero() && hi.is_sign_negative());
     assert!(cx.clear_status().contains(Status::UNDERFLOW));
 
+    let (lo, hi) = tiny.tanh_with(&mut cx)?.into_bounds();
+    assert_eq!(lo, D::new(-1, 7));
+    assert!(hi.is_zero() && hi.is_sign_negative());
+    assert!(cx.clear_status().contains(Status::UNDERFLOW));
+
     let large = I::singleton(D::from(10))?;
     assert_eq!(large.sinh_with(&mut cx), Err(ConversionError::Range));
     assert!(cx.clear_status().contains(Status::OVERFLOW));
@@ -92,7 +105,35 @@ fn range_and_precision_limits() -> Test {
 
     for mut limited in [Context::UNLIMITED, Context::new(100_001)?] {
         assert_eq!(x.cosh_with(&mut limited), Err(ConversionError::Range));
+        assert_eq!(limited.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(x.tanh_with(&mut limited), Err(ConversionError::Range));
         assert_eq!(limited.status(), Status::INSUFFICIENT_STORAGE);
     }
+    Ok(())
+}
+
+#[test]
+fn tangent_near_one() -> Test {
+    let mut cx = Context::new(3)?.with_exponents(-1, 1)?;
+    // The large-argument shortcut starts at 10 for this precision.
+    for a in [D::from(7), D::new(999, 2), D::from(10), D::new(1, -19)] {
+        let positive = I::singleton(a.clone())?;
+        let negative = I::singleton(-a)?;
+        let expected = I::new(D::new(999, 3), D::ONE)?;
+        assert_eq!(positive.tanh_with(&mut cx)?, expected);
+        assert_eq!(negative.tanh_with(&mut cx)?, expected.try_neg()?);
+        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+
+    let mut cx = Context::new(3)?.with_exponents(0, 0)?.with_clamp(true);
+    let huge = I::singleton(D::new(1, -19))?;
+    let (lo, hi) = huge.tanh_with(&mut cx)?.into_bounds();
+    assert_eq!(lo, D::new(99, 2));
+    assert_eq!(hi, D::ONE);
+    assert_eq!(hi.exponent(), -2);
+    assert!(!cx.status().contains(Status::OVERFLOW));
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(huge.tanh_with(&mut exact), Err(ConversionError::Range));
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }

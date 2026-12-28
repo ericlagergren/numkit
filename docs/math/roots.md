@@ -121,6 +121,76 @@ inputs and the neighbors of inverse images of midpoints, against
 `mpfr_rootn_ui` and `mpfr_rootn_si`. The [commands](stable-logs.md#interchange-words)
 are in another guide.
 
+## Signed fixed and runtime roots
+
+All five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
+`Scaled128`, `Scaled256` and `DotNetDecimal` expose const
+`checked_nth_root(n, mode)` and `checked_recip_nth_root(n, mode)`.
+Both accept any positive `u32` degree. Each rounds the exact answer
+once at the destination. For example, on `Fixed64<2>` the cube root
+of 0.01 rounds to 0.22. The reciprocal cube root rounds to 4.64.
+Dividing by the rounded 0.22 would give 4.55.
+
+The [checked methods](../../crates/numkit/src/fixed/roots.rs) use the
+declared scale on fixed formats. A runtime nth root prefers the input
+scale divided by n and rounded up. Its reciprocal prefers the opposite
+scale. Exact results extend that scale if needed for the terminating
+coefficient and may shorten it to fit. Inexact results use the finest
+scale whose rounded coefficient fits. An ordinary root of zero uses
+the declared or preferred scale and retains the sign on `DotNetDecimal`.
+
+Degree zero and an even root of a negative nonzero input give
+`ConversionError::NonFinite`. A reciprocal at zero with positive degree
+gives `DivisionByZero`. Proven overflow gives `Range`. An irrational
+result with unresolved rounding gives `Inexact`.
+
+### Rounding argument
+
+Ordinary square roots delegate to `try_sqrt_round`. For other nonzero
+operands, strip coefficient zeros before applying the exact integer
+test above. The magnitude of every coefficient is at most 2^255.
+If the root is rational, the stripped exponent must be divisible by
+n and the stripped integer must be a perfect nth power. Restoring
+the preferred scale needs at most the removed zeros. For reciprocals
+divide one directly by this exact root. Keep at least 78 significant
+digits and a sticky remainder unless the division terminates sooner.
+
+For an irrational root evaluate exp(±ln|x| / n) in the
+[power workspace](../power.md#bounds-for-the-two-working-precisions)
+with unit 2^−960. Use an error allowance of 2^53 units at the reduced
+output mantissa. To verify this for every scale, let e be the exponent
+of the leading decimal digit. Then |e| ≤ 2^31 + 76 and |ln|x|| < 2^33.
+The scaled logarithm needs at most 994 bits, with double-width products
+before division. The earlier bound of 8,192 units on ln 10 gives less
+than 2^46 units for the logarithm including the mantissa. Dividing by
+n shrinks that bound and adds less than one unit. The exponential
+reduction uses fewer than 2^32 copies of ln 10 even after reflection,
+so it costs less than another 2^46 units. The reduced exponential
+has derivative below 11. Including the power kernel's Taylor and
+squaring errors of less than 2^41 units leaves the total below 2^53.
+
+Transfer each endpoint with 100 fractional mantissa digits and a sticky
+bit. This reaches beyond the guard digit for every coefficient of at
+most 77 digits. Accept only matching signs, coefficients and scales,
+or overflow at both ends. At each fixed candidate scale rounding is
+monotone. If both endpoints select the same finest scale, every finer
+scale already overflowed at the smaller magnitude. The chosen scale
+fits at the larger magnitude and gives the same rounding throughout.
+
+### Verification
+
+The [directed vectors](../../crates/numkit/tests/fixed_roots.rs)
+check all ten modes at coefficient boundaries, adjacent values around
+one, reciprocal ties, the largest degree and extreme scales. The
+[generator](../../tools/fixed_roots.py) uses integer powers and rational
+division on exact inputs. For irrational results both directed MPFR
+4.2 endpoints must give the same coefficient and scale.
+
+```sh
+python3 -B tools/fixed_roots.py | diff - crates/numkit/tests/fixed_roots.txt
+cargo test --locked -p numkit --no-default-features --test fixed_roots
+```
+
 ## Exact rational exponents
 
 `Context::pow_ratio(x, numerator, denominator)` takes an `i32` numerator

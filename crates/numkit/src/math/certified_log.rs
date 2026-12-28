@@ -3,6 +3,7 @@
 
 mod asinh;
 mod base;
+mod plus_one;
 
 use num_integer::Integer;
 
@@ -170,16 +171,29 @@ impl Context {
         if self.exact || limit < self.p {
             return self.limit();
         }
-        let mut places = (self.p + 16).min(limit);
+        self.refine_log(self.p + 16, limit, |w| Some(bounds(x, w, base10)))
+    }
+
+    /// Double the working places until the enclosure decides both the
+    /// encoding and the flags. Near −1 the shifted input may need more
+    /// places before the first positive lower argument can be established.
+    fn refine_log(
+        &mut self,
+        start: usize,
+        limit: usize,
+        enclose: impl Fn(usize) -> Option<(BigInt, BigInt)>,
+    ) -> Decimal {
+        let mut places = start.min(limit);
         loop {
-            let (lo, hi) = bounds(x, places, base10);
-            let (a, left) = rounded(*self, lo, places);
-            let (b, right) = rounded(*self, hi, places);
-            // All remaining results are irrational. Do not let an exact
-            // endpoint suppress an inexact or underflow condition.
-            if left == right && left.contains(Status::INEXACT) && a.total_cmp(&b).is_eq() {
-                self.raise(left);
-                return a;
+            if let Some((lo, hi)) = enclose(places) {
+                let (a, left) = rounded(*self, lo, places);
+                let (b, right) = rounded(*self, hi, places);
+                // All remaining results are irrational. Do not let an exact
+                // endpoint suppress an inexact or underflow condition.
+                if left == right && left.contains(Status::INEXACT) && a.total_cmp(&b).is_eq() {
+                    self.raise(left);
+                    return a;
+                }
             }
             if places == limit {
                 return self.limit();
