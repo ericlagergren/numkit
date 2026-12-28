@@ -3,7 +3,7 @@
 With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
 use the caller's rounding mode. The existing `ln` and `log10` keep their
 guarded half-even contract. The `_certified_with_limit` variants let the
-caller reduce the default limit of 100,000 fractional working places.
+caller change the default limit of 100,000 fractional working places.
 
 ## Domain and exactness
 
@@ -78,6 +78,50 @@ least a factor of nine. Working integers have O(w) digits, with extra
 space for exact products and the adjusted exponent. Actual memory consumption
 and runtime depend on the integers and arithmetic scratch space.
 
+## Logarithm of one plus x
+
+[`Context::ln_1p_certified`](../../crates/numkit/src/math/certified_log/plus_one.rs)
+rounds ln(1 + x) in the caller's mode. Signed zeros keep their sign
+and quantum within the destination exponent limits. The pole at −1
+gives negative infinity and `DIVISION_BY_ZERO`. Inputs below −1 give a
+quiet NaN and `INVALID_OPERATION`. Positive infinity gives infinity.
+NaNs propagate as for `ln_certified`. These cases bypass the budget.
+
+For every other input the exact argument 1 + x is positive, algebraic
+and different from one. Its logarithm is transcendental. The same
+decision rule and exhaustion flags apply. The default budget is 100,000
+working places. `ln_1p_certified_with_limit` accepts a smaller budget.
+
+Let a be the adjusted exponent of x. At precision p, start with
+p + 16 + max(0, −a) places, capped at the budget. At w working places
+the following rules enclose the result.
+
+1. If a ≥ w, then x ≥ 10^w. Use ln(1 + x) = ln(x) + ln(1 + 1/x).
+   The second term lies strictly between zero and 1/x ≤ 10⁻ʷ. Keep
+   the lower bound for ln(x) and add one decimal fixed-point unit to
+   the upper bound. This avoids overflow of 1 + x even at the largest
+   supported exponent.
+2. Otherwise round x down to w significant digits and add one rounding
+   downward. Round x up and add one rounding upward for the other
+   endpoint. Bringing x to working precision before addition bounds
+   the cost of alignment near −1. If the lower argument is positive,
+   apply the logarithm bounds to the two arguments in increasing order.
+   Internal flags stay in the work contexts.
+3. If the lower argument touches zero, retry with more places. For
+   example, at x = −1 + 10⁻⁹⁰ the lower argument stays at zero while
+   w < 90. Exhausting that budget raises only `INSUFFICIENT_STORAGE`.
+   The pole check uses the original input.
+
+For tiny x, first check the [grid spacing criterion](certified-expm1.md#small-positive-corrections)
+2(a + 1) ≤ min(q, a − p − 1), where q is the input exponent.
+Here |x| < 1/2. Integrating t/(1 + t) from zero to x proves
+0 < x − ln(1 + x) < x², using |t/(1 + t)| < 2|t| away from zero.
+The [shared helper](../../crates/numkit/src/math/correction.rs) selects
+an interior point of the same grid cell, moving an exact grid point
+in the negative direction. If this test fails and a is strictly below
+the negative budget, the directed sum still encloses one at the cap.
+The method can report exhaustion immediately.
+
 ## Arbitrary base
 
 [`Context::log_base_certified(x, b)`](../../crates/numkit/src/math/certified_log/base.rs)
@@ -110,8 +154,7 @@ sign before both divisions and require the same inexact representation
 and status at the two endpoints. The scale cancels. The integer bounds
 allow one rounding per quotient, including when the final result is tiny.
 
-`log_base_certified_with_limit(x, b, max_precision)` caps w at the smaller
-of the budget and 100,000. The same starting precision and doubling rule
+`log_base_certified_with_limit(x, b, max_precision)` sets the budget for w. The same starting precision and doubling rule
 as for ln apply. A failed size test or undecided enclosure raises only
 `INSUFFICIENT_STORAGE`. The [tests](../../crates/numkit/tests/certified_base.rs)
 use [directed MPFR references](../../tools/log_base.py) in all ten modes
@@ -127,7 +170,9 @@ binary bits, evaluates both endpoints with directed MPFR operations at
 powers of ten separately. Python's libmpdec must agree on both rounded
 representation and status at the two bounds. Cases cover all ten modes,
 near-one cancellation, inputs on both sides of rounding boundaries,
-tininess, overflow and large decimal exponents. [The tests](../../crates/numkit/tests/certified_log.rs)
+tininess, overflow and large decimal exponents. For ln(1 + x) the
+generator calls MPFR's `log1p` directly, including near −1 and near zero.
+[The tests](../../crates/numkit/tests/certified_log.rs)
 also cover exact inputs, signed zeros, domains, traps and exhausted budgets.
 
 Regenerate the vectors from the repository root on GNU/Linux with

@@ -61,7 +61,7 @@ impl Rational {
 
     /// Parse a decimal with a caller-supplied expansion budget. The total
     /// count of input digits and the mantissa digit count plus the absolute
-    /// exponent must each fit `max_digits`, capped at [`MAX_PRECISION`].
+    /// exponent must each fit `max_digits`.
     /// Leading zeros and the digits of a period count towards the limit.
     ///
     /// # Errors
@@ -70,7 +70,7 @@ impl Rational {
     /// [`ConversionError::Range`] when a limit is exceeded. The length
     /// check can reject an oversized string before syntax validation.
     pub fn parse_decimal_with_limit(s: &str, max_digits: usize) -> Result<Self, ConversionError> {
-        let limit = max_digits.min(MAX_PRECISION);
+        let limit = max_digits;
         let super::parse::Input {
             neg,
             whole,
@@ -85,23 +85,26 @@ impl Rational {
         } else {
             integer(&[whole, frac].concat())?
         };
-        let ten = BigUint::from(10u8);
+
         let mut d = BigUint::from(1u8);
         if !period.is_empty() {
             let cycle = integer(period)?;
             if cycle != BigUint::ZERO {
-                d = ten.pow(period.len() as u32) - 1u8;
+                d = crate::coeff::ten(period.len()) - 1u8;
                 n = n * &d + cycle;
             }
         }
         if n == BigUint::ZERO {
             return Ok(Self::ZERO);
         }
-        let shift = exp - frac.len() as i32;
+        let shift = exp.checked_sub(frac.len() as isize).ok_or(Range)?;
+        if shift.unsigned_abs() > crate::Context::MAX_PRECISION {
+            return Err(Range);
+        }
         if shift > 0 {
-            n *= ten.pow(shift as u32);
+            n *= crate::coeff::ten(shift as usize);
         } else if shift < 0 {
-            d *= ten.pow(shift.unsigned_abs());
+            d *= crate::coeff::ten(shift.unsigned_abs());
         }
         let sign = if neg { Sign::Minus } else { Sign::Plus };
         Self::from_ratio(BigInt::from_biguint(sign, n), d)
@@ -149,8 +152,7 @@ impl Rational {
     }
 
     /// Format a decimal exactly, writing one minimal period in parentheses.
-    /// The budget counts all digits including the integer part and is capped
-    /// at [`MAX_PRECISION`]. No remainder table or period-length guess is needed.
+    /// The budget counts all digits including the integer part. No remainder table or period-length guess is needed.
     ///
     /// # Errors
     ///
@@ -165,7 +167,7 @@ impl Rational {
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     pub fn to_repeating_decimal(&self, max_digits: usize) -> Result<String, ConversionError> {
-        let limit = max_digits.min(MAX_PRECISION);
+        let limit = max_digits;
         if limit == 0 {
             return Err(Range);
         }
@@ -173,8 +175,8 @@ impl Rational {
         let d = self.denominator();
         // 3322/1000 exceeds log2(10). Reject obviously oversized integers
         // before division or formatting, then check the exact digit count.
-        let max_bits = (limit as u64 * 3322).div_ceil(1000);
-        if n.bits().saturating_sub(d.bits()) > max_bits {
+        let max_bits = (limit as u128 * 3322).div_ceil(1000);
+        if u128::from(n.bits().saturating_sub(d.bits())) > max_bits {
             return Err(Range);
         }
         let (whole, remainder) = n.magnitude().div_rem(&d);

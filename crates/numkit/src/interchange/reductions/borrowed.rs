@@ -2,7 +2,9 @@
 use core::marker::PhantomData;
 
 use super::{Bins, State};
-use crate::{Bid256, ConversionError, Dpd256, Rounding, Status};
+use crate::{
+    Accumulate, Bid256, ConversionError, DecimalFixed, DecimalInterchange, Dpd256, Rounding, Status,
+};
 
 impl Bins for &mut [i64] {}
 
@@ -85,7 +87,24 @@ macro_rules! methods {
             }
             /// Round the exact sum without consuming it.
             pub fn finish_round(&self, mode: Rounding) -> ($t, Status) {
-                $t::reduction_round(self.state.finish($t::ETINY, mode), mode)
+                self.finish_to(mode)
+            }
+            /// Round once to any BID or DPD destination without allocating
+            /// or modifying the bins. Return only the destination flags.
+            pub fn finish_to<D: DecimalInterchange>(&self, mode: Rounding) -> (D, Status) {
+                self.state.finish_to($t::ETINY, mode)
+            }
+            /// Round once to a signed compile-time fixed scale or
+            /// [`crate::Numeric`] destination without consuming the sum.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Range`] for overflow after rounding.
+            pub fn try_finish_fixed<D: Accumulate + DecimalFixed>(
+                &self,
+                mode: Rounding,
+            ) -> Result<(D, Status), ConversionError> {
+                self.state.try_finish_fixed($t::ETINY, mode)
             }
             /// Divide by the count before rounding.
             ///
@@ -126,7 +145,24 @@ macro_rules! methods {
             }
             /// Round the exact dot product without consuming it.
             pub fn finish_round(&self, mode: Rounding) -> ($t, Status) {
-                $t::reduction_round(self.state.finish(2 * $t::ETINY, mode), mode)
+                self.finish_to(mode)
+            }
+            /// Round the unrounded sum of products directly to any BID
+            /// or DPD destination. Retain the bins and return final flags.
+            pub fn finish_to<D: DecimalInterchange>(&self, mode: Rounding) -> (D, Status) {
+                self.state.finish_to(2 * $t::ETINY, mode)
+            }
+            /// Round once to a signed compile-time fixed scale or
+            /// [`crate::Numeric`] destination without consuming the dot product.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Range`] for overflow after rounding.
+            pub fn try_finish_fixed<D: Accumulate + DecimalFixed>(
+                &self,
+                mode: Rounding,
+            ) -> Result<(D, Status), ConversionError> {
+                self.state.try_finish_fixed(2 * $t::ETINY, mode)
             }
         }
     };

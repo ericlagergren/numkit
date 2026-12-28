@@ -60,16 +60,22 @@ fn limits_and_domains() -> Result {
         Err(RealError::Domain)
     );
     assert_eq!(Real::from(2).enclose(usize::MAX), Err(RealError::Limit));
-    assert_eq!(
-        Real::from(1).enclose_with_limit(1, numkit::MAX_PRECISION + 1),
-        Err(RealError::Limit)
+    assert!(
+        Real::from(1)
+            .enclose_with_limit(1, numkit::MAX_PRECISION + 1)?
+            .is_singleton()
     );
     let mut x = Real::from(1);
     for _ in 0..256 {
         x = x.clone() * x;
     }
     assert!(x.enclose(0)?.contains(Decimal::ONE));
-    assert_eq!(x.sqrt().enclose(1), Err(RealError::Limit));
+    assert!(x.sqrt().enclose(1)?.is_singleton());
+    let mut deep = Real::from(1);
+    for _ in 0..50_000 {
+        deep = -deep;
+    }
+    drop(deep);
     Ok(())
 }
 

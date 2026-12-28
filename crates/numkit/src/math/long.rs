@@ -7,7 +7,7 @@
 
 use num_traits::Signed;
 
-use super::{Reduced, trig::Trig, work::Work};
+use super::{trig::Trig, work::Work};
 use crate::{BigInt, Context, Decimal, Status, elementary::Trig as Component};
 
 /// Smallest operand length that can repay a separate short evaluation.
@@ -53,7 +53,7 @@ impl Context {
         let mut guard = 64;
         loop {
             let digits = self.p.checked_add(places)?.checked_add(guard)?;
-            if digits > 100_000 || guard > x.precision() {
+            if digits > self.math_places() || guard > x.precision() {
                 return None;
             }
             if let Some((v, error)) = f(&Work::new(digits)) {
@@ -154,15 +154,8 @@ impl Context {
         }
         let mut precision = self.p;
         while precision <= x.precision() {
-            // Eight places below the working unit the lost digits move the
-            // phase by far less than the error bound of the reduction.
-            let cut = -x.exp - Reduced::places(precision)? as i64 - 8;
-            let (coeff, exp) = if cut > 0 && cut < x.precision() as i64 {
-                (x.coeff.discard(cut, false).0, x.exp + cut)
-            } else {
-                (x.coeff.clone(), x.exp)
-            };
-            if let Some(z) = Reduced::new(x.neg, &coeff.big(), exp, precision)
+            if let Some(z) = self
+                .reduce_at(x, precision)
                 .and_then(|reduced| reduced.decide(self, op))
             {
                 return Some(z);

@@ -1,6 +1,7 @@
 //! Reusable exact real root counts on rational intervals.
 mod algebraic;
 mod disk;
+mod rectangle;
 use alloc::{vec, vec::Vec};
 use core::{
     cmp::Ordering,
@@ -9,15 +10,25 @@ use core::{
 
 pub use algebraic::AlgebraicReal;
 pub use disk::DiskRootCount;
+pub use rectangle::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 use super::{
     RationalPolynomial,
     subresultant::{integer_content, primitive, pseudo_remainder},
 };
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 use crate::{BigInt, Rational};
 
+mod uniform;
+
 /// Integer coefficient lists for a square-free factor and its Sturm remainders.
+#[cfg(not(has_allocator_api))]
 type Chain = Vec<Vec<BigInt>>;
+
+/// Both the polynomial list and each coefficient list use the counter's allocator.
+#[cfg(has_allocator_api)]
+type Chain<A = Global> = Vec<Vec<BigInt, A>, A>;
 
 /// Number of real zeros of a nonzero polynomial in a given range.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,9 +42,13 @@ pub struct RealRootCount {
 /// Exact Sturm chains grouped by root multiplicity. Build once with
 /// [`RationalPolynomial::real_root_counter`] and query multiple ranges.
 #[derive(Clone, Debug)]
-pub struct RealRootCounter {
+pub struct RealRootCounter<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Each chain starts with a square-free polynomial and its derivative.
+    #[cfg(not(has_allocator_api))]
     chains: Vec<(Chain, usize)>,
+    /// Retained chains, grouped by multiplicity.
+    #[cfg(has_allocator_api)]
+    chains: Vec<(Chain<A>, usize), A>,
 }
 
 impl RationalPolynomial {
@@ -63,6 +78,29 @@ impl RationalPolynomial {
             .into_iter()
             .map(|(p, m)| (chain(&p), m))
             .collect();
+        Some(RealRootCounter { chains })
+    }
+
+    /// Like [`Self::real_root_counter`], storing the chains and coefficient
+    /// lists in `allocator` (Rust 1.100+). Integer magnitudes and temporary
+    /// polynomials retain their own storage.
+    #[cfg(has_allocator_api)]
+    pub fn real_root_counter_in<A: Allocator + Clone>(
+        &self,
+        allocator: A,
+    ) -> Option<RealRootCounter<A>> {
+        let factors = self.square_free_factorization()?.factors;
+        let mut chains = Vec::with_capacity_in(factors.len(), allocator.clone());
+        for (p, m) in factors {
+            let polys = chain(&p);
+            let mut stored = Vec::with_capacity_in(polys.len(), allocator.clone());
+            for coeffs in polys {
+                let mut row = Vec::with_capacity_in(coeffs.len(), allocator.clone());
+                row.extend(coeffs);
+                stored.push(row);
+            }
+            chains.push((stored, m));
+        }
         Some(RealRootCounter { chains })
     }
 }
@@ -106,6 +144,45 @@ fn signed_chain(first: Vec<BigInt>, second: Vec<BigInt>) -> Chain {
     polys
 }
 
+/// Test whether the last remainder has a real zero inside the contour's
+/// parameter range. A nonconstant gcd may have only nonreal roots, or
+/// only roots beyond a segment. Finite endpoints are known nonzeros.
+fn has_real_zero(p: &[BigInt], lo: Bound<&Rational>, hi: Bound<&Rational>) -> bool {
+    if p.len() <= 1 {
+        return false;
+    }
+    let degree = p.len() - 1;
+    let derivative = p
+        .iter()
+        .zip((1..=degree).rev())
+        .map(|(a, i)| a * i)
+        .collect();
+    let chain = signed_chain(p.to_vec(), derivative);
+    variations(&chain, lo, true) != variations(&chain, hi, false)
+}
+
+/// Endpoint variations whose drop gives the Cauchy index of v/u.
+/// Requires deg u > deg v and u nonzero at any finite endpoints.
+/// A common real zero on the path makes the winding number undefined.
+fn contour_variations(
+    u: &[Rational],
+    v: Vec<Rational>,
+    lo: Bound<&Rational>,
+    hi: Bound<&Rational>,
+) -> Option<(usize, usize)> {
+    let v = RationalPolynomial::new(v);
+    let second = if v.is_zero() {
+        Vec::new()
+    } else {
+        primitive(v.coefficients()).0
+    };
+    let chain = signed_chain(primitive(u).0, second);
+    if chain.last().is_some_and(|g| has_real_zero(g, lo, hi)) {
+        return None;
+    }
+    Some((variations(&chain, lo, true), variations(&chain, hi, false)))
+}
+
 /// The sign of d^degree p(n/d), computed without rational reductions.
 fn sign(lead: &BigInt, tail: &[BigInt], n: &BigInt, d: &BigInt) -> Ordering {
     if n == &BigInt::ZERO {
@@ -131,7 +208,7 @@ fn sign(lead: &BigInt, tail: &[BigInt], n: &BigInt, d: &BigInt) -> Ordering {
 /// Count sign changes at an endpoint, skipping zeros. For a square-free
 /// polynomial, V(x) is continuous from the right. Add one at a root
 /// when the left limit is needed.
-fn variations(chain: &[Vec<BigInt>], bound: Bound<&Rational>, start: bool) -> usize {
+fn variations(chain: &[impl AsRef<[BigInt]>], bound: Bound<&Rational>, start: bool) -> usize {
     let x = match bound {
         Bound::Included(x) | Bound::Excluded(x) => {
             Some((x.numerator(), BigInt::from(x.denominator())))
@@ -142,6 +219,7 @@ fn variations(chain: &[Vec<BigInt>], bound: Bound<&Rational>, start: bool) -> us
     let mut previous = Ordering::Equal;
     let mut total = 0;
     for (i, p) in chain.iter().enumerate() {
+        let p = p.as_ref();
         let Some((lead, tail)) = p.split_first() else {
             continue;
         };
@@ -167,7 +245,7 @@ fn variations(chain: &[Vec<BigInt>], bound: Bound<&Rational>, start: bool) -> us
     total
 }
 
-impl RealRootCounter {
+impl<#[cfg(has_allocator_api)] A: Allocator> allocated!(A, RealRootCounter) {
     /// Count the distinct and repeated real roots in a rational range.
     /// Rust's open, closed and unbounded ends are honored exactly.
     /// Empty and reversed ranges contain no roots. Use `..` for the
