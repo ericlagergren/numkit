@@ -2,8 +2,11 @@
 
 mod exact;
 
-use super::{MATH_PLACES, bounds};
-use crate::{BigInt, Context, Decimal, Small, Status, math::certified_log};
+use super::bounds;
+use crate::{
+    BigInt, Context, Decimal, Small, Status,
+    math::{MATH_PLACES, certified_log},
+};
 
 /// Enclose |y ln |x||. Work with a positive mantissa prefix for y and
 /// keep its decimal scale separate even for a very large exponent.
