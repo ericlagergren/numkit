@@ -66,6 +66,16 @@ avoid counting other processes such as the compiler. For GMP, normalization
 alone does not qualify. For MPFR, a call that stops before converting a
 Decimal result back to binary does not qualify.
 
+For MPFR, `logs/mpfr.csv` also has one `decimal_<operation>` column per
+linked arithmetic import in `logs/decimal-kernels.txt`. The linker wraps
+the C API calls and records each operation once per process on return.
+A one in `decimal_add` means a Rust addition returned, even if the test
+later failed or the result never made it back to binary. Parsing,
+formatting and inspecting a Decimal do not count. The `tgamma` and
+`tzeta` programs retain upstream algorithms to exercise these operations
+in larger calculations. See [the direct and standalone tests](../../mpfr/upstream/README.md#testing-numkit-directly)
+for separate checks of numkit's own implementations.
+
 These are conformance experiments with known wrong results. Never
 install the replacements globally or use them in production.
 

@@ -21,6 +21,78 @@ and MPFR suites and allows the consumers to link to a rebuilt MPFR.
 The [combined report](../../gmp/README.md) distinguishes completed
 integer, rational and Decimal operations in FLINT tests.
 
+## Testing numkit directly
+
+Three tests exercise different parts of the implementation.
+
+| Test | What runs | What a pass establishes |
+| --- | --- | --- |
+| Direct Decimal comparison | A C program built with only `numkit.h` and the numkit library, compared with a separate stock MPFR process | The public Decimal operation returned the expected decimal value for these inputs and rounding modes. |
+| Hybrid upstream suite | The 80 replacements inside the upstream MPFR library | The combined library satisfied the test. MPFR gamma and zeta exercise lower-level numkit arithmetic. |
+| Standalone upstream suite | Original MPFR test objects and test support linked to our C adapter, numkit, GMP and libm | The program passed without any MPFR implementation objects or shared library. Some programs exercise only compatibility code. |
+
+The [direct test](direct.py) runs 1,620 comparisons across twelve functions,
+including gamma and zeta. Each input is exactly representable in both
+radices. Stock MPFR computes 512-bit lower and upper bounds. They must
+agree after rounding to 7, 16 or 34 decimal digits in the requested mode.
+The test checks numerical values in five modes. The
+[C API tests](../../capi/tests/c/decimal.c) cover flags and exceptional cases.
+Run with a stock MPFR development package and the release C API library.
+
+```bash
+python3 integrations/mpfr/upstream/direct.py /path/to/target/release
+```
+
+For the [standalone run](standalone.py), start with the out-of-tree
+[GNU suite build](../../gmp/upstream/README.md#build) on LP64 Linux.
+Keep the configured MPFR 4.2.1 source and test objects after stock
+`make check`. The runner uses the configured test list and rejects any
+executable whose dependencies include libmpfr. It also checks that
+the selected numkit library was loaded. No unsupported-function stubs
+are linked. The standalone implementation reports the header version
+for the test harness compatibility check. It requires the MPFR public
+layout, private test declarations, thread-local caches and GMP.
+
+```bash
+python3 integrations/mpfr/upstream/standalone.py "$root/gnu" "$root/sample" \
+    --tests tadd_ui tlog1p ttan
+python3 integrations/mpfr/upstream/standalone.py "$root/gnu" "$root/full"
+```
+
+Every output directory must be new. A full run returns failure for any
+missing symbol, timeout, skipped program, unsupported operation or failed
+check. Inspect `results.tsv` for unresolved symbols and completed Rust
+operations per program. The list includes calls from test setup and
+indirect calls. A conversion alone can set `decimal_conversion`. Use
+`rust_arithmetic` to see which arithmetic functions actually ran.
+The [GNU workflow](../../../.github/workflows/gnu-arithmetic.yml) defaults
+to `--subset`, which requires 13 upstream programs to pass and each one
+to reach its expected Rust arithmetic function. Select `full` to inventory
+outstanding failures. The workflow defaults to 300 seconds per program.
+
+### Standalone coverage on MPFR 4.2.1
+
+On x86-64 Linux with GMP 6.3.0, 111 of 198 programs passed without
+libmpfr. Of those 111, 84 recorded at least one call to Rust arithmetic.
+The remaining 27 tested other behavior. The complete suite returned a
+failure status as expected for this partial implementation.
+
+- 81 programs could not link, with 109 distinct unresolved symbols.
+  For example, `tgamma` requires `mpfr_lgamma` and `mpfr_subnormalize`.
+- Four programs failed checks. The reported build options differed for
+  `tversion` and `tbuildopt`, `tget_str` found a digit-count mismatch
+  and `turandom` found a different seeded sequence.
+- Two programs reached unsupported cases. `tstrtofr` exceeded an input
+  exponent limit. `tzeta` reached Rust, which returned insufficient storage
+  at −400000001. That argument is outside the supported range of negative
+  odd integers. The separate `tzeta_ui` program passed through Rust zeta.
+
+In the hybrid run, 198 programs passed and 158 invoked at least one of
+23 Rust arithmetic operations. With the original algorithms in place,
+`tgamma` used ten of these operations and `tzeta` used eleven. Both used
+addition, subtraction, multiplication and division. Direct Decimal tests
+separately covered 150 gamma and 120 zeta comparisons.
+
 ## Results from the full run
 
 [Six jobs](https://github.com/ericlagergren/numkit/actions/runs/52170416450)
