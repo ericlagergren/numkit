@@ -95,3 +95,63 @@ and resource limits.
 ```sh
 cargo test --locked -p numkit --features alloc --test bspline
 ```
+
+## Tensor products in two or more dimensions
+
+[`TensorBSpline`](../../crates/numkit/src/reduction/bspline/tensor.rs)
+takes one degree and one knot vector per axis. For axis i the number
+of controls nᵢ is the knot count minus (pᵢ+1), where pᵢ is the degree.
+Supply exactly ∏ nᵢ coefficients in row-major order, with the final
+axis varying fastest. `shape()` and `domain()` report the control counts
+and closed intervals in axis order. One dimension gives the univariate
+curve with its derivative as the sole gradient entry.
+
+For example, use degrees [2, 1] on the unit square with knots
+[0, 0, 0, 1, 1, 1] and [0, 0, 1, 1]. Controls [0, 0, 0, 0, 1, 3]
+give x²(1 + 2y). At (1/2, 1/2) the value is 1/2 and the gradient
+is (2, 1/2).
+
+After a binary search on each axis, evaluate the active rows along
+the last axis first. For each fixed prefix of control indices the row
+reduces to a single coefficient for the preceding axis. Repeating
+this operation gives the value. Each partial derivative replaces the
+row evaluations on its axis by their derivatives. This works because
+the tensor basis is a product of independent univariate factors and
+each row evaluation is linear in the coefficients. At simultaneous
+jumps the selected piece uses the one-sided convention on **each**
+axis. A degree-zero axis contributes a zero partial derivative.
+`at_decimal` rounds the completed exact value only once.
+
+### Work and storage limits
+
+The constructor accepts 1 to 16 axes. It checks every axis, the full
+shape product and all control components before returning the table.
+For a value or one partial derivative, let Aᵢ be the product of the
+widths pⱼ+1 of all axes preceding axis i. There are Aᵢ active rows
+along i. Thus the total blend count per pass is at most
+
+```text
+Σᵢ Aᵢ pᵢ(pᵢ + 1)/2.
+```
+
+Construction rejects a sum above 130,816. Axis order can affect this
+sum. Advancing one axis increases the active product by Aᵢ pᵢ, at most
+the contribution of that axis to the sum. Thus at most 130,817 local
+controls are visited per pass, including when some degrees are zero.
+A complete gradient and value take at most d+1 passes in d dimensions.
+The same local rows are reused across passes, storing Σᵢ (pᵢ+1)
+rationals plus the output and O(d) metadata and recursion frames.
+
+A shape or point with missing or extra dimensions, malformed axis or
+wrong control count gives `ConversionError::Invalid`. Extrapolation,
+shape overflow, work and size limits, and failure to reserve evaluation
+rows or metadata give `ConversionError::Range`. The univariate
+65,536-bit component limit applies to each intermediate contraction
+as well as the original inputs and final results.
+
+The [tensor tests](../../crates/numkit/tests/bspline/tensor.rs)
+compare full three-axis basis sums and their first partial derivatives
+at 315 points with mixed degrees. A second comparison checks four-axis
+linear splines against the [multilinear table](../../crates/numkit/src/reduction/grid.rs)
+at 420 points, including knots and upper endpoints. The same
+`--test bspline` command above runs both suites.

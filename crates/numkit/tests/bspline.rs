@@ -1,6 +1,9 @@
 //! Exact B-splines against independent rational Cox–de Boor basis values.
 #![cfg(feature = "alloc")]
 
+#[path = "bspline/tensor.rs"]
+mod tensor;
+
 use numkit::{
     BSpline, Context,
     ConversionError::{Inexact, Invalid, Range},
