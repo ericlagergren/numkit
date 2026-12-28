@@ -215,6 +215,16 @@ impl FixedCouponBond {
         })
     }
 
+    /// Recover the face amount from the exact regular redemption.
+    fn principal(&self) -> Result<Decimal, ConversionError> {
+        if self.coupon.is_zero() {
+            return Ok(self.redemption.clone());
+        }
+        let mut work = Context::UNLIMITED;
+        let face = work.sub(&self.redemption, &self.coupon);
+        exact(&work, face)
+    }
+
     /// Form the transferred cash flows including the zero at time zero.
     fn transferred_cash(
         &self,
@@ -226,9 +236,7 @@ impl FixedCouponBond {
             // final payment includes principal even in the last period.
             let payment = flows.get_mut(1).ok_or(ConversionError::Invalid)?;
             *payment = if self.periods == 1 {
-                let mut work = Context::UNLIMITED;
-                let face = work.sub(&self.redemption, &self.coupon);
-                exact(&work, face)?
+                self.principal()?
             } else {
                 Decimal::ZERO
             };
