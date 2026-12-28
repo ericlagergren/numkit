@@ -1315,10 +1315,13 @@ aligned digits. Exceeding that budget returns `Range` and raises
 trailing zeros.
 
 [Complex Decimal elementary functions](docs/math/complex-decimal.md)
-include `arg_with`, `exp_with`, `ln_with` and `sqrt_with`. A signed
-imaginary zero selects the side of the negative real axis. Composite
-formulas round in stages, with up to 24 extra working digits before
-the final rounding in the caller's mode.
+include `arg_with`, `exp_with`, `ln_with`, `sqrt_with`, `sin_with`, `cos_with`,
+`tan_with`, `sinh_with`, `cosh_with` and `tanh_with`. A signed imaginary
+zero selects the side of the negative real axis. Composite
+formulas round in stages, starting with 24 extra working digits.
+The circular and hyperbolic sine, cosine and tangent can use up to
+128 additional digits for small arguments. The final rounding uses
+the caller's mode.
 
 For decimal floats, `Dual` provides `try_tan`, `try_asin`, `try_acos` and
 `try_atan` in radians. At ±1 the inverse sine derivative divides the seed by

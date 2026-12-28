@@ -1,5 +1,7 @@
 //! Elementary functions of a finite complex decimal.
 
+mod trig;
+
 use super::{components, directed};
 use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Rounding, Status};
 
@@ -7,8 +9,17 @@ use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Rounding,
 /// caller exact. Never use an overflow or underflow of the workspace as
 /// an estimate of a component.
 fn guarded<T>(cx: &mut Context, f: impl FnOnce(&mut Context) -> T) -> Result<T, ConversionError> {
+    guarded_extra(cx, 0, f)
+}
+
+/// Allow additional working places for a known small correction.
+fn guarded_extra<T>(
+    cx: &mut Context,
+    extra: usize,
+    f: impl FnOnce(&mut Context) -> T,
+) -> Result<T, ConversionError> {
     let mut work = Context {
-        p: (cx.precision() + 24).min(MAX_PRECISION),
+        p: (cx.precision() + 24 + extra).min(MAX_PRECISION),
         exact: cx.exact,
         ..Context::DEFAULT
     };
@@ -95,8 +106,8 @@ fn dominant_root(work: &mut Context, x: &Decimal, y: &Decimal) -> Decimal {
 /// imaginary part of the logarithm are in radians. The input imaginary
 /// sign selects the side of the negative real axis, including at zero.
 ///
-/// Composite formulas use nearest-even intermediates with up to 24 extra
-/// significant digits. Each final component uses the caller's rounding
+/// Argument, exponential, logarithm and root formulas use nearest-even
+/// intermediates with up to 24 extra significant digits. Each final component uses the caller's rounding
 /// mode and exponent range. The staged results can differ from rounding
 /// an exact value once. Working and final conditions accumulate in the
 /// caller without changing its settings.
