@@ -787,6 +787,57 @@ Overflow and underflow are errors. The empty matrix has no eigenpairs
 and both error measures are zero. Each sweep and the final diagnostics
 cost O(n³) arithmetic with O(n²) storage.
 
+## Upper Hessenberg reduction
+
+Use `DecimalHessenberg::decimal_hessenberg` with a square matrix of
+`Decimal` entries. It returns H with zeros below the first subdiagonal
+and a full, approximately orthogonal matrix Q satisfying A Q ≈ Q H.
+The input may be nonsymmetric and have nonreal eigenvalues.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalHessenberg;
+
+// A single reflection reveals a rotation block with eigenvalues ±25i.
+let a = arr2(&[[0, -15, 20], [15, 32, 24], [-20, 24, 18]]).mapv(Decimal::from);
+let r = a.decimal_hessenberg(&mut Context::new(24)?)?;
+assert_eq!(r.h, arr2(&[[0, 25, 0], [-25, 0, 0], [0, 0, 50]]).mapv(Decimal::from));
+assert_eq!(r.reflections, 1);
+assert_eq!(r.max_residual, Decimal::ZERO);
+assert_eq!(r.max_orthogonality_error, Decimal::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+For each column j, start a Householder reflector F at row j+1 and
+stop at the last nonzero entry. Skip the reflection when the column
+already has the required zeros. This preserves existing upper block
+triangular splits. Choose the target subdiagonal sign opposite to
+the leading component to avoid cancellation. Replacing H by F H F
+and Q by Q F preserves A Q = Q H in exact arithmetic because F² = I.
+Already processed columns remain unchanged. A zero subdiagonal of
+the returned H allows a split into diagonal blocks. A general block
+may still need further reduction to determine its eigenvalues.
+
+The two diagnostics are exact for the rounded outputs. `max_residual`
+is the maximum absolute entry of A Q − Q H. `max_orthogonality_error`
+is the maximum absolute entry e of QᵀQ − I. The reduction requires
+n e < 1 for order n, bounding the infinity norm of QᵀQ − I strictly
+below one and proving Q is invertible. Failure of this sufficient
+condition gives `UnresolvedBasis`. A small residual alone does not
+bound individual eigenvalue errors for general nonsymmetric matrices.
+
+Order is limited to 32 and precision to 512 digits. Nonzero inputs
+require at most 512 digits and absolute adjusted exponent ≤512.
+The shared QR reflectors use exact dot product accumulation, fused
+updates, 16 extra working digits and ties to even. Final rounding
+uses the caller's context. Conditions accumulate with deferred traps.
+The routine checks a working absolute adjusted exponent limit of
+8,192 and a dot product span of 32,768 places. Reduction and checks
+take O(n³) arithmetic operations and O(n²) decimal storage.
+
 ## Verified eigenvalue counts for interval matrices
 
 Use `VerifiedGershgorin` on square ndarray or nalgebra matrices with
