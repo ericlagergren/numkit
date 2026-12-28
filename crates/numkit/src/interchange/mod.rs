@@ -140,7 +140,7 @@ mod kernel;
 pub(crate) use kernel::{double, quad};
 mod narrow;
 pub(crate) use narrow::split_group;
-pub(crate) use transcendental::fixed_log_p1;
+pub(crate) use transcendental::fixed_log;
 mod neighbor;
 mod product_division;
 #[macro_use]

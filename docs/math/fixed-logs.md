@@ -1,16 +1,44 @@
 # Checked logarithms at fixed and runtime scales
 
 The five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
-`Scaled128`, `Scaled256` and `DotNetDecimal` provide const
-[`checked_log2p1(mode)` and `checked_log10p1(mode)`](../../crates/numkit/src/fixed/shifted_logs.rs).
-They round log₂(1+x) and log₁₀(1+x) once at the destination, without
-allocation. Both preserve the sign and scale of zero. For other exact
-results runtime formats prefer scale zero. Inexact answers use the
-finest scale whose rounded coefficient fits.
+`Scaled128`, `Scaled256` and `DotNetDecimal` provide [six const
+methods](../../crates/numkit/src/fixed/shifted_logs.rs). Each rounds
+once at the destination, without allocation.
 
-An input of −1 gives `ConversionError::DivisionByZero`. Any smaller
-input gives `NonFinite`. Overflow gives `Range`. A rounding decision
-that the fixed workspace cannot resolve gives `Inexact`.
+| Base | Logarithm of x | Logarithm of 1+x |
+| --- | --- | --- |
+| e | `checked_ln(mode)` | `checked_ln_1p(mode)` |
+| 2 | `checked_log2(mode)` | `checked_log2p1(mode)` |
+| 10 | `checked_log10(mode)` | `checked_log10p1(mode)` |
+
+A zero argument to the logarithm gives `ConversionError::DivisionByZero`.
+A negative argument gives `NonFinite`. For shifted methods these tests
+apply to 1+x. Overflow gives `Range`. A rounding decision that the fixed
+workspace cannot resolve gives `Inexact`.
+
+The shifted methods preserve the sign and scale of zero. Other exact
+results prefer scale zero on runtime formats, including positive zero
+at x = 1 for the ordinary logarithms. Inexact answers use the finest
+scale whose rounded coefficient fits.
+
+## Ordinary arguments
+
+Write x = M × 10^e with positive integer coefficient M. Check whether
+M is a power of ten for `checked_log10`. For `checked_log2`, a positive
+e introduces a factor of five. Otherwise M must be divisible by 5^(−e)
+with power-of-two quotient. Since 5^111 exceeds every coefficient, test
+only −110 ≤ e ≤ 0. The coefficient can have fewer digits than the
+magnitude of e. For example 5^100 × 10^−100 is exactly 2^−100, although
+the coefficient has only 70 decimal digits.
+
+For the remaining inputs use the absolute logarithm bound below.
+An input other than one differs from it by at least 10^−77. By
+monotonicity and ln(1+t) ≥ t/(1+t) for positive t, all three log
+magnitudes then exceed 10^−78. Before transferring decimal endpoints
+multiply the center and error by ten together until the center reaches
+one. This takes at most 78 shifts, keeps the shifted center below ten
+and the shifted error below 2^313 units, and retains at least 100
+significant digits near one. No shift is needed for magnitudes above one.
 
 ## Shifted arguments
 
@@ -32,15 +60,25 @@ uses the exact coefficient and keeps the exponent separate. For
   fitting integer of this size has spacing greater than 10^−77, and
   coarse quanta preserve any midpoint direction.
 
-A rational logarithm of a rational in either base must be integral.
+A rational logarithm of a rational in base two or ten must be integral.
 Indeed, both bases have exactly one factor of two, so the reduced
-logarithm's denominator must divide one. This resolves all possible
-exact values and midpoint ties.
+logarithm's denominator must divide one. A nonzero rational natural
+logarithm is impossible by the Hermite–Lindemann theorem. This resolves
+all possible exact values and midpoint ties.
+
+For `checked_ln_1p` at a ≤ −84, 0 < x − ln(1+x) < x² < 10^(2a+2)
+by integrating t/(1+t) between zero and x. Use x − 10^(a−81) to
+preserve this strict direction. Any fitting decimal grid between
+these numbers has spacing at least 10^(a−77), including immediately
+below a power of ten. The input itself lies on its original grid.
+Even with directed or 05Up rounding, the true value and the witness
+therefore round identically. The witness needs at most 83 coefficient
+digits.
 
 ## Bounds
 
 Use the [power workspace](../power.md#bounds-for-the-two-working-precisions)
-with unit 2^−960. The shifted argument's adjusted exponent has magnitude
+with unit 2^−960. The logarithm argument's adjusted exponent has magnitude
 at most 2^31 + 76. The ln 10 error is below 8,192 units, so the absolute
 logarithm error including mantissa reduction is below 2^46 units.
 The remote displacement adds less than 2^34. The quotient has magnitude
@@ -78,10 +116,11 @@ The [reference generator](../../tools/fixed_logs.py) uses exact
 rational checks and directed MPFR 4.2 evaluations at 2,048 bits.
 Both endpoints must agree under libmpdec at the destination scale.
 The [tests](../../crates/numkit/tests/fixed_logs.rs) include near-pole
-values, both workspace transitions, the widest coefficient and the
+values, neighbors of one, reciprocal powers of two, the widest coefficient and the
 full signed scale range in all ten modes.
 
 ```sh
 python3 -B tools/fixed_logs.py | diff - crates/numkit/tests/fixed_logs.txt
+python3 -B tools/fixed_logs.py --standard | diff - crates/numkit/tests/fixed_standard_logs.txt
 cargo test --locked -p numkit --no-default-features --test fixed_logs
 ```
