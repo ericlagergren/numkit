@@ -308,8 +308,11 @@ impl Context {
             let tau = w.add(&pi, &pi);
             let log_tau = w.ln(&tau);
             let normalization = w.fma(&n, &log_tau, &log_det);
-            let sum = w.add(&normalization, &distance);
-            let log = -w.div(&sum, &two);
+            // Preserve even a small normalization term at an exact rounding
+            // boundary of the distance. Both operands have bounded exponents.
+            let mut exact = Context::UNLIMITED;
+            let sum = exact.add(&normalization, &distance);
+            let log = -exact.div(&sum, &two);
             if log.is_finite() && !log.is_zero() && log.adjusted() >= 20 - guard as i64 {
                 return if logarithm {
                     self.approximate(log, false)
