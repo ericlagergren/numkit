@@ -230,7 +230,7 @@ cargo run --locked --manifest-path tools/noalloc/Cargo.toml --features count
 
 With `alloc`, [`asinh_with`, `acosh_with` and `atanh_with`](../crates/numkit/src/interval/inverse/decimal.rs)
 take a mutable `Context`. The domains are all real numbers, [1, +∞)
-and (−1, 1), respectively. An invalid interval returns `Invalid` before
+and (−1, 1), respectively. An invalid finite interval returns `Invalid` before
 changing the context. A ball first rounds its endpoints outward, so the
 resulting interval can touch a pole even for a point strictly inside
 the domain. Round the output midpoint to nearest even and cover both
@@ -274,3 +274,26 @@ These enclosures can be wider than the tightest representable interval.
 reuse the directed MPFR data and exercise 1 ± 10⁻⁵⁰⁰, extreme exponents,
 domain boundaries, signed zeros and ball recentering. The three values
 asinh(3/4), acosh(5/4) and atanh(3/5) all equal ln(2).
+
+## Decorated decimal intervals
+
+For `ExtendedInterval<Decimal>`, intersect the input with the real domain
+before evaluating any finite bound. The closure of an increasing image
+uses the following endpoint rules.
+
+| Operation | Lower end | Upper end |
+| --- | --- | --- |
+| `asinh_with` | A missing lower bound stays unbounded. | A missing upper bound stays unbounded. |
+| `acosh_with` | At or below one the result starts at zero. | Below one the result is empty. A missing bound stays unbounded. |
+| `atanh_with` | Approaching −1 gives an unbounded lower end. | Approaching 1 gives an unbounded upper end. |
+
+Contact at one alone gives the singleton zero for acosh. For atanh,
+contact at either pole alone gives the empty set. An input reaching
+both poles gives the entire real line. Invalid points in a nonempty
+measurement reduce the decoration to `Trv`. Otherwise keep the input
+decoration, including weaker guarantees. Empty inputs and NaI propagate.
+
+The [decorated tests](../crates/numkit/tests/extended_decimal_inverse.rs)
+check directed MPFR images on finite intervals and both rays, signs of
+zero, clamped limits, discarded extreme endpoints, 500-place distances
+to the poles and overflow of a required finite endpoint.

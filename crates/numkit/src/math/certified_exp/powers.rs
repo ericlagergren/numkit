@@ -1,14 +1,16 @@
 //! Correctly rounded powers of two and ten for decimal exponents.
 
+mod minus_one;
+
 use crate::{
     Context, Decimal, Small, Status,
     math::{MATH_PLACES, certified_log},
 };
 
-/// Enclose x ln(b) and pass both endpoints through exp. Each logarithm
-/// bound is a nonnegative integer in units of 10^-w. Keep at most w+1
-/// significant digits of |x| plus evidence of an omitted fraction.
-fn power_bounds(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
+/// Enclose x ln(b). Each logarithm bound is a nonnegative integer in
+/// units of 10^-w. Keep at most w+1 significant digits of |x| plus
+/// evidence of an omitted fraction.
+fn product(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
     let cut = i64::try_from(x.precision().saturating_sub(w + 1)).ok()?;
     let exp = x.exp.checked_add(cut)?.checked_sub(w as i64)?;
     let (head, lost, _) = x.coeff.discard(cut, false);
@@ -19,11 +21,16 @@ fn power_bounds(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
         upper.increment();
     }
     let upper = Decimal::raw(x.neg, upper.mul(&Decimal::from(b).coeff), exp);
-    let (lo, hi) = if x.neg {
+    Some(if x.neg {
         (upper, lower)
     } else {
         (lower, upper)
-    };
+    })
+}
+
+/// Pass both directed endpoints through the monotone exponential.
+fn power_bounds(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
+    let (lo, hi) = product(x, base, w)?;
     Some((super::bounds(&lo, w)?.0, super::bounds(&hi, w)?.1))
 }
 
@@ -136,11 +143,23 @@ impl Context {
 
         // Every noninteger decimal exponent gives an irrational result
         // since the exponent of the prime 2 in either base is one.
-        // The cutoffs above give adjusted <= 18. Doubling is bounded
+        self.refine_power(x, base, limit, power_bounds)
+    }
+
+    /// Both power families commit only matching inexact projections.
+    fn refine_power(
+        &mut self,
+        x: &Decimal,
+        base: u8,
+        limit: usize,
+        bounds: fn(&Decimal, u8, usize) -> Option<(Decimal, Decimal)>,
+    ) -> Decimal {
+        let adjusted = x.adjusted();
+        // Both range cutoffs give adjusted <= 18. Doubling is bounded
         // by twice the working cap, including on 32-bit targets.
         let mut w = (self.p + 16 + adjusted.max(0) as usize).min(limit);
         loop {
-            if let Some((lo, hi)) = power_bounds(x, base, w) {
+            if let Some((lo, hi)) = bounds(x, base, w) {
                 let mut work = *self;
                 work.clear_status();
                 let a = work.round(&lo);

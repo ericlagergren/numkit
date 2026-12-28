@@ -62,6 +62,8 @@ mod interchange;
 mod interval;
 mod jet;
 #[cfg(feature = "alloc")]
+mod kalman;
+#[cfg(feature = "alloc")]
 pub mod lbfgs;
 mod limbs;
 mod literal;
@@ -84,6 +86,7 @@ mod rates;
 #[cfg(feature = "alloc")]
 pub mod reverse;
 mod roots;
+pub mod sampling;
 
 pub mod bid;
 #[cfg(feature = "alloc")]
@@ -146,7 +149,9 @@ pub use binary::{Conversion, HalfFormat};
 #[cfg(feature = "alloc")]
 pub use brent::{BrentRoot, BrentRoot as BracketedRoot, BrentStop, BrentStop as BracketStop};
 #[cfg(feature = "alloc")]
-pub use cash_flow::bond::{BondMeasures, BondSettlement, CouponEntitlement, FixedCouponBond};
+pub use cash_flow::bond::{
+    BondMeasures, BondSettlement, CouponEntitlement, FirstCouponPeriod, FixedCouponBond,
+};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
@@ -187,11 +192,13 @@ pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
 pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
 pub use interchange::{
-    Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
-    context::InterchangeContext,
+    Bits96, Bits256, DecimalExpRound, DecimalGaussianRound, DecimalHyperbolicRound,
+    DecimalTrigRound, context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
+#[cfg(feature = "alloc")]
+pub use kalman::{KalmanInnovation, RationalKalman};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
@@ -208,25 +215,29 @@ pub use polynomial::{
 };
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
+pub use polynomial::{RectangleIsolation, RectangleRootCount, RootRectangle};
+#[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 pub use rational::{
-    BoundedRationalSum, Rational32, Rational64, Rational128, Rational256, RationalContext,
-    RationalRounding,
+    BoundedRationalSum, Halton, HaltonPoint, Rational32, Rational64, Rational128, Rational256,
+    RationalContext, RationalRounding,
 };
 #[cfg(feature = "alloc")]
 pub use rational::{
     Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
     RationalVariance,
 };
-#[cfg(feature = "alloc")]
-pub use reduction::CubicSpline;
 #[doc(inline)]
 pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
 #[doc(inline)]
+pub use reduction::Fir;
+#[doc(inline)]
 #[cfg(feature = "alloc")]
 pub use reduction::MultilinearTable;
+#[cfg(feature = "alloc")]
+pub use reduction::{BSpline, CubicSpline, TensorBSpline};
 #[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
@@ -292,11 +303,11 @@ pub mod prelude {
         Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError,
         DecimalArithmetic, DecimalClassify, DecimalConvert, DecimalDecompose, DecimalDivRem,
         DecimalEncoding, DecimalExp, DecimalExpRound, DecimalFixed, DecimalFloat, DecimalFraction,
-        DecimalFused, DecimalHyperbolic, DecimalHyperbolicRound, DecimalInspect,
-        DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean, DecimalMoments,
-        DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot, DecimalQuadrature,
-        DecimalQuantile, DecimalQuantileMethods, DecimalRoots, DecimalRound, DecimalSpacing,
-        DecimalSpecial, DecimalTrig, DecimalTrigRound, DecimalWeightedMean,
+        DecimalFused, DecimalGaussianRound, DecimalHyperbolic, DecimalHyperbolicRound,
+        DecimalInspect, DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean,
+        DecimalMoments, DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot,
+        DecimalQuadrature, DecimalQuantile, DecimalQuantileMethods, DecimalRoots, DecimalRound,
+        DecimalSpacing, DecimalSpecial, DecimalTrig, DecimalTrigRound, DecimalWeightedMean,
         DecimalWeightedQuantile, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
         Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval,
         IntervalEndpoint, IntervalTarget, Numeric, NumericPrecision, Population, QuantileMethod,

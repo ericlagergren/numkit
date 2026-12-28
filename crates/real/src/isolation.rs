@@ -8,6 +8,9 @@ use crate::{
     newton::midpoint, polynomial::context,
 };
 
+mod refinement;
+pub use refinement::{BallRefinementStop, BallRootRefinement};
+
 /// A cover of all possible real roots in one closed interval.
 ///
 /// Fix any choice of coefficients in the input balls. Each simple box
@@ -148,6 +151,18 @@ struct Search<'a> {
     cx: Context,
 }
 
+/// What endpoint ranges prove on a strictly monotone box.
+enum Bracket {
+    /// All roots lie outside the box.
+    Excluded,
+    /// One endpoint is a root of every polynomial.
+    Exact(Bounds),
+    /// Every polynomial has opposite weak signs at the endpoints.
+    Uniform,
+    /// The signs alone do not decide existence.
+    Unknown,
+}
+
 impl Search<'_> {
     /// Enclose P or its derivative. Singleton points may round outward.
     fn range(&self, x: &Bounds, derivative: bool) -> Result<Bounds, RealError> {
@@ -185,18 +200,18 @@ impl Search<'_> {
         Ok(Step::Retain(x.clone()))
     }
 
-    /// Strict monotonicity proves uniqueness if existence can be proved.
-    fn monotone(&self, x: &Bounds, range: &Bounds, slope: &Bounds) -> Result<Step, RealError> {
+    /// Compare the endpoint values in increasing function order.
+    fn bracket(&self, x: &Bounds, slope: &Bounds) -> Result<Bracket, RealError> {
         let (a, b) = x.as_bounds();
         let left = Bounds::singleton(a.clone())?;
         let fa = self.range(&left, false)?;
         if fa.is_singleton() && fa.contains_zero() {
-            return Ok(Step::Simple(left));
+            return Ok(Bracket::Exact(left));
         }
         let right = Bounds::singleton(b.clone())?;
         let fb = self.range(&right, false)?;
         if fb.is_singleton() && fb.contains_zero() {
-            return Ok(Step::Simple(right));
+            return Ok(Bracket::Exact(right));
         }
         let (lower, upper) = if slope.as_bounds().0 > &Decimal::ZERO {
             (fa, fb)
@@ -204,12 +219,24 @@ impl Search<'_> {
             (fb, fa)
         };
         if lower.as_bounds().0 > &Decimal::ZERO || upper.as_bounds().1 < &Decimal::ZERO {
-            return Ok(Step::Excluded);
+            return Ok(Bracket::Excluded);
         }
         // Weak inequalities include roots at either endpoint.
-        let bracket =
-            lower.as_bounds().1 <= &Decimal::ZERO && upper.as_bounds().0 >= &Decimal::ZERO;
-        let outcome = interval_newton(
+        if lower.as_bounds().1 <= &Decimal::ZERO && upper.as_bounds().0 >= &Decimal::ZERO {
+            Ok(Bracket::Uniform)
+        } else {
+            Ok(Bracket::Unknown)
+        }
+    }
+
+    /// One interval Newton step with the given value and derivative ranges.
+    fn contract(
+        &self,
+        x: &Bounds,
+        range: &Bounds,
+        slope: &Bounds,
+    ) -> Result<NewtonOutcome, RealError> {
+        interval_newton(
             x,
             self.cx.precision(),
             &Decimal::ZERO,
@@ -222,8 +249,19 @@ impl Search<'_> {
                 }
             },
             |_, _| Ok(slope.clone()),
-        );
-        match outcome.map(|report| report.outcome) {
+        )
+        .map(|report| report.outcome)
+    }
+
+    /// Strict monotonicity proves uniqueness if existence can be proved.
+    fn monotone(&self, x: &Bounds, range: &Bounds, slope: &Bounds) -> Result<Step, RealError> {
+        let bracket = match self.bracket(x, slope)? {
+            Bracket::Excluded => return Ok(Step::Excluded),
+            Bracket::Exact(point) => return Ok(Step::Simple(point)),
+            Bracket::Uniform => true,
+            Bracket::Unknown => false,
+        };
+        match self.contract(x, range, slope) {
             Ok(NewtonOutcome::Excluded) if bracket => Err(ConversionError::Invalid.into()),
             Ok(NewtonOutcome::Excluded) => Ok(Step::Excluded),
             Ok(NewtonOutcome::Certified(y)) => Ok(Step::Simple(y)),
