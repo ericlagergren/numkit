@@ -13,6 +13,7 @@ pub(super) mod integral;
 mod inverse_tangents;
 mod quotient;
 mod remainder;
+mod tangent;
 
 pub(super) const DEGREE: usize = 64;
 
