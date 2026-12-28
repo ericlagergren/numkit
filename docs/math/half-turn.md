@@ -22,6 +22,9 @@ for example, `atan_pi(1)` is 0.2 in half-even and 0.3 in half-up.
 The [Cauchy distribution](cauchy.md) uses `atan2_pi` for both tails
 and `tan_pi` for quantiles.
 
+See [checked half-turns](fixed-turns.md) for signed fixed and runtime
+scales, exact decimal reduction and the bounded rounding argument.
+
 ## Signs and poles
 
 For tangent at an integer or half-integer, start with the sign of x

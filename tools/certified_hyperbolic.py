@@ -1,4 +1,4 @@
-"""Generate directed MPFR sinh/cosh bounds and check all libmpdec modes."""
+"""Generate directed MPFR hyperbolic bounds and check all libmpdec modes."""
 
 import decimal as d
 
@@ -10,8 +10,11 @@ def straddle(op, target):
     # All checks use MPFR's forward function.
     with d.localcontext(prec=160):
         y = d.Decimal(target)
-        r = y*y + (1 if op == "sinh" else -1)
-        x = (y + r.sqrt()).ln()
+        if op == "tanh":
+            x = ((1+y) / (1-y)).ln() / 2
+        else:
+            r = y*y + (1 if op == "sinh" else -1)
+            x = (y + r.sqrt()).ln()
     with d.localcontext(prec=90):
         return x.next_minus(), x.next_plus()
 
@@ -42,3 +45,15 @@ if __name__ == "__main__":
         cases(op, 50, -50000, 50000, ["5e-25", "12345"])
     cases("sinh", 3, -2, 3, [*straddle("sinh", "0.01"), *straddle("sinh", "0.00005")])
     cases("cosh", 7, -95, 96, [*straddle("cosh", "1.0000005")])
+    cases("tanh", 1, 0, 0, ["1e-12", *straddle("tanh", "0.5"), "1", "4.5", "50"])
+    cases("tanh", 3, -2, 3, [
+        *straddle("tanh", "0.1245"), *straddle("tanh", "0.9995"),
+        *straddle("tanh", "0.01"), *straddle("tanh", "0.00005"),
+        "0.1", "1", "7.49999", "7.5",
+    ])
+    cases("tanh", 3, -20, 20, [
+        "1e-20", "5e-23", "1.245e-24", "1.2450001e-24", "1.244999e-24",
+    ])
+    cases("tanh", 7, -95, 96, ["0.0625", "13.5", "21", "160"])
+    cases("tanh", 34, -6143, 6144, ["1e-60", "1", "17.3125", "53.99999", "54"])
+    cases("tanh", 50, -50000, 50000, ["5e-25", "5", "75"])
