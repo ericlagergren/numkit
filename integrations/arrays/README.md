@@ -72,6 +72,59 @@ assert_eq!(a.exact_dot(&b)?.into_inner(), Rational::ONE);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Exact pseudoinverses and minimum-norm fits
+
+For an `m × n` matrix of `Rational` entries, `exact_pseudoinverse` returns
+the `n × m` Moore–Penrose inverse A⁺ and the rank. Both ndarray and
+nalgebra borrow the input and return an owned column-major matrix.
+`exact_minimum_norm` computes x = A⁺b, the unique vector of least
+Euclidean norm among all minimizers of ‖Ax − b‖. Supply any intercept
+column explicitly.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::{ExactMinimumNorm, ExactPseudoinverse};
+
+let a = arr2(&[[1, 1], [2, 2]]).mapv(Q::from_integer);
+let b = arr1(&[1, 3]).mapv(Q::from_integer);
+let p = a.exact_pseudoinverse()?;
+assert_eq!(p.rank, 1);
+let fit = a.exact_minimum_norm(&b)?;
+// Every least-squares solution sums to 7/5. The shortest splits it equally.
+assert_eq!(fit.coefficients, arr1(&[Q::new(7, 10)?, Q::new(7, 10)?]));
+assert_eq!(&p.matrix[(0, 0)] * &b[0] + &p.matrix[(0, 1)] * &b[1],
+           fit.coefficients[0]);
+assert_eq!(fit.residual_sum_squares, Q::new(1, 5)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Greville's column recursion starts with an empty matrix. Given P = A⁺
+and a new column a, compute d = Pa and c = a − Ad. The new inverse
+consists of P − d w above the row w. If c is nonzero, the rank rises
+by one and w = cᵀ/(cᵀc). Otherwise w = dᵀP/(1 + dᵀd), including for
+zero columns. Both tests and divisions use exact rational arithmetic.
+
+To see why the update works, multiply the augmented matrix by the
+new inverse. This gives AP plus the orthogonal projector onto c when
+c is nonzero, or just AP when c is zero. In the opposite order the
+product is diag(PA, 1) in the independent case. In the dependent case
+it subtracts the projector onto (d, −1) from diag(PA, 1), since PA d = d.
+These are the orthogonal projectors onto the new column and row spaces.
+The inverse also annihilates vectors orthogonal to the new columns.
+Thus it satisfies the Moore–Penrose identities. The residual of A⁺b
+is orthogonal to the columns and the coefficients lie in the row
+space, which gives the stated minimum-norm property.
+
+Wide inputs use (Aᵀ)⁺ = (A⁺)ᵀ. For nonempty shapes this takes
+O(m n min(m, n)) rational operations and O(m n) stored rationals.
+Bit lengths and the cost of each operation can grow. Dense workspace
+reservation failures give `SolveError::Capacity`. The response length
+must equal m even for an empty shape. Zero rows give n zero coefficients,
+and zero columns give an empty coefficient vector with loss bᵀb.
+
 ## Exact least squares
 
 For a design matrix of `Rational` predictors, use `ExactLeastSquares` to
