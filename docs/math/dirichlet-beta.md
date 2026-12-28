@@ -10,6 +10,7 @@ modulo four. For s > 0,
 
 For example, β(1) = π/4, β(2) is Catalan's constant and β(3) = π³/32.
 The two-argument [Euler beta function](beta.md) has a separate API.
+For other real characters and integer orders see [Dirichlet L-values](dirichlet-l.md).
 
 ## Positive real arguments
 
