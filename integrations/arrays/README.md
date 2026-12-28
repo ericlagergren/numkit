@@ -1063,6 +1063,59 @@ mode or context using the returned numkit accumulator.
 | Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | 4,096 digits and absolute adjusted exponent 4,096 per nonzero endpoint, center or radius |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
+## Verified symmetric inertia
+
+Use `VerifiedInertia` to count eigenvalues below, at and above a
+chosen decimal shift. Both adapters accept symmetric matrices of
+`Interval<Decimal>`. Mirrored intervals must agree and share a single
+choice. Multiplicities count, including ties at the shift.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval};
+use numkit_arrays::VerifiedInertia;
+
+let two = Interval::singleton(D::from(2))?;
+let x = Interval::new(-D::ONE, D::ONE)?;
+let a = arr2(&[[two.clone(), x.clone()], [x, two]]);
+
+// All choices are positive definite. At shift 1 a tie is possible.
+assert_eq!(a.verified_inertia(&D::ZERO)?.positive, 2..=2);
+let at_one = a.verified_inertia(&D::ONE)?;
+assert_eq!(at_one.negative, 0..=0);
+assert_eq!(at_one.zero, 0..=2);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Let M be the midpoint and D the diagonal matrix of row sums of
+entry radii. Any symmetric perturbation F in the family satisfies
+`|vᵀFv| ≤ vᵀDv` by `2|vᵢvⱼ| ≤ vᵢ² + vⱼ²`. Thus each ordered eigenvalue
+of M + F lies between the corresponding eigenvalues of M − D and
+M + D. Counting the eigenvalues of these two comparison matrices
+strictly below and above the shift gives bounds on both counts.
+Subtract their sums from the order to bound the number of ties.
+The upper counts may occur for different matrices, so the lower
+tie bound is clamped at zero.
+
+Each comparison uses exact rational symmetric elimination after
+subtracting the shift. A nonzero diagonal gives a one-row pivot.
+With a zero diagonal throughout the remaining block, a nonzero
+off-diagonal b supplies a two-row pivot `[[0,b],[b,0]]` of opposite
+signs. Each Schur complement preserves the remaining inertia by
+congruence. A trailing zero block counts entirely as ties.
+
+Point matrices give exact counts with a single elimination. For
+uncertain entries the bounds can be conservative. In the example,
+the upper tie bound at one is two, although at most one eigenvalue
+can equal one. Empty matrices give zero counts. Orders through 32
+use cubic rational arithmetic and quadratic storage. Rational bit
+sizes can grow during elimination. The shift must be finite and both
+shift and entries use the [verified solve](#verified-interval-linear-systems)
+endpoint limits. [Tests](tests/inertia.rs) cover repeated roots, block
+pivots, low-order characteristic polynomials and uncertain families.
+
 ## Decimal Cholesky factorization
 
 Use `DecimalCholesky` for a real symmetric positive definite matrix.
