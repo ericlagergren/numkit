@@ -107,6 +107,14 @@ on the omitted terms. Keep the domain and enlarge both components
 of the prefix image on any sub-box by that bound. An inconclusive
 disk test gives `RealError::Unresolved`.
 
+For the principal square root and its reciprocal on a complex
+polynomial, use `sqrt_series_at(order, p)` or `recip_sqrt_series_at(order, p)`.
+The constant box must avoid the closed nonpositive real axis.
+`truncated_sqrt_on(order, &domain, p)` and `truncated_recip_sqrt_on(order, &domain, p)`
+also certify a [uniform modulus bound](EVIDENCE.md#complex-square-root-remainders)
+on the omitted terms. Keep the domain and enlarge both components of
+the evaluated prefix by that bound.
+
 On a complex polynomial, call `recip_series_at(order, p)`,
 `exp_series_at(order, p)`, `ln_series_at(order, p)`,
 `sin_cos_series_at(order, p)` or `sinh_cosh_series_at(order, p)`
@@ -115,6 +123,13 @@ for formal coefficients through degree
 zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
 guarantee coefficients only, even at order zero.
+
+For the principal inverse tangents use `atan_series_at(order, p)` or
+`atanh_series_at(order, p)`. The analytic branch must avoid both cuts,
+including their endpoints. The calls `truncated_atan_on(order, &domain, p)`
+and `truncated_atanh_on(order, &domain, p)` also return a
+[uniform modulus bound](EVIDENCE.md#complex-inverse-tangent-remainders).
+Enlarge both components of the polynomial image by that bound.
 
 For the exponential of a finite complex polynomial, use
 `truncated_exp_on(order, &domain, p)`. The result pairs the retained
@@ -166,6 +181,14 @@ the domain, and must be positive for the logarithm.
 Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.
+
+For real inverse tangents, `atan_series_at(order, p)` and
+`atanh_series_at(order, p)` give the coefficients about zero.
+Use `truncated_atan_on(order, &domain, p)` or `truncated_atanh_on`
+to include the [signed error](EVIDENCE.md#real-inverse-tangent-series).
+For example, an order-one model of atan(x) remains valid at x = 2.
+The atanh model requires −1 < P(x) < 1 on the entire interval joining
+zero to the domain. A possible pole along that path gives `Unresolved`.
 
 Use `integral_at(p)` to [integrate the model](EVIDENCE.md#integrals-of-ball-polynomials)
 on its entire domain, including its signed tail. The method
@@ -522,6 +545,13 @@ try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
+### Standard normal and Cauchy densities
+
+Use [`normal_pdf_at(p)` or `cauchy_pdf_at(p)`](DENSITIES.md) over
+the whole real line at 1 through 4096 significant digits. Both
+include the peak when the measurement contains zero and preserve a
+positive upper bound even when the density falls below the grid.
+
 ### Log-normal probabilities
 
 For X with ln X normal of mean μ and standard deviation σ > 0, use
@@ -596,6 +626,17 @@ bounds on the difference and can prove equality of a shared expression
 once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
+
+## Count complex roots in a rectangle
+
+For a `ComplexBallPolynomial`, call
+`count_roots_in_rectangle_at(&real, &imag, max_splits, p)` with two
+nondegenerate coordinate intervals. A [winding count](EVIDENCE.md#rectangular-winding-counts)
+of `Some(k)` certifies k roots with multiplicity inside, and no
+boundary roots, for every allowed coefficient choice. The budget of
+0 through 1,024 bisections is shared by all edges. `None` makes no
+claim about the count or the boundary. Try a different rectangle,
+more splits or higher precision.
 
 ## Count complex roots in a disk
 
