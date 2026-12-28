@@ -1,5 +1,7 @@
 //! Integer certificates for real roots. See docs/math/roots.md.
 
+mod reverse;
+
 use num_integer::Integer;
 
 use super::MATH_PLACES;

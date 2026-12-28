@@ -11,7 +11,7 @@ mod normal;
 /// Level k contracts the relative width of an enclosure by k/(2z + k), since
 /// the denominators are at least x = sqrt(z). The product over n levels is
 /// 1 / binomial(2z + n, n). Its reciprocal is accumulated from below.
-fn tail_levels(z: u64, bits: usize) -> u64 {
+pub(super) fn tail_levels(z: u64, bits: usize) -> u64 {
     // Fewer than 2^33 levels and terms leave room for one more factor. A
     // smaller z only asks for more levels.
     let twice = 2 * u128::from(z.min(1 << 32));

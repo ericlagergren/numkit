@@ -1,6 +1,7 @@
 //! Dense exact polynomials over the rationals.
 
 mod basis;
+mod minimax;
 mod product;
 mod series;
 mod sturm;

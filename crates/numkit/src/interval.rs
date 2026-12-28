@@ -80,6 +80,8 @@ impl<T: Arithmetic + Convert + Copy + sealed::Directed> IntervalEndpoint for T {
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+#[cfg(feature = "alloc")]
+mod atan;
 mod cancel;
 mod functions;
 mod overlap;

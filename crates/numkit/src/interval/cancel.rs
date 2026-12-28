@@ -1,5 +1,8 @@
 //! Recover one interval operand from a sum or a difference.
 
+#[cfg(feature = "alloc")]
+mod decimal;
+
 use super::{Ceiling, ConversionError, Floor, Interval, IntervalEndpoint, Mean, Rounding};
 
 impl<T: IntervalEndpoint + Mean> Interval<T> {

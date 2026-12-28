@@ -69,6 +69,7 @@ mod limbs;
 mod literal;
 #[cfg(feature = "alloc")]
 mod minimum;
+pub mod money;
 #[cfg(feature = "alloc")]
 pub mod nonlinear;
 mod ordered;
@@ -95,6 +96,8 @@ mod decimal;
 pub mod discrete;
 pub mod dpd;
 pub mod fixed;
+#[doc(inline)]
+pub use fixed::Saturating;
 #[cfg(feature = "serde_json")]
 pub mod json_number;
 #[cfg(feature = "alloc")]
@@ -173,11 +176,13 @@ pub use expansion::{DoubleDouble, QuadDouble};
 pub use extended::{Decoration, ExtendedInterval};
 #[cfg(feature = "alloc")]
 pub use fixed::BigFixed;
+#[doc(inline)]
+pub use fixed::UScaled128;
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
     ParquetStorage, PostgresNumeric, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
-    read_cbor_decimal, write_cbor_decimal,
+    UFixed256, read_cbor_decimal, write_cbor_decimal,
 };
 #[cfg(feature = "alloc")]
 pub use float_context::FloatContext;

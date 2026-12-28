@@ -32,6 +32,7 @@ mod decision;
 mod hypergeometric;
 mod newton;
 mod series;
+mod shifted;
 mod taylor;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
@@ -677,6 +678,7 @@ impl<'a> Product<&'a Self> for Real {
 
 mod complex_polynomial;
 mod erf;
+mod inverse_hyperbolic;
 mod polynomial;
 mod sets;
 pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};

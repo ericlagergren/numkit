@@ -203,6 +203,35 @@ For example, [2, 4] / [−3, 6] at precision two gives the partial range
 alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
 
+Near zero, use `x.exp_m1()` for exp(x) − 1 and `x.ln_1p()` for ln(1 + x).
+The [lazy expressions](src/shifted.rs) preserve signed zero. For |x| ≤ 1,
+put t = x/2 and evaluate 2 sinh(t) (sinh(t) + cosh(t)) with the paired
+series. This retains the linear term even at x = 10⁻⁵⁰⁰. At p digits,
+x ≤ −3(p + 1) places exp(x) − 1 in the gap immediately above −1.
+For other arguments use the exponential with its 32-halving limit.
+
+For −1/2 ≤ x ≤ 1, the logarithm uses twice the odd series at x/(2 + x).
+For larger positive arguments use ln(x) + ln(1 + 1/x). Other valid
+inputs use ln(1 + x) directly. The logarithms allow 64 square roots.
+All series terms count against the shared budget. An unresolved input
+at −1 can require more precision. A point proven at or below −1 is
+outside the domain.
+
+Measured `exp_m1_at(p)` and `ln_1p_at(p)` use the [outward decimal
+kernels](../../docs/math/certified-exp.md#shifted-functions-on-decimal-intervals-and-balls).
+Both paths clip discarded lower endpoints before arithmetic. In
+particular, the exponential can replace an interval endpoint or a ball
+center at or below −3(p + 1) with a lower limit of −1. A measurement
+entirely below that cutoff has the next neighbor above −1 as upper bound.
+Other required endpoints and the final outputs must fit the arithmetic
+range. The decimal kernels have a 100,000-place working limit.
+If rounding alone introduces −1 into a valid logarithm input, retry the
+original measurement at higher precision. The result of
+`exp_m1_at(5)` at −50 is [−1, −0.99999]. Passing that result as a new
+measurement to `ln_1p_at(5)` gives a partial range unbounded below.
+A lazy composition can refine until it excludes the pole. See the
+[tests of both cases](tests/shifted.rs).
+
 Use `exp_at(p)` and `ln_at(p)` for the natural exponential and
 logarithm. Measured `x.pow_at(&y, p)` evaluates xʸ for positive x
 and independent real exponents. `x.log_at(&b, p)` evaluates the
@@ -236,6 +265,17 @@ The [range tests](tests/measured_functions.rs) cover both intervals and
 decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
 either representation.
 
+For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
+and `atanh_at(p)`. Inverse hyperbolic sine accepts all finite inputs.
+The domain of acosh includes one, so [0, 1] gives the partial singleton
+[0, 0]. The domain of atanh excludes both poles. On [−1, 0.6] its image
+is unbounded below with upper endpoint ln(2). On [−1, 1] the partial
+image is the whole real line. The [measurement tests](tests/inverse_hyperbolic.rs)
+check exact membership before rounding, even for a ball whose discarded
+end would overflow. If rounding alone introduces a pole, retry at higher
+precision. The [decimal kernels](../../docs/interval-inverse.md) impose
+a separate 100,000-place working limit.
+
 The domain of `atan_at(p)` is the real line. `asin_at(p)` and `acos_at(p)`
 intersect the original interval or ball with [−1, 1] before rounding.
 For example, [1, 2] has one valid arccosine input, so `acos_at` gives
@@ -257,11 +297,21 @@ A ball tangent to the axis uses its center’s sign at zero. A point
 evaluation can remain unresolved if refinement cannot establish a
 side of the cut. See the [angle bounds and checks](EVIDENCE.md#polar-angles).
 
+Use `s.zeta_at(p)` for [Riemann zeta](ZETA.md) over nonnegative
+measurements. The pole at one can split the image into two rays.
+
 These [set operations](tests/sets.rs) evaluate one step at a time.
 They do not build a lazy graph, automatically track repeated variables,
 or propagate domain information through further operations. Treating an
 output interval as a new input admits every point of the enclosure and
 loses the original domain history. For a retry, start at the measurement.
+
+### Hurwitz zeta for measured shifts
+
+Use `a.hurwitz_zeta_at(&s, p)` for [Hurwitz zeta](HURWITZ.md) at
+fixed real order s and a measured shift a. Only strictly positive
+shifts contribute. At positive orders, a shift interval reaching
+zero from above has an upper-unbounded image.
 
 ### Gamma probabilities for measurements
 
@@ -328,8 +378,23 @@ finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
 evaluation. Angles use radians. Tangent needs a cosine enclosure that
 excludes zero. For a computed π/2 the result can remain unresolved.
-Hyperbolic functions use the same 32-halving limit as forward trigonometric
-functions.
+Forward hyperbolic and trigonometric functions use the same 32-halving
+limit.
+
+The [lazy inverses](src/inverse_hyperbolic.rs) `asinh`, `acosh` and
+`atanh` refine inconclusive domain tests. Inputs provably outside the
+domain give `RealError::Domain`. Each call adds one unary node. All
+series terms, including logarithm terms, count against `Limits::max_terms`.
+Zero for the odd functions and one for acosh need no series.
+
+For magnitudes t ≤ 1, compute asinh(t) as twice the inverse hyperbolic
+tangent of t / (1 + √(1 + t²)). This argument is at most one half,
+so the existing odd series applies without subtracting nearby values.
+For larger t, use ln(t) + ln(1 + √(1 + (1/t)²)). Compute acosh(x) as
+2 asinh(√((x − 1)/2)). For atanh use the odd series through magnitude
+one half and ln((1 + t)/(1 − t))/2 above it. Restore the signs of the
+odd functions after enclosing the magnitudes. The logarithms inherit
+the evaluator's limit of 64 square roots.
 
 `atan`, `asin` and `acos` return lazy expressions for the principal angles
 in radians. Arctangent uses a reciprocal for large magnitudes. Arcsine

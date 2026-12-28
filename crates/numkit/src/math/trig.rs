@@ -13,6 +13,7 @@ use crate::{
     },
 };
 
+mod certified;
 mod half_turn;
 
 /// A large radian argument reduced once for all three functions.
@@ -162,12 +163,14 @@ impl Context {
         self.refined(0, &[], false, |w| Some(w.decimal(&w.pi())))
     }
 
-    /// Sine of an angle in radians.
+    /// Sine of an angle in radians. See [`Self::sin_certified`] for a
+    /// directed check in the destination rounding mode.
     pub fn sin(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Sin)
     }
 
-    /// Cosine of an angle in radians.
+    /// Cosine of an angle in radians. See [`Self::cos_certified`] for a
+    /// directed check in the destination rounding mode.
     pub fn cos(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Cos)
     }
@@ -178,6 +181,7 @@ impl Context {
     }
 
     /// Sine and cosine in radians with the conditions of both calls.
+    /// See [`Self::sin_cos_certified`] for joint certification.
     pub fn sin_cos(&mut self, x: &impl Operand) -> (Decimal, Decimal) {
         let x = x.as_decimal();
         if x.is_finite() && !x.is_zero() && x.adjusted() >= 1024 {
@@ -251,7 +255,8 @@ impl Context {
         self.trig::<false>(&x.as_decimal(), Trig::Acos)
     }
 
-    /// Inverse tangent in radians.
+    /// Inverse tangent in radians. See [`Self::atan_certified`] for a
+    /// directed enclosure check in the destination rounding mode.
     pub fn atan(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Atan)
     }

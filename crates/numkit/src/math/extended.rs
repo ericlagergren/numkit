@@ -308,11 +308,13 @@ impl Context {
     }
 
     /// Inverse hyperbolic sine.
+    /// See [`Self::asinh_certified`] for a directed rounding check.
     pub fn asinh(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), false)
     }
 
     /// Inverse hyperbolic cosine, defined for x >= 1.
+    /// See [`Self::acosh_certified`] for a directed rounding check.
     pub fn acosh(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), true)
     }
@@ -373,6 +375,7 @@ impl Context {
     }
 
     /// Inverse hyperbolic tangent, with poles at ±1.
+    /// See [`Self::atanh_certified`] for a directed rounding check.
     pub fn atanh(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {

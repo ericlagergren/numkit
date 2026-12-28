@@ -133,3 +133,34 @@ widths, the last narrow reduction window and the extended reduction path.
 cargo test --locked --test interval_trig
 cargo test --locked --features alloc --test interval_trig
 ```
+
+## Decorated IEEE decimal intervals
+
+For [`ExtendedInterval` with BID or DPD endpoints](../crates/numkit/src/interval/trig/decorated.rs),
+`try_sin` and `try_cos` preserve the input decoration. Unbounded
+arguments span both full unit ranges. All four periodic methods propagate
+empty intervals and NaI.
+
+For tangent count the entries into quadrants one and three. Four or
+more quadrant crossings include both poles, and a single period
+already spans the full real line. A failed endpoint reduction still
+returns an error. Without a pole, preserve the input decoration and
+round tangent down at the lower endpoint and up at the upper endpoint.
+
+At a pole, `try_tan` returns the entire interval with `Trv`.
+For a single pole, `try_tan_split` retains the lower ray ending at
+the upward tangent of the right endpoint, followed by the upper ray
+starting at the downward tangent of the left endpoint. Both carry
+`Trv`. If the rounded rays overlap or touch, return the entire interval.
+This also covers a one-pole interval wider than π.
+
+The [decorated tests](../crates/numkit/tests/extended_trig.rs) count
+poles on a half-radian grid and check the finite limits of each ray.
+The interval [0.5000004, 3.641593] at seven digits gives two bounds
+that meet at 0.5463030. Increasing the left input by one unit in its
+last place leaves a gap.
+
+```sh
+cargo test --locked -p numkit --no-default-features --test extended_trig
+cargo test --locked -p numkit --features alloc --test extended_trig
+```

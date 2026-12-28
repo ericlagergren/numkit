@@ -11,7 +11,9 @@ mod trig;
 mod trig_integrals;
 
 mod gamma;
+mod hurwitz;
 mod powers;
+mod zeta;
 
 mod cauchy;
 

@@ -21,6 +21,60 @@ and increases on the nonnegative half-line. Taking the absolute value
 of the input interval therefore captures the minimum of hyperbolic
 cosine at zero, including when both endpoints are far from zero.
 
+## Decimal arctangent
+
+With `alloc`, [`atan_with`](../crates/numkit/src/interval/atan.rs)
+encloses the principal angle in radians for a finite decimal interval,
+a decorated decimal interval or a decimal ball. Arctangent is increasing
+and odd. Reflect the rounding direction when negating a negative input.
+Both signs of zero are exact. A point ball at zero retains its center’s
+sign. Other balls use the outward input interval and include midpoint
+rounding in their radius.
+
+For a nonnegative finite argument t at most one, use the alternating
+series directly through one half. Above one half use
+
+```text
+atan(t) = 2 atan(t / (1 + sqrt(1 + t²))).
+```
+
+The denominator is at least two. Check the rounded series argument
+against [0, 1/2] before evaluating. For t > 1 use π/2 − atan(1/t).
+The reciprocal comes before any squaring. If its upper bound is tiny,
+subtract the full correction interval from zero to that upper bound,
+using 0 ≤ atan(u) ≤ u. This remains valid even for a subnormal
+reciprocal. Unbounded input ends use the corresponding outward bounds
+of −π/2 and π/2. The result retains its input decoration.
+
+Compute π/2 once per interval as 8 atan(1/5) − 2 atan(1/239).
+Indeed, tan(4 atan(1/5)) is 120/119, and subtracting atan(1/239)
+gives an angle with tangent one. That angle lies strictly between zero
+and 4/5 radians, so it is π/4.
+
+For a series argument z, generate positive powers by multiplying by z²
+and divide by the odd index only when forming each term. The exact
+magnitudes z^(2n+1)/(2n+1) decrease by a factor of at least four for
+nonzero z. The omitted tail lies between zero and the first omitted
+term, with its sign. Add or subtract [0, upper magnitude] at the stop,
+including if upward rounding of a term stalls at a subnormal. All
+arithmetic uses outward bounds. The result can be wider than the
+tightest representable interval.
+
+Nonzero inputs and infinite limits require 1 to 4096 significant digits.
+Other requests give `Range` with `INSUFFICIENT_STORAGE`. At precision p
+use w = p + 16 working digits, with at most 2w + 2 iterations per series
+after the linear term. Each endpoint can need one series, with two
+additional series shared for π/2. For adjusted(t) < −p − 1, use a
+directed fused multiply-add to bound atan(t) between t − t² and t.
+Integrating u²/(1 + u²) from zero to t gives 0 ≤ t − atan(t) ≤ t³/3
+in this region. Working and final flags accumulate in the caller.
+
+The [tests](../crates/numkit/tests/interval_decimal_atan.rs) use the
+directed MPFR data and check both reduction thresholds, rays, tiny
+arguments and recentering. To verify a positive candidate y ≤ 2
+independently, the sign of sin(y) − t cos(y) is the sign of y − atan(t)
+because their difference lies in (−π, π).
+
 ## Polar angles
 
 `y.try_atan2(x)` encloses the principal angles of all pairs in the
