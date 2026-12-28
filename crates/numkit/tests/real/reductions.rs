@@ -1,7 +1,7 @@
 //! Caller-controlled reduction, work accounting and independent Arb bounds.
 use numkit::{
     ConversionError, Decimal as D, MAX_EXPONENT,
-    real::{Accuracy, Bounds, Limits, Real, RealError, ReductionLimits, Stop},
+    real::{Accuracy, Bounds, DecimalReal as Real, Limits, RealError, ReductionLimits, Stop},
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;

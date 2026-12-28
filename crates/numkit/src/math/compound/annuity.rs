@@ -1,7 +1,7 @@
 //! Level payments in arrears or in advance. See docs/math/annuities.md.
 
 use super::{exact_power, factor, power, workspace};
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use crate::{Context, Decimal, Operand, Rounding, Status};
 
 /// Which variable to solve for in a level annuity.
 #[derive(Clone, Copy, PartialEq)]
@@ -85,9 +85,9 @@ impl Context {
     /// ```
     pub fn payment(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        principal: &impl DecimalOperand,
+        principal: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -102,9 +102,9 @@ impl Context {
     /// positive zero. Other domain and limit rules follow [`Self::payment`].
     pub fn present_value(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -119,9 +119,9 @@ impl Context {
     /// give positive zero. Other domain and limit rules follow [`Self::payment`].
     pub fn future_value(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -148,9 +148,9 @@ impl Context {
     /// ```
     pub fn payment_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        principal: &impl DecimalOperand,
+        principal: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -166,9 +166,9 @@ impl Context {
     /// limit rules follow [`Self::payment_due`].
     pub fn present_value_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -184,9 +184,9 @@ impl Context {
     /// limit rules follow [`Self::payment_due`].
     pub fn future_value_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),

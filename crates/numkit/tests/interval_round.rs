@@ -176,3 +176,22 @@ fn signed_zero_extrema_are_independent_of_corner_order() -> Result<(), Conversio
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn native_binary_rounding_requires_a_unique_finite_result() -> Result<(), ConversionError> {
+    use numkit::binary::{Context, Float};
+
+    let target = Context::BINARY32.with_rounding(Rounding::Down);
+    let zeros = Interval::new(-Float::ZERO, Float::ZERO)?;
+    assert_eq!(zeros.try_round_in(&target)?, None);
+    let tiny = Interval::new(Float::from(-1e-80), -Float::ZERO)?;
+    let rounded = tiny
+        .try_round_in(&target)?
+        .ok_or(ConversionError::Invalid)?;
+    assert!(rounded.is_zero() && rounded.is_sign_negative());
+    let overflow = Interval::singleton(Float::from(f64::MAX))?;
+    assert_eq!(overflow.try_round_in(&target), Err(ConversionError::Range));
+    assert!(target.status().is_empty());
+    Ok(())
+}

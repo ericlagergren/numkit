@@ -24,7 +24,7 @@ use duckdb::{
     ToSql,
     types::{Decimal as Native, FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef},
 };
-use numkit::{Context, ConversionError, Decimal, DecimalOperand, Fixed128, Rounding, Status};
+use numkit::{Context, ConversionError, Decimal, Fixed128, Operand, Rounding, Status};
 
 /// A DuckDB `DECIMAL(W,S)` value with width 1–38 and scale 0–W.
 ///
@@ -48,7 +48,7 @@ impl<const W: i16, const S: i16> DuckDecimal<W, S> {
     ///
     /// Rejects invalid metadata, nonfinite values, nonzero discarded
     /// digits and coefficients outside the declared width.
-    pub fn new(value: &impl DecimalOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         Self::validate()?;
         let x = Fixed128::<S>::try_from(value.as_decimal().as_ref())?;
         Native::new(W as u8, S as u8, x.raw())
@@ -63,7 +63,7 @@ impl<const W: i16, const S: i16> DuckDecimal<W, S> {
     /// Rejects invalid metadata, nonfinite values and overflow, including
     /// a rounding carry past the declared width.
     pub fn round_from(
-        value: &impl DecimalOperand,
+        value: &impl Operand,
         mode: Rounding,
     ) -> Result<(Self, Status), ConversionError> {
         Self::validate()?;

@@ -1,7 +1,7 @@
 //! Repeated evaluation of fixed expressions, excluding graph construction.
 use std::{hint::black_box, time::Instant};
 
-use numkit::{Context, Decimal, real::Real};
+use numkit::{Context, Decimal, real::DecimalReal as Real};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = Real::from(2).sqrt();

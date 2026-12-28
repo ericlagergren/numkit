@@ -2,7 +2,7 @@
 
 use numkit::{
     Decimal,
-    real::{Real, RealError},
+    real::{DecimalReal as Real, RealError},
 };
 
 #[test]

@@ -4,7 +4,7 @@
 use alloc::vec::Vec;
 
 use super::FftDirection;
-use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, Fixed128, PairScalar};
+use crate::{Complex, ConversionError, DecimalInterchange, Fixed128, PairScalar, Trig};
 
 /// Select the real basis. Sine adds only alternating signs and reversal.
 #[derive(Clone, Copy)]
@@ -15,7 +15,7 @@ enum Basis {
     Sine,
 }
 
-impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
+impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
     /// Scratch length in complex elements for either direction of the
     /// cosine transform. One row of n elements plus [`Self::fft_scratch_len`].
     ///

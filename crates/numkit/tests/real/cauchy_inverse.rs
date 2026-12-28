@@ -2,7 +2,7 @@
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT,
-    real::{Bounds, PartialRange, Real, RealError, RealSet, SetImage},
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;

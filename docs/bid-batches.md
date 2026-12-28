@@ -16,7 +16,7 @@ assert_eq!(cents.map(Fixed64::raw), [125, -300, 71, 71]);
 ```
 
 A length mismatch leaves the entire output alone. Each row agrees
-with `DecimalConvert::try_from_exact`. The first error ends the
+with `Convert::try_from_exact`. The first error ends the
 conversion, preserving the failing slot and suffix. Signed zeros and
 noncanonical finite BID coefficients representing zero become fixed zero.
 

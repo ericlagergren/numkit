@@ -2,15 +2,15 @@
 //! when the base lies strictly between zero and one.
 
 use super::{
-    Ceiling, ConversionError, DecimalArithmetic, DecimalConvert, DecimalExpRound, Floor, Interval,
-    Rounding, finite,
+    Arithmetic, Ceiling, ConversionError, Convert, DecimalExpRound, Floor, Interval, Rounding,
+    finite,
 };
 #[cfg(feature = "alloc")]
 use super::{Context, Decimal, directed};
-use crate::{Ball, DecimalMean, Decoration, ExtendedInterval, IntervalEndpoint};
+use crate::{Ball, Decoration, ExtendedInterval, IntervalEndpoint, Mean};
 
 /// Check a scalar base before evaluating any bound.
-fn decreasing<T: DecimalArithmetic>(base: &T, one: &T) -> Result<bool, ConversionError> {
+fn decreasing<T: Arithmetic>(base: &T, one: &T) -> Result<bool, ConversionError> {
     if !base.is_finite() {
         return Err(ConversionError::NonFinite);
     }
@@ -20,7 +20,7 @@ fn decreasing<T: DecimalArithmetic>(base: &T, one: &T) -> Result<bool, Conversio
     Ok(base < one)
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Evaluate only the two extremal values, reversing their inputs
     /// before rounding for a decreasing logarithm.
     fn log_image(
@@ -40,7 +40,7 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
     }
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
+impl<T: Arithmetic + Convert> ExtendedInterval<T> {
     /// Clip first. A missing lower bound then represents the one-sided
     /// limit at zero. Both limits are infinite for every admissible base.
     fn log_image(
@@ -196,7 +196,7 @@ impl ExtendedInterval<Decimal> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
+impl<T: IntervalEndpoint + Mean + DecimalExpRound> Ball<T> {
     /// Enclose logarithms of the ball in a fixed base, including the
     /// rounding error of the new center in the radius.
     ///

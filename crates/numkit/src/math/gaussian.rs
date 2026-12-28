@@ -2,7 +2,7 @@
 use num_traits::{Signed, ToPrimitive};
 
 use super::Work;
-use crate::{BigInt, Context, Decimal, DecimalOperand};
+use crate::{BigInt, Context, Decimal, Operand};
 
 mod normal;
 
@@ -28,7 +28,7 @@ pub(super) fn tail_levels(z: u64, bits: usize) -> u64 {
 
 impl Work {
     /// Evaluate erf(x)/x directly. Factoring out x preserves tiny inputs.
-    fn erf_factor(&self, z: &BigInt) -> BigInt {
+    pub(crate) fn erf_factor(&self, z: &BigInt) -> BigInt {
         let mut term = self.one();
         let mut sum = term.clone();
         for n in 1u64.. {
@@ -54,11 +54,16 @@ impl Work {
         d
     }
 
+    /// The positive tail with its exponential factor removed.
+    pub(crate) fn tail_scale(&self, x: &BigInt, square: u64) -> BigInt {
+        let d = self.tail_denominator(x, square);
+        self.div(&self.one(), &self.mul(&self.sqrt(&self.pi()), &d))
+    }
+
     /// Evaluate the positive tail without subtracting from one.
     fn positive_tail(&self, x: &BigInt, z: &BigInt, square: u64) -> Decimal {
-        let d = self.tail_denominator(x, square);
         let exp = self.exp(&-z);
-        let scale = self.div(&self.one(), &self.mul(&self.sqrt(&self.pi()), &d));
+        let scale = self.tail_scale(x, square);
         // An integer times a fraction keeps the exponent of the integer.
         let mut value = Decimal::from(self.mul(&BigInt::from(exp.coefficient()), &scale));
         value.exp = exp.exp;
@@ -68,11 +73,11 @@ impl Work {
 
 impl Context {
     /// Gaussian error function. Irrational results use guard digits.
-    pub fn erf(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn erf(&mut self, x: &impl Operand) -> Decimal {
         self.gaussian(&x.as_decimal(), false)
     }
     /// Complementary error function with a separate positive-tail path.
-    pub fn erfc(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn erfc(&mut self, x: &impl Operand) -> Decimal {
         self.gaussian(&x.as_decimal(), true)
     }
 

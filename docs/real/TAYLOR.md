@@ -1,6 +1,10 @@
 # Taylor models of one measurement
 
-Seed a variable with `RealSet::taylor(order, precision)`. The result
+Seed a variable with `RealSet::taylor(order, precision)`. A `BinarySet`
+produces a `TaylorModel<binary::Float>` with precision in bits. A
+`DecimalSet` produces a `TaylorModel<Decimal>` with precision in decimal
+digits. Coefficients, remainders and integrals use the same radix.
+The result
 is empty for an empty input. Use the same seed for every occurrence
 of the variable. An independently created seed denotes a different
 measurement, even when its endpoints match. Addition, subtraction and
@@ -58,7 +62,7 @@ For the weight 1/√(x(1−x)) over the unit interval, use
 
 Use `integral()` for the full outward-rounded seed domain,
 `integral_on(&interval)` for a closed subinterval or
-`integral_between(&a, &b)` for exact decimal endpoints in either order.
+`integral_between(&a, &b)` for exact endpoints in either order.
 Both endpoints must be finite and inside the domain, even when equal.
 Reversing the limits negates the result. The original remainder applies
 throughout the subinterval and its contribution scales with the signed
@@ -73,10 +77,11 @@ integral of each centered power is that width times its average
 
 This [paired recurrence](../../crates/numkit/src/real/polynomial/integral.rs) avoids the subtraction
 of nearly equal rounded antiderivative values. It factors odd moments
-through u + v. Accumulate a + b − c − c before rounding outward so
+through u + v. In decimal, accumulate a + b − c − c before rounding so
 nearly opposite displacements preserve cancellation. If the exact
 accumulator cannot span the exponents, use the interval sum of the
-displacements. This fallback can give a wider result. Stop at the last
+displacements. Binary models use directed interval sums. Either interval
+calculation can give a wider result. Stop at the last
 nonzero coefficient and round the final enclosure at the seed precision.
 Intermediate calculations use 24 extra digits. Arithmetic limits,
 including unrepresentable intermediate powers, can still give errors.
@@ -416,7 +421,7 @@ cargo test --locked --features alloc --test real taylor_tangents::
 ### General limits
 
 Orders range from 1 to 16, precision from 1 to 4,096 significant
-digits and polynomial inputs from 0 to 65 coefficients. Decimal
+digits and polynomial inputs from 0 to 65 coefficients. Endpoint
 arithmetic and point certification can impose further limits.
 
 ### Principal arctangent in radians
@@ -514,7 +519,7 @@ cargo test --locked --features alloc --test real -- taylor:: taylor_composition:
 
 ## Adaptive integration with a panel budget
 
-Call [`integrate_taylor`](../../crates/numkit/src/real/taylor/quadrature.rs) with exact decimal
+Call [`integrate_taylor`](../../crates/numkit/src/real/taylor/quadrature.rs) with exact
 endpoints, order, precision, absolute enclosure width, panel budget
 and a callback. Build the integrand on the supplied identity model.
 For example, `|x| x.mul(x)` models x². The callback must enclose the

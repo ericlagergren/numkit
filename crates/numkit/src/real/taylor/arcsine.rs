@@ -262,8 +262,8 @@ fn integrate(
     if target.precision() > 4096 {
         return Err(RealError::Limit);
     }
-    let mut out = model_context(order, precision)?;
-    let mut base = model_context(order, precision + 24)?;
+    let mut out = model_context::<Decimal>(order, precision)?;
+    let mut base = model_context::<Decimal>(order, precision + 24)?;
     let (center, half_pi) = Node::center(order, weight, &mut base)?;
     let work = Work {
         order,

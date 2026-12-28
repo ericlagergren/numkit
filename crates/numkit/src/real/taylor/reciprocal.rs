@@ -1,9 +1,9 @@
 //! Reciprocal, quotient and integer power models.
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
-use crate::{Context, Decimal};
+use crate::{FloatContext, real::RealEndpoint};
 
-impl TaylorModel {
+impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the reciprocal on the full seed domain.
     ///
     /// Require the full range, including the remainder, to exclude zero.
@@ -51,7 +51,7 @@ impl TaylorModel {
         // 1/Y = (1 + D + ... + D^(m−1))/a + D^m/Y.
         let mut d = self.constant_interval(a.clone())?.sub(self)?;
         divide(&mut d, &a, &mut cx)?;
-        let one = self.constant(Decimal::ONE)?;
+        let one = self.constant(T::ONE)?;
         let mut p = one.clone();
         let m = self.terms.len();
         for _ in 1..m {
@@ -61,7 +61,7 @@ impl TaylorModel {
 
         // Bound the exact ratio from the original range. The products
         // above already include the errors of the model for D.
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let ratio = a.sub_with(&range, &mut work)?.div_with(&a, &mut work)?;
         let power = ratio.powi_with(m as i32, &mut work)?;
         let tail = power.div_with(&range, &mut work)?;
@@ -110,7 +110,7 @@ impl TaylorModel {
     pub fn powi(&self, exponent: i32) -> Result<Self, RealError> {
         let magnitude = exponent.unsigned_abs();
         let Some(top) = magnitude.checked_ilog2() else {
-            return self.constant(Decimal::ONE);
+            return self.constant(T::ONE);
         };
         let inverse;
         let base = if exponent < 0 {
@@ -133,7 +133,11 @@ impl TaylorModel {
 }
 
 /// Divide every retained coefficient and the uniform remainder together.
-fn divide(p: &mut TaylorModel, a: &Bounds, cx: &mut Context) -> Result<(), RealError> {
+fn divide<T: RealEndpoint>(
+    p: &mut TaylorModel<T>,
+    a: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<(), RealError> {
     for c in p.terms.iter_mut().chain(core::iter::once(&mut p.remainder)) {
         *c = c.div_with(a, cx)?;
     }

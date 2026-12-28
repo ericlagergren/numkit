@@ -1,23 +1,23 @@
 //! Circular and hyperbolic ranges for measurements. A point enclosure at each endpoint
 //! suffices only after accounting for interior extrema and poles.
 
-use super::{PartialRange, RealSet, SetImage, context};
+use super::{PartialRange, RealSet, SetImage};
 use crate::{
-    Ball, Context, Decimal,
+    Ball, FloatContext,
     real::{
-        Bounds, Limits, RealError, Unary,
+        Bounds, Limits, RealEndpoint, RealError, Unary,
         adaptive::Meter,
         series::{self, Inverse},
     },
 };
 
-impl RealSet {
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose sine in radians over the whole measurement, including interior extrema.
     ///
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
-    pub fn sin_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn sin_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.circular(precision, false)
     }
 
@@ -26,17 +26,17 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
-    pub fn cos_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn cos_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.circular(precision, true)
     }
 
     /// Enclose the sine, or the cosine if `cosine`.
-    fn circular(&self, precision: usize, cosine: bool) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    fn circular(&self, precision: usize, cosine: bool) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+        let unit = Bounds::new(-T::ONE, T::ONE)?;
         let mut meter = Meter::new(Limits::new(precision));
         if x.is_singleton() {
             let (sin, cos) = series::sin_cos(&x, &mut cx, &mut meter)?;
@@ -45,8 +45,9 @@ impl RealSet {
         let width = x.width_with(&mut cx)?;
         // Each arc must be shorter than π. A nearly full turn or more
         // can always use the codomain, even outside the reduction limit.
-        const ARC: Decimal = Decimal::new(314, 2);
-        if width > Decimal::new(628, 2) {
+        // 201/64 is below π and exact in both radices.
+        let arc_limit = T::from(3.140625);
+        if width > T::from(6.28125) {
             return Ok(SetImage::Defined(unit));
         }
         let (lo, hi) = x.into_bounds();
@@ -54,13 +55,13 @@ impl RealSet {
         let b = Bounds::singleton(hi)?;
         // The exact midpoint halves the width. Enclose it before evaluating
         // either arc, even when it falls between representable values.
-        let midpoint = if width > ARC {
+        let midpoint = if width > arc_limit {
             let sum = a.add_with(&b, &mut cx)?;
-            Some(sum.div_with(&Bounds::singleton(Decimal::from(2))?, &mut cx)?)
+            Some(sum.div_with(&Bounds::singleton(T::from(2))?, &mut cx)?)
         } else {
             None
         };
-        let mut sample = |angle: &Bounds| -> Result<Sample, RealError> {
+        let mut sample = |angle: &Bounds<T>| -> Result<Sample<T>, RealError> {
             let (sin, cos) = series::sin_cos(angle, &mut cx, &mut meter)?;
             let (value, slope) = if cosine {
                 (cos, sin.try_neg()?)
@@ -87,8 +88,8 @@ impl RealSet {
     /// Returns [`RealError::Unresolved`] if endpoint rounding obscures a
     /// pole or the period test is inconclusive. Also rejects invalid
     /// precision, unrepresentable bounds or failed argument reduction.
-    pub fn tan_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    pub fn tan_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let mut meter = Meter::new(Limits::new(precision));
         // Measure the original span before rounding the endpoints. Even
         // a ball centered far outside the reduction limit can cover a period.
@@ -124,17 +125,14 @@ impl RealSet {
             }
         };
         // On an arc shorter than π a change of cosine sign is necessary
-        // and sufficient for exactly one pole. Decimal endpoints are
+        // and sufficient for exactly one pole. Finite endpoints are
         // rational, so neither can equal an odd multiple of π/2.
-        let mut endpoint = |x: &Bounds| -> Result<_, RealError> {
+        let mut endpoint = |x: &Bounds<T>| -> Result<_, RealError> {
             let (sin, cos) = series::sin_cos(x, &mut cx, &mut meter)?;
             if cos.contains_zero() {
                 return Err(RealError::Unresolved);
             }
-            Ok((
-                sin.div_with(&cos, &mut cx)?,
-                cos.as_bounds().0 > &Decimal::ZERO,
-            ))
+            Ok((sin.div_with(&cos, &mut cx)?, cos.as_bounds().0 > &T::ZERO))
         };
         let (left, positive) = endpoint(&a)?;
         if a == b && !a.contains_zero() {
@@ -166,7 +164,7 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or exhausted series.
-    pub fn atan_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn atan_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.inverse(precision, Inverse::Atan)
     }
 
@@ -183,8 +181,8 @@ impl RealSet {
     /// Rejects invalid precision, arithmetic failures and exhausted series.
     /// If outward rounding alone admits the origin, returns
     /// [`RealError::Unresolved`].
-    pub fn atan2_at(&self, x: &Self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    pub fn atan2_at(&self, x: &Self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some((mut y, horizontal)) = self.pair(x, &mut cx)? else {
             return Ok(SetImage::Empty);
         };
@@ -205,10 +203,10 @@ impl RealSet {
         {
             let (mut lo, mut hi) = y.into_bounds();
             if lo.is_zero() && !ball.center().is_sign_negative() {
-                lo = Decimal::ZERO;
+                lo = T::ZERO;
             }
             if hi.is_zero() && ball.center().is_sign_negative() {
-                hi = -Decimal::ZERO;
+                hi = -T::ZERO;
             }
             y = Bounds::new(lo, hi)?;
         }
@@ -227,7 +225,7 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or exhausted series.
-    pub fn asin_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn asin_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.inverse(precision, Inverse::Asin)
     }
 
@@ -237,13 +235,13 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or exhausted series.
-    pub fn acos_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn acos_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.inverse(precision, Inverse::Acos)
     }
 
     /// Enclose an inverse circular function over the valid part of the set.
-    fn inverse(&self, precision: usize, op: Inverse) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    fn inverse(&self, precision: usize, op: Inverse) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let mut meter = Meter::new(Limits::new(precision));
         // Intersect before rounding. Both endpoints of the restricted
         // domain are representable even at one significant digit.
@@ -251,14 +249,14 @@ impl RealSet {
             (_, Self::Empty) => return Ok(SetImage::Empty),
             (Inverse::Atan, _) => (self.bounds(&mut cx)?, true),
             (_, Self::Interval(x)) => {
-                let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+                let unit = Bounds::new(-T::ONE, T::ONE)?;
                 let (lo, hi) = x.as_bounds();
-                let full = *lo >= -Decimal::ONE && *hi <= Decimal::ONE;
+                let full = *lo >= -T::ONE && *hi <= T::ONE;
                 let valid = unit.intersection(x.clone());
                 (valid.map(|v| v.round_with(&mut cx)).transpose()?, full)
             }
             (_, Self::Ball(x)) => {
-                let unit = Ball::new(Decimal::ZERO, Decimal::ONE)?;
+                let unit = Ball::new(T::ZERO, T::ONE)?;
                 (unit.intersection_with(x, &mut cx)?, unit.contains_ball(x))
             }
         };
@@ -278,7 +276,7 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
-    pub fn sinh_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn sinh_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.hyperbolic(precision, series::sinh, false)
     }
 
@@ -287,7 +285,7 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
-    pub fn cosh_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn cosh_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.hyperbolic(precision, series::cosh, true)
     }
 
@@ -296,7 +294,7 @@ impl RealSet {
     /// # Errors
     ///
     /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
-    pub fn tanh_at(&self, precision: usize) -> Result<SetImage, RealError> {
+    pub fn tanh_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.hyperbolic(precision, series::tanh, false)
     }
 
@@ -305,10 +303,10 @@ impl RealSet {
     fn hyperbolic(
         &self,
         precision: usize,
-        f: Unary,
+        f: Unary<T>,
         minimum_at_zero: bool,
-    ) -> Result<SetImage, RealError> {
-        let mut cx = context(precision)?;
+    ) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
@@ -330,14 +328,14 @@ impl RealSet {
             &mut meter,
         )?);
         if minimum {
-            out = out.hull(Bounds::singleton(Decimal::ONE)?);
+            out = out.hull(Bounds::singleton(T::ONE)?);
         }
         Ok(SetImage::Defined(out))
     }
 }
 
 /// Intersect a computed range with the exact range of the function.
-fn clipped(range: Bounds, unit: Bounds) -> Result<SetImage, RealError> {
+fn clipped<T: RealEndpoint>(range: Bounds<T>, unit: Bounds<T>) -> Result<SetImage<T>, RealError> {
     range
         .intersection(unit)
         .map(SetImage::Defined)
@@ -346,12 +344,16 @@ fn clipped(range: Bounds, unit: Bounds) -> Result<SetImage, RealError> {
 
 /// Whether an interval of this width covers a full period of the tangent.
 /// Use 3 < π < 4 to avoid computing π unless its digits can matter.
-fn whole_period(width: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<bool, RealError> {
+fn whole_period<T: RealEndpoint>(
+    width: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<bool, RealError> {
     let (min, max) = width.as_bounds();
-    if min >= &Decimal::from(4) {
+    if min >= &T::from(4) {
         return Ok(true);
     }
-    if max <= &Decimal::from(3) {
+    if max <= &T::from(3) {
         return Ok(false);
     }
     let pi = series::pi(cx, meter)?;
@@ -366,26 +368,26 @@ fn whole_period(width: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<b
 }
 
 /// A function and its derivative at one endpoint.
-struct Sample {
+struct Sample<T: RealEndpoint> {
     /// Bounds on the function.
-    value: Bounds,
+    value: Bounds<T>,
     /// Bounds on the derivative.
-    slope: Bounds,
+    slope: Bounds<T>,
 }
 
 /// Consecutive stationary points are π apart. An interior maximum
 /// requires positive then negative slope, and an interior minimum the
 /// reverse. For an arc shorter than π, a maximum also requires at least
 /// one positive endpoint value (and a minimum at least one negative one).
-fn arc(a: &Sample, b: &Sample) -> Result<Bounds, RealError> {
+fn arc<T: RealEndpoint>(a: &Sample<T>, b: &Sample<T>) -> Result<Bounds<T>, RealError> {
     let (mut lo, mut hi) = a.value.clone().hull(b.value.clone()).into_bounds();
     let (al, ah) = a.slope.as_bounds();
     let (bl, bh) = b.slope.as_bounds();
-    if ah > &Decimal::ZERO && bl < &Decimal::ZERO && hi > Decimal::ZERO {
-        hi = Decimal::ONE;
+    if ah > &T::ZERO && bl < &T::ZERO && hi > T::ZERO {
+        hi = T::ONE;
     }
-    if al < &Decimal::ZERO && bh > &Decimal::ZERO && lo < Decimal::ZERO {
-        lo = -Decimal::ONE;
+    if al < &T::ZERO && bh > &T::ZERO && lo < T::ZERO {
+        lo = -T::ONE;
     }
     Ok(Bounds::new(lo, hi)?)
 }

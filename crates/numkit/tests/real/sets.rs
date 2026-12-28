@@ -2,7 +2,7 @@
 
 use numkit::{
     Ball, ConversionError, Decimal, Fixed64, MAX_EXPONENT, Rounding,
-    real::{Bounds, PartialRange, Real, RealError, RealSet, SetImage},
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;

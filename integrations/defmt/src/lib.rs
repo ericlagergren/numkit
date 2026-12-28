@@ -3,10 +3,10 @@
 
 use defmt::{Format, Formatter};
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DecimalClassify, DecimalEncoding,
-    DecimalInspect, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64,
-    Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, Scaled96, Scaled128, Scaled256, Status,
-    UFixed64, UFixed128,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, DecimalEncoding, Digits,
+    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
+    Fixed256, Inspect, Numeric, NumericPrecision, Scaled96, Scaled128, Scaled256, Status, UFixed64,
+    UFixed128,
 };
 
 /// A bounded decimal displayed as its signed coefficient and decimal exponent.
@@ -20,7 +20,7 @@ fn group(digits: &mut Digits, count: usize) -> u32 {
     digits.take(count).fold(0, |n, d| n * 10 + u32::from(d))
 }
 
-fn decimal<T: DecimalClassify + DecimalInspect<DigitIter = Digits>>(x: &T, f: Formatter<'_>) {
+fn decimal<T: Classify + Inspect<DigitIter = Digits>>(x: &T, f: Formatter<'_>) {
     if x.is_sign_negative() {
         defmt::write!(f, "-");
     }

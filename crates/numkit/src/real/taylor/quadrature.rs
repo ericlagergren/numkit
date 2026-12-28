@@ -4,8 +4,8 @@ use alloc::vec;
 
 use super::{TaylorModel, model_context};
 use crate::{
-    Context, Decimal,
-    real::{Bounds, RealError, RealSet},
+    Decimal, FloatContext,
+    real::{Bounds, RealEndpoint, RealError, RealSet},
 };
 
 /// Why the last complete partition was retained.
@@ -22,9 +22,9 @@ pub enum TaylorStop {
 /// An enclosure of the entire signed integral, including on budget exhaustion.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
-pub struct TaylorIntegral {
+pub struct TaylorIntegral<T: RealEndpoint = Decimal> {
     /// Bounds on the integral in the requested orientation.
-    pub bounds: Bounds,
+    pub bounds: Bounds<T>,
     /// Number of panels in the final partition. Zero for identical limits.
     pub panels: usize,
     /// Whether the requested width was certified or a work limit intervened.
@@ -32,24 +32,24 @@ pub struct TaylorIntegral {
 }
 
 /// One piece of the interval.
-struct Panel {
+struct Panel<T: RealEndpoint> {
     /// Where the piece lies.
-    domain: Bounds,
+    domain: Bounds<T>,
     /// Point the model expands about, and where to split.
-    center: Decimal,
+    center: T,
     /// Bounds on its integral.
-    integral: Bounds,
+    integral: Bounds<T>,
     /// Width of `integral`, rounded up.
-    width: Decimal,
+    width: T,
 }
 
-impl Panel {
+impl<T: RealEndpoint> Panel<T> {
     /// Model the function over `domain` and integrate it.
     fn build(
-        domain: Bounds,
+        domain: Bounds<T>,
         order: usize,
         precision: usize,
-        model: &mut impl FnMut(&TaylorModel) -> Result<TaylorModel, RealError>,
+        model: &mut impl FnMut(&TaylorModel<T>) -> Result<TaylorModel<T>, RealError>,
     ) -> Result<Self, RealError> {
         let seed = RealSet::from(domain.clone())
             .taylor(order, precision)?
@@ -75,7 +75,7 @@ impl Panel {
     clippy::indexing_slicing,
     reason = "j is the index of an earlier panel"
 )]
-fn widest(panels: &[Panel]) -> Option<usize> {
+fn widest<T: RealEndpoint>(panels: &[Panel<T>]) -> Option<usize> {
     let mut best: Option<usize> = None;
     for (i, panel) in panels.iter().enumerate() {
         let (a, b) = panel.domain.as_bounds();
@@ -130,25 +130,25 @@ fn widest(panels: &[Panel]) -> Option<usize> {
     clippy::indexing_slicing,
     reason = "panels only grows, and i is the index of a panel"
 )]
-pub fn integrate_taylor(
-    from: &Decimal,
-    to: &Decimal,
+pub fn integrate_taylor<T: RealEndpoint>(
+    from: &T,
+    to: &T,
     order: usize,
     precision: usize,
-    width: &Decimal,
+    width: &T,
     max_panels: usize,
-    mut model: impl FnMut(&TaylorModel) -> Result<TaylorModel, RealError>,
-) -> Result<TaylorIntegral, RealError> {
-    let mut out = model_context(order, precision)?;
+    mut model: impl FnMut(&TaylorModel<T>) -> Result<TaylorModel<T>, RealError>,
+) -> Result<TaylorIntegral<T>, RealError> {
+    let mut out = model_context::<T>(order, precision)?;
     if !(1..=256).contains(&max_panels) {
         return Err(RealError::Limit);
     }
-    if !from.is_finite() || !to.is_finite() || !width.is_finite() || width < &Decimal::ZERO {
+    if !from.is_finite() || !to.is_finite() || !width.is_finite() || width < &T::ZERO {
         return Err(RealError::Domain);
     }
     if from == to {
         return Ok(TaylorIntegral {
-            bounds: Bounds::singleton(Decimal::ZERO)?,
+            bounds: Bounds::singleton(T::ZERO)?,
             panels: 0,
             stop: TaylorStop::Target,
         });
@@ -159,7 +159,7 @@ pub fn integrate_taylor(
     let first = build(Bounds::new(a.clone(), b.clone())?)?;
     let mut bounds = first.integral.clone();
     let mut panels = vec![first];
-    let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+    let mut cx = T::Context::new(precision + 24).map_err(|_| RealError::Limit)?;
     let stop = loop {
         if bounds.width_with(&mut out)? <= *width {
             break TaylorStop::Target;
@@ -189,7 +189,7 @@ pub fn integrate_taylor(
     };
     if reversed {
         let (lo, hi) = bounds.as_bounds();
-        bounds = Bounds::new(-hi, -lo)?;
+        bounds = Bounds::new(-hi.clone(), -lo.clone())?;
     }
     Ok(TaylorIntegral {
         bounds,

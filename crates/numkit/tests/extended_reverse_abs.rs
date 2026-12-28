@@ -180,3 +180,20 @@ fn decimal_rounds_only_surviving_bounds() -> Result<(), Box<dyn std::error::Erro
     assert!(cx.status().contains(Status::UNDERFLOW));
     Ok(())
 }
+
+#[test]
+fn shared_traits_preserve_exact_reverse_components() -> Test {
+    fn reflect<T: numkit::Arithmetic + numkit::Convert>(
+        interval: ExtendedInterval<T>,
+    ) -> Result<(ExtendedInterval<T>, ExtendedInterval<T>), ConversionError> {
+        interval.try_abs_rev_to_pair()
+    }
+
+    let n = Fixed32::<0>::from_raw;
+    let interval = |a, b| ExtendedInterval::new(Some(n(a)), Some(n(b)));
+    let reflected = reflect(interval(2, 3))?;
+    assert_eq!(reflected, interval(4, 9).try_square_rev_to_pair()?);
+    assert_eq!(reflected.0, interval(-3, -2).weaken(Decoration::Trv));
+    assert_eq!(reflected.1, interval(2, 3).weaken(Decoration::Trv));
+    Ok(())
+}

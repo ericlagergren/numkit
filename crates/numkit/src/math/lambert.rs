@@ -1,7 +1,7 @@
 //! Real branches of w exp(w) = x. Newton proposes a candidate. A separate
 //! monotonicity check with directed exponentials decides whether to return it.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Small, Status};
+use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 
 /// Requested digits, working digits and Newton steps per attempt.
 const PRECISION: usize = 512;
@@ -180,7 +180,7 @@ impl Context {
     /// assert_eq!(cx.lambert_w0(&Decimal::ONE).to_string(), "0.5671432904");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn lambert_w0(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn lambert_w0(&mut self, x: &impl Operand) -> Decimal {
         self.lambert(&x.as_decimal(), false)
     }
 
@@ -189,7 +189,7 @@ impl Context {
     /// negative infinity with [`Status::DIVISION_BY_ZERO`]. Other inputs
     /// outside the domain signal [`Status::INVALID_OPERATION`]. The same
     /// precision and work limits apply as for [`Self::lambert_w0`].
-    pub fn lambert_wm1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn lambert_wm1(&mut self, x: &impl Operand) -> Decimal {
         self.lambert(&x.as_decimal(), true)
     }
 

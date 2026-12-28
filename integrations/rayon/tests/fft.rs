@@ -1,10 +1,10 @@
 //! Independent frames, serial bit parity and deterministic first failures.
 #![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Complex, ConversionError, DecimalInterchange, DecimalTrig,
-    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Complex, ConversionError, DecimalInterchange, Dpd32,
+    Dpd64, Dpd96, Dpd128, Dpd256,
     FftDirection::{Forward, Inverse},
-    PairScalar,
+    PairScalar, Trig,
 };
 use numkit_rayon::{FftError, ParallelFft};
 use rayon::ThreadPoolBuilder;
@@ -17,7 +17,7 @@ const BAD: C = C::new(Bid32::ZERO, Bid32::INFINITY);
 
 fn parity<T>()
 where
-    T: DecimalInterchange + DecimalTrig + PairScalar + Send,
+    T: DecimalInterchange + Trig + PairScalar + Send,
 {
     // Include cohorts with negative zero and subnormal components.
     let pattern = [

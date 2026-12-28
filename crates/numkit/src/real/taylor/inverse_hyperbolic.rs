@@ -4,11 +4,11 @@ use alloc::vec::Vec;
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
 use crate::{
-    Context, Decimal,
-    real::{Limits, adaptive::Meter, series},
+    Context, Decimal, FloatContext,
+    real::{Limits, RealEndpoint, adaptive::Meter, endpoint::ElementaryBounds, series},
 };
 
-impl TaylorModel {
+impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the inverse hyperbolic tangent on the original seed.
     ///
     /// Use an odd series around zero and directed logarithms farther
@@ -72,8 +72,8 @@ enum Function {
 }
 
 /// An exact integer.
-fn point(k: usize) -> Result<Bounds, RealError> {
-    Ok(Bounds::singleton(Decimal::from(k))?)
+fn point<T: RealEndpoint>(k: usize) -> Result<Bounds<T>, RealError> {
+    Ok(Bounds::singleton(T::from(k))?)
 }
 
 /// Check that a range lies strictly inside (−1, 1).
@@ -105,22 +105,29 @@ impl Function {
         clippy::indexing_slicing,
         reason = "a model has at least two coefficients"
     )]
-    fn apply(self, y: &TaylorModel) -> Result<TaylorModel, RealError> {
+    fn apply<T: RealEndpoint>(self, y: &TaylorModel<T>) -> Result<TaylorModel<T>, RealError> {
         let mut cx = y.axis.cx;
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
         match self {
-            Self::Atanh => check_atanh(lo, hi)?,
-            Self::Acosh => {
-                if hi < &Decimal::ONE {
+            Self::Atanh => {
+                if hi <= &-T::ONE || lo >= &T::ONE {
                     return Err(RealError::Domain);
                 }
-                if lo < &Decimal::ONE {
+                if lo <= &-T::ONE || hi >= &T::ONE {
                     return Err(RealError::Unresolved);
                 }
-                if lo == &Decimal::ONE {
-                    let mut p = y.constant(Decimal::ZERO)?;
+            }
+            Self::Acosh => {
+                if hi < &T::ONE {
+                    return Err(RealError::Domain);
+                }
+                if lo < &T::ONE {
+                    return Err(RealError::Unresolved);
+                }
+                if lo == &T::ONE {
+                    let mut p = y.constant(T::ZERO)?;
                     let upper = self.value(hi, &mut work)?;
                     p.remainder = point(0)?.hull(upper).round_with(&mut cx)?;
                     return Ok(p);
@@ -139,21 +146,21 @@ impl Function {
         }
         let center = a.as_bounds().0;
         let constant = self.value(center, &mut work)?;
-        let scale = if center.abs() > Decimal::ONE {
+        let scale = if center.abs() > T::ONE {
             Bounds::singleton(center.abs())?
         } else {
             point(1)?
         };
         // d = (Y − a)/scale with the entire signed input remainder.
         let mut d = y.sub(&y.constant_interval(a.clone())?)?;
-        if scale.as_bounds().0 != &Decimal::ONE {
+        if scale.as_bounds().0 != &T::ONE {
             for t in d.terms.iter_mut().chain(core::iter::once(&mut d.remainder)) {
                 *t = t.div_with(&scale, &mut cx)?;
             }
         }
         let m = y.terms.len();
         let coefficients = self.coefficients(&a, &scale, m - 1, &mut work)?;
-        let mut p = y.constant(Decimal::ZERO)?;
+        let mut p = y.constant(T::ZERO)?;
         for c in coefficients.iter().rev() {
             p.terms[0] = p.terms[0].add_with(c, &mut cx)?;
             p = p.mul(&d)?;
@@ -175,13 +182,13 @@ impl Function {
     /// Let b_k be the coefficient of t^k in the derivative of f(x+s t)
     /// for s = scale, with x ranging over the supplied interval. The
     /// derivative is D(t)^−1 for atanh and D(t)^−1/2 otherwise.
-    fn coefficients(
+    fn coefficients<T: RealEndpoint>(
         self,
-        x: &Bounds,
-        scale: &Bounds,
+        x: &Bounds<T>,
+        scale: &Bounds<T>,
         n: usize,
-        cx: &mut Context,
-    ) -> Result<Vec<Bounds>, RealError> {
+        cx: &mut T::Context,
+    ) -> Result<Vec<Bounds<T>>, RealError> {
         let one = point(1)?;
         let t = x.div_with(scale, cx)?;
         let gap = match self {
@@ -196,7 +203,7 @@ impl Function {
                 lo.mul_with(&hi, cx)?
             }
         };
-        if gap.as_bounds().0 <= &Decimal::ZERO {
+        if gap.as_bounds().0 <= &T::ZERO {
             return Err(RealError::Unresolved);
         }
         let tangent = matches!(self, Self::Atanh);
@@ -227,23 +234,23 @@ impl Function {
     }
 
     /// Enclose the function at one point in its domain.
-    fn value(self, x: &Decimal, cx: &mut Context) -> Result<Bounds, RealError> {
+    fn value<T: RealEndpoint>(self, x: &T, cx: &mut T::Context) -> Result<Bounds<T>, RealError> {
         let one = point(1)?;
         let two = point(2)?;
         let t = Bounds::singleton(x.abs())?;
         let y = match self {
-            Self::Atanh if x.abs() <= Decimal::new(5, 1) => small(t, cx)?,
+            Self::Atanh if x.abs() <= T::from(0.5) => small(t, cx)?,
             Self::Atanh => {
-                let hi = one.add_with(&t, cx)?.ln_with(cx)?;
-                let lo = one.sub_with(&t, cx)?.ln_with(cx)?;
+                let hi = one.add_with(&t, cx)?.ln_bounds(cx)?;
+                let lo = one.sub_with(&t, cx)?.ln_bounds(cx)?;
                 hi.sub_with(&lo, cx)?.div_with(&two, cx)?
             }
-            Self::Asinh if x.abs() <= Decimal::ONE => {
+            Self::Asinh if x.abs() <= T::ONE => {
                 let root = one.add_with(&t.square_with(cx)?, cx)?.sqrt_with(cx)?;
                 let half = t.div_with(&one.add_with(&root, cx)?, cx)?;
                 small(half, cx)?.mul_with(&two, cx)?
             }
-            Self::Acosh if x <= &Decimal::new(15, 1) => {
+            Self::Acosh if x <= &T::from(1.5) => {
                 let ratio = t.sub_with(&one, cx)?.div_with(&t.add_with(&one, cx)?, cx)?;
                 small(ratio.sqrt_with(cx)?, cx)?.mul_with(&two, cx)?
             }
@@ -255,8 +262,8 @@ impl Function {
                 } else {
                     one.sub_with(&square, cx)?
                 };
-                let log = one.add_with(&factor.sqrt_with(cx)?, cx)?.ln_with(cx)?;
-                t.ln_with(cx)?.add_with(&log, cx)?
+                let log = one.add_with(&factor.sqrt_with(cx)?, cx)?.ln_bounds(cx)?;
+                t.ln_bounds(cx)?.add_with(&log, cx)?
             }
         };
         if x.is_sign_negative() {
@@ -299,8 +306,8 @@ fn increasing(f: Function, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealE
 /// The input is nonnegative. Direct atanh stops at 1/2. For asinh,
 /// t ≤ 1 and the denominator is at least 2. For acosh, the radicand
 /// is at most (1/2)/2. Clip rounding excess by these exact inequalities.
-fn small(x: Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
-    let domain = Bounds::new(Decimal::ZERO, Decimal::new(5, 1))?;
+fn small<T: RealEndpoint>(x: Bounds<T>, cx: &mut T::Context) -> Result<Bounds<T>, RealError> {
+    let domain = Bounds::new(T::ZERO, T::from(0.5))?;
     let x = x.intersection(domain).ok_or(RealError::Unresolved)?;
     let mut meter = Meter::new(Limits::new(cx.precision()));
     series::odd_series(&x, false, cx, &mut meter)

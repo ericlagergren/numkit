@@ -6,7 +6,7 @@ use super::{
     arrow::{coefficient, validate},
 };
 use crate::{
-    ConversionError, DecimalOperand,
+    ConversionError, Operand,
     bounded::{Value, Wide, div_small, mul_digit},
 };
 
@@ -83,7 +83,7 @@ impl PackedDecimal {
     /// Rejects a length mismatch, inexact rescaling, overflow, nonfinite
     /// values and a negative value for an unsigned field. The destination
     /// is unchanged on error.
-    pub fn write(self, value: &impl DecimalOperand, out: &mut [u8]) -> Result<(), ConversionError> {
+    pub fn write(self, value: &impl Operand, out: &mut [u8]) -> Result<(), ConversionError> {
         if out.len() != self.width() {
             return Err(ConversionError::Invalid);
         }

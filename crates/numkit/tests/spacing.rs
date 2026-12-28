@@ -2,13 +2,13 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, DecimalMath, DotNetDecimal, Dpd32, Dpd64,
-    Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Scaled96, Scaled128, Scaled256, Ulps,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32,
+    Fixed64, Fixed96, Fixed128, Fixed256, Math, Scaled96, Scaled128, Scaled256, Ulps,
 };
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 type Checked<T> = core::result::Result<T, ConversionError>;
 
-fn grid<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn grid<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let x = "1.00".parse::<T>()?;
     assert_eq!(x.try_quantum()?, "0.01".parse::<T>()?);
     let z = "0".parse::<T>()?;
@@ -170,7 +170,7 @@ fn repeated_neighbors() -> Result {
 #[cfg(feature = "alloc")]
 #[test]
 fn default_grid() -> Result {
-    use numkit::{BigUint, Context, Decimal, DecimalFloat};
+    use numkit::{BigUint, Context, Decimal, Neighbors};
     let x = "1.00000000000000000000000".parse::<Decimal>()?;
     assert_eq!(x.next_up_by(1)?, x.next_up());
     let y = "1.00000000000000001".parse::<Decimal>()?;

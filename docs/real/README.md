@@ -7,11 +7,11 @@ feature and works in `no_std` programs.
 From the workspace root, run `cargo test --locked --features alloc --test real`.
 
 ```rust
-use numkit::real::{Real, RealError};
+use numkit::real::{DecimalReal, RealError};
 
 fn main() -> Result<(), RealError> {
-    let side = Real::from(2).sqrt();
-    let perimeter = Real::from(4) * side;
+    let side = DecimalReal::from(2).sqrt();
+    let perimeter = DecimalReal::from(4) * side;
     assert_eq!(perimeter.enclose(3)?.to_string(), "[5.656, 5.657]");
     let finer = perimeter.enclose(30)?;
     assert!(!finer.is_singleton());
@@ -19,26 +19,92 @@ fn main() -> Result<(), RealError> {
 }
 ```
 
+## Choose the radix
+
+`Real<Decimal>` and `Real<binary::Float>` use the same lazy evaluator. The
+endpoint type selects the arithmetic for every refinement pass, including
+the outward rounding of intermediate intervals. Use `DecimalReal` or
+`BinaryReal` when the compiler cannot infer the radix from the result.
+For example, an untyped `Real::from(2)` needs a type annotation.
+
+| Type | Precision unit | Maximum width for `enclose(n)` | Rounding context |
+|---|---|---|---|
+| `DecimalReal` | decimal digit | 10⁻ⁿ | `numkit::Context` |
+| `BinaryReal` | bit | 2⁻ⁿ | `numkit::binary::Context` |
+
+```rust
+use numkit::binary::{Context, Float};
+use numkit::real::{Bounds, Real};
+
+fn main() -> Result<(), numkit::real::RealError> {
+    let root = Real::<Float>::from(2).sqrt();
+    let bounds: Bounds<Float> = root.enclose(128)?;
+    let (lo, hi) = bounds.as_bounds();
+    assert!(lo * lo < Float::from(2) && hi * hi > Float::from(2));
+    let proof = root.round_with(&Context::BINARY64, 128)?;
+    assert_eq!(proof.value, Float::from(core::f64::consts::SQRT_2));
+    Ok(())
+}
+```
+
+`Real::from_exact` stores a finite endpoint directly. A decimal input to
+`BinaryReal::try_from` stays exact through a rational representation, so
+0.1 can be refined beyond any initial binary precision. Zero retains its
+sign. Cross-radix inputs are subject to the exact conversion limits in
+[`numkit`](../../SUPPORT.md#binary-floating-point). Native binary inputs
+do not require decimal expansion.
+
+For measurements choose `DecimalSet` or `BinarySet`, or let `RealSet::from`
+infer the radix from an interval or ball. A `RealSet<T>` keeps the same
+endpoint type in its images, affine forms and [Taylor models](TAYLOR.md).
+The [complex box](../../docs/complex-boxes.md) traits accept
+`Complex<Ball<T>>` with either endpoint type. Here `p` counts significant
+decimal digits or bits, independently of the uncertainty in the input.
+
+```rust
+use numkit::{Ball, Complex, binary::Float};
+use numkit::real::{BinarySet, ComplexBoxFunctions, RealError};
+
+let input = Ball::new(Float::ZERO, Float::from(0.25))?;
+let x = BinarySet::from(input.clone());
+let t = x.taylor(8, 80)?.ok_or(RealError::Domain)?;
+assert!(t.exp()?.range()?.contains(Float::ONE));
+
+let z = Complex::new(input, Ball::new(Float::ZERO, Float::ZERO)?);
+assert!(z.exp_at(80)?.contains(&Complex::new(Float::ONE, Float::ZERO)));
+# Ok::<(), RealError>(())
+```
+
+Elementary ranges, Gaussian functions, Taylor arithmetic and complex
+boxes use the selected radix throughout. Some [specialized measured
+functions](../../crates/numkit/src/real/sets/binary.rs), including gamma, beta, Bessel and
+hypergeometric functions, use certified decimal kernels. Binary inputs
+and parameters convert exactly before domain checks. The output endpoints
+round outward to the requested bit precision. These methods can fail if
+exact conversion exceeds its limits or the requested precision exceeds
+the kernel's decimal budget. For example, the 34-digit limit on inverse
+gamma permits up to 112 bits.
+
 ## Choose the input contract
 
-- A finite `Decimal`, `Rational` or `QuadraticSurd` denotes one exact
+- A finite `Decimal`, `binary::Float`, `Rational` or `QuadraticSurd` denotes one exact
   number. A `Real` can refine bounds by recomputing from these inputs.
 - A caller providing a `ComputableReal` implementation must guarantee that
   every successful `enclose(d)` contains the same point with absolute width
-  at most 10⁻ᵈ. Successive intervals need not be nested. Return an error
+  at most 10⁻ᵈ for decimal or 2⁻ᵈ for binary. Successive intervals need not be nested. Return an error
   when unable to certify that contract. A consumer cannot verify the
   underlying point from the endpoints alone.
 - Use [`RealSet`](../../crates/numkit/src/real/sets.rs) for a measured interval or ball. Every
   point in the input remains possible. Retain that source for each retry.
-  `bounds_at(p)` rounds outward at **p significant digits**. A measurement
+  `bounds_at(p)` rounds outward at **p significant digits or bits**. A measurement
   of [1.24, 1.25] still spans two cent values at any precision.
 - Import [`ComplexBoxHyperbolic`](../../crates/numkit/src/real/complex_hyperbolic.rs) for
   `sinh_at(p)`, `cosh_at(p)` and `sinh_cosh_at(p)` on
-  `Complex<Ball<Decimal>>`. The [paired method](../complex-boxes.md#hyperbolic-sine-and-cosine)
+  `Complex<Ball<T>>`. The [paired method](../complex-boxes.md#hyperbolic-sine-and-cosine)
   shares real range calculations.
 - Import [`ComplexBoxFunctions`](../../crates/numkit/src/real/complex.rs) for `exp_at(p)`, `sin_at(p)`,
   `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../complex-boxes.md)
-  of type `Complex<Ball<Decimal>>`. The output covers the whole input at
+  of type `Complex<Ball<T>>`. The output covers the whole input at
   1 through 4096 significant digits per component.
 - Import [`ComplexBoxTangents`](../../crates/numkit/src/real/complex.rs) for `tan_at(p)` and
   `tanh_at(p)` on the same type. These calls enclose a whole box only
@@ -230,7 +296,7 @@ on its entire domain, including its signed tail. The method
 The same method on a finite `BallPolynomial` integrates only its terms.
 
 For a [polynomial in one variable](../../crates/numkit/src/real/sets/polynomial.rs), pass
-independent `Ball<Decimal>` coefficients in descending power order to
+independent `Ball<T>` coefficients in descending power order to
 `polynomial_at(coefficients, p, depth)`. A zero radius gives an exact
 coefficient. `polynomial_derivative_at` bounds the first derivative.
 Both methods use Bernstein control points and optional subdivision.
@@ -307,7 +373,8 @@ All series terms count against the shared budget. An unresolved input
 at −1 can require more precision. A point proven at or below −1 is
 outside the domain.
 
-Measured `exp_m1_at(p)` and `ln_1p_at(p)` use the [outward decimal
+Measured `exp_m1_at(p)` and `ln_1p_at(p)` use these series in binary
+and the [outward decimal
 kernels](../math/certified-exp.md#shifted-functions-on-decimal-intervals-and-balls).
 Both paths clip discarded lower endpoints before arithmetic. In
 particular, the exponential can replace an interval endpoint or a ball
@@ -356,7 +423,7 @@ For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
 obscures the pole test, retry the original measurement at higher precision.
 The [range tests](../../crates/numkit/tests/real/measured_functions.rs) cover both intervals and
-decimal balls. For [Jacobi elliptic functions](JACOBI.md), use
+balls. For [Jacobi elliptic functions](JACOBI.md), use
 `u.jacobi_sn_at(&m, p)`, `u.jacobi_cn_at(&m, p)` or
 `u.jacobi_dn_at(&m, p)`. Both the argument and squared modulus m
 can vary independently.
@@ -509,7 +576,8 @@ the result. Check `cubature::Stop::Target` before relying on that width.
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
-0.001. A large magnitude may need many more than three significant digits.
+0.001 for decimal or 0.125 for binary. A large magnitude may need many
+more than three significant digits.
 The evaluator prefers the requested grid when it can fit the result there.
 It may return a singleton or endpoints with extra digits.
 
@@ -517,7 +585,7 @@ The reduction limits below are the defaults. For adaptive point evaluation
 you can [control argument reduction](#control-argument-reduction).
 
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
-finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
+finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
 evaluation. Angles use radians. Tangent needs a cosine enclosure that
 excludes zero. For a computed π/2 the result can remain unresolved.
@@ -569,13 +637,13 @@ integral.
 
 Import [`ComplexBoxInverseSines`](../../crates/numkit/src/real/complex_inverse_sines.rs)
 for `asin_at(p)`, `acos_at(p)`, `asinh_at(p)` and `acosh_at(p)` on
-`Complex<Ball<Decimal>>`. These [inverse functions](../complex-boxes.md#inverse-sines-and-cosines)
+`Complex<Ball<T>>`. These [inverse functions](../complex-boxes.md#inverse-sines-and-cosines)
 use the upper limit on real cuts and the right limit on imaginary
 cuts. Each returns one box enclosing the entire input image.
 
 Import [`ComplexBoxArgument`](../../crates/numkit/src/real/argument.rs) for angles of a
 [Cartesian box](../complex-boxes.md#principal-argument)
-`Complex<Ball<Decimal>>` excluding the origin. `arg_at(p)` selects π
+`Complex<Ball<T>>` excluding the origin. `arg_at(p)` selects π
 on the negative real axis and `arg_lower_at(p)` selects −π. Check
 `ArgumentRange::Split` for separate lower and upper angle intervals
 when the box reaches both sides of the cut.
@@ -663,7 +731,7 @@ cumulative hazard and a positive series for a small CDF.
 
 Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
 upper-tail quantile. Supply the small probability directly. For example,
-`Real::try_from(Decimal::new(1, 350))?.normal_isf()` denotes about
+`DecimalReal::try_from(Decimal::new(1, 350))?.normal_isf()` denotes about
 40.0324. Both require 0 < p < 1 and a result in [−64, 64]. At 1/2
 both return an exact zero. If a probability enclosure crosses a boundary,
 refinement may be needed to prove that it is in range.
@@ -698,7 +766,7 @@ bounds first. At 16 working digits the bounds are [105.1271096376020,
 certifies the same value for every point between them.
 
 Use [the decision methods](../../crates/numkit/src/real/decision.rs) for fixed scales, Numeric,
-BID and DPD words or a decimal context. They require agreement on zero
+BID and DPD words or a context matching the endpoint radix. They require agreement on zero
 sign as well as value. The lower endpoint supplies the output quantum.
 Agreement alone cannot establish exactness, tininess or final status flags.
 A destination context keeps its existing flags and traps.
@@ -866,10 +934,10 @@ evaluation meets its absolute width goal in one pass.
 
 ```rust
 use numkit::Decimal;
-use numkit::real::{Accuracy, Limits, Real, ReductionLimits, Stop};
+use numkit::real::{Accuracy, DecimalReal, Limits, ReductionLimits, Stop};
 
 fn main() -> Result<(), numkit::real::RealError> {
-    let angle = Real::try_from(Decimal::from(1u64 << 32))?;
+    let angle = DecimalReal::try_from(Decimal::from(1u64 << 32))?;
     let goal = Accuracy::absolute(Decimal::new(1, 12));
     let limits = Limits { initial_precision: 64, ..Limits::new(64) };
     let policy = ReductionLimits {
@@ -894,7 +962,7 @@ An ambiguous threshold can require refinement. If a permitted step would
 exceed `max_steps`, the report gives `Stop::Work` with any earlier bounds.
 Zero steps suffice for arguments already inside the reduction interval.
 The default combined ceiling is `usize::MAX`. Increasing a cap cannot
-extend the decimal exponent range or guarantee a particular accuracy.
+extend the endpoint exponent range or guarantee a particular accuracy.
 
 One diagnostic changes even with the default caps. A logarithm that
 still straddles a reduction boundary after 64 square roots used to stop

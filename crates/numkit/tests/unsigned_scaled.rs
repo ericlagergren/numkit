@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use numkit::{
     Bid128,
     ConversionError::{self, DivisionByZero, Inexact, NonFinite, Range},
-    DecimalConvert,
+    Convert,
     Rounding::{self, *},
     Scaled128, UFixed64, UFixed128, UScaled128 as U,
 };

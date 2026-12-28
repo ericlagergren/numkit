@@ -349,7 +349,7 @@ macro_rules! numeric {
             /// Returns [`ConversionError::Range`] when an external operand
             /// supplies no usable representation. IEEE overflow is a status.
             pub fn try_from_with_status(
-                x: &impl DecimalOperand,
+                x: &impl Operand,
                 mode: Rounding,
             ) -> Result<(Self, Status), ConversionError> {
                 if let Some(mut v) = x.bounded() {
@@ -384,7 +384,7 @@ macro_rules! numeric {
                 }
                 #[cfg(feature = "alloc")]
                 {
-                    Ok(Self::round_from(x.as_decimal().as_ref(), mode))
+                    Ok(Self::round_from(x.try_as_decimal()?.as_ref(), mode))
                 }
                 #[cfg(not(feature = "alloc"))]
                 {
@@ -1155,7 +1155,7 @@ macro_rules! numeric {
                 self.sqrt_round(Rounding::HalfEven).0
             }
 
-            /// Square root with the same signature as [`crate::DecimalRoots::try_sqrt`].
+            /// Square root with the same signature as [`crate::Roots::try_sqrt`].
             ///
             /// # Errors
             ///

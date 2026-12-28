@@ -10,7 +10,7 @@ pub struct InvalidContext;
 
 impl fmt::Display for InvalidContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("invalid decimal context")
+        f.write_str("invalid arithmetic context")
     }
 }
 

@@ -4,8 +4,8 @@
 //! sign and magnitude that the kernels use.
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DecimalConvert, DecimalInterchange, Dpd32,
-    Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Interval, Numeric,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Convert, DecimalInterchange, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Interval, Numeric,
     Rational64, Rounding, Scaled96, Scaled128, Scaled256, Status,
 };
 

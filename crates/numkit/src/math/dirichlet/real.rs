@@ -4,7 +4,7 @@ use alloc::{vec, vec::Vec};
 
 use super::integer::{continued, units, valid};
 use crate::{
-    Context, ConversionError, Decimal, DecimalOperand, Interval,
+    Context, ConversionError, Decimal, Interval, Operand,
     math::hurwitz::{self, Form},
 };
 
@@ -131,7 +131,7 @@ impl Context {
     /// assert_eq!(cx.dirichlet_l(&s, &[0, 1, 0, -1]), cx.dirichlet_beta(&s));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn dirichlet_l(&mut self, s: &impl DecimalOperand, chi: &[i8]) -> Decimal {
+    pub fn dirichlet_l(&mut self, s: &impl Operand, chi: &[i8]) -> Decimal {
         let s = s.as_decimal();
         if let Some(nan) = self.nan(&[&s]) {
             return nan;

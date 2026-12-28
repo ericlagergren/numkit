@@ -1,6 +1,6 @@
 //! Relative positions of two intervals in the order used by IEEE 1788.
 
-use super::{DecimalArithmetic, DecimalConvert, Interval};
+use super::{Arithmetic, Convert, Interval};
 use crate::ExtendedInterval;
 
 /// The IEEE 1788 overlap state of a first interval X relative to a second Y.
@@ -115,7 +115,7 @@ fn classify<T: PartialOrd>(
     }
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Classify the relative positions of two nonempty closed intervals.
     /// Endpoint quantum and zero signs have no effect.
     ///
@@ -137,7 +137,7 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
     }
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
+impl<T: Arithmetic + Convert> ExtendedInterval<T> {
     /// Classify two sets, including empty sets and unbounded rays.
     /// NaI in either position gives `None`. All other decorations are ignored.
     ///

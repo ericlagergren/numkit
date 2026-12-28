@@ -5,9 +5,9 @@ use alloc::vec::Vec;
 use core::alloc::Layout;
 
 use super::FftDirection;
-use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, PairScalar};
+use crate::{Complex, ConversionError, DecimalInterchange, PairScalar, Trig};
 
-impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
+impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
     /// Scratch elements for a complex FFT on a row-major grid. For
     /// each nontrivial axis of length n, take [`Self::fft_scratch_len`]
     /// plus n elements if the axis is strided. The maximum of these

@@ -3,9 +3,9 @@
 use core::cmp::Ordering;
 
 use super::{Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, Rounding};
+use crate::{Arithmetic, Convert};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, MAX_PRECISION, Status, interval::directed};
-use crate::{DecimalArithmetic, DecimalConvert};
 
 mod bounded;
 
@@ -105,7 +105,7 @@ impl Work<Decimal> for Context {
     }
 }
 
-impl<'a, T: DecimalArithmetic, W: Work<T>> Probe<'a, T, W> {
+impl<'a, T: Arithmetic, W: Work<T>> Probe<'a, T, W> {
     /// Start with no product allocation.
     const fn new(value: &'a T) -> Self {
         Self {
@@ -134,7 +134,7 @@ impl<'a, T: DecimalArithmetic, W: Work<T>> Probe<'a, T, W> {
     }
 }
 
-impl<T: DecimalArithmetic> Edge<'_, T> {
+impl<T: Arithmetic> Edge<'_, T> {
     /// Negation reverses the rounding direction. The roots of zero
     /// approach from opposite sides regardless of the target zero sign.
     fn round(self, mode: Rounding, cx: &mut impl Work<T>) -> Result<T, ConversionError> {
@@ -159,7 +159,7 @@ impl<T: DecimalArithmetic> Edge<'_, T> {
     }
 }
 
-impl<'a, T: DecimalArithmetic + DecimalConvert> Piece<'a, T> {
+impl<'a, T: Arithmetic + Convert> Piece<'a, T> {
     /// Clip both sides exactly. On equality prefer the domain endpoint.
     fn clip<W: Work<T>>(
         mut self,
@@ -202,7 +202,7 @@ impl<'a, T: DecimalArithmetic + DecimalConvert> Piece<'a, T> {
 
 /// Build the exact sign components and defer all root evaluations until
 /// after clipping. An absent second component is the empty interval.
-fn preimage<T: DecimalArithmetic + DecimalConvert>(
+fn preimage<T: Arithmetic + Convert>(
     target: &Set<T>,
     domain: &Set<T>,
     separate: bool,

@@ -56,7 +56,7 @@ fn exact_products_and_combined_scales() {
 
 #[test]
 fn cancellation_before_narrowing() -> Result<(), numkit::ConversionError> {
-    use numkit::DecimalConvert;
+    use numkit::Convert;
     let amount = Fixed128::<4>::MAX;
     let double = amount.widening_add(amount);
     assert_eq!(

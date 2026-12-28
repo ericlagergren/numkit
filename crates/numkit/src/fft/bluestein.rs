@@ -1,9 +1,9 @@
 //! Linear convolutions and non-power-of-two DFTs by zero-padded cyclic convolution.
 
 use super::FftDirection;
-use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, PairScalar};
+use crate::{Complex, ConversionError, DecimalInterchange, PairScalar, Trig};
 
-impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
+impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
     /// Required number of complex scratch elements for
     /// [`Self::try_fft_with_scratch`]. Power-of-two lengths need no scratch.
     /// Otherwise let M be the smallest power of two at least 2N − 1.

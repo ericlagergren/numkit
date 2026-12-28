@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use num_traits::Signed;
 
 use super::Work;
-use crate::{BigInt, BigUint, Coeff, Context, Decimal, DecimalOperand, Small, Status};
+use crate::{BigInt, BigUint, Coeff, Context, Decimal, Operand, Small, Status};
 
 mod digamma;
 mod log_gamma;
@@ -81,7 +81,7 @@ impl Work {
 
     /// Raise the argument by integer steps. Normalize the accumulated
     /// recurrence factor so its allocation remains proportional to precision.
-    pub(super) fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
+    pub(crate) fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
         let unit = self.one();
         let mut z = a + &unit;
         let mut product = unit.clone();
@@ -109,7 +109,7 @@ impl Context {
     /// integers and negative infinity signal invalid operation. The noninteger
     /// path uses guard digits and by default at most 4096 requested digits because its
     /// coefficient workspace grows quadratically with precision.
-    pub fn gamma(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn gamma(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(n) = self.nan(&[&x]) {
             return n;

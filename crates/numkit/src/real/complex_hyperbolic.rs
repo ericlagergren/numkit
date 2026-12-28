@@ -1,11 +1,11 @@
 //! Hyperbolic sine and cosine from exact quarter turns.
 use crate::{
-    Ball, Complex, Decimal,
-    real::{ComplexBoxFunctions, RealError},
+    Ball, Complex,
+    real::{ComplexBoxFunctions, RealEndpoint, RealError},
 };
 
 /// A complex box with a ball for each component.
-type BoxValue = Complex<Ball<Decimal>>;
+type BoxValue<T> = Complex<Ball<T>>;
 
 /// Enclose the hyperbolic sine and cosine on an entire Cartesian box.
 /// Use 1 through 4096 significant digits. The methods inherit the
@@ -50,7 +50,7 @@ pub trait ComplexBoxHyperbolic: Sized {
     fn sinh_cosh_at(&self, precision: usize) -> Result<(Self, Self), RealError>;
 }
 
-impl ComplexBoxHyperbolic for BoxValue {
+impl<T: RealEndpoint> ComplexBoxHyperbolic for BoxValue<T> {
     fn sinh_at(&self, precision: usize) -> Result<Self, RealError> {
         Ok(clockwise(counterclockwise(self).sin_at(precision)?))
     }
@@ -66,11 +66,11 @@ impl ComplexBoxHyperbolic for BoxValue {
 }
 
 /// Multiply by i exactly, exchanging axes and negating one ball center.
-pub(super) fn counterclockwise(z: &BoxValue) -> BoxValue {
-    BoxValue::new(-z.im.clone(), z.re.clone())
+pub(super) fn counterclockwise<T: RealEndpoint>(z: &BoxValue<T>) -> BoxValue<T> {
+    Complex::new(-z.im.clone(), z.re.clone())
 }
 
 /// Multiply by −i exactly.
-pub(super) fn clockwise(z: BoxValue) -> BoxValue {
-    BoxValue::new(z.im, -z.re)
+pub(super) fn clockwise<T: RealEndpoint>(z: BoxValue<T>) -> BoxValue<T> {
+    Complex::new(z.im, -z.re)
 }

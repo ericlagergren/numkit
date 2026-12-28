@@ -31,7 +31,7 @@ use arrow_array::{
 };
 use arrow_schema::DataType;
 use num_traits::{FromBytes, ToBytes};
-use numkit::{ArrowDecimal, ByteOrder, ConversionError, DecimalOperand, Scaled256};
+use numkit::{ArrowDecimal, ByteOrder, ConversionError, Operand, Scaled256};
 pub use parquet::{decode_parquet_payloads, encode_parquet_payloads};
 
 /// Invalid metadata or the first non-null row that could not be converted.
@@ -88,7 +88,7 @@ fn codec<D: DecimalType>(precision: u8, scale: i8) -> Result<ArrowDecimal, Error
 /// Rejects invalid Arrow metadata, non-finite values, inexact scale changes
 /// and coefficients outside the declared precision. No partial array escapes.
 pub fn encode<D: DecimalType<Native: FromBytes<Bytes: Default + Sized>>>(
-    rows: &[Option<impl DecimalOperand>],
+    rows: &[Option<impl Operand>],
     precision: u8,
     scale: i8,
 ) -> Result<PrimitiveArray<D>, Error> {

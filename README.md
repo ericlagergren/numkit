@@ -1,7 +1,7 @@
 # numkit
 
 numkit is a Rust library for fixed-point and floating-point decimal
-arithmetic. It also supports exact fractions, intervals, complex numbers,
+arithmetic. It also supports binary floats, exact fractions, intervals, complex numbers,
 dual numbers, elementary functions, and statistics.
 
 **In development.** There are no releases yet. The API may change.
@@ -19,7 +19,7 @@ numkit = { git = "https://github.com/ericlagergren/numkit" }
 ```
 
 The default build uses only `core`. Enable `alloc` for arbitrary-precision
-`Decimal` and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
+`Decimal`, [`binary::Float`](SUPPORT.md#binary-floating-point) and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
 includes `alloc`.
 
 ## Guides

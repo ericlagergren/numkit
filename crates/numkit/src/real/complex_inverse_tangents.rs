@@ -1,7 +1,7 @@
 //! Inverse tangents with an explicit side on each cut.
 use crate::{
-    Ball, Complex, Context, Decimal,
-    real::{Bounds, ComplexBoxLog, RealError},
+    Ball, Complex, FloatContext,
+    real::{Bounds, ComplexBoxLog, RealEndpoint, RealError},
 };
 
 /// Inverse tangent enclosures in radians for Cartesian boxes. Both
@@ -44,20 +44,18 @@ pub trait ComplexBoxInverseTangents: Sized {
     fn atan_at(&self, precision: usize) -> Result<Self, RealError>;
 }
 
-impl ComplexBoxInverseTangents for Complex<Ball<Decimal>> {
+impl<T: RealEndpoint> ComplexBoxInverseTangents for Complex<Ball<T>> {
     fn atanh_at(&self, precision: usize) -> Result<Self, RealError> {
         if !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
         }
         // Test the exact centers and radii before rounding either shift.
-        if self.im.contains(&Decimal::ZERO)
-            && (self.re.contains(&Decimal::ONE) || self.re.contains(&-Decimal::ONE))
-        {
+        if self.im.contains(&T::ZERO) && (self.re.contains(&T::ONE) || self.re.contains(&-T::ONE)) {
             return Err(RealError::Domain);
         }
         let digits = (precision + 24).min(4096);
-        let mut work = Context::new(digits).map_err(|_| RealError::Limit)?;
-        let one = Ball::new(Decimal::ONE, Decimal::ZERO)?;
+        let mut work = T::Context::new(digits).map_err(|_| RealError::Limit)?;
+        let one = Ball::new(T::ONE, T::ZERO)?;
         let plus = Self::new(one.add_with(&self.re, &mut work)?, self.im.clone());
         let minus = Self::new(one.sub_with(&self.re, &mut work)?, -self.im.clone());
         if plus.contains_zero() || minus.contains_zero() {
@@ -67,9 +65,9 @@ impl ComplexBoxInverseTangents for Complex<Ball<Decimal>> {
         // Approach from above in z, hence from below in 1 − z.
         let a = plus.ln_at(digits)?.hull();
         let b = minus.ln_lower_at(digits)?.hull();
-        let two = Bounds::singleton(Decimal::from(2))?;
-        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
-        let mut half = |x: Bounds, y: Bounds| -> Result<_, RealError> {
+        let two = Bounds::singleton(T::from(2))?;
+        let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut half = |x: Bounds<T>, y: Bounds<T>| -> Result<_, RealError> {
             let diff = x.sub_with(&y, &mut work)?;
             let value = diff.div_with(&two, &mut work)?;
             Ok(Ball::from_interval_with(value, &mut out)?)

@@ -1,10 +1,7 @@
 //! Principal inverse circular functions in radians.
 
-use super::{HALF, odd_series, pi, point};
-use crate::{
-    Context, Decimal,
-    real::{Bounds, RealError, adaptive::Meter},
-};
+use super::{odd_series, pi, point};
+use crate::real::{Bounds, RealEndpoint, RealError, adaptive::Meter};
 
 /// The inverse circular functions.
 #[derive(Clone, Copy)]
@@ -20,18 +17,18 @@ pub(crate) enum Inverse {
 impl Inverse {
     /// Each function is monotone on its domain. Point evaluation must
     /// establish domain inclusion, even when only one end is uncertain.
-    pub(crate) fn enclose(
+    pub(crate) fn enclose<T: RealEndpoint>(
         self,
-        x: &Bounds,
-        cx: &mut Context,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
         meter: &mut Meter,
-    ) -> Result<Bounds, RealError> {
+    ) -> Result<Bounds<T>, RealError> {
         let (lo, hi) = x.as_bounds();
         if !matches!(self, Self::Atan) {
-            if *lo > Decimal::ONE || *hi < -Decimal::ONE {
+            if *lo > T::ONE || *hi < -T::ONE {
                 return Err(RealError::Domain);
             }
-            if *lo < -Decimal::ONE || *hi > Decimal::ONE {
+            if *lo < -T::ONE || *hi > T::ONE {
                 return Err(RealError::Unresolved);
             }
         }
@@ -47,12 +44,12 @@ impl Inverse {
     }
 
     /// Evaluate at one point in the domain.
-    fn endpoint(
+    fn endpoint<T: RealEndpoint>(
         self,
-        x: &Decimal,
-        cx: &mut Context,
+        x: &T,
+        cx: &mut T::Context,
         meter: &mut Meter,
-    ) -> Result<Bounds, RealError> {
+    ) -> Result<Bounds<T>, RealError> {
         if x.is_zero() {
             return if matches!(self, Self::Acos) {
                 Ok(pi(cx, meter)?.div_with(&point(2)?, cx)?)
@@ -61,12 +58,12 @@ impl Inverse {
             };
         }
         let negative = x.is_sign_negative();
-        let t = Bounds::singleton(x.abs())?;
+        let t = Bounds::singleton(x.try_abs()?)?;
         let one = point(1)?;
         let two = point(2)?;
         let mut angle = match self {
             // Take the reciprocal before squaring a large argument.
-            Self::Atan if t.as_bounds().0 > &Decimal::ONE => {
+            Self::Atan if t.as_bounds().0 > &T::ONE => {
                 let small = atan_unit(&one.div_with(&t, cx)?, cx, meter)?;
                 pi(cx, meter)?.div_with(&two, cx)?.sub_with(&small, cx)?
             }
@@ -92,8 +89,8 @@ impl Inverse {
             }
         };
         // A coarse outward subtraction involving π may cross zero.
-        if angle.as_bounds().0 < &Decimal::ZERO {
-            angle = Bounds::new(Decimal::ZERO, angle.into_bounds().1)?;
+        if angle.as_bounds().0 < &T::ZERO {
+            angle = Bounds::new(T::ZERO, angle.into_bounds().1)?;
         }
         if negative && !matches!(self, Self::Acos) {
             angle = angle.try_neg()?;
@@ -105,16 +102,20 @@ impl Inverse {
 /// Enclose atan(t) on 0 <= t <= 1. A single half-angle step
 /// t / (1 + sqrt(1 + t²)) reduces the upper bound to at most 1/2.
 /// Both 1 and 2 remain exactly representable at every precision.
-fn atan_unit(t: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+fn atan_unit<T: RealEndpoint>(
+    t: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
     if t.is_singleton() {
         if t.contains_zero() {
             return point(0);
         }
-        if *t.as_bounds().0 == Decimal::ONE {
+        if *t.as_bounds().0 == T::ONE {
             return Ok(pi(cx, meter)?.div_with(&point(4)?, cx)?);
         }
     }
-    if t.as_bounds().1 <= &HALF {
+    if t.as_bounds().1 <= &T::from(0.5) {
         return odd_series(t, true, cx, meter);
     }
     let one = point(1)?;
@@ -125,22 +126,22 @@ fn atan_unit(t: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, 
 
 /// Principal polar angle over a rectangle with at least one nonzero
 /// point. The caller decides domain coverage before invoking the kernel.
-pub(crate) fn polar(
-    y: &Bounds,
-    x: &Bounds,
-    cx: &mut Context,
+pub(crate) fn polar<T: RealEndpoint>(
+    y: &Bounds<T>,
+    x: &Bounds<T>,
+    cx: &mut T::Context,
     meter: &mut Meter,
-) -> Result<Bounds, RealError> {
+) -> Result<Bounds<T>, RealError> {
     let (yl, yh) = y.as_bounds();
     let (xl, xh) = x.as_bounds();
-    if *xl < Decimal::ZERO && yl.is_sign_negative() != yh.is_sign_negative() {
+    if *xl < T::ZERO && yl.is_sign_negative() != yh.is_sign_negative() {
         // Both sides of the branch cut, including opposite signed zeros.
         let upper = pi(cx, meter)?.into_bounds().1;
-        return Ok(Bounds::new(-&upper, upper)?);
+        return Ok(Bounds::new(-upper.clone(), upper)?);
     }
     // Off the cut the angle is monotone on each edge. If the origin
     // is a vertex, the other three corners include both axis directions.
-    let mut hull: Option<Bounds> = None;
+    let mut hull: Option<Bounds<T>> = None;
     let ny = if y.is_singleton() && yl.is_sign_negative() == yh.is_sign_negative() {
         1
     } else {
@@ -163,12 +164,12 @@ pub(crate) fn polar(
 }
 
 /// The angle of the point (x, y), which is not the origin.
-fn corner(
-    y: &Decimal,
-    x: &Decimal,
-    cx: &mut Context,
+fn corner<T: RealEndpoint>(
+    y: &T,
+    x: &T,
+    cx: &mut T::Context,
     meter: &mut Meter,
-) -> Result<Bounds, RealError> {
+) -> Result<Bounds<T>, RealError> {
     // Divide the smaller magnitude by the larger one. In particular
     // a tiny x near the vertical axis never produces a huge tangent.
     let angle = if y.is_zero() {
@@ -181,7 +182,8 @@ fn corner(
     } else {
         let vertical = y.total_cmp_abs(x).is_gt();
         let (a, b) = if vertical { (x, y) } else { (y, x) };
-        let ratio = Bounds::singleton(a.abs())?.div_with(&Bounds::singleton(b.abs())?, cx)?;
+        let ratio =
+            Bounds::singleton(a.try_abs()?)?.div_with(&Bounds::singleton(b.try_abs()?)?, cx)?;
         let acute = atan_unit(&ratio, cx, meter)?;
         if vertical {
             let half = pi(cx, meter)?.div_with(&point(2)?, cx)?;

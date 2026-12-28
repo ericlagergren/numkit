@@ -3,9 +3,8 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalConvert, DecimalTrigRound,
-    Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval, Fixed32, Interval,
-    IntervalEndpoint,
+    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Convert, DecimalTrigRound, Decoration,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval, Fixed32, Interval, IntervalEndpoint,
     Rounding::{Ceiling, Floor},
 };
 

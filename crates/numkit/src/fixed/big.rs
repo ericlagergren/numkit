@@ -5,9 +5,7 @@ use core::{fmt, str::FromStr};
 use num_bigint::Sign;
 
 use super::{Fixed32, Fixed64, Fixed96, Fixed128, Fixed256};
-use crate::{
-    BigInt, Context, ConversionError, Decimal, DecimalOperand, MAX_PRECISION, Rounding, Status,
-};
+use crate::{BigInt, Context, ConversionError, Decimal, MAX_PRECISION, Operand, Rounding, Status};
 #[cfg(has_allocator_api)]
 use crate::{DecimalAllocator, allocator::Global};
 

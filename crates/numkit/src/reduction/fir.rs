@@ -2,9 +2,9 @@
 
 use super::Bins;
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalClassify,
-    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, ConversionError, DotNetDecimal,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
+    Rounding, Scaled96, Scaled128, Scaled256, Status,
     bounded::{Value, product_256},
     traits::decompose::formats,
 };
@@ -50,7 +50,7 @@ struct Delay<'a, T> {
     active: usize,
 }
 
-impl<'a, T: DecimalClassify + Copy> Fir<'a, T> {
+impl<'a, T: Classify + Copy> Fir<'a, T> {
     /// Borrow n finite taps and the first n−1 history slots. The buffer
     /// may be longer. Its initial contents and any extra slots are ignored.
     ///
@@ -232,7 +232,7 @@ pub struct Iir<'a, T> {
     outputs: Delay<'a, T>,
 }
 
-impl<'a, T: DecimalClassify + Copy> Iir<'a, T> {
+impl<'a, T: Classify + Copy> Iir<'a, T> {
     /// Borrow finite taps in increasing order of delay. For m+1
     /// feedforward and n feedback taps reserve m input slots and n
     /// output slots. Initial contents and extra slots are ignored.

@@ -15,14 +15,14 @@ use ::num_traits::{
     Bounded, ConstOne, ConstZero, FromPrimitive, MulAdd, Num, One, Signed, ToPrimitive, Zero,
 };
 
-#[cfg(feature = "alloc")]
-use crate::Decimal;
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DecimalClassify, DecimalConvert, DotNetDecimal,
-    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind,
-    Numeric, NumericPrecision, ParseError, Rounding, Scaled96, Scaled128, Scaled256,
-    bounded::Value, interchange::Decoded,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, Convert, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, Numeric,
+    NumericPrecision, ParseError, Rounding, Scaled96, Scaled128, Scaled256, bounded::Value,
+    interchange::Decoded,
 };
+#[cfg(feature = "alloc")]
+use crate::{Decimal, binary::Float};
 
 /// Supply identities for generic floating-point algorithms.
 macro_rules! floating {
@@ -33,7 +33,7 @@ macro_rules! floating {
             }
 
             fn is_zero(&self) -> bool {
-                DecimalClassify::is_zero(self)
+                Classify::is_zero(self)
             }
         }
 
@@ -133,6 +133,45 @@ ieee!(Dpd256);
 
 #[cfg(feature = "alloc")]
 floating!(Decimal);
+#[cfg(feature = "alloc")]
+floating!(Float);
+
+#[cfg(feature = "alloc")]
+impl MulAdd for Float {
+    type Output = Self;
+    fn mul_add(self, b: Self, c: Self) -> Self {
+        let mut cx = crate::binary::Context::UNLIMITED;
+        cx.fma(&self, &b, &c)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl ToPrimitive for Float {
+    fn to_i64(&self) -> Option<i64> {
+        self.to_i128()?.try_into().ok()
+    }
+    fn to_u64(&self) -> Option<u64> {
+        self.to_u128()?.try_into().ok()
+    }
+    fn to_i128(&self) -> Option<i128> {
+        if self.adjusted() >= 128 {
+            return None;
+        }
+        self.to_bigint().ok()?.to_i128()
+    }
+    fn to_u128(&self) -> Option<u128> {
+        if self.adjusted() >= 128 {
+            return None;
+        }
+        self.to_bigint().ok()?.to_u128()
+    }
+    fn to_f32(&self) -> Option<f32> {
+        Some(self.to_f32().value())
+    }
+    fn to_f64(&self) -> Option<f64> {
+        Some(self.to_f64().value())
+    }
+}
 
 #[cfg(feature = "alloc")]
 impl MulAdd for Decimal {
@@ -162,7 +201,7 @@ macro_rules! bounds {
             }
 
             fn is_zero(&self) -> bool {
-                DecimalClassify::is_zero(self)
+                Classify::is_zero(self)
             }
         }
 
@@ -374,28 +413,36 @@ impl ToPrimitive for Decimal {
 
 /// Every finite input is exact.
 #[cfg(feature = "alloc")]
-impl FromPrimitive for Decimal {
-    fn from_i64(n: i64) -> Option<Self> {
-        Some(n.into())
-    }
+macro_rules! exact_inputs {
+    ($ty:ty) => {
+        impl FromPrimitive for $ty {
+            fn from_i64(n: i64) -> Option<Self> {
+                Some(n.into())
+            }
 
-    fn from_u64(n: u64) -> Option<Self> {
-        Some(n.into())
-    }
+            fn from_u64(n: u64) -> Option<Self> {
+                Some(n.into())
+            }
 
-    fn from_i128(n: i128) -> Option<Self> {
-        Some(n.into())
-    }
+            fn from_i128(n: i128) -> Option<Self> {
+                Some(n.into())
+            }
 
-    fn from_u128(n: u128) -> Option<Self> {
-        Some(n.into())
-    }
+            fn from_u128(n: u128) -> Option<Self> {
+                Some(n.into())
+            }
 
-    fn from_f32(x: f32) -> Option<Self> {
-        Some(Self::from_f32(x).into_value())
-    }
+            fn from_f32(x: f32) -> Option<Self> {
+                Some(x.into())
+            }
 
-    fn from_f64(x: f64) -> Option<Self> {
-        Some(Self::from_f64(x).into_value())
-    }
+            fn from_f64(x: f64) -> Option<Self> {
+                Some(x.into())
+            }
+        }
+    };
 }
+#[cfg(feature = "alloc")]
+exact_inputs!(Decimal);
+#[cfg(feature = "alloc")]
+exact_inputs!(Float);

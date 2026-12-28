@@ -1,6 +1,6 @@
 //! Order and set relations between nonempty bounded intervals.
 
-use super::{DecimalArithmetic, DecimalConvert, Interval, max, min};
+use super::{Arithmetic, Convert, Interval, max, min};
 
 /// Each relation compares sets of real numbers, so both signs of zero are
 /// equal and the quantum has no effect. The pairs of names follow IEEE 1788.
@@ -14,7 +14,7 @@ use super::{DecimalArithmetic, DecimalConvert, Interval, max, min};
 /// assert!(x.is_strictly_less(&y) && !x.is_disjoint(&y));
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Whether every value also belongs to the other interval.
     pub fn is_subset(&self, other: &Self) -> bool {
         other.lo <= self.lo && self.hi <= other.hi

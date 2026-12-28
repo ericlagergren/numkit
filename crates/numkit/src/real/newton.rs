@@ -220,9 +220,12 @@ pub fn interval_newton(
 /// A rounded mean may lie outside an interval supplied with more digits
 /// than the working precision. The mean value theorem needs m in X, but
 /// allows either endpoint. Never enlarge the caller's domain to fit m.
-pub(crate) fn midpoint(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+pub(crate) fn midpoint<T: crate::real::RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
     let (a, b) = x.as_bounds();
-    let m = cx.mean(&[a.clone(), b.clone()])?;
+    let m = crate::FloatContext::midpoint(cx, &[a.clone(), b.clone()])?;
     if !m.is_finite() {
         return Err(ConversionError::Range.into());
     }

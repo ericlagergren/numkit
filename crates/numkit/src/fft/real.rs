@@ -1,9 +1,9 @@
 //! Store the nonredundant bins of a real transform.
 
 use super::FftDirection;
-use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, PairScalar};
+use crate::{Complex, ConversionError, DecimalInterchange, PairScalar, Trig};
 
-impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
+impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
     /// Number of complex scratch elements for a real transform of length N
     /// in either direction. Both directions compute the full complex FFT,
     /// using N elements plus the space from [`Self::fft_scratch_len`].

@@ -1,9 +1,12 @@
 //! Taylor models with a strictly positive expansion interval.
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
-use crate::{Context, Decimal};
+use crate::{
+    FloatContext,
+    real::{RealEndpoint, endpoint::ElementaryBounds},
+};
 
-impl TaylorModel {
+impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the natural logarithm on a certified positive range.
     ///
     /// Expand at a positive point in the full range of the input and
@@ -64,18 +67,18 @@ impl Function {
         clippy::indexing_slicing,
         reason = "a model has at least two coefficients"
     )]
-    fn apply(self, y: &TaylorModel) -> Result<TaylorModel, RealError> {
+    fn apply<T: RealEndpoint>(self, y: &TaylorModel<T>) -> Result<TaylorModel<T>, RealError> {
         let mut cx = y.axis.cx;
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
-        if hi < &Decimal::ZERO || (hi.is_zero() && matches!(self, Self::Log)) {
+        if hi < &T::ZERO || (hi.is_zero() && matches!(self, Self::Log)) {
             return Err(RealError::Domain);
         }
-        if lo < &Decimal::ZERO || (lo.is_zero() && matches!(self, Self::Log)) {
+        if lo < &T::ZERO || (lo.is_zero() && matches!(self, Self::Log)) {
             return Err(RealError::Unresolved);
         }
         if lo.is_zero() {
-            let mut p = y.constant(Decimal::ZERO)?;
+            let mut p = y.constant(T::ZERO)?;
             p.remainder = range.sqrt_with(&mut cx)?;
             return Ok(p);
         }
@@ -91,18 +94,18 @@ impl Function {
 
         // D = (Y − a)/a. In these coordinates the nonconstant
         // coefficients are rational weights times 1 or sqrt(a).
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let (constant, scale) = match self {
-            Self::Log => (a.ln_with(&mut work)?, Bounds::singleton(Decimal::ONE)?),
+            Self::Log => (a.ln_bounds(&mut work)?, Bounds::singleton(T::ONE)?),
             Self::Root => {
                 let root = a.sqrt_with(&mut work)?;
                 (root.clone(), root)
             }
         };
         let m = y.terms.len();
-        let mut p = y.constant(Decimal::ZERO)?;
+        let mut p = y.constant(T::ZERO)?;
         for k in (1..m).rev() {
-            let coefficient = self.weight(k, &mut work)?.mul_with(&scale, &mut cx)?;
+            let coefficient = self.weight::<T>(k, &mut work)?.mul_with(&scale, &mut cx)?;
             p.terms[0] = p.terms[0].add_with(&coefficient, &mut cx)?;
             p = p.mul(&d)?;
         }
@@ -112,7 +115,7 @@ impl Function {
         // Use the same normalized weight at that point for degree m.
         let ratio = range.sub_with(&a, &mut work)?.div_with(&range, &mut work)?;
         let power = ratio.powi_with(m as i32, &mut work)?;
-        let mut factor = self.weight(m, &mut work)?;
+        let mut factor = self.weight::<T>(m, &mut work)?;
         if matches!(self, Self::Root) {
             factor = factor.mul_with(&range.sqrt_with(&mut work)?, &mut work)?;
         }
@@ -123,7 +126,11 @@ impl Function {
     /// Taylor coefficient of degree `k` at one.
     /// For k ≥ 1 the weights are (−1)^(k−1)/k and binom(1/2, k).
     /// With k ≤ 17 even the unreduced denominator 2^k k! fits in i128.
-    fn weight(self, k: usize, cx: &mut Context) -> Result<Bounds, RealError> {
+    fn weight<T: RealEndpoint>(
+        self,
+        k: usize,
+        cx: &mut T::Context,
+    ) -> Result<Bounds<T>, RealError> {
         let n = k as i128;
         let (a, b) = match self {
             Self::Log => (if k.is_multiple_of(2) { -1 } else { 1 }, n),
@@ -132,8 +139,8 @@ impl Function {
                 (1..=n).map(|j| 2 * j).product::<i128>(),
             ),
         };
-        let numerator = Bounds::singleton(Decimal::from(a))?;
-        let denominator = Bounds::singleton(Decimal::from(b))?;
+        let numerator = Bounds::singleton(T::from(a))?;
+        let denominator = Bounds::singleton(T::from(b))?;
         Ok(numerator.div_with(&denominator, cx)?)
     }
 }

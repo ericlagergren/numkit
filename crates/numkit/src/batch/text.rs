@@ -1,7 +1,7 @@
 //! Pack decimal fields into caller-owned bytes with cumulative offsets.
 use core::fmt::{self, Display, Write};
 
-use crate::{DecimalClassify, DecimalOperand, limbs, literal, traits::number};
+use crate::{Classify, Operand, limbs, literal, traits::number};
 
 /// Failure to pack a batch of decimal strings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,7 +61,7 @@ impl Write for Field<'_> {
 /// Decode only the coefficient. Numeric sign-extends its packed bytes in
 /// `extended`, which also handles the minimum two's-complement coefficient.
 #[inline]
-fn magnitude(x: &impl DecimalOperand) -> Option<(bool, [u64; 4])> {
+fn magnitude(x: &impl Operand) -> Option<(bool, [u64; 4])> {
     if let Some(v) = x.bounded() {
         return Some((v.neg, limbs::unpair(v.coeff)));
     }
@@ -117,7 +117,7 @@ fn fixed_row(out: &mut [u8], neg: bool, digits: &[u8], scale: i16) -> Option<usi
 
 /// Render only the explicit digits into scratch. Implicit zeros go directly
 /// to the caller's buffer after the row has passed its capacity check.
-fn fixed<T: DecimalOperand>(
+fn fixed<T: Operand>(
     values: &[T],
     bytes: &mut [u8],
     ends: &mut [usize],
@@ -160,7 +160,7 @@ fn fixed<T: DecimalOperand>(
 /// A length mismatch leaves both slices unchanged. On insufficient space,
 /// bytes and offsets up through the last complete field are valid. Remaining
 /// bytes and offsets are untouched.
-pub fn format<T: DecimalClassify + Copy + Display>(
+pub fn format<T: Classify + Copy + Display>(
     values: &[T],
     bytes: &mut [u8],
     offsets: &mut [usize],

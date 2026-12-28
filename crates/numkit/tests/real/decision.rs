@@ -4,7 +4,7 @@ use core::cmp::Ordering;
 use numkit::{
     Bid32, Bid128, Context, ConversionError, Decimal, Dpd32, Dpd128, Fixed64, Numeric, Rational,
     Rounding, Status,
-    real::{Limits, Real, RealError, Stop},
+    real::{DecimalReal as Real, Limits, RealError, Stop},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;

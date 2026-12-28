@@ -5,7 +5,7 @@ mod real;
 
 use alloc::vec::Vec;
 
-use crate::{BigInt, BigUint, Context, ConversionError, Decimal, DecimalOperand, Interval, Status};
+use crate::{BigInt, BigUint, Context, ConversionError, Decimal, Interval, Operand, Status};
 
 /// Requested significant digits for positive arguments.
 const PRECISION: usize = 96;
@@ -116,7 +116,7 @@ impl Context {
     /// assert_eq!(c.dirichlet_beta(&Decimal::from(-4)), Decimal::new(25, 1));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn dirichlet_beta(&mut self, s: &impl DecimalOperand) -> Decimal {
+    pub fn dirichlet_beta(&mut self, s: &impl Operand) -> Decimal {
         let s = s.as_decimal();
         if let Some(nan) = self.nan(&[&s]) {
             return nan;

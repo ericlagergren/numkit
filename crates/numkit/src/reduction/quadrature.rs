@@ -21,7 +21,7 @@ pub enum Quadrature {
 
 impl Quadrature {
     /// Common divisor of the integer weights, or zero for an invalid grid.
-    const fn divisor(self, len: usize) -> u64 {
+    pub(crate) const fn divisor(self, len: usize) -> u64 {
         match self {
             Self::Trapezoid if len >= 2 => 2,
             Self::Simpson if len >= 3 && len % 2 == 1 => 3,
@@ -30,7 +30,7 @@ impl Quadrature {
     }
 
     /// Each interior Simpson node belongs to one or two adjacent panels.
-    const fn weight(self, index: usize, last: usize) -> u8 {
+    pub(crate) const fn weight(self, index: usize, last: usize) -> u8 {
         if index == 0 || index == last {
             1
         } else if matches!(self, Self::Simpson) && index % 2 == 1 {
@@ -45,14 +45,14 @@ impl Quadrature {
 /// flags describe arithmetic on the supplied data, not quadrature error.
 ///
 /// ```
-/// use numkit::{DecimalQuadrature, Fixed64, Quadrature};
+/// use numkit::{Integrate, Fixed64, Quadrature};
 /// type T = Fixed64<2>;
 /// // Integral of x³ from 0 to 2 at step 1.
 /// let y = [0,100,800].map(T::from_raw);
 /// assert_eq!(T::try_integrate(&y,T::from_raw(100),Quadrature::Simpson)?.raw(),400);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalQuadrature: Sized {
+pub trait Integrate: Sized {
     /// Integrate using half-even rounding.
     ///
     /// # Errors
@@ -151,7 +151,7 @@ macro_rules! bounded {
                 exact!(Self::integrate_round(y, step, rule, Rounding::HalfEven))
             }
         }
-        impl$(<$(const $s:i16),+>)? DecimalQuadrature for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Integrate for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_integrate_round(y: &[Self], step: Self, rule: Quadrature, mode: Rounding) -> Rounded<Self> {
                 Self::integrate_round(y, step, rule, mode)
             }
@@ -168,8 +168,8 @@ impl InterchangeContext {
     ///
     /// # Errors
     ///
-    /// As for [`DecimalQuadrature::try_integrate`].
-    pub fn integrate<T: crate::DecimalInterchange + DecimalQuadrature>(
+    /// As for [`Integrate::try_integrate`].
+    pub fn integrate<T: crate::DecimalInterchange + Integrate>(
         &mut self,
         y: &[T],
         step: T,
@@ -218,7 +218,7 @@ impl Context {
 }
 
 #[cfg(feature = "alloc")]
-impl DecimalQuadrature for Decimal {
+impl Integrate for Decimal {
     fn try_integrate_round(
         y: &[Self],
         step: Self,

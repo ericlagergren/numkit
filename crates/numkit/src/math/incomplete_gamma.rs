@@ -2,7 +2,7 @@
 //! See docs/math/incomplete-gamma.md for the series, tails and work limits.
 
 use super::Work;
-use crate::{BigInt, Context, Decimal, DecimalOperand, Status};
+use crate::{BigInt, Context, Decimal, Operand, Status};
 
 mod distribution;
 mod inverse;
@@ -175,7 +175,7 @@ impl Context {
     /// assert_eq!(cx.gamma_q(&one, &one).to_string(), "0.36787944");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn gamma_p(&mut self, a: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    pub fn gamma_p(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Lower)
     }
 
@@ -187,7 +187,7 @@ impl Context {
     /// than 512 requested digits, shapes above one million, failure to
     /// converge in 65,536 steps or unresolved rounding signal
     /// [`Status::INSUFFICIENT_STORAGE`] after endpoint handling.
-    pub fn gamma_q(&mut self, a: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    pub fn gamma_q(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
     }
 

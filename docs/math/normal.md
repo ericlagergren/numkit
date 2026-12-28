@@ -200,7 +200,7 @@ cargo test --locked -p numkit --no-default-features --test word_normal
 The inherent methods are const. `InterchangeContext::erf` and
 `InterchangeContext::erfc` record the result flags. These directed APIs
 share the normal bounds above. The existing guarded methods on
-`DecimalSpecial` keep their original behavior.
+`Special` keep their original behavior.
 
 Both operations propagate NaNs before reflection. At either zero,
 `erf_round` preserves the input sign and exponent and `erfc_round`

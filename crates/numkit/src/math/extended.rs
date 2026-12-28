@@ -2,7 +2,7 @@
 //! context so intermediate flags and exponent limits stay local.
 
 use crate::{
-    Context, Decimal, DecimalOperand, Rounding, Small, Status,
+    Context, Decimal, Operand, Rounding, Small, Status,
     elementary::{
         Trig,
         approx::{Arg, Exp, Inverse, Log, Op},
@@ -14,13 +14,13 @@ mod stable;
 impl Context {
     /// Square root with explicit directed rounding. The ordinary
     /// GDA square root always uses nearest-even.
-    pub fn sqrt_round(&mut self, x: &impl DecimalOperand, mode: Rounding) -> Decimal {
+    pub fn sqrt_round(&mut self, x: &impl Operand, mode: Rounding) -> Decimal {
         self.sqrt_with(&x.as_decimal(), mode)
     }
 
     /// Real cube root. An integer guard digit plus the remainder of
     /// the cube distinguish exact ties from values just above them.
-    pub fn cbrt(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cbrt(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -83,12 +83,12 @@ impl Context {
     }
 
     /// Exponentiation with an exact signed integer exponent.
-    pub fn powi(&mut self, x: &impl DecimalOperand, n: i32) -> Decimal {
+    pub fn powi(&mut self, x: &impl Operand, n: i32) -> Decimal {
         self.pow(x, &Decimal::from(n))
     }
 
     /// Two raised to a decimal exponent.
-    pub fn exp2(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp2(&mut self, x: &impl Operand) -> Decimal {
         self.pow(&Decimal::from(2), x)
     }
 
@@ -150,7 +150,7 @@ impl Context {
     }
 
     /// Logarithm to base two.
-    pub fn log2(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log2(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if !x.is_finite() || x.neg || x.is_zero() {
             return self.ln(x.as_ref());
@@ -192,7 +192,7 @@ impl Context {
     }
 
     /// Natural exponential minus one, preserving signed zero.
-    pub fn exp_m1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp_m1(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -221,7 +221,7 @@ impl Context {
     }
 
     /// Natural logarithm of one plus x, including tiny arguments.
-    pub fn ln_1p(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn ln_1p(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if !x.is_finite() {
             return self.ln(x.as_ref());
@@ -247,12 +247,12 @@ impl Context {
     }
 
     /// Hyperbolic sine.
-    pub fn sinh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sinh(&mut self, x: &impl Operand) -> Decimal {
         self.hyperbolic(&x.as_decimal(), false)
     }
 
     /// Hyperbolic cosine.
-    pub fn cosh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cosh(&mut self, x: &impl Operand) -> Decimal {
         self.hyperbolic(&x.as_decimal(), true)
     }
 
@@ -286,7 +286,7 @@ impl Context {
 
     /// Hyperbolic tangent. Evaluate with a nonpositive exponential
     /// argument to avoid dividing two overflowing exponentials.
-    pub fn tanh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn tanh(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -315,13 +315,13 @@ impl Context {
 
     /// Inverse hyperbolic sine.
     /// See [`Self::asinh_certified`] for a directed rounding check.
-    pub fn asinh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn asinh(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), false)
     }
 
     /// Inverse hyperbolic cosine, defined for x >= 1.
     /// See [`Self::acosh_certified`] for a directed rounding check.
-    pub fn acosh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn acosh(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), true)
     }
 
@@ -382,7 +382,7 @@ impl Context {
 
     /// Inverse hyperbolic tangent, with poles at ±1.
     /// See [`Self::atanh_certified`] for a directed rounding check.
-    pub fn atanh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn atanh(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -414,12 +414,12 @@ impl Context {
 
 impl Context {
     /// Sine of pi times x with exact reduction of half-turns.
-    pub fn sin_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sin_pi(&mut self, x: &impl Operand) -> Decimal {
         self.half_turn(&x.as_decimal(), false)
     }
 
     /// Cosine of pi times x with exact reduction of half-turns.
-    pub fn cos_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cos_pi(&mut self, x: &impl Operand) -> Decimal {
         self.half_turn(&x.as_decimal(), true)
     }
 
@@ -490,7 +490,7 @@ impl Context {
     }
 
     /// Logarithm with finite positive base other than one.
-    pub fn log_base(&mut self, x: &impl DecimalOperand, base: &impl DecimalOperand) -> Decimal {
+    pub fn log_base(&mut self, x: &impl Operand, base: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         let b = base.as_decimal();
         if let Some(z) = self.nan(&[&x, &b]) {
@@ -529,12 +529,7 @@ impl Context {
     /// Three-dimensional norm, rounded once in the direction of
     /// [`Context::rounding`]. Square the unsigned coefficients exactly,
     /// bounding the alignment for very distant terms by a guard window.
-    pub fn hypot3(
-        &mut self,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
-        z: &impl DecimalOperand,
-    ) -> Decimal {
+    pub fn hypot3(&mut self, x: &impl Operand, y: &impl Operand, z: &impl Operand) -> Decimal {
         let (a, b, c) = (x.as_decimal(), y.as_decimal(), z.as_decimal());
         let args = [a.as_ref(), b.as_ref(), c.as_ref()];
         if args.iter().any(|x| x.is_signaling()) {

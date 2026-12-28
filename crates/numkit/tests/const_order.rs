@@ -2,9 +2,9 @@
 use core::cmp::Ordering;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DecimalClassify, DotNetDecimal, Dpd32, Dpd64,
-    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
-    Scaled128, Scaled256,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd96,
+    Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96, Scaled128,
+    Scaled256,
 };
 
 macro_rules! bounded {
@@ -14,7 +14,7 @@ macro_rules! bounded {
         const MAG: Ordering = T::MIN.total_cmp_abs(&T::ZERO);
         assert_eq!(CMP, Ordering::Less);
         assert_eq!(MAG, Ordering::Greater);
-        assert_eq!(MAG, DecimalClassify::total_cmp_abs(&T::MIN, &T::ZERO));
+        assert_eq!(MAG, Classify::total_cmp_abs(&T::MIN, &T::ZERO));
         let ordered = [T::MIN, T::ZERO, T::MAX];
         for (i, x) in ordered.iter().enumerate() {
             for (j, y) in ordered.iter().enumerate() {
@@ -43,11 +43,8 @@ fn fixed_order() {
     const CMP: Ordering = FINE.total_cmp(&COARSE);
     assert_eq!(FINE, COARSE);
     assert_eq!(CMP, Ordering::Greater);
-    assert_eq!(DecimalClassify::total_cmp(&FINE, &COARSE), CMP);
-    assert_eq!(
-        DecimalClassify::total_cmp_abs(&FINE, &COARSE),
-        Ordering::Less
-    );
+    assert_eq!(Classify::total_cmp(&FINE, &COARSE), CMP);
+    assert_eq!(Classify::total_cmp_abs(&FINE, &COARSE), Ordering::Less);
     let tiny = Scaled256::from_i128(1, i32::MAX);
     let large = Scaled256::from_i128(1, i32::MIN);
     assert_eq!(tiny.total_cmp(&large), Ordering::Less);

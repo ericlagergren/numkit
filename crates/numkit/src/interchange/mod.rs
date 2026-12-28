@@ -11,8 +11,8 @@ pub(crate) use self::{encoding::Decoded, transcendental::fixed_power_bounds};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 use crate::{
-    ConversionError, DecimalEncoding, DecimalOperand, Kind, ParseError, Rounding, Status,
-    limbs::Term, literal,
+    ConversionError, DecimalEncoding, Kind, Operand, ParseError, Rounding, Status, limbs::Term,
+    literal,
 };
 
 mod wide;

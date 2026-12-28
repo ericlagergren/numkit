@@ -2,7 +2,7 @@
 
 mod allocated;
 
-use super::{Context, Decimal, DecimalOperand, Large, Rounding, Small};
+use super::{Context, Decimal, Large, Operand, Rounding, Small};
 use crate::Scratch;
 #[cfg(has_allocator_api)]
 use crate::allocator::{Allocator, DecimalAllocator};
@@ -25,8 +25,8 @@ impl Context {
     pub fn add_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_sum(&a, &b, false)
@@ -34,10 +34,24 @@ impl Context {
             out.set_inline(result);
             return out;
         }
+        let x_owned;
+        let mut x_buf = [0; 5];
+        let y_owned;
+        let mut y_buf = [0; 5];
         self.sum_in(
             out,
-            x.decimal_ref(&mut [0; 5]),
-            y.decimal_ref(&mut [0; 5]),
+            if x.as_binary().is_some() {
+                x_owned = x.as_decimal();
+                x_owned.decimal_ref(&mut x_buf)
+            } else {
+                x.decimal_ref(&mut x_buf)
+            },
+            if y.as_binary().is_some() {
+                y_owned = y.as_decimal();
+                y_owned.decimal_ref(&mut y_buf)
+            } else {
+                y.decimal_ref(&mut y_buf)
+            },
             false,
         );
         out
@@ -47,8 +61,8 @@ impl Context {
     pub fn sub_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_sum(&a, &b, true)
@@ -56,10 +70,24 @@ impl Context {
             out.set_inline(result);
             return out;
         }
+        let x_owned;
+        let mut x_buf = [0; 5];
+        let y_owned;
+        let mut y_buf = [0; 5];
         self.sum_in(
             out,
-            x.decimal_ref(&mut [0; 5]),
-            y.decimal_ref(&mut [0; 5]),
+            if x.as_binary().is_some() {
+                x_owned = x.as_decimal();
+                x_owned.decimal_ref(&mut x_buf)
+            } else {
+                x.decimal_ref(&mut x_buf)
+            },
+            if y.as_binary().is_some() {
+                y_owned = y.as_decimal();
+                y_owned.decimal_ref(&mut y_buf)
+            } else {
+                y.decimal_ref(&mut y_buf)
+            },
             true,
         );
         out
@@ -70,8 +98,8 @@ impl Context {
     pub fn mul_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
         let mut scratch = Scratch::new_in(out.allocator().clone());
@@ -86,9 +114,9 @@ impl Context {
     pub fn fma_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
-        z: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
+        z: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
         let mut scratch = Scratch::new_in(out.allocator().clone());
@@ -102,8 +130,8 @@ impl Context {
     pub fn div_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
         let mut scratch = Scratch::new_in(out.allocator().clone());
@@ -117,8 +145,8 @@ impl Context {
     pub fn rem_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
         let mut scratch = Scratch::new_in(out.allocator().clone());
@@ -131,9 +159,19 @@ impl Context {
     pub fn round_into<'a, #[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
+        x: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
-        self.round_in(out, x.decimal_ref(&mut [0; 5]));
+        let x_owned;
+        let mut x_buf = [0; 5];
+        self.round_in(
+            out,
+            if x.as_binary().is_some() {
+                x_owned = x.as_decimal();
+                x_owned.decimal_ref(&mut x_buf)
+            } else {
+                x.decimal_ref(&mut x_buf)
+            },
+        );
         out
     }
 
@@ -145,8 +183,8 @@ impl Context {
     >(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
@@ -155,10 +193,24 @@ impl Context {
             out.set_inline(result);
             return out;
         }
+        let x_owned;
+        let mut x_buf = [0; 5];
+        let y_owned;
+        let mut y_buf = [0; 5];
         self.product_in(
             out,
-            x.decimal_ref(&mut [0; 5]),
-            y.decimal_ref(&mut [0; 5]),
+            if x.as_binary().is_some() {
+                x_owned = x.as_decimal();
+                x_owned.decimal_ref(&mut x_buf)
+            } else {
+                x.decimal_ref(&mut x_buf)
+            },
+            if y.as_binary().is_some() {
+                y_owned = y.as_decimal();
+                y_owned.decimal_ref(&mut y_buf)
+            } else {
+                y.decimal_ref(&mut y_buf)
+            },
             None,
             scratch,
         );
@@ -173,9 +225,9 @@ impl Context {
     >(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
-        z: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
+        z: &impl Operand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
         if let (Some(a), Some(b), Some(c)) =
@@ -185,11 +237,32 @@ impl Context {
             out.set_inline(result);
             return out;
         }
+        let x_owned;
+        let mut x_buf = [0; 5];
+        let y_owned;
+        let mut y_buf = [0; 5];
+        let z_owned;
+        let mut z_buf = [0; 5];
         self.product_in(
             out,
-            x.decimal_ref(&mut [0; 5]),
-            y.decimal_ref(&mut [0; 5]),
-            Some(z.decimal_ref(&mut [0; 5])),
+            if x.as_binary().is_some() {
+                x_owned = x.as_decimal();
+                x_owned.decimal_ref(&mut x_buf)
+            } else {
+                x.decimal_ref(&mut x_buf)
+            },
+            if y.as_binary().is_some() {
+                y_owned = y.as_decimal();
+                y_owned.decimal_ref(&mut y_buf)
+            } else {
+                y.decimal_ref(&mut y_buf)
+            },
+            Some(if z.as_binary().is_some() {
+                z_owned = z.as_decimal();
+                z_owned.decimal_ref(&mut z_buf)
+            } else {
+                z.decimal_ref(&mut z_buf)
+            }),
             scratch,
         );
         out
@@ -203,8 +276,8 @@ impl Context {
     >(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
@@ -213,10 +286,24 @@ impl Context {
             out.set_inline(result);
             return out;
         }
+        let x_owned;
+        let mut x_buf = [0; 5];
+        let y_owned;
+        let mut y_buf = [0; 5];
         self.division_in(
             out,
-            x.decimal_ref(&mut [0; 5]),
-            y.decimal_ref(&mut [0; 5]),
+            if x.as_binary().is_some() {
+                x_owned = x.as_decimal();
+                x_owned.decimal_ref(&mut x_buf)
+            } else {
+                x.decimal_ref(&mut x_buf)
+            },
+            if y.as_binary().is_some() {
+                y_owned = y.as_decimal();
+                y_owned.decimal_ref(&mut y_buf)
+            } else {
+                y.decimal_ref(&mut y_buf)
+            },
             scratch,
         );
         out
@@ -230,14 +317,28 @@ impl Context {
     >(
         &mut self,
         out: &'a mut allocated!(D, Decimal),
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl Operand,
+        y: &impl Operand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
+        let x_owned;
+        let mut x_buf = [0; 5];
+        let y_owned;
+        let mut y_buf = [0; 5];
         self.remainder_in(
             out,
-            x.decimal_ref(&mut [0; 5]),
-            y.decimal_ref(&mut [0; 5]),
+            if x.as_binary().is_some() {
+                x_owned = x.as_decimal();
+                x_owned.decimal_ref(&mut x_buf)
+            } else {
+                x.decimal_ref(&mut x_buf)
+            },
+            if y.as_binary().is_some() {
+                y_owned = y.as_decimal();
+                y_owned.decimal_ref(&mut y_buf)
+            } else {
+                y.decimal_ref(&mut y_buf)
+            },
             scratch,
         );
         out

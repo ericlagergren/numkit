@@ -1,100 +1,120 @@
 //! Natural exponential minus one and natural logarithm of one plus x.
 
 use crate::{
-    Context, Decimal,
-    real::{Bounds, PartialRange, Real, RealError, RealSet, SetImage, adaptive::Meter, series},
+    FloatContext,
+    real::{
+        Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter,
+        series,
+    },
 };
 
-impl Real {
+impl<T: RealEndpoint> Real<T> {
     /// Build exp(x) − 1 without subtracting nearly equal numbers near zero.
     /// A sufficiently negative argument uses a spacing bound near −1.
     /// Other large arguments have the reduction limit of [Self::exp].
     ///
     /// ```
-    /// use numkit::real::Real;
-    /// let y = Real::from(-1).exp_m1();
+    /// use numkit::real::DecimalReal;
+    /// let y = DecimalReal::from(-1).exp_m1();
     /// assert_eq!(y.enclose(5)?.to_string(), "[-0.63213, -0.63212]");
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn exp_m1(self) -> Self {
-        self.unary(|x, cx, meter| {
-            let (lo, hi) = x.as_bounds();
-            if x.is_singleton() && lo.is_zero() {
-                return Ok(x.clone());
-            }
-            let one = Bounds::singleton(Decimal::ONE)?;
-            let p = cx.precision();
-            // exp(3) > 10. Both exp(x) and this positive proxy are
-            // below the spacing immediately above -1 after subtraction.
-            if *hi <= -Decimal::from(3 * (p + 1)) {
-                let tiny = Bounds::singleton(Decimal::new(1, p as i32 + 1))?;
-                return Ok(tiny.sub_with(&one, cx)?);
-            }
-            if *lo >= -Decimal::ONE && *hi <= Decimal::ONE {
-                // For t = x/2, exp(x) - 1 = 2 sinh(t) exp(t).
-                // The paired series retains the linear term even for
-                // inputs below the evaluator's absolute tail threshold.
-                let t = x.div_with(&Bounds::singleton(Decimal::from(2))?, cx)?;
-                let (s, c) = series::pair(&t, false, cx, meter)?;
-                let y = s.mul_with(&c.add_with(&s, cx)?, cx)?;
-                return Ok(y.add_with(&y, cx)?);
-            }
-            Ok(series::exp(x, cx, meter)?.sub_with(&one, cx)?)
-        })
+        self.unary(exp_m1)
     }
 
     /// Build ln(1 + x). Evaluation refines an input that might reach −1
     /// and reports [RealError::Domain] if the entire enclosure is at or
     /// below −1. Near zero the odd series avoids cancellation.
     pub fn ln_1p(self) -> Self {
-        self.unary(|x, cx, meter| {
-            let (lo, hi) = x.as_bounds();
-            if *hi <= -Decimal::ONE {
-                return Err(RealError::Domain);
-            }
-            if *lo <= -Decimal::ONE {
-                return Err(RealError::Unresolved);
-            }
-            if x.is_singleton() && lo.is_zero() {
-                return Ok(x.clone());
-            }
-            if *lo >= Decimal::new(-5, 1) && *hi <= Decimal::ONE {
-                return small_log(x, cx, meter);
-            }
-            let one = Bounds::singleton(Decimal::ONE)?;
-            if *lo >= Decimal::ONE {
-                // Avoid overflow from x + 1. Both terms enclose the
-                // entire input, including the decreasing correction.
-                let reciprocal = one.div_with(x, cx)?;
-                let correction = small_log(&reciprocal, cx, meter)?;
-                return Ok(series::ln(x, cx, meter)?.add_with(&correction, cx)?);
-            }
-            series::ln(&one.add_with(x, cx)?, cx, meter)
-        })
+        self.unary(ln_1p)
     }
 }
 
 /// On [-1/2, 1], x/(2+x) lies in [-1/3, 1/3]. The metered series
 /// checks the rounded argument against its own wider domain.
-fn small_log(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let denominator = Bounds::singleton(Decimal::from(2))?.add_with(x, cx)?;
+fn small_log<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let denominator = Bounds::singleton(T::from(2))?.add_with(x, cx)?;
     let t = x.div_with(&denominator, cx)?;
     let y = series::odd_series(&t, false, cx, meter)?;
     Ok(y.add_with(&y, cx)?)
 }
 
-impl RealSet {
+/// Exponential minus one, keeping small arguments.
+fn exp_m1<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if x.is_singleton() && lo.is_zero() {
+        return Ok(x.clone());
+    }
+    let one = Bounds::singleton(T::ONE)?;
+    let p = cx.precision();
+    // exp(3) > 10. Both exp(x) and this positive proxy are
+    // below the spacing immediately above -1 after subtraction.
+    if *hi <= -T::from(3 * (p as u64 + 1)) {
+        let tiny = Bounds::singleton(T::unit(p as i64 + 1)?)?;
+        return Ok(tiny.sub_with(&one, cx)?);
+    }
+    if *lo >= -T::ONE && *hi <= T::ONE {
+        // For t = x/2, exp(x) - 1 = 2 sinh(t) exp(t).
+        // The paired series retains the linear term even for
+        // inputs below the evaluator's absolute tail threshold.
+        let t = x.div_with(&Bounds::singleton(T::from(2))?, cx)?;
+        let (s, c) = series::pair(&t, false, cx, meter)?;
+        let y = s.mul_with(&c.add_with(&s, cx)?, cx)?;
+        return Ok(y.add_with(&y, cx)?);
+    }
+    Ok(series::exp(x, cx, meter)?.sub_with(&one, cx)?)
+}
+
+/// Logarithm of one plus x, keeping small arguments.
+fn ln_1p<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if *hi <= -T::ONE {
+        return Err(RealError::Domain);
+    }
+    if *lo <= -T::ONE {
+        return Err(RealError::Unresolved);
+    }
+    if x.is_singleton() && lo.is_zero() {
+        return Ok(x.clone());
+    }
+    if *lo >= T::from(-0.5) && *hi <= T::ONE {
+        return small_log(x, cx, meter);
+    }
+    let one = Bounds::singleton(T::ONE)?;
+    if *lo >= T::ONE {
+        // Avoid overflow from x + 1. Both terms enclose the
+        // entire input, including the decreasing correction.
+        let reciprocal = one.div_with(x, cx)?;
+        let correction = small_log(&reciprocal, cx, meter)?;
+        return Ok(series::ln(x, cx, meter)?.add_with(&correction, cx)?);
+    }
+    series::ln(&one.add_with(x, cx)?, cx, meter)
+}
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose exp(x) − 1 for every value in the measurement.
     /// A finite lower bound can round down to the limiting value −1.
     ///
     /// # Errors
     ///
     /// Rejects invalid precision, arithmetic overflow or exhausted precision.
-    pub fn exp_m1_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+    pub fn exp_m1_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         // Below the cutoff all values have the same p-digit enclosure.
         // Clamp before arithmetic so a discarded endpoint cannot overflow.
-        let cut = -Decimal::from(3 * (precision + 1));
+        let cut = -T::from(3 * (precision + 1));
         let x = match self {
             Self::Empty => return Ok(SetImage::Empty),
             Self::Interval(x) if *x.as_bounds().0 <= cut => {
@@ -118,7 +138,12 @@ impl RealSet {
             Self::Interval(x) => x.round_with(&mut cx)?,
             Self::Ball(b) => b.interval_with(&mut cx)?,
         };
-        Ok(SetImage::Defined(x.exp_m1_with(&mut cx)?))
+        Ok(SetImage::Defined(T::monotone(
+            &x,
+            &mut cx,
+            Bounds::exp_m1_with,
+            exp_m1,
+        )?))
     }
 
     /// Enclose ln(1 + x) on the part strictly above −1. A measurement
@@ -128,45 +153,53 @@ impl RealSet {
     ///
     /// Returns [RealError::Unresolved] if rounding alone added −1 to
     /// the input. Other limits are those of [Self::exp_m1_at].
-    pub fn ln_1p_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+    pub fn ln_1p_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let x = match self {
             Self::Empty => return Ok(SetImage::Empty),
             Self::Interval(x) => {
                 let (lo, hi) = x.as_bounds();
-                if *hi <= -Decimal::ONE {
+                if *hi <= -T::ONE {
                     return Ok(SetImage::Undefined);
                 }
-                if *lo <= -Decimal::ONE {
+                if *lo <= -T::ONE {
                     let upper = Bounds::singleton(hi.clone())?.round_with(&mut cx)?;
                     return ray(upper, &mut cx);
                 }
                 x.round_with(&mut cx)?
             }
-            Self::Ball(b) if b.contains(&-Decimal::ONE) => {
+            Self::Ball(b) if b.contains(&-T::ONE) => {
                 // Evaluate only the upper endpoint. The discarded lower
                 // endpoint can be outside the arithmetic range.
                 let c = Bounds::singleton(b.center().clone())?;
                 let r = Bounds::singleton(b.radius().clone())?;
                 return ray(c.add_with(&r, &mut cx)?, &mut cx);
             }
-            Self::Ball(b) if *b.center() < -Decimal::ONE => return Ok(SetImage::Undefined),
+            Self::Ball(b) if *b.center() < -T::ONE => return Ok(SetImage::Undefined),
             Self::Ball(b) => b.interval_with(&mut cx)?,
         };
-        if *x.as_bounds().0 <= -Decimal::ONE {
+        if *x.as_bounds().0 <= -T::ONE {
             return Err(RealError::Unresolved);
         }
-        Ok(SetImage::Defined(x.ln_1p_with(&mut cx)?))
+        Ok(SetImage::Defined(T::monotone(
+            &x,
+            &mut cx,
+            Bounds::ln_1p_with,
+            ln_1p,
+        )?))
     }
 }
 
 /// The original measurement contains −1. Rounding the upper endpoint
 /// upward preserves the strict comparison with this representable pole.
-fn ray(endpoint: Bounds, cx: &mut Context) -> Result<SetImage, RealError> {
+fn ray<T: RealEndpoint>(
+    endpoint: Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<SetImage<T>, RealError> {
     let hi = endpoint.into_bounds().1;
-    if hi <= -Decimal::ONE {
+    if hi <= -T::ONE {
         return Ok(SetImage::Undefined);
     }
-    let y = Bounds::singleton(hi)?.ln_1p_with(cx)?;
+    let y = T::monotone(&Bounds::singleton(hi)?, cx, Bounds::ln_1p_with, ln_1p)?;
     Ok(SetImage::Partial(PartialRange::AtMost(y.into_bounds().1)))
 }

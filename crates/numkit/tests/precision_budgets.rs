@@ -2,8 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Ball, Complex, Context, ConversionError::Range, Decimal, DecimalRound, Interval, MAX_PRECISION,
-    Rational, Rounding, Status, Term,
+    Ball, Complex, Context, ConversionError::Range, Decimal, Interval, MAX_PRECISION, Rational,
+    Round, Rounding, Status, Term,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;

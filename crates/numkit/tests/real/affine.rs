@@ -1,7 +1,7 @@
 //! Checks that shared measurements preserve dependence through arithmetic.
 use numkit::{
     Ball, Decimal, Rational as Q,
-    real::{Affine, Bounds, RealError, RealSet, SetImage},
+    real::{Affine, Bounds, DecimalSet as RealSet, RealError, SetImage},
 };
 type Result = core::result::Result<(), RealError>;
 
@@ -42,7 +42,7 @@ fn repeated_variable_and_mixed_products() -> Result {
     let ball = Ball::new(Decimal::new(5, 1), Decimal::new(5, 1))?;
     for source in [unit, RealSet::from(ball)] {
         let x = source.affine()?;
-        let complement = Affine::constant(Q::ONE)?.sub(&x)?;
+        let complement = Affine::<Decimal>::constant(Q::ONE)?.sub(&x)?;
         let p = x.mul(&complement)?;
         assert_eq!(p.exact_bounds(), Some((Q::ZERO, Q::new(1, 4)?)));
         assert_eq!(p.symbols(), 1);
@@ -65,7 +65,7 @@ fn repeated_variable_and_mixed_products() -> Result {
 fn grid_enclosed_after_correlation_and_rounding() -> Result {
     let x = measured(-3, 1)?.affine()?;
     let y = measured(1, 4)?.affine()?;
-    let third = Affine::constant(Q::new(1, 3)?)?;
+    let third = Affine::<Decimal>::constant(Q::new(1, 3)?)?;
     let form = x.mul(&y)?.sub(&x)?.mul(&x.add(&y.mul(&third)?)?)?;
     let (lo, hi) = form.exact_bounds().ok_or(RealError::Unresolved)?;
     for i in -12..=4 {
@@ -107,18 +107,18 @@ fn empty_sets_and_precision_errors() -> Result {
 #[test]
 fn limits_apply_after_cancellation() -> Result {
     let source = measured(0, 1)?;
-    let mut sum = Affine::constant(Q::ZERO)?;
-    for _ in 0..Affine::MAX_SYMBOLS {
+    let mut sum = Affine::<Decimal>::constant(Q::ZERO)?;
+    for _ in 0..Affine::<Decimal>::MAX_SYMBOLS {
         sum = sum.add(&source.affine()?)?;
     }
-    assert_eq!(sum.symbols(), Affine::MAX_SYMBOLS);
+    assert_eq!(sum.symbols(), Affine::<Decimal>::MAX_SYMBOLS);
     assert!(matches!(sum.add(&source.affine()?), Err(RealError::Limit)));
     assert_eq!(sum.sub(&sum)?.symbols(), 0);
     let two = Q::from_integer(2);
-    let wide = Affine::constant(two.checked_powi(4095)?)?;
+    let wide = Affine::<Decimal>::constant(two.checked_powi(4095)?)?;
     assert!(matches!(wide.add(&wide), Err(RealError::Limit)));
     assert!(matches!(
-        Affine::constant(two.checked_powi(-4096)?),
+        Affine::<Decimal>::constant(two.checked_powi(-4096)?),
         Err(RealError::Limit)
     ));
     let tiny = RealSet::from(Bounds::new(Decimal::ZERO, Decimal::new(1, 4097))?);

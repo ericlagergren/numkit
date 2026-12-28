@@ -8,8 +8,7 @@ mod product_division;
 use core::cmp::Ordering;
 
 use crate::{
-    Context, Decimal, DecimalOperand, ExactDivisionError, Rounding, Small, Status,
-    coeff::Coeff::Large,
+    Context, Decimal, ExactDivisionError, Operand, Rounding, Small, Status, coeff::Coeff::Large,
 };
 
 /// Exponent gap below which aligning a dividend always beats reducing the
@@ -150,7 +149,7 @@ impl Context {
     }
 
     /// Return a rounded decimal using the same storage policy as arithmetic.
-    pub(super) fn rounded(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub(super) fn rounded(&mut self, x: &impl Operand) -> Decimal {
         returning!(self, round_into, x)
     }
 
@@ -170,7 +169,7 @@ impl Context {
     /// assert_eq!(ctx.add(&x, &-&x).to_string(), "0.00");
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
-    pub fn add(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn add(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_sum(&a, &b, false)
         {
@@ -191,7 +190,7 @@ impl Context {
     /// assert!(ctx.status().is_empty());
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn sub(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn sub(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_sum(&a, &b, true)
         {
@@ -231,7 +230,7 @@ impl Context {
     /// assert_eq!(ctx.mul(&dec!(1.234), &dec!(2.5)), dec!(3.085));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn mul(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn mul(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_product(&a, &b, None)
         {
@@ -257,12 +256,7 @@ impl Context {
     /// assert_eq!(ctx.add(&rounded, &z), Decimal::from(3));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn fma(
-        &mut self,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
-        z: &impl DecimalOperand,
-    ) -> Decimal {
+    pub fn fma(&mut self, x: &impl Operand, y: &impl Operand, z: &impl Operand) -> Decimal {
         returning!(self, fma_into, x, y, z)
     }
 
@@ -282,10 +276,10 @@ impl Context {
     /// ```
     pub fn mul_add_mul(
         &mut self,
-        a: &impl DecimalOperand,
-        b: &impl DecimalOperand,
-        c: &impl DecimalOperand,
-        d: &impl DecimalOperand,
+        a: &impl Operand,
+        b: &impl Operand,
+        c: &impl Operand,
+        d: &impl Operand,
     ) -> Decimal {
         self.products(
             &a.as_decimal(),
@@ -311,10 +305,10 @@ impl Context {
     /// ```
     pub fn mul_sub_mul(
         &mut self,
-        a: &impl DecimalOperand,
-        b: &impl DecimalOperand,
-        c: &impl DecimalOperand,
-        d: &impl DecimalOperand,
+        a: &impl Operand,
+        b: &impl Operand,
+        c: &impl Operand,
+        d: &impl Operand,
     ) -> Decimal {
         self.products(
             &a.as_decimal(),
@@ -378,7 +372,7 @@ impl Context {
     /// assert!(ctx.status().contains(Status::INEXACT | Status::ROUNDED));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn div(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn div(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_quotient(&a, &b)
         {
@@ -449,7 +443,7 @@ impl Context {
     /// assert_eq!(ctx.rem(&dec!(-7), &dec!(4)), dec!(-3));
     /// assert_eq!(ctx.rem_near(&dec!(-7), &dec!(4)), dec!(1));
     /// ```
-    pub fn rem(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn rem(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         returning!(self, rem_into, x, y)
     }
 

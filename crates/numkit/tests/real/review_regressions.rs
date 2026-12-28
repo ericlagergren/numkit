@@ -3,7 +3,7 @@ use core::cmp::Ordering;
 
 use numkit::{
     Bid32, Context, ConversionError, Decimal, MAX_EXPONENT, Rounding,
-    real::{Accuracy, Limits, Real, RealError, Stop},
+    real::{Accuracy, DecimalReal as Real, Limits, RealError, Stop},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;

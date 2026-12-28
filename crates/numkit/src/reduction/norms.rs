@@ -212,7 +212,7 @@ macro_rules! declare {
 /// assert_eq!(Bid64::norm_l1_exact(&x)?, "7".parse::<Bid64>()?);
 /// # Ok::<(),Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalNorm: Sized {
+pub trait Norm: Sized {
     methods!(declare);
 }
 
@@ -305,7 +305,7 @@ macro_rules! bounded {
             }
             methods!(concrete);
         }
-        impl$(<$(const $s:i16),+>)? DecimalNorm for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {methods!(forward);}
+        impl$(<$(const $s:i16),+>)? Norm for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {methods!(forward);}
     };
 }
 formats!(bounded);
@@ -318,7 +318,7 @@ macro_rules! interchange {
         /// # Errors
         ///
         /// Rejects nonfinite inputs and empty averages.
-        pub fn $name<T: crate::DecimalInterchange + DecimalNorm>(
+        pub fn $name<T: crate::DecimalInterchange + Norm>(
             &mut self,
             xs: &[T],
         ) -> Result<T, ConversionError> {
@@ -368,7 +368,7 @@ impl Decimal {
     methods!(decimal);
 }
 #[cfg(feature = "alloc")]
-impl DecimalNorm for Decimal {
+impl Norm for Decimal {
     methods!(forward);
 }
 

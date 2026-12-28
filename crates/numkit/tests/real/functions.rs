@@ -3,7 +3,7 @@ use core::{cmp::Ordering, f64::consts::FRAC_PI_2};
 
 use numkit::{
     Bid32, Decimal, Rounding,
-    real::{Accuracy, Bounds, Limits, Real, RealError, Stop},
+    real::{Accuracy, Bounds, DecimalReal as Real, Limits, RealError, Stop},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
