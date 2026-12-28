@@ -59,10 +59,10 @@ lists the system libraries that the static library needs on your platform.
 
 ### Bounded arithmetic
 
-BID and `Scaled128` arithmetic, parsing and formatting do not allocate on
-the heap. This includes wider results returned in caller-provided storage.
-To omit the optional `numkit_decimal_*` symbols and build the core with
-`alloc` disabled, use `cargo build --locked --release --no-default-features`.
+BID and `Scaled128` arithmetic, parsing and formatting and the four bounded
+fraction types use no heap storage. This includes wider results returned in caller-provided storage.
+To omit `numkit_decimal_*` and `numkit_rational_*` and build the core
+with `alloc` disabled, use `cargo build --locked --release --no-default-features`.
 The same header declares the full API. Only call the bounded functions with
 that build. The adapter still links Rust's standard library for panic
 containment. See [allocation checks](ABI.md#allocation-checks).
@@ -137,7 +137,36 @@ These functions and BID `parse_quantum` return `value` and `error` without
 flags. Only use `value` when `error == NUMKIT_ERROR_NONE`. Fixed-point
 `compare` returns an order directly. `format` works as above.
 
-### Arbitrary precision
+### Exact fractions
+
+`numkit_rational32`, `numkit_rational64`, `numkit_rational128` and
+`numkit_rational256` hold a signed numerator and an unsigned denominator,
+each of the indicated width. For 128 and 256 bits use arrays of native
+`uint64_t` limbs, least significant first, with a two's complement
+numerator. Inputs may be unreduced. The checked operations `reduce`,
+`add`, `sub`, `mul`, `div` and `rem` return the reduced fraction or an
+error. Range checking follows cancellation. A zero denominator or
+division by zero gives `NUMKIT_ERROR_DIVISION_BY_ZERO`. A zero denominator
+in a comparison gives `NUMKIT_ORDER_UNORDERED`. Remainder truncates the
+quotient toward zero.
+
+```c
+numkit_rational64 a = {6, 8}, b = {1, 2};
+numkit_rational64_result r = numkit_rational64_add(a, b);
+if (r.error) return 1;
+/* r.value.numerator == 5 and r.value.denominator == 4 */
+```
+
+The default `decimal` feature also provides `numkit_rational` for
+unbounded components. Parse an integer or a fraction such as `-3/7`.
+Only ASCII digits, a leading minus and the optional slash are accepted.
+Formatting always includes the denominator. Handles are immutable, and
+each successful parse or arithmetic operation returns a new owner.
+Release it once with `numkit_rational_free`. Checked errors give a null
+pointer. Null arithmetic operands give `NUMKIT_ERROR_INVALID`. A null
+operand makes comparison unordered. Limit input sizes for untrusted data.
+
+### Arbitrary precision decimals
 
 `numkit_decimal` is opaque. `parse`, `clone` and every calculation return a
 new value that the caller owns. They never return null, and a NaN from a
@@ -207,6 +236,8 @@ cargo test --locked --no-default-features
 cargo test --locked
 CC=clang CXX=clang++ cargo test --locked --release
 python3 tests/bindings.py target/release/libnumkit_capi.so
+python3 tests/rational.py target/release/libnumkit_capi.so
+python3 tests/calls.py target/release
 NUMKIT_CAPI_RUNNER="valgrind -q --leak-check=full --error-exitcode=1" cargo test --locked
 python3 -m pip install mpmath==1.3.0
 python3 tests/c/vectors.py --check
@@ -223,3 +254,10 @@ exponent range. mpmath checks a few points of each elementary function and a
 model on Python fractions checks fixed point. [Hand-written
 checks](tests/c/abi.c) cover published numbers, known IEEE 754 encodings,
 null pointers and invalid modes.
+
+On Linux, [calls.py](tests/calls.py) derives typed wrappers from the
+generated header, checks the export list with `nm`, then uses the GNU
+linker's `--wrap` to record calls from the C executables. An exported
+function that no passing test invoked fails the check. This measures
+function coverage only. [rational.py](tests/rational.py) independently
+checks exact values, reduction and overflow with Python's `Fraction`.

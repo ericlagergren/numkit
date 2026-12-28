@@ -7,7 +7,8 @@
 // numkit_rounding value. Any other number gives a quiet NaN with
 // NUMKIT_STATUS_INVALID_CONTEXT, or NUMKIT_ERROR_INVALID_ROUNDING.
 //
-// The numkit_decimal_* functions require the default "decimal" feature.
+// The numkit_decimal_* and numkit_rational_* functions require the
+// default "decimal" feature. Bounded fractions are always available.
 // A "Safety" section lists what the caller must guarantee. Keep each input in a
 // single readable, unmodified object, output buffers exclusively writable,
 // and borrowed handles live throughout the call. No buffer is retained.
@@ -86,7 +87,7 @@
 // address spaces may reject precisions beyond the native indexing range.
 #define NUMKIT_MAX_PRECISION UINT32_MAX
 
-// Error from a checked conversion or fixed-point calculation.
+// Error from a checked calculation.
 enum numkit_error
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
   : int32_t
@@ -211,6 +212,10 @@ typedef int32_t numkit_rounding;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
+// Immutable arbitrary-precision fraction. Release each successful result
+// once with numkit_rational_free. Errors return a null pointer.
+typedef struct numkit_rational numkit_rational;
+
 // An immutable decimal of any precision, behind a pointer.
 //
 // Each returned pointer (including the value in a result) is non-null.
@@ -273,7 +278,7 @@ typedef struct {
   uint32_t flags;
 } numkit_bid128_result;
 
-// Result of a checked conversion or fixed-point calculation.
+// Result of a checked calculation.
 typedef struct {
   // Use only on success. On failure a BID word is a quiet NaN and
   // a fixed-point value is zero at scale zero.
@@ -291,7 +296,7 @@ typedef struct {
   uint32_t flags;
 } numkit_comparison;
 
-// Result of a checked conversion or fixed-point calculation.
+// Result of a checked calculation.
 typedef struct {
   // Use only on success. On failure a BID word is a quiet NaN and
   // a fixed-point value is zero at scale zero.
@@ -300,7 +305,7 @@ typedef struct {
   numkit_error error;
 } numkit_bid64_checked;
 
-// Result of a checked conversion or fixed-point calculation.
+// Result of a checked calculation.
 typedef struct {
   // Use only on success. On failure a BID word is a quiet NaN and
   // a fixed-point value is zero at scale zero.
@@ -348,6 +353,87 @@ typedef struct {
   uint32_t flags;
 } numkit_bid128_sincos_result;
 
+// A fraction. A zero denominator raises NUMKIT_ERROR_DIVISION_BY_ZERO.
+// Wide components use least significant limbs first.
+typedef struct {
+  // Signed numerator in two's complement.
+  int32_t numerator;
+  // Unsigned denominator.
+  uint32_t denominator;
+} numkit_rational32;
+
+// Result of a checked calculation.
+typedef struct {
+  // Use only on success. On failure a BID word is a quiet NaN and
+  // a fixed-point value is zero at scale zero.
+  numkit_rational32 value;
+  // NUMKIT_ERROR_NONE on success.
+  numkit_error error;
+} numkit_rational32_result;
+
+// A fraction. A zero denominator raises NUMKIT_ERROR_DIVISION_BY_ZERO.
+// Wide components use least significant limbs first.
+typedef struct {
+  // Signed numerator in two's complement.
+  int64_t numerator;
+  // Unsigned denominator.
+  uint64_t denominator;
+} numkit_rational64;
+
+// Result of a checked calculation.
+typedef struct {
+  // Use only on success. On failure a BID word is a quiet NaN and
+  // a fixed-point value is zero at scale zero.
+  numkit_rational64 value;
+  // NUMKIT_ERROR_NONE on success.
+  numkit_error error;
+} numkit_rational64_result;
+
+// A fraction. A zero denominator raises NUMKIT_ERROR_DIVISION_BY_ZERO.
+// Wide components use least significant limbs first.
+typedef struct {
+  // Signed numerator in two's complement.
+  uint64_t numerator[2];
+  // Unsigned denominator.
+  uint64_t denominator[2];
+} numkit_rational128;
+
+// Result of a checked calculation.
+typedef struct {
+  // Use only on success. On failure a BID word is a quiet NaN and
+  // a fixed-point value is zero at scale zero.
+  numkit_rational128 value;
+  // NUMKIT_ERROR_NONE on success.
+  numkit_error error;
+} numkit_rational128_result;
+
+// A fraction. A zero denominator raises NUMKIT_ERROR_DIVISION_BY_ZERO.
+// Wide components use least significant limbs first.
+typedef struct {
+  // Signed numerator in two's complement.
+  uint64_t numerator[4];
+  // Unsigned denominator.
+  uint64_t denominator[4];
+} numkit_rational256;
+
+// Result of a checked calculation.
+typedef struct {
+  // Use only on success. On failure a BID word is a quiet NaN and
+  // a fixed-point value is zero at scale zero.
+  numkit_rational256 value;
+  // NUMKIT_ERROR_NONE on success.
+  numkit_error error;
+} numkit_rational256_result;
+
+// Result of a checked calculation.
+typedef struct {
+  // Use only on success. On failure a BID word is a quiet NaN and
+  // a fixed-point value is zero at scale zero.
+  numkit_rational *value;
+  // NUMKIT_ERROR_NONE on success.
+  numkit_error error;
+} numkit_rational_result;
+
 // A decimal with a signed 128-bit coefficient and a scale chosen at run
 // time. The value is `coefficient * 10^(-scale)`.
 //
@@ -366,7 +452,7 @@ typedef struct {
   uint32_t reserved;
 } numkit_scaled128;
 
-// Result of a checked conversion or fixed-point calculation.
+// Result of a checked calculation.
 typedef struct {
   // Use only on success. On failure a BID word is a quiet NaN and
   // a fixed-point value is zero at scale zero.
@@ -1292,6 +1378,185 @@ numkit_bid64_sincos_result numkit_bid64_sincos(numkit_bid64 x, int32_t mode);
 
 // Compute the sine and the cosine of `x` radians together.
 numkit_bid128_sincos_result numkit_bid128_sincos(numkit_bid128 x, int32_t mode);
+
+// Reduce to lowest terms. Zero becomes 0/1.
+numkit_rational32_result numkit_rational32_reduce(numkit_rational32 x);
+
+// Compare fractions. A zero denominator gives NUMKIT_ORDER_UNORDERED.
+numkit_order numkit_rational32_compare(numkit_rational32 x,
+                                       numkit_rational32 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational32_result numkit_rational32_add(numkit_rational32 x,
+                                               numkit_rational32 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational32_result numkit_rational32_sub(numkit_rational32 x,
+                                               numkit_rational32 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational32_result numkit_rational32_mul(numkit_rational32 x,
+                                               numkit_rational32 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational32_result numkit_rational32_div(numkit_rational32 x,
+                                               numkit_rational32 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational32_result numkit_rational32_rem(numkit_rational32 x,
+                                               numkit_rational32 y);
+
+// Reduce to lowest terms. Zero becomes 0/1.
+numkit_rational64_result numkit_rational64_reduce(numkit_rational64 x);
+
+// Compare fractions. A zero denominator gives NUMKIT_ORDER_UNORDERED.
+numkit_order numkit_rational64_compare(numkit_rational64 x,
+                                       numkit_rational64 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational64_result numkit_rational64_add(numkit_rational64 x,
+                                               numkit_rational64 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational64_result numkit_rational64_sub(numkit_rational64 x,
+                                               numkit_rational64 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational64_result numkit_rational64_mul(numkit_rational64 x,
+                                               numkit_rational64 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational64_result numkit_rational64_div(numkit_rational64 x,
+                                               numkit_rational64 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational64_result numkit_rational64_rem(numkit_rational64 x,
+                                               numkit_rational64 y);
+
+// Reduce to lowest terms. Zero becomes 0/1.
+numkit_rational128_result numkit_rational128_reduce(numkit_rational128 x);
+
+// Compare fractions. A zero denominator gives NUMKIT_ORDER_UNORDERED.
+numkit_order numkit_rational128_compare(numkit_rational128 x,
+                                        numkit_rational128 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational128_result numkit_rational128_add(numkit_rational128 x,
+                                                 numkit_rational128 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational128_result numkit_rational128_sub(numkit_rational128 x,
+                                                 numkit_rational128 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational128_result numkit_rational128_mul(numkit_rational128 x,
+                                                 numkit_rational128 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational128_result numkit_rational128_div(numkit_rational128 x,
+                                                 numkit_rational128 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational128_result numkit_rational128_rem(numkit_rational128 x,
+                                                 numkit_rational128 y);
+
+// Reduce to lowest terms. Zero becomes 0/1.
+numkit_rational256_result numkit_rational256_reduce(numkit_rational256 x);
+
+// Compare fractions. A zero denominator gives NUMKIT_ORDER_UNORDERED.
+numkit_order numkit_rational256_compare(numkit_rational256 x,
+                                        numkit_rational256 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational256_result numkit_rational256_add(numkit_rational256 x,
+                                                 numkit_rational256 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational256_result numkit_rational256_sub(numkit_rational256 x,
+                                                 numkit_rational256 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational256_result numkit_rational256_mul(numkit_rational256 x,
+                                                 numkit_rational256 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational256_result numkit_rational256_div(numkit_rational256 x,
+                                                 numkit_rational256 y);
+
+// Compute exactly and reduce before checking the component range.
+numkit_rational256_result numkit_rational256_rem(numkit_rational256 x,
+                                                 numkit_rational256 y);
+
+// Parse a signed decimal integer with an optional slash and unsigned denominator.
+//
+// # Safety
+//
+// text must be null or readable for len bytes.
+numkit_rational_result numkit_rational_parse(const char *text,
+                                             size_t len);
+
+// Write the reduced numerator and denominator separated by a slash.
+// Return the length without the terminator, or zero for a null handle.
+//
+// # Safety
+//
+// x must be null or live. buf must be null or writable for size bytes.
+size_t numkit_rational_format(const numkit_rational *x, char *buf, size_t size);
+
+// Release an owned fraction. Null is accepted.
+//
+// # Safety
+//
+// A non-null pointer must be a live fraction with no other users.
+void numkit_rational_free(numkit_rational *x);
+
+// Compare two fractions. Null gives NUMKIT_ORDER_UNORDERED.
+//
+// # Safety
+//
+// Each non-null pointer must be a live fraction throughout the call.
+numkit_order numkit_rational_compare(const numkit_rational *x,
+                                     const numkit_rational *y);
+
+// Compute exactly and return a new owned fraction. Null operands are invalid.
+//
+// # Safety
+//
+// Each non-null pointer must be a live fraction throughout the call.
+numkit_rational_result numkit_rational_add(const numkit_rational *x,
+                                           const numkit_rational *y);
+
+// Compute exactly and return a new owned fraction. Null operands are invalid.
+//
+// # Safety
+//
+// Each non-null pointer must be a live fraction throughout the call.
+numkit_rational_result numkit_rational_sub(const numkit_rational *x,
+                                           const numkit_rational *y);
+
+// Compute exactly and return a new owned fraction. Null operands are invalid.
+//
+// # Safety
+//
+// Each non-null pointer must be a live fraction throughout the call.
+numkit_rational_result numkit_rational_mul(const numkit_rational *x,
+                                           const numkit_rational *y);
+
+// Compute exactly and return a new owned fraction. Null operands are invalid.
+//
+// # Safety
+//
+// Each non-null pointer must be a live fraction throughout the call.
+numkit_rational_result numkit_rational_div(const numkit_rational *x,
+                                           const numkit_rational *y);
+
+// Compute exactly and return a new owned fraction. Null operands are invalid.
+//
+// # Safety
+//
+// Each non-null pointer must be a live fraction throughout the call.
+numkit_rational_result numkit_rational_rem(const numkit_rational *x,
+                                           const numkit_rational *y);
 
 // Compute `x + y` exactly at the finer scale. Trailing zeros are dropped
 // only if the coefficient would not fit.

@@ -111,6 +111,44 @@ these coefficients fixed, the true value differs from P(h) by an
 integrable error r(x) in R. Only the error may vary with x. All
 arithmetic on bounds uses outward rounding.
 
+### Principal arcsine and arccosine
+
+Use [`asin_acos()`](src/taylor/inverse_circular.rs) for the pair in
+radians, or `asin()` and `acos()` separately. Check the full input
+range, including the remainder. A range disjoint from [−1, 1] gives
+`RealError::Domain`. A partial overlap gives `RealError::Unresolved`.
+At a valid range touching either endpoint the derivative is singular.
+Enclose the full angle range as the remainder of a zero polynomial.
+This fallback loses dependence on the input, even on subintervals.
+
+On a strict interior range choose an expansion point a inside it.
+Both [angle kernels](src/series/inverse.rs) evaluate their own constants,
+so a small positive arccosine near 1 keeps its relative accuracy.
+For g(x) = 1/√(1−x²), write bₖ(a) = g⁽ᵏ⁾(a)/k!. Comparing powers
+in (1−x²)g′(x) = x g(x) about a yields b₀ = g(a), b₋₁ = 0 and
+
+    k (1−a²) bₖ = (2k−1) a bₖ₋₁ + (k−1) bₖ₋₂.
+
+Use (1−a)(1+a) to preserve the gap near ±1. The arcsine coefficient
+of degree k ≥ 1 is bₖ₋₁/k. Negate it for arccosine. The recurrence
+makes bₖ positive for even k and gives it the sign of a for odd k.
+Since bₖ′ = (k+1)bₖ₊₁, extrema occur at endpoints or at zero.
+Enclose the coefficient of the first omitted degree at these points
+over the full input range. Multiply by that power of the displacement
+to enclose the Lagrange remainder. Add all errors from polynomial
+substitution. Close to ±1, coefficients and remainders can grow
+rapidly and intermediate values can exceed arithmetic limits.
+
+The [inverse angle tests](tests/taylor_inverse_circular.rs) compare
+against Arb and check that arccosine at 1 − 10⁻⁸⁰ has positive lower
+bound and width below 10⁻¹¹⁵ at 80 significant digits.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_inverse_circular
+```
+
+### General operations
+
 - The identity has polynomial c + h and zero remainder. Constants
   use a rounded interval for their only nonzero coefficient.
 - For `Y.ln()` and `Y.sqrt()`, start with the full range of Y, including
