@@ -2,9 +2,9 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalArithmetic, DecimalConvert,
-    DecimalExpRound, Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E,
-    Fixed64, Interval, Rounding,
+    Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalArithmetic, DecimalConvert,
+    DecimalExpRound, DecimalMean, Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
+    ExtendedInterval as E, Fixed64, Interval, IntervalEndpoint, Rounding,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -52,7 +52,7 @@ fn grid<T: DecimalArithmetic + DecimalConvert + Debug>(
     Ok(())
 }
 
-fn word<T: DecimalExpRound + Debug>() -> Test {
+fn word<T: DecimalExpRound + DecimalMean + IntervalEndpoint + Debug>() -> Test {
     grid(E::<T>::try_log_base)?;
     let one = Interval::singleton(T::ONE)?;
     let zero = Interval::singleton(T::ZERO)?;
@@ -78,6 +78,12 @@ fn word<T: DecimalExpRound + Debug>() -> Test {
     assert_eq!(span.try_log_base(ten)?, span.try_log10()?);
     let weak = E::from(span).weaken(Decoration::Def);
     assert_eq!(weak.try_log_base(two)?.decoration(), Decoration::Def);
+    let ball = Ball::new(T::parse_exact("2.5")?, T::parse_exact("1.5")?)?;
+    let reversed = ball.try_log_base(T::parse_exact("0.5")?)?;
+    assert_eq!(reversed.into_parts(), (T::parse_exact("-1")?, T::ONE));
+    let touching = Ball::new(T::ONE, T::ONE)?;
+    assert_eq!(touching.try_log_base(two), Err(ConversionError::Invalid));
+
     let mut count = 0;
     for line in include_str!("log_base.txt").lines() {
         let mut fields = line.split_whitespace();
@@ -90,6 +96,11 @@ fn word<T: DecimalExpRound + Debug>() -> Test {
         let expected = Interval::new(T::parse_exact(l)?, T::parse_exact(h)?)?;
         assert_eq!(input.try_log_base(base)?, expected);
         assert_eq!(E::from(input).try_log_base(base)?, E::from(expected));
+        let point = Ball::new(input.lower(), T::ZERO)?;
+        let image = point.try_log_base(base)?;
+        assert!(image.try_interval()?.encloses(expected));
+        let gap = expected.upper().try_sub(&expected.lower())?;
+        assert_eq!(*image.radius(), gap);
         count += 1;
     }
     assert_eq!(count, 20);
@@ -111,7 +122,7 @@ fn all_word_formats() -> Test {
 mod decimal {
     use numkit::{Context, Decimal as D, Status};
 
-    use super::{ConversionError, Decoration, E, Interval, Rounding, Test, grid};
+    use super::{Ball, ConversionError, Decoration, E, Interval, Rounding, Test, grid};
 
     #[test]
     fn exact_reversed_domains() -> Test {
@@ -164,6 +175,12 @@ mod decimal {
             let base = b.parse::<D>()?;
             let expected = Interval::new(l.parse()?, h.parse()?)?;
             assert_eq!(input.log_base_with(&base, &mut cx)?, expected);
+            let point = Ball::new(input.as_bounds().0.clone(), D::ZERO)?;
+            let image = point.log_base_with(&base, &mut cx)?;
+            let (lo, hi) = expected.as_bounds();
+            assert!(image.contains(lo) && image.contains(hi));
+            let mut exact = Context::UNLIMITED;
+            assert_eq!(image.radius(), &exact.sub(hi, lo));
             assert_eq!(
                 E::from(input).log_base_with(&base, &mut cx)?,
                 E::from(expected)
@@ -172,6 +189,31 @@ mod decimal {
             assert_eq!(cx.check(), Err(Status::INEXACT));
             assert!(cx.status().contains(Status::OVERFLOW | Status::ROUNDED));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn ball_domains_and_exact_powers() -> Test {
+        // [1, 4] maps to [0, 2] or [-2, 0] depending on the base.
+        let x = Ball::new(D::new(25, 1), D::new(15, 1))?;
+        let unit = Ball::new(D::ONE, D::ONE)?;
+        let mut exact = Context::UNLIMITED;
+        assert_eq!(x.log2_with(&mut exact)?, unit);
+        let reversed = Ball::new(-D::ONE, D::ONE)?;
+        assert_eq!(x.log_base_with(&D::new(5, 1), &mut exact)?, reversed);
+        let span = Ball::new(D::new(505, 1), D::new(495, 1))?;
+        assert_eq!(span.log10_with(&mut exact)?, unit);
+        assert!(exact.status().is_empty());
+
+        // An invalid base is rejected first. With a valid base the
+        // positive center rounds down to zero in the input enclosure.
+        let mut cx = Context::new(3)?.with_exponents(-2, 2)?;
+        let tiny = Ball::new(D::new(1, 5), D::ZERO)?;
+        let invalid = tiny.log_base_with(&D::ONE, &mut cx);
+        assert_eq!(invalid, Err(ConversionError::Invalid));
+        assert!(cx.status().is_empty());
+        assert_eq!(tiny.log10_with(&mut cx), Err(ConversionError::Invalid));
+        assert!(cx.status().contains(Status::UNDERFLOW));
         Ok(())
     }
 
