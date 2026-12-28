@@ -60,6 +60,9 @@ fn check_coefficients(p: &P, expected: &[Gaussian]) -> Test {
     Ok(())
 }
 
+#[path = "complex_polynomial/disk.rs"]
+mod disk;
+
 #[test]
 fn exact_gaussian_witnesses() -> Test {
     // f(z) = az² + bz + c and g(z) = dz + e. Choose independent
