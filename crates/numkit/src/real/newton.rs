@@ -50,7 +50,8 @@ pub struct NewtonReport {
 }
 
 impl NewtonReport {
-    fn retained(x: Bounds, certified: bool, steps: u32, stop: NewtonStop) -> Self {
+    /// Report a remaining interval.
+    const fn retained(x: Bounds, certified: bool, steps: u32, stop: NewtonStop) -> Self {
         Self {
             outcome: if certified {
                 NewtonOutcome::Certified(x)
@@ -62,6 +63,7 @@ impl NewtonReport {
         }
     }
 
+    /// Report that no root exists.
     fn excluded(certified: bool, steps: u32, stop: NewtonStop) -> Result<Self, RealError> {
         if certified {
             // A valid enclosure cannot exclude a previously proved root.

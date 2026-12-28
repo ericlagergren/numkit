@@ -184,13 +184,15 @@ impl BallPolynomial {
     }
 }
 
+/// The interval from −`bound` to `bound`, rounded outward.
 fn symmetric(bound: Bounds, output: &mut Context) -> Result<Bounds, ConversionError> {
     let upper = bound.round_with(output)?.into_bounds().1;
     Bounds::new(-&upper, upper)
 }
 
-// Bound the Euclidean norm by |s_j| + |c_j|, even for j = 0 in
-// the hyperbolic case. Only the circular constant has norm one.
+/// Bound the size of each pair of sine and cosine coefficients.
+/// Bound the Euclidean norm by |s_j| + |c_j|, even for j = 0 in
+/// the hyperbolic case. Only the circular constant has norm one.
 fn pair_norms(
     sine: &BallPolynomial,
     cosine: &BallPolynomial,
@@ -214,10 +216,12 @@ fn pair_norms(
     Ok(q)
 }
 
+/// An exact integer.
 fn integer(n: usize) -> Result<Bounds, ConversionError> {
     Bounds::singleton(Decimal::from(n as u32))
 }
 
+/// Greatest absolute value in `x`.
 fn magnitude(x: &Bounds) -> Result<Bounds, ConversionError> {
     let (a, b) = x.as_bounds();
     Bounds::singleton(if a.total_cmp_abs(b).is_gt() {
@@ -227,6 +231,7 @@ fn magnitude(x: &Bounds) -> Result<Bounds, ConversionError> {
     })
 }
 
+/// Greatest absolute value of each coefficient, in ascending powers.
 fn magnitudes(p: &BallPolynomial, cx: &mut Context) -> Result<Vec<Bounds>, ConversionError> {
     p.terms(DEGREE, cx)?.iter().map(magnitude).collect()
 }
@@ -249,11 +254,12 @@ fn amplified_residual(
     residual.mul_with(&change.exp_with(cx)?, cx)
 }
 
-// Write Y' = P' J Y with J the identity, a quarter turn, or
-// an exchange of coordinates. The degree-n prefix Q obeys
-// Q' = P' J Q through degree n−1. Integrating the remaining products
-// along the segment from 0 to x gives (i/k) |a_i| ‖q_j‖ r^k for
-// k = i+j > n, before any amplification by the homogeneous equation.
+/// Bound the integrated residual of a truncated exponential or pair.
+/// Write Y' = P' J Y with J the identity, a quarter turn, or
+/// an exchange of coordinates. The degree-n prefix Q obeys
+/// Q' = P' J Q through degree n−1. Integrating the remaining products
+/// along the segment from 0 to x gives (i/k) |a_i| ‖q_j‖ r^k for
+/// k = i+j > n, before any amplification by the homogeneous equation.
 fn integrated_residual(
     a: &[Bounds],
     q: &[Bounds],

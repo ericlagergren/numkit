@@ -14,6 +14,7 @@ use crate::{
 mod quadrature;
 pub use quadrature::{TaylorIntegral, TaylorStop, integrate_taylor};
 
+/// Check the order and precision, then make a context.
 fn model_context(order: usize, precision: usize) -> Result<Context, RealError> {
     if !(1..=16).contains(&order) || !(1..=4096).contains(&precision) {
         return Err(RealError::Limit);
@@ -24,8 +25,11 @@ fn model_context(order: usize, precision: usize) -> Result<Context, RealError> {
 /// One independent measurement and the arithmetic used on its models.
 #[derive(Debug)]
 struct Axis {
+    /// Values the measurement can take.
     domain: Bounds,
+    /// Exact point the models expand about.
     center: Bounds,
+    /// Context for model arithmetic.
     cx: Context,
 }
 
@@ -50,8 +54,12 @@ mod arctangent;
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct TaylorModel {
+    /// The measurement. Only models with the same one can be combined.
     axis: Rc<Axis>,
+    /// Coefficients in ascending powers of the distance from the center.
+    /// There are always at least two.
     terms: Vec<Bounds>,
+    /// Bounds on the error of the retained terms over the domain.
     remainder: Bounds,
 }
 
@@ -67,6 +75,7 @@ impl RealSet {
     /// Returns [`RealError::Limit`] outside orders 1 through 16 or working
     /// precisions 1 through 4,096 significant digits. Propagates arithmetic
     /// failures while enclosing the input and choosing the center.
+    #[expect(clippy::indexing_slicing, reason = "the order is at least one")]
     pub fn taylor(&self, order: usize, precision: usize) -> Result<Option<TaylorModel>, RealError> {
         let mut cx = model_context(order, precision)?;
         let Some(domain) = self.bounds(&mut cx)? else {
@@ -145,6 +154,11 @@ impl TaylorModel {
         self.constant_interval(Bounds::singleton(value)?.round_with(&mut cx)?)
     }
 
+    /// A constant model whose value may be uncertain.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     fn constant_interval(&self, value: Bounds) -> Result<Self, RealError> {
         let remainder = Bounds::singleton(Decimal::ZERO)?;
         let mut terms = vec![remainder.clone(); self.terms.len()];
@@ -227,6 +241,10 @@ impl TaylorModel {
     /// Returns [`RealError::Domain`] for nonfinite or out-of-domain
     /// endpoints, including equal endpoints. Propagates arithmetic
     /// limits on intermediate powers and the final integral.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     pub fn integral_between(&self, from: &Decimal, to: &Decimal) -> Result<Bounds, RealError> {
         for x in [from, to] {
             if !x.is_finite() || !self.domain().contains(x.clone()) {
@@ -279,6 +297,7 @@ impl TaylorModel {
         Ok(average.mul_with(&width, &mut cx)?.round_with(&mut out)?)
     }
 
+    /// The common context. Models of different measurements are an error.
     fn shared(&self, rhs: &Self) -> Result<Context, RealError> {
         if !Rc::ptr_eq(&self.axis, &rhs.axis) {
             return Err(RealError::Domain);
@@ -286,6 +305,7 @@ impl TaylorModel {
         Ok(self.axis.cx)
     }
 
+    /// Add `rhs`, or subtract it.
     fn combine(&self, rhs: &Self, subtract: bool) -> Result<Self, RealError> {
         let mut cx = self.shared(rhs)?;
         let mut op = |a: &Bounds, b: &Bounds| {
@@ -412,6 +432,10 @@ impl TaylorModel {
     /// Returns [`RealError::Domain`] for disjoint intervals and
     /// [`RealError::Unresolved`] for overlap without proved containment.
     /// Arithmetic limits in range evaluation and substitution propagate.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     pub fn compose(&self, inner: &Self) -> Result<Self, RealError> {
         let range = inner.range()?;
         let (lo, hi) = range.as_bounds();
@@ -444,6 +468,10 @@ impl TaylorModel {
     /// # Errors
     ///
     /// Propagates arithmetic and exponential certification limits.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     pub fn exp(&self) -> Result<Self, RealError> {
         let mut cx = self.axis.cx;
         let c = midpoint(&self.terms[0], &mut cx)?;
@@ -470,9 +498,10 @@ impl TaylorModel {
     }
 }
 
-// Sum the original coordinates before rounding. Separately rounded
-// displacements can lose a small odd moment near symmetry. A span beyond
-// the exact accumulator limit falls back to ordinary interval addition.
+/// Enclose `from` + `to` − 2 `center`.
+/// Sum the original coordinates before rounding. Separately rounded
+/// displacements can lose a small odd moment near symmetry. A span beyond
+/// the exact accumulator limit falls back to ordinary interval addition.
 fn shifted_sum(
     from: &Decimal,
     to: &Decimal,

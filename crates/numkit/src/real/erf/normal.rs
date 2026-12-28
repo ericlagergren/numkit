@@ -6,7 +6,9 @@ use crate::{
     real::{Bounds, Real, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
 
+/// Largest supported magnitude of an argument.
 const LIMIT: Decimal = Decimal::new(64, 0);
+/// Largest magnitude evaluated through erfc.
 const CENTRAL: Decimal = Decimal::new(10, 0);
 
 impl Real {
@@ -64,10 +66,12 @@ impl RealSet {
     }
 }
 
+/// Enclose the standard normal distribution function.
 fn cdf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     sf(&x.clone().try_neg()?, cx, meter)
 }
 
+/// Enclose the standard normal upper tail probability.
 fn sf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (lo, hi) = x.as_bounds();
     if lo > &LIMIT || hi < &-LIMIT {
@@ -88,12 +92,14 @@ fn sf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealErr
     Ok(Bounds::new(lower.into_bounds().0, upper.into_bounds().1)?)
 }
 
+/// Upper tail probability near the center, from erfc(x/√2)/2.
 fn central(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let two = Bounds::singleton(Decimal::from(2))?;
     let t = x.div_with(&two.sqrt_with(cx)?, cx)?;
     Ok(super::erfc(&t, cx, meter)?.div_with(&two, cx)?)
 }
 
+/// Upper tail probability at one point.
 fn endpoint(t: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let magnitude = t.abs();
     if magnitude <= CENTRAL {

@@ -79,6 +79,7 @@ fn solve(t: Decimal, a: u32, b: u32, cx: Context) -> Result<Decimal, RealError> 
     Err(RealError::Unresolved)
 }
 
+/// Round up if `high` and down otherwise.
 const fn direction(high: bool) -> Rounding {
     if high {
         Rounding::Ceiling

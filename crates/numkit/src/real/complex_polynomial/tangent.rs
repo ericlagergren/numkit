@@ -7,8 +7,11 @@ use super::{
 };
 use crate::{Context, Decimal, real::Bounds};
 
+/// The two tangents, each the quotient of a pair.
 enum Pair {
+    /// sin(P)/cos(P).
     Circular,
+    /// sinh(P)/cosh(P).
     Hyperbolic,
 }
 
@@ -90,6 +93,7 @@ impl ComplexBallPolynomial {
         self.tangent(Pair::Hyperbolic, order, Some(domain), precision)
     }
 
+    /// Coefficients through `order`, and a tail bound if a domain is given.
     fn tangent(
         &self,
         pair: Pair,
@@ -127,8 +131,9 @@ impl ComplexBallPolynomial {
     }
 }
 
-// For every exact realization, S − TC has no terms through degree n.
-// The numerator of the analytic error is εs − T εc − (TC)_{>n}.
+/// Bound the omitted terms of T = S/C over the disk that covers `domain`.
+/// For every exact realization, S − TC has no terms through degree n.
+/// The numerator of the analytic error is εs − T εc − (TC)_{>n}.
 fn remainder(
     t: &ComplexBallPolynomial,
     c: &ComplexBallPolynomial,

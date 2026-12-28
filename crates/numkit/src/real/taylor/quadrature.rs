@@ -31,14 +31,20 @@ pub struct TaylorIntegral {
     pub stop: TaylorStop,
 }
 
+/// One piece of the interval.
 struct Panel {
+    /// Where the piece lies.
     domain: Bounds,
+    /// Point the model expands about, and where to split.
     center: Decimal,
+    /// Bounds on its integral.
     integral: Bounds,
+    /// Width of `integral`, rounded up.
     width: Decimal,
 }
 
 impl Panel {
+    /// Model the function over `domain` and integrate it.
     fn build(
         domain: Bounds,
         order: usize,
@@ -62,8 +68,13 @@ impl Panel {
     }
 }
 
-// Ties go to the leftmost panel. Never split at an endpoint or outside
-// the exact interval, even when the outward-rounded seed is much wider.
+/// The splittable panel with the widest integral.
+/// Ties go to the leftmost panel. Never split at an endpoint or outside
+/// the exact interval, even when the outward-rounded seed is much wider.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "j is the index of an earlier panel"
+)]
 fn widest(panels: &[Panel]) -> Option<usize> {
     let mut best: Option<usize> = None;
     for (i, panel) in panels.iter().enumerate() {
@@ -115,6 +126,10 @@ fn widest(panels: &[Panel]) -> Option<usize> {
 /// for nonfinite arguments, negative width, a model on a different seed
 /// or disjoint integral enclosures. Propagates callback and arithmetic
 /// errors, even if an earlier partition succeeded.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "panels only grows, and i is the index of a panel"
+)]
 pub fn integrate_taylor(
     from: &Decimal,
     to: &Decimal,

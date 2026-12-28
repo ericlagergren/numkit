@@ -163,16 +163,22 @@ impl BallPolynomial {
     }
 }
 
+/// A polynomial prepared for the coefficient recurrences.
 struct Series {
+    /// Constant coefficient.
     constant: Bounds,
-    // a₁, a₂, ... in ascending powers.
+    /// Other coefficients a₁, a₂, ... in ascending powers.
     tail: Vec<Bounds>,
+    /// Highest power to compute. Zero for a constant.
     order: usize,
+    /// Context with guard digits.
     work: Context,
+    /// Context for results.
     output: Context,
 }
 
 impl Series {
+    /// Keep the powers of `p` that affect the result through `order`.
     fn new(p: &BallPolynomial, order: usize, precision: usize) -> Result<Self, RealError> {
         let output = context(precision, order)?;
         // Guard digits limit widening. Directed bounds ensure containment.
@@ -192,6 +198,7 @@ impl Series {
         })
     }
 
+    /// Coefficients of the derivative in ascending powers.
     fn derivative(&mut self) -> Result<Vec<Bounds>, ConversionError> {
         self.tail
             .iter()
@@ -200,6 +207,7 @@ impl Series {
             .collect()
     }
 
+    /// The first `length` coefficients of the reciprocal.
     fn reciprocal(&mut self, length: usize) -> Result<Vec<Bounds>, RealError> {
         if self.constant.contains_zero() {
             return Err(if self.constant.is_singleton() {
@@ -218,12 +226,13 @@ impl Series {
     }
 }
 
+/// An exact integer.
 fn integer(n: usize) -> Result<Bounds, ConversionError> {
     Bounds::singleton(Decimal::from(n as u32))
 }
 
-// Coefficient of degree b.len() - 1 in the product of two series.
-// Missing higher powers of a are zero.
+/// Coefficient of degree b.len() - 1 in the product of two series.
+/// Missing higher powers of a are zero.
 fn dot(a: &[Bounds], b: &[Bounds], cx: &mut Context) -> Result<Bounds, ConversionError> {
     let mut sum = integer(0)?;
     for (left, right) in a.iter().zip(b.iter().rev()) {
@@ -232,7 +241,11 @@ fn dot(a: &[Bounds], b: &[Bounds], cx: &mut Context) -> Result<Bounds, Conversio
     Ok(sum)
 }
 
-// Degree n of the antiderivative of a b.
+/// Degree n of the antiderivative of a b.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "callers have at least n coefficients"
+)]
 fn integrated(
     a: &[Bounds],
     b: &[Bounds],

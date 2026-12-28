@@ -30,6 +30,7 @@ impl RealSet {
         self.circular(precision, true)
     }
 
+    /// Enclose the sine, or the cosine if `cosine`.
     fn circular(&self, precision: usize, cosine: bool) -> Result<SetImage, RealError> {
         let mut cx = context(precision)?;
         let Some(x) = self.bounds(&mut cx)? else {
@@ -240,6 +241,7 @@ impl RealSet {
         self.inverse(precision, Inverse::Acos)
     }
 
+    /// Enclose an inverse circular function over the valid part of the set.
     fn inverse(&self, precision: usize, op: Inverse) -> Result<SetImage, RealError> {
         let mut cx = context(precision)?;
         let mut meter = Meter::new(Limits::new(precision));
@@ -298,7 +300,8 @@ impl RealSet {
         self.hyperbolic(precision, series::tanh, false)
     }
 
-    // Sinh and tanh are increasing. Cosh has just one stationary point.
+    /// Enclose a hyperbolic function.
+    /// Sinh and tanh are increasing. Cosh has just one stationary point.
     fn hyperbolic(
         &self,
         precision: usize,
@@ -333,6 +336,7 @@ impl RealSet {
     }
 }
 
+/// Intersect a computed range with the exact range of the function.
 fn clipped(range: Bounds, unit: Bounds) -> Result<SetImage, RealError> {
     range
         .intersection(unit)
@@ -340,7 +344,8 @@ fn clipped(range: Bounds, unit: Bounds) -> Result<SetImage, RealError> {
         .ok_or(RealError::Arithmetic(crate::ConversionError::Invalid))
 }
 
-// Use 3 < π < 4 to avoid computing π unless its digits can matter.
+/// Whether an interval of this width covers a full period of the tangent.
+/// Use 3 < π < 4 to avoid computing π unless its digits can matter.
 fn whole_period(width: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<bool, RealError> {
     let (min, max) = width.as_bounds();
     if min >= &Decimal::from(4) {
@@ -360,8 +365,11 @@ fn whole_period(width: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<b
     }
 }
 
+/// A function and its derivative at one endpoint.
 struct Sample {
+    /// Bounds on the function.
     value: Bounds,
+    /// Bounds on the derivative.
     slope: Bounds,
 }
 

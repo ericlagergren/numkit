@@ -119,6 +119,7 @@ impl RealSet {
         Ok(SetImage::Partial(u.quotient(v, &mut cx)?))
     }
 
+    /// Enclose the logarithms of the positive part of `x`, if any.
     fn logarithms(&self, x: Bounds, cx: &mut Context) -> Result<Option<Logs>, RealError> {
         let (lo, hi) = x.as_bounds();
         if *hi <= Decimal::ZERO {
@@ -142,17 +143,21 @@ impl RealSet {
 /// A valid log image has a finite upper endpoint. A missing lower
 /// endpoint means the original measurement also contains invalid values.
 struct Logs {
+    /// Lower endpoint, or `None` if unbounded.
     lo: Option<Decimal>,
+    /// Upper endpoint.
     hi: Decimal,
 }
 
+/// Lower and upper ends of a range. A missing end is unbounded.
 type Ends = (Option<Decimal>, Option<Decimal>);
 
 impl Logs {
-    // For positive divisors, the lower bound uses the least numerator,
-    // paired with the nearest divisor for negative values and the farthest
-    // otherwise. Reverse the choice for the upper bound. A zero near end
-    // or an absent far end represents an open limit.
+    /// Divide by a range of positive numbers from `near` to `far`.
+    /// For positive divisors, the lower bound uses the least numerator,
+    /// paired with the nearest divisor for negative values and the farthest
+    /// otherwise. Reverse the choice for the upper bound. A zero near end
+    /// or an absent far end represents an open limit.
     fn positive(
         &self,
         near: &Decimal,
@@ -179,6 +184,7 @@ impl Logs {
         Ok((lo, divide(&self.hi, self.hi > Decimal::ZERO, false)?))
     }
 
+    /// Divide by another range, which may contain zero.
     fn quotient(&self, v: Self, cx: &mut Context) -> Result<PartialRange, RealError> {
         if self.lo.as_ref().is_some_and(Decimal::is_zero) && self.hi.is_zero() {
             return Ok(PartialRange::Bounded(Bounds::singleton(Decimal::ZERO)?));

@@ -7,6 +7,7 @@ use crate::{
     },
 };
 
+/// A complex box with a ball for each component.
 type BoxValue = Complex<Ball<Decimal>>;
 
 /// Outward Cartesian rectangles for complex powers.
@@ -88,10 +89,12 @@ impl ComplexBoxPower for BoxValue {
     }
 }
 
+/// Whether `z` is exactly the real number `x`.
 fn real_point(z: &BoxValue, x: &Decimal) -> bool {
     z.re.is_singleton() && z.im.is_singleton() && z.re.center() == x && z.im.center().is_zero()
 }
 
+/// Convert both components to intervals.
 fn rectangle(z: &BoxValue, cx: &mut Context) -> Result<Complex<Bounds>, RealError> {
     Ok(Complex::new(
         z.re.interval_with(cx)?,
@@ -99,6 +102,7 @@ fn rectangle(z: &BoxValue, cx: &mut Context) -> Result<Complex<Bounds>, RealErro
     ))
 }
 
+/// Enclose z^w, taking the lower side of the logarithm's cut if `lower`.
 fn power(
     z: &BoxValue,
     w: &BoxValue,
@@ -150,6 +154,7 @@ fn power(
     })
 }
 
+/// Enclose z^w for a base box that contains zero.
 fn around_zero(
     z: &BoxValue,
     w: &BoxValue,

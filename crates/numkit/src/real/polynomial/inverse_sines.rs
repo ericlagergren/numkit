@@ -144,15 +144,21 @@ impl BallPolynomial {
     }
 }
 
+/// The functions whose derivative divides by a square root.
 #[derive(Clone, Copy)]
 enum Kind {
+    /// Inverse sine.
     Asin,
+    /// Inverse cosine.
     Acos,
+    /// Inverse hyperbolic sine.
     Asinh,
+    /// Inverse hyperbolic cosine.
     Acosh,
 }
 
 impl Kind {
+    /// Coefficients through `order`, without a tail.
     fn series(
         self,
         p: &BallPolynomial,
@@ -164,6 +170,7 @@ impl Kind {
             .polynomial)
     }
 
+    /// Enclose the function itself over `x`.
     fn constant(self, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
         match self {
             Self::Asinh => taylor::asinh_bounds(x, cx),
@@ -180,8 +187,8 @@ impl Kind {
         }
     }
 
-    // D is the radicand in F′ = ±P′/√D. Square one interval to
-    // retain D ≥ 1 for asinh even when the path crosses zero.
+    /// D is the radicand in F′ = ±P′/√D. Square one interval to
+    /// retain D ≥ 1 for asinh even when the path crosses zero.
     fn radicand(self, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
         let one = Bounds::singleton(Decimal::ONE)?;
         let square = x.square_with(cx)?;
@@ -197,6 +204,7 @@ impl Kind {
         Ok(d)
     }
 
+    /// Coefficients through `order` and a tail over `domain`.
     fn model(
         self,
         p: &BallPolynomial,
@@ -241,8 +249,9 @@ impl Kind {
         })
     }
 
-    // Prefix of R = 1/√D through n−1, then separate coefficient
-    // enclosures for the signed residual along the path, if requested.
+    /// Prefix of R = 1/√D through n−1, then separate coefficient
+    /// enclosures for the signed residual along the path, if requested.
+    #[expect(clippy::indexing_slicing, reason = "r already has n coefficients")]
     fn weights(
         self,
         a: &[Bounds],
@@ -288,9 +297,9 @@ impl Kind {
     }
 }
 
-// Integrate ±P′ R. For k > n each contributing weight can vary
-// independently with y = tx. Averaging against k t^(k−1) preserves
-// its interval. Return powers 1 through at most n−1+3d (255).
+/// Integrate ±P′ R. For k > n each contributing weight can vary
+/// independently with y = tx. Averaging against k t^(k−1) preserves
+/// its interval. Return powers 1 through at most n−1+3d (255).
 fn integrate(
     a: &[Bounds],
     weights: &[Bounds],

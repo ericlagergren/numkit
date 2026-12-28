@@ -7,6 +7,7 @@ use crate::{
     real::{Bounds, newton::midpoint},
 };
 
+/// Most contour splits a caller can request.
 const SPLIT_LIMIT: usize = 1024;
 
 impl ComplexBallPolynomial {
@@ -112,8 +113,8 @@ impl ComplexBallPolynomial {
     }
 }
 
-// Label a strict containing half-plane by the argument of its center
-// direction in quarter turns. A box touching both axes needs refinement.
+/// Label a strict containing half-plane by the argument of its center
+/// direction in quarter turns. A box touching both axes needs refinement.
 fn half_plane(z: &Coefficient) -> Option<i32> {
     for (label, component) in [(0, &z.re), (1, &z.im)] {
         if component.center() > component.radius() {
@@ -126,9 +127,10 @@ fn half_plane(z: &Coefficient) -> Option<i32> {
     None
 }
 
-// Consecutive open half-planes share an endpoint image. Their lifted
-// argument intervals of width π overlap for exactly one of the steps
-// −1, 0 or 1. Closing the cycle gives the winding in quarter turns.
+/// Count the turns of a closed contour around zero.
+/// Consecutive open half-planes share an endpoint image. Their lifted
+/// argument intervals of width π overlap for exactly one of the steps
+/// −1, 0 or 1. Closing the cycle gives the winding in quarter turns.
 fn winding(labels: &[i32]) -> Option<usize> {
     let mut turns = 0i32;
     for (a, b) in labels.iter().zip(labels.iter().cycle().skip(1)) {

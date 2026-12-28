@@ -21,7 +21,7 @@ fn integer_shape(shape: &Decimal, scale: &Decimal) -> Result<u32, RealError> {
 }
 
 /// The gamma shape is df/2. Odd degrees require a different inverse.
-fn chi_shape(df: u32) -> Result<u32, RealError> {
+const fn chi_shape(df: u32) -> Result<u32, RealError> {
     if df == 0 {
         return Err(RealError::Domain);
     }

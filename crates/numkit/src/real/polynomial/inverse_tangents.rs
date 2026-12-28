@@ -92,13 +92,17 @@ impl BallPolynomial {
     }
 }
 
+/// The two inverse tangents.
 #[derive(Clone, Copy)]
 enum Kind {
+    /// Inverse tangent.
     Circular,
+    /// Inverse hyperbolic tangent.
     Hyperbolic,
 }
 
 impl Kind {
+    /// Enclose the function itself over `x`.
     fn constant(self, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
         match self {
             Self::Circular => {
@@ -109,7 +113,8 @@ impl Kind {
         }
     }
 
-    // Square a single interval to retain the sign of P² across zero.
+    /// 1 + P² or 1 − P², which must be positive.
+    /// Square a single interval to retain the sign of P² across zero.
     fn denominator(self, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
         let one = Bounds::singleton(Decimal::ONE)?;
         let square = x.square_with(cx)?;
@@ -123,6 +128,7 @@ impl Kind {
         Ok(d)
     }
 
+    /// Coefficients through `order` and a tail over `domain`.
     fn model(
         self,
         p: &BallPolynomial,
@@ -175,8 +181,8 @@ impl Kind {
     }
 }
 
-// Solve D F' = P' in ascending powers, then integrate term by term.
-// Keeping derivative coefficients avoids re-multiplying rounded terms.
+/// Solve D F' = P' in ascending powers, then integrate term by term.
+/// Keeping derivative coefficients avoids re-multiplying rounded terms.
 fn extend(
     a: &[Bounds],
     d: &[Bounds],

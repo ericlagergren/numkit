@@ -59,14 +59,21 @@ impl TaylorModel {
     }
 }
 
-// At a singular endpoint the argument is the whole input range and
-// the increment is absent. Otherwise expand at a singleton in the range.
+/// At a singular endpoint the argument is the whole input range and
+/// the increment is absent. Otherwise expand at a singleton in the range.
 struct Expansion {
+    /// Where to evaluate the inverse function.
     argument: Bounds,
+    /// A model of asin(y) − asin(`argument`).
     increment: Option<TaylorModel>,
 }
 
 impl Expansion {
+    /// Expand the inverse sine about the center of `y`.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     fn new(y: &TaylorModel) -> Result<Self, RealError> {
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
@@ -106,6 +113,7 @@ impl Expansion {
         })
     }
 
+    /// A model of asin(y) or acos(y).
     fn angle(&self, y: &TaylorModel, op: Inverse) -> Result<TaylorModel, RealError> {
         let mut cx = y.axis.cx;
         let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
@@ -127,9 +135,10 @@ impl Expansion {
     }
 }
 
-// b_k is the coefficient of t^k in the derivative at a+t.
-// (1−x²)g'(x) = x g(x) for g(x) = 1/sqrt(1−x²). Factor the
-// denominator before rounding to preserve the gap to either endpoint.
+/// Taylor coefficients of the inverse sine at `a` for degrees 1 through `n`.
+/// b_k is the coefficient of t^k in the derivative at a+t.
+/// (1−x²)g'(x) = x g(x) for g(x) = 1/sqrt(1−x²). Factor the
+/// denominator before rounding to preserve the gap to either endpoint.
 fn coefficients(a: &Bounds, n: usize, cx: &mut Context) -> Result<Vec<Bounds>, RealError> {
     let one = Bounds::singleton(Decimal::ONE)?;
     let gap = one.sub_with(a, cx)?.mul_with(&one.add_with(a, cx)?, cx)?;
@@ -151,9 +160,10 @@ fn coefficients(a: &Bounds, n: usize, cx: &mut Context) -> Result<Vec<Bounds>, R
     Ok(result)
 }
 
-// The recurrence makes b_k positive for even k and gives it the sign
-// of x for odd k. Since b_k' = (k+1)b_{k+1}, extrema occur at endpoints
-// or at zero. The Lagrange factor at order m is b_{m−1}/m.
+/// The coefficient of degree `m` over the whole range.
+/// The recurrence makes b_k positive for even k and gives it the sign
+/// of x for odd k. Since b_k' = (k+1)b_{k+1}, extrema occur at endpoints
+/// or at zero. The Lagrange factor at order m is b_{m−1}/m.
 fn lagrange(range: &Bounds, m: usize, cx: &mut Context) -> Result<Bounds, RealError> {
     let mut weight = |x: &Decimal| -> Result<Bounds, RealError> {
         coefficients(&Bounds::singleton(x.clone())?, m, cx)?

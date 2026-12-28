@@ -60,17 +60,23 @@ impl TaylorModel {
     }
 }
 
+/// The inverse hyperbolic functions.
 #[derive(Clone, Copy)]
 enum Function {
+    /// Inverse hyperbolic tangent.
     Atanh,
+    /// Inverse hyperbolic sine.
     Asinh,
+    /// Inverse hyperbolic cosine.
     Acosh,
 }
 
+/// An exact integer.
 fn point(k: usize) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(Decimal::from(k))?)
 }
 
+/// Check that a range lies strictly inside (−1, 1).
 fn check_atanh(lo: &Decimal, hi: &Decimal) -> Result<(), RealError> {
     if hi <= &-Decimal::ONE || lo >= &Decimal::ONE {
         return Err(RealError::Domain);
@@ -94,6 +100,11 @@ pub(crate) fn atanh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealE
 }
 
 impl Function {
+    /// Compose this function with a model.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     fn apply(self, y: &TaylorModel) -> Result<TaylorModel, RealError> {
         let mut cx = y.axis.cx;
         let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
@@ -160,9 +171,10 @@ impl Function {
         Ok(p)
     }
 
-    // Let b_k be the coefficient of t^k in the derivative of f(x+s t)
-    // for s = scale, with x ranging over the supplied interval. The
-    // derivative is D(t)^−1 for atanh and D(t)^−1/2 otherwise.
+    /// Taylor coefficients in t for degrees 1 through `n`.
+    /// Let b_k be the coefficient of t^k in the derivative of f(x+s t)
+    /// for s = scale, with x ranging over the supplied interval. The
+    /// derivative is D(t)^−1 for atanh and D(t)^−1/2 otherwise.
     fn coefficients(
         self,
         x: &Bounds,
@@ -214,6 +226,7 @@ impl Function {
         Ok(result)
     }
 
+    /// Enclose the function at one point in its domain.
     fn value(self, x: &Decimal, cx: &mut Context) -> Result<Bounds, RealError> {
         let one = point(1)?;
         let two = point(2)?;
@@ -271,6 +284,7 @@ pub(crate) fn acosh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealE
     increasing(Function::Acosh, x, cx)
 }
 
+/// Enclose an increasing function from its values at both endpoints.
 fn increasing(f: Function, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
     let (lo, hi) = x.as_bounds();
     let left = f.value(lo, cx)?;
@@ -281,9 +295,10 @@ fn increasing(f: Function, x: &Bounds, cx: &mut Context) -> Result<Bounds, RealE
     }
 }
 
-// The input is nonnegative. Direct atanh stops at 1/2. For asinh,
-// t ≤ 1 and the denominator is at least 2. For acosh, the radicand
-// is at most (1/2)/2. Clip rounding excess by these exact inequalities.
+/// Enclose atanh(x) for 0 ≤ x ≤ 1/2.
+/// The input is nonnegative. Direct atanh stops at 1/2. For asinh,
+/// t ≤ 1 and the denominator is at least 2. For acosh, the radicand
+/// is at most (1/2)/2. Clip rounding excess by these exact inequalities.
 fn small(x: Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
     let domain = Bounds::new(Decimal::ZERO, Decimal::new(5, 1))?;
     let x = x.intersection(domain).ok_or(RealError::Unresolved)?;

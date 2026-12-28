@@ -6,6 +6,7 @@ use crate::{
     real::{Bounds, ComplexBallPolynomial, RealError, polynomial::context},
 };
 
+/// Most disks in one cover.
 const MAX_DISKS: usize = 64;
 
 /// A disk-by-disk certificate report in the original input order.
@@ -90,8 +91,9 @@ impl ComplexBallPolynomial {
     }
 }
 
-// Strict > separates the closed disks. Touching and insufficient
-// precision are both inconclusive. No root counts enter this test.
+/// Whether every pair of disks is certainly disjoint.
+/// Strict > separates the closed disks. Touching and insufficient
+/// precision are both inconclusive. No root counts enter this test.
 fn separated(disks: &[(Complex<Decimal>, Decimal)], cx: &mut Context) -> Result<bool, RealError> {
     for (i, (a, r)) in disks.iter().enumerate() {
         let x = Bounds::singleton(a.re.clone())?;

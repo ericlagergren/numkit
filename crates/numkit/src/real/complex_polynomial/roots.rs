@@ -10,9 +10,12 @@ use super::{
 };
 use crate::{Context, Decimal, real::Bounds};
 
+/// The two square root functions.
 #[derive(Clone, Copy)]
 enum Root {
+    /// √P.
     Direct,
+    /// 1/√P.
     Reciprocal,
 }
 
@@ -94,6 +97,7 @@ impl ComplexBallPolynomial {
         self.root(Root::Reciprocal, order, Some(domain), precision)
     }
 
+    /// Coefficients through `order`, and a tail bound if a domain is given.
     fn root(
         &self,
         root: Root,
@@ -146,8 +150,8 @@ impl ComplexBallPolynomial {
 }
 
 impl Root {
-    // Coefficient weight of aᵢ qⱼ in σP′Q − 2PQ′.
-    fn weight(self, i: usize, j: usize) -> i32 {
+    /// Coefficient weight of aᵢ qⱼ in σP′Q − 2PQ′.
+    const fn weight(self, i: usize, j: usize) -> i32 {
         let slope = match self {
             Self::Direct => i as i32,
             Self::Reciprocal => -(i as i32),
@@ -155,6 +159,7 @@ impl Root {
         slope - 2 * j as i32
     }
 
+    /// Bound the omitted terms over the disk that covers `domain`.
     fn remainder(
         self,
         p: &ComplexBallPolynomial,

@@ -7,7 +7,9 @@ use crate::{
 
 mod inverse;
 
+/// The probability at the center.
 const HALF: Decimal = Decimal::new(5, 1);
+/// The smaller probability at magnitude one.
 const QUARTER: Decimal = Decimal::new(25, 2);
 
 /// Bound the smaller probability at x = |t|. All three arctangent

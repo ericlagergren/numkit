@@ -5,6 +5,7 @@ use crate::{
     real::{Bounds, Limits, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
 
+/// A complex box with a ball for each component.
 type BoxValue = Complex<Ball<Decimal>>;
 
 /// Outward enclosures of entire functions on finite Cartesian boxes.
@@ -137,6 +138,7 @@ impl ComplexBoxTangents for BoxValue {
     }
 }
 
+/// Enclose tan(x + iy).
 fn tangent(x: &Ball<Decimal>, y: &Ball<Decimal>, precision: usize) -> Result<BoxValue, RealError> {
     let mut work = context(precision)?;
     let p = work.precision();
@@ -186,6 +188,7 @@ fn tangent(x: &Ball<Decimal>, y: &Ball<Decimal>, precision: usize) -> Result<Box
     )
 }
 
+/// Working context for `precision` output digits.
 fn context(precision: usize) -> Result<Context, RealError> {
     if !(1..=4096).contains(&precision) {
         return Err(RealError::Limit);
@@ -195,6 +198,7 @@ fn context(precision: usize) -> Result<Context, RealError> {
     Context::new(precision + 24).map_err(|_| RealError::Limit)
 }
 
+/// Round two components outward to `precision` digits.
 fn enclose(re: Bounds, im: Bounds, precision: usize) -> Result<BoxValue, RealError> {
     let mut output = Context::new(precision).map_err(|_| RealError::Limit)?;
     Ok(Complex::new(
@@ -203,6 +207,7 @@ fn enclose(re: Bounds, im: Bounds, precision: usize) -> Result<BoxValue, RealErr
     ))
 }
 
+/// Sine and cosine over a real ball, or sinh and cosh if not `circular`.
 fn factors(
     x: &Ball<Decimal>,
     circular: bool,
@@ -227,16 +232,24 @@ fn factors(
     }
 }
 
+/// The four real factors of the complex sine and cosine.
 struct Trig {
+    /// Sine of the real part.
     sin: Bounds,
+    /// Cosine of the real part.
     cos: Bounds,
+    /// Hyperbolic sine of the imaginary part.
     sinh: Bounds,
+    /// Hyperbolic cosine of the imaginary part.
     cosh: Bounds,
+    /// Context for the products.
     work: Context,
+    /// Digits kept in each result.
     precision: usize,
 }
 
 impl Trig {
+    /// Evaluate the four factors for `z`.
     fn new(z: &BoxValue, precision: usize) -> Result<Self, RealError> {
         let mut work = context(precision)?;
         let (sin, cos) = factors(&z.re, true, &mut work)?;
@@ -251,6 +264,7 @@ impl Trig {
         })
     }
 
+    /// sin(x + iy) = sin(x) cosh(y) + i cos(x) sinh(y).
     fn sin(&mut self) -> Result<BoxValue, RealError> {
         enclose(
             self.sin.mul_with(&self.cosh, &mut self.work)?,
@@ -259,6 +273,7 @@ impl Trig {
         )
     }
 
+    /// cos(x + iy) = cos(x) cosh(y) − i sin(x) sinh(y).
     fn cos(&mut self) -> Result<BoxValue, RealError> {
         enclose(
             self.cos.mul_with(&self.cosh, &mut self.work)?,

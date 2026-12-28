@@ -2,9 +2,13 @@
 use super::{Coefficient, ComplexBallPolynomial, RealError, context, real};
 use crate::{Ball, Complex, Context, ConversionError, Decimal, real::Bounds};
 
+/// The functions integrated term by term.
 enum Integrand {
+    /// exp(P).
     Exponential,
+    /// 1/P.
     Reciprocal,
+    /// ln(P).
     Logarithm,
 }
 
@@ -112,6 +116,7 @@ impl ComplexBallPolynomial {
         self.integral_single(from, to, order, precision, Integrand::Logarithm)
     }
 
+    /// Integrate one function of P along a segment.
     fn integral_single(
         &self,
         from: &Complex<Decimal>,
@@ -180,6 +185,8 @@ impl ComplexBallPolynomial {
         self.integral_pair(from, to, order, precision, false)
     }
 
+    /// Integrate sin(P) and cos(P) along a segment, or sinh(P) and cosh(P)
+    /// if not `circular`.
     fn integral_pair(
         &self,
         from: &Complex<Decimal>,
@@ -215,6 +222,7 @@ impl ComplexBallPolynomial {
         Ok((line.integrate(&odd)?, line.integrate(&even)?))
     }
 
+    /// Compose P with a segment. Equal endpoints return `None`.
     fn on_segment(
         &self,
         from: &Complex<Decimal>,
@@ -244,15 +252,22 @@ impl ComplexBallPolynomial {
     }
 }
 
+/// A polynomial on a segment parameterized by [−1, 1].
 struct Segment {
+    /// P as a polynomial in the parameter.
     argument: ComplexBallPolynomial,
+    /// The endpoint minus the starting point.
     displacement: Coefficient,
+    /// Highest power kept in the integrand.
     order: usize,
+    /// Context with guard digits.
     work: Context,
+    /// Context for results.
     out: Context,
 }
 
 impl Segment {
+    /// Average of the integrand over the segment.
     fn series_average(&mut self, integrand: Integrand) -> Result<Coefficient, RealError> {
         let unit = Complex::new(
             Ball::new(Decimal::ZERO, Decimal::ONE)?,
@@ -268,15 +283,18 @@ impl Segment {
         Ok(average(&q, tail, &mut self.work)?)
     }
 
+    /// Turn an average over the segment into an integral.
     fn integrate(&mut self, value: &Coefficient) -> Result<Coefficient, ConversionError> {
         value.mul_with(&self.displacement, &mut self.out)
     }
 }
 
+/// Negate exactly.
 fn negative(x: &Ball<Decimal>) -> Result<Ball<Decimal>, ConversionError> {
     Ball::new(-x.center(), x.radius().clone())
 }
 
+/// Divide both components by two.
 fn half(z: Coefficient, cx: &mut Context) -> Result<Coefficient, ConversionError> {
     let two = Ball::new(Decimal::from(2), Decimal::ZERO)?;
     Ok(Complex::new(
@@ -285,9 +303,10 @@ fn half(z: Coefficient, cx: &mut Context) -> Result<Coefficient, ConversionError
     ))
 }
 
-// z(t) = (a + b)/2 + t (b − a)/2 for −1 ≤ t ≤ 1. Subtract the exact
-// endpoint coordinates before rounding their difference. Divide each
-// endpoint by two first for the midpoint to avoid overflow of a + b.
+/// The path from `from` to `to`, and its displacement.
+/// z(t) = (a + b)/2 + t (b − a)/2 for −1 ≤ t ≤ 1. Subtract the exact
+/// endpoint coordinates before rounding their difference. Divide each
+/// endpoint by two first for the midpoint to avoid overflow of a + b.
 fn parameterize(
     from: &Complex<Decimal>,
     to: &Complex<Decimal>,
@@ -314,9 +333,10 @@ fn parameterize(
     Ok((path, Complex::new(u, v)))
 }
 
-// The average of t^j on [−1, 1] vanishes for odd j and equals
-// 1/(j+1) otherwise. The averaged tail has modulus at most the same
-// uniform bound, before multiplication by the signed displacement.
+/// Average a polynomial and its tail bound over [−1, 1].
+/// The average of t^j on [−1, 1] vanishes for odd j and equals
+/// 1/(j+1) otherwise. The averaged tail has modulus at most the same
+/// uniform bound, before multiplication by the signed displacement.
 fn average(
     q: &ComplexBallPolynomial,
     tail: Decimal,

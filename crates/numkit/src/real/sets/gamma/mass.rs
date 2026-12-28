@@ -5,6 +5,7 @@ use crate::{
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
 
+/// x^k exp(−x)/k!, rounded in the direction of `cx` and capped at one.
 fn mass(k: u32, x: &Decimal, mut cx: Context) -> Result<Decimal, RealError> {
     if x.is_zero() {
         return Ok(if k == 0 { Decimal::ONE } else { Decimal::ZERO });

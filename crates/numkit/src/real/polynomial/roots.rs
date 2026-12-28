@@ -185,6 +185,7 @@ impl Root {
     /// prefix this gives qₖ. For k above the order it is the residual
     /// coefficient before applying the integrating factor. The slice a
     /// starts at degree one and q at degree zero.
+    #[expect(clippy::indexing_slicing, reason = "the skip gives j < q.len()")]
     pub(super) fn coefficient(
         self,
         a: &[Bounds],

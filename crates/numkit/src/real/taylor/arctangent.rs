@@ -33,6 +33,10 @@ impl TaylorModel {
     ///
     /// Propagates arithmetic and point evaluation limits. Wide domains
     /// can still exceed the range of the displacement powers.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     pub fn atan(&self) -> Result<Self, RealError> {
         let mut cx = self.axis.cx;
         let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
@@ -66,9 +70,10 @@ impl TaylorModel {
     }
 }
 
-// Write atan(a + s t) = atan(a) + sum c_k t^k locally. Comparing
-// coefficients in (1 + (a+s t)²) f'(t) = s gives a two-term recurrence
-// for b_k = k c_k, starting from b_0 = 0 and b_1 = s/(1+a²).
+/// Taylor coefficients of degrees one through `m` − 1 at `a`.
+/// Write atan(a + s t) = atan(a) + sum c_k t^k locally. Comparing
+/// coefficients in (1 + (a+s t)²) f'(t) = s gives a two-term recurrence
+/// for b_k = k c_k, starting from b_0 = 0 and b_1 = s/(1+a²).
 fn coefficients(
     a: &Bounds,
     relative: bool,
@@ -107,10 +112,11 @@ fn coefficients(
     Ok(result)
 }
 
-// Expand each 1/(a ± i + s t) in the derivative by the finite geometric
-// identity. Since |s/(a ± i)| ≤ 1, the omitted derivative is bounded by
-// |s| |t|^(m−1) / |a + s t ± i|. Integrate from 0 to d, in either direction.
-// The caller symmetrizes the result to cover both signs of the error.
+/// Bound the error after degree `m` − 1.
+/// Expand each 1/(a ± i + s t) in the derivative by the finite geometric
+/// identity. Since |s/(a ± i)| ≤ 1, the omitted derivative is bounded by
+/// |s| |t|^(m−1) / |a + s t ± i|. Integrate from 0 to d, in either direction.
+/// The caller symmetrizes the result to cover both signs of the error.
 fn tail(
     a: &Bounds,
     relative: bool,

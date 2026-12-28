@@ -5,8 +5,11 @@ use alloc::vec::Vec;
 use super::{Coefficient, ComplexBallPolynomial, RealError, context, is_zero};
 use crate::{Ball, Context, Decimal, real::Bounds};
 
+/// The functions sharing one remainder bound.
 enum Function {
+    /// 1/P.
     Reciprocal,
+    /// ln(P).
     Logarithm,
 }
 
@@ -63,10 +66,12 @@ impl ComplexBallPolynomial {
     }
 }
 
+/// Bounds on |z|.
 pub(super) fn modulus(z: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
     Ok(z.abs_with(cx)?.interval_with(cx)?)
 }
 
+/// Bounds on |cₖ| rᵏ for each k ≥ 1.
 pub(super) fn variation(
     p: &ComplexBallPolynomial,
     r: &Bounds,
@@ -92,6 +97,7 @@ pub(super) fn cut_distance(c: &Coefficient, cx: &mut Context) -> Result<Bounds, 
     }
 }
 
+/// Bound the omitted terms over the disk that covers `domain`.
 fn remainder(
     p: &ComplexBallPolynomial,
     q: &ComplexBallPolynomial,

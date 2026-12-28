@@ -30,8 +30,11 @@ type Point = (Decimal, Decimal);
 /// Endpoints in order of increasing quantile. Missing endpoints stand
 /// for zero at the low end and an open infinite limit at the high end.
 struct Support {
+    /// Endpoint of the least quantile.
     low: Option<Point>,
+    /// Endpoint of the greatest quantile.
     high: Option<Point>,
+    /// Whether the input also holds values outside the domain.
     partial: bool,
 }
 

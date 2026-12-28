@@ -14,7 +14,7 @@ type Endpoint = (Decimal, Decimal);
 type Evaluate = fn(&Endpoint, u32, u32, bool, Context) -> Result<Decimal, RealError>;
 
 /// An ordinary interval endpoint needs no radius correction.
-fn point(x: Decimal) -> Endpoint {
+const fn point(x: Decimal) -> Endpoint {
     (x, Decimal::ZERO)
 }
 
@@ -157,7 +157,7 @@ impl RealSet {
     }
 
     /// Distinguish no input from a nonempty set with no valid probability.
-    fn outside_unit(&self) -> SetImage {
+    const fn outside_unit(&self) -> SetImage {
         if matches!(self, Self::Empty) {
             SetImage::Empty
         } else {

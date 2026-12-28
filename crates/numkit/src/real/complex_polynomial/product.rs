@@ -59,24 +59,27 @@ impl ComplexBallPolynomial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct TruncatedComplexPolynomial {
+    /// The retained terms.
     polynomial: ComplexBallPolynomial,
+    /// A box containing every value of the discarded terms.
     tail: Coefficient,
+    /// Where the tail is valid.
     domain: Coefficient,
 }
 
 impl TruncatedComplexPolynomial {
     /// Polynomial through the requested order.
-    pub fn polynomial(&self) -> &ComplexBallPolynomial {
+    pub const fn polynomial(&self) -> &ComplexBallPolynomial {
         &self.polynomial
     }
 
     /// Uniform additive enclosure on [`Self::domain`].
-    pub fn tail(&self) -> &Coefficient {
+    pub const fn tail(&self) -> &Coefficient {
         &self.tail
     }
 
     /// Original Cartesian domain, including its boundary.
-    pub fn domain(&self) -> &Coefficient {
+    pub const fn domain(&self) -> &Coefficient {
         &self.domain
     }
 
@@ -110,9 +113,14 @@ impl TruncatedComplexPolynomial {
     }
 }
 
-// Write Aₖ(z) = aₖ + z aₖ₊₁ + … and similarly for Bₖ. The discarded
-// terms are zᵐ (Aₘ B₀ + Σ_{i<m} aᵢ Bₘ₋ᵢ). Visit the B suffixes in one
-// Horner pass and never divide by z, even when the box contains zero.
+/// Enclose the terms of a product from degree `m` on.
+/// Write Aₖ(z) = aₖ + z aₖ₊₁ + … and similarly for Bₖ. The discarded
+/// terms are zᵐ (Aₘ B₀ + Σ_{i<m} aᵢ Bₘ₋ᵢ). Visit the B suffixes in one
+/// Horner pass and never divide by z, even when the box contains zero.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the loop condition gives i < a.len()"
+)]
 fn discarded(
     a: &[Coefficient],
     b: &[Coefficient],

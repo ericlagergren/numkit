@@ -6,10 +6,14 @@ use crate::{
     real::{Bounds, RealError, adaptive::Meter},
 };
 
+/// The inverse circular functions.
 #[derive(Clone, Copy)]
 pub(crate) enum Inverse {
+    /// Inverse tangent.
     Atan,
+    /// Inverse sine.
     Asin,
+    /// Inverse cosine.
     Acos,
 }
 
@@ -42,6 +46,7 @@ impl Inverse {
         Ok(left.hull(self.endpoint(hi, cx, meter)?))
     }
 
+    /// Evaluate at one point in the domain.
     fn endpoint(
         self,
         x: &Decimal,
@@ -157,6 +162,7 @@ pub(crate) fn polar(
     hull.ok_or(RealError::Domain)
 }
 
+/// The angle of the point (x, y), which is not the origin.
 fn corner(
     y: &Decimal,
     x: &Decimal,

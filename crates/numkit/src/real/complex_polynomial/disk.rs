@@ -5,6 +5,7 @@ use alloc::borrow::Cow;
 use super::{Coefficient, ComplexBallPolynomial, RealError, context};
 use crate::{Ball, Complex, Context, Decimal, real::Bounds};
 
+/// Most radius halvings a caller can request.
 const MAX_HALVINGS: usize = 64;
 
 /// A certified disk with the same center and interior roots, including
@@ -172,6 +173,7 @@ impl ComplexBallPolynomial {
         Ok(Some(report))
     }
 
+    /// Move the center of a valid disk to the origin.
     fn shifted_for_disk(
         &self,
         center: &Complex<Decimal>,
@@ -196,6 +198,8 @@ impl ComplexBallPolynomial {
     }
 }
 
+/// The power whose term exceeds the sum of all others at |z| = `radius`,
+/// if there is one.
 fn dominance(
     p: &ComplexBallPolynomial,
     radius: &Decimal,

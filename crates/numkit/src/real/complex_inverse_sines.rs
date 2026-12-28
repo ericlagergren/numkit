@@ -4,6 +4,7 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
+/// A complex box with a ball for each component.
 type BoxValue = Complex<Ball<Decimal>>;
 
 /// Enclose inverse sines and cosines in radians on Cartesian boxes.
@@ -80,12 +81,17 @@ impl ComplexBoxInverseSines for BoxValue {
     }
 }
 
+/// The functions evaluated from the same two coordinates.
 enum Function {
+    /// Inverse sine.
     Asin,
+    /// Inverse cosine.
     Acos,
+    /// Inverse hyperbolic cosine.
     Acosh,
 }
 
+/// Enclose the principal value of `f` over the box.
 fn inverse(z: &BoxValue, precision: usize, f: Function) -> Result<BoxValue, RealError> {
     if !(1..=4096).contains(&precision) {
         return Err(RealError::Limit);
@@ -122,11 +128,13 @@ fn inverse(z: &BoxValue, precision: usize, f: Function) -> Result<BoxValue, Real
     ))
 }
 
+/// The larger of `x` and 1.
 fn at_least_one(x: Decimal) -> Decimal {
     if x < Decimal::ONE { Decimal::ONE } else { x }
 }
 
-// A = (|z + 1| + |z − 1|)/2 ≥ 1 and B = Re(z)/A lies in [−1, 1].
+/// The coordinates (A, B) of a box.
+/// A = (|z + 1| + |z − 1|)/2 ≥ 1 and B = Re(z)/A lies in [−1, 1].
 fn coordinates(z: &BoxValue, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
     let one = Bounds::singleton(Decimal::ONE)?;
     let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
@@ -159,10 +167,12 @@ fn coordinates(z: &BoxValue, cx: &mut Context) -> Result<(Bounds, Bounds), RealE
     Ok((a, b))
 }
 
+/// Hypotenuse for one leg `x` and the square `y2` of the other.
 fn distance(x: &Bounds, y2: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
     Ok(x.square_with(cx)?.add_with(y2, cx)?.sqrt_with(cx)?)
 }
 
+/// ln(a + √(a − 1) √(a + 1)) for a ≥ 1.
 fn acosh(a: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
     let one = Bounds::singleton(Decimal::ONE)?;
     let low = a.sub_with(&one, cx)?.sqrt_with(cx)?;

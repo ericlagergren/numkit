@@ -11,7 +11,9 @@ use crate::{
 /// tolerances. Two zero tolerances request an exact singleton.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Accuracy {
+    /// Largest width accepted on its own, whatever the value.
     absolute: Decimal,
+    /// Largest width as a fraction of the value's magnitude.
     relative: Decimal,
 }
 
@@ -32,6 +34,7 @@ impl Accuracy {
         Self { absolute, relative }
     }
 
+    /// Whether `bounds` is narrow enough. Rounding can only reject it.
     fn satisfied(&self, bounds: &Bounds, cx: &mut Context) -> Result<bool, RealError> {
         if bounds.is_singleton() {
             return Ok(true);
@@ -183,6 +186,7 @@ impl Evaluation {
         }
     }
 
+    /// A report with no bounds and no work.
     fn empty(stop: Stop) -> Self {
         Self {
             bounds: None,
@@ -193,6 +197,7 @@ impl Evaluation {
         }
     }
 
+    /// Tighten the retained bounds by those of the current pass.
     fn intersect(&mut self, current: Bounds) -> Result<&Bounds, Stop> {
         self.bounds = match self.bounds.take() {
             Some(previous) => previous.intersection(current),
@@ -218,19 +223,27 @@ pub struct ReductionEvaluation {
 /// Counters are charged before starting each unit of work. A budget
 /// failure must remain distinct from a kernel's own implementation limit.
 pub(crate) struct Meter {
+    /// Budgets for nodes, terms and scratch space.
     limits: Limits,
+    /// Budgets for argument reduction.
     reductions: ReductionLimits,
+    /// Halvings started so far.
     halvings: usize,
+    /// Square roots started so far by logarithm reduction.
     square_roots: usize,
+    /// Nodes and series terms started so far.
     work: Work,
+    /// Whether a budget here caused the last failure.
     exhausted: bool,
 }
 
 impl Meter {
+    /// Start counting with the default reduction limits.
     pub(crate) fn new(limits: Limits) -> Self {
         Self::with_reductions(limits, ReductionLimits::default())
     }
 
+    /// Start counting with the given reduction limits.
     fn with_reductions(limits: Limits, reductions: ReductionLimits) -> Self {
         Self {
             limits,
@@ -242,12 +255,14 @@ impl Meter {
         }
     }
 
-    pub(crate) fn reductions(&self) -> ReductionLimits {
+    /// The limits on argument reduction.
+    pub(crate) const fn reductions(&self) -> ReductionLimits {
         self.reductions
     }
 
-    // Check before incrementing either counter, including at usize::MAX.
-    fn check_step(&mut self) -> Result<(), RealError> {
+    /// Fail if no reduction step remains.
+    /// Check before incrementing either counter, including at usize::MAX.
+    const fn check_step(&mut self) -> Result<(), RealError> {
         if self.halvings >= self.reductions.max_steps.saturating_sub(self.square_roots) {
             self.exhausted = true;
             return Err(RealError::Limit);
@@ -255,19 +270,22 @@ impl Meter {
         Ok(())
     }
 
+    /// Charge one halving.
     pub(crate) fn halving(&mut self) -> Result<(), RealError> {
         self.check_step()?;
         self.halvings += 1;
         Ok(())
     }
 
+    /// Charge one square root.
     pub(crate) fn square_root(&mut self) -> Result<(), RealError> {
         self.check_step()?;
         self.square_roots += 1;
         Ok(())
     }
 
-    fn node(&mut self, retained: usize) -> Result<(), RealError> {
+    /// Charge one node while `retained` results are held.
+    const fn node(&mut self, retained: usize) -> Result<(), RealError> {
         if self.work.nodes >= self.limits.max_nodes || retained >= self.limits.max_scratch {
             self.exhausted = true;
             return Err(RealError::Limit);
@@ -276,7 +294,8 @@ impl Meter {
         Ok(())
     }
 
-    pub(crate) fn term(&mut self) -> Result<(), RealError> {
+    /// Charge one series term.
+    pub(crate) const fn term(&mut self) -> Result<(), RealError> {
         if self.work.terms >= self.limits.max_terms {
             self.exhausted = true;
             return Err(RealError::Limit);
@@ -361,6 +380,7 @@ impl Node {
         self.drive(&mut Meter::new(limits), |bounds, _| accept(bounds))
     }
 
+    /// Raise the precision until `accept` returns true or a limit stops it.
     fn drive(
         &self,
         meter: &mut Meter,
@@ -413,8 +433,9 @@ impl Node {
         report
     }
 
-    // Iterative postorder. All nodes stay alive under self throughout
-    // evaluation, so pointer identity suffices for the cache.
+    /// Evaluate every node once at the precision of `cx`.
+    /// Iterative postorder. All nodes stay alive under self throughout
+    /// evaluation, so pointer identity suffices for the cache.
     fn pass(
         &self,
         cx: &mut Context,

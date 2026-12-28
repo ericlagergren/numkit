@@ -77,6 +77,7 @@ pub struct ImproperIntegral {
     pub stop: ImproperStop,
 }
 
+/// Check the precision and make a context.
 fn context(p: usize) -> Result<Context, RealError> {
     if !(1..=4096).contains(&p) {
         return Err(RealError::Limit);
@@ -84,8 +85,9 @@ fn context(p: usize) -> Result<Context, RealError> {
     Context::new(p).map_err(|_| RealError::Limit)
 }
 
-// This also bounds the scale of nonzero inputs by 16,384 + 4,095.
-// Canonicalize zero before using it in a midpoint or directed operation.
+/// Check that a number is finite and within the size budget.
+/// This also bounds the scale of nonzero inputs by 16,384 + 4,095.
+/// Canonicalize zero before using it in a midpoint or directed operation.
 fn scalar(x: Decimal) -> Result<Decimal, RealError> {
     if !x.is_finite() {
         return Err(RealError::Domain);
@@ -99,6 +101,7 @@ fn scalar(x: Decimal) -> Result<Decimal, RealError> {
     Ok(x)
 }
 
+/// Check both endpoints with [`scalar`].
 fn checked(x: Bounds) -> Result<Bounds, RealError> {
     let (a, b) = x.into_bounds();
     Ok(Bounds::new(scalar(a)?, scalar(b)?)?)
@@ -139,14 +142,20 @@ impl RayTail {
     }
 }
 
+/// One finite piece of the ray.
 struct Panel {
+    /// Where the piece lies.
     domain: Bounds,
+    /// Bounds on its integral.
     area: Bounds,
+    /// Width of `area`, rounded up.
     width: Decimal,
+    /// Where to split it, if a usable interior point exists.
     split: Option<Decimal>,
 }
 
 impl Panel {
+    /// Integrate over `domain` and choose a split point.
     fn build(
         domain: Bounds,
         mut cx: Context,
@@ -166,8 +175,9 @@ impl Panel {
     }
 }
 
-// A valid coordinate can fall beyond the budget on the next extension
-// or after cancellation in a mean. Leave that contribution unsplit.
+/// A split point or cutoff, or `None` if it exceeds the budget.
+/// A valid coordinate can fall beyond the budget on the next extension
+/// or after cancellation in a mean. Leave that contribution unsplit.
 fn coordinate(x: Decimal) -> Result<Option<Decimal>, RealError> {
     match scalar(x) {
         Ok(c) => Ok(Some(c)),
@@ -176,16 +186,21 @@ fn coordinate(x: Decimal) -> Result<Option<Decimal>, RealError> {
     }
 }
 
+/// Intersect two bounds on one integral. Disjoint bounds are an error.
 fn overlap(a: Bounds, b: &Bounds) -> Result<Bounds, RealError> {
     a.intersection(b.clone()).ok_or(RealError::Domain)
 }
 
+/// The next refinement.
 enum Step {
+    /// Split the panel at this index at this point.
     Split(usize, Decimal),
+    /// Move the cutoff out to this point.
     Extend(Decimal),
 }
 
-// Pick the widest refinable contribution. On a tie prefer the tail.
+/// Choose the next refinement, if any.
+/// Pick the widest refinable contribution. On a tie prefer the tail.
 fn select(
     panels: &[Panel],
     report: &ImproperIntegral,
@@ -227,8 +242,13 @@ fn select(
 }
 
 impl ImproperIntegral {
-    // Finish both callbacks and check local consistency before replacing
-    // any part of the last complete partition.
+    /// Apply one refinement.
+    /// Finish both callbacks and check local consistency before replacing
+    /// any part of the last complete partition.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "select returns the index of a panel"
+    )]
     fn advance(
         &mut self,
         step: Step,

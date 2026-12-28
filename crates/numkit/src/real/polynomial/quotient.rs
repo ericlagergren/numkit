@@ -6,8 +6,11 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
+/// The two functions modeled here.
 enum Operation {
+    /// 1/P.
     Reciprocal,
+    /// ln(P).
     Logarithm,
 }
 
@@ -77,6 +80,7 @@ impl BallPolynomial {
         self.quotient_model(Operation::Logarithm, order, domain, precision)
     }
 
+    /// Coefficients through `order` and a tail over `domain`.
     fn quotient_model(
         &self,
         operation: Operation,

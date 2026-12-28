@@ -5,10 +5,14 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
+/// The three functions evaluated here.
 #[derive(Clone, Copy, PartialEq)]
 enum Component {
+    /// Elliptic sine.
     Sn,
+    /// Elliptic cosine.
     Cn,
+    /// Delta amplitude.
     Dn,
 }
 
@@ -46,13 +50,18 @@ fn finite(y: Decimal) -> Result<Decimal, RealError> {
 /// The upper limit is unbounded when m_hi = 1. Multiplication by
 /// each positive index rounds outward before reflection.
 struct Quarter {
+    /// Lower bound on the quarter period.
     low: Decimal,
+    /// Upper bound, or `None` when unbounded.
     high: Option<Decimal>,
+    /// Context rounding down.
     down: Context,
+    /// Context rounding up.
     up: Context,
 }
 
 impl Quarter {
+    /// Bound the quarter period over a range of parameters.
     fn new(m: &Bounds, work: Context) -> Result<Self, RealError> {
         let (a, b) = m.as_bounds();
         let mut down = work.with_rounding(Rounding::Floor);
@@ -84,6 +93,7 @@ impl Quarter {
 }
 
 impl Component {
+    /// Evaluate at one point in the rounding direction of `cx`.
     fn scalar(self, u: &Decimal, m: &Decimal, mut cx: Context) -> Result<Decimal, RealError> {
         finite(match self {
             Self::Sn => cx.jacobi_sn(u, m),
@@ -92,6 +102,7 @@ impl Component {
         })
     }
 
+    /// Enclose the value at one point.
     fn point(self, u: &Decimal, m: &Decimal, out: Context) -> Result<Bounds, RealError> {
         let lo = self.scalar(u, m, out.with_rounding(Rounding::Floor))?;
         let hi = self.scalar(u, m, out.with_rounding(Rounding::Ceiling))?;
@@ -174,6 +185,7 @@ impl Component {
             .ok_or(RealError::Unresolved)
     }
 
+    /// Enclose the function over two measurements.
     fn image(self, x: &RealSet, parameter: &RealSet, p: usize) -> Result<SetImage, RealError> {
         if !(1..=96).contains(&p) {
             return Err(RealError::Limit);

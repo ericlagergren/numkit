@@ -5,7 +5,9 @@ use crate::{
     real::{Bounds, Limits, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
 
+/// An exact two.
 const TWO: Decimal = Decimal::new(2, 0);
+/// Standardized distance beyond which the density underflows.
 const CUTOFF: Decimal = Decimal::new(5_000_000_000, 0);
 
 /// Directed bounds for an increasing certified function.
@@ -41,13 +43,18 @@ fn log(x: &Decimal, cx: &mut Context) -> Result<Bounds, RealError> {
     certified(&arg, *cx, Context::ln_certified_with_limit)
 }
 
+/// A distribution prepared for repeated evaluation.
 struct Law {
+    /// The parameter μ.
     center: Bounds,
+    /// The parameter σ.
     scale: Bounds,
+    /// Bounds on ln(σ) + ln(2π)/2.
     constant: Bounds,
 }
 
 impl Law {
+    /// Prepare the constants for valid parameters.
     fn new(mu: &Decimal, sigma: &Decimal, cx: &mut Context) -> Result<Self, RealError> {
         let mut limits = Limits::new(cx.precision());
         limits.max_terms = 8 * cx.precision() + 18;
@@ -121,6 +128,7 @@ impl Law {
     }
 }
 
+/// Enclose the density for parameters `mu` and `sigma` over a measurement.
 fn density(
     input: &RealSet,
     mu: &Decimal,

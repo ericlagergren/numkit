@@ -116,8 +116,9 @@ pub fn certify<const N: usize>(
     certify_bounded(domain, point, preconditioner, context, function, jacobian)
 }
 
-// Reserve the quadratic callback result only in the checked path. A guard
-// inside this function would run after its stack frame was allocated.
+/// Run the certificate after the caller has checked the dimension.
+/// Reserve the quadratic callback result only in the checked path. A guard
+/// inside this function would run after its stack frame was allocated.
 #[inline(never)]
 fn certify_bounded<const N: usize>(
     domain: &[Bounds; N],

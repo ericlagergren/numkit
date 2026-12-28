@@ -35,6 +35,7 @@ impl ArgumentRange {
         }
     }
 
+    /// Negate every angle, exchanging the two components.
     fn reflected(self) -> Result<Self, RealError> {
         Ok(match self {
             Self::Single(x) => Self::Single(x.try_neg()?),
@@ -139,13 +140,18 @@ impl ComplexBoxArgument for Complex<Ball<Decimal>> {
     }
 }
 
+/// Angle evaluation at one precision, with a shared value of π.
 struct Angles {
+    /// Working context.
     cx: Context,
+    /// Work counters for the series.
     meter: Meter,
+    /// Bounds on π, once needed.
     pi: Option<Bounds>,
 }
 
 impl Angles {
+    /// Bounds on π, computed at most once.
     fn pi(&mut self) -> Result<Bounds, RealError> {
         if let Some(pi) = &self.pi {
             return Ok(pi.clone());
@@ -155,15 +161,17 @@ impl Angles {
         Ok(pi)
     }
 
+    /// Bounds on π/2.
     fn half_pi(&mut self) -> Result<Bounds, RealError> {
         Ok(self
             .pi()?
             .div_with(&Bounds::singleton(Decimal::from(2))?, &mut self.cx)?)
     }
 
-    // The horizontal interval contains zero, and the vertical interval
-    // is strictly positive after reflection. Both extremes use the least
-    // height. A small angle at the right edge is evaluated directly.
+    /// Angles of a box in the upper half-plane that meets the imaginary axis.
+    /// The horizontal interval contains zero, and the vertical interval
+    /// is strictly positive after reflection. Both extremes use the least
+    /// height. A small angle at the right edge is evaluated directly.
     fn vertical(&mut self, x: &Bounds, height: &Decimal) -> Result<Bounds, RealError> {
         let (a, b) = x.as_bounds();
         let lo = if b.is_zero() {
@@ -180,9 +188,10 @@ impl Angles {
         Ok(Bounds::new(lo.into_bounds().0, hi.into_bounds().1)?)
     }
 
-    // Angle relative to an axis. The denominator stays strictly positive.
-    // At the minimum numerator, minimize the quotient by choosing the
-    // smaller denominator for negative values and the larger otherwise.
+    /// Arctangent of the quotient of two ranges.
+    /// Angle relative to an axis. The denominator stays strictly positive.
+    /// At the minimum numerator, minimize the quotient by choosing the
+    /// smaller denominator for negative values and the larger otherwise.
     fn tilt(&mut self, numerator: &Bounds, denominator: &Bounds) -> Result<Bounds, RealError> {
         let (a, b) = numerator.as_bounds();
         let (c, d) = denominator.as_bounds();
@@ -194,8 +203,9 @@ impl Angles {
         Ok(Bounds::new(left.into_bounds().0, right.into_bounds().1)?)
     }
 
-    // Divide only the smaller magnitude by the larger one. The original
-    // slope can be far beyond the full decimal exponent range.
+    /// Arctangent of n/d for d > 0.
+    /// Divide only the smaller magnitude by the larger one. The original
+    /// slope can be far beyond the full decimal exponent range.
     fn endpoint(&mut self, n: &Decimal, d: &Decimal) -> Result<Bounds, RealError> {
         if n.is_zero() {
             return Ok(Bounds::singleton(Decimal::ZERO)?);

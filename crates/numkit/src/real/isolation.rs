@@ -31,7 +31,7 @@ pub struct BallRootIsolation {
 impl BallRootIsolation {
     /// True when there are no unresolved boxes. The simple count then
     /// gives the full count for every polynomial in the family.
-    pub fn is_complete(&self) -> bool {
+    pub const fn is_complete(&self) -> bool {
         self.unresolved.is_empty()
     }
 }
@@ -124,7 +124,7 @@ impl BallPolynomial {
 }
 
 /// No root can be discarded on these failures.
-fn inconclusive(e: RealError) -> bool {
+const fn inconclusive(e: RealError) -> bool {
     matches!(
         e,
         RealError::Unresolved | RealError::Limit | RealError::Arithmetic(ConversionError::Range)
@@ -145,7 +145,9 @@ enum Step {
 
 /// Fixed coefficient boxes and working precision.
 struct Search<'a> {
+    /// The polynomial.
     p: &'a BallPolynomial,
+    /// Working context.
     cx: Context,
 }
 

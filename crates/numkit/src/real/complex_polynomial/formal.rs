@@ -128,15 +128,22 @@ impl ComplexBallPolynomial {
     }
 }
 
+/// A polynomial prepared for the coefficient recurrences.
 struct Series {
+    /// Constant coefficient.
     constant: Coefficient,
+    /// Other coefficients in ascending powers, from degree one.
     tail: Vec<Coefficient>,
+    /// Highest power to compute. Zero for a constant.
     order: usize,
+    /// Context with guard digits.
     work: Context,
+    /// Context for results.
     output: Context,
 }
 
 impl Series {
+    /// Keep the powers of `f` that affect the result through `order`.
     fn new(f: &ComplexBallPolynomial, order: usize, precision: usize) -> Result<Self, RealError> {
         let output = context(precision, order)?;
         // Limit the working precision to the range of the complex kernels.
@@ -156,6 +163,7 @@ impl Series {
         })
     }
 
+    /// Round ascending coefficients to the output precision.
     fn finish(&mut self, terms: Vec<Coefficient>) -> Result<ComplexBallPolynomial, RealError> {
         let zero = real(Decimal::ZERO)?;
         let coefficients = terms
@@ -166,6 +174,7 @@ impl Series {
         Ok(ComplexBallPolynomial::normalized(coefficients))
     }
 
+    /// Coefficients of the derivative in ascending powers.
     fn derivative(&mut self) -> Result<Vec<Coefficient>, ConversionError> {
         self.tail
             .iter()
@@ -174,6 +183,7 @@ impl Series {
             .collect()
     }
 
+    /// The first `length` coefficients of the reciprocal.
     fn reciprocal(&mut self, length: usize) -> Result<Vec<Coefficient>, RealError> {
         if self.constant.contains_zero() {
             return Err(if is_zero(&self.constant) {
@@ -195,6 +205,7 @@ impl Series {
     }
 }
 
+/// Coefficient of degree `right.len() - 1` in the product of two series.
 fn dot(
     left: &[Coefficient],
     right: &[Coefficient],
@@ -207,6 +218,8 @@ fn dot(
     Ok(sum)
 }
 
+/// Degree `n` of the antiderivative of a product, optionally negated.
+#[expect(clippy::indexing_slicing, reason = "callers have at least n values")]
 fn integrated(
     derivative: &[Coefficient],
     values: &[Coefficient],

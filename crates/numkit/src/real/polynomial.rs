@@ -17,6 +17,7 @@ mod quotient;
 mod remainder;
 mod tangent;
 
+/// Highest supported degree and series order.
 pub(super) const DEGREE: usize = 64;
 
 /// A univariate polynomial of degree at most 64 with real ball coefficients.
@@ -41,6 +42,7 @@ pub(super) const DEGREE: usize = 64;
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BallPolynomial {
+    /// Coefficients in descending powers, with no exact leading zeros.
     coefficients: Vec<Ball<Decimal>>,
 }
 
@@ -184,11 +186,13 @@ impl BallPolynomial {
         self.compose_at(&Self::new(&[one, shift.clone()])?, precision)
     }
 
-    fn degree_bound(&self) -> usize {
+    /// Largest possible degree. The leading ball may still contain zero.
+    const fn degree_bound(&self) -> usize {
         self.coefficients.len().saturating_sub(1)
     }
 
-    // Use ascending powers during convolution.
+    /// Coefficients in ascending powers through `order`, as intervals.
+    /// Use ascending powers during convolution.
     fn terms(&self, order: usize, cx: &mut Context) -> Result<Vec<Bounds>, ConversionError> {
         self.coefficients
             .iter()
@@ -198,6 +202,7 @@ impl BallPolynomial {
             .collect()
     }
 
+    /// Build from ascending powers, dropping exact leading zeros.
     fn from_terms(terms: Vec<Bounds>, cx: &mut Context) -> Result<Self, RealError> {
         let coefficients = terms
             .into_iter()
@@ -215,8 +220,11 @@ impl BallPolynomial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct TruncatedPolynomial {
+    /// The retained terms.
     polynomial: BallPolynomial,
+    /// An interval containing every value of the discarded terms.
     tail: Bounds,
+    /// Where the tail is valid.
     domain: Bounds,
 }
 
@@ -225,17 +233,17 @@ pub type TruncatedProduct = TruncatedPolynomial;
 
 impl TruncatedPolynomial {
     /// Coefficients of the retained powers, rounded outward.
-    pub fn polynomial(&self) -> &BallPolynomial {
+    pub const fn polynomial(&self) -> &BallPolynomial {
         &self.polynomial
     }
 
     /// Uniform enclosure for the discarded powers on [`Self::domain`].
-    pub fn tail(&self) -> &Bounds {
+    pub const fn tail(&self) -> &Bounds {
         &self.tail
     }
 
     /// Original domain supplied when bounding the tail.
-    pub fn domain(&self) -> &Bounds {
+    pub const fn domain(&self) -> &Bounds {
         &self.domain
     }
 
@@ -281,6 +289,7 @@ impl TruncatedPolynomial {
     }
 }
 
+/// Check the order and precision, then make a context.
 pub(super) fn context(precision: usize, order: usize) -> Result<Context, RealError> {
     if order > DEGREE || !(1..=4096).contains(&precision) {
         return Err(RealError::Limit);
@@ -288,6 +297,7 @@ pub(super) fn context(precision: usize, order: usize) -> Result<Context, RealErr
     Context::new(precision).map_err(|_| RealError::Limit)
 }
 
+/// Multiply ascending coefficients, keeping powers through `order`.
 fn convolve(
     a: &[Bounds],
     b: &[Bounds],
@@ -310,6 +320,10 @@ fn convolve(
 /// Write A_k(x) = a_k + x a_{k+1} + ... and similarly for B_k.
 /// With m = order + 1, the discarded product divided formally by x^m
 /// is A_m B_0 + sum_{i<m} a_i B_{m-i}. No division by x is needed.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the loop condition gives i < a.len()"
+)]
 fn discarded(
     a: &[Bounds],
     b: &[Bounds],

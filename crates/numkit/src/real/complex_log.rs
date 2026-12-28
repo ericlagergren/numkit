@@ -125,6 +125,7 @@ impl ComplexBoxLog for Complex<Ball<Decimal>> {
     }
 }
 
+/// Least and greatest absolute value in `x`.
 fn magnitudes(x: &Bounds) -> (Decimal, Decimal) {
     let (lo, hi) = x.as_bounds();
     let (near, far) = if lo.total_cmp_abs(hi).is_gt() {
@@ -142,8 +143,9 @@ fn magnitudes(x: &Bounds) -> (Decimal, Decimal) {
     )
 }
 
-// The logarithm itself is undefined at the origin. Its maximum over the
-// nonzero part of a nontrivial box still occurs at a farthest corner.
+/// Bounds on the largest ln |w| over the box.
+/// The logarithm itself is undefined at the origin. Its maximum over the
+/// nonzero part of a nontrivial box still occurs at a farthest corner.
 pub(super) fn max_log_modulus(
     z: &Complex<Ball<Decimal>>,
     cx: &mut Context,
@@ -154,8 +156,9 @@ pub(super) fn max_log_modulus(
     log_modulus(&x, &y, cx, meter)
 }
 
-// a and b are nonnegative. Scale by the larger one so neither square
-// needs to overflow even when both components approach an exponent limit.
+/// Bounds on ln √(a² + b²).
+/// a and b are nonnegative. Scale by the larger one so neither square
+/// needs to overflow even when both components approach an exponent limit.
 fn log_modulus(
     a: &Decimal,
     b: &Decimal,

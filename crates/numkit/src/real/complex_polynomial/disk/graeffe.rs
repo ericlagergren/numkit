@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use super::{super::real, Coefficient, ComplexBallPolynomial, RealError, context, dominance};
 use crate::{Ball, Complex, Decimal};
 
+/// Most root squarings a caller can request.
 const MAX_SQUARINGS: usize = 8;
 
 impl ComplexBallPolynomial {
@@ -76,8 +77,9 @@ impl ComplexBallPolynomial {
         Ok(None)
     }
 
-    // P(z) = E(z²) + z O(z²). For t = z² form
-    // P(z)P(−z) = E(t)² − t O(t)² without generating powers above 64.
+    /// A polynomial whose roots are the squares of the original roots.
+    /// P(z) = E(z²) + z O(z²). For t = z² form
+    /// P(z)P(−z) = E(t)² − t O(t)² without generating powers above 64.
     fn graeffe_step(&self, precision: usize) -> Result<Self, RealError> {
         let degree = self.degree_bound();
         let mut even = Vec::new();

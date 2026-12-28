@@ -5,8 +5,11 @@ use crate::{
     real::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
 
+/// The probability with quantile zero.
 const HALF: Decimal = Decimal::new(5, 1);
+/// Working digits beyond the output precision.
 const GUARDS: usize = 72;
+/// Most bisections, each with an optional Newton step.
 const STEPS: usize = 64;
 
 impl Real {
@@ -58,6 +61,7 @@ impl RealSet {
         self.quantiles(precision, isf)
     }
 
+    /// Apply a monotone quantile function on (0, 1).
     fn quantiles(&self, precision: usize, op: crate::real::Unary) -> Result<SetImage, RealError> {
         if !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
@@ -90,6 +94,7 @@ impl RealSet {
     }
 }
 
+/// Enclose the lower tail quantile.
 fn inv(p: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let x = isf(p, cx, meter)?;
     if x.is_singleton() && x.contains_zero() {
@@ -112,6 +117,7 @@ fn small(p: &Decimal, cx: &mut Context) -> Result<Decimal, RealError> {
     Ok(q.into_bounds().0)
 }
 
+/// Enclose the upper tail quantile.
 fn isf(p: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (lo, hi) = p.as_bounds();
     if *hi <= Decimal::ZERO || *lo >= Decimal::ONE {
@@ -157,6 +163,7 @@ fn isf(p: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealEr
     Ok(Bounds::new(lower.into_bounds().0, upper.into_bounds().1)?)
 }
 
+/// Intersect two enclosures of the same value.
 fn intersect(a: Bounds, b: Bounds) -> Result<Bounds, RealError> {
     a.intersection(b)
         .ok_or(RealError::Arithmetic(ConversionError::Invalid))

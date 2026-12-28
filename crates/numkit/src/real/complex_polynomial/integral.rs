@@ -3,6 +3,7 @@
 use super::{Coefficient, ComplexBallPolynomial, RealError, context, real};
 use crate::{Ball, Complex, Context, ConversionError, Decimal, real::Bounds};
 
+/// Most segments in one path.
 const MAX_SEGMENTS: usize = 64;
 
 impl ComplexBallPolynomial {
@@ -109,6 +110,7 @@ impl ComplexBallPolynomial {
         ))
     }
 
+    /// Integrate along one segment.
     fn segment(
         &self,
         from: &Complex<Decimal>,
@@ -139,10 +141,12 @@ impl ComplexBallPolynomial {
     }
 }
 
-fn finite(z: &Complex<Decimal>) -> bool {
+/// Whether both components are finite.
+const fn finite(z: &Complex<Decimal>) -> bool {
     z.re.is_finite() && z.im.is_finite()
 }
 
+/// A coefficient holding exactly `z`.
 fn endpoint(z: &Complex<Decimal>) -> Result<Coefficient, ConversionError> {
     Ok(Complex::new(
         Ball::new(z.re.clone(), Decimal::ZERO)?,
@@ -150,9 +154,10 @@ fn endpoint(z: &Complex<Decimal>) -> Result<Coefficient, ConversionError> {
     ))
 }
 
-// Dₖ = vᵏ + u vᵏ⁻¹ + … + uᵏ. Pair neighboring powers so that the
-// odd ones vanish exactly for opposite endpoints. The identities
-// hold over the complex numbers without comparing magnitudes.
+/// Add the endpoint averages of the powers above the constant.
+/// Dₖ = vᵏ + u vᵏ⁻¹ + … + uᵏ. Pair neighboring powers so that the
+/// odd ones vanish exactly for opposite endpoints. The identities
+/// hold over the complex numbers without comparing magnitudes.
 fn add_powers(
     mut total: Coefficient,
     higher: &[Coefficient],
@@ -185,6 +190,7 @@ fn add_powers(
     Ok(total)
 }
 
+/// Add `coefficient` × `sum` / `divisor` to `total`.
 fn accumulate(
     total: &Coefficient,
     coefficient: &Coefficient,

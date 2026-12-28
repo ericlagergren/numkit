@@ -21,6 +21,7 @@ mod guarded;
 mod hyperbolic;
 mod tangent;
 
+/// A complex ball coefficient.
 type Coefficient = Complex<Ball<Decimal>>;
 
 mod radius;
@@ -54,6 +55,7 @@ mod roots;
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ComplexBallPolynomial {
+    /// Coefficients in descending powers, with no exact leading zeros.
     coefficients: Vec<Coefficient>,
 }
 
@@ -72,6 +74,7 @@ impl ComplexBallPolynomial {
         Ok(Self::normalized(coefficients.to_vec()))
     }
 
+    /// Drop exact leading zeros.
     fn normalized(mut coefficients: Vec<Coefficient>) -> Self {
         let zeros = coefficients.iter().take_while(|c| is_zero(c)).count();
         coefficients.drain(..zeros);
@@ -83,7 +86,8 @@ impl ComplexBallPolynomial {
         &self.coefficients
     }
 
-    fn degree_bound(&self) -> usize {
+    /// Largest possible degree. The leading box may still contain zero.
+    const fn degree_bound(&self) -> usize {
         self.coefficients.len().saturating_sub(1)
     }
 
@@ -109,6 +113,7 @@ impl ComplexBallPolynomial {
         self.horner::<true>(z, precision)
     }
 
+    /// Evaluate at `z`. The second result is the derivative if `DERIVATIVE`.
     fn horner<const DERIVATIVE: bool>(
         &self,
         z: &Coefficient,
@@ -145,6 +150,7 @@ impl ComplexBallPolynomial {
         self.combine(rhs, precision, true)
     }
 
+    /// Add the coefficients of `rhs`, or subtract them.
     fn combine(&self, rhs: &Self, precision: usize, subtract: bool) -> Result<Self, RealError> {
         let mut cx = context(precision, 0)?;
         let zero = real(Decimal::ZERO)?;
@@ -235,10 +241,12 @@ impl ComplexBallPolynomial {
 mod disk;
 pub use disk::{DiskRefinement, DiskRefinementStop};
 
+/// Whether `z` is exactly zero.
 fn is_zero(z: &Coefficient) -> bool {
     z.re.is_singleton() && z.im.is_singleton() && z.contains_zero()
 }
 
+/// An exact real coefficient.
 fn real(value: Decimal) -> Result<Coefficient, ConversionError> {
     Ok(Complex::new(
         Ball::new(value, Decimal::ZERO)?,
@@ -246,8 +254,9 @@ fn real(value: Decimal) -> Result<Coefficient, ConversionError> {
     ))
 }
 
-// Visit powers from the constant up. Each pair contributes to degree i + j.
-// Stopping the inner loop at the output length discards high powers only.
+/// Multiply two polynomials, keeping powers through `order`.
+/// Visit powers from the constant up. Each pair contributes to degree i + j.
+/// Stopping the inner loop at the output length discards high powers only.
 fn convolve(
     left: &[Coefficient],
     right: &[Coefficient],

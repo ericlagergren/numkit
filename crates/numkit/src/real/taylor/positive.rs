@@ -49,13 +49,21 @@ impl TaylorModel {
     }
 }
 
+/// The functions of a positive argument.
 #[derive(Clone, Copy)]
 enum Function {
+    /// Natural logarithm.
     Log,
+    /// Square root.
     Root,
 }
 
 impl Function {
+    /// Compose this function with a model.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     fn apply(self, y: &TaylorModel) -> Result<TaylorModel, RealError> {
         let mut cx = y.axis.cx;
         let range = y.range()?;
@@ -112,8 +120,9 @@ impl Function {
         Ok(p)
     }
 
-    // For k ≥ 1 the weights are (−1)^(k−1)/k and binom(1/2, k).
-    // With k ≤ 17 even the unreduced denominator 2^k k! fits in i128.
+    /// Taylor coefficient of degree `k` at one.
+    /// For k ≥ 1 the weights are (−1)^(k−1)/k and binom(1/2, k).
+    /// With k ≤ 17 even the unreduced denominator 2^k k! fits in i128.
     fn weight(self, k: usize, cx: &mut Context) -> Result<Bounds, RealError> {
         let n = k as i128;
         let (a, b) = match self {

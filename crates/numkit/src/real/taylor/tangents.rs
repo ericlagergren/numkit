@@ -50,13 +50,21 @@ impl TaylorModel {
     }
 }
 
+/// The two tangents.
 #[derive(Clone, Copy)]
 enum Function {
+    /// Tangent.
     Circular,
+    /// Hyperbolic tangent.
     Hyperbolic,
 }
 
 impl Function {
+    /// Compose this function with a model.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients, and weights has m + 1"
+    )]
     fn apply(self, y: &TaylorModel) -> Result<TaylorModel, RealError> {
         let mut cx = y.axis.cx;
         let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
@@ -121,8 +129,8 @@ impl Function {
         Ok(p)
     }
 
-    // Return the point value and whether the denominator is negative.
-    // Hyperbolic cosine is always positive.
+    /// Return the point value and whether the denominator is negative.
+    /// Hyperbolic cosine is always positive.
     fn value(
         self,
         x: &Decimal,
@@ -146,8 +154,9 @@ impl Function {
         }
     }
 
-    // f' = 1 ± f². The same recurrence works for all values in a
-    // certified interval, including at the unknown Lagrange point.
+    /// Taylor coefficients through `degree` where the function equals `value`.
+    /// f' = 1 ± f². The same recurrence works for all values in a
+    /// certified interval, including at the unknown Lagrange point.
     fn coefficients(
         self,
         value: Bounds,
@@ -176,7 +185,8 @@ impl Function {
     }
 }
 
-// For |x| ≥ 2p, 0 < 1−tanh(|x|) < 2 exp(−4p) < 2 × 10^−p.
+/// The limit of tanh on the side of `x`, and bounds on the difference.
+/// For |x| ≥ 2p, 0 < 1−tanh(|x|) < 2 exp(−4p) < 2 × 10^−p.
 fn asymptote(x: &Decimal, cx: &Context) -> Result<(Decimal, Bounds), RealError> {
     let error = Decimal::new(2, cx.precision() as i32);
     if x.is_sign_negative() {

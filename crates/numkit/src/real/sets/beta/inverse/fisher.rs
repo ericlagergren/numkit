@@ -93,6 +93,7 @@ impl RealSet {
         self.f_quantile(df1, df2, precision, true)
     }
 
+    /// Enclose F quantiles, from the upper tail if `upper`.
     fn f_quantile(
         &self,
         df1: u32,

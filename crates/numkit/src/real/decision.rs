@@ -60,6 +60,7 @@ impl Node {
         Decision { value, evaluation }
     }
 
+    /// Refine until the bounds determine the sign.
     fn decide_sign(&self, limits: Limits) -> Decision<Ordering> {
         self.decide(limits, |x| {
             let (lo, hi) = x.as_bounds();

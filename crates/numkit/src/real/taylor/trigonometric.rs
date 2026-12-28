@@ -84,6 +84,11 @@ impl TaylorModel {
         Ok(self.sinh_cosh()?.1)
     }
 
+    /// Sine and cosine models, or sinh and cosh if `hyperbolic`.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     fn pair(&self, hyperbolic: bool) -> Result<(Self, Self), RealError> {
         let mut cx = self.axis.cx;
         let a = midpoint(&self.terms[0], &mut cx)?;
@@ -158,8 +163,9 @@ impl TaylorModel {
     }
 }
 
-// Sinh is increasing. Cosh has a unique minimum at zero. The center and
-// each distinct endpoint require at most one paired evaluation apiece.
+/// Enclose sinh and cosh over `hull`.
+/// Sinh is increasing. Cosh has a unique minimum at zero. The center and
+/// each distinct endpoint require at most one paired evaluation apiece.
 fn derivatives(
     hull: Bounds,
     center: &Bounds,

@@ -6,8 +6,10 @@ use crate::{
     real::{Bounds, Limits, RealError, adaptive::Meter, series},
 };
 
+/// Largest tangent used directly in the arctangent series.
 const HALF: Decimal = Decimal::new(5, 1);
 
+/// An exact integer.
 fn point(n: u32) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(Decimal::from(n))?)
 }

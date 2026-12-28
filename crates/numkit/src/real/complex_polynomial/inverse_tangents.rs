@@ -13,9 +13,12 @@ use crate::{
     },
 };
 
+/// The two inverse tangents.
 #[derive(Clone, Copy)]
 enum Function {
+    /// Inverse tangent.
     Circular,
+    /// Inverse hyperbolic tangent.
     Hyperbolic,
 }
 
@@ -100,6 +103,7 @@ impl ComplexBallPolynomial {
         self.inverse_tangent(Function::Hyperbolic, order, Some(domain), precision)
     }
 
+    /// Coefficients through `order`, and a tail bound if a domain is given.
     fn inverse_tangent(
         &self,
         function: Function,
@@ -140,8 +144,9 @@ impl ComplexBallPolynomial {
         Ok((q.add_at(&Self::new(&[])?, precision)?, tail))
     }
 
-    // (1 − W²)F′ = W′. Divide by 1+W₀ and 1−W₀ separately, so
-    // overestimation in W₀² cannot introduce a spurious pole.
+    /// Coefficients of F = atanh(W) through `order`.
+    /// (1 − W²)F′ = W′. Divide by 1+W₀ and 1−W₀ separately, so
+    /// overestimation in W₀² cannot introduce a spurious pole.
     fn inverse_prefix(
         &self,
         order: usize,
@@ -175,9 +180,9 @@ impl ComplexBallPolynomial {
     }
 }
 
-// Return atanh(c) and the same two shifted constants for division.
-// Shift the centers directly before rounding, preserving a singleton's
-// separation from ±1 even when it is smaller than one unit there.
+/// Return atanh(c) and the same two shifted constants for division.
+/// Shift the centers directly before rounding, preserving a singleton's
+/// separation from ±1 even when it is smaller than one unit there.
 fn start(
     c: &Coefficient,
     precision: usize,

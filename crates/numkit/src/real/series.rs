@@ -39,12 +39,14 @@ fn tail(term: &Bounds, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
 
 /// Allow slightly more than the 3.322 terms per digit required by the
 /// slowest geometric majorant. Precision is bounded by numkit::MAX_PRECISION.
-fn terms(cx: &Context) -> u32 {
+const fn terms(cx: &Context) -> u32 {
     4 * cx.precision() as u32 + 8
 }
 
+/// Largest argument magnitude the series accept.
 const HALF: Decimal = Decimal::new(5, 1);
 
+/// Whether every value has magnitude at most 1/2.
 fn reduced(x: &Bounds) -> bool {
     let (lo, hi) = x.as_bounds();
     *lo >= -HALF && *hi <= HALF
@@ -224,6 +226,7 @@ pub(crate) fn pair(
     Err(RealError::Limit)
 }
 
+/// Enclose the sine and cosine.
 pub(crate) fn sin_cos(
     x: &Bounds,
     cx: &mut Context,
@@ -242,11 +245,13 @@ pub(crate) fn cos(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bou
     Ok(sin_cos(x, cx, meter)?.1)
 }
 
+/// Enclose the tangent.
 pub(crate) fn tan(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (s, c) = sin_cos(x, cx, meter)?;
     crate::real::quotient(&s, &c, cx, meter)
 }
 
+/// Enclose the hyperbolic sine and cosine.
 pub(crate) fn sinh_cosh(
     x: &Bounds,
     cx: &mut Context,
@@ -255,14 +260,17 @@ pub(crate) fn sinh_cosh(
     pair(x, false, cx, meter)
 }
 
+/// Enclose the hyperbolic sine.
 pub(crate) fn sinh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     Ok(sinh_cosh(x, cx, meter)?.0)
 }
 
+/// Enclose the hyperbolic cosine.
 pub(crate) fn cosh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     Ok(sinh_cosh(x, cx, meter)?.1)
 }
 
+/// Enclose the hyperbolic tangent, clipped to [−1, 1].
 pub(crate) fn tanh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (s, c) = sinh_cosh(x, cx, meter)?;
     let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;

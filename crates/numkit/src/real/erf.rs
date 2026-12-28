@@ -7,7 +7,9 @@ use crate::{
     real::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
 
+/// Least supported argument.
 const MIN: Decimal = Decimal::new(-8, 0);
+/// Greatest supported argument.
 const MAX: Decimal = Decimal::new(8, 0);
 
 impl Real {
@@ -53,6 +55,7 @@ impl RealSet {
         self.gaussian(precision, &MAX, erfc)
     }
 
+    /// Apply a monotone function on [−`limit`, `limit`].
     fn gaussian(
         &self,
         precision: usize,
@@ -79,10 +82,12 @@ impl RealSet {
     }
 }
 
+/// Enclose 1 − erf(x).
 fn erfc(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(Decimal::ONE)?.sub_with(&erf(x, cx, meter)?, cx)?)
 }
 
+/// Enclose erf(x).
 fn erf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
     let (lo, hi) = x.as_bounds();
     if lo > &MAX || hi < &MIN {
@@ -110,6 +115,7 @@ fn erf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealEr
     Ok(Bounds::new(left.into_bounds().0, right.into_bounds().1)?)
 }
 
+/// erf at one point. `factor` encloses the normalizing constant.
 fn endpoint(
     t: &Decimal,
     factor: &Bounds,

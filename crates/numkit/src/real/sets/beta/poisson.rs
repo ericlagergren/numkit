@@ -114,6 +114,7 @@ impl RealSet {
         self.poisson_counts(rate, true)
     }
 
+    /// Least counts reaching each probability, from the upper tail if `upper`.
     fn poisson_counts(&self, rate: &Decimal, upper: bool) -> Result<SetImage, RealError> {
         if !rate.is_finite() || *rate < Decimal::ZERO {
             return Err(RealError::Domain);

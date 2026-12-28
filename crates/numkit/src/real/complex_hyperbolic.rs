@@ -4,6 +4,7 @@ use crate::{
     real::{ComplexBoxFunctions, RealError},
 };
 
+/// A complex box with a ball for each component.
 type BoxValue = Complex<Ball<Decimal>>;
 
 /// Enclose the hyperbolic sine and cosine on an entire Cartesian box.

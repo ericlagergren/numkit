@@ -79,6 +79,7 @@ impl ComplexBallPolynomial {
     }
 }
 
+/// Least absolute value in `x`, rounded down.
 fn near(x: &Ball<Decimal>, cx: &mut Context) -> Result<Decimal, ConversionError> {
     if x.is_singleton() {
         return Ok(x.center().abs());
@@ -93,6 +94,7 @@ fn near(x: &Ball<Decimal>, cx: &mut Context) -> Result<Decimal, ConversionError>
     })
 }
 
+/// Greatest absolute value in `x`, rounded up.
 fn far(x: &Ball<Decimal>, cx: &mut Context) -> Result<Decimal, ConversionError> {
     if x.is_singleton() {
         return Ok(x.center().abs());
@@ -105,6 +107,8 @@ fn far(x: &Ball<Decimal>, cx: &mut Context) -> Result<Decimal, ConversionError> 
     })
 }
 
+/// A radius containing every root, given a positive `lower` bound on the
+/// largest component of the leading coefficient.
 fn radius(
     p: &ComplexBallPolynomial,
     lower: &Decimal,
@@ -157,6 +161,7 @@ fn radius(
     }
 }
 
+/// Cauchy's bound 1 + max/`lower`, doubling the ratio for mixed components.
 fn cauchy(
     max: Decimal,
     lower: &Decimal,

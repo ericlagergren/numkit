@@ -77,6 +77,7 @@ impl TruncatedPolynomial {
     }
 }
 
+/// Integrate a polynomial and its tail from `from` to `to`.
 fn integrate(
     polynomial: &BallPolynomial,
     tail: Bounds,
@@ -112,13 +113,15 @@ fn integrate(
     Ok(average.mul_with(&width, &mut cx)?.round_with(&mut output)?)
 }
 
-// For |u| ≤ |v|, let Dₖ = sum_{j=0}^k u^j v^(k−j). The average
-// of x^k is Dₖ/(k+1). Pairing consecutive powers gives
-// D₂ₘ₋₁ = (u+v) Gₘ, where Gₘ = sum_{j=0}^{m−1} u^(2j) v^(2m−2−2j).
-// D₂ₘ = v D₂ₘ₋₁ + u^(2m) adds nonnegative terms even across zero.
-// This avoids subtracting two rounded, nearly equal endpoint powers.
-// The identities hold in either order. The caller supplies a bound on
-// u + v so that a translated sum can be rounded after cancellation.
+/// Add the endpoint averages of the powers above the constant.
+/// For |u| ≤ |v|, let Dₖ = sum_{j=0}^k u^j v^(k−j). The average
+/// of x^k is Dₖ/(k+1). Pairing consecutive powers gives
+/// D₂ₘ₋₁ = (u+v) Gₘ, where Gₘ = sum_{j=0}^{m−1} u^(2j) v^(2m−2−2j).
+/// D₂ₘ = v D₂ₘ₋₁ + u^(2m) adds nonnegative terms even across zero.
+/// This avoids subtracting two rounded, nearly equal endpoint powers.
+/// The identities hold in either order. The caller supplies a bound on
+/// u + v so that a translated sum can be rounded after cancellation.
+#[expect(clippy::indexing_slicing, reason = "chunks are never empty")]
 pub(crate) fn add_powers(
     mut average: Bounds,
     higher: &[Bounds],

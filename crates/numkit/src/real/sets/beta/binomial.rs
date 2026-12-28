@@ -77,6 +77,7 @@ impl RealSet {
         self.binomial_counts(law, true)
     }
 
+    /// Least counts reaching each probability, from the upper tail if `upper`.
     fn binomial_counts(&self, law: &Binomial, upper: bool) -> Result<SetImage, RealError> {
         let Some((lo, hi, partial)) = self.probability_range()? else {
             return Ok(self.outside_unit());

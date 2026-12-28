@@ -29,6 +29,10 @@ impl TaylorModel {
     /// [`RealError::Unresolved`] if the enclosure includes zero and
     /// other values. Propagates arithmetic limits, including those of
     /// intermediate powers and interval division.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a model has at least two coefficients"
+    )]
     pub fn recip(&self) -> Result<Self, RealError> {
         let range = self.range()?;
         if range.contains_zero() {
@@ -128,7 +132,7 @@ impl TaylorModel {
     }
 }
 
-// Divide every retained coefficient and the uniform remainder together.
+/// Divide every retained coefficient and the uniform remainder together.
 fn divide(p: &mut TaylorModel, a: &Bounds, cx: &mut Context) -> Result<(), RealError> {
     for c in p.terms.iter_mut().chain(core::iter::once(&mut p.remainder)) {
         *c = c.div_with(a, cx)?;
@@ -150,7 +154,7 @@ mod tests {
         // A valid decomposition of 2 + x with the shift stored in R.
         // The polynomial midpoint alone would give a zero divisor.
         x.remainder = Bounds::singleton(Decimal::from(2))?;
-        assert!(x.coefficients()[0].contains_zero());
+        assert!(x.coefficients().first().is_some_and(Bounds::contains_zero));
         let inverse = x.recip()?;
         let image = inverse.range()?;
         assert!(image.contains(Decimal::ONE));

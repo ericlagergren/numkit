@@ -207,6 +207,7 @@ impl RealSet {
         }
     }
 
+    /// Outward bounds, or `None` for the empty set.
     pub(crate) fn bounds(&self, cx: &mut Context) -> Result<Option<Bounds>, RealError> {
         Ok(Some(match self {
             Self::Empty => return Ok(None),
@@ -229,6 +230,7 @@ impl RealSet {
 
 mod jacobi;
 
+/// Make a context for the given precision.
 fn context(precision: usize) -> Result<Context, RealError> {
     Context::new(precision).map_err(|_| RealError::Limit)
 }

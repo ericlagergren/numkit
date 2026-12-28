@@ -6,6 +6,7 @@ use crate::{
     real::{Bounds, Limits, PartialRange, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
 
+/// The larger probability at magnitude one.
 const THREE_QUARTERS: Decimal = Decimal::new(75, 2);
 
 /// Center and signed radius, or interval endpoint and zero.

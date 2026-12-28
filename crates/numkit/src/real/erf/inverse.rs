@@ -7,11 +7,15 @@ use crate::{
 
 /// Maximum projection digits to distinguish a pole or center.
 const PROJECTION: usize = 8192;
+/// The width of either domain.
 const TWO: Decimal = Decimal::new(2, 0);
 
+/// The two inverse error functions.
 #[derive(Clone, Copy)]
 enum Inverse {
+    /// Inverse of erf, defined on (−1, 1).
     Erf,
+    /// Inverse of erfc, defined on (0, 2).
     Erfc,
 }
 
@@ -56,6 +60,7 @@ impl Inverse {
         }
     }
 
+    /// Evaluate at one point inside the domain.
     fn endpoint(self, x: &Decimal, p: usize) -> Result<Bounds, RealError> {
         let mut out = Context::new(p).map_err(|_| RealError::Limit)?;
         let [left, center, right] = self.landmarks();
@@ -127,6 +132,7 @@ impl Inverse {
         Ok(SetImage::Partial(partial))
     }
 
+    /// Enclose the function over a measurement.
     fn range(self, x: &RealSet, p: usize) -> Result<SetImage, RealError> {
         if !(1..=128).contains(&p) {
             return Err(RealError::Limit);

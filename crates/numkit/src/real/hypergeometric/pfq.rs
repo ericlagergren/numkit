@@ -7,8 +7,11 @@ use crate::{
 
 /// Validated parameters and the first terminating degree, if any.
 struct Series<'a> {
+    /// Numerator parameters.
     top: &'a [i32],
+    /// Denominator parameters.
     bottom: &'a [i32],
+    /// Last nonzero degree of a terminating series.
     degree: Option<i64>,
 }
 

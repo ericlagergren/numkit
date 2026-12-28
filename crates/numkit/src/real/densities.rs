@@ -5,6 +5,7 @@ use crate::{
     real::{Bounds, Limits, RealError, RealSet, SetImage, adaptive::Meter, series},
 };
 
+/// Distance beyond which the normal density underflows at any precision.
 const CUTOFF: Decimal = Decimal::new(3_000_000_000, 0);
 
 /// Enclose all absolute distances. An upward overflow of |c| + r
@@ -85,9 +86,12 @@ fn cauchy(r: &Decimal, pi: &Bounds, work: &mut Context) -> Result<Bounds, RealEr
     Ok(num.div_with(&denominator, work)?)
 }
 
+/// The two standard densities.
 #[derive(Clone, Copy)]
 enum Law {
+    /// exp(−x²/2) / √(2π).
     Normal,
+    /// 1/(π(1+x²)).
     Cauchy,
 }
 
@@ -101,6 +105,7 @@ impl Law {
         }
     }
 
+    /// Enclose the density over a measurement.
     fn image(self, x: &RealSet, p: usize) -> Result<SetImage, RealError> {
         if !(1..=4096).contains(&p) {
             return Err(RealError::Limit);

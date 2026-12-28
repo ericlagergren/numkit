@@ -8,6 +8,7 @@ use crate::{
 /// Evaluate exp(u) only on this interval. Outside it use the limiting
 /// probability on one side and the nearest boundary value on the other.
 const MIN: Decimal = Decimal::new(-1024, 0);
+/// Upper end of the interval described at [`MIN`].
 const MAX: Decimal = Decimal::new(8, 0);
 
 /// One directed bound on u = shape × (ln x − ln scale). Subtract

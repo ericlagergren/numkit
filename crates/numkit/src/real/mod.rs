@@ -116,7 +116,9 @@ pub trait ComputableReal {
 #[derive(Clone)]
 #[must_use]
 pub struct Real {
+    /// The expression, shared by its clones.
     node: Rc<Node>,
+    /// Longest chain of operations below this node.
     depth: usize,
 }
 
@@ -128,16 +130,26 @@ impl fmt::Debug for Real {
     }
 }
 
+/// Encloses a function of one argument.
 type Unary = fn(&Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
+/// Encloses a function of two arguments.
 type Binary = fn(&Bounds, &Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
 
+/// One step of an expression.
 enum Node {
+    /// An exact rational number.
     Number(Rational),
+    /// An exact decimal number.
     Exact(Decimal),
+    /// An exact quadratic surd.
     Surd(QuadraticSurd),
+    /// The constant π.
     Pi,
+    /// A function of one expression.
     Apply(Unary, Real),
+    /// A function of two expressions.
     Combine(Binary, Real, Real),
+    /// Replaces an expression that is too deep. Evaluation fails.
     Limit,
 }
 
@@ -171,6 +183,7 @@ impl TryFrom<Decimal> for Real {
 }
 
 impl Real {
+    /// Wrap a node, or [`Node::Limit`] if it is too deep.
     fn new(node: Node, depth: usize) -> Self {
         // Also bound the depth of recursive Rc destruction.
         Self {
@@ -179,11 +192,13 @@ impl Real {
         }
     }
 
+    /// Apply `op` to this expression.
     fn unary(self, op: Unary) -> Self {
         let depth = self.depth + 1;
         Self::new(Node::Apply(op, self), depth)
     }
 
+    /// Apply `op` to two expressions.
     fn binary(self, rhs: Self, op: Binary) -> Self {
         let depth = self.depth.max(rhs.depth) + 1;
         Self::new(Node::Combine(op, self, rhs), depth)
@@ -523,6 +538,7 @@ impl Add for Real {
     }
 }
 
+/// Enclose a − b.
 fn subtract(
     a: &Bounds,
     b: &Bounds,
@@ -546,6 +562,7 @@ impl Mul for Real {
     }
 }
 
+/// Enclose a/b.
 fn quotient(
     a: &Bounds,
     b: &Bounds,

@@ -66,6 +66,7 @@ impl RealSet {
         self.polynomial(coefficients, precision, depth, true)
     }
 
+    /// Enclose a polynomial, or its derivative if `derivative`.
     fn polynomial(
         &self,
         coefficients: &[Ball<Decimal>],
@@ -123,6 +124,7 @@ impl RealSet {
     }
 }
 
+/// An exact integer.
 fn integer(n: usize) -> Result<Bounds, ConversionError> {
     Bounds::singleton(Decimal::from(n))
 }

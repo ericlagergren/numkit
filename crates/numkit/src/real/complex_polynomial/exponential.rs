@@ -76,14 +76,16 @@ impl ComplexBallPolynomial {
     }
 }
 
+/// Upper bound on |z|.
 fn magnitude(z: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
     let upper = z.abs_with(cx)?.interval_with(cx)?.into_bounds().1;
     Ok(Bounds::singleton(upper)?)
 }
 
-// Write J for the identity (exponential) or (u,v) ↦ (v,−u) (sine/cosine).
-// For the exact Taylor prefix Q, E' = P' J E + (P' J Q − Q') and E(0) = 0.
-// The residual vanishes through degree n−1. Integrate along t ↦ tz.
+/// Sum the integrated residual terms of an exponential or sine/cosine prefix.
+/// Write J for the identity (exponential) or (u,v) ↦ (v,−u) (sine/cosine).
+/// For the exact Taylor prefix Q, E' = P' J E + (P' J Q − Q') and E(0) = 0.
+/// The residual vanishes through degree n−1. Integrate along t ↦ tz.
 fn residual(
     p: &ComplexBallPolynomial,
     series: &[&ComplexBallPolynomial],
