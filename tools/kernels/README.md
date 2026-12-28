@@ -48,6 +48,8 @@ python3 tools/kernels/inventory.py target/core-doc/doc/numkit target/alloc-doc/d
 - The rational cases use odd numerators and a shared power of two.
   [KernelPairs](../../proofs/KernelPairs.lean) models the schedule and
   remainder bound.
+  The [rational reuse example](../../docs/rational-reuse.md) measures
+  checked sums and dot products over repeated groups of fractions.
 - For decimal256, compare the previous dense core layout with 32-position
   `SparseSum` and `SparseDot` only where both fit. Both `alloc` builds use
   adaptive storage. [Borrowed storage tests](../../crates/numkit/tests/decimal256_storage.rs)
