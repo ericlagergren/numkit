@@ -1,9 +1,9 @@
-//! Mixed-scale fixed arithmetic. All input magnitudes are at most 2^255.
+//! Mixed-scale fixed arithmetic. All input magnitudes are below 2^256.
 //! Keep the full product through division, then narrow at the final scale.
 
 use super::{
-    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, UFixed64, UFixed128, kernel::ratio,
-    products::product,
+    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, UFixed64, UFixed128, UFixed256,
+    kernel::ratio, products::product,
 };
 use crate::{ConversionError, Rounding, bounded::Value};
 
@@ -164,5 +164,6 @@ mixed!(Fixed128);
 mixed!(Fixed256);
 mixed!(UFixed64);
 mixed!(UFixed128);
+mixed!(UFixed256);
 
 mixed!(Numeric<P>);

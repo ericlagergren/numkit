@@ -246,9 +246,18 @@ class Extended(unittest.TestCase):
             ctx = random_context(rng)
             ctx.traps = dict.fromkeys(SIGNALS, False)
             x, y = random_decimal(rng, -9, 9), random_decimal(rng, -9, 9)
-            wide = d.Context(prec=200)
-            expected = ctx.sqrt(wide.add(wide.multiply(x, x), wide.multiply(y, y)))
-            self.assertEqual(nk.Context(ctx).hypot(N(x), N(y)).to_decimal(), expected)
+            if rng.random() < 0.1:
+                y = d.Decimal(0)
+            wide = d.Context(prec=400, traps=[d.Inexact])
+            total = wide.add(wide.multiply(x, x), wide.multiply(y, y))
+            # Truncate the root far below the last digit. A sticky digit
+            # keeps an inexact root off every representable value and tie.
+            n = int(wide.scaleb(total, 240))
+            root = math.isqrt(n)
+            exact = d.Decimal((0, tuple(map(int, str(10 * root + (root * root != n)))), -121))
+            expected = ctx.plus(exact)
+            native = nk.Context(ctx)
+            self.assertEqual(native.hypot(N(x), N(y)).to_decimal(), expected, (ctx, x, y))
 
     def test_pi(self):
         for prec in (1, 5, 28, 100):

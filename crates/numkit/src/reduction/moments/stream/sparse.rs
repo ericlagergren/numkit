@@ -5,8 +5,43 @@ use super::{Bins, Column, term};
 use crate::{
     Bid256, Compact64, ConversionError, DotNetDecimal, Dpd256, Rounding, Scaled96, Scaled128,
     Scaled256, Status,
-    bounded::{Value, product_256},
+    bounded::{Value, compact::POW10, product_256},
 };
+
+impl Column<10> {
+    /// Split a coefficient below 10^19 across at most two radix positions.
+    /// The decimal shift is at most 17, so the aligned magnitude is below
+    /// 10^36. Divide first to keep both digits and the product in u64.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "shift is in 0..18, at most two nonzero digits"
+    )]
+    const fn aligned(x: Value) -> Self {
+        let [m, 0, 0, 0, 0, 0, 0, 0] = x.m.into_limbs() else {
+            return Self::single(x);
+        };
+        if m >= POW10[19] as u64 {
+            return Self::single(x);
+        }
+        let k = x.e.div_euclid(18);
+        let shift = x.e.rem_euclid(18) as usize;
+        let divisor = POW10[18 - shift] as u64;
+        let lo = m % divisor * POW10[shift] as u64;
+        let hi = m / divisor;
+        let mut out = Self::EMPTY;
+        if lo != 0 {
+            out.positions[0] = k;
+            out.digits[0] = if x.neg { -(lo as i128) } else { lo as i128 };
+            out.used = 1;
+        }
+        if hi != 0 {
+            out.positions[out.used] = k + 1;
+            out.digits[out.used] = if x.neg { -(hi as i128) } else { hi as i128 };
+            out.used += 1;
+        }
+        out
+    }
+}
 
 /// A sparse signed sum with quantum and zero-sign history.
 #[derive(Clone, Debug)]
@@ -50,7 +85,7 @@ impl<const N: usize> Sum<N> {
     /// A single aligned product occupies at most ten positions.
     const fn push(&mut self, v: Value) -> Result<(), ConversionError> {
         self.merge(&Sum::<10> {
-            column: Column::single(v),
+            column: Column::aligned(v),
             count: 1,
             quantum: v.e,
             signs: if v.neg { 2 } else { 1 },
