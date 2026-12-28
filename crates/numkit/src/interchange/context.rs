@@ -51,6 +51,12 @@ impl InterchangeContext {
         }
     }
 
+    /// Return (ln|Γ(x)|, sign Γ(x)), recording flags.
+    /// See [`DecimalInterchange::log_gamma_round`] for the domain.
+    pub fn log_gamma<T: DecimalInterchange>(&mut self, x: T) -> (T, i8) {
+        self.record(x.log_gamma_round(self.rounding))
+    }
+
     /// Raise a word to a power, keeping the encoding of the base.
     pub fn pow<T: DecimalInterchange>(
         &mut self,

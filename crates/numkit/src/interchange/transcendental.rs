@@ -9,8 +9,10 @@ mod power;
 
 use core::marker::PhantomData;
 
+pub(crate) use power::fixed_root_bounds;
 use ruint::aliases::U1024 as Int;
 
+pub(crate) use self::power::fixed_log_p1;
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},
@@ -34,6 +36,7 @@ use crate::{
 
 /// One operation's result and conditions, before choosing BID or DPD.
 type Answer = (Word, Status);
+pub(crate) use power::fixed_exp_bounds;
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.
@@ -43,6 +46,8 @@ fn large_answer(pair: &crate::math::Reduced, op: Trig, r: Rounding) -> Answer {
     let value = pair.round(&mut ctx, op);
     Word::from_rounded(&value).map_or(UNCERTAIN, |v| (v, ctx.status()))
 }
+
+pub(crate) use power::fixed_turn;
 
 /// The 160-digit window also admits 35 to 39 digit coefficients.
 /// For these, 2*pi * 2^128 * 10^-32 < 22 million workspace units.
@@ -544,6 +549,7 @@ const fn shifted_power(x: Word, op: Log) -> Option<i64> {
 }
 
 mod compound;
+mod gamma;
 mod half_turn;
 mod increment;
 mod log_base;
