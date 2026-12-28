@@ -145,7 +145,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
 | `serde_json` | [JSON number adapters](#json-numbers), `serde` and `alloc` |
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
-| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals |
+| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
 | `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric`, [`Pcg32` adapter](#reproducible-simulation-sampling) |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
@@ -2710,14 +2710,37 @@ special values.
   `CheckedDiv` on fixed point round to nearest even and return `None` where
   `*` and `/` panic. `Pow<i32>` and `Inv` on floats return IEEE results, and
   like `try_powi` they give NaN for 0⁰.
-- `Euclid` and `CheckedEuclid` cover every decimal type. On fixed point the
-  quotient must fit the scale, so most quotients of a type like
+- `Euclid` and `CheckedEuclid` cover the 21 signed bounded decimals and `Decimal`.
+  On fixed point the quotient must fit the scale, so most quotients of a type like
   `Fixed64<-3>` are errors. On floats, `CheckedEuclid` requires exact finite
   results and a quotient that fits at scale zero. `Euclid` otherwise rounds or
   follows the special cases of `f64`.
-- `Zero` covers every decimal and rational type. `One` excludes `Fixed*` and `Numeric`,
-  which cannot represent one at every scale, so they also lack `Num` and
-  `Signed`.
+- `Zero` covers those same 21 formats, `Decimal` and rationals.
+  `BigFixed`, `UFixed*` and `UScaled128` have no `num-traits` implementations.
+  `One` and `ConstOne` require an exact multiplicative identity. BID, DPD,
+  `Compact64`, `Scaled*`, `DotNetDecimal`, `Decimal` and rationals have one.
+  A compile-time scale S can store one only when S ≥ 0 and the coefficient
+  can hold 10^S. That means S ≤ 9, 18, 28, 38 or 76 for `Fixed32` through
+  `Fixed256` respectively, and S < P
+  for `Numeric<P, S>`. Both families omit `One`, `ConstOne`, `Num` and
+  `Signed` at every scale. Use `parse_exact("1")` to check a particular type.
+- Enable `num-traits` explicitly, even with `alloc` or `std`, for all 19
+  `FloatConst` methods on BID and DPD. The constants use 7, 16, 25, 34 or
+  70 significant digits, rounded to nearest with ties to even. The
+  [generator](tools/num_traits_constants.py) uses Arb to separate each
+  result from both rounding midpoints. Exact decimal literals are checked
+  at compile time. No binary conversion, allocation or runtime parsing is
+  involved. The trait returns a value without flags or rounding controls.
+  `TAU`, `LOG10_2` and `LOG2_10` round directly. For example,
+  `<Bid32 as num_traits::FloatConst>::TAU()` is 6.283185. Adding two
+  rounded copies of π gives 6.283186.
+- BID and DPD omit `num_traits::float::FloatCore` and `num_traits::Float`.
+  Their [integer_decode](https://docs.rs/num-traits/0.2.19/num_traits/float/trait.FloatCore.html#tymethod.integer_decode)
+  contract requires exact recovery as a signed integer times a power of two.
+  Even 0.1 has no such representation. `num_traits::real::Real` has no
+  such requirement but needs `NumCast` and a full math API. Neither trait
+  is implemented here. Upstream `Float` and `Real` also require `std`
+  or `libm`. Use `DecimalInterchange` for generic decimal operations.
 - Some `num-traits` methods share a name with an inherent method that takes
   its operands by value, such as `checked_add`. With the trait in scope,
   `x.checked_add(y)` calls the inherent method for a value `x` and the trait
