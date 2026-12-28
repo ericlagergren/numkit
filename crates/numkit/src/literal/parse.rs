@@ -70,8 +70,22 @@ pub(crate) const fn exponent(s: &str) -> Result<i64, ParseError> {
         Ok(e) if e < -EXPONENT_LIMIT => Ok(-EXPONENT_LIMIT),
         Ok(e) => Ok(e),
         Err(e) => match e.kind() {
-            IntErrorKind::PosOverflow => Ok(EXPONENT_LIMIT),
-            IntErrorKind::NegOverflow => Ok(-EXPONENT_LIMIT),
+            IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => {
+                // Integer overflow can stop from_str_radix before it reaches
+                // an invalid suffix. Saturate only a complete exponent.
+                let (negative, mut digits) = sign(s.as_bytes());
+                while let [b'0'..=b'9', rest @ ..] = digits {
+                    digits = rest;
+                }
+                if !digits.is_empty() {
+                    return Err(ParseError);
+                }
+                Ok(if negative {
+                    -EXPONENT_LIMIT
+                } else {
+                    EXPONENT_LIMIT
+                })
+            }
             _ => Err(ParseError),
         },
     }
