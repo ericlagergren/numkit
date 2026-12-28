@@ -1,9 +1,9 @@
-//! Cholesky enclosures for symmetric families with exact rational pivot tests.
+//! Cholesky enclosures for symmetric and Hermitian families with exact rational pivot tests.
 use numkit::Rational;
 
 use super::CholeskyError;
 
-/// Positive definiteness and factor enclosures for a symmetric family.
+/// Positive definiteness and factor enclosures for a symmetric or Hermitian family.
 ///
 /// Pivot pairs are inclusive lower and upper bounds on the unrooted
 /// diagonal of the active Schur complement. All earlier pivots are
@@ -59,13 +59,37 @@ pub trait VerifiedCholesky {
     ) -> Result<CholeskyVerification<Self::Output>, CholeskyError>;
 }
 
+/// Bound the Cholesky factors of Hermitian `Complex<Interval<Decimal>>` matrices.
+pub trait VerifiedComplexCholesky {
+    /// Owned lower triangular matrix of complex interval entries.
+    type Output;
+
+    /// Certify A = L L* for every assignment. Mirrored boxes must be
+    /// conjugates and share one choice. Every imaginary diagonal interval
+    /// must be exactly zero. The factor has positive real diagonal entries.
+    /// Only the final output uses `precision` significant digits.
+    ///
+    /// # Errors
+    ///
+    /// A violation of Hermitian symmetry gives [`CholeskyError::NotSymmetric`].
+    /// The shape, precision, endpoint and 8,192-bit rational limits of
+    /// [`VerifiedCholesky::verified_cholesky`] apply to both components.
+    fn verified_complex_cholesky(
+        &self,
+        precision: usize,
+    ) -> Result<CholeskyVerification<Self::Output>, CholeskyError>;
+}
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod implementation {
     use core::ops::Index;
 
-    use numkit::{Context, Decimal, Interval, Rational as Q, Rounding, Status};
+    use numkit::{Complex, Context, Decimal, Interval, Rational as Q, Rounding, Status};
 
-    use super::{CholeskyError as Error, CholeskyVerification as Outcome, VerifiedCholesky};
+    use super::{
+        CholeskyError as Error, CholeskyVerification as Outcome, VerifiedCholesky,
+        VerifiedComplexCholesky,
+    };
     use crate::{
         SolveError,
         cholesky::kernel::{bounded, root},
@@ -142,11 +166,112 @@ mod implementation {
         }
     }
 
-    fn enclose<M>(
+    trait Coefficient: Clone {
+        type Entry: Clone;
+        fn read(a: &Self::Entry, b: &Self::Entry, i: usize, j: usize) -> Result<Self, Error>;
+        fn pivot(&self) -> &Bounds;
+        fn reduce(&mut self, x: &Self, y: &Self, d: &Bounds, diagonal: bool) -> Result<(), Error>;
+        fn render(
+            &self,
+            f: impl FnMut(&Bounds) -> Result<Entry, Error>,
+        ) -> Result<Self::Entry, Error>;
+        fn zero(z: Entry) -> Self::Entry;
+    }
+
+    impl Bounds {
+        fn subtract(&mut self, delta: Self) -> Result<(), Error> {
+            self.lo = bounded(&self.lo - delta.hi)?;
+            self.hi = bounded(&self.hi - delta.lo)?;
+            Ok(())
+        }
+    }
+
+    impl Coefficient for Bounds {
+        type Entry = Entry;
+        fn read(a: &Entry, b: &Entry, i: usize, j: usize) -> Result<Self, Error> {
+            let x = Self::input(a)?;
+            if j < i && a != b {
+                return Err(Error::NotSymmetric { row: i, column: j });
+            }
+            Ok(x)
+        }
+        fn pivot(&self) -> &Self {
+            self
+        }
+        fn reduce(&mut self, x: &Self, y: &Self, d: &Self, diagonal: bool) -> Result<(), Error> {
+            let product = if diagonal { x.square() } else { x.product(y) };
+            self.subtract(product.divide(d))
+        }
+        fn render(&self, mut f: impl FnMut(&Self) -> Result<Entry, Error>) -> Result<Entry, Error> {
+            f(self)
+        }
+        fn zero(z: Entry) -> Entry {
+            z
+        }
+    }
+
+    impl Coefficient for Complex<Bounds> {
+        type Entry = Complex<Entry>;
+        fn read(a: &Self::Entry, b: &Self::Entry, i: usize, j: usize) -> Result<Self, Error> {
+            let re = Bounds::read(&a.re, &b.re, i, j)?;
+            let im = Bounds::input(&a.im)?;
+            let (lo, hi) = a.im.as_bounds();
+            let (other_lo, other_hi) = b.im.as_bounds();
+            if (i == j && (!lo.is_zero() || !hi.is_zero()))
+                || (j < i && (*lo != -other_hi || *hi != -other_lo))
+            {
+                return Err(Error::NotSymmetric { row: i, column: j });
+            }
+            Ok(Complex::new(re, im))
+        }
+
+        fn pivot(&self) -> &Bounds {
+            &self.re
+        }
+
+        fn reduce(&mut self, x: &Self, y: &Self, d: &Bounds, diagonal: bool) -> Result<(), Error> {
+            // Each occurrence of one diagonal component represents the
+            // same value. Subtract |x|²/d and leave the imaginary zero.
+            let (ac, bd) = if diagonal {
+                (x.re.square(), x.im.square())
+            } else {
+                (x.re.product(&y.re), x.im.product(&y.im))
+            };
+            let re = Bounds {
+                lo: ac.lo + bd.lo,
+                hi: ac.hi + bd.hi,
+            };
+            self.re.subtract(re.divide(d))?;
+            if !diagonal {
+                // Im(x conj(y)) = Im(x) Re(y) − Re(x) Im(y).
+                let bc = x.im.product(&y.re);
+                let ad = x.re.product(&y.im);
+                let im = Bounds {
+                    lo: bc.lo - ad.hi,
+                    hi: bc.hi - ad.lo,
+                };
+                self.im.subtract(im.divide(d))?;
+            }
+            Ok(())
+        }
+
+        fn render(
+            &self,
+            mut f: impl FnMut(&Bounds) -> Result<Entry, Error>,
+        ) -> Result<Self::Entry, Error> {
+            Ok(Complex::new(f(&self.re)?, f(&self.im)?))
+        }
+
+        fn zero(z: Entry) -> Self::Entry {
+            Complex::new(z.clone(), z)
+        }
+    }
+
+    fn enclose<T: Coefficient, M>(
         (rows, columns): (usize, usize),
-        matrix: &impl Index<(usize, usize), Output = Entry>,
+        matrix: &impl Index<(usize, usize), Output = T::Entry>,
         precision: usize,
-        output: impl FnOnce(Vec<Entry>) -> Result<M, Error>,
+        output: impl FnOnce(Vec<T::Entry>) -> Result<M, Error>,
     ) -> Result<Outcome<M>, Error> {
         if rows != columns {
             return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
@@ -159,10 +284,7 @@ mod implementation {
         for i in 0..n {
             let mut row = Vec::with_capacity(i + 1);
             for j in 0..n {
-                let entry = Bounds::input(&matrix[(i, j)])?;
-                if j < i && matrix[(i, j)] != matrix[(j, i)] {
-                    return Err(Error::NotSymmetric { row: i, column: j });
-                }
+                let entry = T::read(&matrix[(i, j)], &matrix[(j, i)], i, j)?;
                 if j <= i {
                     row.push(entry);
                 }
@@ -172,7 +294,7 @@ mod implementation {
         let mut pivots = Vec::with_capacity(n);
         for k in 0..n {
             let (head, tail) = a.split_at_mut(k + 1);
-            let d = &head[k][k];
+            let d = head[k][k].pivot();
             if d.hi <= Q::ZERO {
                 return Ok(Outcome::NonPositive {
                     column: k,
@@ -186,19 +308,12 @@ mod implementation {
                 });
             }
             pivots.push(d.pair());
-            // C − vvᵀ/d, keeping the old column for the final factor.
+            // C − vv*/d, keeping the old column for the final factor.
             // On the diagonal both occurrences of vᵢ are the same value.
             let v: Vec<_> = tail.iter().map(|row| row[k].clone()).collect();
             for (i, row) in tail.iter_mut().enumerate() {
                 for (j, c) in row[k + 1..].iter_mut().enumerate() {
-                    let product = if i == j {
-                        v[i].square()
-                    } else {
-                        v[i].product(&v[j])
-                    };
-                    let delta = product.divide(d);
-                    c.lo = bounded(&c.lo - delta.hi)?;
-                    c.hi = bounded(&c.hi - delta.lo)?;
+                    c.reduce(&v[i], &v[j], d, i == j)?;
                 }
             }
         }
@@ -210,7 +325,7 @@ mod implementation {
         })
     }
 
-    fn render(a: Vec<Vec<Bounds>>, precision: usize) -> Result<Vec<Entry>, Error> {
+    fn render<T: Coefficient>(a: Vec<Vec<T>>, precision: usize) -> Result<Vec<T::Entry>, Error> {
         // Only the final factors need decimal arithmetic. For Lᵢₖ = vᵢ/√d,
         // its signed square is vᵢ|vᵢ|/d. Round both that argument and its
         // signed root outward. The guard fits every p-digit boundary squared.
@@ -222,17 +337,19 @@ mod implementation {
         let mut ceiling = guard.with_rounding(Rounding::Ceiling);
         let n = a.len();
         let invalid = |_| Error::Arithmetic(Status::INVALID_OPERATION);
-        let mut lower = vec![Entry::singleton(Decimal::ZERO).map_err(invalid)?; n * n];
+        let mut lower = vec![T::zero(Entry::singleton(Decimal::ZERO).map_err(invalid)?); n * n];
         for (i, row) in a.iter().enumerate() {
             for (j, v) in row.iter().enumerate() {
-                let square = if i == j {
-                    v.clone()
-                } else {
-                    v.signed_square().divide(&a[j][j])
-                };
-                let lo = root(&square.lo, &mut floor, &mut down)?;
-                let hi = root(&square.hi, &mut ceiling, &mut up)?;
-                lower[i * n + j] = Entry::new(lo, hi).map_err(invalid)?;
+                lower[i * n + j] = v.render(|v| {
+                    let square = if i == j {
+                        v.clone()
+                    } else {
+                        v.signed_square().divide(a[j][j].pivot())
+                    };
+                    let lo = root(&square.lo, &mut floor, &mut down)?;
+                    let hi = root(&square.hi, &mut ceiling, &mut up)?;
+                    Entry::new(lo, hi).map_err(invalid)
+                })?;
             }
         }
         Ok(lower)
@@ -243,7 +360,7 @@ mod implementation {
         type Output = ndarray::Array2<Entry>;
 
         fn verified_cholesky(&self, precision: usize) -> Result<Outcome<Self::Output>, Error> {
-            enclose(self.dim(), self, precision, |entries| {
+            enclose::<Bounds, _>(self.dim(), self, precision, |entries| {
                 ndarray::Array2::from_shape_vec(self.dim(), entries).map_err(|_| Error::Limit)
             })
         }
@@ -256,7 +373,43 @@ mod implementation {
         type Output = nalgebra::DMatrix<Entry>;
 
         fn verified_cholesky(&self, precision: usize) -> Result<Outcome<Self::Output>, Error> {
-            enclose(self.shape(), self, precision, |entries| {
+            enclose::<Bounds, _>(self.shape(), self, precision, |entries| {
+                Ok(nalgebra::DMatrix::from_row_iterator(
+                    self.nrows(),
+                    self.ncols(),
+                    entries,
+                ))
+            })
+        }
+    }
+
+    #[cfg(feature = "ndarray")]
+    impl<S: ndarray::Data<Elem = Complex<Entry>>> VerifiedComplexCholesky
+        for ndarray::ArrayBase<S, ndarray::Ix2>
+    {
+        type Output = ndarray::Array2<Complex<Entry>>;
+
+        fn verified_complex_cholesky(
+            &self,
+            precision: usize,
+        ) -> Result<Outcome<Self::Output>, Error> {
+            enclose::<Complex<Bounds>, _>(self.dim(), self, precision, |entries| {
+                ndarray::Array2::from_shape_vec(self.dim(), entries).map_err(|_| Error::Limit)
+            })
+        }
+    }
+
+    #[cfg(feature = "nalgebra")]
+    impl<R: nalgebra::Dim, C: nalgebra::Dim, S: nalgebra::Storage<Complex<Entry>, R, C>>
+        VerifiedComplexCholesky for nalgebra::Matrix<Complex<Entry>, R, C, S>
+    {
+        type Output = nalgebra::DMatrix<Complex<Entry>>;
+
+        fn verified_complex_cholesky(
+            &self,
+            precision: usize,
+        ) -> Result<Outcome<Self::Output>, Error> {
+            enclose::<Complex<Bounds>, _>(self.shape(), self, precision, |entries| {
                 Ok(nalgebra::DMatrix::from_row_iterator(
                     self.nrows(),
                     self.ncols(),
