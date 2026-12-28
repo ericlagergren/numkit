@@ -2,6 +2,7 @@
 
 mod complete;
 mod evaluate;
+mod polygamma;
 
 use numkit::{Context, Decimal, Rounding, Status};
 

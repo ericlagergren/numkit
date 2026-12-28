@@ -136,7 +136,7 @@ impl BallPolynomial {
     }
 
     /// Enclose the joint error, including every term in the input.
-    fn truncated_pair(
+    pub(super) fn truncated_pair(
         &self,
         order: usize,
         domain: &Bounds,

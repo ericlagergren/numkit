@@ -3,6 +3,8 @@
 use super::{Ceiling, Context, ConversionError, Decimal, Floor, Interval, Rounding, directed};
 use crate::{Ball, ExtendedInterval, Status};
 
+mod asin_acos;
+
 /// Keep the linear series work bounded independently of input exponents.
 const MAX_DIGITS: usize = 4096;
 
@@ -76,6 +78,17 @@ fn half_pi(cx: &mut Context) -> Result<Bounds, ConversionError> {
     main.sub_with(&b.add_with(&b, cx)?, cx)
 }
 
+/// All endpoints in one image use the same working precision.
+fn cached_half_pi<'a>(
+    pi: &'a mut Option<Bounds>,
+    cx: &mut Context,
+) -> Result<&'a Bounds, ConversionError> {
+    Ok(match pi {
+        Some(value) => value,
+        None => pi.insert(half_pi(cx)?),
+    })
+}
+
 /// At a large magnitude, subtract atan(1/x) from π/2. A missing
 /// magnitude denotes the limit at positive infinity.
 fn positive(
@@ -88,10 +101,7 @@ fn positive(
     {
         return unit(Bounds::singleton(t.clone())?.round_with(cx)?, cx);
     }
-    let half = match pi {
-        Some(value) => value,
-        None => pi.insert(half_pi(cx)?),
-    };
+    let half = cached_half_pi(pi, cx)?;
     let Some(t) = x else {
         return Ok(half.clone());
     };
