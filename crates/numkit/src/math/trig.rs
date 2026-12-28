@@ -175,7 +175,8 @@ impl Context {
         self.trig::<true>(&x.as_decimal(), Trig::Cos)
     }
 
-    /// Tangent of an angle in radians.
+    /// Tangent of an angle in radians. See [`Self::tan_certified`] for a
+    /// directed check in the destination rounding mode.
     pub fn tan(&mut self, x: &impl DecimalOperand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Tan)
     }
