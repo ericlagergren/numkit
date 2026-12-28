@@ -85,8 +85,12 @@ the endpoint bounds permit it. Its logarithm is
 ln k − ln λ + q ln q − q. Evaluate q as (k−1)/k for k < 2 to retain
 small differences, otherwise as 1 − 1/k.
 
-For any positive Decimal k and x, ln k − ln x is less than
-2(MAX_EXPONENT + MAX_PRECISION) ln 10 < 6.1 × 10¹⁸. For u ≤ −10¹⁹
+The stored exponent alone does not account for coefficient digits.
+For positive k and x let d = adjusted(k) − adjusted(x). Since
+k < 10^(adjusted(k)+1) and x ≥ 10^adjusted(x), we have
+ln k − ln x < (d+1) ln 10. Whenever the remote tail bound is needed,
+require d ≤ 2.6 × 10¹⁸ so that (d+1) ln 10 < 6.1 × 10¹⁸.
+A larger difference gives `RealError::Limit`. For u ≤ −10¹⁹
 we have g(u) ≤ −10¹⁹. For u ≥ 50 use g(u) ≤ 50 − exp(50) < −10¹⁹
 since e > 5/2. Thus ln f < −3.9 × 10¹⁸ outside that window, below
 the log of the first positive grid value at exponent

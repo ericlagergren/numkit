@@ -1,6 +1,6 @@
 //! Weibull density, mode and singular support contacts.
 
-use numkit::{Ball, Context, Decimal as D, MAX_EXPONENT};
+use numkit::{Ball, Context, Decimal as D, MAX_EXPONENT, MAX_PRECISION};
 use numkit_real::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
@@ -156,6 +156,18 @@ fn scale_and_overflowing_hazard() -> Result {
             assert_eq!(pdf(&x, &huge, &D::ONE, p)?, expected);
         }
     }
+    Ok(())
+}
+
+#[test]
+fn remote_tail_includes_coefficient_digits() -> Result {
+    let e = MAX_EXPONENT + MAX_PRECISION as i64;
+    let k = D::from_parts(false, 10u8.into(), e)?;
+    let x = D::from_parts(false, 1u8.into(), -e)?;
+    assert_eq!(k.adjusted() - x.adjusted(), 2 * e + 1);
+    let tiny = Context::new(16)?.next_plus(&D::ZERO);
+    let expected = Bounds::new(D::ZERO, tiny)?;
+    assert_eq!(pdf(&point(x)?, &k, &D::ONE, 16)?, expected);
     Ok(())
 }
 

@@ -7,6 +7,16 @@ use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 const LOW: Decimal = Decimal::new(-1, -19);
 const HIGH: Decimal = Decimal::new(50, 0);
 
+/// Outside [LOW, HIGH], g(u) ≤ −10¹⁹. Bound ln(k/x) by the
+/// adjusted exponent gap plus one, in units of ln 10.
+fn tail_bound(k: &Decimal, x: &Decimal, cx: &mut Context) -> Result<Bounds, RealError> {
+    let gap = i128::from(k.adjusted()) - i128::from(x.adjusted());
+    if gap > 2_600_000_000_000_000_000 {
+        return Err(RealError::Limit);
+    }
+    Ok(Bounds::new(Decimal::ZERO, cx.next_plus(&Decimal::ZERO))?)
+}
+
 /// Avoid requesting a certified logarithm arbitrarily close to 1.
 /// Keep remote exponents intact even outside the working grid.
 fn argument(x: &Decimal, cx: &mut Context) -> Result<Bounds, RealError> {
@@ -63,10 +73,9 @@ impl Law<'_> {
                 super::log_hazard(b, self.k, l, cx.with_rounding(Rounding::Ceiling))?,
             )
         };
-        let tiny = Bounds::new(Decimal::ZERO, cx.next_plus(&Decimal::ZERO))?;
         if lo >= HIGH || hi <= LOW {
             return Ok(Endpoint {
-                value: tiny,
+                value: tail_bound(self.k, x, cx)?,
                 lo,
                 hi,
             });
@@ -77,7 +86,7 @@ impl Law<'_> {
         let factor = self.log_k.sub_with(&arg.ln_with(cx)?, cx)?;
         let mut value = factor.add_with(&g, cx)?.exp_with(cx)?;
         if lo < LOW || hi > HIGH {
-            value = value.hull(tiny);
+            value = value.hull(tail_bound(self.k, x, cx)?);
         }
         Ok(Endpoint { value, lo, hi })
     }
@@ -235,7 +244,9 @@ impl RealSet {
     ///
     /// Nonpositive or nonfinite parameters give [`RealError::Domain`].
     /// Precision outside 1 through 256 significant digits, overflow
-    /// or failed certification gives [`RealError::Limit`]. A positive
+    /// or failed certification gives [`RealError::Limit`]. This includes
+    /// a remote tail where the adjusted exponent of the shape exceeds
+    /// that of the positive endpoint by more than 2.6 × 10¹⁸. A positive
     /// ball lower endpoint still indistinguishable from zero at 8192
     /// digits gives [`RealError::Unresolved`]. Arithmetic errors propagate.
     pub fn weibull_pdf_at(
