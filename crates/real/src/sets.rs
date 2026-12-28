@@ -5,11 +5,17 @@ use numkit::{Ball, Context, Decimal};
 use crate::{Bounds, RealError};
 
 mod beta;
+mod fresnel;
 mod polynomial;
 mod trig;
+mod trig_integrals;
 
 mod gamma;
+mod hurwitz;
 mod powers;
+mod zeta;
+
+mod cauchy;
 
 /// A fixed set of possible values, including every point of an interval or ball.
 ///
@@ -55,6 +61,8 @@ impl From<Ball<Decimal>> for RealSet {
         Self::Ball(x)
     }
 }
+
+mod distributions;
 
 /// Enclosure and domain coverage for an operation on measured inputs.
 /// A precision or arithmetic failure is reported separately as [`RealError`].
