@@ -826,6 +826,39 @@ amplification factor and the coefficient sum B₀ equal e.
 cargo test --locked -p numkit-real --test complex_series circular::
 ```
 
+## Complex hyperbolic remainders
+
+For a finite input polynomial P, [`sinh_cosh_series_at` and
+`truncated_sinh_cosh_on`](src/complex_polynomial/hyperbolic.rs)
+apply the [complex sine and cosine construction](#complex-sine-and-cosine-remainders)
+to iP. Multiplying a Cartesian coefficient by i exchanges its two
+balls and negates the new real center. This maps every coefficient
+box exactly, preserving the choice of P without rotating z or its domain.
+Because sinh(P) = −i sin(iP) and cosh(P) = cos(iP), the inverse rotation
+on the first prefix gives the requested series. For S = sinh(P) and
+C = cosh(P), the transformed recurrences give S′ = P′ C and C′ = P′ S.
+
+Formal coefficients through degree n depend only on terms up to n in P.
+The analytic bound requires **all** terms of P in the residual calculation.
+If (u, v) are the sine and cosine tails at iP, the hyperbolic tails are
+(−iu, v). Their joint norm is exactly sqrt(|u|² + |v|²), so the same
+bound covers the omitted terms for each input choice on the entire
+original box. The coefficient enclosures account separately for rounding
+and uncertain inputs. Keep the domain and enlarge each Cartesian component
+of either evaluated prefix on a sub-box by the full bound. Order, precision
+and reduction limits are those for the circular pair at iP.
+
+The [tests](tests/complex_series/hyperbolic.rs) combine the corners of
+[Acb exponential boxes](tests/complex_functions.txt) at w and −w to
+test the coefficients of sinh(c + az) and cosh(c + az) for nonzero c.
+For P(z) = (1 + bi)z² they compare exact Gaussian rational prefixes
+with both Acb values jointly on samples of an offset box. A degree-64
+monomial at unit radius gives bounds e and e/2 at orders 63 and 64.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series hyperbolic::
+```
+
 ## Formal power series
 
 The [formal operations](src/polynomial/formal.rs) return polynomials
@@ -846,6 +879,8 @@ strictly positive. An input provably outside a domain gives `Domain`.
 A constant interval admitting both valid and invalid values gives
 `Unresolved`. The sine and cosine use measured ranges including interior
 extrema and inherit the circular argument reduction limits.
+The hyperbolic pair uses the corresponding measured ranges, including
+the minimum of cosh when the constant interval contains zero.
 
 With D = P′, use the ordinary chain rule to get successive coefficients.
 
@@ -855,6 +890,8 @@ With D = P′, use the ordinary chain rule to get successive coefficients.
 | L = ln(P) | D Q |
 | S = sin(P) | D C |
 | C = cos(P) | −D S |
+| U = sinh(P) | D V |
+| V = cosh(P) | D U |
 
 For coefficient k ≥ 1, divide coefficient k − 1 of the derivative by
 k. Each convolution uses input degrees at most k and output degrees
@@ -868,9 +905,9 @@ linear storage in n, with arithmetic limits propagated on failure.
 The [tests](tests/ball_series.rs) independently expand integer powers
 of a cubic T with zero constant term. Scaling by 12! makes every
 coefficient through degree 12 integral for 1/(1+T), exp(T), ln(1+T),
-sin(T) and cos(T). The 27 endpoint and center combinations at three
-precisions supply 5,265 rational witnesses. For a cubic with nonzero
-constant term, the [Arb fixtures](tests/ball_series.txt) cover all five
+sin(T), cos(T), sinh(T) and cosh(T). The 27 endpoint and center combinations
+at three precisions supply 7,371 rational witnesses. For a cubic with nonzero
+constant term, the [Arb fixtures](tests/ball_series.txt) cover all seven
 series through degree 12 at one, 16 and 80 digits. To regenerate with
 python-flint 0.9.0 and FLINT 3.6.0, run
 
@@ -918,6 +955,44 @@ a short displacement at large offsets, zero length and input limits.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_series analytic_integral::
+```
+
+## Paired segment integrals
+
+The [paired methods](src/complex_polynomial/analytic_integral.rs) use
+the same centered path and limits as the [exponential integral](#exponential-segment-integrals).
+Compute H once, then take K = iH for circular functions or K = H for
+hyperbolic ones. Multiplication by i permutes the Cartesian axes and
+negates one center, preserving the radii.
+
+Let A₊ and A₋ denote the averages of exp(K) and exp(−K) over [−1, 1].
+Each exponential uses its own Taylor polynomial through the requested
+order and its own uniform tail. Include the full tail on both axes of
+each average, even at order zero. Then form
+
+    U = A₊/2 − A₋/2,    V = A₊/2 + A₋/2.
+
+The hyperbolic integrals are (Δ U, Δ V), since U averages sinh(H) and
+V averages cosh(H) when K = H. For K = iH the circular integrals are
+(−i Δ U, Δ V) by the identities sinh(iH) = i sin(H) and cosh(iH) = cos(H).
+Here Δ is the signed complex displacement of the original segment.
+
+The same fixed polynomial determines both averages. Independent interval
+operations can lose correlations, so nearly cancelling exponentials can
+give a wide relative error. The guard digits are capped by the polynomial
+precision limit of 4096. Large arguments can exceed the limits of either
+exponential. Each method requires two exponential series after one affine
+composition. A zero-length path returns two zeros after validation.
+
+The [paired tests](tests/complex_series/paired_integrals.rs) compare
+diagonal affine paths, reversed limits and uncertain slopes with Acb
+values of independent primitives. Quadratic arguments use direct Gaussian
+rational series on both coordinate axes with the same bound 4/(51·25!)
+as the exponential test. A constant argument of 10⁻¹⁵ checks cancellation
+in the odd component. Other cases cover zero inputs and resource limits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series paired_integrals::
 ```
 
 ## Exponential remainder
@@ -1139,6 +1214,46 @@ regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
 
 ```sh
 python3 -B crates/real/tools/trig_remainder.py > crates/real/tests/trig_remainder.txt
+cargo test --locked -p numkit-real --test trig_remainder
+```
+
+## Hyperbolic sine and cosine remainders
+
+[`truncated_sinh_cosh_on`](src/polynomial/remainder.rs) returns two models
+sharing a symmetric additive tail. Use the same finite polynomial P,
+domain radius r and Taylor order n as in the [exponential proof](#exponential-remainder).
+Set Y = (sinh(P), cosh(P)) and J(u,v) = (v,u). The derivative is P′ J Y.
+For its exact prefix Q, the same variation of constants argument as
+for [sine and cosine](#sine-and-cosine-remainders) gives
+
+    Y(x) − Q(x) = ∫₀¹ exp((P(x) − P(tx)) J) (P′ J Q − Q′)(tx) x dt.
+
+J preserves Euclidean norms and has eigenvalues ±1. Thus
+‖exp(Δ J)‖₂ = exp(|Δ|) for real Δ. With L = Σ_{i≥1} Aᵢ rⁱ and
+Aᵢ an upper bound on |aᵢ|, we have |P(x) − P(tx)| ≤ L for every
+0 ≤ t ≤ 1. Bound each prefix coefficient vector by the sum Bⱼ of its
+component magnitudes, including j = 0. The joint tail then satisfies
+
+    ‖Y(x) − Q(x)‖₂ ≤ exp(L) Σ_{i≥1, j≥0, i+j>n} (i/(i+j)) Aᵢ Bⱼ r^(i+j).
+
+All input coefficients contribute to the majorant even when i > n.
+Constant inputs and the singleton domain {0} have zero tail. The bound
+can overflow or exceed the available precision or argument reduction
+budget. These failures propagate. The order limit is 64 and the supported
+precision range is 1 through 4,096 digits.
+
+For P = 4 + x at x = 1 and n = 0, both differences from the constant
+values exceed 45 by summing the positive power series differences
+through degree 11. Thus the joint error exceeds e⁴. The formula gives
+e⁵ from B₀ = e⁴ and amplification e, before outward rounding.
+
+The [tests](tests/trig_remainder.rs) check this growth, omitted degree-64
+terms, uncertain constants, limits and [Arb samples](tests/hyperbolic_remainder.txt)
+at 16 coefficient corners and nine points. Regenerate the samples with
+python-flint 0.9.0 and FLINT 3.6.0.
+
+```sh
+python3 -B crates/real/tools/trig_remainder.py --hyperbolic > crates/real/tests/hyperbolic_remainder.txt
 cargo test --locked -p numkit-real --test trig_remainder
 ```
 
