@@ -6,7 +6,7 @@ use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
 /// Recognize the supported half steps by exact comparisons. Multiplying
 /// a user parameter in a finite context could round it onto a half step.
-fn twice_shape(shape: &Decimal) -> Result<u32, RealError> {
+pub(super) fn twice_shape(shape: &Decimal) -> Result<u32, RealError> {
     let value = |n: u32| Decimal::new(5 * i128::from(n), 1);
     let mut lo = 1u32;
     let mut hi = 128u32;

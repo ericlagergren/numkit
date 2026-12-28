@@ -75,6 +75,47 @@ arguments and recentering. To verify a positive candidate y ≤ 2
 independently, the sign of sin(y) − t cos(y) is the sign of y − atan(t)
 because their difference lies in (−π, π).
 
+## Decimal inverse sine and cosine
+
+With `alloc`, [`asin_with` and `acos_with`](../crates/numkit/src/interval/atan/asin_acos.rs)
+enclose principal angles in radians. Finite intervals require both
+endpoints in [−1, 1]. Extended intervals intersect the original input
+with [−1, 1] before rounding and weaken a clipped image to `Trv`.
+An empty intersection gives the empty interval. NaI propagates.
+Balls use their outward input interval and include the rounding of the
+output center in the radius. Inverse cosine decreases, so evaluate the
+right endpoint for the lower bound and the left for the upper.
+
+For t = |x| in (0, 1), the two half-angle identities give
+
+```text
+asin(t) = 2 atan(t / (1 + sqrt((1 − t)(1 + t))))
+acos(t) = 2 atan(sqrt((1 − t)/(1 + t)))
+```
+
+Form both factors directly from the original t. Rounding t before
+subtraction could change a small positive difference to zero. Both
+arctangent arguments lie in [0, 1], including after outward rounding.
+For inverse sine the denominator is at least one. For inverse cosine
+the numerator is at most one and the denominator is at least one.
+For negative inputs reflect the sine angle about zero and subtract the
+cosine angle from π. This subtraction leaves a result at least π/2.
+
+At the boundaries, asin(±0) and acos(1) are exact signed and positive
+zeros respectively. Other angles there use the shared π/2 enclosure.
+For adjusted(t) < −p − 1, bound asin(t) between t and t + t² using
+a directed fused multiply-add. Indeed, for 0 ≤ u ≤ t ≤ 1/2,
+
+```text
+1 ≤ 1/sqrt(1 − u²) ≤ 1/(1 − u²) ≤ 1 + 2u².
+```
+
+Integration bounds the excess by 2t³/3 ≤ t². The precision, iteration
+and flag rules for decimal arctangent also apply to nonzero angles here.
+The [tests](../crates/numkit/tests/interval_decimal_asin_acos.rs) check
+MPFR images, clipped and exact boundaries, a point 10⁻⁵⁰⁰ below one,
+and a ball whose outward upper endpoint rounds to one.
+
 ## Polar angles
 
 `y.try_atan2(x)` encloses the principal angles of all pairs in the
@@ -118,7 +159,7 @@ cargo run --locked --manifest-path tools/noalloc/Cargo.toml --features count
 
 With `alloc`, [`asinh_with`, `acosh_with` and `atanh_with`](../crates/numkit/src/interval/inverse/decimal.rs)
 take a mutable `Context`. The domains are all real numbers, [1, +∞)
-and (−1, 1), respectively. An invalid interval returns `Invalid` before
+and (−1, 1), respectively. An invalid finite interval returns `Invalid` before
 changing the context. A ball first rounds its endpoints outward, so the
 resulting interval can touch a pole even for a point strictly inside
 the domain. Round the output midpoint to nearest even and cover both
@@ -162,3 +203,26 @@ These enclosures can be wider than the tightest representable interval.
 reuse the directed MPFR data and exercise 1 ± 10⁻⁵⁰⁰, extreme exponents,
 domain boundaries, signed zeros and ball recentering. The three values
 asinh(3/4), acosh(5/4) and atanh(3/5) all equal ln(2).
+
+## Decorated decimal intervals
+
+For `ExtendedInterval<Decimal>`, intersect the input with the real domain
+before evaluating any finite bound. The closure of an increasing image
+uses the following endpoint rules.
+
+| Operation | Lower end | Upper end |
+| --- | --- | --- |
+| `asinh_with` | A missing lower bound stays unbounded. | A missing upper bound stays unbounded. |
+| `acosh_with` | At or below one the result starts at zero. | Below one the result is empty. A missing bound stays unbounded. |
+| `atanh_with` | Approaching −1 gives an unbounded lower end. | Approaching 1 gives an unbounded upper end. |
+
+Contact at one alone gives the singleton zero for acosh. For atanh,
+contact at either pole alone gives the empty set. An input reaching
+both poles gives the entire real line. Invalid points in a nonempty
+measurement reduce the decoration to `Trv`. Otherwise keep the input
+decoration, including weaker guarantees. Empty inputs and NaI propagate.
+
+The [decorated tests](../crates/numkit/tests/extended_decimal_inverse.rs)
+check directed MPFR images on finite intervals and both rays, signs of
+zero, clamped limits, discarded extreme endpoints, 500-place distances
+to the poles and overflow of a required finite endpoint.

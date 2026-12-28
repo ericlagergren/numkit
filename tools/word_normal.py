@@ -33,12 +33,33 @@ def endpoint(op, source, direction):
                 lib.mpfr_neg(x, x, other)
             lib.mpfr_erfc(x, x, direction)
             lib.mpfr_div_2ui(x, x, c.c_ulong(1), direction)
-        if not lib.mpfr_number_p(x) or lib.mpfr_sgn(x) <= 0:
-            raise ArithmeticError((op, source))
-        raw = c.create_string_buffer(380)
-        exponent = c.c_long()
-        lib.mpfr_get_str(raw, c.byref(exponent), 10, 360, x, direction)
-        return d.Decimal(f"{raw.value.decode()}E{exponent.value - 360}")
+        return decimal_endpoint(x, direction, op, source)
+
+
+def decimal_endpoint(x, direction, op, source):
+    """Convert a nonzero directed MPFR value outwards."""
+    if not lib.mpfr_number_p(x) or not lib.mpfr_sgn(x):
+        raise ArithmeticError((op, source))
+    raw = c.create_string_buffer(380)
+    exponent = c.c_long()
+    lib.mpfr_get_str(raw, c.byref(exponent), 10, 360, x, direction)
+    return d.Decimal(f"{raw.value.decode()}E{exponent.value - 360}")
+
+
+def emit(ctx, op, source, endpoint):
+    """Check both interval projections in every mode before emitting a row."""
+    if ctx.create_decimal(source) != d.Decimal(source):
+        raise ValueError((ctx.prec, source))
+    lo, hi = (endpoint(op, source, side) for side in (DOWN, UP))
+    if lo > hi:
+        raise ArithmeticError((op, source, lo, hi))
+    fields = []
+    for mode in modes:
+        left, right = finish(ctx, mode, lo), finish(ctx, mode, hi)
+        if left != right:
+            raise ArithmeticError((op, source, mode, left, right))
+        fields.append(left)
+    print(ctx.prec, op, source, *fields)
 
 
 def cases(p, emax):
@@ -59,18 +80,7 @@ def cases(p, emax):
         if op == "pdf":
             extra.append("0")
         for source in common + extra:
-            if ctx.create_decimal(source) != d.Decimal(source):
-                raise ValueError((p, source))
-            lo, hi = (endpoint(op, source, side) for side in (DOWN, UP))
-            if lo > hi:
-                raise ArithmeticError((op, source, lo, hi))
-            fields = []
-            for mode in modes:
-                left, right = finish(ctx, mode, lo), finish(ctx, mode, hi)
-                if left != right:
-                    raise ArithmeticError((op, source, mode, left, right))
-                fields.append(left)
-            print(p, op, source, *fields)
+            emit(ctx, op, source, endpoint)
 
 
 if __name__ == "__main__":
