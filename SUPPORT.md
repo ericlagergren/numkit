@@ -2163,6 +2163,14 @@ per-column quadratic penalties explicitly. The fit reports the last
 accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
 reason. Request both probabilities directly to retain small tails.
 
+### Poisson regression
+
+Use [Poisson regression with exposure](docs/math/poisson-regression.md)
+for counts collected over different observation windows. The `alloc`
+feature supplies `fitting::poisson::fit`. Each row can carry a separate
+exposure and nonnegative weight. The log-link model shares the logistic
+optimizer limits and reports the expected count for a new exposure.
+
 ### Linear regression
 
 For least squares on bounded formats, use `ExactRegression<T, N>` and
