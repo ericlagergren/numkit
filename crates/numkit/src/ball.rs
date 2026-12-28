@@ -490,3 +490,5 @@ impl<T: fmt::Display> fmt::Display for Ball<T> {
 
 #[cfg(feature = "alloc")]
 mod division;
+#[cfg(feature = "alloc")]
+mod roots;
