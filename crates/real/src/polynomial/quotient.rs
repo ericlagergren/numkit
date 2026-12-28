@@ -97,12 +97,7 @@ impl BallPolynomial {
             // The formal method has already checked the sign at zero.
             // A connected enclosure excluding zero proves the same sign
             // for every coefficient choice and every intermediate point.
-            let path = RealSet::from(zero.hull(domain.clone()));
-            let SetImage::Defined(range) =
-                path.polynomial_at(self.coefficients(), cx.precision(), 1)?
-            else {
-                return Err(RealError::Unresolved);
-            };
+            let range = self.path_range(domain, cx.precision())?;
             if range.contains_zero() {
                 return Err(RealError::Unresolved);
             }
@@ -124,6 +119,20 @@ impl BallPolynomial {
             tail,
             domain: domain.clone(),
         })
+    }
+
+    /// Bernstein enclosure on the real segments from zero to the domain.
+    pub(super) fn path_range(
+        &self,
+        domain: &Bounds,
+        precision: usize,
+    ) -> Result<Bounds, RealError> {
+        let path = RealSet::from(Bounds::singleton(Decimal::ZERO)?.hull(domain.clone()));
+        let SetImage::Defined(range) = path.polynomial_at(self.coefficients(), precision, 1)?
+        else {
+            return Err(RealError::Unresolved);
+        };
+        Ok(range)
     }
 }
 

@@ -38,7 +38,36 @@ static void double_overflow(void) {
     mpfr_clear(x);
 }
 
+/* MPFI exchanges endpoints and FLINT supplies exact GMP fractions. */
+static void consumers(void) {
+    mpfr_t x, y;
+    mpq_t in, out;
+    mpq_init(in);
+    mpq_init(out);
+    mpq_set_ui(in, 1, 3);
+    mpfr_init2(x, 3);
+    assert(mpfr_set_q(x, in, MPFR_RNDD) < 0);
+    mpfr_get_q(out, x);
+    assert(mpq_cmp_ui(out, 5, 16) == 0);
+    assert(!mpfr_init_set(y, x, MPFR_RNDN));
+    assert(mpfr_set_q(x, in, MPFR_RNDU) > 0);
+    mpfr_swap(x, y);
+    assert(mpfr_get_prec(y) == 3 && mpfr_get_prec(x) == 53);
+    mpfr_get_q(out, y);
+    assert(mpq_cmp_ui(out, 3, 8) == 0);
+    mpfr_clear_nanflag();
+    assert(!mpfr_nanflag_p());
+    mpfr_set_nan(y);
+    assert(mpfr_nan_p(y) && mpfr_nanflag_p());
+    mpfr_clear_nanflag();
+    mpfr_clear(x);
+    mpfr_clear(y);
+    mpq_clear(in);
+    mpq_clear(out);
+}
+
 int main(void) {
+    consumers();
     halfway();
     double_overflow();
 
