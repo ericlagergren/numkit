@@ -124,6 +124,7 @@ pub use packed::PackedDecimal;
 pub use parquet::{ParquetDecimal, ParquetStorage};
 mod postgres;
 mod products;
+mod roots;
 mod scaled;
 mod scaled256;
 mod sign;
