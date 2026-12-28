@@ -7,6 +7,9 @@
 //! qualify. Fixed-point elementary functions and `powi` round a guarded
 //! approximation and therefore have no counterpart here.
 
+#[cfg(feature = "alloc")]
+mod shifted;
+
 use super::{
     Ceiling, ConversionError, DecimalConvert, DecimalExpRound, DecimalInterchange, Floor, Interval,
     IntervalEndpoint, Rounding, finite,

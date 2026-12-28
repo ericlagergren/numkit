@@ -1,12 +1,16 @@
 //! Reusable exact real root counts on rational intervals.
+mod algebraic;
 mod disk;
+mod rectangle;
 use alloc::{vec, vec::Vec};
 use core::{
     cmp::Ordering,
     ops::{Bound, RangeBounds},
 };
 
+pub use algebraic::AlgebraicReal;
 pub use disk::DiskRootCount;
+pub use rectangle::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 use super::{
     RationalPolynomial,
@@ -102,6 +106,45 @@ fn signed_chain(first: Vec<BigInt>, second: Vec<BigInt>) -> Chain {
         polys.push(r);
     }
     polys
+}
+
+/// Test whether the last remainder has a real zero inside the contour's
+/// parameter range. A nonconstant gcd may have only nonreal roots, or
+/// only roots beyond a segment. Finite endpoints are known nonzeros.
+fn has_real_zero(p: &[BigInt], lo: Bound<&Rational>, hi: Bound<&Rational>) -> bool {
+    if p.len() <= 1 {
+        return false;
+    }
+    let degree = p.len() - 1;
+    let derivative = p
+        .iter()
+        .zip((1..=degree).rev())
+        .map(|(a, i)| a * i)
+        .collect();
+    let chain = signed_chain(p.to_vec(), derivative);
+    variations(&chain, lo, true) != variations(&chain, hi, false)
+}
+
+/// Endpoint variations whose drop gives the Cauchy index of v/u.
+/// Requires deg u > deg v and u nonzero at any finite endpoints.
+/// A common real zero on the path makes the winding number undefined.
+fn contour_variations(
+    u: &[Rational],
+    v: Vec<Rational>,
+    lo: Bound<&Rational>,
+    hi: Bound<&Rational>,
+) -> Option<(usize, usize)> {
+    let v = RationalPolynomial::new(v);
+    let second = if v.is_zero() {
+        Vec::new()
+    } else {
+        primitive(v.coefficients()).0
+    };
+    let chain = signed_chain(primitive(u).0, second);
+    if chain.last().is_some_and(|g| has_real_zero(g, lo, hi)) {
+        return None;
+    }
+    Some((variations(&chain, lo, true), variations(&chain, hi, false)))
 }
 
 /// The sign of d^degree p(n/d), computed without rational reductions.

@@ -4,7 +4,10 @@
 use core::ops::Index;
 
 use numkit::{Complex, Decimal as D, Interval, Rational as Q};
-use numkit_arrays::{Verification, VerifiedComplexInverse, VerifiedComplexSolve};
+use numkit_arrays::{
+    ComponentVerification, Verification, VerifiedComplexComponentSolve, VerifiedComplexInverse,
+    VerifiedComplexSolve,
+};
 
 type BoxEntry = Complex<Interval<D>>;
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -51,6 +54,7 @@ fn check(bounds: &BoxEntry, (x, y): Gaussian, (a, b): Gaussian) -> Test {
 
 fn corners(
     solve: Verification<impl Index<usize, Output = BoxEntry>>,
+    component: ComponentVerification<impl Index<usize, Output = BoxEntry>>,
     inverse: Verification<impl Index<(usize, usize), Output = BoxEntry>>,
 ) -> Test {
     let Verification::Certified {
@@ -61,6 +65,13 @@ fn corners(
     else {
         panic!("solve did not contract")
     };
+    let ComponentVerification::Certified { bounds: tight, .. } = component else {
+        panic!("componentwise inclusion failed")
+    };
+    for i in 0..2 {
+        assert!(x[i].re.encloses(tight[i].re.clone()));
+        assert!(x[i].im.encloses(tight[i].im.clone()));
+    }
     let Verification::Certified {
         bounds: r,
         defect: q,
@@ -83,6 +94,8 @@ fn corners(
         let det = minor(a, d, b, c);
         check(&x[0], minor(e, d, b, f), det)?;
         check(&x[1], minor(a, f, e, c), det)?;
+        check(&tight[0], minor(e, d, b, f), det)?;
+        check(&tight[1], minor(a, f, e, c), det)?;
         if mask < 256 {
             for (i, (u, v)) in [d, (-b.0, -b.1), (-c.0, -c.1), a].into_iter().enumerate() {
                 check(&r[(i / 2, i % 2)], (100 * u, 100 * v), det)?;
@@ -102,6 +115,8 @@ fn transposed_and_reversed() -> Test {
     for p in [1, 24] {
         corners(
             m.t().verified_complex_solve(&rhs.slice(s![..;-1]), p)?,
+            m.t()
+                .verified_complex_component_solve(&rhs.slice(s![..;-1]), p)?,
             m.t().verified_complex_inverse(p)?,
         )?;
     }
@@ -118,6 +133,7 @@ fn fixed_matrix_and_dynamic_vector() -> Test {
     for p in [1, 24] {
         corners(
             m.verified_complex_solve(&rhs, p)?,
+            m.verified_complex_component_solve(&rhs, p)?,
             m.verified_complex_inverse(p)?,
         )?;
     }
