@@ -71,6 +71,55 @@ Neither comparison changes either operand. To resolve a close pair,
 increase the step budget or refine the operands first. There is no
 `Ord` implementation.
 
+## Direct binary conversion
+
+[The binary conversions](../../crates/numkit/src/polynomial/rational/sturm/algebraic/binary.rs)
+use the same conventions as `Rational`. They compare the selected root
+with exact rational boundaries in the destination format. There is no
+refinement budget or intermediate floating-point approximation.
+
+| Destination | Nearest with ties to even | Explicit rounding mode |
+| --- | --- | --- |
+| binary16 or bfloat16 | `to_half_bits(format)` | `to_half_bits_round(format, mode)` |
+| binary32 | `to_f32()` | `to_f32_round(mode)` |
+| binary64 | `to_f64()` | `to_f64_round(mode)` |
+
+The nearest methods return `Conversion`, distinguishing exact from
+inexact results. The directed methods return the rounded value and
+its ordering relative to the exact input. An exact zero gives +0.
+A nonzero root rounding to zero retains its sign. `ZeroFiveUp`
+produces an odd low significand bit for an inexact conversion.
+
+```rust
+use core::cmp::Ordering;
+use numkit::{AlgebraicReal, Rational as Q, RationalPolynomial as P, Rounding};
+
+let p = P::new([1, 0, 0, -2].map(Q::from_integer));
+let x = AlgebraicReal::new(p, Q::ONE..=Q::from_integer(2))?;
+let (lower, a) = x.to_f32_round(Rounding::Floor);
+let (upper, b) = x.to_f32_round(Rounding::Ceiling);
+assert_eq!((a, b), (Ordering::Less, Ordering::Greater));
+assert_eq!(lower.next_up(), upper);
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The [search](../../crates/numkit/src/binary/search.rs) first determines
+the sign, then bisects the unsigned bit patterns from zero to infinity.
+At most 63 finite nonzero candidates are needed for binary64. Equality
+at a candidate proves exactness. Otherwise compare the magnitude with
+the midpoint above the greatest smaller magnitude. For a finite lower
+value m·2ᵉ with spacing 2ᵉ, that midpoint is (2m+1)·2ᵉ⁻¹. This also
+covers subnormals and the overflow threshold, half a final spacing
+above the largest finite result. Even the denominator at half the
+least binary64 subnormal fits in 1,076 bits.
+
+[Tests](../../crates/numkit/tests/algebraic_binary.rs) include irrational
+roots on opposite sides of a midpoint, rational roots hidden inside
+cubics, and both signs at the limits of each format. Run them with
+`cargo test --locked -p numkit --features alloc --test algebraic_binary`.
+The library tests in `binary::search` also check every nonnegative
+finite 16-bit encoding and its upper midpoint in both layouts.
+
 ## Rational transformations
 
 `checked_affine(a, b)` maps x to y = a·x + b. For nonzero a the new
