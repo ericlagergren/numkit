@@ -4,9 +4,12 @@ use numkit::{Ball, Context, Decimal};
 
 use crate::{Bounds, RealError};
 
+mod bessel_second;
 mod beta;
 mod fresnel;
 mod polynomial;
+
+mod elliptic;
 mod trig;
 mod trig_integrals;
 
@@ -65,6 +68,7 @@ impl From<Ball<Decimal>> for RealSet {
 }
 
 mod distributions;
+mod lambert;
 
 /// Enclosure and domain coverage for an operation on measured inputs.
 /// A precision or arithmetic failure is reported separately as [`RealError`].
