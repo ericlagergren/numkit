@@ -163,6 +163,9 @@ fn independent_binomial_coefficients_and_acb_constants() -> Test {
     Ok(())
 }
 
+#[path = "complex_series/analytic_integral.rs"]
+mod analytic_integral;
+
 #[test]
 fn poles_and_nonanalytic_cut_including_order_zero() -> Test {
     for n in [0, 4] {

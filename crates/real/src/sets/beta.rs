@@ -17,6 +17,8 @@ fn point(x: Decimal) -> Endpoint {
     (x, Decimal::ZERO)
 }
 
+mod fisher;
+
 /// Given an original ball meeting the closed unit interval, determine
 /// whether it also contains points outside. When r ≤ c ≤ 1 and c + r ≥ 1,
 /// c is at least 0.5, so 1 - c needs no long alignment across empty places.
@@ -63,6 +65,19 @@ fn tail(
     mut cx: Context,
 ) -> Result<Decimal, RealError> {
     let (x, y) = coordinates(endpoint, &mut cx)?;
+    probability(x, y, a, b, upper, cx)
+}
+
+/// Evaluate the positive polynomial on two independently directed
+/// coordinates. The upper tail interchanges coordinates and shapes.
+fn probability(
+    x: Decimal,
+    y: Decimal,
+    a: u32,
+    b: u32,
+    upper: bool,
+    mut cx: Context,
+) -> Result<Decimal, RealError> {
     let (x, y, a, b) = if upper { (y, x, b, a) } else { (x, y, a, b) };
     if !x.is_finite() || !y.is_finite() {
         return Err(RealError::Limit);
