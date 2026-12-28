@@ -9,6 +9,9 @@ use super::{
 mod model;
 use model::Model;
 
+mod augmented;
+pub use augmented::{AugmentedOptions, AugmentedReport, AugmentedSample, AugmentedStop};
+
 /// A checked optimization calculation.
 type Result<T> = core::result::Result<T, Error>;
 
