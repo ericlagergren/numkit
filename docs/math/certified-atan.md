@@ -87,6 +87,45 @@ cover both sides of the reduction thresholds, positive and negative
 limits, midpoint crossings, long prefixes, exact tiny witnesses,
 untouched flags on retries and trapped exhaustion.
 
+## Certified half-turn angles
+
+[`atan_pi_certified` and `atan2_pi_certified`](../../crates/numkit/src/math/certified_atan/polar/turn.rs)
+give the principal angles divided by π. Both have a `_with_limit` form,
+with the same 100,000-place ceiling. Inputs on an axis or a diagonal,
+including infinite arguments, give exact multiples of ¼ before final
+rounding. Preserve the sign of y even on the negative axis. These
+cases and NaNs bypass the work budget.
+
+For the remaining finite inputs the slope t is rational and nonzero
+with |t| ≠ 1. If θ/π were rational, 2cos(2θ) would be an algebraic
+integer as a sum of roots of unity. It is also rational because
+cos(2θ) = (1−t²)/(1+t²). Only 0, ±1/2 or ±1 could be the cosine.
+The half values require irrational slopes of magnitude √3 or 1/√3.
+The others require a diagonal or axis. This proves inexactness for
+the general branch.
+
+Enclose the angle in radians as below, then divide the unsigned bounds
+outward by the opposite endpoints for π. For x positive and an exponent
+gap a = adjusted(y)−adjusted(x) satisfying 2a+3 ≤ −w, keep the ratio
+on a 10^(a−w) grid. The difference between |t| and atan(|t|) is smaller
+than |t|³/3, hence below one such unit. Subtract one from the lower
+coefficient before division. Restore the sign and the exponent when
+testing the two endpoint projections.
+
+For a gap larger than p+3 in magnitude, the smaller ratio is below
+10^(−p−3). When the limiting axis angle is nonzero this places the
+answer strictly on a known side within half the smaller adjacent
+spacing. For a near-diagonal test use k = p+2 places when available.
+If the smaller ratio is at least 1−3·10^−k and strictly below one, the
+normalized angle differs from the diagonal by less than 10^−k since
+the slope is bounded by 1/π. The exact ordering of the magnitudes
+determines the side, even when ¼ or ¾ is a midpoint at p = 1.
+
+The [direct MPFR generator](../../tools/certified_atan_pi.py) checks
+all quadrants. The [tests](../../crates/numkit/tests/certified_atan_pi.rs)
+cover gaps at the storage limits, 10,000-place diagonal neighbors,
+clamped and subnormal projections and exhaustion.
+
 ## Polar angles
 
 [`Context::atan2_certified(y, x)`](../../crates/numkit/src/math/certified_atan/polar.rs)
