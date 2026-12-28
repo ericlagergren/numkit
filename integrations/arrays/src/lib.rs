@@ -17,6 +17,9 @@ pub use dot::{DotElement, GemmElement};
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
 
+mod pseudoinverse;
+pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
+
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -38,7 +41,13 @@ pub enum Error {
 }
 
 mod svd;
-pub use svd::{DecimalSvd, Svd, SvdError};
+pub use svd::{
+    DecimalSvd, Svd, SvdError,
+    verified::{SingularValueBounds, VerifiedSingularValues},
+};
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod spectral;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

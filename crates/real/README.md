@@ -481,6 +481,15 @@ Check `ImproperStop::Target` for the requested total width. The returned
 `ImproperIntegral` also records the cutoff and the separate contributions
 of the finite part and tail.
 
+## Integrate up to a finite singular endpoint
+
+Use [`integrate_endpoint`](src/ray/endpoint.rs) with a closed initial panel
+and an open endpoint strictly to its left or right. Supply certified
+panel integrals and a signed [`EndpointPower` envelope](EVIDENCE.md#finite-endpoint-singularities)
+at each cutoff. Its power law uses the exact distance from the cutoff
+to the endpoint. Enclose that distance outward if you need it to prove
+the envelope. Check `ImproperStop::Target` for the combined width.
+
 ## Check a nonlinear system
 
 Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one

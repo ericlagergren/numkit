@@ -72,6 +72,59 @@ assert_eq!(a.exact_dot(&b)?.into_inner(), Rational::ONE);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Exact pseudoinverses and minimum-norm fits
+
+For an `m × n` matrix of `Rational` entries, `exact_pseudoinverse` returns
+the `n × m` Moore–Penrose inverse A⁺ and the rank. Both ndarray and
+nalgebra borrow the input and return an owned column-major matrix.
+`exact_minimum_norm` computes x = A⁺b, the unique vector of least
+Euclidean norm among all minimizers of ‖Ax − b‖. Supply any intercept
+column explicitly.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::{ExactMinimumNorm, ExactPseudoinverse};
+
+let a = arr2(&[[1, 1], [2, 2]]).mapv(Q::from_integer);
+let b = arr1(&[1, 3]).mapv(Q::from_integer);
+let p = a.exact_pseudoinverse()?;
+assert_eq!(p.rank, 1);
+let fit = a.exact_minimum_norm(&b)?;
+// Every least-squares solution sums to 7/5. The shortest splits it equally.
+assert_eq!(fit.coefficients, arr1(&[Q::new(7, 10)?, Q::new(7, 10)?]));
+assert_eq!(&p.matrix[(0, 0)] * &b[0] + &p.matrix[(0, 1)] * &b[1],
+           fit.coefficients[0]);
+assert_eq!(fit.residual_sum_squares, Q::new(1, 5)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Greville's column recursion starts with an empty matrix. Given P = A⁺
+and a new column a, compute d = Pa and c = a − Ad. The new inverse
+consists of P − d w above the row w. If c is nonzero, the rank rises
+by one and w = cᵀ/(cᵀc). Otherwise w = dᵀP/(1 + dᵀd), including for
+zero columns. Both tests and divisions use exact rational arithmetic.
+
+To see why the update works, multiply the augmented matrix by the
+new inverse. This gives AP plus the orthogonal projector onto c when
+c is nonzero, or just AP when c is zero. In the opposite order the
+product is diag(PA, 1) in the independent case. In the dependent case
+it subtracts the projector onto (d, −1) from diag(PA, 1), since PA d = d.
+These are the orthogonal projectors onto the new column and row spaces.
+The inverse also annihilates vectors orthogonal to the new columns.
+Thus it satisfies the Moore–Penrose identities. The residual of A⁺b
+is orthogonal to the columns and the coefficients lie in the row
+space, which gives the stated minimum-norm property.
+
+Wide inputs use (Aᵀ)⁺ = (A⁺)ᵀ. For nonempty shapes this takes
+O(m n min(m, n)) rational operations and O(m n) stored rationals.
+Bit lengths and the cost of each operation can grow. Dense workspace
+reservation failures give `SolveError::Capacity`. The response length
+must equal m even for an empty shape. Zero rows give n zero coefficients,
+and zero columns give an empty coefficient vector with loss bᵀb.
+
 ## Exact least squares
 
 For a design matrix of `Rational` predictors, use `ExactLeastSquares` to
@@ -1532,3 +1585,77 @@ nonfinite inputs, overflow, underflow, working or output components with
 absolute adjusted exponent above 4,096 and dot product spans above 32,768
 places. With k = min(m, n), each sweep and the final checks take O(m n k)
 arithmetic and working storage is O(m n) for nonempty inputs.
+
+## Verified singular values
+
+`VerifiedSingularValues` accepts rectangular ndarray and nalgebra
+matrices of independent `Interval<Decimal>` entries. The result encloses
+all k = min(m, n) singular values in nonincreasing order, including ties
+and zeros. The compact approximation can retain fewer values. Use
+`rank_bounds()` for an inclusive range covering the rank of **every**
+matrix in the input intervals. It counts positive lower and positive
+upper endpoints separately.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Interval};
+use numkit_arrays::VerifiedSingularValues;
+
+// The midpoint has rank one. The family also includes rank two.
+let zero = Interval::singleton(Decimal::ZERO)?;
+let a = arr2(&[
+    [Interval::singleton(Decimal::from(4))?, zero.clone()],
+    [zero, Interval::new(-Decimal::ONE, Decimal::ONE)?],
+]);
+let r = a.verified_singular_values(&Decimal::ZERO, &Decimal::ZERO, 0, 16)?;
+assert_eq!(r.rank_bounds(), (1, 2));
+assert_eq!(r.approximation.singular_values.len(), 1);
+assert_eq!(r.values.len(), 2);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Use the same [rounded centers](#verified-ordered-eigenvalues) as in the
+symmetric method. Let E contain the maximum distances from each center
+to its two endpoints. For center matrix A₀ and any admissible A, the
+bound ‖A − A₀‖₂ ≤ √(‖E‖₁ ‖E‖∞) uses the largest column and row sums.
+This gives `input_radius`.
+
+Compute the [compact SVD](#compact-decimal-svd) of A₀, retaining r values
+and returning factors U, V and a diagonal Σ. The exact reconstruction
+diagnostic bounds the error in B = UΣVᵀ. Use
+`residual_radius` = √(mn) max |A₀ − B|, where the maximum is over all
+entries. This covers both numerical error and discarded columns.
+
+Write a = r max |UᵀU − I| and b = r max |VᵀV − I|. These bound the two
+Gram defects in spectral norm. For every r-vector x,
+
+```text
+max(0, 1−a) ‖x‖² ≤ ‖Ux‖² ≤ (1+a) ‖x‖²,
+```
+
+and the same inequalities hold for V with b. Apply the singular value
+min-max characterization to left multiplication by U, then transpose
+the remaining product and apply it to left multiplication by V.
+For i ≤ r this bounds the ith singular value of B between the ith
+diagonal entry of Σ times the lower and upper factors
+
+```text
+√(max(0, 1−a) max(0, 1−b))   and   √((1+a)(1+b)).
+```
+
+These two factors form `factor_bounds`. For i > r use zero since B has
+rank at most r. Weyl's inequality bounds each singular value change
+from B to A by the sum of the two radii. Use 16 extra digits and directed
+square roots for the factors and radii. A final outward fused multiply-add
+at the requested precision combines each scaled value with the total
+radius. Clip negative lower endpoints to zero.
+
+The compact SVD limits and sweep failure behavior apply. Even a zero
+cutoff can leave nearly dependent columns with large correlation after
+rounding. A positive cutoff can help convergence and the residual still
+covers its effect. The [tests](tests/verified_singular_values.rs) check
+all 64 corners of a 2 × 3 family and its transpose across five precisions
+and three cutoffs, both Gram inequalities, rank variation, lost columns,
+extreme scales and empty dimensions.
