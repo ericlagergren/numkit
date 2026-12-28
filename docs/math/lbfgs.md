@@ -78,6 +78,79 @@ A small computed gradient cannot distinguish a local minimum from a
 maximum, saddle point or rounding artifact. Check the scale of each
 coordinate and gradient component before interpreting the tolerance.
 
+## Logarithmic barriers
+
+Use [`BarrierOptions::minimize`](../../crates/numkit/src/lbfgs/bounded/barrier.rs)
+for smooth nonlinear inequalities c(x) ≤ 0 and finite coordinate bounds.
+The initial point **after projection onto the box** must have every
+cᵢ < 0. An active coordinate bound is allowed. Supply the objective,
+gradient and a fixed list of (cᵢ, ∇cᵢ) pairs at once. The solver checks
+the returned values in working arithmetic. It has no equality rows or
+phase for finding a strictly feasible starting point.
+
+The callback may see boundary and exterior probes. At a trial, the
+method rejects a nonnegative constraint (including either sign of zero)
+or a nonfinite callback value before evaluating logarithms. At the
+initial point and on accepted-point rechecks, these cases return
+`Invalid` or `NonFinite`, respectively. Explicit callback errors,
+input limits and arithmetic failures abort the solve. A rounded zero
+multiplier or weight and underflow in barrier arithmetic give `Range`.
+
+### Central path and residuals
+
+Given a positive weight τ, minimize
+
+```text
+F(x) = f(x) − τ ∑ᵢ ln(−cᵢ(x)).
+```
+
+The gradient is ∇f + ∑ᵢ μᵢ ∇cᵢ with μᵢ = τ/(−cᵢ). Start each inner
+[box solve](#finite-box-constraints) with a fresh L-BFGS history at
+the last returned point. After an inner stationarity exit, reduce τ
+by a factor of ten if another solve is needed. Each inner solve starts
+with one callback and ends with one fresh recheck of the accepted point.
+A rejected trial never supplies the reported sample.
+
+At initialization and after each solve, report the unpenalized objective
+and gradient, signed c, multipliers and current τ at that same point.
+The reported feasibility violation is zero. Check both the infinity norm
+of the projected gradient x − project(x − ∇F) and the largest absolute
+μᵢ cᵢ against the absolute tolerance. Compute the products using the
+represented μᵢ and cᵢ. Their magnitudes can differ from τ after rounding.
+An empty family has zero complementarity.
+
+`Tolerance` requires both numerical tests. Otherwise, a failed inner
+solve returns `Inner(reason)`, and exhausting the number of allowed
+solves gives `OuterLimit`. With a zero outer budget, evaluate the projected
+start once. Inspect `inner_stop` for the last inner status on any exit.
+A successful first-order test does not prove a minimum, global
+feasibility or a bound on the optimal value.
+
+### Settings and scaling
+
+The tolerance defaults to 10⁻¹⁰, the starting weight to 1 (maximum 10⁶⁴)
+and the outer iteration count to 32 (maximum 256). Each inner solve
+allows at most 4,096 steps. The inner defaults are those of `Options`
+with 64 line-search trials to allow short steps near the boundary.
+At most 32 rows and 64 coordinates are supported, with the same
+coefficient and dot-product limits as the box solver. The callback
+bound is 1 + max_outer_iterations × (2 + inner.max_iterations ×
+inner.max_line_search). Besides the bounded solver and callback, each
+trial uses one logarithm per row and O(nk) work and storage for
+n variables and k inequalities.
+
+Rescaling f changes its balance with τ. Positive row scaling changes
+the multipliers inversely and ideally adds a constant to F, but can
+still affect rounding and the observed decrease. A small slack amplifies
+error in μ and may require more precision or more backtracking. When
+the inner stationarity tolerance exceeds the outer target, reducing τ
+alone may never satisfy both tests.
+
+The [tests](../../crates/numkit/tests/lbfgs_barrier.rs) check the exact
+central path x(τ) = 1 − τ for minimizing −x subject to x ≤ 1, the
+limiting solution (3/5, 4/5) of a disk problem, active bounds,
+rounded complementarity, rejected exterior probes and budget exits.
+
 ## Finite box constraints
 
 Use [`Options::minimize_bounded`](../../crates/numkit/src/lbfgs/bounded.rs)
