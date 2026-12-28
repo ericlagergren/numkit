@@ -15,6 +15,9 @@ mod stiff;
 pub use rk45::solve_rk45;
 pub use stiff::solve_stiff;
 
+mod bdf;
+pub use bdf::{BdfReport, solve_bdf2};
+
 /// Controls shared by every component and trial.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
@@ -68,7 +71,7 @@ pub struct Solution {
     pub rejected: u32,
     /// Number of calls to the system derivative.
     pub evaluations: u32,
-    /// Absent if no attempt was made or the last system was singular.
+    /// Absent before the first attempt or after a failed implicit solve.
     pub last: Option<Trial>,
     /// Termination condition.
     pub stop: Stop,
