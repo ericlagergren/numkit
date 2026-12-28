@@ -469,6 +469,46 @@ of the 6,240 nonterminal jumps. Additional tests cover a probability of
 
 ## Beta density
 
+Use [`beta_density_at`](../../crates/numkit/src/real/sets/beta/distribution/density.rs) with
+the same fixed decimal shapes and precision as the [distribution
+tails](#beta-distribution-probabilities). Two integer shapes delegate
+to the integer method below. For other shapes put i = 2a and j = 2b.
+Recover 1/B(a,b) by multiplying the [Fisher constant](../../crates/numkit/src/real/sets/beta/fisher/odd.rs)
+by j/i. With 24 guard digits, form both coordinates as for the tails
+and evaluate
+
+```text
+f(x) = (√x)^(i−2) (√(1−x))^(j−2) / B(a,b).
+```
+
+Use repeated multiplication or, for an exponent of −1, divide by a
+strictly positive root. The derivative in (0, 1) has the sign of
+(i−2)(1−x) − (j−2)x. For both i,j > 2 include the maximum at
+x = (i−2)/(i+j−4) whenever its outward bounds overlap the measured
+range. Form 1−x independently as (j−2)/(i+j−4). For i = j = 1 the
+interior critical point is a minimum of 2/π at x = 1/2. Otherwise
+the endpoint values suffice.
+
+Exterior points give zero. At x = 0 use b when a = 1 and zero when
+a > 1. At x = 1 use a when b = 1 and zero when b > 1. A measurement
+touching a finite jump from outside includes both zero and the limit.
+A shape of 1/2 excludes the corresponding endpoint. A pole alone gives
+an undefined image and contact only from outside gives a partial zero.
+Approaching a pole from inside gives a partial ray bounded below by
+the finite minimum, including zero if there are exterior points.
+
+The [tests](../../crates/numkit/tests/real/beta_half_density.rs) compare 44 density values
+with [Arb](../../tools/beta_half_density.py), check 124 reflected peak
+bounds against exact rational squares and cover both singularities
+and finite jumps. With python-flint 0.9 run
+
+```sh
+python3 tools/beta_half_density.py | diff -u crates/numkit/tests/real/beta_half_density.txt -
+cargo test --locked -p numkit --features alloc --test real -- beta_half_density:: beta_density::
+```
+
+### Integer shape method
+
 Use [`x.beta_pdf_at(a, b, p)`](../../crates/numkit/src/real/sets/beta/density.rs) for the density
 of a beta law with positive integer shapes a + b − 1 ≤ 64 at 1 through
 4,096 significant digits. Every finite argument is valid. The density

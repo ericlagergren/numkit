@@ -10,6 +10,8 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
+mod density;
+
 /// Compare the original shape to exact half steps, without rounding
 /// a nearly integral value or expanding a remote decimal exponent.
 fn twice(x: &Decimal) -> Result<u32, RealError> {

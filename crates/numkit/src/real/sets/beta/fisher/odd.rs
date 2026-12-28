@@ -50,6 +50,38 @@ pub(in crate::real::sets::beta) struct Law {
 }
 
 impl Law {
+    /// Beta density at s = √x and t = √(1−x). The caller excludes
+    /// singular endpoints before requesting the negative powers.
+    pub(in crate::real::sets::beta) fn beta_density(
+        &self,
+        s: &Bounds,
+        t: &Bounds,
+        cx: &mut Context,
+    ) -> Result<Bounds, RealError> {
+        // The finite one-sided limits at each jump are exact.
+        if self.i == 2 && s.contains_zero() && s.is_singleton() {
+            return Ok(Bounds::singleton(Decimal::new(5 * i128::from(self.j), 1))?);
+        }
+        if self.j == 2 && t.contains_zero() && t.is_singleton() {
+            return Ok(Bounds::singleton(Decimal::new(5 * i128::from(self.i), 1))?);
+        }
+        let mut y = self
+            .factor
+            .mul_with(&point(self.j)?, cx)?
+            .div_with(&point(self.i)?, cx)?;
+        for (n, z) in [(self.i, s), (self.j, t)] {
+            y = if n == 1 {
+                if z.contains_zero() {
+                    return Err(RealError::Unresolved);
+                }
+                y.div_with(z, cx)?
+            } else {
+                multiply(y, z, n - 2, cx)?
+            };
+        }
+        Ok(y)
+    }
+
     /// Enclose the common normalization factor for these degrees of freedom.
     pub(in crate::real::sets::beta) fn new(
         i: u32,
