@@ -478,3 +478,82 @@ python3 -B tools/fixed_exps.py --natural | diff - crates/numkit/tests/fixed_natu
 python3 -B tools/fixed_exps.py --shifted | diff - crates/numkit/tests/fixed_shift.txt
 cargo test --locked -p numkit --no-default-features --test fixed_exps
 ```
+
+## Checked hyperbolic functions at fixed and runtime scales
+
+The [same eleven formats](../../crates/numkit/src/fixed/exponentials.rs)
+provide const `checked_sinh(mode)`, `checked_cosh(mode)` and
+`checked_tanh(mode)`. The odd functions preserve the sign and scale of
+zero. Both zero signs give one rounded to the destination for cosh.
+The operations round once, using the finest fitting runtime scale for
+inexact results. They return `Range` for overflow and `Inexact` if the
+allocation-free workspace cannot decide rounding.
+
+For a nonzero rational input none of the three results can be rational.
+A rational result would give a polynomial equation of degree at most
+two for exp(x), contradicting the Hermite–Lindemann theorem. This
+excludes exact results and midpoint ties outside the zero cases.
+
+### One exponential for both signs
+
+Let t = |x|. For 10^−42 ≤ t < 10^11 use the
+[reduced exponential](../../crates/numkit/src/interchange/transcendental/power.rs)
+above. Write exp(t) = u × 10^n for the chosen integer n ≥ 0, and
+v = 10^(−2n)/u. Thus exp(−t) = v × 10^n. Use
+
+```text
+sinh(t) = (u − v) × 10^n / 2
+cosh(t) = (u + v) × 10^n / 2
+tanh(t) = (u − v) / (u + v)
+```
+
+The computed center U is at least one by construction, and differs
+from u by at most 2^57 units of 2^−960. In particular u > 1/2 even
+if reduction moves across a decade boundary. Since uU > 1/2,
+reciprocation amplifies the error by less than two. Divide by 10^(2n)
+using integer truncation when n < 146. For n ≥ 146, substituting zero
+for 10^(−2n)/U costs less than one unit. Thus the computed center V
+differs from v by at most 2^58 + 2 units including both divisions.
+The sum and difference errors are below 2^59 units.
+
+The computed denominator U + V is at least one. The quotient error
+before truncation is bounded by the sum of the numerator and
+denominator errors divided by U + V because the true quotient has
+magnitude below one. The allowance of 2^62 units covers this and the
+final division, as well as either half-sum or half-difference.
+
+Normalize the mantissa and its error together before transferring
+decimal digits. At n = 0 use sinh(t) ≥ t, cosh(t) ≥ 1 and
+tanh(t) ≥ t/(1+t), the last by exp(2t) ≥ 1+2t. At n ≥ 1,
+u > 1/2 and v < 0.02. At most 43 decimal shifts suffice. The
+scaled error remains below 2^205 units, and the mantissa stays
+below 11. Project both endpoints with the sign of x for sinh and
+tanh, and positive sign for cosh. Require matching representations
+or overflow at both endpoints.
+
+### Strict limiting cases
+
+- For 0 < t < 10^−42 write a for the adjusted exponent of t.
+  Taylor's theorem with cosh(t) < 2 gives
+  0 < sinh(t) − t < t³ and 0 < cosh(t) − 1 < t².
+  Integrating tanh²(s) from 0 to t gives 0 < t − tanh(t) < t³,
+  since 0 < tanh(s) < s for s > 0. Here t³ < 10^(a−81).
+  Use the same one-sided correction as for exp(x) − 1, increasing
+  the magnitude for sinh and decreasing it for tanh. For cosh use
+  1 + 10^−80.
+- For t ≥ 100, 0 < 1 − tanh(t) < 2 exp(−200) < 10^−86.
+  Use magnitude 1 − 10^−80, preserving the side when rounding
+  toward zero or by `ZeroFiveUp`. The smallest fitting quantum
+  near one is at least 10^−77 on either side.
+- For t ≥ 10^11 both sinh(t) and cosh(t) exceed exp(t)/4,
+  beyond the largest scale and coefficient even at i32::MIN scale.
+
+The [vectors](../../crates/numkit/tests/fixed_hyperbolics.txt) use
+directed MPFR evaluations and the strict saturation bound for tanh
+at t ≥ 512. Cases include both sides of the correction thresholds,
+a change of decade and exponent limits at full coefficient width.
+
+```sh
+python3 -B tools/fixed_exps.py --hyperbolic | diff - crates/numkit/tests/fixed_hyperbolics.txt
+cargo test --locked -p numkit --no-default-features --test fixed_exps
+```

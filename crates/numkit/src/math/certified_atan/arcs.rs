@@ -1,5 +1,7 @@
 //! Principal inverse sine and cosine via nonnegative half-angle ratios.
 
+mod turn;
+
 use num_integer::Integer;
 
 use super::{Bounds, MATH_PLACES, circle, decide, difference, tiny, unit, unit_angle};

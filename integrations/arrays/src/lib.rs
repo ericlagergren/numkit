@@ -95,13 +95,16 @@ pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
 mod schur;
 pub use schur::{DecimalSchur, RealSchur, SchurError};
 
+mod spectrum;
+pub use spectrum::{DecimalSpectrum, SchurSpectrum};
+
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
 
 mod sparse;
 pub use sparse::{
     CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, GmresReport, GmresStop,
-    SparseError, SparseSolveError,
+    LanczosReport, LanczosStop, RitzEstimate, SparseError, SparseSolveError,
 };
 
 /// Scaled matrix products with one user-selected finalization per entry.

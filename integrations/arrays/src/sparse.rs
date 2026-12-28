@@ -8,9 +8,11 @@ use crate::DotElement;
 mod cg;
 mod gmres;
 mod iterative;
+mod lanczos;
 pub use cg::{CgReport, CgStop};
 pub use gmres::{GmresReport, GmresStop};
 pub use iterative::SparseSolveError;
+pub use lanczos::{LanczosReport, LanczosStop, RitzEstimate};
 
 /// Default byte limit for newly requested sparse operation buffers (256 MiB).
 ///

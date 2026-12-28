@@ -85,6 +85,7 @@ mod normal_inverse;
 mod pfq;
 mod picard;
 mod picard_polynomial;
+mod picard_threshold;
 mod poisson;
 mod poisson_inverse;
 mod polygamma;

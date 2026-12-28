@@ -116,3 +116,54 @@ check on tiny errors amplified by exp(1024).
 ```sh
 cargo test --locked -p numkit --features alloc --test real -- picard_polynomial:: picard::
 ```
+
+## Certified coordinate thresholds
+
+[`picard::locate_threshold`](../../crates/numkit/src/real/picard/polynomial/threshold.rs) validates
+P and asks whether a chosen coordinate equals an exact level anywhere on
+the closed step. Each allowed initial value and fixed parameter choice
+has its own solution. `Unique` proves one contact **per solution** and
+encloses all those times. `Absent` rules out every contact. `Unresolved`
+keeps the trajectory certificate when neither claim is established.
+For example, y′ = 1 with y(0) in [−0.2,0.2] on [0,2] always reaches level
+1 in [0.8,1.2]. Only part of this family reaches 0.1.
+
+First exclude levels outside the validated path. For zero duration use
+only the initial box. Otherwise evaluate the field on the time interval
+and certified path and intersect with the original full-tube bounds.
+Let V enclose the selected velocity there. A strict sign of V gives
+strict monotonicity, reversed in normalized time if h < 0. Ordered
+endpoint bounds can then exclude the level or prove contact by the
+intermediate value theorem. A common contact exactly at one endpoint
+suffices even if the other enclosure is wide. If V includes zero,
+possible tangencies and multiple contacts remain unresolved.
+
+Once existence and uniqueness hold, start with S = [0,1]. At a
+representable interior midpoint m, intersect the path bounds with
+Pᵢ(m) + [−r,r] and the velocity integrals from either endpoint,
+
+    Xᵢ + h m V,     Yᵢ + h (m − 1) V,
+
+where Y is the validated terminal box. Subtract the level to get
+D(m). For every trajectory with normalized contact s in S the mean
+value theorem gives D(m) containing (m − s) h v for some v in V.
+Thus the interval Newton update
+
+    S ← S ∩ (m − D(m) / (h V))
+
+retains every contact. Report time in ascending order by intersecting
+a + h S and b + h (S − 1), rounding outward to p digits and clipping
+to the original domain. A proved common endpoint keeps the exact time.
+
+Stop at the requested absolute time width (`Target`), after the allowed
+0–128 updates (`Budget`) or with the current certified bracket when
+an update cannot shrink S (`Stalled`). This includes the absence of a
+representable interior midpoint and a working enclosure of h V touching
+zero. A nonzero time spread can also be inherent to the input family.
+Localization needs at most one extra field call. The interval updates
+cost O(d + 1) each for degree d. Invalid queries and detected
+contradictions, failed trajectory proofs and callback or arithmetic
+errors propagate separately from the three successful outcomes.
+
+Run the [threshold tests](../../crates/numkit/tests/real/picard_threshold.rs) with
+`cargo test --locked -p numkit --features alloc --test real picard_threshold::`.

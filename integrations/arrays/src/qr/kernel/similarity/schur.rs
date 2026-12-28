@@ -7,6 +7,8 @@ use super::{
 };
 use crate::{RealSchur, SchurError as Error};
 
+pub(crate) mod spectrum;
+
 fn exact(x: &Decimal) -> Result<Q, Failure> {
     x.to_rational().map_err(|_| Failure::Limit)
 }

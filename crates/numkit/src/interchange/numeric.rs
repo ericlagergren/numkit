@@ -1016,6 +1016,50 @@ macro_rules! numeric {
                 self.edge_products([Self::raw(b), Self::raw(c), Self::raw(d)], true, mode)
             }
 
+            /// Lower regularized beta tail at self with ties to even.
+            /// See [`Self::regularized_beta_round`] for the domain and limits.
+            pub const fn regularized_beta(self, a: Self, b: Self) -> Self {
+                self.regularized_beta_round(a,b,Rounding::HalfEven).0
+            }
+
+            /// Lower regularized beta tail at self, rounded with flags.
+            /// Requires self in `[0, 1]` and finite positive shapes a and b.
+            /// Endpoints, uniform laws, symmetry, some terminating square
+            /// roots and small integer shapes have exact paths. Otherwise both
+            /// shapes must lie between 10⁻¹⁶ and 64 inclusive. Larger work
+            /// or unresolved rounding gives a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "0.5".parse::<Bid64>()?;
+            /// let (p, flags) = x.regularized_beta_round("2".parse()?, "3".parse()?, Rounding::HalfEven);
+            /// assert_eq!(p.to_string(), "0.6875");
+            /// assert_eq!(flags, Status::EMPTY);
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn regularized_beta_round(self, a: Self, b: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.beta_probability(
+                    self.fields().math_word(), a.fields().math_word(), b.fields().math_word(), false, mode,
+                ))
+            }
+
+            /// Upper regularized beta tail at self with ties to even.
+            /// See [`Self::regularized_beta_complement_round`] for the domain and limits.
+            pub const fn regularized_beta_complement(self, a: Self, b: Self) -> Self {
+                self.regularized_beta_complement_round(a,b,Rounding::HalfEven).0
+            }
+
+            /// Upper regularized beta tail at self, rounded with flags.
+            /// Requires self in `[0, 1]` and finite positive shapes a and b.
+            /// The shape limits and exact paths match [`Self::regularized_beta_round`].
+            /// The complement is evaluated before rounding either probability.
+            pub const fn regularized_beta_complement_round(self, a: Self, b: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.beta_probability(
+                    self.fields().math_word(), a.fields().math_word(), b.fields().math_word(), true, mode,
+                ))
+            }
+
             /// Lower regularized incomplete gamma P(self, x), ties to even.
             /// See [`Self::gamma_p_round`] for the domain and shape limit.
             pub const fn gamma_p(self, x: Self) -> Self {

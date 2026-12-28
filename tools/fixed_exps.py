@@ -1,7 +1,7 @@
-"""Regenerate exact and directed references for checked exponentials.
+"""Regenerate exact and directed references for exponentials and hyperbolic functions.
 
 Run python3 -B tools/fixed_exps.py with --shifted for binary/decimal
-increments or --natural for exp and exp_m1.
+increments, --natural for exp and exp_m1, or --hyperbolic for sinh, cosh and tanh.
 """
 
 import ctypes as c
@@ -17,15 +17,14 @@ I32_MIN = -(2**31)
 I32_MAX = 2**31 - 1
 
 
-def endpoint(x, base, side, shifted):
-    """All exponentials increase on the full real line."""
+def endpoint(x, op, side):
+    """Every function here increases on the supplied domain."""
     with real() as z:
         if lib.mpfr_set_str(z, str(x).encode(), 10, side):
             raise ValueError(x)
-        suffix = "m1" if shifted else ""
-        getattr(lib, f"mpfr_exp{base}{suffix}")(z, z, side)
+        getattr(lib, f"mpfr_{op}")(z, z, side)
         if not lib.mpfr_number_p(z) or lib.mpfr_zero_p(z):
-            raise ArithmeticError((x, base))
+            raise ArithmeticError((x, op))
         digits = c.create_string_buffer(520)
         e = c.c_long()
         lib.mpfr_get_str(digits, c.byref(e), 10, 500, z, side)
@@ -34,6 +33,18 @@ def endpoint(x, base, side, shifted):
 
 def bounds(x, base, shifted):
     """Use short exact coefficients on representable results and ties."""
+    if base in ("sinh", "cosh", "tanh"):
+        if not x:
+            if base == "cosh":
+                return [d.Decimal(1)], 0
+            return [x], -x.as_tuple().exponent
+        if base == "cosh":
+            x = x.copy_abs()
+        elif base == "tanh" and x.copy_abs() >= 512:
+            # 0 < 1 - |tanh(x)| < 2 exp(-1024). Move one unit
+            # toward zero at 100 places, below every fitting grid.
+            return [d.Decimal("0." + "9"*100).copy_sign(x)], None
+        return [endpoint(x, base, side) for side in (DOWN, UP)], None
     if not x and not shifted:
         return [d.Decimal(1)], 0
     if x == x.to_integral_value():
@@ -56,7 +67,8 @@ def bounds(x, base, shifted):
         if base == 2 and abs(n) <= 512:
             y = d.Decimal(2**n) if n >= 0 else d.Decimal(f"{5**(-n)}E{n}")
             return [y-1 if shifted else y], max(0, -n)
-    return [endpoint(x, base, side, shifted) for side in (DOWN, UP)], None
+    suffix = "m1" if shifted else ""
+    return [endpoint(x, f"exp{base}{suffix}", side) for side in (DOWN, UP)], None
 
 
 def project(y, preferred, mode, name, minimum, maximum, limit):
@@ -154,13 +166,49 @@ def natural_cases(minimum, maximum, limit):
                 yield sign * (m+1), s
 
 
+def hyperbolic_cases(minimum, maximum, limit):
+    yield 0, 0
+    for sign in (-1, 1):
+        for m in (1, 2, 18, 47, 99, 100, 101, 336, 337, 511, 512, I32_MAX):
+            yield sign * m, 0
+        if limit >= 10**11:
+            for m in (10**11-1, 10**11):
+                yield sign * m, 0
+    if minimum == maximum:
+        return
+    yield 0, 2
+    digits = len(str(limit)) - 1
+    for sign in (-1, 1):
+        for k in (1, 42, 43, 44, 120):
+            if maximum >= k:
+                yield sign, k
+            if maximum >= k + digits:
+                yield sign * limit, k + digits
+        # All three transition points can have non-terminating
+        # logarithms or exact decimal arguments in the input.
+        for value in (d.Decimal(10).ln(), d.Decimal(100), 146*d.Decimal(10).ln()):
+            s = min(maximum, digits - value.adjusted() - 1)
+            m = int(value.scaleb(s))
+            for offset in (0, 1):
+                yield sign * (m + offset), s
+        yield sign * 99999, 3
+        if maximum == I32_MAX:
+            # The largest finite value is near exp(|x|)/2.
+            k = int(math.log(2*limit) - minimum * math.log(10))
+            for offset in (-1, 0, 1, 2):
+                yield sign * (k+offset), 0
+
+
 if __name__ == "__main__":
     if lib.mpfr_set_emin(c.c_long(-10**12)) or lib.mpfr_set_emax(c.c_long(10**12)):
         raise ArithmeticError("MPFR must support wide exponents")
+    hyperbolic = "--hyperbolic" in sys.argv
     natural = "--natural" in sys.argv
     shifted = "--shifted" in sys.argv or natural
     # The MPFR names for the natural base have no base suffix.
     operations = (("", False), ("", True)) if natural else ((2, shifted), (10, shifted))
+    if hyperbolic:
+        operations = (("sinh", False), ("cosh", False), ("tanh", False))
     with d.localcontext(prec=600, Emax=10**12, Emin=-10**12):
         for name, minimum, maximum, limit in [
             *[(f"fixed{b}", 0, 0, 2**(b-1)-1) for b in [32, 64, 96, 128, 256]],
@@ -169,6 +217,10 @@ if __name__ == "__main__":
             ("dotnet", 0, 28, 2**96-1),
             *[(f"scaled{b}", I32_MIN, I32_MAX, 2**(b-1)-1) for b in [96, 128, 256]],
         ]:
+            if hyperbolic:
+                for row in hyperbolic_cases(minimum, maximum, limit):
+                    vector(operations, name, *row, minimum, maximum, limit)
+                continue
             for row in cases(shifted, minimum, maximum, limit):
                 vector(operations, name, *row, minimum, maximum, limit)
             if natural:

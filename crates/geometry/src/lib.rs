@@ -14,6 +14,9 @@ use arithmetic::{Bounds, Scalar};
 mod hull;
 pub use hull::{HullPolicy, convex_hull};
 
+mod delaunay;
+pub use delaunay::{Delaunay, DelaunayError, delaunay};
+
 /// Cartesian coordinates `[x, y]`, with y increasing upwards.
 pub type Point = [f64; 2];
 

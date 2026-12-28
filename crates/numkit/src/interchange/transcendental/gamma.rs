@@ -1,18 +1,24 @@
 //! Signed log-gamma. Enclose positive terms separately so cancellation
 //! never wraps the unsigned workspace. See docs/math/log-gamma.md.
 
+mod beta;
 mod digamma;
 mod incomplete;
 
 use super::{
     Answer, Bounds, INVALID, Int, Kind, Layout, Math, ONE, PI, Rounding, Status, UNCERTAIN, UNIT,
-    Value, Word, div_rem, infinity, integer, logarithm, lt, narrow, order, product, quiet, same,
-    ten, word,
+    Value, Wide, Word, div_rem, infinity, integer, logarithm, lt, narrow, order, product, quiet,
+    same, ten, word,
 };
 use crate::elementary::{
     STIRLING,
     constants::{EULER, ZETA3},
 };
+
+/// Whole number in the fixed workspace.
+const fn natural(k: u64) -> Bounds {
+    Bounds::exact(product(ONE, word(k)))
+}
 
 /// One half at the working scale.
 const HALF: Bounds = Bounds::exact(ONE.wrapping_shr(1));
@@ -143,6 +149,43 @@ const fn normalize(mut m: Int) -> (Bounds, i64) {
 }
 
 impl<T: Layout<N>, const N: usize> Math<T, N> {
+    /// A nonzero tail smaller than half the least positive subnormal
+    /// for every destination. Its complement is strictly below one.
+    const fn saturated_tail(self, direct: bool, r: Rounding) -> Answer {
+        if direct {
+            self.round(&Value::new(false, Wide::ONE, -2_000_000), r)
+        } else {
+            self.beside(Word::finite(false, 1, 0), false, r)
+        }
+    }
+
+    /// Common factor exp(−d) for the incomplete gamma and beta tails.
+    /// Each multiplier is positive and bounded by 2^64. The error
+    /// variant carries a final answer when the series can be skipped.
+    const fn decay(self, d: Bounds, direct: bool, r: Rounding) -> Result<(Bounds, i64), Answer> {
+        if !lt(d.lo, natural(4_200_000).lo) {
+            // The multiplier is at most 2^64.
+            return Err(self.saturated_tail(direct, r));
+        }
+        if lt(natural(6_000_000).lo, d.hi) || lt(ten(50), d.hi.wrapping_sub(d.lo)) {
+            return Err(UNCERTAIN);
+        }
+        let (m, k) = d.exp();
+        if !direct && k >= 100 {
+            return Err(self.beside(Word::finite(false, 1, 0), false, r));
+        }
+        Ok((m, k))
+    }
+
+    /// Round the direct probability v × 10^-k or its complement.
+    const fn probability(self, v: Bounds, k: i64, direct: bool, r: Rounding) -> Answer {
+        if direct {
+            self.gamma_project(false, v, -k, r)
+        } else {
+            self.gamma_project(false, UNIT.minus(v.shift(-k)), 0, r)
+        }
+    }
+
     /// Demand a strict open rounding cell before raising inexact. The
     /// logarithm can have either sign for either sign of gamma.
     const fn gamma_project(self, neg: bool, v: Bounds, e: i64, r: Rounding) -> Answer {

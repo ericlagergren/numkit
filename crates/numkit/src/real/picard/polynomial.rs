@@ -6,6 +6,11 @@ use crate::{
     real::{Bounds, RealError},
 };
 
+mod threshold;
+pub use threshold::{
+    Threshold, ThresholdOutcome, ThresholdReport, ThresholdStop, locate_threshold,
+};
+
 /// Fixed work limits for [`validate_polynomial`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolynomialOptions {
