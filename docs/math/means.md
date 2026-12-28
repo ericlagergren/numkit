@@ -161,6 +161,10 @@ positive zero rules above. Equal positive inputs return their common
 value, preserving the finer runtime scale. Distinct inputs use the
 finest fitting scale or the declared fixed scale.
 
+[Time and heap measurements](../../tools/means/README.md) compare
+all three means with decimal contexts at matched precision. They
+include a 150-place scale gap for runtime formats.
+
 The [iteration](../../crates/numkit/src/fixed/means/agm.rs) maintains
 two pairs of positive coordinates. Represent each coordinate as
 m × 10^e with 10^150 ≤ m < 10^151. Each input is exact on this

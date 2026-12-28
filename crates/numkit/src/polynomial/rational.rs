@@ -4,6 +4,7 @@ mod basis;
 mod minimax;
 mod product;
 mod series;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod sturm;
 mod subresultant;
 

@@ -71,3 +71,191 @@ fn leading_zeros_of_logarithms() {
         assert!(bytes < 4096, "{x} {y}: {bytes} bytes");
     }
 }
+
+/// Each large product needs a coefficient and transform scratch. Reuse both
+/// after warming, including when the next operation is fused.
+#[test]
+fn repeated_products_reuse_scratch() {
+    let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+    let y = Decimal::from_decimal_limbs(true, &[456; 512], 0).unwrap();
+    let mut ctx = Context::UNLIMITED;
+    let expected = ctx.fma(&x, &y, &Decimal::ONE);
+    let mut scratch = numkit::Scratch::default();
+    let mut out = Decimal::ZERO;
+    ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    LARGEST.set(0);
+    for _ in 0..8 {
+        std::hint::black_box(ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch));
+        std::hint::black_box(ctx.fma_into_with_scratch(
+            &mut out,
+            &x,
+            &y,
+            &Decimal::ONE,
+            &mut scratch,
+        ));
+    }
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(out, expected);
+    assert!(ctx.status().is_empty());
+}
+
+#[cfg(has_allocator_api)]
+#[clippy::msrv = "1.100.0"]
+mod custom {
+    use std::{
+        alloc::{AllocError, Allocator, Layout, System},
+        cell::Cell,
+        ptr::NonNull,
+    };
+
+    use numkit::{
+        BarycentricTable, Context, CubicSpline, Decimal, GaussLegendre, PchipTable, Rational,
+        Scratch, reverse::Tape,
+    };
+
+    /// Borrow this allocator to check that a result survives the scratch buffers.
+    #[derive(Default)]
+    struct Count {
+        calls: Cell<usize>,
+        live: Cell<usize>,
+    }
+
+    // SAFETY: System handles every block and layout. Counters are local to
+    // this instance and do not affect block ownership or lifetime.
+    unsafe impl Allocator for Count {
+        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+            let block = System.allocate(layout)?;
+            self.calls.set(self.calls.get() + 1);
+            self.live.set(self.live.get() + 1);
+            Ok(block)
+        }
+        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+            self.live.set(self.live.get() - 1);
+            // SAFETY: The block was allocated by System with this layout.
+            unsafe { System.deallocate(ptr, layout) };
+        }
+    }
+
+    #[test]
+    fn temporary_storage_uses_borrowed_allocator() {
+        let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+        let y = Decimal::from_decimal_limbs(false, &[456; 513], -2).unwrap();
+        let mut product = Decimal::ZERO;
+        let mut quotient = Decimal::ZERO;
+        let mut rem = Decimal::ZERO;
+        let mut ctx = Context::new(20_000).unwrap();
+        let mut control = ctx;
+        let result = {
+            let alloc = Count::default();
+            let mut scratch = Scratch::new_in(&alloc);
+            assert!(std::ptr::eq(*scratch.allocator(), &alloc));
+            assert_eq!(alloc.calls.get(), 0);
+            ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
+            assert_eq!(product, control.mul(&x, &y));
+            assert!(alloc.live.get() > 0);
+            ctx.div_into_with_scratch(&mut quotient, &x, &y, &mut scratch);
+            assert_eq!(
+                quotient.total_cmp(&control.div(&x, &y)),
+                std::cmp::Ordering::Equal
+            );
+            assert_eq!(alloc.live.get(), 2);
+            ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
+            assert_eq!(
+                rem.total_cmp(&control.rem(&y, &x)),
+                std::cmp::Ordering::Equal
+            );
+            let calls = alloc.calls.get();
+            ctx.div_into_with_scratch(&mut quotient, &x, &y, &mut scratch);
+            ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
+            let z = ctx.fma_into_with_scratch(&mut product, &x, &y, &Decimal::ONE, &mut scratch);
+            assert_eq!(alloc.calls.get(), calls);
+            drop(scratch);
+            assert_eq!(alloc.live.get(), 0);
+            z
+        };
+        assert_eq!(result, &control.fma(&x, &y, &Decimal::ONE));
+        assert_eq!(ctx.status(), control.status());
+    }
+
+    #[test]
+    fn reusable_tables_and_tape_use_the_supplied_allocator() {
+        let alloc = Count::default();
+        let points = [(0, 0), (1, 1), (2, 4)]
+            .map(|(x, y)| (Rational::from_integer(x), Rational::from_integer(y)));
+        let r = Rational::ONE;
+        {
+            let table = BarycentricTable::new_in(&points, &alloc).unwrap();
+            assert_eq!(table.at(&r).unwrap(), r);
+            assert_eq!(alloc.live.get(), 2);
+            let curve = PchipTable::new_in(&points, &alloc).unwrap();
+            assert_eq!(curve.at(&r).unwrap(), r);
+            assert_eq!(alloc.live.get(), 3);
+            for spline in [
+                CubicSpline::natural_in(&points, &alloc).unwrap(),
+                CubicSpline::clamped_in(&points, &r, &r, &alloc).unwrap(),
+                CubicSpline::akima_in(&points, &alloc).unwrap(),
+            ] {
+                assert_eq!(spline.at(&r).unwrap(), r);
+                assert!(alloc.live.get() > 3);
+            }
+            let rule = GaussLegendre::new_in(2, 16, &alloc).unwrap();
+            assert_eq!(alloc.live.get(), 4);
+            let area = rule
+                .integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE))
+                .unwrap();
+            assert_eq!(area, Decimal::ONE);
+            let mut tape = Tape::new_in(2, &alloc);
+            let x = tape.input(r).unwrap();
+            let square = tape.mul(&x, &x).unwrap();
+            assert_eq!(alloc.live.get(), 5);
+            let before = alloc.calls.get();
+            assert_eq!(
+                tape.gradient(&square, &[&x]).unwrap(),
+                [Rational::from_integer(2)]
+            );
+            assert!(alloc.calls.get() > before);
+            tape.reset();
+            assert!(tape.value(&x).is_err());
+        }
+        assert_eq!(alloc.live.get(), 0);
+    }
+
+    #[test]
+    fn root_counter_retains_the_coefficient_lists() {
+        let alloc = Count::default();
+        let p = numkit::RationalPolynomial::new([Rational::ONE, Rational::ZERO, -Rational::ONE]);
+        let counter = p.real_root_counter_in(&alloc).unwrap();
+        assert_eq!(counter.count(..).distinct, 2);
+        assert_eq!(counter.count(..Rational::ZERO).distinct, 1);
+        // Outer list, one chain and three coefficient vectors.
+        assert_eq!(alloc.live.get(), 5);
+        drop(counter);
+        assert_eq!(alloc.live.get(), 0);
+    }
+
+    #[test]
+    fn adaptive_bins_spill_and_clone_in_the_supplied_allocator() {
+        use numkit::{Bid128, ExactDot, ExactSum, Rounding};
+        let alloc = Count::default();
+        let mut sum = ExactSum::<Bid128>::new_in(&alloc);
+        let mut dot = ExactDot::<Bid128>::new_in(&alloc);
+        let one = Bid128::ONE;
+        let large = "1e2000".parse::<Bid128>().unwrap();
+        sum.push(one).unwrap();
+        dot.add_product(one, one).unwrap();
+        assert_eq!(alloc.calls.get(), 0);
+        sum.push(large).unwrap();
+        dot.add_product(large, one).unwrap();
+        assert_eq!(alloc.live.get(), 2);
+        let mut part = sum.clone();
+        part.push(-large).unwrap();
+        assert_eq!(alloc.live.get(), 3);
+        sum.merge(&part).unwrap();
+        sum.push(-large).unwrap();
+        dot.add_product(-large, one).unwrap();
+        assert_eq!(sum.finish_round(Rounding::HalfEven).0, one + one);
+        assert_eq!(dot.finish_round(Rounding::HalfEven).0, one);
+        drop((part, sum, dot));
+        assert_eq!(alloc.live.get(), 0);
+    }
+}

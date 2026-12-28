@@ -37,6 +37,10 @@ required-features = ["nalgebra"]
 name = "matrix_timings"
 required-features = ["ndarray", "rayon"]
 
+[[example]]
+name = "lu_timings"
+required-features = ["ndarray", "rayon"]
+
 [lints.rust]
 missing_docs = "deny"
 unsafe_code = "deny"

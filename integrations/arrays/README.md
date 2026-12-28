@@ -2299,6 +2299,87 @@ Arithmetic flags remain sticky, including on errors. Overflow and underflow
 return `LuError::Arithmetic`. Traps remain deferred. Factorization takes
 O(n³) decimal operations and O(n²) entries. Solving takes O(n²) operations.
 
+### Blocked decimal LU
+
+Import `DecimalBlockedLu` and call `decimal_lu_blocked(block_size, &mut cx)`
+to factor in panels. With `rayon` enabled, `par_decimal_lu_blocked` has
+the same arguments. Both return a reusable `Lu` and accept ndarray
+and nalgebra views. A panel can be wider than the matrix.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalBlockedLu;
+
+let a = arr2(&[[1, 1], [4, 2]]).mapv(Decimal::from);
+let b = arr1(&[3, 8]).mapv(Decimal::from);
+let mut cx = Context::new(24)?;
+let lu = a.decimal_lu_blocked(1, &mut cx)?;
+assert_eq!(lu.permutation(), &[1, 0]);
+assert_eq!(lu.solve(&b, &mut cx)?, arr1(&[1, 2]).mapv(Decimal::from));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+For each panel, pivot over all remaining rows and swap whole rows,
+including earlier L multipliers and the untouched trailing columns.
+Eliminate inside the panel, form U₁₂ by triangular substitution and
+update the trailing matrix A₂₂ ← A₂₂ − L₂₁ U₁₂ in column tiles.
+Each entry still receives one fused update for each nonzero multiplier
+in increasing pivot order. On successful factorization, the packed
+entries (including their quanta), permutation and conditions agree with
+the original algorithm throughout its supported range.
+
+The panel precedes U₁₂ and the trailing update. A zero pivot inside a
+panel can therefore precede overflow in a later column that the original
+algorithm would visit first. Within the trailing update, process rows
+in order, then tiles in each row. Rayon workers operate on independent
+rows with fresh status flags. Merge flags in row order up to and including
+the first failing row and discard any later results. This gives the
+same failure and status as serial blocking with the same block size.
+
+Choose a width from 1 through 128. The matrix order n may reach 512
+and precision p may reach 1,024, provided n²p ≤ 16,777,216. This keeps
+the maximum rounded coefficient-digit count at the earlier 128 × 128
+budget. Storage also includes n² decimal headers and allocation overhead.
+In a dense solve the factorization uses at most n(n−1)/2 divisions and
+n(n−1)(2n−1)/6 fused updates, plus pivot comparisons and row exchanges.
+Input and arithmetic limits otherwise match the original LU. Substitution
+uses the same `Lu::solve` limits and rounding rules. Results approximate
+the solution and carry no certified forward error bound.
+
+#### Dense LU timings
+
+Run the `lu_timings` example from `integrations/arrays` to compare
+factor storage, permutation and flags, and measure the three paths.
+
+```sh
+cargo run --release --locked --features ndarray,rayon --example lu_timings
+```
+
+Two local runs used Rust 1.94.0 on a shared AMD EPYC 9V74 runner
+restricted to three logical CPUs. Each run used the median of five
+factorizations at 18 digits, switching the order of the algorithms.
+The inputs are dense, diagonally dominant matrices with reversed rows.
+Times in milliseconds include packing the factors. Both blocked paths
+use a panel width of 16. Only the trailing update runs in parallel.
+
+| n | Original | Blocked | Blocked with three workers |
+| ---: | ---: | ---: | ---: |
+| 16 | 0.166–0.173 | 0.167–0.269 | 0.165–0.173 |
+| 32 | 1.48–1.54 | 1.60–1.73 | 1.30–1.42 |
+| 64 | 14.79–16.43 | 13.94–16.83 | 9.84–11.71 |
+| 128 | 105.80–112.97 | 120.39–136.00 | 65.24–84.16 |
+| 160 | Over limit | 260.54–280.65 | 129.37–145.68 |
+
+Serial blocking often cost more than unblocked elimination on these
+inputs. Both runs measured a lower median for three workers at orders
+32 through 128 compared with the original method. At order 16 the
+entire matrix fits in one panel, so both blocked paths run serially.
+The crossover depends on the panel width, matrix entries, precision
+and available cores.
+
 ## Matrix products
 
 Import `CheckedMatMul` to multiply two matrices. For an m × k left input

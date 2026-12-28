@@ -114,3 +114,57 @@ Subsequent passes narrow the overestimate.
 ```sh
 cargo test --locked -p numkit-real --test picard
 ```
+
+## Cover a longer interval
+
+Use [`picard::integrate`](src/picard/adaptive.rs) to bisect rejected time
+intervals in either direction. Supply the same field contract as above
+and a callback that proposes a tube for each trial. The tube callback
+receives the exact start and end times in integration order, the current
+endpoint box, and a fresh decimal context with 16 guard digits. Its
+result must contain the starting box. A callback may decline a trial
+by returning `RealError::Unresolved`.
+
+Every accepted step passes both Picard checks. It contributes its
+entire path to the coordinate hull and its rounded endpoint box
+becomes the next starting box. Every possible trajectory reaches a
+point in that box, so induction covers the whole certified prefix.
+Reusing the full box for each member of a fixed parameter family can
+lose correlations across steps. For example, y′ = c t with c in [1,2]
+and y(−1) = 0 always gives y(1) = 0. At t = 0 the intermediate state
+−c/2 belongs to [−1,−1/2]. Advancing each such state with every c
+can give a wider final enclosure. The proof adapts to failures of
+certification and does not target a particular accuracy.
+
+A rejection from either callback or a failed proof discards the whole
+trial. Try the first half next and save the other half on a stack.
+Use a fused half-sum at p + 16 digits to choose a cut strictly between
+the two represented times. The two substeps share that exact time,
+even if the rounded midpoint means their durations differ. Only
+`RealError::Unresolved` triggers this retry. All other errors,
+including an invalid proposed tube, propagate immediately.
+
+* `AdaptiveStop::Reached` covers the entire requested interval. Equal
+  times need no trial, even with a zero budget.
+* `AdaptiveStop::Budget` reports the prefix completed before the trial
+  limit. Reaching the end on the last trial still gives `Reached`.
+  A rejected final trial gives `Budget` without trying to bisect again.
+* `AdaptiveStop::Stalled` reports the same kind of prefix when no
+  strictly interior midpoint could be formed for a retry.
+
+Inspect `time` before using the result. If no trial succeeded, the
+endpoint and path are the exact original initial box. A successful
+call uses exactly `accepted + rejected` tube calls, at most 256.
+`evaluations` counts every field call including those made in rejected
+trials. With r refinements allowed per trial, each trial uses up to
+2 + r field calls. The pending stack grows by at most one time per
+rejection.
+
+The [adaptive tests](tests/adaptive_picard.rs) exercise both orientations,
+time coverage under every prefix budget of a four-step trajectory, a
+rejection during refinement, parameter dependence, a singular horizon
+and a stall following an accepted step.
+
+```sh
+cargo test --locked -p numkit-real --test adaptive_picard --test picard
+```
