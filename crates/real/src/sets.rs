@@ -12,6 +12,7 @@ mod gamma;
 mod powers;
 
 mod cauchy;
+mod polylog;
 
 /// A fixed set of possible values, including every point of an interval or ball.
 ///
