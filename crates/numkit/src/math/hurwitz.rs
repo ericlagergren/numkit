@@ -23,6 +23,17 @@ fn point(n: u32) -> Evaluation {
     Bounds::singleton(Decimal::from(n))
 }
 
+/// Directed logs of both endpoints of a positive interval.
+fn log(c: &Context, x: &Bounds) -> Evaluation {
+    let (a, b) = x.as_bounds();
+    Bounds::new(
+        c.with_rounding(Rounding::Floor)
+            .ln_certified_with_limit(a, PLACES),
+        c.with_rounding(Rounding::Ceiling)
+            .ln_certified_with_limit(b, PLACES),
+    )
+}
+
 /// Enclose x^(-s) for x>0. Use repeated squaring at integral orders.
 fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evaluation {
     if let Some(mut n) = integer {
@@ -41,12 +52,7 @@ fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evalu
     }
     let mut down = c.with_rounding(Rounding::Floor);
     let mut up = c.with_rounding(Rounding::Ceiling);
-    let (a, b) = x.as_bounds();
-    let log = Bounds::new(
-        down.ln_certified_with_limit(a, PLACES),
-        up.ln_certified_with_limit(b, PLACES),
-    )?;
-    let exponent = log.mul_with(s, c)?.try_neg()?;
+    let exponent = log(c, x)?.mul_with(s, c)?.try_neg()?;
     let (a, b) = exponent.as_bounds();
     Bounds::new(
         down.exp_certified_with_limit(a, PLACES),
@@ -82,25 +88,57 @@ fn bounds(order: &Decimal, shift: &Decimal, p: usize) -> Evaluation {
         .0;
         return Bounds::new(lo, hi);
     }
-    let mut sum = point(0)?;
     let steps = if *shift >= Decimal::from(p) {
         0
     } else {
         p as u32
     };
+    series(c, &a, &s, &delta, integer, steps)
+}
+
+/// A residue progression for a positive integer order, with shift a
+/// in (0, 1]. At order one return the finite part at the common pole.
+pub(super) fn progression(c: &mut Context, order: u32, a: &Bounds) -> Evaluation {
+    let delta = order.checked_sub(1).ok_or(ConversionError::Range)?;
+    series(
+        c,
+        a,
+        &point(order)?,
+        &point(delta)?,
+        Some(order),
+        c.p as u32,
+    )
+}
+
+/// Sum the first steps powers and bound the tail. At the pole,
+/// t^(1−s)/(s−1) = 1/(s−1) − ln t + O(s−1). All remaining
+/// contributions have finite limits, including the remainder bound.
+fn series(
+    c: &mut Context,
+    a: &Bounds,
+    s: &Bounds,
+    delta: &Bounds,
+    integer: Option<u32>,
+    steps: u32,
+) -> Evaluation {
+    let mut sum = point(0)?;
     for k in 0..steps {
         let x = a.add_with(&point(k)?, c)?;
-        sum = sum.add_with(&power(c, &x, &s, integer)?, c)?;
+        sum = sum.add_with(&power(c, &x, s, integer)?, c)?;
     }
     let t = a.add_with(&point(steps)?, c)?;
-    let mut factor = power(c, &t, &s, integer)?;
-    let integral = factor.mul_with(&t, c)?.div_with(&delta, c)?;
+    let mut factor = power(c, &t, s, integer)?;
+    let integral = if integer == Some(1) {
+        log(c, &t)?.try_neg()?
+    } else {
+        factor.mul_with(&t, c)?.div_with(delta, c)?
+    };
     // Bound the truncation relative to the scale before cancellation.
     let mut scale = integral.as_bounds().1.adjusted();
     if steps != 0 {
         scale = scale.max(sum.as_bounds().1.adjusted());
     }
-    let cutoff = scale - p as i64 + 6;
+    let cutoff = scale - c.p as i64 + 6;
     sum = sum.add_with(&integral, c)?;
     sum = sum.add_with(&factor.div_with(&point(2)?, c)?, c)?;
 
@@ -162,17 +200,21 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
-        if self.exact
-            || self.p > PRECISION
-            || *s > Decimal::from(64)
-            || s.adjusted() < -1000
-            || a.adjusted().unsigned_abs() > 1000
-        {
+        if *s > Decimal::from(64) || s.adjusted() < -1000 || a.adjusted().unsigned_abs() > 1000 {
+            return self.limit();
+        }
+        self.refine_hurwitz(|p| bounds(&s, &a, p))
+    }
+
+    /// Accept a strict Hurwitz bound or a linear combination with
+    /// at least one nonzero weight only after rounding and flags agree.
+    pub(super) fn refine_hurwitz(&mut self, evaluate: impl Fn(usize) -> Evaluation) -> Decimal {
+        if self.exact || self.p > PRECISION {
             return self.limit();
         }
         let mut p = self.p + 24;
         loop {
-            let Ok(interval) = bounds(&s, &a, p) else {
+            let Ok(interval) = evaluate(p) else {
                 return self.limit();
             };
             if !interval.contains_zero() {

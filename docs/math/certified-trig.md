@@ -1,4 +1,4 @@
-# Certified decimal sine and cosine
+# Certified decimal sine, cosine and tangent
 
 With `alloc`, the [certified radian functions](../../crates/numkit/src/math/trig/certified.rs)
 round to the destination context in all ten modes.
@@ -7,12 +7,13 @@ round to the destination context in all ten modes.
 | --- | --- |
 | `sin_certified(x)` | sine |
 | `cos_certified(x)` | cosine |
+| `tan_certified(x)` | tangent |
 | `sin_cos_certified(x)` | (sine, cosine) from a shared reduction |
 
 Each call has a `_with_limit(x, w)` version. The default and maximum
 budget is 100,000 fractional decimal places. Either signed zero gives
-the signed input for sine and positive one for cosine, with destination
-clamping. NaNs propagate and infinities signal invalid operation. These
+the signed input for sine and tangent, and positive one for cosine,
+with destination clamping. NaNs propagate and infinities signal invalid operation. These
 special results bypass the budget.
 
 Other arguments need finite precision p within the budget and an
@@ -96,6 +97,34 @@ of ten an explicit guard digit remains. A sticky remainder then gives
 the exact projected representation and flags. Long tails that may
 cross a boundary go through full refinement.
 
+## Tangent
+
+For nonzero decimal x the tangent is finite and transcendental.
+The poles are odd multiples of π/2, and an algebraic value t = tan(x)
+would make exp(2ix) = (1+it)/(1−it) algebraic. Require the unrounded
+sine and cosine enclosures to be strictly on one side of zero. If a
+sign is unresolved, refine or report `INSUFFICIENT_STORAGE` on
+exhaustion. This keeps division by zero out of the caller's status.
+
+Let [s₀,s₁] and [c₀,c₁] be integer bounds on B times the respective
+magnitudes. Enclose B |tan(x)| by
+
+    floor(B s₀ / c₁) ≤ B |tan(x)| ≤ ceil(B s₁ / c₀).
+
+Apply the quotient sign and check endpoint projections directly.
+The individual components need no destination rounding. Near π/2
+a sine close to one may still straddle a rounding boundary even
+after the cosine sign and tangent rounding have been determined.
+
+For the tiny case, the grid test 3(h+1) ≤ min(e, h−p−1), with
+h = adjusted exponent of u and e its stored exponent, implies
+0 < u < 1/2. On [0,u], cos(t) ≥ 1−t²/2 ≥ 7/8, so tan(t) ≤ 8t/7.
+The correction tan(u) − u is the integral of tan²(t) over this
+interval and lies strictly between 0 and u³. The test makes this
+outward displacement smaller than both G and one input quantum.
+The true value stays below the next grid line. Keep the floor of
+u/G even for an exact grid point and append a sticky remainder.
+
 ## Reproduction
 
 The [generator](../../tools/certified_trig.py) encloses both components
@@ -103,9 +132,15 @@ using directed MPFR at both ends of the decimal input interval, checking
 monotonicity there. It requires agreement after libmpdec rounding.
 The [tests](../../crates/numkit/tests/certified_trig.rs) exercise
 quadrant boundaries, near ties, subnormal status, the packed window
-cutoff and adjusted exponents through 1,572,864.
+cutoff and adjusted exponents through 1,572,864. The
+[tangent generator](../../tools/certified_tangent.py) also verifies
+a constant cosine sign across the input enclosure. The
+[tangent tests](../../crates/numkit/tests/certified_trig/tangent.rs)
+cover overflow and underflow, tight budgets on either side of a pole,
+and outward corrections crossing a tiny midpoint.
 
 ```sh
 python3 -B tools/certified_trig.py | cmp - crates/numkit/tests/certified_trig.txt
+python3 -B tools/certified_tangent.py | cmp - crates/numkit/tests/certified_tangent.txt
 cargo test --locked -p numkit --features alloc --test certified_trig
 ```
