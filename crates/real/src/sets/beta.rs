@@ -165,6 +165,9 @@ impl RealSet {
     }
 }
 
+// Poisson inversion shares the measured probability coordinates above.
+mod poisson;
+
 impl RealSet {
     /// Enclose the increasing regularized incomplete beta function
     /// Iₓ(a,b) on the part of this measurement in [0, 1]. The shapes
@@ -312,3 +315,5 @@ impl RealSet {
         })
     }
 }
+
+mod binomial;
