@@ -18,7 +18,17 @@ fn point(x: Decimal) -> Endpoint {
 }
 
 mod fisher;
+mod pdf;
 mod student;
+
+/// For n ≤ 64 even the numerator before division fits in u128.
+fn choose(n: u32, k: u32) -> u128 {
+    let mut result = 1u128;
+    for j in 1..=k.min(n - k) {
+        result = result * u128::from(n + 1 - j) / u128::from(j);
+    }
+    result
+}
 
 /// Given an original ball meeting the closed unit interval, determine
 /// whether it also contains points outside. When r ≤ c ≤ 1 and c + r ≥ 1,

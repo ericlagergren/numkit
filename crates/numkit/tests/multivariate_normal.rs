@@ -250,3 +250,20 @@ fn budget_and_nan_priority() -> Test {
     assert_eq!(high.multivariate_normal_moment(&x, &sigma, &[0]), D::ONE);
     Ok(())
 }
+
+#[test]
+fn directed_log_density_keeps_normalization() -> Test {
+    // The exact log is -5e99 - ln(2π)/2.
+    let mut cx = Context::new(5)?.with_rounding(Rounding::Floor);
+    assert_eq!(
+        cx.multivariate_normal_log_pdf(&[D::new(1, -50)], &[D::ZERO], &[D::ONE]),
+        D::new(-50001, -95)
+    );
+    let mut cx = Context::new(1)?
+        .with_exponents(-99, 99)?
+        .with_rounding(Rounding::Floor);
+    let log = cx.multivariate_normal_log_pdf(&[D::new(3, -50)], &[D::ZERO], &[D::from(5)]);
+    assert!(log.is_infinite() && log.is_sign_negative());
+    assert!(cx.status().contains(Status::OVERFLOW));
+    Ok(())
+}

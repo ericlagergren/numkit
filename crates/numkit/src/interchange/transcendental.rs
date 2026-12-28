@@ -9,8 +9,10 @@ mod power;
 
 use core::marker::PhantomData;
 
+pub(crate) use power::fixed_power_bounds;
 use ruint::aliases::U1024 as Int;
 
+pub(crate) use self::power::fixed_log;
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},
@@ -34,6 +36,7 @@ use crate::{
 
 /// One operation's result and conditions, before choosing BID or DPD.
 type Answer = (Word, Status);
+pub(crate) use power::{fixed_exp_bounds, fixed_exp_m1_bounds};
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.
@@ -43,6 +46,8 @@ fn large_answer(pair: &crate::math::Reduced, op: Trig, r: Rounding) -> Answer {
     let value = pair.round(&mut ctx, op);
     Word::from_rounded(&value).map_or(UNCERTAIN, |v| (v, ctx.status()))
 }
+
+pub(crate) use power::{fixed_sinc, fixed_turn};
 
 /// The 160-digit window also admits 35 to 39 digit coefficients.
 /// For these, 2*pi * 2^128 * 10^-32 < 22 million workspace units.
@@ -907,6 +912,9 @@ const fn quarter_turn(neg: bool, q: u8, op: Trig) -> Answer {
     }
 }
 
+mod fixed_angle;
+pub(crate) use fixed_angle::fixed_inverse_angle;
+
 /// Enclose atan(a/b) for a right triangle with a hypotenuse of
 /// at least one. One leg has magnitude >= 1/sqrt(2), so errors in
 /// the legs perturb the angle by at most twice their sum. Each of
@@ -1638,7 +1646,7 @@ operations! {
 
 operations! {
     /// Directed Gaussian functions on BID and DPD formats.
-    /// At either signed zero the two probabilities are exactly 1/2.
+    /// At either signed zero the two normal probabilities are exactly 1/2.
     /// At infinity the limiting values are exact.
     ///
     /// ```
@@ -1652,6 +1660,18 @@ operations! {
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
     DecimalGaussianRound {
+        /// Gaussian error function. Preserve both sign and exponent of zero.
+        erf_round => error_function(false);
+        /// Complementary error function. Compute the positive tail directly.
+        ///
+        /// ```
+        /// use numkit::{Bid64, Rounding};
+        /// let x = "10".parse::<Bid64>()?;
+        /// assert_eq!(x.erf_round(Rounding::HalfEven).0, Bid64::ONE);
+        /// assert_eq!(x.erfc_round(Rounding::HalfEven).0.to_string(), "2.088487583762545E-45");
+        /// # Ok::<(), numkit::ParseError>(())
+        /// ```
+        erfc_round => error_function(true);
         /// Standard normal cumulative probability Φ(x).
         normal_cdf_round => normal(normal::Normal::Cdf);
         /// Standard normal survival probability Φ(−x), with a direct small tail.
