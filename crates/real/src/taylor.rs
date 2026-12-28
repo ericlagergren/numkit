@@ -38,6 +38,8 @@ pub struct TaylorModel {
     remainder: Bounds,
 }
 
+mod trigonometric;
+
 impl RealSet {
     /// Seed a model of the identity on the outward-rounded measurement.
     /// Return `None` for an empty set. The order is the highest retained
