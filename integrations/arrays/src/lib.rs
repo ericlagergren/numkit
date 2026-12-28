@@ -14,6 +14,9 @@ pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod rank;
+pub use rank::{ExactRankFactorization, RankFactorization};
+
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
 
