@@ -6,6 +6,8 @@ use crate::{
     real::{Bounds, ComplexBallPolynomial, RealError, polynomial::context},
 };
 
+mod simple_roots;
+
 /// Most disks in one cover.
 const MAX_DISKS: usize = 64;
 
@@ -111,3 +113,6 @@ fn separated(disks: &[(Complex<Decimal>, Decimal)], cx: &mut Context) -> Result<
     }
     Ok(true)
 }
+
+mod clusters;
+pub use clusters::RootClusters;

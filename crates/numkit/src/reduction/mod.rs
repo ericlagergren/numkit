@@ -313,6 +313,9 @@ mod pchip;
 #[cfg(feature = "alloc")]
 pub use pchip::{CubicSpline, PchipTable};
 
+mod fir;
+pub use fir::Fir;
+
 mod moments;
 pub use moments::{
     DecimalMoments, ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance,

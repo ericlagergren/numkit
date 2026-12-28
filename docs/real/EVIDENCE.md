@@ -2283,11 +2283,95 @@ the disks or repeat with higher precision. Both input limits are 64.
 Precision ranges from 1 through 4,096 digits and the squared distances
 and radius sums must be representable.
 
+### Natural root clusters
+
+The [cluster method](../../crates/numkit/src/real/disk_cover/clusters.rs) keeps the original
+cover report. It repeats the disk count at each center c using the
+upper endpoint R of the outward product 3r, so R ≥ 3r. Both sets of
+counts include multiplicity. A successful outer count applies at the
+reported R. When R exceeds 3r, that count alone cannot determine the
+count or boundary behavior at the exact triple.
+
+For a fixed polynomial, increasing the radius preserves every interior
+root. If both counts equal the same positive k, no extra root entered
+the open disk. Strict dominance excluded every root on both circles,
+so the entire closed annulus r ≤ |z − c| ≤ R is root-free. This also
+proves the claim on the circle of radius 3r. The argument applies to
+every polynomial in the coefficient boxes. A cluster of size k can
+contain several distinct roots or a root of multiplicity k.
+
+Missing or differing counts give no isolation certificate. An original
+count of zero proves an empty disk without forming a cluster. Original
+disks must be certified disjoint for complete coverage, including
+empty ones. Every positive count must be isolated for `is_complete()`
+to succeed. Expanded disks can overlap, and an empty disk's outer
+count can be unknown or positive. The original cover's conditions on
+constant families and common degree still apply. The additional m
+outer tests preserve the work and storage bounds above.
+
+The [cluster tests](../../crates/numkit/tests/real/complex_polynomial/clusters.rs) use 64
+prescribed cubic factorizations with exact integer distance checks.
+They also exercise both boundary circles, uncertain coefficients,
+missing roots, overlapping disks and a two-digit rounding regression.
+For z⁴ − 1.1z the three nonzero roots have modulus ∛1.1, strictly
+between 1 and 1.035. With input radius 0.345, rounding the triple
+down to 1 would incorrectly certify isolation of the root at zero.
+The outward radius 1.1 gives a count of four and prevents this error.
+
+### Cover and cluster verification
+
 The [tests](../../crates/numkit/tests/real/complex_polynomial/disk.rs) check a quartic with
 an uncertain constant and counts [2, 1, 1]. Omitting its last disk
 still certifies the first two counts. Further cases cover duplicated
 disks, repeated roots, a boundary root, close separation resolved at
 higher precision, uncertain degree and the 64-disk limit.
+
+```sh
+cargo test --locked --features alloc --test real complex_polynomial::disk::
+```
+
+## Simple-root disks from approximate centers
+
+The [automatic disk search](../../crates/numkit/src/real/disk_cover/simple_roots.rs) accepts one
+finite decimal center for every root of a polynomial family of known
+degree. It returns positive radii in the original center order only if
+the [cover test](#complete-complex-root-covers) proves full coverage and
+every disk has count one. Multiplicity is included in those counts, so
+the roots are simple and strictly interior. This proves the result for
+all coefficient choices, even when the supplied approximations came from
+an unvalidated solver. A nonzero constant has an empty certificate.
+
+For at least two centers, compute the nearest neighbor distance per
+center in the maximum norm. Round each absolute coordinate difference
+downward before taking the maximum, the minimum over neighbors and a
+downward division by four. Every pair of proposed radii then sums to at
+most half of the Euclidean distance between their centers. A duplicate
+or a radius rounded to zero gives no certificate. The final cover check
+also verifies strict separation with rounded squared distances.
+
+For one center c and P(z) = a z + b the exact root distance is
+|P(c)| / |a|. Require a positive lower bound on the denominator.
+Use twice the upper bound on this ratio, or one if the upper bound is
+zero. Both formulas put the root strictly inside the proposed disk.
+
+The [dominance test](#complex-disk-root-counts) can fail even at a good
+approximation. On an unresolved or multiple count, try up to eight
+downward halvings. A certified empty disk cannot recover a root by
+shrinking. A failure to reach one root or to prove complete coverage
+returns `None`. This also covers a wrong number of centers and a leading
+box containing zero. The search never moves a center.
+
+With degree n and budget B, each center reuses one Taylor shift for its
+trials. The final cover check repeats the translation independently.
+The cost is O(n³ + B n²) arithmetic operations with O(n) extra storage.
+Limits are 64 centers, eight halvings per center and precision 1 through
+4096 digits. Nonfinite coordinates and arithmetic failures are errors.
+
+The [tests](../../crates/numkit/tests/real/complex_polynomial/disk.rs) include five shuffled
+centers with initial radii differing by a factor of 97. The distant
+center needs one halving. Further tests include uncertain coefficients,
+a boundary root and one just outside, repeated roots, linear and constant
+families, vanishing subnormal separation and invalid inputs.
 
 ```sh
 cargo test --locked --features alloc --test real complex_polynomial::disk::

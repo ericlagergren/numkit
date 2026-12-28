@@ -1,6 +1,8 @@
 //! Measured digamma on increasing real branches separated by simple poles.
 
+mod complete;
 mod evaluate;
+mod polygamma;
 
 use self::evaluate::endpoint;
 use crate::{

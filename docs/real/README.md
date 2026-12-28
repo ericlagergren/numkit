@@ -67,9 +67,16 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 
 ### Measured sets
 
+For [Γ and ln Γ](COMPLETE_GAMMA.md) on positive inputs, use
+`gamma_at(p)` and `ln_gamma_at(p)`. Both include the stationary
+minimum near 1.46163 when it lies inside the measurement.
+
 [`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
 x ≥ −64. A nonpositive integer in the measurement can split the
 image into two rays. Exact pole contact determines domain coverage.
+[`polygamma_at(n, p)`](DIGAMMA.md#positive-orders) uses the same
+operation at order zero and supports positive arguments at orders
+1 through 32. `trigamma_at(p)` selects order one.
 
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
 `product_at(&other, p)` takes independent values and can give [−6, 9]
@@ -414,6 +421,14 @@ Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
 [regularized gamma probabilities](GAMMA.md) on the nonnegative part
 of a measurement. Both support positive integer shapes through 64.
 
+## Enclose affine trajectories
+
+Use [`trajectory::enclose_affine`](TRAJECTORY.md) for y′ = A y + b with
+up to eight components and uncertain constant coefficients. The time
+interval selects all elapsed times to enclose. Include zero to cover
+the path from the initial state. The returned bounds already include
+the certified tail of the Taylor series.
+
 ## Integrate over a half-line
 
 Use [`integrate_ray`](../../crates/numkit/src/real/ray.rs) with an initial finite interval and
@@ -435,6 +450,9 @@ to the endpoint. Enclose that distance outward if you need it to prove
 the envelope. Check `ImproperStop::Target` for the combined width.
 
 ## Check a nonlinear system
+
+For a differential equation, use [`picard::enclose_step`](PICARD.md)
+to prove existence and uniqueness and enclose the path and final state.
 
 Use [`krawczyk::certify`](../../crates/numkit/src/real/krawczyk.rs) for a square system of one
 through eight equations. Supply a candidate point in a closed box, a
@@ -472,6 +490,13 @@ Each pair contains the sine integral first and the cosine integral second.
 Both include the [errors of both exponential averages](EVIDENCE.md#paired-segment-integrals).
 Near cancellation can reduce relative accuracy. Increase precision when
 the component intervals widen from rounding.
+
+## Integrate over a box
+
+Use [`cubature::integrate`](CUBATURE.md) to bound a signed integral
+over up to eight finite real intervals. Supply a range enclosure on
+each complete box. Choose an absolute target for the full width of
+the result. Check `cubature::Stop::Target` before relying on that width.
 
 ## Read the result
 
@@ -716,6 +741,15 @@ test is inconclusive. Supply 0 through 8 steps. For both methods,
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
 
+To check [isolated root clusters](EVIDENCE.md#natural-root-clusters),
+pass up to 64 `(center, radius)` pairs to
+`certify_root_clusters_at(&disks, p)`. A positive `cluster_size(i)`
+certifies that many roots, counting multiplicity, and a root-free
+closed annulus from the radius through three times the radius.
+Use `cover()` for the original counts, `expanded_disks()` for the
+outer radii and counts, and `is_complete()` for a full cover by
+isolated clusters. A certified empty disk contributes no cluster.
+
 To check a proposed cover of all roots, pass up to 64 exact
 `(center, radius)` pairs to `certify_root_cover_at(&disks, p)`.
 The [report](EVIDENCE.md#complete-complex-root-covers) retains
@@ -723,6 +757,14 @@ individual counts in order, flags certified pairwise disjointness
 and separately flags complete coverage. A disk with count zero
 still participates in the disjointness check. Only a complete
 cover accounts for every root of every polynomial in the family.
+
+When you have approximate centers and expect only simple roots, pass one
+center per root to `certify_simple_roots_at(&centers, max_halvings, p)`.
+On success, keep each positive radius with its original center. The
+[automatic search](EVIDENCE.md#simple-root-disks-from-approximate-centers)
+certifies that each disk contains one simple root and the disks cover all
+roots. A result of `None` leaves the candidates unverified. At most eight
+halvings are allowed per center.
 
 ## Certify a scalar root
 
@@ -747,6 +789,13 @@ any exist. Only `NewtonStop::Tolerance` guarantees the requested width
 around a unique root. For example, the first step can already prove
 uniqueness without yet meeting the width goal. A later precision stall
 or step limit preserves that certificate.
+
+## Bound a global minimum
+
+Use [`global::minimize`](GLOBAL.md) on a closed box with up to eight
+coordinates. Supply both range and pointwise enclosures. The report
+keeps a feasible point, its value bounds, a global lower bound and
+the remaining absolute objective gap, including on early stops.
 
 ## Enclose all complex polynomial roots
 

@@ -17,6 +17,8 @@ use core::{
 
 use crate::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
+pub mod global;
+
 mod adaptive;
 pub use adaptive::{
     Accuracy, Evaluation, Limits, ReductionEvaluation, ReductionLimits, Stop, Work,
@@ -25,16 +27,23 @@ mod affine;
 pub use affine::Affine;
 mod complex_hyperbolic;
 pub use complex_hyperbolic::ComplexBoxHyperbolic;
+pub mod cubature;
 mod decision;
 mod densities;
 mod hypergeometric;
 mod newton;
+pub mod picard;
 mod series;
 mod shifted;
 mod taylor;
+pub mod trajectory;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
-pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
+pub use taylor::{
+    TaylorIntegral, TaylorModel, TaylorStop,
+    arcsine::{ArcsineIntegral, ArcsineStop, integrate_arcsine_tanh_sinh},
+    integrate_taylor,
+};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
@@ -697,7 +706,7 @@ pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{ComplexSetImage, PartialRange, RealSet, SetImage};
 
 mod disk_cover;
-pub use disk_cover::DiskCover;
+pub use disk_cover::{DiskCover, RootClusters};
 
 pub mod krawczyk;
 

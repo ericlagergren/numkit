@@ -75,7 +75,7 @@ fn shift(x: &Decimal, work: Context) -> Result<(Bounds, Bounds, Bounds), RealErr
 }
 
 /// Natural log on positive t, with an explicit certification budget.
-fn log(t: &Bounds, work: Context) -> Result<Bounds, RealError> {
+pub(super) fn log(t: &Bounds, work: Context) -> Result<Bounds, RealError> {
     let (a, b) = t.as_bounds();
     let bound = |x, mode| work.with_rounding(mode).ln_certified_with_limit(x, 1024);
     let lo = bound(a, Rounding::Floor);

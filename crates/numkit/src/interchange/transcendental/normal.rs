@@ -1,4 +1,4 @@
-//! Standard normal probabilities and density. Keep the exponential scale
+//! Standard normal and error functions. Keep the exponential scale
 //! separate for very small positive tails. See docs/math/normal.md.
 
 use super::{
@@ -20,7 +20,17 @@ pub(super) enum Normal {
 /// 1/sqrt(2π), also the density at zero.
 const PEAK: Bounds = UNIT.ratio(Bounds::constant(PI).plus(Bounds::constant(PI)).sqrt());
 
-/// For a = |x| < 8 the integral from 0 to a is a φ(a) times this series.
+/// Directed scale between the normal distribution and the error functions.
+const ROOT_TWO: Bounds = UNIT.plus(UNIT).sqrt();
+
+/// Return the density as a mantissa and a divisor exponent k, so that
+/// the value is the mantissa times 10^(-k).
+const fn density(square: Bounds) -> (Bounds, i64) {
+    let (exp, k) = square.divide(word(2)).exp();
+    (PEAK.ratio(exp), k)
+}
+
+/// For 0 <= a <= 8 the integral from 0 to a is a φ(a) times this series.
 /// Term k is (a²)^k / (2k+1)!!. From k = 64 on, the ratio is below 1/2,
 /// so one more copy of the last term encloses the entire omitted tail.
 const fn series(square: Bounds) -> Bounds {
@@ -37,7 +47,7 @@ const fn series(square: Bounds) -> Bounds {
     }
 }
 
-/// For a >= 8 use Laplace's fraction for Φ(-a) / φ(a). Start with
+/// For positive a use Laplace's fraction for Φ(-a) / φ(a). Start with
 /// a <= D_k <= a + (k+1)/a, then D_{k-1} = a + k/D_k, reversing bounds.
 const fn mills(a: Bounds) -> Bounds {
     const SQUARE: Int = product(ONE, ONE);
@@ -66,12 +76,12 @@ const fn mills(a: Bounds) -> Bounds {
 impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// Accept an inexact result only if the interval lies strictly between
     /// consecutive grid points. The requested mode must also agree at both ends.
-    const fn normal_round(self, v: Bounds, e: i64, r: Rounding) -> Answer {
+    const fn gaussian_round(self, neg: bool, v: Bounds, e: i64, r: Rounding) -> Answer {
         if v.lo.const_is_zero() || v.hi.bit_len() > 512 {
             return UNCERTAIN;
         }
-        let lo = Value::new(false, narrow(v.lo), e - 128);
-        let hi = Value::new(false, narrow(v.hi), e - 128);
+        let lo = Value::new(neg, narrow(v.lo), e - 128);
+        let hi = Value::new(neg, narrow(v.hi), e - 128);
         let (down, flags) = self.round(&lo, Rounding::Down);
         if !flags.contains(Status::INEXACT) || !same(down, self.round(&hi, Rounding::Down).0) {
             return UNCERTAIN;
@@ -93,7 +103,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         let half = Word::finite(false, 5, -1);
         if x.coeff.const_is_zero() {
             return if pdf {
-                self.normal_round(PEAK, 0, r)
+                self.gaussian_round(false, PEAK, 0, r)
             } else {
                 (half, Status::EMPTY)
             };
@@ -112,10 +122,9 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         }
         let a = Bounds::decimal(x, 0);
         let square = a.times(a);
-        let (exp, k) = square.divide(word(2)).exp();
-        let density = PEAK.ratio(exp);
+        let (density, k) = density(square);
         if pdf {
-            return self.normal_round(density, -k, r);
+            return self.gaussian_round(false, density, -k, r);
         }
         if lt(a.lo, ONE.wrapping_shl(3)) {
             let shift = a.times(series(square)).times(density).shift(-k);
@@ -125,13 +134,78 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
             } else {
                 center.plus(shift)
             };
-            return self.normal_round(v, 0, r);
+            return self.gaussian_round(false, v, 0, r);
         }
         let tail = density.times(mills(a));
         if small {
-            self.normal_round(tail, -k, r)
+            self.gaussian_round(false, tail, -k, r)
         } else {
-            self.normal_round(UNIT.minus(tail.shift(-k)), 0, r)
+            self.gaussian_round(false, UNIT.minus(tail.shift(-k)), 0, r)
+        }
+    }
+
+    /// Error functions use the normal distribution at √2 times the input.
+    pub(super) const fn error_function(self, x: Word, complement: bool, r: Rounding) -> Answer {
+        if matches!(x.kind, Kind::Quiet | Kind::Signaling) {
+            return quiet(x);
+        }
+        let neg = !complement && x.neg;
+        if matches!(x.kind, Kind::Infinite) {
+            return integer(neg, if complement { 2 * x.neg as u128 } else { 1 });
+        }
+        if x.coeff.const_is_zero() {
+            return if complement {
+                integer(false, 1)
+            } else {
+                (x, Status::EMPTY)
+            };
+        }
+        let direct = complement && !x.neg;
+        let adj = order(x);
+        // 0 < erf(|x|) < 2|x|, strictly below half either spacing at 1.
+        if complement && adj < -(T::P as i64) - 1 {
+            return self.beside(Word::finite(false, 1, 0), x.neg, r);
+        }
+        // Beyond 15 the positive erfc tail is below exp(-225). Beyond
+        // 2200 even that direct tail lies below half the least subnormal.
+        if !direct && x.magnitude(Word::finite(false, 15, 0)).is_ge() {
+            return self.beside(
+                Word::finite(neg, if complement { 2 } else { 1 }, 0),
+                false,
+                r,
+            );
+        }
+        if x.magnitude(Word::finite(false, 2200, 0)).is_ge() {
+            return self.round(&Value::new(false, Wide::ONE, -2_000_000), r);
+        }
+
+        // Keep the linear factor normalized even for a subnormal x.
+        // Only the square and higher corrections need the small argument.
+        let e = if adj < 0 { adj } else { 0 };
+        let scaled = Bounds::decimal(x, -e).times(ROOT_TWO);
+        let a = scaled.shift(e);
+        let square = a.times(a);
+        let (phi, k) = density(square);
+        let twice = phi.plus(phi);
+        if !lt(ONE.wrapping_shl(3), a.hi) {
+            let shift = scaled.times(series(square)).times(twice);
+            if !complement {
+                return self.gaussian_round(neg, shift, e - k, r);
+            }
+            let shift = shift.shift(e - k);
+            let v = if x.neg {
+                UNIT.plus(shift)
+            } else {
+                UNIT.minus(shift)
+            };
+            return self.gaussian_round(false, v, 0, r);
+        }
+        let tail = twice.times(mills(a));
+        if direct {
+            self.gaussian_round(false, tail, -k, r)
+        } else {
+            let limit = if complement { UNIT.plus(UNIT) } else { UNIT };
+            self.gaussian_round(neg, limit.minus(tail.shift(-k)), 0, r)
         }
     }
 }
@@ -145,7 +219,7 @@ mod tests {
     fn matching_rounded_results_alone_do_not_prove_inexactness() {
         let f = Math::<K32, _>::NEW;
         for bounds in [UNIT, Bounds::constant(ONE), Bounds::around(ONE, Int::ONE)] {
-            let (x, flags) = f.normal_round(bounds, 0, Rounding::HalfEven);
+            let (x, flags) = f.gaussian_round(false, bounds, 0, Rounding::HalfEven);
             assert!(matches!(x.kind, crate::Kind::Quiet));
             assert_eq!(flags, Status::INSUFFICIENT_STORAGE);
         }
@@ -157,9 +231,9 @@ mod tests {
         let mid = ONE.wrapping_shr(1).wrapping_add(ten(121).wrapping_shr(1));
         let v = Bounds::around(mid, Int::ONE);
         let f = Math::<K32, _>::NEW;
-        let (_, flags) = f.normal_round(v, 0, Rounding::HalfEven);
+        let (_, flags) = f.gaussian_round(false, v, 0, Rounding::HalfEven);
         assert_eq!(flags, Status::INSUFFICIENT_STORAGE);
-        let (_, flags) = f.normal_round(v, 0, Rounding::Floor);
+        let (_, flags) = f.gaussian_round(false, v, 0, Rounding::Floor);
         assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
     }
 }

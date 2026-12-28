@@ -43,6 +43,9 @@ pub enum Error {
     },
 }
 
+mod full_svd;
+pub use full_svd::{DecimalFullSvd, FullSvd, FullSvdError};
+
 mod svd;
 pub use svd::{
     DecimalSvd, Svd, SvdError,
@@ -61,6 +64,9 @@ impl fmt::Display for Error {
     }
 }
 
+mod linear_program;
+pub use linear_program::{ExactLinearProgram, LinearProgram, LpCertificate, LpError};
+
 mod complex_product;
 pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
 
@@ -72,6 +78,9 @@ impl core::error::Error for Error {
         }
     }
 }
+
+mod hessenberg;
+pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
 
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
@@ -147,6 +156,8 @@ pub trait CheckedMatMul<Rhs, U> {
     ) -> Result<Self::Output, Error>;
 }
 
+#[doc(inline)]
+pub use solve::fit::{ExactRidge, RidgeError, RidgeFit};
 pub use solve::{
     component::{
         ComponentCertificate, ComponentInverseVerification, ComponentVerification,
