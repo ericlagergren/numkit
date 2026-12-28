@@ -3,6 +3,8 @@
 mod adaptive;
 mod affine;
 mod airy;
+#[path = "support/arb_series.rs"]
+mod arb_series;
 mod argument;
 mod atan2;
 mod ball_composition;

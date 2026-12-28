@@ -4,8 +4,7 @@ use numkit::{
     real::{BallPolynomial as Poly, Bounds, RealError},
 };
 
-#[path = "support/arb_series.rs"]
-mod arb_series;
+use crate::arb_series;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
