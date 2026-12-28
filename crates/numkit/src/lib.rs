@@ -67,6 +67,7 @@ mod limbs;
 mod literal;
 #[cfg(feature = "alloc")]
 mod minimum;
+pub mod money;
 #[cfg(feature = "alloc")]
 pub mod nonlinear;
 mod ordered;
@@ -93,6 +94,8 @@ mod decimal;
 pub mod discrete;
 pub mod dpd;
 pub mod fixed;
+#[doc(inline)]
+pub use fixed::Saturating;
 #[cfg(feature = "serde_json")]
 pub mod json_number;
 #[cfg(feature = "alloc")]
@@ -143,7 +146,9 @@ pub use binary::{Conversion, HalfFormat};
 #[cfg(feature = "alloc")]
 pub use brent::{BrentRoot, BrentRoot as BracketedRoot, BrentStop, BrentStop as BracketStop};
 #[cfg(feature = "alloc")]
-pub use cash_flow::bond::{BondMeasures, BondSettlement, CouponEntitlement, FixedCouponBond};
+pub use cash_flow::bond::{
+    BondMeasures, BondSettlement, CouponEntitlement, FirstCouponPeriod, FixedCouponBond,
+};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
@@ -171,19 +176,21 @@ pub use expansion::{DoubleDouble, QuadDouble};
 pub use extended::{Decoration, ExtendedInterval};
 #[cfg(feature = "alloc")]
 pub use fixed::BigFixed;
+#[doc(inline)]
+pub use fixed::UScaled128;
 pub use fixed::{
     AllocationWeight, ArrowDecimal, ByteOrder, Compact64, DotNetDecimal, EvenShares, Fixed32,
     Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, PackedDecimal, ParquetDecimal,
     ParquetStorage, PostgresNumeric, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
-    read_cbor_decimal, write_cbor_decimal,
+    UFixed256, read_cbor_decimal, write_cbor_decimal,
 };
 pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
 #[cfg(feature = "alloc")]
 pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
 pub use interchange::{
-    Bits96, Bits256, DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound,
-    context::InterchangeContext,
+    Bits96, Bits256, DecimalExpRound, DecimalGaussianRound, DecimalHyperbolicRound,
+    DecimalTrigRound, context::InterchangeContext,
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
@@ -203,6 +210,8 @@ pub use polynomial::{
 };
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
+pub use polynomial::{RectangleIsolation, RectangleRootCount, RootRectangle};
+#[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 pub use rational::{
     BoundedRationalSum, Rational32, Rational64, Rational128, Rational256, RationalContext,
@@ -213,8 +222,6 @@ pub use rational::{
     Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
     RationalVariance,
 };
-#[cfg(feature = "alloc")]
-pub use reduction::CubicSpline;
 #[doc(inline)]
 pub use reduction::ExactHigherMoments;
 #[doc(inline)]
@@ -222,6 +229,8 @@ pub use reduction::ExactRegression;
 #[doc(inline)]
 #[cfg(feature = "alloc")]
 pub use reduction::MultilinearTable;
+#[cfg(feature = "alloc")]
+pub use reduction::{BSpline, CubicSpline};
 #[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
@@ -287,11 +296,11 @@ pub mod prelude {
         Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError,
         DecimalArithmetic, DecimalClassify, DecimalConvert, DecimalDecompose, DecimalDivRem,
         DecimalEncoding, DecimalExp, DecimalExpRound, DecimalFixed, DecimalFloat, DecimalFraction,
-        DecimalFused, DecimalHyperbolic, DecimalHyperbolicRound, DecimalInspect,
-        DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean, DecimalMoments,
-        DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot, DecimalQuadrature,
-        DecimalQuantile, DecimalQuantileMethods, DecimalRoots, DecimalRound, DecimalSpacing,
-        DecimalSpecial, DecimalTrig, DecimalTrigRound, DecimalWeightedMean,
+        DecimalFused, DecimalGaussianRound, DecimalHyperbolic, DecimalHyperbolicRound,
+        DecimalInspect, DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean,
+        DecimalMoments, DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot,
+        DecimalQuadrature, DecimalQuantile, DecimalQuantileMethods, DecimalRoots, DecimalRound,
+        DecimalSpacing, DecimalSpecial, DecimalTrig, DecimalTrigRound, DecimalWeightedMean,
         DecimalWeightedQuantile, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
         Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval,
         IntervalEndpoint, IntervalTarget, Numeric, NumericPrecision, Population, QuantileMethod,
