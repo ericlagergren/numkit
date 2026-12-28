@@ -1,8 +1,5 @@
 //! Reduce a non-power-of-two DFT to a zero-padded cyclic convolution.
 
-#[cfg(feature = "alloc")]
-use alloc::vec::Vec;
-
 use super::FftDirection;
 use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, PairScalar};
 
@@ -95,11 +92,7 @@ impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
             return Self::try_fft(samples, direction);
         }
         let len = Self::convolution_storage(samples)?;
-        let mut work = Vec::new();
-        work.try_reserve_exact(len)
-            .map_err(|_| ConversionError::Range)?;
-        work.resize(len, Self::new(T::ZERO, T::ZERO));
-        Self::bluestein(samples, direction, &mut work)
+        Self::bluestein(samples, direction, &mut Self::fft_buffer(len)?)
     }
 
     /// Validate before reserving or overwriting storage.

@@ -64,8 +64,10 @@ signed `Q64<F>` and `Q128<F>` and unsigned `UQ64<F>` and `UQ128<F>`.
 One raw unit is `2^(-F)`, with F ranging from zero to the word width.
 All support checked arithmetic and rescaling using only `core`. The
 64-bit types embed exactly into `Rational128` and the 128-bit types
-into `Rational256`. See the
-[ranges and rounding rules](docs/math/binary-fixed.md).
+into `Rational256`. All 21 bounded decimal formats round directly to and
+from both widths. With `alloc`, `Decimal::from(q)` preserves the entire
+terminating expansion. See the [ranges, rounding rules and conversion
+timings](docs/math/binary-fixed.md).
 
 ### Fixed point
 
@@ -532,6 +534,20 @@ final rounding. `checked_round_to_increment` uses the parity of the step
 count for ties to even, for example when rounding to a multiple of 0.05.
 For `Scaled*` and `Compact64`, `checked_mul_exact`, `checked_div_exact` and
 `rescale_exact` reject rounding.
+
+On these same types, append `_with_status` to `rescale`, `checked_mul`,
+`checked_div`, `checked_div_to` or `checked_mul_div_to` to get
+`Result<(Self, Status), ConversionError>`. The value, scale and errors
+match the original method. The preferred scale starts at the input scale,
+adds the factor scale for multiplication and subtracts the divisor scale
+for division. The [condition checks](crates/numkit/src/fixed/scaled/conditions.rs)
+compare exact terms in fixed storage, even for a full-width product.
+
+A numerical change raises `INEXACT` and `ROUNDED`. Reducing the preferred
+scale of an exact nonzero result raises only `ROUNDED`, as when storing
+`12.000 / 5` as `2.40`. Keeping or adding digits, computing `1 / 8` as
+`0.125`, and changing an exact zero's scale are quiet. Only these two
+conditions are reported. No context exponent limits or traps apply.
 
 [`Rounding`](crates/numkit/src/midpoint.rs) offers nearest with ties to even
 (`HalfEven`), away from or toward zero (`HalfUp`, `HalfDown`), or toward
@@ -1207,7 +1223,9 @@ and `try_mignitude` return the largest and smallest absolute values.
 - With `alloc`, [`CompactBall`](crates/numkit/src/ball/compact.rs) keeps
   a decimal center and an upward radius of up to 18 significant digits.
   Its direct sums, differences, products and FMA apply the caller's
-  context and flags to the center only.
+  context and flags to the center only. [Direct quotients and reciprocals](docs/ball-arithmetic.md#compact-division)
+  follow this rule for narrow divisors. Broad divisors use full decimal
+  bounds and their context flags before the radius is compacted.
 
 ### Complex enclosures
 
@@ -1401,6 +1419,30 @@ potentially large relative errors near cancellation. The
 [arbitrary-length tests](crates/numkit/tests/bluestein.rs) check both
 directions against independent direct sums, including prime and composite
 lengths.
+
+### Real signals
+
+For N positive real samples,
+[`Complex::try_rfft_with_scratch`](crates/numkit/src/fft/real.rs)
+stores exactly floor(N/2) + 1 bins in natural order with no scaling.
+`Complex::try_irfft_with_scratch` takes that spectrum and an N-sample
+output slice. The output length distinguishes odd and even signals with
+the same number of bins. The inverse supplies the missing bins by
+conjugate symmetry, divides by N and discards imaginary roundoff.
+
+The forward transform sets the imaginary part of DC and the even-length
+Nyquist bin to positive zero. The inverse accepts either sign of zero
+there and rejects a nonzero imaginary part. For odd lengths greater than
+one the final bin can be complex. The [reference
+tests](crates/numkit/tests/real_fft.rs) include such inputs and compare
+both directions with independent high-precision sums.
+
+Both methods run a full complex FFT despite the compact spectrum.
+`Complex::real_fft_scratch_len(N)?` counts N complex elements plus
+`Complex::fft_scratch_len(N)?`. Only this prefix of scratch is used.
+With `alloc`, `Complex::try_rfft` and `Complex::try_irfft` reserve that
+workspace internally. Every method leaves the destination unchanged on
+error, including intermediate overflow.
 
 ## Composite types
 
@@ -2098,6 +2140,12 @@ heuristic.
   use `RationalPolynomial::count_roots_in_disk` with a rational center
   and radius. `Certified(k)` counts multiplicities and excludes boundary
   roots. `BoundaryRoot` reports a root on the contour.
+- [Exact rectangle counts and isolation](docs/math/complex-roots.md#exact-rectangle-counts-and-isolation)
+  use rational corners and reject roots on the initial contour.
+  `RationalPolynomial::isolate_roots_in_rectangle` preserves distinct
+  and weighted counts even when the global cut budget runs out.
+  Isolation accepts degree up to 16, input components up to 256 bits
+  and at most 128 attempted lines.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,
@@ -2109,11 +2157,18 @@ heuristic.
   with a full constant term. Conversions use at most quadratic work and
   linear storage in rational numbers. Limit degree and bit lengths for
   untrusted input.
+- [Maximum error of a supplied polynomial](docs/math/uniform-error.md)
+  uses `RationalPolynomial::uniform_error_bounds` on a closed rational
+  interval. A centered Chebyshev bound is available at zero steps.
+  Each bisection halves the error gap by exact Sturm level tests.
+  The degree limit is 16.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
-  inputs use schoolbook multiplication. Run `cargo bench --features alloc
-  --bench rational_polynomial` to compare both paths including conversion.
+  inputs use schoolbook multiplication. The [polynomial benchmark](docs/math/rational-polynomial-products.md)
+  compares the operator with schoolbook and coefficient Karatsuba,
+  plus Kronecker packing with BigUint or forced NTT multiplication.
+  Timings include denominator clearing and reduction.
 - `checked_mul_with_max_bits` and `checked_div_rem_with_max_bits` cap the
   absolute numerator and denominator of each input and each stored
   coefficient after reduction. A zero limit gives `Invalid`. Exceeding
@@ -2145,6 +2200,11 @@ heuristic.
   simultaneous Aberth–Ehrlich or Durand–Kerner iteration. The [comparison
   and limits](docs/math/complex-roots.md) explain why small residuals
   alone cannot certify a root count.
+- [Exact cluster certificates](docs/math/complex-roots.md#certifying-clusters-from-estimates)
+  use `complex_roots::Report::certify` on the supplied decimal polynomial
+  or `RationalPolynomial::certify_root_estimates` on exact inputs. Each
+  connected group of k disks contains k roots counting multiplicities.
+  Certificates require distinct estimates, degree up to 16 and bounded inputs.
 - With `alloc`, [`Polynomial<Decimal>::isolate_roots`](crates/numkit/src/roots/isolate.rs)
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
