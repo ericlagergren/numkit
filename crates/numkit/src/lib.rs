@@ -62,6 +62,8 @@ mod interchange;
 mod interval;
 mod jet;
 #[cfg(feature = "alloc")]
+mod kalman;
+#[cfg(feature = "alloc")]
 pub mod lbfgs;
 mod limbs;
 mod literal;
@@ -192,6 +194,8 @@ pub use interchange::{
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
+#[cfg(feature = "alloc")]
+pub use kalman::{KalmanInnovation, RationalKalman};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};

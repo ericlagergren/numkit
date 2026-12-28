@@ -2074,6 +2074,45 @@ reservation failure or a doubled centered rank sum of squares exceeding
 `i128` gives `Range`. Each square sum is below n³, so n ≤ 2⁴² is safe.
 Normalization uses exact rational products even when these exceed `i128`.
 
+## Exact linear state estimation
+
+With `alloc`, [`RationalKalman`](crates/numkit/src/kalman.rs) estimates
+1 to 16 state components using exact rational arithmetic. Read the
+current state with `mean()` and its row-major matrix with `covariance()`.
+Construction copies the prior. The prior and process covariances must
+be symmetric positive semidefinite, including any noiseless directions.
+
+Call `predict(F, b, Q)` once per time step, then `observe(h, z, r)` for
+each scalar reading at that time. Use zero-mean noise independent of the
+prior error, with independent process and sensor errors. Correlated
+measurement errors require a change of model before sequential updates.
+The row-major matrices F and Q represent the transition and process
+covariance, b is a known offset, h is one observation row, z is the
+observed value and r is its nonnegative noise variance.
+
+```text
+prediction      μ ← Fμ + b            P ← FPFᵀ + Q
+innovation      v = z − hμ            S = hPhᵀ + r     K = Phᵀ / S
+observation     μ ← μ + Kv            P ← P − K(hP)
+```
+
+`observe` returns v, S and K as `residual`, `variance` and `gain`.
+A noiseless observation can make P singular. If S is zero, the gain is
+undefined and the method returns `DivisionByZero`, even for a consistent
+repeat of that observation. When S is positive, the updated covariance
+is the Schur complement in the joint state and measurement covariance,
+so it remains positive semidefinite.
+
+Every input and intermediate rational must fit 4,096 bits in each
+reduced component. A single arithmetic operation may use larger temporary
+integers. Even short streams can exceed this limit, depending on the model.
+A limit violation gives `Range`. An incorrect shape, negative variance
+or invalid covariance gives `Invalid`. Every error retains the prior state.
+Prediction and validation cost O(n³) rational operations per call, and each
+measurement costs O(n²). Both use O(n²) storage. The
+[tests](crates/numkit/tests/kalman.rs) include independent joint estimates,
+principal minors and singular observations.
+
 ## Polynomials and samples
 
 With `alloc`, [`Decimal::gauss_kronrod`](docs/math/gauss-kronrod.md)
