@@ -413,6 +413,63 @@ and 14 rational inputs each on [−7/4, 5/4], including both endpoints.
 The tests compare values and derivatives at 1, 4 and 19 significant
 digits and depths 0, 1, 2 and 4 for both interval and ball measurements.
 
+## Real root isolation for ball polynomials
+
+[`BallPolynomial::isolate_roots_at`](src/isolation.rs) searches a finite
+closed interval breadth first. Fix any choice of coefficients in the
+input balls. A [Bernstein range](#polynomial-ranges) excluding zero
+discards the whole box. A derivative range excluding zero proves strict
+monotonicity and simplicity. Endpoint ranges with ordered opposite
+weak signs prove existence, including roots at the original endpoints.
+For decreasing functions exchange the endpoints before testing signs.
+An exact endpoint zero gives a singleton. A singleton with uncertain
+derivative remains unresolved if it may contain a root.
+
+On a monotone box, one [interval Newton step](#scalar-interval-newton-certificates)
+can exclude roots, certify a unique root or narrow the candidate. Its
+mean value and inclusion arguments apply separately to every fixed
+polynomial because all enclosures are uniform. A valid bracket survives
+an inconclusive Newton step or an arithmetic range failure. A narrow
+candidate alone proves no existence.
+
+If the derivative range contains zero, try interior midpoints down to
+sixteenths. At a pivot m, let d > 0 be a lower bound for |P(m)| and
+L > 0 an upper bound for |P′| on the original box. The mean value theorem
+gives |P(t)| ≥ d − L |t−m| ≥ d/2 for |t−m| ≤ d/(2L) in the box.
+Round the left edge of this gap up and the right edge down. Split only
+if the rounded edges remain strictly separated around m. Both children
+are closed and disjoint. If no gap can be proved, retain the whole box.
+This also handles an exact root at a proposed pivot without assigning
+that root to both children.
+
+Each visit charges one node, with up to two range tests, one for P and
+one for P′, and at most 15 additional point evaluations. These use up
+to one Bernstein subdivision per evaluation. At fixed precision, degree
+d and v visits, arithmetic takes O((d+1)² v) interval operations and the
+final ordering takes O(v log v) comparisons. Storage holds O(d+v+1)
+intervals. Degree is at most 64 and precision is 1 through 4,096 digits.
+
+The simple and unresolved boxes together cover every possible root and
+remain pairwise disjoint. Only an empty unresolved list certifies a full
+count. `exhausted` indicates that the budget left queued boxes, all of
+which appear in the unresolved list. Repeated roots or uncertainty can
+leave unresolved boxes even with an empty queue. If all coefficient
+balls contain zero the family includes the identically zero polynomial,
+so the entire domain remains unresolved.
+
+The [tests](tests/ball_root_isolation.rs) check exact boundary roots,
+weak signs, a failed Newton contraction, zero and low budgets and both
+lists against [rational root brackets](tests/ball_root_isolation.txt).
+SymPy isolates real roots with multiplicities and independently counts
+distinct roots on the closed domain. The fixture contains 28 exact
+polynomials, including coefficient samples with changing degree, close
+roots and repeated roots. Reproduce with SymPy 1.14.0.
+
+```sh
+python3 -B crates/real/tools/ball_root_isolation.py > crates/real/tests/ball_root_isolation.txt
+cargo test --locked -p numkit-real --test ball_root_isolation
+```
+
 ## Finite polynomial products
 
 The [coefficient operations](src/polynomial.rs) take real balls in

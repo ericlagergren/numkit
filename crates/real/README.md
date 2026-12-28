@@ -173,6 +173,13 @@ For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
 [0, 0.25], the exact range. The methods support up to 65 coefficients,
 with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
 
+For real roots of a `BallPolynomial`, use
+[`isolate_roots_at(&domain, p, max_nodes)`](EVIDENCE.md#real-root-isolation-for-ball-polynomials).
+Each interval in `simple` contains one simple root for every allowed
+polynomial. Check `is_complete()` before treating the length as an exact
+root count. The disjoint `unresolved` intervals retain all other possible
+roots, including any regions the node budget left unvisited.
+
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
 and exponentials. Each model includes an interval remainder for the
