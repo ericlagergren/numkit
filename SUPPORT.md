@@ -601,6 +601,30 @@ infinity (`Ceiling`, `Floor`), or by `ZeroFiveUp`.
 from changing the value (`INEXACT`). Use `contains` to test all flags in
 a mask and `intersects` for any.
 
+### Exact widening
+
+Use [`widening_add`, `widening_sub` or `widening_mul`](crates/numkit/src/fixed/widening.rs)
+to keep an exact intermediate. All three work in constant expressions and
+require no allocation. Choose `checked_mul_to` when you already know the
+destination scale and want to round there.
+
+| Input width | Sum or difference at scale `S` | Product at scale `S + B` |
+| --- | --- | --- |
+| `Fixed32` | `Fixed64<S>` | `Scaled96` |
+| `Fixed64` | `Fixed96<S>` | `Scaled128` |
+| `Fixed96` | `Fixed128<S>` | `Scaled256` |
+| `Fixed128` | `Fixed256<S>` | `Scaled256` |
+
+Both inputs must have the same width. Addition and subtraction also
+require the same scale. Multiplication accepts different scales and
+stores their exact sum in an `i32`, from −65,536 through 65,534, even
+for zero. The sum or difference of two signed n-bit coefficients fits
+n + 1 signed bits, and the product fits 2n signed bits. The largest
+signed 128-bit product is 2^254. The
+[boundary tests](crates/numkit/tests/fixed_widening.rs) include cancellation
+before narrowing and signed minimum products. `Fixed256` has no wider
+fixed-width destination here.
+
 ### Overflow at a fixed scale
 
 `Fixed*` and `Numeric` also have saturating methods. They round once and

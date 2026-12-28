@@ -1,4 +1,4 @@
-//! Exact binary operations from resultants and image isolation.
+//! Exact operations from resultants and image isolation.
 
 use alloc::vec::Vec;
 use core::ops::Bound::Included;
@@ -8,7 +8,7 @@ use super::{
 };
 
 /// Closed rational interval under refinement.
-type Bounds = (Rational, Rational);
+pub(super) type Bounds = (Rational, Rational);
 
 /// Operations with a polynomial elimination formula. Division uses
 /// multiplication after the checked change of variable y ↦ 1/y.
@@ -60,28 +60,27 @@ impl Operation {
         upper.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
         Ok((lower, upper))
     }
+}
 
+impl AlgebraicReal {
     /// The resultant for monic p is the product of the substituted
     /// polynomial over the roots of p, with multiplicity. The degree
     /// of the substituted polynomial may therefore drop at a sample
     /// without changing the scale. An identically zero sample gives zero.
-    fn polynomial(
-        self,
-        p: &RationalPolynomial,
-        q: &RationalPolynomial,
+    pub(super) fn resultant_image(
+        &self,
+        degree: usize,
+        substitute: impl Fn(&Rational) -> RationalPolynomial,
     ) -> Result<RationalPolynomial, ConversionError> {
-        let degree = p.degree().ok_or(ConversionError::Invalid)?
-            * q.degree().ok_or(ConversionError::Invalid)?;
         if degree > AlgebraicReal::MAX_DEGREE {
             return Err(ConversionError::Range);
         }
-        let p = p.clone().monic();
-        let q = q.clone().monic();
+        let p = self.polynomial.clone().monic();
         let mut nodes = Vec::with_capacity(degree + 1);
         let mut values = Vec::with_capacity(degree + 1);
         for i in 0..=degree {
             let t = Rational::from_integer(i as i128);
-            let value = p.resultant(&self.substitute(&q, &t));
+            let value = p.resultant(&substitute(&t));
             // Up to a sign, each sample comes from a monic polynomial
             // of degree d ≤ 32 at an integer t ≤ 32. Its magnitude is
             // bounded by 33 * 32^32 * 2^512. The denominator divides
@@ -104,12 +103,10 @@ impl Operation {
         }
         Ok(polynomial)
     }
-}
 
-impl AlgebraicReal {
     /// Recognize exact points, zero and roots of a linear square-free
     /// factor. A positive-width interval alone does not imply irrationality.
-    fn known_point(&self) -> Result<Option<Rational>, ConversionError> {
+    pub(super) fn known_point(&self) -> Result<Option<Rational>, ConversionError> {
         if self.lower == self.upper {
             return Ok(Some(self.lower.clone()));
         }
@@ -172,8 +169,29 @@ impl AlgebraicReal {
         }
         let mut a = (self.lower.clone(), self.upper.clone());
         let mut b = (other.lower.clone(), other.upper.clone());
-        let mut bounds = op.image(&a, &b)?;
-        let polynomial = op.polynomial(&self.polynomial, &other.polynomial)?;
+        let bounds = op.image(&a, &b)?;
+        let q = other.polynomial.clone().monic();
+        let degree = self.polynomial.degree().ok_or(ConversionError::Invalid)?
+            * q.degree().ok_or(ConversionError::Invalid)?;
+        let polynomial = self.resultant_image(degree, |t| op.substitute(&q, t))?;
+        Self::isolate_image(polynomial, bounds, steps, |_, used| {
+            if b.0 == b.1 || (a.0 != a.1 && used.is_multiple_of(2)) {
+                self.bisect(&mut a)?;
+            } else {
+                other.bisect(&mut b)?;
+            }
+            op.image(&a, &b)
+        })
+    }
+
+    /// Certify that an image contains a single distinct root. Each
+    /// refinement must retain the selected root and check the new bounds.
+    pub(super) fn isolate_image(
+        polynomial: RationalPolynomial,
+        mut bounds: Bounds,
+        steps: u32,
+        mut refine: impl FnMut(Bounds, u32) -> Result<Bounds, ConversionError>,
+    ) -> Result<Option<Self>, ConversionError> {
         let counter = Self::checked_counter(&polynomial)?;
         let mut used = 0;
         loop {
@@ -194,13 +212,8 @@ impl AlgebraicReal {
                 _ if used == steps => return Ok(None),
                 _ => {}
             }
-            if b.0 == b.1 || (a.0 != a.1 && used.is_multiple_of(2)) {
-                self.bisect(&mut a)?;
-            } else {
-                other.bisect(&mut b)?;
-            }
+            bounds = refine((lo, hi), used)?;
             used += 1;
-            bounds = op.image(&a, &b)?;
         }
     }
 
