@@ -8,11 +8,11 @@ From the workspace root, run `cargo test --locked -p numkit-real`.
 The package name uses a hyphen. Import it in Rust as `numkit_real`.
 
 ```rust
-use numkit_real::{Real, RealError};
+use numkit_real::{DecimalReal, RealError};
 
 fn main() -> Result<(), RealError> {
-    let side = Real::from(2).sqrt();
-    let perimeter = Real::from(4) * side;
+    let side = DecimalReal::from(2).sqrt();
+    let perimeter = DecimalReal::from(4) * side;
     assert_eq!(perimeter.enclose(3)?.to_string(), "[5.656, 5.657]");
     let finer = perimeter.enclose(30)?;
     assert!(!finer.is_singleton());
@@ -20,13 +20,51 @@ fn main() -> Result<(), RealError> {
 }
 ```
 
+## Choose the radix
+
+`Real<Decimal>` and `Real<binary::Float>` use the same lazy evaluator. The
+endpoint type selects the arithmetic for every refinement pass, including
+the outward rounding of intermediate intervals. Use `DecimalReal` or
+`BinaryReal` when the compiler cannot infer the radix from the result.
+For example, an untyped `Real::from(2)` needs a type annotation.
+
+| Type | Precision unit | Maximum width for `enclose(n)` | Rounding context |
+|---|---|---|---|
+| `DecimalReal` | decimal digit | 10⁻ⁿ | `numkit::Context` |
+| `BinaryReal` | bit | 2⁻ⁿ | `numkit::binary::Context` |
+
+```rust
+use numkit::binary::{Context, Float};
+use numkit_real::{Bounds, Real};
+
+fn main() -> Result<(), numkit_real::RealError> {
+    let root = Real::<Float>::from(2).sqrt();
+    let bounds: Bounds<Float> = root.enclose(128)?;
+    let (lo, hi) = bounds.as_bounds();
+    assert!(lo * lo < Float::from(2) && hi * hi > Float::from(2));
+    let proof = root.round_with(&Context::BINARY64, 128)?;
+    assert_eq!(proof.value, Float::from(core::f64::consts::SQRT_2));
+    Ok(())
+}
+```
+
+`Real::from_exact` stores a finite endpoint directly. A decimal input to
+`BinaryReal::try_from` stays exact through a rational representation, so
+0.1 can be refined beyond any initial binary precision. Zero retains its
+sign. Cross-radix inputs are subject to the exact conversion limits in
+[`numkit`](../../SUPPORT.md#binary-floating-point). Native binary inputs
+do not require decimal expansion.
+
+The radix choice applies to lazy point expressions. Measured `RealSet`
+values, Taylor models and complex boxes still use decimal bounds.
+
 ## Choose the input contract
 
-- A finite `Decimal`, `Rational` or `QuadraticSurd` denotes one exact
+- A finite `Decimal`, `binary::Float`, `Rational` or `QuadraticSurd` denotes one exact
   number. A `Real` can refine bounds by recomputing from these inputs.
 - A caller providing a `ComputableReal` implementation must guarantee that
   every successful `enclose(d)` contains the same point with absolute width
-  at most 10⁻ᵈ. Successive intervals need not be nested. Return an error
+  at most 10⁻ᵈ for decimal or 2⁻ᵈ for binary. Successive intervals need not be nested. Return an error
   when unable to certify that contract. A consumer cannot verify the
   underlying point from the endpoints alone.
 - Use [`RealSet`](src/sets.rs) for a measured interval or ball. Every
@@ -386,7 +424,8 @@ the component intervals widen from rounding.
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
-0.001. A large magnitude may need many more than three significant digits.
+0.001 for decimal or 0.125 for binary. A large magnitude may need many
+more than three significant digits.
 The evaluator prefers the requested grid when it can fit the result there.
 It may return a singleton or endpoints with extra digits.
 
@@ -394,7 +433,7 @@ The reduction limits below are the defaults. For adaptive point evaluation
 you can [control argument reduction](#control-argument-reduction).
 
 Build [expressions](src/lib.rs) from `i32`, `Rational`, `QuadraticSurd`,
-finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
+finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
 evaluation. Angles use radians. Tangent needs a cosine enclosure that
 excludes zero. For a computed π/2 the result can remain unresolved.
@@ -522,7 +561,7 @@ cumulative hazard and a positive series for a small CDF.
 
 Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
 upper-tail quantile. Supply the small probability directly. For example,
-`Real::try_from(Decimal::new(1, 350))?.normal_isf()` denotes about
+`DecimalReal::try_from(Decimal::new(1, 350))?.normal_isf()` denotes about
 40.0324. Both require 0 < p < 1 and a result in [−64, 64]. At 1/2
 both return an exact zero. If a probability enclosure crosses a boundary,
 refinement may be needed to prove that it is in range.
@@ -557,7 +596,7 @@ bounds first. At 16 working digits the bounds are [105.1271096376020,
 certifies the same value for every point between them.
 
 Use [the decision methods](src/decision.rs) for fixed scales, Numeric,
-BID and DPD words or a decimal context. They require agreement on zero
+BID and DPD words or a context matching the endpoint radix. They require agreement on zero
 sign as well as value. The lower endpoint supplies the output quantum.
 Agreement alone cannot establish exactness, tininess or final status flags.
 A destination context keeps its existing flags and traps.
@@ -660,10 +699,10 @@ evaluation meets its absolute width goal in one pass.
 
 ```rust
 use numkit::Decimal;
-use numkit_real::{Accuracy, Limits, Real, ReductionLimits, Stop};
+use numkit_real::{Accuracy, DecimalReal, Limits, ReductionLimits, Stop};
 
 fn main() -> Result<(), numkit_real::RealError> {
-    let angle = Real::try_from(Decimal::from(1u64 << 32))?;
+    let angle = DecimalReal::try_from(Decimal::from(1u64 << 32))?;
     let goal = Accuracy::absolute(Decimal::new(1, 12));
     let limits = Limits { initial_precision: 64, ..Limits::new(64) };
     let policy = ReductionLimits {
@@ -688,7 +727,7 @@ An ambiguous threshold can require refinement. If a permitted step would
 exceed `max_steps`, the report gives `Stop::Work` with any earlier bounds.
 Zero steps suffice for arguments already inside the reduction interval.
 The default combined ceiling is `usize::MAX`. Increasing a cap cannot
-extend the decimal exponent range or guarantee a particular accuracy.
+extend the endpoint exponent range or guarantee a particular accuracy.
 
 One diagnostic changes even with the default caps. A logarithm that
 still straddles a reduction boundary after 64 square roots used to stop

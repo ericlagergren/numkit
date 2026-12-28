@@ -1,7 +1,7 @@
 //! Polar angles, signed cuts, domain membership and metered evaluation.
 use numkit::{Ball, Context, Decimal as D, MAX_EXPONENT};
 use numkit_real::{
-    Accuracy, Bounds, Limits, PartialRange, Real, RealError, RealSet, SetImage, Stop,
+    Accuracy, Bounds, DecimalReal as Real, Limits, PartialRange, RealError, RealSet, SetImage, Stop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;

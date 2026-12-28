@@ -1,7 +1,9 @@
 //! Lazy and measured shifted functions, cancellation, poles and budgets.
 
 use numkit::{Ball, Decimal as D, MAX_EXPONENT};
-use numkit_real::{Bounds, Limits, PartialRange, Real, RealError, RealSet, SetImage, Stop};
+use numkit_real::{
+    Bounds, DecimalReal as Real, Limits, PartialRange, RealError, RealSet, SetImage, Stop,
+};
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

@@ -2,36 +2,36 @@
 
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 
-use numkit::{Context, ConversionError, Decimal, Rounding, Status};
+use numkit::{ConversionError, Decimal, FloatContext, Rounding, Status};
 
-use crate::{Bounds, Node, Real, RealError, series};
+use crate::{Bounds, Node, Real, RealEndpoint, RealError, series};
 
 /// A bound on the full width of an enclosure, with finite nonnegative
 /// tolerances. Two zero tolerances request an exact singleton.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Accuracy {
-    absolute: Decimal,
-    relative: Decimal,
+pub struct Accuracy<T = Decimal> {
+    absolute: T,
+    relative: T,
 }
 
-impl Accuracy {
+impl<T: RealEndpoint> Accuracy<T> {
     /// Require width at most `tolerance`.
-    pub const fn absolute(tolerance: Decimal) -> Self {
-        Self::mixed(tolerance, Decimal::ZERO)
+    pub const fn absolute(tolerance: T) -> Self {
+        Self::mixed(tolerance, T::ZERO)
     }
 
     /// Require width at most `tolerance` times the least possible magnitude.
     /// An enclosure containing zero must therefore be a singleton.
-    pub const fn relative(tolerance: Decimal) -> Self {
-        Self::mixed(Decimal::ZERO, tolerance)
+    pub const fn relative(tolerance: T) -> Self {
+        Self::mixed(T::ZERO, tolerance)
     }
 
     /// Require width at most `absolute + relative * min_abs(bounds)`.
-    pub const fn mixed(absolute: Decimal, relative: Decimal) -> Self {
+    pub const fn mixed(absolute: T, relative: T) -> Self {
         Self { absolute, relative }
     }
 
-    fn satisfied(&self, bounds: &Bounds, cx: &mut Context) -> Result<bool, RealError> {
+    fn satisfied(&self, bounds: &Bounds<T>, cx: &mut T::Context) -> Result<bool, RealError> {
         if bounds.is_singleton() {
             return Ok(true);
         }
@@ -44,7 +44,7 @@ impl Accuracy {
         // allowance are nonnegative, so rounding down twice is sufficient.
         let (lo, hi) = bounds.as_bounds();
         let least = if lo.is_sign_negative() {
-            hi.abs()
+            hi.try_abs()?
         } else {
             lo.clone()
         };
@@ -59,6 +59,7 @@ impl Accuracy {
 }
 
 /// Independent resource ceilings for one evaluation, across all passes.
+/// Precision counts bits for binary bounds and decimal digits for decimal bounds.
 /// Cache space counts retained enclosures, whose sizes depend on precision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -150,10 +151,10 @@ pub enum Stop {
 /// Outcome and diagnostics for adaptive evaluation. Only [`Stop::Satisfied`]
 /// certifies the requested accuracy.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Evaluation {
-    /// Intersection of successful passes, before decimal grid formatting.
+pub struct Evaluation<T = Decimal> {
+    /// Intersection of successful passes, before grid formatting.
     /// May be present even when the tolerance was missed.
-    pub bounds: Option<Bounds>,
+    pub bounds: Option<Bounds<T>>,
     /// Significant digits in the last attempted pass, or zero before any pass.
     pub precision: usize,
     /// Number of attempted passes, including an interrupted final pass.
@@ -164,7 +165,7 @@ pub struct Evaluation {
     pub stop: Stop,
 }
 
-impl Evaluation {
+impl<T: RealEndpoint> Evaluation<T> {
     /// Extract bounds only when the requested condition was proved.
     ///
     /// # Errors
@@ -172,7 +173,7 @@ impl Evaluation {
     /// An unmet precision goal gives [`RealError::Unresolved`], exhausted
     /// work gives [`RealError::Limit`] and disjoint bounds give an invalid
     /// arithmetic error. Other errors pass through unchanged.
-    pub fn result(self) -> Result<Bounds, RealError> {
+    pub fn result(self) -> Result<Bounds<T>, RealError> {
         match self.stop {
             Stop::Satisfied => self.bounds.ok_or(RealError::Unresolved),
             Stop::Precision => Err(RealError::Unresolved),
@@ -192,7 +193,7 @@ impl Evaluation {
         }
     }
 
-    fn intersect(&mut self, current: Bounds) -> Result<&Bounds, Stop> {
+    fn intersect(&mut self, current: Bounds<T>) -> Result<&Bounds<T>, Stop> {
         self.bounds = match self.bounds.take() {
             Some(previous) => previous.intersection(current),
             None => Some(current),
@@ -205,9 +206,9 @@ impl Evaluation {
 /// interrupted final pass. Cache hits consume no steps.
 #[derive(Debug, Clone, PartialEq)]
 #[must_use]
-pub struct ReductionEvaluation {
+pub struct ReductionEvaluation<T = Decimal> {
     /// Usual accuracy, stopping reason and work diagnostics.
-    pub evaluation: Evaluation,
+    pub evaluation: Evaluation<T>,
     /// Halvings started by exponential and paired series.
     pub halvings: usize,
     /// Square roots started by logarithm reduction.
@@ -285,21 +286,21 @@ impl Meter {
     }
 }
 
-impl Real {
+impl<T: RealEndpoint> Real<T> {
     /// Refine unformatted bounds until the accuracy goal is proved or a
     /// limit is reached. Invalid tolerances report [`ConversionError::Invalid`]
     /// inside [`RealError::Arithmetic`]. Precision doubles up to the ceiling.
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit_real::{Accuracy, Limits, Real, Stop};
+    /// use numkit_real::{Accuracy, Limits, DecimalReal, Stop};
     ///
     /// let goal = Accuracy::mixed(Decimal::new(1, 30), Decimal::new(1, 20));
-    /// let report = Real::from(2).sqrt().evaluate(goal, Limits::new(64));
+    /// let report = DecimalReal::from(2).sqrt().evaluate(goal, Limits::new(64));
     /// assert_eq!(report.stop, Stop::Satisfied);
     /// assert!(report.passes > 1);
     /// ```
-    pub fn evaluate(&self, goal: Accuracy, limits: Limits) -> Evaluation {
+    pub fn evaluate(&self, goal: Accuracy<T>, limits: Limits) -> Evaluation<T> {
         self.evaluate_with_reductions(goal, limits, ReductionLimits::default())
             .evaluation
     }
@@ -313,9 +314,9 @@ impl Real {
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit_real::{Accuracy, Limits, Real, ReductionLimits, Stop};
+    /// use numkit_real::{Accuracy, Limits, DecimalReal, ReductionLimits, Stop};
     ///
-    /// let angle = Real::try_from(Decimal::from(1u64 << 32))?;
+    /// let angle = DecimalReal::try_from(Decimal::from(1u64 << 32))?;
     /// let goal = Accuracy::absolute(Decimal::new(1, 12));
     /// let limits = Limits { initial_precision: 64, ..Limits::new(64) };
     /// let policy = ReductionLimits {
@@ -328,14 +329,14 @@ impl Real {
     /// ```
     pub fn evaluate_with_reductions(
         &self,
-        goal: Accuracy,
+        goal: Accuracy<T>,
         limits: Limits,
         reductions: ReductionLimits,
-    ) -> ReductionEvaluation {
+    ) -> ReductionEvaluation<T> {
         let mut meter = Meter::with_reductions(limits, reductions);
         let evaluation = if [&goal.absolute, &goal.relative]
             .into_iter()
-            .any(|x| !x.is_finite() || x < &Decimal::ZERO)
+            .any(|x| !x.is_finite() || x < &T::ZERO)
         {
             Evaluation::empty(Stop::Error(RealError::Arithmetic(ConversionError::Invalid)))
         } else {
@@ -350,30 +351,30 @@ impl Real {
     }
 }
 
-impl Node {
+impl<T: RealEndpoint> Node<T> {
     /// Stop as soon as a decision is certified on the unformatted bounds.
     pub(crate) fn refine(
         &self,
         limits: Limits,
-        mut accept: impl FnMut(&Bounds) -> Result<bool, RealError>,
-    ) -> Evaluation {
+        mut accept: impl FnMut(&Bounds<T>) -> Result<bool, RealError>,
+    ) -> Evaluation<T> {
         self.drive(&mut Meter::new(limits), |bounds, _| accept(bounds))
     }
 
     fn drive(
         &self,
         meter: &mut Meter,
-        mut accept: impl FnMut(&Bounds, &mut Context) -> Result<bool, RealError>,
-    ) -> Evaluation {
+        mut accept: impl FnMut(&Bounds<T>, &mut T::Context) -> Result<bool, RealError>,
+    ) -> Evaluation<T> {
         let limits = meter.limits;
-        if limits.initial_precision == 0 || Context::new(limits.max_precision).is_err() {
+        if limits.initial_precision == 0 || T::Context::new(limits.max_precision).is_err() {
             return Evaluation::empty(Stop::Error(RealError::Limit));
         }
         let mut p = limits.initial_precision.min(limits.max_precision);
         let mut report = Evaluation::empty(Stop::Precision);
         let mut cache = BTreeMap::new();
         report.stop = loop {
-            let Ok(mut cx) = Context::new(p) else {
+            let Ok(mut cx) = T::Context::new(p) else {
                 break Stop::Error(RealError::Limit);
             };
             report.precision = p;
@@ -416,11 +417,11 @@ impl Node {
     // evaluation, so pointer identity suffices for the cache.
     fn pass(
         &self,
-        cx: &mut Context,
+        cx: &mut T::Context,
         meter: &mut Meter,
-        cache: &mut BTreeMap<*const Node, Bounds>,
+        cache: &mut BTreeMap<*const Node<T>, Bounds<T>>,
         previous: usize,
-    ) -> Result<Bounds, RealError> {
+    ) -> Result<Bounds<T>, RealError> {
         let mut stack = vec![self];
         while let Some(x) = stack.pop() {
             let key = core::ptr::from_ref(x);

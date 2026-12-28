@@ -1,7 +1,7 @@
 [package]
 name = "numkit-real"
 version = "0.1.0"
-description = "Experimental lazy real expressions with decimal enclosures"
+description = "Experimental lazy real expressions with decimal or binary enclosures"
 publish = false
 authors.workspace = true
 edition.workspace = true

@@ -1,4 +1,4 @@
-# Evidence for decimal real enclosures
+# Evidence for real enclosures
 
 [Issue #435](https://github.com/ericlagergren/numkit/issues/435) · V12, suite 1
 
@@ -18,10 +18,15 @@ decisions only. They make no claim about exactness flags or quantum.
 ## What this suite checks
 
 A successful point enclosure [l, u] must contain **both** endpoints of
-its independent reference and satisfy u − l ≤ 10⁻ᵈ. The tests check all
-28 cases at d = 1, 2, 3, 16, 34, 36, 70 and 100. The interval column
-refers to uncertain inputs. All point results use closed decimal
-intervals. A dash means this suite supplies no evidence for that input.
+its independent reference. The [tests](tests/evidence.rs) check all 28
+cases in both radices. Decimal widths must satisfy u − l ≤ 10⁻ᵈ for
+d = 1, 2, 3, 16, 34, 36, 70 and 100. Binary widths must satisfy
+u − l ≤ 2⁻ᵇ for b = 3, 53, 113 and 256. The binary tests compare the
+reference and result endpoints as exact fractions to avoid rounding
+the reference to the working precision.
+
+The interval column refers to uncertain inputs. A dash means this suite
+supplies no evidence for that input.
 
 | Operation | Real points and domain | Intervals | Balls | Complex boxes | Cases and decisions |
 | --- | --- | --- | --- | --- | --- |

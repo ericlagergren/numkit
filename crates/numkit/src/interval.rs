@@ -363,6 +363,24 @@ impl<T: Arithmetic + Convert> Interval<T> {
         Ok((lo == hi && lo.is_sign_negative() == hi.is_sign_negative()).then_some(lo))
     }
 
+    /// Check whether all values round to the same finite value in the
+    /// endpoints' own radix. Both endpoints must agree on the sign of zero.
+    /// The target's status is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Rejects overflow, including saturation, or exhausted context limits.
+    #[cfg(feature = "alloc")]
+    pub fn try_round_in<C: FloatContext<Value = T>>(
+        &self,
+        cx: &C,
+    ) -> Result<Option<T>, ConversionError> {
+        let mut work = *cx;
+        let lo = directed(&mut work, cx.rounding(), |c| c.round(&self.lo))?;
+        let hi = directed(&mut work, cx.rounding(), |c| c.round(&self.hi))?;
+        Ok((lo == hi && lo.is_sign_negative() == hi.is_sign_negative()).then_some(lo))
+    }
+
     /// Check whether every value rounds to one finite decimal in `cx`.
     ///
     /// As with [`Self::try_round_to`], the endpoints must agree in value and

@@ -1,14 +1,15 @@
 //! Monotone inversion of the direct standard normal tail.
-use numkit::{Context, ConversionError, Decimal};
+use numkit::{Context, ConversionError, Decimal, FloatContext};
 
-use super::{LIMIT, endpoint};
-use crate::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series};
+use super::endpoint;
+use crate::{
+    Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
+};
 
-const HALF: Decimal = Decimal::new(5, 1);
 const GUARDS: usize = 72;
 const STEPS: usize = 64;
 
-impl Real {
+impl<T: RealEndpoint> Real<T> {
     /// Inverse standard normal CDF Φ⁻¹(p). Requires 0 < p < 1.
     /// The result must lie in [−64, 64]. An uncertain domain or range
     /// test needs refinement. Check the precision and work stops on
@@ -16,8 +17,8 @@ impl Real {
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit_real::Real;
-    /// let p = Real::try_from(Decimal::new(975, 3))?;
+    /// use numkit_real::DecimalReal;
+    /// let p = DecimalReal::try_from(Decimal::new(975, 3))?;
     /// assert_eq!(p.normal_inv().enclose(5)?.to_string(), "[1.95996, 1.95997]");
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
@@ -89,7 +90,11 @@ impl RealSet {
     }
 }
 
-fn inv(p: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+fn inv<T: RealEndpoint>(
+    p: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
     let x = isf(p, cx, meter)?;
     if x.is_singleton() && x.contains_zero() {
         Ok(x)
@@ -100,47 +105,51 @@ fn inv(p: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealEr
 
 /// Reflect only probabilities above 1/2. Require exact subtraction
 /// at the current precision before inverting the reflected endpoint.
-fn small(p: &Decimal, cx: &mut Context) -> Result<Decimal, RealError> {
-    if *p <= HALF {
+fn small<T: RealEndpoint>(p: &T, cx: &mut T::Context) -> Result<T, RealError> {
+    if *p <= T::from(0.5) {
         return Ok(p.clone());
     }
-    let q = Bounds::singleton(Decimal::ONE)?.sub_with(&Bounds::singleton(p.clone())?, cx)?;
+    let q = Bounds::singleton(T::ONE)?.sub_with(&Bounds::singleton(p.clone())?, cx)?;
     if !q.is_singleton() {
         return Err(RealError::Unresolved);
     }
     Ok(q.into_bounds().0)
 }
 
-fn isf(p: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+fn isf<T: RealEndpoint>(
+    p: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = p.as_bounds();
-    if *hi <= Decimal::ZERO || *lo >= Decimal::ONE {
+    if *hi <= T::ZERO || *lo >= T::ONE {
         return Err(RealError::Domain);
     }
-    if *lo <= Decimal::ZERO || *hi >= Decimal::ONE {
+    if *lo <= T::ZERO || *hi >= T::ONE {
         return Err(RealError::Unresolved);
     }
-    if p.is_singleton() && *lo == HALF {
-        return Ok(Bounds::singleton(Decimal::ZERO)?);
+    if p.is_singleton() && *lo == T::from(0.5) {
+        return Ok(Bounds::singleton(T::ZERO)?);
     }
     if cx.precision() > 4096 + GUARDS {
         return Err(RealError::Limit);
     }
     let a = small(lo, cx)?;
     let b = small(hi, cx)?;
-    // Q(64) < exp(-2048) < 10^-768 since exp(8) > 1000.
+    // Q(64) < exp(-2048) < 10^-768 < 2^-768 since exp(8) > 1000.
     // Reject only if the whole input misses the supported range.
     let least = if a < b { &a } else { &b };
-    if *least < Decimal::new(1, 768) {
-        let edge = endpoint(&LIMIT, cx, meter)?;
+    if *least < T::unit(768)? {
+        let edge = endpoint(&T::from(64), cx, meter)?;
         let (l, h) = edge.as_bounds();
-        if (*hi < HALF && b < *l) || (*lo > HALF && a < *l) {
+        if (*hi < T::from(0.5) && b < *l) || (*lo > T::from(0.5) && a < *l) {
             return Err(RealError::Limit);
         }
         if least < h {
             return Err(RealError::Unresolved);
         }
     }
-    let mut solve = |q: &Decimal, reflect: bool| {
+    let mut solve = |q: &T, reflect: bool| {
         let x = positive(q, cx, meter)?;
         if reflect {
             Ok::<_, RealError>(x.try_neg()?)
@@ -148,15 +157,15 @@ fn isf(p: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealEr
             Ok(x)
         }
     };
-    let upper = solve(&a, *lo > HALF)?;
+    let upper = solve(&a, *lo > T::from(0.5))?;
     if lo == hi {
         return Ok(upper);
     }
-    let lower = solve(&b, *hi > HALF)?;
+    let lower = solve(&b, *hi > T::from(0.5))?;
     Ok(Bounds::new(lower.into_bounds().0, upper.into_bounds().1)?)
 }
 
-fn intersect(a: Bounds, b: Bounds) -> Result<Bounds, RealError> {
+fn intersect<T: RealEndpoint>(a: Bounds<T>, b: Bounds<T>) -> Result<Bounds<T>, RealError> {
     a.intersection(b)
         .ok_or(RealError::Arithmetic(ConversionError::Invalid))
 }
@@ -164,18 +173,22 @@ fn intersect(a: Bounds, b: Bounds) -> Result<Bounds, RealError> {
 /// Invert Q on [0,64] after proving the solution exists. Every accepted
 /// contraction either uses a separated probability or encloses the
 /// inverse displacement by the mean value theorem.
-fn positive(q: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    if *q == HALF {
-        return Ok(Bounds::singleton(Decimal::ZERO)?);
+fn positive<T: RealEndpoint>(
+    q: &T,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    if *q == T::from(0.5) {
+        return Ok(Bounds::singleton(T::ZERO)?);
     }
-    let mut bracket = Bounds::new(Decimal::ZERO, LIMIT)?;
+    let mut bracket = Bounds::new(T::ZERO, T::from(64))?;
     let target = Bounds::singleton(q.clone())?;
-    let two = Bounds::singleton(Decimal::from(2))?;
-    let tolerance = Decimal::new(1, cx.precision().saturating_sub(6) as i32);
+    let two = Bounds::singleton(T::from(2))?;
+    let tolerance = T::unit(cx.precision().saturating_sub(6) as i32)?;
     for _ in 0..STEPS {
         meter.term()?;
         let (lo, hi) = bracket.as_bounds();
-        let mid = cx.mul_add_mul(lo, &HALF, hi, &HALF);
+        let mid = cx.midpoint(&[lo.clone(), hi.clone()])?;
         if mid <= *lo || mid >= *hi {
             break;
         }
@@ -190,8 +203,8 @@ fn positive(q: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, 
         } else {
             // Q(t)/φ(t) ≤ Q(0)/φ(0) < 2 for t ≥ 0. Between the
             // midpoint and root Q(t) ≥ a, so 1/φ(t) ≤ 2/a.
-            if *a > Decimal::ZERO {
-                let inverse = Bounds::new(Decimal::ZERO, Decimal::from(2))?
+            if *a > T::ZERO {
+                let inverse = Bounds::new(T::ZERO, T::from(2))?
                     .div_with(&Bounds::singleton(a.clone())?, cx)?;
                 let image = delta.mul_add_with(&inverse, &center, cx)?;
                 bracket = intersect(bracket, image)?;
@@ -204,14 +217,14 @@ fn positive(q: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, 
         }
         // Restrict Newton to short brackets where the density changes
         // slowly. The width heuristic affects speed only.
-        if cx.mul(&width, bracket.as_bounds().1) <= Decimal::ONE {
+        if cx.mul(&width, bracket.as_bounds().1) <= T::ONE {
             let power = bracket.square_with(cx)?.div_with(&two, cx)?.try_neg()?;
             let normalizer = two.mul_with(&series::pi(cx, meter)?, cx)?.sqrt_with(cx)?;
             if normalizer.contains_zero() {
                 break;
             }
             let density = series::exp(&power, cx, meter)?.div_with(&normalizer, cx)?;
-            if density.as_bounds().0 > &Decimal::ZERO {
+            if density.as_bounds().0 > &T::ZERO {
                 let image = center.add_with(&delta.div_with(&density, cx)?, cx)?;
                 bracket = intersect(bracket, image)?;
                 if bracket.width_with(cx)? <= tolerance {

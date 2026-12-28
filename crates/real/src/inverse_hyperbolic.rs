@@ -2,15 +2,17 @@
 
 use numkit::{Ball, Context, Decimal};
 
-use crate::{Bounds, PartialRange, Real, RealError, RealSet, SetImage, adaptive::Meter, series};
+use crate::{
+    Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
+};
 
-impl Real {
+impl<T: RealEndpoint> Real<T> {
     /// Inverse hyperbolic sine on the real line. Large magnitudes use
     /// logarithms after a reciprocal, avoiding the square of the input.
     ///
     /// ```
-    /// use numkit_real::Real;
-    /// let x = Real::from(3) / Real::from(4);
+    /// use numkit_real::DecimalReal;
+    /// let x = DecimalReal::from(3) / DecimalReal::from(4);
     /// assert_eq!(x.asinh().enclose(5)?.to_string(), "[0.69314, 0.69315]");
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
@@ -23,18 +25,18 @@ impl Real {
     pub fn acosh(self) -> Self {
         self.unary(|x, cx, meter| {
             let (lo, hi) = x.as_bounds();
-            if *hi < Decimal::ONE {
+            if *hi < T::ONE {
                 return Err(RealError::Domain);
             }
-            if *lo < Decimal::ONE {
+            if *lo < T::ONE {
                 return Err(RealError::Unresolved);
             }
-            if *hi == Decimal::ONE {
-                return Ok(Bounds::singleton(Decimal::ZERO)?);
+            if *hi == T::ONE {
+                return Ok(Bounds::singleton(T::ZERO)?);
             }
             // acosh(x) = 2 asinh(sqrt((x - 1)/2)).
-            let gap = x.sub_with(&Bounds::singleton(Decimal::ONE)?, cx)?;
-            let half = gap.div_with(&Bounds::singleton(Decimal::from(2))?, cx)?;
+            let gap = x.sub_with(&Bounds::singleton(T::ONE)?, cx)?;
+            let half = gap.div_with(&Bounds::singleton(T::from(2))?, cx)?;
             let y = asinh(&half.sqrt_with(cx)?, cx, meter)?;
             Ok(y.add_with(&y, cx)?)
         })
@@ -46,10 +48,10 @@ impl Real {
     pub fn atanh(self) -> Self {
         self.unary(|x, cx, meter| {
             let (lo, hi) = x.as_bounds();
-            if *hi <= -Decimal::ONE || *lo >= Decimal::ONE {
+            if *hi <= -T::ONE || *lo >= T::ONE {
                 return Err(RealError::Domain);
             }
-            if *lo <= -Decimal::ONE || *hi >= Decimal::ONE {
+            if *lo <= -T::ONE || *hi >= T::ONE {
                 return Err(RealError::Unresolved);
             }
             Odd::Atanh.enclose(x, cx, meter)
@@ -58,7 +60,11 @@ impl Real {
 }
 
 /// Shared by the lazy inverse hyperbolic sine and cosine.
-fn asinh(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+fn asinh<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
     Odd::Asinh.enclose(x, cx, meter)
 }
 
@@ -72,12 +78,12 @@ enum Odd {
 
 impl Odd {
     /// Evaluate each distinct endpoint once. Preserve both signs of zero.
-    fn enclose(
+    fn enclose<T: RealEndpoint>(
         &self,
-        x: &Bounds,
-        cx: &mut Context,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
         meter: &mut Meter,
-    ) -> Result<Bounds, RealError> {
+    ) -> Result<Bounds<T>, RealError> {
         let (lo, hi) = x.as_bounds();
         if x.is_singleton() && lo.is_zero() {
             return Ok(x.clone());
@@ -90,19 +96,19 @@ impl Odd {
     }
 
     /// Reduce the magnitude to a small atanh series or metered logarithms.
-    fn endpoint(
+    fn endpoint<T: RealEndpoint>(
         &self,
-        x: &Decimal,
-        cx: &mut Context,
+        x: &T,
+        cx: &mut T::Context,
         meter: &mut Meter,
-    ) -> Result<Bounds, RealError> {
+    ) -> Result<Bounds<T>, RealError> {
         if x.is_zero() {
             return Ok(Bounds::singleton(x.clone())?);
         }
-        let t = Bounds::singleton(x.abs())?;
-        let one = Bounds::singleton(Decimal::ONE)?;
+        let t = Bounds::singleton(x.try_abs()?)?;
+        let one = Bounds::singleton(T::ONE)?;
         let y = match self {
-            Self::Asinh if *t.as_bounds().0 <= Decimal::ONE => {
+            Self::Asinh if *t.as_bounds().0 <= T::ONE => {
                 // tanh(asinh(t)/2) = t/(1 + sqrt(1+t²)) <= 1/2.
                 let root = one.add_with(&t.square_with(cx)?, cx)?.sqrt_with(cx)?;
                 let z = t.div_with(&one.add_with(&root, cx)?, cx)?;
@@ -115,14 +121,14 @@ impl Odd {
                 let correction = series::ln(&one.add_with(&root, cx)?, cx, meter)?;
                 series::ln(&t, cx, meter)?.add_with(&correction, cx)?
             }
-            Self::Atanh if *t.as_bounds().0 <= Decimal::new(5, 1) => {
+            Self::Atanh if *t.as_bounds().0 <= T::from(0.5) => {
                 series::odd_series(&t, false, cx, meter)?
             }
             Self::Atanh => {
                 let numerator = one.add_with(&t, cx)?;
                 let ratio = numerator.div_with(&one.sub_with(&t, cx)?, cx)?;
                 let log = series::ln(&ratio, cx, meter)?;
-                log.div_with(&Bounds::singleton(Decimal::from(2))?, cx)?
+                log.div_with(&Bounds::singleton(T::from(2))?, cx)?
             }
         };
         if x.is_sign_negative() {

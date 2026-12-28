@@ -1,7 +1,7 @@
 //! Reference values generated independently with mpmath at 120 digits.
 
 use numkit::Decimal;
-use numkit_real::{Real, RealError};
+use numkit_real::{DecimalReal as Real, RealError};
 
 #[test]
 fn elementary_enclosures() -> Result<(), Box<dyn std::error::Error>> {

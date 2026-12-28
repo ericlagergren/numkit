@@ -1,7 +1,7 @@
 //! Measured log-normal probabilities and the boundary of the normal kernel.
 
 use numkit::{Ball, Context, Decimal as D, MAX_EXPONENT};
-use numkit_real::{Bounds, Real, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalReal as Real, RealError, RealSet, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

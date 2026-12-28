@@ -1,6 +1,6 @@
 //! Stopping tests, resource accounting and compatibility with grid output.
 use numkit::{Context, ConversionError, Decimal, MAX_PRECISION, Rational};
-use numkit_real::{Accuracy, Limits, Real, RealError, Stop};
+use numkit_real::{Accuracy, DecimalReal as Real, Limits, RealError, Stop};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 

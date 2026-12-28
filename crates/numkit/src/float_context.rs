@@ -68,6 +68,18 @@ pub trait FloatContext: Copy {
     const ONE: Self::Value;
     /// Exact arithmetic up to the resource limits.
     const UNLIMITED: Self;
+    /// Create a context with the requested number of significant radix digits.
+    ///
+    /// # Errors
+    ///
+    /// Rejects precision outside `1..=MAX_PRECISION`.
+    fn new(precision: usize) -> Result<Self, crate::InvalidContext>;
+    /// Working precision in decimal digits or binary bits.
+    fn precision(&self) -> usize;
+    /// Inclusive adjusted exponent range for normal results.
+    fn exponents(&self) -> (i64, i64);
+    /// Current rounding mode.
+    fn rounding(&self) -> Rounding;
     /// Change the rounding direction.
     #[must_use]
     fn with_rounding(self, mode: Rounding) -> Self;
@@ -135,6 +147,18 @@ macro_rules! context {
             const ZERO: Self::Value = <$value>::ZERO;
             const ONE: Self::Value = <$value>::ONE;
             const UNLIMITED: Self = Self::UNLIMITED;
+            fn new(precision: usize) -> Result<Self, crate::InvalidContext> {
+                Self::new(precision)
+            }
+            fn precision(&self) -> usize {
+                self.precision()
+            }
+            fn exponents(&self) -> (i64, i64) {
+                self.exponents()
+            }
+            fn rounding(&self) -> Rounding {
+                self.rounding
+            }
             fn with_rounding(self, mode: Rounding) -> Self {
                 self.with_rounding(mode)
             }

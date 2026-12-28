@@ -1,6 +1,6 @@
 //! Reproduce the first rounding certificate from issue #435.
 use numkit::{Fixed64, Rational, Rounding};
-use numkit_real::{Limits, Real, RealError, Stop};
+use numkit_real::{DecimalReal as Real, Limits, RealError, Stop};
 
 fn main() -> Result<(), RealError> {
     let rate = Real::from(Rational::new(1, 20)?);

@@ -1,7 +1,7 @@
 //! Real arithmetic, adaptive precision and domain handling.
 
 use numkit::{Context, Decimal, QuadraticSurd, Rational};
-use numkit_real::{ComputableReal, Real, RealError};
+use numkit_real::{ComputableReal, DecimalReal as Real, RealError};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 

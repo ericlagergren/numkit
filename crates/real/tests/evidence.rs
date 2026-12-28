@@ -1,33 +1,43 @@
 //! Independent point enclosures and rounding decisions for issue #435.
-use numkit::{Bid128, Decimal, Fixed64, QuadraticSurd, Rational, Rounding};
-use numkit_real::{Bounds, Real, RealError};
+use numkit::{
+    Bid128, ConversionError, Decimal, Fixed64, QuadraticSurd, Rational, Rounding, binary::Float,
+};
+use numkit_real::{Bounds, Real, RealEndpoint, RealError};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 type Cents = Fixed64<2>;
 
-fn balance() -> Result<Real> {
+fn balance<T: RealEndpoint>() -> Result<Real<T>> {
     Ok(Real::from(100) * Real::from(Rational::new(1, 20)?).exp())
 }
 
-fn power_gap() -> Real {
+fn power_gap<T: RealEndpoint>() -> Real<T> {
     let pi = Real::pi();
     pi.clone().exp() - (Real::e() * pi.ln()).exp()
 }
 
-fn cancellation() -> Result<Real> {
-    let huge = Real::try_from(Decimal::new(1, -50))?;
+fn cancellation<T: RealEndpoint>() -> Result<Real<T>>
+where
+    Real<T>: TryFrom<Decimal, Error = ConversionError>,
+{
+    let huge = Real::<T>::try_from(Decimal::new(1, -50))?;
     Ok(Real::from(-2) / ((&huge + Real::from(1)) - huge))
 }
 
-fn cases() -> Result<Vec<(&'static str, &'static str, Real)>> {
+type Case<T> = (&'static str, &'static str, Real<T>);
+
+fn cases<T: RealEndpoint>() -> Result<Vec<Case<T>>>
+where
+    Real<T>: TryFrom<Decimal, Error = ConversionError>,
+{
     let tie = Real::from(Rational::new(249, 200)?);
-    let step = Real::try_from(Decimal::new(1, 20))?;
+    let step = Real::<T>::try_from(Decimal::new(1, 20))?;
     let half = Rational::new(1, 2)?;
     let surd = QuadraticSurd::new(half.clone(), half, Rational::from_integer(5))?;
     let ratio = (Real::from(Rational::new(-7, 3)?) + Real::from(Rational::new(5, 6)?))
         * Real::from(Rational::new(2, 7)?);
-    let near_one = Real::from(1) + Real::try_from(Decimal::new(1, 24))?;
-    let below_one = Real::from(1) - Real::try_from(Decimal::new(1, 36))?;
+    let near_one = Real::from(1) + Real::<T>::try_from(Decimal::new(1, 24))?;
+    let below_one = Real::from(1) - Real::<T>::try_from(Decimal::new(1, 36))?;
     Ok(vec![
         ("rational", "exact", ratio),
         ("cancellation", "exact", cancellation()?),
@@ -57,7 +67,7 @@ fn cases() -> Result<Vec<(&'static str, &'static str, Real)>> {
         (
             "atan_large",
             "arb",
-            Real::try_from(Decimal::new(-1, -80))?.atan(),
+            Real::<T>::try_from(Decimal::new(-1, -80))?.atan(),
         ),
         ("asin_half", "arb", Real::from(Rational::new(1, 2)?).asin()),
         ("asin_one", "arb", Real::from(1).asin()),
@@ -76,7 +86,7 @@ fn cases() -> Result<Vec<(&'static str, &'static str, Real)>> {
         (
             "cosh_small",
             "arb",
-            Real::try_from(Decimal::new(1, 12))?.cosh(),
+            Real::<T>::try_from(Decimal::new(1, 12))?.cosh(),
         ),
         ("tanh_positive", "arb", Real::from(15).tanh()),
         ("balance", "arb", balance()?),
@@ -99,7 +109,9 @@ fn contains_both_reference_endpoints() -> Result {
     let mut rows = include_str!("reference-v1.txt")
         .lines()
         .filter(|row| !row.starts_with('#'));
-    for (name, source, x) in cases()? {
+    for ((name, source, x), (_, _, binary)) in
+        cases::<Decimal>()?.into_iter().zip(cases::<Float>()?)
+    {
         let row = rows.next().ok_or("missing reference row")?;
         let mut cols = row.split_ascii_whitespace();
         assert_eq!(cols.next(), Some(name));
@@ -110,6 +122,19 @@ fn contains_both_reference_endpoints() -> Result {
         assert!(a <= b && &b - &a <= Decimal::new(1, 140), "{row}");
         if source == "arb" {
             assert!(a < b, "{row}");
+        }
+        // Compare exact ratios so rounding a reference to binary cannot
+        // conceal an endpoint that missed the true value.
+        let lower = a.to_rational()?;
+        let upper = b.to_rational()?;
+        for bits in [3, 53, 113, 256] {
+            let bounds = binary.enclose(bits)?;
+            let (lo, hi) = bounds.as_bounds();
+            assert!(
+                lo.to_rational()? <= lower && upper <= hi.to_rational()?,
+                "{name} at {bits} bits"
+            );
+            assert!(hi - lo <= Float::unit(i32::try_from(bits)?)?);
         }
         for digits in [1, 2, 3, 16, 34, 36, 70, 100] {
             let y = x.enclose(digits)?;
@@ -131,7 +156,7 @@ fn contains_both_reference_endpoints() -> Result {
 
 #[test]
 fn deciding_intervals() -> Result {
-    let x = balance()?;
+    let x = balance::<Decimal>()?;
     let coarse = x.enclose(2)?;
     assert_eq!(coarse.to_string(), "[105.12, 105.13]");
     assert_eq!(coarse.try_round_to::<Cents>(Rounding::HalfEven)?, None);
@@ -142,7 +167,7 @@ fn deciding_intervals() -> Result {
         Some(Cents::from_raw(10513))
     );
 
-    let gap = power_gap();
+    let gap = power_gap::<Decimal>();
     assert!(*gap.enclose(1)?.as_bounds().0 > Decimal::ZERO);
     let deciding = gap.enclose(36)?;
     assert_eq!(
@@ -155,17 +180,20 @@ fn deciding_intervals() -> Result {
 #[test]
 fn explicit_failures() -> Result {
     assert_eq!(
-        balance()?.enclose_with_limit(3, 3),
+        balance::<Decimal>()?.enclose_with_limit(3, 3),
         Err(RealError::Unresolved)
     );
     assert_eq!(
-        cancellation()?.enclose_with_limit(16, 25),
+        cancellation::<Decimal>()?.enclose_with_limit(16, 25),
         Err(RealError::Unresolved)
     );
-    assert_eq!(Real::pi().enclose(4097), Err(RealError::Limit));
-    let outside = -Real::from(i32::MIN) + Real::from(1);
+    assert_eq!(Real::<Decimal>::pi().enclose(4097), Err(RealError::Limit));
+    let outside = -Real::<Decimal>::from(i32::MIN) + Real::<Decimal>::from(1);
     assert_eq!(outside.sin().enclose(16), Err(RealError::Limit));
-    assert_eq!(Real::from(0).ln().enclose(16), Err(RealError::Domain));
+    assert_eq!(
+        Real::<Decimal>::from(0).ln().enclose(16),
+        Err(RealError::Domain)
+    );
     Ok(())
 }
 
@@ -204,12 +232,12 @@ fn measure(name: &str, build: fn() -> Result<Real>, digits: usize, limit: usize)
 fn cost_by_width() -> Result {
     println!("case places ceiling width_or_error setup_ns first_ns min_ns median_ns max_ns");
     for digits in [16, 34, 70, 100, 1000, 4096] {
-        measure("root", || Ok(Real::from(2).sqrt()), digits, 4096)?;
+        measure("root", || Ok(Real::<Decimal>::from(2).sqrt()), digits, 4096)?;
         measure("cancellation", cancellation, digits, 4096)?;
         measure("balance", balance, digits, 4096)?;
         measure("power_gap", || Ok(power_gap()), digits, 4096)?;
     }
-    measure("root", || Ok(Real::from(2).sqrt()), 4096, 4112)?;
+    measure("root", || Ok(Real::<Decimal>::from(2).sqrt()), 4096, 4112)?;
     measure("balance", balance, 4096, 4112)?;
     measure("power_gap", || Ok(power_gap()), 4096, 4112)?;
     measure("balance", balance, 3, 3)?;

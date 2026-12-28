@@ -1,7 +1,7 @@
 //! Input uncertainty, domain coverage and rounding near singularities.
 
 use numkit::{Ball, ConversionError, Decimal, Fixed64, MAX_EXPONENT, Rounding};
-use numkit_real::{Bounds, PartialRange, Real, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalReal as Real, PartialRange, RealError, RealSet, SetImage};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 

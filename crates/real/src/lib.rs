@@ -1,10 +1,26 @@
-//! Experimental real arithmetic with inclusive decimal bounds.
+//! Experimental real arithmetic with inclusive decimal or binary bounds.
 //!
-//! [`Real`] builds lazy expressions from integers, decimals, rationals and
-//! quadratic surds. [`Real::enclose`] computes bounds to a requested absolute
+//! [`Real`] builds lazy expressions from integers, finite floats, rationals
+//! and quadratic surds. [`Real::enclose`] computes bounds to a requested absolute
 //! width. [`Real::enclose_with_limit`] also limits the working precision.
 //! [`interval_newton`] refines scalar root candidates using function and
 //! derivative enclosures supplied by the caller.
+//!
+//! Choose [`BinaryReal`] for binary bits or [`DecimalReal`] for decimal digits.
+//! Both use directed interval arithmetic and the same refinement algorithm.
+//!
+//! ```
+//! use numkit::binary::{Context, Float};
+//! use numkit_real::{Bounds, Real};
+//!
+//! let root = Real::<Float>::from(2).sqrt();
+//! let bounds: Bounds<Float> = root.enclose(128)?;
+//! let (lo, hi) = bounds.as_bounds();
+//! assert!(lo * lo < Float::from(2) && hi * hi > Float::from(2));
+//! let rounded = root.round_with(&Context::BINARY64, 128)?;
+//! assert_eq!(rounded.value, Float::from(core::f64::consts::SQRT_2));
+//! # Ok::<(), numkit_real::RealError>(())
+//! ```
 //!
 //! This crate requires `alloc` and works without `std`.
 #![no_std]
@@ -18,7 +34,12 @@ use core::{
     ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 
-use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
+use numkit::{
+    ConversionError, Decimal, FloatContext, Interval, QuadraticSurd, Rational, Rounding, binary,
+};
+
+mod endpoint;
+pub use endpoint::RealEndpoint;
 
 mod adaptive;
 pub use adaptive::{
@@ -38,8 +59,14 @@ pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
 pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
 
-/// Finite inclusive decimal bounds.
-pub type Bounds = Interval<Decimal>;
+/// Finite inclusive bounds in the chosen radix.
+pub type Bounds<T = Decimal> = Interval<T>;
+
+/// Lazy real with decimal enclosures and precision in decimal digits.
+pub type DecimalReal = Real<Decimal>;
+
+/// Lazy real with binary enclosures and precision in bits.
+pub type BinaryReal = Real<binary::Float>;
 
 mod isolation;
 pub use isolation::BallRootIsolation;
@@ -59,7 +86,7 @@ pub enum RealError {
     Unresolved,
     /// The expression exceeds an implementation limit.
     Limit,
-    /// A decimal operation failed.
+    /// An endpoint operation failed.
     Arithmetic(ConversionError),
 }
 
@@ -95,34 +122,38 @@ mod complex_power;
 pub use complex_power::{ComplexBoxPower, PowerRange};
 
 /// A real-valued source that supplies closed, outward-rounded bounds.
-pub trait ComputableReal {
-    /// Return bounds with absolute width at most `10^(-digits)`.
+pub trait ComputableReal<T: RealEndpoint = Decimal> {
+    /// Return bounds with absolute width at most `radix^(-digits)`.
     ///
     /// # Errors
     ///
     /// Evaluation may fail at domain boundaries or exhaust its working precision.
-    fn enclose(&self, digits: usize) -> Result<Bounds, RealError>;
+    fn enclose(&self, digits: usize) -> Result<Bounds<T>, RealError>;
 }
 
 /// A lazy expression over exact inputs. Cloning shares subexpressions.
 /// Each evaluation pass computes a shared node only once. Up to 256 nested
 /// operations are supported. Errors are reported during evaluation.
 ///
+/// `Real<Decimal>` uses decimal digits and `Real<binary::Float>` uses bits.
+/// When the type cannot be inferred, use [`DecimalReal`] or [`BinaryReal`]
+/// to select the radix at construction.
+///
 /// ```
-/// use numkit_real::Real;
-/// let x = Real::from(2).sqrt();
+/// use numkit_real::DecimalReal;
+/// let x = DecimalReal::from(2).sqrt();
 /// assert_eq!(x.enclose(5)?.to_string(), "[1.41421, 1.41422]");
 /// assert!(!x.enclose(100)?.is_singleton());
 /// # Ok::<(), numkit_real::RealError>(())
 /// ```
 #[derive(Clone)]
 #[must_use]
-pub struct Real {
-    node: Rc<Node>,
+pub struct Real<T: RealEndpoint = Decimal> {
+    node: Rc<Node<T>>,
     depth: usize,
 }
 
-impl fmt::Debug for Real {
+impl<T: RealEndpoint> fmt::Debug for Real<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Real")
             .field("depth", &self.depth)
@@ -130,57 +161,96 @@ impl fmt::Debug for Real {
     }
 }
 
-type Unary = fn(&Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
-type Binary = fn(&Bounds, &Bounds, &mut Context, &mut adaptive::Meter) -> Result<Bounds, RealError>;
+type Unary<T = Decimal> = fn(
+    &Bounds<T>,
+    &mut <T as RealEndpoint>::Context,
+    &mut adaptive::Meter,
+) -> Result<Bounds<T>, RealError>;
+type Binary<T> = fn(
+    &Bounds<T>,
+    &Bounds<T>,
+    &mut <T as RealEndpoint>::Context,
+    &mut adaptive::Meter,
+) -> Result<Bounds<T>, RealError>;
 
-enum Node {
+enum Node<T: RealEndpoint> {
     Number(Rational),
-    Exact(Decimal),
+    Exact(T),
     Surd(QuadraticSurd),
     Pi,
-    Apply(Unary, Real),
-    Combine(Binary, Real, Real),
+    Apply(Unary<T>, Real<T>),
+    Combine(Binary<T>, Real<T>, Real<T>),
     Limit,
 }
 
-impl From<i32> for Real {
+impl<T: RealEndpoint> From<i32> for Real<T> {
     fn from(x: i32) -> Self {
         Rational::from_integer(i128::from(x)).into()
     }
 }
 
-impl From<Rational> for Real {
+impl<T: RealEndpoint> From<Rational> for Real<T> {
     fn from(x: Rational) -> Self {
         Self::new(Node::Number(x), 0)
     }
 }
 
-impl From<QuadraticSurd> for Real {
+impl<T: RealEndpoint> From<QuadraticSurd> for Real<T> {
     fn from(x: QuadraticSurd) -> Self {
         Self::new(Node::Surd(x), 0)
     }
 }
 
-impl TryFrom<numkit::binary::Float> for Real {
+impl TryFrom<binary::Float> for Real<Decimal> {
     type Error = ConversionError;
-    fn try_from(x: numkit::binary::Float) -> Result<Self, ConversionError> {
+    fn try_from(x: binary::Float) -> Result<Self, ConversionError> {
         Self::try_from(x.to_decimal_exact()?)
     }
 }
 
-impl TryFrom<Decimal> for Real {
+impl TryFrom<Decimal> for Real<binary::Float> {
     type Error = ConversionError;
     fn try_from(x: Decimal) -> Result<Self, ConversionError> {
-        if x.is_finite() {
-            Ok(Self::new(Node::Exact(x), 0))
-        } else {
-            Err(ConversionError::NonFinite)
+        if x.is_zero() {
+            return Self::from_exact(if x.is_sign_negative() {
+                -binary::Float::ZERO
+            } else {
+                binary::Float::ZERO
+            });
         }
+        // Decimal inputs such as 0.1 must stay exact across refinement passes.
+        Ok(Self::from(x.to_rational()?))
     }
 }
 
-impl Real {
-    fn new(node: Node, depth: usize) -> Self {
+impl TryFrom<Decimal> for Real<Decimal> {
+    type Error = ConversionError;
+    fn try_from(x: Decimal) -> Result<Self, ConversionError> {
+        Self::from_exact(x)
+    }
+}
+
+impl TryFrom<binary::Float> for Real<binary::Float> {
+    type Error = ConversionError;
+    fn try_from(x: binary::Float) -> Result<Self, ConversionError> {
+        Self::from_exact(x)
+    }
+}
+
+impl<T: RealEndpoint> Real<T> {
+    /// Retain a finite endpoint exactly, including the sign of zero.
+    ///
+    /// # Errors
+    ///
+    /// Rejects infinities and NaNs.
+    pub fn from_exact(x: T) -> Result<Self, ConversionError> {
+        if !x.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        Ok(Self::new(Node::Exact(x), 0))
+    }
+
+    fn new(node: Node<T>, depth: usize) -> Self {
         // Also bound the depth of recursive Rc destruction.
         Self {
             node: Rc::new(if depth > 256 { Node::Limit } else { node }),
@@ -188,12 +258,12 @@ impl Real {
         }
     }
 
-    fn unary(self, op: Unary) -> Self {
+    fn unary(self, op: Unary<T>) -> Self {
         let depth = self.depth + 1;
         Self::new(Node::Apply(op, self), depth)
     }
 
-    fn binary(self, rhs: Self, op: Binary) -> Self {
+    fn binary(self, rhs: Self, op: Binary<T>) -> Self {
         let depth = self.depth.max(rhs.depth) + 1;
         Self::new(Node::Combine(op, self, rhs), depth)
     }
@@ -202,9 +272,9 @@ impl Real {
     /// the precision needed for that request.
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let pi = Real::pi();
+    /// let pi = DecimalReal::pi();
     /// assert_eq!(pi.enclose(3)?.to_string(), "[3.141, 3.142]");
     /// assert_eq!(pi.enclose(5)?.to_string(), "[3.14159, 3.14160]");
     /// # Ok::<(), RealError>(())
@@ -217,9 +287,9 @@ impl Real {
     /// to one. The exponential is evaluated when bounds are requested.
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// assert_eq!(Real::e().enclose(3)?.to_string(), "[2.718, 2.719]");
+    /// assert_eq!(DecimalReal::e().enclose(3)?.to_string(), "[2.718, 2.719]");
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn e() -> Self {
@@ -231,20 +301,20 @@ impl Real {
     /// bounds straddle zero, evaluation retries with more precision.
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let invalid = Real::from(-1).sqrt();
+    /// let invalid = DecimalReal::from(-1).sqrt();
     /// assert_eq!(invalid.enclose(4), Err(RealError::Domain));
-    /// assert!(Real::from(9).sqrt().enclose(4)?.is_singleton());
+    /// assert!(DecimalReal::from(9).sqrt().enclose(4)?.is_singleton());
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn sqrt(self) -> Self {
         self.unary(|x, cx, _| {
             let (lo, hi) = x.as_bounds();
-            if hi < &Decimal::ZERO {
+            if hi < &T::ZERO {
                 return Err(RealError::Domain);
             }
-            if lo < &Decimal::ZERO {
+            if lo < &T::ZERO {
                 return Err(RealError::Unresolved);
             }
             Ok(x.sqrt_with(cx)?)
@@ -256,9 +326,9 @@ impl Real {
     /// exceed the reduction limit and return [`RealError::Limit`].
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let discount = Real::from(-1).exp();
+    /// let discount = DecimalReal::from(-1).exp();
     /// assert_eq!(discount.enclose(3)?.to_string(), "[0.367, 0.368]");
     /// # Ok::<(), RealError>(())
     /// ```
@@ -272,10 +342,10 @@ impl Real {
     /// the precision limit, it reports [`RealError::Unresolved`].
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// assert_eq!(Real::from(0).ln().enclose(3), Err(RealError::Domain));
-    /// assert_eq!(Real::from(2).ln().enclose(3)?.to_string(), "[0.693, 0.694]");
+    /// assert_eq!(DecimalReal::from(0).ln().enclose(3), Err(RealError::Domain));
+    /// assert_eq!(DecimalReal::from(2).ln().enclose(3)?.to_string(), "[0.693, 0.694]");
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn ln(self) -> Self {
@@ -289,8 +359,8 @@ impl Real {
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit_real::Real;
-    /// let x = Real::from(9).pow(Real::from(1) / Real::from(2));
+    /// use numkit_real::DecimalReal;
+    /// let x = DecimalReal::from(9).pow(DecimalReal::from(1) / DecimalReal::from(2));
     /// assert!(x.enclose(20)?.contains(Decimal::from(3)));
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
@@ -310,9 +380,9 @@ impl Real {
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let angle = Real::pi() / Real::from(6);
+    /// let angle = DecimalReal::pi() / DecimalReal::from(6);
     /// assert!(angle.sin().enclose(8)?.contains(Decimal::new(5, 1)));
     /// # Ok::<(), RealError>(())
     /// ```
@@ -324,9 +394,9 @@ impl Real {
     /// answer is zero, the computed interval can have positive width.
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let angle = Real::pi() / Real::from(2);
+    /// let angle = DecimalReal::pi() / DecimalReal::from(2);
     /// assert!(angle.cos().enclose(8)?.contains_zero());
     /// # Ok::<(), RealError>(())
     /// ```
@@ -347,8 +417,8 @@ impl Real {
     /// so the forward trigonometric reduction limit does not apply.
     ///
     /// ```
-    /// use numkit_real::Real;
-    /// let angle = Real::from(1).atan();
+    /// use numkit_real::DecimalReal;
+    /// let angle = DecimalReal::from(1).atan();
     /// assert_eq!(angle.enclose(4)?.to_string(), "[0.7853, 0.7854]");
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
@@ -361,8 +431,8 @@ impl Real {
     /// A point on this cut with undecided sign may remain unresolved.
     ///
     /// ```
-    /// use numkit_real::Real;
-    /// let angle = Real::from(1).atan2(Real::from(-1));
+    /// use numkit_real::DecimalReal;
+    /// let angle = DecimalReal::from(1).atan2(DecimalReal::from(-1));
     /// assert_eq!(angle.enclose(4)?.to_string(), "[2.3561, 2.3562]");
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
@@ -376,7 +446,7 @@ impl Real {
                 });
             }
             let (lo, hi) = y.as_bounds();
-            if x.as_bounds().0 < &Decimal::ZERO
+            if x.as_bounds().0 < &T::ZERO
                 && y.contains_zero()
                 && (!y.is_singleton() || lo.is_sign_negative() != hi.is_sign_negative())
             {
@@ -416,13 +486,14 @@ impl Real {
         self.unary(series::tanh)
     }
 
-    /// Enclose the result between two inclusive decimal bounds at most
-    /// `10^(-digits)` apart. This is an absolute width. Both endpoints
+    /// Enclose the result between two inclusive bounds at most
+    /// `radix^(-digits)` apart. This is an absolute width. Both endpoints
     /// may carry extra places if rounding outward to the requested grid
     /// would make the interval too wide.
     ///
-    /// Uses up to 4096 significant digits of working precision. For a
-    /// different budget use [`Self::enclose_with_limit`].
+    /// For [`BinaryReal`], `enclose(n)` guarantees width at most `2^(-n)`.
+    /// For [`DecimalReal`] the width is at most `10^(-n)`. The default budget
+    /// is 4096 bits or decimal digits. For a different budget use [`Self::enclose_with_limit`].
     ///
     /// # Errors
     ///
@@ -431,12 +502,12 @@ impl Real {
     /// # Examples
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let root = Real::from(2).sqrt();
+    /// let root = DecimalReal::from(2).sqrt();
     /// let diagonal = root.clone() + root;
     /// assert_eq!(diagonal.enclose(3)?.to_string(), "[2.828, 2.829]");
-    /// assert_eq!(Real::from(-1).sqrt().enclose(3), Err(RealError::Domain));
+    /// assert_eq!(DecimalReal::from(-1).sqrt().enclose(3), Err(RealError::Domain));
     /// # Ok::<(), RealError>(())
     /// ```
     ///
@@ -445,9 +516,9 @@ impl Real {
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let root = Real::from(2).sqrt();
+    /// let root = DecimalReal::from(2).sqrt();
     /// let square = root.clone() * root;
     /// let bounds = square.enclose(3)?;
     /// let (lo, hi) = bounds.as_bounds();
@@ -455,14 +526,14 @@ impl Real {
     /// assert!(hi - lo <= Decimal::new(1, 3));
     /// # Ok::<(), RealError>(())
     /// ```
-    pub fn enclose(&self, digits: usize) -> Result<Bounds, RealError> {
+    pub fn enclose(&self, digits: usize) -> Result<Bounds<T>, RealError> {
         self.enclose_with_limit(digits, 4096)
     }
 
     /// Enclose the result to the same absolute width as [`Self::enclose`],
     /// doubling the working precision as needed up to `limit` significant
     /// digits. Cancellation can require many more working digits than
-    /// the requested number of decimal places. Use a trusted limit in
+    /// the requested number of fractional places. Use a trusted limit in
     /// `1..=numkit::MAX_PRECISION`. Memory and runtime grow with precision.
     ///
     /// # Errors
@@ -473,25 +544,25 @@ impl Real {
     /// underlying arithmetic errors are also reported.
     ///
     /// ```
-    /// use numkit_real::{Real, RealError};
+    /// use numkit_real::{DecimalReal, RealError};
     ///
-    /// let large = Real::from(100_000_000);
-    /// let gap = (large.clone() + Real::from(1)) - large;
+    /// let large = DecimalReal::from(100_000_000);
+    /// let gap = (large.clone() + DecimalReal::from(1)) - large;
     /// assert_eq!(gap.enclose_with_limit(2, 5), Err(RealError::Unresolved));
     /// assert!(gap.enclose_with_limit(2, 20)?.is_singleton());
     /// # Ok::<(), RealError>(())
     /// ```
-    pub fn enclose_with_limit(&self, digits: usize, limit: usize) -> Result<Bounds, RealError> {
+    pub fn enclose_with_limit(&self, digits: usize, limit: usize) -> Result<Bounds<T>, RealError> {
         let scale = i32::try_from(digits).map_err(|_| RealError::Limit)?;
-        if digits > limit || Context::new(limit).is_err() {
+        if digits > limit || T::Context::new(limit).is_err() {
             return Err(RealError::Limit);
         }
-        let tolerance = Decimal::new(1, scale);
+        let tolerance = T::unit(scale)?;
         let mut limits = Limits::new(limit);
         limits.initial_precision = digits.saturating_add(16).min(limit);
-        // A power of ten is representable even at one digit. Comparing
+        // A power of the radix is representable even at one digit. Comparing
         // an upward-rounded width against it needs no extra guard digits.
-        let mut test = Context::new(limits.initial_precision).map_err(|_| RealError::Limit)?;
+        let mut test = T::Context::new(limits.initial_precision).map_err(|_| RealError::Limit)?;
         let report = self.node.refine(limits, |bounds| {
             Ok(bounds.is_singleton() || bounds.width_with(&mut test)? <= tolerance)
         });
@@ -502,7 +573,7 @@ impl Real {
         }
         // Grid formatting is optional. Keep the finer interval if the
         // expression straddles a grid point or the grid does not fit.
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let (lo, hi) = bounds.as_bounds();
         let floor = cx
             .with_rounding(Rounding::Floor)
@@ -519,48 +590,48 @@ impl Real {
     }
 }
 
-impl ComputableReal for Real {
-    fn enclose(&self, digits: usize) -> Result<Bounds, RealError> {
+impl<T: RealEndpoint> ComputableReal<T> for Real<T> {
+    fn enclose(&self, digits: usize) -> Result<Bounds<T>, RealError> {
         self.enclose(digits)
     }
 }
 
-impl Add for Real {
+impl<T: RealEndpoint> Add for Real<T> {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
         self.binary(rhs, |a, b, cx, _| Ok(a.add_with(b, cx)?))
     }
 }
 
-fn subtract(
-    a: &Bounds,
-    b: &Bounds,
-    cx: &mut Context,
+fn subtract<T: RealEndpoint>(
+    a: &Bounds<T>,
+    b: &Bounds<T>,
+    cx: &mut T::Context,
     _: &mut adaptive::Meter,
-) -> Result<Bounds, RealError> {
+) -> Result<Bounds<T>, RealError> {
     Ok(a.sub_with(b, cx)?)
 }
 
-impl Sub for Real {
+impl<T: RealEndpoint> Sub for Real<T> {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
         self.binary(rhs, subtract)
     }
 }
 
-impl Mul for Real {
+impl<T: RealEndpoint> Mul for Real<T> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
         self.binary(rhs, |a, b, cx, _| Ok(a.mul_with(b, cx)?))
     }
 }
 
-fn quotient(
-    a: &Bounds,
-    b: &Bounds,
-    cx: &mut Context,
+fn quotient<T: RealEndpoint>(
+    a: &Bounds<T>,
+    b: &Bounds<T>,
+    cx: &mut T::Context,
     _: &mut adaptive::Meter,
-) -> Result<Bounds, RealError> {
+) -> Result<Bounds<T>, RealError> {
     if b.contains_zero() {
         return Err(if b.is_singleton() {
             RealError::Domain
@@ -571,23 +642,23 @@ fn quotient(
     Ok(a.div_with(b, cx)?)
 }
 
-impl Div for Real {
+impl<T: RealEndpoint> Div for Real<T> {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
         self.binary(rhs, quotient)
     }
 }
 
-impl Neg for Real {
+impl<T: RealEndpoint> Neg for Real<T> {
     type Output = Self;
     fn neg(self) -> Self {
         self.unary(|x, _, _| Ok(x.clone().try_neg()?))
     }
 }
 
-impl Neg for &Real {
-    type Output = Real;
-    fn neg(self) -> Real {
+impl<T: RealEndpoint> Neg for &Real<T> {
+    type Output = Real<T>;
+    fn neg(self) -> Real<T> {
         -self.clone()
     }
 }
@@ -595,34 +666,34 @@ impl Neg for &Real {
 /// Borrowed operands share their expressions.
 macro_rules! forward {
     ($trait:ident, $name:ident, $assign:ident, $method:ident) => {
-        impl $trait<&Self> for Real {
+        impl<T: RealEndpoint> $trait<&Self> for Real<T> {
             type Output = Self;
             fn $name(self, rhs: &Self) -> Self {
                 self.$name(rhs.clone())
             }
         }
 
-        impl $trait<Real> for &Real {
-            type Output = Real;
-            fn $name(self, rhs: Real) -> Real {
+        impl<T: RealEndpoint> $trait<Real<T>> for &Real<T> {
+            type Output = Real<T>;
+            fn $name(self, rhs: Real<T>) -> Real<T> {
                 self.clone().$name(rhs)
             }
         }
 
-        impl $trait for &Real {
-            type Output = Real;
-            fn $name(self, rhs: Self) -> Real {
+        impl<T: RealEndpoint> $trait for &Real<T> {
+            type Output = Real<T>;
+            fn $name(self, rhs: Self) -> Real<T> {
                 self.clone().$name(rhs.clone())
             }
         }
 
-        impl $assign for Real {
+        impl<T: RealEndpoint> $assign for Real<T> {
             fn $method(&mut self, rhs: Self) {
                 *self = self.clone().$name(rhs);
             }
         }
 
-        impl $assign<&Self> for Real {
+        impl<T: RealEndpoint> $assign<&Self> for Real<T> {
             fn $method(&mut self, rhs: &Self) {
                 *self = self.clone().$name(rhs.clone());
             }
@@ -636,7 +707,10 @@ forward!(Div, div, DivAssign, div_assign);
 
 /// Combine neighbors in rounds. The depth grows with the logarithm of the
 /// number of terms, while a left fold would soon reach the nesting limit.
-fn balanced(terms: impl Iterator<Item = Real>, op: fn(Real, Real) -> Real) -> Option<Real> {
+fn balanced<T: RealEndpoint>(
+    terms: impl Iterator<Item = Real<T>>,
+    op: fn(Real<T>, Real<T>) -> Real<T>,
+) -> Option<Real<T>> {
     let mut terms: Vec<_> = terms.collect();
     while terms.len() > 1 {
         let mut rest = terms.into_iter();
@@ -652,25 +726,25 @@ fn balanced(terms: impl Iterator<Item = Real>, op: fn(Real, Real) -> Real) -> Op
     terms.pop()
 }
 
-impl Sum for Real {
+impl<T: RealEndpoint> Sum for Real<T> {
     fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
         balanced(iter, Add::add).unwrap_or_else(|| Self::from(0))
     }
 }
 
-impl<'a> Sum<&'a Self> for Real {
+impl<'a, T: RealEndpoint> Sum<&'a Self> for Real<T> {
     fn sum<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
         iter.cloned().sum()
     }
 }
 
-impl Product for Real {
+impl<T: RealEndpoint> Product for Real<T> {
     fn product<I: Iterator<Item = Self>>(iter: I) -> Self {
         balanced(iter, Mul::mul).unwrap_or_else(|| Self::from(1))
     }
 }
 
-impl<'a> Product<&'a Self> for Real {
+impl<'a, T: RealEndpoint> Product<&'a Self> for Real<T> {
     fn product<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
         iter.cloned().product()
     }

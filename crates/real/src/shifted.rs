@@ -1,17 +1,19 @@
 //! Natural exponential minus one and natural logarithm of one plus x.
 
-use numkit::{Context, Decimal};
+use numkit::{Context, Decimal, FloatContext};
 
-use crate::{Bounds, PartialRange, Real, RealError, RealSet, SetImage, adaptive::Meter, series};
+use crate::{
+    Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
+};
 
-impl Real {
+impl<T: RealEndpoint> Real<T> {
     /// Build exp(x) − 1 without subtracting nearly equal numbers near zero.
     /// A sufficiently negative argument uses a spacing bound near −1.
     /// Other large arguments have the reduction limit of [Self::exp].
     ///
     /// ```
-    /// use numkit_real::Real;
-    /// let y = Real::from(-1).exp_m1();
+    /// use numkit_real::DecimalReal;
+    /// let y = DecimalReal::from(-1).exp_m1();
     /// assert_eq!(y.enclose(5)?.to_string(), "[-0.63213, -0.63212]");
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
@@ -21,19 +23,19 @@ impl Real {
             if x.is_singleton() && lo.is_zero() {
                 return Ok(x.clone());
             }
-            let one = Bounds::singleton(Decimal::ONE)?;
+            let one = Bounds::singleton(T::ONE)?;
             let p = cx.precision();
             // exp(3) > 10. Both exp(x) and this positive proxy are
             // below the spacing immediately above -1 after subtraction.
-            if *hi <= -Decimal::from(3 * (p + 1)) {
-                let tiny = Bounds::singleton(Decimal::new(1, p as i32 + 1))?;
+            if *hi <= -T::from(3 * (p as u32 + 1)) {
+                let tiny = Bounds::singleton(T::unit(p as i32 + 1)?)?;
                 return Ok(tiny.sub_with(&one, cx)?);
             }
-            if *lo >= -Decimal::ONE && *hi <= Decimal::ONE {
+            if *lo >= -T::ONE && *hi <= T::ONE {
                 // For t = x/2, exp(x) - 1 = 2 sinh(t) exp(t).
                 // The paired series retains the linear term even for
                 // inputs below the evaluator's absolute tail threshold.
-                let t = x.div_with(&Bounds::singleton(Decimal::from(2))?, cx)?;
+                let t = x.div_with(&Bounds::singleton(T::from(2))?, cx)?;
                 let (s, c) = series::pair(&t, false, cx, meter)?;
                 let y = s.mul_with(&c.add_with(&s, cx)?, cx)?;
                 return Ok(y.add_with(&y, cx)?);
@@ -48,20 +50,20 @@ impl Real {
     pub fn ln_1p(self) -> Self {
         self.unary(|x, cx, meter| {
             let (lo, hi) = x.as_bounds();
-            if *hi <= -Decimal::ONE {
+            if *hi <= -T::ONE {
                 return Err(RealError::Domain);
             }
-            if *lo <= -Decimal::ONE {
+            if *lo <= -T::ONE {
                 return Err(RealError::Unresolved);
             }
             if x.is_singleton() && lo.is_zero() {
                 return Ok(x.clone());
             }
-            if *lo >= Decimal::new(-5, 1) && *hi <= Decimal::ONE {
+            if *lo >= T::from(-0.5) && *hi <= T::ONE {
                 return small_log(x, cx, meter);
             }
-            let one = Bounds::singleton(Decimal::ONE)?;
-            if *lo >= Decimal::ONE {
+            let one = Bounds::singleton(T::ONE)?;
+            if *lo >= T::ONE {
                 // Avoid overflow from x + 1. Both terms enclose the
                 // entire input, including the decreasing correction.
                 let reciprocal = one.div_with(x, cx)?;
@@ -75,8 +77,12 @@ impl Real {
 
 /// On [-1/2, 1], x/(2+x) lies in [-1/3, 1/3]. The metered series
 /// checks the rounded argument against its own wider domain.
-fn small_log(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let denominator = Bounds::singleton(Decimal::from(2))?.add_with(x, cx)?;
+fn small_log<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let denominator = Bounds::singleton(T::from(2))?.add_with(x, cx)?;
     let t = x.div_with(&denominator, cx)?;
     let y = series::odd_series(&t, false, cx, meter)?;
     Ok(y.add_with(&y, cx)?)

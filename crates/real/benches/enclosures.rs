@@ -2,7 +2,7 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{Context, Decimal};
-use numkit_real::Real;
+use numkit_real::DecimalReal as Real;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = Real::from(2).sqrt();

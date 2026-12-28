@@ -1,21 +1,20 @@
 //! Standard normal probabilities with a positive continued fraction in the tails.
 mod inverse;
 
-use numkit::{Context, ConversionError, Decimal};
+use numkit::{ConversionError, Decimal, FloatContext};
 
-use crate::{Bounds, Real, RealError, RealSet, SetImage, adaptive::Meter, series};
+use crate::{Bounds, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series};
 
 const LIMIT: Decimal = Decimal::new(64, 0);
-const CENTRAL: Decimal = Decimal::new(10, 0);
 
-impl Real {
+impl<T: RealEndpoint> Real<T> {
     /// Standard normal cumulative probability Φ(x) on [−64, 64].
     /// Arguments proved beyond these implementation limits yield
     /// [RealError::Limit]. An enclosure crossing a limit needs refinement.
     ///
     /// ```
-    /// use numkit_real::Real;
-    /// assert_eq!(Real::from(1).normal_cdf().enclose(5)?.to_string(), "[0.84134, 0.84135]");
+    /// use numkit_real::DecimalReal;
+    /// assert_eq!(DecimalReal::from(1).normal_cdf().enclose(5)?.to_string(), "[0.84134, 0.84135]");
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
     pub fn normal_cdf(self) -> Self {
@@ -28,9 +27,9 @@ impl Real {
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit_real::{Accuracy, Limits, Real};
+    /// use numkit_real::{Accuracy, Limits, DecimalReal};
     /// let goal = Accuracy::relative(Decimal::new(1, 20));
-    /// let tail = Real::from(40).normal_sf().evaluate(goal, Limits::new(64)).result()?;
+    /// let tail = DecimalReal::from(40).normal_sf().evaluate(goal, Limits::new(64)).result()?;
     /// let (lo, hi) = tail.into_bounds();
     /// assert!(lo > Decimal::new(365, 352) && hi < Decimal::new(366, 352));
     /// # Ok::<(), numkit_real::RealError>(())
@@ -63,19 +62,27 @@ impl RealSet {
     }
 }
 
-fn cdf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+fn cdf<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
     sf(&x.clone().try_neg()?, cx, meter)
 }
 
-fn sf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+fn sf<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
-    if lo > &LIMIT || hi < &-LIMIT {
+    if lo > &T::from(64) || hi < &-T::from(64) {
         return Err(RealError::Limit);
     }
-    if lo < &-LIMIT || hi > &LIMIT {
+    if lo < &-T::from(64) || hi > &T::from(64) {
         return Err(RealError::Unresolved);
     }
-    if lo >= &-CENTRAL && hi <= &CENTRAL {
+    if lo >= &-T::from(10) && hi <= &T::from(10) {
         return central(x, cx, meter);
     }
     // The upper argument gives the lower tail probability.
@@ -87,33 +94,41 @@ fn sf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealErr
     Ok(Bounds::new(lower.into_bounds().0, upper.into_bounds().1)?)
 }
 
-fn central(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let two = Bounds::singleton(Decimal::from(2))?;
+fn central<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let two = Bounds::singleton(T::from(2))?;
     let t = x.div_with(&two.sqrt_with(cx)?, cx)?;
     Ok(super::erfc(&t, cx, meter)?.div_with(&two, cx)?)
 }
 
-fn endpoint(t: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let magnitude = t.abs();
-    if magnitude <= CENTRAL {
+fn endpoint<T: RealEndpoint>(
+    t: &T,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let magnitude = t.try_abs()?;
+    if magnitude <= T::from(10) {
         return central(&Bounds::singleton(t.clone())?, cx, meter);
     }
     let x = Bounds::singleton(magnitude)?;
-    let two = Bounds::singleton(Decimal::from(2))?;
+    let two = Bounds::singleton(T::from(2))?;
     let power = x.square_with(cx)?.div_with(&two, cx)?.try_neg()?;
     let ratio = mills_ratio(&x, cx, meter)?;
     let pi = series::pi(cx, meter)?;
-    if pi.as_bounds().0 <= &Decimal::ZERO {
+    if pi.as_bounds().0 <= &T::ZERO {
         return Err(RealError::Unresolved);
     }
     let divisor = two.mul_with(&pi, cx)?.sqrt_with(cx)?;
     let probability = series::exp(&power, cx, meter)?
         .mul_with(&ratio, cx)?
         .div_with(&divisor, cx)?
-        .intersection(Bounds::new(Decimal::ZERO, Decimal::new(5, 1))?)
+        .intersection(Bounds::new(T::ZERO, T::from(0.5))?)
         .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
     if t.is_sign_negative() {
-        Ok(Bounds::singleton(Decimal::ONE)?.sub_with(&probability, cx)?)
+        Ok(Bounds::singleton(T::ONE)?.sub_with(&probability, cx)?)
     } else {
         Ok(probability)
     }
@@ -123,17 +138,21 @@ fn endpoint(t: &Decimal, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, 
 /// the density. For J_n = ∫₀^∞ tⁿ exp(−xt − t²/2) dt, integration by parts
 /// gives R_n = J_n/J_(n−1) = n/(x + R_(n+1)) and J_0 = 1/(x + R_1).
 /// Every R_n is positive, so start with [0, depth/x] for R_depth.
-fn mills_ratio(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let one = Bounds::singleton(Decimal::ONE)?;
+fn mills_ratio<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let one = Bounds::singleton(T::ONE)?;
     let target = cx.precision().saturating_sub(8).max(1);
     let cap = 4 * cx.precision() as u32 + 512;
     let mut depth = 8;
     loop {
         meter.term()?;
-        let mut r = Bounds::new(Decimal::ZERO, Decimal::from(depth))?.div_with(x, cx)?;
+        let mut r = Bounds::new(T::ZERO, T::from(depth))?.div_with(x, cx)?;
         for n in (1..depth).rev() {
             meter.term()?;
-            r = Bounds::singleton(Decimal::from(n))?.div_with(&x.add_with(&r, cx)?, cx)?;
+            r = Bounds::singleton(T::from(n))?.div_with(&x.add_with(&r, cx)?, cx)?;
         }
         meter.term()?;
         let ratio = one.div_with(&x.add_with(&r, cx)?, cx)?;
