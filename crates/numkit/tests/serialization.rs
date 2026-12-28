@@ -362,6 +362,10 @@ fn caller_selected_coefficient_budget() {
         }
     }
     let x = Decimal::new(-1000, 4);
+    let json = serde_json::to_string(&Limited::<4>(x.clone())).unwrap();
+    assert_eq!(serde_json::from_str::<Limited<4>>(&json).unwrap().0, x);
+    assert!(serde_json::from_str::<Limited<3>>(&json).is_err());
+    assert!(serde_json::from_str::<Limited<1>>("[0,1,2,3,4,5,6,7,8,9,10]").is_err());
     let raw = postcard::to_allocvec(&Limited::<4>(x.clone())).unwrap();
     assert_eq!(raw, postcard::to_allocvec(&x).unwrap());
     assert!(postcard::to_allocvec(&Limited::<3>(x.clone())).is_err());

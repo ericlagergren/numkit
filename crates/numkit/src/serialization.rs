@@ -353,8 +353,25 @@ impl Decimal {
             fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Decimal, E> {
                 Decimal::read_binary(bytes, self.0).map_err(E::custom)
             }
+            // JSON represents serialize_bytes as a sequence of octets.
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Decimal, A::Error> {
+                let cap = Decimal::coefficient_bytes(self.0) + 1 + size_of::<i64>() as u128;
+                let mut bytes = Vec::new();
+                while let Some(b) = seq.next_element::<u8>()? {
+                    if bytes.len() as u128 >= cap {
+                        return Err(de::Error::custom(ConversionError::Range));
+                    }
+                    bytes.push(b);
+                }
+                self.visit_bytes(&bytes)
+            }
         }
         d.deserialize_bytes(Limited(max_digits))
+    }
+
+    // log2(10) < 3.3219281. Round up to whole bytes.
+    fn coefficient_bytes(max_digits: usize) -> u128 {
+        (max_digits as u128 * 33_219_281).div_ceil(80_000_000)
     }
 
     /// Decode a borrowed slice, checking the budget before conversion.
@@ -362,9 +379,7 @@ impl Decimal {
         let (header, coefficient) = Header::read(bytes)?;
         // Check the borrowed slice before allocating a binary integer or
         // converting it to decimal limbs. This also covers NaN diagnostics.
-        // log2(10) < 3.3219281. Round up to whole bytes.
-        let bytes = (max_digits as u128 * 33_219_281).div_ceil(80_000_000);
-        if coefficient.len() as u128 > bytes {
+        if coefficient.len() as u128 > Self::coefficient_bytes(max_digits) {
             return Err(ConversionError::Range);
         }
         Self::check_exponent(header.exp)?;
