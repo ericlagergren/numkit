@@ -2,42 +2,10 @@
 
 mod allocated;
 
-use super::{Context, Decimal, DecimalOperand, Large, RESIDUE, Rounding, Small};
+use super::{Context, Decimal, DecimalOperand, Large, Rounding, Small};
+use crate::Scratch;
 #[cfg(has_allocator_api)]
 use crate::allocator::{Allocator, DecimalAllocator};
-use crate::{Scratch, coeff::Destination};
-
-/// Keep the optimized ordinary kernels for ordinary operands. Otherwise
-/// borrow the digits and pass the original destination to the kernel.
-macro_rules! store {
-    ($out:ident, [$($arg:ident),+], $direct:expr, $ordinary:expr) => {{
-        #[cfg(has_allocator_api)]
-        if let Some(global) = DecimalAllocator::global_mut($out)
-            $(&& $arg.decimal_allocator().is_none())+
-        {
-            store_global(global, $ordinary);
-        } else {
-            // A bounded 256-bit operand needs at most five decimal words.
-            $(
-                let mut $arg = ($arg, [0; 5]);
-                let $arg = $arg.0.decimal_ref(&mut $arg.1);
-            )+
-            $direct;
-        }
-        #[cfg(not(has_allocator_api))]
-        store_global($out, $ordinary);
-        &*$out
-    }};
-}
-
-/// Transfer a compatible buffer to the result, preserving its capacity.
-fn store_global(out: &mut Decimal, f: impl FnOnce(&mut Destination) -> Decimal) {
-    let mut work = Destination::default();
-    if let Large(words) = core::mem::take(out).coeff {
-        work.words = words;
-    }
-    *out = f(&mut work);
-}
 
 impl Context {
     /// Like [`Self::add`], storing the result in `out` and returning a
@@ -60,9 +28,13 @@ impl Context {
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
     ) -> &'a allocated!(D, Decimal) {
-        store!(out, [x, y], self.sum_in(out, x, y, false), |work| {
-            self.sum_into(work, &x.as_decimal(), &y.as_decimal(), false)
-        })
+        self.sum_in(
+            out,
+            x.decimal_ref(&mut [0; 5]),
+            y.decimal_ref(&mut [0; 5]),
+            false,
+        );
+        out
     }
 
     /// Like [`Self::sub`], reusing the destination as in [`Self::add_into`].
@@ -72,45 +44,13 @@ impl Context {
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
     ) -> &'a allocated!(D, Decimal) {
-        store!(out, [x, y], self.sum_in(out, x, y, true), |work| {
-            self.sum_into(work, &x.as_decimal(), &y.as_decimal(), true)
-        })
-    }
-
-    /// Choose the same short alignment as the returning operation. Beyond
-    /// the precision window let the normal path bound any exponent gap.
-    fn sum_into(
-        &mut self,
-        work: &mut Destination,
-        x: &Decimal,
-        y: &Decimal,
-        subtract: bool,
-    ) -> Decimal {
-        let gap = x.exp - y.exp;
-        if !x.is_finite() || !y.is_finite() || gap.unsigned_abs() > self.p as u64 + 1 {
-            return self.sum(x, y, subtract);
-        }
-        let ys = y.neg ^ subtract;
-        if gap != 0 {
-            let (a, b, neg) = if gap > 0 { (x, y, x.neg) } else { (y, x, ys) };
-            if let Some(z) = self.sum_at_precision(a, b, neg, x.neg != ys, &mut work.words) {
-                return z;
-            }
-        }
-        if let (Small(a), Small(b)) = (&x.coeff, &y.coeff)
-            && (gap == 0 && (x.neg != ys || a.checked_add(*b).is_some())
-                || gap != 0
-                    && x.precision().max(y.precision()) + (gap.unsigned_abs() as usize) < 38)
-        {
-            return self.sum(x, y, subtract);
-        }
-        let (coeff, reversed) = work.sum(&x.coeff, &y.coeff, gap, x.neg != ys);
-        let neg = if x.neg != ys && coeff == Small(0) {
-            self.rounding == Rounding::Floor
-        } else {
-            x.neg ^ reversed
-        };
-        self.finish_into(Decimal::raw(neg, coeff, x.exp.min(y.exp)), false)
+        self.sum_in(
+            out,
+            x.decimal_ref(&mut [0; 5]),
+            y.decimal_ref(&mut [0; 5]),
+            true,
+        );
+        out
     }
 
     /// Like [`Self::mul`], reusing the destination as in [`Self::add_into`].
@@ -181,14 +121,8 @@ impl Context {
         out: &'a mut allocated!(D, Decimal),
         x: &impl DecimalOperand,
     ) -> &'a allocated!(D, Decimal) {
-        store!(out, [x], self.round_in(out, x), |work| {
-            let x = &*x.as_decimal();
-            if !x.is_finite() {
-                return self.round(x);
-            }
-            let q = work.copy(&x.coeff);
-            self.finish_into(Decimal::raw(x.neg, q, x.exp), false)
-        })
+        self.round_in(out, x.decimal_ref(&mut [0; 5]));
+        out
     }
 
     /// Like [`Self::mul_into`], reusing temporary buffers in [`Scratch`].
@@ -226,41 +160,14 @@ impl Context {
         z: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
-        store!(
+        self.product_in(
             out,
-            [x, y, z],
-            self.product_in(out, x, y, Some(z), scratch),
-            |work| {
-                let (x, y, z) = (&*x.as_decimal(), &*y.as_decimal(), &*z.as_decimal());
-                let exp = x.exp + y.exp;
-                let gap = exp - z.exp;
-                if !x.is_finite()
-                    || !y.is_finite()
-                    || !z.is_finite()
-                    || (self.p <= 38
-                        && matches!(
-                            (&x.coeff, &y.coeff, &z.coeff),
-                            (Small(_), Small(_), Small(_))
-                        ))
-                    || gap.unsigned_abs() > self.p as u64 + 1
-                {
-                    return self.fused(x, y, z);
-                }
-                let sign = x.neg ^ y.neg;
-                if Self::inline_product(x, y) || x.is_zero() || y.is_zero() {
-                    let product = self.product(x, y);
-                    return self.sum_into(work, &product, z, false);
-                }
-                let (coeff, reversed) =
-                    work.fused(scratch, &x.coeff, &y.coeff, &z.coeff, gap, sign != z.neg);
-                let neg = if coeff == Small(0) {
-                    self.rounding == Rounding::Floor
-                } else {
-                    sign ^ reversed
-                };
-                self.finish_into(Decimal::raw(neg, coeff, exp.min(z.exp)), false)
-            }
-        )
+            x.decimal_ref(&mut [0; 5]),
+            y.decimal_ref(&mut [0; 5]),
+            Some(z.decimal_ref(&mut [0; 5])),
+            scratch,
+        );
+        out
     }
 
     /// Like [`Self::div_into`], reusing temporary buffers in [`Scratch`].
@@ -275,38 +182,13 @@ impl Context {
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
-        store!(out, [x, y], self.division_in(out, x, y, scratch), |work| {
-            let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
-            if self.exact
-                || !x.is_finite()
-                || !y.is_finite()
-                || x.is_zero()
-                || y.is_zero()
-                || self.few_blocks(x, y)
-            {
-                return self.divide(x, y);
-            }
-            let mut exp = x.exp - y.exp;
-            let neg = x.neg ^ y.neg;
-            if y.coeff == Small(1) {
-                let q = work.copy(&x.coeff);
-                return self.finish_into(Decimal::raw(neg, q, exp), false);
-            }
-            // Preserve cheap terminating quotients in wide contexts.
-            if self.p > x.precision() + y.precision() {
-                if let Some(q) = Self::simple_quotient(x, y) {
-                    return self.finish(q, false);
-                }
-                // Reuse the exact-quotient probe before scaling a large dividend.
-                if matches!(y.coeff, Large(_)) && self.p >= 128 && x.coeff >= y.coeff {
-                    return self.divide(x, y);
-                }
-            }
-            let shift = self.p as i64 + 1 + y.precision() as i64 - x.precision() as i64;
-            let (q, sticky, removed) = work.quotient(scratch, &x.coeff, &y.coeff, shift);
-            exp += removed as i64 - shift;
-            self.finish_into(Decimal::raw(neg, q, exp), sticky)
-        })
+        self.division_in(
+            out,
+            x.decimal_ref(&mut [0; 5]),
+            y.decimal_ref(&mut [0; 5]),
+            scratch,
+        );
+        out
     }
 
     /// Like [`Self::rem_into`], reusing temporary buffers in [`Scratch`].
@@ -321,27 +203,13 @@ impl Context {
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
-        store!(out, [x, y], self.remainder_in(out, x, y, scratch), |work| {
-            let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
-            let gap = x.exp - y.exp;
-            let delta = x.adjusted() - y.adjusted();
-            if !x.is_finite()
-                || !y.is_finite()
-                || x.is_zero()
-                || y.is_zero()
-                || gap >= RESIDUE
-                || delta >= self.p as i64
-                || (matches!((&x.coeff, &y.coeff), (Small(_), Small(_))) && gap == 0)
-            {
-                return self.remainder(x, y, false);
-            }
-            let r = if delta < 0 && gap <= 0 {
-                work.copy(&x.coeff)
-            } else {
-                work.remainder(scratch, &x.coeff, &y.coeff, gap)
-            };
-            self.finish_into(Decimal::raw(x.neg, r, x.exp.min(y.exp)), false)
-        })
+        self.remainder_in(
+            out,
+            x.decimal_ref(&mut [0; 5]),
+            y.decimal_ref(&mut [0; 5]),
+            scratch,
+        );
+        out
     }
 }
 

@@ -584,43 +584,17 @@ impl Context {
         &mut self,
         x: &allocated!(A, Decimal),
     ) -> Decimal {
-        #[cfg(has_allocator_api)]
-        let value = if let Some(ordinary) = A::global(x) {
-            ordinary.clone()
-        } else {
-            let mut out = Decimal::zero_in(x.allocator());
-            self.round_into(&mut out, x);
-            return out.clone_in(crate::allocator::Global);
-        };
-        #[cfg(not(has_allocator_api))]
-        let value = x.clone();
-        self.finish(value, false)
+        self.rounded(x)
     }
 
     /// A sticky remainder is strictly less than one unit of the input coefficient.
     /// Callers supply at least one explicit guard digit when sticky is set.
-    pub(crate) fn finish(&mut self, x: Decimal, sticky: bool) -> Decimal {
-        self.finish_inner::<false>(x, sticky)
-    }
-
-    /// Round in place, preserving capacity while the result stays promoted.
-    pub(crate) fn finish_into(&mut self, x: Decimal, sticky: bool) -> Decimal {
-        self.finish_inner::<true>(x, sticky)
-    }
-
-    /// Returning operations compact their output even after a very large cut.
-    fn finish_inner<const REUSE: bool>(&mut self, mut x: Decimal, sticky: bool) -> Decimal {
+    pub(crate) fn finish(&mut self, mut x: Decimal, sticky: bool) -> Decimal {
         if !x.is_finite() {
             return self.nan(&[&x]).unwrap_or(x);
         }
         self.finish_finite(&mut x, sticky);
-        if !REUSE
-            && let crate::Coeff::Large(w) = &mut x.coeff
-            && w.capacity() / 4 > w.len()
-        {
-            w.shrink_to_fit();
-        }
-        x
+        x.compact()
     }
 
     /// Round an owned finite coefficient without changing allocators. The
@@ -755,5 +729,17 @@ impl Context {
                 self.invalid()
             }
         }
+    }
+}
+
+impl Decimal {
+    /// Returning operations can shed excess capacity after a large cut.
+    pub(super) fn compact(mut self) -> Self {
+        if let crate::Coeff::Large(w) = &mut self.coeff
+            && w.capacity() / 4 > w.len()
+        {
+            w.shrink_to_fit();
+        }
+        self
     }
 }

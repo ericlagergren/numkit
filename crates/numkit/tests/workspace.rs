@@ -136,6 +136,49 @@ fn rounded_products_reuse_scratch() {
     assert_eq!(ctx.status(), control.status());
 }
 
+/// Equal-length repeated limbs cancel to the ratio of the repeated words.
+/// A short quotient should only need the leading digits and warmed scratch.
+#[test]
+fn rounded_quotients_reuse_scratch() {
+    let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+    let y = Decimal::from_decimal_limbs(true, &[456; 512], 0).unwrap();
+    let mut ctx = Context::new(34).unwrap();
+    let mut control = ctx;
+    let expected = control.div(&Decimal::from(123), &Decimal::from(-456));
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    LARGEST.set(0);
+    ctx.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert!(LARGEST.get() < 512 * size_of::<u64>());
+    LARGEST.set(0);
+    ctx.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert_eq!(LARGEST.get(), 0);
+    assert!(out.total_cmp(&expected).is_eq());
+    assert_eq!(ctx.status(), control.status());
+}
+
+/// A distant remainder only needs the residue of the power of ten.
+#[test]
+fn distant_remainder_bounds_storage() {
+    let x = "17e9000000".parse::<Decimal>().unwrap();
+    let modulus = numkit::BigUint::from(10u8).pow(88) + 37u8;
+    let power = numkit::BigUint::from(10u8).modpow(&9_000_000u32.into(), &modulus);
+    let expected = Decimal::from(power * 17u8 % &modulus);
+    let y = Decimal::from(modulus);
+    let mut ctx = Context::UNLIMITED;
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    LARGEST.set(0);
+    ctx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert!(LARGEST.get() < 4096);
+    assert_eq!(out, expected);
+    assert!(ctx.status().is_empty());
+    LARGEST.set(0);
+    ctx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(out, expected);
+}
+
 #[cfg(has_allocator_api)]
 #[clippy::msrv = "1.100.0"]
 mod custom {
@@ -235,6 +278,48 @@ mod custom {
             assert!(std::ptr::eq(*v.allocator(), &left));
         }
         assert_eq!((left.live.get(), right.live.get()), (0, 0));
+    }
+
+    #[test]
+    fn mixed_assignments_reuse_the_left_coefficient() {
+        let arena = Count::default();
+        let n = numkit::BigUint::from(10u8).pow(99);
+        let mut x = Decimal::from(&n * 3u8).clone_in(&arena);
+        let y = Decimal::from(&n * 8u8);
+        let modulus = Decimal::from(&n * 4u8);
+        let expected = Decimal::from(&n * 2u8);
+        let calls = arena.calls.get();
+        super::LARGEST.set(0);
+        x -= &y;
+        x += &y;
+        x *= &Decimal::from(2);
+        x %= &modulus;
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(arena.calls.get(), calls);
+        assert_eq!(x, expected);
+        assert!(std::ptr::eq(*x.allocator(), &arena));
+        x /= &Decimal::from(3);
+        assert_eq!(arena.live.get(), 0);
+        assert_eq!(x, expected / Decimal::from(3));
+    }
+
+    #[test]
+    fn mixed_operands_reuse_short_quotient_scratch() {
+        let arena = Count::default();
+        let mut work = Scratch::new_in(&arena);
+        let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+        let y = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
+        let mut ctx = Context::new(34).unwrap();
+        let mut out = Decimal::ZERO;
+        ctx.div_into_with_scratch(&mut out, &x, &y, &mut work);
+        let custom = y.clone_in(&arena);
+        let mut dst = Decimal::zero_in(&arena);
+        let calls = arena.calls.get();
+        super::LARGEST.set(0);
+        ctx.div_into_with_scratch(&mut dst, &x, &custom, &mut work);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(arena.calls.get(), calls);
+        assert!(out.total_cmp(&dst).is_eq());
     }
 
     #[test]

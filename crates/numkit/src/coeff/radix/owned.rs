@@ -10,6 +10,13 @@ use super::{
 use crate::allocator::{Allocator, Global};
 use crate::limbs::TEN;
 
+/// Pack a short quotient without allocating a result vector.
+fn inline_words(words: &[u64]) -> Option<u128> {
+    words.iter().rev().try_fold(0u128, |q, &word| {
+        q.checked_mul(super::B)?.checked_add(u128::from(word))
+    })
+}
+
 /// Multiply by 10^places, moving high words before overwriting low ones.
 fn scale<#[cfg(has_allocator_api)] A: Allocator + Clone>(
     a: &mut allocated!(A, Vec, u64),
@@ -202,26 +209,28 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
     }
 }
 
-impl Coeff {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
     /// Preserve the left operand as the product buffer. Wider kernels
     /// require disjoint inputs, so save the original row before writing.
-    pub(crate) fn product_owned(mut a: Vec<u64>, b: &Self) -> Self {
-        let mut buf = [0; 3];
-        let b = b.words(&mut buf);
+    pub(crate) fn product_owned(a: &mut allocated!(A, Vec, u64), b: &[u64]) {
         if let &[word] = b {
-            multiply_word(&mut a, word);
-            return Self::pack(a);
+            multiply_word(a, word);
+            return;
         }
+        let mut scratch = LimbScratch(vec_in!(0, a.allocator().clone()));
         if a.capacity() < a.len() + b.len() {
-            // Growth already requires new storage. Read the old row
-            // directly instead of making a second copy of it.
-            return super::multiply(&a, b, &mut LimbScratch::default());
+            let mut words = vec_in!(a.len() + b.len(), a.allocator().clone());
+            words.resize(a.len() + b.len(), 0);
+            write_product(&mut words, a, b, &mut scratch);
+            words.truncate(len(&words));
+            *a = words;
+            return;
         }
         let mut local = [0; 16];
         let saved;
         let left = if a.len() <= local.len() {
             let row = &mut local[..a.len()];
-            row.copy_from_slice(&a);
+            row.copy_from_slice(a);
             &*row
         } else {
             saved = a.clone();
@@ -229,57 +238,62 @@ impl Coeff {
         };
         a.clear();
         a.resize(left.len() + b.len(), 0);
-        write_product(&mut a, left, b, &mut LimbScratch::default());
-        Self::pack(a)
+        write_product(a, left, b, &mut scratch);
+        a.truncate(len(a));
     }
 
     /// The default 16-digit division needs 17 or 18 quotient digits.
     /// The scaled dividend is at most one word longer than the divisor,
     /// so the quotient and the extra leading zero fit in two words.
-    pub(crate) fn quotient_owned(mut a: Vec<u64>, b: &Self, shift: i64) -> (Self, bool) {
+    pub(crate) fn quotient_owned(
+        a: &mut allocated!(A, Vec, u64),
+        v: &[u64],
+        shift: i64,
+    ) -> (u128, bool) {
         let mut sticky = false;
         if shift < 0 {
-            sticky = truncate(&mut a, (-shift) as usize);
+            sticky = truncate(a, (-shift) as usize);
         } else {
-            scale(&mut a, shift as usize);
+            scale(a, shift as usize);
         }
-        let mut buf = [0; 3];
-        let v = b.words(&mut buf);
         let mut q = [0; 2];
         if let &[word] = v {
-            sticky |= short(&a, word, &mut q) != 0;
+            sticky |= short(a, word, &mut q) != 0;
         } else {
             let n = a.len() - v.len() + 1;
-            long(&mut a, v, &mut q[..n]);
+            long(a, v, &mut q[..n]);
             sticky |= len(&a[..v.len()]) != 0;
         }
         debug_assert_eq!(q[1], 0);
-        (Self::Small(q[0] as u128), sticky)
+        (q[0] as u128, sticky)
     }
 
     /// Align the dividend in its own storage and reduce in place.
-    pub(crate) fn remainder_owned(mut a: Vec<u64>, b: &Self, gap: i64) -> Self {
-        let scaled;
-        let modulus = if gap < 0 {
-            scaled = b.scale((-gap) as usize);
-            &scaled
+    pub(crate) fn remainder_owned(a: &mut allocated!(A, Vec, u64), b: &[u64], gap: i64) -> Self {
+        let mut scaled;
+        let v = if gap < 0 {
+            scaled = vec_in!(
+                b.len() + (-gap as usize).div_ceil(19),
+                a.allocator().clone()
+            );
+            scaled.extend_from_slice(b);
+            scale(&mut scaled, (-gap) as usize);
+            scaled.as_slice()
         } else {
-            scale(&mut a, gap as usize);
+            scale(a, gap as usize);
             b
         };
-        // For nearby widths, the discarded quotient fits on the stack.
-        let mut buf = [0; 3];
-        let v = modulus.words(&mut buf);
-        if a.len() < v.len() {
-            return Self::Large(a);
-        }
-        let n = a.len() - v.len() + 1;
-        if v.len() >= 2 && n <= 2 {
-            long(&mut a, v, &mut [0; 2][..n]);
+        if a.len() >= v.len() {
+            let n = a.len() - v.len() + 1;
+            if v.len() >= 2 && n <= 2 {
+                long(a, v, &mut [0; 2][..n]);
+            } else {
+                let mut scratch = LimbScratch(vec_in!(0, a.allocator().clone()));
+                scratch.reduce_in_place(a, v);
+            }
             a.truncate(v.len());
-            return Self::pack(a);
         }
-        LimbScratch::default().reduce(Self::Large(a), modulus)
+        Self::pack_reusing(a)
     }
 }
 
@@ -475,95 +489,70 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     }
 }
 
-/// Global storage that can be transferred to the resulting decimal.
-#[derive(Default)]
-pub(crate) struct Destination {
-    /// Reuse the previous coefficient until the new result takes ownership.
-    pub(crate) words: Vec<u64>,
-}
-
-impl Destination {
-    /// Copy the coefficient into the destination without cloning its Vec.
-    pub(crate) fn copy(&mut self, a: &Coeff) -> Coeff {
-        match a {
-            Coeff::Small(n) => Coeff::Small(*n),
-            Coeff::Large(v) => {
-                self.words.clone_from(v);
-                Coeff::Large(core::mem::take(&mut self.words))
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
+    /// Bound a scaled quotient using leading words only. The exact ratio
+    /// lies strictly between x/(y+1) and (x+1)/y in the truncated units.
+    /// Equal floors prove the quotient and a nonzero discarded tail.
+    pub(crate) fn inexact_prefix<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+        &mut self,
+        out: &mut allocated!(D, Vec, u64),
+        a: &[u64],
+        b: &[u64],
+        shift: i64,
+        digits: usize,
+    ) -> Option<allocated!(D, Coeff)> {
+        let keep = digits.div_ceil(19) + 3;
+        if a.len().min(b.len()) / 2 < keep {
+            return None;
+        }
+        let shift = shift + 19 * (a.len() as i64 - b.len() as i64);
+        let x = &a[a.len() - keep..];
+        let y = &b[b.len() - keep..];
+        // Store both quotient bounds and the incremented divisor beside
+        // the division workspace. Keep the upper bound across the second pass.
+        for upper in [true, false] {
+            self.temp.clear();
+            self.temp.extend_from_slice(x);
+            if upper {
+                super::increment(&mut self.temp);
+            }
+            if shift >= 0 {
+                scale(&mut self.temp, shift as usize);
+            } else {
+                truncate(&mut self.temp, (-shift) as usize);
+            }
+            let k = self.temp.len().checked_sub(keep)?;
+            if k >= keep {
+                return None;
+            }
+            let n = 3 * keep + super::division_space(k, keep);
+            if self.scratch.0.len() < n {
+                self.scratch.0.resize(n, 0);
+            }
+            let (d, rest) = self.scratch.0[..n].split_at_mut(keep);
+            let (hi, rest) = rest.split_at_mut(keep);
+            let (lo, work) = rest.split_at_mut(keep);
+            d.copy_from_slice(y);
+            if !upper && update_in::<false>(d, &[], true) {
+                // The increment changed the divisor width. Use full division.
+                return None;
+            }
+            let q = if upper { &mut *hi } else { &mut *lo };
+            q.fill(0);
+            super::divide_many(&mut self.temp, d, &mut q[..=k], work);
+            if !upper && hi == lo {
+                let words = &lo[..len(lo)];
+                if let Some(v) = inline_words(words) {
+                    return Some(Coeff::Small(v));
+                }
+                out.clear();
+                out.extend_from_slice(words);
+                return Some(Coeff::pack_reusing(out));
             }
         }
+        None
     }
 
-    /// Combine nonzero and zero magnitudes at the preferred exponent.
-    pub(crate) fn sum(&mut self, a: &Coeff, b: &Coeff, gap: i64, subtract: bool) -> (Coeff, bool) {
-        self.words.clear();
-        self.words.extend_from_slice(a.words(&mut [0; 3]));
-        Coeff::accumulate_into(&mut self.words, b, gap, subtract)
-    }
-
-    /// Add directly into a nonzero product without first packing it.
-    pub(crate) fn fused<#[cfg(has_allocator_api)] A: Allocator + Clone>(
-        &mut self,
-        work: &mut allocated!(A, Scratch),
-        a: &Coeff,
-        b: &Coeff,
-        c: &Coeff,
-        gap: i64,
-        subtract: bool,
-    ) -> (Coeff, bool) {
-        self.multiply(work, a, b);
-        self.words.truncate(len(&self.words));
-        Coeff::accumulate_into(&mut self.words, c, gap, subtract)
-    }
-
-    /// Leave the full product in words, including any leading zero.
-    fn multiply<#[cfg(has_allocator_api)] A: Allocator + Clone>(
-        &mut self,
-        work: &mut allocated!(A, Scratch),
-        a: &Coeff,
-        b: &Coeff,
-    ) {
-        let (mut left, mut right) = ([0; 3], [0; 3]);
-        let (a, b) = (a.words(&mut left), b.words(&mut right));
-        work.write_mul(&mut self.words, a, b);
-    }
-
-    /// Generate a guarded quotient. A negative shift truncates the
-    /// dividend before division, so its low digits also contribute sticky.
-    pub(crate) fn quotient<#[cfg(has_allocator_api)] A: Allocator + Clone>(
-        &mut self,
-        work: &mut allocated!(A, Scratch),
-        a: &Coeff,
-        b: &Coeff,
-        shift: i64,
-    ) -> (Coeff, bool, usize) {
-        work.write_quotient(
-            &mut self.words,
-            a.words(&mut [0; 3]),
-            b.words(&mut [0; 3]),
-            shift,
-        )
-    }
-
-    /// Compute the truncating remainder when the quotient is known to fit.
-    pub(crate) fn remainder<#[cfg(has_allocator_api)] A: Allocator + Clone>(
-        &mut self,
-        work: &mut allocated!(A, Scratch),
-        a: &Coeff,
-        b: &Coeff,
-        gap: i64,
-    ) -> Coeff {
-        work.write_remainder(
-            &mut self.words,
-            a.words(&mut [0; 3]),
-            b.words(&mut [0; 3]),
-            gap,
-        )
-        .0
-    }
-}
-
-impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Scale the dividend in scratch and write a guarded quotient directly to
     /// the destination. Report sticky digits and any exact zeros removed.
     pub(crate) fn write_quotient<#[cfg(has_allocator_api)] D: Allocator + Clone>(
@@ -582,13 +571,33 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             scale(&mut self.temp, shift as usize);
         }
         let k = self.temp.len() - d.len();
-        out.resize(k + 1, 0);
+        let mut small = [0; 3];
+        let words = if k < small.len() {
+            &mut small[..=k]
+        } else {
+            out.resize(k + 1, 0);
+            out.as_mut_slice()
+        };
         if let &[word] = d {
-            sticky |= short(&self.temp, word, out) != 0;
+            sticky |= short(&self.temp, word, words) != 0;
         } else {
             let s = self.scratch.words(super::division_space(k, d.len()));
-            super::divide_many(&mut self.temp, d, out, s);
+            super::divide_many(&mut self.temp, d, words, s);
             sticky |= len(&self.temp[..d.len()]) != 0;
+        }
+        if k < small.len() {
+            if let Some(mut q) = inline_words(&small) {
+                let mut removed = 0;
+                if !sticky {
+                    while removed < shift && q.is_multiple_of(10) {
+                        q /= 10;
+                        removed += 1;
+                    }
+                }
+                return (Coeff::Small(q), sticky, removed as usize);
+            }
+            out.clear();
+            out.extend_from_slice(&small);
         }
         if !sticky && shift > 0 {
             out.truncate(len(out));
@@ -597,6 +606,49 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             return (Coeff::pack_reusing(out), sticky, zeros);
         }
         (Coeff::pack_reusing(out), sticky, 0)
+    }
+
+    /// Compute a × 10^gap mod b without materializing the exponent gap.
+    /// Each bit squares the accumulated power of ten and optionally appends
+    /// a decimal zero. Only the final reduction needs the dividend.
+    pub(crate) fn shifted_remainder<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+        &mut self,
+        out: &mut allocated!(D, Vec, u64),
+        a: &[u64],
+        b: &[u64],
+        gap: u64,
+    ) -> allocated!(D, Coeff) {
+        out.clear();
+        out.push(1);
+        for bit in (0..gap.ilog2() + 1).rev() {
+            self.temp.clear();
+            self.temp.resize(2 * out.len(), 0);
+            write_product(&mut self.temp, out, out, &mut self.scratch);
+            self.temp.truncate(len(&self.temp));
+            if gap >> bit & 1 != 0 {
+                multiply_word(&mut self.temp, 10);
+            }
+            if self.temp.len() >= b.len() {
+                self.scratch.reduce_in_place(&mut self.temp, b);
+                self.temp.truncate(b.len());
+            }
+            let n = len(&self.temp);
+            if n == 0 {
+                return Coeff::Small(0);
+            }
+            out.clear();
+            out.extend_from_slice(&self.temp[..n]);
+        }
+        self.temp.clear();
+        self.temp.resize(a.len() + out.len(), 0);
+        write_product(&mut self.temp, a, out, &mut self.scratch);
+        if self.temp.len() >= b.len() {
+            self.scratch.reduce_in_place(&mut self.temp, b);
+            self.temp.truncate(b.len());
+        }
+        out.clear();
+        out.extend_from_slice(&self.temp);
+        Coeff::pack_reusing(out)
     }
 
     /// Leave the remainder in the result allocator. The quotient length
@@ -621,18 +673,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             scale(out, gap as usize);
         }
         if out.len() >= d.len() {
-            let k = out.len() - d.len();
-            let space = if d.len() == 1 {
-                0
-            } else {
-                super::division_space(k, d.len())
-            };
-            let (q, s) = self.scratch.words(k + 1 + space).split_at_mut(k + 1);
-            if let &[word] = d {
-                out[0] = short(out, word, q);
-            } else {
-                super::divide_many(out, d, q, s);
-            }
+            let q = self.scratch.reduce_in_place(out, d);
             let n = len(q);
             if n != 0 {
                 digits = 19 * (n - 1) + q[n - 1].ilog10() as usize + 1;
@@ -640,5 +681,24 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             out.truncate(d.len());
         }
         (Coeff::pack_reusing(out), digits)
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, LimbScratch) {
+    /// Overwrite the low divisor-width words with the remainder.
+    fn reduce_in_place(&mut self, out: &mut [u64], d: &[u64]) -> &[u64] {
+        let k = out.len() - d.len();
+        let space = if d.len() == 1 {
+            0
+        } else {
+            super::division_space(k, d.len())
+        };
+        let (q, s) = self.words(k + 1 + space).split_at_mut(k + 1);
+        if let &[word] = d {
+            out[0] = short(out, word, q);
+        } else {
+            super::divide_many(out, d, q, s);
+        }
+        q
     }
 }

@@ -25,7 +25,6 @@ pub(crate) use bridge::{import, leaf};
 mod ntt;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
-pub(crate) use radix::Destination;
 pub use radix::Scratch;
 pub(crate) mod uint;
 pub(crate) mod wide;
@@ -507,43 +506,6 @@ impl Coeff {
         radix::scale(self.words(&mut [0; 3]), n)
     }
 
-    /// Split the sum at the receiver's units digit. The receiver fills
-    /// the precision and b has at most that many digits before shifting
-    /// right by 1..=19 places. The fraction is in units of 10^(-places).
-    #[inline]
-    pub(crate) fn shifted_sum(
-        &self,
-        b: &Self,
-        places: usize,
-        sub: bool,
-        out: &mut Vec<u64>,
-    ) -> Option<(Self, u64)> {
-        match (self, b) {
-            (Large(a), _) => {
-                let mut buf = [0; 3];
-                let words = b.words(&mut buf);
-                Some(if sub {
-                    radix::shifted_sum::<true>(a, words, places, out)
-                } else {
-                    radix::shifted_sum::<false>(a, words, places, out)
-                })
-            }
-            (Small(a), Small(b)) => {
-                let d = *POW10.get(places)?;
-                let (q, r) = (b / d, b % d);
-                let (sum, fraction) = if !sub {
-                    (a.checked_add(q)?, r)
-                } else if r == 0 {
-                    (a - q, 0)
-                } else {
-                    (a - q - 1, d - r)
-                };
-                Some((Small(sum), fraction as u64))
-            }
-            _ => None,
-        }
-    }
-
     /// Add one unit to the magnitude, promoting on overflow.
     pub(crate) fn increment(&mut self) {
         self.increment_in(
@@ -857,23 +819,7 @@ impl Coeff {
         let (Large(x), Large(y)) = (self, divisor) else {
             return None;
         };
-        let keep = digits.div_ceil(19) + 3;
-        if x.len().min(y.len()) / 2 < keep {
-            return None;
-        }
-        let a = Self::pack(x.split_at(x.len() - keep).1.to_vec());
-        let b = Self::pack(y.split_at(y.len() - keep).1.to_vec());
-        let adjusted = shift + 19 * (x.len() as i64 - y.len() as i64);
-        let floor = |v: Self, d: Self| {
-            if adjusted >= 0 {
-                v.scaled_div(&d, adjusted as usize).0
-            } else {
-                v.div_rem(&d.scale((-adjusted) as usize)).0
-            }
-        };
-        let lower = floor(a.clone(), b.add(&Small(1)));
-        let upper = floor(a.add(&Small(1)), b);
-        (lower == upper).then_some(lower)
+        Scratch::new().inexact_prefix(&mut Vec::new(), x, y, shift, digits)
     }
 
     /// Generate the quotient in chunks when multiplying by 10^n would

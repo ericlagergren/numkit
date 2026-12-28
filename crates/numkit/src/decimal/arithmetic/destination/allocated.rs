@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
-use crate::{Coeff, Kind, Status, traits::number::DecimalRef};
+use crate::{Coeff, DecimalOperand, Kind, Status, traits::number::DecimalRef};
 
 impl DecimalRef<'_> {
     /// Count significant digits of a canonical magnitude.
@@ -15,6 +15,11 @@ impl DecimalRef<'_> {
             [low @ .., high] if *high != 0 => (19 * low.len() + high.ilog10() as usize + 1) as i64,
             _ => 1,
         }
+    }
+
+    /// Supply a finite operand to the fixed-width binary kernels.
+    fn inline(self) -> Option<Decimal> {
+        Some(Decimal::raw(self.neg, Small(self.small?), self.exp))
     }
 
     /// Infinities also have an empty magnitude, but are never zero.
@@ -44,6 +49,14 @@ impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
             words.extend_from_slice(x.limbs);
             Large(words)
         };
+    }
+
+    /// A completed binary operation at up to 38 digits always fits inline.
+    fn set_inline(&mut self, x: Decimal) {
+        self.set_magnitude(x.decimal_ref(&mut [0; 5]));
+        self.kind = x.kind;
+        self.neg = x.neg;
+        self.exp = x.exp;
     }
 
     /// Set a special result without changing the stored allocator.
@@ -116,10 +129,9 @@ impl Context {
     }
 
     /// Copy only the result buffer before rounding.
-    #[cfg(has_allocator_api)]
-    pub(super) fn round_in<D: DecimalAllocator>(
+    pub(super) fn round_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
         x: DecimalRef<'_>,
     ) {
         if self.nan_in(out, &[x]) {
@@ -134,7 +146,9 @@ impl Context {
 
     /// Add a borrowed operand to the exact value already in the result
     /// buffer. For distant exponents retain two guards and a sticky digit.
-    fn accumulate_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
+    pub(in crate::decimal::arithmetic) fn accumulate_in<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+    >(
         &mut self,
         out: &mut allocated!(D, Decimal),
         y: DecimalRef<'_>,
@@ -196,11 +210,79 @@ impl Context {
         self.finish_in(out, neg, exp.min(ye), false);
     }
 
-    /// Add or subtract without constructing ordinary decimal operands.
-    #[cfg(has_allocator_api)]
-    pub(super) fn sum_in<D: DecimalAllocator>(
+    /// Split off up to one word of fractional digits when the higher
+    /// exponent fills the precision. Cancellation can bring the fraction
+    /// back into range, so commit no flags until the width is known.
+    fn sum_at_precision<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
+        a: DecimalRef<'_>,
+        b: DecimalRef<'_>,
+    ) -> Option<()> {
+        let places = usize::try_from(a.exp - b.exp).ok()?;
+        let divisor = *crate::limbs::TEN.get(places)?;
+        if self.exact || a.zero() || a.exp < self.etiny() || a.exp + self.p as i64 > self.emax {
+            return None;
+        }
+        let sub = a.neg != b.neg;
+        let width = a.digits() as usize;
+        if width != self.p || b.digits() > self.p as i64 {
+            // A three-word alignment can still round to an inline result.
+            let n = a.small?;
+            if !(39..=57).contains(&(width + places)) || b.limbs.len() > 3 {
+                return None;
+            }
+            let (q, reverse, drop, sticky) =
+                Coeff::aligned_sum(b.limbs, n, places, sub, self.p, &mut out.result_words())?;
+            out.coeff = q;
+            self.finish_in(out, a.neg ^ reverse, b.exp + drop as i64, sticky);
+            return Some(());
+        }
+        // The larger exponent guarantees that a retains its sign.
+        let (mut q, r) = if let (Some(x), Some(y)) = (a.small, b.small) {
+            let d = u128::from(divisor);
+            let (n, r) = (y / d, y % d);
+            if !sub {
+                (Small(x.checked_add(n)?), r as u64)
+            } else if r == 0 {
+                (Small(x - n), 0)
+            } else {
+                (Small(x - n - 1), (d - r) as u64)
+            }
+        } else if sub {
+            Coeff::shifted_sum::<true>(a.limbs, b.limbs, places, &mut out.result_words())
+        } else {
+            Coeff::shifted_sum::<false>(a.limbs, b.limbs, places, &mut out.result_words())
+        };
+        let digits = q.digits();
+        if digits < self.p || matches!(q, Small(0)) {
+            out.coeff = q;
+            return None;
+        }
+        if digits == self.p {
+            self.flags |= Status::ROUNDED;
+            if r != 0 {
+                self.flags |= Status::INEXACT;
+                if self
+                    .rounding
+                    .increment(a.neg, q.last(), r.cmp(&(divisor / 2)))
+                {
+                    q.increment_in(
+                        #[cfg(has_allocator_api)]
+                        &out.alloc,
+                    );
+                }
+            }
+        }
+        out.coeff = q;
+        self.finish_in(out, a.neg, a.exp, digits > self.p && r != 0);
+        Some(())
+    }
+
+    /// Add or subtract without constructing ordinary decimal operands.
+    pub(super) fn sum_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
+        &mut self,
+        out: &mut allocated!(D, Decimal),
         x: DecimalRef<'_>,
         y: DecimalRef<'_>,
         subtract: bool,
@@ -217,10 +299,32 @@ impl Context {
         if y.kind == Kind::Infinite {
             return out.special(Kind::Infinite, y.neg ^ subtract);
         }
+        let mut y = y;
+        y.neg ^= subtract;
+        if x.exp != y.exp {
+            let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
+            if self.sum_at_precision(out, a, b).is_some() {
+                return;
+            }
+        }
+        if self.p <= 38
+            && x.exp != y.exp
+            && x.digits().max(y.digits()) + x.exp.abs_diff(y.exp) as i64 >= 38
+            && let (Some(a), Some(b)) = (x.inline(), y.inline())
+            && let Some(q) = self.sum_limbs(&a, &b, y.neg)
+        {
+            return out.set_inline(q);
+        }
+        // Start from a promoted operand if either needs the result buffer.
+        let (x, y) = if x.small.is_some() && y.small.is_none() {
+            (y, x)
+        } else {
+            (x, y)
+        };
         out.neg = x.neg;
         out.exp = x.exp;
         out.set_magnitude(x);
-        self.accumulate_in(out, y, subtract);
+        self.accumulate_in(out, y, false);
     }
 
     /// Form the full product before adding an optional third operand.
@@ -260,24 +364,14 @@ impl Context {
             && let Some(n) = a.checked_mul(b)
         {
             Small(n)
-        } else if z.is_none()
-            && self.p <= 38
-            && let (Some(a), Some(b)) = (x.small, y.small)
-            && let Some(Decimal {
-                coeff: Small(q),
-                exp,
-                ..
-            }) = self.product_limbs(
-                &Decimal::raw(x.neg, Small(a), x.exp),
-                &Decimal::raw(y.neg, Small(b), y.exp),
-            )
+        } else if self.p <= 38
+            && let (Some(a), Some(b)) = (x.inline(), y.inline())
+            && let Some(result) = match z {
+                None => self.product_limbs(&a, &b),
+                Some(c) => c.inline().and_then(|c| self.fused_limbs(&a, &b, &c)),
+            }
         {
-            // The binary kernel has already rounded the product inline.
-            out.kind = Kind::Finite;
-            out.neg = neg;
-            out.exp = exp;
-            out.coeff = Small(q);
-            return;
+            return out.set_inline(result);
         } else if z.is_none() && self.p < 38 {
             let (q, drop, sticky) = scratch.short_product(x.limbs, y.limbs, self.p + 1);
             out.coeff = Small(q);
@@ -298,13 +392,15 @@ impl Context {
 
     /// For a terminating ratio the reduced denominator contains only twos
     /// and fives. Fewer than four times its decimal length places suffice.
-    #[cfg(has_allocator_api)]
-    pub(super) fn division_in<D: DecimalAllocator, A: Allocator + Clone>(
+    pub(super) fn division_in<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
         x: DecimalRef<'_>,
         y: DecimalRef<'_>,
-        scratch: &mut Scratch<A>,
+        scratch: &mut allocated!(A, Scratch),
     ) {
         if self.nan_in(out, &[x, y]) {
             return;
@@ -339,9 +435,55 @@ impl Context {
             return self.finish_in(out, neg, exp, false);
         }
         let shift = self.p as i64 + 1 + y.digits() - x.digits();
+        if let (Some(a), Some(b)) = (x.small, y.small) {
+            if let Some((Small(q), places)) = Small(a).terminating(b) {
+                out.coeff = Small(q);
+                return self.finish_in(out, neg, exp - i64::from(places), false);
+            }
+            // At most p+2 digits, with room for at least nine digits
+            // per division block. Neither the quotient nor remainder spills.
+            if self.p <= 36
+                && b >> 96 == 0
+                && shift >= 0
+                && let (Small(mut q), Small(r)) = Small(a).scaled_div(&Small(b), shift as usize)
+            {
+                let mut places = shift;
+                while r == 0 && places > 0 && q.is_multiple_of(10) {
+                    q /= 10;
+                    places -= 1;
+                }
+                out.coeff = Small(q);
+                return self.finish_in(out, neg, exp - places, r != 0);
+            }
+            if self.p <= 38
+                && let Some(q) = self.quotient_limbs(
+                    &Decimal::raw(x.neg, Small(a), x.exp),
+                    &Decimal::raw(y.neg, Small(b), y.exp),
+                )
+            {
+                return out.set_inline(q);
+            }
+        }
         let bound = 4 * y.digits();
         let mut words = out.result_words();
         let (a, b) = (x.limbs, y.limbs);
+        if !self.exact
+            && let Some(q) = scratch.inexact_prefix(&mut words, a, b, shift, self.p + 2)
+        {
+            out.coeff = q;
+            return self.finish_in(out, neg, exp - shift, true);
+        }
+        // An integer quotient in a wide context needs no scale expansion.
+        if self.p >= 128 && y.small.is_none() && a.len() >= b.len() {
+            let (q, sticky, _) = scratch.write_quotient(&mut words, a, b, 0);
+            if !sticky {
+                out.coeff = q;
+                return self.finish_in(out, neg, exp, false);
+            }
+            if let Large(w) = q {
+                words = w;
+            }
+        }
         if self.exact || shift > bound {
             let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, bound);
             if !sticky {
@@ -368,13 +510,15 @@ impl Context {
     }
 
     /// Compute a truncating remainder and check the integer quotient's width.
-    #[cfg(has_allocator_api)]
-    pub(super) fn remainder_in<D: DecimalAllocator, A: Allocator + Clone>(
+    pub(super) fn remainder_in<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
         &mut self,
-        out: &mut Decimal<D>,
+        out: &mut allocated!(D, Decimal),
         x: DecimalRef<'_>,
         y: DecimalRef<'_>,
-        scratch: &mut Scratch<A>,
+        scratch: &mut allocated!(A, Scratch),
     ) {
         if self.nan_in(out, &[x, y]) {
             return;
@@ -393,6 +537,21 @@ impl Context {
         let exp = x.exp.min(y.exp);
         if x.zero() || (delta < 0 && gap <= 0) {
             out.set_magnitude(x);
+            return self.finish_in(out, x.neg, exp, false);
+        }
+        if gap == 0
+            && let (Some(a), Some(b)) = (x.small, y.small)
+            && (delta < self.p as i64 || (a / b).ilog10() < self.p as u32)
+        {
+            out.coeff = Small(a % b);
+            return self.finish_in(out, x.neg, exp, false);
+        }
+        if delta < self.p as i64
+            && gap >= crate::decimal::arithmetic::RESIDUE
+            && gap / 64 >= y.digits() + 8
+        {
+            out.coeff =
+                scratch.shifted_remainder(&mut out.result_words(), x.limbs, y.limbs, gap as u64);
             return self.finish_in(out, x.neg, exp, false);
         }
         if delta <= self.p as i64 {

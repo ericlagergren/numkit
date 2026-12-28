@@ -920,10 +920,13 @@ An owned, cloneable local allocator can opt into decimal arithmetic with
 `FromStr`, and context methods returning `Decimal` use global storage.
 For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)`.
 
-For decimal addition, subtraction, multiplication, fused multiply-add,
-division, remainder and rounding, the destination methods borrow the
-operands' digits. They round in place. Methods without an explicit
-`Scratch` use the destination allocator for temporary buffers.
+Decimal addition, subtraction, multiplication, fused multiply-add,
+division, remainder and rounding use the same arithmetic for global,
+custom and mixed allocators. The returning and destination methods
+borrow operand digits and round in place. Without an explicit `Scratch`,
+destination methods use the destination allocator for temporary buffers.
+Arithmetic operators use the left operand's allocator. Assignments can
+reuse its coefficient even when the right operand uses a different allocator.
 
 When these operations return an ordinary `Decimal`, the first custom
 operand supplies temporary storage and a promoted final result uses the

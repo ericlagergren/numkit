@@ -30,17 +30,11 @@ macro_rules! op {
             fn $name(self, rhs: &$right) -> Self::Output {
                 let mut ctx = op!(@context $name);
                 #[cfg(has_allocator_api)]
-                {
-                    let mut out = Decimal::zero_in(self.allocator().clone());
-                    if let Some(global) = A::global_mut(&mut out) {
-                        *global = ctx.$name(self, rhs);
-                    } else {
-                        ctx.$into(&mut out, self, rhs);
-                    }
-                    out
-                }
+                let mut out = Decimal::zero_in(self.allocator().clone());
                 #[cfg(not(has_allocator_api))]
-                ctx.$name(self, rhs)
+                let mut out = Decimal::ZERO;
+                ctx.$into(&mut out, self, rhs);
+                out
             }
         }
 
@@ -70,13 +64,6 @@ macro_rules! op {
 
         impl<$($g)*> ops::$assign<&$right> for $left {
             fn $method(&mut self, rhs: &$right) {
-                #[cfg(has_allocator_api)]
-                if let (Some(x), Some(y)) = (A::global_mut(self), B::global(rhs)) {
-                    crate::decimal::arithmetic::assign::$method(x, y);
-                } else {
-                    *self = ops::$trait::$name(&*self, rhs);
-                }
-                #[cfg(not(has_allocator_api))]
                 crate::decimal::arithmetic::assign::$method(self, rhs);
             }
         }
