@@ -5,7 +5,9 @@ use crate::{
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
 
+/// Lower end of the working window for u = k ln(x/scale).
 const LOW: Decimal = Decimal::new(-1, -19);
+/// Upper end of the working window for u.
 const HIGH: Decimal = Decimal::new(50, 0);
 
 /// Outside [LOW, HIGH], g(u) ≤ −10¹⁹. Bound ln(k/x) by the
@@ -46,22 +48,32 @@ fn exponent(lo: Decimal, hi: Decimal, cx: &mut Context) -> Result<Bounds, RealEr
     Ok(y)
 }
 
+/// The density and u at one positive argument.
+/// A directed product overflow still locates the endpoint relative
+/// to the turn. The bounds on u may be infinite.
 struct Endpoint {
+    /// Bounds on the density.
     value: Bounds,
-    // A directed product overflow still locates the endpoint relative
-    // to the turn. These bounds on u may be infinite.
+    /// Lower bound on u.
     lo: Decimal,
+    /// Upper bound on u.
     hi: Decimal,
 }
 
+/// A distribution prepared for repeated evaluation.
 struct Law<'a> {
+    /// The shape parameter.
     k: &'a Decimal,
+    /// The exact scale parameter.
     scale: &'a Decimal,
+    /// Bounds on the scale at the working precision.
     base: Bounds,
+    /// Bounds on ln(k).
     log_k: Bounds,
 }
 
 impl Law<'_> {
+    /// Evaluate the density and u at x > 0.
     fn endpoint(&self, x: &Decimal, cx: &mut Context) -> Result<Endpoint, RealError> {
         let arg = argument(x, cx)?;
         let (a, b) = arg.as_bounds();
@@ -157,6 +169,7 @@ fn project(input: &RealSet, cx: &mut Context) -> Result<Bounds, RealError> {
     super::super::nonnegative(input, cx)?.ok_or(RealError::Unresolved)
 }
 
+/// Enclose the density for shape `k` and `scale` over a measurement.
 fn density(x: &RealSet, k: &Decimal, scale: &Decimal, p: usize) -> Result<SetImage, RealError> {
     super::check(k, scale, p)?;
     if p > 256 {
