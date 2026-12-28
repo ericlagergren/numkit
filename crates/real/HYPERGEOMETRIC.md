@@ -33,6 +33,9 @@ remainder interval. The stopping tolerance controls absolute series
 error. Near a zero the relative accuracy may be much lower. Work at
 higher precision to distinguish a small value from zero.
 
+For the related [Gauss function ₂F₁](GAUSS.md), use
+`x.hyp2f1_at(a, b, c, p)` on measurements in [−1/2, 1/2].
+
 ## Handling oscillations
 
 For t ≥ 0, ₀F₁(; b; −t) is the mean of cos(2√t u) against a normalized
