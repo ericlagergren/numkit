@@ -1,7 +1,7 @@
 //! Correctly rounded hyperbolic sine and cosine from exponential bounds.
 
-use super::{MATH_PLACES, quotient, signed_bounds};
-use crate::{Context, Decimal, MAX_EXPONENT, Small, Status};
+use super::{quotient, signed_bounds};
+use crate::{Context, Decimal, MAX_EXPONENT, Small, Status, math::MATH_PLACES};
 
 /// Increase |x| by a positive tail smaller than the input quantum and
 /// the unit at p + 2 digits. Truncating to that width keeps all guards.
