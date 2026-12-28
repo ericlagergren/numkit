@@ -1250,6 +1250,50 @@ a short displacement at large offsets, zero length and input limits.
 cargo test --locked -p numkit-real --test complex_series analytic_integral::
 ```
 
+## Reciprocal and logarithm segment integrals
+
+The [segment methods](src/complex_polynomial/analytic_integral.rs)
+also integrate 1/P(z) and the principal logarithm of P(z). Use the
+same centered parameterization, averaging formula and limits as the
+[exponential integral](#exponential-segment-integrals). Keep
+Δ = b − a complex and signed. An empty path returns zero after
+checking order, precision and endpoint finiteness, even when P(a)
+is zero. This case makes no claim about the integrand at a.
+
+For a nonempty path set H(t) = P((a+b)/2 + t Δ/2). Use the
+[reciprocal or logarithm remainder](#complex-reciprocal-and-logarithm-remainders)
+on the unit disk around t = 0. For each fixed choice of coefficients
+the variation of H on that disk is at most the sum of the nonconstant
+coefficient moduli. Require that upper bound to be strictly smaller
+than the distance from the enclosed H(0) to zero for the reciprocal
+or to the closed nonpositive real axis for the logarithm. This rules
+out poles and keeps a single principal log branch. The analytic tail
+bound for the full interval also bounds the modulus of its mean.
+Apply it to both Cartesian components before multiplying by Δ.
+
+A midpoint box wholly in the excluded set gives `Domain`. Partial
+contact or an inconclusive disk check gives `Unresolved`. For
+example, H(t) = 1 + it avoids zero on [−1, 1] but touches zero at
+t = i. Splitting the segment into halves allows certification. Both
+methods use one composition and one series through order 0 to 64.
+The working precision for these steps is min(p + 24, 4096) for
+requested precision p in 1 through 4096. Arithmetic limits propagate.
+
+The [tests](tests/guarded_segments.rs) enclose π/4 from 1/(1+z²)
+on [0, 1] and 1 − 2 ln(2) from ln(z) integrated from 2 to 1.
+Both component radii are below 10⁻¹⁹ at order 64
+and p = 28. Other checks include opposite sides of the cut at
+distance 10⁻⁸⁰ and the two half segments above. Independent
+[Acb quadrature](tests/guarded_segments.txt) covers 16 coefficient
+corners of a complex cubic in both orientations. The integration
+callback forwards Acb's analyticity flag to the logarithm. To
+regenerate with python-flint 0.9.0 and FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/guarded_segments.py > crates/real/tests/guarded_segments.txt
+cargo test --locked -p numkit-real --test guarded_segments
+```
+
 ## Paired segment integrals
 
 The [paired methods](src/complex_polynomial/analytic_integral.rs) use
@@ -1397,6 +1441,74 @@ python3 -B crates/real/tools/root_series.py > crates/real/tests/root_series.txt
 cargo test --locked -p numkit-real --test root_series
 ```
 
+## Inverse sine and cosine series
+
+The [real inverse functions](src/polynomial/inverse_sines.rs) use
+the following derivatives for a polynomial P. Set R = 1/√D.
+
+| F | D | F′ | Required P for nonconstant inputs |
+| --- | --- | --- | --- |
+| asin(P) | 1 − P² | P′ R | (−1, 1) |
+| acos(P) | 1 − P² | −P′ R | (−1, 1) |
+| asinh(P) | 1 + P² | P′ R | all real |
+| acosh(P) | P² − 1 | P′ R | (1, ∞) |
+
+Monotone endpoint evaluation bounds F(0). A constant polynomial may
+include either endpoint of [−1, 1] for asin or acos and one for acosh.
+If P(0) misses the closed domain the result is `Domain`. Partial
+overlap gives `Unresolved`. For a nonconstant polynomial, require
+the strict condition in the table even at order zero. Check it at
+zero for a formal prefix and throughout the hull of zero and the
+requested interval I for a signed error. The path check uses
+[Bernstein controls](#polynomial-ranges) with at most one split.
+Outward rounding or an inconclusive check can give `Unresolved`
+even when the true image is strictly inside.
+
+Fix one admissible P of degree d. For n ≥ 1 compute the exact
+coefficients rᵢ of R through n−1 using the [reciprocal square root
+recurrence](#positive-square-roots-and-reciprocal-square-roots).
+Convolving with ±P′ and integrating term by term determines all
+coefficients of F through n. For a remainder, keep every term of D
+through degree 2d. Apply the same recurrence to this fixed prefix
+to get residual coefficients bᵢ, n ≤ i ≤ n−1+2d. For any y between
+zero and x in I, the reciprocal square root identity gives
+
+    R(y) = Σ_{i<n} rᵢ yⁱ + Σ_{i≥n} bᵢ yⁱ Wᵢ(y),
+    Wᵢ(y) = ∫₀¹ i s^(i−1) D(0) / √(D(y) D(sy)) ds.
+
+Let J enclose D along the full path, with inf J > 0. Both D(y)
+and D(sy) belong to J, so their geometric mean belongs to J too.
+Thus Wᵢ(y) is in D(0)/J for every y. Enclose each bᵢ Wᵢ(y)
+separately before convolution, allowing the factors to vary with y.
+
+Writing P = Σ aⱼ xʲ, each term in x F′(tx) with k = i+j > 0
+has the form ±j aⱼ xᵏ t^(k−1) times rᵢ or bᵢ Wᵢ(tx).
+Integrate in t from zero to one. Since k t^(k−1) is nonnegative
+with integral one, the average of the varying factor stays within
+the same enclosure. Divide each convolved coefficient by k, keep
+degrees through n and evaluate the remaining terms on I with
+Horner's rule. At n = 0 use 1/√J directly in this last integral.
+Neither step assumes convergence of an infinite series.
+
+Degrees d and n run through 64, giving integrated terms through
+n−1+3d ≤ 255 for n ≥ 1. The recurrence and convolution use
+O((d+n)²) interval operations with O(d+n) storage and 24 guard
+digits beyond the requested 1 to 4,096. Range and scalar evaluations
+have separate costs. Intermediate arithmetic limits propagate.
+
+The [tests](tests/inverse_sine_series.rs) cover endpoint policies,
+tiny values, real continuation beyond the Taylor disk and an order-64
+model of asin(3/5 + (x⁶³+x⁶⁴)/8). At x = 1, the degree-255 term
+alone contributes (15875/212795392) times [1,256/111] to the error
+bound. [Arb fixtures](tests/inverse_sine_series.txt) compare all four
+functions at 16 uncertain quintic corners. To regenerate using
+python-flint 0.9.0 with FLINT 3.6.0, run
+
+```sh
+python3 -B crates/real/tools/inverse_sine_series.py > crates/real/tests/inverse_sine_series.txt
+cargo test --locked -p numkit-real --test inverse_sine_series
+```
+
 ## Sine and cosine remainders
 
 For the same finite real input and limits as above,
@@ -1539,6 +1651,61 @@ and 8 at three working precisions. To regenerate using python-flint
 ```sh
 python3 -B crates/real/tools/quotient_remainder.py > crates/real/tests/quotient_remainder.txt
 cargo test --locked -p numkit-real --test quotient_remainder
+```
+
+## Tangent and hyperbolic tangent remainders
+
+The [formal quotients](src/polynomial/tangent.rs) use either the
+[circular](#sine-and-cosine-remainders) or the
+[hyperbolic](#hyperbolic-sine-and-cosine-remainders) pair. Fix one
+input polynomial P and let S and C be the exact degree-n prefixes
+of the pair evaluated at P. If c₀ is nonzero the formal quotient Q
+exists uniquely. Its coefficients satisfy
+
+    qₖ = (sₖ − Σ_{i=1}^k cᵢ q_{k−i}) / c₀.
+
+Absent coefficients contribute zero. Interval induction encloses all
+coefficients of Q. For the hyperbolic pair the constant divisor is at
+least one and q₀ lies in [−1,1]. If the circular constant enclosure
+cannot exclude zero, division returns `RealError::Unresolved`.
+
+Write εs and εc for the analytic tails of S and C. For each x in the
+real domain the exact error is
+
+    (S + εs)/(C + εc) − Q = (εs − (CQ)_{>n} − εc Q)/(C + εc).
+
+All powers through n in S − CQ cancel. The [discarded product](#finite-polynomial-products)
+includes powers n+1 through 2n, up to 128. The two symmetric tail
+enclosures and a Horner enclosure of Q bound the rest of the numerator.
+Exact constant inputs and the singleton domain {0} have zero tail.
+
+For tangent, bound P over the hull of zero and the domain using Bernstein
+controls with one subdivision. Enclose the cosine over this range before
+inverting. If the enclosure contains zero the result is `Unresolved`,
+even if a requested subinterval beyond a pole is itself safe. A strictly
+negative cosine is admissible. For hyperbolic tangent the reciprocal
+of the true denominator always lies in [0,1]. These are direct real
+error bounds on finite prefixes. They imply no convergence disk in
+the complex plane. For example a model for tanh(x) at x = 2 bounds
+the error even though the poles ±iπ/2 are closer to the origin.
+
+Use order 0 through 64 and precision 1 through 4,096 digits. The quotient
+and denominator test use up to 24 extra digits within this precision
+range. The paired kernels retain their own guard digits, reduction and
+growth limits. The computation uses quadratic arithmetic work in the
+input degree and retained order. Unrepresentable bounds propagate.
+
+The [tests](tests/tangent_series.rs) cover rational odd coefficients,
+poles, a low-precision ambiguity, both signs of cosine, a signed
+degree-128 product, wide inputs and limits. [Arb bounds](tests/tangent_series.txt)
+cover coefficients, values and signed errors for 16 choices of input
+coefficients. The references use Arb's tangent series and the ratio
+(exp(2P) − 1)/(exp(2P) + 1) for hyperbolic tangent. Regenerate with
+python-flint 0.9.0 and FLINT 3.6.0.
+
+```sh
+python3 -B crates/real/tools/tangent_series.py > crates/real/tests/tangent_series.txt
+cargo test --locked -p numkit-real --test tangent_series
 ```
 
 ## Integrals of ball polynomials
