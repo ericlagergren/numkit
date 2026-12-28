@@ -452,6 +452,9 @@ the envelope. Check `ImproperStop::Target` for the combined width.
 
 ## Check a nonlinear system
 
+For a differential equation, use [`picard::enclose_step`](PICARD.md)
+to prove existence and uniqueness and enclose the path and final state.
+
 Use [`krawczyk::certify`](src/krawczyk.rs) for a square system of one
 through eight equations. Supply a candidate point in a closed box, a
 numerical approximation to the inverse Jacobian, and two callbacks.
