@@ -941,6 +941,7 @@ the flags and the destination owns the result. Both can outlive the
 scratch buffers.
 
 ```rust
+# #[cfg(feature = "alloc")] {
 use numkit::{Context, Decimal, Scratch};
 
 let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
@@ -950,6 +951,7 @@ let mut out = Decimal::ZERO;
 let mut scratch = Scratch::new();
 ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
 ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
+# }
 ```
 
 The first product grows the result and scratch buffers. The second
