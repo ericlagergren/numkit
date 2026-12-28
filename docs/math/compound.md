@@ -92,7 +92,7 @@ Unresolved results yield a quiet NaN with `INSUFFICIENT_STORAGE`.
 words and returns `Status`, without an allocator. `DecimalInterchange`
 has it for generic code and `InterchangeContext` has `compound`. The
 domain, exponents of exact results and conditions are those above, for
-every `i32` count. `compound_m1` is not available on words.
+every `i32` count.
 
 A finite result is correctly rounded in every mode. An error interval
 that leaves the rounding open gives quiet NaN with
@@ -122,6 +122,61 @@ libmpdec for rational results and `mpfr_compound_si` at 2048 bits
 otherwise. They include midpoints, the neighbors of their inverse images,
 rates on both sides of every threshold and the ends of the count range.
 [Another guide](stable-logs.md#interchange-words) has the commands.
+
+### Increments on BID and DPD words
+
+Use `x.compound_m1_round(n, mode)` to round the increment once and
+receive its status. The nearest-even form is `x.compound_m1(n)`.
+`DecimalInterchange` exposes the rounded operation for generic callers
+and `InterchangeContext::compound_m1` records the flags. For one period
+a nonzero rate retains its own exponent. Otherwise the preferred
+exponent is n times the smaller of zero and the input exponent for
+positive counts, and zero for negative counts.
+
+The [increment kernel](../../crates/numkit/src/interchange/transcendental/increment.rs)
+uses the tiny-rate Taylor bound above, including the strictly positive
+remainder when nx is negative. If B = 1+x is exactly a power of ten,
+multiply its exponent by n and subtract one with a sticky tail across
+large gaps. This preserves the side of a rounding boundary even for
+an exponent far outside the destination range.
+
+For other rates, take k = |n| and process its binary digits from the
+leading one. For the current prefix j, enclose both P = B^j and the
+positive geometric sum S = 1 + B + … + B^(j−1). Doubling the prefix
+maps (P,S) to (P²,S(P+1)). If the next bit is one, follow that step
+by (P,S) → (PB,SB+1). Start with (B,1). At the end,
+
+```text
+(1+x)^n − 1 =  xS     for n > 0,
+(1+x)^n − 1 = −xS/P   for n < 0.
+```
+
+For a negative count use the opposite endpoint of P in each division.
+All endpoints have 150 significant digits and separate signed 64-bit
+exponents. Products and scaled dividends are below 10^300 and fit in
+1,024 bits. At most 31 doubling steps per endpoint cover every `i32`
+count including its minimum. Even the largest possible decimal exponent
+times 2^31 is below 4 × 10^15.
+
+Coincident bounds give the exact value. Otherwise the bounds are strict.
+Every operation on positive magnitudes is strictly monotone in each
+relevant input, so once an outward cut loses a nonzero tail both bounds
+stay strict in subsequent operations that use that quantity. For a
+negative increment the magnitude is strictly below one. Round just
+inside the bounds and accept only matching representations and
+conditions with a common floor. The common floor excludes any exact
+word in the open interval. Unresolved rounding returns quiet NaN with
+`INSUFFICIENT_STORAGE`.
+
+[Tests](../../crates/numkit/tests/word_increment.rs) include exact
+reciprocal periods, tiny signed results, overflow, traps and growth
+factors equal to a power of ten. Regenerate the [exact and directed
+MPFR vectors](../../tools/word_increment.py) on GNU/Linux with MPFR 4.2.
+
+```sh
+python3 -B tools/word_increment.py | diff - crates/numkit/tests/word_increment.txt
+cargo test --locked -p numkit --no-default-features --test word_increment
+```
 
 ## Independent checks
 
