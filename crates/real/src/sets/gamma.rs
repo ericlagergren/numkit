@@ -4,6 +4,8 @@ use numkit::{Context, Decimal, Rounding, Status};
 
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
+mod inverse;
+
 /// Sum x^j/j! for 0 ≤ j < n by Horner's rule.
 fn finite(n: u32, x: &Decimal, cx: &mut Context) -> Decimal {
     let mut sum = Decimal::ONE;
@@ -45,7 +47,13 @@ fn series(n: u32, x: &Decimal, cx: &mut Context) -> Decimal {
 
 /// Evaluate one directed endpoint. Beyond 10^19 the bound
 /// Q ≤ 2^(n−1) exp(−x/2) is below the smallest positive working decimal.
-fn endpoint(n: u32, x: &Decimal, upper: bool, mut cx: Context) -> Result<Decimal, RealError> {
+fn endpoint(
+    n: u32,
+    x: &Decimal,
+    upper: bool,
+    mut cx: Context,
+    places: usize,
+) -> Result<Decimal, RealError> {
     let direction = cx.rounding;
     if x.is_zero() {
         return Ok(if upper { Decimal::ONE } else { Decimal::ZERO });
@@ -68,7 +76,7 @@ fn endpoint(n: u32, x: &Decimal, upper: bool, mut cx: Context) -> Result<Decimal
             Rounding::Floor
         };
     }
-    let weight = cx.exp_certified(&(-x));
+    let weight = cx.exp_certified_with_limit(&(-x), places);
     if !weight.is_finite() {
         return Err(RealError::Limit);
     }
@@ -118,7 +126,7 @@ impl RealSet {
     }
 
     /// Enclose the decreasing upper regularized gamma probability Q(n, x)
-    /// using a finite positive sum and [`Context::exp_certified`].
+    /// using a finite positive sum and [`Context::exp_certified_with_limit`].
     /// For x ≥ 10¹⁹ the result uses a subnormal upper bound.
     ///
     /// # Errors
@@ -137,26 +145,40 @@ impl RealSet {
         if n > 64 || !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
         }
-        let partial = match self {
-            Self::Empty => return Ok(SetImage::Empty),
-            Self::Interval(i) => *i.as_bounds().0 < Decimal::ZERO,
-            Self::Ball(b) => b.center() < b.radius(),
-        };
-        if partial && !self.contains_zero() {
-            return Ok(SetImage::Undefined);
-        }
         let mut work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
-        let Some(x) = self.bounds(&mut work)? else {
-            return Ok(SetImage::Empty);
+        // Clip before rounding. An invalid negative endpoint can overflow
+        // even though every admissible input fits the working context.
+        let (x, partial) = match self {
+            Self::Empty => return Ok(SetImage::Empty),
+            Self::Interval(i) if *i.as_bounds().0 < Decimal::ZERO => {
+                if !i.contains_zero() {
+                    return Ok(SetImage::Undefined);
+                }
+                let clipped = Bounds::new(Decimal::ZERO, i.as_bounds().1.clone())?;
+                (clipped.round_with(&mut work)?, true)
+            }
+            Self::Ball(b) if b.center() < b.radius() => {
+                if !b.contains(&Decimal::ZERO) {
+                    return Ok(SetImage::Undefined);
+                }
+                let mut up = work.with_rounding(Rounding::Ceiling);
+                let hi = up.add(b.center(), b.radius());
+                let failed = Status::OVERFLOW | Status::INSUFFICIENT_STORAGE;
+                if !hi.is_finite() || up.status().intersects(failed) {
+                    return Err(RealError::Arithmetic(numkit::ConversionError::Range));
+                }
+                (Bounds::new(Decimal::ZERO, hi)?, true)
+            }
+            Self::Interval(i) => (i.round_with(&mut work)?, false),
+            Self::Ball(b) => (b.interval_with(&mut work)?, false),
         };
-        let (mut lo, hi) = x.into_bounds();
-        if partial {
-            lo = Decimal::ZERO;
-        }
+        let (lo, hi) = x.into_bounds();
         work.clear_status();
         let (left, right) = if upper { (hi, lo) } else { (lo, hi) };
-        let low = endpoint(n, &left, upper, work.with_rounding(Rounding::Floor))?;
-        let high = endpoint(n, &right, upper, work.with_rounding(Rounding::Ceiling))?;
+        let floor = work.with_rounding(Rounding::Floor);
+        let ceiling = work.with_rounding(Rounding::Ceiling);
+        let low = endpoint(n, &left, upper, floor, 100_000)?;
+        let high = endpoint(n, &right, upper, ceiling, 100_000)?;
         let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
         let range = Bounds::new(low, high)?.round_with(&mut out)?;
         Ok(if partial {
@@ -164,5 +186,46 @@ impl RealSet {
         } else {
             SetImage::Defined(range)
         })
+    }
+}
+
+impl RealSet {
+    /// Enclose Pr(X ≤ k) for a Poisson count X with a measured mean.
+    /// This probability decreases with the mean. Evaluate the upper
+    /// gamma probability Q(k + 1, λ) on the nonnegative part of the input.
+    ///
+    /// # Errors
+    ///
+    /// Counts above 63 or precisions outside 1 through 4,096 give
+    /// [`RealError::Limit`]. The work and arithmetic limits of
+    /// [`Self::gamma_q_at`] also apply.
+    pub fn poisson_cdf_at(&self, k: u32, precision: usize) -> Result<SetImage, RealError> {
+        if k > 63 {
+            return Err(RealError::Limit);
+        }
+        self.gamma_q_at(k + 1, precision)
+    }
+
+    /// Enclose the strict survival probability Pr(X > k) directly as
+    /// P(k + 1, λ). It increases with the nonnegative measured mean.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::{Bounds, RealSet, SetImage};
+    /// let rate = RealSet::from(Bounds::singleton(Decimal::ZERO)?);
+    /// let zero = Bounds::singleton(Decimal::ZERO)?;
+    /// assert_eq!(rate.poisson_sf_at(0, 16)?, SetImage::Defined(zero));
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The same count and precision limits apply as for [`Self::poisson_cdf_at`].
+    /// Arithmetic and certification failures propagate from [`Self::gamma_p_at`].
+    pub fn poisson_sf_at(&self, k: u32, precision: usize) -> Result<SetImage, RealError> {
+        if k > 63 {
+            return Err(RealError::Limit);
+        }
+        self.gamma_p_at(k + 1, precision)
     }
 }
