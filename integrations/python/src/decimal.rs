@@ -150,7 +150,7 @@ impl PyDecimal {
     }
 
     /// Return a decimal.Decimal without applying the ambient context.
-    fn to_decimal<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    pub(crate) fn to_decimal<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let decimal = DECIMAL.get(py)?;
         let sign = u8::from(self.0.is_sign_negative());
         let limbs = self.0.coefficient_limbs();
@@ -386,7 +386,7 @@ impl PyDecimal {
         Ok(self.0.to_f64().value())
     }
 
-    fn __str__(&self, py: Python<'_>) -> PyResult<String> {
+    pub(crate) fn __str__(&self, py: Python<'_>) -> PyResult<String> {
         let mut s = self.0.to_string();
         if !current::get(py)?.get().capitals() {
             s = s.replace('E', "e");

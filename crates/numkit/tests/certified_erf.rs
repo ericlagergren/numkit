@@ -3,74 +3,17 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
-const MODES: [Rounding; 10] = [
-    Rounding::HalfEven,
-    Rounding::HalfUp,
-    Rounding::HalfDown,
-    Rounding::HalfCeiling,
-    Rounding::HalfFloor,
-    Rounding::Down,
-    Rounding::Up,
-    Rounding::Floor,
-    Rounding::Ceiling,
-    Rounding::ZeroFiveUp,
-];
+mod certified_gaussian;
 
-type Test = Result<(), Box<dyn std::error::Error>>;
+use certified_gaussian::{Function, MODES, Test, inexact};
 
 #[test]
 fn directed_mpfr() -> Test {
-    let mut count = 0;
-    for line in include_str!("certified_erf.txt").lines() {
-        let mut fields = line.split_whitespace();
-        let emin = fields.next().unwrap().parse()?;
-        let emax = fields.next().unwrap().parse()?;
-        let p = fields.next().unwrap().parse()?;
-        let op = fields.next().unwrap();
-        let f = match op {
-            "erf" => Context::erf_certified_with_limit,
-            "erfc" => Context::erfc_certified_with_limit,
-            _ => panic!("unknown operation {op}"),
-        };
-        let x: Decimal = fields.next().unwrap().parse()?;
-        let mut cx = Context::new(p)?
-            .with_exponents(emin, emax)?
-            .with_clamp(true);
-        for mode in MODES {
-            cx.rounding = mode;
-            let (number, bits) = fields.next().unwrap().split_once(':').unwrap();
-            let mask = bits.parse::<u16>()?;
-            let mut expected = Status::EMPTY;
-            for (bit, flag) in [
-                (0, Status::CLAMPED),
-                (5, Status::INEXACT),
-                (7, Status::OVERFLOW),
-                (8, Status::ROUNDED),
-                (9, Status::SUBNORMAL),
-                (10, Status::UNDERFLOW),
-            ] {
-                if mask & (1 << bit) != 0 {
-                    expected |= flag;
-                }
-            }
-            let got = f(&mut cx, &x, 512);
-            let flags = cx.clear_status();
-            assert_eq!(got.to_string(), number, "{op} {x} {mode:?} {flags:?}");
-            assert_eq!(flags, expected, "{op} {x} {mode:?}");
-            count += 1;
-        }
-        assert!(fields.next().is_none());
-    }
-    assert_eq!(count, 1040);
-    Ok(())
+    certified_gaussian::check(include_str!("certified_erf.txt"), 1040)
 }
 
-type Function = fn(&mut Context, &Decimal, usize) -> Decimal;
 const ERF: Function = Context::erf_certified_with_limit;
 const ERFC: Function = Context::erfc_certified_with_limit;
-fn inexact() -> Status {
-    Status::INEXACT | Status::ROUNDED
-}
 
 #[test]
 fn exact_inputs_and_limits() -> Test {
