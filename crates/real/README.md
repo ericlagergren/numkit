@@ -287,6 +287,10 @@ series. For measured x, use `cauchy_cdf_at(p)` for Pr(X ≤ x) and
 `cauchy_sf_at(p)` for Pr(X > x). Both methods evaluate a small tail
 directly at large |x|.
 
+For [polylogarithms](POLYLOG.md), use `x.polylog_at(s, p)` at
+positive integer orders through 64. The upper boundary at one is
+open for order one and closed for every higher order.
+
 For the principal angle of (x, y), use `y.atan2(x)` on lazy points
 or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
 radians. The origin is undefined. A measured rectangle containing
