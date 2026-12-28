@@ -212,3 +212,53 @@ with `libmpfr.so.6` installed.
 python3 -B tools/decimal_agm.py > crates/numkit/tests/decimal_agm.txt
 cargo test --locked --features alloc --test decimal_agm
 ```
+
+## Arithmetic-geometric mean on BID and DPD words
+
+[`arithmetic_geometric_mean` and `arithmetic_geometric_mean_round`](../../crates/numkit/src/interchange/means.rs)
+use the same format for both operands. The first rounds to nearest
+with ties to even. The second takes a rounding mode and reports status.
+Zero and equal positive inputs follow the context rules above.
+
+For distinct positive inputs the [word iteration](../../crates/numkit/src/interchange/means/agm.rs)
+uses two pairs of positive endpoints with independent decimal exponents.
+Each endpoint has at most 77 significant digits. Its coefficient fits
+in 256 bits and a pair's product fits in 512. This allows the full
+exponent gap of every format. For the arithmetic coordinate, retain
+81 leading positions of the sum, round any lost fraction outward,
+then multiply by 5 and decrease the exponent by one. For the geometric
+coordinate use the integer square root with a guard digit and sticky
+remainder. Round both coordinates outward to 77 digits, adjusting the
+exponent for any carry.
+
+Distinct positive inputs have strictly unequal arithmetic and geometric
+means. At every finite step the exact geometric iterate increases
+strictly and the arithmetic iterate decreases strictly. The limit
+therefore lies in the **open** interval between the lower geometric and
+upper arithmetic bounds. This matters even for adjacent inputs with an
+arithmetic mean exactly at a midpoint.
+
+To round from the inside of each bound, write it as M × U with at least
+p + 2 digits in M for a destination precision p. Use M with a positive
+sticky fraction at the lower end and M − 1 with a positive sticky
+fraction at the upper end. Even a borrow across a power of ten leaves a
+guard digit. These fractions fix the one-sided projections, including
+at ties and at the normal threshold. Require both projections to agree
+on representation and conditions. Also require the result to lie
+outside the open interval to prove inexactness.
+
+After at most 64 simultaneous steps an unresolved result is a quiet
+NaN with `INSUFFICIENT_STORAGE`. For example, let C = 18000000001 × 10^59
+and take the 70-digit inputs C ± 6 × 10^34. The limit lies just above
+C − 0.5. At 77 digits the bounds can settle floor and ceiling while
+nearest rounding remains unresolved.
+
+[Word tests](../../crates/numkit/tests/word_agm.rs) cover all ten modes,
+signed zeros, exceptional values, adjacent inputs and the refusal above.
+Regenerate the [directed MPFR cases](../../tools/word_agm.py) on GNU/Linux
+with `libmpfr.so.6` installed.
+
+```sh
+python3 -B tools/word_agm.py > crates/numkit/tests/word_agm.txt
+cargo test --locked -p numkit --no-default-features --test word_agm
+```
