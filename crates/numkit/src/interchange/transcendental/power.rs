@@ -11,6 +11,9 @@ use crate::{
     limbs,
 };
 
+mod turns;
+pub(crate) use turns::fixed_turn;
+
 impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// The fields of a GDA power and its conditions.
     pub(in crate::interchange) const fn power(self, x: Word, y: Word, r: Rounding) -> Answer {
@@ -163,6 +166,9 @@ const fn extreme(neg: bool, below: bool) -> Value {
 /// One at the second working precision, just under 289 decimal places.
 const Q: Int = Int::ONE.wrapping_shl(960);
 
+mod shifted_log;
+pub(crate) use shifted_log::fixed_log_p1;
+
 /// Floor of a*b/d. All quotients fit 16 limbs.
 const fn ratio(a: Int, b: Int, d: Int) -> Int {
     let (lo, hi) = limbs::mul(a.into_limbs(), b.into_limbs());
@@ -219,6 +225,21 @@ pub(super) const fn log_abs(n: Int, digits: i64, e: i64) -> Int {
     }
 }
 
+/// Bound b^x on signed fixed/runtime inputs for b in {2, 10}.
+/// 10^-90 <= |x| < 10^11, so -166 <= x.e <= 10. Scaling
+/// the log and subtracting decades each cost <2^50 units of
+/// 2^-960. The reduced exponential and its series fit 2^57.
+pub(crate) const fn fixed_exp_bounds(x: Value, decimal: bool) -> (Value, Value) {
+    let log = if decimal { TEN } else { TWO };
+    let c = extend(x.m);
+    let arg = if x.e < 0 {
+        ratio(log, c, ten(-x.e))
+    } else {
+        product(log, product(c, ten(x.e)))
+    };
+    refine(arg, word(1 << 16), false, x.neg)
+}
+
 /// Transfer an endpoint with its first 100 fractional digits and an exact
 /// sticky bit. No destination rounding boundary needs that many digits.
 const fn endpoint(m: Int, e: i64, neg: bool) -> Value {
@@ -256,4 +277,16 @@ const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) 
         endpoint(m.wrapping_sub(error), e, neg),
         endpoint(m.wrapping_add(error), e, neg),
     )
+}
+
+/// Bound a fixed-format irrational root directly from its exact input.
+/// A signed 32-bit scale and 77 digits put |adjusted| below 2^32.
+/// In units of 2^-960, the logarithm error is below 2^46 even at
+/// those limits, division by n adds <1 and exponential reduction
+/// costs <2^46. The extra 12 bits in the error budget cover both.
+pub(crate) const fn fixed_root_bounds(x: Value, n: u32, reciprocal: bool) -> (Value, Value) {
+    let e = x.adjusted();
+    let log = log_abs(extend(x.m), crate::bounded::digits(x.m), e);
+    let arg = by_word(log, n as u64);
+    refine(arg, word(4096), x.neg, (e < 0) ^ reciprocal)
 }

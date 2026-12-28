@@ -46,8 +46,8 @@ impl Context {
         self.root(&x.significand, x.exponent)
     }
 
-    /// Round √(x² + y²) once. Both squares and their sum are exact even
-    /// when they would exceed the exponent range as standalone results.
+    /// Round √(x² + y²) once, even when the exact squares would exceed
+    /// the exponent range as standalone results.
     ///
     /// # Errors
     ///
@@ -56,6 +56,32 @@ impl Context {
         if x.significand.is_zero() || y.significand.is_zero() {
             let a = if x.significand.is_zero() { y } else { x };
             return self.dyadic(false, a.significand.clone(), i64::from(a.exponent));
+        }
+        let leading = |x: &Binary| x.exponent + x.significand.bits() as i32 - 1;
+        let (h, l) = (leading(x), leading(y));
+        let (a, high, low) = if h >= l { (x, h, l) } else { (y, l, h) };
+        let unit = high + 1 - self.bits as i32;
+        // With magnitudes a, b and norm r, 0 < r - a = b²/(r + a)
+        // < 2^(2 low + 1 - high). The next grid point and midpoint
+        // are each at least 2^min(a.exponent, unit - 1) above a.
+        // Within this gap the guard bit stays fixed and the norm is
+        // strictly above a, even when a is exactly on a boundary.
+        if 2 * low + 1 - high <= a.exponent.min(unit - 1) {
+            let drop = unit - a.exponent;
+            let (q, guard) = if drop > 0 {
+                (
+                    &a.significand >> drop as u32,
+                    a.significand.bit((drop - 1) as u64),
+                )
+            } else {
+                (&a.significand << (-drop) as u32, false)
+            };
+            let half = if guard {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
+            return self.finish(false, q, i64::from(unit), Some(half));
         }
         let low = x.exponent.min(y.exponent);
         // Before addition the highest possible bit is 65,537 and the
