@@ -19,6 +19,9 @@ from successive approximations. Here the double-exponential transform
 places **panel boundaries**. Every panel, including both tails, has an
 integral enclosure. There is no omitted tail or sampled error estimate.
 
+For a one-sided factor x^(a/b−1) (−ln x)^m, use the
+[power-log routine](POWER-LOG.md) with the same panel refinement.
+
 ## Double-exponential coordinates
 
 Use t ≥ 0 on both sides of the midpoint. Set
