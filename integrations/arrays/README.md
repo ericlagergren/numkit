@@ -380,6 +380,64 @@ component intervals rounded outward, along with exact `defect = q` and
 `radius = ρ`. Thus a zero radius can still yield an interval of positive
 width if a point solution has a repeating decimal expansion.
 
+### Verify a supplied approximation
+
+Use `VerifiedCorrection` with independent interval entries for A and b
+and finite Decimal entries for a point preconditioner R and an
+approximation y. You can reuse the output of another solver. The
+verifier checks R and y directly without factoring the midpoint.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::{CorrectionVerification, VerifiedCorrection};
+
+let a = arr2(&[[Interval::new(D::from(3), D::from(5))?]]);
+let b = arr1(&[Interval::singleton(D::ONE)?]);
+let r = arr2(&[[D::new(2, 1)]]);
+let y = arr1(&[D::new(25, 2)]);
+let CorrectionVerification::Certified { bounds, radius, evidence } =
+    a.verified_correction(&b, &r, &y, 4)? else {
+    panic!("the supplied iteration contracts");
+};
+assert_eq!(evidence.defect(), Rational::new(2, 5)?);
+assert_eq!(evidence.residual_norm(), Rational::new(1, 20)?);
+assert_eq!(radius, Rational::new(1, 12)?);
+assert_eq!(bounds[0].to_string(), "[0.1666, 0.3334]");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+With the same midpoint and radius notation as above, the verifier
+returns two exact rational bounds in `CorrectionEvidence`.
+
+```text
+|I − RA|     ≤ B = |I − RM| + |R|Δ
+|R(b − Ay)| ≤ z = |R(c − My)| + |R|(δ + Δ|y|)
+```
+
+Absolute values are entrywise. The `comparison` field contains B by
+rows and `residual` contains z. Let g be the row sums of B and let
+q = max(g). For q < 1, the matrix RA is invertible by the Neumann
+series, so both square factors are invertible. For any admissible
+solution x, the error e = x − y satisfies e = R(b − Ay) + (I − RA)e.
+Hence ‖e‖∞ ≤ ρ = max(z)/(1−q). Substitution gives the tighter bound
+|eᵢ| ≤ zᵢ + gᵢρ. The solver rounds yᵢ ± (zᵢ + gᵢρ) outward only at
+the end. The reported `radius` is ρ before decimal rounding.
+
+At q ≥ 1, `Unresolved` returns the same evidence and leaves the
+solution error undecided. Even A = I with the exact solution fails
+this test when R = 2I. A zero residual cannot replace contraction.
+
+The order limit is 32 and precision is 1 through 4,096. Nonzero
+endpoints and point inputs require at most 1,024 coefficient digits,
+adjusted exponent below 1,024 and scale at most 1,024. The verifier
+uses O(n³) rational operations and O(n²) storage. Bit costs depend
+on the inputs. The [tests](tests/correction.rs) compare B, z and
+solution bounds with all 64 corners of a nonsymmetric family. They
+also check exact cancellation and q within 10⁻⁹⁰ of one on either side.
+
 ### Componentwise verification
 
 Use `VerifiedComponentSolve` if the uniform contraction test fails or
