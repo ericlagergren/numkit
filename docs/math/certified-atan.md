@@ -191,3 +191,53 @@ uses directed MPFR and libmpdec on both sides of decimal rounding
 boundaries and near ±1. The [additional checks](../../crates/numkit/tests/certified_atan/arcs.rs)
 exercise exact signed zeros, domain failures, long tails, outward
 tiny corrections and a budget retry at 1−10^−300.
+
+## Certified inverse half-turn sine and cosine
+
+[`asin_pi_certified` and `acos_pi_certified`](../../crates/numkit/src/math/certified_atan/arcs/turn.rs)
+round principal angles divided by π. The `_with_limit` forms take the
+same 100,000-place ceiling. Check the full input against [−1,1] before
+any truncation. NaNs, domain errors and all rational results bypass
+the work budget.
+
+If the half-turn angle is rational then twice the decimal argument is
+a rational algebraic integer by the root-of-unity expressions for sine
+and cosine. This leaves exactly five inputs.
+
+| x | asin(x)/π | acos(x)/π |
+| --- | --- | --- |
+| −1 | −½ | 1 |
+| −½ | −1/6 | 2/3 |
+| ±0 | signed zero | ½ |
+| ½ | 1/6 | 1/3 |
+| 1 | ½ | positive zero |
+
+The repeating sixths and thirds use ordinary context division, which
+raises `INVALID_OPERATION` in an exact context. Irrational results need
+a finite precision within budget. Failure to decide yields a quiet NaN
+and `INSUFFICIENT_STORAGE`.
+
+For general inputs divide the unrounded radian enclosure above by
+opposite endpoints for π. Two small-angle branches keep the decimal
+exponent separate. Write B = 10^w for the working grid. Integrating
+the derivative gives 0 < asin(u)−u < u³ on (0,½).
+
+- At a = adjusted(|x|) with 2a+3 ≤ −w, enclose |x| on a 10^(a−w)
+  grid for the sine inverse. One extra upper unit covers the cubic
+  correction. For the cosine inverse near zero, the normalized angle
+  is within |x| of ½ on the side indicated by the sign of x.
+- Near one, form d = 1−|x| exactly, which can require the entire
+  coefficient. Put a = floor(adjusted(d)/2). Then D = d·10^(−2a)
+  lies in [1,10) for an even exponent and [10,100) for an odd one.
+  Enclose 2DB² by integers and take integer square roots, allowing one
+  unit for truncation. Since acos(1−d) = 2 asin(√(d/2)), the difference
+  from √(2d) lies strictly between zero and d·√(2d)/2. If dB < 1/10,
+  the scaled error is below 15dB/2 < 1, so one additional upper unit
+  suffices. For the other limits at ±1 the displacement from ½ or 1
+  in magnitude is at most √d. A known side inside half the smaller
+  adjacent spacing suffices there.
+
+The [MPFR generator](../../tools/certified_arc_pi.py) covers all ten
+modes. The [tests](../../crates/numkit/tests/certified_arc_pi.rs) also
+exercise 10,000-place endpoint neighbors, exact and tight budgets,
+pre-rounding subnormals, input-domain checks and sticky conditions.
