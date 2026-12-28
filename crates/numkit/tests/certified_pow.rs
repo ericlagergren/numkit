@@ -266,6 +266,22 @@ fn exact_context_and_padding() -> Test {
 }
 
 #[test]
+fn exact_power_below_etiny() -> Test {
+    let mut cx = Context::UNLIMITED.with_traps(Status::SUBNORMAL);
+    for (x, n) in [("1e-999999999999999999", 2), ("1e999999999999999999", -2)] {
+        cx.raise(Status::OVERFLOW);
+        let z = cx.pow_certified(&x.parse()?, &Decimal::from(n));
+        assert!(z.is_nan());
+        assert_eq!(cx.check(), Ok(()));
+        assert_eq!(
+            cx.clear_status(),
+            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn perfect_roots_and_guard_budget() -> Test {
     let mut cx = Context::new(65)?;
     let x = Decimal::from(1024);

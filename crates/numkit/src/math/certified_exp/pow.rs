@@ -167,7 +167,15 @@ impl Context {
             return self.limit();
         }
         if integral {
-            if let Some(v) = exact::integer(self, x, y, negative, limit) {
+            // An exact product or reciprocal below Etiny can set
+            // SUBNORMAL before discovering it cannot be stored.
+            let mut trial = *self;
+            trial.clear_status();
+            if let Some(v) = exact::integer(&mut trial, x, y, negative, limit) {
+                if trial.status().contains(Status::INSUFFICIENT_STORAGE) {
+                    return self.limit();
+                }
+                self.raise(trial.status());
                 return v;
             }
         } else {
