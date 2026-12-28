@@ -1,7 +1,8 @@
 # numkit-geometry
 
-Use `orient2d` and `incircle` for exact determinant signs on finite
-binary64 coordinates. The result describes the input bits, including
+Use `orient2d` and `incircle` in the plane and `orient3d` and `insphere`
+in space for exact determinant signs on finite binary64 coordinates.
+The result describes the input bits, including
 subnormals. Coordinates rounded before the call may already have lost
 information. This opt-in `no_std` crate uses numkit with `alloc` for the
 exact fallback. The default numkit build is unchanged.
@@ -26,25 +27,71 @@ assert_eq!(orient2d([1.0 + e, 1.0], [1.0, 1.0 - e], [0.0, 0.0])?, Less);
 
 ## Signs and inputs
 
+### Planar predicates
+
 Coordinates are `[x, y]` with y increasing upwards. `Greater` means
 counterclockwise for orientation. For a counterclockwise triple it
 means inside the circumcircle. Reversing the triple reverses both
 signs. `Equal` denotes a zero determinant. A collinear triple defines
 no unique circumcircle and can still give a nonzero four-point
 determinant. Check orientation first when interpreting circle membership.
-Duplicate points and signed zeros are valid. Any infinite or NaN
-coordinate returns `ConversionError::NonFinite`, even in degenerate cases.
+
+### Spatial predicates
+
+Use right-handed coordinates `[x, y, z]`. The sign of `orient3d(a, b, c, d)`
+is the sign of the determinant with rows (x, y, z, 1). With normal
+(b−a) × (c−a), d on the negative side gives `Greater`, d on the positive
+side gives `Less`, and coplanar points give `Equal`.
+
+`insphere(a, b, c, d, e)` uses rows (x, y, z, x²+y²+z², 1).
+If the first four points have positive orientation, `Greater` means
+e is inside their circumsphere. `Equal` means on the sphere and `Less`
+means outside. Swapping two of the first four points reverses both signs.
+Four coplanar points define no unique sphere. The determinant can still
+be nonzero.
+
+```rust
+use core::cmp::Ordering::{Equal, Greater, Less};
+use numkit_geometry::{insphere, orient3d};
+
+let a = [1.0, 0.0, 0.0];
+let b = [0.0, 1.0, 0.0];
+let c = [0.0, 0.0, 1.0];
+let d = [0.0; 3];
+assert_eq!(orient3d(a, b, c, d)?, Greater);
+assert_eq!(insphere(a, b, c, d, [0.5; 3])?, Greater);
+assert_eq!(insphere(a, b, c, d, [1.0; 3])?, Equal);
+assert_eq!(insphere(a, b, c, d, [1.0, 1.0, 1.0_f64.next_up()])?, Less);
+# Ok::<(), numkit_geometry::ConversionError>(())
+```
+
+All four predicates accept duplicate points and signed zeros. Any
+infinite or NaN coordinate returns `ConversionError::NonFinite`, even
+in degenerate cases.
+
+The spatial tests compare both signs with independent unshifted integer
+determinants on mixed-exponent inputs. They check near-coplanarity and
+one-ulp changes at a sphere boundary across 158 scales.
 
 ## Arithmetic
 
 The floating-point paths require ordinary IEEE 754 binary64 operations
 with round-to-nearest, ties to even, and gradual underflow. Keep subnormals
 enabled. Each path starts from the original inputs and translates the
-last point to the origin. For orientation, take the cross product of
+last point to the origin. For planar orientation, take the cross product of
 the two translated vectors. For the circle test, sum the three cyclic
 products of a squared length and the cross product of the other two
 vectors. These are the determinants with rows (x, y, 1) and
 (x, y, x² + y², 1), respectively.
+
+In space, take the scalar triple product of three translated vectors.
+For the sphere test, expand along the column of squared lengths, using
+the four triple products as minors. On the integer grid scaled by 2¹⁰⁷⁴,
+differences use at most 2,099 magnitude bits. Three squares need at most
+4,200 bits in sum. A triple product sums six terms of at most 6,297 bits,
+so it needs at most 6,300 bits. Summing four products of a squared length
+and a triple product needs at most 10,502 bits, excluding temporary
+arithmetic storage.
 
 1. The filter brackets every operation with adjacent floats. Products
    take the extreme corner values. A finite interval strictly above or
@@ -57,9 +104,9 @@ vectors. These are the determinants with rows (x, y, 1) and
 3. Overflow, bits below the subnormal grid or insufficient expansion
    capacity trigger exact `numkit::Rational` arithmetic. This path may
    allocate. Scaling all inputs by 2¹⁰⁷⁴ gives integers of at most 2,098
-   magnitude bits. Differences take at most 2,099 bits, squared lengths
-   and cross products at most 4,199, and the final degree-four sum at
-   most 8,400. These bounds describe the determinant on that grid,
+   magnitude bits. In the plane, differences take at most 2,099 bits,
+   squared lengths and cross products at most 4,199, and the final
+   degree-four sum at most 8,400. These bounds describe that determinant,
    excluding temporary arithmetic storage.
 
 ## Checks

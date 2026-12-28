@@ -1,7 +1,7 @@
 [package]
 name = "numkit-geometry"
 version = "0.1.0"
-description = "Exact planar predicates for binary64 coordinates"
+description = "Exact planar and spatial predicates for binary64 coordinates"
 publish = false
 authors.workspace = true
 edition.workspace = true

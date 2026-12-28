@@ -40,6 +40,9 @@ pub fn incircle(a: Point, b: Point, c: Point, d: Point) -> Result<Ordering, Conv
     evaluate(a, b, c, Some(d)).map(|(sign, _)| sign)
 }
 
+mod spatial;
+pub use spatial::{Point3, insphere, orient3d};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Tier {
     Filter,
@@ -61,19 +64,32 @@ fn evaluate(
     {
         return Err(ConversionError::NonFinite);
     }
-    if let Ok(bounds) = determinant::<Bounds>(a, b, c, d)
+    classify(
+        determinant::<Bounds>(a, b, c, d),
+        || determinant::<QuadDouble>(a, b, c, d),
+        || determinant::<Rational>(a, b, c, d),
+    )
+}
+
+// Only invoke a more expensive tier if the previous one cannot decide.
+fn classify(
+    filter: Result<Bounds, ConversionError>,
+    expansion: impl FnOnce() -> Result<QuadDouble, ConversionError>,
+    rational: impl FnOnce() -> Result<Rational, ConversionError>,
+) -> Result<(Ordering, Tier), ConversionError> {
+    if let Ok(bounds) = filter
         && let Some(sign) = bounds.strict_sign()
     {
         return Ok((sign, Tier::Filter));
     }
     // The leading component is nearest to the exact sum. All components
     // are multiples of 2⁻¹⁰⁷⁴, so a zero leader implies an exact zero sum.
-    if let Ok(expansion) = determinant::<QuadDouble>(a, b, c, d)
+    if let Ok(expansion) = expansion()
         && let Some(sign) = expansion.hi().partial_cmp(&0.0)
     {
         return Ok((sign, Tier::Expansion));
     }
-    let exact = determinant::<Rational>(a, b, c, d)?;
+    let exact = rational()?;
     Ok((exact.cmp(&Rational::ZERO), Tier::Rational))
 }
 
