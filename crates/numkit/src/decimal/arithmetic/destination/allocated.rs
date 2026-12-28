@@ -305,6 +305,10 @@ impl Context {
             out.set_magnitude(x);
             return self.finish_in(out, neg, exp, false);
         }
+        if x.limbs == y.limbs {
+            out.coeff = Small(1);
+            return self.finish_in(out, neg, exp, false);
+        }
         let shift = self.p as i64 + 1 + y.digits() - x.digits();
         let bound = 4 * y.digits();
         let mut words = out.result_words();
@@ -312,8 +316,15 @@ impl Context {
         if self.exact || shift > bound {
             let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, bound);
             if !sticky {
+                // As in exact_ratio, check the place limit only after
+                // establishing that the quotient terminates.
+                let places = bound - removed as i64;
+                if self.exact && places > crate::MAX_PRECISION as i64 {
+                    self.flags |= Status::INSUFFICIENT_STORAGE;
+                    return out.special(Kind::Quiet, false);
+                }
                 out.coeff = q;
-                return self.finish_in(out, neg, exp - bound + removed as i64, false);
+                return self.finish_in(out, neg, exp - places, false);
             }
             if self.exact {
                 return self.invalid_in(out);

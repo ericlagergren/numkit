@@ -252,6 +252,13 @@ mod custom {
             (inputs.calls.get(), temp.calls.get(), storage.calls.get())
         );
         assert_eq!(out.precision(), 34);
+        let mut control = Context::new(34).unwrap();
+        let expected = control.mul(
+            &x.clone_in(std::alloc::Global),
+            &y.clone_in(std::alloc::Global),
+        );
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(rounded.status(), control.status());
         for p in [34, 90] {
             let mut cx = Context::new(p).unwrap();
             super::LARGEST.set(0);
@@ -285,6 +292,22 @@ mod custom {
         assert_eq!(super::LARGEST.get(), 0);
         assert_eq!(q, a);
         assert_eq!(r, numkit::DecimalUint::new(0));
+    }
+
+    #[test]
+    fn mixed_wide_operands_borrow_stack_words() {
+        let storage = Count::default();
+        let mut out = Decimal::zero_in(&storage);
+        let mut cx = Context::new(100).unwrap();
+        let x = numkit::Fixed256::<2>::from_raw([7, 0, 0, 1]);
+        let y = "99999999999999999999999999999999999999999999999999999999999"
+            .parse::<numkit::Bid256>()
+            .unwrap();
+        let expected = cx.add(&x, &y);
+        super::LARGEST.set(0);
+        cx.add_into(&mut out, &x, &y);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert!(out.total_cmp(&expected).is_eq());
     }
 
     #[test]
