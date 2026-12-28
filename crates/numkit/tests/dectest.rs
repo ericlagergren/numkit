@@ -429,10 +429,13 @@ fn archive_precision_preserves_power_limits() {
         clamp: false,
         extended: false,
     };
-    assert_eq!(
-        case.context(false).unwrap().inner.precision(),
-        case.precision
-    );
+    // The declared precision exceeds the smaller limit of 32-bit targets.
+    let direct = case.context(false).map(|cx| cx.inner.precision());
+    if case.precision <= Context::MAX_PRECISION {
+        assert_eq!(direct.ok(), Some(case.precision));
+    } else {
+        assert!(direct.is_err());
+    }
     // Both contexts have the same working precision. Only the declared
     // precision determines whether the three extra power digits fit.
     for (want, flags) in [("4096", Status::EMPTY), ("NaN", Status::OVERFLOW)] {

@@ -2,8 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Context, ConversionError::Range, Decimal, DecimalRound, MAX_PRECISION, Rational, Rounding,
-    Status, Term,
+    Ball, Complex, Context, ConversionError::Range, Decimal, DecimalRound, MAX_PRECISION, Rational,
+    Rounding, Status, Term,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -183,6 +183,38 @@ fn math_guards_count_towards_the_budget() -> Test {
     let mut cx = Context::DEFAULT;
     let padded = format!("1.{}e1024", "0".repeat(101_026)).parse::<Decimal>()?;
     assert_eq!(cx.sin(&padded), cx.sin(&"1e1024".parse::<Decimal>()?));
+    Ok(())
+}
+
+#[test]
+fn complex_functions_keep_the_callers_budget() -> Test {
+    let z = Complex::new(Decimal::from(2), Decimal::ONE);
+    let want = z.ln_with(&mut Context::new(60)?)?;
+    let mut cx = Context::new(60)?.with_work_limit(100);
+    assert_eq!(z.ln_with(&mut cx), Err(Range));
+    assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
+    let mut cx = cx.with_work_limit(400);
+    assert_eq!(z.ln_with(&mut cx)?, want);
+    let far = Complex::<Decimal>::new("1e50".parse()?, "1e-50".parse()?);
+    let mut cx = Context::new(16)?.with_work_limit(199);
+    assert_eq!(far.abs_with(&mut cx), Err(Range));
+    let mut cx = Context::new(16)?.with_work_limit(200);
+    assert_eq!(far.abs_with(&mut cx)?, "1e50".parse()?);
+    Ok(())
+}
+
+#[test]
+#[ignore = "multi-million-digit arithmetic, run in release mode"]
+fn wide_complex_powers_and_balls_keep_every_digit() -> Test {
+    let mut cx = Context::new(MAX_PRECISION + 100)?;
+    let third = Complex::new(Decimal::from(3), Decimal::ZERO).powi_with(-3, &mut cx)?;
+    assert_eq!(third.re, cx.div(&Decimal::ONE, &Decimal::from(27)));
+    let seven = Ball::new(Decimal::from(7), Decimal::ZERO)?;
+    let x = Ball::new(Decimal::ONE, Decimal::ZERO)?.div_direct(&seven, &mut cx)?;
+    assert!(x.radius().adjusted() < -(MAX_PRECISION as i64) - 99);
+    let mut cx = Context::new(100_010)?.with_work_limit(110_000);
+    let z = Complex::new(Decimal::from(2), Decimal::ONE);
+    assert_eq!(z.ln_with(&mut cx)?.re.precision(), 100_010);
     Ok(())
 }
 

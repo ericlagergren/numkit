@@ -1,15 +1,16 @@
 //! Elementary functions of a finite complex decimal.
 
 use super::{components, directed};
-use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Rounding, Status};
+use crate::{Complex, Context, ConversionError, Decimal, Rounding, Status};
 
 /// Use the full decimal exponent range for intermediates. Keep an exact
 /// caller exact. Never use an overflow or underflow of the workspace as
 /// an estimate of a component.
 fn guarded<T>(cx: &mut Context, f: impl FnOnce(&mut Context) -> T) -> Result<T, ConversionError> {
     let mut work = Context {
-        p: (cx.precision() + 24).min(MAX_PRECISION),
+        p: cx.precision() + 24,
         exact: cx.exact,
+        work_limit: cx.work_limit,
         ..Context::DEFAULT
     };
     let value = f(&mut work);
@@ -47,7 +48,7 @@ fn log_abs(work: &mut Context, x: &Decimal, y: &Decimal) -> Decimal {
     if b >= Decimal::new(5, 1) && b <= Decimal::new(15, 1) {
         // Form b² + a² - 1 with one rounding *after* cancellation.
         // The two factors use at most one extra digit beside b.
-        let mut exact = Context::UNLIMITED;
+        let mut exact = Context::UNLIMITED.with_work_limit(work.expansion());
         let minus = exact.sub(&b, &Decimal::ONE);
         let plus = exact.add(&b, &Decimal::ONE);
         if !minus.is_finite() || !plus.is_finite() {
@@ -236,8 +237,8 @@ impl Complex<Decimal> {
     ///
     /// The unit vector uses nearest-even rounding with 24 guard digits
     /// plus twice the number of fractional places, up to 512 additional
-    /// digits and subject to [`MAX_PRECISION`]. The final products use
-    /// the caller's mode and exponent range. Rounding occurs in stages.
+    /// digits. The final products use the caller's mode and exponent
+    /// range. Rounding occurs in stages.
     ///
     /// ```
     /// use numkit::{Complex, Context, Decimal};
@@ -273,7 +274,7 @@ impl Complex<Decimal> {
         let (sin, cos) = guarded(cx, |w| {
             // Near zero the relative corrections to 1 and θ are O(θ²).
             let places = (-angle.exp).clamp(0, 256) as usize;
-            w.p = (w.p + 2 * places).min(MAX_PRECISION);
+            w.p += 2 * places;
             w.sin_cos(angle)
         })?;
         if radius.is_zero() {
