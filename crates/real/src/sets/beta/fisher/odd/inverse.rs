@@ -2,7 +2,7 @@
 
 use numkit::{Context, Decimal, Rounding};
 
-use super::{Law, constant, point};
+use super::{Law, point};
 use crate::{
     Bounds, RealError,
     sets::beta::{Endpoint, coordinates, inverse::midpoint},
@@ -32,7 +32,14 @@ impl Law {
     /// For any root r in X and midpoint v there exists ξ in X such
     /// that r = v − (CDF(v)−q)/PDF(ξ). The full density envelope
     /// accounts for a possible interior mode. X stays strictly positive.
-    fn solve(&self, q: Decimal, cx: &mut Context) -> Result<Bounds, RealError> {
+    pub(in crate::sets::beta) fn solve(
+        &self,
+        q: Decimal,
+        cx: &mut Context,
+    ) -> Result<Bounds, RealError> {
+        if !q.is_finite() || q <= Decimal::ZERO || q > HALF || q.adjusted() < -1_000_000_000_000 {
+            return Err(RealError::Limit);
+        }
         if self.i == self.j && q == HALF {
             return point(1);
         }
@@ -93,15 +100,8 @@ pub(in crate::sets::beta) fn quantile(
     } else {
         (p, upper)
     };
-    if !q.is_finite() || q <= Decimal::ZERO || q > HALF || q.adjusted() < -1_000_000_000_000 {
-        return Err(RealError::Limit);
-    }
     let (i, j) = if reciprocal { (df2, df1) } else { (df1, df2) };
-    let law = Law {
-        i,
-        j,
-        factor: constant(i, j, &mut cx)?,
-    };
+    let law = Law::new(i, j, &mut cx)?;
     let mut root = law.solve(q, &mut cx)?;
     if reciprocal {
         if *root.as_bounds().0 <= Decimal::ZERO {
