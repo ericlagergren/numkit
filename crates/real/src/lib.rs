@@ -43,7 +43,7 @@ pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
 pub type Bounds = Interval<Decimal>;
 
 mod isolation;
-pub use isolation::BallRootIsolation;
+pub use isolation::{BallRefinementStop, BallRootIsolation, BallRootRefinement};
 
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
