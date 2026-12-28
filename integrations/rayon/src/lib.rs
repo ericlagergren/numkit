@@ -52,6 +52,9 @@ impl core::error::Error for Error {
     }
 }
 
+mod fft;
+pub use fft::{FftError, ParallelFft};
+
 /// Parallel exact reductions over slices, using the current Rayon pool.
 ///
 /// Each logical chunk contains up to `chunk_size` consecutive entries.
