@@ -6,9 +6,11 @@
 //! denominators is below 2^1024. Division by a third bounded component
 //! only requires three factors. No signed negation or carry is lost.
 
+mod sum;
 use core::cmp::Ordering;
 
 use ruint::aliases::U1024;
+pub use sum::BoundedRationalSum;
 
 use super::{Parts, RationalContext, Wide, approx};
 use crate::{ConversionError, Status};
