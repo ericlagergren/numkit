@@ -9,7 +9,10 @@ mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
 
 mod inertia;
-pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
+pub use inertia::{
+    InertiaBounds, InertiaError, SingularCountBounds, SingularCountError, VerifiedInertia,
+    VerifiedSingularCounts,
+};
 
 mod dot;
 pub use dot::{DotElement, GemmElement};

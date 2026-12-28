@@ -1659,6 +1659,46 @@ shift and entries use the [verified solve](#verified-interval-linear-systems)
 endpoint limits. [Tests](tests/inertia.rs) cover repeated roots, block
 pivots, low-order characteristic polynomials and uncertain families.
 
+### Singular values relative to a threshold
+
+`VerifiedSingularCounts` verifies how many of the min(m, n) singular
+values of an m × n real interval matrix lie below, at and above a
+finite nonnegative decimal threshold. The count above zero is rank.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval};
+use numkit_arrays::VerifiedSingularCounts;
+
+let entry = |x| Interval::singleton(D::from(x)).unwrap();
+let a = arr2(&[
+    [entry(3), entry(4), entry(0)],
+    [entry(-4), entry(3), entry(0)],
+]);
+assert_eq!(a.verified_singular_counts(&D::ZERO)?.above, 2..=2);
+assert_eq!(a.verified_singular_counts(&D::from(5))?.equal, 2..=2);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The symmetric dilation `[[0, A], [Aᵀ, 0]]` uses the same choice in both
+copies of each interval. A singular value decomposition shows that
+its eigenvalues are the pairs ±σ together with |m − n| extra zeros.
+At a positive threshold all negative partners (including −0) and
+extra zeros lie strictly below it. Remove max(m, n) from that count
+and keep the count above the threshold. Restrict both ranges to
+0 through min(m, n) before bounding the number of ties by subtraction.
+At zero each strict count equals rank, so intersect both rank bounds
+and subtract from min(m, n) for the zero multiplicity.
+
+The [symmetric inertia](#verified-symmetric-inertia) limits apply to
+the dilation, including m + n ≤ 32. A zero dimension gives empty
+singular value lists. Counts are exact for point matrices and can
+be conservative for interval families. The [tests](tests/singular_counts.rs)
+check both adapters against two-row Gram matrices, including
+transposes, repeated values, rank loss and uncertain entries.
+
 ## Decimal Cholesky factorization
 
 Use `DecimalCholesky` for a real symmetric positive definite matrix.
