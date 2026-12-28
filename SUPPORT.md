@@ -193,6 +193,36 @@ statistical independence. The optional `rand` adapter implements
 `TryRng` with infallible word and byte methods. Pin external distributions
 separately if their consumption must also be reproducible.
 
+### Discrete sampling
+
+[`Categorical`](crates/numkit/src/sampling/discrete.rs) samples indices
+with replacement. Supply a slice of nonnegative integer weights and
+an equally long or longer `u32` scratch buffer. The constructor validates
+everything before writing inclusive cumulative weights, one slot
+per weight in order. An empty or all-zero distribution is invalid.
+A short buffer or a total above `u32::MAX` gives `Range`. Extra slots
+are untouched. Construction takes O(n) time and retains only a borrow
+of the prefix table.
+
+Each `draw` calls `sample_below(total)` once, even for a single positive
+weight. Binary search finds the first cumulative value strictly above
+the ticket in O(log n) comparisons. Each category therefore owns exactly
+its weight in tickets, including none for a zero weight.
+
+Use `Pcg32::sample_without_replacement(values, count)` to select positions
+uniformly in place. The return value splits the slice into the selected
+prefix in draw order and the unselected remainder. The order of that
+remainder may change. Duplicate values remain distinct by position.
+
+Given n positions and k requested samples, partial Fisher–Yates moves
+a uniformly selected remaining element into each successive slot.
+Every ordered k-tuple of distinct positions thus has probability
+1 / (n · (n−1) · … · (n−k+1)) under the independent uniform word model.
+There are k bounded draws and swaps, except that a final singleton
+requires neither. No heap allocation is needed. A count above n gives
+`Invalid` and lengths above `u32::MAX` give `Range`. On error the stream
+and the caller's storage are unchanged.
+
 ## Auditing decimal input
 
 Choose a parser according to what a successful read must guarantee.
