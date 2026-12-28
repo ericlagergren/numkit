@@ -65,11 +65,11 @@ impl ComplexBallPolynomial {
     }
 }
 
-fn modulus(z: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
+pub(super) fn modulus(z: &Coefficient, cx: &mut Context) -> Result<Bounds, RealError> {
     Ok(z.abs_with(cx)?.interval_with(cx)?)
 }
 
-fn variation(
+pub(super) fn variation(
     p: &ComplexBallPolynomial,
     r: &Bounds,
     cx: &mut Context,

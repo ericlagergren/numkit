@@ -225,3 +225,5 @@ mod circular;
 mod exponential;
 #[path = "complex_series/hyperbolic.rs"]
 mod hyperbolic;
+#[path = "complex_series/tangent.rs"]
+mod tangent;
