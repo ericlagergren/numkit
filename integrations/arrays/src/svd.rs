@@ -2,6 +2,8 @@
 
 use core::fmt;
 
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+pub(crate) use kernel::completion::extend;
 use numkit::{Context, Decimal, Status};
 
 /// Failure to compute a decimal singular value decomposition.
@@ -108,6 +110,8 @@ pub trait DecimalSvd {
 
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel;
+
+pub(crate) mod verified;
 
 #[cfg(feature = "ndarray")]
 mod nd {

@@ -1,6 +1,7 @@
 //! Finite polynomials with independent Cartesian complex coefficients.
 
 mod product;
+mod winding;
 use alloc::vec::Vec;
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};
@@ -16,6 +17,7 @@ mod exponential;
 mod formal;
 mod guarded;
 mod hyperbolic;
+mod tangent;
 
 type Coefficient = Complex<Ball<Decimal>>;
 
@@ -264,3 +266,4 @@ fn convolve(
 }
 
 mod integral;
+mod inverse_tangents;

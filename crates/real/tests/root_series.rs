@@ -1,6 +1,9 @@
 //! Independent half-power coefficients, signed residuals and path checks.
-use numkit::{Ball, Context, Decimal as D, MAX_EXPONENT};
+use numkit::{Ball, Decimal as D, MAX_EXPONENT};
 use numkit_real::{BallPolynomial as Poly, Bounds, RealError};
+
+#[path = "support/arb_series.rs"]
+mod arb_series;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -27,49 +30,11 @@ fn arb_coefficient_value_and_residual_bounds() -> Test {
             assert_eq!(r.polynomial(), &p.recip_sqrt_series_at(order, digits)?);
             assert_eq!(s.domain(), &domain);
             assert_eq!(r.domain(), &domain);
-            let mut checked = 0;
-            for row in include_str!("root_series.txt")
-                .lines()
-                .filter(|r| !r.starts_with('#'))
-            {
-                let mut cols = row.split_whitespace();
-                let model = match cols.next() {
-                    Some("sqrt") => &s,
-                    Some("rsqrt") => &r,
-                    _ => return Err("unknown function".into()),
-                };
-                let tag = cols.next().ok_or("tag")?;
-                let i = cols.next().ok_or("index")?;
-                let lo = cols.next().ok_or("lower")?.parse()?;
-                let hi = cols.next().ok_or("upper")?.parse()?;
-                let reference = Bounds::new(lo, hi)?;
-                match tag {
-                    "coeff" => {
-                        let n = i.parse::<usize>()?;
-                        if n > order {
-                            continue;
-                        }
-                        let c = model
-                            .polynomial()
-                            .coefficients()
-                            .iter()
-                            .nth_back(n)
-                            .ok_or("missing coefficient")?;
-                        assert!(
-                            c.interval_with(&mut { Context::UNLIMITED })?
-                                .encloses(reference)
-                        );
-                    }
-                    "value" => {
-                        let x = Bounds::singleton(D::new(125 * i.parse::<i128>()?, 3))?;
-                        assert!(model.bounds_on(&x, 32, 0)?.encloses(reference));
-                    }
-                    n if n.parse::<usize>()? == order => assert!(model.tail().encloses(reference)),
-                    _ => continue,
-                }
-                checked += 1;
-            }
-            assert_eq!(checked, 2 * (order + 9));
+            arb_series::check(
+                &[("sqrt", &s), ("rsqrt", &r)],
+                include_str!("root_series.txt"),
+                order,
+            )?;
         }
     }
     Ok(())

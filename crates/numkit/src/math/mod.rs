@@ -25,6 +25,7 @@ mod certified_atan;
 mod certified_exp;
 pub(crate) mod clenshaw_curtis;
 mod compound;
+mod correction;
 mod exp_integral;
 
 mod constants;
