@@ -35,6 +35,8 @@ fn guarded_extra<T>(
     Ok(value)
 }
 
+mod inverse;
+
 /// Reflect the directional modes when a root will be negated.
 fn signed_root(cx: &mut Context, x: &Decimal, negative: bool) -> Decimal {
     if !negative {

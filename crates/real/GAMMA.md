@@ -12,8 +12,10 @@ partial image, including a singleton when only zero belongs to the domain.
 Coverage uses the original measurement. A ball contains negative
 points exactly when its center is less than its radius. Exact membership
 of zero distinguishes partial coverage from an undefined image.
-Round the endpoints outward at the requested precision plus 16 digits
-and replace a negative lower endpoint of a partial input by zero.
+For a partial input, clip the negative endpoint to zero before rounding.
+A ball then needs only its upper endpoint, formed by directed addition.
+An overflow on the discarded side cannot hide a representable valid
+image. Round the remaining endpoints outward with 16 guard digits.
 The density is nonnegative, so P increases and Q decreases. Use the
 left endpoint for a lower bound on P and an upper bound on Q, and
 the right endpoint for the opposite bounds.
@@ -59,6 +61,151 @@ Intersect probability bounds with [0, 1] and round outward to the
 requested grid. Results need not be adjacent. The methods propagate
 certification failures and measurement arithmetic limits. They do
 not cover noninteger shapes or lazy `Real` expressions.
+
+## Half-integer shapes
+
+Use [`gamma_p_half_at(n, p)` and `gamma_q_half_at(n, p)`](src/sets/gamma/half.rs)
+for shape s = n + 1/2. The index n ranges from 0 through 63, so n = 0
+uses shape 1/2. The shared domain check clips negative inputs before
+rounding. The valid portion must lie within [0, 64]. A representable
+endpoint above 64 gives `RealError::Limit`. Arithmetic errors forming
+a valid bound propagate. Request 1 to 256 significant digits.
+
+At x = 0 the probabilities are exactly zero and one. For x > 0 write
+
+```text
+t₀ = 2√x exp(−x)/√π
+tⱼ₊₁ = tⱼ x/(j + 3/2)
+Q(n+1/2, x) = erfc(√x) + Σ(0 ≤ j < n) tⱼ
+P(n+1/2, x) = Σ(j ≥ n) tⱼ.
+```
+
+The substitution t = u² in the density gives Q(1/2, x) = erfc(√x).
+Integration by parts adds tⱼ when the shape increases from j + 1/2
+to j + 3/2. P tends to zero as the shape grows at fixed x, since
+P(s, x) ≤ xˢ/Γ(s+1) by bounding exp(−t) by one in the integral.
+The recurrence therefore gives a positive series for P at every x
+in the supported range. Neither tail needs subtraction of the other.
+
+Evaluate with directed intervals at w = p + 16 digits, using the
+existing certified exponential and a Machin series for π. The
+[complementary error function](src/erf.rs) uses 72 additional digits
+to guard cancellation at √x = 8. For P, once j ≥ 127, all subsequent
+ratios are at most 64/128.5 < 1/2. Add [0, 2 sup(tⱼ)] for the
+remainder beginning with the first omitted term j. Stop when that
+term is small compared with the sum, underflow occurs or j reaches
+127 + 4w, at most 1,215. The tail bound holds for every such stop.
+
+The [independent generator](../../tools/measured_gamma_half.mjs)
+integrates the alternating exponential series with directed integer
+arithmetic. The first term is xˢ/Γ(s+1), and subsequent absolute
+ratios are x(s+j−1)/(j(s+j)). Integer square roots bound √(x/π).
+The [tests](tests/gamma_half.rs) check both tails against the
+[reference bounds](tests/gamma_half.txt), including Q(1/2, 64)
+near 1.12 × 10⁻²⁹ and P(63.5, 10⁻¹²⁰) near 6.32 × 10⁻⁷⁷⁰⁹.
+
+```sh
+node tools/measured_gamma_half.mjs > crates/real/tests/gamma_half.txt
+cargo test --locked -p numkit-real --test gamma_half --test gamma --test poisson
+```
+
+## Gamma probabilities with a fixed scale
+
+[`gamma_cdf_at` and `gamma_sf_at`](src/sets/gamma/distribution.rs)
+accept a measured argument x, fixed positive finite decimal shape a and
+scale θ, and a precision in significant digits. The scale is the divisor,
+consistent with the [scalar gamma law](../numkit/src/math/incomplete_gamma/distribution.rs).
+Nonpositive arguments give zero cumulative probability and one for strict
+survival. A measurement crossing zero remains fully defined. An empty
+measurement stays empty after parameter and precision validation.
+
+For positive x the CDF is P(a, x/θ) and strict survival is Q(a, x/θ).
+Recognize the supported shapes by exact decimal comparisons. In
+particular, a nearly half-integral input cannot round to a supported
+shape. Zero, negative or nonfinite parameters give a domain error.
+Other shapes or work outside the limits give a limit error.
+
+| Shape | Precision | Argument limit |
+| --- | --- | --- |
+| Integer 1 through 64 | 1 through 4,096 | Integer gamma kernel limits |
+| n + 1/2 for n from 0 through 63 | 1 through 256 | Outward upper bound on x/θ ≤ 64 |
+
+Clip negative extent before rounding to the working precision of p + 16
+digits, then divide outward by θ. Directed division retains a positive
+upper bound even when the lower result underflows to zero. The half-step
+test on the scaled upper endpoint can conservatively reject a measurement
+near the limit. Unrepresentable measurement bounds, scaling failures and
+gamma certification errors propagate. The bounds need not be adjacent.
+
+The [tests](tests/gamma_distribution.rs) compare both tails against six
+[scalar reference pairs](../numkit/tests/gamma_distribution.txt) and all
+24 [integrated half-integer pairs](tests/gamma_half.txt) at scale 3.125.
+They check the exponential law at shape one and agreement with chi-square
+at scale two on the common domain. Both laws use the same scaling and
+tail dispatch. Chi-square keeps its existing limits below.
+
+Run `cargo test --locked -p numkit-real --test gamma_distribution --test chi_square`.
+
+## Chi-square probabilities for measured arguments
+
+Use [`chi_square_cdf_at(df, p)` and `chi_square_sf_at(df, p)`](src/sets/gamma/chi_square.rs)
+with 1 through 128 integer degrees of freedom and 1 through 256 digits.
+The measured argument x may be negative. Every x ≤ 0 has CDF zero
+and strict survival one, following the [scalar distribution](../numkit/src/math/incomplete_gamma/distribution.rs).
+An interval crossing zero gives a fully defined image because all its
+nonpositive arguments contribute the same endpoints as zero. Empty
+measurements remain empty.
+
+For x > 0, χ² with ν degrees of freedom is a gamma law with shape
+ν/2 and scale 2. The CDF is P(ν/2, x/2) and the strict survival
+probability is Q(ν/2, x/2). Even ν uses the integer-shape methods.
+Odd ν uses the half-integer methods with index (ν−1)/2. Each tail
+is evaluated directly. The bounds need not be adjacent on the final grid.
+
+Both parities use the same positive argument limit of 128. Check the
+upper bound before halving, then divide the interval outward at p + 16
+digits. Underflow may give a zero lower bound and positive upper bound
+for a tiny positive argument. The two directed bounds retain that
+uncertainty. An unrepresentable measurement bound or an arithmetic
+failure propagates as an error. The method returns a set image and
+does not expose a scalar status flag.
+
+The [tests](tests/chi_square.rs) compare 46 pairs from the two density
+integrals above and three scale-two rows of [mpmath references](../numkit/tests/gamma_distribution.txt)
+generated by [the scalar distribution tool](../../tools/gamma_distribution.py).
+They check contact at zero from both sides, subnormal halving, and
+the argument limit at ν = 1, 2, 127 and 128.
+
+```sh
+cargo test --locked -p numkit-real --test chi_square
+```
+
+## Poisson probabilities for measured rates
+
+For an integer count k from 0 to 63 and a nonnegative mean λ, the
+Poisson mass at j is exp(−λ) λ^j/j!. Summing from 0 through k gives
+the upper gamma identity above.
+
+| Method | Event | Direct probability | As the rate increases |
+| --- | --- | --- | --- |
+| `poisson_cdf_at(k, p)` | X ≤ k | Q(k+1, λ) | Decreases |
+| `poisson_sf_at(k, p)` | X > k | P(k+1, λ) | Increases |
+
+The strict survival probability uses the direct lower gamma series
+for small λ. For λ = 10⁻¹²⁰ and k = 63 the survival probability is
+about 7.88 × 10⁻⁷⁷⁷⁰, even though a rounded CDF can equal 1. At λ = 0
+the probability mass lies entirely at zero. Both methods share the
+gamma domain rules for measurements, the 4,096-digit precision ceiling
+and the same arithmetic and certification limits.
+
+The [Poisson checks](tests/poisson.rs) sum individual masses at 130
+digits for every supported k at λ = 2. They also compare with the
+[mpmath references](../numkit/tests/poisson_distribution.txt) from
+the [scalar test generator](../../tools/poisson_distribution.py).
+
+```sh
+cargo test --locked -p numkit-real --test poisson
+```
 
 ## Independent evidence
 
