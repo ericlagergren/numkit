@@ -169,3 +169,127 @@ fn empty_shapes_and_precision_limits() -> Result {
     assert_eq!(wide.regularized_beta_at(1, 1, 8), Err(error));
     Ok(())
 }
+
+#[test]
+fn inverse_both_exact_integral_probabilities() -> Result {
+    let mut count = 0;
+    let shapes = [
+        (1, 1),
+        (2, 3),
+        (3, 2),
+        (4, 4),
+        (7, 12),
+        (32, 33),
+        (1, 64),
+        (64, 1),
+    ];
+    for (a, b) in shapes {
+        for m in [0, 1, 125, 500, 875, 999, 1000] {
+            let root = D::new(m, 3);
+            let x = root.to_rational()?;
+            let y = &Rational::ONE - &x;
+            let p = integral(a, b, &x).to_decimal_exact()?;
+            let q = integral(b, a, &y).to_decimal_exact()?;
+            let p = RealSet::from(Bounds::singleton(p)?);
+            let q = RealSet::from(Bounds::singleton(q)?);
+            let lower = defined(p.regularized_beta_inv_at(a, b, 7)?)?;
+            let upper = defined(q.regularized_beta_complement_inv_at(a, b, 7)?)?;
+            for range in [lower, upper] {
+                assert!(range.contains(root.clone()), "a={a}, b={b}, x={root}");
+                let mut cx = Context::new(16)?;
+                let width = range.width_with(&mut cx)?;
+                assert!(width <= cx.mul(&root, &D::new(4, 6)));
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 112);
+    Ok(())
+}
+
+#[test]
+fn midpoint_ties_and_uncertain_comparisons() -> Result {
+    let p = RealSet::from(Bounds::singleton(D::new(6875, 4))?);
+    let q = RealSet::from(Bounds::singleton(D::new(3125, 4))?);
+    let half = Bounds::singleton(D::new(5, 1))?;
+    assert_eq!(defined(p.regularized_beta_inv_at(2, 3, 8)?)?, half);
+    let x = defined(q.regularized_beta_complement_inv_at(2, 3, 8)?)?;
+    assert_eq!(x, half);
+
+    // At low precision the directed sums around F(0.5) straddle
+    // the target. The two quarter probes retain the exact root.
+    let p = RealSet::from(half);
+    let answer = defined(p.regularized_beta_inv_at(32, 32, 1)?)?;
+    assert!(answer.contains(D::new(5, 1)));
+    let (l, h) = answer.into_bounds();
+    assert!(l > D::ZERO && h < D::ONE);
+
+    // The root is between zero and the smallest working subnormal.
+    // There is no representable interior trial on that grid.
+    let mut work = Context::new(23)?;
+    let least = work.next_plus(&D::ZERO);
+    let x = RealSet::from(Bounds::singleton(least)?);
+    let unresolved = x.regularized_beta_inv_at(1, 2, 7);
+    assert_eq!(unresolved, Err(RealError::Unresolved));
+    Ok(())
+}
+
+#[test]
+fn tiny_probabilities_and_wide_exponents() -> Result {
+    let p = RealSet::from(Bounds::singleton(D::new(1, 7680))?);
+    let x = defined(p.regularized_beta_inv_at(64, 1, 16)?)?;
+    assert!(x.contains(D::new(1, 120)));
+    assert!(*x.as_bounds().0 > D::ZERO);
+
+    let mut exact = Context::UNLIMITED;
+    let tiny = D::new(1, 640);
+    let near = exact.sub(&D::ONE, &tiny);
+    let lower = RealSet::from(Bounds::singleton(near)?);
+    let upper = RealSet::from(Bounds::singleton(tiny.clone())?);
+    let x = defined(upper.regularized_beta_complement_inv_at(1, 64, 16)?)?;
+    assert_eq!(defined(lower.regularized_beta_inv_at(1, 64, 16)?)?, x);
+    assert!(x.contains(exact.sub(&D::ONE, &D::new(1, 10))));
+    assert!(*x.as_bounds().1 < D::ONE);
+
+    let c = exact.sub(&D::ONE, &D::new(2, 640));
+    let ball = RealSet::from(Ball::new(c, tiny)?);
+    let x = defined(ball.regularized_beta_complement_inv_at(64, 1, 16)?)?;
+    assert!(x.contains(D::new(1, 10)));
+    let (l, h) = x.into_bounds();
+    assert!(l > D::ZERO && h > D::new(1, 10) && h < D::new(2, 10));
+
+    let target = D::from_parts(false, 1u8.into(), -5_000_000_000)?;
+    let root = D::from_parts(false, 1u8.into(), -2_500_000_000)?;
+    let input = RealSet::from(Bounds::singleton(target)?);
+    let value = defined(input.regularized_beta_inv_at(2, 1, 7)?)?;
+    assert!(value.contains(root));
+    assert!(*value.as_bounds().0 > D::ZERO);
+    Ok(())
+}
+
+#[test]
+fn inverse_coverage_and_limits() -> Result {
+    let half = D::new(5, 1);
+    let left = RealSet::from(Bounds::new(-D::ONE, D::new(6875, 4))?);
+    let low = left.regularized_beta_inv_at(2, 3, 8)?;
+    let range = Bounds::new(D::ZERO, half.clone())?;
+    assert_eq!(low, SetImage::Partial(PartialRange::Bounded(range)));
+    let left = RealSet::from(Bounds::new(-D::ONE, D::new(3125, 4))?);
+    let high = left.regularized_beta_complement_inv_at(2, 3, 8)?;
+    let range = Bounds::new(half, D::ONE)?;
+    assert_eq!(high, SetImage::Partial(PartialRange::Bounded(range)));
+
+    let outside = RealSet::from(Ball::new(D::from(3), D::ONE)?);
+    let x = outside.regularized_beta_inv_at(2, 3, 16)?;
+    assert_eq!(x, SetImage::Undefined);
+    let input = RealSet::Empty;
+    let x = input.regularized_beta_complement_inv_at(64, 1, 128)?;
+    assert_eq!(x, SetImage::Empty);
+    for (a, b, p) in [(2, 64, 8), (1, 2, 0), (1, 2, 129), (1, 2, 4096)] {
+        let error = input.regularized_beta_inv_at(a, b, p);
+        assert_eq!(error, Err(RealError::Limit));
+    }
+    let error = input.regularized_beta_complement_inv_at(0, 1, 8);
+    assert_eq!(error, Err(RealError::Domain));
+    Ok(())
+}

@@ -21,10 +21,15 @@ use core::{
 use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
 mod adaptive;
-pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
+pub use adaptive::{
+    Accuracy, Evaluation, Limits, ReductionEvaluation, ReductionLimits, Stop, Work,
+};
 mod affine;
 pub use affine::Affine;
+mod complex_hyperbolic;
+pub use complex_hyperbolic::ComplexBoxHyperbolic;
 mod decision;
+mod hypergeometric;
 mod newton;
 mod series;
 mod taylor;
@@ -70,8 +75,13 @@ impl fmt::Display for RealError {
 
 impl core::error::Error for RealError {}
 
+mod complex_inverse_sines;
+pub use complex_inverse_sines::ComplexBoxInverseSines;
+
 mod argument;
 pub use argument::{ArgumentRange, ComplexBoxArgument};
+mod complex_inverse_tangents;
+pub use complex_inverse_tangents::ComplexBoxInverseTangents;
 mod complex_log;
 pub use complex_log::{ComplexBoxLog, LogRange};
 mod complex_power;
@@ -310,10 +320,11 @@ impl Real {
         self.unary(series::cos)
     }
 
-    /// Tangent in radians, with up to 32 halvings to reduce the magnitude
-    /// to at most one half. Evaluation refines until the cosine enclosure
-    /// excludes zero. A possible pole can remain [unresolved](RealError::Unresolved)
-    /// at every precision, including for a computed π/2.
+    /// Tangent in radians, with up to 32 halvings by default to reduce
+    /// the magnitude to at most one half. Evaluation refines until the
+    /// cosine enclosure excludes zero. A possible pole can remain
+    /// [unresolved](RealError::Unresolved) at every precision, including
+    /// for a computed π/2.
     pub fn tan(self) -> Self {
         self.unary(series::tan)
     }
@@ -375,7 +386,7 @@ impl Real {
     }
 
     /// Hyperbolic sine. Like [Self::exp], evaluation allows 32 halvings
-    /// to reduce the magnitude to at most one half.
+    /// by default to reduce the magnitude to at most one half.
     pub fn sinh(self) -> Self {
         self.unary(series::sinh)
     }
