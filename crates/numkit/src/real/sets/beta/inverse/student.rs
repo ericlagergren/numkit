@@ -6,9 +6,12 @@ use crate::{
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
 
+/// Probability at the median.
 const HALF: Decimal = Decimal::new(5, 1);
+/// Largest distance from the median handled by the central expansion.
 const SWITCH: Decimal = Decimal::new(78125, 7); // 1/128
 
+/// Exact singleton for a small integer coefficient.
 fn point(n: u32) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(Decimal::from(n))?)
 }
@@ -147,6 +150,7 @@ impl RealSet {
         self.student_t_quantile(df, precision, true)
     }
 
+    /// Evaluate the requested tail, reversing endpoints for the survival function.
     fn student_t_quantile(
         &self,
         df: u32,

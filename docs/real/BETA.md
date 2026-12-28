@@ -316,7 +316,7 @@ cargo test --locked --features alloc --test real beta::fisher
 
 ## Student t quantiles
 
-The [inverse Student methods](src/sets/beta/inverse/student.rs) accept
+The [inverse Student methods](../../crates/numkit/src/real/sets/beta/inverse/student.rs) accept
 fixed even ν = 2m from 2 through 64 and 1 through 128 significant digits.
 Both `student_t_inv_at` and `student_t_isf_at` use the open probability
 interval (0, 1). Approaching an endpoint from the interior gives an
@@ -359,7 +359,7 @@ on [0,r] is nonnegative and at most 2(m−1)r²/(1−r²) < 1/64. Even when
 rounding stops contraction the remaining interval is valid. Convert
 back using |t| = v √(ν/(1−v²)) and apply the requested sign.
 
-The [tests](tests/beta.rs) check squared quantiles using exact rational
+The [tests](../../crates/numkit/tests/real/beta.rs) check squared quantiles using exact rational
 density integrals, offsets as small as 10^−120 in measured balls,
 a survival probability of 10^−7680 and both open boundaries.
 
