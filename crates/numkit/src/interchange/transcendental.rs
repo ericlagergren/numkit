@@ -545,6 +545,7 @@ const fn shifted_power(x: Word, op: Log) -> Option<i64> {
 mod compound;
 mod half_turn;
 mod log_base;
+mod normal;
 mod root;
 
 /// Split an exact logarithm into a significand and a signed decade.
@@ -1624,6 +1625,31 @@ operations! {
         acosh_round => inverse(Inverse::Acosh);
         /// Inverse hyperbolic tangent. Both endpoints signal division by zero.
         atanh_round => inverse(Inverse::Atanh);
+    }
+}
+
+operations! {
+    /// Directed Gaussian functions on BID and DPD formats.
+    /// At either signed zero the two probabilities are exactly 1/2.
+    /// At infinity the limiting values are exact.
+    ///
+    /// ```
+    /// use numkit::{Bid64, DecimalGaussianRound, Rounding};
+    /// fn tail<T: DecimalGaussianRound>(x: T) -> T {
+    ///     x.normal_sf_round(Rounding::HalfEven).0
+    /// }
+    /// let x = "20".parse::<Bid64>()?;
+    /// assert_eq!(x.normal_cdf_round(Rounding::HalfEven).0, Bid64::ONE);
+    /// assert_eq!(tail(x).to_string(), "2.753624118606234E-89");
+    /// # Ok::<(), numkit::ParseError>(())
+    /// ```
+    DecimalGaussianRound {
+        /// Standard normal cumulative probability Φ(x).
+        normal_cdf_round => normal(normal::Normal::Cdf);
+        /// Standard normal survival probability Φ(−x), with a direct small tail.
+        normal_sf_round => normal(normal::Normal::Sf);
+        /// Standard normal density exp(−x²/2)/√(2π).
+        normal_pdf_round => normal(normal::Normal::Pdf);
     }
 }
 

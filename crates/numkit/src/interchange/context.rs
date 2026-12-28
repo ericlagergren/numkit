@@ -238,6 +238,21 @@ impl InterchangeContext {
         round_to_int() => round_to_int;
     }
 
+    /// Standard normal cumulative probability, recording flags.
+    pub fn normal_cdf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_cdf_round(self.rounding))
+    }
+
+    /// Standard normal survival probability, recording flags.
+    pub fn normal_sf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_sf_round(self.rounding))
+    }
+
+    /// Standard normal density, recording flags.
+    pub fn normal_pdf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_pdf_round(self.rounding))
+    }
+
     /// Compute the logarithm of `x` to the supplied base, preserving
     /// the encoding of `x`. Record the operation's conditions.
     ///

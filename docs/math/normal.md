@@ -116,3 +116,78 @@ python3 -B tools/normal.py > crates/numkit/tests/normal.txt
 python3 -B tools/normal_tails.py > crates/numkit/tests/normal_tails.txt
 cargo test --locked --features alloc --test normal --test gaussian
 ```
+
+## Allocation-free standard normal functions
+
+The ten BID and DPD formats provide the const methods
+`normal_cdf_round(mode)`, `normal_sf_round(mode)` and
+`normal_pdf_round(mode)`. They return the value and its status.
+Generic code can use `DecimalGaussianRound`. The matching methods on
+`InterchangeContext` omit the `_round` suffix and record the status.
+The endpoint and signed-zero rules in the table above apply.
+
+The [word kernel](../../crates/numkit/src/interchange/transcendental/normal.rs)
+uses unsigned 1024-bit arithmetic with directed bounds at 128 decimal
+places. Write a = |x|. Enclose 1/√(2π) with integer square root and
+division. Evaluate exp(a²/2) by the
+[bounded exponential](../../crates/numkit/src/interchange/transcendental.rs)
+and divide by its mantissa, keeping the inverse power of ten separate.
+This gives the density φ(a) without losing the small tail to the fixed
+workspace scale.
+
+### Center and tails
+
+For a < 8 use the series
+
+    Φ(a) − 1/2 = a φ(a) Σ (a²)^k / (2k+1)!!   for k ≥ 0.
+
+Differentiating the right hand side cancels every term except φ(a),
+and it vanishes at zero. After term 64 each ratio is below 1/2.
+One more copy of the last upper term covers all omissions. Stop when
+that bound is below 1,024 workspace units or after term 320. The sum
+is at most exp(32) since (2k+1)!! ≥ 2^k k!. Even accounting for upward
+rounding, each step adds at most two units before propagation, and
+any subsequent product of ratios is at most exp(32). Thus the sum
+stays below 10^15, and products before rescaling fit in 1024 bits.
+
+For a ≥ 8 define
+
+    J_k = ∫₀^∞ t^k exp(−at − t²/2) dt.
+
+A change of variables gives Φ(−a) = φ(a) J₀. Integration by parts
+gives 1 = a J₀ + J₁ and k J_{k−1} = a J_k + J_{k+1} for k ≥ 1.
+Hence D_k = a + J_{k+1}/J_k lies between a and a + (k+1)/a.
+Start there and propagate D_{k−1} = a + k/D_k with reversed endpoints
+until J₀ = 1/D₀. Use 512 levels below 16, 256 below 32 and 128
+thereafter. Each starting interval is valid independently of depth.
+The largest numerator is 513 × 10^256, within the same integer width.
+
+### Rounding and limits
+
+For |x| < 10^(−p), either probability differs from
+1/2 by less than half a unit in the last place because φ(t) < 1/2.
+Use the strict sign of x to round that displacement. At a ≥ 20 the
+smaller probability is strictly between zero and φ(a)/a < 10^−88.
+Round the larger one from just below one, and still evaluate the small
+one directly. At a ≥ 3000 even the density is below half the least
+decimal256 subnormal. A positive value in that same rounding interval
+gives all underflow and clamping flags. Otherwise a²/2 < 4,500,000
+is within the bounded exponential's range.
+
+For the other finite cases, require that rounding both bounds down
+gives the same word and that rounding the lower bound down is inexact.
+The enclosure then excludes every representable value. Require agreement
+in the requested mode and on range conditions too. If either check
+fails, return a quiet NaN with `INSUFFICIENT_STORAGE`.
+
+The [word tests](../../crates/numkit/tests/word_normal.rs) compare
+[directed MPFR references](../../crates/numkit/tests/word_normal.txt)
+in every rounding mode. The [generator](../../tools/word_normal.py)
+uses erfc on the appropriate side of x/√2, and directed π, square
+root and exponential for densities. Both outward endpoints must agree
+under libmpdec, including flags.
+
+```sh
+python3 -B tools/word_normal.py > crates/numkit/tests/word_normal.txt
+cargo test --locked -p numkit --no-default-features --test word_normal
+```

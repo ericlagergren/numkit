@@ -150,7 +150,9 @@ pub use reductions::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, ExactSum};
 mod rounding;
 mod transcendental;
 use transcendental::Math;
-pub use transcendental::{DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound};
+pub use transcendental::{
+    DecimalExpRound, DecimalGaussianRound, DecimalHyperbolicRound, DecimalTrigRound,
+};
 
 /// Only the IEEE word types may feed decoded fields directly to the
 /// format kernels. They must satisfy the coefficient and exponent bounds.
