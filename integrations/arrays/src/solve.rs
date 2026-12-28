@@ -4,6 +4,10 @@ use core::fmt;
 use numkit::Rational;
 
 mod verified;
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+pub(crate) use verified::kernel::{
+    checked_context as verification_context, exact as verification_endpoint,
+};
 pub use verified::{
     Verification, VerificationError, VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse,
     VerifiedSolve,
