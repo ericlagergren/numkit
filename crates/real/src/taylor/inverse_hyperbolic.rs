@@ -70,6 +70,28 @@ fn point(k: usize) -> Result<Bounds, RealError> {
     Ok(Bounds::singleton(Decimal::from(k))?)
 }
 
+fn check_atanh(lo: &Decimal, hi: &Decimal) -> Result<(), RealError> {
+    if hi <= &-Decimal::ONE || lo >= &Decimal::ONE {
+        return Err(RealError::Domain);
+    }
+    if lo <= &-Decimal::ONE || hi >= &Decimal::ONE {
+        return Err(RealError::Unresolved);
+    }
+    Ok(())
+}
+
+/// Enclose the increasing inverse hyperbolic tangent at both endpoints.
+pub(crate) fn atanh_bounds(x: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
+    let (lo, hi) = x.as_bounds();
+    check_atanh(lo, hi)?;
+    let left = Function::Atanh.value(lo, cx)?;
+    if x.is_singleton() {
+        Ok(left)
+    } else {
+        Ok(left.hull(Function::Atanh.value(hi, cx)?))
+    }
+}
+
 impl Function {
     fn apply(self, y: &TaylorModel) -> Result<TaylorModel, RealError> {
         let mut cx = y.axis.cx;
@@ -77,14 +99,7 @@ impl Function {
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
         match self {
-            Self::Atanh => {
-                if hi <= &-Decimal::ONE || lo >= &Decimal::ONE {
-                    return Err(RealError::Domain);
-                }
-                if lo <= &-Decimal::ONE || hi >= &Decimal::ONE {
-                    return Err(RealError::Unresolved);
-                }
-            }
+            Self::Atanh => check_atanh(lo, hi)?,
             Self::Acosh => {
                 if hi < &Decimal::ONE {
                     return Err(RealError::Domain);

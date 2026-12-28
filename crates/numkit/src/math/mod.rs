@@ -21,6 +21,7 @@ mod hypergeometric;
 mod roots;
 
 mod cauchy;
+mod certified_atan;
 mod certified_exp;
 pub(crate) mod clenshaw_curtis;
 mod compound;
@@ -517,6 +518,12 @@ impl Context {
         self.power(&x.as_decimal(), &y.as_decimal())
     }
 
+    /// Bound the product of exponent magnitude and base coefficient
+    /// digits for directly constructed integer powers.
+    fn integer_power_limit(&self) -> u64 {
+        (self.p as u64 * 4).clamp(50_000, crate::MAX_PRECISION as u64)
+    }
+
     /// Separate integer powers and square roots from logarithmic evaluation.
     fn power(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
@@ -564,7 +571,7 @@ impl Context {
                 // Keep integer powers exact when their size is comparable to
                 // the requested precision. Avoid building unbounded products
                 // for small-precision requests with enormous integer exponents.
-                let work_limit = (self.p as u64 * 4).clamp(50_000, crate::MAX_PRECISION as u64);
+                let work_limit = self.integer_power_limit();
                 if n.unsigned_abs() <= work_limit / x.precision() as u64 {
                     let exponent = (i128::from(x.exp) * i128::from(n.unsigned_abs()))
                         .clamp(-2 * i128::from(MAX_EXPONENT), 2 * i128::from(MAX_EXPONENT))
@@ -669,7 +676,19 @@ impl Context {
 }
 
 impl Context {
-    /// Euclidean norm computed from the sum of squared coefficients.
+    /// Euclidean norm, rounded once in the direction of
+    /// [`Context::rounding`]. Unlike [`Context::sqrt`], it has no fixed
+    /// rounding in the General Decimal Arithmetic specification.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Rounding};
+    ///
+    /// let one = Decimal::ONE;
+    /// let mut ctx = Context::new(3)?.with_rounding(Rounding::Ceiling);
+    /// assert_eq!(ctx.hypot(&one, &one), Decimal::new(142, 2));
+    /// assert_eq!(ctx.sqrt(&Decimal::from(2)), Decimal::new(141, 2));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn hypot(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
         self.norm(&x.as_decimal(), &y.as_decimal())
     }
@@ -702,15 +721,12 @@ impl Context {
                 return self.limit();
             }
             let eps = Decimal::raw(false, Small(1), a.exp.min(a.adjusted() - self.p as i64) - 4);
-            let mut c = self.with_rounding(Rounding::HalfEven);
-            let z = c.add(&a.abs(), &eps);
-            self.flags = c.flags;
-            return z;
+            return self.add(&a.abs(), &eps);
         }
         let m = aa
             .coeff
             .scale((aa.exp - e) as usize)
             .add(&bb.coeff.scale((bb.exp - e) as usize));
-        self.sqrt(&Decimal::raw(false, m, e))
+        self.sqrt_with(&Decimal::raw(false, m, e), self.rounding)
     }
 }
