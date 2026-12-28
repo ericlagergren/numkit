@@ -52,6 +52,8 @@ python3 tools/kernels/inventory.py target/core-doc/doc/numkit target/alloc-doc/d
   `SparseSum` and `SparseDot` only where both fit. Both `alloc` builds use
   adaptive storage. [Borrowed storage tests](../../crates/numkit/tests/decimal256_storage.rs)
   exercise full capacity separately.
+  The [sparse reductions example](../../docs/sparse-reductions.md)
+  measures complete sum and dot streams with and without sharding.
 - `scratch` compares decimal remainders at exponent gaps 2,097,153 and
   2,097,151. Both square repeatedly. The second also multiplies at every
   step. Widths count 19-digit words. Single products and squares are
