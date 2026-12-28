@@ -7,6 +7,10 @@ once and call `isolate` on it. The counter stores integer Sturm chains
 for the square-free factors grouped by multiplicity. All comparisons
 and subdivisions use exact arithmetic.
 
+When a closed interval already isolates a single distinct root, use
+[`AlgebraicReal`](algebraic-real.md) for exact equality, rational
+comparison and refinement of that root.
+
 ```rust
 use numkit::{Rational as Q, RationalPolynomial as P, RealRootRegion};
 
@@ -60,6 +64,9 @@ the region to `counter.count`. Replacing the open intervals with
 closed ones could count a neighboring exact root twice. Use
 `result.is_complete()` to require individual isolation at the
 requested width. The total count is available at every budget.
+
+An exact [minimax certificate](rational-minimax.md) uses these
+inclusion flags to identify the signs of successive error contacts.
 
 A width of zero requests exact points only. A rational root can
 remain unresolved in a bisection that never lands on it. A reversed
