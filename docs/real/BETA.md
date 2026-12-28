@@ -77,7 +77,10 @@ I_z(a,b) = (√z)^(2a) (√w)^(2b) / (a B(a,b))
 ```
 
 For k ≥ 160 the ratio to the next term is at most
-0.51 (65+k)/(1.5+k) < 3/4. Add zero through four times the first
+0.51 (65+k)/(1.5+k) < 3/4. If the upper bound on the argument is
+at most 0.01, the ratio is at most 0.01 × 65/1.5 < 1/2 for all
+k ≥ 0 and the same stopping test can start immediately.
+Add zero through four times the first
 omitted term to the partial sum. Work at d = p + 40 digits with at
 most 160 + 6d recurrence steps per endpoint, including the omitted
 term. The series stop changes the width only. Using the roots directly
@@ -470,11 +473,22 @@ whose exponent is below the signed 32-bit range.
 ## Fisher F quantiles
 
 The [inverse Fisher methods](../../crates/numkit/src/real/sets/beta/inverse/fisher.rs) take
-positive even degrees of freedom 2a and 2b with a + b ≤ 65. Use
+positive integer degrees of freedom with sum at most 130. Use
 `f_inv_at(df1, df2, precision)` for a cumulative probability p on
 [0, 1) and `f_isf_at(df1, df2, precision)` for a survival probability q
-on (0, 1]. Both accept 1 through 128 significant digits and use the
-same solver and iteration limits as the beta inverse.
+on (0, 1]. Both accept 1 through 128 significant digits.
+
+The endpoints p = 0 and q = 1 give zero. A measurement reaching the
+open probability endpoint from within has a partial image extending to
+positive infinity. A measurement touching only that endpoint is undefined.
+For exterior tangent balls the remaining endpoint can still be expressed
+as a sum of center and signed radius. Detect exact contact by rounding
+a clipped endpoint downward at one or upward at zero. A strictly interior
+value cannot round to the tested boundary in that direction.
+
+### Even-degree Fisher quantiles
+
+For degrees 2a and 2b use the solver and iteration limits of the beta inverse.
 
 The change of variable z = aX/(aX + b) gives the beta density with
 shapes a and b. If the solver returns z, form X = b z / (a (1−z)).
@@ -485,13 +499,69 @@ for the upper bound. A zero denominator or nonrepresentable working ratio
 gives `RealError::Limit`. Arithmetic errors and unresolved comparisons
 propagate. The final enclosure need not be adjacent.
 
-The endpoints p = 0 and q = 1 give zero. A measurement reaching the
-open probability endpoint from within has a partial image extending to
-positive infinity. A measurement touching only that endpoint is undefined.
-For exterior tangent balls the remaining endpoint can still be expressed
-as a sum of center and signed radius. Detect exact contact by rounding
-a clipped endpoint downward at one or upward at zero. A strictly interior
-value cannot round to the tested boundary in that direction.
+### Fisher quantiles with one or two odd degrees
+
+The [mixed solver](../../crates/numkit/src/real/sets/beta/fisher/odd/inverse.rs) uses the
+smaller tail, with original endpoints or their direct complements.
+Since 1/X has the law with swapped degrees, invert a small upper
+probability by swapping degrees and taking the reciprocal of the
+resulting lower-tail root. Reverse the rounding direction for this
+step. Equal degrees give median one exactly.
+
+For the resulting degrees i, j and small probability r ≤ 1/2,
+start in the coordinate t = √(iX/j). Its CDF is
+
+```text
+G(t) = (2/B) ∫₀ᵗ v^(i−1) (1+v²)^(−(i+j)/2) dv,
+B = B(i/2,j/2).
+```
+
+For 1 ≤ i,j and i+j ≤ 130, B ≤ π since both beta parameters
+are at least 1/2. Restrict the beta integral to u in [0, 1/128].
+Here (1−u)^(j/2−1) ≥ (1−u)^64 ≥ 1−64u ≥ 1/2, so
+B ≥ 128^(−i/2)/i. This gives G(t) ≤ 2 (√128 t)^i for all t ≥ 0.
+For 0 ≤ t ≤ 1/10 the integrand factor (1+v²)^(−(i+j)/2)
+is at least 1−65v² ≥ 0.35, giving G(t) ≥ 10^−3 t^i.
+
+Write a = adjusted(r), so 10^a ≤ r < 10^(a+1). Take
+
+```text
+L = 10^(floor(a/i)−2)
+H = 10^ceil((a+4)/i) if this is at most 1/10, otherwise 64.
+```
+
+Then G(L) ≤ 2 (√128/100)^i 10^a < r. The small choice of H
+gives G(H) ≥ 10^(a+1). At H = 64 use the swapped upper bound
+1−G(64) ≤ 2 (√128/64)^j < 1/2. Map the bracket outward to
+X = (j/i) [L,H]², with a strictly positive lower endpoint.
+
+At interior midpoint v intersect X with
+`v − (CDF(v) − r) / PDF(X)`. The mean value theorem retains the
+root, including when the residual overlaps zero. Use the full
+density envelope with a possible interior maximum. Check that
+its lower bound is positive before division.
+
+Work at w = precision + 52 digits. Require the working r ≥ 10^(−10¹²)
+so the starting powers, positive densities and reciprocals stay within
+the exponent range. A smaller interior value gives `RealError::Limit`.
+Take at most 4(w + 8) steps, each with at most 160 + 6w series terms
+after the seed. Stop at a singleton or a width below 10^(−precision−4)
+times the lower bound. An invalid, stalled or exhausted bracket gives
+`RealError::Unresolved`.
+
+The [mixed tests](../../crates/numkit/tests/real/f_odd_quantiles.rs) use twelve
+[independent brackets](../../crates/numkit/tests/real/f_odd_quantiles.txt) from
+[incomplete beta bisection](../../tools/f_odd_quantiles.py).
+They also check closed forms, reciprocal symmetry, both sides of the
+half-probability switch, support contacts and the series cutoff.
+Reproduce with python-flint 0.9 and run with
+
+```sh
+python3 tools/f_odd_quantiles.py | diff -u crates/numkit/tests/real/f_odd_quantiles.txt -
+cargo test --locked --features alloc --test real f_odd_quantiles::
+```
+
+### Even-degree checks
 
 The [tests](../../crates/numkit/tests/real/beta.rs) include 105 exact comparisons from rational
 integrals and reciprocal symmetry, a survival probability of

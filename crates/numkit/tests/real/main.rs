@@ -48,6 +48,7 @@ mod evidence;
 mod exp_integrals;
 mod exp_remainder;
 mod f_odd_density;
+mod f_odd_quantiles;
 mod f_odd_tails;
 mod fisher;
 mod fresnel;
