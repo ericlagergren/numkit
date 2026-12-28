@@ -125,6 +125,8 @@ pub trait CheckedMatMul<Rhs, U> {
     ) -> Result<Self::Output, Error>;
 }
 
+#[doc(inline)]
+pub use solve::fit::{ExactRidge, RidgeError, RidgeFit};
 pub use solve::{
     component::{
         ComponentCertificate, ComponentVerification, VerifiedComplexComponentSolve,
