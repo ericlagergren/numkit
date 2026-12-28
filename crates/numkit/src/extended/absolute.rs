@@ -1,12 +1,13 @@
 //! Reverse absolute value by exact reflection and intersection.
 
-use super::{ConversionError, DecimalArithmetic, DecimalConvert, Decoration, ExtendedInterval};
+use super::{ConversionError, Decoration, ExtendedInterval};
 #[cfg(feature = "alloc")]
 use crate::{
     Context, Decimal,
     Rounding::{Ceiling, Floor},
     interval::directed,
 };
+use crate::{DecimalArithmetic, DecimalConvert};
 
 impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
     /// Exact hull of all real x whose absolute values belong to `self`.
