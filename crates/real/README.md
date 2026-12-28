@@ -107,6 +107,14 @@ on the omitted terms. Keep the domain and enlarge both components
 of the prefix image on any sub-box by that bound. An inconclusive
 disk test gives `RealError::Unresolved`.
 
+For the principal square root and its reciprocal on a complex
+polynomial, use `sqrt_series_at(order, p)` or `recip_sqrt_series_at(order, p)`.
+The constant box must avoid the closed nonpositive real axis.
+`truncated_sqrt_on(order, &domain, p)` and `truncated_recip_sqrt_on(order, &domain, p)`
+also certify a [uniform modulus bound](EVIDENCE.md#complex-square-root-remainders)
+on the omitted terms. Keep the domain and enlarge both components of
+the evaluated prefix by that bound.
+
 On a complex polynomial, call `recip_series_at(order, p)`,
 `exp_series_at(order, p)`, `ln_series_at(order, p)`,
 `sin_cos_series_at(order, p)` or `sinh_cosh_series_at(order, p)`

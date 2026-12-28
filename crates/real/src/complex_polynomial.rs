@@ -20,6 +20,7 @@ mod hyperbolic;
 type Coefficient = Complex<Ball<Decimal>>;
 
 mod radius;
+mod roots;
 
 /// A univariate polynomial of degree at most 64 with complex box coefficients.
 ///
