@@ -3,7 +3,6 @@ resolver = "3"
 members = [
 	"crates/numkit",
 	"crates/comparison",
-	"crates/real",
 	"integrations/*",
 ]
 # C sources that build against numkit-capi.

@@ -137,7 +137,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 
 | Feature | Adds |
 | --- | --- |
-| `alloc` | `Decimal`, `Context`, `Rational`, `QuadraticSurd`, adaptive accumulators and extended radian reduction in `no_std` |
+| `alloc` | `Decimal`, `Context`, `Rational`, `QuadraticSurd`, [real enclosures](docs/real/README.md), adaptive accumulators and extended radian reduction in `no_std` |
 | `std` | `alloc` and standard-library support in the integer dependencies |
 | `large-dpd-tables` | Two extra decode tables totaling 8 KiB for DPD64, DPD96, DPD128 and DPD256 |
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
@@ -494,7 +494,7 @@ and `Product` for owned and borrowed values. Signed types also implement
 negation. Integer coefficients, decimals and rationals add `%`. For types
 without infinities or NaNs, eager arithmetic operators panic where the
 checked method returns an error, even in release builds. The operators on
-[`numkit_real::Real`](crates/real/src/lib.rs) build an expression and defer
+[`numkit::real::Real`](crates/numkit/src/real/mod.rs) build an expression and defer
 arithmetic errors until you request an enclosure.
 
 For two BID or DPD values of the same type, `a.scaled_prod(b)` returns a
@@ -1180,7 +1180,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
-  split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
+  split result from a decimal measurement, use [RealSet](docs/real/README.md#measured-sets).
 - `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
@@ -1513,7 +1513,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 | Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. Each stored numerator and denominator is limited to 4,096 bits. Requires `alloc`. |
-| A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
+| A lazy expression with an absolute error budget | [`real::Real`](docs/real/README.md) refines its bounds on request. Requires `alloc`. |
 
 For BID, DPD and allocating `Decimal` components, `Complex` provides
 `try_tan`, `try_sinh`, `try_cosh` and `try_tanh`. The tangents scale the

@@ -4000,13 +4000,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "numkit-real"
-version = "0.1.0"
-dependencies = [
- "numkit",
-]
-
-[[package]]
 name = "numkit-schemars"
 version = "0.1.0"
 dependencies = [

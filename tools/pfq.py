@@ -1,4 +1,4 @@
-"""Regenerate crates/real/tests/pfq.txt with python-flint 0.9 and mpmath 1.3."""
+"""Regenerate crates/numkit/tests/real/pfq.txt with python-flint 0.9 and mpmath 1.3."""
 
 from flint import arb, ctx
 import mpmath as mp

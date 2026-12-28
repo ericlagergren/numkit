@@ -8,13 +8,12 @@ measure selected workloads. Each answers a different question.
 ## Local checks
 
 Run from the repository root with Rust 1.94 or later. Cargo selects the
-`numkit` package there by default. Test the experimental real crate separately.
+`numkit` package there by default.
 
 ```sh
 cargo test --locked
 cargo test --locked --features alloc
 cargo test --locked --all-features
-cargo test --locked -p numkit-real
 ```
 
 ### Documenting an operation
@@ -45,7 +44,6 @@ cargo doc --locked --no-deps --all-features
 cargo test --locked --doc
 cargo test --locked --doc --features alloc
 cargo test --locked --doc --all-features
-cargo test --locked --doc -p numkit-real
 ```
 
 ### Formatting and linting
@@ -67,12 +65,12 @@ tools/lint.sh
 The [testing plan](docs/roadmap/testing.md) tracks open gaps. Each row of the
 [contract inventory](docs/roadmap/contracts.tsv) identifies a module, oracle,
 test names and benchmark or gap. `tools/check.sh` verifies these names
-against the all-features and real test logs, checks the list of ignored
+against the all-features test log, checks the list of ignored
 external tests and verifies the number run by each external command.
 This includes the directed [native power vectors](tools/native_power.py)
-and the ten-million-digit serialization boundary. The real crate's
-`evidence/cost_by_width` is an opt-in timing report. Run it with
-`cargo test --release -p numkit-real --test evidence -- --ignored --nocapture`.
+and the ten-million-digit serialization boundary. The
+`real/evidence::cost_by_width` test is an opt-in timing report. Run it with
+`cargo test --release --features alloc --test real evidence:: -- --ignored --nocapture`.
 The [archive](crates/numkit/tests/support/cases.txt),
 [varied](crates/numkit/tests/support/varied.txt) and
 [word](crates/numkit/tests/support/words.txt) manifests partition every
@@ -99,8 +97,7 @@ builds from a different directory layout can affect LLVM's overall totals.
 
 ```sh
 cargo llvm-cov --locked -p numkit --all-features --json --summary-only --output-path target/all.json
-cargo llvm-cov --locked -p numkit-real --json --summary-only --output-path target/real.json
-python3 tools/audit.py --coverage target/all.json --include-real target/real.json --check-floors > target/coverage.csv
+python3 tools/audit.py --coverage target/all.json --check-floors > target/coverage.csv
 ```
 
 Zero totals identify files without instrumented counters. Branch counts
