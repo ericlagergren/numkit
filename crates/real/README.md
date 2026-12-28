@@ -482,6 +482,13 @@ Both include the [errors of both exponential averages](EVIDENCE.md#paired-segmen
 Near cancellation can reduce relative accuracy. Increase precision when
 the component intervals widen from rounding.
 
+## Integrate over a box
+
+Use [`cubature::integrate`](CUBATURE.md) to bound a signed integral
+over up to eight finite real intervals. Supply a range enclosure on
+each complete box. Choose an absolute target for the full width of
+the result. Check `cubature::Stop::Target` before relying on that width.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
@@ -724,6 +731,15 @@ test is inconclusive. Supply 0 through 8 steps. For both methods,
 `Some(0)` excludes all roots from the closed disk. `None` leaves both
 the count and the boundary undecided. Try higher precision or a
 different circle, retaining the original coefficients.
+
+To check [isolated root clusters](EVIDENCE.md#natural-root-clusters),
+pass up to 64 `(center, radius)` pairs to
+`certify_root_clusters_at(&disks, p)`. A positive `cluster_size(i)`
+certifies that many roots, counting multiplicity, and a root-free
+closed annulus from the radius through three times the radius.
+Use `cover()` for the original counts, `expanded_disks()` for the
+outer radii and counts, and `is_complete()` for a full cover by
+isolated clusters. A certified empty disk contributes no cluster.
 
 To check a proposed cover of all roots, pass up to 64 exact
 `(center, radius)` pairs to `certify_root_cover_at(&disks, p)`.
