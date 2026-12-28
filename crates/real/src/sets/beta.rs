@@ -327,3 +327,4 @@ impl RealSet {
 }
 
 mod binomial;
+mod density;
