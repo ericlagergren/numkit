@@ -147,8 +147,51 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
 | `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
-| `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric` |
+| `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric`, [`Pcg32` adapter](#reproducible-simulation-sampling) |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
+
+## Reproducible simulation sampling
+
+[`sampling::Pcg32`](crates/numkit/src/sampling.rs) implements PCG XSH RR
+64/32 with explicit seed and stream selection. It works with core alone
+and never allocates. Use it only for deterministic simulations. It is
+unsuitable for secrets, tokens or other security-sensitive data.
+
+Call `Pcg32::new(seed, stream)` with any 64-bit seed and a 63-bit stream.
+The odd increment is 2·stream + 1. Start from zero, step once, add the
+seed modulo 2⁶⁴ and step again. Both initialization outputs are discarded.
+The [PCG reference example](https://www.pcg-random.org/using-pcg-c-basic.html)
+uses (42, 54). Its first six hexadecimal words are
+
+```text
+a15c02b7 7b47f409 ba1d3330 83d2f293 bfa4784b cbed606e
+```
+
+The following rules let a run replay the same draws on different hosts.
+
+| Operation | Raw 32-bit words consumed |
+| --- | --- |
+| `next_u32()` | One |
+| `next_u64()` | Two, low word first |
+| `fill_bytes(dst)` | ⌈len/4⌉, little-endian, dropping unused final bytes |
+| `unit()` | One, returning the reduced `Rational64` value word/2³² |
+| `sample_below(m)` | One or more, including exactly one for m = 1 |
+| `bernoulli(n, d)` | None at probabilities zero and one, otherwise the count for `sample_below(d)` |
+
+For a nonzero bound m, reject words below 2³² mod m before taking the
+remainder. The accepted interval contains a whole number of blocks of
+m consecutive words. Every residue has the same number of preimages.
+Under the independent uniform word model, the expected number of draws
+is less than two. The retry count is variable. Bernoulli sampling uses
+the given denominator even when the fraction can be reduced.
+
+An empty fill or invalid argument leaves the stream unchanged. Cloning
+duplicates the current position. `advance(delta)` skips raw words in
+at most 64 iterations, following the 2⁶⁴-step cycle. Record the seed,
+stream and call sequence to replay a run. Distinct streams do not imply
+statistical independence. The optional `rand` adapter implements
+`TryRng` with infallible word and byte methods. Pin external distributions
+separately if their consumption must also be reproducible.
 
 ## Auditing decimal input
 
