@@ -1,6 +1,6 @@
 //! Correct rounding for exp(x) − 1, including tiny corrections to x or −1.
 
-use super::MATH_PLACES;
+use super::super::MATH_PLACES;
 use crate::{Context, Decimal, Small};
 
 /// Round x + d for 0 < d < min(10^x.exp, H), H = 10^(adj(x) − p − 1).
