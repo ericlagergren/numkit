@@ -165,6 +165,8 @@ macro_rules! runtime {
         }
 
         impl $name {
+            $crate::fixed::scaled::conditions::methods!();
+
             /// Divide unless the general code has to decide the result.
             pub(super) const fn fitted_quotient(self, b: Self, mode: Option<Rounding>) -> Option<Self> {
                 let ((n, x, s), (m, y, t)) = (self.parts(), b.parts());
@@ -913,6 +915,23 @@ scaled!(Scaled96, 29, new, i32, 2, 95);
 ///
 /// Arithmetic follows [`Scaled96`]. Every `i128` is a valid coefficient.
 /// Each value occupies 20 bytes, including its scale.
+///
+/// Ask for rounding conditions to distinguish discarded zeros from a
+/// change in value. The preferred scale of `12.000 / 5` is three.
+///
+/// ```
+/// use numkit::{Rounding, Scaled128, Status};
+///
+/// let amount = Scaled128::new(12000, 3);
+/// let five = Scaled128::new(5, 0);
+/// let (share, flags) = amount.checked_div_to_with_status(five, 2, Rounding::HalfEven)?;
+/// assert_eq!((share.raw(), share.scale()), (240, 2));
+/// assert_eq!(flags, Status::ROUNDED);
+///
+/// let (_, flags) = amount.checked_div_to_with_status(five, 0, Rounding::HalfEven)?;
+/// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+/// # Ok::<(), numkit::ConversionError>(())
+/// ```
 #[derive(Clone, Copy, Default)]
 #[cfg_attr(feature = "diesel", derive(diesel::expression::AsExpression, diesel::deserialize::FromSqlRow), diesel(sql_type = diesel::sql_types::Numeric))]
 pub struct Scaled128 {
@@ -1036,6 +1055,7 @@ impl Compact64 {
 
 scaled!(Compact64, 17, new, i8, 1, 55);
 
+pub(super) mod conditions;
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
