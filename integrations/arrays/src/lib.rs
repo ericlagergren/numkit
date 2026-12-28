@@ -89,7 +89,10 @@ pub trait CheckedGemm<Rhs, Addend, U> {
 }
 
 mod eigen;
-pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
+pub use eigen::{
+    DecimalSymmetricEigen, EigenError, Eigenpairs,
+    verified::{EigenvalueVerification, VerifiedSymmetricEigenvalues},
+};
 
 mod gershgorin;
 pub use gershgorin::{GershgorinCover, GershgorinRegion, VerifiedGershgorin};

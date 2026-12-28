@@ -646,8 +646,78 @@ V and diagonal D of returned values, the diagnostics give the largest
 absolute entries of A V − V D and Vᵀ V − I. Each diagnostic uses exact
 decimal dot products with room for carry digits and rejects any inexact
 finalization. A small residual can coexist with poor accuracy in individual
-eigenvectors, particularly for clustered eigenvalues. The solver provides
-no certified enclosures.
+eigenvectors, particularly for clustered eigenvalues. To certify the
+eigenvalues, use the interval method below.
+
+### Verified ordered eigenvalues
+
+`VerifiedSymmetricEigenvalues` accepts a matrix of `Interval<Decimal>`
+with equal intervals in transposed positions. Choose one value per
+upper triangle entry and reflect it across the diagonal. The certificate
+covers **all such symmetric matrices**. Assigning different values to
+the two positions can destroy symmetry and invalidates the guarantee.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Interval};
+use numkit_arrays::{EigenvalueVerification, VerifiedSymmetricEigenvalues};
+
+// Diagonal 2, common off-diagonal entry in [−2, 0].
+let two = Decimal::from(2);
+let a = Interval::singleton(two.clone())?;
+let b = Interval::new(-&two, Decimal::ZERO)?;
+let matrix = arr2(&[[a.clone(), b.clone()], [b, a]]);
+let report = matrix.verified_symmetric_eigenvalues(&Decimal::ZERO, 1, 24)?;
+let EigenvalueVerification::Certified { values, input_radius, .. } = report else {
+    panic!("orthogonality bound too large");
+};
+assert_eq!(input_radius, Decimal::ONE);
+assert!(values[0].encloses(Interval::new(Decimal::ZERO, two.clone())?));
+assert!(values[1].encloses(Interval::new(two, Decimal::from(4))?));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+For each admissible matrix, interval i contains its ith eigenvalue in
+nondecreasing order, counting multiplicities. Intervals may overlap.
+The returned eigenvectors are approximate. The sweep tolerance controls
+the midpoint solve and places no direct bound on the enclosure widths.
+
+Compute the midpoint matrix A₀ at the requested precision, rounding
+ties to even and clipping each center to its input interval. Keep
+singleton entries exact. If opposite signs nearly cancel to a nonzero
+center below the solver's exponent range, choose zero. For each center
+take the larger distance to the two original endpoints. The maximum row
+sum of these distances bounds the spectral norm of A − A₀ by symmetry.
+This `input_radius` includes the effect of rounding the center.
+
+For the rounded midpoint eigenpairs D and V, the exact diagnostics
+give the largest absolute entries r of R = A₀V − VD and g of VᵀV − I.
+Use δ = n g as an upper bound on the latter matrix's spectral norm.
+If the upward bound reaches one, the result is `Unresolved`.
+Otherwise V has a polar decomposition UP with orthogonal U and
+positive definite P. Its smallest singular value is at least √(1−δ).
+For B = UᵀA₀U − D and E = UᵀR, symmetry gives
+
+```text
+E + Eᵀ = BP + PB.
+```
+
+On a unit eigenvector x of B with eigenvalue λ, this gives
+|λ| √(1−δ) ≤ |λ| xᵀPx = |xᵀEx| ≤ ‖R‖₂ ≤ n r.
+Thus `solver_radius` = n r / √(1−δ) bounds the spectral norm of B.
+Weyl's inequality, first for D and UᵀA₀U and then for A₀ and A, bounds
+each ordered displacement by the sum of the two radii. Evaluate the
+radii at 12 extra digits, rounding the square root and its argument
+down and upper bounds up. Subtract and add the total radius to each
+returned value, rounding endpoints outward at the requested precision.
+
+The [tests](tests/verified_eigen.rs) check exact rational inequalities
+for the solver radius and both ordered quadratic roots, repeated and
+crossing eigenvalues, strict rejection at δ = 1 and scale extremes.
+
+### Limits for both symmetric methods
 
 Symmetry is checked before rounding. Order is limited to 16, sweeps to
 64 and context precision to 512 digits. Nonzero inputs including the
