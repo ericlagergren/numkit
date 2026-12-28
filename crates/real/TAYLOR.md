@@ -12,6 +12,41 @@ It encloses the range in [0, 1/4] with zero remainder. Restriction to
 [0.4, 0.6] yields [0.24, 0.25]. Restricting a model narrows the
 polynomial range while retaining the full remainder.
 
+## Integrate a subinterval
+
+Use `integral()` for the full outward-rounded seed domain,
+`integral_on(&interval)` for a closed subinterval or
+`integral_between(&a, &b)` for exact decimal endpoints in either order.
+Both endpoints must be finite and inside the domain, even when equal.
+Reversing the limits negates the result. The original remainder applies
+throughout the subinterval and its contribution scales with the signed
+width. For x² modeled at order one on [−1, 1] the remainder is [0, 1].
+Integration from 1/2 to 0 gives [−1/2, 0].
+
+For endpoints a and b let u = a − c and v = b − c with c the original
+model center. Compute the signed width b − a before translation. The
+integral of each centered power is that width times its average
+
+    (uᵏ + uᵏ⁻¹ v + … + vᵏ)/(k + 1).
+
+This [paired recurrence](src/polynomial/integral.rs) avoids the subtraction
+of nearly equal rounded antiderivative values. It factors odd moments
+through u + v. Accumulate a + b − c − c before rounding outward so
+nearly opposite displacements preserve cancellation. If the exact
+accumulator cannot span the exponents, use the interval sum of the
+displacements. This fallback can give a wider result. Stop at the last
+nonzero coefficient and round the final enclosure at the seed precision.
+Intermediate calculations use 24 extra digits. Arithmetic limits,
+including unrepresentable intermediate powers, can still give errors.
+
+The [subinterval tests](tests/taylor_integrals.rs) cover every retained
+power with integer antiderivatives, both orientations, close and nearly
+opposite endpoints, signed remainders and the Arb exponential primitive.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_integrals --test model_integral
+```
+
 ## Enclosure argument
 
 Write a model as P(h) + R for h = x − c. The center c is a rounded
@@ -71,12 +106,11 @@ arithmetic on bounds uses outward rounding.
   product. Taylor's theorem bounds the remaining error by the range
   of exp(H) D^(n+1)/(n+1)!, where H is the hull of a and the full
   range of Y. Both exponentials use certified endpoint rounding.
-- Integrate each power analytically over the outward-rounded seed
-  interval. Enclose its weight from the values of h^(k+1)/(k+1) at
-  the two endpoints. The fixed coefficient can be taken outside the
-  integral, even if the weight vanishes by symmetry. Bound the integral
-  of r(x) by multiplying the remainder interval by the domain width.
-  This encloses the integral of the modelled function on that domain.
+- Integrate each power analytically over the requested interval.
+  The fixed coefficient can be taken outside the integral, even when
+  the weight vanishes by symmetry. Bound the integral of r(x) by
+  multiplying the remainder interval by the signed width. This encloses
+  the integral of the modelled function between the requested endpoints.
   Changing the domain endpoints can change the value of an integral
   in either direction. For a specified integration interval, choose
   enough precision that the seed domain matches it exactly.
