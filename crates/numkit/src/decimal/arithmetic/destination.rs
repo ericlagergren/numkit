@@ -28,6 +28,12 @@ impl Context {
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
     ) -> &'a allocated!(D, Decimal) {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_sum(&a, &b, false)
+        {
+            out.set_inline(result);
+            return out;
+        }
         self.sum_in(
             out,
             x.decimal_ref(&mut [0; 5]),
@@ -44,6 +50,12 @@ impl Context {
         x: &impl DecimalOperand,
         y: &impl DecimalOperand,
     ) -> &'a allocated!(D, Decimal) {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_sum(&a, &b, true)
+        {
+            out.set_inline(result);
+            return out;
+        }
         self.sum_in(
             out,
             x.decimal_ref(&mut [0; 5]),
@@ -137,6 +149,12 @@ impl Context {
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_product(&a, &b, None)
+        {
+            out.set_inline(result);
+            return out;
+        }
         self.product_in(
             out,
             x.decimal_ref(&mut [0; 5]),
@@ -160,6 +178,13 @@ impl Context {
         z: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
+        if let (Some(a), Some(b), Some(c)) =
+            (x.inline_decimal(), y.inline_decimal(), z.inline_decimal())
+            && let Some(result) = self.short_product(&a, &b, Some(&c))
+        {
+            out.set_inline(result);
+            return out;
+        }
         self.product_in(
             out,
             x.decimal_ref(&mut [0; 5]),
@@ -182,6 +207,12 @@ impl Context {
         y: &impl DecimalOperand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_quotient(&a, &b)
+        {
+            out.set_inline(result);
+            return out;
+        }
         self.division_in(
             out,
             x.decimal_ref(&mut [0; 5]),

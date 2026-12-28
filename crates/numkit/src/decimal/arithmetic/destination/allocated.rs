@@ -52,8 +52,12 @@ impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
     }
 
     /// A completed binary operation at up to 38 digits always fits inline.
-    fn set_inline(&mut self, x: Decimal) {
-        self.set_magnitude(x.decimal_ref(&mut [0; 5]));
+    pub(super) fn set_inline(&mut self, x: Decimal) {
+        if let Small(n) = x.coeff {
+            self.coeff = Small(n);
+        } else {
+            self.set_magnitude(x.decimal_ref(&mut [0; 5]));
+        }
         self.kind = x.kind;
         self.neg = x.neg;
         self.exp = x.exp;
@@ -65,6 +69,111 @@ impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
         self.kind = kind;
         self.neg = neg;
         self.exp = 0;
+    }
+}
+
+/// Finite inline operands need neither decimal limbs nor a result buffer
+/// when the exact value fits u128 or the precision suits the binary kernels.
+/// Every method returns `None`, with no flags changed, for all other cases.
+impl Context {
+    /// Add y, or -y when subtracting, with one rounding of the exact sum.
+    pub(in crate::decimal::arithmetic) fn short_sum(
+        &mut self,
+        x: &Decimal,
+        y: &Decimal,
+        subtract: bool,
+    ) -> Option<Decimal> {
+        let (&Small(mut a), &Small(mut b)) = (&x.coeff, &y.coeff) else {
+            return None;
+        };
+        let ys = y.neg ^ subtract;
+        if x.exp != y.exp {
+            // Next to a full significand only a guard digit and a sticky bit
+            // of the other operand matter, unless cancellation exposes more.
+            let full = if x.exp > y.exp { x } else { y };
+            if full.precision() == self.p {
+                let (high, low, neg) = if x.exp > y.exp {
+                    (a, b, x.neg)
+                } else {
+                    (b, a, ys)
+                };
+                let gap = usize::try_from(x.exp.abs_diff(y.exp)).ok()?;
+                let scale = u128::from(*crate::limbs::TEN.get(gap - 1)?);
+                let (n, sticky) = (low / scale, low % scale != 0);
+                let high = high.checked_mul(10)?;
+                let sum = if x.neg == ys {
+                    high.checked_add(n)?
+                } else {
+                    high.checked_sub(n)?.checked_sub(sticky.into())?
+                };
+                if (sum.checked_ilog10()? as usize) < self.p {
+                    return None;
+                }
+                return Some(self.finish(Decimal::raw(neg, Small(sum), full.exp - 1), sticky));
+            }
+            // Align the operand with the higher exponent.
+            let high = if x.exp > y.exp { &mut a } else { &mut b };
+            let scaled = usize::try_from(x.exp.abs_diff(y.exp))
+                .ok()
+                .and_then(|gap| crate::limbs::TEN.get(gap))
+                .and_then(|&scale| high.checked_mul(scale.into()));
+            let Some(n) = scaled else {
+                return self.sum_limbs(x, y, ys);
+            };
+            *high = n;
+        }
+        let (neg, n) = if x.neg == ys {
+            let Some(n) = a.checked_add(b) else {
+                return self.sum_limbs(x, y, ys);
+            };
+            (ys, n)
+        } else if a == b {
+            (self.rounding == Rounding::Floor, 0)
+        } else {
+            (x.neg ^ (a < b), a.abs_diff(b))
+        };
+        Some(self.finish(Decimal::raw(neg, Small(n), x.exp.min(y.exp)), false))
+    }
+
+    /// Multiply once, before adding an optional third operand.
+    pub(in crate::decimal::arithmetic) fn short_product(
+        &mut self,
+        x: &Decimal,
+        y: &Decimal,
+        z: Option<&Decimal>,
+    ) -> Option<Decimal> {
+        let (Small(a), Small(b)) = (&x.coeff, &y.coeff) else {
+            return None;
+        };
+        let Some(n) = a.checked_mul(*b) else {
+            return match z {
+                None => self.product_limbs(x, y),
+                Some(z) => self.fused_limbs(x, y, z),
+            };
+        };
+        let product = Decimal::raw(x.neg ^ y.neg, Small(n), x.exp + y.exp);
+        match z {
+            None => Some(self.finish(product, false)),
+            Some(z) => self.short_sum(&product, z, false),
+        }
+    }
+
+    /// Divide by a nonzero divisor too wide for quotient blocks.
+    pub(in crate::decimal::arithmetic) fn short_quotient(
+        &mut self,
+        x: &Decimal,
+        y: &Decimal,
+    ) -> Option<Decimal> {
+        let Small(d) = y.coeff else {
+            return None;
+        };
+        if d == 0 || (self.p <= 36 && d >> 96 == 0) {
+            return None;
+        }
+        if let Some(q) = Self::simple_quotient(x, y) {
+            return Some(self.finish(q, false));
+        }
+        self.quotient_limbs(x, y)
     }
 }
 

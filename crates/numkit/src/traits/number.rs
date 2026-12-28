@@ -133,6 +133,18 @@ pub trait DecimalOperand: SealedOperand {
     /// Borrows or expands an operand, preserving its sign and exponent.
     fn as_decimal(&self) -> Cow<'_, Decimal>;
 
+    /// Copy a finite operand with an inline coefficient, without splitting
+    /// it into decimal limbs.
+    #[cfg(feature = "alloc")]
+    #[doc(hidden)]
+    fn inline_decimal(&self) -> Option<Decimal> {
+        if self.extended().is_some() || self.wide_word().is_some() {
+            return None;
+        }
+        let x = self.as_decimal();
+        (x.is_finite() && matches!(x.coeff, crate::Small(_))).then(|| x.into_owned())
+    }
+
     /// Borrow the decimal representation, converting other formats only if needed.
     #[cfg(feature = "alloc")]
     #[doc(hidden)]
@@ -184,6 +196,16 @@ impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> DecimalOperand
 {
     fn bounded(&self) -> Option<Decoded> {
         Decoded::from_rounded(self)
+    }
+
+    #[inline]
+    fn inline_decimal(&self) -> Option<Decimal> {
+        match self.coeff {
+            crate::Small(n) if self.is_finite() => {
+                Some(Decimal::raw(self.neg, crate::Small(n), self.exp))
+            }
+            _ => None,
+        }
     }
 
     fn decimal_ref<'a>(&'a self, buf: &'a mut [u64; 5]) -> DecimalRef<'a> {

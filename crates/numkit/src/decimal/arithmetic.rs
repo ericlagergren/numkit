@@ -171,6 +171,11 @@ impl Context {
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
     pub fn add(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_sum(&a, &b, false)
+        {
+            return result;
+        }
         returning!(self, add_into, x, y)
     }
 
@@ -187,6 +192,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sub(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_sum(&a, &b, true)
+        {
+            return result;
+        }
         returning!(self, sub_into, x, y)
     }
 
@@ -222,6 +232,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn mul(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_product(&a, &b, None)
+        {
+            return result;
+        }
         returning!(self, mul_into, x, y)
     }
 
@@ -364,6 +379,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn div(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_quotient(&a, &b)
+        {
+            return result;
+        }
         returning!(self, div_into, x, y)
     }
 
