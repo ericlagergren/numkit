@@ -3,8 +3,8 @@
 Seed a variable with `RealSet::taylor(order, precision)`. The result
 is empty for an empty input. Use the same seed for every occurrence
 of the variable. An independently created seed denotes a different
-measurement, even when its endpoints match. Arithmetic mixing two
-seeds returns `RealError::Domain`.
+measurement, even when its endpoints match. Addition, subtraction and
+multiplication across seeds return `RealError::Domain`.
 
 For x in [0, 1], multiplying intervals for x and 1 − x gives [0, 1].
 At order two the model uses h = x − 1/2 and the polynomial 1/4 − h².
@@ -104,9 +104,40 @@ arithmetic on bounds uses outward rounding.
   n. Add the range of the discarded powers and the ranges of P S and
   (Q + S) R to the new remainder. This includes the R S term. The
   retained coefficients are still fixed by the two input polynomials.
+- For `Y.recip()`, require the full range of Y including its remainder
+  to exclude zero. A singleton zero gives `RealError::Domain`. If the
+  enclosure contains zero and other values, return `RealError::Unresolved`.
+  Choose a at the midpoint of the constant coefficient when this point
+  belongs to the certified range. Otherwise use the midpoint of the
+  range, ensuring that a is nonzero. Put D = (a − Y)/a. The finite
+  identity 1/Y = (1 + D + … + Dⁿ)/a + D^(n+1)/Y holds for either sign
+  and for any magnitude of D. Use Horner products with their complete
+  errors and divide the coefficients and remainder together. Bound the
+  last term directly from the original range with 24 extra digits and
+  add it to the uniform remainder. Even powers of D preserve their
+  nonnegative sign. Large displacements can give wide results or exceed
+  arithmetic limits. For `X.div(&Y)`, require a shared seed and use the
+  product rule on X and the reciprocal model. The [quotient tests](tests/taylor_quotient.rs)
+  check 3,024 exact grid witnesses by cross multiplication, a geometric
+  ratio of magnitude two, signed errors and cancellation in Y/Y − 1.
 - Compute power ranges using integer interval powers. In particular,
   even powers stay nonnegative across zero. Compose polynomials by
   Horner evaluation with the preceding operations.
+- For sine and cosine in radians, `sin_cos()` returns two models
+  sharing the input seed. Call `sin()` or `cos()` for just one result.
+  The [paired recurrence](src/taylor/trigonometric.rs) chooses a
+  midpoint a of the constant coefficient of Y and sets D = Y − a.
+  Enclose (s₀, c₀) = (sin a, cos a) once. Starting with these constants,
+  replace (s, c) simultaneously by (s₀ + D c / k, c₀ − D s / k) for
+  k descending from n to 1. Since the derivative of (sin, cos) is
+  (cos, −sin), this evaluates the two Taylor polynomials through degree n.
+  Each product carries all discarded powers and errors, and division
+  scales the retained coefficients and the remainder together.
+  Every higher derivative of either function lies in [−1, 1]. For each
+  model add [−1, 1] D^(n+1)/(n+1)! to the remainder by Taylor's theorem,
+  using the full range of D including input error. The center evaluation
+  and final power bound use 24 extra digits. The center must reduce to
+  magnitude at most 1/2 within 32 halvings. Arithmetic limits still apply.
 - For exp(Y), choose a finite point a in the constant coefficient
   and put D = Y − a. Evaluate exp(a) times the first n + 1 terms of
   the exponential series in D, enclosing truncation after each
@@ -122,6 +153,42 @@ arithmetic on bounds uses outward rounding.
   in either direction. For a specified integration interval, choose
   enough precision that the seed domain matches it exactly.
 
+## Compose two models
+
+Use `outer.compose(&inner)` to model F(G(x)) when `outer` models F and
+`inner` models G. The models may come from independent seeds or from
+the same seed. The result has the **inner** domain, center, order and
+working precision. It shares the inner seed, so you can add it to x.
+For example, seed x on [−1, 1] at order four and y on [2, 8] at order
+two. With G(x) = x² + 3 and F(y) = y², substitution yields
+9 + 6x² + x⁴. Restricting the result to [1/2, 1] gives [10.5625, 16].
+
+First require the full inner range, including its remainder, to lie
+inside the outer domain. Equality at either endpoint is allowed. Disjoint
+intervals give `RealError::Domain`. Overlap without proved containment
+gives `RealError::Unresolved`. Rounding or loss of correlation can make
+a valid image appear too wide. Retry from the original measurements at
+higher precision, raise the inner order or rebuild on a smaller domain.
+Restricting a completed result with `range_on` retains its global error.
+
+Write the outer enclosure as A(y − b) + R, where b is the outer center.
+Subtract b from the inner constant coefficient with outward rounding.
+The resulting model encloses G(x) − b with its original remainder.
+Evaluate A by Horner's rule using the product enclosure above after each
+step. Every outer coefficient participates, since a nonzero constant
+term in G(x) − b lets high powers contribute to low degrees. The inner
+model's order limits the retained polynomial at each multiplication.
+
+For fixed witness coefficients in both models, those same operations
+supply one fixed set of coefficients for the composition. The product
+rule bounds the discarded powers and all terms involving earlier errors.
+Containment of G(x) in the outer domain guarantees that the remaining
+outer error at G(x) belongs to R for every x. Add R once to the new
+uniform remainder. It can vary with x and must stay separate from the
+constant coefficient, including when integrating the composed model.
+All modelled functions here are continuous. For outer order m and inner
+order n this takes O(m n²) arithmetic operations and O(n) extra storage.
+
 ## Limits and evidence
 
 Orders range from 1 to 16, precision from 1 to 4,096 significant
@@ -131,6 +198,18 @@ The coefficients bound the retained polynomial only. The remainder
 places no bound on derivatives of the error. Wide domains or long
 chains of products can give wide bounds even with high precision.
 
+The [trigonometric tests](tests/taylor_trigonometric.rs) check all 16
+orders against the derivative cycle at zero. They use the real-axis
+[Acb values](tests/complex_functions.txt) for direct and nonlinear inputs
+and the [Arb sine reference](tests/reference-v1.txt) at 2³¹. Further
+checks include cancellation of the linear term in sin(x) − x, the
+identity sin²(x) + cos²(x) = 1, integration, a rounded constant
+coefficient and failure above the reduction limit.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_trigonometric
+```
+
 The [tests](tests/taylor.rs) check the two ranges above, independent
 measurements, discarded powers, products of nonzero remainders and
 2,355 exact polynomial samples. They compare exp(x) and exp(x − x⁴)
@@ -139,10 +218,16 @@ They also check the exponential integral on [0, 1] against independent
 bounds for e − 1. At order 16 and 40 working digits its width is below
 2 × 10⁻¹⁹.
 
+The [substitution tests](tests/taylor_composition.rs) cover shifts of
+center, independent and shared seeds, signed remainders, endpoints and
+partial overlap. They include a degree-256 composition, 604 exact grid
+samples across four precision and order pairs and 36 comparisons against
+the same Arb bounds for exp(x − x⁴).
+
 Run from the repository root. Fixture regeneration uses python-flint
 0.9.0 with FLINT 3.6.0.
 
 ```sh
 python3 -B crates/real/tools/taylor.py | diff - crates/real/tests/taylor.txt
-cargo test --locked -p numkit-real --test taylor
+cargo test --locked -p numkit-real --test taylor --test taylor_composition
 ```
