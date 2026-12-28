@@ -214,7 +214,7 @@ fn product_cut_at_decade_and_exponent_boundaries() -> Test {
 
     // With a full significand at the floor, the raw product may need
     // more than 17 discarded digits even when it has 35 digits.
-    let limit = MAX_EXPONENT + MAX_PRECISION as i64;
+    let limit = MAX_EXPONENT + Context::MAX_PRECISION as i64;
     let floor = |c: u64| Decimal::from_parts(false, c.into(), -limit);
     let x = CompactBall::new(Decimal::ZERO, floor(100_000_000_000_000_001)?)?;
     for (factor, expected) in [
