@@ -471,3 +471,5 @@ impl Context {
         self.distribution_exp(w, &result)
     }
 }
+
+mod multivariate;

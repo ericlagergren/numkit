@@ -1,4 +1,6 @@
-//! L-values at bounded integer orders for real Dirichlet characters.
+//! L-values at bounded integer orders for real and quartic characters.
+
+mod quartic;
 
 use alloc::vec::Vec;
 
@@ -121,15 +123,21 @@ impl Context {
         if !(-32..=64).contains(&order) {
             return self.limit();
         }
+        if order == 1 && !chi.contains(&-1) {
+            self.raise(Status::DIVISION_BY_ZERO);
+            return Decimal::INFINITY;
+        }
+        self.dirichlet_component(order, chi)
+    }
+
+    /// One nonempty signed residue sum with a checked modulus and
+    /// order. At order one the coefficients must sum to zero.
+    fn dirichlet_component(&mut self, order: i32, chi: &[i8]) -> Decimal {
         if order <= 0 {
             return match continued(order.unsigned_abs() + 1, chi) {
                 Ok(x) => x.to_decimal(self),
                 Err(_) => self.limit(),
             };
-        }
-        if order == 1 && !chi.contains(&-1) {
-            self.raise(Status::DIVISION_BY_ZERO);
-            return Decimal::INFINITY;
         }
         self.refine_hurwitz(|p| bounds(order as u32, chi, p))
     }
