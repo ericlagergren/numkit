@@ -17,9 +17,52 @@ void mpfr_assert_fail(const char *file, int line, const char *expr) {
     abort();
 }
 
-void mpfr_dump(mpfr_srcptr x) {
-    mpfr_out_str(stdout, 2, 0, x, MPFR_RNDN);
+/* Private diagnostics must expose raw bits, including invalid padding
+ * or a missing high bit, without normalizing the value first. */
+static void dump_bits(const mp_limb_t *m, mpfr_prec_t p, int separate, int padding) {
+    long bits = (p + GMP_NUMB_BITS - 1) / GMP_NUMB_BITS * GMP_NUMB_BITS;
+    for (long i = bits - 1; i >= 0; --i) {
+        if (i + 1 == bits - p) {
+            if (!padding) return;
+            putchar('[');
+        }
+        putchar('0' + ((m[i / GMP_NUMB_BITS] >> (i % GMP_NUMB_BITS)) & 1));
+        if (separate && !(i % GMP_NUMB_BITS)) putchar('.');
+    }
+    if (padding && bits != p) putchar(']');
+}
+
+void mpfr_print_mant_binary(const char *label, const mp_limb_t *m, mpfr_prec_t p) {
+    printf("%s ", label);
+    dump_bits(m, p, 1, 1);
     putchar('\n');
+}
+
+void mpfr_dump(mpfr_srcptr x) {
+    if (mpfr_signbit(x)) putchar('-');
+    if (mpfr_nan_p(x)) puts("@NaN@");
+    else if (mpfr_inf_p(x)) puts("@Inf@");
+    else if (mpfr_zero_p(x)) puts("0");
+    else {
+        long p = x->_mpfr_prec;
+        long last = (p - 1) / GMP_NUMB_BITS;
+        int n = !(x->_mpfr_d[last] >> (GMP_NUMB_BITS - 1));
+        unsigned pad = (GMP_NUMB_BITS - p % GMP_NUMB_BITS) % GMP_NUMB_BITS;
+        int t = !!(x->_mpfr_d[0] & (((mp_limb_t)1 << pad) - 1));
+        long e = x->_mpfr_exp;
+        char range = e < mpfr_get_emin() ? '<' : e > mpfr_get_emax() ? '>' : 0;
+        fputs("0.", stdout);
+        dump_bits(x->_mpfr_d, p, 0, t);
+        printf("E%ld", e);
+        if (n || t || range) {
+            fputs("!!!", stdout);
+            if (n) putchar('N');
+            if (t) putchar('T');
+            if (range) putchar(range);
+            fputs("!!!", stdout);
+        }
+        putchar('\n');
+    }
 }
 
 const char *mpfr_print_rnd_mode(mpfr_rnd_t mode) {
@@ -30,7 +73,7 @@ const char *mpfr_print_rnd_mode(mpfr_rnd_t mode) {
     case MPFR_RNDD: return "MPFR_RNDD";
     case MPFR_RNDA: return "MPFR_RNDA";
     case MPFR_RNDF: return "MPFR_RNDF";
-    default: return "unknown";
+    default: return NULL;
     }
 }
 

@@ -6,7 +6,7 @@
 
 #ifdef REFERENCE
 #include <mpfr.h>
-#define OP(name) {#name, mpfr_##name}
+#define NAMED(name, ref) {#name, mpfr_##ref}
 typedef int (*operation)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t);
 static const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDD, MPFR_RNDU, MPFR_RNDZ, MPFR_RNDA};
 
@@ -33,7 +33,7 @@ static void evaluate(operation op, const char *input, unsigned digits, unsigned 
 }
 #else
 #include <numkit.h>
-#define OP(name) {#name, numkit_decimal_##name}
+#define NAMED(name, ref) {#name, numkit_decimal_##name}
 typedef numkit_decimal_result (*operation)(const numkit_decimal *, uint32_t, int32_t);
 static const int32_t modes[] = {
     NUMKIT_ROUNDING_HALF_EVEN, NUMKIT_ROUNDING_FLOOR, NUMKIT_ROUNDING_CEILING,
@@ -57,6 +57,31 @@ static void evaluate(operation op, const char *input, unsigned digits, unsigned 
 }
 #endif
 
+/* Keep a fixed degree, order or full turn for the multi-argument
+ * functions so both executables can use the same unary test loop. */
+#ifdef REFERENCE
+#define FIXED(name, param, expression) \
+    static int check_##name(mpfr_ptr y, mpfr_srcptr x, mpfr_rnd_t r) { return expression; }
+#else
+#define FIXED(name, param, expression) \
+    static numkit_decimal_result check_##name(const numkit_decimal *x, uint32_t p, int32_t r) { \
+        return numkit_decimal_##name(x, param, p, r); \
+    }
+#endif
+FIXED(sin_u, 360, mpfr_sinu(y, x, 360, r))
+FIXED(cos_u, 360, mpfr_cosu(y, x, 360, r))
+FIXED(tan_u, 360, mpfr_tanu(y, x, 360, r))
+FIXED(asin_u, 360, mpfr_asinu(y, x, 360, r))
+FIXED(acos_u, 360, mpfr_acosu(y, x, 360, r))
+FIXED(atan_u, 360, mpfr_atanu(y, x, 360, r))
+FIXED(bessel_j, 3, mpfr_jn(y, 3, x, r))
+FIXED(bessel_y, 3, mpfr_yn(y, 3, x, r))
+FIXED(nth_root, 3, mpfr_rootn_ui(y, x, 3, r))
+FIXED(recip_nth_root, 2, mpfr_rec_sqrt(y, x, r))
+FIXED(compound, 3, mpfr_compound_si(y, x, 3, r))
+
+#define CHECK(name) {#name, check_##name}
+#define OP(name) NAMED(name, name)
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 int main(void) {
 #ifdef REFERENCE
@@ -65,7 +90,12 @@ int main(void) {
 #endif
     static const struct { const char *name; operation op; } cases[] = {
         OP(gamma), OP(zeta), OP(log1p), OP(expm1), OP(atan), OP(tan),
-        OP(sinh), OP(cosh), OP(tanh), OP(asinh), OP(acosh), OP(atanh)
+        OP(sinh), OP(cosh), OP(tanh), OP(asinh), OP(acosh), OP(atanh),
+        OP(log2p1), OP(log10p1), OP(exp2m1), OP(exp10m1), OP(erf), OP(erfc),
+        OP(digamma), NAMED(airy_ai, ai), NAMED(ei, eint), NAMED(dilog, li2),
+        CHECK(sin_u), CHECK(cos_u), CHECK(tan_u), CHECK(asin_u), CHECK(acos_u),
+        CHECK(atan_u), CHECK(bessel_j), CHECK(bessel_y), CHECK(nth_root),
+        CHECK(recip_nth_root), CHECK(compound)
     };
     static const unsigned prec[] = {7, 16, 34};
     static const char *const values[] = {
@@ -77,11 +107,15 @@ int main(void) {
         const char *name = cases[i].name;
         for (size_t j = 0; j < COUNT(values); j++) {
             const char *v = values[j];
+            double x = strtod(v, NULL);
             /* Only zeta needs the large negative integer cases. */
-            if (strtod(v, NULL) < -1 && strcmp(name, "zeta")) continue;
+            if (x < -1 && strcmp(name, "zeta")) continue;
             /* Restrict to common finite domains. */
-            if ((!strcmp(name, "acosh") && strtod(v, NULL) < 1) ||
-                (!strcmp(name, "atanh") && strtod(v, NULL) > 1)) continue;
+            if (x < 1 && !strcmp(name, "acosh")) continue;
+            if (x > 1 && (!strcmp(name, "atanh") || !strcmp(name, "asin_u") ||
+                          !strcmp(name, "acos_u"))) continue;
+            if (x < 0 && (!strcmp(name, "bessel_y") || !strcmp(name, "recip_nth_root")))
+                continue;
             for (size_t k = 0; k < COUNT(prec); k++) {
                 for (unsigned m = 0; m < COUNT(modes); m++) {
                     printf("%s %s %u %c ", name, v, prec[k], "NDUZA"[m]);

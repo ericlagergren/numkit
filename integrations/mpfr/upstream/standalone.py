@@ -29,6 +29,23 @@ REQUIRED = {"tadd_ui": "add", "tmul_ui": "mul", "tdiv_ui": "div"}
 for op in ("gamma", "zeta", "log1p", "expm1", "atan", "tan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"):
     REQUIRED["t" + op] = op
 
+# Also check the longer tests when selected, without making them a
+# prerequisite for the short workflow. A failed or unsupported program
+# keeps its original result so the underlying problem stays visible.
+EXPECTED = {
+    **REQUIRED, "trootn_ui": "nth_root", "trec_sqrt": "recip_nth_root",
+    "tcompound": "compound", "tremquo": "rem_near", "tfrac": "rem",
+    "trint": "quantize", "tdot": "mul", "terf": "erf", "tdigamma": "digamma",
+    "teint": "ei", "tai": "airy_ai", "tli2": "dilog",
+}
+for op in ("log2p1", "log10p1", "exp2m1", "exp10m1"):
+    EXPECTED["t" + op] = op
+for op in ("sin", "cos", "tan", "asin", "acos", "atan", "atan2"):
+    EXPECTED["t" + op + "u"] = op + "_u"
+for kind in ("j", "y"):
+    for order in ("0", "1", "n"):
+        EXPECTED["t" + kind + order] = "bessel_" + kind
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -125,8 +142,8 @@ def main():
                 result = {0: "pass", 77: "skip", 86: "unsupported"}.get(status, f"fail({status})")
             calls = events.read_text().splitlines() if events.exists() else []
             kernels = sorted(c.removeprefix("decimal.") for c in calls)
-            if result == "pass" and name in REQUIRED and REQUIRED[name] not in kernels:
-                result = "missing-" + REQUIRED[name]
+            if result == "pass" and name in EXPECTED and EXPECTED[name] not in kernels:
+                result = "missing-" + EXPECTED[name]
             return name, result, "yes" if trace.exists() else "no", ",".join(kernels), ""
 
     counts = collections.Counter()

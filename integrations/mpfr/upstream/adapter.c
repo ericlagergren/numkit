@@ -322,6 +322,9 @@ static int copy_shift(mpfr_ptr x, mpfr_srcptr y, long k, int sign, mpfr_rnd_t r)
 
 int mpfr_set4(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r, int s) {
 #ifdef NUMKIT_MPFR_STANDALONE
+    /* A dyadic value with exactly one excess bit is a midpoint. */
+    if (r == MPFR_RNDNA)
+        r = mpfr_min_prec(y) == x->_mpfr_prec + 1 ? MPFR_RNDA : MPFR_RNDN;
     /* Same-precision assignment preserves the exponent even if the
      * caller temporarily narrowed the range. mpfr_check_range is explicit. */
     if (x->_mpfr_prec == y->_mpfr_prec && mpfr_regular_p(y)) {
@@ -373,9 +376,22 @@ int mpfr_check_range(mpfr_ptr x, int t, mpfr_rnd_t r) {
     return t;
 }
 
+/* Scaling by an exact power of two has the same faithful choice as
+ * assignment in range. Outside the range MPFR rounds outward. */
+static int scale_binary(mpfr_ptr x, mpfr_srcptr y, long k, mpfr_rnd_t r) {
+    if (r == MPFR_RNDF && mpfr_regular_p(y)) {
+        if (k < emin - y->_mpfr_exp) return extreme(x, y->_mpfr_sign, 0, 1);
+        if (k > emax - y->_mpfr_exp) return extreme(x, y->_mpfr_sign, 1, 1);
+        __mpfr_struct a = *y;
+        a._mpfr_exp += k;
+        return mpfr_set(x, &a, r);
+    }
+    return copy_shift(x, y, k, y->_mpfr_sign, r);
+}
+
 #define SHIFT(name, type, delta) \
     int mpfr_##name(mpfr_ptr x, mpfr_srcptr y, type k, mpfr_rnd_t r) { \
-        return copy_shift(x, y, delta, y->_mpfr_sign, r); \
+        return scale_binary(x, y, delta, r); \
     }
 SHIFT(mul_2si, long, k)
 SHIFT(div_2si, long, k == LONG_MIN ? LONG_MAX : -k)
@@ -1400,15 +1416,18 @@ int mpfr_cos(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
         return near_one(x, -1, r);
     return unary(x, y, r, unary_work(x, y), numkit_decimal_cos);
 }
-/* Scale the operands to integers. For a large gap, reduce the power
- * of two modulo twice the denominator first. This keeps the Decimal
- * remainder exact without constructing a numerator of unbounded size. */
-int mpfr_fmod(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
+
+/* Align to a common binary scale and delegate quotient selection and
+ * remainder arithmetic to Decimal. A scaled denominator times 2^k is
+ * enough to retain k low quotient bits (one bit for ties to even). */
+static int scaled_remainder(mpfr_ptr x, long *q, mpfr_srcptr y, mpfr_srcptr w,
+                            mpfr_rnd_t r, int nearest) {
+    if (q) *q = 0;
     if (mpfr_nan_p(y) || mpfr_nan_p(w) || mpfr_inf_p(y) || mpfr_zero_p(w)) {
         mpfr_set_nan(x);
         return 0;
     }
-    if (mpfr_zero_p(y) || mpfr_inf_p(w) || y->_mpfr_exp < w->_mpfr_exp)
+    if (mpfr_zero_p(y) || mpfr_inf_p(w) || y->_mpfr_exp < w->_mpfr_exp - nearest)
         return mpfr_set(x, y, r);
     mpz_t n, d;
     mpz_inits(n, d, NULL);
@@ -1422,7 +1441,7 @@ int mpfr_fmod(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
             mpz_t power, modulus;
             mpz_init_set_ui(power, 2);
             mpz_init(modulus);
-            mpz_mul_2exp(modulus, d, 1);
+            mpz_mul_2exp(modulus, d, q ? sizeof(long) * CHAR_BIT - 1 : 1);
             mpz_powm_ui(power, power, gap, modulus);
             mpz_mul(n, n, power);
             mpz_clears(power, modulus, NULL);
@@ -1430,20 +1449,36 @@ int mpfr_fmod(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
     }
     int sign = y->_mpfr_sign;
     numkit_decimal *a = integer(n), *b = integer(d);
+    numkit_decimal_result z = nearest
+        ? numkit_decimal_rem_near(a, b, NUMKIT_MAX_PRECISION, mode(r))
+        : numkit_decimal_rem(a, b, NUMKIT_MAX_PRECISION, mode(r));
+    if (q) {
+        /* (a - remainder)/b is an exact integer with at most prec(y)
+         * plus one word of bits after the scale reduction above. */
+        numkit_decimal_result multiple = numkit_decimal_sub(a, z.value, NUMKIT_MAX_PRECISION, mode(r));
+        numkit_decimal_result quotient = numkit_decimal_div(multiple.value, b, work(y) + 64, mode(r));
+        if (quotient.flags & NUMKIT_STATUS_INEXACT || ratio(n, d, quotient.value) || mpz_cmp_ui(d, 1))
+            unsupported("integer remainder quotient");
+        *q = (long)(mpz_get_ui(n) & LONG_MAX) * sign * w->_mpfr_sign;
+        numkit_decimal_free(multiple.value);
+        numkit_decimal_free(quotient.value);
+    }
     mpz_clears(n, d, NULL);
-    numkit_decimal_result z = numkit_decimal_rem(a, b, NUMKIT_MAX_PRECISION, mode(r));
     numkit_decimal_free(a);
     numkit_decimal_free(b);
-    /* Round the positive magnitude in the reflected direction. */
+    /* The signed remainder above used |y|. Reflect the final rounding for y < 0. */
     if (sign < 0) {
         if (r == MPFR_RNDU) r = MPFR_RNDD;
         else if (r == MPFR_RNDD) r = MPFR_RNDU;
     }
     int t = finish_scaled(x, z, r, shift);
-    x->_mpfr_sign = sign;
+    x->_mpfr_sign *= sign;
     return sign * t;
 }
 
+int mpfr_fmod(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
+    return scaled_remainder(x, NULL, y, w, r, 0);
+}
 
 int mpfr_pow(mpfr_ptr x, mpfr_srcptr y, mpfr_srcptr w, mpfr_rnd_t r) {
     if (mpfr_zero_p(w) || (!mpfr_nan_p(y) && mpfr_cmp_ui(y, 1) == 0))
@@ -1863,7 +1898,9 @@ int mpfr_rint(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     } else step -= bits;
     int range = store_integer(x, n, step, sign, r);
     mpz_clear(n);
-    if (range) return range;
+    /* mpfr_rint encodes a fractional source with magnitude two, even
+     * when overflow or underflow determines the final direction. */
+    if (range) t = range;
     if (t) flags |= MPFR_FLAGS_INEXACT;
     return integral ? t : 2 * t;
 }
@@ -2464,18 +2501,48 @@ int mpfr_min(mpfr_ptr x, mpfr_srcptr a, mpfr_srcptr b, mpfr_rnd_t r) {
     return mpfr_set(x, cmp < 0 || (!cmp && mpfr_signbit(a)) ? a : b, r);
 }
 
-int mpfr_rootn_ui(mpfr_ptr x, mpfr_srcptr y, unsigned long n, mpfr_rnd_t r) {
-    if (!n || (mpfr_signbit(y) && !(n & 1) && !mpfr_zero_p(y))) {
-        mpfr_set_nan(x);
-        return 0;
+/* Move an exact multiple of the degree out of the binary exponent.
+ * This keeps the radicand compact for both roots and reciprocal roots. */
+static int root_magnitude(mpfr_ptr x, mpfr_srcptr y, unsigned long n, int reciprocal,
+                          mpfr_rnd_t r) {
+    long shift = n <= LONG_MAX ? y->_mpfr_exp / (long)n : 0;
+    __mpfr_struct magnitude = *y;
+    magnitude._mpfr_exp -= shift * (long)n;
+    uint32_t p = unary_work(x, y);
+#ifdef NUMKIT_MPFR_STANDALONE
+    if (n <= 1024) {
+        /* Retain terminating dyadic results through decimal conversion. */
+        uint32_t digits = p;
+        if (digits < x->_mpfr_prec + 4) digits = x->_mpfr_prec + 4;
+        /* Exact reciprocal roots are dyadic only for powers of two,
+         * already reduced to a one-bit significand. At high precision
+         * stay within the Rust root workspace if the requested binary
+         * precision still fits with guard digits. */
+        if (reciprocal && digits > 100000 && p <= 100000) digits = 100000;
+        numkit_decimal *a = decimal(&magnitude);
+        numkit_decimal_result z = reciprocal
+            ? numkit_decimal_recip_nth_root(a, n, digits, mode(r))
+            : numkit_decimal_nth_root(a, n, digits, mode(r));
+        numkit_decimal_free(a);
+        if (!(z.flags & NUMKIT_STATUS_INSUFFICIENT_STORAGE))
+            return finish_scaled(x, z, r, reciprocal ? -shift : shift);
+        numkit_decimal_free(z.value);
     }
-    if (n == 1 || mpfr_inf_p(y)) return mpfr_set(x, y, r);
-    if (mpfr_zero_p(y)) {
-        mpfr_set_zero(x, n & 1 ? y->_mpfr_sign : 1);
-        return 0;
+    /* Outside the Rust integer-root workspace, the logarithmic path
+     * below cannot certify an exact dyadic result. Binary powers of two
+     * need only an exponent shift. Every other perfect nth power has
+     * an odd part of at least 3^n and thus more than n bits. */
+    long bits = mpfr_min_prec(y);
+    long e = y->_mpfr_exp - bits;
+    if (!e || (n <= LONG_MAX && e % (long)n == 0)) {
+        if (bits == 1) {
+            long scale = e ? e / (long)n : 0;
+            return mpfr_set_si_2exp(x, y->_mpfr_sign, reciprocal ? -scale : scale, r);
+        }
+        if (!reciprocal && (unsigned long)bits > n)
+            unsupported("exact root outside Decimal workspace");
     }
-    if (n == 2) return mpfr_sqrt(x, y, r);
-    if (mpfr_nan_p(y)) { mpfr_set_nan(x); return 0; }
+#else
     /* An exact dyadic root needs special care because 1/n might be
      * a repeating decimal. Strip powers of two before testing it. */
     mpz_t m, root;
@@ -2489,14 +2556,12 @@ int mpfr_rootn_ui(mpfr_ptr x, mpfr_srcptr y, unsigned long n, mpfr_rnd_t r) {
         mpz_clears(m, root, NULL);
         return t;
     }
-    mpz_set_ui(m, n);
-    numkit_decimal *den = integer(m);
     mpz_clears(m, root, NULL);
-    uint32_t p = unary_work(x, y);
-    __mpfr_struct magnitude = *y;
+#endif
+    char degree[24];
+    snprintf(degree, sizeof degree, "%s%lu", reciprocal ? "-" : "", n);
+    numkit_decimal *den = parse(degree);
     magnitude._mpfr_sign = 1;
-    long shift = n <= LONG_MAX ? y->_mpfr_exp / (long)n : 0;
-    magnitude._mpfr_exp -= shift * (long)n;
     /* The residual exponent can approach n. Reduce it inside ln
      * before dividing by n, so exp receives a bounded argument. */
     numkit_decimal_result logarithm = natural_log(&magnitude, p, r);
@@ -2511,7 +2576,22 @@ int mpfr_rootn_ui(mpfr_ptr x, mpfr_srcptr y, unsigned long n, mpfr_rnd_t r) {
         numkit_decimal_free(minus);
     }
     numkit_decimal_free(den);
-    return finish_scaled(x, z, r, shift);
+    return finish_scaled(x, z, r, reciprocal ? -shift : shift);
+}
+
+int mpfr_rootn_ui(mpfr_ptr x, mpfr_srcptr y, unsigned long n, mpfr_rnd_t r) {
+    if (!n || (mpfr_signbit(y) && !(n & 1) && !mpfr_zero_p(y))) {
+        mpfr_set_nan(x);
+        return 0;
+    }
+    if (n == 1 || mpfr_inf_p(y)) return mpfr_set(x, y, r);
+    if (mpfr_zero_p(y)) {
+        mpfr_set_zero(x, n & 1 ? y->_mpfr_sign : 1);
+        return 0;
+    }
+    if (n == 2) return mpfr_sqrt(x, y, r);
+    if (mpfr_nan_p(y)) { mpfr_set_nan(x); return 0; }
+    return root_magnitude(x, y, n, 0, r);
 }
 
 int mpfr_cbrt(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return mpfr_rootn_ui(x, y, 3, r); }
@@ -2826,4 +2906,12 @@ int mpfr_lgamma(mpfr_ptr x, int *sign, mpfr_srcptr y, mpfr_rnd_t r) {
 int mpfr_lngamma(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     return log_gamma(x, NULL, y, r);
 }
+#endif
+
+#ifdef NUMKIT_MPFR_STANDALONE
+#include "standalone-abi.inc"
+#include "standalone-units.inc"
+#include "standalone-special.inc"
+#include "standalone-powers.inc"
+#include "standalone-fractions.inc"
 #endif

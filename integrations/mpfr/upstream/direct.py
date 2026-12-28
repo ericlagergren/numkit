@@ -35,6 +35,6 @@ for a, b in zip(expected, actual, strict=True):
     if case != key or Decimal(want) != Decimal(got):
         raise SystemExit(f"Mismatch: expected {a}, got {b}")
     counts[case.split()[0]] += 1
-if len(counts) != 12 or counts.total() != 1710:
+if len(counts) != 33 or counts.total() != 4680:
     raise SystemExit(f"Incomplete direct coverage: {counts}")
 print("Direct Decimal comparisons passed", dict(counts))
