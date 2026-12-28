@@ -1,6 +1,7 @@
-//! Dirichlet beta and integer-order L-values of real characters.
+//! Dirichlet beta and L-values of real characters.
 
 mod integer;
+mod real;
 
 use alloc::vec::Vec;
 
