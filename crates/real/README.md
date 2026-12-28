@@ -173,6 +173,13 @@ For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
 [0, 0.25], the exact range. The methods support up to 65 coefficients,
 with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
 
+For real roots of a `BallPolynomial`, use
+[`isolate_roots_at(&domain, p, max_nodes)`](EVIDENCE.md#real-root-isolation-for-ball-polynomials).
+Each interval in `simple` contains one simple root for every allowed
+polynomial. Check `is_complete()` before treating the length as an exact
+root count. The disjoint `unresolved` intervals retain all other possible
+roots, including any regions the node budget left unvisited.
+
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
 and exponentials. Each model includes an interval remainder for the
@@ -210,8 +217,16 @@ Their series share the existing evaluation budget. Both power methods
 require strictly positive bases even when the exponent is integral.
 See the [domain rules and evidence](POWERS.md).
 
+The [sine and cosine integrals](TRIG_INTEGRALS.md) use `si_at(p)`
+and `ci_at(p)`. Only strictly positive arguments contribute to Ci.
+Both ranges include the effects of oscillations inside the measurement.
+
 For the [hypergeometric limit function](HYPERGEOMETRIC.md), use
 `x.hyp0f1_at(b, p)` with positive integer b on measurements in [−64, 64].
+
+For the [normalized Fresnel integrals](FRESNEL.md), call
+`x.fresnel_c_at(p)` or `x.fresnel_s_at(p)` on measurements in
+[−16, 16]. The result includes stationary values between endpoints.
 
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
@@ -253,6 +268,17 @@ loses the original domain history. For a retry, start at the measurement.
 Use `RealSet::gamma_p_at(n, precision)` and `RealSet::gamma_q_at` for
 [regularized gamma probabilities](GAMMA.md) on the nonnegative part
 of a measurement. Both support positive integer shapes through 64.
+
+## Integrate over a half-line
+
+Use [`integrate_ray`](src/ray.rs) with an initial finite interval and
+`RaySide::Left` or `RaySide::Right`. Both integrals run from the lower
+limit to the upper limit. Supply a certified integral on each finite
+panel and a [pointwise bound](EVIDENCE.md#improper-integrals-on-rays)
+on the entire remaining ray. Power and exponential decay are supported.
+Check `ImproperStop::Target` for the requested total width. The returned
+`ImproperIntegral` also records the cutoff and the separate contributions
+of the finite part and tail.
 
 ## Check a nonlinear system
 

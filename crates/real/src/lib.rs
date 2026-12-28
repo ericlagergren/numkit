@@ -40,8 +40,14 @@ pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
 
+mod isolation;
+pub use isolation::BallRootIsolation;
+
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
+
+mod ray;
+pub use ray::{ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_ray};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
