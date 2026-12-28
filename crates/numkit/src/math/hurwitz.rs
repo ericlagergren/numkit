@@ -93,7 +93,7 @@ fn bounds(order: &Decimal, shift: &Decimal, p: usize) -> Evaluation {
     } else {
         p as u32
     };
-    series(c, &a, &s, &delta, integer, steps)
+    series(c, &a, &s, &delta, integer, steps, Form::Ordinary)
 }
 
 /// A residue progression for a positive integer order, with shift a
@@ -107,7 +107,58 @@ pub(super) fn progression(c: &mut Context, order: u32, a: &Bounds) -> Evaluation
         &point(delta)?,
         Some(order),
         c.p as u32,
+        Form::Ordinary,
     )
+}
+
+/// Quantities needed for linear combinations of residue progressions.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    /// ζ(s,a).
+    Ordinary,
+    /// ζ(s,a) − 1/(s−1), including the finite part.
+    Regular,
+    /// (ζ(s,a) − ζ(0,a))/s.
+    Slope,
+}
+
+/// A directed fractional progression for one residue class.
+pub(super) fn fractional(
+    c: &mut Context,
+    a: &Bounds,
+    s: &Bounds,
+    delta: &Bounds,
+    form: Form,
+) -> Evaluation {
+    series(c, a, s, delta, None, c.p as u32, form)
+}
+
+/// The scale factor q^(−s) for a real order.
+pub(super) fn scale(c: &mut Context, q: &Bounds, s: &Bounds) -> Evaluation {
+    power(c, q, s, None)
+}
+
+/// (x^(−u) − 1)/u with its finite limit. For w = −u ln x let
+/// R_k = 1 + w R_(k+1)/(k+2). Then R_0 = (exp(w)−1)/w.
+/// For |w| ≤ 1/2 every remaining series has successive absolute
+/// ratios at most 1/4. Starting with [0,2] bounds the whole tail.
+pub(super) fn difference(c: &mut Context, x: &Bounds, u: &Bounds) -> Evaluation {
+    let slope = log(c, x)?.try_neg()?;
+    let w = u.mul_with(&slope, c)?;
+    let (lo, hi) = w.as_bounds();
+    if *lo < Decimal::new(-5, 1) || *hi > Decimal::new(5, 1) {
+        return Err(ConversionError::Range);
+    }
+    // Fewer steps suffice for tiny w. The seed bounds the remainder
+    // at every possible stopping index.
+    let exponent = lo.adjusted().max(hi.adjusted());
+    let steps = (c.p + 6).div_ceil((-1 - exponent).clamp(1, 512) as usize);
+    let mut tail = Bounds::new(Decimal::ZERO, Decimal::from(2))?;
+    for k in (0..steps as u32).rev() {
+        let term = w.mul_with(&tail, c)?.div_with(&point(k + 2)?, c)?;
+        tail = point(1)?.add_with(&term, c)?;
+    }
+    slope.mul_with(&tail, c)
 }
 
 /// Sum the first steps powers and bound the tail. At the pole,
@@ -120,18 +171,33 @@ fn series(
     delta: &Bounds,
     integer: Option<u32>,
     steps: u32,
+    form: Form,
 ) -> Evaluation {
     let mut sum = point(0)?;
     for k in 0..steps {
         let x = a.add_with(&point(k)?, c)?;
-        sum = sum.add_with(&power(c, &x, s, integer)?, c)?;
+        let term = if form == Form::Slope {
+            difference(c, &x, s)?
+        } else {
+            power(c, &x, s, integer)?
+        };
+        sum = sum.add_with(&term, c)?;
     }
     let t = a.add_with(&point(steps)?, c)?;
     let mut factor = power(c, &t, s, integer)?;
-    let integral = if integer == Some(1) {
-        log(c, &t)?.try_neg()?
-    } else {
-        factor.mul_with(&t, c)?.div_with(delta, c)?
+    let (integral, endpoint) = match form {
+        Form::Slope => {
+            // [t^(1−s)/(s−1) + t]/s = t (1 + D(t,s))/(s−1).
+            let d = difference(c, &t, s)?;
+            let value = d
+                .add_with(&point(1)?, c)?
+                .mul_with(&t, c)?
+                .div_with(delta, c)?;
+            (value, d)
+        }
+        Form::Regular => (difference(c, &t, delta)?, factor.clone()),
+        Form::Ordinary if integer == Some(1) => (log(c, &t)?.try_neg()?, factor.clone()),
+        Form::Ordinary => (factor.mul_with(&t, c)?.div_with(delta, c)?, factor.clone()),
     };
     // Bound the truncation relative to the scale before cancellation.
     let mut scale = integral.as_bounds().1.adjusted();
@@ -140,12 +206,18 @@ fn series(
     }
     let cutoff = scale - c.p as i64 + 6;
     sum = sum.add_with(&integral, c)?;
-    sum = sum.add_with(&factor.div_with(&point(2)?, c)?, c)?;
+    sum = sum.add_with(&endpoint.div_with(&point(2)?, c)?, c)?;
 
-    // At odd j, factor = t^(-s-j) (s)_j / (j+1)!.
+    // At odd j, factor = t^(-s-j) (s)_j / (j+1)!,
+    // additionally divided by s for the slope.
     let u = point(1)?.div_with(&t, c)?;
     for j in 1..2 * TERMS {
-        let rising = s.add_with(&point(j - 1)?, c)?;
+        let rising = if form == Form::Slope && j == 1 {
+            // Cancel the initial s in every Bernoulli correction.
+            point(1)?
+        } else {
+            s.add_with(&point(j - 1)?, c)?
+        };
         factor = factor
             .mul_with(&rising, c)?
             .mul_with(&u, c)?

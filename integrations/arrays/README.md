@@ -341,6 +341,54 @@ Bit sizes can grow, especially near rank loss. The
 [tests](tests/verified_least_squares.rs) compare against exact fits at
 all 4,096 corners of a four-row design and response.
 
+### Verified weighted least squares
+
+`VerifiedWeightedLeastSquares` accepts one nonnegative interval
+weight per observation. Each weight varies independently of every
+other input. The certificate bounds all optimal coefficients and
+the minimum weighted sum of squared residuals.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Decimal as D, Interval, Rational};
+use numkit_arrays::{Verification, VerifiedWeightedLeastSquares};
+
+let one = Interval::singleton(D::ONE)?;
+let a = arr2(&[[one.clone()], [one.clone()]]);
+let b = arr1(&[Interval::singleton(D::ZERO)?, Interval::singleton(D::from(3))?]);
+let weights = [one, Interval::new(D::ONE, D::from(3))?];
+let Verification::Certified { bounds, defect, radius } =
+    a.verified_weighted_least_squares(&b, &weights, 6)? else {
+    panic!("expected a uniform fit");
+};
+assert_eq!(defect, Rational::new(1, 3)?);
+assert_eq!(radius, Rational::new(1, 2)?);
+assert_eq!(bounds.coefficients[0], Interval::new(D::new(15, 1), D::new(25, 1))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Let W denote the diagonal weights, C their midpoints and F their
+radii. Form R = (MᵀCM)⁻¹, P = RMᵀ and y = PCd with the same notation
+as for [unweighted fits](#verified-least-squares). The midpoint
+normal equations imply MᵀCe = 0. Since
+`RAᵀW − PC = P(W − C) + RΔᵀW`, its absolute value is bounded by
+`S = |P| F + |R| Eᵀ (C + F)`. Use the same contraction test with
+
+- `B = |P| C E + S (|M| + E)`
+- `h = |P| C w + S (|e| + w)`
+
+For the lower and upper loss bounds, multiply each squared term by
+its lower and upper weight respectively. A zero weight removes a
+row after validating its entries. A weight interval that includes
+zero and positive values remains in the test. Certification proves
+full column rank on the positive-weight rows of every assignment.
+The unweighted limits apply before omitting rows. The
+[tests](tests/verified_weighted_least_squares.rs) check exact integer
+replication, equality with unit weights, zero weights, and 4,096
+joint corners of design, response and weight intervals.
+
 ## Shape and scalar rules
 
 `CheckedArray` requires identical input dimensions. Owned inputs and views can
@@ -566,6 +614,45 @@ lie in 1..=4096. Nonzero endpoints require at most 1,024 digits, adjusted
 exponent below 1,024 and scale at most 1,024. For an oriented m × n input
 with n positive, the work is O(m² n) rational operations with O(m n)
 stored rationals. The size of the exact intermediates can grow.
+
+### Complex rectangular families
+
+`VerifiedComplexPseudoinverse` accepts `Complex<Interval<Decimal>>` entries,
+with axes up to 16 × 8 in either orientation. Endpoint and precision limits
+match the real method. The defect uses the induced infinity norm after
+interleaving the real and imaginary coordinates. The radius bounds each
+coordinate of the displacement separately. A missing midpoint pivot
+reports the corresponding complex column of the oriented normal matrix.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::SMatrix;
+use numkit::{Complex, Decimal as D, Interval, Rational as Q};
+use numkit_arrays::{Verification, VerifiedComplexPseudoinverse};
+
+let zero = Interval::singleton(D::ZERO)?;
+let one = Interval::singleton(D::ONE)?;
+let a = SMatrix::<_, 1, 2>::from_row_slice(&[
+    Complex::new(one.clone(), zero.clone()), Complex::new(zero, one)
+]);
+let Verification::Certified { bounds, radius, .. } =
+    a.verified_complex_pseudoinverse(8)? else { panic!("expected full rank") };
+assert_eq!(radius, Q::ZERO);
+assert_eq!(bounds[(1, 0)].im, Interval::singleton(D::new(-5, 1))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Replace a + ib by the real block [[a, −b], [b, a]]. This representation
+preserves products and sends the complex adjoint to the real transpose.
+Consequently the four Moore–Penrose identities for A and A⁺ hold for
+their real block matrices, so the real pseudoinverse has exactly these
+blocks. Returning only the first column of each block recovers both
+complex coordinates. For wide inputs the internal transpose corresponds
+to Aᴴ, hence the normal matrix is AAᴴ. The contraction test permits the
+repeated block entries to vary independently. Every allowed complex
+matrix belongs to this larger real family. The enlargement can weaken
+the certificate or leave full rank unresolved.
 
 ## Exact rational linear systems
 
@@ -1558,6 +1645,46 @@ mode or context using the returned numkit accumulator.
 | Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | 4,096 digits and absolute adjusted exponent 4,096 per nonzero endpoint, center or radius |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
+## Verified Hermitian inertia
+
+Use `VerifiedHermitianInertia` on matrices of
+`Complex<Interval<Decimal>>` to count eigenvalues below, at and above
+a real decimal shift. Every diagonal imaginary interval must be the
+singleton zero. Mirrored boxes must have equal real intervals and
+opposite imaginary intervals with the endpoint order reversed.
+Each choice below the diagonal determines its conjugate above.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Complex, Decimal as D, Interval};
+use numkit_arrays::VerifiedHermitianInertia;
+
+let axis = |x| Interval::singleton(D::from(x)).unwrap();
+let z = |a, b| Complex::new(axis(a), axis(b));
+let a = arr2(&[[z(0, 0), z(3, -4)], [z(3, 4), z(0, 0)]]);
+let counts = a.verified_hermitian_inertia(&D::from(5))?;
+assert_eq!(counts.negative, 1..=1);
+assert_eq!(counts.zero, 1..=1);
+assert_eq!(counts.positive, 0..=0);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Represent each entry a + ib by `[[a, −b], [b, a]]` and apply the
+[symmetric inertia](#verified-symmetric-inertia) comparison to the
+real matrix of twice the order. Both real rows receive the sum of
+the component radii. This representation takes a unitary spectral
+decomposition to an orthogonal one with each eigenvalue repeated
+twice. Halving the bounds and restricting them to integers recovers
+counts for the original order.
+
+The real kernel's endpoint and work limits therefore allow complex
+orders through 16. Point matrices give exact counts. Interval bounds
+can be conservative. The [tests](tests/hermitian_inertia.rs) use
+Gaussian integer congruences and compare uncertain boxes against
+the characteristic polynomial of two-row Hermitian matrices.
+
 ## Verified symmetric inertia
 
 Use `VerifiedInertia` to count eigenvalues below, at and above a
@@ -1610,6 +1737,46 @@ sizes can grow during elimination. The shift must be finite and both
 shift and entries use the [verified solve](#verified-interval-linear-systems)
 endpoint limits. [Tests](tests/inertia.rs) cover repeated roots, block
 pivots, low-order characteristic polynomials and uncertain families.
+
+### Singular values relative to a threshold
+
+`VerifiedSingularCounts` verifies how many of the min(m, n) singular
+values of an m × n real interval matrix lie below, at and above a
+finite nonnegative decimal threshold. The count above zero is rank.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval};
+use numkit_arrays::VerifiedSingularCounts;
+
+let entry = |x| Interval::singleton(D::from(x)).unwrap();
+let a = arr2(&[
+    [entry(3), entry(4), entry(0)],
+    [entry(-4), entry(3), entry(0)],
+]);
+assert_eq!(a.verified_singular_counts(&D::ZERO)?.above, 2..=2);
+assert_eq!(a.verified_singular_counts(&D::from(5))?.equal, 2..=2);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The symmetric dilation `[[0, A], [Aᵀ, 0]]` uses the same choice in both
+copies of each interval. A singular value decomposition shows that
+its eigenvalues are the pairs ±σ together with |m − n| extra zeros.
+At a positive threshold all negative partners (including −0) and
+extra zeros lie strictly below it. Remove max(m, n) from that count
+and keep the count above the threshold. Restrict both ranges to
+0 through min(m, n) before bounding the number of ties by subtraction.
+At zero each strict count equals rank, so intersect both rank bounds
+and subtract from min(m, n) for the zero multiplicity.
+
+The [symmetric inertia](#verified-symmetric-inertia) limits apply to
+the dilation, including m + n ≤ 32. A zero dimension gives empty
+singular value lists. Counts are exact for point matrices and can
+be conservative for interval families. The [tests](tests/singular_counts.rs)
+check both adapters against two-row Gram matrices, including
+transposes, repeated values, rank loss and uncertain entries.
 
 ## Decimal Cholesky factorization
 
@@ -1711,6 +1878,46 @@ numerator and denominator. Larger endpoints return
 reduction. The algorithm uses cubic rational work and quadratic storage.
 [Tests](tests/verified_cholesky.rs) compare 729 three-row matrices at
 three precisions using exact minors and signed squares.
+
+### Verified Hermitian Cholesky factors
+
+`VerifiedComplexCholesky` accepts Hermitian matrices of
+`Complex<Interval<Decimal>>`. Each diagonal imaginary interval must
+be exactly zero. A box and its transpose must be conjugates and
+represent a shared choice. A certificate bounds every factor L in
+`A = LL*` with real positive diagonal, where `*` denotes conjugate transpose.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Complex, Decimal as D, Interval};
+use numkit_arrays::{CholeskyVerification, VerifiedComplexCholesky};
+
+let entry = |a, b| Complex::new(
+    Interval::singleton(D::from(a)).unwrap(),
+    Interval::singleton(D::from(b)).unwrap(),
+);
+let a = arr2(&[[entry(4, 0), entry(2, 2)], [entry(2, -2), entry(6, 0)]]);
+let CholeskyVerification::Certified { lower, .. } =
+    a.verified_complex_cholesky(6)? else {
+    panic!("expected a positive definite matrix");
+};
+assert_eq!(lower[(1, 0)], entry(1, -1));
+assert_eq!(lower[(1, 1)], entry(2, 0));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The rational Schur update subtracts `vᵢ conj(vⱼ)/d`. On the diagonal,
+use the sum of the two coordinate squares for the squared modulus.
+This keeps the diagonal real and captures a zero minimum for any
+coordinate interval crossing zero. Divide each component of v by
+√d using the same signed-square bounds as for real inputs. The
+[real Cholesky limits](#verified-cholesky-factors) and pivot outcomes
+apply, including the 8,192-bit cap for each stored component endpoint.
+The [tests](tests/verified_complex_cholesky.rs) cover a Gaussian integer
+factor, 512 corners of a complex interval family, conjugacy violations
+and inconclusive or nonpositive pivots.
 
 ## Matrix products with scaling and addition
 
@@ -1839,6 +2046,85 @@ give `Error::Shape` before any scalar work. On failure, `Error::Element`
 indexes the output in row-major order for ndarray and column-major order
 for nalgebra and faer. No partial matrix is returned. Changes made by earlier calls,
 such as flags set in a captured context, remain visible.
+
+### Parallel accumulation
+
+Enable the optional `rayon` feature alongside the desired matrix adapter.
+Import `ParallelMatMul` for `par_checked_matmul` on ndarray, nalgebra
+and faer. For scaled products αAB + βC, import `ParallelGemm` for
+`par_checked_gemm` on ndarray and nalgebra. The arguments match the
+corresponding serial operations. The default feature set is unchanged.
+
+```rust
+# #[cfg(all(feature = "ndarray", feature = "rayon"))] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::ParallelMatMul;
+
+let a = arr2(&[[Decimal::from(2), Decimal::from(3)],
+               [Decimal::from(5), Decimal::from(7)]]);
+let mut cx = Context::new(8)?;
+let gram = a.par_checked_matmul(&a.t(), |dot| Ok(dot.finish_round(&mut cx)))?;
+assert_eq!(gram[(0, 1)], Decimal::from(31));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Workers on the current Rayon pool produce independent entries. Each
+entry follows the serial order along the inner dimension, including
+when that dimension is empty. The calling thread invokes `finish` in
+logical order, preserving mutable captures such as a decimal context.
+An accumulator error skips finalization of that entry. An error from
+either phase stops subsequent finalizers and reports the first logical
+failure. Workers may already have computed later entries. Keep custom
+`DotElement` and `GemmElement` implementations free of side effects.
+
+The result and one window of exact states are reserved before arithmetic.
+Each window holds at most 256 entries, reduced to fit 1 MiB of inline
+state or a single larger entry. Heap storage inside the accumulators
+depends on the values and their precision. A failed reservation gives
+`Error::Shape`. The extra scheduling, storage and ordered finalization
+can outweigh the benefit of parallel accumulation for small products.
+
+#### Timing the crossover
+
+Run from `integrations/arrays` to compare the serial and parallel paths.
+
+```sh
+cargo run --release --locked --features ndarray,rayon --example matrix_timings
+```
+
+The example compares equal results, then alternates which operation runs
+first in seven sample pairs on prebuilt Rayon pools. Times include result
+allocation, finalization and destruction. Inputs are dense n × n ndarray
+matrices of `Fixed32<1>`. Matrix products round to the input scale using
+ties-to-even. GEMM computes (2/3)AB − (3/5)A and returns exact rationals.
+
+The following local sample used Rust 1.94.0 in release mode on a shared
+AMD EPYC 9V74 runner with affinity restricted to three logical CPUs.
+For each of five runs, divide the serial median by the parallel median
+from the same pool. The first three result columns show the median
+of those five ratios. The last shows the full timing range of the 35
+three-worker parallel samples, in microseconds per product.
+
+| Product | n | 1 worker | 2 workers | 3 workers | 3 workers (μs) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AB | 2 | 0.81× | 0.51× | 0.36× | 1.67–3.18 |
+| GEMM | 2 | 1.04× | 0.76× | 0.59× | 1.63–7.57 |
+| AB | 4 | 0.86× | 1.00× | 0.76× | 4.56–10.61 |
+| GEMM | 4 | 1.09× | 1.15× | 0.97× | 4.60–15.49 |
+| AB | 8 | 0.96× | 1.31× | 1.60× | 16.54–30.78 |
+| GEMM | 8 | 1.04× | 1.20× | 1.14× | 20.48–256.44 |
+| AB | 16 | 1.00× | 1.44× | 1.74× | 112.66–573.49 |
+| GEMM | 16 | 1.05× | 1.77× | 1.62× | 143.25–1770.31 |
+| AB | 32 | 0.96× | 1.64× | 1.83× | 813.62–2932.98 |
+| AB | 64 | 0.99× | 1.81× | 2.45× | 6446.13–15912.16 |
+
+For three workers both operations were faster by 8 × 8 on these inputs.
+The 64 × 64 AB ratios varied from 1.47× to 2.61× between runs. CPU
+load, scheduling, coefficient sizes and the cost of the serial finalizer
+can move the crossover. Choose the parallel call explicitly and measure
+with representative inputs.
 
 ## Verified interval matrix products
 

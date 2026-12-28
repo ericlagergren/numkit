@@ -127,6 +127,42 @@ python3 tools/student_odd.py | diff -u crates/numkit/tests/real/student_odd.txt 
 cargo test --locked --features alloc --test real student_odd::
 ```
 
+## Fisher F and Student t densities
+
+The [density methods](../../crates/numkit/src/real/sets/beta/pdf.rs) use the same degrees of
+freedom and precision budgets as their corresponding tails above.
+Both return a defined range over every nonempty measurement within
+the arithmetic limits. Use 16 guard digits and round outward.
+
+For `f_pdf_at(2a, 2b, p)`, put z = ax/(ax+b) and w = b/(ax+b) at
+nonnegative x. The derivative of z is (a/b) w², so the density is
+
+```text
+a C(a+b−1,b) z^(a−1) w^(b+1).
+```
+
+Use the scaled weights from the tail calculation for x > 1. The
+density is zero at negative arguments. At zero use one if a = 1 and
+zero otherwise. For a > 1 the peak occurs at x = b(a−1)/(a(b+1)).
+If the mode may lie inside the measured range, include the density
+at weights a−1 and b+1. The remaining extrema occur at the endpoints.
+
+For `student_t_pdf_at(ν, p)`, let m = floor(ν/2) and
+C_m = choose(2m,m)/4^m. The peak at zero equals m C_m / √ν for
+even degrees of freedom and 1/(π C_m √ν) for odd degrees of freedom.
+Multiply by (ν/(ν+t²))^((ν+1)/2) at each measured endpoint. For
+|t| > 1 divide ν by |t| twice before forming this fraction. A range
+crossing zero includes the peak. Underflow may give a zero lower
+bound even at a positive density.
+
+The [tests](../../crates/numkit/tests/real/beta_law_density.rs) check all 2,080 Fisher F modes
+against exact rational densities. They also check Student t values
+using a recurrence for the squared peak and 100 decimal places of π.
+
+```sh
+cargo test --locked --features alloc --test real beta_law_density::
+```
+
 ## Bounds
 
 For nonnegative x and y = 1 − x, the lower probability equals
@@ -337,13 +373,15 @@ cargo test --locked --features alloc --test real beta::fisher
 ## Student t quantiles
 
 The [inverse Student methods](../../crates/numkit/src/real/sets/beta/inverse/student.rs) accept
-fixed even ν = 2m from 2 through 64 and 1 through 128 significant digits.
+fixed integer ν from 1 through 64 and 1 through 128 significant digits.
 Both `student_t_inv_at` and `student_t_isf_at` use the open probability
 interval (0, 1). Approaching an endpoint from the interior gives an
 unbounded partial image, while contact only at zero or one gives an
 undefined image. The inverse survival function reverses the direction.
 
-Work with w = precision + 20 digits. Away from the center, invert the
+### Even-degree inverse
+
+For ν = 2m work with w = precision + 20 digits. Away from the center, invert the
 smaller probability using the symmetric beta distribution with shapes
 m and m. Its coordinate z = (1 + t/√(ν+t²))/2 is increasing, so apply
 the increasing transform
@@ -358,7 +396,7 @@ of the product before the division. The beta solver uses at most
 4(w + 8) iterations per endpoint and can return `RealError::Unresolved`
 on inconclusive comparisons.
 
-### Close to the median
+#### Close to the median
 
 Compute the directed shift p−1/2 from the original endpoint, using
 `DecimalSum` for balls. This preserves offsets smaller than one unit at
@@ -385,4 +423,71 @@ a survival probability of 10^−7680 and both open boundaries.
 
 ```sh
 cargo test --locked --features alloc --test real beta::student
+```
+
+### Odd-degree inverse
+
+For ν = 2m + 1 the [solver](../../crates/numkit/src/real/sets/beta/inverse/student/odd.rs)
+brackets s = |t|/√ν. Write N = π C_m. The normalized central mass
+from zero to s is
+
+```text
+D(s) = (1/N) ∫₀ˢ (1+v²)^(−m−1) dv.
+```
+
+First shift the original probability by −1/2 at p + 20 digits,
+directing the rounding by the requested bound and tail. Recover the
+sign from this shift and the choice of CDF or survival. Let δ denote
+its magnitude. A zero shift gives zero.
+
+For δ ≤ 1/8, solve D(s) = δ directly on [0, 4δ]. At s = 1
+the recurrence for A_m above gives A_m ≥ C_m A_0 = C_m π/4,
+so D(1) ≥ 1/4. The derivative of D decreases, hence D(s) ≥ s/4 on
+[0, 1]. This bracket preserves even very small offsets from the median.
+
+Otherwise use the smaller tail q, rounding the original probability or
+its exact complement down for a larger magnitude and up for a smaller
+one. For s ≥ 1 bound the integrand above by v^(−ν−1) for v ≥ s.
+The normalized tail is at most s^−ν/(νN) ≤ s^−ν, since the largest
+of 2m + 1 binomial coefficients is at least their average and thus
+ν C_m ≥ 1. Start on [0, 10^ceil(−adjusted(q)/ν)]. Require a working
+tail at least 10^(−10¹²), otherwise return `RealError::Limit`. This
+keeps all powers well inside the Decimal exponent range, including
+the reciprocal derivative below. At ν = 1 and q = 1/4 the magnitude
+is exactly one by the Cauchy identity atan(1) = π/4.
+
+Multiply the residual D(s) − δ or q − (1/2 − D(s)) by N. Up to s = 1
+evaluate the integral by the recurrence for A_m. For s > 1 subtract
+the direct reciprocal tail integral from q N, retaining the small
+coordinate. Both forms have derivative (1+s²)^(−m−1). For bracket X
+and its rounded interior midpoint v update with interval arithmetic
+
+```text
+X ← X ∩ (v − residual(v) (1+X²)^(m+1)).
+```
+
+By the mean value theorem the root remains enclosed even if the
+residual sign is inconclusive. A proven sign excludes the opposite
+half. Stop on a singleton or once the width is less than
+10^(−p−4) times the positive lower bound. Multiply by √ν and apply
+the selected sign and outward final rounding. Bounds need not be
+adjacent.
+
+Use w = p + ceil(p/2) + 48 digits for the inversion, allowing extra
+places for the absolute truncation bound near zero. Per endpoint
+evaluate π once and take at most 4(p + 16) steps. Each step uses
+one of the two series above, with at most 4w + 9 terms, and at most
+31 recurrence steps. An empty intersection, stalled refinement or
+iteration exhaustion gives `RealError::Unresolved`.
+
+The [tests](../../crates/numkit/tests/real/student_odd_quantiles.rs) compare to twelve
+[brackets](../../crates/numkit/tests/real/student_odd_quantiles.txt) obtained by
+[independent incomplete beta bisection](../../tools/student_odd_quantiles.py).
+They exercise both switches, Cauchy identities, the exponent limit,
+small measured median offsets and open endpoints. Reproduce with
+python-flint 0.9 and run with
+
+```sh
+python3 tools/student_odd_quantiles.py | diff -u crates/numkit/tests/real/student_odd_quantiles.txt -
+cargo test --locked --features alloc --test real student_odd_quantiles::
 ```

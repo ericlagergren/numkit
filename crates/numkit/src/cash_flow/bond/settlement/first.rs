@@ -1,5 +1,7 @@
 //! One short or long first coupon followed by regular payments.
 
+mod schedule;
+
 use core::ops::RangeInclusive;
 
 use super::{BondSettlement, CouponEntitlement, FixedCouponBond, bracket, growth, price_range};
@@ -66,22 +68,22 @@ impl FirstCouponPeriod {
     /// Form q^T for 0 < T ≤ 2. Split off any full period exactly
     /// before converting the fractional exponent to a decimal interval.
     fn growth_factor(
-        &self,
-        q: Decimal,
+        time: &Rational,
+        q: &Decimal,
         cx: &mut Context,
     ) -> Result<Interval<Decimal>, ConversionError> {
-        let base = Interval::singleton(q)?;
-        if self.remaining == Rational::ONE {
+        let base = Interval::singleton(q.clone())?;
+        if *time == Rational::ONE {
             return Ok(base);
         }
-        if self.remaining == Rational::from_integer(2) {
+        if *time == Rational::from_integer(2) {
             return base.square_with(cx);
         }
-        let long = self.remaining > Rational::ONE;
+        let long = *time > Rational::ONE;
         let fraction = if long {
-            &self.remaining - Rational::ONE
+            time - Rational::ONE
         } else {
-            self.remaining.clone()
+            time.clone()
         };
         let factor = if fraction == Rational::new(1, 2)? {
             base.sqrt_with(cx)?
@@ -131,16 +133,30 @@ impl FixedCouponBond {
             let elapsed = Rational::ONE - &period.remaining;
             return self.settlement_bounds_with(rate, &elapsed, period.entitlement, precision);
         }
+        self.price_schedule(rate, period, None, precision)
+    }
+
+    /// Price at the next payment date before discounting to settlement.
+    /// A supplied last length always corresponds to a distinct later date.
+    fn price_schedule(
+        &self,
+        rate: &Decimal,
+        period: &FirstCouponPeriod,
+        last: Option<&Rational>,
+        precision: usize,
+    ) -> Result<BondSettlement, ConversionError> {
         if precision > 4096 {
             return Err(ConversionError::Range);
         }
         let mut cx = Context::new(precision).map_err(|_| ConversionError::Range)?;
         let q = growth(rate)?;
-        // Value at the next payment date. The first entry is zero
-        // or principal at maturity. All later payments remain regular.
-        let flows = self.transferred_cash(CouponEntitlement::Ex)?;
-        let payments = flows.get(1..).ok_or(ConversionError::Invalid)?;
-        let mut value = price_range(rate, payments, cx)?;
+        let mut value = if let Some(length) = last {
+            self.later_payments(rate, &q, length, &mut cx)?
+        } else {
+            let flows = self.transferred_cash(CouponEntitlement::Ex)?;
+            let payments = flows.get(1..).ok_or(ConversionError::Invalid)?;
+            price_range(rate, payments, cx)?
+        };
         let coupon = Interval::singleton(self.coupon.clone())?;
         if period.entitlement == CouponEntitlement::Cum && !self.coupon.is_zero() {
             let length = Interval::from_rational(&period.length, &mut cx)?;
@@ -150,7 +166,7 @@ impl FixedCouponBond {
         let dirty = if rate.is_zero() {
             value
         } else {
-            let factor = period.growth_factor(q, &mut cx)?;
+            let factor = FirstCouponPeriod::growth_factor(&period.remaining, &q, &mut cx)?;
             value.div_with(&factor, &mut cx)?
         };
         let weight = Interval::from_rational(&period.accrual, &mut cx)?;

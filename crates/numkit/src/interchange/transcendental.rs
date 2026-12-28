@@ -9,10 +9,10 @@ mod power;
 
 use core::marker::PhantomData;
 
-pub(crate) use power::fixed_root_bounds;
+pub(crate) use power::fixed_power_bounds;
 use ruint::aliases::U1024 as Int;
 
-pub(crate) use self::power::fixed_log_p1;
+pub(crate) use self::power::fixed_log;
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},
@@ -36,7 +36,7 @@ use crate::{
 
 /// One operation's result and conditions, before choosing BID or DPD.
 type Answer = (Word, Status);
-pub(crate) use power::fixed_exp_bounds;
+pub(crate) use power::{fixed_exp_bounds, fixed_exp_m1_bounds};
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.
@@ -47,7 +47,7 @@ fn large_answer(pair: &crate::math::Reduced, op: Trig, r: Rounding) -> Answer {
     Word::from_rounded(&value).map_or(UNCERTAIN, |v| (v, ctx.status()))
 }
 
-pub(crate) use power::fixed_turn;
+pub(crate) use power::{fixed_sinc, fixed_turn};
 
 /// The 160-digit window also admits 35 to 39 digit coefficients.
 /// For these, 2*pi * 2^128 * 10^-32 < 22 million workspace units.
@@ -911,6 +911,9 @@ const fn quarter_turn(neg: bool, q: u8, op: Trig) -> Answer {
         Trig::Tan => integer(neg ^ (q == 2), 0),
     }
 }
+
+mod fixed_angle;
+pub(crate) use fixed_angle::fixed_inverse_angle;
 
 /// Enclose atan(a/b) for a right triangle with a hypotenuse of
 /// at least one. One leg has magnitude >= 1/sqrt(2), so errors in

@@ -528,7 +528,8 @@ fn student_open_endpoints_and_rays() -> Result {
     let empty = RealSet::Empty;
     assert_eq!(empty.student_t_inv_at(2, 128)?, SetImage::Empty);
     assert_eq!(empty.student_t_isf_at(0, 16), Err(RealError::Domain));
-    for (df, p) in [(1, 1), (63, 16), (66, 1), (2, 0), (64, 129)] {
+    assert_eq!(empty.student_t_inv_at(63, 16)?, SetImage::Empty);
+    for (df, p) in [(65, 1), (66, 1), (2, 0), (64, 129)] {
         assert_eq!(empty.student_t_inv_at(df, p), Err(RealError::Limit));
     }
     Ok(())

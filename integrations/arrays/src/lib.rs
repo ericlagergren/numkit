@@ -2,14 +2,18 @@
 
 use core::fmt;
 
-pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky};
+pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky, VerifiedComplexCholesky};
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
+pub use inertia::hermitian::VerifiedHermitianInertia;
 
 mod inertia;
-pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
+pub use inertia::{
+    InertiaBounds, InertiaError, SingularCountBounds, SingularCountError, VerifiedInertia,
+    VerifiedSingularCounts,
+};
 
 mod dot;
 pub use dot::{DotElement, GemmElement};
@@ -165,7 +169,10 @@ pub use solve::{
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
-    least_squares::{LeastSquaresEnclosure, VerifiedLeastSquares},
+    least_squares::{
+        LeastSquaresEnclosure, VerifiedLeastSquares, VerifiedWeightedLeastSquares,
+        WeightedLeastSquaresError,
+    },
 };
 
 /// Pair elements by logical coordinates. The inputs may have different
@@ -254,12 +261,17 @@ pub trait CheckedArray<Rhs = Self> {
 mod interval_product;
 pub use interval_product::{IntervalDot, VerifiedMatMul};
 
+#[cfg(feature = "rayon")]
+mod parallel;
+#[cfg(feature = "rayon")]
+pub use parallel::{ParallelGemm, ParallelMatMul};
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
 #[cfg(feature = "faer")]
 mod faer_adapter;
 
-pub use solve::VerifiedPseudoinverse;
+pub use solve::{VerifiedComplexPseudoinverse, VerifiedPseudoinverse};
 
 mod determinant;
 pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};

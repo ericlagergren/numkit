@@ -17,11 +17,11 @@ pub enum CholeskyError {
     Limit,
     /// A matrix or right-hand side entry is infinite or NaN.
     NonFinite,
-    /// The two triangles disagree at this pair of zero-based indices.
+    /// The two triangles disagree or a Hermitian diagonal is nonreal.
     NotSymmetric {
-        /// Row below the diagonal.
+        /// Zero-based row on or below the diagonal.
         row: usize,
-        /// Corresponding column.
+        /// Corresponding zero-based column.
         column: usize,
     },
     /// Exact elimination produced a nonpositive pivot.

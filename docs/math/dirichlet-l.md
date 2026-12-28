@@ -1,4 +1,4 @@
-# Integer Dirichlet L-values for real characters
+# Dirichlet L-values for real characters
 
 With `alloc`, [`Context::dirichlet_l_integer(s, chi)`](../../crates/numkit/src/math/dirichlet/integer.rs)
 takes an `i32` order and an `&[i8]` character table. List the residues
@@ -20,6 +20,9 @@ unit modulo q must map to +1 or −1 and every nonunit to zero. Check
 including for q = 1. Invalid tables in the size budget give quiet NaN
 with `INVALID_OPERATION`. Excess length or an order outside −32 through
 64 gives quiet NaN with `INSUFFICIENT_STORAGE`.
+
+The [quartic method](dirichlet-l-quartic.md) also accepts characters
+taking values ±i and rounds a complex result at integer orders.
 
 ## Residue progressions and the pole
 
@@ -78,6 +81,70 @@ gives zero at order zero. Convert the final fraction once with
 `Rational::to_decimal`. In an exact context a repeating result gives
 quiet NaN with `INVALID_OPERATION`.
 
+## Positive fractional orders
+
+[`Context::dirichlet_l(s, chi)`](../../crates/numkit/src/math/dirichlet/real.rs)
+takes a decimal order and the same real character table. An integral
+operand, including a scaled integer, delegates to the integer method
+above after an exact integrality check. Fractional orders require
+10⁻¹⁰⁰⁰ ≤ s ≤ 64 and 1 through 34 requested digits. Excess work,
+unsupported orders and unresolved rounding signal `INSUFFICIENT_STORAGE`.
+NaNs propagate before table validation. For a valid character, positive
+infinity gives one and negative infinity signals `INVALID_OPERATION`.
+
+Use the same residue progressions, bounds and rounding test as above.
+Compute real powers by directed certified logarithms and exponentials,
+each with a 1,024-place limit. The two cancellation regimes below use
+the divided difference
+
+```text
+D(x,u) = (x^(−u)−1)/u = −ln(x) (exp(w)−1)/w,    w = −u ln(x).
+```
+
+The last quotient has limit one at zero. Write it as R₀ with
+Rₖ = 1 + w Rₖ₊₁/(k+2). Here 1/32 ≤ x ≤ 257 and |u| ≤ 0.05.
+Check |w| ≤ 1/2 on the outward interval. In each remaining series
+the absolute term ratio is at most 1/4, so |Rₖ−1| ≤ 1/3. Starting
+the backward recurrence with [0,2] is safe at every depth. Use at
+most six steps beyond the working precision, hence at most 262 steps.
+
+### Near one
+
+For |δ| = |s−1| ≤ 0.05, subtract one from the original decimal before
+rounding the order. This preserves the sign even when an operand would
+round to one. Replace the integral in every progression by D(t,δ),
+removing the common pole 1/δ. For nonprincipal characters that pole
+cancels. For principal characters restore its contribution after scaling
+the sum by q^(−s). First add φ(q) D(q,δ)/q, then φ(q)/(qδ). Keeping
+the finite part until the last addition allows it to decide a rounding
+direction at a representable pole term.
+
+### Near zero
+
+For 0 < s ≤ 10⁻⁵, choose the smallest divisor d of q for which the
+values on units modulo q induce a valid character modulo d. For this
+character sum the progressions of (ζ(s,a)−ζ(0,a))/s. Replace each
+finite power by D(x,s), the tail integral by t(1+D(t,s))/(s−1)
+and the endpoint term by D(t,s)/2. Cancel the initial s in every
+Bernoulli correction and the first omitted term. The strict remainder
+bound is preserved because s is positive.
+
+Let C be the exact rational L(0) of the reduced character. Multiply
+the signed sum of divided differences by d^(−s) and add C D(d,s)
+to get Y. This gives L(s) = C + s Y. Restore each missing Euler factor
+for primes p dividing q but not d exactly once. With χ now the reduced
+character, write
+
+```text
+F(s) = 1 − χ(p) p^(−s) = F₀ + s G
+F₀   = 1 − χ(p)        G = −χ(p) D(p,s)
+(C,Y) ← (C F₀, Y F(s) + C G).
+```
+
+This retains the side of a nonzero constant and higher-order zeros of
+imprimitive characters. For example the principal character modulo 30
+gives a result of order 10⁻³⁰⁰⁰ at s = 10⁻¹⁰⁰⁰.
+
 ## Independent checks
 
 The [generator](../../tools/dirichlet_l_integer.py) uses python-flint
@@ -91,4 +158,15 @@ invalid tables. Run from the repository root.
 ```sh
 python3 tools/dirichlet_l_integer.py | diff -u crates/numkit/tests/dirichlet_l_integer.txt -
 cargo test --locked -p numkit --features alloc --test dirichlet_l_integer --test dirichlet_beta --test hurwitz_zeta
+```
+
+The [fractional generator](../../tools/dirichlet_l.py) produces 25
+[Acb enclosures](../../crates/numkit/tests/dirichlet_l.txt), including
+both sides and equality at the 10⁻⁵ cutoff. The [tests](../../crates/numkit/tests/dirichlet_l.rs)
+also cover displacements of 10⁻⁵⁰⁰⁰ from the pole and compare the
+near-zero β value across all ten rounding modes.
+
+```sh
+python3 tools/dirichlet_l.py | diff -u crates/numkit/tests/dirichlet_l.txt -
+cargo test --locked -p numkit --features alloc --test dirichlet_l
 ```

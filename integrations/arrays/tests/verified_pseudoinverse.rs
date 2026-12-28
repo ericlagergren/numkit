@@ -10,60 +10,79 @@ use numkit::{Decimal as D, Interval, Rational as Q};
 use numkit_arrays::{Verification, VerificationError, VerifiedPseudoinverse};
 
 type Entry = Interval<D>;
-type Report = Verification<Vec<Entry>>;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 fn point(x: i128) -> Entry {
     Entry::singleton(D::from(x)).unwrap()
 }
 
-fn run(m: usize, n: usize, data: &[Entry], p: usize) -> Result<Report, VerificationError> {
-    macro_rules! check {
-        ($a:expr) => {
-            $a.verified_pseudoinverse(p).map(|outcome| match outcome {
-                Verification::Certified {
-                    bounds,
-                    defect,
-                    radius,
-                } => {
-                    assert_eq!((bounds.nrows(), bounds.ncols()), (n, m));
-                    let mut entries = Vec::new();
-                    for i in 0..n {
-                        for j in 0..m {
-                            entries.push(bounds[(i, j)].clone());
-                        }
-                    }
-                    Verification::Certified {
-                        bounds: entries,
-                        defect,
-                        radius,
-                    }
+fn flatten<T: Clone, M: core::ops::Index<(usize, usize), Output = T>>(
+    report: Verification<M>,
+    (m, n): (usize, usize),
+    shape: impl FnOnce(&M) -> (usize, usize),
+) -> Verification<Vec<T>> {
+    match report {
+        Verification::Certified {
+            bounds,
+            defect,
+            radius,
+        } => {
+            assert_eq!(shape(&bounds), (m, n));
+            let mut entries = Vec::new();
+            for i in 0..m {
+                for j in 0..n {
+                    entries.push(bounds[(i, j)].clone());
                 }
-                Verification::SingularMidpoint { column } => {
-                    Verification::SingularMidpoint { column }
-                }
-                Verification::Unresolved { defect } => Verification::Unresolved { defect },
-            })
-        };
+            }
+            Verification::Certified {
+                bounds: entries,
+                defect,
+                radius,
+            }
+        }
+        Verification::SingularMidpoint { column } => Verification::SingularMidpoint { column },
+        Verification::Unresolved { defect } => Verification::Unresolved { defect },
     }
-    #[cfg(feature = "ndarray")]
-    let nd = check!(ndarray::ArrayView2::from_shape((m, n), data).unwrap());
-    #[cfg(feature = "nalgebra")]
-    let na = check!(nalgebra::DMatrix::from_row_slice(m, n, data));
-    #[cfg(all(feature = "ndarray", feature = "nalgebra"))]
-    assert_eq!(nd, na);
-    #[cfg(feature = "ndarray")]
-    return nd;
-    #[cfg(not(feature = "ndarray"))]
-    na
 }
+
+// Run the same shape and cross-adapter checks for real and complex input.
+macro_rules! adapters {
+    ($item:ty, $method:ident) => {
+        fn run(
+            m: usize,
+            n: usize,
+            data: &[$item],
+            p: usize,
+        ) -> Result<Verification<Vec<$item>>, VerificationError> {
+            #[cfg(feature = "ndarray")]
+            let nd = ndarray::ArrayView2::from_shape((m, n), data)
+                .unwrap()
+                .$method(p)
+                .map(|result| flatten(result, (n, m), |b| b.dim()));
+            #[cfg(feature = "nalgebra")]
+            let na = nalgebra::DMatrix::from_row_slice(m, n, data)
+                .$method(p)
+                .map(|result| flatten(result, (n, m), |b| b.shape()));
+            #[cfg(all(feature = "ndarray", feature = "nalgebra"))]
+            assert_eq!(nd, na);
+            #[cfg(feature = "ndarray")]
+            return nd;
+            #[cfg(not(feature = "ndarray"))]
+            na
+        }
+    };
+}
+adapters!(Entry, verified_pseudoinverse);
+
+#[path = "verified_pseudoinverse/complex.rs"]
+mod complex;
 
 fn endpoints(x: &Entry) -> (Q, Q) {
     let (lo, hi) = x.as_bounds();
     (lo.to_rational().unwrap(), hi.to_rational().unwrap())
 }
 
-fn certified(report: Report) -> (Vec<Entry>, Q, Q) {
+fn certified<T: core::fmt::Debug>(report: Verification<Vec<T>>) -> (Vec<T>, Q, Q) {
     let Verification::Certified {
         bounds,
         defect,

@@ -1,7 +1,7 @@
 [package]
 name = "numkit-rayon"
 version = "0.1.0"
-description = "Parallel exact slice reductions and statistics with numkit"
+description = "Parallel decimal batches, exact slice reductions and statistics with numkit"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

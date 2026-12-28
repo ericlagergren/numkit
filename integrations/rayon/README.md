@@ -1,8 +1,10 @@
 # numkit-rayon
 
-This standalone crate adds parallel exact reductions and statistics to slices.
-Use a path dependency on `integrations/rayon` and import `ParallelReduce`
-for sums and dot products or `ParallelMoments` for bounded decimal statistics.
+This standalone crate adds parallel decimal batches, exact reductions and
+statistics to slices.
+Use a path dependency on `integrations/rayon` and import `ParallelBatch`
+for elementwise arithmetic, `ParallelReduce` for sums and dot products
+or `ParallelMoments` for bounded decimal statistics.
 The adapter uses Rayon 1.12 and enables numkit's `alloc` feature. The
 numkit crate itself has no dependency on this adapter or on Rayon.
 
@@ -50,6 +52,49 @@ assert_eq!(v.par_exact_dot(&v, 1)?.into_inner(), Rational::new(13, 36)?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Independent FFT frames
+
+Import `ParallelFft` for slices of complex BID or DPD samples. The ten
+interchange formats use numkit's serial transform inside each frame,
+including its twiddle rounding, range checks and inverse normalization.
+Frames remain contiguous and in order. This parallelizes a batch of
+transforms. A single frame runs serially.
+
+```rust
+use numkit::{Bid64, Complex, FftDirection};
+use numkit_rayon::ParallelFft;
+
+type Sample = Complex<Bid64>;
+let zero = Sample::new(Bid64::ZERO, Bid64::ZERO);
+let one = Sample::new(Bid64::ONE, Bid64::ZERO);
+let x = [one, zero, zero, zero, zero, zero, zero, zero];
+let y = x.par_fft(4, FftDirection::Forward)?;
+assert_eq!(y, [one, one, one, one, zero, zero, zero, zero]);
+
+// Bound the reusable workspace to two concurrent three-point transforms.
+let mut work = vec![zero; 2 * Sample::fft_scratch_len(3)?];
+let z = [zero; 15].par_fft_with_scratch(3, FftDirection::Inverse, &mut work)?;
+assert_eq!(z, [zero; 15]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Both methods copy the input into a new output vector. The automatic
+form allocates one workspace per active lane, at most the smaller of the
+frame count and the current Rayon pool size. Radix two uses no scratch.
+For Bluestein, each complete workspace supplied to `par_fft_with_scratch`
+allows one lane, so even one workspace suffices for a nonempty batch.
+The active lanes split whole frames as evenly as possible and reuse
+their storage. The unused scratch suffix stays untouched.
+
+`FftError::Length` reports an unsupported frame length or an incomplete
+last frame. Empty input still requires a supported length. Next come
+the scratch capacity check and fallible reservations. On a transform
+failure, `FftError::Frame` gives the first failing frame index in input
+order and the original error. Later frames can have run and modified
+active scratch. No partial output is returned.
+
+See the [serial and parallel comparison](FFT.md) for sample timings.
+
 ## Statistics on bounded decimals
 
 `ParallelMoments` supports all 21 bounded formats. Each method returns
@@ -89,7 +134,110 @@ moment. Use a serial state with a larger capacity in that case.
 Centering, dividing and rounding take place only on the final state.
 Sample size and constant predictor checks also happen there.
 
-## Scheduling and failures
+## Elementwise batches
+
+`ParallelBatch` calls the existing decimal batch kernels on consecutive
+chunks. All 21 bounded formats support `par_batch_mul`, `par_batch_div`
+and `par_batch_mul_add`. All inputs have the same type. Every operation
+takes an explicit rounding mode and the fused product plus addend rounds
+only once.
+
+```rust
+use numkit::{Bid64, ConversionError, Fixed64, Rounding, Status};
+use numkit_rayon::{Error, ParallelBatch};
+
+let mode = Rounding::HalfEven;
+let x = [Bid64::ONE, Bid64::ZERO, Bid64::ONE];
+let y = [Bid64::ZERO, Bid64::ZERO, Bid64::ONE];
+let mut output = [(Bid64::ZERO, Status::EMPTY); 3];
+x.par_batch_div(&y, &mut output, mode, 2)?;
+assert!(output[0].1.contains(Status::DIVISION_BY_ZERO));
+assert!(output[1].0.is_nan());
+assert_eq!(output[2], (Bid64::ONE, Status::EMPTY));
+
+type T = Fixed64<0>;
+let x = [12, 2, 9].map(T::from_raw);
+let y = [3, 0, 3].map(T::from_raw);
+let mut output = [T::from_raw(-1); 3];
+assert_eq!(x.par_batch_div(&y, &mut output, mode, 1), Err(Error::Element {
+    index: 1, source: ConversionError::DivisionByZero,
+}));
+assert_eq!(output.map(T::raw), [4, -1, -1]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Lengths must match. The adapter checks the right operand, any addend
+and the destination before checking the chunk size, which must be
+positive even for zero rows. These checks leave the destination untouched.
+One chunk runs on the calling thread. Longer batches use the current
+Rayon pool.
+
+- BID and DPD kernels write value and status pairs directly to disjoint
+  destination slices. Exceptional values do not interrupt later rows.
+- Fixed, Numeric, Compact, Scaled and .NET kernels write checked results.
+  On failure `Error::Element` identifies the first failing row in input
+  order. Only earlier rows are committed. Parallel calls reuse one
+  temporary buffer of up to `min(rows, 2 × workers × chunk_size)`
+  elements to keep speculative writes private. Allocation follows the
+  usual Rust `Vec` policy.
+
+### Batch measurements
+
+Run the [batch comparison](examples/batch_crossover.rs) from this directory.
+
+```sh
+cargo +1.94.0 build --locked --release --example batch_crossover
+for run in 1 2 3 4 5
+do
+    taskset -c 0-2 target/release/examples/batch_crossover > "target/batches-$run.csv"
+done
+```
+
+The comparison uses the serial batch kernel and a warm three-worker
+Rayon pool with 1,024 rows per chunk and half-even rounding. Fixed64
+multiplication and division use increasing raw integers at scale two. BID64 fused
+multiply-add and DPD64 division use repeating five-element columns
+with varying exponents. The fused addend is one. Each measurement first
+checks every output, including IEEE encodings and flags.
+
+Each process alternates the order of the two implementations across
+11 pairs of timings. A timing averages `max(1, floor(16384 / rows))`
+calls. Columns and output buffers are allocated before timing. The
+parallel times include scheduling, scratch allocation and prefix copies
+where applicable. The [raw results](batches.csv) record the third,
+sixth and ninth ordered timings per implementation in nanoseconds per
+call. Each table entry gives the median across five processes of
+serial median time divided by parallel median time. Parentheses count
+processes in which the parallel median was lower.
+
+The shared Linux x86-64 host exposed five logical AMD EPYC 9V74 CPUs
+and a four-CPU quota. Each benchmark process was restricted to CPUs
+0–2. Other builds shared the host and quota. These sample points depend
+on the CPU, workload, chunk size and contention. The adapter makes
+no automatic crossover decision beyond its single-chunk path.
+
+| Rows | Fixed64 multiply | Fixed64 divide | BID64 fused multiply-add | DPD64 divide |
+| ---: | ---: | ---: | ---: | ---: |
+| 256 | 0.98 (0) | 1.00 (3) | 1.00 (1) | 0.98 (2) |
+| 1,024 | 0.99 (1) | 1.00 (1) | 1.00 (2) | 1.00 (2) |
+| 2,048 | 0.32 (0) | 0.42 (0) | 0.79 (0) | 0.99 (2) |
+| 3,072 | 0.46 (0) | 0.58 (0) | 0.75 (0) | 0.96 (2) |
+| 4,096 | 0.52 (0) | 0.67 (0) | 0.62 (0) | 1.05 (5) |
+| 8,192 | 0.55 (0) | 0.66 (0) | 1.03 (4) | 1.58 (4) |
+| 16,384 | 0.54 (0) | 0.69 (0) | 1.43 (4) | 1.38 (5) |
+| 65,536 | 0.50 (0) | 0.71 (0) | 1.12 (5) | 1.49 (5) |
+| 262,144 | 0.54 (0) | 0.63 (0) | 1.50 (5) | 1.50 (5) |
+
+Up to 1,024 rows both paths execute the serial kernel. At larger
+sampled sizes, the median first favored Rayon at 4,096 rows for DPD64
+division and 8,192 rows for BID64 fused multiply-add. Individual runs
+varied in direction around those sizes. For both checked Fixed64
+kernels, serial execution was faster in every multi-chunk run through
+262,144 rows. The checked path pays for staging and copying results in
+addition to scheduling. Prefer the serial batch kernels for these
+Fixed64 inputs at the tested sizes.
+
+## Reduction scheduling and failures
 
 The last argument is the maximum number of elements or pairs per chunk.
 Paired operations check lengths first. All methods reject a zero chunk size
