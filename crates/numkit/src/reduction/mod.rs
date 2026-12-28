@@ -309,7 +309,7 @@ mod pchip;
 pub use pchip::{CubicSpline, PchipTable};
 
 mod fir;
-pub use fir::Fir;
+pub use fir::{Fir, Iir};
 
 mod moments;
 pub use moments::{
