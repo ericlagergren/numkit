@@ -7,7 +7,7 @@
 
 use core::{cmp::Ordering, fmt, ops, str::FromStr};
 
-pub(crate) use self::{encoding::Decoded, transcendental::fixed_root_bounds};
+pub(crate) use self::{encoding::Decoded, transcendental::fixed_power_bounds};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 use crate::{
