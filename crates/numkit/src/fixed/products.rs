@@ -10,7 +10,7 @@ use crate::{
     bounded::{Value, product_256},
 };
 
-/// Each magnitude is at most 2^255, so the exact product fits 512 bits.
+/// Each magnitude is below 2^256, so the exact product fits 512 bits.
 pub(super) const fn product(a: Value, b: Value) -> Value {
     Value::new(a.neg ^ b.neg, product_256(a.m, b.m), a.e + b.e)
 }
