@@ -380,6 +380,8 @@ pub extern "C" fn exercise_decimals() {
     let _ = black_box(u.checked_mul(u, numkit::Rounding::HalfEven));
     let _ = black_box(u.checked_div(u, numkit::Rounding::Floor));
     let _ = black_box(numkit::Rational256::from(u));
+    let _ = black_box(d128::from_uq128_round(u, numkit::Rounding::HalfEven));
+    let _ = black_box(black_box(d64::ONE).to_q128_round::<96>(numkit::Rounding::Floor));
     let _ = black_box(numkit::binary_fixed::Q128::<128>::from_rational_round(
         edge,
         numkit::Rounding::HalfEven,
@@ -583,6 +585,16 @@ pub extern "C" fn exercise_decimals() {
         &mut scratch,
     ));
     black_box(signal);
+    let mut real = black_box([d64::ONE; 3]);
+    let mut bins = [sample; 2];
+    let mut work = [sample; 19];
+    let _ = black_box(numkit::Complex::try_rfft_with_scratch(
+        &real, &mut bins, &mut work,
+    ));
+    let _ = black_box(numkit::Complex::try_irfft_with_scratch(
+        &bins, &mut real, &mut work,
+    ));
+    let _ = black_box(real);
     exercise::<DotNetDecimal>();
     let _ = black_box(d64::try_from_exact(&Dpd(black_box(1u32))));
     let _ = black_box(d128::try_from_exact(&Dpd(black_box(1u64))));

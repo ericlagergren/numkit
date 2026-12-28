@@ -4,8 +4,23 @@ use numkit::{Context, Decimal};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod inverse;
+
+/// Common checks for fixed parameters and precision in both directions.
+fn check(mu: &Decimal, sigma: &Decimal, precision: usize) -> Result<(), RealError> {
+    if !mu.is_finite() || !sigma.is_finite() || *sigma <= Decimal::ZERO {
+        return Err(RealError::Domain);
+    }
+    if !(1..=4096).contains(&precision) {
+        return Err(RealError::Limit);
+    }
+    Ok(())
+}
+
 /// The supported argument interval of the standard normal kernel.
 const LIMIT: Decimal = Decimal::new(64, 0);
+
+mod density;
 
 /// Project onto the supported normal interval, preserving order.
 fn project(z: Decimal) -> Decimal {
@@ -116,12 +131,7 @@ impl RealSet {
         precision: usize,
         upper: bool,
     ) -> Result<SetImage, RealError> {
-        if !mu.is_finite() || !sigma.is_finite() || *sigma <= Decimal::ZERO {
-            return Err(RealError::Domain);
-        }
-        if !(1..=4096).contains(&precision) {
-            return Err(RealError::Limit);
-        }
+        check(mu, sigma, precision)?;
         // Allow extra places for cancellation in ln(x) - mu before
         // division by a tiny scale. The cap affects tightness only.
         let guard = sigma.adjusted().saturating_neg().clamp(0, 512);

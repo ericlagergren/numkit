@@ -305,6 +305,11 @@ mod barycentric;
 pub use barycentric::BarycentricTable;
 
 #[cfg(feature = "alloc")]
+mod bspline;
+#[cfg(feature = "alloc")]
+pub use bspline::BSpline;
+
+#[cfg(feature = "alloc")]
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod pchip;
 #[cfg(feature = "alloc")]
