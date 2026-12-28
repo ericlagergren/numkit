@@ -5,6 +5,9 @@ use numkit::{Context, Decimal};
 use super::{multiply, point, weights};
 use crate::{Bounds, Limits, PartialRange, RealError, RealSet, SetImage, adaptive::Meter, series};
 
+mod inverse;
+pub(in crate::sets::beta) use inverse::quantile;
+
 /// Γ(d/2), omitting a factor √π when d is odd.
 fn product(mut d: u32, cx: &mut Context) -> Result<Bounds, RealError> {
     let mut y = point(1)?;
@@ -190,6 +193,8 @@ pub(in crate::sets::beta) fn density(
 
 /// Σ (a+b)_k z^k/(a+1)_k, where a=i/2 and b=j/2. For k ≥ 160
 /// each following ratio is at most 0.51 (k+65)/(k+1.5) < 3/4.
+/// For z ≤ 0.01, even at k = 0 this bound with 0.01 in place
+/// of 0.51 is below 1/2 and decreases thereafter.
 /// The stopping test only affects width. Always include an upper
 /// bound of four times the first omitted term.
 fn sum(i: u32, j: u32, z: &Bounds, cx: &mut Context) -> Result<Bounds, RealError> {
@@ -200,12 +205,13 @@ fn sum(i: u32, j: u32, z: &Bounds, cx: &mut Context) -> Result<Bounds, RealError
     let mut total = term.clone();
     let digits = cx.precision() as u32;
     let steps = 160 + 6 * digits;
+    let small = *z.as_bounds().1 <= Decimal::new(1, 2);
     for k in 0..steps {
         term = term
             .mul_with(z, cx)?
             .mul_with(&point(i + j + 2 * k)?, cx)?
             .div_with(&point(i + 2 + 2 * k)?, cx)?;
-        if k + 1 >= 160 {
+        if small || k + 1 >= 160 {
             let hi = term.as_bounds().1;
             if k + 1 == steps || hi.adjusted() + i64::from(digits) < total.as_bounds().0.adjusted()
             {

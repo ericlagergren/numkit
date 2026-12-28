@@ -5,9 +5,12 @@ use numkit::{Context, Decimal, Rounding};
 use super::{Endpoint, coordinates, point, tail};
 use crate::{RealError, RealSet, SetImage};
 
+mod fisher;
+mod student;
+
 /// A rounded trial point is sufficient if it lies strictly inside
 /// the bracket. Otherwise the current grid cannot certify progress.
-fn midpoint(lo: &Decimal, hi: &Decimal, cx: &mut Context) -> Result<Decimal, RealError> {
+pub(super) fn midpoint(lo: &Decimal, hi: &Decimal, cx: &mut Context) -> Result<Decimal, RealError> {
     let sum = if lo.is_zero() {
         hi.clone()
     } else {
@@ -84,15 +87,32 @@ const fn direction(high: bool) -> Rounding {
     }
 }
 
+/// An exterior tangent ball can have its remaining endpoint written
+/// as c ± r. For a clipped value in [0,1], rounding toward the opposite
+/// endpoint reaches zero or one only at the exact boundary.
+fn boundary(at: &Endpoint, one: bool) -> Result<bool, RealError> {
+    let edge = if one { Decimal::ONE } else { Decimal::ZERO };
+    if at.1.is_zero() {
+        return Ok(at.0 == edge);
+    }
+    let mut cx = Context::DEFAULT.with_rounding(direction(!one));
+    let x = cx.add(&at.0, &at.1);
+    if !x.is_finite() {
+        return Err(RealError::Limit);
+    }
+    Ok(x == edge)
+}
+
 /// Invert the smaller probability, forming its complement from original
-/// data. Reflecting the result also reverses the root rounding direction.
-fn quantile(
+/// data. Retain the solved coordinate before reflection, so downstream
+/// transforms can use a tiny 1 − x without subtracting x from one.
+fn coordinate(
     at: &Endpoint,
     a: u32,
     b: u32,
     upper: bool,
-    mut cx: Context,
-) -> Result<Decimal, RealError> {
+    cx: Context,
+) -> Result<(Decimal, bool), RealError> {
     let high = (cx.rounding == Rounding::Ceiling) ^ upper;
     let mut work = cx.with_rounding(direction(high));
     let (p, _) = coordinates(at, &mut work)?;
@@ -103,12 +123,24 @@ fn quantile(
     } else {
         (p, upper)
     };
-    if reflect {
-        let y = solve(target, b, a, work)?;
-        Ok(cx.sub(&Decimal::ONE, &y))
+    let (a, b) = if reflect { (b, a) } else { (a, b) };
+    Ok((solve(target, a, b, work)?, reflect))
+}
+
+/// Reflection also reverses the root rounding direction.
+fn quantile(
+    at: &Endpoint,
+    a: u32,
+    b: u32,
+    upper: bool,
+    mut cx: Context,
+) -> Result<Decimal, RealError> {
+    let (root, reflect) = coordinate(at, a, b, upper, cx)?;
+    Ok(if reflect {
+        cx.sub(&Decimal::ONE, &root)
     } else {
-        solve(target, a, b, work)
-    }
+        root
+    })
 }
 
 impl RealSet {
