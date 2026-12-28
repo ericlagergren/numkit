@@ -104,7 +104,8 @@ fn integrate(
             } else {
                 (a, b)
             };
-            average = add_powers(average, higher, &u, &v, &mut cx)?;
+            let sum = u.add_with(&v, &mut cx)?;
+            average = add_powers(average, higher, &u, &v, &sum, &mut cx)?;
         }
     }
     Ok(average.mul_with(&width, &mut cx)?.round_with(&mut output)?)
@@ -115,14 +116,16 @@ fn integrate(
 // D₂ₘ₋₁ = (u+v) Gₘ, where Gₘ = sum_{j=0}^{m−1} u^(2j) v^(2m−2−2j).
 // D₂ₘ = v D₂ₘ₋₁ + u^(2m) adds nonnegative terms even across zero.
 // This avoids subtracting two rounded, nearly equal endpoint powers.
-fn add_powers(
+// The identities hold in either order. The caller supplies a bound on
+// u + v so that a translated sum can be rounded after cancellation.
+pub(crate) fn add_powers(
     mut average: Bounds,
     higher: &[Bounds],
     u: &Bounds,
     v: &Bounds,
+    sum: &Bounds,
     cx: &mut Context,
 ) -> Result<Bounds, RealError> {
-    let sum = u.add_with(v, cx)?;
     let mut geometric = Bounds::singleton(Decimal::ONE)?;
     let mut power = geometric.clone();
     for (i, pair) in higher.chunks(2).enumerate() {
