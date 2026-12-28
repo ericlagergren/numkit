@@ -247,6 +247,11 @@ pub extern "C" fn exercise_decimals() {
         numkit::Rounding::HalfEven,
     ));
     black_box((bytes, offsets));
+    let bill = black_box(numkit::money::Money::<_, 2>::from_minor(*b"USD", 1000));
+    let mut shares = [bill; 3];
+    let _ = black_box(bill.allocate_into(&[1_u32, 3, 2], &mut shares));
+    let _ = black_box(bill.checked_add(black_box(shares)[0]));
+    let _ = black_box(bill.checked_mul(Fixed128::<3>::from_raw(125), numkit::Rounding::HalfEven));
     let mut state = numkit::ExactVariance::<Fixed64<3>>::new();
     let mut higher = numkit::ExactHigherMoments::<Fixed64<3>>::new();
     let mut pairs = numkit::ExactCovariance::<Fixed64<3>>::new();
@@ -285,6 +290,17 @@ pub extern "C" fn exercise_decimals() {
         &mut cents,
     ));
     black_box(cents);
+    let mut small = [Fixed32::<2>::ZERO; 9];
+    let mut large = [Fixed64::<2>::ZERO; 9];
+    let _ = black_box(d32::batch_to_fixed_exact(
+        black_box(&[d32::ONE; 9]),
+        &mut small,
+    ));
+    let _ = black_box(d64::batch_to_fixed_exact(
+        black_box(&[d64::ONE; 9]),
+        &mut large,
+    ));
+    black_box((small, large));
     #[cfg(feature = "serde")]
     {
         use serde::{
@@ -350,6 +366,7 @@ pub extern "C" fn exercise_decimals() {
                     let _ = write!(Sink, "{a} {b} {c}");
                 }
             }
+            let _ = black_box(<$t>::parse_ratio_with_limit(black_box("-006/012"), 6));
             let r = black_box(<$t>::ONE);
             let _ = black_box((
                 r.checked_add(r),
@@ -364,11 +381,30 @@ pub extern "C" fn exercise_decimals() {
     rational!(numkit::Rational64);
     rational!(numkit::Rational128);
     rational!(numkit::Rational256);
+    let mut sum = numkit::BoundedRationalSum::new();
+    let min = black_box(numkit::Rational256::from_integer(Fixed256::MIN));
+    let _ = black_box(sum.add_product(min, min));
+    let _ = black_box(numkit::Bid128::from_rational_sum_round(
+        &sum,
+        numkit::Rounding::HalfEven,
+    ));
     let q = black_box(numkit::Rational32::from_integer(i32::MIN));
-    let wide = numkit::Rational256::from(black_box(numkit::Rational64::from(q)));
+    let r = black_box(q.widen());
+    let wide = black_box(r.widen()).widen();
+    let _ = black_box(numkit::Rational256::from(r));
     let _ = black_box(numkit::Rational128::try_from(black_box(wide)));
     let edge = black_box(numkit::Rational256::new(Fixed256::MIN, [u64::MAX; 4]).unwrap());
     let _ = black_box(edge.checked_mul_sub_mul(edge, edge, edge));
+    let u = black_box(numkit::binary_fixed::UQ128::<128>::MAX);
+    let _ = black_box(u.checked_mul(u, numkit::Rounding::HalfEven));
+    let _ = black_box(u.checked_div(u, numkit::Rounding::Floor));
+    let _ = black_box(numkit::Rational256::from(u));
+    let _ = black_box(d128::from_uq128_round(u, numkit::Rounding::HalfEven));
+    let _ = black_box(black_box(d64::ONE).to_q128_round::<96>(numkit::Rounding::Floor));
+    let _ = black_box(numkit::binary_fixed::Q128::<128>::from_rational_round(
+        edge,
+        numkit::Rounding::HalfEven,
+    ));
     if let Ok(cx) = numkit::RationalContext::new(256, 256, numkit::RationalRounding::Nearest) {
         let _ = black_box(edge.mul_add_mul_round(edge, edge, edge, cx));
     }
@@ -446,18 +482,41 @@ pub extern "C" fn exercise_decimals() {
         let _ = black_box(numkit::UFixed128::<18>::try_from_exact(&cents));
         let _ = black_box(cents.checked_rescale::<0>(numkit::Rounding::HalfEven));
     }
+    let quantity = numkit::UScaled128::new(black_box(u128::MAX), black_box(18));
+    if let Ok(price) = numkit::UScaled128::parse_quantum(black_box("67.4292703919"))
+        && let Ok(amount) = quantity.checked_mul_to(price, black_box(2), numkit::Rounding::HalfEven)
+    {
+        let _ = write!(Sink, "{amount}");
+        let _ = black_box(numkit::UFixed128::<2>::try_from(amount));
+    }
     let balance = black_box(numkit::UFixed128::<18>::MAX);
     let _ = black_box(balance.checked_mul_div_to::<18, 18, 18>(
         balance,
         balance,
         numkit::Rounding::HalfEven,
     ));
+    let reserve = black_box(numkit::UFixed256::<64>::MAX);
+    let supply = black_box(numkit::UFixed256::<60>::MAX);
+    if let Ok(held) = supply.checked_sub(numkit::UFixed256::from_u128(1))
+        && let Ok(payout) =
+            reserve.checked_mul_div_to::<60, 60, 64>(held, supply, numkit::Rounding::Down)
+    {
+        let _ = write!(Sink, "{payout}");
+    }
     exercise::<Fixed32<4>>();
     exercise::<Fixed64<2>>();
     exercise::<Fixed96<6>>();
     exercise::<Fixed256<60>>();
     exercise::<Numeric<19, 2>>();
     exercise::<Numeric<76, 60>>();
+    {
+        use numkit::Saturating;
+        let balance = Saturating(black_box(Fixed64::<2>::MAX));
+        let rate = Saturating(black_box(Fixed64::<2>::from_raw(200)));
+        let _ = black_box(balance * rate - balance);
+        let _ = black_box(balance.mul_add(rate, -balance, numkit::Rounding::HalfEven));
+        let _ = black_box(balance.try_div(rate));
+    }
     let a = black_box(Fixed256::<4>::from_i128(12300));
     let b = black_box(Fixed256::<3>::from_i128(1004));
     let _ = black_box(a.checked_mul_div_to::<3, 4, 2>(b, a, numkit::Rounding::HalfEven));
@@ -540,6 +599,25 @@ pub extern "C" fn exercise_decimals() {
     let mut fixed = numkit::ExactDot::<Fixed256<2>>::new();
     let _ = black_box(fixed.add_product(black_box(Fixed256::MIN), black_box(Fixed256::MAX)));
     let _ = black_box(fixed.finish_round::<2>(numkit::Rounding::HalfEven));
+    let sample = numkit::Complex::new(d64::ONE, d64::ZERO);
+    let mut signal = black_box([sample; 3]);
+    let mut scratch = [sample; 16];
+    let _ = black_box(numkit::Complex::try_fft_with_scratch(
+        &mut signal,
+        numkit::FftDirection::Forward,
+        &mut scratch,
+    ));
+    black_box(signal);
+    let mut real = black_box([d64::ONE; 3]);
+    let mut bins = [sample; 2];
+    let mut work = [sample; 19];
+    let _ = black_box(numkit::Complex::try_rfft_with_scratch(
+        &real, &mut bins, &mut work,
+    ));
+    let _ = black_box(numkit::Complex::try_irfft_with_scratch(
+        &bins, &mut real, &mut work,
+    ));
+    let _ = black_box(real);
     exercise::<DotNetDecimal>();
     let _ = black_box(d64::try_from_exact(&Dpd(black_box(1u32))));
     let _ = black_box(d128::try_from_exact(&Dpd(black_box(1u64))));
@@ -615,6 +693,13 @@ fn main() {
     let long = format!("1.{}5", "0".repeat(1000))
         .parse::<numkit::Decimal>()
         .unwrap();
+    let mut text = [0; 1003];
+    let before = counter::calls();
+    assert_eq!(black_box(&long).plain_len(), Ok(text.len()));
+    let _ = black_box(black_box(&long).write_plain(&mut text).unwrap());
+    assert!(black_box(&long).write_plain(&mut text[..32]).is_err());
+    assert_eq!(counter::calls(), before, "plain decimal output allocated");
+
     let tenth = numkit::Decimal::from(black_box(0.1_f64));
     let before = counter::calls();
     assert_eq!(black_box(&long).to_f64(), numkit::Conversion::Inexact(1.0));
@@ -668,6 +753,19 @@ fn main() {
     let _ = black_box(Numeric::<15, 4>::try_from(black_box(&price)).unwrap());
     let _ = black_box(Scaled256::try_from(black_box(&price)).unwrap());
     assert_eq!(counter::calls(), before, "decimal conversion allocated");
+
+    // A reducible ratio still pays for all written digits. Check the
+    // preflight length and the exact digit count before allocating limbs.
+    let digits = "9".repeat(10_000);
+    let text = format!("{digits}/{digits}");
+    let before = counter::calls();
+    for limit in [64, 19_999] {
+        assert_eq!(
+            numkit::Rational::parse_ratio_with_limit(black_box(&text), limit),
+            Err(numkit::ConversionError::Range)
+        );
+    }
+    assert_eq!(counter::calls(), before, "rejected ratio allocated");
 
     // Construct the inputs before measuring. Reusing a four-word pair
     // must not allocate scratch buffers, even with a mixed-width operand.

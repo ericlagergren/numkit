@@ -78,6 +78,66 @@ A small computed gradient cannot distinguish a local minimum from a
 maximum, saddle point or rounding artifact. Check the scale of each
 coordinate and gradient component before interpreting the tolerance.
 
+## Finite box constraints
+
+Use [`Options::minimize_bounded`](../../crates/numkit/src/lbfgs/bounded.rs)
+for a smooth objective on a closed box. Supply finite lower and upper
+coordinate arrays and the same objective and gradient callback. Equal
+bounds fix a variable. The solver projects the start before evaluation
+and clips every trial to the original bounds. A bound may have more
+digits than the working precision. A hit uses its supplied value.
+
+This L-BFGS-B variant uses a generalized Cauchy point, an iterative
+subspace solve, and Armijo backtracking. The same limits on input
+precision, memory, dot-product span and callbacks apply. A bound
+distance or positive breakpoint outside the supported arithmetic
+range can fail the solve. The [report](../../crates/numkit/src/lbfgs/bounded.rs)
+includes the raw gradient and the signed projected gradient
+
+```text
+x − project(x − g) = clip(g, x − upper, x − lower).
+```
+
+Clipping directly avoids losing small gradients by subtracting x twice.
+The infinity norm of this vector governs `Zero` and `Tolerance`. At a
+lower bound a positive gradient is stationary in that coordinate, as
+is a negative gradient at an upper bound. A fixed coordinate contributes
+zero regardless of its gradient. This is a computed first-order test.
+
+### Local quadratic model
+
+Rebuild the limited-memory Hessian B starting at (yᵀy)/(sᵀy) times
+the identity using the newest pair, or the identity with no history.
+For each retained pair from oldest to newest, store w = Bs and update
+B by adding yyᵀ/(sᵀy) − wwᵀ/(sᵀw). These vectors allow products with B
+without storing an n × n matrix. If a positive pivot or descent
+direction is lost, clear the history and retry once with the identity.
+
+Follow the projected path project(x − tg). Its breakpoints are the
+positive times at which free directions hit bounds. Sort the times,
+freezing all simultaneous hits together. On each segment with current
+displacement s and direction d, the model's derivative starts at
+gᵀd + sᵀBd and increases at rate dᵀBd. Stop at the first minimum,
+including a kink with nonnegative right derivative. This gives the
+generalized Cauchy point z.
+
+On the free coordinates F strictly between bounds at z, use conjugate
+gradients to solve B_FF p_F = −(g + B(z − x))_F with the other entries of
+p zero. Stop after at most |F| steps, on zero residual or on nonpositive
+curvature. Truncate p at the first bound. Keep the correction only if
+it improves the computed quadratic model and preserves descent.
+
+Try the resulting point, then halve the trial length on rejection.
+For the rounded displacement Δ from x, require gᵀΔ < 0, strict objective
+decrease and f(x + Δ) − f(x) ≤ 0.0001 gᵀΔ. This permits steps to a
+boundary minimum with nonzero directional derivative. Retain only
+positive-curvature pairs, as above.
+
+Apart from callbacks, rebuilding B costs O(nm²) decimal operations.
+For n coordinates and m retained pairs, the path and subspace solve
+use O(n²(m+1)) operations. Each trial takes O(n) additional work.
+Storage is O(n(m+1)) decimal values.
+
 ## Verification
 
 The [generator](../../tools/lbfgs.py) constructs a full inverse Hessian
@@ -95,5 +155,13 @@ and options.
 
 ```sh
 python3 -B tools/lbfgs.py
-cargo test --locked -p numkit --features alloc --test lbfgs -- --nocapture
+python3 -B tools/lbfgs_bounded.py
+cargo test --locked -p numkit --features alloc --test lbfgs --test lbfgs_bounded
 ```
+
+The [box generator](../../tools/lbfgs_bounded.py) forms dense Hessians
+with exact fractions and solves the free block by elimination.
+The [bounded tests](../../crates/numkit/tests/lbfgs_bounded.rs) compare
+six steps against the [reference](../../crates/numkit/tests/lbfgs_bounded.txt)
+and check the active solution (15/19, 16/19, −1, 1), coincident
+breakpoints, truncation, callback isolation and stopping budgets.

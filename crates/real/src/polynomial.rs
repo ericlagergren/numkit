@@ -6,10 +6,15 @@ use numkit::{Ball, Context, ConversionError, Decimal};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod inverse_sines;
+mod roots;
+
 mod formal;
-mod integral;
+pub(super) mod integral;
+mod inverse_tangents;
 mod quotient;
 mod remainder;
+mod tangent;
 
 pub(super) const DEGREE: usize = 64;
 

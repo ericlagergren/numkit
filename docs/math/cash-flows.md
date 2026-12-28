@@ -82,8 +82,9 @@ Compute f from the contract's day-count rule. For example, 30 elapsed
 days in an actual 182-day coupon period give `Rational::new(30, 182)?`.
 Count the next coupon among the remaining payments. On its payment
 date, advance the schedule, remove that payment and reset f to zero.
-The model assumes the buyer receives the next full coupon. It excludes
-ex-coupon settlement, stubs and changes in coupon amount.
+The default assumes the buyer receives the next full coupon. Choose
+the entitlement explicitly for ex-coupon settlement. For a single
+irregular first period, use the first-coupon methods below.
 
 Every future payment moves from time t to t − f. Thus the dirty price
 is the coupon-date price multiplied by qᶠ, where q is one plus the
@@ -106,3 +107,84 @@ every payment time remains strictly positive. Raising the yield therefore
 lowers the clean price. The search retains both endpoints whenever
 a midpoint price interval straddles or touches the quote without proving
 equality. Increase the working precision after an uncertain sign.
+
+## Ex-coupon settlement
+
+Use [`CouponEntitlement`](../../crates/numkit/src/cash_flow/bond/settlement.rs)
+with `settlement_bounds_with` and `yield_from_clean_price_with`. Choose
+the convention from the contract. Both methods accept the same elapsed
+fraction f in [0, 1). Keep the schedule length unchanged when the seller
+retains the next coupon. The methods do not infer an entitlement date.
+
+| Convention | Next coupon C | Signed accrued interest |
+| --- | --- | --- |
+| `Cum` | Buyer receives C | C f |
+| `Ex` | Seller retains C | C(f − 1) |
+
+All later coupons and the principal go to the buyer. The ex-coupon
+calculation removes the next coupon before discounting any cash flow.
+When only one payment remains, recover the exact principal from the
+redemption amount. Apply the same fractional-period growth factor qᶠ
+as in the cum-coupon calculation. Compute f − 1 as an exact rational
+before enclosing it. At f = 0 the explicit ex-coupon convention gives
+accrual −C. A zero cash coupon makes the two conventions identical.
+
+As a check, the difference in clean prices is C(1 − q^(f−1)). At
+zero yield both conventions have the same clean price. For example,
+with principal 100, coupon 3, one payment left, elapsed fraction 1/2
+and yield 21%, the ex-coupon dirty price is 1000/11. Subtracting
+accrual −3/2 gives a clean price of 2033/22.
+
+For a clean-price yield search, pass the same entitlement and an
+inclusive range of periodic rates. Every finite yield above −1 gives
+a positive dirty price. An ex-coupon clean quote must therefore be
+strictly above C(1−f). Bisection uses the same endpoint checks and
+uncertain-sign behavior as `yield_from_clean_price`. The original
+settlement and yield methods always select `Cum`.
+
+The [ex-coupon tests](../../crates/numkit/tests/bond_ex_coupon.rs)
+compare with 135 independently discounted rational schedules, check
+the clean-price difference, and cover principal-only redemption,
+near-complete accrual periods and yield inversion.
+
+## Short and long first coupons
+
+[`FirstCouponPeriod`](../../crates/numkit/src/cash_flow/bond/settlement/first.rs)
+describes the current period when its length differs from a regular
+coupon period. The caller supplies three values.
+
+- L is the total length in regular periods, with 0 < L ≤ 2.
+- f is the fraction of that first period already elapsed, with 0 ≤ f < 1.
+- `CouponEntitlement` assigns the first coupon to the buyer or seller.
+
+The bond's period count includes the upcoming payment exactly once.
+The first coupon is a single cash payment of C·L, prorated linearly
+from the regular amount C. A long period does not insert a payment
+at an intermediate date. Later coupons are C at one-period intervals.
+Principal stays at the last payment even when it is also the first.
+The model does not generate dates, infer a day-count convention, or
+prorate additional coupons.
+
+Call `first_coupon_bounds` with the effective yield per regular period.
+There are T = L(1−f) periods until the first payment. Value the remaining
+schedule at that payment date with any principal due then included.
+Add C·L there for cum-coupon settlement only. Dividing by qᵀ gives
+the dirty price. Subtract signed accrual C·L·f for `Cum` or −C·T for
+`Ex` to obtain the clean price.
+
+For example, with one payment left, principal 121, coupon 6, a half-length
+period just beginning and ex-coupon settlement, the first coupon of 3
+goes to the seller. At 21% per regular period the dirty price is
+121/√1.21 = 110, the accrual is −3 and the clean price is 113.
+Recover the periodic yield from a bracket with
+`yield_from_first_coupon_clean_price`. A very short remaining time can
+make endpoint signs difficult to distinguish. An ambiguous endpoint
+returns `Inexact`. Retry at higher precision or with a wider bracket.
+
+Reduced input numerators and denominators are limited to 8,192 bits
+each. Exact products for time and accrual have at most 16,384 bits per
+component. These quantities are formed before decimal conversion.
+Pricing and yield search with L = 1 delegate to the regular settlement
+methods after validation. The [tests](../../crates/numkit/tests/bond_first_coupon.rs)
+include 360 directly discounted rational schedules, exact yield
+recovery and boundary cases for the elapsed fraction and yield.

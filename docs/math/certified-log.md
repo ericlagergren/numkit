@@ -78,6 +78,50 @@ least a factor of nine. Working integers have O(w) digits, with extra
 space for exact products and the adjusted exponent. Actual memory consumption
 and runtime depend on the integers and arithmetic scratch space.
 
+## Logarithm of one plus x
+
+[`Context::ln_1p_certified`](../../crates/numkit/src/math/certified_log/plus_one.rs)
+rounds ln(1 + x) in the caller's mode. Signed zeros keep their sign
+and quantum within the destination exponent limits. The pole at −1
+gives negative infinity and `DIVISION_BY_ZERO`. Inputs below −1 give a
+quiet NaN and `INVALID_OPERATION`. Positive infinity gives infinity.
+NaNs propagate as for `ln_certified`. These cases bypass the budget.
+
+For every other input the exact argument 1 + x is positive, algebraic
+and different from one. Its logarithm is transcendental. The same
+decision rule and exhaustion flags apply. The default budget is 100,000
+working places. `ln_1p_certified_with_limit` accepts a smaller budget.
+
+Let a be the adjusted exponent of x. At precision p, start with
+p + 16 + max(0, −a) places, capped at the budget. At w working places
+the following rules enclose the result.
+
+1. If a ≥ w, then x ≥ 10^w. Use ln(1 + x) = ln(x) + ln(1 + 1/x).
+   The second term lies strictly between zero and 1/x ≤ 10⁻ʷ. Keep
+   the lower bound for ln(x) and add one decimal fixed-point unit to
+   the upper bound. This avoids overflow of 1 + x even at the largest
+   supported exponent.
+2. Otherwise round x down to w significant digits and add one rounding
+   downward. Round x up and add one rounding upward for the other
+   endpoint. Bringing x to working precision before addition bounds
+   the cost of alignment near −1. If the lower argument is positive,
+   apply the logarithm bounds to the two arguments in increasing order.
+   Internal flags stay in the work contexts.
+3. If the lower argument touches zero, retry with more places. For
+   example, at x = −1 + 10⁻⁹⁰ the lower argument stays at zero while
+   w < 90. Exhausting that budget raises only `INSUFFICIENT_STORAGE`.
+   The pole check uses the original input.
+
+For tiny x, first check the [grid spacing criterion](certified-expm1.md#small-positive-corrections)
+2(a + 1) ≤ min(q, a − p − 1), where q is the input exponent.
+Here |x| < 1/2. Integrating t/(1 + t) from zero to x proves
+0 < x − ln(1 + x) < x², using |t/(1 + t)| < 2|t| away from zero.
+The [shared helper](../../crates/numkit/src/math/correction.rs) selects
+an interior point of the same grid cell, moving an exact grid point
+in the negative direction. If this test fails and a is strictly below
+the negative budget, the directed sum still encloses one at the cap.
+The method can report exhaustion immediately.
+
 ## Arbitrary base
 
 [`Context::log_base_certified(x, b)`](../../crates/numkit/src/math/certified_log/base.rs)
@@ -127,7 +171,9 @@ binary bits, evaluates both endpoints with directed MPFR operations at
 powers of ten separately. Python's libmpdec must agree on both rounded
 representation and status at the two bounds. Cases cover all ten modes,
 near-one cancellation, inputs on both sides of rounding boundaries,
-tininess, overflow and large decimal exponents. [The tests](../../crates/numkit/tests/certified_log.rs)
+tininess, overflow and large decimal exponents. For ln(1 + x) the
+generator calls MPFR's `log1p` directly, including near −1 and near zero.
+[The tests](../../crates/numkit/tests/certified_log.rs)
 also cover exact inputs, signed zeros, domains, traps and exhausted budgets.
 
 Regenerate the vectors from the repository root on GNU/Linux with
@@ -153,3 +199,43 @@ the lower bound rounds down to zero, the method rejects the enclosure
 even when the exact lower endpoint is positive. With a strictly positive
 lower bound, it encloses the logarithm interval in a new ball. The
 radius covers both distances from the rounded midpoint.
+
+## Interval logarithms with a fixed base
+
+Use [`try_log_base`](../../crates/numkit/src/interval/logarithm.rs) on BID
+or DPD endpoints. On `Decimal`, use `log_base_with`, `log2_with` or
+`log10_with`. The base is a single positive finite number other than one.
+The base-ten method uses `Context::log10_certified`, including when
+`log_base_with` receives ten. Other decimal bases use
+`Context::log_base_certified` with the coefficient and precision budgets
+above. Word endpoints use the existing directed scalar kernels.
+
+On finite intervals every point must be positive. A nonpositive lower
+bound gives `ConversionError::Invalid`. Extended intervals clip to
+positive arguments and give `Trv` if any points were removed. Empty
+sets and NaI pass through before checking the base.
+
+For a base greater than one evaluate the lower input downward and the
+upper input upward. For a base between zero and one evaluate the upper
+input downward and the lower input upward. For example, in base 0.5
+the image of [0, 4] is [−2, +∞) with `Trv`. The upper limit comes from
+approaching zero from above. No scalar evaluation is needed at either
+open limit.
+
+The [interval tests](../../crates/numkit/tests/interval_logarithm.rs)
+check rays, clipped arguments, reversed endpoints, signed zero, flags
+and directed MPFR bounds on all ten word formats and `Decimal`.
+
+## Fixed-base logarithms on balls
+
+Use [`Ball::try_log_base`](../../crates/numkit/src/interval/logarithm.rs)
+for BID and DPD or `log_base_with`, `log2_with` and `log10_with` for
+`Decimal`. Check the scalar base before rounding the ball's endpoints.
+The outward input interval must be strictly positive. Even a positive
+singleton can fail this check if its lower endpoint rounds to zero.
+
+After taking the interval image, round the midpoint to nearest even
+and round the larger distance to the endpoints up. A singleton whose
+logarithm falls between two adjacent numbers needs the full gap as
+its radius. The [tests](../../crates/numkit/tests/interval_logarithm.rs)
+check that both directed MPFR bounds are enclosed.

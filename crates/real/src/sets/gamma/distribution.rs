@@ -1,0 +1,135 @@
+//! Scale-family gamma probabilities and shared chi-square dispatch.
+
+use numkit::{Context, Decimal};
+
+use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
+
+/// Recognize the supported half steps by exact comparisons. Multiplying
+/// a user parameter in a finite context could round it onto a half step.
+pub(super) fn twice_shape(shape: &Decimal) -> Result<u32, RealError> {
+    let value = |n: u32| Decimal::new(5 * i128::from(n), 1);
+    let mut lo = 1u32;
+    let mut hi = 128u32;
+    while lo < hi {
+        let mid = lo.midpoint(hi);
+        if value(mid) < *shape {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if value(lo) == *shape {
+        Ok(lo)
+    } else {
+        Err(RealError::Limit)
+    }
+}
+
+impl RealSet {
+    /// Enclose the gamma cumulative probability Pr(X ≤ x) on measured
+    /// arguments for fixed positive finite shape and scale. Nonpositive
+    /// arguments have probability zero.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::{Bounds, RealSet};
+    /// let x = RealSet::from(Bounds::singleton(Decimal::from(3))?);
+    /// let shape = Decimal::new(15, 1);
+    /// let cdf = x.gamma_cdf_at(&shape, &Decimal::from(2), 16)?;
+    /// assert_eq!(cdf, x.chi_square_cdf_at(3, 16)?);
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Nonpositive or nonfinite parameters give [`RealError::Domain`].
+    /// Integer shapes 1 through 64 support 1 through 4,096 digits.
+    /// Shapes n + 1/2 with n from 0 through 63 require 1 through 256
+    /// digits and an outward upper bound on x/scale at most 64.
+    /// Other shapes or work outside these bounds give [`RealError::Limit`].
+    /// Measurement, scaling and certification errors propagate.
+    pub fn gamma_cdf_at(
+        &self,
+        shape: &Decimal,
+        scale: &Decimal,
+        precision: usize,
+    ) -> Result<SetImage, RealError> {
+        self.gamma_distribution(shape, scale, precision, false)
+    }
+
+    /// Enclose strict gamma survival Pr(X > x) directly through the
+    /// upper regularized gamma tail. Nonpositive arguments give one.
+    ///
+    /// # Errors
+    ///
+    /// The same limits apply as for [`Self::gamma_cdf_at`].
+    pub fn gamma_sf_at(
+        &self,
+        shape: &Decimal,
+        scale: &Decimal,
+        precision: usize,
+    ) -> Result<SetImage, RealError> {
+        self.gamma_distribution(shape, scale, precision, true)
+    }
+
+    /// Validate the parameters before inspecting the input measurement.
+    fn gamma_distribution(
+        &self,
+        shape: &Decimal,
+        scale: &Decimal,
+        precision: usize,
+        upper: bool,
+    ) -> Result<SetImage, RealError> {
+        if !shape.is_finite()
+            || !scale.is_finite()
+            || *shape <= Decimal::ZERO
+            || *scale <= Decimal::ZERO
+        {
+            return Err(RealError::Domain);
+        }
+        let df = twice_shape(shape)?;
+        let max = if df.is_multiple_of(2) { 4096 } else { 256 };
+        if !(1..=max).contains(&precision) {
+            return Err(RealError::Limit);
+        }
+        self.scaled_gamma_tail(df, scale, precision, upper, None)
+    }
+
+    /// Apply the additional unscaled chi-square argument limit before
+    /// division when supplied. Twice the shape is an integer in 1..=128.
+    pub(super) fn scaled_gamma_tail(
+        &self,
+        df: u32,
+        scale: &Decimal,
+        precision: usize,
+        upper: bool,
+        max_argument: Option<u32>,
+    ) -> Result<SetImage, RealError> {
+        let mut work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
+        let x = match self.gamma_input(&mut work)? {
+            SetImage::Empty => return Ok(SetImage::Empty),
+            SetImage::Undefined => {
+                let value = if upper { Decimal::ONE } else { Decimal::ZERO };
+                return Ok(SetImage::Defined(Bounds::singleton(value)?));
+            }
+            SetImage::Defined(x) | SetImage::Partial(PartialRange::Bounded(x)) => x,
+            SetImage::Partial(_) => return Err(RealError::Unresolved),
+        };
+        if let Some(limit) = max_argument
+            && *x.as_bounds().1 > Decimal::from(limit)
+        {
+            return Err(RealError::Limit);
+        }
+        // Keep both directed results even when the lower one underflows
+        // to zero. Each gamma kernel checks its own precision and domain.
+        let divisor = Bounds::singleton(scale.clone())?;
+        let unit = Self::from(x.div_with(&divisor, &mut work)?);
+        let n = df / 2;
+        match (df.is_multiple_of(2), upper) {
+            (true, false) => unit.gamma_p_at(n, precision),
+            (true, true) => unit.gamma_q_at(n, precision),
+            (false, false) => unit.gamma_p_half_at(n, precision),
+            (false, true) => unit.gamma_q_half_at(n, precision),
+        }
+    }
+}

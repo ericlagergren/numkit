@@ -4,6 +4,8 @@ use numkit_real::{ComplexBallPolynomial as P, RealError};
 
 #[path = "complex_polynomial/integral.rs"]
 mod integral;
+#[path = "complex_polynomial/winding.rs"]
+mod winding;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;
@@ -59,6 +61,11 @@ fn check_coefficients(p: &P, expected: &[Gaussian]) -> Test {
     }
     Ok(())
 }
+
+#[path = "complex_polynomial/disk.rs"]
+mod disk;
+#[path = "complex_polynomial/graeffe.rs"]
+mod graeffe;
 
 #[test]
 fn exact_gaussian_witnesses() -> Test {
@@ -160,6 +167,9 @@ fn exact_composition_degree_drops_and_constants() -> Test {
     assert!(delta.coefficients()[0].contains_box(&uncertain));
     Ok(())
 }
+
+#[path = "complex_polynomial/radius.rs"]
+mod radius;
 
 #[test]
 fn maximum_degree_precision_and_truncation() -> Test {

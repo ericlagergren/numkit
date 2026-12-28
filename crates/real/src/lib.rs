@@ -20,23 +20,48 @@ use core::{
 
 use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
+pub mod global;
+
 mod adaptive;
-pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
+pub use adaptive::{
+    Accuracy, Evaluation, Limits, ReductionEvaluation, ReductionLimits, Stop, Work,
+};
 mod affine;
 pub use affine::Affine;
+mod complex_hyperbolic;
+pub use complex_hyperbolic::ComplexBoxHyperbolic;
+pub mod cubature;
 mod decision;
+mod densities;
+mod hypergeometric;
 mod newton;
+pub mod picard;
 mod series;
+mod shifted;
 mod taylor;
+pub mod trajectory;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
-pub use taylor::TaylorModel;
+pub use taylor::{
+    TaylorIntegral, TaylorModel, TaylorStop,
+    arcsine::{ArcsineIntegral, ArcsineStop, integrate_arcsine_tanh_sinh},
+    integrate_taylor,
+};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
 
+mod isolation;
+pub use isolation::{BallRefinementStop, BallRootIsolation, BallRootRefinement};
+
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
+
+mod ray;
+pub use ray::{
+    EndpointPower, ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_endpoint,
+    integrate_ray,
+};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,8 +95,13 @@ impl fmt::Display for RealError {
 
 impl core::error::Error for RealError {}
 
+mod complex_inverse_sines;
+pub use complex_inverse_sines::ComplexBoxInverseSines;
+
 mod argument;
 pub use argument::{ArgumentRange, ComplexBoxArgument};
+mod complex_inverse_tangents;
+pub use complex_inverse_tangents::ComplexBoxInverseTangents;
 mod complex_log;
 pub use complex_log::{ComplexBoxLog, LogRange};
 mod complex_power;
@@ -310,10 +340,11 @@ impl Real {
         self.unary(series::cos)
     }
 
-    /// Tangent in radians, with up to 32 halvings to reduce the magnitude
-    /// to at most one half. Evaluation refines until the cosine enclosure
-    /// excludes zero. A possible pole can remain [unresolved](RealError::Unresolved)
-    /// at every precision, including for a computed π/2.
+    /// Tangent in radians, with up to 32 halvings by default to reduce
+    /// the magnitude to at most one half. Evaluation refines until the
+    /// cosine enclosure excludes zero. A possible pole can remain
+    /// [unresolved](RealError::Unresolved) at every precision, including
+    /// for a computed π/2.
     pub fn tan(self) -> Self {
         self.unary(series::tan)
     }
@@ -375,7 +406,7 @@ impl Real {
     }
 
     /// Hyperbolic sine. Like [Self::exp], evaluation allows 32 halvings
-    /// to reduce the magnitude to at most one half.
+    /// by default to reduce the magnitude to at most one half.
     pub fn sinh(self) -> Self {
         self.unary(series::sinh)
     }
@@ -653,10 +684,16 @@ impl<'a> Product<&'a Self> for Real {
 
 mod complex_polynomial;
 mod erf;
+mod inverse_hyperbolic;
 mod polynomial;
 mod sets;
 pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
-pub use sets::{PartialRange, RealSet, SetImage};
+pub use sets::{ComplexSetImage, PartialRange, RealSet, SetImage};
+
+mod disk_cover;
+pub use disk_cover::{DiskCover, RootClusters};
 
 pub mod krawczyk;
+
+pub use complex_polynomial::{DiskRefinement, DiskRefinementStop};

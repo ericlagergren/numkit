@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use numkit::{Context, ConversionError, Decimal};
 
-use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context};
+use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context, formal::Pair};
 use crate::{Bounds, RealError};
 
 impl BallPolynomial {
@@ -54,14 +54,7 @@ impl BallPolynomial {
             let a = magnitudes(self, &mut cx)?;
             let q = magnitudes(&polynomial, &mut cx)?;
             let radius = magnitude(domain)?;
-            let residual = integrated_residual(&a, &q, order, &radius, &mut cx)?;
-            // For 0 ≤ t ≤ 1, |P(x)−P(tx)| ≤ sum_{i>0} |a_i| r^i.
-            // The integrating factor exp(P(x)−P(tx)) is at most exp(change).
-            let mut change = integer(0)?;
-            for ai in a.iter().skip(1).rev() {
-                change = change.add_with(ai, &mut cx)?.mul_with(&radius, &mut cx)?;
-            }
-            let bound = residual.mul_with(&change.exp_with(&mut cx)?, &mut cx)?;
+            let bound = amplified_residual(&a, &q, order, &radius, &mut cx)?;
             symmetric(bound, &mut output)?
         };
         Ok(TruncatedPolynomial {
@@ -102,23 +95,77 @@ impl BallPolynomial {
         domain: &Bounds,
         precision: usize,
     ) -> Result<(TruncatedPolynomial, TruncatedPolynomial), RealError> {
+        self.truncated_pair(order, domain, precision, Pair::Circular)
+    }
+
+    /// Enclose sinh(P(x)) and cosh(P(x)) on a closed real interval.
+    /// Both returned models have the same symmetric additive tail.
+    /// Its upper endpoint bounds the Euclidean norm of the two analytic
+    /// tails together. The polynomial parts enclose the coefficients from
+    /// [`Self::sinh_cosh_series_at`] about zero.
+    ///
+    /// ```
+    /// use numkit::{Ball, Decimal};
+    /// use numkit_real::{BallPolynomial, Bounds};
+    /// let x = BallPolynomial::new(&[
+    ///     Ball::new(Decimal::ONE, Decimal::ZERO)?,
+    ///     Ball::new(Decimal::ZERO, Decimal::ZERO)?,
+    /// ])?;
+    /// let domain = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+    /// let (s, c) = x.truncated_sinh_cosh_on(3, &domain, 16)?;
+    /// // The degree-three joint error on [−1,1] is bounded by e/24.
+    /// assert!(s.tail().as_bounds().1 < &Decimal::new(114, 3));
+    /// assert_eq!(s.tail(), c.tail());
+    /// assert!(c.bounds_at(16, 0)?.contains(Decimal::ONE));
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Rejects orders above 64 and precision outside 1 to 4,096 digits.
+    /// Propagates argument reduction and arithmetic limits. As with
+    /// [`Self::truncated_exp_on`], the exponential growth bound can
+    /// overflow even when the function stays finite.
+    pub fn truncated_sinh_cosh_on(
+        &self,
+        order: usize,
+        domain: &Bounds,
+        precision: usize,
+    ) -> Result<(TruncatedPolynomial, TruncatedPolynomial), RealError> {
+        self.truncated_pair(order, domain, precision, Pair::Hyperbolic)
+    }
+
+    /// Enclose the joint error, including every term in the input.
+    pub(super) fn truncated_pair(
+        &self,
+        order: usize,
+        domain: &Bounds,
+        precision: usize,
+        pair: Pair,
+    ) -> Result<(TruncatedPolynomial, TruncatedPolynomial), RealError> {
         let mut output = context(precision, order)?;
-        let (sine, cosine) = self.sin_cos_series_at(order, precision)?;
+        let (sine, cosine) = self.pair_series(order, precision, pair)?;
         let tail = if self.degree_bound() == 0 || (domain.is_singleton() && domain.contains_zero())
         {
             integer(0)?
         } else {
             let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
             let a = magnitudes(self, &mut cx)?;
-            let q = pair_norms(&sine, &cosine, &mut cx)?;
+            let q = pair_norms(&sine, &cosine, pair, &mut cx)?;
             let radius = magnitude(domain)?;
-            // The homogeneous error equation rotates the residual.
-            // Every real rotation has Euclidean operator norm one.
-            let mut bound = integrated_residual(&a, &q, order, &radius, &mut cx)?;
-            if q.len() == 1 && bound.as_bounds().1 > &Decimal::from(2) {
-                // Constant prefixes and true function values are unit vectors.
-                bound = integer(2)?;
-            }
+            let bound = match pair {
+                Pair::Circular => {
+                    // Every real rotation has Euclidean operator norm one.
+                    let b = integrated_residual(&a, &q, order, &radius, &mut cx)?;
+                    if q.len() == 1 && b.as_bounds().1 > &Decimal::from(2) {
+                        // Constant prefixes and true values are unit vectors.
+                        integer(2)?
+                    } else {
+                        b
+                    }
+                }
+                Pair::Hyperbolic => amplified_residual(&a, &q, order, &radius, &mut cx)?,
+            };
             symmetric(bound, &mut output)?
         };
         Ok((
@@ -141,19 +188,22 @@ fn symmetric(bound: Bounds, output: &mut Context) -> Result<Bounds, ConversionEr
     Bounds::new(-&upper, upper)
 }
 
-// The exact constant pair lies on the unit circle. For j ≥ 1 the
-// Euclidean norm is bounded by |s_j| + |c_j|. Leading singleton
-// zeros removed from either output still contribute zero.
+// Bound the Euclidean norm by |s_j| + |c_j|, even for j = 0 in
+// the hyperbolic case. Only the circular constant has norm one.
 fn pair_norms(
     sine: &BallPolynomial,
     cosine: &BallPolynomial,
+    pair: Pair,
     cx: &mut Context,
 ) -> Result<Vec<Bounds>, ConversionError> {
     let s = magnitudes(sine, cx)?;
     let c = magnitudes(cosine, cx)?;
     let zero = integer(0)?;
-    let mut q = alloc::vec![integer(1)?];
-    for j in 1..s.len().max(c.len()) {
+    let mut q = match pair {
+        Pair::Circular => alloc::vec![integer(1)?],
+        Pair::Hyperbolic => Vec::new(),
+    };
+    for j in q.len()..s.len().max(c.len()) {
         q.push(
             s.get(j)
                 .unwrap_or(&zero)
@@ -180,8 +230,26 @@ fn magnitudes(p: &BallPolynomial, cx: &mut Context) -> Result<Vec<Bounds>, Conve
     p.terms(DEGREE, cx)?.iter().map(magnitude).collect()
 }
 
-// For Y = exp(P) or Y = (sin(P), cos(P)), write Y' = P' J Y
-// with J the identity or a quarter turn. The degree-n prefix Q obeys
+/// The identity and the swap (u,v) ↦ (v,u) have operator norm one.
+/// For either J, ‖exp((P(x) − P(tx)) J)‖₂ ≤ exp(Σ |aᵢ| rⁱ) for
+/// 0 ≤ t ≤ 1, with the sum starting at i = 1.
+fn amplified_residual(
+    a: &[Bounds],
+    q: &[Bounds],
+    order: usize,
+    radius: &Bounds,
+    cx: &mut Context,
+) -> Result<Bounds, ConversionError> {
+    let residual = integrated_residual(a, q, order, radius, cx)?;
+    let mut change = integer(0)?;
+    for ai in a.iter().skip(1).rev() {
+        change = change.add_with(ai, cx)?.mul_with(radius, cx)?;
+    }
+    residual.mul_with(&change.exp_with(cx)?, cx)
+}
+
+// Write Y' = P' J Y with J the identity, a quarter turn, or
+// an exchange of coordinates. The degree-n prefix Q obeys
 // Q' = P' J Q through degree n−1. Integrating the remaining products
 // along the segment from 0 to x gives (i/k) |a_i| ‖q_j‖ r^k for
 // k = i+j > n, before any amplification by the homogeneous equation.
