@@ -234,6 +234,38 @@ pub(crate) const fn fixed_exp_bounds(x: Value, decimal: bool) -> (Value, Value) 
     refine(arg, word(1 << 16), false, x.neg)
 }
 
+/// Enclose |b^x-1| / 10^a for a = adjusted(x) <= -3, carrying
+/// the sign and decade separately. The first term is p < 24 and
+/// each subsequent term shrinks by at least 64. See stable-logs.md.
+pub(crate) const fn fixed_exp_m1_bounds(x: Value, decimal: bool) -> (Value, Value) {
+    let a = x.adjusted();
+    let log = if decimal { TEN } else { TWO };
+    let p = ratio(log, extend(x.m), ten(a - x.e));
+    // 24 Q < 10^291. Never expand a power at a remote scale.
+    let t = if a <= -291 {
+        Int::ZERO
+    } else {
+        div_rem(p, ten(-a)).0
+    };
+    let mut sum = p;
+    let mut term = p;
+    let mut k = 2;
+    while !term.const_is_zero() {
+        term = by_word(times(term, t), k);
+        sum = if x.neg && k.is_multiple_of(2) {
+            sum.wrapping_sub(term)
+        } else {
+            sum.wrapping_add(term)
+        };
+        k += 1;
+    }
+    let error = word(1 << 20);
+    (
+        endpoint(sum.wrapping_sub(error), a, x.neg),
+        endpoint(sum.wrapping_add(error), a, x.neg),
+    )
+}
+
 /// Transfer an endpoint with its first 100 fractional digits and an exact
 /// sticky bit. No destination rounding boundary needs that many digits.
 const fn endpoint(m: Int, e: i64, neg: bool) -> Value {
