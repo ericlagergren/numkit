@@ -104,7 +104,10 @@ Given a positive weight τ, minimize
 F(x) = f(x) − τ ∑ᵢ ln(−cᵢ(x)).
 ```
 
-The gradient is ∇f + ∑ᵢ μᵢ ∇cᵢ with μᵢ = τ/(−cᵢ). Start each inner
+The gradient is ∇f + ∑ᵢ μᵢ ∇cᵢ with μᵢ = τ/(−cᵢ). Each component
+uses an exact sum of products of the represented derivatives and
+multipliers, rounded once with the same 65,536-place span limit as the
+box solver. Start each inner
 [box solve](#finite-box-constraints) with a fresh L-BFGS history at
 the last returned point. After an inner stationarity exit, reduce τ
 by a factor of ten if another solve is needed. Each inner solve starts

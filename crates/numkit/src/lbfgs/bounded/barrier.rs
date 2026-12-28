@@ -2,10 +2,8 @@
 
 use alloc::vec::Vec;
 
-use super::{
-    Bounds, Context, D, Error, Options, Result, Sample, Stop, axpy, finite, norm, validate,
-};
-use crate::Status;
+use super::{Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, validate};
+use crate::{DecimalDot, Status};
 
 /// Objective and smooth inequality values at a box-feasible point.
 /// The solver can probe the nonlinear boundary and its exterior.
@@ -150,10 +148,21 @@ impl<const N: usize> BarrierSample<N> {
     fn derivatives(&self, cx: &mut Context, weight: &D) -> Result<([D; N], Vec<D>)> {
         let mut gradient = self.gradient.clone();
         let mut multipliers = Vec::with_capacity(self.inequalities.len());
-        for (c, row) in &self.inequalities {
-            let mu = positive(cx.div(weight, &-c))?;
-            axpy(cx, &mut gradient, &mu, row)?;
-            multipliers.push(mu);
+        if self.inequalities.is_empty() {
+            return Ok((gradient, multipliers));
+        }
+        for (c, _) in &self.inequalities {
+            multipliers.push(positive(cx.div(weight, &-c))?);
+        }
+        // Opposing barrier terms can dwarf and then cancel the objective
+        // derivative. Round once after summing the represented products.
+        for (i, component) in gradient.iter_mut().enumerate() {
+            let mut sum = DecimalDot::with_limits(65_536, 64)?;
+            sum.add_product(component, &D::ONE)?;
+            for (mu, (_, row)) in multipliers.iter().zip(&self.inequalities) {
+                sum.add_product(mu, row.get(i).ok_or(Error::Invalid)?)?;
+            }
+            *component = finite(sum.finish_round(cx))?;
         }
         check_status(cx)?;
         Ok((gradient, multipliers))

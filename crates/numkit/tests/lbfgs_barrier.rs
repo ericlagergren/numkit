@@ -329,3 +329,29 @@ fn bounds_and_callback_errors() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn cancelling_barrier_terms_preserve_the_objective_gradient() -> Test {
+    // Both slacks are one at x=0. Their weighted derivatives are
+    // ±10^36, leaving the objective derivative equal to one.
+    let options = BarrierOptions {
+        initial_weight: D::new(1, 12),
+        max_outer_iterations: 0,
+        ..Default::default()
+    };
+    let r = options.minimize([D::ZERO], &[-D::ONE], &[D::ONE], |cx, [x]| {
+        let a = D::new(1, -48);
+        Ok(BarrierSample {
+            value: x.clone(),
+            gradient: [D::ONE],
+            inequalities: vec![
+                (cx.fma(&a, x, &-D::ONE), [a.clone()]),
+                (cx.fma(&-&a, x, &-D::ONE), [-a]),
+            ],
+        })
+    })?;
+    assert_eq!(r.stop, BarrierStop::OuterLimit);
+    assert_eq!(r.projected_gradient, [D::ONE]);
+    assert_eq!(r.stationarity, D::ONE);
+    Ok(())
+}
