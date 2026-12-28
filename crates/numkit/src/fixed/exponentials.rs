@@ -1,4 +1,4 @@
-//! Single-rounded powers of two and ten on fixed and runtime scales.
+//! Single-rounded exponentials on fixed and runtime scales.
 
 use super::{
     Compact64, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
@@ -8,7 +8,7 @@ use crate::{
     ConversionError, Rounding,
     bounded::{Value, Wide, power},
     elementary::integer_power,
-    interchange::{fixed_exp_bounds, fixed_exp_m1_bounds},
+    interchange::{ExpBase, fixed_exp_bounds, fixed_exp_m1_bounds},
 };
 
 /// Subtract one before destination rounding. The power endpoints
@@ -36,7 +36,7 @@ const fn adjust(mut v: Value, shifted: bool, upper: bool) -> Value {
 }
 
 /// Return one sufficient rounding input or an enclosure to project.
-const fn exponential(mut x: Value, decimal: bool, shifted: bool) -> (Value, Option<Value>) {
+const fn exponential(mut x: Value, base: ExpBase, shifted: bool) -> (Value, Option<Value>) {
     if x.exact_zero() {
         return (
             if shifted {
@@ -56,8 +56,20 @@ const fn exponential(mut x: Value, decimal: bool, shifted: bool) -> (Value, Opti
             None,
         );
     }
+    if shifted && matches!(base, ExpBase::Natural) && order <= -84 {
+        // 0 < exp(x) - 1 - x < x² < 10^(order-81). Carry the
+        // strict correction on a finer grid than every destination,
+        // including just inside a negative power of ten.
+        let m = x.m.wrapping_mul(power((81 - (order - x.e)) as usize));
+        let m = if x.neg {
+            m.wrapping_sub(Wide::ONE)
+        } else {
+            m.wrapping_add(Wide::ONE)
+        };
+        return (Value::new(x.neg, m, order - 81), None);
+    }
     if shifted && order < -2 {
-        let (a, b) = fixed_exp_m1_bounds(x, decimal);
+        let (a, b) = fixed_exp_m1_bounds(x, base);
         return (a, Some(b));
     }
     if order < -90 {
@@ -74,10 +86,10 @@ const fn exponential(mut x: Value, decimal: bool, shifted: bool) -> (Value, Opti
     }
 
     x.strip(77);
-    if x.e >= 0 {
+    if x.e >= 0 && !matches!(base, ExpBase::Natural) {
         // At most eleven integer digits, including trailing zeros.
         let n = x.m.as_limbs()[0] * 10u64.pow(x.e as u32);
-        if decimal {
+        if matches!(base, ExpBase::Decimal) {
             let e = if x.neg { -(n as i64) } else { n as i64 };
             return (
                 adjust(Value::new(false, Wide::ONE, e), shifted, false),
@@ -92,10 +104,11 @@ const fn exponential(mut x: Value, decimal: bool, shifted: bool) -> (Value, Opti
         }
     }
 
+    // For nonzero rational x, exp(x) is transcendental.
     // Noninteger decimal powers of 2 and 10 are irrational. Remaining
     // integer powers of two have too many digits for a rounding tie,
     // even after the optional subtraction.
-    let (a, b) = fixed_exp_bounds(x, decimal);
+    let (a, b) = fixed_exp_bounds(x, base);
     (adjust(a, shifted, false), Some(adjust(b, shifted, true)))
 }
 
@@ -107,6 +120,29 @@ const fn agree(a: Value, b: Value) -> bool {
 /// Compact coefficients widen before entering the common workspace.
 macro_rules! exponentials {
     ($($wide:ident)?) => {
+        /// Round e raised to this power once at the destination.
+        /// Either sign of zero gives one, rounded to the destination.
+        /// An inexact runtime result uses the finest fitting scale.
+        ///
+        /// # Errors
+        ///
+        /// Overflow gives [`ConversionError::Range`]. If the fixed
+        /// workspace cannot decide rounding, returns [`ConversionError::Inexact`].
+        pub const fn checked_exp(self, mode: Rounding) -> Result<Self, ConversionError> {
+            self.checked_exponential(ExpBase::Natural, false, mode)
+        }
+
+        /// Round exp(x) − 1 once, retaining small increments near zero.
+        /// Either sign of zero retains its sign and scale.
+        ///
+        /// # Errors
+        ///
+        /// Overflow gives [`ConversionError::Range`]. If the fixed
+        /// workspace cannot decide rounding, returns [`ConversionError::Inexact`].
+        pub const fn checked_exp_m1(self, mode: Rounding) -> Result<Self, ConversionError> {
+            self.checked_exponential(ExpBase::Natural, true, mode)
+        }
+
         /// Round ten raised to this power once at the destination.
         /// For integer exponents the preferred coefficient is one.
         /// An inexact runtime result uses the finest fitting scale.
@@ -116,7 +152,7 @@ macro_rules! exponentials {
         /// Overflow gives [`ConversionError::Range`]. If the fixed
         /// workspace cannot decide rounding, returns [`ConversionError::Inexact`].
         pub const fn checked_exp10(self, mode: Rounding) -> Result<Self, ConversionError> {
-            self.checked_exponential(true, false, mode)
+            self.checked_exponential(ExpBase::Decimal, false, mode)
         }
 
         /// Round two raised to this power once at the destination.
@@ -129,7 +165,7 @@ macro_rules! exponentials {
         /// Overflow gives [`ConversionError::Range`]. If the fixed
         /// workspace cannot decide rounding, returns [`ConversionError::Inexact`].
         pub const fn checked_exp2(self, mode: Rounding) -> Result<Self, ConversionError> {
-            self.checked_exponential(false, false, mode)
+            self.checked_exponential(ExpBase::Binary, false, mode)
         }
 
         /// Round 10^x − 1 once, retaining small increments near zero.
@@ -140,7 +176,7 @@ macro_rules! exponentials {
         /// Overflow gives [`ConversionError::Range`]. If the fixed
         /// workspace cannot decide rounding, returns [`ConversionError::Inexact`].
         pub const fn checked_exp10m1(self, mode: Rounding) -> Result<Self, ConversionError> {
-            self.checked_exponential(true, true, mode)
+            self.checked_exponential(ExpBase::Decimal, true, mode)
         }
 
         /// Round 2^x − 1 once, retaining small increments near zero.
@@ -151,17 +187,17 @@ macro_rules! exponentials {
         /// Overflow gives [`ConversionError::Range`]. If the fixed
         /// workspace cannot decide rounding, returns [`ConversionError::Inexact`].
         pub const fn checked_exp2m1(self, mode: Rounding) -> Result<Self, ConversionError> {
-            self.checked_exponential(false, true, mode)
+            self.checked_exponential(ExpBase::Binary, true, mode)
         }
 
         /// An overflow at just one endpoint leaves the result unresolved.
         const fn checked_exponential(
             self,
-            decimal: bool,
+            base: ExpBase,
             shifted: bool,
             mode: Rounding,
         ) -> Result<Self, ConversionError> {
-            let (a, b) = exponential(self.fields()$(.$wide())?, decimal, shifted);
+            let (a, b) = exponential(self.fields()$(.$wide())?, base, shifted);
             let lo = Self::fit(a, Some(mode));
             let Some(b) = b else {
                 return lo;

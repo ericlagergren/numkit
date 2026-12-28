@@ -1,6 +1,7 @@
-"""Regenerate exact and directed references for checked powers of two and ten.
+"""Regenerate exact and directed references for checked exponentials.
 
-Run python3 -B tools/fixed_exps.py with --shifted for the two increments.
+Run python3 -B tools/fixed_exps.py with --shifted for binary/decimal
+increments or --natural for exp and exp_m1.
 """
 
 import ctypes as c
@@ -17,7 +18,7 @@ I32_MAX = 2**31 - 1
 
 
 def endpoint(x, base, side, shifted):
-    """Both exponentials increase on the full real line."""
+    """All exponentials increase on the full real line."""
     with real() as z:
         if lib.mpfr_set_str(z, str(x).encode(), 10, side):
             raise ValueError(x)
@@ -33,6 +34,8 @@ def endpoint(x, base, side, shifted):
 
 def bounds(x, base, shifted):
     """Use short exact coefficients on representable results and ties."""
+    if not x and not shifted:
+        return [d.Decimal(1)], 0
     if x == x.to_integral_value():
         n = int(x)
         if shifted and n == 0:
@@ -50,7 +53,7 @@ def bounds(x, base, shifted):
             return [d.Decimal(f"{sign}{'9'*k}E{e}")], max(0, -n)
         if base == 10:
             return [d.Decimal(f"1E{n}")], -n
-        if abs(n) <= 512:
+        if base == 2 and abs(n) <= 512:
             y = d.Decimal(2**n) if n >= 0 else d.Decimal(f"{5**(-n)}E{n}")
             return [y-1 if shifted else y], max(0, -n)
     return [endpoint(x, base, side, shifted) for side in (DOWN, UP)], None
@@ -78,10 +81,10 @@ def project(y, preferred, mode, name, minimum, maximum, limit):
     return "range"
 
 
-def vector(shifted, name, coeff, scale, *limits):
+def vector(operations, name, coeff, scale, *limits):
     x = d.Decimal(f"{coeff}E{-scale}")
     results = []
-    for base in (2, 10):
+    for base, shifted in operations:
         ends, preferred = bounds(x, base, shifted)
         for mode in modes:
             values = {project(y, preferred, mode, name, *limits) for y in ends}
@@ -126,10 +129,38 @@ def cases(shifted, minimum, maximum, limit):
                 yield sign*(k+offset), 0
 
 
+def natural_cases(minimum, maximum, limit):
+    # Sample the transition at exp(x) ~= 10^(-i32::MAX), and
+    # exp(x) ~= max coefficient * 10^(-i32::MIN) for each width.
+    if maximum == I32_MAX:
+        lo = -int(maximum * math.log(10))
+        hi = int(math.log(limit) - minimum * math.log(10))
+        for offset in (-2, -1, 0, 1, 2):
+            yield lo+offset, 0
+            yield hi+offset, 0
+    digits = len(str(limit)) - 1
+    for sign in (-1, 1):
+        for k in (83, 84, 85):
+            if maximum >= k:
+                yield sign, k
+            if maximum >= k + digits:
+                yield sign * limit, k + digits
+        # Resolve both sides of exp(±ln 2) and exp(ln(3/2))−1.
+        s = min(maximum, digits)
+        if s:
+            for ratio in (d.Decimal(2), d.Decimal("1.5")):
+                m = int(ratio.ln().scaleb(s))
+                yield sign * m, s
+                yield sign * (m+1), s
+
+
 if __name__ == "__main__":
     if lib.mpfr_set_emin(c.c_long(-10**12)) or lib.mpfr_set_emax(c.c_long(10**12)):
         raise ArithmeticError("MPFR must support wide exponents")
-    shifted = "--shifted" in sys.argv
+    natural = "--natural" in sys.argv
+    shifted = "--shifted" in sys.argv or natural
+    # The MPFR names for the natural base have no base suffix.
+    operations = (("", False), ("", True)) if natural else ((2, shifted), (10, shifted))
     with d.localcontext(prec=600, Emax=10**12, Emin=-10**12):
         for name, minimum, maximum, limit in [
             *[(f"fixed{b}", 0, 0, 2**(b-1)-1) for b in [32, 64, 96, 128, 256]],
@@ -139,4 +170,7 @@ if __name__ == "__main__":
             *[(f"scaled{b}", I32_MIN, I32_MAX, 2**(b-1)-1) for b in [96, 128, 256]],
         ]:
             for row in cases(shifted, minimum, maximum, limit):
-                vector(shifted, name, *row, minimum, maximum, limit)
+                vector(operations, name, *row, minimum, maximum, limit)
+            if natural:
+                for row in natural_cases(minimum, maximum, limit):
+                    vector(operations, name, *row, minimum, maximum, limit)
