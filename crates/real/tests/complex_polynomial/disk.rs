@@ -323,3 +323,101 @@ fn cover_limits_and_empty_inputs() -> Test {
     assert_eq!(constant.certify_root_cover_at(&invalid, 16), domain);
     Ok(())
 }
+
+#[test]
+fn shuffled_centers_and_unequal_separations() -> Test {
+    let roots = [(0, 0), (1, 0), (2, 0), (3, 0), (100, 0)];
+    let f = P::new(&coefficients(&roots)?)?;
+    let centers = [100, 1, 3, 0, 2].map(|x| center(x, 0));
+    // At 100 the higher terms exceed the linear one at 97/4.
+    // At half that radius the linear term dominates.
+    assert_eq!(f.certify_simple_roots_at(&centers, 0, 24)?, None);
+    for budget in [1, 8] {
+        let radii = f
+            .certify_simple_roots_at(&centers, budget, 24)?
+            .ok_or("missing certificate")?;
+        let quarter = D::new(25, 2);
+        assert_eq!(radii[0], D::new(12125, 3));
+        assert_eq!(radii[1..], vec![quarter; 4]);
+        let disks: Vec<_> = centers.iter().cloned().zip(radii).collect();
+        let report = f.certify_root_cover_at(&disks, 24)?;
+        assert!(report.complete);
+        assert_eq!(report.counts, [Some(1); 5]);
+    }
+    Ok(())
+}
+
+#[test]
+fn approximate_centers_and_uncertain_coefficients() -> Test {
+    // z² + c with c in a small square around −1. At both centers
+    // the linear term dominates on the initial circle of radius 1/2.
+    let c = rect("-1", "0.01", "0", "0.01")?;
+    let f = P::new(&[point(1, 0)?, point(0, 0)?, c])?;
+    let centers = [1, -1].map(|x| Complex::new(D::from(x), D::new(1, 1)));
+    for budget in [0, 8] {
+        let result = f.certify_simple_roots_at(&centers, budget, 24)?;
+        assert_eq!(result, Some(vec![D::new(5, 1); 2]));
+    }
+
+    // A lone center has no neighbor. For P(z) = 2z − 6 − 8i the
+    // origin has residual magnitude ten and root distance five.
+    let linear = P::new(&[point(2, 0)?, point(-6, -8)?])?;
+    let at_zero = linear.certify_simple_roots_at(&[center(0, 0)], 0, 24)?;
+    let at_root = linear.certify_simple_roots_at(&[center(3, 4)], 1, 24)?;
+    assert_eq!(at_zero, Some(vec![D::from(10)]));
+    assert_eq!(at_root, Some(vec![D::ONE]));
+    Ok(())
+}
+
+#[test]
+fn no_certificate_for_ambiguous_or_missing_roots() -> Test {
+    let centers = [center(-1, 0), center(1, 0)];
+    let simple = P::new(&coefficients(&[(-1, 0), (1, 0)])?)?;
+    let duplicate = [center(1, 0), center(1, 0)];
+    assert_eq!(simple.certify_simple_roots_at(&duplicate, 8, 16)?, None);
+    assert_eq!(simple.certify_simple_roots_at(&centers[..1], 8, 16)?, None);
+    let repeated = P::new(&coefficients(&[(1, 0), (1, 0)])?)?;
+    let uncertain = P::new(&[rect("0", "1", "0", "0")?, point(1, 0)?, point(0, 0)?])?;
+    for f in [repeated, uncertain] {
+        assert_eq!(f.certify_simple_roots_at(&centers, 8, 16)?, None);
+    }
+
+    // Roots 1 and −n/10000. The negative root lies on or just outside
+    // the initial disk of radius 0.5 about −1. No retry may recover it.
+    for n in [15000, 15001] {
+        let f = P::new(&[point(10000, 0)?, point(n - 10000, 0)?, point(-n, 0)?])?;
+        for budget in [0, 1, 8] {
+            assert_eq!(f.certify_simple_roots_at(&centers, budget, 24)?, None);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn constant_families_limits_and_vanishing_separation() -> Test {
+    let constant = P::new(&[point(0, 2)?])?;
+    let empty = P::new(&[])?;
+    let maybe_zero = P::new(&[rect("0", "0", "1", "1")?])?;
+    assert_eq!(
+        constant.certify_simple_roots_at(&[], 0, 4096)?,
+        Some(vec![])
+    );
+    assert_eq!(empty.certify_simple_roots_at(&[], 8, 1)?, None);
+    assert_eq!(maybe_zero.certify_simple_roots_at(&[], 8, 1)?, None);
+    let limit = Err(RealError::Limit);
+    let too_many = vec![center(0, 0); 65];
+    assert_eq!(empty.certify_simple_roots_at(&too_many, 0, 16), limit);
+    for (budget, p) in [(9, 1), (usize::MAX, 1), (0, 0), (0, 4097)] {
+        assert_eq!(empty.certify_simple_roots_at(&[], budget, p), limit);
+    }
+    for x in [D::INFINITY, -D::INFINITY, D::NAN] {
+        let z = Complex::new(x, D::ZERO);
+        let result = empty.certify_simple_roots_at(&[z], 0, 16);
+        assert_eq!(result, Err(RealError::Domain));
+    }
+    let least = "1e-1000000000000000000".parse::<D>()?;
+    let close = [center(0, 0), Complex::new(D::ZERO, least)];
+    let quadratic = P::new(&coefficients(&[(0, 0), (0, 1)])?)?;
+    assert_eq!(quadratic.certify_simple_roots_at(&close, 8, 2)?, None);
+    Ok(())
+}

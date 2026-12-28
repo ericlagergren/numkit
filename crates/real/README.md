@@ -733,6 +733,14 @@ and separately flags complete coverage. A disk with count zero
 still participates in the disjointness check. Only a complete
 cover accounts for every root of every polynomial in the family.
 
+When you have approximate centers and expect only simple roots, pass one
+center per root to `certify_simple_roots_at(&centers, max_halvings, p)`.
+On success, keep each positive radius with its original center. The
+[automatic search](EVIDENCE.md#simple-root-disks-from-approximate-centers)
+certifies that each disk contains one simple root and the disks cover all
+roots. A result of `None` leaves the candidates unverified. At most eight
+halvings are allowed per center.
+
 ## Certify a scalar root
 
 Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
