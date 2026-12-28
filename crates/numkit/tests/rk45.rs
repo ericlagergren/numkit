@@ -225,6 +225,28 @@ fn oscillator_and_stiff_rejection() -> Test {
 }
 
 #[test]
+fn clip_before_rounding_the_remaining_distance() -> Test {
+    // At five digits the exact step rounds up to 1.0013, while
+    // adding it to 100 rounds down to 101 and leaves an unusable tail.
+    let opts = Options {
+        precision: 5,
+        initial_step: D::new(100126, 5),
+        max_attempts: 2,
+        ..controls()
+    };
+    for sign in [D::ONE, -D::ONE] {
+        let start = &sign * D::from(100);
+        let end = &sign * D::new(10100126, 5);
+        let r = solve_rk45(start, end.clone(), &[D::ZERO], &opts, |_, _, _, out| {
+            out.fill(D::ONE);
+            Ok(())
+        })?;
+        assert_eq!((r.stop, r.time, r.accepted), (Stop::Reached, end, 1));
+    }
+    Ok(())
+}
+
+#[test]
 fn time_and_state_resolution() -> Test {
     let opts = Options {
         precision: 3,
