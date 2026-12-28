@@ -248,6 +248,17 @@ explains why an inconclusive result can be a singleton. See the
 [tests](tests/krawczyk.rs) for a two-variable exponential system refined
 to an absolute width below 10⁻¹⁵.
 
+## Integrate a complex exponential
+
+For a `ComplexBallPolynomial` P and finite `Complex<Decimal>` points a and b,
+`P.integral_exp_between(&a, &b, order, p)` encloses the oriented integral
+of exp(P(z)) dz from a to b. It uses a midpoint series on a single
+straight segment, with a [bound on every omitted term together](EVIDENCE.md#exponential-segment-integrals).
+Use order 0 through 64 and precision 1 through 4096 significant digits.
+Both coefficient uncertainty and the omitted terms contribute to the
+resulting Cartesian box. If it is too wide, raise the order, increase
+precision or split the segment and sum the enclosures.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
