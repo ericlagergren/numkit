@@ -327,7 +327,7 @@ macro_rules! ieee {
                 [const] asin=>asin_round,
                 [const] acos=>acos_round,[const] atan=>atan_round,[const] sin_pi=>sin_pi_round,[const] cos_pi=>cos_pi_round,
                 [const] tan_pi=>tan_pi_round,[const] asin_pi=>asin_pi_round,[const] acos_pi=>acos_pi_round,
-                [const] atan_pi=>atan_pi_round,
+                [const] atan_pi=>atan_pi_round,[const] sinc_pi=>sinc_pi_round,
                 [const] sinh=>sinh_round,[const] cosh=>cosh_round,[const] tanh=>tanh_round,[const] asinh=>asinh_round,
                 [const] acosh=>acosh_round,[const] atanh=>atanh_round);
             /// Return the polar angle of `(x, self)` in radians from −π to π.
