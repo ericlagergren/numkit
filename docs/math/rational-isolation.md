@@ -7,6 +7,10 @@ once and call `isolate` on it. The counter stores integer Sturm chains
 for the square-free factors grouped by multiplicity. All comparisons
 and subdivisions use exact arithmetic.
 
+When a closed interval already isolates a single distinct root, use
+[`AlgebraicReal`](algebraic-real.md) for exact equality, rational
+comparison and refinement of that root.
+
 ```rust
 use numkit::{Rational as Q, RationalPolynomial as P, RealRootRegion};
 
