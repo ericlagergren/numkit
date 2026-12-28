@@ -33,10 +33,8 @@ fn scalar_distribution_references() -> Result {
         let cdf = read()?;
         let sf = read()?;
         for p in [7, 34, 68] {
-            if shape.is_integer() {
-                let pdf = defined(x.gamma_pdf_at(&shape, &scale, p)?)?;
-                assert!(pdf.contains(density.clone()), "{p} digits, {row}");
-            }
+            let pdf = defined(x.gamma_pdf_at(&shape, &scale, p)?)?;
+            assert!(pdf.contains(density.clone()), "{p} digits, {row}");
             let lower = defined(x.gamma_cdf_at(&shape, &scale, p)?)?;
             let upper = defined(x.gamma_sf_at(&shape, &scale, p)?)?;
             assert!(lower.contains(cdf.clone()), "{p} digits, {row}");
@@ -270,10 +268,10 @@ fn density_parameter_and_arithmetic_limits() -> Result {
         assert_eq!(empty.gamma_pdf_at(&one, &bad, 16), Err(RealError::Domain));
         assert_eq!(empty.gamma_pdf_at(&bad, &one, 16), Err(RealError::Domain));
     }
-    for shape in [D::new(5, 1), D::new(15, 1), D::from(65)] {
+    for shape in [D::new(4, 1), D::new(16, 1), D::from(65)] {
         assert_eq!(empty.gamma_pdf_at(&shape, &one, 16), Err(RealError::Limit));
     }
-    for (df, p) in [(1, 8), (127, 8), (130, 8), (2, 0), (2, 4097)] {
+    for (df, p) in [(1, 0), (127, 257), (130, 8), (2, 0), (2, 4097)] {
         assert_eq!(empty.chi_square_pdf_at(df, p), Err(RealError::Limit));
     }
     let tiny = D::from_parts(false, 1u8.into(), -MAX_EXPONENT - 1)?;
