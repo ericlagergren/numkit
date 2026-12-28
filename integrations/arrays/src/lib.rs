@@ -242,6 +242,8 @@ mod adapters;
 #[cfg(feature = "faer")]
 mod faer_adapter;
 
+pub use solve::VerifiedPseudoinverse;
+
 mod determinant;
 pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
 pub use solve::condition::{

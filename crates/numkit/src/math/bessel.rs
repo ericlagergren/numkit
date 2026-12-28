@@ -106,6 +106,8 @@ fn series(x: &Decimal, m: u32, modified: bool, p: usize) -> Option<(Decimal, Dec
     None
 }
 
+mod zeros;
+
 impl Context {
     /// Integer-order Bessel function of the first kind Jₙ(x).
     /// For finite nonzero arguments the series supports |n| ≤ 256, |x| ≤ 64

@@ -31,6 +31,8 @@ fn every_count_against_weighted_bernoulli_convolution() -> Result {
                 let upper = Q::ONE - &cumulative;
                 let cdf = defined(input.binomial_cdf_at(n, k, 140)?)?;
                 let sf = defined(input.binomial_sf_at(n, k, 140)?)?;
+                let pmf = defined(input.binomial_pmf_at(n, k, 140)?)?;
+                assert_eq!(pmf, Bounds::singleton(weight.to_decimal(&mut exact))?);
                 // Each mass is a multiple of 4^(-n), so 128 places suffice.
                 assert_eq!(cdf, Bounds::singleton(cumulative.to_decimal(&mut exact))?);
                 assert_eq!(sf, Bounds::singleton(upper.to_decimal(&mut exact))?);
@@ -267,6 +269,71 @@ fn quantile_trial_and_conversion_budgets() -> Result {
         assert_eq!(
             defined(x.binomial_isf(&constant)?)?,
             Bounds::singleton(D::from(4096))?
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn mass_includes_interior_peaks_and_direct_small_values() -> Result {
+    let half = D::new(5, 1);
+    let unit = RealSet::from(Bounds::new(D::ZERO, D::ONE)?);
+    let peak = Bounds::new(D::ZERO, half.clone())?;
+    assert_eq!(defined(unit.binomial_pmf_at(2, 1, 34)?)?, peak);
+    let interval = RealSet::from(Bounds::new(D::new(25, 2), D::new(75, 2))?);
+    let ball = RealSet::from(Ball::new(half, D::new(25, 2))?);
+    // For n=3 and k=1 the peak is 4/9 at p=1/3. The smaller
+    // endpoint value is 9/64 at p=3/4.
+    let range = Bounds::new(D::new(140625, 6), D::new(4444445, 7))?;
+    for x in [interval, ball] {
+        assert_eq!(defined(x.binomial_pmf_at(3, 1, 7)?)?, range);
+        assert_eq!(defined(x.binomial_pmf_at(3, 2, 7)?)?, range);
+        assert_eq!(
+            defined(x.binomial_pmf_at(3, 0, 7)?)?,
+            Bounds::new(D::new(15625, 6), D::new(421875, 6))?
+        );
+    }
+    let tiny = D::new(1, 120);
+    let center = Context::UNLIMITED.clone().sub(&D::ONE, &D::new(2, 120));
+    let near_one = RealSet::from(Ball::new(center, tiny.clone())?);
+    let near_zero = RealSet::from(Ball::new(D::new(2, 120), tiny)?);
+    let mass = Bounds::new(D::new(1, 7680), D::new(3i128.pow(64), 7680))?;
+    assert_eq!(defined(near_one.binomial_pmf_at(64, 0, 34)?)?, mass);
+    assert_eq!(defined(near_zero.binomial_pmf_at(64, 64, 34)?)?, mass);
+    Ok(())
+}
+
+#[test]
+fn mass_endpoints_clipping_and_limits() -> Result {
+    let zero = Bounds::singleton(D::ZERO)?;
+    let one = Bounds::singleton(D::ONE)?;
+    let p0 = RealSet::from(zero.clone());
+    let p1 = RealSet::from(one.clone());
+    for n in [1, 3, 64] {
+        assert_eq!(defined(p0.binomial_pmf_at(n, 0, 1)?)?, one);
+        assert_eq!(defined(p1.binomial_pmf_at(n, 0, 1)?)?, zero);
+        assert_eq!(defined(p0.binomial_pmf_at(n, i64::from(n), 16)?)?, zero);
+        assert_eq!(defined(p1.binomial_pmf_at(n, i64::from(n), 16)?)?, one);
+    }
+    let x = RealSet::from(Bounds::new(-D::ONE, D::from(2))?);
+    let partial = |r| SetImage::Partial(PartialRange::Bounded(r));
+    assert_eq!(x.binomial_pmf_at(0, 0, 4096)?, partial(one.clone()));
+    for k in [i64::MIN, -1, 65, i64::MAX] {
+        assert_eq!(x.binomial_pmf_at(64, k, 1)?, partial(zero.clone()));
+    }
+    assert_eq!(
+        x.binomial_pmf_at(2, 1, 7)?,
+        partial(Bounds::new(D::ZERO, D::new(5, 1))?)
+    );
+    let exterior = RealSet::from(Ball::new(D::from(3), D::ONE)?);
+    let tangent = RealSet::from(Ball::new(D::from(2), D::ONE)?);
+    assert_eq!(exterior.binomial_pmf_at(0, 0, 7)?, SetImage::Undefined);
+    assert_eq!(tangent.binomial_pmf_at(64, 64, 1)?, partial(one));
+    assert_eq!(RealSet::Empty.binomial_pmf_at(64, 2, 1)?, SetImage::Empty);
+    for (n, p) in [(65, 1), (2, 0), (3, 4097)] {
+        assert_eq!(
+            RealSet::Empty.binomial_pmf_at(n, 0, p),
+            Err(RealError::Limit)
         );
     }
     Ok(())

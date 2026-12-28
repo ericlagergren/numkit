@@ -90,7 +90,7 @@ pub type DecimalSet = RealSet<Decimal>;
 pub type BinarySet = RealSet<binary::Float>;
 
 mod isolation;
-pub use isolation::BallRootIsolation;
+pub use isolation::{BallRefinementStop, BallRootIsolation, BallRootRefinement};
 
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};

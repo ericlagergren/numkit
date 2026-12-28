@@ -475,6 +475,62 @@ python3 -B crates/real/tools/ball_root_isolation.py > crates/real/tests/ball_roo
 cargo test --locked -p numkit-real --test ball_root_isolation
 ```
 
+## Refining a simple real root
+
+[`BallPolynomial::refine_simple_root_at`](src/isolation/refinement.rs)
+starts from a closed candidate interval. Even a box from
+[`isolate_roots_at`](#real-root-isolation-for-ball-polynomials) needs a
+fresh proof, as the polynomial or the precision may have changed.
+The initial range, derivative and endpoint tests use no Newton steps.
+The derivative must exclude zero throughout the input. An exact endpoint
+zero or a uniform sign bracket suffices for existence. Otherwise the
+Newton steps must establish existence within `max_steps`. No steps and
+no such initial proof leave the candidate uncertified.
+
+Each step charges one unit before trying to contract, including an
+unsuccessful attempt. The original range stays valid on every smaller
+box. Intersect successive derivative bounds to keep the original strict
+sign. The [Newton inclusion test](#scalar-interval-newton-certificates)
+and all contractions apply to every fixed coefficient choice. A later
+stall, budget stop or arithmetic range failure during contraction retains
+the most recent certificate. The final width must be representable.
+At fixed precision, degree d and s attempted steps this costs
+O((d+1)² (s+1)) interval operations and O(d+1) temporary intervals.
+
+The certificate includes two different bounds. Round the width of the
+final box X up to obtain `width`. For coefficient radii rᵢ, set h to the
+minimum of |x| on X and take an upper bound L on |P′| from the derivative
+enclosure. Then every interval covering the roots of the entire family
+has width at least
+
+```text
+2 (r₀ + r₁ h + r₂ h² + … + r_d hᵈ) / L.
+```
+
+If X has fixed sign, choose two polynomials with opposite extreme
+coefficients. On positive X use all upper endpoints in the first and
+all lower endpoints in the second. On negative X reverse the choices
+for odd powers. At the first polynomial's root u in X, the second has
+absolute value 2 Σ rᵢ |u|ⁱ. Its own root v also lies in X. The mean
+value theorem gives L |v−u| ≥ 2 Σ rᵢ hⁱ. On a box containing zero use
+only the two opposite constant terms and take identical higher terms.
+Their difference is exactly 2 r₀, again proving the bound since h = 0.
+
+Evaluate this nonnegative polynomial by Horner steps rounded down at
+the exact minimum magnitude h. Round the doubling and division down
+as well to obtain `minimum_width`. Check that this lower bound fits
+even the downward-rounded width of X. It can underestimate the spread,
+including rounding to zero. Only a value strictly above the tolerance
+proves `Uncertainty`. Refinement still attempts to narrow X and reports
+the actual number of steps. A stall or limit alone leaves attainability
+undecided.
+
+The [tests](tests/ball_root_refinement.rs) compare exact rational
+extrema of linear families across 200 parameter and budget choices,
+verify both signs of uncertain quadratic roots, and exercise equality
+at the width threshold, low precision, exact endpoints, zero budgets,
+an arithmetic limit and failed recertification.
+
 ## Finite polynomial products
 
 The [coefficient operations](src/polynomial.rs) take real balls in
