@@ -15,8 +15,11 @@ mod analytic_integral;
 mod exponential;
 mod formal;
 mod guarded;
+mod hyperbolic;
 
 type Coefficient = Complex<Ball<Decimal>>;
+
+mod radius;
 
 /// A univariate polynomial of degree at most 64 with complex box coefficients.
 ///
@@ -223,6 +226,8 @@ impl ComplexBallPolynomial {
         )
     }
 }
+
+mod disk;
 
 fn is_zero(z: &Coefficient) -> bool {
     z.re.is_singleton() && z.im.is_singleton() && z.contains_zero()
