@@ -1375,6 +1375,13 @@ and `Ill` for ill-formed input. Operations propagate the weakest guarantee.
 This includes `hull` and `intersection`, where IEEE 1788 always assigns `Trv`.
 These operations do not establish full IEEE 1788 conformance.
 
+## Linear convolution
+
+For a [full linear convolution](docs/math/convolution.md) use
+`Complex::try_convolve_with_scratch` with two nonempty complex
+sequences. It writes n + m − 1 output samples after all transforms
+succeed. With `alloc`, `Complex::try_convolve` reserves the workspace.
+
 ## Discrete Fourier transforms
 
 For a row-major grid use [`Complex::try_fftn_with_scratch`](crates/numkit/src/fft/axes.rs)
