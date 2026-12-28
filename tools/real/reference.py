@@ -1,4 +1,4 @@
-"""Generate version 1 decimal endpoint fixtures. See ../EVIDENCE.md."""
+"""Generate version 1 decimal endpoint fixtures. See ../../docs/real/EVIDENCE.md."""
 
 from fractions import Fraction
 

@@ -1,4 +1,4 @@
-"""Principal polar angles at rational inputs. See ../EVIDENCE.md."""
+"""Principal polar angles at rational inputs. See ../../docs/real/EVIDENCE.md."""
 from fractions import Fraction
 
 import flint

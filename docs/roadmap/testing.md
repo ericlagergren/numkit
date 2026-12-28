@@ -93,7 +93,7 @@ has local [limit tests](../../crates/numkit/tests/elementary_limits.rs) and a
 Both encodings run in all ten rounding modes.
 
 Collect per-module line and region coverage with `cargo llvm-cov`, keeping
-core, alloc, all features and real reports separate as well as merged.
+core, alloc and all features reports separate as well as merged.
 Add branch coverage on a compatible nightly. Report production code
 separately from fixtures, proofs and generated tables. Review uncovered
 branches for rounding, sign, special values, error returns, capacity and
