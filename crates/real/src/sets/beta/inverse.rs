@@ -10,7 +10,7 @@ mod student;
 
 /// A rounded trial point is sufficient if it lies strictly inside
 /// the bracket. Otherwise the current grid cannot certify progress.
-fn midpoint(lo: &Decimal, hi: &Decimal, cx: &mut Context) -> Result<Decimal, RealError> {
+pub(super) fn midpoint(lo: &Decimal, hi: &Decimal, cx: &mut Context) -> Result<Decimal, RealError> {
     let sum = if lo.is_zero() {
         hi.clone()
     } else {
