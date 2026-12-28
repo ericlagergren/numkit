@@ -1672,6 +1672,49 @@ circle, although only the first has a boundary root.
 cargo test --locked -p numkit-real --test complex_polynomial disk::
 ```
 
+## Complete complex root covers
+
+The [cover method](src/disk_cover.rs) checks up to 64 caller-supplied
+disks and retains every result of the [single-disk test](#complex-disk-root-counts)
+in input order. A count of zero is an exclusion certificate and a
+missing count leaves that disk unresolved. Neither an overlap nor a
+missing count invalidates an individual certificate on another disk.
+
+For centers a, b and positive radii r, s, require the outward lower
+bound on |a − b|² to exceed the outward upper bound on (r + s)².
+The `disjoint` flag requires this strict test for every pair, including
+zero-count disks. Contact, overlap and insufficient precision all
+leave this flag false. In particular, z² − 1 on the two unit disks
+centered at ±1 has certified counts [1, 1] but the closed disks
+touch at zero.
+
+The `complete` flag also requires a leading coefficient box excluding
+zero, a count for every disk and a sum equal to the polynomial degree.
+Every fixed coefficient choice then has that degree. By the fundamental
+theorem of algebra, the disjoint interior counts exhaust all roots with
+multiplicity. Each disk with count one isolates a simple root. Larger
+counts can include multiple roots or clusters of distinct roots. A
+constant family excluding zero has a complete empty cover. An empty
+coefficient list, a family containing the zero polynomial or a leading
+box containing zero cannot pass.
+
+For m disks and degree bound n the work is O(m n² + m²) arithmetic
+operations with O(m + n) storage. The method neither chooses the disks
+nor refines them. An incomplete report leaves the caller free to adjust
+the disks or repeat with higher precision. Both input limits are 64.
+Precision ranges from 1 through 4,096 digits and the squared distances
+and radius sums must be representable.
+
+The [tests](tests/complex_polynomial/disk.rs) check a quartic with
+an uncertain constant and counts [2, 1, 1]. Omitting its last disk
+still certifies the first two counts. Further cases cover duplicated
+disks, repeated roots, a boundary root, close separation resolved at
+higher precision, uncertain degree and the 64-disk limit.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial disk::
+```
+
 ## Optional cost report
 
 ```sh
