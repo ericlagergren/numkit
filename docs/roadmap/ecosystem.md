@@ -168,9 +168,15 @@ Wheel tests run in an isolated environment. They check
 [functions](../../integrations/python/tests/test_functions.py) against
 Python's decimal and fractions modules.
 
-**Proposed.** Add a fixed-point type once the runtime-scale types report
-conditions. `Scaled128` returns a rounded product or quotient without an
-Inexact status, so a Python context could not set flags or honor traps.
+**Available in Rust.** `Compact64`, `Scaled96`, `Scaled128` and `Scaled256`
+report `ROUNDED` and `INEXACT` for products, quotients and rescaling.
+[Tests](../../crates/numkit/tests/runtime_status.rs) distinguish
+discarded trailing zeros from numerical changes across scale limits.
+
+**Proposed.** Add a Python fixed-point type. Feed successful operations'
+conditions to the [context](../../integrations/python/src/context.rs) so
+both sticky flags are recorded before checking the current operation's
+traps. Map range and zero-divisor failures separately.
 
 ## E8 · Trait coverage
 
