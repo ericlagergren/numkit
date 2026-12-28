@@ -10,6 +10,7 @@ use crate::{
     UFixed256,
     bounded::Value,
     elementary::{self, Output},
+    fixed::UScaled128,
     interchange::Decoded,
 };
 #[cfg(feature = "alloc")]
@@ -1554,6 +1555,7 @@ macro_rules! fixed {
     };
 }
 
+fixed!(@convert UScaled128);
 fixed!(@convert UFixed64<S>);
 fixed!(@convert UFixed128<S>);
 fixed!(@convert UFixed256<S>);

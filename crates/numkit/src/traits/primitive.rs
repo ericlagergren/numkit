@@ -391,6 +391,10 @@ primitives!(Fixed128<S>, fixed);
 primitives!(Fixed256<S>, fixed);
 primitives!(Numeric<P,S> where P, fixed);
 primitives!(DotNetDecimal, fixed);
+// Unsigned types accept mathematical integer inputs through their sign checks.
+use crate::UScaled128;
+
+primitives!(@integers UScaled128);
 primitives!(@integers UFixed64<S>);
 primitives!(@integers UFixed128<S>);
 primitives!(@integers UFixed256<S>);
