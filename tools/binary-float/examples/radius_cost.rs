@@ -9,6 +9,9 @@ use binary_float_lab::{
 };
 use numkit::Rational;
 
+#[path = "radius_cost/long.rs"]
+mod long;
+
 const LENGTH: usize = 256;
 const WIDTHS: [u32; 8] = [53, 128, 256, 512, 1024, 2048, 4096, 8192];
 
@@ -32,6 +35,8 @@ struct Step {
 }
 
 struct Chain {
+    bits: u32,
+    cx: Context,
     up: Context,
     factor: Ball,
     full_factor_radius: Binary,
@@ -42,7 +47,7 @@ struct Chain {
 impl Chain {
     // Start at 1. Each positive factor has midpoint 2047/2048 and
     // radius 2^-40. Precompute midpoint products and local roundoff.
-    fn new(bits: u32) -> Self {
+    fn new(bits: u32, length: usize) -> Self {
         let cx = Context::new(bits, Round::NearestEven).unwrap();
         let up = Context::new(bits, Round::Up).unwrap();
         let factor = Ball {
@@ -51,8 +56,8 @@ impl Chain {
         };
         let full_factor_radius = expand(up, factor.radius);
         let mut result = Ball::point(cx.from_parts(&1.into(), 0).unwrap().value);
-        let mut steps = Vec::with_capacity(LENGTH);
-        for _ in 0..LENGTH {
+        let mut steps = Vec::with_capacity(length);
+        for _ in 0..length {
             let rounded = Ball::point(result.midpoint.clone())
                 .mul(&Ball::point(factor.midpoint.clone()), cx)
                 .unwrap();
@@ -65,6 +70,8 @@ impl Chain {
             assert_eq!(result.midpoint, rounded.midpoint);
         }
         Self {
+            bits,
+            cx,
             up,
             factor,
             full_factor_radius,
@@ -86,15 +93,19 @@ impl Chain {
 
     // All centers are positive. Keep the same arithmetic order as
     // Mag::product_radius, rounding every operation toward +infinity.
-    fn full(&self) -> Binary {
+    fn full_step(&self, center: &Binary, r: &Binary, rounding: &Binary) -> Binary {
         let mul = |a: &Binary, b: &Binary| self.up.mul(a, b).unwrap().value;
         let add = |a: &Binary, b: &Binary| self.up.add(a, b).unwrap().value;
+        let a = mul(center, &self.full_factor_radius);
+        let b = mul(&self.factor.midpoint, r);
+        let c = mul(r, &self.full_factor_radius);
+        add(&add(&add(&a, &b), &c), rounding)
+    }
+
+    fn full(&self) -> Binary {
         let mut r = self.up.from_parts(&0.into(), 0).unwrap().value;
         for step in &self.steps {
-            let a = mul(&step.center, &self.full_factor_radius);
-            let b = mul(&self.factor.midpoint, &r);
-            let c = mul(&r, &self.full_factor_radius);
-            r = add(&add(&add(&a, &b), &c), &step.full_rounding);
+            r = self.full_step(&step.center, &r, &step.full_rounding);
         }
         r
     }
@@ -112,7 +123,7 @@ impl Chain {
         let power = |sign: i128| {
             Rational::new((2047 << 29) + sign, 1 << 40)
                 .unwrap()
-                .checked_powi(LENGTH as i32)
+                .checked_powi(self.steps.len() as i32)
                 .unwrap()
         };
         let (lo, hi) = (power(-1), power(1));
@@ -136,7 +147,7 @@ fn sample<T>(f: impl Fn(&Chain) -> T, chain: &Chain) -> f64 {
     let mut count = 0u64;
     loop {
         black_box(f(black_box(chain)));
-        count += LENGTH as u64;
+        count += chain.steps.len() as u64;
         let elapsed = start.elapsed();
         if elapsed.as_millis() >= 30 {
             return elapsed.as_secs_f64() * 1e9 / count as f64;
@@ -149,7 +160,7 @@ fn run(check_only: bool) {
         println!("bits,compact_bytes,full_bytes,compact_width,excess_ppm,compact_ns,full_ns");
     }
     for bits in WIDTHS {
-        let chain = Chain::new(bits);
+        let chain = Chain::new(bits, LENGTH);
         let (bytes, width, excess) = chain.verify();
         if check_only {
             continue;
@@ -178,7 +189,12 @@ fn run(check_only: bool) {
 }
 
 fn main() {
-    run(std::env::args().any(|arg| arg == "--check"));
+    let check = std::env::args().any(|arg| arg == "--check");
+    if std::env::args().any(|arg| arg == "--long") {
+        long::run(check);
+    } else {
+        run(check);
+    }
 }
 
 #[test]
