@@ -5,6 +5,9 @@ use numkit::Decimal;
 
 use crate::VerificationError;
 
+mod singular;
+pub use singular::{SingularCountBounds, SingularCountError, VerifiedSingularCounts};
+
 /// Eigenvalue counts of A − shift I, including multiplicities.
 ///
 /// Each range applies to every symmetric matrix A in the family.
@@ -25,11 +28,12 @@ pub struct InertiaBounds {
 pub enum InertiaError {
     /// The shift is infinite or NaN.
     NonFiniteShift,
-    /// The intervals at a pair of transpose positions differ.
+    /// Real intervals differ at transpose positions, complex boxes
+    /// are not conjugates or a diagonal box has nonzero imaginary range.
     NotSymmetric {
-        /// Zero-based row of the lower triangular entry.
+        /// Zero-based row on or below the diagonal.
         row: usize,
-        /// Zero-based column of the lower triangular entry.
+        /// Zero-based column on or below the diagonal.
         column: usize,
     },
     /// Shape, size or exact conversion failure.
@@ -41,7 +45,7 @@ impl fmt::Display for InertiaError {
         match self {
             Self::NonFiniteShift => f.write_str("inertia requires a finite shift"),
             Self::NotSymmetric { row, column } => {
-                write!(f, "asymmetric interval at ({row}, {column})")
+                write!(f, "interval symmetry violated at ({row}, {column})")
             }
             Self::Verification(e) => e.fmt(f),
         }
@@ -79,6 +83,8 @@ pub trait VerifiedInertia {
     /// scale at most 1,024. Exact arithmetic errors propagate.
     fn verified_inertia(&self, shift: &Decimal) -> Result<InertiaBounds, InertiaError>;
 }
+
+pub(crate) mod hermitian;
 
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel {
@@ -173,7 +179,7 @@ mod kernel {
         Ok(result)
     }
 
-    fn verify(
+    pub(super) fn verify(
         (rows, columns): (usize, usize),
         a: &impl Index<(usize, usize), Output = Entry>,
         shift: &Decimal,
@@ -204,7 +210,13 @@ mod kernel {
             }
             mid[n * i + i] -= &shift;
         }
+        compare_shifted(mid, &radii)
+    }
 
+    // The shifted midpoint is symmetric and stored in row-major order.
+    pub(super) fn compare_shifted(mut mid: Vec<Q>, radii: &[Q]) -> Outcome {
+        let n = radii.len();
+        debug_assert_eq!(mid.len(), n * n);
         // For symmetric perturbations F bounded entrywise by the radii,
         // 2|xᵢ xⱼ| ≤ xᵢ² + xⱼ² gives −D ⪯ F ⪯ D, where D is the
         // diagonal of row sums. Ordered eigenvalues are monotone in ⪯.

@@ -2,6 +2,8 @@
 
 use alloc::vec::Vec;
 
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 use crate::{Context, ConversionError, Decimal, Rational};
 
 /// The unique polynomial of degree less than n through n distinct nodes.
@@ -25,11 +27,19 @@ use crate::{Context, ConversionError, Decimal, Rational};
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
 #[derive(Clone, Debug)]
-pub struct BarycentricTable<'a> {
+pub struct BarycentricTable<'a, #[cfg(has_allocator_api)] A: Allocator = Global> {
     /// References to the original samples, ordered by increasing coordinate.
+    #[cfg(not(has_allocator_api))]
     points: Vec<&'a (Rational, Rational)>,
+    /// Storage allocated by the caller.
+    #[cfg(has_allocator_api)]
+    points: Vec<&'a (Rational, Rational), A>,
     /// Exact reciprocal products in increasing coordinate order.
+    #[cfg(not(has_allocator_api))]
     weights: Vec<Rational>,
+    /// Storage allocated by the caller.
+    #[cfg(has_allocator_api)]
+    weights: Vec<Rational, A>,
 }
 
 impl<'a> BarycentricTable<'a> {
@@ -48,19 +58,48 @@ impl<'a> BarycentricTable<'a> {
     /// Returns [`ConversionError::Invalid`] for an empty grid or repeated
     /// coordinate. Returns [`ConversionError::Range`] for more than
     /// [`Self::MAX_NODES`] points or an input or weight calculation
-    /// exceeding [`Self::MAX_COMPONENT_BITS`].
+    /// exceeding [`BarycentricTable::MAX_COMPONENT_BITS`].
     pub fn new(samples: &'a [(Rational, Rational)]) -> Result<Self, ConversionError> {
+        Self::build(
+            samples,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<'a, #[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, BarycentricTable, 'a) {
+    /// Allocate the table in `allocator` on Rust 1.100+. Rational values
+    /// continue to own their components independently.
+    ///
+    /// # Errors
+    ///
+    /// The same input checks as [`BarycentricTable::new`] apply.
+    #[cfg(has_allocator_api)]
+    pub fn new_in(
+        samples: &'a [(Rational, Rational)],
+        allocator: A,
+    ) -> Result<Self, ConversionError> {
+        Self::build(samples, allocator)
+    }
+
+    /// Validate the samples and build the table in the selected storage.
+    fn build(
+        samples: &'a [(Rational, Rational)],
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Result<Self, ConversionError> {
         if samples.is_empty() {
             return Err(ConversionError::Invalid);
         }
-        if samples.len() > Self::MAX_NODES {
+        if samples.len() > BarycentricTable::MAX_NODES {
             return Err(ConversionError::Range);
         }
         for (x, y) in samples {
             check(x)?;
             check(y)?;
         }
-        let mut points: Vec<_> = samples.iter().collect();
+        let mut points = vec_in!(samples.len(), allocator.clone());
+        points.extend(samples.iter());
         points.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         if points
             .iter()
@@ -72,7 +111,7 @@ impl<'a> BarycentricTable<'a> {
 
         // Visit each unordered pair once. Before inversion each entry is
         // the product of differences with all other nodes visited so far.
-        let mut weights: Vec<Rational> = Vec::with_capacity(points.len());
+        let mut weights: allocated!(A, Vec, Rational) = vec_in!(points.len(), allocator);
         for (x, _) in &points {
             let mut product = Rational::ONE;
             for ((other, _), previous) in points.iter().zip(&mut weights) {
@@ -98,7 +137,7 @@ impl<'a> BarycentricTable<'a> {
     /// # Errors
     ///
     /// Rejects extrapolation and inputs or intermediates exceeding
-    /// [`Self::MAX_COMPONENT_BITS`] with [`ConversionError::Range`].
+    /// [`BarycentricTable::MAX_COMPONENT_BITS`] with [`ConversionError::Range`].
     pub fn at(&self, x: &Rational) -> Result<Rational, ConversionError> {
         Ok(self.evaluate::<false>(x)?.0)
     }
@@ -193,7 +232,7 @@ impl<'a> BarycentricTable<'a> {
 }
 
 /// Inspect the component widths without copying either magnitude.
-fn check(x: &Rational) -> Result<(), ConversionError> {
+pub(super) fn check(x: &Rational) -> Result<(), ConversionError> {
     let words = BarycentricTable::MAX_COMPONENT_BITS / 64;
     if x.numerator_limbs().len() > words || x.denominator_limbs().len() > words {
         return Err(ConversionError::Range);
@@ -202,7 +241,7 @@ fn check(x: &Rational) -> Result<(), ConversionError> {
 }
 
 /// Limit growth after reduction and before using the next operand.
-fn bounded(x: Rational) -> Result<Rational, ConversionError> {
+pub(super) fn bounded(x: Rational) -> Result<Rational, ConversionError> {
     check(&x)?;
     Ok(x)
 }

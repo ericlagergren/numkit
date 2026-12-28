@@ -1,6 +1,8 @@
 //! Piecewise cubic Hermite interpolation on an exact rational grid.
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 use crate::{ConversionError, Rational};
 
 mod spline;
@@ -27,11 +29,15 @@ pub use spline::CubicSpline;
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
 #[derive(Clone, Debug)]
-pub struct PchipTable<'a> {
+pub struct PchipTable<'a, #[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Samples in strictly increasing coordinate order.
     points: &'a [(Rational, Rational)],
     /// First derivatives in the same order as the samples.
+    #[cfg(not(has_allocator_api))]
     slopes: Vec<Rational>,
+    /// Storage allocated by the caller.
+    #[cfg(has_allocator_api)]
+    slopes: Vec<Rational, A>,
 }
 
 impl<'a> PchipTable<'a> {
@@ -45,18 +51,44 @@ impl<'a> PchipTable<'a> {
     /// Returns [`ConversionError::Invalid`] for fewer than two points or
     /// coordinates that are not strictly increasing.
     pub fn new(points: &'a [(Rational, Rational)]) -> Result<Self, ConversionError> {
+        Self::build(
+            points,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<'a, #[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, PchipTable, 'a) {
+    /// Allocate the table in `allocator` on Rust 1.100+. Rational values
+    /// continue to own their components independently.
+    ///
+    /// # Errors
+    ///
+    /// The same input checks as [`PchipTable::new`] apply.
+    #[cfg(has_allocator_api)]
+    pub fn new_in(
+        points: &'a [(Rational, Rational)],
+        allocator: A,
+    ) -> Result<Self, ConversionError> {
+        Self::build(points, allocator)
+    }
+
+    /// Validate the samples and build the table in the selected storage.
+    fn build(
+        points: &'a [(Rational, Rational)],
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Result<Self, ConversionError> {
         let [a, b, rest @ ..] = points else {
             return Err(ConversionError::Invalid);
         };
         let mut left = Secant::new(a, b)?;
+        let mut slopes = vec_in!(points.len(), allocator);
         let [c, tail @ ..] = rest else {
-            return Ok(Self {
-                points,
-                slopes: vec![left.slope.clone(), left.slope],
-            });
+            slopes.extend([left.slope.clone(), left.slope]);
+            return Ok(Self { points, slopes });
         };
         let mut right = Secant::new(b, c)?;
-        let mut slopes = Vec::with_capacity(points.len());
         slopes.push(left.endpoint(&right));
         slopes.push(left.interior(&right));
         for (a, b) in rest.iter().zip(tail) {

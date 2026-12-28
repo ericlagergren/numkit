@@ -5,6 +5,8 @@
 use alloc::vec::Vec;
 
 use super::{Bins, ConversionError};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 
 /// Room for a full product, carries, low rounding bins and nearby terms.
 const INLINE: usize = 24;
@@ -15,8 +17,8 @@ const TERM: usize = (140_usize + 20 + 17).div_ceil(18);
 
 /// A contiguous subrange of the N-bin layout. An empty vector selects
 /// the small array. The first term positions it anywhere in the layout.
-#[derive(Clone, Debug)]
-pub struct Window<const N: usize> {
+#[derive(Clone)]
+pub struct Window<const N: usize, #[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Absolute index of the first stored bin. N denotes an empty window.
     start: usize,
     /// Absolute range requested by insertions and merges, excluding
@@ -25,10 +27,28 @@ pub struct Window<const N: usize> {
     /// Storage before the first spill.
     local: [i64; INLINE],
     /// Expanded storage, never constructed as a large temporary array.
+    #[cfg(not(has_allocator_api))]
     heap: Vec<i64>,
+    /// Expanded storage in the supplied allocator.
+    #[cfg(has_allocator_api)]
+    heap: Vec<i64, A>,
 }
 
-impl<const N: usize> super::State<Window<N>> {
+impl<const N: usize, #[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug
+    for allocated!(A, Window, N)
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Window")
+            .field("start", &self.start)
+            .field("used", &self.used)
+            .field("bins", &self.words())
+            .finish()
+    }
+}
+
+impl<const N: usize, #[cfg(has_allocator_api)] A: Allocator>
+    super::State<allocated!(A, Window, N)>
+{
     /// The first stored bin is relative to the full layout. Its weight
     /// must travel with the slice, even when only inline bins are used.
     pub(super) const fn mean_bins(&self) -> (&[i64], i64) {
@@ -36,13 +56,26 @@ impl<const N: usize> super::State<Window<N>> {
     }
 }
 
-impl<const N: usize> AsRef<[i64]> for Window<N> {
+impl<const N: usize, #[cfg(has_allocator_api)] A: Allocator> AsRef<[i64]>
+    for allocated!(A, Window, N)
+{
     fn as_ref(&self) -> &[i64] {
         self.words()
     }
 }
 
-impl<const N: usize> Window<N> {
+impl<const N: usize, #[cfg(has_allocator_api)] A: Allocator> allocated!(A, Window, N) {
+    /// Remain inline until a spill actually needs the allocator.
+    #[cfg(has_allocator_api)]
+    pub(super) fn new_in(allocator: A) -> Self {
+        Self {
+            start: N,
+            used: N..N,
+            local: [0; INLINE],
+            heap: Vec::new_in(allocator),
+        }
+    }
+
     /// Borrow the same storage for const means and runtime reductions.
     const fn words(&self) -> &[i64] {
         if self.start == N {
@@ -54,7 +87,9 @@ impl<const N: usize> Window<N> {
         }
     }
 }
-impl<const N: usize> AsMut<[i64]> for Window<N> {
+impl<const N: usize, #[cfg(has_allocator_api)] A: Allocator> AsMut<[i64]>
+    for allocated!(A, Window, N)
+{
     fn as_mut(&mut self) -> &mut [i64] {
         if self.start == N {
             &mut []
@@ -67,6 +102,10 @@ impl<const N: usize> AsMut<[i64]> for Window<N> {
 }
 
 impl<const N: usize> super::Owned for Window<N> {
+    #[cfg(has_allocator_api)]
+    type With<A: Allocator + Clone> = Window<N, A>;
+    #[cfg(has_allocator_api)]
+    const GLOBAL: Self::With<Global> = Self::EMPTY;
     const EMPTY: Self = Self {
         start: N,
         used: N..N,
@@ -75,7 +114,9 @@ impl<const N: usize> super::Owned for Window<N> {
     };
 }
 
-impl<const N: usize> Bins for Window<N> {
+impl<const N: usize, #[cfg(has_allocator_api)] A: Allocator + Clone> Bins
+    for allocated!(A, Window, N)
+{
     fn first(&self) -> usize {
         self.start
     }
@@ -117,7 +158,7 @@ impl<const N: usize> Bins for Window<N> {
         let len = (right - left).max(2 * old_len).max(INLINE).min(N);
         let start = left.saturating_sub((len - (right - left)) / 2).min(N - len);
         if len > INLINE {
-            let mut bins = Vec::new();
+            let mut bins = vec_in!(0, self.heap.allocator().clone());
             bins.try_reserve_exact(len)
                 .map_err(|_| ConversionError::Range)?;
             bins.resize(len, 0);

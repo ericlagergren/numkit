@@ -11,6 +11,9 @@
 //! # Ok::<(), binary_float_lab::Error>(())
 //! ```
 
+mod division;
+mod roots;
+
 use num_bigint::{BigInt, BigUint};
 
 use super::{Binary, Context, Error, MAX_EXPONENT, Round, Rounded};
@@ -99,6 +102,34 @@ impl Mag {
         // A carry can increase the leading exponent by one. Even then
         // the result fits in the wider radius range.
         Self::from_parts(n, x.exponent + 32 * omitted).unwrap()
+    }
+
+    // A nonzero midpoint has an odd significand, so conversion to
+    // Mag was exact precisely when it had at most 30 bits. Otherwise
+    // use the predecessor of the upward bound, allowing for a carry.
+    fn floor_abs(x: &Binary) -> Self {
+        let mut m = Self::from_abs(x);
+        if x.significand.bits() > 30 {
+            if m.mantissa == TOP {
+                m.mantissa *= 2;
+                m.exponent -= 1;
+            }
+            m.mantissa -= 1;
+        }
+        m
+    }
+
+    // A nonnegative difference rounded down in units of the larger
+    // operand. None means the subtraction would be negative.
+    fn difference_units(self, rhs: Self) -> Option<u32> {
+        if rhs.is_zero() {
+            return Some(self.mantissa);
+        }
+        if self.is_zero() || (self.exponent, self.mantissa) < (rhs.exponent, rhs.mantissa) {
+            return None;
+        }
+        let gap = (self.exponent - rhs.exponent).min(30);
+        Some(self.mantissa - rhs.mantissa.div_ceil(1u32 << gap))
     }
 
     /// Add with upward rounding and bounded alignment.
