@@ -6,6 +6,68 @@ nalgebra 0.35.0 and faer 0.24.4. Use a path dependency on
 `faer`, and import `CheckedArray`. The adapter uses numkit's `alloc` feature.
 All three array libraries are optional and disabled by default.
 
+## Compressed sparse matrices
+
+Use `CsrMatrix<T>` for compressed rows and `CscMatrix<T>` for compressed
+columns. These owned types work with all optional array features disabled.
+The constructor takes the shape, offsets, minor indices and values.
+Storage is zero-based. Each segment has strictly increasing indices,
+so unsorted or duplicate coordinates give `SparseError::Order`. Offsets
+start at zero, never decrease and end at the stored count. Equal adjacent
+offsets represent an empty row or column.
+
+```rust
+use numkit::Rational as Q;
+use numkit_arrays::CsrMatrix;
+
+// [1  0  2]
+// [0  0  0]
+// [0 -1  0]
+let a = CsrMatrix::new(3, 3, vec![0, 2, 2, 3], vec![0, 2, 1],
+                       vec![Q::ONE, Q::from_integer(2), -Q::ONE])?;
+let x = [Q::new(1, 2)?, Q::ONE, Q::new(1, 3)?];
+let c = a.into_csc()?;
+let y = c.exact_matvec(&x)?;
+let values: Vec<_> = y.into_iter().map(|dot| dot.into_inner()).collect();
+assert_eq!(values, [Q::new(7, 6)?, Q::ZERO, -Q::ONE]);
+assert_eq!(c.column(1).unwrap().0, &[2]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`exact_matvec` returns one unrounded `DotElement` accumulator per row.
+The vector must have one entry per column. Empty rows give empty states.
+Absent entries skip the corresponding scalar product, even for a
+nonfinite vector value. Explicit zeros count toward `nnz()` and participate
+in arithmetic, so a stored zero multiplied by infinity is an error.
+Both formats process the stored products of each row in increasing
+column order. A failure reports the first offending row and column in
+the matrix's storage order, which can differ between CSR and CSC.
+
+`transpose()` exchanges the dimensions and compression direction in
+constant time using the same buffers. `into_csr()` and `into_csc()` keep
+the shape, count entries by destination segment and move them by a
+stable permutation. Visiting source segments in order gives increasing
+destination indices. Each swap places an entry at its final position.
+Conversion needs no scalar cloning or arithmetic and preserves signed
+zeros, decimal quanta and NaN payloads. Both conversion and multiplication
+take O(rows + columns + stored entries) work plus scalar arithmetic.
+
+Neither construction nor transpose allocates new buffers. Large shapes
+are possible because only the compressed axis needs an offset array.
+Conversion and multiplication check byte counts and reserve new storage
+before filling it. The default limit is 256 MiB. The `_with_limit` methods
+accept a byte limit per call.
+
+- Conversion charges one `usize` per output offset plus one per stored
+  entry. Conversion consumes the input even on failure.
+- Multiplication charges the element storage of the dense accumulator
+  vector, with a minimum charge of one byte per row.
+
+These limits exclude existing inputs, allocation overhead and internal
+scalar allocations. Each accumulator retains its own arithmetic limits.
+An exceeded budget gives `SparseError::Limit`. Unrepresentable sizes
+and reservation failures give `SparseError::Capacity`.
+
 ## faer matrices
 
 The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
@@ -449,6 +511,50 @@ equations in `f64` leaves about eight correct digits.
 ```sh
 cargo run --locked --features nalgebra --example longley
 ```
+
+## Exact rank factorization and nullspace
+
+For an m × n matrix A of `Rational` entries, use `ExactRankFactorization`
+on ndarray or nalgebra. The result gives rank r, the original pivot
+columns C in increasing column order, and coordinates F such that
+A = C F. Both factors are owned and column-major. To obtain a basis
+for all solutions of Ax = 0, call `right_nullspace()` on the factors.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::Rational as Q;
+use numkit_arrays::ExactRankFactorization;
+
+let a = arr2(&[[1, 3, 0], [2, 6, 1]]).mapv(Q::from_integer);
+let f = a.exact_rank_factorization()?;
+assert_eq!(f.rank(), 2);
+assert_eq!(f.pivot_columns(), &[0, 2]);
+assert_eq!(f.columns(), &arr2(&[[1, 0], [2, 1]]).mapv(Q::from_integer));
+assert_eq!(f.coordinates(), &arr2(&[[1, 3, 0], [0, 0, 1]]).mapv(Q::from_integer));
+assert_eq!(f.right_nullspace()?, arr2(&[[-3], [1], [0]]).mapv(Q::from_integer));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Exact row reduction searches columns left to right, selecting the first
+available nonzero pivot in each. The nonzero rows of the reduced row
+echelon form are F. The same row operations transform C into an identity
+above zero rows, so C F and A reduce to the same matrix. Inverting these
+row operations proves A = C F and the independence of the pivot columns.
+
+Each basis vector sets one free coordinate to one and the remaining free
+coordinates to zero. Its pivot coordinates are the negatives of the
+corresponding column of F. This gives n − r independent solutions and
+every solution is determined by its free coordinates. The basis is the
+n × n identity for zero rank, including zero rows. Full column rank gives
+an n × 0 result.
+
+Nonempty inputs take O(m n (r + 1)) rational operations and O(m n)
+stored entries. Bit lengths can grow. The optional basis separately
+requires n (n − r) entries, which can greatly exceed the input size.
+Unrepresentable shapes and failed reservations return
+`SolveError::Capacity`. The factors remain available if the basis fails.
 
 ## Decimal QR and least squares
 

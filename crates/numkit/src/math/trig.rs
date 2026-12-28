@@ -175,7 +175,8 @@ impl Context {
         self.trig::<true>(&x.as_decimal(), Trig::Cos)
     }
 
-    /// Tangent of an angle in radians.
+    /// Tangent of an angle in radians. See [`Self::tan_certified`] for a
+    /// directed check in the destination rounding mode.
     pub fn tan(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Tan)
     }
@@ -436,7 +437,8 @@ impl Context {
     ///
     /// The arguments follow the `atan2(y, x)` convention. The sign
     /// of `y` distinguishes the two sides of the negative real
-    /// axis, even when `y` is zero.
+    /// axis, even when `y` is zero. See [`Self::atan2_certified`] for
+    /// a directed check in the destination rounding mode.
     pub fn atan2(&mut self, y: &impl Operand, x: &impl Operand) -> Decimal {
         self.polar_angle(&y.as_decimal(), &x.as_decimal())
     }
