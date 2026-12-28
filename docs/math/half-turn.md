@@ -22,6 +22,9 @@ for example, `atan_pi(1)` is 0.2 in half-even and 0.3 in half-up.
 The [Cauchy distribution](cauchy.md) uses `atan2_pi` for both tails
 and `tan_pi` for quantiles.
 
+See [checked half-turns](fixed-turns.md) for signed fixed and runtime
+scales, exact decimal reduction and the bounded rounding argument.
+
 ## Signs and poles
 
 For tangent at an integer or half-integer, start with the sign of x
@@ -44,9 +47,9 @@ The general path uses guard digits. It can still give the wrong last
 digit for a difficult rounding. A private context starts at `p + 32`
 significant digits for a request of p digits. A short result or one
 close to a rounding boundary gets a second evaluation at twice the
-working precision, capped at 99,900 digits. The existing
-[half-turn sine and cosine](../../crates/numkit/src/math/extended.rs)
-also limit their decimal input coefficients to 99,900 digits.
+working precision, reserving 100 places from the work budget (99,900
+digits by default). Half-turn sine and cosine extract the fractional
+part and integer parity directly from the input coefficient.
 If the starting precision exceeds the cap, a kernel exhausts its
 workspace, or both evaluations remain undecided, the result is quiet
 NaN with `INSUFFICIENT_STORAGE`. Exact contexts require an exact case.

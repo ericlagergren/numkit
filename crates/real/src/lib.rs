@@ -20,6 +20,8 @@ use core::{
 
 use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
+pub mod global;
+
 mod adaptive;
 pub use adaptive::{
     Accuracy, Evaluation, Limits, ReductionEvaluation, ReductionLimits, Stop, Work,
@@ -28,28 +30,41 @@ mod affine;
 pub use affine::Affine;
 mod complex_hyperbolic;
 pub use complex_hyperbolic::ComplexBoxHyperbolic;
+pub mod cubature;
 mod decision;
 mod densities;
 mod hypergeometric;
 mod newton;
+pub mod picard;
 mod series;
 mod shifted;
 mod taylor;
+pub mod trajectory;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
-pub use taylor::{TaylorIntegral, TaylorModel, TaylorStop, integrate_taylor};
+pub use taylor::{
+    TaylorIntegral, TaylorModel, TaylorStop,
+    arcsine::{
+        ArcsineIntegral, ArcsineStop, PowerLog, TanhSinhIntegral, TanhSinhStop,
+        integrate_arcsine_tanh_sinh, integrate_power_log_tanh_sinh,
+    },
+    integrate_taylor,
+};
 
 /// Finite inclusive decimal bounds.
 pub type Bounds = Interval<Decimal>;
 
 mod isolation;
-pub use isolation::BallRootIsolation;
+pub use isolation::{BallRefinementStop, BallRootIsolation, BallRootRefinement};
 
 mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
 mod ray;
-pub use ray::{ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_ray};
+pub use ray::{
+    EndpointPower, ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_endpoint,
+    integrate_ray,
+};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,8 +121,8 @@ pub trait ComputableReal {
 }
 
 /// A lazy expression over exact inputs. Cloning shares subexpressions.
-/// Each evaluation pass computes a shared node only once. Up to 256 nested
-/// operations are supported. Errors are reported during evaluation.
+/// Each evaluation pass computes a shared node only once. Use
+/// [Limits::max_nodes] to bound evaluation of deep expressions.
 ///
 /// ```
 /// use numkit_real::Real;
@@ -141,7 +156,6 @@ enum Node {
     Pi,
     Apply(Unary, Real),
     Combine(Binary, Real, Real),
-    Limit,
 }
 
 impl From<i32> for Real {
@@ -173,11 +187,38 @@ impl TryFrom<Decimal> for Real {
     }
 }
 
+// Detach uniquely owned children before their Rc drops. Shared subtrees
+// stay intact until the last owner visits them. Pi is a childless
+// placeholder in a node which can no longer be observed.
+impl Drop for Real {
+    fn drop(&mut self) {
+        fn detach(value: &mut Real, pending: &mut Vec<Real>) {
+            value.depth = 0;
+            if let Some(node) = Rc::get_mut(&mut value.node) {
+                match core::mem::replace(node, Node::Pi) {
+                    Node::Apply(_, a) => pending.push(a),
+                    Node::Combine(_, a, b) => {
+                        pending.push(a);
+                        pending.push(b);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if self.depth != 0 {
+            let mut pending = Vec::new();
+            detach(self, &mut pending);
+            while let Some(mut child) = pending.pop() {
+                detach(&mut child, &mut pending);
+            }
+        }
+    }
+}
+
 impl Real {
     fn new(node: Node, depth: usize) -> Self {
-        // Also bound the depth of recursive Rc destruction.
         Self {
-            node: Rc::new(if depth > 256 { Node::Limit } else { node }),
+            node: Rc::new(node),
             depth,
         }
     }
@@ -457,7 +498,7 @@ impl Real {
     /// doubling the working precision as needed up to `limit` significant
     /// digits. Cancellation can require many more working digits than
     /// the requested number of decimal places. Use a trusted limit in
-    /// `1..=numkit::MAX_PRECISION`. Memory and runtime grow with precision.
+    /// `1..=Context::MAX_PRECISION`. Memory and runtime grow with precision.
     ///
     /// # Errors
     ///
@@ -476,11 +517,11 @@ impl Real {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn enclose_with_limit(&self, digits: usize, limit: usize) -> Result<Bounds, RealError> {
-        let scale = i32::try_from(digits).map_err(|_| RealError::Limit)?;
+        let scale = i64::try_from(digits).map_err(|_| RealError::Limit)?;
         if digits > limit || Context::new(limit).is_err() {
             return Err(RealError::Limit);
         }
-        let tolerance = Decimal::new(1, scale);
+        let tolerance = Decimal::from_parts(false, 1u8.into(), -scale)?;
         let mut limits = Limits::new(limit);
         limits.initial_precision = digits.saturating_add(16).min(limit);
         // A power of ten is representable even at one digit. Comparing
@@ -498,12 +539,8 @@ impl Real {
         // expression straddles a grid point or the grid does not fit.
         let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
         let (lo, hi) = bounds.as_bounds();
-        let floor = cx
-            .with_rounding(Rounding::Floor)
-            .quantize(lo, i64::from(scale));
-        let ceil = cx
-            .with_rounding(Rounding::Ceiling)
-            .quantize(hi, i64::from(scale));
+        let floor = cx.with_rounding(Rounding::Floor).quantize(lo, scale);
+        let ceil = cx.with_rounding(Rounding::Ceiling).quantize(hi, scale);
         if let Ok(grid) = Bounds::new(floor, ceil)
             && grid.width_with(&mut cx)? <= tolerance
         {
@@ -677,10 +714,10 @@ mod polynomial;
 mod sets;
 pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
-pub use sets::{PartialRange, RealSet, SetImage};
+pub use sets::{ComplexSetImage, PartialRange, RealSet, SetImage};
 
 mod disk_cover;
-pub use disk_cover::DiskCover;
+pub use disk_cover::{DiskCover, RootClusters};
 
 pub mod krawczyk;
 

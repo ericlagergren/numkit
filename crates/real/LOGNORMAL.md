@@ -98,3 +98,41 @@ bounds from integration by parts, and exercise support contacts,
 cancellation, extreme scales and invalid parameters.
 
 Run `cargo test --locked -p numkit-real --test lognormal`.
+
+## Inverse CDF and inverse survival
+
+[`lognormal_inv_at` and `lognormal_isf_at`](src/sets/distributions/lognormal/inverse.rs)
+take measured probabilities and the same fixed μ, σ and output precision.
+The real-valued inverse CDF has domain [0, 1) and inverse survival
+has domain (0, 1]. Probability zero in the first method and one in the
+second give exactly zero. The median equals exp(μ) at every scale.
+
+The [probability helper](src/sets/distributions/quantiles.rs) classifies
+the original interval or ball using directed endpoint comparisons.
+Crossing only the closed end gives a bounded partial image. Reaching
+the open end from inside gives a partial ray unbounded above. An input
+meeting only the excluded end is undefined. Ball complements use the
+original signed offset with the `DecimalSum` span limit.
+
+At each strictly interior endpoint, invert the smaller probability
+with the corresponding [standard normal inverse](src/erf/normal/inverse.rs).
+For its enclosure of z form μ + σz by interval multiply-add, then
+exponentiate with certified bounds. Normal quantiles must lie in
+[−64, 64]. In particular the lower probability 10⁻⁸⁹⁰ is supported and
+10⁻⁹⁰⁰ exceeds this limit. Exact zero needs no normal inversion.
+Only the endpoints are evaluated, so monotonicity still gives bounds
+on an interval from probability zero to 1/2.
+
+Proven normal range excess gives `RealError::Limit`. An inconclusive
+range test or positive probability with an outward lower bound of zero
+can give `RealError::Unresolved`. Work at p + 32 + max(0, min(512,
+adjusted(σ))) digits to reduce error from large σ and cancellation
+against μ. The normal inverse receives at most 4,096 digits and has
+its own precision and iteration limits. Underflow may give a zero lower
+bound. Arithmetic or certification failures propagate. Bounds need
+not be adjacent.
+
+The [inverse tests](tests/lognormal_inverse.rs) use nine scalar
+references including σ = 10⁹⁰, the symmetry product exp(2μ), measured
+complements near one, the normal limit, underflow and overflow.
+Run `cargo test --locked -p numkit-real --test lognormal_inverse`.

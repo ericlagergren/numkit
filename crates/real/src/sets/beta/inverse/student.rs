@@ -1,9 +1,12 @@
-//! Standard Student t quantiles for ν = 2m, using the symmetric beta law.
+//! Standard Student t quantiles via the symmetric beta law for even ν
+//! and bracketed integral inversion for odd ν.
 
 use numkit::{Context, Decimal, DecimalSum};
 
 use super::{Endpoint, boundary, coordinate, direction};
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
+
+mod odd;
 
 const HALF: Decimal = Decimal::new(5, 1);
 const SWITCH: Decimal = Decimal::new(78125, 7); // 1/128
@@ -64,23 +67,27 @@ fn central(delta: Decimal, m: u32, cx: &mut Context) -> Result<Bounds, RealError
     Ok(v.mul_with(&scale, cx)?)
 }
 
-/// Outside the center, invert the smaller beta probability. At the
+/// For even ν outside the center, invert the smaller beta probability. At the
 /// directed root z use t = √ν (z−1/2) / (√z √(1−z)). Separate roots
 /// keep a tiny positive coordinate from underflowing in the product.
 fn endpoint(
     at: &Endpoint,
-    m: u32,
+    df: u32,
     upper: bool,
     high: bool,
     precision: usize,
 ) -> Result<Decimal, RealError> {
     let mut cx = Context::new(precision + 20).map_err(|_| RealError::Limit)?;
+    let m = df / 2;
     let delta = shift(at, cx.with_rounding(direction(high ^ upper)))?;
     if delta.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    let (range, negate) = if delta.abs() <= SWITCH {
-        let negative = (delta < Decimal::ZERO) ^ upper;
+    let negative = (delta < Decimal::ZERO) ^ upper;
+    let (range, negate) = if !df.is_multiple_of(2) {
+        let range = odd::magnitude(at, delta, df, high ^ negative, precision)?;
+        (range, negative)
+    } else if delta.abs() <= SWITCH {
         (central(delta.abs(), m, &mut cx)?, negative)
     } else {
         let (root, reflect) = coordinate(at, m, m, upper, cx.with_rounding(direction(high)))?;
@@ -112,7 +119,7 @@ fn endpoint(
 
 impl RealSet {
     /// Enclose the increasing standard Student t quantile for measured
-    /// probabilities in (0, 1) and even degrees of freedom. A measurement
+    /// probabilities in (0, 1) and integer degrees of freedom. A measurement
     /// reaching zero or one from the interior has an unbounded partial
     /// image. A lone excluded endpoint has no image.
     ///
@@ -122,13 +129,17 @@ impl RealSet {
     /// let p = RealSet::from(Bounds::singleton(Decimal::new(5, 1))?);
     /// let zero = Bounds::singleton(Decimal::ZERO)?;
     /// assert_eq!(p.student_t_inv_at(64, 16)?, SetImage::Defined(zero));
+    /// let q = RealSet::from(Bounds::singleton(Decimal::new(25, 2))?);
+    /// let one = Bounds::singleton(Decimal::ONE)?;
+    /// assert_eq!(q.student_t_isf_at(1, 16)?, SetImage::Defined(one));
     /// # Ok::<(), numkit_real::RealError>(())
     /// ```
     ///
     /// # Errors
     ///
-    /// Zero degrees of freedom gives [`RealError::Domain`]. Requires even
-    /// degrees of freedom from 2 through 64 and 1–128 significant digits.
+    /// Zero degrees of freedom gives [`RealError::Domain`]. Requires
+    /// degrees of freedom from 1 through 64 and 1–128 significant digits.
+    /// For odd degrees the working small tail must be at least 10^(−10¹²).
     /// Unsupported parameters and unrepresentable working coordinates give
     /// [`RealError::Limit`]. Failed bracketing gives [`RealError::Unresolved`].
     /// Arithmetic errors, including the [`DecimalSum`] span limit, propagate.
@@ -155,7 +166,7 @@ impl RealSet {
         if df == 0 {
             return Err(RealError::Domain);
         }
-        if !df.is_multiple_of(2) || df > 64 || !(1..=128).contains(&precision) {
+        if df > 64 || !(1..=128).contains(&precision) {
             return Err(RealError::Limit);
         }
         let Some((lo, hi, _)) = self.probability_range()? else {
@@ -165,7 +176,7 @@ impl RealSet {
         if boundary(&left, !upper)? || boundary(&right, upper)? {
             return Ok(SetImage::Undefined);
         }
-        let bound = |at: &Endpoint, high| endpoint(at, df / 2, upper, high, precision);
+        let bound = |at: &Endpoint, high| endpoint(at, df, upper, high, precision);
         match (boundary(&left, upper)?, boundary(&right, !upper)?) {
             (true, true) => Ok(SetImage::Partial(PartialRange::Entire)),
             (true, false) => Ok(SetImage::Partial(PartialRange::AtMost(bound(

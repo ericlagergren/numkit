@@ -83,36 +83,82 @@ impl<'de> Deserialize<'de> for Rounding {
 #[cfg(feature = "alloc")]
 impl Serialize for Context {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        (
-            1u8,
-            self.p as u32,
-            self.emin,
-            self.emax,
-            self.clamp,
-            self.exact,
-            self.rounding,
-            self.traps,
-            self.status(),
-        )
-            .serialize(s)
+        let precision = self.p;
+        if precision <= MAX_PRECISION && self.work_limit.is_none() {
+            (
+                1u8,
+                precision as u32,
+                self.emin,
+                self.emax,
+                self.clamp,
+                self.exact,
+                self.rounding,
+                self.traps,
+                self.status(),
+            )
+                .serialize(s)
+        } else {
+            (
+                2u8,
+                (precision, self.work_limit),
+                self.emin,
+                self.emax,
+                self.clamp,
+                self.exact,
+                self.rounding,
+                self.traps,
+                self.status(),
+            )
+                .serialize(s)
+        }
     }
 }
+
+/// Keep the version-one tuple layout, widening only the second field in v2.
 #[cfg(feature = "alloc")]
-impl<'de> Deserialize<'de> for Context {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let (version, p, min, max, clamp, exact, rounding, traps, flags) =
-            <(u8, u32, i64, i64, bool, bool, Rounding, Status, Status)>::deserialize(d)?;
-        if version != 1 {
-            return Err(de::Error::custom("unsupported decimal context version"));
+struct Settings;
+
+#[cfg(feature = "alloc")]
+impl<'de> de::Visitor<'de> for Settings {
+    type Value = Context;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a versioned decimal context")
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Context, A::Error> {
+        fn next<'de, T: Deserialize<'de>, A: de::SeqAccess<'de>>(
+            seq: &mut A,
+        ) -> Result<T, A::Error> {
+            seq.next_element()?
+                .ok_or_else(|| de::Error::custom("missing context field"))
         }
-        let precision = usize::try_from(p).map_err(de::Error::custom)?;
+        let version: u8 = next(&mut seq)?;
+        let (precision, work_limit) = match version {
+            1 => {
+                let p: u32 = next(&mut seq)?;
+                if p as usize > MAX_PRECISION {
+                    return Err(de::Error::custom("invalid version 1 precision"));
+                }
+                (p as usize, None)
+            }
+            2 => next(&mut seq)?,
+            _ => return Err(de::Error::custom("unsupported decimal context version")),
+        };
+        let min = next(&mut seq)?;
+        let max = next(&mut seq)?;
+        let clamp = next(&mut seq)?;
+        let exact = next(&mut seq)?;
+        let rounding = next(&mut seq)?;
+        let traps = next(&mut seq)?;
+        let flags = next(&mut seq)?;
         let base = if exact {
             if precision != MAX_PRECISION {
                 return Err(de::Error::custom("invalid exact context precision"));
             }
-            Self::UNLIMITED
+            Context::UNLIMITED
         } else {
-            Self::new(precision).map_err(de::Error::custom)?
+            Context::new(precision).map_err(de::Error::custom)?
         };
         let mut cx = base
             .with_exponents(min, max)
@@ -120,7 +166,15 @@ impl<'de> Deserialize<'de> for Context {
             .with_clamp(clamp)
             .with_rounding(rounding)
             .with_traps(traps);
+        cx.work_limit = work_limit;
         cx.raise(flags);
         Ok(cx)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<'de> Deserialize<'de> for Context {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_tuple(9, Settings)
     }
 }

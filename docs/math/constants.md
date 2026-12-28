@@ -1,5 +1,8 @@
 # Decimal constants
 
+The 100,000-place work budget below is the default. Use
+`Context::with_work_limit` to set a different budget.
+
 With `alloc`, call these methods on a `Context`. The returned `Decimal`
 uses the caller's precision, rounding mode and exponent range. Compute
 the desired constant directly. Doubling an already rounded π, for example,

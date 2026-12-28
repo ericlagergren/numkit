@@ -3,7 +3,7 @@
 With `alloc`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
 uses the caller's rounding mode. The existing `Context::exp` keeps its
 guarded half-even contract. `exp_certified_with_limit(x, w)` limits the
-working decimal places to the smaller of `w` and 100,000. Both methods
+working decimal places to `w`. The default is 100,000. Both methods
 report a quiet NaN and `INSUFFICIENT_STORAGE` if the result cannot be
 certified in that budget.
 
@@ -214,3 +214,60 @@ certification budget, the operation returns `Range` with
 The [tests](../../crates/numkit/tests/interval_decimal_hyperbolic.rs)
 use [directed MPFR references](../../crates/numkit/tests/interval_inverse.txt)
 and check zero, tiny arguments, underflow, overflow and exhaustion.
+
+## Hyperbolic functions on decorated intervals
+
+The [decorated methods](../../crates/numkit/src/interval/hyperbolic/extended.rs)
+reuse the finite decimal bounds. Both `sinh_with` and `tanh_with` increase
+on the entire real line. An unbounded end stays unbounded for sinh.
+For tanh use the closed limit −1 or 1, rounded in the caller’s context
+so clamping applies. A bounded result from a ray still has decoration
+at most `Dac`.
+
+For `cosh_with`, select the point nearest zero for the minimum. An input
+containing zero has minimum one. Either unbounded side makes the result
+unbounded above. Otherwise round up the value at the endpoint of greater
+magnitude. Only required extrema can cause an arithmetic error. For
+example, [−10, +∞) maps to [1, +∞) even when cosh(−10) would overflow.
+
+All three methods preserve the input decoration, empty intervals and NaI.
+The [tests](../../crates/numkit/tests/extended_decimal_hyperbolic.rs)
+cover rays, crossing zero, finite saturation, tiny arguments, signed
+zero, clamped limits and discarded endpoints.
+
+## Hyperbolic tangent on finite intervals
+
+[`Interval<Decimal>::tanh_with`](../../crates/numkit/src/interval/hyperbolic.rs)
+uses monotonicity and odd symmetry, including for signed zeros. For a
+positive argument a, set t = exp(−a)². Then tanh(a) = (1 − t)/(1 + t).
+The numerator is nonnegative and the denominator is positive. For a
+lower bound round the exponential, square and denominator up, then
+round the numerator and final quotient down. Reverse all directions
+for the upper bound. This avoids a growing exponential.
+
+- For adjusted(a) < −p − 1, use a − a² ≤ tanh(a) ≤ a. The derivative of
+  a − tanh(a) is tanh(a)², bounded by a², so the difference is at most
+  a³/3. A downward fused multiply-add preserves the lower correction.
+- For a ≥ 2(p + 2), use 0 < 1 − tanh(a) < 2 exp(−2a) < 10^(−p−1),
+  since exp(3) > 10. Both tanh(a) and 1 − 10^(−p−1) lie strictly
+  between 1 − 10^(−p) and 1. No p-digit decimal lies in that gap.
+  Subtracting 10^(−p−1) from one in the caller's context therefore
+  gives the same directed result, even with a narrower exponent range.
+
+Neither shortcut needs an exponential evaluation. Other nonzero inputs
+use the same working precision and certification budget as `sinh_with`.
+An exact context accepts only zero arguments.
+
+## Hyperbolic functions on decimal balls
+
+The [ball methods](../../crates/numkit/src/interval/hyperbolic.rs)
+`sinh_with`, `cosh_with` and `tanh_with` first round the input endpoints
+outward in the caller's context. The resulting interval must fit, even
+when the function is bounded. After evaluating the interval image,
+round its midpoint to nearest even and cover both distances with an
+upward-rounded radius.
+
+For example, at four digits tanh(1) lies in [0.7615, 0.7616]. Its
+midpoint rounds to 0.7616. A radius of 0.0001 is necessary to cover
+the lower endpoint. This widening can carry a ball past ±1 near the
+limits of the hyperbolic tangent.

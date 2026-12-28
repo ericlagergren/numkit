@@ -83,8 +83,9 @@
 // terminator.
 #define NUMKIT_SCALED128_TEXT_SIZE 54
 
-// Largest precision of a `numkit_decimal` operation.
-#define NUMKIT_MAX_PRECISION 10000000
+// Largest precision expressible in the C API. Targets with smaller
+// address spaces may reject precisions beyond the native indexing range.
+#define NUMKIT_MAX_PRECISION UINT32_MAX
 
 // Error from a checked calculation.
 enum numkit_error

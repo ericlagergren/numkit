@@ -1016,6 +1016,68 @@ macro_rules! numeric {
                 self.edge_products([Self::raw(b), Self::raw(c), Self::raw(d)], true, mode)
             }
 
+            /// Lower regularized incomplete gamma P(self, x), ties to even.
+            /// See [`Self::gamma_p_round`] for the domain and shape limit.
+            pub const fn gamma_p(self, x: Self) -> Self {
+                self.gamma_p_round(x, Rounding::HalfEven).0
+            }
+
+            /// Upper regularized incomplete gamma Q(self, x), ties to even.
+            /// See [`Self::gamma_q_round`] for the domain and shape limit.
+            pub const fn gamma_q(self, x: Self) -> Self {
+                self.gamma_q_round(x, Rounding::HalfEven).0
+            }
+
+            /// Lower regularized incomplete gamma P(self, x), rounded with flags.
+            /// Shape must be finite and positive, and x nonnegative. For either
+            /// zero return zero. At +∞ return one. Interior shapes outside
+            /// 10⁻¹⁶ through 256 or unresolved roundings give a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let (p, flags) = Bid64::ONE.gamma_p_round(Bid64::ONE, Rounding::Floor);
+            /// assert_eq!(p.to_string(), "0.6321205588285576");
+            /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+            /// ```
+            pub const fn gamma_p_round(self, x: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.gamma_pq(
+                    self.fields().math_word(), x.fields().math_word(), false, mode,
+                ))
+            }
+
+            /// Upper regularized incomplete gamma Q(self, x), rounded with flags.
+            /// The domain and shape limit match [`Self::gamma_p_round`]. For
+            /// either zero return one. At +∞ return zero. The upper tail is
+            /// computed before any destination rounding of the lower tail.
+            pub const fn gamma_q_round(self, x: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.gamma_pq(
+                    self.fields().math_word(), x.fields().math_word(), true, mode,
+                ))
+            }
+
+            /// Logarithmic derivative Γ′(x)/Γ(x) rounded to nearest, ties to even.
+            /// See [`Self::digamma_round`] for special cases.
+            pub const fn digamma(self) -> Self {
+                self.digamma_round(Rounding::HalfEven).0
+            }
+
+            /// Return ψ(x) rounded with the requested mode and its flags.
+            /// Signed zeros signal division by zero with opposite-signed
+            /// infinities. Negative integers and negative infinity are invalid.
+            /// An unresolved rounding gives a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let (psi, flags) = Bid64::ONE.digamma_round(Rounding::HalfEven);
+            /// assert_eq!(psi.to_string(), "-0.5772156649015329");
+            /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+            /// ```
+            pub const fn digamma_round(self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.digamma(self.fields().math_word(), mode))
+            }
+
             /// Compute (ln|Γ(x)|, sign Γ(x)) with ties to even.
             /// See [`Self::log_gamma_round`] for special cases.
             pub const fn log_gamma(self) -> (Self, i8) {

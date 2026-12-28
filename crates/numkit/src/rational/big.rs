@@ -249,14 +249,20 @@ impl Rational {
             return Err(ConversionError::NonFinite);
         }
         let (m, e) = crate::binary::finite_parts(x);
-        let neg = x.is_sign_negative();
-        // A positive shift retains the full 53-bit significand. For
-        // negative shifts the reduced denominator is exactly 2^(-e).
-        if (-255..=256 - 53).contains(&e) {
+        Ok(Self::from_reduced_dyadic(x.is_sign_negative(), m, e))
+    }
+
+    /// Construct ±m·2^e for a finite binary value or a rounding
+    /// midpoint. For e < 0 the caller has removed all factors of two.
+    pub(crate) fn from_reduced_dyadic(neg: bool, m: u64, e: i32) -> Self {
+        debug_assert!(e >= 0 || m & 1 != 0);
+        // A midpoint can use one more bit than a binary64 significand.
+        let width = (u64::BITS - m.leading_zeros()) as i32;
+        if e >= -255 && e <= 256 - width {
             use crate::limbs::{shift_left, word};
             let n = shift_left(word(m), e.max(0) as u32);
             let d = shift_left(word(1), (-e).max(0) as u32);
-            return Ok(Self::inline(neg, n, d));
+            return Self::inline(neg, n, d);
         }
         let (n, d) = if e < 0 {
             (
@@ -266,7 +272,7 @@ impl Rational {
         } else {
             ((BigUint::from(m) << e as usize).into(), Small(1))
         };
-        Ok(Self::reduced(neg, n, d))
+        Self::reduced(neg, n, d)
     }
 
     /// Round to the nearest binary32 value, breaking ties to even.
@@ -866,6 +872,15 @@ impl crate::Decimal {
     ///
     /// Rejects nonfinite values and expansions beyond the decimal limit.
     pub fn to_rational(&self) -> Result<Rational, ConversionError> {
+        self.to_rational_with_limit(crate::MAX_PRECISION)
+    }
+
+    /// Convert exactly, allowing up to `max_places` places of expansion.
+    ///
+    /// # Errors
+    ///
+    /// Rejects nonfinite values and expansions beyond the budget.
+    pub fn to_rational_with_limit(&self, max_places: usize) -> Result<Rational, ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
         }
@@ -873,7 +888,7 @@ impl crate::Decimal {
             return Ok(Rational::ZERO);
         }
         if self.exp >= 0 {
-            if self.exp > crate::MAX_PRECISION as i64 {
+            if self.exp > max_places.min(crate::Context::MAX_PRECISION) as i64 {
                 return Err(ConversionError::Range);
             }
             return Ok(Rational::reduced(
@@ -882,13 +897,16 @@ impl crate::Decimal {
                 Small(1),
             ));
         }
+        if self.scale() > max_places.min(crate::Context::MAX_PRECISION) as i64 {
+            return Err(ConversionError::Range);
+        }
         if self.exp >= -38
             && let crate::Small(n) = self.coeff
         {
             let (num, den) = super::decimal_ratio(n, (-self.exp) as u32);
             return Ok(Rational::reduced(self.neg, Small(num), Small(den)));
         }
-        let (n, d) = self.to_ratio()?;
+        let (n, d) = self.to_ratio_with_limit(max_places)?;
         let (sign, n) = n.into_parts();
         Ok(Rational::reduced(sign == Sign::Minus, n.into(), d.into()))
     }
@@ -1213,16 +1231,30 @@ impl Rational {
     /// [`MAX_PRECISION`](crate::MAX_PRECISION) digits. The bound uses bit
     /// lengths, so a power of a small number can be up to 1.6 times as long.
     pub fn checked_powi(&self, k: i32) -> Result<Self, ConversionError> {
-        /// Bits of the longest component. 3402/1024 exceeds log2(10).
-        const LIMIT: u64 = crate::MAX_PRECISION as u64 * 3402 / 1024;
+        self.checked_powi_with_limit(k, crate::MAX_PRECISION)
+    }
+
+    /// Raise to an integer power with a caller-selected digit estimate.
+    /// The same bit-length estimate as [`Self::checked_powi`] applies.
+    ///
+    /// # Errors
+    ///
+    /// Rejects negative powers of zero and powers exceeding the estimate.
+    pub fn checked_powi_with_limit(
+        &self,
+        k: i32,
+        max_digits: usize,
+    ) -> Result<Self, ConversionError> {
+        let limit = (max_digits as u128 * 3402 / 1024).min(u128::from(u64::MAX)) as u64;
         if self.zero() && k < 0 {
             return Err(ConversionError::DivisionByZero);
         }
         match k {
             0 => return Ok(Self::ONE),
-            // The general representation still needs the size check below.
-            1 if self.bounded().is_some() => return Ok(self.clone()),
-            -1 if self.bounded().is_some() => return self.checked_recip(),
+            // Inline components have at most 256 bits. For a smaller
+            // budget apply the same estimate as for general powers.
+            1 if limit >= 255 && self.bounded().is_some() => return Ok(self.clone()),
+            -1 if limit >= 255 && self.bounded().is_some() => return self.checked_recip(),
             _ => {}
         }
         let e = k.unsigned_abs();
@@ -1230,7 +1262,7 @@ impl Rational {
         if let Repr::Native(_, n, d) = self.0 {
             // Both powers fit in 128 bits, so no product can overflow.
             let bits = u128::BITS - (n | d).leading_zeros();
-            if u64::from(bits) * u64::from(e) <= 128 {
+            if u64::from(bits) * u64::from(e) <= 128.min(limit) {
                 let (n, d) = (n.pow(e), d.pow(e));
                 let (n, d) = if k < 0 { (d, n) } else { (n, d) };
                 return Ok(Self(Repr::Native(neg, n, d)));
@@ -1240,7 +1272,7 @@ impl Rational {
         // x >= 2^(bits - 1), so this never rejects a shorter result.
         let bits = p.n.as_big().bits().max(p.d.as_big().bits());
         let bits = bits.saturating_sub(1);
-        if bits.saturating_mul(e.into()) > LIMIT {
+        if bits.saturating_mul(e.into()) > limit {
             return Err(ConversionError::Range);
         }
         // Powers of coprime components stay coprime.

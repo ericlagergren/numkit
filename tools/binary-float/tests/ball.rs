@@ -7,6 +7,33 @@ use binary_float_lab::{
 use num_bigint::{BigInt, BigUint};
 use numkit::Rational;
 
+#[path = "ball/division.rs"]
+mod division;
+#[path = "ball/roots.rs"]
+mod roots;
+#[path = "ball/transcendental.rs"]
+mod transcendental;
+
+const MODES: [Round; 5] = [
+    Round::NearestEven,
+    Round::Down,
+    Round::Up,
+    Round::Zero,
+    Round::Away,
+];
+
+fn input(n: impl Into<BigInt>, e: i32, radius: Mag) -> Ball {
+    let rounded = Context::new(8192, Round::NearestEven)
+        .unwrap()
+        .from_parts(&n.into(), e)
+        .unwrap();
+    assert!(rounded.relation.is_eq());
+    Ball {
+        midpoint: rounded.value,
+        radius,
+    }
+}
+
 fn exact(x: &Binary) -> Rational {
     let (n, d) = x.to_ratio();
     Rational::from_ratio(n, d).unwrap()
@@ -119,13 +146,7 @@ fn contains(x: &Ball, value: Rational) {
 
 #[test]
 fn real_endpoints_and_complex_corners() {
-    for mode in [
-        Round::NearestEven,
-        Round::Down,
-        Round::Up,
-        Round::Zero,
-        Round::Away,
-    ] {
+    for mode in MODES {
         for bits in [1, 2, 7, 29, 30, 31, 53, 128, 256] {
             let cx = Context::new(bits, mode).unwrap();
             let ratio = |n: i32, d: u32| {
