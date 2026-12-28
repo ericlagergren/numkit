@@ -47,6 +47,44 @@ opposite endpoints, signed remainders and the Arb exponential primitive.
 cargo test --locked -p numkit-real --test taylor_integrals --test model_integral
 ```
 
+### Compare panel widths on a Gaussian integral
+
+Run the [example](examples/taylor_gaussian/main.rs) from the repository root.
+
+```sh
+cargo run --locked -p numkit-real --example taylor_gaussian
+```
+
+The [calculation](examples/taylor_gaussian/panels.rs) encloses the integral
+of exp(−x²) from 0 to 1 with order 16 and 32 significant digits. It prints
+each enclosure and its width. All panel endpoints are exact multiples of
+1/8. Accumulate the panel integrals with outward interval addition.
+
+| Method | Width w checked by the regression |
+| --- | --- |
+| One global model | 10⁻¹¹ < w < 10⁻¹⁰ |
+| Same model restricted to eight panels | 10⁻¹¹ < w < 10⁻¹⁰ |
+| Eight locally seeded models | 0 < w < 10⁻²⁴ |
+
+A restricted integral scales the original error by each panel width.
+Across all eight panels the widths sum to one, so the global remainder
+contributes its original uncertainty again. Seeding each panel separately
+reduces the maximum displacement from 1/2 to 1/16. This gives a new
+remainder for each panel at the cost of eight model constructions.
+The final row printed by the example reverses the local limits.
+
+The [regression](tests/taylor_gaussian_integral.rs) checks all three
+forward enclosures against a separate rational reference. Expanding the
+integrand and integrating each monomial gives an alternating sum with
+terms (−1)ᵏ/(k! (2k + 1)). On [0, 1] the next exponential term bounds
+the pointwise truncation error with its sign. Partial sums through
+k = 49 and k = 48 therefore bracket the integral from below and above.
+The test also checks that reversing the limits negates the local enclosure.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_gaussian_integral
+```
+
 ## Enclosure argument
 
 ### Inverse hyperbolic functions
@@ -430,4 +468,51 @@ Run from the repository root. Fixture regeneration uses python-flint
 ```sh
 python3 -B crates/real/tools/taylor.py | diff - crates/real/tests/taylor.txt
 cargo test --locked -p numkit-real --test taylor --test taylor_composition
+```
+
+## Adaptive integration with a panel budget
+
+Call [`integrate_taylor`](src/taylor/quadrature.rs) with exact decimal
+endpoints, order, precision, absolute enclosure width, panel budget
+and a callback. Build the integrand on the supplied identity model.
+For example, `|x| x.mul(x)` models x². The callback must enclose the
+same integrable function on every call over the full outward-rounded
+seed domain. This can require enclosing the function beyond the desired
+integration limits. The library checks seed identity and rejects disjoint
+integral enclosures. It cannot check the full mathematical obligation.
+
+Start with the exact interval between the limits. Each split replaces
+one panel [a, b] by [a, c] and [c, b] with a < c < b. Choose the panel
+of largest upward-rounded integral width among those with a positive
+width and a strictly interior seed center c. Rebuild the model on
+each child and integrate only between that child's exact endpoints.
+The widened seed domains can overlap beyond c. The integration panels
+share just the one endpoint, which contributes zero to the integral.
+
+Sum the integrals of each complete partition with outward rounding
+and 24 guard digits, then round to the requested precision. Intersect
+this enclosure with the previous one. Both enclose the same integral,
+so the intersection preserves containment even if the latest sum is
+wider. Apply the sign of the requested orientation at the end. Equal
+limits give exact zero with no callback after argument validation.
+
+Inspect the returned `stop` field. `Target` certifies that the full
+width is at most the target. `Budget` and `Stalled` also return valid
+bounds on the entire integral, but leave the target unconfirmed.
+`Stalled` means every panel is exact or lacks an interior center.
+Arithmetic or callback errors propagate. The panel budget ranges from
+1 through 256. For m final panels of positive length the algorithm uses
+2m − 1 callback evaluations, O(m) storage and O(m²) total work to scan,
+insert and sum the partitions, excluding the cost of model construction.
+
+For x² on [0, 1] at order one with exact centers, a panel of length d
+has an omitted h² term in [0, d²/4]. It contributes width d³/4.
+With four equal panels that gives a total width of 1/64, enough for
+a target of 0.02. The [tests](tests/taylor_quadrature.rs) check the
+width formula and containment of the exact integral 1/3. They also
+exercise unequal uncertainty, reversal, rounded outer limits, invalid
+callbacks and retention of a tighter previous enclosure.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_quadrature
 ```
