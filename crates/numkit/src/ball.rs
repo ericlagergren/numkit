@@ -123,7 +123,7 @@ impl<T: DecimalArithmetic> Ball<T> {
 /// strictly less than one unit there. Thus a prefix of magnitude N settles
 /// the sign. Across even one empty position the omitted total is below
 /// N/10 units, so a nonzero prefix already suffices. Skip wider gaps too.
-fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
+pub(crate) fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
     terms: [(&T, i32); N],
 ) -> core::cmp::Ordering {
     const { assert!(N > 0 && N <= 10) };
@@ -470,6 +470,26 @@ impl Ball<Decimal> {
     /// ```
     pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         Self::from_interval_with(self.interval_with(cx)?.exp_with(cx)?, cx)
+    }
+
+    /// Enclose two raised to every value in the outward input interval.
+    /// The radius covers the rounding of the output midpoint.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`Interval::exp2_with`] and ball conversion errors.
+    pub fn exp2_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.exp2_with(cx)?, cx)
+    }
+
+    /// Enclose ten raised to every value in the outward input interval.
+    /// The radius covers the rounding of the output midpoint.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`Interval::exp10_with`] and ball conversion errors.
+    pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.exp10_with(cx)?, cx)
     }
 
     /// Enclose nonnegative square roots.

@@ -4,12 +4,15 @@
 //! must give the same representation and range conditions. A narrow
 //! interval alone says nothing about its position relative to a midpoint.
 
+mod logaddexp;
 mod power;
 
 use core::marker::PhantomData;
 
+pub(crate) use power::fixed_power_bounds;
 use ruint::aliases::U1024 as Int;
 
+pub(crate) use self::power::{InverseHyperbolic, fixed_log};
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},
@@ -33,6 +36,7 @@ use crate::{
 
 /// One operation's result and conditions, before choosing BID or DPD.
 type Answer = (Word, Status);
+pub(crate) use power::{ExpBase, fixed_exp_bounds, fixed_exp_m1_bounds};
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.
@@ -42,6 +46,8 @@ fn large_answer(pair: &crate::math::Reduced, op: Trig, r: Rounding) -> Answer {
     let value = pair.round(&mut ctx, op);
     Word::from_rounded(&value).map_or(UNCERTAIN, |v| (v, ctx.status()))
 }
+
+pub(crate) use power::{fixed_sinc, fixed_turn};
 
 /// The 160-digit window also admits 35 to 39 digit coefficients.
 /// For these, 2*pi * 2^128 * 10^-32 < 22 million workspace units.
@@ -543,9 +549,13 @@ const fn shifted_power(x: Word, op: Log) -> Option<i64> {
 }
 
 mod compound;
+mod gamma;
 mod half_turn;
+mod increment;
 mod log_base;
+mod normal;
 mod root;
+mod sinc;
 
 /// Split an exact logarithm into a significand and a signed decade.
 const fn logarithm(m: Bounds, e: i64) -> (bool, Bounds) {
@@ -901,6 +911,9 @@ const fn quarter_turn(neg: bool, q: u8, op: Trig) -> Answer {
         Trig::Tan => integer(neg ^ (q == 2), 0),
     }
 }
+
+mod fixed_angle;
+pub(crate) use fixed_angle::{fixed_inverse_angle, fixed_polar};
 
 /// Enclose atan(a/b) for a right triangle with a hypotenuse of
 /// at least one. One leg has magnitude >= 1/sqrt(2), so errors in
@@ -1594,6 +1607,10 @@ operations! {
         /// infinity with [`Status::DIVISION_BY_ZERO`]. The sign is that of the
         /// operand, reversed when the integer part of its magnitude is odd.
         tan_pi_round => half_turn(Trig::Tan);
+        /// Normalized sinc, `sin(πx)/(πx)`. Either signed zero gives one,
+        /// nonzero integers give positive zero and infinities signal
+        /// [`Status::INVALID_OPERATION`]. Other finite results are inexact.
+        sinc_pi_round => sinc_pi();
         /// Inverse sine in radians.
         asin_round => inverse(Inverse::Asin);
         /// Inverse cosine in radians.
@@ -1624,6 +1641,60 @@ operations! {
         acosh_round => inverse(Inverse::Acosh);
         /// Inverse hyperbolic tangent. Both endpoints signal division by zero.
         atanh_round => inverse(Inverse::Atanh);
+    }
+}
+
+operations! {
+    /// Directed Gaussian functions on BID and DPD formats.
+    /// At either signed zero the two normal probabilities are exactly 1/2.
+    /// Forward functions have exact limits at infinity. Inverse functions
+    /// signal division by zero at poles and invalid operation outside
+    /// their domains. Finite nontrivial inverses require a verified bracket.
+    ///
+    /// ```
+    /// use numkit::{Bid64, DecimalGaussianRound, Rounding};
+    /// fn tail<T: DecimalGaussianRound>(x: T) -> T {
+    ///     x.normal_sf_round(Rounding::HalfEven).0
+    /// }
+    /// let x = "20".parse::<Bid64>()?;
+    /// assert_eq!(x.normal_cdf_round(Rounding::HalfEven).0, Bid64::ONE);
+    /// assert_eq!(tail(x).to_string(), "2.753624118606234E-89");
+    /// # Ok::<(), numkit::ParseError>(())
+    /// ```
+    DecimalGaussianRound {
+        /// Gaussian error function. Preserve both sign and exponent of zero.
+        erf_round => error_function(false);
+        /// Complementary error function. Compute the positive tail directly.
+        ///
+        /// ```
+        /// use numkit::{Bid64, Rounding};
+        /// let x = "10".parse::<Bid64>()?;
+        /// assert_eq!(x.erf_round(Rounding::HalfEven).0, Bid64::ONE);
+        /// assert_eq!(x.erfc_round(Rounding::HalfEven).0.to_string(), "2.088487583762545E-45");
+        /// # Ok::<(), numkit::ParseError>(())
+        /// ```
+        erfc_round => error_function(true);
+        /// Standard normal cumulative probability Φ(x).
+        normal_cdf_round => normal(normal::Normal::Cdf);
+        /// Standard normal survival probability Φ(−x), with a direct small tail.
+        normal_sf_round => normal(normal::Normal::Sf);
+        /// Standard normal density exp(−x²/2)/√(2π).
+        normal_pdf_round => normal(normal::Normal::Pdf);
+        /// Standard normal quantile on [0, 1]. Its value at 1/2 is +0.
+        ///
+        /// ```
+        /// use numkit::{Bid64, Rounding, Status};
+        /// let p = "0.975".parse::<Bid64>()?;
+        /// let (z, f) = p.normal_inv_round(Rounding::HalfEven);
+        /// assert_eq!(z.to_string(), "1.959963984540054");
+        /// assert_eq!(f, Status::INEXACT | Status::ROUNDED);
+        /// # Ok::<(), numkit::ParseError>(())
+        /// ```
+        normal_inv_round => quantile(normal::Quantile::Normal);
+        /// Inverse error function on [−1, 1]. Preserve sign and exponent of zero.
+        erf_inv_round => quantile(normal::Quantile::Erf);
+        /// Inverse complementary error function on [0, 2]. Its value at one is +0.
+        erfc_inv_round => quantile(normal::Quantile::Erfc);
     }
 }
 

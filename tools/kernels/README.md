@@ -8,11 +8,11 @@ want to measure.
 
 ```sh
 python3 tools/kernels/test_run.py
-python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch plans storage
+python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch destinations storage
 ```
 
 Select only relevant suites. `storage` requests both core and `alloc`
-builds. `plans` requires `DecimalBuffer` in both revisions. The
+builds. The
 [workflow](../../.github/workflows/kernels.yml) compares the tested
 merge and its base on pull requests labeled `full-ci`.
 
@@ -48,31 +48,38 @@ python3 tools/kernels/inventory.py target/core-doc/doc/numkit target/alloc-doc/d
 - The rational cases use odd numerators and a shared power of two.
   [KernelPairs](../../proofs/KernelPairs.lean) models the schedule and
   remainder bound.
+  The [rational reuse example](../../docs/rational-reuse.md) measures
+  checked sums and dot products over repeated groups of fractions.
 - For decimal256, compare the previous dense core layout with 32-position
   `SparseSum` and `SparseDot` only where both fit. Both `alloc` builds use
   adaptive storage. [Borrowed storage tests](../../crates/numkit/tests/decimal256_storage.rs)
   exercise full capacity separately.
+  The [sparse reductions example](../../docs/sparse-reductions.md)
+  measures complete sum and dot streams with and without sharding.
 - `scratch` compares decimal remainders at exponent gaps 2,097,153 and
   2,097,151. Both square repeatedly. The second also multiplies at every
   step. Widths count 19-digit words. Single products and squares are
   controls. Scratch grows to the largest request within one remainder.
   Dropping all results must restore the original live byte count.
 
-## Reusable root tables
+## Reusable decimal destinations
 
-Run `python3 tools/kernels/run.py BASE HEAD plans` in a fresh result
-directory to isolate [table reuse](plans.rs).
+Run `python3 tools/kernels/run.py BASE HEAD destinations` on two revisions
+that support `Context::mul_into` and `Context::fma_into` with a mutable
+`Decimal`. The native jobs run this suite with alloc on both CPUs.
 
-| Case | What to compare |
-| --- | --- |
-| `batch-N-K` | Setup, K products of N decimal limbs and teardown. Use K = 1, 2, 4, 8, 16 to find the break-even count. |
-| `roots-L` | Allocation, generation and release of three length-L tables using the candidate generator on both sides. |
-| `warm-N` and `cold-N` | One prepared product. The cold run adds a 128 MiB sweep outside the timer. Cache eviction varies by host. |
-| `plain-N` and `mixed-fma` | Fresh `Decimal` destination or eight warmed multiply-adds at changing widths, including cyclic repair and full transforms. |
+- `batch-N-K` starts with `Decimal::ZERO` and stores K equal-width products
+  of N decimal limbs in the same destination. Timing includes setup and teardown.
+- `warm-N` and `cold-N` time one multiplication with the previous result
+  still in the destination. The cold case follows a 128 MiB sweep outside
+  the timer to create cache pressure.
+- `return-N` measures the returning `Context::mul` method. `mixed-fma` times
+  eight multiply-adds with a single destination across changing widths.
 
-Read retained bytes from `batch-N-1` in `memory.csv`. The counter checks
-that repeated fixed-width calls retain the first call's peak and release
-it on drop. Warmed cases must make no allocations.
+A destination can reuse the coefficient allocation while it remains large.
+The counted driver allows one scratch allocation per product in the warm,
+cold and mixed cases. It checks that dropping the destination releases its
+storage and that an exact large ratio avoids a precision-sized dividend.
 
 ## Application workloads
 
@@ -86,6 +93,10 @@ uses the whole input. ECB parsing, encoding and decoding use one field.
 The paired run records compiler, host, flags and input hashes in
 `environment.txt`. The last column reports the median absolute deviation
 of paired speed ratios. A same-revision run measures host noise.
+
+For a full payment column, the [payment example](../../docs/batch-payments.md)
+checks and times parsing, conversion and packing together. It compares
+both paths on identical buffers and counts allocations during the calls.
 
 The separate `batch_parse` benchmark adds synthetic payment adjustments
 from seed 917203 at 7, 1,024 and 65,537 fields. Every seventh row is a
