@@ -1025,9 +1025,12 @@ impl DecimalRound for Decimal {
     }
 
     fn try_quantize(&self, scale: i64, mode: Rounding) -> Result<Self, ConversionError> {
-        let mut ctx = Context::DEFAULT.with_rounding(mode);
-        ctx.p = crate::MAX_PRECISION;
-        Ok(ctx.quantize(self, scale))
+        let mut ctx = Context::UNLIMITED.with_rounding(mode);
+        let value = ctx.quantize(self, scale);
+        if self.is_finite() && !value.is_finite() {
+            return Err(ConversionError::Range);
+        }
+        Ok(value)
     }
 
     fn try_round_to_int(&self, mode: Rounding) -> Result<Self, ConversionError> {

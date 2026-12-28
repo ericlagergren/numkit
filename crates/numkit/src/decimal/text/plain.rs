@@ -1,8 +1,58 @@
 //! Exact plain notation bounded by the caller's output storage.
 
-use crate::{ConversionError, Decimal};
+use crate::{Context, ConversionError, Decimal, Rounding};
 
 impl Decimal {
+    /// Round to `places` fractional digits and write fixed-point notation.
+    /// The output slice sets the byte budget, including sign and point.
+    /// Padding is written directly, without expanding the coefficient.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::NonFinite`] for special values or
+    /// [`ConversionError::Range`] if the result does not fit the buffer.
+    /// On error the buffer is unchanged.
+    pub fn write_fixed<'a>(
+        &self,
+        places: usize,
+        mode: Rounding,
+        out: &'a mut [u8],
+    ) -> Result<&'a str, ConversionError> {
+        use ConversionError::Range;
+        if !self.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        if places >= out.len() {
+            return Err(Range);
+        }
+        let rounded;
+        let x = if self.exp < -(places as i64) {
+            rounded = Context::UNLIMITED
+                .with_rounding(mode)
+                .quantize(self, places as i64);
+            if !rounded.is_finite() {
+                return Err(Range);
+            }
+            &rounded
+        } else {
+            self
+        };
+        let len = x.plain_len()?;
+        let present = usize::try_from(-x.exp).unwrap_or(0);
+        let point = places != 0 && present == 0;
+        let end = len
+            .checked_add(places - present + usize::from(point))
+            .ok_or(Range)?;
+        let text = out.get_mut(..end).ok_or(Range)?;
+        x.write_plain(text)?;
+        let padding = text.get_mut(len..).ok_or(Range)?;
+        padding.fill(b'0');
+        if point {
+            *padding.first_mut().ok_or(Range)? = b'.';
+        }
+        core::str::from_utf8(text).map_err(|_| ConversionError::Invalid)
+    }
+
     /// Number of bytes for [`Self::write_plain`], including a minus sign
     /// and decimal point when present. Runs in constant time without
     /// expanding the coefficient or exponent. Check this length against

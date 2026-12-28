@@ -2,7 +2,7 @@
 
 use num_integer::Integer;
 
-use super::{MATH_PLACES, bounds};
+use super::bounds;
 use crate::{BigUint, Context, Decimal, Status};
 
 /// The exact rational test can require linearly many divisions of
@@ -113,7 +113,7 @@ impl Context {
     /// answers both enclosing quotients must agree on value and flags.
     ///
     /// At most 4,096 coefficient digits per operand for the rational test
-    /// and 100,000 fractional working places for the logarithms. Exhaustion
+    /// and by default 100,000 fractional working places for the logarithms. Exhaustion
     /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -125,7 +125,7 @@ impl Context {
     /// # Ok::<(),numkit::InvalidContext>(())
     /// ```
     pub fn log_base_certified(&mut self, x: &Decimal, base: &Decimal) -> Decimal {
-        self.log_base_certified_with_limit(x, base, MATH_PLACES)
+        self.log_base_certified_with_limit(x, base, self.math_places())
     }
 
     /// As [`Self::log_base_certified`], with an explicit limit on fractional
@@ -171,7 +171,7 @@ impl Context {
         if let Some((n, d)) = rational(x, base) {
             return self.div(&Decimal::from(n), &Decimal::from(d));
         }
-        let limit = max_precision.min(MATH_PLACES);
+        let limit = max_precision.min(Self::MAX_PRECISION);
         if self.exact || limit < self.p {
             return self.limit();
         }
