@@ -195,6 +195,21 @@ cargo test --locked -p numkit-real --test taylor_inverse_circular
   product rule on X and the reciprocal model. The [quotient tests](tests/taylor_quotient.rs)
   check 3,024 exact grid witnesses by cross multiplication, a geometric
   ratio of magnitude two, signed errors and cancellation in Y/Y − 1.
+- For an integer power `Y.powi(e)`, use the constant one for e = 0,
+  including at Y = 0. For negative e, first enclose the reciprocal on
+  the whole seed domain, with the same zero and error rules as above.
+  Take the unsigned magnitude so that the minimum signed exponent is
+  representable. Start with the base at the leading one bit. For each
+  further bit b, square the accumulated model and multiply once more
+  by the base if b = 1. The exponent represented by the prefix changes
+  from j to 2j + b. Each product keeps low coefficients and propagates
+  all its remainder terms. No truncation is applied to the exponent.
+  For `i32::MIN` there are 31 squarings. Every other nonzero exponent
+  needs at most 30 squarings and 30 additional products. A negative
+  power also uses at most n products for the reciprocal. Arithmetic
+  limits still apply, and repeated multiplication can widen enclosures.
+  The [power tests](tests/taylor_quotient.rs) cover both signed extremes,
+  shifted high powers, cancellation, zero crossing and 2,688 exact samples.
 - Compute power ranges using integer interval powers. In particular,
   even powers stay nonnegative across zero. Compose polynomials by
   Horner evaluation with the preceding operations.
