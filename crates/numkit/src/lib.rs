@@ -202,6 +202,8 @@ pub use polynomial::{
 };
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]
+pub use polynomial::{RectangleIsolation, RectangleRootCount, RootRectangle};
+#[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 pub use rational::{
     BoundedRationalSum, Rational32, Rational64, Rational128, Rational256, RationalContext,

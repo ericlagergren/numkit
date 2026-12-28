@@ -104,3 +104,65 @@ a single query expensive. Bound input degree and sizes before accepting
 untrusted queries. The [tests](../../crates/numkit/tests/disk_counts.rs)
 cover roots on the circle, a cluster at separation 10⁻¹²⁰, the
 perturbed Wilkinson polynomial and 486 disks with known root distances.
+
+## Exact rectangle counts and isolation
+
+[`RationalPolynomial::count_roots_in_rectangle`](../../crates/numkit/src/polynomial/rational/sturm/rectangle.rs)
+takes the bottom left and top right corners as `Complex<Rational>`.
+Both coordinates must increase strictly. `RectangleRootCount::Certified(k)`
+proves that the open rectangle contains exactly k roots with multiplicity
+and that all four edges are free of roots. A root on an edge or at a
+corner gives `BoundaryRoot`. The zero polynomial also gives this result.
+
+### Orientation and boundary checks
+
+Write P = A + iB along the counterclockwise contour. Choose k in 1
+through 5 so U = A + kB is nonzero at all four corners. A nonzero
+corner image rules out at most one k. If all five choices fail, there
+is a corner root. The shear from (A, B) to (U, B) has determinant one
+and preserves winding about zero.
+
+Substitute each edge as `z(t) = from + (to − from)t` for t in [0, 1].
+The leading coefficient is real on horizontal edges and on vertical
+edges of even degree. Here use V = B. Otherwise it is purely imaginary
+and take V = −A. Then V/U = kB/U − 1 has exactly the jumps of B/U.
+In both cases U has full degree and V has smaller degree.
+
+The signed remainder chain of U and V ends in a multiple of their
+gcd. Test that gcd for real zeros **on the segment** with a second
+Sturm chain. Only these common zeros put a root on the contour.
+If there are none, the variation drop along the edge is the Cauchy
+index of B/U. Summing around the contour cancels the corner values
+of arctan(B/U). To keep the argument continuous, subtract π at each
+jump from −∞ to +∞ and add π for a reverse jump. Thus half the sum of **end minus
+start** variations gives the root count. For P(z) = z on the square
+with corners ±1 ± i the result is one, as required by the orientation.
+
+### Keeping every root under a split budget
+
+[`isolate_roots_in_rectangle`](../../crates/numkit/src/polynomial/rational/sturm/rectangle/isolate.rs)
+returns `None` for a root on the initial contour. Otherwise, the report
+contains disjoint open rectangles, each with exact distinct and weighted
+counts. To count distinct roots, divide P by gcd(P, P′) and count the
+roots of that square-free polynomial. A complete report has one distinct
+root per region and both side lengths within the requested positive
+width. An incomplete report can still locate a whole cluster.
+
+Work breadth first. For degree d, cut the longest side at a fraction
+`1/2 + j/(4d)` for j = 0 through d. A root can block only one of those
+parallel lines. Each attempted cut consumes one unit of the global
+budget. Once one child's contour is certified root-free, the shared
+edge and the other child's contour are also root-free. Subtract counts
+to get the sibling's counts. When the budget expires, keep every
+remaining nonempty region, including one whose last cut met a root.
+
+A standalone count has the same input-growth caveats as a disk count.
+Isolation accepts degree at most 16, up to 256 bits per reduced numerator
+or denominator of the inputs, and up to 128 attempted lines. It needs
+at most two counts for the outer rectangle and two per attempted cut.
+Each cut multiplies a common coordinate denominator by at most 64.
+Intermediate integer polynomials can be much larger than the inputs.
+
+[Tests](../../crates/numkit/tests/rectangle_counts.rs) exercise all five
+shear choices, irrational boundary roots, 225 rectangles with known
+multiplicities, and a cluster separated by 10⁻⁶⁰.
