@@ -127,6 +127,29 @@ the probability mass lies entirely at zero. Both methods share the
 gamma domain rules for measurements, the 4,096-digit precision ceiling
 and the same arithmetic and certification limits.
 
+Use [`poisson_pmf_at(k, p)`](src/sets/gamma/mass.rs) to enclose the mass
+at k directly. It shares the same count and precision limits and clips
+the rate measurement to nonnegative values before rounding. At λ = 0
+the mass is one for k = 0 and zero otherwise. At positive rates the
+derivative has the sign of k − λ. Thus the minimum occurs at an endpoint
+and the maximum at the rate closest to k, possibly in the interior.
+
+Evaluate with 36 guard digits, multiplying by λ/j at each step from
+j = 1 through k. For λ below 10^18 start from exp(−λ). From 10^18 up
+to 10^19 halve the working endpoint exactly, start from exp(−λ/2)
+and multiply by that factor once more at the end. This preserves masses
+that can still be represented when exp(−λ) alone underflows. For example
+at λ = 2,302,585,092,994,046,200 the exponential has adjusted decimal
+exponent −1,000,000,000,000,000,225, while the mass for k = 63 has
+exponent −999,999,999,999,999,155.
+
+At λ ≥ 10^19 the mass is at most Q(k+1, λ) ≤ 2^k exp(−λ/2), below
+the smallest positive working decimal under the full context exponent
+range even at 4,132 working digits. Use zero and that least positive
+decimal as directed bounds. Round the result outward again at p digits.
+Exponential certification failure gives `RealError::Limit` and endpoint
+arithmetic errors propagate.
+
 The [Poisson checks](tests/poisson.rs) sum individual masses at 130
 digits for every supported k at λ = 2. They also compare with the
 [mpmath references](../numkit/tests/poisson_distribution.txt) from
