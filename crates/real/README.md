@@ -236,6 +236,17 @@ The [range tests](tests/measured_functions.rs) cover both intervals and
 decimal balls. Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept
 either representation.
 
+For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
+and `atanh_at(p)`. Inverse hyperbolic sine accepts all finite inputs.
+The domain of acosh includes one, so [0, 1] gives the partial singleton
+[0, 0]. The domain of atanh excludes both poles. On [−1, 0.6] its image
+is unbounded below with upper endpoint ln(2). On [−1, 1] the partial
+image is the whole real line. The [measurement tests](tests/inverse_hyperbolic.rs)
+check exact membership before rounding, even for a ball whose discarded
+end would overflow. If rounding alone introduces a pole, retry at higher
+precision. The [decimal kernels](../../docs/interval-inverse.md) impose
+a separate 100,000-place working limit.
+
 The domain of `atan_at(p)` is the real line. `asin_at(p)` and `acos_at(p)`
 intersect the original interval or ball with [−1, 1] before rounding.
 For example, [1, 2] has one valid arccosine input, so `acos_at` gives
@@ -338,8 +349,23 @@ finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
 evaluation. Angles use radians. Tangent needs a cosine enclosure that
 excludes zero. For a computed π/2 the result can remain unresolved.
-Hyperbolic functions use the same 32-halving limit as forward trigonometric
-functions.
+Forward hyperbolic and trigonometric functions use the same 32-halving
+limit.
+
+The [lazy inverses](src/inverse_hyperbolic.rs) `asinh`, `acosh` and
+`atanh` refine inconclusive domain tests. Inputs provably outside the
+domain give `RealError::Domain`. Each call adds one unary node. All
+series terms, including logarithm terms, count against `Limits::max_terms`.
+Zero for the odd functions and one for acosh need no series.
+
+For magnitudes t ≤ 1, compute asinh(t) as twice the inverse hyperbolic
+tangent of t / (1 + √(1 + t²)). This argument is at most one half,
+so the existing odd series applies without subtracting nearby values.
+For larger t, use ln(t) + ln(1 + √(1 + (1/t)²)). Compute acosh(x) as
+2 asinh(√((x − 1)/2)). For atanh use the odd series through magnitude
+one half and ln((1 + t)/(1 − t))/2 above it. Restore the signs of the
+odd functions after enclosing the magnitudes. The logarithms inherit
+the evaluator's limit of 64 square roots.
 
 `atan`, `asin` and `acos` return lazy expressions for the principal angles
 in radians. Arctangent uses a reciprocal for large magnitudes. Arcsine
