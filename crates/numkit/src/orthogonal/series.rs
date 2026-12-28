@@ -1,5 +1,7 @@
 //! First-kind Chebyshev series with exact rational coefficients.
 
+mod enclose;
+
 use super::MAX_DEGREE;
 use crate::{ConversionError, Rational};
 

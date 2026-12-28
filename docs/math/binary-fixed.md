@@ -1,11 +1,12 @@
 # Binary fixed point
 
 The [Q formats](../../crates/numkit/src/binary_fixed.rs) store a single
-64-bit word. The type parameter `F` specifies the number of fractional
+64-bit or 128-bit word. The type parameter `F` specifies the number of fractional
 bits. The value of a raw integer `a` is `a / 2^F`. A larger `F` gives
 smaller steps and a smaller range. Generic code over `F: u8` uses
-`where (): FractionalBits<F>`. The compiler accepts every width from
-0 through 64.
+`where (): FractionalBits<F>` for a 64-bit word or
+`where (): FractionalBits128<F>` for a 128-bit word. The compiler accepts
+every width from zero through the word width.
 
 | Format | Least value | Greatest value | Step |
 | --- | ---: | ---: | ---: |
@@ -15,8 +16,17 @@ smaller steps and a smaller range. Generic code over `F: u8` uses
 | `Q64<64>` | −1/2 | 1/2 − 2^−64 | 2^−64 |
 | `UQ64<0>` | 0 | 2^64 − 1 | 1 |
 | `UQ64<64>` | 0 | 1 − 2^−64 | 2^−64 |
+| `Q128<0>` | −2^127 | 2^127 − 1 | 1 |
+| `Q128<127>` | −1 | 1 − 2^−127 | 2^−127 |
+| `Q128<128>` | −1/2 | 1/2 − 2^−128 | 2^−128 |
+| `UQ128<0>` | 0 | 2^128 − 1 | 1 |
+| `UQ128<128>` | 0 | 1 − 2^−128 | 2^−128 |
 
 ## Arithmetic
+
+For a [measured comparison](../../tools/binary-fixed/README.md) of checked
+multiplication and division, see how the wider word changes range, error
+and cost at equal fractional precision or equal integer range.
 
 Both inputs have the same type. The result stays in that type unless
 you explicitly rescale. For raw integers `a` and `b`, the unrounded
@@ -30,11 +40,20 @@ output word is
 | `checked_div` | a × 2^F / b |
 | `checked_rescale::<G>` | a × 2^G / 2^F |
 
-The last three methods accept a `Rounding` mode. The largest product
+The last three methods accept a `Rounding` mode. For 64-bit words the
+largest product
 is `(2^64 − 1)^2` and the largest shifted magnitude is
 `(2^64 − 1) × 2^64`. Both fit in `u128`. Keeping the sign separately
 also handles `i64::MIN`. A single quotient and remainder determine
 rounding before the output range check.
+
+The [128-bit formats](../../crates/numkit/src/binary_fixed/wide.rs)
+keep both halves of a 256-bit product. At F = 128 the high half is
+the quotient and the low half is the remainder. A shifted dividend
+likewise fits 256 bits. The magnitude stays unsigned until the final
+range check, including a possible carry out of the low 128 bits when
+rounding. This accommodates both `i128::MIN` and `u128::MAX`. All checked
+arithmetic and scale changes work in constant expressions.
 
 For example, multiplying raw 5 by raw 1 in `Q64<1>` gives 2.5 raw units.
 `HalfEven` returns raw 2 and `HalfUp` returns raw 3. For `ZeroFiveUp` the
@@ -47,8 +66,10 @@ Use `rescale_exact` to reject any value change with `Inexact`.
 
 ## Fractions
 
-`Rational128::from(x)` is exact for every word and width. In the other
-direction `try_from` and `from_rational_exact` require an exact fit.
+`Rational128::from(x)` is exact for every 64-bit input. For 128-bit
+inputs use `Rational256::from(x)`. Even the denominator 2^128 of a
+single raw unit at F = 128 fits. In the other direction `try_from` and
+`from_rational_exact` require an exact fit.
 `from_rational_round` accepts a mode and reports both `ROUNDED` and
 `INEXACT` when the value changes. A negative fraction that rounds to
 zero fits an unsigned result. A negative rounded integer does not.
@@ -59,6 +80,13 @@ after scaling. The [limb divider](../../crates/numkit/src/limbs/long_division.rs
 handles the wide case in fixed storage. The [tests](../../crates/numkit/tests/binary_fixed.rs)
 compare full-width ratios with independent 256-bit integer division
 and exercise both signs, halfway products, range limits and shifts by 64.
+
+A `Rational256` numerator shifted by 128 can occupy 384 bits. Divide
+in fixed storage and compare the remainder with its complement before
+rounding. The [128-bit tests](../../crates/numkit/tests/binary_fixed128.rs)
+use an independent 512-bit integer reference for all ten modes. To change
+word width at equal F and signedness, use `From` to widen and `TryFrom`
+to check that the original raw word fits a narrower destination.
 
 ## Decimal conversion
 
