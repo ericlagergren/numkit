@@ -781,6 +781,13 @@ around a unique root. For example, the first step can already prove
 uniqueness without yet meeting the width goal. A later precision stall
 or step limit preserves that certificate.
 
+## Bound a global minimum
+
+Use [`global::minimize`](GLOBAL.md) on a closed box with up to eight
+coordinates. Supply both range and pointwise enclosures. The report
+keeps a feasible point, its value bounds, a global lower bound and
+the remaining absolute objective gap, including on early stops.
+
 ## Enclose all complex polynomial roots
 
 Call `ComplexBallPolynomial::root_radius_at(&center, p)` with an exact
