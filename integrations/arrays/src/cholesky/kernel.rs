@@ -16,7 +16,7 @@ fn input(x: &Decimal) -> Result<(), Error> {
     Ok(())
 }
 
-fn bounded(x: Rational) -> Result<Rational, Error> {
+pub(super) fn bounded(x: Rational) -> Result<Rational, Error> {
     if x.numerator().bits() > 8192 || x.denominator().bits() > 8192 {
         return Err(Error::Limit);
     }
@@ -101,7 +101,7 @@ fn check(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
 // 2p+2 significant decimal digits. Keep two more places and use ZeroFiveUp
 // so an inexact radicand cannot land on a boundary by rounding to a tail of
 // zeros. This also avoids applying the caller's exponent limits before sqrt.
-fn root(x: &Rational, guard: &mut Context, cx: &mut Context) -> Result<Decimal, Error> {
+pub(super) fn root(x: &Rational, guard: &mut Context, cx: &mut Context) -> Result<Decimal, Error> {
     if x == &Rational::ZERO {
         return Ok(Decimal::ZERO);
     }

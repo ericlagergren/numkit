@@ -6,6 +6,8 @@ mod float;
 pub use float::{Context, Float};
 
 mod half;
+#[cfg(feature = "alloc")]
+mod search;
 use core::cmp::Ordering;
 
 pub use half::HalfFormat;
@@ -99,6 +101,11 @@ pub(crate) const fn finite_parts(x: f64) -> (u64, i32) {
     }
     let m = fraction | if biased == 0 { 0 } else { 1 << 52 };
     let e = if biased == 0 { -1074 } else { biased - 1075 };
+    reduced_parts(m, e)
+}
+
+/// Cancel common powers of two from a nonzero dyadic magnitude.
+const fn reduced_parts(m: u64, e: i32) -> (u64, i32) {
     if e >= 0 {
         return (m, e);
     }
