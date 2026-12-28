@@ -4,10 +4,15 @@ use numkit_real::{ComplexBallPolynomial as P, RealError};
 
 #[path = "complex_series/guarded.rs"]
 mod guarded;
+#[path = "complex_series/roots.rs"]
+mod roots;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;
 type G = Complex<Q>;
+
+#[path = "complex_series/inverse_tangents.rs"]
+mod inverse_tangents;
 
 fn rect(x: &str, r: &str, y: &str, s: &str) -> Test<Z> {
     Ok(Z::new(
@@ -165,6 +170,8 @@ fn independent_binomial_coefficients_and_acb_constants() -> Test {
 
 #[path = "complex_series/analytic_integral.rs"]
 mod analytic_integral;
+#[path = "complex_series/paired_integrals.rs"]
+mod paired_integrals;
 
 #[test]
 fn poles_and_nonanalytic_cut_including_order_zero() -> Test {
@@ -228,3 +235,5 @@ mod circular;
 mod exponential;
 #[path = "complex_series/hyperbolic.rs"]
 mod hyperbolic;
+#[path = "complex_series/tangent.rs"]
+mod tangent;
