@@ -219,10 +219,63 @@ may also be positive fractions. A length mismatch, negative weight or loss
 of full column rank returns `FitError`. A design with zero columns gives
 the zero prediction and an empty coefficient vector.
 
-The solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
+### Exact ridge regression
+
+Use `ExactRidge` with ndarray or nalgebra to fit the same design with
+a nonnegative penalty per column. Supply an explicit column of ones
+with penalty zero to leave the intercept unpenalized. All values
+are exact ratios. Neither method centers or rescales the data.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::ExactRidge;
+
+// The unpenalized slope is 2. Penalizing only the slope halves it.
+let x = arr2(&[[1,0],[1,1],[1,2]]).mapv(Q::from_integer);
+let y = arr1(&[1,3,5]).mapv(Q::from_integer);
+let fit = x.exact_ridge(&y, &[0,2].map(Q::from_integer))?;
+assert_eq!(fit.coefficients, arr1(&[2,1].map(Q::from_integer)));
+assert_eq!(fit.residual_sum_squares, Q::from_integer(2));
+assert_eq!(fit.penalty, Q::from_integer(2));
+assert_eq!(fit.objective(), Q::from_integer(4));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`exact_weighted_ridge` minimizes the unscaled sum
+
+```text
+Σᵢ wᵢ (xᵢᵀβ − yᵢ)² + Σⱼ λⱼ βⱼ².
+```
+
+`exact_ridge` sets every row weight to one. To preserve the coefficients
+under a change of weight units, scale both the weights and the penalties
+by the same positive factor. The report gives the weighted residual sum
+and the penalty term separately. `active_rows` counts positive weights.
+
+The system matrix is XᵀWX + diag(λ). Its quadratic form on a vector u
+is the sum of the nonnegative terms wᵢ(xᵢᵀu)² and λⱼuⱼ². It can vanish
+only when u is zero on every penalized coordinate and the remaining
+columns annihilate u on the positive-weight rows. Thus the fit is unique
+exactly when the unpenalized columns are independent on those rows.
+All-positive penalties allow fewer rows than columns and give zero
+coefficients if there are no active rows.
+
+A penalty count mismatch or negative penalty gives `RidgeError`.
+The `Fit` variant wraps existing fit errors, including `RankDeficient`
+for a nonunique minimum. With all penalties zero the original
+least-squares rank condition applies. At the solution, yᵀWy − βᵀXᵀWy
+gives the entire objective. Subtracting the penalty gives the data
+residual sum without rereading the design.
+
+### Computational cost
+
+Each solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
 ratios throughout. For n observations and p predictors this takes
 O(np² + p³) rational operations and O(p²) stored ratios. Coefficient bit
-lengths can grow with the data. The reported residual sum uses
+lengths can grow with the data. The unpenalized residual sum uses
 yᵀWy − βᵀXᵀWy and needs no second pass.
 
 ## Verified least squares
