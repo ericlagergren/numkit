@@ -47,7 +47,7 @@ pub(crate) const fn prefix(s: &str) -> (bool, Kind, &str) {
     (neg, Kind::Finite, s)
 }
 
-/// Append at most 19 digits. The scanner keeps at most 78 significant
+/// Append at most 19 digits. The scanner keeps at most 79 significant
 /// digits including the guard, so neither limb operation can overflow.
 const fn append(m: Wide, word: u64, len: u32) -> Wide {
     let low = Wide::from_limbs([word, 0, 0, 0, 0, 0, 0, 0]);
@@ -456,6 +456,12 @@ const fn number((neg, m, e): (bool, u128, i64)) -> Value {
 /// Trailing discarded zeros still contribute to the preferred exponent.
 /// A strict scan rejects exponents beyond the supported range, even for zero.
 pub(crate) const fn scan(s: &str, strict: bool) -> Result<(Kind, Value), ParseError> {
+    scan_guard::<78>(s, strict)
+}
+
+/// Keep one explicit guard digit beyond the destination coefficient.
+/// Only a full unsigned 256-bit word needs 79 digits.
+const fn scan_guard<const KEEP: usize>(s: &str, strict: bool) -> Result<(Kind, Value), ParseError> {
     let (neg, kind, s) = prefix(s);
     if matches!(kind, Kind::Infinite) {
         return Ok((kind, Value::new(neg, Wide::ZERO, 0)));
@@ -466,16 +472,16 @@ pub(crate) const fn scan(s: &str, strict: bool) -> Result<(Kind, Value), ParseEr
     let (mut m, mut word, mut len) = (Wide::ZERO, 0u64, 0u32);
     let mut bytes = s.as_bytes();
     while let [b, rest @ ..] = bytes {
-        // Stay within the 19-digit word and the 78-digit guard.
+        // Stay within the 19-digit word and the guard.
         // Leading zeros do not start a significant word. Beyond the guard
         // the whole chunk contributes only to the exponent and sticky bit.
-        if ((n <= 70 && len <= 11 && (n != 0 || *b != b'0')) || n == 78)
+        if ((n <= KEEP - 8 && len <= 11 && (n != 0 || *b != b'0')) || n == KEEP)
             && let Some((chunk, suffix)) = bytes.split_first_chunk::<8>()
             && let Some(v) = eight(*chunk)
         {
             bytes = suffix;
             any = true;
-            if n == 78 {
+            if n == KEEP {
                 exp += if point { 0 } else { 8 };
                 tail |= v != 0;
             } else {
@@ -496,7 +502,7 @@ pub(crate) const fn scan(s: &str, strict: bool) -> Result<(Kind, Value), ParseEr
             b'0'..=b'9' => {
                 any = true;
                 exp -= point as i64;
-                if n == 78 {
+                if n == KEEP {
                     exp += 1;
                     tail |= *b != b'0';
                 } else if n != 0 || *b != b'0' {
@@ -589,7 +595,17 @@ pub(crate) fn finite_order(a: &str, b: &str) -> Result<Ordering, ConversionError
 
 /// Finite operand that the short scanners decline.
 const fn long_input(s: &str) -> Result<Value, ConversionError> {
-    match general(s, true) {
+    finite_result(general(s, true))
+}
+
+/// The largest unsigned coefficient spans 78 digits before rounding.
+const fn unsigned_input(s: &str) -> Result<Value, ConversionError> {
+    finite_result(scan_guard::<79>(s, true))
+}
+
+/// Distinguish a nonfinite number from a malformed input.
+const fn finite_result(input: Result<(Kind, Value), ParseError>) -> Result<Value, ConversionError> {
+    match input {
         Ok((Kind::Finite, v)) => Ok(v),
         Ok(_) => Err(ConversionError::NonFinite),
         Err(_) => Err(ConversionError::Invalid),
@@ -600,6 +616,9 @@ const fn long_input(s: &str) -> Result<Value, ConversionError> {
 macro_rules! fixed_parser {
     ($t:ident,ieee)=>{};
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $kind:ident)=>{
+        fixed_parser!($t$(<$($s),+>)? $(where $prec)?,runtime_input,finite_input);
+    };
+    ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $runtime:ident, $constant:ident)=>{
         impl$(<$(const $s:i16),+>)? crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             /// Parse a finite decimal exactly, allowing a change in quantum.
             ///
@@ -607,7 +626,7 @@ macro_rules! fixed_parser {
             ///
             /// Rejects malformed, nonfinite, inexact or overflowing input.
             pub fn parse_exact(s:&str)->Result<Self,ConversionError> {
-                Self::fit(runtime_input(s)?,None)
+                Self::fit($runtime(s)?,None)
             }
             /// [`Self::parse_exact`] in a constant expression.
             ///
@@ -615,7 +634,7 @@ macro_rules! fixed_parser {
             ///
             /// Rejects malformed, nonfinite, inexact or overflowing input.
             pub const fn const_parse_exact(s:&str)->Result<Self,ConversionError> {
-                match finite_input(s){Ok(v)=>Self::fit(v,None),Err(e)=>Err(e)}
+                match $constant(s){Ok(v)=>Self::fit(v,None),Err(e)=>Err(e)}
             }
             /// Parse and round once to the destination scale and precision.
             ///
@@ -623,7 +642,7 @@ macro_rules! fixed_parser {
             ///
             /// Rejects malformed or nonfinite input and overflow.
             pub fn parse_round(s:&str,mode:Rounding)->Result<Self,ConversionError> {
-                Self::fit(runtime_input(s)?,Some(mode))
+                Self::fit($runtime(s)?,Some(mode))
             }
             /// [`Self::parse_round`] in a constant expression.
             ///
@@ -631,7 +650,7 @@ macro_rules! fixed_parser {
             ///
             /// Rejects malformed or nonfinite input and overflow.
             pub const fn const_parse_round(s:&str,mode:Rounding)->Result<Self,ConversionError> {
-                match finite_input(s){Ok(v)=>Self::fit(v,Some(mode)),Err(e)=>Err(e)}
+                match $constant(s){Ok(v)=>Self::fit(v,Some(mode)),Err(e)=>Err(e)}
             }
             /// Parse exactly, preserving both the stored exponent and zero sign.
             ///
@@ -639,7 +658,7 @@ macro_rules! fixed_parser {
             ///
             /// Also rejects a changed exponent or loss of a negative zero.
             pub fn parse_quantum(s:&str)->Result<Self,ConversionError> {
-                Self::fit_quantum(runtime_input(s)?)
+                Self::fit_quantum($runtime(s)?)
             }
             /// [`Self::parse_quantum`] in a constant expression.
             ///
@@ -647,7 +666,7 @@ macro_rules! fixed_parser {
             ///
             /// Also rejects a changed exponent or loss of a negative zero.
             pub const fn const_parse_quantum(s:&str)->Result<Self,ConversionError> {
-                match finite_input(s){Ok(v)=>Self::fit_quantum(v),Err(e)=>Err(e)}
+                match $constant(s){Ok(v)=>Self::fit_quantum(v),Err(e)=>Err(e)}
             }
             /// Require the stored exponent and the sign of zero to survive.
             const fn fit_quantum(v:Value)->Result<Self,ConversionError> {
@@ -661,8 +680,10 @@ macro_rules! fixed_parser {
     };
 }
 crate::traits::decompose::formats!(fixed_parser);
+fixed_parser!(UScaled128, scaled);
 fixed_parser!(UFixed64<S>, fixed);
 fixed_parser!(UFixed128<S>, fixed);
+fixed_parser!(UFixed256<S>, unsigned_input, unsigned_input);
 
 #[cfg(test)]
 mod tests;

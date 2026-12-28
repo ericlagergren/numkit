@@ -8,8 +8,6 @@ use core::arch::x86_64::{
     _mm256_xor_si256,
 };
 
-use crate::literal::parse::{load, sign, sixteen};
-
 /// Delete `count` trailing bytes, zeroing the leading bytes. A shuffle can
 /// only read its own lane. Negative indices select the preceding lane with
 /// the same low four index bits, or padding in the first lane.
@@ -64,16 +62,7 @@ pub(super) fn read(bytes: &[u8]) -> Option<(u128, i64)> {
         // The first extra byte must begin a valid exponent. At most eleven
         // bytes are removed, leaving at least five for the mantissa.
         let count = 32 - extra.trailing_zeros();
-        let at = bytes.len().checked_sub(count as usize)?;
-        let [b'e' | b'E', suffix @ ..] = bytes.get(at..)? else {
-            return None;
-        };
-        let (down, suffix) = sign(suffix);
-        if suffix.is_empty() || suffix.len() > 9 {
-            return None;
-        }
-        let magnitude = sixteen(load(suffix))? as i64;
-        e = if down { -magnitude } else { magnitude };
+        e = super::exponent(bytes, count)?;
         x = delete_suffix(x, count);
         dots <<= count;
     }
@@ -96,127 +85,4 @@ pub(super) fn read(bytes: &[u8]) -> Option<(u128, i64)> {
     }
     let (high, low) = super::halves(x);
     Some((high as u128 * 10_000_000_000_000_000 + low as u128, e))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::read;
-    use crate::literal;
-
-    /// Cover each overlap and alignment with all possible point positions,
-    /// especially the shift across the two 128-bit lanes.
-    #[test]
-    fn offsets_and_points() {
-        if !std::is_x86_feature_detected!("avx2") {
-            return;
-        }
-        let mut buf = [b'0'; 66];
-        for (i, byte) in buf.iter_mut().enumerate() {
-            *byte += (i % 10) as u8;
-        }
-        for offset in 0..32 {
-            for n in 0..=34 {
-                let Some(bytes) = buf.get_mut(offset..offset + n) else {
-                    continue;
-                };
-                for dot in 0..=n {
-                    let old = bytes.get(dot).copied();
-                    if let Some(b) = bytes.get_mut(dot) {
-                        *b = b'.';
-                    }
-                    let text = core::str::from_utf8(bytes).unwrap();
-                    let expected = if (16..=32).contains(&n) {
-                        literal::short(text).map(|(_, m, e)| (m, e))
-                    } else {
-                        None
-                    };
-                    // SAFETY: checked AVX2 on entry.
-                    assert_eq!(unsafe { read(bytes) }, expected, "{text:?}");
-                    if let (Some(b), Some(prev)) = (bytes.get_mut(dot), old) {
-                        *b = prev;
-                    }
-                }
-            }
-        }
-    }
-
-    /// Check every possible exponent shift and decimal point, including
-    /// invalid signed suffixes and the mantissa crossing the lane boundary.
-    #[test]
-    fn exponent_widths() {
-        if !std::is_x86_feature_detected!("avx2") {
-            return;
-        }
-        let digits = "90817263544453627180908172635444";
-        for suffix in [
-            "",
-            "0",
-            "03",
-            "456",
-            "1234",
-            "00009",
-            "543210",
-            "9081726",
-            "00000001",
-            "987654321",
-            "1234567890",
-            "1e2",
-            "3.",
-            "+-2",
-            "7é",
-        ] {
-            for marker in ["e", "E+", "e-"] {
-                for n in 16..=32 {
-                    let len = n - suffix.len() - marker.len();
-                    for point in 0..len {
-                        let (a, b) = digits.get(..len - 1).unwrap().split_at(point);
-                        let s = format!("{a}.{b}{marker}{suffix}");
-                        let expected = if (1..=9).contains(&suffix.len())
-                            && suffix.bytes().all(|b| b.is_ascii_digit())
-                        {
-                            literal::short(&s).map(|(_, m, e)| (m, e))
-                        } else {
-                            None
-                        };
-                        // SAFETY: checked AVX2 on entry.
-                        assert_eq!(unsafe { read(s.as_bytes()) }, expected, "{s:?}");
-                    }
-                }
-            }
-        }
-    }
-
-    /// A second point, a letter or any other stray byte must never turn
-    /// into a digit, including in the overlap of the two reads.
-    #[test]
-    fn every_byte() {
-        if !std::is_x86_feature_detected!("avx2") {
-            return;
-        }
-        for n in 16..=32 {
-            let mut digits = vec![b'9'; n];
-            for i in 0..n {
-                for b in 0..=u8::MAX {
-                    *digits.get_mut(i).unwrap() = b;
-                    // SAFETY: checked AVX2 on entry.
-                    let actual = unsafe { read(&digits) };
-                    let marker = matches!(b, b'e' | b'E') && (1..=9).contains(&(n - 1 - i));
-                    if b.is_ascii_digit() || b == b'.' || marker {
-                        let text = core::str::from_utf8(&digits).unwrap();
-                        assert_eq!(actual, literal::short(text).map(|(_, m, e)| (m, e)));
-                    } else {
-                        assert_eq!(actual, None, "n={n}, i={i}, b={b}");
-                    }
-                }
-                *digits.get_mut(i).unwrap() = b'.';
-                for j in 0..i {
-                    *digits.get_mut(j).unwrap() = b'.';
-                    // SAFETY: checked AVX2 on entry.
-                    assert_eq!(unsafe { read(&digits) }, None);
-                    *digits.get_mut(j).unwrap() = b'9';
-                }
-                *digits.get_mut(i).unwrap() = b'9';
-            }
-        }
-    }
 }

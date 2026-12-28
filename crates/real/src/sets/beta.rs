@@ -18,6 +18,7 @@ fn point(x: Decimal) -> Endpoint {
 }
 
 mod fisher;
+mod student;
 
 /// Given an original ball meeting the closed unit interval, determine
 /// whether it also contains points outside. When r ≤ c ≤ 1 and c + r ≥ 1,
@@ -311,3 +312,5 @@ impl RealSet {
         })
     }
 }
+
+mod binomial;

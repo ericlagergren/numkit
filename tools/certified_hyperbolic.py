@@ -1,0 +1,44 @@
+"""Generate directed MPFR sinh/cosh bounds and check all libmpdec modes."""
+
+import decimal as d
+
+from transcendental import vector
+
+
+def straddle(op, target):
+    # Use the positive real inverse only to select adjacent inputs.
+    # All checks use MPFR's forward function.
+    with d.localcontext(prec=160):
+        y = d.Decimal(target)
+        r = y*y + (1 if op == "sinh" else -1)
+        x = (y + r.sqrt()).ln()
+    with d.localcontext(prec=90):
+        return x.next_minus(), x.next_plus()
+
+
+def cases(op, p, emin, emax, values):
+    ctx = d.Context(prec=p, Emin=emin, Emax=emax, clamp=1, traps=[])
+    for s in values:
+        x = d.Decimal(s)
+        for t in (x, x.copy_negate()):
+            print(emin, emax, end=" ")
+            vector(ctx, op, t)
+
+
+if __name__ == "__main__":
+    for op in ("sinh", "cosh"):
+        cases(op, 1, 0, 0, ["1e-12", "1", "2", "3", "6"])
+        cases(op, 3, -2, 3, [
+            *straddle(op, "1.245"), *straddle(op, "1.05"),
+            *straddle(op, "9.995"), *straddle(op, "9995"),
+            "0.1", "0.001", "6", "11",
+        ])
+        cases(op, 3, -20, 20, [
+            "1e-20", "5e-23", "1.245e-24", "1.2450001e-24", "1.244999e-24",
+        ])
+        cases(op, 6, -1, 2, ["7", "8"])
+        cases(op, 7, -95, 96, ["0.0625", "223", "224", "300"])
+        cases(op, 34, -6143, 6144, ["1e-60", "1", "17.3125", "14148", "14155"])
+        cases(op, 50, -50000, 50000, ["5e-25", "12345"])
+    cases("sinh", 3, -2, 3, [*straddle("sinh", "0.01"), *straddle("sinh", "0.00005")])
+    cases("cosh", 7, -95, 96, [*straddle("cosh", "1.0000005")])
