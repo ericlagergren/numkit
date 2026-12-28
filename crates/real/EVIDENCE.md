@@ -1051,6 +1051,59 @@ python3 -B crates/real/tools/exp_remainder.py > crates/real/tests/exp_remainder.
 cargo test --locked -p numkit-real --test exp_remainder
 ```
 
+## Positive square roots and reciprocal square roots
+
+The [root operations](src/polynomial/roots.rs) require P(0) > 0,
+including for the direct square root. A wholly nonpositive constant
+box gives `Domain`, and uncertain positivity gives `Unresolved`.
+The formal methods enclose the coefficients about zero. The truncated
+models additionally require a Bernstein enclosure R of P strictly above
+zero on the hull of zero and the domain. This test allows one subdivision
+and can be inconclusive. It returns `Unresolved` even for a safe endpoint
+if a segment to it reaches zero.
+
+Fix an input polynomial P with coefficients aᵢ. Write σ = 1 for the
+positive root and σ = −1 for its reciprocal. Then F = P^(σ/2) satisfies
+2P F′ = σP′ F. For its Taylor prefix Q of degree n, take q₀ = F(0)
+and define, for k ≥ 1,
+
+    bₖ = Σ_{i+j=k, i≥1, 0≤j≤n} (σi − 2j) (aᵢ/a₀) qⱼ / (2k).
+
+For k ≤ n, matching coefficients gives qₖ = bₖ. Normalization by a₀
+removes a common scale before products with qⱼ. Directed arithmetic
+encloses each coefficient by induction. For k > n, the residual
+σP′Q − 2P Q′ has coefficient 2k a₀ bₖ at degree k−1. Its lower
+coefficients vanish. Integrating the derivative of (F − Q)/F from
+zero to x gives the exact identity
+
+    F(x) − Q(x) = Σ_{k=n+1}^{n+degree(P)} bₖ xᵏ Wₖ(x),
+    Wₖ(x) = ∫₀¹ k t^(k−1) a₀ F(x) / (P(tx) F(tx)) dt.
+
+The weights k t^(k−1) are nonnegative and integrate to one. For the
+reciprocal root the other factor is a₀/√(P(x) P(tx)), enclosed by
+a₀/R. For the direct root it lies in (a₀/R) · (√R/√R), with the two
+square roots ranging independently. Apply the appropriate interval
+to each coefficient before Horner evaluation. This includes terms
+through degree 128. The sign of Q is unrestricted, and no complex
+disk of convergence is required. A constant input or singleton
+domain {0} has zero tail.
+
+Use order 0 through 64 and precision 1 through 4,096 digits. Enclosures
+use 24 guard digits and propagate arithmetic limits. Work is quadratic
+in the input degree and order in units of interval arithmetic.
+
+The [tests](tests/root_series.rs) check exact squares, signed degree-128
+residuals, scales near both exponent limits, and the negative prefixes
+of √(1 + 4x) and 1/√(1 + 4x) at x = 1. [Arb bounds](tests/root_series.txt)
+cover the coefficients, values and signed errors for 16 coefficient
+corners of a degree-five polynomial. Regenerate with python-flint
+0.9.0 and FLINT 3.6.0.
+
+```sh
+python3 -B crates/real/tools/root_series.py > crates/real/tests/root_series.txt
+cargo test --locked -p numkit-real --test root_series
+```
+
 ## Sine and cosine remainders
 
 For the same finite real input and limits as above,
