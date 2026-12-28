@@ -7,6 +7,9 @@ use numkit::{ConversionError, DecimalArithmetic, Rational};
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
 
+mod inertia;
+pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
+
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
