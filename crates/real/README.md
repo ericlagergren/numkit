@@ -142,6 +142,13 @@ use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
 The polynomial must stay away from zero on the entire path from zero to
 the domain, and must be positive for the logarithm.
 
+For tangent in radians and hyperbolic tangent, use `tan_series_at`
+and `tanh_series_at` for coefficients, or `truncated_tan_on` and
+`truncated_tanh_on` for [signed error bounds](EVIDENCE.md#tangent-and-hyperbolic-tangent-remainders).
+The tangent model requires proof that the cosine stays away from zero
+all the way from the expansion point to the domain. A pole between
+zero and an otherwise safe interval gives `RealError::Unresolved`.
+
 Each result is a `TruncatedPolynomial`, as for `truncated_product_on`.
 The original `TruncatedProduct` name remains an alias. Use `bounds_at`
 for the whole domain or `bounds_on` for a subinterval with the same tail.

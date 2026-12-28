@@ -10,6 +10,7 @@ mod formal;
 mod integral;
 mod quotient;
 mod remainder;
+mod tangent;
 
 pub(super) const DEGREE: usize = 64;
 

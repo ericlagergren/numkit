@@ -993,6 +993,61 @@ python3 -B crates/real/tools/quotient_remainder.py > crates/real/tests/quotient_
 cargo test --locked -p numkit-real --test quotient_remainder
 ```
 
+## Tangent and hyperbolic tangent remainders
+
+The [formal quotients](src/polynomial/tangent.rs) use either the
+[circular](#sine-and-cosine-remainders) or the
+[hyperbolic](#hyperbolic-sine-and-cosine-remainders) pair. Fix one
+input polynomial P and let S and C be the exact degree-n prefixes
+of the pair evaluated at P. If c₀ is nonzero the formal quotient Q
+exists uniquely. Its coefficients satisfy
+
+    qₖ = (sₖ − Σ_{i=1}^k cᵢ q_{k−i}) / c₀.
+
+Absent coefficients contribute zero. Interval induction encloses all
+coefficients of Q. For the hyperbolic pair the constant divisor is at
+least one and q₀ lies in [−1,1]. If the circular constant enclosure
+cannot exclude zero, division returns `RealError::Unresolved`.
+
+Write εs and εc for the analytic tails of S and C. For each x in the
+real domain the exact error is
+
+    (S + εs)/(C + εc) − Q = (εs − (CQ)_{>n} − εc Q)/(C + εc).
+
+All powers through n in S − CQ cancel. The [discarded product](#finite-polynomial-products)
+includes powers n+1 through 2n, up to 128. The two symmetric tail
+enclosures and a Horner enclosure of Q bound the rest of the numerator.
+Exact constant inputs and the singleton domain {0} have zero tail.
+
+For tangent, bound P over the hull of zero and the domain using Bernstein
+controls with one subdivision. Enclose the cosine over this range before
+inverting. If the enclosure contains zero the result is `Unresolved`,
+even if a requested subinterval beyond a pole is itself safe. A strictly
+negative cosine is admissible. For hyperbolic tangent the reciprocal
+of the true denominator always lies in [0,1]. These are direct real
+error bounds on finite prefixes. They imply no convergence disk in
+the complex plane. For example a model for tanh(x) at x = 2 bounds
+the error even though the poles ±iπ/2 are closer to the origin.
+
+Use order 0 through 64 and precision 1 through 4,096 digits. The quotient
+and denominator test use up to 24 extra digits within this precision
+range. The paired kernels retain their own guard digits, reduction and
+growth limits. The computation uses quadratic arithmetic work in the
+input degree and retained order. Unrepresentable bounds propagate.
+
+The [tests](tests/tangent_series.rs) cover rational odd coefficients,
+poles, a low-precision ambiguity, both signs of cosine, a signed
+degree-128 product, wide inputs and limits. [Arb bounds](tests/tangent_series.txt)
+cover coefficients, values and signed errors for 16 choices of input
+coefficients. The references use Arb's tangent series and the ratio
+(exp(2P) − 1)/(exp(2P) + 1) for hyperbolic tangent. Regenerate with
+python-flint 0.9.0 and FLINT 3.6.0.
+
+```sh
+python3 -B crates/real/tools/tangent_series.py > crates/real/tests/tangent_series.txt
+cargo test --locked -p numkit-real --test tangent_series
+```
+
 ## Integrals of ball polynomials
 
 For a finite real polynomial P = Σ cₖ xᵏ, each admissible choice of
