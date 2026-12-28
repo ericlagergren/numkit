@@ -290,37 +290,6 @@ The [inverse tests](tests/gamma.rs) invert independent density integral
 intervals, check the exponential quantile at the probability cutoff,
 and cover endpoint-only, unbounded and out-of-window measurements.
 
-### Scaled Gamma and chi-square quantiles
-
-For fixed positive finite decimal scale θ and shape s = 1/2, 1, 3/2, …
-through 64, [`gamma_inv_at` and `gamma_isf_at`](src/sets/gamma/inverse/quantiles.rs)
-enclose θ times the corresponding unit-scale quantile. Shape selection
-uses exact decimal equality. For integer degrees of freedom ν from 1 through
-128, use `chi_square_inv_at` and `chi_square_isf_at` with the equivalent
-shape ν/2 and scale two.
-
-Use the same support and probability checks as above, with 1 through 34 digits
-and keep each interior endpoint at least 10⁻¹⁰⁰⁰ away from zero and one.
-CDF probability zero and survival probability one give exactly zero.
-A set reaching the open end from inside the domain gives a partial ray
-unbounded above. Unsupported shapes give a limit error.
-Nonpositive or nonfinite parameters give a domain error.
-
-Positive scaling preserves the order of the proven bracket. Multiply
-the working lower endpoint downward and the upper endpoint upward
-directly at the requested precision. For an unbounded ray scale only
-its finite lower endpoint. Underflow may give a zero lower bound.
-Overflow of a finite bound gives an arithmetic error even when the
-downward result would be finite.
-
-The [tests](tests/gamma_quantiles.rs) invert independent density
-integrals at scale 3.125 and check the exponential median at scales
-6 and 11, where rounding before scaling would widen opposite endpoints.
-They cover even degrees of freedom, endpoint contact, the probability
-cutoff, underflow and overflow.
-
-Run `cargo test --locked -p numkit-real --test gamma_quantiles --test gamma`.
-
 ### Half-integer Gamma and odd chi-square inversion
 
 For s = n + 1/2 with 0 ≤ n ≤ 63, the
@@ -374,3 +343,34 @@ Reproduce with python-flint 0.9 and run with
 python3 tools/gamma_half_quantiles.py | diff -u crates/real/tests/gamma_half_quantiles.txt -
 cargo test --locked -p numkit-real --test gamma_half_quantiles
 ```
+
+### Scaled Gamma and chi-square quantiles
+
+For fixed positive finite decimal scale θ and shape s = 1/2, 1, 3/2, …
+through 64, [`gamma_inv_at` and `gamma_isf_at`](src/sets/gamma/inverse/quantiles.rs)
+enclose θ times the corresponding unit-scale quantile. Shape selection
+uses exact decimal equality. For integer degrees of freedom ν from 1 through
+128, use `chi_square_inv_at` and `chi_square_isf_at` with the equivalent
+shape ν/2 and scale two.
+
+Use the same support and probability checks as above, with 1 through 34 digits
+and keep each interior endpoint at least 10⁻¹⁰⁰⁰ away from zero and one.
+CDF probability zero and survival probability one give exactly zero.
+A set reaching the open end from inside the domain gives a partial ray
+unbounded above. Unsupported shapes give a limit error.
+Nonpositive or nonfinite parameters give a domain error.
+
+Positive scaling preserves the order of the proven bracket. Multiply
+the working lower endpoint downward and the upper endpoint upward
+directly at the requested precision. For an unbounded ray scale only
+its finite lower endpoint. Underflow may give a zero lower bound.
+Overflow of a finite bound gives an arithmetic error even when the
+downward result would be finite.
+
+The [tests](tests/gamma_quantiles.rs) invert independent density
+integrals at scale 3.125 and check the exponential median at scales
+6 and 11, where rounding before scaling would widen opposite endpoints.
+They cover even degrees of freedom, endpoint contact, the probability
+cutoff, underflow and overflow.
+
+Run `cargo test --locked -p numkit-real --test gamma_quantiles --test gamma`.
