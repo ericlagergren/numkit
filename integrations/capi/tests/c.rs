@@ -80,6 +80,9 @@ fn check(source: &Path, standards: &[&str], args: &[&str]) -> String {
                 Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{stem}-{standard}-{shared}"));
             let mut command = Command::new(&compiler);
             command.arg(format!("-std={standard}")).args(WARNINGS);
+            if cfg!(feature = "decimal") {
+                command.arg("-DWITH_HANDLES");
+            }
             if !cxx {
                 command.arg("-Wstrict-prototypes");
             }
@@ -141,6 +144,11 @@ fn floating_point() {
 }
 
 #[test]
+fn fractions() {
+    check(&source("rational.c"), &["c99", "c++17"], &[]);
+}
+
+#[test]
 fn fixed_point() {
     check(&source("scaled.c"), &["c99", "c++17"], &["scaled.txt"]);
 }
@@ -186,7 +194,9 @@ fn exported_symbols() {
     #[cfg(not(feature = "decimal"))]
     let declared: BTreeSet<_> = declared
         .into_iter()
-        .filter(|name| !name.starts_with("numkit_decimal_"))
+        .filter(|name| {
+            !name.starts_with("numkit_decimal_") && !name.starts_with("numkit_rational_")
+        })
         .collect();
     assert!(!declared.is_empty());
     assert_eq!(exported, declared);

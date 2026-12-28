@@ -4,6 +4,9 @@
 //! [`Fixed64::batch_mul_to`](crate::Fixed64::batch_mul_to). The destination
 //! slice determines the output scale. For formatting, [`format()`] writes
 //! adjacent fields and records the byte offsets separating them.
+//! [`Bid32::batch_to_fixed_exact`](crate::Bid32::batch_to_fixed_exact) and
+//! [`Bid64::batch_to_fixed_exact`](crate::Bid64::batch_to_fixed_exact) convert
+//! to signed fixed point of the same width without rounding.
 //!
 //! # Recover a partial result
 //!
@@ -47,6 +50,34 @@ pub enum BatchError {
         /// Error from the scalar operation.
         error: ConversionError,
     },
+}
+
+impl BatchError {
+    /// Locate malformed decimal syntax in the original fields after a batch
+    /// parse. Only an `Invalid` row is scanned. Returns `None` for a missing
+    /// row, another error or valid syntax rejected by the destination.
+    ///
+    /// ```
+    /// use numkit::{Fixed64, syntax::{Cause, Error}};
+    ///
+    /// let fields = ["1.00", "-2e+", "3.00"];
+    /// let mut out = [Fixed64::<2>::ZERO; 3];
+    /// let err = Fixed64::batch_parse_exact(&fields, &mut out).unwrap_err();
+    /// assert_eq!(err.syntax_error(&fields), Some(Error {
+    ///     offset: 4, cause: Cause::MissingExponent,
+    /// }));
+    /// ```
+    pub fn syntax_error(self, fields: &[&str]) -> Option<crate::syntax::Error> {
+        if let Self::Row {
+            index,
+            error: ConversionError::Invalid,
+        } = self
+        {
+            crate::syntax::check_decimal(fields.get(index)?).err()
+        } else {
+            None
+        }
+    }
 }
 
 impl fmt::Display for BatchError {
@@ -104,7 +135,7 @@ macro_rules! rows {
 /// the whole block. The kernel returns its results by value, so a rejected
 /// block is still unchanged when the scalar rows start.
 macro_rules! blocks {
-    ($out:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
+    ($out:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr $(; $tail:ident)?) => {{
         let len = $out.len();
         if $($input.len() != len)||+ {
             return Err(BatchError::Length);
@@ -113,8 +144,18 @@ macro_rules! blocks {
         $(let mut $input = $input;)+
         blocks!(@pass 64, len; dst; $($input => $x),+; $block; $op);
         blocks!(@pass 8, len; dst; $($input => $x),+; $block; $op);
+        blocks!(@tail $($tail)?; len; dst; $($input => $x),+; $block; $op);
+        Ok(())
+    }};
+    // Addition and subtraction need only a checked word operation per row.
+    (@tail scalar; $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
+        let start = $len - $dst.len();
+        rows!(@from start; $dst; $($input => $x),+; $op);
+    }};
+    // Multiplication and rescaling can still benefit from the block checks.
+    (@tail; $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
         // Repeat the first row to fill the last block.
-        let rest = dst.len();
+        let rest = $dst.len();
         if let ($(Some(($x, _)),)+) = ($($input.split_first(),)+) {
             $(
                 let mut fill = [*$x; 8];
@@ -122,13 +163,12 @@ macro_rules! blocks {
                 let $x = &fill;
             )+
             if let Some(values) = $block {
-                dst.copy_from_slice(values.split_at(rest).0);
+                $dst.copy_from_slice(values.split_at(rest).0);
             } else {
-                let start = len - rest;
-                rows!(@from start; dst; $($input => $x),+; $op);
+                let start = $len - rest;
+                rows!(@from start; $dst; $($input => $x),+; $op);
             }
         }
-        Ok(())
     }};
     (@pass $size:literal, $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {
         while $dst.len() >= $size {
@@ -230,10 +270,10 @@ macro_rules! arithmetic {
         }
     };
     (@sum Fixed32, $block:ident, $kernel:ident, $out:ident, $a:ident, $b:ident) => {
-        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y))
+        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y); scalar)
     };
     (@sum Fixed64, $block:ident, $kernel:ident, $out:ident, $a:ident, $b:ident) => {
-        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y))
+        blocks!($out; $a => x, $b => y; Self::$block(x, y); x.$kernel(y); scalar)
     };
     (@sum $t:ident, $block:ident, $kernel:ident, $out:ident, $a:ident, $b:ident) => {
         rows!($out; $a => x, $b => y; x.$kernel(y))

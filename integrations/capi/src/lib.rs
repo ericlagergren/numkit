@@ -6,4 +6,5 @@ mod boundary;
 #[cfg(feature = "decimal")]
 pub mod decimal;
 pub mod elementary;
+pub mod rational;
 pub mod scaled;

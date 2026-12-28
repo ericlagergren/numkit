@@ -628,10 +628,26 @@ const fn raise(m: [u64; 8], places: u32) -> Option<[u64; 8]> {
     Some(m)
 }
 
-/// Round a × 10^places / b for nonzero operands. The numerator can be a full
-/// product. If expanding it overflows, dividing by at most 2^255 cannot bring
-/// it into range. If the denominator overflows, even 2^510 is below half a
-/// unit. Without a rounding mode the quotient must be exact.
+/// Here b × 10^down exceeds eight limbs, so down is positive and the
+/// integral quotient is zero. Its exact halfway point can still fit.
+const fn overflow_side(n: [u64; 8], b: [u64; 8], down: u32) -> Ordering {
+    let Some(t) = raise(b, down - 1) else {
+        return Ordering::Less;
+    };
+    let (half, carry) = limbs::scale(t, 5, 0);
+    let (gap, less) = sub(n, half, false);
+    if carry != 0 || less {
+        Ordering::Less
+    } else if is_zero(&gap) {
+        Ordering::Equal
+    } else {
+        Ordering::Greater
+    }
+}
+
+/// Round a × 10^places / b for nonzero operands. If the scaled numerator
+/// reaches 2^512, even dividing by 2^256 − 1 gives a quotient above 2^256.
+/// Without a rounding mode the quotient must be exact.
 pub(super) const fn ratio_limbs(
     neg: bool,
     a: [u64; 8],
@@ -646,7 +662,7 @@ pub(super) const fn ratio_limbs(
     };
     let (q, lost, side) = match raise(b, down) {
         Some(d) => long(n, d),
-        None => ([0; 8], true, Ordering::Less),
+        None => ([0; 8], true, overflow_side(n, b, down)),
     };
     match mode {
         None if lost => Err(ConversionError::Inexact),
@@ -656,7 +672,8 @@ pub(super) const fn ratio_limbs(
 }
 
 /// Select an integral step count before fitting the exact multiple. Both
-/// coefficients have at most 77 digits, and their exponents fit signed scales.
+/// coefficients have at most 77 digits except for equal-scale UFixed256,
+/// where the 78-digit inputs require no alignment.
 pub(crate) const fn round_to_increment(
     a: Value,
     step: Value,
@@ -702,7 +719,7 @@ pub(crate) const fn round_to_increment(
 }
 
 /// The ratio of two terms at the requested scale. The numerator can be a
-/// full product of 510 bits. The denominator has at most 255.
+/// full product of 512 bits. The denominator has at most 256.
 pub(super) const fn ratio(
     a: Value,
     b: Value,
