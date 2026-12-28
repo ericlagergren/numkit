@@ -201,3 +201,19 @@ fn perfect_cubes_before_padding() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn reciprocal_square_root_double_width() -> Test {
+    // An arbitrarily small positive increment makes the reciprocal
+    // square root strictly less than 1, even at low output precision.
+    let x: Decimal = format!("1.{}1", "0".repeat(100_001)).parse()?;
+    let mut c = Context::new(4)?.with_rounding(Rounding::Floor);
+    assert_eq!(c.recip_nth_root(&x, 2), Decimal::new(9999, 4));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.recip_nth_root(&x, 2), Decimal::ONE);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert!(c.recip_nth_root(&x, 3).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}

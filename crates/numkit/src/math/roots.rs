@@ -44,7 +44,9 @@ impl Context {
     ///
     /// Other domains and limits follow [`Self::nth_root`]. The 100,000
     /// digit limit includes the power of ten used for an irrational
-    /// reciprocal. Perfect powers use ordinary division by the exact root.
+    /// reciprocal. Reciprocal square roots permit a double-width
+    /// radicand (200,000 digits) and a numerator of up to 400,001
+    /// digits. Perfect powers use ordinary division by the exact root.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -66,7 +68,8 @@ impl Context {
     /// infinity. Other rounding rules and limits follow [`Self::nth_root`].
     /// The reduced numerator magnitude times the coefficient digit count
     /// plus exponent alignment must fit 100,000 digits. Powers of ten
-    /// can bypass that product bound.
+    /// can bypass that product bound. The exponent −1/2 has the
+    /// same double-width allowance as [`Self::recip_nth_root`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -118,11 +121,19 @@ impl Context {
                 Decimal::INFINITY.with_sign(neg)
             };
         }
-        if n > MAX_DEGREE || (!self.exact && self.p > MATH_PLACES) || x.precision() > MATH_PLACES {
+        // For reciprocal square roots a double-width significand still
+        // fits a single MATH_PLACES-wide integer square root. No higher
+        // power of the coefficient needs to be materialized in this case.
+        let budget = if reciprocal && power == 1 && n == 2 {
+            2 * MATH_PLACES
+        } else {
+            MATH_PLACES
+        };
+        if n > MAX_DEGREE || (!self.exact && self.p > MATH_PLACES) || x.precision() > budget {
             return self.limit();
         }
         let pad = exponent.rem_euclid(i128::from(n)) as usize;
-        if power as usize <= (MATH_PLACES - pad) / x.precision() {
+        if power as usize <= (budget - pad) / x.precision() {
             let m = x.coeff.pow(power as usize).scale(pad);
             return self.integer_root(neg, m, bounded(preferred), n, reciprocal);
         }
@@ -181,7 +192,9 @@ impl Context {
             // taking the integer root preserves its floor.
             let shift = self.p + width;
             let k = shift * n as usize;
-            if k >= MATH_PLACES {
+            // For n=2 both p and width are bounded by MATH_PLACES,
+            // so k ≤ 4*MATH_PLACES even for a double-width radicand.
+            if n != 2 && k >= MATH_PLACES {
                 return self.limit();
             }
             let ratio = BigUint::from(10u8).pow(k as u32) / m;

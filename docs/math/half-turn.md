@@ -137,3 +137,24 @@ zeros, poles, extreme exponent differences, narrow contexts and traps.
 python3 -B tools/half_turn.py | diff - crates/numkit/tests/half_turn.txt
 cargo test --locked --features alloc --test half_turn
 ```
+
+## Specifying the units of a full turn
+
+The [unit-based functions](../../crates/numkit/src/math/trig/units.rs)
+take an unsigned integer `u` giving the units per revolution. For degrees,
+use 360. For example, `sin_u(30, 360)` gives 0.5 and `acos_u(0.5, 360)`
+gives 60.
+
+- `sin_u`, `cos_u` and `tan_u` evaluate the angle 2πx/u. They first
+  reduce x modulo u exactly, then use guarded decimal division to convert
+  to half-turns. The implementation recognizes the rational results ±½
+  separately, since 1/6 of a half-turn has no finite decimal expansion.
+  Zero units and infinite inputs are invalid.
+- `asin_u`, `acos_u`, `atan_u` and `atan2_u` return the corresponding
+  inverse angle multiplied by u/(2π). They recognize the inverse sine
+  and cosine of ±½ before scaling. A zero scale gives signed zero for
+  inputs in the domain.
+
+These functions use guard digits and approximate rounding. Their
+half-turn workspaces are limited to 99,900 digits. Unsupported work
+returns a quiet NaN with `INSUFFICIENT_STORAGE`.

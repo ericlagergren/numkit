@@ -64,6 +64,12 @@ when needed. An exceeded limit yields a quiet NaN and
 Integer arithmetic needs additional scratch space and final division
 and context clamping can require additional digits.
 
+For reciprocal square roots, M can have up to 200,000 digits. The
+integer square root still fits 100,000 digits and the numerator has at
+most 2(p + w) + 1 ≤ 400,001 digits. This lets a long binary input retain
+all significant bits after decimal conversion, including when a very
+small correction to a perfect square decides the direction of rounding.
+
 [The test vectors](../../crates/numkit/tests/decimal_roots.txt) cover all ten
 rounding modes, signed midpoints and their neighbors, exponent limits and
 100-digit results. [Their generator](../../tools/decimal_roots.py) uses
@@ -147,8 +153,10 @@ limit, even a shift by the full working digit count or by the context's
 maximum precision leaves the magnitude beyond overflow or below half
 the smallest subnormal. The remainder r is always computed exactly.
 
-The 1024 degree limit applies to the reduced denominator. Before forming
-C^m require m times the digit count of C, plus r, to be at most 100,000.
+The reduced exponent −1/2 uses the same double-width rule as the
+reciprocal square root. The 1024 degree limit applies to the reduced
+denominator. Before forming C^m require m times the digit count of C,
+plus r, to be at most 100,000.
 This conservative bound can return `INSUFFICIENT_STORAGE` even if the
 actual power would be shorter. For a power of ten with a large numerator,
 move all coefficient zeros into the exponent instead. On an exact positive

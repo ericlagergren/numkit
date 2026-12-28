@@ -203,6 +203,26 @@ fn bounds(x: &Decimal, s: u32, p: usize) -> Evaluation {
             .sub_with(&at_one(2, c)?, c)?
             .sub_with(&square.div_with(&point(2)?, c)?, c);
     }
+    if s == 2 && *x > Decimal::ONE {
+        let log = logarithm(&u, p)?;
+        let endpoint = at_one(2, c)?;
+        if *x < Decimal::new(15, 1) {
+            // Re Li₂(x) = ζ(2) − ln(x) ln(x−1) − Li₂(1−x).
+            // Take the displacement from the exact argument near 1.
+            let d = exact.sub_with(&point(1)?, c)?;
+            let product = log.mul_with(&logarithm(&d, p)?, c)?;
+            return endpoint
+                .sub_with(&product, c)?
+                .add_with(&direct(&d, 2, true, c)?, c);
+        }
+        // Re Li₂(x) = 2ζ(2) − ln²(x)/2 − Li₂(1/x), with 1/x ≤ 2/3.
+        let reciprocal = point(1)?.div_with(&u, c)?;
+        let correction = log.square_with(c)?.div_with(&point(2)?, c)?;
+        return endpoint
+            .add_with(&endpoint, c)?
+            .sub_with(&correction, c)?
+            .sub_with(&direct(&reciprocal, 2, false, c)?, c);
+    }
     if s == 2 {
         // Compute the complement before rounding x near one.
         let complement = point(1)?.sub_with(&exact, c)?;
@@ -226,6 +246,21 @@ impl Context {
     /// special cases, rounding and resource limits.
     pub fn dilog(&mut self, x: &impl DecimalOperand) -> Decimal {
         self.polylog(2, x)
+    }
+
+    /// Real part of the dilogarithm on the entire real axis.
+    /// Unlike [`Self::dilog`], this continues across the branch cut at 1.
+    /// Both infinities give negative infinity. The same precision limits
+    /// as [`Self::polylog`] apply.
+    pub fn dilog_real(&mut self, x: &impl DecimalOperand) -> Decimal {
+        let x = x.as_decimal();
+        if x.is_nan() || *x <= Decimal::ONE {
+            return self.dilog(&*x);
+        }
+        if x.is_infinite() {
+            return Decimal::NEG_INFINITY;
+        }
+        self.polylog_series(2, &x)
     }
 
     /// Real polylogarithm Liₛ(x) for positive integer orders 1 through 64.
@@ -268,12 +303,17 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
+        self.polylog_series(s, &x)
+    }
+
+    /// Refine a finite nonzero argument until both endpoints round together.
+    fn polylog_series(&mut self, s: u32, x: &Decimal) -> Decimal {
         if self.exact || self.p > PRECISION || (s > 2 && *x < -Decimal::ONE) {
             return self.limit();
         }
         let mut p = self.p + 24;
         loop {
-            let Ok(estimate) = bounds(&x, s, p) else {
+            let Ok(estimate) = bounds(x, s, p) else {
                 return self.limit();
             };
             if !estimate.contains_zero() {
