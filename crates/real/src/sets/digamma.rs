@@ -1,5 +1,6 @@
 //! Measured digamma on increasing real branches separated by simple poles.
 
+mod complete;
 mod evaluate;
 
 use numkit::{Context, Decimal, Rounding, Status};
