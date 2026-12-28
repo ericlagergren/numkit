@@ -313,7 +313,7 @@ impl Context {
             return self.extreme(neg, grows);
         }
         if y.adjusted() - loss < -(self.precision() as i64 + 72) {
-            return self.near(&Float::ONE, !grows);
+            return self.near(&Float::ONE.with_sign(neg), !grows ^ neg);
         }
         let Some(w) = self.work(loss.max(-y.adjusted())) else {
             return Float::NAN;

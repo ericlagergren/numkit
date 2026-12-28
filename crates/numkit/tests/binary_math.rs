@@ -453,3 +453,19 @@ fn directed_rounding_near_integers() {
     assert_eq!(c.gamma(&below), Float::ONE.next_up());
     assert_eq!(c.log2(&(Float::from(4) + delta)), Float::from(2).next_up());
 }
+
+#[test]
+fn odd_powers_near_negative_one() {
+    let delta: Float = "0x1p-160".parse().unwrap();
+    let x = -(Float::ONE + delta);
+    let mut c = Context::DEFAULT;
+    let minus_one = -Float::ONE;
+    assert_eq!(c.powi(&x, 1001), minus_one);
+    assert_eq!(c.powi(&x, -1001), minus_one);
+    c.rounding = Rounding::Floor;
+    assert_eq!(c.powi(&x, 1001), minus_one.next_down());
+    assert_eq!(c.powi(&x, -1001), minus_one);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.powi(&x, 1001), minus_one);
+    assert_eq!(c.powi(&x, -1001), minus_one.next_up());
+}
