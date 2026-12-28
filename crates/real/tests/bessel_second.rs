@@ -1,7 +1,7 @@
 //! Schläfli and Nicholson bounds, monotone K and order symmetry.
 
-use numkit::{Ball, Context, Decimal as D};
-use numkit_real::{Bounds, PartialRange, RealError, RealSet, SetImage};
+use numkit::{Ball, Complex, Context, Decimal as D};
+use numkit_real::{Bounds, ComplexSetImage, PartialRange, RealError, RealSet, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 type Evaluate = fn(&RealSet, i32, usize) -> core::result::Result<SetImage, RealError>;
@@ -184,5 +184,147 @@ fn nonpositive_inputs_and_work_limits() -> Result {
     }
     let hard = ball(format!("0.{}e-900", "9".repeat(800)).parse()?, D::ZERO)?;
     assert_eq!(hard.bessel_k_at(1, 34), Err(RealError::Limit));
+    Ok(())
+}
+
+fn rectangle(image: ComplexSetImage) -> Result<Complex<Bounds>> {
+    match image {
+        ComplexSetImage::Defined(y) => Ok(y),
+        other => Err(format!("expected full domain, got {other:?}").into()),
+    }
+}
+
+#[test]
+fn hankel_singletons_match_complex_k() -> Result {
+    let mut count = 0;
+    for line in include_str!("../../numkit/tests/hankel.txt").lines() {
+        let (order, rest) = line.split_once(' ').ok_or("missing order")?;
+        let n: i32 = order.parse()?;
+        let [x, rl, rh, il, ih]: [D; 5] = rest
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<core::result::Result<Vec<_>, _>>()?
+            .try_into()
+            .map_err(|_| "expected five columns")?;
+        let p = if x == D::from(64) { 256 } else { 40 };
+        let mut cx = Context::new(p)?;
+        let re = Bounds::new(rl, rh)?.round_with(&mut cx)?;
+        let im = Bounds::new(il, ih)?;
+        let arg = ball(x, D::ZERO)?;
+        let first = rectangle(arg.hankel_1_at(n, p)?)?;
+        let second = rectangle(arg.hankel_2_at(n, p)?)?;
+        assert_eq!(first.re, re);
+        assert_eq!(second.re, re);
+        assert_eq!(first.im, im.round_with(&mut cx)?);
+        assert_eq!(second.im, im.try_neg()?.round_with(&mut cx)?);
+        count += 2;
+    }
+    assert_eq!(count, 40);
+    Ok(())
+}
+
+#[test]
+fn hankel_rectangles_capture_interior_samples() -> Result {
+    let mut count = 0;
+    for line in include_str!("hankel_ranges.txt").lines() {
+        let (order, rest) = line.split_once(' ').ok_or("missing order")?;
+        let n: i32 = order.parse()?;
+        let [a, b, rl, rh, il, ih]: [D; 6] = rest
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<core::result::Result<Vec<_>, _>>()?
+            .try_into()
+            .map_err(|_| "expected six columns")?;
+        let real = Bounds::new(rl, rh)?;
+        let imag = Bounds::new(il, ih)?;
+        let mut cx = Context::new(32)?;
+        for x in pair(a.clone(), b.clone())? {
+            let first = rectangle(x.hankel_1_at(n, 32)?)?;
+            let second = rectangle(x.hankel_2_at(n, 32)?)?;
+            assert!(first.re.encloses(real.clone()));
+            assert!(first.im.encloses(imag.clone()));
+            assert_eq!(second.re, first.re);
+            assert_eq!(second.im, first.im.clone().try_neg()?);
+            assert_eq!(first.im, defined(x.bessel_y_at(n, 32)?)?);
+            if b <= D::ONE {
+                assert_eq!(first.re, real.round_with(&mut cx)?);
+            } else if a == D::from(10) {
+                assert!(first.re.width_with(&mut cx)? < D::new(51, 2));
+            }
+            count += 2;
+        }
+    }
+    assert_eq!(count, 36);
+    Ok(())
+}
+
+#[test]
+fn partial_hankel_boxes_have_bounded_real_coordinates() -> Result {
+    let clipped = Bounds::new("-1e1000000000000000001".parse()?, D::ONE)?;
+    for x in [clipped.into(), ball(D::new(5, 1), D::new(5, 1))?] {
+        for n in [0, 1, -1, -2] {
+            let ComplexSetImage::Partial(first) = x.hankel_1_at(n, 3)? else {
+                return Err("expected partial H1".into());
+            };
+            let ComplexSetImage::Partial(second) = x.hankel_2_at(n, 3)? else {
+                return Err("expected partial H2".into());
+            };
+            assert_eq!(first.re, second.re);
+            let PartialRange::Bounded(re) = first.re else {
+                return Err("unbounded J at zero".into());
+            };
+            let (lo, hi) = re.as_bounds();
+            match n {
+                0 => assert_eq!(*hi, D::ONE),
+                -1 => assert!(hi.is_zero() && hi.is_sign_negative() && *lo < D::ZERO),
+                _ => assert!(lo.is_zero() && !lo.is_sign_negative() && *hi > D::ZERO),
+            }
+            let (lower, upper) = if n == -1 {
+                (second.im, first.im)
+            } else {
+                (first.im, second.im)
+            };
+            let (PartialRange::AtMost(r), PartialRange::AtLeast(l)) = (lower, upper) else {
+                return Err("incorrect ray orientation".into());
+            };
+            assert_eq!(l, -r);
+        }
+    }
+    let broad = ball(D::ZERO, D::from(64))?;
+    let ComplexSetImage::Partial(wide) = broad.hankel_1_at(0, 8)? else {
+        return Err("expected partial broad window".into());
+    };
+    assert_eq!(
+        wide.re,
+        PartialRange::Bounded(Bounds::new(-D::ONE, D::ONE)?)
+    );
+    assert_eq!(wide.im, PartialRange::AtMost(D::ONE));
+    Ok(())
+}
+
+#[test]
+fn hankel_limits_and_order_parity() -> Result {
+    let x = ball(D::from(2), D::new(125, 3))?;
+    for evaluate in [RealSet::hankel_1_at, RealSet::hankel_2_at] {
+        for n in [1, 4] {
+            let value = rectangle(evaluate(&x, n, 3)?)?;
+            let reflected = rectangle(evaluate(&x, -n, 3)?)?;
+            if n == 1 {
+                assert_eq!(reflected.re, value.re.try_neg()?);
+                assert_eq!(reflected.im, value.im.try_neg()?);
+            } else {
+                assert_eq!(reflected, value);
+            }
+        }
+        assert_eq!(evaluate(&RealSet::Empty, 0, 1)?, ComplexSetImage::Empty);
+        for arg in [ball(-D::ONE, D::ONE)?, ball(-D::ZERO, D::ZERO)?] {
+            assert_eq!(evaluate(&arg, 0, 1)?, ComplexSetImage::Undefined);
+        }
+        for (n, p) in [(0, 0), (0, 257), (65, 1), (i32::MIN, 1)] {
+            assert_eq!(evaluate(&x, n, p), Err(RealError::Limit));
+        }
+        let bad = ball(D::from(64), D::new(1, 400))?;
+        assert_eq!(evaluate(&bad, 0, 1), Err(RealError::Limit));
+    }
     Ok(())
 }

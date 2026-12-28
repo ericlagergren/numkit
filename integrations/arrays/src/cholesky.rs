@@ -6,6 +6,8 @@ use numkit::{Context, Status};
 
 use crate::SolveError;
 
+pub(crate) mod verified;
+
 /// Failure to build a Cholesky factor or solve with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CholeskyError {
