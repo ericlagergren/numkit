@@ -383,6 +383,13 @@ Both include the [errors of both exponential averages](EVIDENCE.md#paired-segmen
 Near cancellation can reduce relative accuracy. Increase precision when
 the component intervals widen from rounding.
 
+## Integrate over a box
+
+Use [`cubature::integrate`](CUBATURE.md) to bound a signed integral
+over up to eight finite real intervals. Supply a range enclosure on
+each complete box. Choose an absolute target for the full width of
+the result. Check `cubature::Stop::Target` before relying on that width.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
