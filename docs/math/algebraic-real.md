@@ -329,6 +329,55 @@ endpoints must respect the 4,096-bit component bound. Exceeding
 a size limit returns `ConversionError::Range`, even when a smaller
 defining polynomial could describe the same value.
 
+## Complex algebraic numbers
+
+Use [`Complex<AlgebraicReal>`](../../crates/numkit/src/pairs/algebraic.rs)
+when the real and imaginary components are known separately.
+Each component has its own polynomial and real isolator. Equality
+compares both values exactly, even across different defining
+polynomials. Construction does not require a common number field.
+
+```rust
+use numkit::{AlgebraicReal as A, Complex, Rational as Q, RationalPolynomial as P};
+
+let n = Q::from_integer;
+let x = A::new(P::new([1, 0, -2].map(n)), n(1)..=n(2))?;
+let y = A::new(P::new([1, 0, -3].map(n)), n(1)..=n(2))?;
+let z = Complex::new(x.clone(), y.clone());
+let w = Complex::new(y, x);
+let value = z.try_div(&w, 32)?.unwrap();
+// (√2 + i√3)/(√3 + i√2) = (2√6 + i)/5.
+let real = A::new(P::new([25, 0, -24].map(n)), n(0)..=n(1))?;
+assert_eq!(value, Complex::new(real, A::try_from(Q::new(1, 5)?)?));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The step limit applies to **each** scalar isolation. For a limit
+of s ≤ 4,096 the maximum number of bisections is as follows.
+
+| Method | Calculation for z = a + ib and w = c + id | Bisections |
+| --- | --- | --- |
+| `try_conj()` | a − ib | 0 |
+| `try_add(w, s)`, `try_sub(w, s)` | Component sums or differences | 2s |
+| `try_norm_sqr(s)` | a² + b² | 3s |
+| `try_mul(w, s)` | (ac − bd) + i(ad + bc) | 6s |
+| `try_div(w, s)` | ((ac + bd) + i(bc − ad))/(c² + d²) | 11s |
+
+The product of conjugates uses the squared modulus. For a square,
+double the single product ab to compute the imaginary part.
+Dividing by a real or purely imaginary value skips the squared
+modulus. Check the divisor's components against zero exactly,
+even when both isolators contain zero. A zero divisor gives
+`DivisionByZero`, including for zero divided by zero.
+
+The first unresolved isolation gives `Ok(None)`. Neither input
+changes. The scalar size limits apply to every intermediate,
+so degree growth can cause `Range` even for a simple result.
+The representation requires two real algebraic inputs. It does
+not isolate complex roots from a polynomial and a region.
+Run the [tests](../../crates/numkit/tests/algebraic_complex.rs)
+with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
+
 ## Integer powers and real roots
 
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
