@@ -1,7 +1,9 @@
-//! Directed inverse hyperbolic functions of finite decimal intervals.
+//! Directed inverse hyperbolic functions of decimal intervals.
+
+mod reverse_cosh;
 
 use crate::{
-    Ball, Context, ConversionError, Decimal, Interval, Rounding,
+    Ball, Context, ConversionError, Decimal, Decoration, ExtendedInterval, Interval, Rounding,
     Rounding::{Ceiling, Floor},
     interval::directed,
     math::MATH_PLACES,
@@ -221,5 +223,86 @@ impl Ball<Decimal> {
             return Self::new(cx.round(self.center()), cx.round(&Decimal::ZERO));
         }
         Self::from_interval_with(self.interval_with(cx)?.atanh_with(cx)?, cx)
+    }
+}
+
+impl ExtendedInterval<Decimal> {
+    /// Enclose the inverse hyperbolic sine. Each unbounded side stays
+    /// unbounded and the input decoration is retained.
+    ///
+    /// # Errors
+    ///
+    /// Required finite bounds have the limits of [`Interval::asinh_with`].
+    pub fn asinh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        let Some((lo, hi)) = self.as_bounds() else {
+            return Ok(self.clone());
+        };
+        let lower = lo.map(|x| Odd::Asinh.bound(x, Floor, cx)).transpose()?;
+        let upper = hi.map(|x| Odd::Asinh.bound(x, Ceiling, cx)).transpose()?;
+        Ok(Self::new(lower, upper).weaken(self.decoration()))
+    }
+
+    /// Enclose the inverse hyperbolic cosine on the part at or above
+    /// one. Keeping only the point one gives the singleton zero.
+    ///
+    /// # Errors
+    ///
+    /// Required finite bounds have the limits of [`Interval::acosh_with`].
+    pub fn acosh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        let Some((lo, hi)) = self.as_bounds() else {
+            return Ok(self.clone());
+        };
+        if hi.is_some_and(|x| *x < Decimal::ONE) {
+            return Ok(Self::empty());
+        }
+        let (lower, decoration) = match lo {
+            Some(x) if *x >= Decimal::ONE => {
+                (directed(cx, Floor, |c| acosh(x, c))?, self.decoration())
+            }
+            _ => (cx.round(&Decimal::ZERO), Decoration::Trv),
+        };
+        let upper = hi
+            .map(|x| directed(cx, Ceiling, |c| acosh(x, c)))
+            .transpose()?;
+        Ok(Self::new(Some(lower), upper).weaken(decoration))
+    }
+
+    /// Enclose the inverse hyperbolic tangent on (−1, 1).
+    /// Approaching either pole gives a missing bound. An input
+    /// with both valid and invalid points gives [`Decoration::Trv`].
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Decoration, ExtendedInterval};
+    /// let x = ExtendedInterval::new(Some(-Decimal::ONE), Some(Decimal::ZERO));
+    /// let y = x.atanh_with(&mut Context::new(5)?)?;
+    /// assert_eq!(y.decoration(), Decoration::Trv);
+    /// assert_eq!(y.into_bounds(), Some((None, Some(Decimal::ZERO))));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Required finite bounds have the limits of [`Interval::atanh_with`].
+    pub fn atanh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        let Some((lo, hi)) = self.as_bounds() else {
+            return Ok(self.clone());
+        };
+        if hi.is_some_and(|x| *x <= -Decimal::ONE) || lo.is_some_and(|x| *x >= Decimal::ONE) {
+            return Ok(Self::empty());
+        }
+        let lower = lo
+            .filter(|x| **x > -Decimal::ONE)
+            .map(|x| Odd::Atanh.bound(x, Floor, cx))
+            .transpose()?;
+        let upper = hi
+            .filter(|x| **x < Decimal::ONE)
+            .map(|x| Odd::Atanh.bound(x, Ceiling, cx))
+            .transpose()?;
+        let decoration = if lower.is_none() || upper.is_none() {
+            Decoration::Trv
+        } else {
+            self.decoration()
+        };
+        Ok(Self::new(lower, upper).weaken(decoration))
     }
 }
