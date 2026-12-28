@@ -1,13 +1,16 @@
 //! Decimal model fitting with explicit work budgets.
 //!
 //! Use [`Options::levenberg_marquardt`] for nonlinear least squares
-//! with a supplied Jacobian or [`logistic::fit`] for binary outcomes.
+//! with a supplied Jacobian, [`logistic::fit`] for binary outcomes or
+//! [`poisson::fit`] for event counts with exposure offsets.
 
 use alloc::vec::Vec;
 
 use crate::{Context, ConversionError, Decimal, DecimalDot};
 
+mod glm;
 pub mod logistic;
+pub mod poisson;
 
 /// Working precision and budgets for damped least squares.
 #[derive(Clone, Debug, PartialEq)]
