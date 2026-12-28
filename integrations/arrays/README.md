@@ -546,6 +546,59 @@ is the maximum over columns.
 with Cramer's rule and the adjugate over Gaussian integers, covering
 4,096 systems and 256 matrices at two output precisions.
 
+### Componentwise complex verification
+
+Use `VerifiedComplexComponentSolve` to verify strict inclusion in each
+real and imaginary coordinate separately. It uses the same real block
+system and input limits as `VerifiedComplexSolve`, then applies the
+[componentwise test](#componentwise-verification) to its 2n coordinates.
+Each exact certificate vector places the real and imaginary parts of
+component k at indices 2k and 2k+1. The radii bound coordinate errors
+before decimal rounding. The output rectangles also include outward
+rounding at the requested precision.
+
+For example, take A = [[i, u], [iv, 1]], with |u| ≤ 2 and |v| ≤ 1/8,
+and b = [i, 2]. The maximum row sum of the comparison matrix B is two,
+so the uniform test cannot conclude. But B² = I/4, and the weighted
+test succeeds.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::{Complex, Decimal, Interval, Rational};
+use numkit_arrays::{ComponentVerification, VerifiedComplexComponentSolve};
+
+let zero = Interval::singleton(Decimal::ZERO)?;
+let one = Interval::singleton(Decimal::ONE)?;
+let i = Complex::new(zero.clone(), one.clone());
+let u = Interval::new(Decimal::from(-2), Decimal::from(2))?;
+let v = Interval::new(Decimal::new(-125, 3), Decimal::new(125, 3))?;
+let a = arr2(&[
+    [i.clone(), Complex::new(u, zero.clone())],
+    [Complex::new(zero.clone(), v), Complex::new(one, zero.clone())],
+]);
+let b = arr1(&[i, Complex::new(Interval::singleton(Decimal::from(2))?, zero)]);
+let ComponentVerification::Certified { certificate, .. } =
+    a.verified_complex_component_solve(&b, 12)? else {
+    panic!("the weighted comparison contracts");
+};
+assert_eq!(certificate.radii, [
+    Rational::new(1, 3)?, Rational::new(16, 3)?,
+    Rational::new(2, 3)?, Rational::new(1, 6)?,
+]);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The [exact grid test](tests/verified_complex_component.rs) checks both
+complex residuals over integers for 1,105 choices of u and v. It verifies
+the strict inclusion and tightened radii independently. Each radius is
+attained at two grid points. The [corner tests](tests/verified_complex.rs)
+also check containment in the uniform enclosure when both tests succeed.
+The comparison step adds up to one more exact inverse of order 2n.
+Treating repeated block entries independently can still leave a regular
+complex family unresolved.
+
 ## Symmetric decimal eigenpairs
 
 Import `DecimalSymmetricEigen` to compute the spectrum of a small,
