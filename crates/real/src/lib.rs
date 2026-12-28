@@ -21,12 +21,15 @@ use core::{
 use numkit::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational, Rounding};
 
 mod adaptive;
-pub use adaptive::{Accuracy, Evaluation, Limits, Stop, Work};
+pub use adaptive::{
+    Accuracy, Evaluation, Limits, ReductionEvaluation, ReductionLimits, Stop, Work,
+};
 mod affine;
 pub use affine::Affine;
 mod complex_hyperbolic;
 pub use complex_hyperbolic::ComplexBoxHyperbolic;
 mod decision;
+mod hypergeometric;
 mod newton;
 mod series;
 mod taylor;
@@ -343,10 +346,11 @@ impl Real {
         self.unary(series::cos)
     }
 
-    /// Tangent in radians. By default up to 32 halvings reduce the magnitude
-    /// to at most one half. Evaluation refines until the cosine enclosure
-    /// excludes zero. A possible pole can remain [unresolved](RealError::Unresolved)
-    /// at every precision, including for a computed π/2.
+    /// Tangent in radians, with up to 32 halvings by default to reduce
+    /// the magnitude to at most one half. Evaluation refines until the
+    /// cosine enclosure excludes zero. A possible pole can remain
+    /// [unresolved](RealError::Unresolved) at every precision, including
+    /// for a computed π/2.
     pub fn tan(self) -> Self {
         self.unary(series::tan)
     }
@@ -407,8 +411,8 @@ impl Real {
         self.unary(|x, cx, meter| series::Inverse::Acos.enclose(x, cx, meter))
     }
 
-    /// Hyperbolic sine. Like [Self::exp], evaluation by default allows 32 halvings
-    /// to reduce the magnitude to at most one half.
+    /// Hyperbolic sine. Like [Self::exp], evaluation allows 32 halvings
+    /// by default to reduce the magnitude to at most one half.
     pub fn sinh(self) -> Self {
         self.unary(series::sinh)
     }

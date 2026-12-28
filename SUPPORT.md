@@ -1178,6 +1178,21 @@ take all valid sets. Zero times an unbounded set is `{0}`. Finite endpoint
 overflow returns an error. An endpoint that does not affect a bound
 cannot cause one.
 
+For [integer powers](crates/numkit/src/extended/pown.rs), call `try_pown(n)`
+on any bounded format or `powi_with(n, cx)` on `Decimal`. Every nonempty
+valid input to the zeroth power encloses one, even {0}. Negative exponents
+exclude zero and give the hull of the remaining image. Excluding zero
+gives `Trv`. For example, [−2, 1] to the power −2 gives [0.25, +∞),
+while the power −3 gives the entire line. The power −2 of {0} is empty.
+
+Even powers depend on the nearest and farthest points from zero. Select
+these before taking any reciprocal so the gap between opposite rays is
+preserved until the final hull. Intermediates use directed rounding at
+each reciprocal and product. They must fit and can widen the result.
+The [power tests](crates/numkit/tests/extended_pown.rs) check signs,
+limits and decorations against an exact grid and compare finite values
+with rational powers.
+
 `try_div_split` excludes zero from the divisor and returns up to two
 closed components in increasing order. `try_div` gives their hull and
 `try_recip` that of the reciprocals. `try_sqrt` uses the nonnegative

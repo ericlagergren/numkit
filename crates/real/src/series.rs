@@ -1,7 +1,7 @@
 //! Series enclosures include both truncation and arithmetic error.
 //!
 //! Reduce exponential, sine, cosine and hyperbolic arguments to magnitude
-//! at most one half. Evaluation limits govern halvings and logarithm square roots.
+//! at most one half. The default permits 32 halvings or 64 logarithm square roots.
 //! Inverse circular functions use reciprocals and half angles.
 //! Account for the remainder before undoing reduction so the restored
 //! interval still encloses the exact value.
@@ -97,7 +97,8 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Boun
     let mut y = x.clone();
     let one = point(1)?;
     let two = point(2)?;
-    for n in 0..=meter.limits.max_square_roots {
+    let limit = meter.reductions().max_square_roots;
+    for n in 0..=limit {
         let (a, b) = y.as_bounds();
         if *a >= HALF && *b <= Decimal::new(15, 1) {
             let z = y.sub_with(&one, cx)?.div_with(&y.add_with(&one, cx)?, cx)?;
@@ -107,7 +108,8 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Boun
             }
             return Ok(result);
         }
-        if n < meter.limits.max_square_roots {
+        if n < limit {
+            meter.square_root()?;
             let next = y.sqrt_with(cx)?;
             // At one digit the upper bound of sqrt(2) is 2 again.
             // Repeating the same step cannot improve either endpoint.
@@ -117,18 +119,27 @@ pub(crate) fn ln(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Boun
             y = next;
         }
     }
-    Err(RealError::Limit)
+    // A smaller configured limit can leave a coarse interval crossing
+    // either boundary even when the exact argument would fit.
+    let (lo, hi) = y.as_bounds();
+    if *hi < HALF || *lo > Decimal::new(15, 1) {
+        Err(RealError::Limit)
+    } else {
+        Err(RealError::Unresolved)
+    }
 }
 
 /// Reduce to [-1/2,1/2] without dividing by an approximate irrational.
-fn halve(x: &Bounds, cx: &mut Context, limit: usize) -> Result<(Bounds, usize), RealError> {
+fn halve(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<(Bounds, u32), RealError> {
     let mut y = x.clone();
     let two = point(2)?;
+    let limit = meter.reductions().max_halvings;
     for n in 0..=limit {
         if reduced(&y) {
             return Ok((y, n));
         }
         if n < limit {
+            meter.halving()?;
             y = y.div_with(&two, cx)?;
         }
     }
@@ -143,7 +154,7 @@ fn halve(x: &Bounds, cx: &mut Context, limit: usize) -> Result<(Bounds, usize), 
 
 /// Exponential Taylor series followed by repeated squaring.
 pub(crate) fn exp(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    let (y, halves) = halve(x, cx, meter.limits.max_halvings)?;
+    let (y, halves) = halve(x, cx, meter)?;
     meter.term()?;
     let mut term = point(1)?;
     let mut sum = term.clone();
@@ -171,7 +182,7 @@ pub(crate) fn pair(
     cx: &mut Context,
     meter: &mut Meter,
 ) -> Result<(Bounds, Bounds), RealError> {
-    let (y, halves) = halve(x, cx, meter.limits.max_halvings)?;
+    let (y, halves) = halve(x, cx, meter)?;
     meter.term()?;
     let mut c = point(1)?;
     // Include the linear term even when it is below the absolute tail

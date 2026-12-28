@@ -94,12 +94,13 @@ The [evaluator](src/lib.rs) starts from exact inputs and uses outward
 decimal interval operations. A square root whose argument straddles zero
 can require refinement. A definitely negative argument fails. Precision
 starts at d + 16 significant digits, capped by the budget, and doubles
-up to the ceiling (4,096 by default). Nesting stops at 256 operations.
+up to the ceiling (4,096 by default). Evaluation and destruction are
+iterative, with no separate limit on nesting.
 
 The [series implementation](src/series.rs) reduces exp and both circular
 and hyperbolic sine and cosine to
-|x| ≤ 1/2 using up to 32 halvings. Reconstruction uses squaring and
-double-angle identities. Up to 64 square roots reduce ln to
+|x| ≤ 1/2 using up to 32 halvings by default. Reconstruction uses squaring
+and double-angle identities. The default allows 64 square roots to reduce ln to
 2 atanh((y − 1)/(y + 1)) with 1/2 ≤ y ≤ 3/2, followed by doubling.
 Machin's identity gives π from arctangents of 1/5 and 1/239. The absolute
 term ratio after reduction is at most 1/2. Twice a bound on the first
@@ -110,6 +111,39 @@ For either pair, doubling maps (s, c) to (2sc, 2c² − 1). Divide only
 after excluding zero from the denominator. The term limit is 4p + 8
 at working precision p. The argument relies on the underlying decimal
 interval kernels rounding outward through reduction and reconstruction.
+
+The [reduction tests](tests/reductions.rs) request a relative width of
+10⁻³⁵ at 128 significant digits with per-call caps of 134 halvings and
+80 logarithm square roots and a total budget of 134 steps. All 22
+enclosures contain both corresponding [Arb endpoints](tests/reductions.txt).
+Each row below reports steps and series terms per evaluation, including
+the first omitted term. Here M = 999999999999999999.
+
+| Expression | Halvings | Square roots | Terms |
+| --- | ---: | ---: | ---: |
+| exp(±2³²), sinh(±2³²), cosh(±2³²) | 33 | 0 | 75 |
+| sin(±2³²), cos(±2³²), tan(±2³²) | 33 | 0 | 75 |
+| exp(±2⁶⁰) | 61 | 0 | 75 |
+| sin(±10⁴⁰), cos(±10⁴⁰), tan(±10⁴⁰) | 134 | 0 | 73 |
+| ln(10^M) | 0 | 63 | 70 |
+| ln(10^−M) | 0 | 62 | 104 |
+
+Starting sin(±10⁴⁰) at 16 digits takes four passes through 128 digits
+and 536 halvings. Large arguments can require more precision as doubling
+amplifies enclosure width. For ln, each exact square root halves the
+logarithm. Even (M + 10⁷) ln(10) / 2⁶³ is below 0.25, so 63 exact
+steps suffice at the decimal exponent extremes. Directed rounding can
+still stall at low precision.
+
+Regenerate the fixtures with python-flint 0.9.0 and FLINT 3.6.0. The
+[generator](tools/reductions.py) normalizes each 896-bit Arb ball by a
+power of ten before extracting exact rational endpoints, so huge decimal
+exponents do not require expanding the integer part.
+
+```sh
+python3 crates/real/tools/reductions.py | diff -u crates/real/tests/reductions.txt -
+cargo test --locked -p numkit-real --test reductions outward_arb_references -- --nocapture
+```
 
 The [inverse functions](src/series/inverse.rs) use symmetry and
 nonnegative magnitudes. For x > 1, atan(x) = π/2 − atan(1/x).
@@ -506,6 +540,63 @@ theorem. The limits are 65 supplied coefficients including leading zeros,
 1 through 4096 significant digits and a maximum retained order of 64.
 A full product requires the sum of degree bounds to be at most 64.
 
+### Complex root radii
+
+The [radius method](src/complex_polynomial/radius.rs) bounds all roots
+of all polynomials in the coefficient boxes. For the requested center
+c, translate to P(c + w) and write bⱼ for the coefficient of wʲ.
+Translation preserves the leading coefficient bₙ. Take L as the
+larger of the distances from zero to its two original component
+intervals, rounded downward. Thus |bₙ| ≥ L. An empty polynomial, a
+leading box containing zero or failure to certify L > 0 gives `None`.
+A nonzero constant has no roots and receives radius one.
+
+For each positive degree gap i let Uᵢ bound both component magnitudes
+of bₙ₋ᵢ. Use the larger of the two farthest endpoint magnitudes. When
+every lower coefficient lies on an axis, |bₙ₋ᵢ| ≤ Uᵢ. Otherwise use
+|bₙ₋ᵢ| ≤ sqrt(2) Uᵢ throughout. Component comparisons avoid squaring
+very large or tiny numbers. If all Uᵢ vanish, all roots coincide
+with c and radius one suffices.
+
+First, an ordinary Cauchy bound is R = 1 + K max Uᵢ / L, rounded
+upward, with K = 1 in the axis case and K = 2 otherwise. At any
+|w| ≥ R the lower terms, relative to the leading term, sum in
+modulus to at most (R − 1) Σ R^(−i) < 1 by the finite geometric sum.
+
+For a bound retaining scale, let adj(x) be the decimal order of a
+positive value, so 10^adj(x) ≤ x < 10^(adj(x)+1). Take
+
+    M = max_{i with Uᵢ > 0} ceil((adj(Uᵢ) + 1 − adj(L)) / i).
+
+Then Uᵢ/L < 10^(i M). Use R = 2 × 10^M in the axis case, so the
+relative contribution of all lower terms is at most Σ 2^(−i) < 1.
+In the general case R = 3 × 10^M gives the bound
+sqrt(2) Σ 3^(−i) < sqrt(2)/2. The leading term strictly dominates
+on and outside either circle. The signed ceiling calculation uses
+wide integer exponents and needs no magnitude quotient. A tiny
+exponent can be raised to the smallest subnormal exponent of the
+output context, preserving strict containment.
+
+Use the smaller available bound. A scaled radius below one already
+beats Cauchy. A coefficient quotient too large for the arithmetic
+can still yield a finite scaled bound at degree gap greater than one.
+The method propagates failure if neither radius fits. Translation and
+component bounds use up to 24 extra digits capped at 4,096. The
+translation costs quadratic work in the degree and the scan takes
+linear work. Translation itself can widen boxes or exhaust arithmetic
+limits.
+
+The [tests](tests/complex_polynomial/radius.rs) check prescribed Gaussian
+roots by squared distance, uncertain coefficients by exact rational
+fourth powers, a cluster at distance 10⁻²⁰ from a translated center,
+maximum degree, large exponent gaps, signed ceilings and subnormals.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial radius::
+```
+
+### Complex polynomial checks
+
 The [tests](tests/complex_polynomial.rs) expand a quadratic and a linear
 polynomial explicitly over exact Gaussian rationals. The centers and
 corners of four independent boxes give 625 choices at each of three
@@ -787,6 +878,47 @@ python-flint 0.9.0 and FLINT 3.6.0, run
 ```sh
 python3 -B crates/real/tools/ball_series.py > crates/real/tests/ball_series.txt
 cargo test --locked -p numkit-real --test ball_series
+```
+
+## Exponential segment integrals
+
+The [integrator](src/complex_polynomial/analytic_integral.rs) accepts a
+finite polynomial P with complex box coefficients and exact finite endpoints
+a and b. Results enclose the integral along the directed segment for every
+fixed choice of coefficients. No derivative or tail bound is required from
+the caller.
+
+Set Δ = b − a, m = a/2 + b/2 and z(t) = m + t Δ/2. Composition with this
+affine polynomial gives a polynomial H(t) = P(z(t)) whose degree is no
+larger than that of P. Compute the Taylor coefficients qⱼ of exp(H) at
+zero through degree n and a [uniform remainder bound](#complex-exponential-remainders)
+M on the real interval [−1, 1], represented by a box of zero imaginary
+width. For each fixed P,
+
+    ∫ₐᵇ exp(P(z)) dz = Δ · (Σ qⱼ/(j+1) + ε),    |ε| ≤ M,
+
+where the sum includes just the even indices j ≤ n. This follows by
+averaging on [−1, 1]. Odd powers cancel, the mean of each even power is
+1/(j+1), and the modulus of the averaged remainder is at most M.
+Enlarge both components of the mean by M before complex multiplication by Δ.
+
+All intermediate boxes include roundoff. The computation of H and its
+exponential uses up to 24 extra significant digits, capped at the polynomial
+API limit of 4096. Final multiplication uses the requested precision.
+The degree and order limits are each 64. Equal finite endpoints give zero
+after validation. Intermediate arithmetic or exponential certification
+can still fail, and interval dependency can widen the result.
+
+The [tests](tests/complex_series/analytic_integral.rs) compare affine
+examples with Acb endpoint values of the primitive, including reversed
+limits and uncertain slopes. For exp(a z²) from −d to d with a and d in
+{1, i}, a separate rational series uses terms through index 24. The
+omitted terms have first modulus 2/(51·25!) and successive modulus ratios
+at most 1/26, so a bound of 4/(51·25!) suffices. Other cases exercise
+a short displacement at large offsets, zero length and input limits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series analytic_integral::
 ```
 
 ## Exponential remainder
@@ -1072,6 +1204,52 @@ rational differences of primitive values for all degrees through 64
 in both orientations. They also include 125 choices of independent
 quadratic coefficients, exact odd cancellation, a short translated
 segment, invalid precision and nonfinite coordinates.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial integral::
+```
+
+## Piecewise polynomial paths
+
+The [path integrator](src/complex_polynomial/integral.rs) accepts m + 1
+exact finite complex vertices z₀ through zₘ and m finite polynomials.
+The polynomial fⱼ uses the **global** coordinate z on the oriented
+straight edge from zⱼ to zⱼ₊₁. Each coefficient is chosen independently
+per piece and remains fixed on its edge. The vertices specify a
+continuous path. The values of neighboring polynomials need not agree
+at a join since changing the integrand at a point does not affect the
+integral. A repeated vertex contributes a zero-length edge. With only
+one vertex the empty sum gives zero.
+
+Apply the [segment identity](#complex-segment-integrals) separately
+on each edge. For a primitive Fⱼ of fⱼ the exact result is
+
+    Σ_{j=0}^{m−1} (Fⱼ(zⱼ₊₁) − Fⱼ(zⱼ)).
+
+Reversing both slices negates this value. With one fixed polynomial
+throughout, the sum telescopes. With different pieces, even a closed
+path can give a nonzero result. For example, traveling from 0 to 1 + i
+with f = 1 and returning with f = i gives 2. Repeating the same box
+on two edges still admits independent coefficient choices, so exact
+cancellation of a shared uncertain polynomial can be lost.
+
+The method checks the path shape and finiteness before integration.
+It permits 0 to 64 pieces, degree at most 64 on each edge and 1 through
+4,096 output digits. The segment evaluations and the two directed
+interval sums use 24 additional digits. Convert the sums to balls at
+the requested precision only at the end. The arithmetic work is linear
+in the number of vertices and total number of coefficients with
+constant additional box storage. Arithmetic limits still apply.
+No quadrature error estimate or global analytic continuation across
+joins is required for this finite polynomial model.
+
+The [tests](tests/complex_polynomial/integral.rs) independently evaluate
+Gaussian rational primitive differences on a triangle. The three
+polynomials are az² + b, cz and d with five samples per coefficient,
+giving 625 choices in both orientations at each of three precisions.
+Other cases cover a nonzero closed integral, repeated vertices,
+cancellation, malformed paths and the segment, degree and precision
+limits.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_polynomial integral::

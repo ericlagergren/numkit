@@ -1,6 +1,6 @@
 //! Stopping tests, resource accounting and compatibility with grid output.
 use numkit::{Context, ConversionError, Decimal, Rational};
-use numkit_real::{Accuracy, Limits, Real, RealError, Stop};
+use numkit_real::{Accuracy, Limits, Real, RealError, ReductionLimits, Stop};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
@@ -181,21 +181,20 @@ fn only_enclose_formats_on_a_grid() -> Result {
 fn argument_reduction_budgets() -> Result {
     let x = Real::try_from(Decimal::from(2_147_483_649u64))?.cos();
     let goal = Accuracy::absolute(Decimal::new(1, 8));
-    let mut limits = Limits::new(80);
-    assert_eq!(
-        x.evaluate(goal.clone(), limits).result(),
-        Err(RealError::Limit)
-    );
-    limits.max_halvings = 33;
-    assert!(x.evaluate(goal.clone(), limits).result()?.as_bounds().1 <= &Decimal::ONE);
+    let run = |x: &Real, policy| {
+        x.evaluate_with_reductions(goal.clone(), Limits::new(80), policy)
+            .evaluation
+            .result()
+    };
+    let mut policy = ReductionLimits::default();
+    assert_eq!(run(&x, policy), Err(RealError::Limit));
+    policy.max_halvings = 33;
+    assert!(run(&x, policy)?.as_bounds().1 <= &Decimal::ONE);
     let log = Real::from(2).ln();
-    limits.max_square_roots = 0;
-    assert_eq!(
-        log.evaluate(goal.clone(), limits).result(),
-        Err(RealError::Limit)
-    );
-    limits.max_square_roots = 1;
-    assert!(log.evaluate(goal, limits).result()?.as_bounds().0 > &Decimal::ZERO);
+    policy.max_square_roots = 0;
+    assert_eq!(run(&log, policy), Err(RealError::Limit));
+    policy.max_square_roots = 1;
+    assert!(run(&log, policy)?.as_bounds().0 > &Decimal::ZERO);
     Ok(())
 }
 

@@ -66,10 +66,6 @@ pub struct Limits {
     pub initial_precision: usize,
     /// Last precision to try, in `1..=Context::MAX_PRECISION`.
     pub max_precision: usize,
-    /// Per-call halving budget for exponential and trigonometric arguments.
-    pub max_halvings: usize,
-    /// Per-call square root budget for logarithm reduction.
-    pub max_square_roots: usize,
     /// Maximum number of expression nodes computed.
     pub max_nodes: usize,
     /// Maximum number of series terms computed.
@@ -79,17 +75,42 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// Begin at up to 16 significant digits. Allow 32 halvings and 64
-    /// square roots per argument reduction by default.
+    /// Begin at up to 16 significant digits. By default only the precision
+    /// ceiling and the underlying implementation limits constrain the work.
     pub const fn new(max_precision: usize) -> Self {
         Self {
             initial_precision: 16,
             max_precision,
-            max_halvings: 32,
-            max_square_roots: 64,
             max_nodes: usize::MAX,
             max_terms: usize::MAX,
             max_scratch: usize::MAX,
+        }
+    }
+}
+
+/// Argument reduction policy for [`Real::evaluate_with_reductions`].
+/// Each reduction permits at most one corresponding restoration step.
+/// Select trusted limits, as even one step can be costly at high precision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReductionLimits {
+    /// Halvings per call to the exponential or paired circular/hyperbolic
+    /// series, until the whole argument has magnitude at most 1/2.
+    pub max_halvings: u32,
+    /// Square roots per natural logarithm, until the whole argument
+    /// lies in [1/2, 3/2]. Ordinary square root nodes do not count.
+    pub max_square_roots: u32,
+    /// Combined halvings and logarithm square roots across all nodes and
+    /// precision passes. Defaults to `usize::MAX`. Zero still permits
+    /// already reduced arguments.
+    pub max_steps: usize,
+}
+
+impl Default for ReductionLimits {
+    fn default() -> Self {
+        Self {
+            max_halvings: 32,
+            max_square_roots: 64,
+            max_steps: usize::MAX,
         }
     }
 }
@@ -116,7 +137,8 @@ pub enum Stop {
     Satisfied,
     /// The precision ceiling was reached without satisfying the request.
     Precision,
-    /// A node, series term or cache space limit prevented further work.
+    /// A node, series term, cache space or total reduction step limit
+    /// prevented further work.
     Work,
     /// Evaluation or the stopping test failed.
     Error(RealError),
@@ -179,21 +201,69 @@ impl Evaluation {
     }
 }
 
+/// Adaptive evaluation and reduction steps started, including any
+/// interrupted final pass. Cache hits consume no steps.
+#[derive(Debug, Clone, PartialEq)]
+#[must_use]
+pub struct ReductionEvaluation {
+    /// Usual accuracy, stopping reason and work diagnostics.
+    pub evaluation: Evaluation,
+    /// Halvings started by exponential and paired series.
+    pub halvings: usize,
+    /// Square roots started by logarithm reduction.
+    pub square_roots: usize,
+}
+
 /// Counters are charged before starting each unit of work. A budget
 /// failure must remain distinct from a kernel's own implementation limit.
 pub(crate) struct Meter {
-    pub(crate) limits: Limits,
+    limits: Limits,
+    reductions: ReductionLimits,
+    halvings: usize,
+    square_roots: usize,
     work: Work,
     exhausted: bool,
 }
 
 impl Meter {
     pub(crate) fn new(limits: Limits) -> Self {
+        Self::with_reductions(limits, ReductionLimits::default())
+    }
+
+    fn with_reductions(limits: Limits, reductions: ReductionLimits) -> Self {
         Self {
             limits,
+            reductions,
+            halvings: 0,
+            square_roots: 0,
             work: Work::default(),
             exhausted: false,
         }
+    }
+
+    pub(crate) fn reductions(&self) -> ReductionLimits {
+        self.reductions
+    }
+
+    // Check before incrementing either counter, including at usize::MAX.
+    fn check_step(&mut self) -> Result<(), RealError> {
+        if self.halvings >= self.reductions.max_steps.saturating_sub(self.square_roots) {
+            self.exhausted = true;
+            return Err(RealError::Limit);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn halving(&mut self) -> Result<(), RealError> {
+        self.check_step()?;
+        self.halvings += 1;
+        Ok(())
+    }
+
+    pub(crate) fn square_root(&mut self) -> Result<(), RealError> {
+        self.check_step()?;
+        self.square_roots += 1;
+        Ok(())
     }
 
     fn node(&mut self, retained: usize) -> Result<(), RealError> {
@@ -230,14 +300,53 @@ impl Real {
     /// assert!(report.passes > 1);
     /// ```
     pub fn evaluate(&self, goal: Accuracy, limits: Limits) -> Evaluation {
-        if [&goal.absolute, &goal.relative]
+        self.evaluate_with_reductions(goal, limits, ReductionLimits::default())
+            .evaluation
+    }
+
+    /// Like [`Self::evaluate`], with configurable argument reduction.
+    /// The default permits 32 halvings or 64 square roots per series call.
+    /// A proved excess over a per-call limit gives
+    /// `Stop::Error(RealError::Limit)`. Exhausting the total step budget
+    /// gives [`Stop::Work`] and retains any bounds from earlier passes.
+    /// Larger reduction limits may also need higher working precision.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::{Accuracy, Limits, Real, ReductionLimits, Stop};
+    ///
+    /// let angle = Real::try_from(Decimal::from(1u64 << 32))?;
+    /// let goal = Accuracy::absolute(Decimal::new(1, 12));
+    /// let limits = Limits { initial_precision: 64, ..Limits::new(64) };
+    /// let policy = ReductionLimits {
+    ///     max_halvings: 33, max_steps: 33, ..ReductionLimits::default()
+    /// };
+    /// let run = angle.sin().evaluate_with_reductions(goal, limits, policy);
+    /// assert_eq!(run.evaluation.stop, Stop::Satisfied);
+    /// assert_eq!((run.halvings, run.square_roots), (33, 0));
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    pub fn evaluate_with_reductions(
+        &self,
+        goal: Accuracy,
+        limits: Limits,
+        reductions: ReductionLimits,
+    ) -> ReductionEvaluation {
+        let mut meter = Meter::with_reductions(limits, reductions);
+        let evaluation = if [&goal.absolute, &goal.relative]
             .into_iter()
             .any(|x| !x.is_finite() || x < &Decimal::ZERO)
         {
-            return Evaluation::empty(Stop::Error(RealError::Arithmetic(ConversionError::Invalid)));
+            Evaluation::empty(Stop::Error(RealError::Arithmetic(ConversionError::Invalid)))
+        } else {
+            self.node
+                .drive(&mut meter, |bounds, cx| goal.satisfied(bounds, cx))
+        };
+        ReductionEvaluation {
+            evaluation,
+            halvings: meter.halvings,
+            square_roots: meter.square_roots,
         }
-        self.node
-            .drive(limits, |bounds, cx| goal.satisfied(bounds, cx))
     }
 }
 
@@ -248,19 +357,19 @@ impl Node {
         limits: Limits,
         mut accept: impl FnMut(&Bounds) -> Result<bool, RealError>,
     ) -> Evaluation {
-        self.drive(limits, |bounds, _| accept(bounds))
+        self.drive(&mut Meter::new(limits), |bounds, _| accept(bounds))
     }
 
     fn drive(
         &self,
-        limits: Limits,
+        meter: &mut Meter,
         mut accept: impl FnMut(&Bounds, &mut Context) -> Result<bool, RealError>,
     ) -> Evaluation {
+        let limits = meter.limits;
         if limits.initial_precision == 0 || Context::new(limits.max_precision).is_err() {
             return Evaluation::empty(Stop::Error(RealError::Limit));
         }
         let mut p = limits.initial_precision.min(limits.max_precision);
-        let mut meter = Meter::new(limits);
         let mut report = Evaluation::empty(Stop::Precision);
         let mut cache = BTreeMap::new();
         report.stop = loop {
@@ -271,7 +380,7 @@ impl Node {
             report.passes += 1;
             match self.pass(
                 &mut cx,
-                &mut meter,
+                meter,
                 &mut cache,
                 usize::from(report.bounds.is_some()),
             ) {
@@ -371,7 +480,19 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, Decimal, Evaluation, RealError, Stop};
+    use super::{Bounds, Decimal, Evaluation, Limits, Meter, RealError, Stop};
+
+    #[test]
+    fn combined_steps_stop_before_counter_overflow() {
+        let mut meter = Meter::new(Limits::new(16));
+        meter.halvings = usize::MAX - 2;
+        meter.square_roots = 1;
+        assert_eq!(meter.square_root(), Ok(()));
+        assert_eq!(meter.halving(), Err(RealError::Limit));
+        assert_eq!(meter.square_root(), Err(RealError::Limit));
+        assert!(meter.exhausted);
+        assert_eq!((meter.halvings, meter.square_roots), (usize::MAX - 2, 2));
+    }
 
     #[test]
     fn disjoint_enclosures_cannot_certify_anything() -> Result<(), RealError> {

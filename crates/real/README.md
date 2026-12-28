@@ -160,7 +160,10 @@ with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
 and exponentials. Each model includes an interval remainder for the
-whole domain. It also supplies an integral bound.
+whole domain. It also supplies an integral bound. Use
+[`outer.compose(&inner)`](TAYLOR.md#compose-two-models) to substitute
+another model, including one from a different seed. The inner range
+must fit in the outer domain. The result shares the inner seed.
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
@@ -191,6 +194,9 @@ Their series share the existing evaluation budget. Both power methods
 require strictly positive bases even when the exponent is integral.
 See the [domain rules and evidence](POWERS.md).
 
+For the [hypergeometric limit function](HYPERGEOMETRIC.md), use
+`x.hyp0f1_at(b, p)` with positive integer b on measurements in [−64, 64].
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
@@ -204,6 +210,11 @@ intersect the original interval or ball with [−1, 1] before rounding.
 For example, [1, 2] has one valid arccosine input, so `acos_at` gives
 a partial bounded range [0, 0]. An interval starting just above 1 is
 undefined even if its rounded lower endpoint would be 1.
+
+[Standard Cauchy probabilities](CAUCHY.md) use these same arctangent
+series. For measured x, use `cauchy_cdf_at(p)` for Pr(X ≤ x) and
+`cauchy_sf_at(p)` for Pr(X > x). Both methods evaluate a small tail
+directly at large |x|.
 
 For the principal angle of (x, y), use `y.atan2(x)` on lazy points
 or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
@@ -242,12 +253,26 @@ explains why an inconclusive result can be a singleton. See the
 [tests](tests/krawczyk.rs) for a two-variable exponential system refined
 to an absolute width below 10⁻¹⁵.
 
+## Integrate a complex exponential
+
+For a `ComplexBallPolynomial` P and finite `Complex<Decimal>` points a and b,
+`P.integral_exp_between(&a, &b, order, p)` encloses the oriented integral
+of exp(P(z)) dz from a to b. It uses a midpoint series on a single
+straight segment, with a [bound on every omitted term together](EVIDENCE.md#exponential-segment-integrals).
+Use order 0 through 64 and precision 1 through 4096 significant digits.
+Both coefficient uncertainty and the omitted terms contribute to the
+resulting Cartesian box. If it is too wide, raise the order, increase
+precision or split the segment and sum the enclosures.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
 0.001. A large magnitude may need many more than three significant digits.
 The evaluator prefers the requested grid when it can fit the result there.
 It may return a singleton or endpoints with extra digits.
+
+The reduction limits below are the defaults. For adaptive point evaluation
+you can [control argument reduction](#control-argument-reduction).
 
 Build [expressions](src/lib.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` via `try_from`, `Real::pi()` or `Real::e()`. Arithmetic,
@@ -275,6 +300,13 @@ For a finite [`ComplexBallPolynomial`](src/complex_polynomial.rs),
 from a to b. Both endpoints are exact `Complex<Decimal>` points.
 The result is a Cartesian complex box. Use 1 through 4096 significant
 digits. Reversing the path negates the integral.
+
+Use `ComplexBallPolynomial::integral_along(&vertices, &pieces, p)`
+for [piecewise polynomial paths](EVIDENCE.md#piecewise-polynomial-paths).
+Pass up to 64 pieces in path order and one more exact vertex than
+pieces. A single vertex gives zero. Reverse both slices to reverse
+the integral. A closed path with different pieces can have a nonzero
+integral.
 
 ## Complex arguments
 
@@ -336,6 +368,14 @@ Use `normal_sf_at` directly for measurements. For lazy points,
 try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
+
+### Log-normal probabilities
+
+For X with ln X normal of mean μ and standard deviation σ > 0, use
+[`lognormal_cdf_at` or `lognormal_sf_at`](LOGNORMAL.md) with fixed
+decimal parameters and measured x. Both include nonpositive inputs
+in the domain. Beyond standardized arguments ±64 they return wider
+bounds by monotonicity.
 
 ### Standard normal quantiles
 
@@ -421,6 +461,15 @@ around a unique root. For example, the first step can already prove
 uniqueness without yet meeting the width goal. A later precision stall
 or step limit preserves that certificate.
 
+## Enclose all complex polynomial roots
+
+Call `ComplexBallPolynomial::root_radius_at(&center, p)` with an exact
+finite `Complex<Decimal>` center. A [certified radius](EVIDENCE.md#complex-root-radii)
+places every root of every allowed polynomial strictly inside the
+disk. The common degree follows from the normalized coefficient count.
+A zero polynomial or an uncertified leading coefficient gives `None`.
+Choosing a center near a cluster can give a much smaller disk.
+
 ## Handle an unsuccessful evaluation
 
 | `RealError` | What to check |
@@ -438,16 +487,63 @@ A larger budget can help, but the evaluator cannot decide general equality.
 Deep expressions use iterative evaluation and destruction. Use
 `Limits::max_nodes` and `Limits::max_scratch` to bound evaluation.
 A comparison charges its subtraction to the work budget and shares the
-operand cache. Exponential and forward trigonometric reduction must reach
-magnitude at most 1/2. Set `max_halvings` (default 32) and
-`max_square_roots` (default 64 for logarithms) on the `Limits` passed to
-`evaluate` to control the cost of each argument reduction.
+operand cache. By default, exponential and forward trigonometric reduction
+must reach magnitude at most 1/2 in 32 halvings. Logarithm reduction
+permits 64 square roots.
 
 [Boundary tests](tests/review_regressions.rs) cover two reasons to retry
 at higher precision. A coarse outward bound can overflow even though the
 input fits. A square root can also leave a logarithm argument unchanged,
 as happens to the upper bound of √2 at one digit. At the precision ceiling
 these give a range error and an unresolved decision, respectively.
+
+### Control argument reduction
+
+Call `Real::evaluate_with_reductions(goal, limits, policy)` for a lazy
+point expression. Set `ReductionLimits::max_halvings` and
+`max_square_roots` per series call and `max_steps` for their combined
+cost across the entire evaluation. For example, sin(2³²) needs 33
+halvings per pass. Starting at 64 significant digits, the following
+evaluation meets its absolute width goal in one pass.
+
+```rust
+use numkit::Decimal;
+use numkit_real::{Accuracy, Limits, Real, ReductionLimits, Stop};
+
+fn main() -> Result<(), numkit_real::RealError> {
+    let angle = Real::try_from(Decimal::from(1u64 << 32))?;
+    let goal = Accuracy::absolute(Decimal::new(1, 12));
+    let limits = Limits { initial_precision: 64, ..Limits::new(64) };
+    let policy = ReductionLimits {
+        max_halvings: 33, max_steps: 33, ..ReductionLimits::default()
+    };
+    let run = angle.sin().evaluate_with_reductions(goal, limits, policy);
+    assert_eq!(run.evaluation.stop, Stop::Satisfied);
+    assert_eq!((run.halvings, run.square_roots), (33, 0));
+    Ok(())
+}
+```
+
+The policy applies only to this evaluation. Grid output, decisions,
+measured sets and complex boxes retain their existing limits. Each
+reduction step permits at most one corresponding restoration. Cached
+nodes cost no steps. Ordinary square root nodes and inverse trigonometric
+half angles are outside this counter. Choose trusted limits, including
+the precision and series term ceilings in `Limits`.
+
+A proved excess over a per-call cap gives `Stop::Error(RealError::Limit)`.
+An ambiguous threshold can require refinement. If a permitted step would
+exceed `max_steps`, the report gives `Stop::Work` with any earlier bounds.
+Zero steps suffice for arguments already inside the reduction interval.
+The default combined ceiling is `usize::MAX`. Increasing a cap cannot
+extend the decimal exponent range or guarantee a particular accuracy.
+
+One diagnostic changes even with the default caps. A logarithm that
+still straddles a reduction boundary after 64 square roots used to stop
+with `Limit`. It now retries at higher precision or gives `Unresolved`
+at the precision ceiling. The [regression](tests/reductions.rs) starts
+ln(10^(−MAX_EXPONENT) + (1.1 − 1) × 20) at one digit and certifies an
+absolute width of 10⁻¹⁰ at 16 digits.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.
