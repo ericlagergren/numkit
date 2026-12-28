@@ -414,6 +414,63 @@ and 14 rational inputs each on [−7/4, 5/4], including both endpoints.
 The tests compare values and derivatives at 1, 4 and 19 significant
 digits and depths 0, 1, 2 and 4 for both interval and ball measurements.
 
+## Real root isolation for ball polynomials
+
+[`BallPolynomial::isolate_roots_at`](src/isolation.rs) searches a finite
+closed interval breadth first. Fix any choice of coefficients in the
+input balls. A [Bernstein range](#polynomial-ranges) excluding zero
+discards the whole box. A derivative range excluding zero proves strict
+monotonicity and simplicity. Endpoint ranges with ordered opposite
+weak signs prove existence, including roots at the original endpoints.
+For decreasing functions exchange the endpoints before testing signs.
+An exact endpoint zero gives a singleton. A singleton with uncertain
+derivative remains unresolved if it may contain a root.
+
+On a monotone box, one [interval Newton step](#scalar-interval-newton-certificates)
+can exclude roots, certify a unique root or narrow the candidate. Its
+mean value and inclusion arguments apply separately to every fixed
+polynomial because all enclosures are uniform. A valid bracket survives
+an inconclusive Newton step or an arithmetic range failure. A narrow
+candidate alone proves no existence.
+
+If the derivative range contains zero, try interior midpoints down to
+sixteenths. At a pivot m, let d > 0 be a lower bound for |P(m)| and
+L > 0 an upper bound for |P′| on the original box. The mean value theorem
+gives |P(t)| ≥ d − L |t−m| ≥ d/2 for |t−m| ≤ d/(2L) in the box.
+Round the left edge of this gap up and the right edge down. Split only
+if the rounded edges remain strictly separated around m. Both children
+are closed and disjoint. If no gap can be proved, retain the whole box.
+This also handles an exact root at a proposed pivot without assigning
+that root to both children.
+
+Each visit charges one node, with up to two range tests, one for P and
+one for P′, and at most 15 additional point evaluations. These use up
+to one Bernstein subdivision per evaluation. At fixed precision, degree
+d and v visits, arithmetic takes O((d+1)² v) interval operations and the
+final ordering takes O(v log v) comparisons. Storage holds O(d+v+1)
+intervals. Degree is at most 64 and precision is 1 through 4,096 digits.
+
+The simple and unresolved boxes together cover every possible root and
+remain pairwise disjoint. Only an empty unresolved list certifies a full
+count. `exhausted` indicates that the budget left queued boxes, all of
+which appear in the unresolved list. Repeated roots or uncertainty can
+leave unresolved boxes even with an empty queue. If all coefficient
+balls contain zero the family includes the identically zero polynomial,
+so the entire domain remains unresolved.
+
+The [tests](tests/ball_root_isolation.rs) check exact boundary roots,
+weak signs, a failed Newton contraction, zero and low budgets and both
+lists against [rational root brackets](tests/ball_root_isolation.txt).
+SymPy isolates real roots with multiplicities and independently counts
+distinct roots on the closed domain. The fixture contains 28 exact
+polynomials, including coefficient samples with changing degree, close
+roots and repeated roots. Reproduce with SymPy 1.14.0.
+
+```sh
+python3 -B crates/real/tools/ball_root_isolation.py > crates/real/tests/ball_root_isolation.txt
+cargo test --locked -p numkit-real --test ball_root_isolation
+```
+
 ## Finite polynomial products
 
 The [coefficient operations](src/polynomial.rs) take real balls in
@@ -1423,6 +1480,61 @@ limits.
 cargo test --locked -p numkit-real --test complex_polynomial integral::
 ```
 
+## Improper integrals on rays
+
+[`integrate_ray`](src/ray.rs) assumes one locally integrable function
+throughout the run. Given a positive-length initial interval [a,b],
+the right ray covers [a,+∞) and the left ray covers (−∞,b]. Both
+integrals use increasing orientation. The panel callback must bound
+the **integral** over every requested closed interval. One option is
+a certified function range times an enclosure of the panel length.
+For a smoother function use a validated rule with a proved derivative
+bound or a Taylor model with a uniform remainder.
+
+At the current cutoff c, put x = c + t on the right and x = c − t on
+the left. The caller must establish f(x) ∈ E w(t) for every t ≥ 0, for
+one finite signed envelope E and one of these nonnegative weights.
+
+| Tail | Weight w(t) | Conditions | Integrated weight |
+| --- | --- | --- | --- |
+| `Power` | (1 + t/s)⁻ⁿ | s > 0, integer n ≥ 2 | s/(n−1) |
+| `Exponential` | exp(−r t) | r > 0 | 1/r |
+
+Both weights imply absolute convergence. Integrate the two endpoint
+inequalities with outward arithmetic. On the left ray the reversed
+t limits cancel the minus sign in dx. The power exponent enters only
+as n−1 and can use the full supported `u32` range. Finite samples
+cannot establish the unbounded estimate. The result is conditional
+on both callbacks satisfying these obligations.
+
+Refine the widest contribution that allows progress, prioritizing the
+tail on a tie. Split a finite panel at a rounded strictly interior mean,
+or move c to twice its distance from the fixed endpoint, rounded away
+from that endpoint. Evaluate the new slab between the cutoffs and
+recompute the tail. Check that the two replacement integrals together
+overlap the previous contribution, even when the rest of the integral
+has much wider uncertainty. Reject disjoint bounds. Sum finite panels
+outward with twelve extra digits. At the requested precision add the
+current tail and intersect with all previous complete enclosures.
+Only the upward width of this intersection determines success.
+
+A zero budget still evaluates both initial contributions. At most 255
+steps add one panel each, using at most two more callbacks per step.
+After s steps, storage is O(s+1) intervals and scanning the contributions
+and recomputing sums costs O((s+1)²) arithmetic operations, excluding
+callback work. Precision is 1 through 4,096. Nonzero arguments and
+callback values need at most 4,096 digits and absolute adjusted exponent
+at most 16,384, bounding the input scale by 20,479. Zeros are normalized.
+When no uncertain contribution can be refined within those coordinate
+limits, return `Stalled`. A callback returning `RealError::Unresolved`
+after initialization retains the last complete certificate. Without
+an initial proof this error propagates.
+
+The [tests](tests/ray.rs) check both orientations of the Cauchy integral
+against π/2, signed exponential integrals, exact cancellation, overlapping
+totals with contradictory local contributions, callback counts, stalls,
+invalid decay laws and incomplete refinements.
+
 ## Scalar interval Newton certificates
 
 The [solver](src/newton.rs) assumes a continuously differentiable real
@@ -1490,11 +1602,101 @@ In particular `None` cannot establish a boundary root. A positive
 degree-zero certificate `Some(0)` excludes roots on the entire closed
 disk.
 
+### Graeffe root squaring
+
+The [optional extension](src/complex_polynomial/disk/graeffe.rs) starts
+with the direct test and returns any certificate immediately. With
+a zero budget it returns that result even when inconclusive. If all
+coefficient boxes contain zero, the family includes the zero polynomial
+and the result is inconclusive.
+
+After an inconclusive test, substitute z = c + r w. For positive r
+this sends the unit disk and its boundary to the requested disk
+and its boundary. Write the new polynomial as
+
+    P(w) = E(w²) + w O(w²).
+
+For t = w² the next polynomial is
+
+    G(t) = E(t)² − t O(t)² = P(w) P(−w).
+
+For each fixed nonzero polynomial P of degree d with leading coefficient
+a and roots λⱼ, factorization gives
+
+    G(t) = (−1)ᵈ a² ∏ⱼ (t − λⱼ²).
+
+Thus every root inside the unit disk stays inside, every exterior
+root stays outside and every boundary root stays on the boundary.
+Coincident squares retain their combined multiplicity, including
+repeated zeros. The identity holds at each actual degree even if
+the input leading box contains zero. Outward polynomial operations
+enclose the transformed coefficients for every original choice.
+Any strict dominance certificate for G therefore applies to the
+original disk. A count of zero certifies an empty closed disk.
+Failure to certify within the budget makes no boundary claim.
+
+For roots 0.6 and 0.7 on the unit disk, neither the original monic
+quadratic nor the first transformed polynomial has a dominant term.
+After two squarings the two roots are 0.1296 and 0.2401 and the
+leading term dominates. The [tests](tests/complex_polynomial/graeffe.rs)
+also cover 192 translated disks with prescribed Gaussian roots,
+two colliding double roots, zero clusters, both degree parities,
+uncertain leading degree and boundary cases.
+
+Each step squares polynomials of degree at most 32. The odd part has
+degree at most 31, so even after multiplication by t its square has
+degree at most 63. The transformed degree stays at most 64. There are
+at most eight steps, each with quadratic work and linear storage in
+the original degree bound. Squaring can amplify interval widths and
+coefficient magnitudes rapidly. Arithmetic limits propagate.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial graeffe::
+```
+
+### Direct test costs and checks
+
 The precision range is 1 to 4,096 digits and the maximum degree is
 64. The translation takes quadratic work and linear storage. The
 dominance scan uses a linear number of operations and constant
 additional interval storage. Unrepresentable powers or intermediate
 bounds propagate arithmetic errors.
+
+### Fixed-center disk refinement
+
+The [refinement method](src/complex_polynomial/disk.rs) starts with
+the same single-disk test. If the initial circle is inconclusive,
+return `None`. A certified count of zero gives `Empty` with the
+original radius. Otherwise, each trial uses the lower endpoint of
+outward division of the retained radius by two. This allows a
+downward rounding step at the requested precision. The next disk is
+strictly nested once the trial radius is positive and smaller.
+
+Certify the count again using the same translated coefficient boxes.
+Every fixed polynomial has exactly the original roots inside the
+trial disk if the new count equals the old one. Indeed, a root
+lost by shrinking cannot be replaced by a root outside the original
+disk. Both boundary circles are free of zeros. Induction proves the
+retained root set and multiplicities after every accepted step.
+
+A smaller certified count gives `FewerRoots` with the rejected radius
+and count. A failed dominance test gives `Inconclusive` with the trial
+radius and no assertion about that circle. If the next downward
+radius is zero or fails to shrink, return `Resolution` and retain
+the previous positive radius. Subnormal trials use the same rules.
+Exhausting the budget, even a budget of zero, gives `Budget` for a
+nonempty certified disk. All stops retain the last accepted disk.
+Arithmetic errors still propagate. There is no claim that the
+retained radius is minimal.
+
+There is one initial test and at most 64 trials. For degree bound n
+and budget b the single translation and repeated scans use O(n² + bn)
+operations and O(n) storage. The tests cover a repeated root through
+64 reductions, a trial losing just one of two roots, uncertain
+coefficients, a boundary root and downward halving to the smallest
+positive subnormal at two digits.
+
+### Disk checks
 
 The [tests](tests/complex_polynomial/disk.rs) form cubics from known
 Gaussian integer roots and check 432 disks by squared distances,
@@ -1502,6 +1704,49 @@ including repeated roots. They also cover a translated quartic with
 a perturbed constant, an uncertain leading term, degree 64 and two
 equality cases. Both z + 1 and z² + z + 2 are undecided on the unit
 circle, although only the first has a boundary root.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial disk::
+```
+
+## Complete complex root covers
+
+The [cover method](src/disk_cover.rs) checks up to 64 caller-supplied
+disks and retains every result of the [single-disk test](#complex-disk-root-counts)
+in input order. A count of zero is an exclusion certificate and a
+missing count leaves that disk unresolved. Neither an overlap nor a
+missing count invalidates an individual certificate on another disk.
+
+For centers a, b and positive radii r, s, require the outward lower
+bound on |a − b|² to exceed the outward upper bound on (r + s)².
+The `disjoint` flag requires this strict test for every pair, including
+zero-count disks. Contact, overlap and insufficient precision all
+leave this flag false. In particular, z² − 1 on the two unit disks
+centered at ±1 has certified counts [1, 1] but the closed disks
+touch at zero.
+
+The `complete` flag also requires a leading coefficient box excluding
+zero, a count for every disk and a sum equal to the polynomial degree.
+Every fixed coefficient choice then has that degree. By the fundamental
+theorem of algebra, the disjoint interior counts exhaust all roots with
+multiplicity. Each disk with count one isolates a simple root. Larger
+counts can include multiple roots or clusters of distinct roots. A
+constant family excluding zero has a complete empty cover. An empty
+coefficient list, a family containing the zero polynomial or a leading
+box containing zero cannot pass.
+
+For m disks and degree bound n the work is O(m n² + m²) arithmetic
+operations with O(m + n) storage. The method neither chooses the disks
+nor refines them. An incomplete report leaves the caller free to adjust
+the disks or repeat with higher precision. Both input limits are 64.
+Precision ranges from 1 through 4,096 digits and the squared distances
+and radius sums must be representable.
+
+The [tests](tests/complex_polynomial/disk.rs) check a quartic with
+an uncertain constant and counts [2, 1, 1]. Omitting its last disk
+still certifies the first two counts. Further cases cover duplicated
+disks, repeated roots, a boundary root, close separation resolved at
+higher precision, uncertain degree and the 64-disk limit.
 
 ```sh
 cargo test --locked -p numkit-real --test complex_polynomial disk::

@@ -178,3 +178,17 @@ open limit.
 The [interval tests](../../crates/numkit/tests/interval_logarithm.rs)
 check rays, clipped arguments, reversed endpoints, signed zero, flags
 and directed MPFR bounds on all ten word formats and `Decimal`.
+
+## Fixed-base logarithms on balls
+
+Use [`Ball::try_log_base`](../../crates/numkit/src/interval/logarithm.rs)
+for BID and DPD or `log_base_with`, `log2_with` and `log10_with` for
+`Decimal`. Check the scalar base before rounding the ball's endpoints.
+The outward input interval must be strictly positive. Even a positive
+singleton can fail this check if its lower endpoint rounds to zero.
+
+After taking the interval image, round the midpoint to nearest even
+and round the larger distance to the endpoints up. A singleton whose
+logarithm falls between two adjacent numbers needs the full gap as
+its radius. The [tests](../../crates/numkit/tests/interval_logarithm.rs)
+check that both directed MPFR bounds are enclosed.

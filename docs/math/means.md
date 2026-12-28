@@ -43,7 +43,45 @@ strictly positive and less than one. One context rounding with that
 sticky bit handles even a midpoint just above H. This avoids aligning
 a denominator across a very large exponent gap.
 
-## Limits and checks
+## Allocation-free BID and DPD means
+
+The [word methods](../../crates/numkit/src/interchange/means.rs) take two
+inputs of the same format and work in constant expressions. Use
+`geometric_mean` and `harmonic_mean` for nearest rounding with ties to
+even. Their `_round` variants take a rounding mode and return a value
+and status. They follow the same domain, zero and preferred exponent
+rules as the context methods.
+
+For example, a direct product of two largest finite words would overflow.
+
+```rust
+use numkit::{Bid64, Rounding, Status};
+
+const X: Bid64 = Bid64::MAX;
+const G: (Bid64, Status) = X.geometric_mean_round(X, Rounding::Floor);
+assert_eq!(G, (X, Status::EMPTY));
+assert_eq!(X.harmonic_mean(X), X);
+```
+
+At precision p ≤ 70 the product has at most 140 digits. The geometric
+mean takes its integer square root with a guard digit and retains a
+sticky remainder until the destination exponent and precision cut.
+
+For the harmonic mean the large-gap shortcut above applies whenever
+d > p + 2. Otherwise each aligned coefficient has at most p + d
+digits. The denominator has at most 2p + 3 ≤ 143 digits and twice the
+product at most 141 digits. The [division kernel](../../crates/numkit/src/traits/integer.rs)
+appends up to 19 digits per step for denominators through 135 digits
+and up to 11 for wider denominators. Each remainder starts below the
+denominator, so the scaled remainder stays below 10^154 < 2^512.
+When digits are appended, the quotient has at most p + 2 digits.
+All exponent gaps fit these fixed storage bounds.
+
+[Word tests](../../crates/numkit/tests/word_means.rs) compare midpoint
+decisions with integer inequalities, wide quotients with exact fractions
+and both operations with the corresponding IEEE contexts.
+
+## Context limits and checks
 
 For nonzero inputs finite context precision and the sum of operand
 digit counts each default to a budget of 100,000. When denominator alignment

@@ -82,8 +82,8 @@ assert str(ctx.sin(1)) == "0.841470984807896506652502321630"
 
 | Context methods | Rounding |
 | --- | --- |
-| `sqrt`, `exp`, `ln`, `log10`, `hypot` | Half to even, like `decimal` |
-| `fma`, `pi`, `cbrt`, `exp2`, `expm1`, `log2`, `log1p` | Context mode |
+| `sqrt`, `exp`, `ln`, `log10` | Half to even, like `decimal` |
+| `fma`, `pi`, `hypot`, `cbrt`, `exp2`, `expm1`, `log2`, `log1p` | Context mode |
 | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` | Context mode, in radians |
 | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | Context mode |
 

@@ -69,13 +69,13 @@ Only the selected result contributes flags to the caller.
 
 ## Interchange words
 
-All ten BID and DPD words have `tan_pi_round`, `asin_pi_round`,
+All ten BID and DPD words have `tan_pi_round`, `sinc_pi_round`, `asin_pi_round`,
 `acos_pi_round`, `atan_pi_round` and `atan2_pi_round` without an
 allocator. Each takes a `Rounding` and returns the word with its
 `Status`. `DecimalTrigRound` has them for generic code. The short forms,
 such as `x.atan_pi()`, round to nearest even and drop the flags. Exact
 cases, signs and conditions are those above. A zero keeps its exponent
-where the function preserves zero. `sinc_pi` is not available on words.
+where the function preserves zero.
 
 ```rust
 use numkit::{Bid64, Rounding, Status};
@@ -90,7 +90,7 @@ assert_eq!("0.5".parse::<Bid64>()?.asin_pi_round(Rounding::Up).0.to_string(), "0
 
 A finite result is correctly rounded in every mode. An error interval
 that leaves the rounding open gives quiet NaN with
-`INSUFFICIENT_STORAGE`. The binary kernels run first. The
+`INSUFFICIENT_STORAGE`. For tangent and inverse functions the binary kernels run first. The
 [decimal intervals](../../crates/numkit/src/interchange/transcendental/half_turn.rs)
 then use these rules and bounds.
 
@@ -122,6 +122,43 @@ poles, domain ends and the inverse images of midpoints. The
 [tests](../../crates/numkit/tests/word_functions.rs) check exact cases,
 signs and diagnostics separately and compare with `Context`.
 [Another guide](stable-logs.md#interchange-words) has the commands.
+
+### Normalized sinc on words
+
+The [sinc kernel](../../crates/numkit/src/interchange/transcendental/sinc.rs)
+is even. For a finite noninteger x, write |x| = n + f with n integral
+and 0 < f < 1. Extract f by integer division before any multiplication
+by π. With d = min(f, 1 − f),
+
+```text
+sinc_pi(x) = (−1)^n × sinc_pi(d) × d / |x|.
+```
+
+At precision p, if the adjusted exponent e satisfies 2e + 4 ≤ −p,
+then 0 < 1 − sinc_pi(x) < 2x² < 0.02 × 10^−p. Round from below one.
+Otherwise the smallest input exponent is at least −106, so d is exact
+on the 150-place grid.
+
+Enclose t = (πd)² and start the series at 1. Multiply each term's
+magnitude by t / (2j(2j+1)) for j starting at one. The ratio is below
+0.42. Successive partial sums with alternating signs therefore bracket
+the limit. Round all operations outward and use the last two partial
+sums when the term fits one grid unit or after 64 updates. Scale by
+the exact significands of d and |x| and retain their exponent difference
+separately. This keeps relative precision near integers. All products
+stay below 10^302 and fit in 1,024 bits.
+
+For nonintegral rational x, sin(πx) is nonzero algebraic by the
+root-of-unity formula. Dividing by πx gives a transcendental result.
+This establishes inexactness independently of the series remainder.
+[Tests](../../crates/numkit/tests/word_sinc.rs) compare both encodings
+against [directed MPFR and libmpdec](../../tools/word_sinc.py) around
+integer zeros, half-integers and the small-argument threshold.
+
+```sh
+python3 -B tools/word_sinc.py | diff - crates/numkit/tests/word_sinc.txt
+cargo test --locked -p numkit --no-default-features --test word_sinc
+```
 
 ## Independent checks
 

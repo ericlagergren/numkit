@@ -1,5 +1,7 @@
 //! Integer certificates for real roots. See docs/math/roots.md.
 
+mod reverse;
+
 use num_integer::Integer;
 
 use crate::{Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Small, coeff::ten};

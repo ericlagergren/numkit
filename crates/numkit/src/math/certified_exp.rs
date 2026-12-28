@@ -1,7 +1,10 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
+mod pow;
 
 use crate::{Coeff, Context, Decimal, Rounding, Small, Status};
+
+mod minus_one;
 
 /// Floor or ceiling of a nonnegative integer ratio. A discarded fraction
 /// below one unit of the numerator affects only the ceiling.
@@ -12,6 +15,8 @@ fn quotient(n: &Coeff, d: &Coeff, lost: bool, up: bool) -> Coeff {
     }
     q
 }
+
+mod gaussian;
 
 /// Enclose |x| / 2^k in units of 10^-w. Shift before division to avoid
 /// materializing an exponent gap in the divisor.
@@ -56,6 +61,8 @@ fn series(t: (Coeff, Coeff), w: usize) -> Option<(Coeff, Coeff)> {
     None
 }
 
+mod logaddexp;
+
 /// Square positive endpoints independently. A separate exponent keeps
 /// working precision independent of the final exponent range.
 fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
@@ -73,9 +80,15 @@ fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
     Some(Decimal::raw(false, q, exp))
 }
 
-/// Bound exp(x) at w working places. Four halvings per integer digit
-/// suffice since 16 > 10. Extra halvings shorten the Taylor series.
+/// Bound exp(x) at w working places.
 fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
+    signed_bounds(x, w, x.neg)
+}
+
+/// Apply the given sign to the input magnitude without copying it.
+/// Four halvings per integer digit suffice since 16 > 10. Extra
+/// halvings shorten the Taylor series.
+fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
     let digits = (x.adjusted() + 1).max(0) as usize;
     let extra = if x.adjusted() < -(w.isqrt() as i64) {
         0
@@ -84,7 +97,7 @@ fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
     };
     let k = 4 * (digits + 1) + extra;
     let (mut a, mut b) = series(reduce(x, w, k), w)?;
-    if x.neg {
+    if negative {
         let unit = Small(1).scale(2 * w);
         (a, b) = (
             quotient(&unit, &b, false, false),
@@ -99,6 +112,8 @@ fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
     }
     Some((lo, hi))
 }
+
+mod hyperbolic;
 
 impl Context {
     /// Correctly round the natural exponential in the context's rounding
@@ -159,16 +174,30 @@ impl Context {
             return self.finish(Decimal::raw(false, m, -(self.p as i64) - 1), false);
         }
 
-        let mut w = (self.p + 12 + x.adjusted().max(0) as usize).min(limit);
+        let start = self.p + 12 + x.adjusted().max(0) as usize;
+        self.refine_exp(x, start, limit, Self::round)
+    }
+
+    /// Project each exponential bound directly into the destination.
+    /// The projection rounds either the endpoint or the endpoint minus
+    /// one, without an intermediate rounding in the destination format.
+    fn refine_exp(
+        &mut self,
+        x: &Decimal,
+        start: usize,
+        limit: usize,
+        project: impl Fn(&mut Self, &Decimal) -> Decimal,
+    ) -> Decimal {
+        let mut w = start.min(limit);
         loop {
             if let Some((lo, hi)) = bounds(x, w) {
                 let mut work = *self;
                 work.clear_status();
-                let a = work.round(&lo);
+                let a = project(&mut work, &lo);
                 let flags = work.clear_status();
-                let b = work.round(&hi);
-                // A nonzero finite decimal is algebraic, so its exponential
-                // is transcendental. Exact endpoint flags cannot certify it.
+                let b = project(&mut work, &hi);
+                // For nonzero finite decimal x, both exp(x) and exp(x) − 1
+                // are transcendental. Exact endpoint flags cannot certify them.
                 if flags.contains(Status::INEXACT)
                     && flags == work.status()
                     && a.total_cmp(&b).is_eq()
@@ -242,3 +271,5 @@ impl Context {
         self.exp_certified(&arg)
     }
 }
+
+mod powers;

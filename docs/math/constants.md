@@ -72,6 +72,9 @@ At most 2p+1 terms suffice since 4²ᵖ > (5/4)10ᵖ. All ratio factors
 fit in `u64` at the working limit. The series use a linear number of
 steps in p with growing integers, so runtime can grow quadratically.
 
+[Certified arctangent](certified-atan.md) uses these same Machin bounds
+for quarter and half multiples of π during argument reduction.
+
 ## Verification
 
 Regenerate [reference endpoints](../../crates/numkit/tests/math_constants.txt)
