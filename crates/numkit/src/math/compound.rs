@@ -1,7 +1,7 @@
 //! Integer-period growth with exact or outward-rounded powers.
 
 use super::MATH_PLACES;
-use crate::{Context, Decimal, DecimalOperand, MAX_EXPONENT, Rounding, Small, Status};
+use crate::{Context, Decimal, NumOperand, MAX_EXPONENT, Rounding, Small, Status};
 
 mod annuity;
 
@@ -92,7 +92,7 @@ impl Context {
     /// assert_eq!(cx.compound(&rate, 100_000_000), Decimal::new(271828, 5));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn compound(&mut self, x: &impl DecimalOperand, n: i32) -> Decimal {
+    pub fn compound(&mut self, x: &impl NumOperand, n: i32) -> Decimal {
         self.growth(&x.as_decimal(), n, false)
     }
 
@@ -107,7 +107,7 @@ impl Context {
     /// assert_eq!(cx.compound_m1(&Decimal::new(1, 20), 12), Decimal::new(12,20));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn compound_m1(&mut self, x: &impl DecimalOperand, n: i32) -> Decimal {
+    pub fn compound_m1(&mut self, x: &impl NumOperand, n: i32) -> Decimal {
         self.growth(&x.as_decimal(), n, true)
     }
 

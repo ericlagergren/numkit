@@ -12,9 +12,9 @@ use core::{
 };
 
 #[cfg(feature = "count")]
-use numkit::DecimalArithmetic;
+use numkit::NumArithmetic;
 use numkit::{
-    Compact64, DecimalConvert, DecimalMath, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96, Dpd128,
+    Compact64, NumConvert, NumMath, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96, Dpd128,
     Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96, Scaled128, Scaled256, d32,
     d64, d96, d128,
 };
@@ -62,7 +62,7 @@ fn decimal_stream_peak(positions: usize, repeats: usize) -> usize {
 }
 
 /// Instantiate every generic operation for one numeric type.
-fn exercise<T: DecimalMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>() {
+fn exercise<T: NumMath + Display + FromStr + fmt::LowerExp + fmt::UpperExp>() {
     let (Ok(a), Ok(b)) = (
         black_box("0.5").parse::<T>(),
         black_box("1.25").parse::<T>(),

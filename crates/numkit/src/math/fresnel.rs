@@ -1,6 +1,6 @@
 //! Normalized Fresnel integrals on a bounded real interval.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use crate::{Context, Decimal, NumOperand, Rounding, Status};
 
 /// Supported digits in the destination.
 const PRECISION: usize = 512;
@@ -142,14 +142,14 @@ impl Context {
     /// assert_eq!(cx.fresnel_s(&Decimal::ONE).to_string(), "0.4382591474");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn fresnel_c(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn fresnel_c(&mut self, x: &impl NumOperand) -> Decimal {
         self.fresnel(&x.as_decimal(), false)
     }
 
     /// Normalized Fresnel integral S(x), the integral of sin(πt²/2)
     /// from zero to x. Preserves signed zeros and maps ±∞ to ±1/2.
     /// The same work limits apply as for [`Self::fresnel_c`].
-    pub fn fresnel_s(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn fresnel_s(&mut self, x: &impl NumOperand) -> Decimal {
         self.fresnel(&x.as_decimal(), true)
     }
 

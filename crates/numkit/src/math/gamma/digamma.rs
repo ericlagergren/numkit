@@ -3,7 +3,7 @@
 use num_traits::Signed;
 
 use super::{GAMMA_PRECISION, Work};
-use crate::{BigInt, Context, Decimal, DecimalOperand, Status};
+use crate::{BigInt, Context, Decimal, NumOperand, Status};
 
 impl Work {
     /// Raise 1 + |x| into the Stirling range. Subtract the recurrence
@@ -43,7 +43,7 @@ impl Context {
     /// assert_eq!(cx.digamma(&Decimal::ONE).to_string(), "-0.577215664902");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn digamma(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn digamma(&mut self, x: &impl NumOperand) -> Decimal {
         let x = x.as_decimal();
         if let Some(n) = self.nan(&[&x]) {
             return n;

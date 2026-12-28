@@ -1,6 +1,6 @@
 //! Integer enclosures for the arithmetic-geometric mean.
 
-use crate::{Coeff, Context, Decimal, DecimalOperand, Small, Status, math::MATH_PLACES};
+use crate::{Coeff, Context, Decimal, NumOperand, Small, Status, math::MATH_PLACES};
 
 /// Enclose x on the grid with unit 10^e.
 fn grid(x: &Decimal, e: i64) -> (Coeff, Coeff) {
@@ -73,8 +73,8 @@ impl Context {
     /// ```
     pub fn arithmetic_geometric_mean(
         &mut self,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
     ) -> Decimal {
         self.arithmetic_geometric_mean_with_limit(x, y, MATH_PLACES)
     }
@@ -86,8 +86,8 @@ impl Context {
     /// inputs bypass the grid.
     pub fn arithmetic_geometric_mean_with_limit(
         &mut self,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
         max_digits: usize,
     ) -> Decimal {
         let (x, y) = (x.as_decimal(), y.as_decimal());

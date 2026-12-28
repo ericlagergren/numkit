@@ -1,7 +1,7 @@
 //! Radian enclosures over quadrant crossings, narrow gaps and huge exponents.
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalConvert, DecimalTrigRound, Dpd32,
+    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, NumConvert, DecimalTrigRound, Dpd32,
     Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Interval, Rounding,
     Rounding::{Ceiling, Floor},
     Status,

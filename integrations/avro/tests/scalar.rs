@@ -1,6 +1,6 @@
 //! Unscaled integers checked against fastavro and Python.
 use numkit::{
-    Bid128, ConversionError, Decimal, DecimalConvert, Fixed64, MAX_PRECISION, Numeric, Rounding,
+    Bid128, ConversionError, Decimal, NumConvert, Fixed64, MAX_PRECISION, Numeric, Rounding,
     Scaled256,
 };
 use numkit_avro::AvroDecimal;

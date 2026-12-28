@@ -42,7 +42,7 @@ taskset -c 2 cargo bench --locked --bench interchange > target/interchange.csv
 
 - Short inputs are 123.45 and 2.50. Full inputs begin with 9.876543 and
   1.234567 and use all available digits. Unary calls use x and FMA uses
-  x × y + x. Generic square root calls `DecimalRoots::try_sqrt`.
+  x × y + x. Generic square root calls `NumRoots::try_sqrt`.
 - Parse both forms and compare canonical result words before timing.
   Barriers on operands and results are timed. Explicit conversions are
   outside the loop.

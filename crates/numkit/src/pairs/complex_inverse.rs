@@ -1,18 +1,18 @@
 //! Principal inverse functions on finite Cartesian decimal components.
 
 use crate::{
-    Complex, ConversionError, DecimalArithmetic, DecimalExp, DecimalFloat, DecimalHyperbolic,
-    DecimalRoots, DecimalTrig, PairScalar,
+    Complex, ConversionError, NumArithmetic, NumExp, NumFloat, NumHyperbolic,
+    NumRoots, NumTrig, PairScalar,
 };
 
 impl<
     T: PairScalar
-        + DecimalArithmetic
-        + DecimalFloat
-        + DecimalExp
-        + DecimalRoots
-        + DecimalTrig
-        + DecimalHyperbolic,
+        + NumArithmetic
+        + NumFloat
+        + NumExp
+        + NumRoots
+        + NumTrig
+        + NumHyperbolic,
 > Complex<T>
 {
     /// Beyond this scale the relative quadratic corrections are below

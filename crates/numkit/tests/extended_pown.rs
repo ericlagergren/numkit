@@ -158,11 +158,11 @@ fn only_selected_bounds_must_fit() -> Test {
 
 #[cfg(feature = "alloc")]
 mod decimal {
-    use numkit::{Context, Decimal as D, DecimalOperand, Rational, Rounding, Status};
+    use numkit::{Context, Decimal as D, NumOperand, Rational, Rounding, Status};
 
     use super::{Bid32, ConversionError, Debug, Decoration, E, Test};
 
-    fn enclosure<T: DecimalOperand + numkit::DecimalArithmetic + numkit::DecimalConvert + Debug>(
+    fn enclosure<T: NumOperand + numkit::NumArithmetic + numkit::NumConvert + Debug>(
         y: E<T>,
         exact: &Rational,
     ) -> Test {

@@ -1,7 +1,7 @@
 //! Zoom into the Mandelbrot set past the resolution of `f64`.
 use std::env;
 
-use numkit::{Complex, DecimalConvert, Fixed64, d128, dec};
+use numkit::{Complex, NumConvert, Fixed64, d128, dec};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

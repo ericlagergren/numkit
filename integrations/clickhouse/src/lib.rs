@@ -25,7 +25,7 @@
 
 use std::{fmt, str::FromStr};
 
-use numkit::{ConversionError, Decimal, DecimalOperand, Numeric, NumericPrecision};
+use numkit::{ConversionError, Decimal, NumOperand, Numeric, NumericPrecision};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 /// A ClickHouse `Decimal(P,S)` field with 1 ≤ P ≤ 76 and 0 ≤ S ≤ P.
@@ -56,7 +56,7 @@ where
     ///
     /// Rejects invalid scales, nonfinite inputs, coefficients requiring
     /// more than P digits and changes to the numeric value.
-    pub fn new(value: &impl DecimalOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl NumOperand) -> Result<Self, ConversionError> {
         Self::validate()?;
         Numeric::try_from(value.as_decimal().as_ref()).map(Self)
     }

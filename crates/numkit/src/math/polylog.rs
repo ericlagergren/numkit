@@ -4,7 +4,7 @@ use num_integer::Integer;
 
 use super::certified_log;
 use crate::{
-    BigInt, BigUint, Context, ConversionError, Decimal, DecimalOperand, Interval, Status,
+    BigInt, BigUint, Context, ConversionError, Decimal, NumOperand, Interval, Status,
     coeff::ten,
 };
 
@@ -224,7 +224,7 @@ fn bounds(x: &Decimal, s: u32, p: usize) -> Evaluation {
 impl Context {
     /// Real dilogarithm Li₂(x) on x ≤ 1. See [`Self::polylog`] for
     /// special cases, rounding and resource limits.
-    pub fn dilog(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn dilog(&mut self, x: &impl NumOperand) -> Decimal {
         self.polylog(2, x)
     }
 
@@ -247,7 +247,7 @@ impl Context {
     /// assert_eq!(c.polylog(3, &Decimal::ONE).to_string(), "1.202056903");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn polylog(&mut self, s: u32, x: &impl DecimalOperand) -> Decimal {
+    pub fn polylog(&mut self, s: u32, x: &impl NumOperand) -> Decimal {
         let x = x.as_decimal();
         if let Some(nan) = self.nan(&[&x]) {
             return nan;

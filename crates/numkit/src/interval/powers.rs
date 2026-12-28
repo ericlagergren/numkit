@@ -1,14 +1,14 @@
 //! Power images of finite intervals and balls.
 
 use super::{
-    Bid32, ConversionError, DecimalArithmetic, DecimalConvert, DecimalExpRound, DecimalMean,
+    Bid32, ConversionError, NumArithmetic, NumConvert, DecimalExpRound, NumMean,
     Interval, IntervalEndpoint,
 };
 #[cfg(feature = "alloc")]
 use super::{Context, Decimal};
 use crate::Ball;
 
-impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
+impl<T: NumArithmetic + NumConvert> Interval<T> {
     /// Positive integral exponent. Square before multiplying different powers,
     /// so even powers retain the interior minimum at zero. With an odd power
     /// across zero, evaluate the two endpoints separately: using the larger
@@ -85,7 +85,7 @@ impl<T: IntervalEndpoint + DecimalExpRound> Interval<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
+impl<T: IntervalEndpoint + NumMean> Ball<T> {
     /// Enclose integer powers using the outward input interval and
     /// [`Interval::try_pown`], including for BID and DPD balls.
     ///
@@ -98,7 +98,7 @@ impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
+impl<T: IntervalEndpoint + NumMean + DecimalExpRound> Ball<T> {
     /// Enclose powers of a strictly positive ball by an independent exponent ball.
     ///
     /// # Errors

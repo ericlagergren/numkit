@@ -3,7 +3,7 @@
 #[cfg(feature = "alloc")]
 use crate::Rational;
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalConvert, DecimalExp, DecimalFloat, Dual, Fixed64,
+    ConversionError, NumArithmetic, NumConvert, NumExp, NumFloat, Dual, Fixed64,
     PairScalar, Rounding,
 };
 
@@ -13,7 +13,7 @@ fn split<T: PairScalar>(value: &T) -> (T, i64) {
     value.power_split()
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConvert> Dual<T> {
+impl<T: PairScalar + NumArithmetic + NumExp + NumFloat + NumConvert> Dual<T> {
     /// Construct a constant dual base without passing through binary floating point.
     fn base(n: i64) -> Result<Self, ConversionError> {
         Ok(Self::constant(T::try_from_rounded(

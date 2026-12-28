@@ -17,7 +17,7 @@ mod geometry;
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rounding, interval::directed};
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalExpRound, DecimalMean, Interval, IntervalEndpoint,
+    ConversionError, NumArithmetic, DecimalExpRound, NumMean, Interval, IntervalEndpoint,
     Rounding::{Ceiling, Floor},
     operators::{accumulate, check, negate, one, operators},
 };
@@ -52,14 +52,14 @@ pub struct Ball<T> {
 // Enclose every result, rounding outward. Overflow and a divisor enclosure
 // that contains zero panic.
 operators! {
-    [T: IntervalEndpoint + DecimalMean] Ball<T>, [];
+    [T: IntervalEndpoint + NumMean] Ball<T>, [];
     + |a, b| check(a.try_add(*b));
     - |a, b| check(a.try_sub(*b));
     * |a, b| check(a.try_mul(*b));
     / |a, b| check(a.try_div(*b));
 }
 negate!([T: IntervalEndpoint] Ball<T>, []; |a| check(Ball::new(check(a.center.try_neg()), a.radius)));
-accumulate!([T: IntervalEndpoint + DecimalMean] Ball<T>, []; check(Self::new(T::ORIGIN, T::ORIGIN)), check(Self::new(one(), T::ORIGIN)));
+accumulate!([T: IntervalEndpoint + NumMean] Ball<T>, []; check(Self::new(T::ORIGIN, T::ORIGIN)), check(Self::new(one(), T::ORIGIN)));
 
 // Sums and products are exact. Quotients use the default precision.
 #[cfg(feature = "alloc")]
@@ -75,7 +75,7 @@ negate!([] Ball<Decimal>, []; |a| check(Ball::new(-&a.center, a.radius.clone()))
 #[cfg(feature = "alloc")]
 accumulate!([] Ball<Decimal>, []; check(Self::new(Decimal::ZERO, Decimal::ZERO)), check(Self::new(Decimal::ONE, Decimal::ZERO)));
 
-impl<T: DecimalArithmetic> Ball<T> {
+impl<T: NumArithmetic> Ball<T> {
     /// Create a symmetric enclosure. Even if both inputs fit, its endpoints
     /// may exceed the finite range when converted to an interval.
     ///
@@ -123,7 +123,7 @@ impl<T: DecimalArithmetic> Ball<T> {
 /// strictly less than one unit there. Thus a prefix of magnitude N settles
 /// the sign. Across even one empty position the omitted total is below
 /// N/10 units, so a nonzero prefix already suffices. Skip wider gaps too.
-fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
+fn sum_sign<T: NumArithmetic + crate::NumInspect, const N: usize>(
     terms: [(&T, i32); N],
 ) -> core::cmp::Ordering {
     const { assert!(N > 0 && N <= 10) };
@@ -160,7 +160,7 @@ fn sum_sign<T: DecimalArithmetic + crate::DecimalInspect, const N: usize>(
 }
 
 /// Exact membership for a full or compact radius.
-fn contains<T: DecimalArithmetic + crate::DecimalInspect>(
+fn contains<T: NumArithmetic + crate::NumInspect>(
     center: &T,
     radius: &T,
     point: &T,
@@ -176,7 +176,7 @@ fn contains<T: DecimalArithmetic + crate::DecimalInspect>(
     sum_sign([(large, 1), (small, -1), (radius, -1)]).is_le()
 }
 
-impl<T: DecimalArithmetic + crate::DecimalInspect> Ball<T> {
+impl<T: NumArithmetic + crate::NumInspect> Ball<T> {
     /// Whether the point lies in the closed ball. The comparison is exact
     /// even when a rounded endpoint would overflow or widen the ball.
     /// Infinities and NaNs are outside every finite ball.
@@ -225,7 +225,7 @@ impl<T: IntervalEndpoint> Ball<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
+impl<T: IntervalEndpoint + NumMean> Ball<T> {
     /// Round the midpoint to nearest even and round the radius upward.
     ///
     /// # Errors
@@ -287,7 +287,7 @@ impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
+impl<T: IntervalEndpoint + NumMean + DecimalExpRound> Ball<T> {
     /// Enclose the natural exponential of every value in this ball.
     /// The radius includes the spread across the input interval and
     /// any rounding error in the output midpoint. Near underflow this

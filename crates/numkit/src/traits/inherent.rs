@@ -28,7 +28,7 @@ macro_rules! forward {
 /// Concrete powers share the directed kernel and use nearest-even by default.
 macro_rules! powers {
     ($($name:ident($arg:ident:$ty:ty) => $round:ident;)+) => {$(
-        #[doc=concat!("Evaluate [`crate::DecimalExp::",stringify!($name),"`] with nearest-even rounding.")]
+        #[doc=concat!("Evaluate [`crate::NumExp::",stringify!($name),"`] with nearest-even rounding.")]
         #[doc=concat!("Use [`Self::",stringify!($round),"`] to choose the rounding direction.")]
         ///
         /// # Errors
@@ -67,28 +67,28 @@ macro_rules! checked {
 macro_rules! concrete {
     ([$($q:ident)?] $trig:ident,$pair:ident,$kind:ident) => {
         /// Return the sine of an angle in radians, rounded to nearest with
-        /// ties to even. See [`crate::DecimalTrig::try_sin`] for an example.
+        /// ties to even. See [`crate::NumTrig::try_sin`] for an example.
         ///
         /// # Errors
         ///
         /// Rejects unresolved or unrepresentable results.
         pub $($q)? fn try_sin(&self)->Result<Self,ConversionError>{checked!(@call $kind,self,sin_round,try_sin_round)}
         /// Return the cosine of an angle in radians, rounded to nearest with
-        /// ties to even. See [`crate::DecimalTrig::try_cos`] for an example.
+        /// ties to even. See [`crate::NumTrig::try_cos`] for an example.
         ///
         /// # Errors
         ///
         /// Rejects unresolved or unrepresentable results.
         pub $($q)? fn try_cos(&self)->Result<Self,ConversionError>{checked!(@call $kind,self,cos_round,try_cos_round)}
         /// Return the tangent of an angle in radians, rounded to nearest with
-        /// ties to even. See [`crate::DecimalTrig::try_tan`] for an example.
+        /// ties to even. See [`crate::NumTrig::try_tan`] for an example.
         ///
         /// # Errors
         ///
         /// Rejects unresolved or unrepresentable results.
         pub $($q)? fn try_tan(&self)->Result<Self,ConversionError>{checked!(@call $kind,self,tan_round,try_tan_round)}
         /// Return `(sin(self), cos(self))` after one argument reduction in
-        /// radians. See [`crate::DecimalTrig::try_sin_cos`] for an example.
+        /// radians. See [`crate::NumTrig::try_sin_cos`] for an example.
         ///
         /// # Errors
         ///
@@ -107,7 +107,7 @@ macro_rules! concrete {
 /// Special functions use the common guarded approximation on bounded types.
 macro_rules! special {
     ($($name:ident => $kernel:ident, $const_name:ident => $const_kernel:ident;)+)=>{$(
-        #[doc=concat!("See [`crate::DecimalSpecial::",stringify!($name),"`]. For constant evaluation use [`Self::",stringify!($const_name),"`].")]
+        #[doc=concat!("See [`crate::NumSpecial::",stringify!($name),"`]. For constant evaluation use [`Self::",stringify!($const_name),"`].")]
         ///
         /// # Errors
         ///
@@ -118,7 +118,7 @@ macro_rules! special {
         special!(@constant $const_name => $const_kernel, $name);
     )+};
     (@constant $entry:ident => $kernel:ident, $name:ident)=>{
-        #[doc=concat!("See [`crate::DecimalSpecial::",stringify!($name),"`].")]
+        #[doc=concat!("See [`crate::NumSpecial::",stringify!($name),"`].")]
         /// The result uses guard digits without a correct-rounding guarantee.
         ///
         /// # Errors
@@ -133,10 +133,10 @@ macro_rules! special {
 /// Inherent entry points for bounded and arbitrary precision.
 macro_rules! elementary_methods {
     (context) => {
-        forward!(DecimalExp; try_pow(exponent:&Self); try_powi(exponent:i32); try_log(base:&Self);
+        forward!(NumExp; try_pow(exponent:&Self); try_powi(exponent:i32); try_log(base:&Self);
             try_exp; try_exp2; try_exp_m1; try_ln; try_ln_1p; try_log2; try_log10;);
-        forward!(DecimalHyperbolic; try_sinh; try_cosh; try_tanh; try_asinh; try_acosh; try_atanh;);
-        forward!(DecimalTrig; try_asin; try_acos; try_atan; try_atan2(x:&Self););
+        forward!(NumHyperbolic; try_sinh; try_cosh; try_tanh; try_asinh; try_acosh; try_atanh;);
+        forward!(NumTrig; try_asin; try_acos; try_atan; try_atan2(x:&Self););
         elementary_methods!(@other);
     };
     (bounded $t:ident $kind:ident) => {
@@ -146,7 +146,7 @@ macro_rules! elementary_methods {
         );
         special!(@constant try_gamma => gamma, try_gamma);
         powers!(try_pow(exponent:&Self)=>try_pow_round; try_powi(exponent:i32)=>try_powi_round; try_log(base:&Self)=>try_log_round;);
-        checked!($kind, DecimalExp;
+        checked!($kind, NumExp;
             /// Raise e to this power.
             try_exp => exp_round, try_exp_round;
             /// Raise two to this power.
@@ -162,7 +162,7 @@ macro_rules! elementary_methods {
             /// Return the base-ten logarithm of a positive number.
             try_log10 => log10_round, try_log10_round;
         );
-        checked!($kind, DecimalTrig;
+        checked!($kind, NumTrig;
             /// Return the inverse sine in radians between −π/2 and π/2.
             try_asin => asin_round, try_asin_round;
             /// Return the inverse cosine in radians between zero and π.
@@ -176,7 +176,7 @@ macro_rules! elementary_methods {
             /// Return the polar angle of `(x, self)` in radians from −π to π.
             try_atan2(x) => polar_round, try_atan2_round;
         );
-        checked!($kind, DecimalHyperbolic;
+        checked!($kind, NumHyperbolic;
             /// Return the hyperbolic sine, `(exp(x) - exp(-x)) / 2`.
             try_sinh => sinh_round, try_sinh_round;
             /// Return the hyperbolic cosine, `(exp(x) + exp(-x)) / 2`.
@@ -193,7 +193,7 @@ macro_rules! elementary_methods {
         radians!($t,concrete,$kind);
     };
     (@other) => {
-        forward!(DecimalTrig; try_sin; try_cos; try_tan; try_sin_pi; try_cos_pi;);
+        forward!(NumTrig; try_sin; try_cos; try_tan; try_sin_pi; try_cos_pi;);
         /// Sine and cosine of the same angle in radians.
         ///
         /// # Errors
@@ -201,7 +201,7 @@ macro_rules! elementary_methods {
         /// Returns the first error if either result cannot be represented.
         #[inline]
         pub fn try_sin_cos(&self) -> Result<(Self,Self),ConversionError>{
-            <Self as DecimalTrig>::try_sin_cos(self)
+            <Self as NumTrig>::try_sin_cos(self)
         }
     };
 }
@@ -261,8 +261,8 @@ formats!(bounded);
 #[cfg(feature = "alloc")]
 impl crate::Decimal {
     elementary_methods!(context);
-    forward!(DecimalSpecial; try_erf; try_erfc; try_gamma;);
-    forward!(DecimalRoots; try_sqrt; try_cbrt; try_hypot(other:&Self););
+    forward!(NumSpecial; try_erf; try_erfc; try_gamma;);
+    forward!(NumRoots; try_sqrt; try_cbrt; try_hypot(other:&Self););
 
     /// Three-dimensional length in the default context.
     ///
@@ -270,7 +270,7 @@ impl crate::Decimal {
     ///
     /// Arithmetic diagnostics are represented in the returned value.
     pub fn try_hypot3(&self, y: &Self, z: &Self) -> Result<Self, ConversionError> {
-        <Self as DecimalRoots>::try_hypot3(self, y, z)
+        <Self as NumRoots>::try_hypot3(self, y, z)
     }
     /// Circle constant in the default context.
     ///
@@ -278,7 +278,7 @@ impl crate::Decimal {
     ///
     /// Always succeeds with the default context.
     pub fn try_pi() -> Result<Self, ConversionError> {
-        <Self as DecimalTrig>::try_pi()
+        <Self as NumTrig>::try_pi()
     }
     /// Euler's number in the default context.
     ///
@@ -286,12 +286,12 @@ impl crate::Decimal {
     ///
     /// Always succeeds with the default context.
     pub fn try_e() -> Result<Self, ConversionError> {
-        <Self as DecimalExp>::try_e()
+        <Self as NumExp>::try_e()
     }
 }
 
 #[cfg(feature = "alloc")]
-use crate::{DecimalExp, DecimalHyperbolic, DecimalRoots, DecimalSpecial, DecimalTrig};
+use crate::{NumExp, NumHyperbolic, NumRoots, NumSpecial, NumTrig};
 
 /// IEEE convenience methods discard conditions just like `sqrt`.
 macro_rules! nearest {
@@ -332,7 +332,7 @@ macro_rules! ieee {
                 [const] acosh=>acosh_round,[const] atanh=>atanh_round);
             /// Return the polar angle of `(x, self)` in radians from −π to π.
             /// This rounds to nearest, ties to even, and discards status flags.
-            /// See [`crate::DecimalTrig::try_atan2`] for the argument order.
+            /// See [`crate::NumTrig::try_atan2`] for the argument order.
             #[inline]
             pub const fn atan2(self,x:Self)->Self { self.polar_round(x,Rounding::HalfEven).0 }
             /// Nearest-even polar angle in half turns, discarding status flags.

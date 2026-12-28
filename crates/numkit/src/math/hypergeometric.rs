@@ -1,6 +1,6 @@
 //! Real 0F1, 1F1 and 2F1 with one lower parameter.
 
-use crate::{Context, ConversionError, Decimal, DecimalOperand, Rational, Rounding, Status};
+use crate::{Context, ConversionError, Decimal, NumOperand, Rational, Rounding, Status};
 
 /// Maximum requested precision for nonterminating series.
 const PRECISION: usize = 128;
@@ -158,7 +158,7 @@ impl Series<'_> {
 /// ```
 impl Context {
     /// Confluent hypergeometric limit function ₀F₁(; c; x) for |x| ≤ 16.
-    pub fn hyp0f1(&mut self, c: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    pub fn hyp0f1(&mut self, c: &impl NumOperand, x: &impl NumOperand) -> Decimal {
         self.hypergeometric(&[&c.as_decimal(), &x.as_decimal()])
     }
 
@@ -166,9 +166,9 @@ impl Context {
     /// or |x| ≤ 64 for terminating polynomials.
     pub fn hyp1f1(
         &mut self,
-        a: &impl DecimalOperand,
-        c: &impl DecimalOperand,
-        x: &impl DecimalOperand,
+        a: &impl NumOperand,
+        c: &impl NumOperand,
+        x: &impl NumOperand,
     ) -> Decimal {
         self.hypergeometric(&[&a.as_decimal(), &c.as_decimal(), &x.as_decimal()])
     }
@@ -177,10 +177,10 @@ impl Context {
     /// or |x| ≤ 64 for terminating polynomials.
     pub fn hyp2f1(
         &mut self,
-        a: &impl DecimalOperand,
-        b: &impl DecimalOperand,
-        c: &impl DecimalOperand,
-        x: &impl DecimalOperand,
+        a: &impl NumOperand,
+        b: &impl NumOperand,
+        c: &impl NumOperand,
+        x: &impl NumOperand,
     ) -> Decimal {
         self.hypergeometric(&[
             &a.as_decimal(),

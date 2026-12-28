@@ -1,6 +1,6 @@
 //! Concrete and generic rounding share one operation per format family.
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalRound, DotNetDecimal,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumRound, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
     Rounding, Scaled96, Scaled128, Scaled256,
     bounded::{Value, Wide, last_digit, scale_256},
@@ -72,7 +72,7 @@ macro_rules! rounds {
             rounds!(@short $kind);
             /// Round to `scale` fractional places. Negative scales select
             /// tens, hundreds and so on. A fixed scale keeps its storage
-            /// quantum. See [`DecimalRound::try_quantize`] for an example.
+            /// quantum. See [`NumRound::try_quantize`] for an example.
             ///
             /// # Errors
             ///
@@ -81,7 +81,7 @@ macro_rules! rounds {
                 rounds!(@quantize $kind,self,scale,mode)
             }
             /// Multiply by `10^power` and round to the destination once.
-            /// See [`DecimalRound::try_scaleb`] for a negative power.
+            /// See [`NumRound::try_scaleb`] for a negative power.
             ///
             /// # Errors
             ///
@@ -90,7 +90,7 @@ macro_rules! rounds {
                 rounds!(@scaleb $kind,self,power,mode)
             }
             /// Round to a whole number while preserving nonnegative exponents.
-            /// See [`DecimalRound::try_round_to_int`] for tie handling.
+            /// See [`NumRound::try_round_to_int`] for tie handling.
             ///
             /// # Errors
             ///
@@ -99,28 +99,28 @@ macro_rules! rounds {
                 rounds!(@integral $kind,self,mode)
             }
             /// Round to a whole number toward negative infinity.
-            /// See [`DecimalRound::try_floor`] for a negative input.
+            /// See [`NumRound::try_floor`] for a negative input.
             ///
             /// # Errors
             ///
             /// Rejects an integer below the destination minimum.
             pub const fn try_floor(&self)->Result<Self,ConversionError>{self.try_round_to_int(Rounding::Floor)}
             /// Round to a whole number toward positive infinity.
-            /// See [`DecimalRound::try_ceil`] for examples of both signs.
+            /// See [`NumRound::try_ceil`] for examples of both signs.
             ///
             /// # Errors
             ///
             /// Rejects an integer above the destination maximum.
             pub const fn try_ceil(&self)->Result<Self,ConversionError>{self.try_round_to_int(Rounding::Ceiling)}
             /// Discard fractional digits toward zero. See
-            /// [`DecimalRound::try_trunc`] for examples of both signs.
+            /// [`NumRound::try_trunc`] for examples of both signs.
             ///
             /// # Errors
             ///
             /// Propagates any integral conversion failure.
             pub const fn try_trunc(&self)->Result<Self,ConversionError>{self.try_round_to_int(Rounding::Down)}
         }
-        impl$(<$(const $s:i16),+>)? DecimalRound for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? NumRound for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_quantize(&self,scale:i64,mode:Rounding)->Result<Self,ConversionError>{self.try_quantize(scale,mode)}
             fn try_scaleb(&self,power:i32,mode:Rounding)->Result<Self,ConversionError>{self.try_scaleb(power,mode)}
             fn try_round_to_int(&self,mode:Rounding)->Result<Self,ConversionError>{self.try_round_to_int(mode)}

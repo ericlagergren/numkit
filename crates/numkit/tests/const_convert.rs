@@ -1,7 +1,7 @@
 //! Check all 529 bounded source/destination pairs against trait dispatch.
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConstOperand, ConversionError, DecimalConvert,
-    DecimalOperand, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConstOperand, ConversionError, NumConvert,
+    NumOperand, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96,
     Fixed128, Fixed256, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, UFixed64,
     UFixed128,
 };
@@ -14,7 +14,7 @@ macro_rules! formats {
     };
 }
 
-fn destinations(x: &impl DecimalOperand, c: ConstOperand) {
+fn destinations(x: &impl NumOperand, c: ConstOperand) {
     macro_rules! check {
         ($($t:ty),+) => {$({
             assert_eq!(<$t>::const_from_exact(c),<$t>::try_from_exact(x));

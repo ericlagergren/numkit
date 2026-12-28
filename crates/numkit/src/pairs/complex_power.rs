@@ -3,11 +3,11 @@
 use core::ops::Div;
 
 use crate::{
-    Complex, ConversionError, DecimalArithmetic, DecimalConvert, DecimalExp, DecimalFloat,
-    DecimalInspect, DecimalRoots, DecimalTrig, Fixed32, PairScalar, Rounding,
+    Complex, ConversionError, NumArithmetic, NumConvert, NumExp, NumFloat,
+    NumInspect, NumRoots, NumTrig, Fixed32, PairScalar, Rounding,
 };
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig + DecimalRoots> Complex<T> {
+impl<T: PairScalar + NumArithmetic + NumTrig + NumRoots> Complex<T> {
     /// Modulus and principal argument in radians, including the scalar
     /// `atan2` convention for signed zeros.
     ///
@@ -64,11 +64,11 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + DecimalRoots> Complex<T> 
 
 impl<
     T: PairScalar
-        + DecimalArithmetic
-        + DecimalFloat
-        + DecimalTrig
-        + DecimalRoots
-        + DecimalExp
+        + NumArithmetic
+        + NumFloat
+        + NumTrig
+        + NumRoots
+        + NumExp
         + Div<Output = T>,
 > Complex<T>
 {
@@ -145,7 +145,7 @@ impl<
     /// intermediate ranges and scalar failures.
     pub fn try_powf(&self, p: &T) -> Result<Self, ConversionError>
     where
-        T: DecimalInspect,
+        T: NumInspect,
     {
         self.finite_components()?;
         if !p.is_finite() {
@@ -225,7 +225,7 @@ impl<
     /// range failures and scalar errors.
     pub fn try_powc(&self, w: &Self) -> Result<Self, ConversionError>
     where
-        T: DecimalInspect,
+        T: NumInspect,
     {
         self.finite_components()?;
         w.finite_components()?;

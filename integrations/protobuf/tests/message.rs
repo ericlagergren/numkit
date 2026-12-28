@@ -1,6 +1,6 @@
 //! Bytes, grammar and conversions of google.type.Decimal.
 use numkit::{
-    Bid32, Bid128, ConversionError, Decimal, DecimalOperand, Fixed64, Fixed128, Numeric, Rounding,
+    Bid32, Bid128, ConversionError, Decimal, NumOperand, Fixed64, Fixed128, Numeric, Rounding,
     Scaled256,
 };
 use numkit_protobuf::GoogleDecimal;
@@ -12,7 +12,7 @@ fn message(value: &str) -> GoogleDecimal {
     }
 }
 
-fn wire(value: &impl DecimalOperand) -> String {
+fn wire(value: &impl NumOperand) -> String {
     GoogleDecimal::new(value).unwrap().value
 }
 

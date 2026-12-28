@@ -2,7 +2,7 @@
 //! when the base lies strictly between zero and one.
 
 use super::{
-    Ceiling, ConversionError, DecimalArithmetic, DecimalConvert, DecimalExpRound, Floor, Interval,
+    Ceiling, ConversionError, NumArithmetic, NumConvert, DecimalExpRound, Floor, Interval,
     Rounding, finite,
 };
 #[cfg(feature = "alloc")]
@@ -10,7 +10,7 @@ use super::{Context, Decimal, directed};
 use crate::{Decoration, ExtendedInterval};
 
 /// Check a scalar base before evaluating any bound.
-fn decreasing<T: DecimalArithmetic>(base: &T, one: &T) -> Result<bool, ConversionError> {
+fn decreasing<T: NumArithmetic>(base: &T, one: &T) -> Result<bool, ConversionError> {
     if !base.is_finite() {
         return Err(ConversionError::NonFinite);
     }
@@ -20,7 +20,7 @@ fn decreasing<T: DecimalArithmetic>(base: &T, one: &T) -> Result<bool, Conversio
     Ok(base < one)
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
+impl<T: NumArithmetic + NumConvert> Interval<T> {
     /// Evaluate only the two extremal values, reversing their inputs
     /// before rounding for a decreasing logarithm.
     fn log_image(
@@ -40,7 +40,7 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
     }
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
+impl<T: NumArithmetic + NumConvert> ExtendedInterval<T> {
     /// Clip first. A missing lower bound then represents the one-sided
     /// limit at zero. Both limits are infinite for every admissible base.
     fn log_image(

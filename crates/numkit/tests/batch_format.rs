@@ -2,13 +2,13 @@
 use core::fmt::Display;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DecimalClassify, DotNetDecimal, Dpd32, Dpd64,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, NumClassify, DotNetDecimal, Dpd32, Dpd64,
     Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
     Scaled128, Scaled256,
     batch::{FormatError, format},
 };
 
-fn check<T: DecimalClassify + Copy + Display>(values: &[T]) {
+fn check<T: NumClassify + Copy + Display>(values: &[T]) {
     let strings: Vec<_> = values.iter().map(ToString::to_string).collect();
     let text = strings.concat();
     let mut expected = vec![0];

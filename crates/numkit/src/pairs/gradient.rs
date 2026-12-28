@@ -6,7 +6,7 @@ use super::{Dual, PairScalar, quotient_slope};
 #[cfg(feature = "alloc")]
 use crate::Rational;
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalExp, DecimalFloat, DecimalRoots, DecimalTrig,
+    ConversionError, NumArithmetic, NumExp, NumFloat, NumRoots, NumTrig,
     operators::{accumulate, negate, operators},
 };
 
@@ -161,7 +161,7 @@ impl<const N: usize> DualN<Rational, N> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic, const N: usize> DualN<T, N> {
+impl<T: PairScalar + NumArithmetic, const N: usize> DualN<T, N> {
     /// Whether both the value and every derivative are finite.
     pub fn is_finite(&self) -> bool {
         self.value.is_finite() && self.gradient.iter().all(|d| d.is_finite())
@@ -224,7 +224,7 @@ impl<T: PairScalar + DecimalArithmetic, const N: usize> DualN<T, N> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + Div<Output = T>, const N: usize> DualN<T, N> {
+impl<T: PairScalar + NumArithmetic + Div<Output = T>, const N: usize> DualN<T, N> {
     /// Divide finite operands, checking the value and all derivatives.
     ///
     /// # Errors
@@ -239,7 +239,7 @@ impl<T: PairScalar + DecimalArithmetic + Div<Output = T>, const N: usize> DualN<
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalExp, const N: usize> DualN<T, N> {
+impl<T: PairScalar + NumArithmetic + NumExp, const N: usize> DualN<T, N> {
     /// Natural exponential with derivatives `exp(x) x′`.
     ///
     /// # Errors
@@ -263,7 +263,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp, const N: usize> DualN<T, N>
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalRoots, const N: usize> DualN<T, N> {
+impl<T: PairScalar + NumArithmetic + NumRoots, const N: usize> DualN<T, N> {
     /// Square root with derivatives `x′ / (2 √x)`. At positive zero
     /// a nonzero seed produces signed infinity and a zero seed produces NaN.
     ///
@@ -278,7 +278,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalRoots, const N: usize> DualN<T, 
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig, const N: usize> DualN<T, N> {
+impl<T: PairScalar + NumArithmetic + NumTrig, const N: usize> DualN<T, N> {
     /// Sine in radians with derivatives `cos(x) x′`.
     ///
     /// # Errors
@@ -301,7 +301,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig, const N: usize> DualN<T, N
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalFloat + DecimalTrig, const N: usize> DualN<T, N> {
+impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig, const N: usize> DualN<T, N> {
     /// Tangent in radians with derivatives `x′ (1 + tan²(x))`.
     ///
     /// # Errors
@@ -332,7 +332,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalFloat + DecimalTrig, const N: us
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalFloat + DecimalTrig + DecimalRoots, const N: usize>
+impl<T: PairScalar + NumArithmetic + NumFloat + NumTrig + NumRoots, const N: usize>
     DualN<T, N>
 {
     /// Divide by the same fused square-root factor in every direction.

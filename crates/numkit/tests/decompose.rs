@@ -2,12 +2,12 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, DecimalMath, DotNetDecimal, Dpd32, Dpd64,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, NumMath, DotNetDecimal, Dpd32, Dpd64,
     Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Scaled96, Scaled128, Scaled256,
 };
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
-fn check<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn check<T: NumMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let x = "-12.50".parse::<T>()?;
     let (i, f) = x.try_split()?;
     assert_eq!(i, "-12".parse::<T>()?);

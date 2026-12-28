@@ -1,6 +1,6 @@
 //! All forty wider BID and DPD destinations, including cross-encoding pairs.
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, DecimalConvert, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
+    Bid32, Bid64, Bid96, Bid128, Bid256, NumConvert, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
 };
 
 #[test]

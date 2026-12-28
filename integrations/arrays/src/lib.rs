@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use numkit::{ConversionError, DecimalArithmetic, Rational};
+use numkit::{ConversionError, NumArithmetic, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
@@ -136,7 +136,7 @@ pub use solve::{
 /// Pair elements by logical coordinates. The inputs may have different
 /// storage layouts. All operations validate the shape before arithmetic.
 ///
-/// Decimal convenience methods preserve [`DecimalArithmetic`] semantics,
+/// Decimal convenience methods preserve [`NumArithmetic`] semantics,
 /// including any scalar rounding and IEEE special values. Use
 /// [`Self::checked_zip`] to select another policy or check rational arithmetic.
 pub trait CheckedArray<Rhs = Self> {
@@ -174,9 +174,9 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_add(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: NumArithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_add)
+        self.checked_zip(rhs, NumArithmetic::try_add)
     }
 
     /// Subtract corresponding decimals.
@@ -186,9 +186,9 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_sub(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: NumArithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_sub)
+        self.checked_zip(rhs, NumArithmetic::try_sub)
     }
 
     /// Multiply corresponding decimals, rounding each product independently.
@@ -198,9 +198,9 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_mul(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: NumArithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_mul)
+        self.checked_zip(rhs, NumArithmetic::try_mul)
     }
 
     /// Divide corresponding decimals.
@@ -210,9 +210,9 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_div(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: NumArithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_div)
+        self.checked_zip(rhs, NumArithmetic::try_div)
     }
 }
 

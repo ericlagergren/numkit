@@ -1,6 +1,6 @@
 //! Full-width fixed-point boundary and differential tests.
 use numkit::{
-    ConversionError, DecimalArithmetic, DecimalConvert, Fixed64, Fixed256, Rounding, Scaled128,
+    ConversionError, NumArithmetic, NumConvert, Fixed64, Fixed256, Rounding, Scaled128,
     d128,
 };
 

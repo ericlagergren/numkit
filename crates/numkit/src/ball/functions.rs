@@ -1,6 +1,6 @@
 //! Elementary functions on finite BID and DPD balls.
 
-use super::{Ball, ConversionError, DecimalExpRound, DecimalMean, Interval, IntervalEndpoint};
+use super::{Ball, ConversionError, DecimalExpRound, NumMean, Interval, IntervalEndpoint};
 use crate::{DecimalHyperbolicRound, DecimalTrigRound};
 
 /// Keep domains, interior extrema and directed endpoint rounding in Interval.
@@ -18,7 +18,7 @@ macro_rules! unary {
     )*};
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
+impl<T: IntervalEndpoint + NumMean + DecimalExpRound> Ball<T> {
     unary! {
         /// Enclose two raised to each value in the ball.
         ///
@@ -42,7 +42,7 @@ impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalTrigRound> Ball<T> {
+impl<T: IntervalEndpoint + NumMean + DecimalTrigRound> Ball<T> {
     unary! {
         /// Enclose the sine of every angle in radians, including interior extrema.
         try_sin;
@@ -88,7 +88,7 @@ impl<T: IntervalEndpoint + DecimalMean + DecimalTrigRound> Ball<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalHyperbolicRound> Ball<T> {
+impl<T: IntervalEndpoint + NumMean + DecimalHyperbolicRound> Ball<T> {
     unary! {
         /// Enclose the hyperbolic sine.
         try_sinh;

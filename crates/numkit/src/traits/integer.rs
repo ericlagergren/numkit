@@ -323,7 +323,7 @@ const fn split(a: Value, b: Value, rule: Rule) -> Pair<Value> {
 /// is always exact. When requesting just one output the other may overflow.
 ///
 /// ```
-/// use numkit::{DecimalDivRem, Fixed64};
+/// use numkit::{NumDivRem, Fixed64};
 /// type Cents = Fixed64<2>;
 /// let amount = Cents::from_raw(-101);
 /// let unit = Cents::from_raw(25);
@@ -331,7 +331,7 @@ const fn split(a: Value, b: Value, rule: Rule) -> Pair<Value> {
 /// assert_eq!((q.raw(), r.raw()), (-500, 24));
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalDivRem: Sized {
+pub trait NumDivRem: Sized {
     /// Return `(q, r)` such that `self = q × rhs + r` with `q` truncated
     /// toward zero. A nonzero remainder has the sign of `self`.
     ///
@@ -340,7 +340,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable outputs.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let (q, r) = dec!(-7 as d64).try_div_rem(&dec!(3 as d64))?;
     /// assert_eq!((q, r), (dec!(-2 as d64), dec!(-1 as d64)));
@@ -355,7 +355,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable outputs.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let (q, r) = dec!(-7 as d64).try_div_rem_euclid(&dec!(-3 as d64))?;
     /// assert_eq!((q, r), (dec!(3 as d64), dec!(2 as d64)));
@@ -370,7 +370,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let q = dec!(-7 as d64).try_div_int(&dec!(3 as d64))?;
     /// assert_eq!(q, dec!(-2 as d64));
@@ -385,7 +385,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let q = dec!(-7 as d64).try_div_floor(&dec!(3 as d64))?;
     /// assert_eq!(q, dec!(-3 as d64));
@@ -401,7 +401,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let boxes = dec!(13 as d64).try_div_ceil(&dec!(6 as d64))?;
     /// assert_eq!(boxes, dec!(3 as d64));
@@ -416,7 +416,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let x = dec!(-7 as d64);
     /// assert_eq!(x.try_div_euclid(&dec!(3 as d64))?, dec!(-3 as d64));
@@ -432,7 +432,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable remainders.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let hour = dec!(-1 as d64).try_rem_euclid(&dec!(24 as d64))?;
     /// assert_eq!(hour, dec!(23 as d64));
@@ -448,7 +448,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable remainders.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let two = dec!(2 as d64);
     /// assert_eq!(dec!(3 as d64).try_rem_near(&two)?, -d64::ONE);
@@ -464,7 +464,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and exhausted work budgets.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{NumDivRem, d64, dec};
     ///
     /// let step = dec!(0.05 as d64);
     /// assert!(dec!(1.25 as d64).try_is_multiple_of(&step)?);
@@ -569,7 +569,7 @@ macro_rules! api {
             }
         }
 
-        impl$(<$(const $s: i16),+>)? DecimalDivRem for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s: i16),+>)? NumDivRem for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_div_rem(&self, rhs: &Self) -> Result<(Self, Self), ConversionError> {
                 self.checked_div_rem($($deref)? rhs)
             }

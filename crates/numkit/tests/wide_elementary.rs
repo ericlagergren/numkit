@@ -6,14 +6,14 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid64, Bid128, Bid256, DecimalExp, DecimalExpRound, DecimalHyperbolic, DecimalHyperbolicRound,
-    DecimalTrig, DecimalTrigRound, Dpd256, Rounding, Scaled128, Scaled256, Status,
+    Bid64, Bid128, Bid256, NumExp, DecimalExpRound, NumHyperbolic, DecimalHyperbolicRound,
+    NumTrig, DecimalTrigRound, Dpd256, Rounding, Scaled128, Scaled256, Status,
 };
 
 /// Evaluate a generic function by name.
 fn apply<T>(op: &str, x: &T) -> T
 where
-    T: DecimalExp + DecimalTrig + DecimalHyperbolic,
+    T: NumExp + NumTrig + NumHyperbolic,
 {
     match op {
         "sin" => x.try_sin(),
@@ -39,7 +39,7 @@ where
 /// Require every digit of the reference.
 fn check<T>(vectors: &[(&str, &str, &str)])
 where
-    T: DecimalExp + DecimalTrig + DecimalHyperbolic + FromStr + PartialEq + Debug,
+    T: NumExp + NumTrig + NumHyperbolic + FromStr + PartialEq + Debug,
     T::Err: Debug,
 {
     for (op, x, want) in vectors {

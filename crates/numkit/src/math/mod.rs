@@ -12,7 +12,7 @@ mod elliptic;
 
 use self::work::Work;
 use crate::{
-    BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Rounding, Small, Status,
+    BigUint, Coeff, Context, Decimal, NumOperand, MAX_EXPONENT, Rounding, Small, Status,
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
 };
 
@@ -75,7 +75,7 @@ impl Context {
     /// assert_eq!(ctx.sqrt(&Decimal::new(400, 2)).to_string(), "2.0");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn sqrt(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sqrt(&mut self, x: &impl NumOperand) -> Decimal {
         self.sqrt_with(&x.as_decimal(), Rounding::HalfEven)
     }
 
@@ -363,7 +363,7 @@ impl Context {
     }
 
     /// Natural exponential, rounded to nearest with even ties.
-    pub fn exp(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp(&mut self, x: &impl NumOperand) -> Decimal {
         self.exponential(&x.as_decimal())
     }
 
@@ -450,12 +450,12 @@ impl Context {
     /// Both signs of zero yield negative infinity. A negative
     /// nonzero operand signals [`Status::INVALID_OPERATION`].
     /// The result for one is exactly zero.
-    pub fn ln(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn ln(&mut self, x: &impl NumOperand) -> Decimal {
         self.logarithm(&x.as_decimal(), false)
     }
 
     /// Logarithm to base ten, exact for powers of ten when representable.
-    pub fn log10(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log10(&mut self, x: &impl NumOperand) -> Decimal {
         self.logarithm(&x.as_decimal(), true)
     }
 
@@ -513,7 +513,7 @@ impl Context {
     ///
     /// Zero to the power zero and a negative finite nonzero base
     /// with a fractional exponent signal [`Status::INVALID_OPERATION`].
-    pub fn pow(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn pow(&mut self, x: &impl NumOperand, y: &impl NumOperand) -> Decimal {
         self.power(&x.as_decimal(), &y.as_decimal())
     }
 
@@ -682,7 +682,7 @@ impl Context {
     /// assert_eq!(ctx.sqrt(&Decimal::from(2)), Decimal::new(141, 2));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn hypot(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn hypot(&mut self, x: &impl NumOperand, y: &impl NumOperand) -> Decimal {
         self.norm(&x.as_decimal(), &y.as_decimal())
     }
 

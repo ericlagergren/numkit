@@ -1,7 +1,7 @@
 //! Higher logarithmic derivatives on the positive real axis.
 
 use super::factorial;
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status, discrete};
+use crate::{Context, Decimal, NumOperand, Rounding, Status, discrete};
 
 /// Bound the rising factorials and the number of multiplications per term.
 const ORDER: u32 = 32;
@@ -137,7 +137,7 @@ impl Context {
     /// assert_eq!(c.polygamma(2, &Decimal::ONE).to_string(), "-2.404113806");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn trigamma(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn trigamma(&mut self, x: &impl NumOperand) -> Decimal {
         self.polygamma(1, x)
     }
 
@@ -152,7 +152,7 @@ impl Context {
     /// Positive finite arguments allow orders 1 through 32 and at most
     /// 128 requested digits. Unsupported precision, excessive order and
     /// unresolved rounding give NaN with [`Status::INSUFFICIENT_STORAGE`].
-    pub fn polygamma(&mut self, n: u32, x: &impl DecimalOperand) -> Decimal {
+    pub fn polygamma(&mut self, n: u32, x: &impl NumOperand) -> Decimal {
         if n == 0 {
             return self.digamma(x);
         }

@@ -11,10 +11,10 @@
 mod shifted;
 
 use super::{
-    Ceiling, ConversionError, DecimalConvert, DecimalExpRound, DecimalInterchange, Floor, Interval,
+    Ceiling, ConversionError, NumConvert, DecimalExpRound, DecimalInterchange, Floor, Interval,
     IntervalEndpoint, Rounding, finite,
 };
-use crate::{Bid32, Bid64, DecimalRound, Fixed32};
+use crate::{Bid32, Bid64, NumRound, Fixed32};
 
 /// Bound 1/x for a nonzero endpoint. One might not fit the endpoint's grid.
 /// Moving the numerator in the direction of the quotient keeps the bound
@@ -61,7 +61,7 @@ impl<T: IntervalEndpoint> Interval<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalRound> Interval<T> {
+impl<T: IntervalEndpoint + NumRound> Interval<T> {
     /// Range of the values after rounding each to an integer.
     ///
     /// All ten modes are monotone, so the rounded endpoints are the exact

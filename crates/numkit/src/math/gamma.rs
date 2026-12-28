@@ -5,7 +5,7 @@ use num_traits::Signed;
 
 use super::Work;
 use crate::{
-    BigInt, BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_PRECISION, Small, Status,
+    BigInt, BigUint, Coeff, Context, Decimal, NumOperand, MAX_PRECISION, Small, Status,
 };
 
 mod digamma;
@@ -111,7 +111,7 @@ impl Context {
     /// integers and negative infinity signal invalid operation. The noninteger
     /// path uses guard digits and at most 4096 requested digits because its
     /// coefficient workspace grows quadratically with precision.
-    pub fn gamma(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn gamma(&mut self, x: &impl NumOperand) -> Decimal {
         let x = x.as_decimal();
         if let Some(n) = self.nan(&[&x]) {
             return n;

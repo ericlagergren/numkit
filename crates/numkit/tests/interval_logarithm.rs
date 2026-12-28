@@ -2,7 +2,7 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalArithmetic, DecimalConvert,
+    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, NumArithmetic, NumConvert,
     DecimalExpRound, Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E,
     Fixed64, Interval, Rounding,
 };
@@ -11,7 +11,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 // A positive input 2^k gives k or −k. Include zero, a negative point and
 // both missing bounds to distinguish unbounded images from clipped ones.
-fn grid<T: DecimalArithmetic + DecimalConvert + Debug>(
+fn grid<T: NumArithmetic + NumConvert + Debug>(
     mut evaluate: impl FnMut(E<T>, T) -> Result<E<T>, ConversionError>,
 ) -> Test {
     let number = |raw| T::try_from_rounded(&Fixed64::<2>::from_raw(raw), Rounding::HalfEven);

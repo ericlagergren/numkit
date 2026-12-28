@@ -12,7 +12,7 @@ feature to use it for fields, options and arrays in typed documents.
 # #[cfg(feature = "serde")]
 # {
 use bson::{deserialize_from_slice, doc, serialize_to_vec};
-use numkit::{Bid128, DecimalConvert, Fixed64};
+use numkit::{Bid128, NumConvert, Fixed64};
 use numkit_bson::BsonDecimal;
 use serde::{Deserialize, Serialize};
 
@@ -52,7 +52,7 @@ a number. `BsonDecimal` rejects doubles, integers, strings and binary data.
 | Redundant encodings | Copied. A coefficient above 34 digits reads as zero. Call `canonical()` on the word to replace it. |
 
 Decimal128 holds 34 digits with exponents from −6176 through 6111.
-Convert other numkit types with [`DecimalConvert`](../../SUPPORT.md#conversion).
+Convert other numkit types with [`NumConvert`](../../SUPPORT.md#conversion).
 `Bid128::try_from_exact` rejects lost digits and `try_from_rounded` takes a
 rounding mode. `Fixed*` and `Numeric` drop the sign of zero.
 

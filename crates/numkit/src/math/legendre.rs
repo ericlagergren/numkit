@@ -1,6 +1,6 @@
 //! Incomplete Legendre elliptic integrals on a bounded real domain.
 
-use crate::{Context, ConversionError, Decimal, DecimalOperand, Interval, Status};
+use crate::{Context, ConversionError, Decimal, NumOperand, Interval, Status};
 
 /// Maximum requested digits.
 const PRECISION: usize = 96;
@@ -178,7 +178,7 @@ impl Context {
     /// assert_eq!(c.elliptic_e_inc(&half, &Decimal::ONE).to_string(), "0.4794255386");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn elliptic_f(&mut self, phi: &impl DecimalOperand, m: &impl DecimalOperand) -> Decimal {
+    pub fn elliptic_f(&mut self, phi: &impl NumOperand, m: &impl NumOperand) -> Decimal {
         self.legendre(&phi.as_decimal(), &m.as_decimal(), Kind::First)
     }
 
@@ -186,8 +186,8 @@ impl Context {
     /// √(1−m sin²θ) from 0 to φ radians. Same limits as [`Self::elliptic_f`].
     pub fn elliptic_e_inc(
         &mut self,
-        phi: &impl DecimalOperand,
-        m: &impl DecimalOperand,
+        phi: &impl NumOperand,
+        m: &impl NumOperand,
     ) -> Decimal {
         self.legendre(&phi.as_decimal(), &m.as_decimal(), Kind::Second)
     }
@@ -197,9 +197,9 @@ impl Context {
     /// Same limits as [`Self::elliptic_f`].
     pub fn elliptic_pi_inc(
         &mut self,
-        n: &impl DecimalOperand,
-        phi: &impl DecimalOperand,
-        m: &impl DecimalOperand,
+        n: &impl NumOperand,
+        phi: &impl NumOperand,
+        m: &impl NumOperand,
     ) -> Decimal {
         self.legendre(
             &phi.as_decimal(),

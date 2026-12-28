@@ -1,6 +1,6 @@
 //! The common decimal API and its implementations for concrete formats.
 //!
-//! Start in number for operands, conversion and the DecimalMath bounds.
+//! Start in number for operands, conversion and the NumMath bounds.
 //! Capabilities separates floating, interchange and fixed-point contracts.
 //! Inherent methods expose operations on concrete types in constant expressions.
 //! Keep those paths consistent with the runtime trait implementations.

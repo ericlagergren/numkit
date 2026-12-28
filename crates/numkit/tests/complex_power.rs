@@ -1,9 +1,9 @@
 //! Polar forms, integer powers and principal powers around the cut.
 #![cfg(test)]
-use numkit::{Complex, ConversionError, DecimalArithmetic, DecimalFloat, Dpd64, d32, d64, dec};
+use numkit::{Complex, ConversionError, NumArithmetic, NumFloat, Dpd64, d32, d64, dec};
 type Test = Result<(), ConversionError>;
 
-fn close<T: DecimalFloat + core::fmt::Debug>(x: T, y: T) {
+fn close<T: NumFloat + core::fmt::Debug>(x: T, y: T) {
     let (mut lo, mut hi) = (y.next_down(), y.next_up());
     for _ in 1..12 {
         lo = lo.next_down();

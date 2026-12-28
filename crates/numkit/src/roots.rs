@@ -8,7 +8,7 @@ use core::cmp::Ordering;
 
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Status};
-use crate::{ConversionError, DecimalArithmetic, DecimalMean, Interval, IntervalEndpoint};
+use crate::{ConversionError, NumArithmetic, NumMean, Interval, IntervalEndpoint};
 
 /// Reason a bracketed root search stopped.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -45,14 +45,14 @@ pub struct RootBracket<T> {
 /// uses exact arithmetic subject to expansion limits.
 ///
 /// ```
-/// use numkit::{DecimalPolynomialRoot, RootStop, d64};
+/// use numkit::{NumPolynomialRoot, RootStop, d64};
 /// let c = [d64::ONE, d64::ZERO, "-2".parse()?];
 /// let r = d64::try_polyroot(&c, d64::ONE, "2".parse()?, 64)?;
 /// assert_ne!(r.stop, RootStop::Limit);
 /// assert!(r.lower < r.upper);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalPolynomialRoot: Sized {
+pub trait NumPolynomialRoot: Sized {
     /// Bisect until an exact root, a numerical limit or the iteration budget.
     ///
     /// # Errors
@@ -79,7 +79,7 @@ fn exact<T: Clone>(x: T, iterations: u32) -> RootBracket<T> {
 
 /// An uncertain sign must never discard either half of the bracket.
 /// The coefficients or payments are only checked for finite values.
-pub(crate) fn bisect<'a, T: DecimalArithmetic + 'a>(
+pub(crate) fn bisect<'a, T: NumArithmetic + 'a>(
     c: impl IntoIterator<Item = &'a T>,
     mut lower: T,
     mut upper: T,
@@ -133,7 +133,7 @@ pub(crate) fn bisect<'a, T: DecimalArithmetic + 'a>(
     })
 }
 
-impl<T: IntervalEndpoint + DecimalMean> DecimalPolynomialRoot for T {
+impl<T: IntervalEndpoint + NumMean> NumPolynomialRoot for T {
     fn try_polyroot(
         c: &[T],
         lower: T,
@@ -168,7 +168,7 @@ impl<T: IntervalEndpoint + DecimalMean> DecimalPolynomialRoot for T {
 }
 
 #[cfg(feature = "alloc")]
-impl DecimalPolynomialRoot for Decimal {
+impl NumPolynomialRoot for Decimal {
     fn try_polyroot(
         c: &[Self],
         lower: Self,

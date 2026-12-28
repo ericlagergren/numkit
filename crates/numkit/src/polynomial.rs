@@ -4,7 +4,7 @@
 //! derivatives and bracketing delegate to the same traits as direct slice calls.
 
 use crate::{
-    ConversionError, DecimalClassify, DecimalPolynomial, DecimalPolynomialRoot, RootBracket,
+    ConversionError, NumClassify, NumPolynomial, NumPolynomialRoot, RootBracket,
     Rounding,
 };
 
@@ -17,13 +17,13 @@ pub use rational::{
 };
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].
-/// All [`DecimalClassify`] types support this, as does `Rational` with `alloc`.
+/// All [`NumClassify`] types support this, as does `Rational` with `alloc`.
 pub trait PolynomialCoefficient {
     /// Whether this coefficient contributes no term to the polynomial.
     fn is_zero_coefficient(&self) -> bool;
 }
 
-impl<T: DecimalClassify> PolynomialCoefficient for T {
+impl<T: NumClassify> PolynomialCoefficient for T {
     fn is_zero_coefficient(&self) -> bool {
         self.is_zero()
     }
@@ -76,13 +76,13 @@ impl<'a, T> Polynomial<'a, T> {
     /// Propagates invalid brackets, inconclusive endpoint signs and range errors.
     pub fn root(&self, lower: T, upper: T, limit: u32) -> Result<RootBracket<T>, ConversionError>
     where
-        T: DecimalPolynomialRoot,
+        T: NumPolynomialRoot,
     {
         T::try_polyroot(self.coefficients, lower, upper, limit)
     }
 }
 
-impl<T: DecimalPolynomial> Polynomial<'_, T> {
+impl<T: NumPolynomial> Polynomial<'_, T> {
     /// Evaluate using fused Horner steps with the type's default precision.
     ///
     /// # Errors

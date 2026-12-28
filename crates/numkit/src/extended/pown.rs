@@ -2,14 +2,14 @@
 //! before taking a reciprocal or multiplying anything.
 
 use super::{
-    Ceiling, ConversionError, DecimalArithmetic, DecimalConvert, Decoration, ExtendedInterval,
+    Ceiling, ConversionError, NumArithmetic, NumConvert, Decoration, ExtendedInterval,
     Floor, IntervalEndpoint, Rounding,
 };
 use crate::{Bid32, interval::reciprocal};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, interval::directed};
 
-impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
+impl<T: NumArithmetic + NumConvert> ExtendedInterval<T> {
     /// Select the base for each extremum. For even powers, first select
     /// the smallest and largest magnitude, keeping the original signs to
     /// avoid an unrepresentable absolute value at a signed minimum.
@@ -73,7 +73,7 @@ fn reverse(r: Rounding) -> Rounding {
 
 /// The reciprocal of a negative endpoint must be rounded in the
 /// opposite direction before raising it to an even power.
-fn reciprocal_mode<T: DecimalArithmetic>(x: &T, n: i32, r: Rounding) -> Rounding {
+fn reciprocal_mode<T: NumArithmetic>(x: &T, n: i32, r: Rounding) -> Rounding {
     if x.is_sign_negative() && n & 1 == 0 {
         reverse(r)
     } else {
@@ -84,7 +84,7 @@ fn reciprocal_mode<T: DecimalArithmetic>(x: &T, n: i32, r: Rounding) -> Rounding
 /// Bound a positive integer power in at most 31 squarings. For a negative
 /// result the odd factor carries the sign from the first bit onward, so
 /// all squares must round the magnitude in the opposite direction.
-fn by_squaring<T: DecimalArithmetic>(
+fn by_squaring<T: NumArithmetic>(
     mut x: T,
     mut n: u32,
     r: Rounding,

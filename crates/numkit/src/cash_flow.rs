@@ -3,7 +3,7 @@
 pub(crate) mod bond;
 
 use crate::{
-    Context, ConversionError, Decimal, DecimalOperand, DecimalPolynomialRoot, RootBracket, Status,
+    Context, ConversionError, Decimal, NumOperand, NumPolynomialRoot, RootBracket, Status,
 };
 
 /// Refuse an excessive dense shift before aligning the rate with one.
@@ -63,7 +63,7 @@ impl Context {
     /// assert_eq!(pv.to_string(), "4.5454545");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn npv(&mut self, rate: &impl DecimalOperand, flows: &[Decimal]) -> Decimal {
+    pub fn npv(&mut self, rate: &impl NumOperand, flows: &[Decimal]) -> Decimal {
         let rate = rate.as_decimal();
         let operands = core::iter::once(&*rate).chain(flows);
         if let Some(x) = operands

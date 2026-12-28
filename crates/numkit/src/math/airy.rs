@@ -1,6 +1,6 @@
 //! Real Airy functions from the two independent Taylor solutions of y′′=xy.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Small, Status};
+use crate::{Context, Decimal, NumOperand, Rounding, Small, Status};
 
 /// Largest requested precision for the series.
 const PRECISION: usize = 512;
@@ -144,14 +144,14 @@ impl Context {
     /// assert_eq!(cx.airy_bi(&Decimal::ZERO).to_string(), "0.6149266274");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn airy_ai(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn airy_ai(&mut self, x: &impl NumOperand) -> Decimal {
         self.airy(&x.as_decimal(), false)
     }
 
     /// Real Airy function Bi(x). The limit at negative infinity is zero
     /// and at positive infinity is positive infinity. The same work limits
     /// apply as for [`Self::airy_ai`].
-    pub fn airy_bi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn airy_bi(&mut self, x: &impl NumOperand) -> Decimal {
         self.airy(&x.as_decimal(), true)
     }
 

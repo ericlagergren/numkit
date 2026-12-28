@@ -3,7 +3,7 @@
 //! arithmetic, without a claim of IEEE 1788 conformance.
 
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalConvert, Interval, IntervalEndpoint, Rounding,
+    ConversionError, NumArithmetic, NumConvert, Interval, IntervalEndpoint, Rounding,
     Rounding::{Ceiling, Floor},
 };
 
@@ -63,14 +63,14 @@ pub struct ExtendedInterval<T> {
     decoration: Decoration,
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> From<Interval<T>> for ExtendedInterval<T> {
+impl<T: NumArithmetic + NumConvert> From<Interval<T>> for ExtendedInterval<T> {
     fn from(x: Interval<T>) -> Self {
         let (lo, hi) = x.into_bounds();
         Self::new(Some(lo), Some(hi))
     }
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
+impl<T: NumArithmetic + NumConvert> ExtendedInterval<T> {
     /// Use `None` for a missing bound. Reversed bounds and nonfinite
     /// decimal values create an ill-formed interval.
     pub fn new(lo: Option<T>, hi: Option<T>) -> Self {

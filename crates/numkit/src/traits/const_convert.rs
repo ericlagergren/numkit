@@ -11,7 +11,7 @@ use crate::{
 /// An exact, unpacked operand for constant expressions across bounded types.
 ///
 /// Create this with the source's `const_operand()`. The destination applies
-/// its own scale and precision once. At run time [`crate::DecimalConvert`]
+/// its own scale and precision once. At run time [`crate::NumConvert`]
 /// also accepts arbitrary precision inputs when allocation is enabled.
 ///
 /// ```

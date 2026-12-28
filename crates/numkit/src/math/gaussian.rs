@@ -2,7 +2,7 @@
 use num_traits::{Signed, ToPrimitive};
 
 use super::Work;
-use crate::{BigInt, Context, Decimal, DecimalOperand};
+use crate::{BigInt, Context, Decimal, NumOperand};
 
 mod normal;
 
@@ -68,11 +68,11 @@ impl Work {
 
 impl Context {
     /// Gaussian error function. Irrational results use guard digits.
-    pub fn erf(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn erf(&mut self, x: &impl NumOperand) -> Decimal {
         self.gaussian(&x.as_decimal(), false)
     }
     /// Complementary error function with a separate positive-tail path.
-    pub fn erfc(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn erfc(&mut self, x: &impl NumOperand) -> Decimal {
         self.gaussian(&x.as_decimal(), true)
     }
 

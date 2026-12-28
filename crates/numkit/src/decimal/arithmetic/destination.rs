@@ -1,6 +1,6 @@
 //! Arithmetic with a caller-owned result and optional persistent workspace.
 
-use super::{Context, Decimal, DecimalOperand, Large, RESIDUE, Rounding, Small};
+use super::{Context, Decimal, NumOperand, Large, RESIDUE, Rounding, Small};
 use crate::coeff::Workspace;
 
 /// Keep coefficient capacity even when an intermediate result fits inline.
@@ -105,8 +105,8 @@ impl Context {
     pub fn add_into<'a>(
         &mut self,
         out: &'a mut impl DecimalDestination,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
     ) -> &'a Decimal {
         out.write(|work| self.sum_into(work, &x.as_decimal(), &y.as_decimal(), false))
     }
@@ -115,8 +115,8 @@ impl Context {
     pub fn sub_into<'a>(
         &mut self,
         out: &'a mut impl DecimalDestination,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
     ) -> &'a Decimal {
         out.write(|work| self.sum_into(work, &x.as_decimal(), &y.as_decimal(), true))
     }
@@ -165,8 +165,8 @@ impl Context {
     pub fn mul_into<'a>(
         &mut self,
         out: &'a mut impl DecimalDestination,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
     ) -> &'a Decimal {
         out.write(|work| {
             let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
@@ -194,9 +194,9 @@ impl Context {
     pub fn fma_into<'a>(
         &mut self,
         out: &'a mut impl DecimalDestination,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
-        z: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
+        z: &impl NumOperand,
     ) -> &'a Decimal {
         out.write(|work| {
             let (x, y, z) = (&*x.as_decimal(), &*y.as_decimal(), &*z.as_decimal());
@@ -237,8 +237,8 @@ impl Context {
     pub fn div_into<'a>(
         &mut self,
         out: &'a mut impl DecimalDestination,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
     ) -> &'a Decimal {
         out.write(|work| {
             let (x, y) = (&*x.as_decimal(), &*y.as_decimal());
@@ -278,8 +278,8 @@ impl Context {
     pub fn rem_into<'a>(
         &mut self,
         out: &'a mut impl DecimalDestination,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
+        x: &impl NumOperand,
+        y: &impl NumOperand,
     ) -> &'a Decimal {
         out.write(|work| {
             let (x, y) = (&*x.as_decimal(), &*y.as_decimal());

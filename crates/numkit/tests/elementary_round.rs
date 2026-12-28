@@ -54,7 +54,7 @@ fn tiny_corrections() -> Result<(), ConversionError> {
 /// See tools/check_atan2.py for exact bounds on these rounding decisions.
 #[test]
 fn atan2_inexact_tiny_quotients() -> Result<(), ConversionError> {
-    use numkit::{DecimalArithmetic, Scaled256 as T};
+    use numkit::{NumArithmetic, Scaled256 as T};
 
     let x: T = format!("1{}3e-76", "0".repeat(75)).parse()?;
     for (scale, last) in [(122, 3), (153, 4), (1076, 4)] {

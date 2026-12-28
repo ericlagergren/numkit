@@ -2,7 +2,7 @@
 #![cfg(test)]
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalMean, DotNetDecimal,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumMean, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Interval,
     IntervalEndpoint, Numeric, Scaled96, Scaled128, Scaled256,
 };
@@ -101,7 +101,7 @@ fn radius_accounts_for_midpoint_rounding_and_sticky_digits() {
 
 #[test]
 fn every_endpoint_format() {
-    fn check<T: IntervalEndpoint + DecimalMean + core::fmt::Debug>() {
+    fn check<T: IntervalEndpoint + NumMean + core::fmt::Debug>() {
         let one = T::try_from_exact(&Bid32::ONE).unwrap();
         let two = T::try_from_exact(&(Bid32::ONE + Bid32::ONE)).unwrap();
         let zero = T::try_from_exact(&Bid32::ZERO).unwrap();

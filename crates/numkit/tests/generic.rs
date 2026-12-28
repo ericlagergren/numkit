@@ -4,7 +4,7 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Compact64, ConversionError, DecimalArithmetic, DecimalConvert, DecimalMath, DotNetDecimal, Dpd,
+    Compact64, ConversionError, NumArithmetic, NumConvert, NumMath, DotNetDecimal, Dpd,
     Dpd32, Dpd64, Dpd96, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
     Scaled128, Scaled256, d32, d64, d96, d128,
 };
@@ -13,7 +13,7 @@ use numkit::{Context, Decimal, Rounding, Status};
 
 fn arithmetic<T>()
 where
-    T: DecimalMath + FromStr + Debug,
+    T: NumMath + FromStr + Debug,
     T::Err: Debug,
 {
     let n = |s: &str| s.parse::<T>().unwrap();

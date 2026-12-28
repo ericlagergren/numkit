@@ -33,7 +33,7 @@ pub type Ulps = ruint::aliases::U512;
 /// assert_eq!(x.next_up_by(1)?, x.next_up());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalSpacing: Sized {
+pub trait NumSpacing: Sized {
     /// Positive unit at the stored exponent.
     ///
     /// # Errors
@@ -300,7 +300,7 @@ macro_rules! api {
                 Self::grid_output(Self::GRID.jump(x,true,n))
             }
         }
-        impl$(<$(const $s:i16),+>)? DecimalSpacing for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? NumSpacing for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_quantum(&self) -> Result<Self,ConversionError> { self.quantum() }
             fn try_ulp(&self) -> Result<Self,ConversionError> { self.ulp() }
             fn try_spacing_up(&self) -> Result<Self,ConversionError> { self.spacing_up() }
@@ -359,7 +359,7 @@ api!(Decimal, []);
 
 #[cfg(feature = "alloc")]
 impl Decimal {
-    /// Same precision and finite exponent limits as DecimalFloat.
+    /// Same precision and finite exponent limits as NumFloat.
     const GRID: Grid = {
         let cx = Context::DEFAULT;
         let max = extend(10u128.pow(cx.precision() as u32) - 1);

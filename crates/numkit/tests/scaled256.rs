@@ -3,7 +3,7 @@ use core::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
 
 use numkit::{
-    ConversionError as Error, DecimalConvert, Fixed256, Rounding::HalfEven, Scaled128,
+    ConversionError as Error, NumConvert, Fixed256, Rounding::HalfEven, Scaled128,
     Scaled256 as D,
 };
 

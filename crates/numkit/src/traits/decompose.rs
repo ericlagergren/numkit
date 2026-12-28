@@ -14,7 +14,7 @@ use crate::{BigInt, BigUint, Decimal, Small};
 /// reduction rounds the input to a working precision.
 ///
 /// ```
-/// use numkit::{DecimalDecompose, d64};
+/// use numkit::{NumDecompose, d64};
 /// let x = "-12.30".parse::<d64>()?;
 /// let (i, f) = x.try_split()?;
 /// assert_eq!(i, "-12".parse::<d64>()?);
@@ -22,7 +22,7 @@ use crate::{BigInt, BigUint, Decimal, Small};
 /// assert_eq!(x.significand()?, "-1.230".parse::<d64>()?);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalDecompose: Sized {
+pub trait NumDecompose: Sized {
     /// Bounded inputs use two signed scale-zero 256-bit integers.
     /// Arbitrary precision uses a signed numerator and unsigned denominator.
     type Ratio;
@@ -142,7 +142,7 @@ const fn ratio(v: Value) -> Result<(Fixed256<0>, Fixed256<0>), ConversionError> 
 /// Forward the fallible API for generic callers.
 macro_rules! forward {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $ratio:ty) => {
-        impl$(<$(const $s:i16),+>)? DecimalDecompose for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? NumDecompose for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             type Ratio = $ratio;
             fn try_split(&self) -> Result<(Self,Self),ConversionError> { self.split() }
             fn try_fract(&self) -> Result<Self,ConversionError> { self.fract() }

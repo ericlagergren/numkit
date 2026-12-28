@@ -1,6 +1,6 @@
 //! Ordinary and worst-branch inputs under the default evaluator budget.
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalSpecial, DotNetDecimal,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, NumSpecial, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
     Scaled96, Scaled128, Scaled256,
 };
@@ -52,8 +52,8 @@ fn gaussian_dispatch() -> Result<(), Box<dyn std::error::Error>> {
                 let erfc = x.const_try_erfc();
                 assert_eq!(x.try_erf(), erf, "{} erf({s})", stringify!($t));
                 assert_eq!(x.try_erfc(), erfc, "{} erfc({s})", stringify!($t));
-                assert_eq!(DecimalSpecial::try_erf(&x), erf);
-                assert_eq!(DecimalSpecial::try_erfc(&x), erfc);
+                assert_eq!(NumSpecial::try_erf(&x), erf);
+                assert_eq!(NumSpecial::try_erfc(&x), erfc);
             }
         })+ };
     }

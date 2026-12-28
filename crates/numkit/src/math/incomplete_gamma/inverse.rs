@@ -1,6 +1,6 @@
 //! Invert a regularized gamma tail in y = ln x.
 
-use super::{BigInt, Context, Decimal, DecimalOperand, Status, Tail, Work};
+use super::{BigInt, Context, Decimal, NumOperand, Status, Tail, Work};
 
 /// Maximum number of tail evaluations per precision pass.
 const ITERATIONS: usize = 96;
@@ -91,7 +91,7 @@ impl Context {
     /// assert_eq!(cx.gamma_p_inv(&Decimal::ONE, &half).to_string(), "0.69314718");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn gamma_p_inv(&mut self, a: &impl DecimalOperand, p: &impl DecimalOperand) -> Decimal {
+    pub fn gamma_p_inv(&mut self, a: &impl NumOperand, p: &impl NumOperand) -> Decimal {
         self.inverse_gamma(&a.as_decimal(), &p.as_decimal(), Tail::Lower)
     }
 
@@ -105,7 +105,7 @@ impl Context {
     /// passes allows 96 steps, subject to the [`Self::gamma_q`] series and
     /// fraction limits. Exhaustion or unresolved rounding returns quiet NaN
     /// and signals [`Status::INSUFFICIENT_STORAGE`].
-    pub fn gamma_q_inv(&mut self, a: &impl DecimalOperand, q: &impl DecimalOperand) -> Decimal {
+    pub fn gamma_q_inv(&mut self, a: &impl NumOperand, q: &impl NumOperand) -> Decimal {
         self.inverse_gamma(&a.as_decimal(), &q.as_decimal(), Tail::Upper)
     }
 

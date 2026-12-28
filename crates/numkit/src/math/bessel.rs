@@ -1,6 +1,6 @@
 //! Integer-order Bessel functions of the first kind on a bounded real domain.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use crate::{Context, Decimal, NumOperand, Rounding, Status};
 
 /// Bound the length of the leading product.
 const ORDER: u32 = 256;
@@ -124,7 +124,7 @@ impl Context {
     /// assert_eq!(cx.bessel_i(0, &Decimal::ONE).to_string(), "1.266065878");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn bessel_j(&mut self, n: i32, x: &impl DecimalOperand) -> Decimal {
+    pub fn bessel_j(&mut self, n: i32, x: &impl NumOperand) -> Decimal {
         self.bessel(n, &x.as_decimal(), false)
     }
 
@@ -135,7 +135,7 @@ impl Context {
     /// positive infinity is positive infinity. Negating x negates the
     /// result for odd n, including at zero and infinity. Negating n has
     /// no effect.
-    pub fn bessel_i(&mut self, n: i32, x: &impl DecimalOperand) -> Decimal {
+    pub fn bessel_i(&mut self, n: i32, x: &impl NumOperand) -> Decimal {
         self.bessel(n, &x.as_decimal(), true)
     }
 

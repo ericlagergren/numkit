@@ -1,6 +1,6 @@
 //! In-place radix-two transforms on decimal complex samples.
 
-use crate::{Complex, ConversionError, DecimalInterchange, DecimalTrig, Fixed128, PairScalar};
+use crate::{Complex, ConversionError, DecimalInterchange, NumTrig, Fixed128, PairScalar};
 
 /// Sign and normalization of a discrete Fourier transform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,7 +11,7 @@ pub enum FftDirection {
     Inverse,
 }
 
-impl<T: DecimalInterchange + DecimalTrig + PairScalar> Complex<T> {
+impl<T: DecimalInterchange + NumTrig + PairScalar> Complex<T> {
     /// Transform a nonempty power-of-two slice in place, in natural order.
     /// Uses O(N log N) scalar work and constant auxiliary storage. Each
     /// stage computes each distinct rotation once at the scalar precision.

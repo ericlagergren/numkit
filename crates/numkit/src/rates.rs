@@ -1,6 +1,6 @@
 //! Effective and nominal annual rates with equally spaced periods.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use crate::{Context, Decimal, NumOperand, Rounding, Status};
 
 /// Match the largest degree supported by the certified root kernel.
 const PERIODS: u32 = 1024;
@@ -37,7 +37,7 @@ impl Context {
     /// assert_eq!(cx.effective_rate(&Decimal::new(12, 2), 12).to_string(), "0.12682503");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn effective_rate(&mut self, rate: &impl DecimalOperand, periods: u32) -> Decimal {
+    pub fn effective_rate(&mut self, rate: &impl NumOperand, periods: u32) -> Decimal {
         self.convert_rate(&rate.as_decimal(), periods, false)
     }
 
@@ -57,7 +57,7 @@ impl Context {
     /// let mut cx = Context::UNLIMITED;
     /// assert_eq!(cx.nominal_rate(&Decimal::new(1025, 4), 2), Decimal::new(1, 1));
     /// ```
-    pub fn nominal_rate(&mut self, rate: &impl DecimalOperand, periods: u32) -> Decimal {
+    pub fn nominal_rate(&mut self, rate: &impl NumOperand, periods: u32) -> Decimal {
         self.convert_rate(&rate.as_decimal(), periods, true)
     }
 

@@ -1,7 +1,7 @@
 //! Logarithm of the magnitude of real gamma, with a separate sign.
 
 use super::{GAMMA_PRECISION, Work};
-use crate::{Context, Decimal, DecimalOperand, Status};
+use crate::{Context, Decimal, NumOperand, Status};
 
 impl Work {
     /// Keep large decimal exponents outside the fixed-point workspace.
@@ -75,7 +75,7 @@ impl Context {
     /// assert_eq!(sign, -1);
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn log_gamma(&mut self, x: &impl DecimalOperand) -> (Decimal, i8) {
+    pub fn log_gamma(&mut self, x: &impl NumOperand) -> (Decimal, i8) {
         let x = x.as_decimal();
         if let Some(q) = self.nan(&[&x]) {
             return (q, 0);

@@ -5,7 +5,7 @@ use num_traits::Signed;
 
 use super::{MATH_PLACES, Work};
 use crate::{
-    BigInt, BigUint, Context, Decimal, DecimalOperand, Small, Status,
+    BigInt, BigUint, Context, Decimal, NumOperand, Small, Status,
     coeff::ten,
     elementary::{
         Trig as Component,
@@ -163,22 +163,22 @@ impl Context {
     }
 
     /// Sine of an angle in radians.
-    pub fn sin(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sin(&mut self, x: &impl NumOperand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Sin)
     }
 
     /// Cosine of an angle in radians.
-    pub fn cos(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cos(&mut self, x: &impl NumOperand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Cos)
     }
 
     /// Tangent of an angle in radians.
-    pub fn tan(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn tan(&mut self, x: &impl NumOperand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Tan)
     }
 
     /// Sine and cosine in radians with the conditions of both calls.
-    pub fn sin_cos(&mut self, x: &impl DecimalOperand) -> (Decimal, Decimal) {
+    pub fn sin_cos(&mut self, x: &impl NumOperand) -> (Decimal, Decimal) {
         let x = x.as_decimal();
         if x.is_finite() && !x.is_zero() && x.adjusted() >= 1024 {
             let Some(pair) = self.reduce_large(&x) else {
@@ -242,17 +242,17 @@ impl Context {
     }
 
     /// Inverse sine in radians.
-    pub fn asin(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn asin(&mut self, x: &impl NumOperand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Asin)
     }
 
     /// Inverse cosine in radians.
-    pub fn acos(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn acos(&mut self, x: &impl NumOperand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Acos)
     }
 
     /// Inverse tangent in radians.
-    pub fn atan(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn atan(&mut self, x: &impl NumOperand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Atan)
     }
 
@@ -432,7 +432,7 @@ impl Context {
     /// The arguments follow the `atan2(y, x)` convention. The sign
     /// of `y` distinguishes the two sides of the negative real
     /// axis, even when `y` is zero.
-    pub fn atan2(&mut self, y: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    pub fn atan2(&mut self, y: &impl NumOperand, x: &impl NumOperand) -> Decimal {
         self.polar_angle(&y.as_decimal(), &x.as_decimal())
     }
 

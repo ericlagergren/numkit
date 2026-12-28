@@ -3,7 +3,7 @@
 use alloc::borrow::Cow;
 use core::{cell::Cell, marker::PhantomData, mem, ops};
 
-use crate::{Context, Decimal, DecimalOperand, Status};
+use crate::{Context, Decimal, NumOperand, Status};
 
 /// An operand of [`Context::eval`]. Operations run immediately in the
 /// enclosing context. Borrowed inputs keep their original coefficients
@@ -71,13 +71,13 @@ impl Context {
     /// ```
     pub fn eval<'a>(
         &mut self,
-        f: impl for<'s> FnOnce(&'s dyn Fn(&'a dyn DecimalOperand) -> Expression<'s>) -> Expression<'s>,
+        f: impl for<'s> FnOnce(&'s dyn Fn(&'a dyn NumOperand) -> Expression<'s>) -> Expression<'s>,
     ) -> Result<Decimal, Status> {
         let local = Cell::new(Self {
             flags: Status::EMPTY,
             ..*self
         });
-        let bind = |x: &'a dyn DecimalOperand| Expression {
+        let bind = |x: &'a dyn NumOperand| Expression {
             context: &local,
             value: x.as_decimal(),
             scope: PhantomData,
@@ -156,7 +156,7 @@ macro_rules! binary {
             }
         }
 
-        impl<T: DecimalOperand> ops::$trait<&T> for Expression<'_> {
+        impl<T: NumOperand> ops::$trait<&T> for Expression<'_> {
             type Output = Self;
 
             fn $op(self, rhs: &T) -> Self {
@@ -263,7 +263,7 @@ pub trait EvalInputs<F> {
     fn run(self, cx: &mut Context, f: F) -> Result<Decimal, Status>;
 }
 
-impl<T: DecimalOperand, const N: usize, F> EvalInputs<F> for [&T; N]
+impl<T: NumOperand, const N: usize, F> EvalInputs<F> for [&T; N]
 where
     F: for<'s> FnOnce([Expression<'s>; N]) -> Expression<'s>,
 {
@@ -277,7 +277,7 @@ macro_rules! tuple_inputs {
     () => {};
     (@bound $ty:ident $scope:lifetime) => { Expression<$scope> };
     ($first:ident $head:ident $(, $ty:ident $name:ident)*) => {
-        impl<Callback, $first: DecimalOperand, $($ty: DecimalOperand,)*>
+        impl<Callback, $first: NumOperand, $($ty: NumOperand,)*>
             EvalInputs<Callback> for (&$first, $(&$ty,)*)
         where
             Callback: for<'s> FnOnce((Expression<'s>, $(tuple_inputs!(@bound $ty 's),)*)) -> Expression<'s>,

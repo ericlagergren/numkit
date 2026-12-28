@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Context, ConversionError, Decimal, DecimalClassify, Polynomial, Rational as R,
+    Context, ConversionError, Decimal, NumClassify, Polynomial, Rational as R,
     RationalPolynomial as P, Rounding, Status, d64,
 };
 
@@ -14,8 +14,8 @@ fn integers<const N: usize>(coefficients: [i128; N]) -> P {
 
 #[test]
 fn views_and_normalization() -> Test {
-    // DecimalClassify remains sufficient in downstream generic code.
-    fn degree<T: DecimalClassify>(c: &[T]) -> Option<usize> {
+    // NumClassify remains sufficient in downstream generic code.
+    fn degree<T: NumClassify>(c: &[T]) -> Option<usize> {
         Polynomial::degree(&Polynomial::new(c))
     }
     assert_eq!(degree(&[d64::ZERO, d64::ONE]), Some(0));

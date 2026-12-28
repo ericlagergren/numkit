@@ -19,14 +19,14 @@ use crate::{Context, Decimal};
 /// Use a context for a specific precision or to inspect flags.
 ///
 /// ```
-/// use numkit::{DecimalFused, Fixed64};
+/// use numkit::{NumFused, Fixed64};
 /// type Cents = Fixed64<2>;
 /// let x = Cents::from_raw(5);
 /// let y = Cents::from_raw(10);
 /// assert_eq!(x.try_mul_add_mul(&y, &x, &y)?.raw(), 1);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalFused: Sized {
+pub trait NumFused: Sized {
     /// Compare `self * b` with `c * d` exactly, even outside the result range.
     /// Returns None for NaNs and zero times infinity.
     fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering>;
@@ -79,7 +79,7 @@ pub trait DecimalFused: Sized {
 /// Share the native condition-reporting implementation.
 macro_rules! ieee {
     ($($t:ident),*) => {$(
-        impl DecimalFused for $t {
+        impl NumFused for $t {
             fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
                 self.cmp_products(b, c, d)
             }
@@ -182,7 +182,7 @@ macro_rules! fixed {
             }
         }
 
-        impl$(<$(const $s: i16),+>)? DecimalFused for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s: i16),+>)? NumFused for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
                 self.const_cmp_products(*b, *c, *d)
             }
@@ -214,7 +214,7 @@ fixed!(Scaled256, wide);
 fixed!(DotNetDecimal, compact);
 
 #[cfg(feature = "alloc")]
-impl DecimalFused for Decimal {
+impl NumFused for Decimal {
     fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
         if [self, b, c, d].iter().any(|x| x.is_nan()) {
             return None;

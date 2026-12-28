@@ -1,7 +1,7 @@
 //! Compare direct roots at the destination quantum with the wide backend.
 
 use numkit::{
-    ConversionError, DecimalConvert, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Rounding,
+    ConversionError, NumConvert, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Rounding,
 };
 
 #[test]
@@ -96,7 +96,7 @@ fn constants() {
             const ROOT: Result<$t, ConversionError> = <$t>::MAX.try_sqrt();
             const FLOOR: Result<$t, ConversionError> = <$t>::MAX.try_sqrt_round(Rounding::Floor);
             assert!(ROOT.is_ok());
-            assert_eq!(ROOT, numkit::DecimalRoots::try_sqrt(&<$t>::MAX));
+            assert_eq!(ROOT, numkit::NumRoots::try_sqrt(&<$t>::MAX));
             assert_eq!(FLOOR, numkit::DecimalFixed::try_sqrt_round(&<$t>::MAX,Rounding::Floor));
         })*};
     }

@@ -12,7 +12,7 @@ use core::{
 };
 
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalConvert, DecimalFloat, DecimalInspect,
+    ConversionError, NumArithmetic, NumConvert, NumFloat, NumInspect,
     DecimalInterchange, ParseError,
     operators::{accumulate, check, negate, one, operators, zero},
 };
@@ -21,7 +21,7 @@ use crate::{
 ///
 /// Construction preserves the original quantum and sign of zero. Neither
 /// affects key equality. Use [`Total`] to distinguish representations.
-/// Arithmetic uses the underlying type's [`DecimalArithmetic`] rules, including
+/// Arithmetic uses the underlying type's [`NumArithmetic`] rules, including
 /// rounding. Each result is checked for finiteness.
 ///
 /// ```
@@ -36,7 +36,7 @@ use crate::{
 #[repr(transparent)]
 pub struct Finite<T>(T);
 
-impl<T: DecimalFloat> Finite<T> {
+impl<T: NumFloat> Finite<T> {
     /// Wrap a decimal without changing its representation.
     ///
     /// # Errors
@@ -56,7 +56,7 @@ impl<T: DecimalFloat> Finite<T> {
     }
 }
 
-impl<T: DecimalFloat + DecimalArithmetic> Finite<T> {
+impl<T: NumFloat + NumArithmetic> Finite<T> {
     /// Add two finite values.
     ///
     /// # Errors
@@ -120,26 +120,26 @@ impl<T: DecimalFloat + DecimalArithmetic> Finite<T> {
 
 // A nonfinite result has no representation and panics.
 operators! {
-    [T: DecimalFloat + DecimalArithmetic] Finite<T>, [];
+    [T: NumFloat + NumArithmetic] Finite<T>, [];
     + |a, b| check(a.try_add(b));
     - |a, b| check(a.try_sub(b));
     * |a, b| check(a.try_mul(b));
     / |a, b| check(a.try_div(b));
     % |a, b| check(a.try_rem(b));
 }
-negate!([T: DecimalFloat + DecimalArithmetic] Finite<T>, []; |a| Finite(check(a.0.try_neg())));
+negate!([T: NumFloat + NumArithmetic] Finite<T>, []; |a| Finite(check(a.0.try_neg())));
 accumulate!(
-    [T: DecimalFloat + DecimalArithmetic + DecimalConvert] Finite<T>, [];
+    [T: NumFloat + NumArithmetic + NumConvert] Finite<T>, [];
     Self(zero()), Self(one())
 );
 
-impl<T: DecimalFloat> AsRef<T> for Finite<T> {
+impl<T: NumFloat> AsRef<T> for Finite<T> {
     fn as_ref(&self) -> &T {
         &self.0
     }
 }
 
-impl<T: DecimalFloat + FromStr<Err = ParseError>> FromStr for Finite<T> {
+impl<T: NumFloat + FromStr<Err = ParseError>> FromStr for Finite<T> {
     type Err = ConversionError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -147,34 +147,34 @@ impl<T: DecimalFloat + FromStr<Err = ParseError>> FromStr for Finite<T> {
     }
 }
 
-impl<T: DecimalFloat + fmt::Display> fmt::Display for Finite<T> {
+impl<T: NumFloat + fmt::Display> fmt::Display for Finite<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
 }
 
-impl<T: DecimalFloat> PartialEq for Finite<T> {
+impl<T: NumFloat> PartialEq for Finite<T> {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0
     }
 }
 
-impl<T: DecimalFloat> Eq for Finite<T> {}
+impl<T: NumFloat> Eq for Finite<T> {}
 
-impl<T: DecimalFloat> PartialOrd for Finite<T> {
+impl<T: NumFloat> PartialOrd for Finite<T> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl<T: DecimalFloat> Ord for Finite<T> {
+impl<T: NumFloat> Ord for Finite<T> {
     fn cmp(&self, other: &Self) -> Ordering {
         // Only NaNs are unordered, and construction excludes them.
         self.0.partial_cmp(&other.0).unwrap_or(Ordering::Equal)
     }
 }
 
-impl<T: DecimalFloat + DecimalInspect> Hash for Finite<T> {
+impl<T: NumFloat + NumInspect> Hash for Finite<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         if self.0.is_zero() {
             0u8.hash(state);
@@ -193,7 +193,7 @@ impl<T: DecimalFloat + DecimalInspect> Hash for Finite<T> {
     }
 }
 
-/// A decimal float ordered by [`total_cmp`](crate::DecimalClassify::total_cmp).
+/// A decimal float ordered by [`total_cmp`](crate::NumClassify::total_cmp).
 ///
 /// Sign, quantum, NaN kind and diagnostic digits participate in comparisons
 /// and hashing. Redundant bits in an interchange encoding are ignored.
@@ -208,7 +208,7 @@ impl<T: DecimalFloat + DecimalInspect> Hash for Finite<T> {
 #[repr(transparent)]
 pub struct Total<T>(T);
 
-impl<T: DecimalFloat> Total<T> {
+impl<T: NumFloat> Total<T> {
     /// Wrap any decimal float, including infinities and NaNs.
     pub const fn new(value: T) -> Self {
         Self(value)
@@ -222,32 +222,32 @@ impl<T: DecimalFloat> Total<T> {
 
 // Floating arithmetic returns infinities and NaNs instead of failing.
 operators! {
-    [T: DecimalFloat + DecimalArithmetic] Total<T>, [];
+    [T: NumFloat + NumArithmetic] Total<T>, [];
     + |a, b| Total(check(a.0.try_add(&b.0)));
     - |a, b| Total(check(a.0.try_sub(&b.0)));
     * |a, b| Total(check(a.0.try_mul(&b.0)));
     / |a, b| Total(check(a.0.try_div(&b.0)));
     % |a, b| Total(check(a.0.try_rem(&b.0)));
 }
-negate!([T: DecimalFloat + DecimalArithmetic] Total<T>, []; |a| Total(check(a.0.try_neg())));
+negate!([T: NumFloat + NumArithmetic] Total<T>, []; |a| Total(check(a.0.try_neg())));
 accumulate!(
-    [T: DecimalFloat + DecimalArithmetic + DecimalConvert] Total<T>, [];
+    [T: NumFloat + NumArithmetic + NumConvert] Total<T>, [];
     Self(zero()), Self(one())
 );
 
-impl<T: DecimalFloat> From<T> for Total<T> {
+impl<T: NumFloat> From<T> for Total<T> {
     fn from(value: T) -> Self {
         Self::new(value)
     }
 }
 
-impl<T: DecimalFloat> AsRef<T> for Total<T> {
+impl<T: NumFloat> AsRef<T> for Total<T> {
     fn as_ref(&self) -> &T {
         &self.0
     }
 }
 
-impl<T: DecimalFloat + FromStr> FromStr for Total<T> {
+impl<T: NumFloat + FromStr> FromStr for Total<T> {
     type Err = T::Err;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -255,27 +255,27 @@ impl<T: DecimalFloat + FromStr> FromStr for Total<T> {
     }
 }
 
-impl<T: DecimalFloat + fmt::Display> fmt::Display for Total<T> {
+impl<T: NumFloat + fmt::Display> fmt::Display for Total<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
 }
 
-impl<T: DecimalFloat> PartialEq for Total<T> {
+impl<T: NumFloat> PartialEq for Total<T> {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other).is_eq()
     }
 }
 
-impl<T: DecimalFloat> Eq for Total<T> {}
+impl<T: NumFloat> Eq for Total<T> {}
 
-impl<T: DecimalFloat> PartialOrd for Total<T> {
+impl<T: NumFloat> PartialOrd for Total<T> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl<T: DecimalFloat> Ord for Total<T> {
+impl<T: NumFloat> Ord for Total<T> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.0.total_cmp(&other.0)
     }
@@ -304,27 +304,27 @@ impl Hash for Total<crate::Decimal> {
 mod wire {
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-    use super::{DecimalFloat, Finite, Total};
+    use super::{NumFloat, Finite, Total};
 
-    impl<T: DecimalFloat + Serialize> Serialize for Finite<T> {
+    impl<T: NumFloat + Serialize> Serialize for Finite<T> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             self.0.serialize(serializer)
         }
     }
 
-    impl<'de, T: DecimalFloat + Deserialize<'de>> Deserialize<'de> for Finite<T> {
+    impl<'de, T: NumFloat + Deserialize<'de>> Deserialize<'de> for Finite<T> {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
             Self::new(T::deserialize(deserializer)?).map_err(de::Error::custom)
         }
     }
 
-    impl<T: DecimalFloat + Serialize> Serialize for Total<T> {
+    impl<T: NumFloat + Serialize> Serialize for Total<T> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             self.0.serialize(serializer)
         }
     }
 
-    impl<'de, T: DecimalFloat + Deserialize<'de>> Deserialize<'de> for Total<T> {
+    impl<'de, T: NumFloat + Deserialize<'de>> Deserialize<'de> for Total<T> {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
             T::deserialize(deserializer).map(Self::new)
         }

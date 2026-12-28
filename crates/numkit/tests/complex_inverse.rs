@@ -1,14 +1,14 @@
 //! Principal inverse functions, branch sides, poles and large and tiny arguments.
 
 use numkit::{
-    Complex, ConversionError, DecimalFloat, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, d32, d64, d96,
+    Complex, ConversionError, NumFloat, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, d32, d64, d96,
     d128, d256, dec,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[track_caller]
-fn close<T: DecimalFloat + core::fmt::Debug>(actual: T, reference: T, case: &str) {
+fn close<T: NumFloat + core::fmt::Debug>(actual: T, reference: T, case: &str) {
     let mut l = reference.next_down();
     let mut h = reference.next_up();
     for _ in 1..12 {

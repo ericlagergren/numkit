@@ -4,7 +4,7 @@
 use std::{borrow::Cow, collections::BTreeMap, env, fmt, fs, ops::Neg};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, DecimalDivRem,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, NumDivRem,
     DecimalExpRound, DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
     MAX_PRECISION, Rounding, Status,
 };
@@ -836,7 +836,7 @@ no_word!(Bits96, Bits256);
 /// Everything the vectors need from an interchange type. Two methods are
 /// inherent, so that generic code has to name them.
 trait Format:
-    DecimalInterchange + DecimalDivRem + DecimalExpRound + fmt::Display + Neg<Output = Self>
+    DecimalInterchange + NumDivRem + DecimalExpRound + fmt::Display + Neg<Output = Self>
 {
     fn power(self, y: Self, mode: Rounding) -> (Self, Status);
     fn engineer(self) -> String;

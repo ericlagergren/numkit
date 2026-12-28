@@ -4,7 +4,7 @@ use num_integer::Integer;
 
 use super::{certified_log, constants};
 use crate::{
-    BigInt, BigUint, Context, ConversionError, Decimal, DecimalOperand, Interval, Rounding, Status,
+    BigInt, BigUint, Context, ConversionError, Decimal, NumOperand, Interval, Rounding, Status,
     coeff::ten,
 };
 
@@ -116,7 +116,7 @@ impl Context {
     /// assert_eq!(c.expint(1, &Decimal::ONE).to_string(), "0.2193839344");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn ei(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn ei(&mut self, x: &impl NumOperand) -> Decimal {
         self.exp_integral(&x.as_decimal(), None)
     }
 
@@ -125,7 +125,7 @@ impl Context {
     /// [`Status::INVALID_OPERATION`]. At either zero return 1/(n−1)
     /// for n ≥ 2 and +∞ with [`Status::DIVISION_BY_ZERO`] otherwise.
     /// At +∞ return +0. The work limits match [`Self::ei`].
-    pub fn expint(&mut self, n: u32, x: &impl DecimalOperand) -> Decimal {
+    pub fn expint(&mut self, n: u32, x: &impl NumOperand) -> Decimal {
         self.exp_integral(&x.as_decimal(), Some(n))
     }
 

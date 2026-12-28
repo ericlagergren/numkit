@@ -4,7 +4,7 @@
 use num_traits::{Signed, ToPrimitive};
 
 use super::Work;
-use crate::{BigInt, Context, Decimal, DecimalOperand, Small, Status};
+use crate::{BigInt, Context, Decimal, NumOperand, Small, Status};
 
 /// Limit the series and continued fraction inside each Newton step.
 const PRECISION: usize = 1024;
@@ -106,7 +106,7 @@ impl Context {
     /// assert_eq!(cx.normal_inv(&Decimal::new(5, 1)), Decimal::ZERO);
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn normal_cdf(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn normal_cdf(&mut self, x: &impl NumOperand) -> Decimal {
         self.normal_probability(&x.as_decimal(), false)
     }
 
@@ -122,7 +122,7 @@ impl Context {
     /// assert_eq!(cx.normal_sf(&x).to_string(), "7.6198530E-24");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn normal_sf(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn normal_sf(&mut self, x: &impl NumOperand) -> Decimal {
         self.normal_probability(&x.as_decimal(), true)
     }
 
@@ -187,7 +187,7 @@ impl Context {
     /// assert_eq!(cx.normal_pdf(&Decimal::ZERO).to_string(), "0.39894228");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn normal_pdf(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn normal_pdf(&mut self, x: &impl NumOperand) -> Decimal {
         let x = x.as_decimal();
         if let Some(q) = self.nan(&[&x]) {
             return q;
@@ -220,13 +220,13 @@ impl Context {
     /// Guarded standard normal quantile. At zero or one returns the signed
     /// infinity and signals division by zero. Outside [0, 1] signals invalid
     /// operation. The same work limits apply as for [`Self::erf_inv`].
-    pub fn normal_inv(&mut self, p: &impl DecimalOperand) -> Decimal {
+    pub fn normal_inv(&mut self, p: &impl NumOperand) -> Decimal {
         self.inverse_complement(&p.as_decimal(), true)
     }
 
     /// Guarded inverse complementary error function on [0, 2]. Endpoints
     /// signal division by zero. The work limits match [`Self::erf_inv`].
-    pub fn erfc_inv(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn erfc_inv(&mut self, x: &impl NumOperand) -> Decimal {
         self.inverse_complement(&x.as_decimal(), false)
     }
 
@@ -235,7 +235,7 @@ impl Context {
     /// operation. Nontrivial results require precision at most 1,024.
     /// Exhaustion or failure to converge within 32 steps returns a quiet
     /// NaN and raises [`Status::INSUFFICIENT_STORAGE`].
-    pub fn erf_inv(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn erf_inv(&mut self, x: &impl NumOperand) -> Decimal {
         let x = x.as_decimal();
         if let Some(q) = self.nan(&[&x]) {
             return q;
