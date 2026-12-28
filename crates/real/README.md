@@ -369,6 +369,13 @@ try a relative accuracy goal as in the
 [example](src/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
+### Standard normal and Cauchy densities
+
+Use [`normal_pdf_at(p)` or `cauchy_pdf_at(p)`](DENSITIES.md) over
+the whole real line at 1 through 4096 significant digits. Both
+include the peak when the measurement contains zero and preserve a
+positive upper bound even when the density falls below the grid.
+
 ### Log-normal probabilities
 
 For X with ln X normal of mean μ and standard deviation σ > 0, use
