@@ -195,6 +195,21 @@ cargo test --locked -p numkit-real --test taylor_inverse_circular
   product rule on X and the reciprocal model. The [quotient tests](tests/taylor_quotient.rs)
   check 3,024 exact grid witnesses by cross multiplication, a geometric
   ratio of magnitude two, signed errors and cancellation in Y/Y − 1.
+- For an integer power `Y.powi(e)`, use the constant one for e = 0,
+  including at Y = 0. For negative e, first enclose the reciprocal on
+  the whole seed domain, with the same zero and error rules as above.
+  Take the unsigned magnitude so that the minimum signed exponent is
+  representable. Start with the base at the leading one bit. For each
+  further bit b, square the accumulated model and multiply once more
+  by the base if b = 1. The exponent represented by the prefix changes
+  from j to 2j + b. Each product keeps low coefficients and propagates
+  all its remainder terms. No truncation is applied to the exponent.
+  For `i32::MIN` there are 31 squarings. Every other nonzero exponent
+  needs at most 30 squarings and 30 additional products. A negative
+  power also uses at most n products for the reciprocal. Arithmetic
+  limits still apply, and repeated multiplication can widen enclosures.
+  The [power tests](tests/taylor_quotient.rs) cover both signed extremes,
+  shifted high powers, cancellation, zero crossing and 2,688 exact samples.
 - Compute power ranges using integer interval powers. In particular,
   even powers stay nonnegative across zero. Compose polynomials by
   Horner evaluation with the preceding operations.
@@ -213,6 +228,18 @@ cargo test --locked -p numkit-real --test taylor_inverse_circular
   using the full range of D including input error. The center evaluation
   and final power bound use 24 extra digits. The center must reduce to
   magnitude at most 1/2 within 32 halvings. Arithmetic limits still apply.
+- The same recurrence handles `sinh_cosh()`, `sinh()` and `cosh()`.
+  Use the derivative map (s, c) ↦ (c, s), adding the scaled sine term
+  to c₀. The derivatives of order m = n + 1 are (sinh, cosh) for even m
+  and (cosh, sinh) for odd m. Bound each derivative on the hull of a and
+  the full range of Y. Sinh increases throughout the hull. Cosh has its
+  minimum at zero if the hull includes zero. Enclose the endpoint values
+  and include one in the cosh enclosure in that case. This covers every
+  possible Lagrange point, even if the uniform input error shifts the
+  whole image to one side of a. Multiply each derivative bound by
+  D^m/m! and add it to the corresponding uniform remainder.
+  The paired point kernel is used once at a and once at each distinct
+  remaining endpoint. All these points must reduce within 32 halvings.
 - For exp(Y), choose a finite point a in the constant coefficient
   and put D = Y − a. Evaluate exp(a) times the first n + 1 terms of
   the exponential series in D, enclosing truncation after each
@@ -370,6 +397,17 @@ coefficient and failure above the reduction limit.
 
 ```sh
 cargo test --locked -p numkit-real --test taylor_trigonometric
+```
+
+The [hyperbolic tests](tests/taylor_hyperbolic.rs) use the imaginary
+axis of the same Acb fixture, since sin(ik) = i sinh(k) and cos(ik) =
+cosh(k). They check the coefficient and remainder signs, nonlinear
+substitution, cosh²(x) − sinh²(x), integration and the reduction limit
+on the derivative hull. A separate unit test shifts a singleton across
+zero to check the minimum of cosh between equal endpoint values.
+
+```sh
+cargo test --locked -p numkit-real --test taylor_hyperbolic
 ```
 
 The [tests](tests/taylor.rs) check the two ranges above, independent

@@ -15,6 +15,8 @@ mod pown;
 mod quotient;
 mod real_power;
 mod relations;
+#[cfg(feature = "alloc")]
+mod reverse_square;
 mod rounding;
 
 /// Guarantee retained by an interval operation. Combining operands retains
