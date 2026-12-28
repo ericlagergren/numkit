@@ -73,6 +73,9 @@ impl core::error::Error for Error {
     }
 }
 
+mod hessenberg;
+pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
+
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
 
