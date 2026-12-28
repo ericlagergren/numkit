@@ -4,13 +4,21 @@ use numkit::{Context, Decimal, DecimalSum, Rounding, Status};
 
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
+mod inverse;
+
 /// A clipped endpoint, represented as the exact sum of two decimals.
 type Endpoint = (Decimal, Decimal);
+
+/// One directed value at an endpoint, for either monotonicity.
+type Evaluate = fn(&Endpoint, u32, u32, bool, Context) -> Result<Decimal, RealError>;
 
 /// An ordinary interval endpoint needs no radius correction.
 fn point(x: Decimal) -> Endpoint {
     (x, Decimal::ZERO)
 }
+
+mod fisher;
+mod student;
 
 /// Given an original ball meeting the closed unit interval, determine
 /// whether it also contains points outside. When r ≤ c ≤ 1 and c + r ≥ 1,
@@ -58,6 +66,19 @@ fn tail(
     mut cx: Context,
 ) -> Result<Decimal, RealError> {
     let (x, y) = coordinates(endpoint, &mut cx)?;
+    probability(x, y, a, b, upper, cx)
+}
+
+/// Evaluate the positive polynomial on two independently directed
+/// coordinates. The upper tail interchanges coordinates and shapes.
+fn probability(
+    x: Decimal,
+    y: Decimal,
+    a: u32,
+    b: u32,
+    upper: bool,
+    mut cx: Context,
+) -> Result<Decimal, RealError> {
     let (x, y, a, b) = if upper { (y, x, b, a) } else { (x, y, a, b) };
     if !x.is_finite() || !y.is_finite() {
         return Err(RealError::Limit);
@@ -90,6 +111,60 @@ fn tail(
     Ok(sum)
 }
 
+/// Two clipped endpoints and whether the original input extends outside.
+type ProbabilityRange = (Endpoint, Endpoint, bool);
+
+impl RealSet {
+    /// Exact intersection and coverage of the closed unit interval.
+    /// This also handles constant probabilities outside the count support.
+    fn probability_range(&self) -> Result<Option<ProbabilityRange>, RealError> {
+        let result = match self {
+            Self::Empty => return Ok(None),
+            Self::Interval(x) => {
+                let (l, h) = x.as_bounds();
+                if *h < Decimal::ZERO || *l > Decimal::ONE {
+                    return Ok(None);
+                }
+                let below = *l < Decimal::ZERO;
+                let above = *h > Decimal::ONE;
+                let lo = if below { Decimal::ZERO } else { l.clone() };
+                let hi = if above { Decimal::ONE } else { h.clone() };
+                (point(lo), point(hi), below || above)
+            }
+            Self::Ball(ball) => {
+                let c = ball.center();
+                let r = ball.radius();
+                let zero = ball.contains(&Decimal::ZERO);
+                let one = ball.contains(&Decimal::ONE);
+                if (*c < Decimal::ZERO && !zero) || (*c > Decimal::ONE && !one) {
+                    return Ok(None);
+                }
+                let lo = if zero {
+                    point(Decimal::ZERO)
+                } else {
+                    (c.clone(), -r)
+                };
+                let hi = if one {
+                    point(Decimal::ONE)
+                } else {
+                    (c.clone(), r.clone())
+                };
+                (lo, hi, extends(c, r, one)?)
+            }
+        };
+        Ok(Some(result))
+    }
+
+    /// Distinguish no input from a nonempty set with no valid probability.
+    fn outside_unit(&self) -> SetImage {
+        if matches!(self, Self::Empty) {
+            SetImage::Empty
+        } else {
+            SetImage::Undefined
+        }
+    }
+}
+
 impl RealSet {
     /// Enclose the increasing regularized incomplete beta function
     /// Iₓ(a,b) on the part of this measurement in [0, 1]. The shapes
@@ -116,7 +191,7 @@ impl RealSet {
         b: u32,
         precision: usize,
     ) -> Result<SetImage, RealError> {
-        self.beta_tail(a, b, precision, false)
+        self.beta_image(a, b, precision, false, tail)
     }
 
     /// Enclose the decreasing upper tail 1 − Iₓ(a,b) directly. This
@@ -131,17 +206,18 @@ impl RealSet {
         b: u32,
         precision: usize,
     ) -> Result<SetImage, RealError> {
-        self.beta_tail(a, b, precision, true)
+        self.beta_image(a, b, precision, true, tail)
     }
 
     /// Clip the original measurement, then use monotonicity to choose
     /// the endpoint for each outward rounding direction.
-    fn beta_tail(
+    fn beta_image(
         &self,
         a: u32,
         b: u32,
         precision: usize,
         upper: bool,
+        evaluate: Evaluate,
     ) -> Result<SetImage, RealError> {
         if a == 0 || b == 0 {
             return Err(RealError::Domain);
@@ -149,44 +225,13 @@ impl RealSet {
         if a > 64 || b > 65 - a || !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
         }
-        let (lo, hi, partial) = match self {
-            Self::Empty => return Ok(SetImage::Empty),
-            Self::Interval(x) => {
-                let (l, h) = x.as_bounds();
-                if *h < Decimal::ZERO || *l > Decimal::ONE {
-                    return Ok(SetImage::Undefined);
-                }
-                let below = *l < Decimal::ZERO;
-                let above = *h > Decimal::ONE;
-                let lo = if below { Decimal::ZERO } else { l.clone() };
-                let hi = if above { Decimal::ONE } else { h.clone() };
-                (point(lo), point(hi), below || above)
-            }
-            Self::Ball(ball) => {
-                let c = ball.center();
-                let r = ball.radius();
-                let zero = ball.contains(&Decimal::ZERO);
-                let one = ball.contains(&Decimal::ONE);
-                if (*c < Decimal::ZERO && !zero) || (*c > Decimal::ONE && !one) {
-                    return Ok(SetImage::Undefined);
-                }
-                let lo = if zero {
-                    point(Decimal::ZERO)
-                } else {
-                    (c.clone(), -r)
-                };
-                let hi = if one {
-                    point(Decimal::ONE)
-                } else {
-                    (c.clone(), r.clone())
-                };
-                (lo, hi, extends(c, r, one)?)
-            }
+        let Some((lo, hi, partial)) = self.probability_range()? else {
+            return Ok(self.outside_unit());
         };
         let work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
         let (left, right) = if upper { (hi, lo) } else { (lo, hi) };
-        let lower = tail(&left, a, b, upper, work.with_rounding(Rounding::Floor))?;
-        let higher = tail(&right, a, b, upper, work.with_rounding(Rounding::Ceiling))?;
+        let lower = evaluate(&left, a, b, upper, work.with_rounding(Rounding::Floor))?;
+        let higher = evaluate(&right, a, b, upper, work.with_rounding(Rounding::Ceiling))?;
         let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
         let range = Bounds::new(lower, higher)?.round_with(&mut out)?;
         Ok(if partial {
@@ -196,3 +241,76 @@ impl RealSet {
         })
     }
 }
+
+impl RealSet {
+    /// Enclose Pr(X ≤ k) for n independent Bernoulli trials with a common
+    /// success probability in this measurement. The CDF decreases as the
+    /// success probability increases. Use the complementary beta tail
+    /// directly for counts between zero and n−1.
+    ///
+    /// ```
+    /// use numkit::Decimal;
+    /// use numkit_real::{Bounds, RealSet, SetImage};
+    /// let p = RealSet::from(Bounds::singleton(Decimal::new(5, 1))?);
+    /// let half = Bounds::singleton(Decimal::new(5, 1))?;
+    /// assert_eq!(p.binomial_cdf_at(3, 1, 16)?, SetImage::Defined(half));
+    /// # Ok::<(), numkit_real::RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// More than 64 trials or precision outside 1 through 4,096 digits
+    /// gives [`RealError::Limit`]. Measurement arithmetic limits propagate
+    /// as for [`Self::regularized_beta_at`].
+    pub fn binomial_cdf_at(&self, n: u32, k: i64, precision: usize) -> Result<SetImage, RealError> {
+        self.binomial_tail(n, k, precision, false)
+    }
+
+    /// Enclose the strict survival probability Pr(X > k). This uses
+    /// the lower beta probability directly on the part of the original
+    /// measurement in [0, 1], even when the CDF rounds to one.
+    ///
+    /// # Errors
+    ///
+    /// The same limits apply as for [`Self::binomial_cdf_at`].
+    pub fn binomial_sf_at(&self, n: u32, k: i64, precision: usize) -> Result<SetImage, RealError> {
+        self.binomial_tail(n, k, precision, true)
+    }
+
+    /// Check count support before narrowing k or incrementing it.
+    fn binomial_tail(
+        &self,
+        n: u32,
+        k: i64,
+        precision: usize,
+        survival: bool,
+    ) -> Result<SetImage, RealError> {
+        if n > 64 || !(1..=4096).contains(&precision) {
+            return Err(RealError::Limit);
+        }
+        if (0..i64::from(n)).contains(&k) {
+            let k = k as u32;
+            return if survival {
+                self.regularized_beta_at(k + 1, n - k, precision)
+            } else {
+                self.regularized_beta_complement_at(k + 1, n - k, precision)
+            };
+        }
+        let Some((_, _, partial)) = self.probability_range()? else {
+            return Ok(self.outside_unit());
+        };
+        let value = if (k < 0) == survival {
+            Decimal::ONE
+        } else {
+            Decimal::ZERO
+        };
+        let range = Bounds::singleton(value)?;
+        Ok(if partial {
+            SetImage::Partial(PartialRange::Bounded(range))
+        } else {
+            SetImage::Defined(range)
+        })
+    }
+}
+
+mod binomial;

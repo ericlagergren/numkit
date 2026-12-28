@@ -1,6 +1,6 @@
-//! Rotation bounds checked against both components and their joint error.
+//! Circular and hyperbolic values checked together with their joint error.
 
-use numkit::{Ball, Decimal as D};
+use numkit::{Ball, ConversionError, Decimal as D};
 use numkit_real::{BallPolynomial as Poly, Bounds, RealError};
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -15,6 +15,20 @@ fn line() -> Test<Poly> {
 
 #[test]
 fn arb_values_and_joint_remainder() -> Test {
+    check_pairs(include_str!("trig_remainder.txt"), false)
+}
+
+#[test]
+fn arb_hyperbolic_values_and_joint_remainder() -> Test {
+    check_pairs(include_str!("hyperbolic_remainder.txt"), true)
+}
+
+fn check_pairs(data: &str, hyperbolic: bool) -> Test {
+    let (sine, cosine) = if hyperbolic {
+        ("sinh", "cosh")
+    } else {
+        ("sin", "cos")
+    };
     // The constant interval [1,2] contains an interior sine maximum.
     let p = Poly::new(&[
         Ball::new(D::ZERO, D::new(625, 4))?,
@@ -27,11 +41,21 @@ fn arb_values_and_joint_remainder() -> Test {
     let domain = Bounds::new(-D::ONE, D::new(75, 2))?;
     for digits in [1, 12, 50] {
         for order in [0, 2, 5, 8] {
-            let (s, c) = p.truncated_sin_cos_on(order, &domain, digits)?;
-            let (sf, cf) = p.sin_cos_series_at(order, digits)?;
+            let ((s, c), (sf, cf)) = if hyperbolic {
+                (
+                    p.truncated_sinh_cosh_on(order, &domain, digits)?,
+                    p.sinh_cosh_series_at(order, digits)?,
+                )
+            } else {
+                (
+                    p.truncated_sin_cos_on(order, &domain, digits)?,
+                    p.sin_cos_series_at(order, digits)?,
+                )
+            };
             assert_eq!(s.polynomial(), &sf);
             assert_eq!(c.polynomial(), &cf);
             assert_eq!(s.domain(), &domain);
+            assert_eq!(c.domain(), &domain);
             assert_eq!(s.tail(), c.tail());
             let (lower, upper) = s.tail().as_bounds();
             assert_eq!(lower, &-upper);
@@ -40,19 +64,16 @@ fn arb_values_and_joint_remainder() -> Test {
             let s_range = s.bounds_at(32, 2)?;
             let c_range = c.bounds_at(32, 2)?;
             let mut checked = 0;
-            for row in include_str!("trig_remainder.txt")
-                .lines()
-                .filter(|r| !r.starts_with('#'))
-            {
+            for row in data.lines().filter(|r| !r.starts_with('#')) {
                 let mut cols = row.split_whitespace();
                 let i = cols.next().ok_or("sample")?.parse::<i128>()?;
                 let tag = cols.next().ok_or("order")?;
                 let lo = cols.next().ok_or("lower")?.parse()?;
                 let hi = cols.next().ok_or("upper")?.parse::<D>()?;
-                if tag == "sin" || tag == "cos" {
+                if tag == sine || tag == cosine {
                     let x = Bounds::singleton(D::new(125 * i, 3))?;
                     let reference = Bounds::new(lo, hi)?;
-                    let (model, range) = if tag == "sin" {
+                    let (model, range) = if tag == sine {
                         (&s, &s_range)
                     } else {
                         (&c, &c_range)
@@ -105,6 +126,41 @@ fn norm_preservation_and_asymmetric_degrees() -> Test {
 }
 
 #[test]
+fn hyperbolic_amplification_and_omitted_terms() -> Test {
+    let domain = Bounds::new(D::new(75, 2), D::ONE)?;
+    let p = Poly::new(&[point(1)?, point(4)?])?;
+    // At x = 1 both changes from the order-zero prefix exceed 45
+    // (sum positive differences in the scalar series through degree 11).
+    // The joint error exceeds e^4. The bound uses both B₀ = e^4
+    // and the amplification e, giving e^5.
+    let (s, c) = p.truncated_sinh_cosh_on(0, &domain, 16)?;
+    let bound = s.tail().as_bounds().1;
+    assert_eq!(s.tail(), c.tail());
+    assert!(*bound > D::new(1484, 1) && *bound < D::new(1485, 1));
+    let outside = Bounds::singleton(D::ZERO)?;
+    assert_eq!(s.bounds_on(&outside, 8, 0), Err(RealError::Domain));
+    assert_eq!(c.bounds_on(&outside, 8, 0), Err(RealError::Domain));
+
+    let mut terms = vec![point(0)?; 65];
+    terms[0] = point(-1)?;
+    let high = Poly::new(&terms)?;
+    // P = −x^64 contributes even if no nonconstant term is retained.
+    let (s, c) = high.truncated_sinh_cosh_on(63, &domain, 16)?;
+    assert!(s.polynomial().coefficients().is_empty());
+    assert_eq!(c.polynomial().coefficients(), &[point(1)?]);
+    assert_eq!(s.tail(), c.tail());
+    let bound = s.tail().as_bounds().1;
+    assert!(*bound > D::new(271, 2) && *bound < D::new(272, 2));
+    let (s, c) = high.truncated_sinh_cosh_on(64, &domain, 16)?;
+    assert_eq!(s.polynomial(), &high);
+    assert_eq!(c.polynomial().coefficients(), &[point(1)?]);
+    assert_eq!(s.tail(), c.tail());
+    let bound = s.tail().as_bounds().1;
+    assert!(*bound > D::new(135, 2) && *bound < D::new(136, 2));
+    Ok(())
+}
+
+#[test]
 fn constants_and_limits() -> Test {
     let x = line()?;
     let zero = Bounds::singleton(D::ZERO)?;
@@ -120,10 +176,24 @@ fn constants_and_limits() -> Test {
     assert_eq!(c.tail(), &zero);
     assert!(!s.polynomial().coefficients()[0].is_singleton());
     assert_eq!(x.truncated_sin_cos_on(2, &zero, 16)?.0.tail(), &zero);
+    let (s, c) = constant.truncated_sinh_cosh_on(2, &huge, 8)?;
+    assert_eq!(s.tail(), &zero);
+    assert_eq!(c.tail(), &zero);
+    assert!(!s.polynomial().coefficients()[0].is_singleton());
+    assert_eq!(x.truncated_sinh_cosh_on(2, &zero, 16)?.0.tail(), &zero);
+    assert_eq!(
+        x.truncated_sinh_cosh_on(0, &huge, 16),
+        Err(RealError::Arithmetic(ConversionError::Range))
+    );
     for (n, p) in [(65, 16), (1, 0), (4, 4097), (usize::MAX, usize::MAX)] {
         assert_eq!(x.truncated_sin_cos_on(n, &zero, p), Err(RealError::Limit));
+        assert_eq!(x.truncated_sinh_cosh_on(n, &zero, p), Err(RealError::Limit));
     }
     let too_large = Poly::new(&[Ball::new(D::new(1, -30), D::ZERO)?])?;
+    assert_eq!(
+        too_large.truncated_sinh_cosh_on(0, &zero, 16),
+        Err(RealError::Limit)
+    );
     assert_eq!(
         too_large.truncated_sin_cos_on(0, &zero, 16),
         Err(RealError::Limit)

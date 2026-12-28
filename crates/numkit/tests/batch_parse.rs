@@ -133,6 +133,8 @@ fn vector_width_and_fallbacks() {
         "314159265358979.3238462643383279",
         "-.0123456789012345678901234567890",
         "99999999999999999999999999999999",
+        "-1234567890123456.5000e-000000009",
+        "+1234.e+000000001",
         "1",
         "1234567890123456789e123456789",
         "0000000000000000000000000000000001",
@@ -145,19 +147,37 @@ fn vector_width_and_fallbacks() {
         "0000000000000000\0",
         "１２３４５６７８９",
         "1234567890123456E-",
+        "1234567890123456.5000e-00000000x",
+        "1234567890123456.5000e-0000000é",
         "123456789012345x1234567890123456",
     ] {
         for i in 0..=good.len() {
             let mut input = good.to_vec();
             input.insert(i, field);
-            let mut actual = vec![(Bid64::ONE, Status::EMPTY); input.len()];
-            let mut expected = actual.clone();
-            let mode = Rounding::Floor;
-            let result = Bid64::batch_parse_round(&input, &mut actual, mode);
-            let want = Bid64::const_batch_parse_round(&input, &mut expected, mode);
-            assert_eq!(result, want, "{field:?} at {i}");
-            for ((x, sx), (y, sy)) in actual.into_iter().zip(expected) {
-                assert_eq!((x.to_bits(), sx), (y.to_bits(), sy), "{field:?} at {i}");
+            for mode in [
+                Rounding::HalfEven,
+                Rounding::HalfUp,
+                Rounding::HalfDown,
+                Rounding::HalfCeiling,
+                Rounding::HalfFloor,
+                Rounding::Down,
+                Rounding::Up,
+                Rounding::Floor,
+                Rounding::Ceiling,
+                Rounding::ZeroFiveUp,
+            ] {
+                let mut actual = vec![(Bid64::ONE, Status::EMPTY); input.len()];
+                let mut expected = actual.clone();
+                let result = Bid64::batch_parse_round(&input, &mut actual, mode);
+                let want = Bid64::const_batch_parse_round(&input, &mut expected, mode);
+                assert_eq!(result, want, "{field:?} at {i} in {mode:?}");
+                for ((x, sx), (y, sy)) in actual.into_iter().zip(expected) {
+                    assert_eq!(
+                        (x.to_bits(), sx),
+                        (y.to_bits(), sy),
+                        "{field:?} at {i} in {mode:?}"
+                    );
+                }
             }
         }
     }
