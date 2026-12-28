@@ -226,6 +226,8 @@ impl RealSet {
     }
 }
 
+mod jacobi;
+
 fn context(precision: usize) -> Result<Context, RealError> {
     Context::new(precision).map_err(|_| RealError::Limit)
 }
