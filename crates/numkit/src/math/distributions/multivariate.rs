@@ -4,6 +4,56 @@ use alloc::vec::Vec;
 
 use crate::{BigInt, Context, Decimal};
 
+mod wishart;
+
+/// Principal minors, possibly paired with a derivative for an
+/// infinitesimal symmetric perturbation of the matrix.
+trait Minor: Clone {
+    /// Determinant of the empty matrix.
+    fn one() -> Self;
+    /// Test the primal leading principal minor.
+    fn positive(&self) -> bool;
+    /// Update a trailing entry by the bordered minor identity.
+    fn advance(&self, pivot: &Self, v: &Self, w: &Self, previous: &Self) -> Self;
+}
+
+impl Minor for BigInt {
+    fn one() -> Self {
+        Self::from(1)
+    }
+    fn positive(&self) -> bool {
+        self > &Self::ZERO
+    }
+    fn advance(&self, pivot: &Self, v: &Self, w: &Self, previous: &Self) -> Self {
+        (self * pivot - v * w) / previous
+    }
+}
+
+/// Perform n fraction-free steps, leaving any border in the last row.
+/// A nonpositive leading principal minor rejects the primal matrix.
+fn eliminate<T: Minor>(a: &mut [Vec<T>], n: usize) -> Option<T> {
+    let mut previous = T::one();
+    for k in 0..n {
+        let (head, tail) = a.split_at_mut(k + 1);
+        let pivot = head.last()?.last()?;
+        if !pivot.positive() {
+            return None;
+        }
+        let column: Vec<_> = tail
+            .iter()
+            .map(|row| row.get(k).cloned())
+            .collect::<Option<_>>()?;
+        for (row, v) in tail.iter_mut().zip(&column) {
+            for (entry, w) in row.iter_mut().skip(k + 1).zip(&column) {
+                *entry = entry.advance(pivot, v, w, &previous);
+            }
+        }
+        previous = pivot.clone();
+    }
+
+    Some(previous)
+}
+
 /// Limit the order of the exact covariance elimination.
 const DIM: usize = 16;
 /// Limit the number and sizes of stored mixed moments.
@@ -130,24 +180,7 @@ impl Model {
             border.push(BigInt::ZERO);
             a.push(border);
         }
-        let mut previous = BigInt::from(1);
-        for k in 0..n {
-            let (head, tail) = a.split_at_mut(k + 1);
-            let pivot = head.last()?.last()?;
-            if pivot <= &BigInt::ZERO {
-                return None;
-            }
-            let column: Vec<_> = tail
-                .iter()
-                .map(|row| row.get(k).cloned())
-                .collect::<Option<_>>()?;
-            for (row, v) in tail.iter_mut().zip(&column) {
-                for (entry, w) in row.iter_mut().skip(k + 1).zip(&column) {
-                    *entry = (&*entry * pivot - v * w) / &previous;
-                }
-            }
-            previous = pivot.clone();
-        }
+        let previous = eliminate(&mut a, n)?;
         // det([[QΣ,Qz],[Qzᵀ,0]]) = −det(QΣ) Q zᵀΣ⁻¹z.
         let numerator = if x.is_some() {
             -a.last()?.last()?

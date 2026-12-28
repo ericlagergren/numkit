@@ -2329,6 +2329,11 @@ handle dimensions 1–16 and require a positive definite covariance.
 The determinant and quadratic form stay exact until log-density
 evaluation. Mixed moments through total order 12 round once.
 
+The [Wishart law](docs/math/wishart.md) uses a positive definite scale
+matrix and real degrees of freedom above the dimension minus one.
+Compute densities and log densities on positive definite observations,
+or means and covariances of individual matrix entries.
+
 The [log-normal and Weibull methods](docs/math/positive-distributions.md)
 provide densities, lower and upper probabilities, quantiles and inverse
 survival probabilities. They use up to 960 requested digits and evaluate
