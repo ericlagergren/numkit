@@ -20,7 +20,10 @@ pub const MAX_REFINEMENTS: usize = 32;
 pub const MAX_DIGITS: usize = 4096;
 
 mod polynomial;
-pub use polynomial::{PolynomialOptions, PolynomialReport, validate_polynomial};
+pub use polynomial::{
+    PolynomialOptions, PolynomialReport, Threshold, ThresholdOutcome, ThresholdReport,
+    ThresholdStop, locate_threshold, validate_polynomial,
+};
 
 /// Joint bounds for a vector field and its first derivatives.
 #[derive(Clone, Debug, PartialEq)]
