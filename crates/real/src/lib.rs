@@ -682,3 +682,5 @@ mod disk_cover;
 pub use disk_cover::DiskCover;
 
 pub mod krawczyk;
+
+pub use complex_polynomial::{DiskRefinement, DiskRefinementStop};

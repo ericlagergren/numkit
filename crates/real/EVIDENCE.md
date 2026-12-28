@@ -1661,6 +1661,42 @@ dominance scan uses a linear number of operations and constant
 additional interval storage. Unrepresentable powers or intermediate
 bounds propagate arithmetic errors.
 
+### Fixed-center disk refinement
+
+The [refinement method](src/complex_polynomial/disk.rs) starts with
+the same single-disk test. If the initial circle is inconclusive,
+return `None`. A certified count of zero gives `Empty` with the
+original radius. Otherwise, each trial uses the lower endpoint of
+outward division of the retained radius by two. This allows a
+downward rounding step at the requested precision. The next disk is
+strictly nested once the trial radius is positive and smaller.
+
+Certify the count again using the same translated coefficient boxes.
+Every fixed polynomial has exactly the original roots inside the
+trial disk if the new count equals the old one. Indeed, a root
+lost by shrinking cannot be replaced by a root outside the original
+disk. Both boundary circles are free of zeros. Induction proves the
+retained root set and multiplicities after every accepted step.
+
+A smaller certified count gives `FewerRoots` with the rejected radius
+and count. A failed dominance test gives `Inconclusive` with the trial
+radius and no assertion about that circle. If the next downward
+radius is zero or fails to shrink, return `Resolution` and retain
+the previous positive radius. Subnormal trials use the same rules.
+Exhausting the budget, even a budget of zero, gives `Budget` for a
+nonempty certified disk. All stops retain the last accepted disk.
+Arithmetic errors still propagate. There is no claim that the
+retained radius is minimal.
+
+There is one initial test and at most 64 trials. For degree bound n
+and budget b the single translation and repeated scans use O(n² + bn)
+operations and O(n) storage. The tests cover a repeated root through
+64 reductions, a trial losing just one of two roots, uncertain
+coefficients, a boundary root and downward halving to the smallest
+positive subnormal at two digits.
+
+### Disk checks
+
 The [tests](tests/complex_polynomial/disk.rs) form cubics from known
 Gaussian integer roots and check 432 disks by squared distances,
 including repeated roots. They also cover a translated quartic with
