@@ -95,6 +95,64 @@ and final context clamping can require additional space.
 harmonic means, square inequalities, ties in all ten modes, signed
 zeros, traps, and operands at opposite global exponent limits.
 
+## Signed fixed and runtime scales
+
+The five `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
+`Scaled128`, `Scaled256` and `DotNetDecimal` provide const
+`checked_geometric_mean(other, mode)` and
+`checked_harmonic_mean(other, mode)`. These accept two operands
+of the same type and need no allocation. Runtime scales may differ.
+A negative nonzero operand returns `ConversionError::NonFinite`
+even if the other operand is zero. For valid pairs, either zero gives
+positive zero at the declared scale or scale zero for a runtime format.
+
+The exact means are between their inputs. The fixed types round once
+at the declared scale. For runtime formats, exact results use the
+preferred exponents from the formulas above, extending to the necessary
+scale for terminating quotients and reducing scale when needed to fit.
+An inexact result uses the finest fitting scale. Each candidate rounds
+directly from the intermediate.
+
+### Workspace and rounding
+
+The [checked kernel](../../crates/numkit/src/fixed/means.rs) uses
+the full coefficient product. Each positive coefficient has at most
+255 bits and 77 digits. The product and twice the product fit in 512
+bits. The geometric mean uses the
+[guarded integer root](../../crates/numkit/src/bounded/root.rs)
+with precision 77 and a sticky remainder.
+
+For the harmonic mean, handle equal scales with the guarded quotient
+of the doubled product by the coefficient sum, which fits in 256 bits.
+For unequal scales with adjusted-exponent gap d ≤ 79, let w denote
+the number of digits of the larger aligned coefficient. Then
+w ≤ 77+d ≤ 156. The aligned sum has w or w+1 digits. Extend the doubled
+product to w+79 digits, at most 235, and perform a single 1024-bit
+integer division. This needs no division of either operand first.
+The quotient has at least 78 significant digits.
+When the remainder is zero remove padding up to the preferred exponent.
+Otherwise carry the positive remainder as a sticky bit.
+
+For d ≥ 80, use the large-gap identity above with 79 digits in M.
+Then M × 10^(1−d) < 1. Decrement M and mark a positive tail, retaining
+at least 78 digits even when M is a power of ten. The storage cost
+is independent of d, including opposite signed 32-bit scale limits.
+
+### Verification
+
+The [reference generator](../../tools/fixed_means.py) uses rational
+arithmetic and integer square-root inequalities to decide midpoint ties.
+It handles the largest scale differences by bounding the strictly
+positive loss from twice the smaller magnitude. [Tests](../../crates/numkit/tests/fixed_means.rs)
+compare coefficients and scales in both argument orders under all ten
+modes, including neighboring maximum coefficients and gaps of 78 to
+81 decades.
+
+```sh
+python3 -B tools/fixed_means.py | diff - crates/numkit/tests/fixed_means.txt
+cargo test --locked -p numkit --no-default-features --test fixed_means
+```
+
 ## Arithmetic-geometric mean
 
 [`Context::arithmetic_geometric_mean`](../../crates/numkit/src/math/means/agm.rs)
@@ -153,4 +211,54 @@ with `libmpfr.so.6` installed.
 ```sh
 python3 -B tools/decimal_agm.py > crates/numkit/tests/decimal_agm.txt
 cargo test --locked --features alloc --test decimal_agm
+```
+
+## Arithmetic-geometric mean on BID and DPD words
+
+[`arithmetic_geometric_mean` and `arithmetic_geometric_mean_round`](../../crates/numkit/src/interchange/means.rs)
+use the same format for both operands. The first rounds to nearest
+with ties to even. The second takes a rounding mode and reports status.
+Zero and equal positive inputs follow the context rules above.
+
+For distinct positive inputs the [word iteration](../../crates/numkit/src/interchange/means/agm.rs)
+uses two pairs of positive endpoints with independent decimal exponents.
+Each endpoint has at most 77 significant digits. Its coefficient fits
+in 256 bits and a pair's product fits in 512. This allows the full
+exponent gap of every format. For the arithmetic coordinate, retain
+81 leading positions of the sum, round any lost fraction outward,
+then multiply by 5 and decrease the exponent by one. For the geometric
+coordinate use the integer square root with a guard digit and sticky
+remainder. Round both coordinates outward to 77 digits, adjusting the
+exponent for any carry.
+
+Distinct positive inputs have strictly unequal arithmetic and geometric
+means. At every finite step the exact geometric iterate increases
+strictly and the arithmetic iterate decreases strictly. The limit
+therefore lies in the **open** interval between the lower geometric and
+upper arithmetic bounds. This matters even for adjacent inputs with an
+arithmetic mean exactly at a midpoint.
+
+To round from the inside of each bound, write it as M × U with at least
+p + 2 digits in M for a destination precision p. Use M with a positive
+sticky fraction at the lower end and M − 1 with a positive sticky
+fraction at the upper end. Even a borrow across a power of ten leaves a
+guard digit. These fractions fix the one-sided projections, including
+at ties and at the normal threshold. Require both projections to agree
+on representation and conditions. Also require the result to lie
+outside the open interval to prove inexactness.
+
+After at most 64 simultaneous steps an unresolved result is a quiet
+NaN with `INSUFFICIENT_STORAGE`. For example, let C = 18000000001 × 10^59
+and take the 70-digit inputs C ± 6 × 10^34. The limit lies just above
+C − 0.5. At 77 digits the bounds can settle floor and ceiling while
+nearest rounding remains unresolved.
+
+[Word tests](../../crates/numkit/tests/word_agm.rs) cover all ten modes,
+signed zeros, exceptional values, adjacent inputs and the refusal above.
+Regenerate the [directed MPFR cases](../../tools/word_agm.py) on GNU/Linux
+with `libmpfr.so.6` installed.
+
+```sh
+python3 -B tools/word_agm.py > crates/numkit/tests/word_agm.txt
+cargo test --locked -p numkit --no-default-features --test word_agm
 ```

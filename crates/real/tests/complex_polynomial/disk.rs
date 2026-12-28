@@ -1,12 +1,14 @@
 //! Disk witnesses from prescribed Gaussian integer roots.
-use super::{Complex, D, P, RealError, Test, Z, point, rect};
+use numkit_real::DiskRefinementStop as Stop;
+
+use super::{Complex, D, P, Q, RealError, Test, Z, point, rect};
 
 fn center(x: i32, y: i32) -> Complex<D> {
     Complex::new(D::from(x), D::from(y))
 }
 
 // Multiply out the linear factors with ordinary small integer pairs.
-fn coefficients(roots: &[(i32, i32)]) -> Test<Vec<Z>> {
+pub(super) fn coefficients(roots: &[(i32, i32)]) -> Test<Vec<Z>> {
     let mut a = vec![(1, 0)];
     for &(r, s) in roots {
         a.push((0, 0));
@@ -97,6 +99,103 @@ fn precision_retry_and_maximum_degree() -> Test {
     terms[64] = rect("0", "0.7", "0", "0.7")?;
     let high = P::new(&terms)?;
     assert_eq!(high.count_roots_in_disk_at(&c, &D::ONE, 24)?, Some(64));
+    Ok(())
+}
+
+#[test]
+fn retain_last_certified_disk_on_failed_halving() -> Test {
+    let c = center(0, 0);
+    let f = P::new(&coefficients(&[(0, 0), (1, 0)])?)?;
+    let report = f
+        .refine_root_disk_at(&c, &D::from(3), 8, 16)?
+        .ok_or("missing cluster")?;
+    assert_eq!(report.count, 2);
+    assert_eq!(report.radius, D::new(15, 1));
+    assert_eq!(report.halvings, 1);
+    assert_eq!(
+        report.stop,
+        Stop::FewerRoots {
+            radius: D::new(75, 2),
+            count: 1,
+        }
+    );
+    // Both a boundary root and an uncertain input prevent the next cut.
+    for a in [point(-1, 0)?, rect("-1", "0.25", "0", "0")?] {
+        let linear = P::new(&[point(1, 0)?, a])?;
+        let report = linear
+            .refine_root_disk_at(&c, &D::from(8), 8, 16)?
+            .ok_or("missing linear root")?;
+        assert_eq!(report.count, 1);
+        assert_eq!(report.radius, D::from(2));
+        assert_eq!(report.halvings, 2);
+        assert_eq!(report.stop, Stop::Inconclusive { radius: D::ONE });
+        assert_eq!(linear.refine_root_disk_at(&c, &D::ONE, 8, 16)?, None);
+    }
+    Ok(())
+}
+
+#[test]
+fn fixed_center_budgets_and_empty_disks() -> Test {
+    let c = center(1, -2);
+    let f = P::new(&coefficients(&[(1, -2), (1, -2), (1, -2)])?)?;
+    for budget in [0, 1, 8, 64] {
+        let report = f
+            .refine_root_disk_at(&c, &D::ONE, budget, 80)?
+            .ok_or("missing repeated root")?;
+        assert_eq!(report.count, 3);
+        assert_eq!(report.halvings, budget);
+        assert_eq!(report.stop, Stop::Budget);
+        let scale = Q::from_integer(1_i128 << budget);
+        assert_eq!(report.radius.to_rational()? * scale, Q::from_integer(1));
+    }
+    let outside = center(10, -2);
+    let empty = f
+        .refine_root_disk_at(&outside, &D::ONE, 4, 24)?
+        .ok_or("missing exclusion")?;
+    assert_eq!(empty.stop, Stop::Empty);
+    assert_eq!(empty.radius, D::ONE);
+    assert_eq!(empty.count, 0);
+    assert_eq!(empty.halvings, 0);
+    Ok(())
+}
+
+#[test]
+fn directed_subnormal_trials_and_resolution() -> Test {
+    let c = center(0, 0);
+    let f = P::new(&[point(1, 0)?, point(0, 0)?])?;
+    // At two digits the smallest subnormal has exponent −10¹⁸.
+    // Downward halving visits 5, 2, 1 units and rejects zero.
+    let least = "1e-1000000000000000000".parse::<D>()?;
+    let start = "5e-1000000000000000000".parse::<D>()?;
+    let report = f
+        .refine_root_disk_at(&c, &start, 8, 2)?
+        .ok_or("missing subnormal disk")?;
+    assert_eq!(report.count, 1);
+    assert_eq!(report.halvings, 2);
+    assert_eq!(report.stop, Stop::Resolution);
+    assert_eq!(report.radius, least);
+    // One digit can no longer certify a positive lower term magnitude.
+    assert_eq!(f.refine_root_disk_at(&c, &least, 8, 1)?, None);
+    Ok(())
+}
+
+#[test]
+fn refinement_limits_even_when_no_trial_is_needed() -> Test {
+    let c = center(0, 0);
+    let f = P::new(&[])?;
+    let limit = Err(RealError::Limit);
+    for budget in [65, usize::MAX] {
+        assert_eq!(f.refine_root_disk_at(&c, &D::ONE, budget, 8), limit);
+    }
+    for p in [0, 4097, usize::MAX] {
+        assert_eq!(f.refine_root_disk_at(&c, &D::ONE, 0, p), limit);
+    }
+    let invalid = Err(RealError::Domain);
+    for r in [D::ZERO, -D::ZERO, -D::ONE, D::NAN, D::INFINITY] {
+        assert_eq!(f.refine_root_disk_at(&c, &r, 0, 16), invalid);
+    }
+    let bad = Complex::new(D::INFINITY, D::ZERO);
+    assert_eq!(f.refine_root_disk_at(&bad, &D::ONE, 0, 16), invalid);
     Ok(())
 }
 
