@@ -40,7 +40,8 @@ jobs:
       - run: cargo test --locked --no-default-features
       - run: cargo test --locked
       - run: rustup component add clippy
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      # numkit shares the workspace. tools/lint.sh lints it with its own toolchain.
+      - run: cargo clippy --locked --all-targets --no-deps -- -D warnings
       - run: python3 tests/bindings.py ../../target/debug/libnumkit_capi.so
       - run: cargo test --locked --release
         env:
