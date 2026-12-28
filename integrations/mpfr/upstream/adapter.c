@@ -2023,7 +2023,7 @@ int mpfr_can_round(mpfr_srcptr x, mpfr_exp_t err, mpfr_rnd_t from,
     long width = err > x->_mpfr_prec ? err : x->_mpfr_prec;
     mpz_t lo, hi, delta;
     mpz_inits(lo, hi, delta, NULL);
-    long e = mpfr_get_z_2exp(lo, x);
+    mpfr_get_z_2exp(lo, x);
     mpz_mul_2exp(lo, lo, width - x->_mpfr_prec);
     mpz_set(hi, lo);
     mpz_setbit(delta, width - err);
@@ -2035,9 +2035,10 @@ int mpfr_can_round(mpfr_srcptr x, mpfr_exp_t err, mpfr_rnd_t from,
     mpfr_t a, b;
     mpfr_init2(a, p);
     mpfr_init2(b, p);
-    e -= width - x->_mpfr_prec;
-    mpfr_set_z_2exp(a, lo, e, to);
-    mpfr_set_z_2exp(b, hi, e, to);
+    /* Discard the common power of two. Keeping the input exponent
+     * could collapse both endpoints to zero or infinity. */
+    mpfr_set_z(a, lo, to);
+    mpfr_set_z(b, hi, to);
     int same = mpfr_equal_p(a, b);
     mpfr_clear(a);
     mpfr_clear(b);

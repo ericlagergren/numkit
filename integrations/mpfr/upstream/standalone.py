@@ -91,7 +91,8 @@ def main():
         ], check=True, env=env)
         objects.append(obj)
 
-    wrappers = build(out)
+    link_args = [*objects, *build(out), "-L", lib, "-Wl,-rpath," + str(lib),
+                 "-lnumkit_capi", "-lgmp", "-lm"]
 
     def run(name):
         exe = out / name
@@ -101,9 +102,7 @@ def main():
             # Pull in test support only. Never add the MPFR implementation
             # archive, its internal objects, or generated unsupported stubs.
             link = subprocess.run([
-                "cc", tests / (name + ".o"), tests / ".libs/libfrtests.a", *objects, *wrappers,
-                "-L", lib, "-Wl,-rpath," + str(lib), "-lnumkit_capi", "-lgmp", "-lm",
-                "-o", exe,
+                "cc", tests / (name + ".o"), tests / ".libs/libfrtests.a", *link_args, "-o", exe,
             ], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             log.write(link.stdout)
             if link.returncode:
@@ -138,6 +137,12 @@ def main():
                 print(*row, sep="\t", file=report, flush=True)
                 counts[row[1]] += 1
     print(f"{len(names)} programs", dict(counts), out / "results.tsv")
+    # Exercise the standalone exponent limits separately from the upstream counts.
+    regression = out / "regression"
+    subprocess.run(["cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-I", root / "install/include", here / "regression.c", *link_args,
+                    "-o", regression], check=True, env=env)
+    subprocess.run([regression], check=True, timeout=args.timeout, env=env)
     return int(counts["pass"] != len(names))
 
 

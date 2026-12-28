@@ -63,7 +63,9 @@ python3 integrations/mpfr/upstream/standalone.py "$root/gnu" "$root/full"
 
 Every output directory must be new. A full run returns failure for any
 missing symbol, timeout, skipped program, unsupported operation or failed
-check. Inspect `results.tsv` for unresolved symbols and completed Rust
+check. The runner also checks [adapter regressions](regression.c) at the
+standalone exponent limits, separately from the upstream counts.
+Inspect `results.tsv` for unresolved symbols and completed Rust
 operations per program. The list includes calls from test setup and
 indirect calls. A conversion alone can set `decimal_conversion`. Use
 `rust_arithmetic` to see which arithmetic functions actually ran.

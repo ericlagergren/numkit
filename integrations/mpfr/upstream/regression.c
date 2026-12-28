@@ -37,6 +37,19 @@ static void exponent_limits(mpfr_ptr a, mpfr_ptr b, mpfr_ptr v) {
     assert(mpfr_set_emin(low) == 0);
     assert(mpfr_set_emax(high) == 0);
 
+    /* Rounding the significand is independent of the exponent, even
+     * when both interval endpoints would underflow or overflow. */
+    assert(mpfr_set_emin(mpfr_get_emin_min()) == 0);
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    for (int sign = -1; sign <= 1; sign += 2) {
+        assert(mpfr_set_exp(a, sign < 0 ? mpfr_get_emin() : mpfr_get_emax()) == 0);
+        assert(!mpfr_can_round(a, 2, MPFR_RNDD, MPFR_RNDN, 3));
+        assert(mpfr_can_round(a, 8, MPFR_RNDD, MPFR_RNDN, 3));
+        assert(mpfr_flags_save() == 0);
+    }
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+
     /* AGM is homogeneous. Squaring either magnitude exceeds the
      * exponent range, but the final mean fits at both scales. */
     for (int sign = -1; sign <= 1; sign += 2) {
