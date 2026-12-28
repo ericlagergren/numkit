@@ -34,8 +34,8 @@ fn finite<T: DecimalExpRound + DecimalHyperbolicRound + DecimalTrigRound + Debug
     ] {
         let x = Interval::new(a, b)?;
         same!(
-            x, try_cbrt, try_exp, try_exp2, try_exp_m1, try_sinh, try_cosh, try_tanh, try_asinh,
-            try_atan
+            x, try_cbrt, try_exp, try_exp2, try_exp10, try_exp_m1, try_sinh, try_cosh, try_tanh,
+            try_asinh, try_atan
         );
         if b <= one {
             same!(x, try_asin, try_acos);
@@ -53,9 +53,9 @@ fn finite<T: DecimalExpRound + DecimalHyperbolicRound + DecimalTrigRound + Debug
             ($($f:ident),+) => {$(assert_eq!(x.$f()?,x);)+};
         }
         unchanged!(
-            try_cbrt, try_exp, try_exp2, try_exp_m1, try_ln, try_ln_1p, try_log2, try_log10,
-            try_sinh, try_cosh, try_tanh, try_asinh, try_acosh, try_atanh, try_asin, try_acos,
-            try_atan
+            try_cbrt, try_exp, try_exp2, try_exp10, try_exp_m1, try_ln, try_ln_1p, try_log2,
+            try_log10, try_sinh, try_cosh, try_tanh, try_asinh, try_acosh, try_atanh, try_asin,
+            try_acos, try_atan
         );
     }
     Ok(())
@@ -76,6 +76,9 @@ fn domains<T: DecimalExpRound + DecimalHyperbolicRound + DecimalTrigRound + Debu
     };
     check(all.try_exp()?, upper(z), Dac);
     check(all.try_exp2()?, upper(z), Dac);
+    check(all.try_exp10()?, upper(z), Dac);
+    check(lower(z).try_exp10()?, span(z, one), Dac);
+    check(upper(z).try_exp10()?, upper(one), Dac);
     check(all.try_exp_m1()?, upper(minus), Dac);
     check(lower(z).try_exp()?, span(z, one), Dac);
     check(upper(z).try_exp2()?, upper(one), Dac);
@@ -141,6 +144,7 @@ fn domains<T: DecimalExpRound + DecimalHyperbolicRound + DecimalTrigRound + Debu
     // A later bounded image cannot strengthen a previous partial evaluation.
     let weak = span(minus, one).try_sqrt()?;
     assert_eq!(weak.try_exp()?.decoration(), Trv);
+    assert_eq!(weak.try_exp10()?.decoration(), Trv);
     assert_eq!(weak.try_asin()?.decoration(), Trv);
     assert_eq!(weak.try_cosh()?.decoration(), Trv);
     Ok(())
@@ -152,12 +156,13 @@ fn extremes<T: DecimalExpRound + DecimalHyperbolicRound + Debug>() -> Test {
     let range = Err(ConversionError::Range);
     assert_eq!(max.try_exp(), range);
     assert_eq!(max.try_exp2(), range);
+    assert_eq!(max.try_exp10(), range);
     assert_eq!(max.try_exp_m1(), range);
     assert_eq!(max.try_sinh(), range);
     assert_eq!(max.try_cosh(), range);
     assert_eq!(min.try_sinh(), range);
     assert_eq!(min.try_cosh(), range);
-    for x in [min.try_exp()?, min.try_exp2()?] {
+    for x in [min.try_exp()?, min.try_exp2()?, min.try_exp10()?] {
         assert_eq!(
             x.bounds(),
             Some((Some(T::ZERO), Some(T::MIN_POSITIVE_SUBNORMAL)))

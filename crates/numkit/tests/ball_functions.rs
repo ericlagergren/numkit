@@ -3,9 +3,9 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalHyperbolicRound,
-    DecimalInspect, DecimalMean, DecimalTrigRound, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Interval,
-    IntervalEndpoint, Rounding,
+    Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalExpRound,
+    DecimalHyperbolicRound, DecimalInspect, DecimalMean, DecimalTrigRound, Dpd32, Dpd64, Dpd96,
+    Dpd128, Dpd256, Interval, IntervalEndpoint, Rounding,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -14,6 +14,7 @@ fn check<T>() -> Test
 where
     T: IntervalEndpoint
         + DecimalMean
+        + DecimalExpRound
         + DecimalTrigRound
         + DecimalHyperbolicRound
         + DecimalInspect
@@ -22,6 +23,43 @@ where
     let zero = Ball::new(T::ZERO, T::ZERO)?;
     let one = Ball::new(T::ONE, T::ZERO)?;
     let unit = Ball::new(T::ZERO, T::ONE)?;
+
+    // [1, 3] maps to [2, 8] under exp2. No recentering error here.
+    let input = Ball::new(T::parse_exact("2")?, T::ONE)?;
+    let image = Ball::new(T::parse_exact("5")?, T::parse_exact("3")?)?;
+    assert_eq!(input.try_exp2()?, image);
+    assert_eq!(image.try_log2()?, input);
+    let touching = Ball::new(T::ONE, T::ONE)?;
+    assert_eq!(touching.try_log2(), Err(ConversionError::Invalid));
+    assert_eq!(touching.try_log10(), Err(ConversionError::Invalid));
+    assert_eq!(unit.try_ln_1p(), Err(ConversionError::Invalid));
+
+    // Test each endpoint separately. Forming one ball from two widely
+    // separated inputs could round the lower bound down to zero.
+    let mut count = 0;
+    for line in include_str!("interval_functions.txt").lines() {
+        let mut row = line.split_whitespace();
+        let [op, _, a, b, lo, hi] = [(); 6].map(|_| row.next().unwrap_or_default());
+        let evaluate = match op {
+            "exp2" => Ball::<T>::try_exp2,
+            "expm1" => Ball::<T>::try_exp_m1,
+            "log2" => Ball::<T>::try_log2,
+            "log10" => Ball::<T>::try_log10,
+            "log1p" => Ball::<T>::try_ln_1p,
+            _ => continue,
+        };
+        for (x, digits) in [(a, lo), (b, hi)] {
+            let point = Ball::new(T::parse_exact(x)?, T::ZERO)?;
+            let y = evaluate(point)?;
+            let left = T::parse_round(digits, Rounding::Floor)?.0;
+            let right = T::parse_round(digits, Rounding::Ceiling)?.0;
+            assert!(y.contains(&left) && y.contains(&right), "{line}");
+            assert_eq!(*y.radius(), right.try_sub(&left)?, "{line}");
+            count += 1;
+        }
+    }
+    assert_eq!(count, 58);
+
     let half = T::parse_exact("0.5")?;
     let arc = Ball::new(T::parse_exact("1.5")?, half)?;
     for x in [arc, -arc] {
@@ -125,9 +163,14 @@ where
     assert_eq!(outside.try_acosh(), Err(ConversionError::Invalid));
     assert_eq!(unit.try_atanh(), Err(ConversionError::Invalid));
     let huge = Ball::new(T::MAX, T::ZERO)?;
+    assert_eq!(huge.try_exp2(), Err(ConversionError::Range));
+    assert_eq!(huge.try_exp_m1(), Err(ConversionError::Range));
     assert_eq!(huge.try_sinh(), Err(ConversionError::Range));
     assert_eq!(huge.try_cosh(), Err(ConversionError::Range));
     let tiny = T::MIN_POSITIVE_SUBNORMAL;
+    let least = Ball::new(tiny, T::ZERO)?;
+    assert_eq!(least.try_ln_1p()?.into_parts(), (T::ZERO, tiny));
+    assert_eq!(least.try_exp_m1()?.into_parts(), (tiny.next_up(), tiny));
     assert_eq!(
         Ball::new(T::MAX, tiny)?.try_sin(),
         Err(ConversionError::Range)
