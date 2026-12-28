@@ -4,14 +4,24 @@ use numkit::{Ball, Context, Decimal};
 
 use crate::{Bounds, RealError};
 
+mod bessel_second;
 mod beta;
+mod fresnel;
 mod polynomial;
+
+mod elliptic;
 mod trig;
+mod trig_integrals;
 
+mod exp_integrals;
 mod gamma;
+mod hurwitz;
 mod powers;
+mod zeta;
 
+mod airy;
 mod cauchy;
+mod polylog;
 
 /// A fixed set of possible values, including every point of an interval or ball.
 ///
@@ -58,7 +68,9 @@ impl From<Ball<Decimal>> for RealSet {
     }
 }
 
+mod digamma;
 mod distributions;
+mod lambert;
 
 /// Enclosure and domain coverage for an operation on measured inputs.
 /// A precision or arithmetic failure is reported separately as [`RealError`].
@@ -95,6 +107,8 @@ pub enum PartialRange {
     /// No finite restriction, including when two rounded rays meet.
     Entire,
 }
+
+mod dirichlet;
 
 impl RealSet {
     /// Round the original measurement outward at this precision.
@@ -212,6 +226,8 @@ impl RealSet {
     }
 }
 
+mod jacobi;
+
 fn context(precision: usize) -> Result<Context, RealError> {
     Context::new(precision).map_err(|_| RealError::Limit)
 }
@@ -254,3 +270,5 @@ fn split(x: &Bounds, y: &Bounds, cx: &mut Context) -> Result<PartialRange, RealE
         _ => PartialRange::Entire,
     })
 }
+
+mod weierstrass;

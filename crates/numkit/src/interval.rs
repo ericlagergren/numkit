@@ -80,6 +80,8 @@ impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEn
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+#[cfg(feature = "alloc")]
+mod atan;
 mod cancel;
 mod functions;
 mod overlap;
@@ -927,6 +929,30 @@ impl Interval<Decimal> {
         Self::new(
             directed(cx, Floor, |c| c.exp_certified(&self.lo))?,
             directed(cx, Ceiling, |c| c.exp_certified(&self.hi))?,
+        )
+    }
+
+    /// Enclose two raised to each value. Small integer powers round
+    /// once from an exact decimal coefficient. Other inputs use directed
+    /// logarithms and exponentials and can give a wider enclosure.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Interval};
+    /// let x = Interval::new(Decimal::from(-3), Decimal::new(5, 1))?;
+    /// let y = x.exp2_with(&mut Context::new(4)?)?;
+    /// assert_eq!(y.into_bounds(), (Decimal::new(125, 3), Decimal::new(1415, 3)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Rejects overflow and exhausted working precision. An exact
+    /// context accepts integer exponents through [`crate::MAX_PRECISION`]
+    /// in magnitude.
+    pub fn exp2_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::new(
+            directed(cx, Floor, |c| c.exp2_bound(&self.lo))?,
+            directed(cx, Ceiling, |c| c.exp2_bound(&self.hi))?,
         )
     }
 
