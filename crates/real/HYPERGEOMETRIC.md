@@ -5,6 +5,9 @@ For example, the image of [−64, 0.125] at b = 1 and p = 16 lies within
 [−1, 1.13]. A negative argument can give oscillations between endpoints.
 The enclosure includes those interior values.
 
+For more upper or lower parameters and terminating polynomials, see
+[generalized hypergeometric series](PFQ.md).
+
 The integer parameter must be positive. Zero and negative integers are
 poles of the parameter family and give `RealError::Domain`. The work
 limits are 1 to 256 output digits, |x| ≤ 64 and at most 256 terms on
