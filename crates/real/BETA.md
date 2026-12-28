@@ -242,6 +242,37 @@ grid. The bounds need not be adjacent. Neither tail calls a scalar
 special-function estimate. The methods are eager and do not support
 noninteger shapes or lazy `Real` expressions.
 
+## Binomial tails for a measured probability
+
+For n independent trials with a common success probability x, let
+X count the successes. Use `x.binomial_cdf_at(n, k, p)` for Pr(X ≤ k)
+and `x.binomial_sf_at(n, k, p)` for the strict survival probability
+Pr(X > k). Both methods allow 0 through 64 trials, any signed 64-bit
+count and 1 through 4,096 output digits.
+
+For 0 ≤ k < n, take a = k + 1 and b = n − k. The lower beta
+probability sums the cases with at least k + 1 successes. The
+complementary beta probability sums at most k successes. Thus the
+CDF decreases in x and survival increases. Both are evaluated directly,
+including small tails when the other probability rounds to one.
+
+For k < 0 the CDF is zero and survival is one. For k ≥ n those
+values reverse. This covers zero trials without constructing a beta
+distribution with a zero shape. Both methods still classify the
+original input in [0, 1]. A measurement just touching the unit
+interval can give a partial singleton even for a constant probability.
+An empty input stays empty and an entirely invalid one is undefined.
+The constant cases require no arithmetic on complement coordinates.
+
+The [tests](tests/binomial.rs) use independent rational Bernoulli
+convolutions at 1/4, 1/2 and 3/4 for every trial count through 64
+and every k from 0 through n. They also check measured tails down
+to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
+
+```sh
+cargo test --locked -p numkit-real --test binomial --test beta
+```
+
 ## Independent checks
 
 The [tests](tests/beta.rs) expand (1−t)^(b−1) before integration and

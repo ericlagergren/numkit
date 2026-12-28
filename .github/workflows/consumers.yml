@@ -1,0 +1,49 @@
+name: Numeric C consumers
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/consumers.yml"
+      - "integrations/capi/**"
+      - "integrations/mpfr/**"
+  workflow_dispatch:
+concurrency:
+  group: numeric-c-consumers-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup default 1.94.0
+      - run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libgmp-dev libflint-dev
+      - run: integrations/mpfr/build-lib.sh "$RUNNER_TEMP/shim"
+        id: build
+      - name: Check every exported C function is exercised
+        run: python3 integrations/capi/tests/calls.py "$RUNNER_TEMP/shim/target/release"
+      - name: Compare all rational widths to Python fractions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 integrations/capi/tests/rational.py "$RUNNER_TEMP/shim/target/release/libnumkit_capi.so"
+      - name: Test the MPFR adapter
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: integrations/mpfr
+        run: |
+          lib="$RUNNER_TEMP/shim/target/release"
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -O1 \
+             -I../capi/include number.c format.c test.c -L"$lib" -Wl,-rpath,"$lib" \
+             -lnumkit_capi -lgmp -lm -o "$RUNNER_TEMP/check"
+          UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/check"
+      - name: Compare GNU MPC, MPFI and FLINT with MPFR
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 integrations/mpfr/consumers.py "$RUNNER_TEMP/shim"
+      - name: Compare both GNU Awk builds
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: integrations/mpfr/test-gawk.sh
