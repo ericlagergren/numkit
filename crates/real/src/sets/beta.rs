@@ -4,8 +4,13 @@ use numkit::{Context, Decimal, DecimalSum, Rounding, Status};
 
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
+mod inverse;
+
 /// A clipped endpoint, represented as the exact sum of two decimals.
 type Endpoint = (Decimal, Decimal);
+
+/// One directed value at an endpoint, for either monotonicity.
+type Evaluate = fn(&Endpoint, u32, u32, bool, Context) -> Result<Decimal, RealError>;
 
 /// An ordinary interval endpoint needs no radius correction.
 fn point(x: Decimal) -> Endpoint {
@@ -132,7 +137,7 @@ impl RealSet {
         b: u32,
         precision: usize,
     ) -> Result<SetImage, RealError> {
-        self.beta_tail(a, b, precision, false)
+        self.beta_image(a, b, precision, false, tail)
     }
 
     /// Enclose the decreasing upper tail 1 − Iₓ(a,b) directly. This
@@ -147,17 +152,18 @@ impl RealSet {
         b: u32,
         precision: usize,
     ) -> Result<SetImage, RealError> {
-        self.beta_tail(a, b, precision, true)
+        self.beta_image(a, b, precision, true, tail)
     }
 
     /// Clip the original measurement, then use monotonicity to choose
     /// the endpoint for each outward rounding direction.
-    fn beta_tail(
+    fn beta_image(
         &self,
         a: u32,
         b: u32,
         precision: usize,
         upper: bool,
+        evaluate: Evaluate,
     ) -> Result<SetImage, RealError> {
         if a == 0 || b == 0 {
             return Err(RealError::Domain);
@@ -201,8 +207,8 @@ impl RealSet {
         };
         let work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
         let (left, right) = if upper { (hi, lo) } else { (lo, hi) };
-        let lower = tail(&left, a, b, upper, work.with_rounding(Rounding::Floor))?;
-        let higher = tail(&right, a, b, upper, work.with_rounding(Rounding::Ceiling))?;
+        let lower = evaluate(&left, a, b, upper, work.with_rounding(Rounding::Floor))?;
+        let higher = evaluate(&right, a, b, upper, work.with_rounding(Rounding::Ceiling))?;
         let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
         let range = Bounds::new(lower, higher)?.round_with(&mut out)?;
         Ok(if partial {
