@@ -21,6 +21,35 @@ ball contains 1 then c ≥ 0.5, so we can form 1 − c exactly and compare
 it with r to distinguish contact from crossing. A rounded interval
 touching 1 alone cannot establish membership.
 
+## Fisher F distribution
+
+[`f_cdf_at` and `f_sf_at`](src/sets/beta/fisher.rs) take fixed positive
+even numerator and denominator degrees of freedom 2a and 2b, with their
+sum at most 130. Precision is 1 through 4,096 significant digits. All real
+x are in the domain. For x ≤ 0 the CDF is zero and the strict survival
+probability is one. A measurement crossing zero is fully defined, and
+an empty measurement stays empty. Invalid parameters and precision are
+checked first. Arithmetic errors, including overflow while bounding a
+positive measurement, propagate.
+
+For x > 0 let z = ax/(ax+b) and w = b/(ax+b). The CDF is I_z(a,b) and
+the survival probability is I_w(b,a). These follow by substituting z
+in the F density. Since z increases with x, the CDF uses the measured
+endpoints in increasing order and survival uses them in reverse.
+
+Use weights (ax, b) up to x = 1 and (a, b/x) above one. Both weights
+stay below 65 and their sum is at least one. Divide each lower weight
+by the upper total for lower coordinates, and each upper weight by
+the lower total for upper coordinates. Evaluate the positive polynomial
+below at these directed coordinates with 16 guard digits. Neither tail
+requires subtracting a rounded probability or a rounded coordinate
+from one. Underflow can give a zero lower bound. The methods retain
+outward upper bounds and do not promise adjacent endpoints.
+
+The [tests](tests/fisher.rs) compare both tails with exact integrals
+and check reciprocal symmetry, mixed measurements and exponent limits.
+Run `cargo test --locked -p numkit-real --test fisher`.
+
 ## Bounds
 
 For nonnegative x and y = 1 − x, the lower probability equals
@@ -141,3 +170,55 @@ balls separated from 1 by less than a working unit.
 ```sh
 cargo test --locked -p numkit-real --test beta
 ```
+
+## Inverting either probability
+
+The [inverse methods](src/sets/beta/inverse.rs) accept the same shapes
+and measured domain, with 1 through 128 output digits. Use
+`regularized_beta_inv_at(a, b, precision)` for the increasing lower
+probability and `regularized_beta_complement_inv_at` for the decreasing
+upper probability. A small upper probability enters the solve directly.
+Both methods share the original endpoint clipping rules above.
+
+At each endpoint use the smaller probability t. A target above 1/2
+is replaced by its complement formed from the original data. Use
+I₁₋ₓ(b,a) = 1 − Iₓ(a,b) to select the shapes and whether to reflect the
+result. A lower bound on 1 − x needs an upper bound on x and conversely.
+Round t toward the required bound on its increasing inverse, then solve
+for that rounded target. This preserves the requested inequality.
+
+For 0 < t ≤ 1/2 let F(x) = Iₓ(a,b) with the selected shapes. Interpreting
+F as the probability of at least a successes in n independent trials,
+the event that the first a succeed gives the lower bound and the union
+over a-subsets gives the upper bound
+
+```text
+x^a ≤ F(x) ≤ C(n,a) x^a < 10^20 x^a.
+```
+
+If e is the adjusted exponent of t, start with L = 0 and
+H = 10^ceil((e+1)/a). This encloses the root and H is less than
+10^22 times its value, independent of e. Use the full signed 64-bit
+decimal exponent. By Bernoulli's inequality, x^a ≤ 1/2 also implies
+1 − x ≥ 1/(2a), limiting relative accuracy loss on reflection.
+
+At a strictly interior trial m, compute directed bounds on F(m). If
+the upper bound is at most t, m can replace L. If the lower bound is
+at least t, m can replace H. Equality of both with t certifies a root.
+Otherwise try two more points between L and m and between m and H.
+Keep this inner bracket only after proving both endpoint inequalities.
+Rounded trial locations need not be exact midpoints.
+
+For p output digits the solver uses p + 16 digits and at most
+4(p + 24) iterations per endpoint, at most 608. Each iteration makes
+at most four directed polynomial evaluations. Apart from exact cases,
+stop when L is positive and the upward width has adjusted exponent
+strictly below the adjusted exponent of L minus (p + 4), meaning
+the width is less than L × 10^−(p+4). Indecisive comparisons, a missing
+interior trial and iteration exhaustion return `RealError::Unresolved`.
+The final grid enclosure need not be adjacent.
+
+The [tests](tests/beta.rs) invert both exact rational polynomial values
+at 56 combinations of shapes and roots. Additional cases cover ties,
+an unresolvable subnormal root, a probability of 10⁻⁷⁶⁸⁰ and a root
+whose exponent is below the signed 32-bit range.
