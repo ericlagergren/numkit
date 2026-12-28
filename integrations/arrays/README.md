@@ -1840,6 +1840,60 @@ Run `cargo test --locked --features ndarray`,
 `cargo test --locked --features faer` and
 `cargo test --locked --all-features` in this directory.
 
+## Full decimal SVD
+
+Use `DecimalFullSvd::decimal_full_svd` for square left and right bases.
+The method calls the [compact SVD](#compact-decimal-svd) with the same
+parameters. For m × n input it returns U of shape m × m, V of shape n × n
+and the diagonal of the rectangular Σ in A ≈ U Σ Vᵀ. It preserves the
+first `retained` columns of both compact factors and their singular values,
+including the rounding and quantum of each entry. The diagonal is padded
+with zeros to length min(m, n).
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalFullSvd;
+
+let a = arr2(&[[3, 0], [4, 0], [0, 0]]).mapv(Decimal::from);
+let mut cx = Context::new(30)?;
+let f = a.decimal_full_svd(&Decimal::ZERO, &Decimal::ZERO, 0, &mut cx)?;
+assert_eq!(f.retained, 1);
+assert_eq!(f.u.dim(), (3, 3));
+assert_eq!(f.v.dim(), (2, 2));
+assert_eq!(f.singular_values, [Decimal::from(5), Decimal::ZERO]);
+assert_eq!(f.max_residual, Decimal::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each new column contributes zero to the reconstruction. Consequently the
+exact maximum entrywise residual is unchanged, even if the cutoff removed
+a nonzero value. Additional directions need not be in the exact null
+spaces. With no retained values the two bases are identity matrices,
+including on empty axes.
+
+To complete either basis, reorthogonalize a private copy of its rounded
+columns with two passes of modified Gram-Schmidt. At each subsequent step
+choose the coordinate axis with the smallest working sum of squared
+entries in the corresponding row, breaking ties by lowest index. For
+orthonormal columns this maximizes the norm left after projection.
+Orthogonalize the axis in two passes and normalize it. Work at 16 extra
+digits with ties to even, rounding the added columns in the caller's
+context. Arithmetic conditions accumulate with deferred traps.
+
+Independence is checked on the **returned** factors. For each square
+factor Q of order d compute the exact largest absolute entry e of QᵀQ − I
+and require d e < 1. This bounds the infinity norm strictly below one,
+so QᵀQ is invertible. Orthogonality remains approximate. Inspect
+`max_u_orthogonality_error` and `max_v_orthogonality_error` for the two
+errors. `FullSvdError::UnresolvedBasis` means the sufficient check failed
+or a working direction vanished. Higher precision or a tighter correlation
+tolerance can help. Compact limits apply, including order ≤16 and
+precision ≤512. Completion and checks add O(m³ + n³) arithmetic operations
+and O(m² + n²) decimal storage.
+
 ## Compact decimal SVD
 
 Import `DecimalSvd` to decompose an m × n matrix of `Decimal` values as
