@@ -149,7 +149,26 @@ static void rules(void) {
     check_decimal(numkit_decimal_parse("1234", 2), "12", 0);
 }
 
+static void elementary(void) {
+    const uint32_t rounded = NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED;
+    const int even = NUMKIT_ROUNDING_HALF_EVEN;
+    decimal *one = read("1");
+    decimal *two = read("2");
+    decimal *three = read("3");
+    check_decimal(numkit_decimal_rem(three, two, 5, even), "1", 0);
+    check_decimal(numkit_decimal_pow(two, three, 5, even), "8", 0);
+    check_decimal(numkit_decimal_exp(one, 5, NUMKIT_ROUNDING_FLOOR), "2.7182", rounded);
+    check_decimal(numkit_decimal_log(two, 5, NUMKIT_ROUNDING_CEILING), "0.69315", rounded);
+    check_decimal(numkit_decimal_sin(one, 5, even), "0.84147", rounded);
+    check_decimal(numkit_decimal_cos(one, 5, even), "0.54030", rounded);
+    check_decimal(numkit_decimal_atan2(two, one, 5, even), "1.1071", rounded);
+    numkit_decimal_free(three);
+    numkit_decimal_free(two);
+    numkit_decimal_free(one);
+}
+
 static void finish(void) {
+    elementary();
     rules();
     for (size_t i = 0; i < COUNT(table); i++) {
         if (!table[i].used) {
