@@ -128,37 +128,61 @@ impl<T: Copy + PartialOrd> Piece<T> {
             [neg, pos]
         }
     }
-}
 
-impl<T: IntervalEndpoint> Piece<T> {
     /// Intersect with a closed domain. An open zero cannot supply a
     /// singleton solution even though an outward enclosure contains it.
-    fn clip(mut self, (lo, hi): (Option<T>, Option<T>)) -> Result<Option<Self>, ConversionError> {
+    fn clip(
+        mut self,
+        (lo, hi): (Option<T>, Option<T>),
+        compare: impl Fn(Edge<T>, T) -> Result<Ordering, ConversionError>,
+    ) -> Result<Option<Self>, ConversionError> {
         if let Some(a) = lo {
             if !matches!(self.hi, Edge::Infinite) {
-                let cmp = self.hi.compare(a)?;
+                let cmp = compare(self.hi, a)?;
                 if cmp.is_lt() || (cmp.is_eq() && matches!(self.hi, Edge::OpenZero)) {
                     return Ok(None);
                 }
             }
-            if matches!(self.lo, Edge::Infinite) || self.lo.compare(a)?.is_lt() {
+            if matches!(self.lo, Edge::Infinite) || compare(self.lo, a)?.is_lt() {
                 self.lo = Edge::Closed(a);
             }
         }
         if let Some(b) = hi {
             if !matches!(self.lo, Edge::Infinite) {
-                let cmp = self.lo.compare(b)?;
+                let cmp = compare(self.lo, b)?;
                 if cmp.is_gt() || (cmp.is_eq() && matches!(self.lo, Edge::OpenZero)) {
                     return Ok(None);
                 }
             }
-            if matches!(self.hi, Edge::Infinite) || self.hi.compare(b)?.is_gt() {
+            if matches!(self.hi, Edge::Infinite) || compare(self.hi, b)?.is_gt() {
                 self.hi = Edge::Closed(b);
             }
         }
         Ok(Some(self))
     }
 
+    /// Clip each sign branch before taking the hull. With two branches
+    /// the product excludes zero, so the negative ray always comes first.
+    fn clipped_hull(
+        parts: [Option<Self>; 2],
+        bounds: (Option<T>, Option<T>),
+        compare: impl Fn(Edge<T>, T) -> Result<Ordering, ConversionError>,
+    ) -> Result<Option<Self>, ConversionError> {
+        let mut hull: Option<Self> = None;
+        for part in parts.into_iter().flatten() {
+            if let Some(piece) = part.clip(bounds, &compare)? {
+                if let Some(first) = &mut hull {
+                    first.hi = piece.hi;
+                } else {
+                    hull = Some(piece);
+                }
+            }
+        }
+        Ok(hull)
+    }
+}
+
+impl<T: IntervalEndpoint> Piece<T> {
     /// Close a branch with outward rounding and cap its decoration.
     fn enclose(self, d: Decoration) -> Result<ExtendedInterval<T>, ConversionError> {
         Ok(ExtendedInterval::new(self.lo.rounded(Floor)?, self.hi.rounded(Ceiling)?).capped(d))
@@ -243,27 +267,35 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
         if self.contains(T::ORIGIN) && product.contains(T::ORIGIN) {
             return Ok(domain.capped(Decoration::Trv));
         }
-        let mut hull: Option<Piece<T>> = None;
-        for part in Piece::pieces(product.bounds, self.bounds, T::ORIGIN)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(piece) = part.clip(bounds)? {
-                // With two branches the product excludes zero. The
-                // negative ray always precedes the positive ray.
-                if let Some(first) = &mut hull {
-                    first.hi = piece.hi;
-                } else {
-                    hull = Some(piece);
-                }
-            }
-        }
+        let parts = Piece::pieces(product.bounds, self.bounds, T::ORIGIN);
+        let hull = Piece::clipped_hull(parts, bounds, Edge::compare)?;
         hull.map_or(Ok(Self::empty()), |p| p.enclose(Decoration::Trv))
     }
 }
 
 #[cfg(feature = "alloc")]
 impl Edge<&Decimal> {
+    /// Compare n/d with x using the exact product from the fused kernel.
+    /// Neither the rounding grid nor the context exponent bounds apply.
+    fn compare_decimal(self, x: &Decimal) -> Result<Ordering, ConversionError> {
+        let value = match self {
+            Self::Infinite => return Err(ConversionError::Invalid),
+            Self::OpenZero => &Decimal::ZERO,
+            Self::Closed(v) => v,
+            Self::Ratio(n, d) => {
+                let mut work = Context::DEFAULT;
+                let product = work.product(x, d);
+                let order = n.partial_cmp(&product).ok_or(ConversionError::Invalid)?;
+                return Ok(if d.is_sign_negative() {
+                    order.reverse()
+                } else {
+                    order
+                });
+            }
+        };
+        value.partial_cmp(x).ok_or(ConversionError::Invalid)
+    }
+
     /// Infinite divisor limits and attained zeros both close at zero.
     fn rounded_with(
         self,
@@ -276,6 +308,22 @@ impl Edge<&Decimal> {
             Self::Closed(x) => Some(directed(cx, mode, |c| c.round(x))?),
             Self::Ratio(n, d) => Some(directed(cx, mode, |c| c.div(n, d))?),
         })
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl Piece<&Decimal> {
+    /// Round only the final, surviving bounds.
+    fn enclose_with(
+        self,
+        d: Decoration,
+        cx: &mut Context,
+    ) -> Result<ExtendedInterval<Decimal>, ConversionError> {
+        Ok(ExtendedInterval::new(
+            self.lo.rounded_with(Floor, cx)?,
+            self.hi.rounded_with(Ceiling, cx)?,
+        )
+        .capped(d))
     }
 }
 
@@ -306,8 +354,18 @@ impl ExtendedInterval<Decimal> {
         divisor: &Self,
         cx: &mut Context,
     ) -> Result<(Self, Option<Self>), ConversionError> {
+        let (a, b) = self.quotient_pair_with(divisor, cx)?;
+        Ok(Self::join_quotient(a, b))
+    }
+
+    /// Keep the two closures separate for reverse multiplication.
+    fn quotient_pair_with(
+        &self,
+        divisor: &Self,
+        cx: &mut Context,
+    ) -> Result<(Self, Self), ConversionError> {
         if self.is_ill() || divisor.is_ill() {
-            return Ok((Self::ill(), None));
+            return Ok((Self::ill(), Self::ill()));
         }
         let d = if divisor.contains(Decimal::ZERO) {
             Decoration::Trv
@@ -318,17 +376,12 @@ impl ExtendedInterval<Decimal> {
         let mut parts = Piece::pieces(self.as_bounds(), divisor.as_bounds(), &zero)
             .into_iter()
             .flatten();
-        let mut next = || -> Result<Self, ConversionError> {
-            let Some(piece) = parts.next() else {
-                return Ok(Self::empty());
-            };
-            Ok(Self::new(
-                piece.lo.rounded_with(Floor, cx)?,
-                piece.hi.rounded_with(Ceiling, cx)?,
-            )
-            .capped(d))
+        let mut next = || {
+            parts
+                .next()
+                .map_or(Ok(Self::empty()), |p| p.enclose_with(d, cx))
         };
-        Ok(Self::join_quotient(next()?, next()?))
+        Ok((next()?, next()?))
     }
 
     /// Hull of the quotient over the nonzero part of the divisor. When
@@ -360,5 +413,85 @@ impl ExtendedInterval<Decimal> {
     /// As for [`Self::div_with`].
     pub fn recip_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         Self::new(Some(Decimal::ONE), Some(Decimal::ONE)).div_with(self, cx)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl ExtendedInterval<Decimal> {
+    /// Enclose the missing factor x in b·x ∈ `product` for some b in `self`.
+    /// Keep both rays in increasing order even when their rounded endpoints
+    /// meet. A single component is followed by the empty set.
+    ///
+    /// When both operands contain zero, every x works. A zero-free known
+    /// factor gives the first component the decoration of division. Other
+    /// valid components have [`Decoration::Trv`]. NaI gives two NaIs.
+    ///
+    /// # Errors
+    ///
+    /// Required finite bounds must fit the context. An exact context
+    /// rejects nonterminating quotients.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, ExtendedInterval};
+    /// let one = ExtendedInterval::new(Some(Decimal::ONE), Some(Decimal::ONE));
+    /// let mut cx = Context::new(3)?;
+    /// let (left, right) = ExtendedInterval::entire().mul_rev_to_pair_with(&one, &mut cx)?;
+    /// assert_eq!(left.into_bounds(), Some((None, Some(Decimal::ZERO))));
+    /// assert_eq!(right.into_bounds(), Some((Some(Decimal::ZERO), None)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn mul_rev_to_pair_with(
+        &self,
+        product: &Self,
+        cx: &mut Context,
+    ) -> Result<(Self, Self), ConversionError> {
+        if self.contains(Decimal::ZERO) && product.contains(Decimal::ZERO) {
+            return Ok((Self::entire().capped(Decoration::Trv), Self::empty()));
+        }
+        product.quotient_pair_with(self, cx)
+    }
+
+    /// Enclose the hull of all possible missing factors. Every valid
+    /// result has [`Decoration::Trv`].
+    ///
+    /// # Errors
+    ///
+    /// Only the finite bounds of the hull must fit the context.
+    pub fn mul_rev_with(&self, product: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
+        self.mul_rev_in_with(product, &Self::entire(), cx)
+    }
+
+    /// Enclose all missing factors in `domain`. Clip each component
+    /// exactly, take the hull, then round its bounds outward. A coarse
+    /// context can widen the result beyond the domain. Every valid result
+    /// has [`Decoration::Trv`].
+    ///
+    /// # Errors
+    ///
+    /// Required finite bounds must fit the context. An exact context
+    /// rejects nonterminating quotients.
+    pub fn mul_rev_in_with(
+        &self,
+        product: &Self,
+        domain: &Self,
+        cx: &mut Context,
+    ) -> Result<Self, ConversionError> {
+        if self.is_ill() || product.is_ill() || domain.is_ill() {
+            return Ok(Self::ill());
+        }
+        let Some(bounds) = domain.as_bounds() else {
+            return Ok(Self::empty());
+        };
+        let zero = Decimal::ZERO;
+        let hull = if self.contains(Decimal::ZERO) && product.contains(Decimal::ZERO) {
+            Some(Piece {
+                lo: bounds.0.map_or(Edge::Infinite, Edge::Closed),
+                hi: bounds.1.map_or(Edge::Infinite, Edge::Closed),
+            })
+        } else {
+            let parts = Piece::pieces(product.as_bounds(), self.as_bounds(), &zero);
+            Piece::clipped_hull(parts, bounds, Edge::compare_decimal)?
+        };
+        hull.map_or(Ok(Self::empty()), |p| p.enclose_with(Decoration::Trv, cx))
     }
 }

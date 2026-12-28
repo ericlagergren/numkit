@@ -54,10 +54,13 @@ Run `cargo test --locked -p numkit-real --test fisher`.
 
 [`student_t_cdf_at` and `student_t_sf_at`](src/sets/beta/student.rs)
 enclose cumulative and strict survival probabilities of the standard
-Student t distribution for measured t and fixed even degrees of freedom
-ν = 2m from 2 through 64. They accept 1 through 4,096 significant digits.
-Every real argument is valid. Empty input stays empty, after parameter
-checks. Measurement arithmetic errors propagate.
+Student t distribution for measured t and fixed integer degrees of freedom
+ν from 1 through 64. They accept 1 through 4,096 significant digits for
+even ν and 1 through 256 for odd ν. Every real argument is valid. Empty
+input stays empty after parameter checks. Measurement arithmetic errors
+propagate.
+
+### Even ν = 2m
 
 Put s = t/√(ν + t²). The Student density is proportional to
 (1 + t²/ν)^(−m−1/2). Since t = √ν s/√(1−s²), the transformed density
@@ -80,6 +83,49 @@ The [tests](tests/student.rs) integrate the transformed density exactly
 when √(ν + t²) is rational. They also verify an algebraic identity for
 ν = 2, reflection, measurements spanning zero and extreme inputs.
 Run `cargo test --locked -p numkit-real --test student`.
+
+### Odd ν = 2m + 1
+
+The [odd-degree kernel](src/sets/beta/student/odd.rs) changes variables
+to θ = atan(t/√ν). The density in θ is cos(θ)^(2m)/(π C_m) where
+C_j = choose(2j,j)/4^j. Integration by parts gives the integral of
+cos(θ)^(2m) over [−π/2, π/2] as π C_m. Reflect negative inputs, then
+compute the small tail at x = |t|. At zero both tails are exactly 1/2.
+
+Up to the outward upper bound for √ν, put s = x/√ν. The integral from
+0 to atan(s) starts at A_0 = atan(s). The same integration by parts gives
+
+```text
+A_j = ((2j−1) A_(j−1) + s/(1+s²)^j) / (2j).
+Pr(T > x) = 1/2 − A_m/(π C_m).
+```
+
+For larger x put r = √ν/x and y = r²/(1+r²). The remaining area is
+the integral of sin(θ)^(2m) from 0 to atan(r). Substitution z = sin(θ)
+and expansion of (1−z²)^(−1/2) give
+
+```text
+Pr(T > x) = √y y^m / (π C_m) · Σ(j ≥ 0) C_j y^j / (ν+2j).
+```
+
+Since x > √ν, intersect the outward enclosure of y with [0, 1/2].
+The ratio of successive terms is at most 1/2, so twice the upper bound
+of the first omitted term bounds the remainder. Form √y as r/√(1+r²)
+to preserve very small Cauchy tails when squaring r underflows. The
+probability itself can still underflow, giving a zero lower bound.
+The larger tail uses the complementary interval.
+
+Work at w = precision + 32 digits with at most 31 recurrence steps and
+4w + 9 terms per series including the first omitted term. Evaluate π
+once by Machin's formula and at most one additional series per endpoint.
+The [tests](tests/student_odd.rs) compare against 72 incomplete beta
+references across all odd degrees, including neighbors of √63. They
+also compare ν = 1 with the standard Cauchy polar angle.
+
+```sh
+python3 tools/student_odd.py | diff -u crates/real/tests/student_odd.txt -
+cargo test --locked -p numkit-real --test student_odd
+```
 
 ## Bounds
 
@@ -141,6 +187,34 @@ to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
 ```sh
 cargo test --locked -p numkit-real --test binomial --test beta
 ```
+
+### Quantiles for a fixed binomial law
+
+The [count methods](src/sets/beta/binomial.rs) take a fixed
+`numkit::discrete::Binomial` with rational success probability and
+up to 4,096 trials. The measurement supplies the requested probability
+levels. Both methods return a closed interval with exact integer endpoints
+covering all requested counts. There is no precision parameter.
+
+- `levels.binomial_quantile(&law)` gives the first support count k
+  satisfying Pr(X ≤ k) ≥ level.
+- `levels.binomial_isf(&law)` gives the first support count k satisfying
+  Pr(X > k) ≤ level. Replace the level by its exact rational complement,
+  including at jumps, and reverse the endpoints.
+
+Clip the original levels to [0,1] before converting them. Empty,
+undefined and partially valid inputs follow the forward methods.
+A law with only one support point needs no endpoint conversion.
+Otherwise each nonzero term of a clipped endpoint, including a center
+and signed radius before cancellation, must have stored scale and
+adjusted exponent at most 16,384. This bounds alignment work and keeps
+the exact denominator within the law's 65,536-bit budget. Excess work
+gives `RealError::Limit`.
+
+The [tests](tests/binomial.rs) check both inverse conventions at 6,435
+exact cumulative levels from Bernoulli convolutions and across each
+of the 6,240 nonterminal jumps. Additional tests cover a probability of
+10^−7680, the trial limit, exterior contacts and remote exponents.
 
 ## Independent checks
 
@@ -205,3 +279,37 @@ The [tests](tests/beta.rs) invert both exact rational polynomial values
 at 56 combinations of shapes and roots. Additional cases cover ties,
 an unresolvable subnormal root, a probability of 10⁻⁷⁶⁸⁰ and a root
 whose exponent is below the signed 32-bit range.
+
+## Fisher F quantiles
+
+The [inverse Fisher methods](src/sets/beta/inverse/fisher.rs) take
+positive even degrees of freedom 2a and 2b with a + b ≤ 65. Use
+`f_inv_at(df1, df2, precision)` for a cumulative probability p on
+[0, 1) and `f_isf_at(df1, df2, precision)` for a survival probability q
+on (0, 1]. Both accept 1 through 128 significant digits and use the
+same solver and iteration limits as the beta inverse.
+
+The change of variable z = aX/(aX + b) gives the beta density with
+shapes a and b. If the solver returns z, form X = b z / (a (1−z)).
+If it returns the complementary coordinate w, form X = b (1−w) / (a w).
+This retains a tiny denominator even when 1−w rounds to one. For a lower
+bound, round the numerator down and denominator up. Reverse these choices
+for the upper bound. A zero denominator or nonrepresentable working ratio
+gives `RealError::Limit`. Arithmetic errors and unresolved comparisons
+propagate. The final enclosure need not be adjacent.
+
+The endpoints p = 0 and q = 1 give zero. A measurement reaching the
+open probability endpoint from within has a partial image extending to
+positive infinity. A measurement touching only that endpoint is undefined.
+For exterior tangent balls the remaining endpoint can still be expressed
+as a sum of center and signed radius. Detect exact contact by rounding
+a clipped endpoint downward at one or upward at zero. A strictly interior
+value cannot round to the tested boundary in that direction.
+
+The [tests](tests/beta.rs) include 105 exact comparisons from rational
+integrals and reciprocal symmetry, a survival probability of
+10^−5,000,000,000, and clipped, tangent and unbounded images.
+
+```sh
+cargo test --locked -p numkit-real --test beta fisher
+```
