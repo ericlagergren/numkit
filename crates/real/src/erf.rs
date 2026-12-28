@@ -1,6 +1,7 @@
 //! Gaussian error functions with a signed alternating-series remainder.
 mod normal;
 
+pub(crate) use normal::mills_ratio;
 use numkit::{Context, ConversionError, Decimal};
 
 use crate::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series};

@@ -290,21 +290,21 @@ The [inverse tests](tests/gamma.rs) invert independent density integral
 intervals, check the exponential quantile at the probability cutoff,
 and cover endpoint-only, unbounded and out-of-window measurements.
 
-### Scaled Gamma and even-degree chi-square quantiles
+### Scaled Gamma and chi-square quantiles
 
-For fixed positive finite decimal scale θ and integer shape n = 1
+For fixed positive finite decimal scale θ and shape s = 1/2, 1, 3/2, …
 through 64, [`gamma_inv_at` and `gamma_isf_at`](src/sets/gamma/inverse/quantiles.rs)
 enclose θ times the corresponding unit-scale quantile. Shape selection
-uses exact decimal equality. For even degrees of freedom ν from 2 through
+uses exact decimal equality. For integer degrees of freedom ν from 1 through
 128, use `chi_square_inv_at` and `chi_square_isf_at` with the equivalent
 shape ν/2 and scale two.
 
-The same support and work limits apply as above. Use 1 through 34 digits
+Use the same support and probability checks as above, with 1 through 34 digits
 and keep each interior endpoint at least 10⁻¹⁰⁰⁰ away from zero and one.
 CDF probability zero and survival probability one give exactly zero.
 A set reaching the open end from inside the domain gives a partial ray
-unbounded above. Odd chi-square degrees and fractional gamma shapes give
-a limit error. Nonpositive or nonfinite parameters give a domain error.
+unbounded above. Unsupported shapes give a limit error.
+Nonpositive or nonfinite parameters give a domain error.
 
 Positive scaling preserves the order of the proven bracket. Multiply
 the working lower endpoint downward and the upper endpoint upward
@@ -320,3 +320,57 @@ They cover even degrees of freedom, endpoint contact, the probability
 cutoff, underflow and overflow.
 
 Run `cargo test --locked -p numkit-real --test gamma_quantiles --test gamma`.
+
+### Half-integer Gamma and odd chi-square inversion
+
+For s = n + 1/2 with 0 ≤ n ≤ 63, the
+[half-integer solver](src/sets/gamma/inverse/half.rs) brackets the
+unit-scale root for the smaller tail t. Let a = adjusted(t), so
+10^a ≤ t < 10^(a+1) and −1000 ≤ a ≤ −1.
+
+The integral of u^(s−1) from 0 to x is x^s/s. Also,
+1/2 ≤ Γ(s+1) ≤ 64^s by the product starting at Γ(3/2) = √π/2.
+Consequently P(s,x) ≤ 2 x^s, and on [0,1] the bound exp(−u) ≥ 1/3
+gives P(s,x) ≥ (x/64)^s / 3.
+
+- For P take L = 10^floor((a−1)/s). This gives P(s,L) ≤ 2 × 10^(a−1).
+  Try H = 64 × 10^ceil((a+2)/s). If H ≤ 1, then P(s,H) ≥ 10^(a+2)/3.
+  Otherwise take H = 2s since the unit-scale mean s gives Q(s,2s) ≤ 1/2
+  by Markov's inequality.
+- For Q take L = 0.01 since P(s,L) ≤ 0.2. The exponential moment
+  E[exp(X/2)] = 2^s gives Q(s,x) ≤ 2^64 exp(−x/2). Thus
+  H = 2(64−3a) suffices, with H ≤ 6128.
+
+At x ≤ 64 use the existing [half-integer sums](src/sets/gamma/half.rs).
+Larger inverse probes use the finite Q recurrence. Its initial term
+is erfc(√x) = 2 Pr(Z > √(2x)) for standard normal Z. With the
+[Mills ratio](src/erf/normal.rs) M, this equals
+√2 exp(−x) M(√(2x)) / √π. Use the continued fraction on the positive
+argument without first forming a rounded normal tail. A request for
+P at such a probe uses 1 − Q. The public forward half-integer methods
+retain their x ≤ 64 unit-scale limit.
+
+For the increasing residual R(x) = P(s,x) − t or t − Q(s,x), enclose
+its derivative exp(−x) x^n / (√x Γ(s)) over the entire positive bracket
+X. At an interior midpoint v intersect X with v − R(v) / R′(X). The
+mean value theorem retains the root even if the sign at v is uncertain.
+A nonpositive slope bound, stalled intersection or work exhaustion
+gives `RealError::Unresolved`.
+
+Use w = p + 16 digits and at most 4w steps with the same relative width
+test as the integer path. Each step needs one probability evaluation,
+using at most 128 + 4w terms for P or at most 63 recurrence terms
+for Q. The continued fraction uses depths doubling from 8 up to
+4w + 512. Interval exponentials use certified scalar bounds with
+the 100,000-place ceiling. Rounded bounds need not be adjacent.
+
+The [half-step tests](tests/gamma_half_quantiles.rs) compare twelve
+[brackets](tests/gamma_half_quantiles.txt) from independent
+[Arb bisection](../../tools/gamma_half_quantiles.py), including
+both sides of the switch at x = 64 and both tails at 10⁻¹⁰⁰⁰.
+Reproduce with python-flint 0.9 and run with
+
+```sh
+python3 tools/gamma_half_quantiles.py | diff -u crates/real/tests/gamma_half_quantiles.txt -
+cargo test --locked -p numkit-real --test gamma_half_quantiles
+```
