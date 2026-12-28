@@ -7,6 +7,8 @@ use crate::{Bounds, RealError, RealSet, SetImage};
 /// The supported argument interval of the standard normal kernel.
 const LIMIT: Decimal = Decimal::new(64, 0);
 
+mod density;
+
 /// Project onto the supported normal interval, preserving order.
 fn project(z: Decimal) -> Decimal {
     if z < -LIMIT {
