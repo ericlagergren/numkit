@@ -1,7 +1,7 @@
 //! Directed real hyperbolic functions on finite decimal intervals.
 
 use super::{Ceiling, Context, ConversionError, Decimal, Floor, Interval, Rounding, directed};
-use crate::{MAX_PRECISION, Status};
+use crate::{Ball, MAX_PRECISION, Status};
 
 /// Increasing on the positive half-line.
 enum Hyperbolic {
@@ -123,6 +123,8 @@ impl Hyperbolic {
     }
 }
 
+mod extended;
+
 impl Interval<Decimal> {
     /// Enclose the hyperbolic sine, preserving the signs of zero endpoints.
     /// Each finite input uses a series bound near zero or a directed
@@ -186,5 +188,55 @@ impl Interval<Decimal> {
             Hyperbolic::Tanh.bound(&self.lo, Floor, cx)?,
             Hyperbolic::Tanh.bound(&self.hi, Ceiling, cx)?,
         )
+    }
+}
+
+impl Ball<Decimal> {
+    /// Enclose the hyperbolic sine of the outward-rounded input interval.
+    /// The radius includes the rounding error of the new center.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Interval::sinh_with`]. Both input endpoints,
+    /// the output center and the radius must fit the context.
+    pub fn sinh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering [-0, +0] would lose the sign of a negative zero.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), cx.round(&Decimal::ZERO));
+        }
+        Self::from_interval_with(self.interval_with(cx)?.sinh_with(cx)?, cx)
+    }
+
+    /// Enclose the hyperbolic cosine, including the minimum at zero.
+    ///
+    /// ```
+    /// use numkit::{Ball, Context, Decimal};
+    /// let x = Ball::new(Decimal::ZERO, Decimal::ONE)?;
+    /// let y = x.cosh_with(&mut Context::new(4)?)?;
+    /// assert_eq!(y.into_parts(), (Decimal::new(1272, 3), Decimal::new(272, 3)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Interval::cosh_with`]. Both input endpoints,
+    /// the output center and the radius must fit the context.
+    pub fn cosh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::from_interval_with(self.interval_with(cx)?.cosh_with(cx)?, cx)
+    }
+
+    /// Enclose the hyperbolic tangent. Rounding the center can make a
+    /// symmetric enclosure extend beyond ±1.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Interval::tanh_with`]. Both input endpoints,
+    /// the output center and the radius must fit the context.
+    pub fn tanh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        // Recentering [-0, +0] would lose the sign of a negative zero.
+        if self.is_singleton() && self.center().is_zero() {
+            return Self::new(cx.round(self.center()), cx.round(&Decimal::ZERO));
+        }
+        Self::from_interval_with(self.interval_with(cx)?.tanh_with(cx)?, cx)
     }
 }

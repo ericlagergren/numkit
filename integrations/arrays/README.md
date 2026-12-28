@@ -136,8 +136,9 @@ assert_eq!(a.exact_dot(&b)?.into_inner(), Rational::ONE);
 
 ## Exact pseudoinverses and minimum-norm fits
 
-For an `m × n` matrix of `Rational` entries, `exact_pseudoinverse` returns
-the `n × m` Moore–Penrose inverse A⁺ and the rank. Both ndarray and
+For an `m × n` matrix of `Rational` or `Complex<Rational>` entries,
+`exact_pseudoinverse` returns the `n × m` Moore–Penrose inverse A⁺
+and the rank. Both ndarray and
 nalgebra borrow the input and return an owned column-major matrix.
 `exact_minimum_norm` computes x = A⁺b, the unique vector of least
 Euclidean norm among all minimizers of ‖Ax − b‖. Supply any intercept
@@ -180,8 +181,36 @@ Thus it satisfies the Moore–Penrose identities. The residual of A⁺b
 is orthogonal to the columns and the coefficients lie in the row
 space, which gives the stated minimum-norm property.
 
-Wide inputs use (Aᵀ)⁺ = (A⁺)ᵀ. For nonempty shapes this takes
-O(m n min(m, n)) rational operations and O(m n) stored rationals.
+For complex data use the Hermitian inner product throughout this
+argument. The update row is cᴴ/(cᴴc) or dᴴP/(1 + dᴴd). The rank counts
+independent complex columns. The response has complex rational entries
+and the loss ∑ |(Ax − b)ᵢ|² is a real `Rational`. For example, the
+row [1, i] has squared norm two despite its unconjugated square sum
+being zero.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::{SMatrix, SVector};
+use numkit::{Complex, Rational as Q};
+use numkit_arrays::{ExactMinimumNorm, ExactPseudoinverse};
+
+let one = Complex::new(Q::ONE, Q::ZERO);
+let i = Complex::new(Q::ZERO, Q::ONE);
+let a = SMatrix::<_, 1, 2>::from_row_slice(&[one.clone(), i.clone()]);
+let p = a.exact_pseudoinverse()?;
+assert_eq!(p.matrix[(1, 0)], Complex::new(Q::ZERO, Q::new(-1, 2)?));
+let b = SVector::<_, 1>::new(Complex::new(Q::from_integer(2), Q::ZERO));
+let fit = a.exact_minimum_norm(&b)?;
+assert_eq!(fit.coefficients.as_slice(), [one, -i]);
+assert_eq!(fit.residual_sum_squares, Q::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Wide inputs use (Aᵀ)⁺ = (A⁺)ᵀ. This ordinary transpose is valid over
+both fields, since transposing a Hermitian projector preserves its
+Hermitian property and all four identities carry over. Nonempty shapes
+require O(m n min(m, n)) rational operations and O(m n) stored rationals.
 Bit lengths and the cost of each operation can grow. Dense workspace
 reservation failures give `SolveError::Capacity`. The response length
 must equal m even for an empty shape. Zero rows give n zero coefficients,

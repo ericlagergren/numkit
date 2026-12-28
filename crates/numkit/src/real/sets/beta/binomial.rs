@@ -140,7 +140,7 @@ fn at(n: u32, k: u32, endpoint: &Endpoint, work: Context) -> Result<(Bounds, Bou
 /// The derivative in the open unit interval has the sign of k − n x.
 /// Include the peak whenever outward rounding leaves its membership
 /// possible. The minimum always occurs at an endpoint.
-fn envelope(
+pub(super) fn envelope(
     n: u32,
     k: u32,
     l: &Endpoint,

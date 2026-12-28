@@ -16,6 +16,7 @@ mod ball_series;
 mod bessel;
 mod bessel_second;
 mod beta;
+mod beta_density;
 mod beta_law_density;
 mod binomial;
 mod cauchy;
