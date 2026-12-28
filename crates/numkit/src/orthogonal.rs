@@ -15,8 +15,10 @@
 
 use crate::{ConversionError, Rational};
 
+mod minimax;
 mod series;
 
+pub use minimax::ChebyshevMinimaxBounds;
 pub use series::{ChebyshevSeries, ChebyshevTruncation};
 
 /// Largest accepted polynomial degree. This limits the number of
