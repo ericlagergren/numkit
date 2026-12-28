@@ -1479,6 +1479,61 @@ limits.
 cargo test --locked -p numkit-real --test complex_polynomial integral::
 ```
 
+## Improper integrals on rays
+
+[`integrate_ray`](src/ray.rs) assumes one locally integrable function
+throughout the run. Given a positive-length initial interval [a,b],
+the right ray covers [a,+∞) and the left ray covers (−∞,b]. Both
+integrals use increasing orientation. The panel callback must bound
+the **integral** over every requested closed interval. One option is
+a certified function range times an enclosure of the panel length.
+For a smoother function use a validated rule with a proved derivative
+bound or a Taylor model with a uniform remainder.
+
+At the current cutoff c, put x = c + t on the right and x = c − t on
+the left. The caller must establish f(x) ∈ E w(t) for every t ≥ 0, for
+one finite signed envelope E and one of these nonnegative weights.
+
+| Tail | Weight w(t) | Conditions | Integrated weight |
+| --- | --- | --- | --- |
+| `Power` | (1 + t/s)⁻ⁿ | s > 0, integer n ≥ 2 | s/(n−1) |
+| `Exponential` | exp(−r t) | r > 0 | 1/r |
+
+Both weights imply absolute convergence. Integrate the two endpoint
+inequalities with outward arithmetic. On the left ray the reversed
+t limits cancel the minus sign in dx. The power exponent enters only
+as n−1 and can use the full supported `u32` range. Finite samples
+cannot establish the unbounded estimate. The result is conditional
+on both callbacks satisfying these obligations.
+
+Refine the widest contribution that allows progress, prioritizing the
+tail on a tie. Split a finite panel at a rounded strictly interior mean,
+or move c to twice its distance from the fixed endpoint, rounded away
+from that endpoint. Evaluate the new slab between the cutoffs and
+recompute the tail. Check that the two replacement integrals together
+overlap the previous contribution, even when the rest of the integral
+has much wider uncertainty. Reject disjoint bounds. Sum finite panels
+outward with twelve extra digits. At the requested precision add the
+current tail and intersect with all previous complete enclosures.
+Only the upward width of this intersection determines success.
+
+A zero budget still evaluates both initial contributions. At most 255
+steps add one panel each, using at most two more callbacks per step.
+After s steps, storage is O(s+1) intervals and scanning the contributions
+and recomputing sums costs O((s+1)²) arithmetic operations, excluding
+callback work. Precision is 1 through 4,096. Nonzero arguments and
+callback values need at most 4,096 digits and absolute adjusted exponent
+at most 16,384, bounding the input scale by 20,479. Zeros are normalized.
+When no uncertain contribution can be refined within those coordinate
+limits, return `Stalled`. A callback returning `RealError::Unresolved`
+after initialization retains the last complete certificate. Without
+an initial proof this error propagates.
+
+The [tests](tests/ray.rs) check both orientations of the Cauchy integral
+against π/2, signed exponential integrals, exact cancellation, overlapping
+totals with contradictory local contributions, callback counts, stalls,
+invalid decay laws and incomplete refinements.
+
 ## Scalar interval Newton certificates
 
 The [solver](src/newton.rs) assumes a continuously differentiable real
