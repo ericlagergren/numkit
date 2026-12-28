@@ -1,4 +1,6 @@
 //! Compare serial accumulators with a warm four-worker pool on the same data.
+#![allow(clippy::unwrap_used, reason = "a failure here should stop the program")]
+
 #[path = "crossover/representations.rs"]
 mod representations;
 

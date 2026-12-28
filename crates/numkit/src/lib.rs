@@ -126,6 +126,8 @@ mod serialization;
 #[cfg(feature = "serde")]
 pub use serialization::deserialize_exact;
 mod rational;
+#[cfg(feature = "alloc")]
+pub mod real;
 mod reduction;
 #[cfg(target_arch = "x86_64")]
 mod simd;

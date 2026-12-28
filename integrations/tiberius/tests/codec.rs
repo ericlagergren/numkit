@@ -1,4 +1,10 @@
 //! Driver columns and parameters without a running server.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
+
 use numkit::{ConversionError, Decimal, Fixed64, Fixed128, Numeric as KitNumeric};
 use numkit_tiberius::SqlDecimal;
 use tiberius::{

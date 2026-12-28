@@ -18,6 +18,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "downstream-bounds"
+version = "0.0.0"
+dependencies = [
+ "numkit",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -70,17 +77,10 @@ dependencies = [
 name = "numkit-downstream"
 version = "0.0.0"
 dependencies = [
+ "downstream-bounds",
  "num-traits",
  "numkit",
- "numkit-real",
  "postcard",
-]
-
-[[package]]
-name = "numkit-real"
-version = "0.1.0"
-dependencies = [
- "numkit",
 ]
 
 [[package]]

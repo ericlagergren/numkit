@@ -1,4 +1,6 @@
 //! Exact conversion and storage boundaries independent of the driver.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use numkit::{ConversionError, Decimal, Fixed32, Numeric, NumericPrecision};
 use numkit_clickhouse::ClickHouseDecimal;
 

@@ -1,5 +1,6 @@
 //! Singular count checks against exact low-order Gram spectra.
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 
 use numkit::{Decimal as D, Interval, MAX_EXPONENT};
 use numkit_arrays::{

@@ -16,6 +16,7 @@
 //! Use `Option<DuckDecimal<W,S>>` for nullable columns. Reads require the
 //! exact declared width and scale. An explicit cast in SQL may change a
 //! value before the adapter sees it.
+#![forbid(unsafe_code)]
 
 use std::fmt;
 

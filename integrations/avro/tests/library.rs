@@ -1,4 +1,10 @@
 //! Records written and read by apache-avro.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
+
 use apache_avro::{
     Reader, Schema, Writer, reader::datum::GenericDatumReader, types::Value,
     writer::datum::GenericDatumWriter,

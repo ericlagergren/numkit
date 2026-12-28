@@ -1,4 +1,5 @@
 //! Local crossover measurements. Build and run with `--release`.
+#![allow(clippy::unwrap_used, reason = "a failure here should stop the program")]
 use std::{hint::black_box, time::Instant};
 
 use ndarray::Array2;

@@ -63,8 +63,7 @@ jobs:
           cargo doc -p numkit --no-deps --locked --target-dir core-doc
           cargo doc -p numkit --no-deps --locked --features alloc --target-dir alloc-doc
           cargo doc -p numkit --no-deps --locked --all-features --target-dir all-doc
-          cargo doc -p numkit-real --no-deps --locked --target-dir real-doc
-          python3 tools/kernels/inventory.py --full core-doc/doc/numkit alloc-doc/doc/numkit all-doc/doc/numkit real-doc/doc/numkit_real > kernel-results/api.csv
+          python3 tools/kernels/inventory.py --full core-doc/doc/numkit alloc-doc/doc/numkit all-doc/doc/numkit > kernel-results/api.csv
           python3 tools/kernels/inventory.py core-doc/doc/numkit alloc-doc/doc/numkit > kernel-results/methods.csv
       - uses: actions/upload-artifact@v4
         with:

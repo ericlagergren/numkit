@@ -1,4 +1,6 @@
 //! Bytes, grammar and conversions of google.type.Decimal.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use numkit::{
     Bid32, Bid128, ConversionError, Decimal, DecimalOperand, Fixed64, Fixed128, Numeric, Rounding,
     Scaled256,
