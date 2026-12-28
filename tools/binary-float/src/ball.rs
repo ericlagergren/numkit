@@ -11,6 +11,8 @@
 //! # Ok::<(), binary_float_lab::Error>(())
 //! ```
 
+mod roots;
+
 use num_bigint::{BigInt, BigUint};
 
 use super::{Binary, Context, Error, MAX_EXPONENT, Round, Rounded};
