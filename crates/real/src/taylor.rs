@@ -1,5 +1,7 @@
 //! Univariate Taylor models with a uniform interval remainder.
 
+mod inverse_circular;
+
 use alloc::{rc::Rc, vec, vec::Vec};
 
 use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding};
