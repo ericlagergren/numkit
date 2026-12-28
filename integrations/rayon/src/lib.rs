@@ -1,7 +1,9 @@
 #![doc = include_str!("../README.md")]
 
+mod batch;
 use core::fmt;
 
+pub use batch::ParallelBatch;
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decimal, DecimalDot,
     DecimalMoments, DecimalSum, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
@@ -12,14 +14,15 @@ use numkit::{
 };
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 
-/// A shape, partition or accumulator failure. No partial result is returned.
+/// A shape, partition or row failure. Reductions return no partial state.
+/// Checked batches preserve the successful prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// Paired operations require operands of equal length.
+    /// Operands and destinations must have equal lengths.
     Length {
         /// Number of left elements.
         left: usize,
-        /// Number of right elements.
+        /// Number of elements in the first mismatched operand or destination.
         right: usize,
     },
     /// A chunk must hold at least one element.
@@ -28,7 +31,7 @@ pub enum Error {
     Element {
         /// Zero-based element or pair index.
         index: usize,
-        /// Nonfinite input or exceeded accumulator limit.
+        /// Arithmetic error, nonfinite input or exceeded accumulator limit.
         source: ConversionError,
     },
 }
