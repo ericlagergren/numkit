@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "binary-fixed-comparison"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+[dependencies]
+fixed = "=1.32.0"
+num-bigint = { version = "0.5.1", default-features = false }
+numkit = { path = "../../crates/numkit", default-features = false }
