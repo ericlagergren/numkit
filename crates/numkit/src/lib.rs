@@ -67,6 +67,7 @@ mod limbs;
 mod literal;
 #[cfg(feature = "alloc")]
 mod minimum;
+pub mod money;
 #[cfg(feature = "alloc")]
 pub mod nonlinear;
 mod ordered;
