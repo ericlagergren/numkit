@@ -139,6 +139,7 @@ mod gda;
 mod kernel;
 #[cfg(feature = "alloc")]
 pub(crate) use kernel::{double, quad};
+mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
 mod neighbor;
