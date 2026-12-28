@@ -1,5 +1,7 @@
 //! Certified Gaussian functions. See docs/math/certified-erf.md.
 
+mod normal;
+
 use super::{bounds, quotient, term};
 use crate::{
     Coeff, Context, Decimal, Rounding, Small, Status,
@@ -71,10 +73,9 @@ fn denominator(x: &Endpoints, square: u64, w: usize) -> Endpoints {
     (lo, hi)
 }
 
-/// Return the factor multiplying exp(−z), in units of 10^(s−w).
-/// The direct tail uses s = 0 because its argument is at least 1.
-fn factor(x: &Endpoints, z: &Endpoints, w: usize, tail: bool, square: u64) -> Option<Endpoints> {
-    let pi = circle(w, 1, 1);
+/// Bound √(nπ) in units of 10^-w for n equal to one or two.
+fn root_pi(w: usize, n: u64) -> Option<Endpoints> {
+    let pi = circle(w, n, 1);
     let a = Coeff::from(pi.lo).scale(w).sqrt().0;
     let (mut b, exact) = Coeff::from(pi.hi).scale(w).sqrt();
     if !exact {
@@ -83,6 +84,13 @@ fn factor(x: &Endpoints, z: &Endpoints, w: usize, tail: bool, square: u64) -> Op
     if a == Small(0) {
         return None;
     }
+    Some((a, b))
+}
+
+/// Return the factor multiplying exp(−z), in units of 10^(s−w).
+/// The direct tail uses s = 0 because its argument is at least 1.
+fn factor(x: &Endpoints, z: &Endpoints, w: usize, tail: bool, square: u64) -> Option<Endpoints> {
+    let (a, b) = root_pi(w, 1)?;
     if tail {
         let (u, v) = denominator(x, square, w);
         let numerator = Small(1).scale(3 * w);
@@ -162,24 +170,40 @@ fn project(cx: &mut Context, lo: Decimal, hi: Decimal) -> Option<Decimal> {
     }
 }
 
+/// The integer lower bound selects the series or continued fraction.
+fn square_floor(z: &Endpoints, w: usize) -> Option<u64> {
+    let Small(k) = z.0.discard(w as i64, false).0 else {
+        return None;
+    };
+    u64::try_from(k).ok()
+}
+
+/// Bound the positive central value or its direct complementary tail.
+fn positive(
+    m: &Endpoints,
+    z: Endpoints,
+    s: i64,
+    w: usize,
+    square: u64,
+) -> Option<((Decimal, Decimal), bool)> {
+    let tail = square >= w.div_ceil(2) as u64;
+    let (a, b) = factor(m, &z, w, tail, square)?;
+    let lo = scaled_exp(z.1, a, s, w, false)?;
+    let hi = scaled_exp(z.0, b, s, w, true)?;
+    Some(((lo, hi), tail))
+}
+
 /// Build and project one enclosure, or ask for a finer grid.
 fn attempt(cx: &mut Context, x: &Decimal, complement: bool, w: usize) -> Option<Decimal> {
     let s = x.adjusted().min(0);
     let (m, z) = argument(x, w, s);
-    // |x| < 2·10⁹, so the lower integer bound fits in a u64.
-    let Small(k) = z.0.discard(w as i64, false).0 else {
-        return None;
-    };
-    let square = k as u64;
+    let square = square_floor(&z, w)?;
     if (!complement || x.neg) && square >= 3 * (cx.p as u64 + 2) {
         // erfc(|x|) < exp(−x²) < 10^(−p−2) since exp(3) > 10.
         return Some(saturated(cx, x.neg, complement));
     }
-    let tail = square >= w.div_ceil(2) as u64;
-    let (a, b) = factor(&m, &z, w, tail, square)?;
-    let lo = scaled_exp(z.1, a, s, w, false)?;
-    let hi = scaled_exp(z.0, b, s, w, true)?;
-    let (lo, hi) = restore((lo, hi), tail, x.neg, complement, w)?;
+    let (values, tail) = positive(&m, z, s, w, square)?;
+    let (lo, hi) = restore(values, tail, x.neg, complement, w)?;
     project(cx, lo, hi)
 }
 
