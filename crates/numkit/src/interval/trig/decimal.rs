@@ -1,11 +1,13 @@
 //! Paired circular enclosures by halving, alternating series and short arcs.
 
 use crate::{
-    Ball, Context, ConversionError, Decimal, Interval,
+    Ball, Context, ConversionError, Decimal, ExtendedInterval, Interval,
     Rounding::{Ceiling, Floor},
     Status,
     interval::directed,
 };
+
+mod tangent;
 
 /// Guard digits cover the amplification from repeated angle doubling.
 const GUARD: usize = 64;
@@ -295,6 +297,48 @@ impl Ball<Decimal> {
     }
 
     /// Enclose cosine over the outward input interval in radians.
+    ///
+    /// # Errors
+    ///
+    /// Uses the same evaluation and limits as [`Self::sin_cos_with`].
+    pub fn cos_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Ok(self.sin_cos_with(cx)?.1)
+    }
+}
+
+impl ExtendedInterval<Decimal> {
+    /// Enclose sine and cosine in radians. Each unbounded input
+    /// gives both full unit ranges with the original decoration.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`Interval::sin_cos_with`] errors on bounded inputs.
+    pub fn sin_cos_with(&self, cx: &mut Context) -> Result<(Self, Self), ConversionError> {
+        let (sine, cosine) = match self.as_bounds() {
+            None => return Ok((self.clone(), self.clone())),
+            Some((Some(lo), Some(hi))) => {
+                let x = Bounds::new(lo.clone(), hi.clone())?;
+                x.sin_cos_with(cx)?
+            }
+            Some(_) => {
+                let full = unit()?.round_with(cx)?;
+                (full.clone(), full)
+            }
+        };
+        let d = self.decoration();
+        Ok((Self::from(sine).weaken(d), Self::from(cosine).weaken(d)))
+    }
+
+    /// Enclose sine in radians, preserving the input decoration.
+    ///
+    /// # Errors
+    ///
+    /// Uses the same evaluation and limits as [`Self::sin_cos_with`].
+    pub fn sin_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Ok(self.sin_cos_with(cx)?.0)
+    }
+
+    /// Enclose cosine in radians, preserving the input decoration.
     ///
     /// # Errors
     ///

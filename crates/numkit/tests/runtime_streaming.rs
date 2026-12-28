@@ -7,6 +7,94 @@ use numkit::{
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
+// Independent capacity oracle using the fully aligned u128 magnitude.
+fn occupied(m: u64, s: i32) -> usize {
+    let shift = (-i64::from(s)).rem_euclid(18);
+    let mut aligned = u128::from(m) * 10u128.pow(shift as u32);
+    let mut n = 0;
+    while aligned != 0 {
+        n += usize::from(!aligned.is_multiple_of(10u128.pow(18)));
+        aligned /= 10u128.pow(18);
+    }
+    n
+}
+
+fn check_capacity<const N: usize>(x: Scaled128, needed: usize) -> Test {
+    let mut sum = SparseSum::<Scaled128, N>::new();
+    let mut dot = SparseDot::<Scaled128, N>::new();
+    let a = sum.push(x);
+    let b = dot.add_product(x, Scaled128::new(1, 0));
+    if N < needed {
+        assert_eq!(a, Err(ConversionError::Range));
+        assert_eq!(b, Err(ConversionError::Range));
+        assert!(sum.is_empty() && dot.is_empty());
+    } else {
+        a?;
+        b?;
+        let r = Rounding::HalfEven;
+        for (y, flags) in [sum.finish_to(x.scale(), r)?, dot.finish_to(x.scale(), r)?] {
+            assert_eq!(
+                (y.raw(), y.scale(), flags),
+                (x.raw(), x.scale(), Status::EMPTY)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn aligned_positions_at_the_small_coefficient_boundary() -> Test {
+    let boundary = 10u64.pow(19);
+    for scale in (-17..=18).chain([i32::MIN, i32::MAX]) {
+        for m in [
+            0,
+            1,
+            10,
+            10u64.pow(18),
+            boundary - 1,
+            boundary,
+            boundary + 1,
+            u64::MAX,
+        ] {
+            let needed = occupied(m, scale);
+            for raw in [i128::from(m), -i128::from(m)] {
+                let x = Scaled128::new(raw, scale);
+                check_capacity::<0>(x, needed)?;
+                check_capacity::<1>(x, needed)?;
+                check_capacity::<2>(x, needed)?;
+                check_capacity::<3>(x, needed)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn two_digits_preflight_together_and_products_keep_their_wide_exponent() -> Test {
+    let mut sum = SparseSum::<Scaled128, 1>::new();
+    let cent = Scaled128::new(1, 2);
+    sum.push(cent)?;
+    // The first digit fits an existing position but the second needs a new one.
+    assert_eq!(
+        sum.push(Scaled128::new(101, 2)),
+        Err(ConversionError::Range)
+    );
+    assert_eq!(sum.len(), 1);
+    assert_eq!(sum.finish_to(2, Rounding::Down)?, (cent, Status::EMPTY));
+
+    for scale in [i32::MIN, i32::MAX] {
+        let a = Scaled128::new(99_999, scale);
+        let b = Scaled128::new(777_777, scale);
+        let mut dot = SparseDot::<Scaled128, 4>::new();
+        dot.add_product(a, b)?;
+        dot.add_product(cent, Scaled128::new(1, 0))?;
+        dot.add_product(a.checked_neg()?, b)?;
+        assert_eq!(dot.len(), 3);
+        assert_eq!(dot.finish_to(2, Rounding::HalfEven)?.0, cent);
+    }
+    Ok(())
+}
+
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
     Rounding::HalfUp,

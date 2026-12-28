@@ -3,6 +3,7 @@
 The [allocation-backed Context methods](../../crates/numkit/src/math/extended/stable.rs)
 accept decimal operands and return a `Decimal` using the caller's rounding
 mode and exponent bounds.
+See [checked shifted logarithms](fixed-logs.md) for signed fixed and runtime scales.
 
 | Method | Real value | Exact and exceptional cases |
 | --- | --- | --- |
@@ -98,6 +99,47 @@ representation and flags, including inexactness. On disagreement, double
 the working precision and recompute from the original operands. This
 retry matters when a is negative and almost cancels the correction.
 
+## Certified log-sum-exp
+
+[`Context::logaddexp_certified`](../../crates/numkit/src/math/certified_exp/logaddexp.rs)
+encloses both the gap and the correction. It uses the same NaN and
+infinity rules as `logaddexp`. Every finite result must have an inexact
+projection. If x, y and the exact answer were rational with a common
+denominator D, the equality of exponentials would give a nonzero
+polynomial over the integers vanishing at exp(1/D), after clearing
+negative powers. This contradicts the transcendence of e.
+
+1. Round b−a toward both infinities in private contexts with w digits
+   and the full exponent range. Pass these endpoints through the
+   [directed exponential](certified-exp.md) without narrowing them
+   to the destination.
+2. Let t be an endpoint for exp(b−a). For t ≥ 10^−w, form 1+t exactly
+   and use the [directed logarithm](certified-log.md). For a smaller
+   nonnegative t, integrating 1/(1+s) from zero to t gives
+   t(1−10^−w) ≤ ln(1+t) ≤ t. The separate exponent keeps the correction
+   even when it lies below the smallest representable positive number.
+3. Add both bounds to a with the destination settings. Commit only
+   agreeing inexact representations and conditions, otherwise double w
+   up to the limit. If the upper gap is at most −10¹⁹, the correction
+   lies strictly between zero and 10^(−4·10¹⁸), since e⁵ > 100. Every
+   possible input quantum and every destination rounding boundary is on
+   a grid coarser than 10^(−2·10¹⁸). A positive perturbation below the
+   input quantum and the adjacent rounding boundaries therefore suffices.
+   For a = 0 round a positive value below half the least subnormal.
+
+For finite operands, `logaddexp_certified_with_limit` needs a finite
+destination precision p and a budget at least p. Start at p+24 places
+or the limit if smaller. Both methods cap w at 100,000. Exact products
+may use 2w digits plus carry space. The initial subtraction and final
+addition can also operate on full input coefficients. Failure to decide
+returns a quiet NaN and raises only `INSUFFICIENT_STORAGE`.
+
+The [MPFR generator](../../tools/certified_logaddexp.py) uses the direct
+expression, with MPFR `log1p` for extreme tails when one argument is zero.
+The [tests](../../crates/numkit/tests/certified_logaddexp.rs) exercise
+both argument orders, cancellation, signed zeros, the smallest stored
+exponent and exhaustion.
+
 ## Interchange words
 
 `exp10_round`, `exp2m1_round`, `exp10m1_round`, `log2p1_round` and
@@ -168,6 +210,59 @@ python3 -B tools/word_functions.py --full > /tmp/words.txt
 WORD_VECTORS=/tmp/words.txt cargo test --locked --test word_functions -- --ignored
 ```
 
+### Two-argument logarithm on BID and DPD words
+
+All ten word types also have same-format `const` methods `logaddexp`
+and `logaddexp_round`. The first uses nearest rounding with ties to even.
+The second accepts a rounding mode and returns both the value and
+status. The [word implementation](../../crates/numkit/src/interchange/transcendental/logaddexp.rs)
+propagates NaNs first. Positive infinity dominates. Negative infinity
+returns the other operand with its quantum and any subnormal flag.
+
+For finite inputs let a ≥ b, D = a − b and t = exp(−D). The result
+a + ln(1+t) exceeds a by at most ln 2. At precision p, if a is nonzero
+and its adjusted exponent e exceeds p, even the spacing toward +∞
+at a negative power of ten is at least 10^(e−p) ≥ 10. Round the result
+from just above a. If D ≥ 4,000,000, the correction lies strictly
+between zero and 10^−1,700,000, below half the least subnormal in
+every word format. This includes a positive result for either sign
+of zero and a negative result for a negative least subnormal.
+
+Otherwise enclose the gap with 150 fractional places. Each scaled
+operand has magnitude below 10^222. Divide the lower gap by an upper
+bound on ln 10, taking the integer quotient k. This gives
+D = k ln 10 + r with 0 ≤ r < 2.31. Enclose exp(r/256) using a positive
+Taylor series, square eight times and take the reciprocal to get
+t = m × 10^−k. Keep k separate. With z = t/(2+t),
+
+```text
+ln(1+t) = m × 10^−k × 2/(2+t) × Σ z^(2j)/(2j+1),  j ≥ 0.
+```
+
+The exponential and logarithm series have successive ratios below
+1/100 and at most 1/9 respectively. A last included term bounds the
+remaining positive tail. Stop when this term fits one grid unit or
+after 64 and 160 updates respectively. All products fit in 1,024 bits.
+
+Add both correction bounds to a with the [fused sum](../../crates/numkit/src/fixed/scaled256.rs).
+Require equal signs, rounded representations and conditions. Two
+inexact endpoints with a common floor also exclude an exact destination
+value inside the enclosure. Independently, the Lindemann–Weierstrass
+theorem implies that a finite answer c is transcendental. Otherwise
+exp(a) + exp(b) − exp(c) = 0 would give a nontrivial algebraic relation
+linear in exponentials of distinct algebraic numbers, after collecting
+equal terms. Even so, severe cancellation may prevent a rounding decision.
+In that case the call returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+
+[Tests](../../crates/numkit/tests/word_logaddexp.rs) use [directed MPFR
+and libmpdec](../../tools/word_logaddexp.py) for all ten modes, including
+the subnormal range and near cancellation around −ln 2.
+
+```sh
+python3 -B tools/word_logaddexp.py | diff - crates/numkit/tests/word_logaddexp.txt
+cargo test --locked -p numkit --no-default-features --test word_logaddexp
+```
+
 ## Independent checks
 
 [The generator](../../tools/stable_logs.py) uses the five dedicated
@@ -183,4 +278,69 @@ Regenerate on GNU/Linux with `libmpfr.so.6` installed.
 ```sh
 python3 -B tools/stable_logs.py > crates/numkit/tests/stable_logs.txt
 cargo test --locked --features alloc --test stable_logs
+```
+
+## Checked exponentials at fixed and runtime scales
+
+The five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
+`Scaled128`, `Scaled256` and `DotNetDecimal` support const
+`checked_exp2(mode)` and `checked_exp10(mode)` without allocation.
+Both [checked operations](../../crates/numkit/src/fixed/exponentials.rs)
+round once at the fixed scale or the finest fitting runtime scale for
+an inexact answer. An exact decimal power prefers coefficient one.
+An exact binary power prefers its terminating coefficient. For example,
+`Scaled128::new(30, 1).checked_exp10(Rounding::HalfEven)` gives
+coefficient 1 and scale −3. Both zero signs give positive one rounded
+to the destination.
+
+Overflow gives `ConversionError::Range`. If the bounded workspace
+cannot resolve rounding, the method returns `ConversionError::Inexact`.
+The existing guarded `try_exp2_round` approximation keeps its contract.
+
+### Exact cases and extreme arguments
+
+For an integer exponent n, represent 10^n by shifting the exponent
+and evaluate 2^n as an integer coefficient or a power of five with
+an exponent shift. At most 78 significant digits are needed to detect
+any representable result or midpoint. The
+[integer kernel](../../crates/numkit/src/elementary.rs) retains powers
+through 153 digits. A noninteger decimal exponent gives an irrational
+result for both bases because their prime factor 2 has multiplicity one.
+
+For |x| ≥ 10^11 even the smaller base gives a result beyond every
+scale in the growth or decay direction. A substitute with exponent
+±2^40 preserves overflow or the directed rounding below half the
+smallest quantum. For 0 < |x| < 10^−90 the mean value theorem gives
+0 < |b^x−1| < 3 × 10^−90. Use 1 ± 10^−80 on the same side of one.
+The distance stays below half a 10^−77 quantum, and a finer fixed
+scale cannot fit a value that close to one. This preserves directed
+rounding and the behavior of `ZeroFiveUp`.
+
+### Bounds and checks
+
+For the other inputs, evaluate exp(x ln b) with the
+[power workspace](../power.md#bounds-for-the-two-working-precisions).
+In units of 2^−960 the error of either logarithm is below 8,192.
+Multiply by the exact coefficient in double width. If the input
+exponent is negative, divide by its power of ten, at most 10^166.
+The scaled product after division fits in 999 bits and has error below
+2^50 units. Reduction by at most 10^11 + 1 decades costs less than
+another 2^50. With the reduced exponential derivative below 11 and
+series and squaring errors below 2^41, an allowance of 2^57 units
+encloses the reduced mantissa.
+
+Keep 100 fractional mantissa digits and a sticky bit per endpoint.
+Require equal coefficients and scales, or overflow at both ends. At
+each fixed candidate scale rounding is monotone. When both endpoints
+select the same scale, finer scales already overflowed at the lower
+endpoint and this scale fits even at the upper endpoint.
+
+The [generator](../../tools/fixed_exps.py) uses exact powers and
+directed 2048-bit MPFR evaluations. Both endpoints must round alike
+under libmpdec at the destination scale. [Additional tests](../../crates/numkit/tests/fixed_exps.rs)
+exercise signed zeros, const ties, extreme scales and all ten modes.
+
+```sh
+python3 -B tools/fixed_exps.py | diff - crates/numkit/tests/fixed_exps.txt
+cargo test --locked -p numkit --no-default-features --test fixed_exps
 ```

@@ -6,6 +6,9 @@ use numkit::{Context, Decimal, Rounding};
 
 use crate::{Bounds, RealError};
 
+mod endpoint;
+pub use endpoint::{EndpointPower, integrate_endpoint};
+
 /// The infinite end of an integral, always oriented from left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RaySide {
@@ -41,7 +44,7 @@ pub enum RayTail {
     },
 }
 
-/// Why [`integrate_ray`] retained the current partition.
+/// Why [`integrate_ray`] or [`integrate_endpoint`] retained the current partition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImproperStop {
     /// The entire integral meets the requested absolute width.
@@ -55,7 +58,7 @@ pub enum ImproperStop {
     Unresolved,
 }
 
-/// Conditional certificate for an entire half-line integral.
+/// Conditional certificate for an entire improper integral.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ImproperIntegral {
@@ -63,7 +66,7 @@ pub struct ImproperIntegral {
     pub bounds: Bounds,
     /// Integral over the current finite portion in increasing orientation.
     pub finite: Bounds,
-    /// Integral over the current infinite tail in increasing orientation.
+    /// Integral over the remaining open tail in increasing orientation.
     pub tail: Bounds,
     /// Common endpoint of [`Self::finite`] and [`Self::tail`] in the domain.
     pub cutoff: Decimal,
@@ -184,35 +187,60 @@ enum Step {
     Extend(Decimal),
 }
 
+enum End<'a> {
+    Infinite(RaySide),
+    Open(&'a Decimal),
+}
+
+impl End<'_> {
+    fn next(
+        &self,
+        cutoff: &Decimal,
+        anchor: &Decimal,
+        mut cx: Context,
+    ) -> Result<Option<Decimal>, RealError> {
+        match self {
+            Self::Infinite(side) => {
+                let rounding = match side {
+                    RaySide::Left => Rounding::Floor,
+                    RaySide::Right => Rounding::Ceiling,
+                };
+                let outer = cx
+                    .with_rounding(rounding)
+                    .fma(&Decimal::from(2), cutoff, &-anchor);
+                Ok(coordinate(outer)?.filter(|next| match side {
+                    RaySide::Left => next < cutoff,
+                    RaySide::Right => next > cutoff,
+                }))
+            }
+            Self::Open(endpoint) => {
+                // The rounded mean may equal a boundary or lie outside
+                // the tail. Neither case permits a new closed panel.
+                let mid = cx.mean(&[cutoff.clone(), (*endpoint).clone()])?;
+                Ok(coordinate(mid)?.filter(|next| {
+                    (*endpoint < next && next < cutoff) || (cutoff < next && next < *endpoint)
+                }))
+            }
+        }
+    }
+}
+
 // Pick the widest refinable contribution. On a tie prefer the tail.
 fn select(
     panels: &[Panel],
     report: &ImproperIntegral,
-    side: RaySide,
+    end: &End<'_>,
     anchor: &Decimal,
     mut cx: Context,
 ) -> Result<Option<Step>, RealError> {
     let mut widest = Decimal::ZERO;
     let mut choice = None;
     let width = report.tail.width_with(&mut cx)?;
-    if !width.is_zero() {
-        let rounding = match side {
-            RaySide::Left => Rounding::Floor,
-            RaySide::Right => Rounding::Ceiling,
-        };
-        let c = &report.cutoff;
-        let outer = cx
-            .with_rounding(rounding)
-            .fma(&Decimal::from(2), c, &-anchor);
-        if let Some(next) = coordinate(outer)?
-            && match side {
-                RaySide::Left => &next < c,
-                RaySide::Right => &next > c,
-            }
-        {
-            choice = Some(Step::Extend(next));
-            widest = width;
-        }
+    if !width.is_zero()
+        && let Some(next) = end.next(&report.cutoff, anchor, cx)?
+    {
+        choice = Some(Step::Extend(next));
+        widest = width;
     }
     for (i, panel) in panels.iter().enumerate() {
         if let Some(mid) = &panel.split
@@ -235,7 +263,7 @@ impl ImproperIntegral {
         panels: &mut Vec<Panel>,
         cx: Context,
         panel: &mut impl FnMut(&Bounds, Context) -> Result<Bounds, RealError>,
-        tail: &mut impl FnMut(&Decimal, Context) -> Result<RayTail, RealError>,
+        tail: &mut impl FnMut(&Decimal, Context) -> Result<Bounds, RealError>,
     ) -> Result<(), RealError> {
         let mut sum = Context::new(cx.precision() + 12).map_err(|_| RealError::Limit)?;
         match step {
@@ -260,7 +288,7 @@ impl ImproperIntegral {
                     RaySide::Right => Bounds::new(c, next.clone())?,
                 };
                 let slab = Panel::build(domain, cx, panel)?;
-                let new_tail = tail(&next, cx)?.integral_at(cx.precision())?;
+                let new_tail = tail(&next, cx)?;
                 let _ = overlap(slab.area.add_with(&new_tail, &mut sum)?, &self.tail)?;
                 self.finite = self.finite.add_with(&slab.area, &mut sum)?;
                 self.tail = new_tail;
@@ -336,8 +364,28 @@ pub fn integrate_ray(
     precision: usize,
     tolerance: &Decimal,
     max_steps: usize,
-    mut panel: impl FnMut(&Bounds, Context) -> Result<Bounds, RealError>,
+    panel: impl FnMut(&Bounds, Context) -> Result<Bounds, RealError>,
     mut tail: impl FnMut(&Decimal, Context) -> Result<RayTail, RealError>,
+) -> Result<ImproperIntegral, RealError> {
+    integrate(
+        initial,
+        End::Infinite(side),
+        precision,
+        tolerance,
+        max_steps,
+        panel,
+        |c, cx| tail(c, cx)?.integral_at(precision),
+    )
+}
+
+fn integrate(
+    initial: &Bounds,
+    end: End<'_>,
+    precision: usize,
+    tolerance: &Decimal,
+    max_steps: usize,
+    mut panel: impl FnMut(&Bounds, Context) -> Result<Bounds, RealError>,
+    mut tail: impl FnMut(&Decimal, Context) -> Result<Bounds, RealError>,
 ) -> Result<ImproperIntegral, RealError> {
     let cx = context(precision)?;
     if max_steps > 255 {
@@ -349,6 +397,12 @@ pub fn integrate_ray(
     }
     let initial = checked(initial.clone())?;
     let (lo, hi) = initial.as_bounds();
+    let side = match end {
+        End::Infinite(side) => side,
+        End::Open(e) if e < lo => RaySide::Left,
+        End::Open(e) if e > hi => RaySide::Right,
+        End::Open(_) => return Err(RealError::Domain),
+    };
     let (anchor, cutoff) = match side {
         RaySide::Right => (lo.clone(), hi.clone()),
         RaySide::Left => (hi.clone(), lo.clone()),
@@ -356,7 +410,7 @@ pub fn integrate_ray(
     let first = Panel::build(initial, cx, &mut panel)?;
     let finite = first.area.clone();
     let mut panels = vec![first];
-    let remainder = tail(&cutoff, cx)?.integral_at(precision)?;
+    let remainder = tail(&cutoff, cx)?;
     let mut out = cx;
     let mut report = ImproperIntegral {
         bounds: finite.add_with(&remainder, &mut out)?,
@@ -375,7 +429,7 @@ pub fn integrate_ray(
         if report.splits + report.extensions == max_steps {
             break;
         }
-        let Some(step) = select(&panels, &report, side, &anchor, cx)? else {
+        let Some(step) = select(&panels, &report, &end, &anchor, cx)? else {
             report.stop = ImproperStop::Stalled;
             break;
         };

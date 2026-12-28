@@ -5,20 +5,15 @@ use std::{hint::black_box, time::Instant};
 
 use numkit::{ConversionError, Fixed32, Fixed64, batch::BatchError};
 
-use crate::rows::{Kernel, Outcome, Word};
+use crate::{
+    rows::{Kernel, Outcome, Word},
+    sampling::view,
+};
 
 mod rows;
+mod sampling;
 #[cfg(test)]
 mod tests;
-
-const PAIRS: usize = 20;
-
-fn view<T>(storage: &mut [T], n: usize, shift: usize) -> &mut [T] {
-    let start = storage.as_ptr().align_offset(32) + shift;
-    let result = &mut storage[start..start + n];
-    assert_eq!(result.as_ptr().addr() % 32, shift * size_of::<T>());
-    result
-}
 
 fn inputs<T: Word, const SUB: bool>(a: &mut [T], b: &mut [T], mut seed: u64, fail: Option<usize>) {
     // One spare sign bit guarantees that both operations fit.
@@ -115,31 +110,18 @@ fn suite<T: Word, const SUB: bool>(seed: u64) {
         let count = (1usize << 20)
             .div_ceil(fail.map_or(n, |i| i + 1))
             .min(65536);
-        for f in methods {
-            measure(f, a, b, out, count.div_ceil(8));
-        }
-        let mut samples = [[0; 4]; PAIRS];
-        // Rotate through all four starting positions, reversing every four trials.
-        for (trial, row) in samples.iter_mut().enumerate() {
-            for j in 0..4 {
-                let i = (trial + if trial & 4 == 0 { j } else { 3 - j }) % 4;
-                row[i] = measure(methods[i], a, b, out, count);
-            }
-        }
+        let samples = sampling::trials(methods, count, |f, calls| measure(f, a, b, out, calls));
         let failure = fail.map_or(String::new(), |i| i.to_string());
         print!(
             "{seed},{},{op},{n},{shift},{failure},{fingerprint:016x},{count}",
             T::BITS
         );
-        for (i, _) in methods.iter().enumerate() {
-            print!(",{}", samples.map(|row| row[i].to_string()).join(" "));
-        }
-        println!();
+        sampling::write(samples);
     }
 }
 
 fn main() {
-    println!("seed,bits,op,n,shift,fail,input,calls,scalar_ns,public_ns,plain_ns,explicit_ns");
+    sampling::header();
     for seed in [17, 919] {
         suite::<Fixed32<2>, false>(seed);
         suite::<Fixed32<2>, true>(seed);
