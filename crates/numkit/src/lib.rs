@@ -200,7 +200,8 @@ pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 pub use pairs::{DualN, HyperDual};
 #[cfg(feature = "alloc")]
 pub use polynomial::{
-    DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter, SquareFreeFactorization,
+    AlgebraicReal, DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter,
+    SquareFreeFactorization,
 };
 pub use polynomial::{Polynomial, PolynomialCoefficient};
 #[cfg(feature = "alloc")]

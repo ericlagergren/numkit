@@ -293,3 +293,113 @@ fn inverse_coverage_and_limits() -> Result {
     assert_eq!(error, Err(RealError::Domain));
     Ok(())
 }
+
+#[test]
+fn fisher_exact_density_integrals_and_reciprocity() -> Result {
+    let mut count = 0;
+    for (a, b) in [(1, 1), (2, 3), (3, 2), (7, 12), (32, 33), (1, 64), (64, 1)] {
+        for m in [1, 125, 500, 875, 999] {
+            // Substituting z = a X / (a X + b) in the F density gives
+            // an integral with integer polynomial coefficients.
+            let z = D::new(m, 3).to_rational()?;
+            let w = &Rational::ONE - &z;
+            let p = RealSet::from(Bounds::singleton(integral(a, b, &z).to_decimal_exact()?)?);
+            let q = RealSet::from(Bounds::singleton(integral(b, a, &w).to_decimal_exact()?)?);
+            let x = z.checked_div(&w)? * Rational::new(i128::from(b), u128::from(a))?;
+            let inverse = Rational::ONE.checked_div(&x)?;
+            for (image, expected) in [
+                (p.f_inv_at(2 * a, 2 * b, 16)?, &x),
+                (q.f_isf_at(2 * a, 2 * b, 16)?, &x),
+                (p.f_isf_at(2 * b, 2 * a, 16)?, &inverse),
+            ] {
+                let (l, h) = defined(image)?.into_bounds();
+                let lo = l.to_rational()?;
+                let hi = h.to_rational()?;
+                assert!(&lo <= expected && expected <= &hi, "a={a}, b={b}, z={z}");
+                assert!(&hi - &lo <= expected * D::new(4, 15).to_rational()?);
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 105);
+    Ok(())
+}
+
+#[test]
+fn fisher_domain_contacts_and_open_limits() -> Result {
+    let x = |a, b| -> Result<RealSet> { Ok(Bounds::new(a, b)?.into()) };
+    let zero = SetImage::Defined(Bounds::singleton(D::ZERO)?);
+    let left = x(-D::ZERO, D::ZERO)?;
+    let right = x(D::ONE, D::ONE)?;
+    assert_eq!(left.f_inv_at(2, 4, 16)?, zero);
+    assert_eq!(left.f_isf_at(2, 4, 16)?, SetImage::Undefined);
+    assert_eq!(right.f_isf_at(2, 4, 16)?, zero);
+    assert_eq!(right.f_inv_at(2, 4, 16)?, SetImage::Undefined);
+
+    let full = SetImage::Partial(PartialRange::AtLeast(D::ZERO));
+    for input in [
+        x(D::ZERO, D::ONE)?,
+        x(-D::ONE, D::from(2))?,
+        RealSet::from(Ball::new(D::new(5, 1), D::new(5, 1))?),
+    ] {
+        assert_eq!(input.f_inv_at(2, 128, 16)?, full);
+        assert_eq!(input.f_isf_at(128, 2, 16)?, full);
+    }
+    // F(2,2) has quantile p/(1-p), so the lower end of the ray
+    // for p≥1/4 is 1/3 and needs downward rounding.
+    let lo = x(-D::ONE, D::new(75, 2))?;
+    let hi = x(D::new(25, 2), D::from(2))?;
+    let ray = SetImage::Partial(PartialRange::AtLeast(D::new(333, 3)));
+    assert_eq!(hi.f_inv_at(2, 2, 3)?, ray);
+    assert_eq!(lo.f_isf_at(2, 2, 3)?, ray);
+    let range = SetImage::Partial(PartialRange::Bounded(Bounds::new(D::ZERO, D::from(3))?));
+    assert_eq!(lo.f_inv_at(2, 2, 3)?, range);
+    assert_eq!(hi.f_isf_at(2, 2, 3)?, range);
+
+    let radius = D::new(1, 120);
+    let c = Context::UNLIMITED.clone().add(&D::ONE, &radius);
+    let tangent = RealSet::from(Ball::new(c, radius)?);
+    assert_eq!(tangent.f_inv_at(2, 2, 8)?, SetImage::Undefined);
+    let only_zero = SetImage::Partial(PartialRange::Bounded(Bounds::singleton(D::ZERO)?));
+    assert_eq!(tangent.f_isf_at(2, 2, 8)?, only_zero);
+    let tangent = RealSet::from(Ball::new(-D::ONE, D::ONE)?);
+    assert_eq!(tangent.f_inv_at(2, 2, 8)?, only_zero);
+    assert_eq!(tangent.f_isf_at(2, 2, 8)?, SetImage::Undefined);
+    Ok(())
+}
+
+#[test]
+fn fisher_direct_tails_and_limits() -> Result {
+    let tiny = D::new(1, 120);
+    let center = Context::new(130)?.sub(&D::ONE, &D::new(2, 120));
+    let p = RealSet::from(Ball::new(center, tiny.clone())?);
+    let q = RealSet::from(Bounds::new(tiny, D::new(3, 120))?);
+    let expected = Bounds::new(D::new(3333333, -113), D::new(1, -120))?;
+    assert_eq!(defined(p.f_inv_at(2, 2, 7)?)?, expected);
+    assert_eq!(defined(q.f_isf_at(2, 2, 7)?)?, expected);
+
+    let small = D::from_parts(false, 1u8.into(), -5_000_000_000)?;
+    let q = RealSet::from(Bounds::singleton(small)?);
+    let range = defined(q.f_isf_at(2, 2, 16)?)?;
+    assert_eq!(range.as_bounds().0.adjusted(), 4_999_999_999);
+    assert_eq!(range.as_bounds().1.adjusted(), 5_000_000_000);
+
+    let least = Context::new(23)?.next_plus(&D::ZERO);
+    let x = RealSet::from(Bounds::singleton(least)?);
+    assert_eq!(x.f_isf_at(2, 2, 7), Err(RealError::Limit));
+    assert_eq!(RealSet::Empty.f_inv_at(2, 128, 128)?, SetImage::Empty);
+    for (a, b) in [(0, 2), (4, 0)] {
+        assert_eq!(x.f_inv_at(a, b, 1), Err(RealError::Domain));
+    }
+    for (a, b, p) in [
+        (1, 2, 1),
+        (2, 3, 1),
+        (4, 128, 1),
+        (u32::MAX - 1, 2, 1),
+        (2, 2, 0),
+        (2, 2, 129),
+    ] {
+        assert_eq!(x.f_isf_at(a, b, p), Err(RealError::Limit));
+    }
+    Ok(())
+}
