@@ -46,6 +46,9 @@ pub(super) fn check(cases: &str, expected_count: usize) -> Test {
             "cdf" => Context::normal_cdf_certified_with_limit,
             "sf" => Context::normal_sf_certified_with_limit,
             "pdf" => Context::normal_pdf_certified_with_limit,
+            "erf_inv" => Context::erf_inv_certified_with_limit,
+            "erfc_inv" => Context::erfc_inv_certified_with_limit,
+            "normal_inv" => Context::normal_inv_certified_with_limit,
             _ => return Err(format!("unknown operation {op}").into()),
         };
         let x: Decimal = fields

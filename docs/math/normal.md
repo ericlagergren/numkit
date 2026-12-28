@@ -3,7 +3,8 @@
 With `alloc`, [these Context methods](../../crates/numkit/src/math/gaussian/normal.rs)
 accept a decimal operand and use the caller's rounding mode. Each returns
 a `Decimal`. For certified rounding, see [standard normal probabilities
-and density](certified-normal.md) and [the forward error functions](certified-erf.md).
+and density](certified-normal.md), [forward error functions](certified-erf.md)
+and [inverse Gaussian functions](certified-gaussian-inverse.md).
 
 | Method | Domain | Left endpoint | Center | Right endpoint |
 | --- | --- | --- | --- | --- |
