@@ -251,7 +251,8 @@ impl Context {
         self.trig::<false>(&x.as_decimal(), Trig::Acos)
     }
 
-    /// Inverse tangent in radians.
+    /// Inverse tangent in radians. See [`Self::atan_certified`] for a
+    /// directed enclosure check in the destination rounding mode.
     pub fn atan(&mut self, x: &impl DecimalOperand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Atan)
     }

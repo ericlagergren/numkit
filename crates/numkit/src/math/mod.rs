@@ -21,6 +21,7 @@ mod hypergeometric;
 mod roots;
 
 mod cauchy;
+mod certified_atan;
 mod certified_exp;
 pub(crate) mod clenshaw_curtis;
 mod compound;
