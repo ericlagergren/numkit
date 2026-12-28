@@ -1,5 +1,7 @@
 //! Decimal literals, formatting and JSON input.
 
+mod plain;
+
 use alloc::string::String;
 use core::{
     fmt::{self, Write},
