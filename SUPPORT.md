@@ -2007,6 +2007,11 @@ heuristic.
   with a full constant term. Conversions use at most quadratic work and
   linear storage in rational numbers. Limit degree and bit lengths for
   untrusted input.
+- [Maximum error of a supplied polynomial](docs/math/uniform-error.md)
+  uses `RationalPolynomial::uniform_error_bounds` on a closed rational
+  interval. A centered Chebyshev bound is available at zero steps.
+  Each bisection halves the error gap by exact Sturm level tests.
+  The degree limit is 16.
 - Dense products of similar lengths use Kronecker substitution when packing
   is economical. Clearing denominators lets one large integer product give
   the whole convolution. Short, sparse, unbalanced or expensive-to-pack
