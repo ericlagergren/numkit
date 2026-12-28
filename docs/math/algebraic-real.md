@@ -25,6 +25,65 @@ assert_eq!(twice, x);
 # Ok::<(), numkit::ConversionError>(())
 ```
 
+## Combining independent radicals
+
+[Convert a `QuadraticSurd` or `Biquadratic`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/surd.rs)
+by value or by reference. The following example checks that
+√8/2 + √12/2 equals √2 + √3, then adds an independent third radical.
+
+```rust
+use numkit::{AlgebraicReal as A, Biquadratic, QuadraticSurd, Rational as Q};
+
+let n = Q::from_integer;
+let x = QuadraticSurd::new(n(0), Q::new(1, 2)?, n(8))?;
+let y = QuadraticSurd::new(n(0), Q::new(1, 2)?, n(12))?;
+let pair = Biquadratic::new([n(2), n(3)], [0, 1, 1, 0].map(n))?;
+let sum = A::try_from(&x)?.checked_add(&A::try_from(&y)?, 16)?.unwrap();
+assert_eq!(sum, A::try_from(pair)?);
+let third = A::try_from(QuadraticSurd::sqrt(n(5))?)?;
+let total = sum.checked_add(&third, 32)?.unwrap();
+assert_eq!(total.polynomial().degree(), Some(8));
+assert_eq!(A::try_from(&x)?.to_quadratic_surd()?, Some(x));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+For a quadratic expression a ± √q, q includes the square of the
+radical coefficient. When q is zero, use the rational point a.
+Otherwise the roots of (t−a)²−q lie on opposite sides of a. The
+sign selects the interval between a and the corresponding signed
+[Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
+Check a and q against the 4,096-bit component limit before arithmetic
+and check the linear coefficient before computing a².
+
+A biquadratic value has a minimal polynomial of degree one, two or
+four. The degree-one case is rational. Otherwise isolate the distinct
+real roots of the monic polynomial, use the exact signs of the
+conjugates to select a region and verify its closed root count.
+The Cauchy radius R has at most 513 bits per component. Each cut
+at depth k has the form j·R/2ᵏ with |j| ≤ 2ᵏ. At most 3,583 splits
+keep the component lengths within 4,096 bits. Failure to separate
+the selected root, or exceeding the polynomial limits in either
+conversion, gives `ConversionError::Range`.
+
+### Recognizing a quadratic expression
+
+`to_quadratic_surd()` returns an exact `Some` for recognized points,
+zero and roots whose selected square-free factor is linear or
+quadratic. For ax² + bx + c, compare the root to −b/(2a) to choose
+the sign of the square root of (b²−4ac)/(2a)². The integer factor
+coefficients are checked against a 2,046-bit budget before squaring.
+
+`Ok(None)` leaves the degree of the value undetermined. For example,
+(t²−2)(t−5) on [0, 2] selects √2, but its square-free factor has
+degree three. This conversion performs no irreducible factorization.
+There is no general conversion back to a biquadratic basis.
+
+The [radical tests](../../crates/numkit/tests/algebraic_surds.rs)
+cover equivalent bases, cancellation, closely spaced roots and
+repeated factors. The [biquadratic tests](../../crates/numkit/tests/biquadratic.rs)
+check the selected roots against stored FLINT bounds. Run both with
+`cargo test --locked -p numkit --features alloc --test algebraic_surds --test biquadratic`.
+
 ## Choosing and refining a root
 
 `new` checks the closed interval with an exact

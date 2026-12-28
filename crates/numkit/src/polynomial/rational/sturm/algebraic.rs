@@ -384,6 +384,8 @@ impl AlgebraicReal {
     }
 }
 
+mod surd;
+
 impl TryFrom<Rational> for AlgebraicReal {
     type Error = ConversionError;
 
