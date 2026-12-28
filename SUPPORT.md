@@ -192,6 +192,38 @@ statistical independence. The optional `rand` adapter implements
 `TryRng` with infallible word and byte methods. Pin external distributions
 separately if their consumption must also be reproducible.
 
+### Multivariate normal sampling
+
+With `alloc`, [`Pcg32::multivariate_normal`](crates/numkit/src/sampling/continuous/multivariate.rs)
+takes a mean vector, the **lower Cholesky factor** L and a significant
+digit precision. Supply 1–16 coordinates and the full square factor
+in row-major order, including zeros above the diagonal. The diagonal
+must be positive. Precompute the factor once and reuse it for multiple
+draws. The target covariance is L Lᵀ. For example, the factor
+`[2,0,-1,3]` gives variances 4 and 10 and covariance −2.
+
+The transform is μ + Lz. Each standard score in z uses the same
+discrete midpoint grid as the scalar normal method. The ideal normal
+law assumes independent uniforms. Finite simulation words limit the
+tails and do not guarantee independence. Each vector consumes two
+raw words per coordinate in order. An error advances none.
+
+Request 1–96 significant digits. The scalar normal parameter limits
+also apply here. Zero entries can have any exponent. For each row,
+`DecimalDot` adds the exact products of coefficients and guarded
+scores to the mean before a single nearest-even rounding. A retry
+recomputes all scores from the same words. Attempts use 24, 80 and
+160 extra digits. The cancellation check reserves eight digits and
+two more for a row with multiple nonzero factors. This is an accuracy
+heuristic. An unresolved row returns `Range` for the entire vector.
+Each attempt uses d inverse evaluations and at most d(d+1)/2
+factor products, with O(d) additional decimal values.
+
+[Tests](crates/numkit/tests/sampling/multivariate.rs) compare
+[correlated reference vectors](crates/numkit/tests/sampling/multivariate.txt)
+from independent inverse error function evaluations. They also check
+diagonal factors, zero exponents, replay and severe cancellation.
+
 ### Continuous distributions
 
 With `alloc`, [continuous draws](crates/numkit/src/sampling/continuous.rs)

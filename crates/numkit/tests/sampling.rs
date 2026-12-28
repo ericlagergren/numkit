@@ -204,3 +204,7 @@ fn optional_rand_words_and_decimal_distributions() -> Test {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[path = "sampling/multivariate.rs"]
+mod multivariate;
