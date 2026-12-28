@@ -84,6 +84,44 @@ macro_rules! turns {
             self.round_inverse_angle(Trig::Tan, true, mode)
         }
 
+        /// Round the signed angle of (x, self) in radians.
+        /// A zero vertical coordinate gives signed zero at preferred scale
+        /// zero if x has positive sign, and signed π otherwise. This
+        /// convention also covers the four signed origins.
+        ///
+        /// # Errors
+        ///
+        /// Overflow gives [`ConversionError::Range`]. Unresolved rounding
+        /// in the fixed workspace gives [`ConversionError::Inexact`].
+        pub const fn checked_atan2(self, x: Self, mode: Rounding) -> Result<Self, ConversionError> {
+            self.round_polar(x, false, mode)
+        }
+
+        /// Round atan2(self, x)/π once, with the sign of self.
+        /// Axes and diagonals prefer the shortest nonnegative scale.
+        /// A zero vertical coordinate gives signed zero if x has
+        /// positive sign and signed one otherwise, including the origin.
+        ///
+        /// # Errors
+        ///
+        /// Overflow gives [`ConversionError::Range`]. Unresolved rounding
+        /// in the fixed workspace gives [`ConversionError::Inexact`].
+        pub const fn checked_atan2_pi(self, x: Self, mode: Rounding) -> Result<Self, ConversionError> {
+            self.round_polar(x, true, mode)
+        }
+
+        /// Resolve both coordinate scales before computing a slope.
+        const fn round_polar(
+            self,
+            x: Self,
+            normalized: bool,
+            mode: Rounding,
+        ) -> Result<Self, ConversionError> {
+            let y = self.fields()$(.$wide())?;
+            let x = x.fields()$(.$wide())?;
+            Self::fit_inverse_angle(crate::interchange::fixed_polar(y, x, normalized), mode)
+        }
+
         /// Resolve the exact cases before comparing both endpoints.
         const fn round_inverse_angle(
             self,
