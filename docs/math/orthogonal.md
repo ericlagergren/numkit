@@ -86,3 +86,83 @@ the degree cap.
 ```sh
 cargo test --locked --features alloc --test chebyshev_series
 ```
+
+### How close is truncation to the best approximation?
+
+For a finite series f, let Eₘ be the smallest uniform error on
+[−1, 1] among **all** real polynomials of degree at most m.
+[`minimax_bounds(m)`](../../crates/numkit/src/orthogonal/minimax.rs)
+returns a truncation p and exact rational bounds
+
+    lower ≤ Eₘ ≤ max |f(x) − p(x)| ≤ upper.
+
+Equality of the bounds certifies p as minimax. Otherwise the
+possible excess error is at most upper − lower. If lower > 0,
+the error is at most upper/lower times optimal. An open gap leaves
+optimality undecided. The bounds concern values of this finite
+series only. The truncation still carries its separate derivative
+error bound.
+
+For example, T₂ + T₁ = 2x² + x − 1 has minimum −9/8 at −1/4
+and maximum 2 at 1. The best constant is the midpoint 7/16.
+Its error 25/16 lies strictly between the returned bounds 1 and 2.
+The truncation is zero, with error 2. In contrast, T₁ − T₃ also
+returns bounds 1 and 2 for m = 0, and its zero truncation is optimal
+by odd symmetry.
+
+```rust
+use numkit::{Rational as Q, orthogonal::ChebyshevSeries};
+
+let terms = [Q::ONE, Q::ONE, Q::ZERO];
+let bounds = ChebyshevSeries::new(&terms)?.minimax_bounds(0);
+assert_eq!(bounds.lower_bound(), &Q::ONE);
+assert_eq!(bounds.upper_bound(), &Q::from_integer(2));
+assert!(!bounds.certifies_minimax());
+assert_eq!(bounds.truncation().series.evaluate(&Q::ONE), Q::ZERO);
+# Ok::<(), numkit::ConversionError>(())
+```
+
+#### Alternating averages
+
+For each j > m through the series degree n, take the weighted average
+
+    Lⱼ(f) = (1/j) ∑′ (−1)ʳ f(cos(rπ/j)),   r = 0,…,j.
+
+The prime gives the two endpoints half weight. The absolute weights
+sum to one, so |Lⱼ(g)| ≤ max |g|. Reflecting the interior samples
+extends the sum to r = 0,…,2j−1 with equal absolute weight 1/(2j).
+For Tₖ the result is the real part of the average of the geometric
+progression with ratio exp(iπ(k+j)/j). This average vanishes unless
+k+j is a multiple of 2j, in which case the average is one.
+
+Thus Lⱼ vanishes on every degree-m candidate q. For the supplied f,
+
+    Lⱼ(f − q) = Lⱼ(f) = cⱼ + c₃ⱼ + c₅ⱼ + … .
+
+Take the largest absolute value of these **signed sums**. Its
+smallest maximizing j is `witness_degree()`. If any discarded
+coefficient is nonzero, the highest such index gives a nonzero
+sum by itself. Otherwise both bounds are zero and the witness
+is `None`.
+
+When only cₙ is discarded, both bounds equal |cₙ|. To use this
+for xⁿ on [a, b], substitute x = (a+b)/2 + ht with h = (b−a)/2.
+The coefficient of Tₙ(t) is hⁿ/2ⁿ⁻¹ for n ≥ 1, so that is the best
+uniform error of degree n−1. Several terms can also give equality,
+for example T₂ + T₆ + T₁₀ with m = 1 and j = 2.
+
+The sums visit at most 1 + n/(2j) coefficients per j. In the worst
+case this takes O(n log n) rational operations, with a constant
+number of rational temporaries. Bit costs depend on the inputs.
+For example, adding terms with coprime denominators can produce
+a denominator as large as their product.
+
+The [tests](../../crates/numkit/tests/chebyshev_minimax.rs)
+check 332 cuts independently by reducing the series in the power
+basis modulo (x²−1)T′ⱼ. The remainder interpolates the values at
+all j+1 extrema. Its degree-j coefficient divided by the leading
+coefficient of Tⱼ recovers the signed average.
+
+```sh
+cargo test --locked --features alloc --test chebyshev_minimax
+```
