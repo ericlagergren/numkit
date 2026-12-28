@@ -219,10 +219,63 @@ may also be positive fractions. A length mismatch, negative weight or loss
 of full column rank returns `FitError`. A design with zero columns gives
 the zero prediction and an empty coefficient vector.
 
-The solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
+### Exact ridge regression
+
+Use `ExactRidge` with ndarray or nalgebra to fit the same design with
+a nonnegative penalty per column. Supply an explicit column of ones
+with penalty zero to leave the intercept unpenalized. All values
+are exact ratios. Neither method centers or rescales the data.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::{arr1, arr2};
+use numkit::Rational as Q;
+use numkit_arrays::ExactRidge;
+
+// The unpenalized slope is 2. Penalizing only the slope halves it.
+let x = arr2(&[[1,0],[1,1],[1,2]]).mapv(Q::from_integer);
+let y = arr1(&[1,3,5]).mapv(Q::from_integer);
+let fit = x.exact_ridge(&y, &[0,2].map(Q::from_integer))?;
+assert_eq!(fit.coefficients, arr1(&[2,1].map(Q::from_integer)));
+assert_eq!(fit.residual_sum_squares, Q::from_integer(2));
+assert_eq!(fit.penalty, Q::from_integer(2));
+assert_eq!(fit.objective(), Q::from_integer(4));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`exact_weighted_ridge` minimizes the unscaled sum
+
+```text
+Σᵢ wᵢ (xᵢᵀβ − yᵢ)² + Σⱼ λⱼ βⱼ².
+```
+
+`exact_ridge` sets every row weight to one. To preserve the coefficients
+under a change of weight units, scale both the weights and the penalties
+by the same positive factor. The report gives the weighted residual sum
+and the penalty term separately. `active_rows` counts positive weights.
+
+The system matrix is XᵀWX + diag(λ). Its quadratic form on a vector u
+is the sum of the nonnegative terms wᵢ(xᵢᵀu)² and λⱼuⱼ². It can vanish
+only when u is zero on every penalized coordinate and the remaining
+columns annihilate u on the positive-weight rows. Thus the fit is unique
+exactly when the unpenalized columns are independent on those rows.
+All-positive penalties allow fewer rows than columns and give zero
+coefficients if there are no active rows.
+
+A penalty count mismatch or negative penalty gives `RidgeError`.
+The `Fit` variant wraps existing fit errors, including `RankDeficient`
+for a nonunique minimum. With all penalties zero the original
+least-squares rank condition applies. At the solution, yᵀWy − βᵀXᵀWy
+gives the entire objective. Subtracting the penalty gives the data
+residual sum without rereading the design.
+
+### Computational cost
+
+Each solver builds one triangle of XᵀWX and the vector XᵀWy, using exact
 ratios throughout. For n observations and p predictors this takes
 O(np² + p³) rational operations and O(p²) stored ratios. Coefficient bit
-lengths can grow with the data. The reported residual sum uses
+lengths can grow with the data. The unpenalized residual sum uses
 yᵀWy − βᵀXᵀWy and needs no second pass.
 
 ## Verified least squares
@@ -302,6 +355,54 @@ Shape errors carry both shapes and precede scalar checks. An arithmetic
 error gives the first failing zero-based offset in logical iteration
 order, row-major for ndarray and column-major for nalgebra and faer. No partial
 array or accumulator escapes.
+
+## Exact linear programming
+
+`ExactLinearProgram` on an ndarray or nalgebra matrix A maximizes cᵀx
+subject to Ax ≤ b and x ≥ 0. Both b and c can have either sign. For
+example, the last row below imposes a lower bound on x₁.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::Rational as Q;
+use numkit_arrays::{ExactLinearProgram, LpCertificate};
+
+let a = arr2(&[[2, 1], [1, 2], [-1, 0]]).mapv(Q::from_integer);
+let b = [4, 4, -1].map(Q::from_integer);
+let result = a.exact_maximize(&b, &[Q::ONE, Q::ONE], 32)?;
+let LpCertificate::Optimal { solution, objective, .. } = result.certificate
+    else { panic!("expected a finite optimum") };
+assert_eq!(solution, [Q::new(4, 3)?, Q::new(4, 3)?]);
+assert_eq!(objective, Q::new(8, 3)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Every certificate is checked against the original inputs.
+
+* `Optimal` gives x ≥ 0, dual multipliers y ≥ 0, and nonnegative slacks
+  b − Ax and Aᵀy − c. Equality cᵀx = bᵀy attains the dual upper bound.
+* `Infeasible` gives y ≥ 0 with Aᵀy ≥ 0 and bᵀy = −1. A feasible x
+  would imply 0 ≤ yᵀAx ≤ −1.
+* `Unbounded` gives a feasible x and a direction d ≥ 0 with Ad ≤ 0
+  and cᵀd = 1. Each x + td for t ≥ 0 is feasible and gains t.
+
+The two-phase simplex solver reverses rows with negative bounds and
+maximizes the negative sum of their artificial variables. At value zero
+it removes any remaining basic artificials before optimizing cᵀx.
+Both phases use Bland's rule, choosing the lowest eligible variable
+index on entry and the lowest basic index among minimum-ratio ties.
+The pivot budget counts degenerate steps and cleanup across both phases.
+Zero permits any outcome provable from the initial basis.
+
+For m rows and n columns, each at most 32, the solver accepts up to
+4096 pivots. It uses O((m+1)(m+n+1)) stored ratios and that many
+rational operations per pivot or certificate check. Input numerators
+and denominators may each use up to 512 bits. Reduced arithmetic results
+are checked at 8192 bits per component, including during verification.
+Temporary arithmetic can use more bits. Exhausting a limit returns
+`LpError` without a certificate.
 
 ## Verified interval determinants
 
@@ -1281,6 +1382,57 @@ Overflow and underflow are errors. The empty matrix has no eigenpairs
 and both error measures are zero. Each sweep and the final diagnostics
 cost O(n³) arithmetic with O(n²) storage.
 
+## Upper Hessenberg reduction
+
+Use `DecimalHessenberg::decimal_hessenberg` with a square matrix of
+`Decimal` entries. It returns H with zeros below the first subdiagonal
+and a full, approximately orthogonal matrix Q satisfying A Q ≈ Q H.
+The input may be nonsymmetric and have nonreal eigenvalues.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalHessenberg;
+
+// A single reflection reveals a rotation block with eigenvalues ±25i.
+let a = arr2(&[[0, -15, 20], [15, 32, 24], [-20, 24, 18]]).mapv(Decimal::from);
+let r = a.decimal_hessenberg(&mut Context::new(24)?)?;
+assert_eq!(r.h, arr2(&[[0, 25, 0], [-25, 0, 0], [0, 0, 50]]).mapv(Decimal::from));
+assert_eq!(r.reflections, 1);
+assert_eq!(r.max_residual, Decimal::ZERO);
+assert_eq!(r.max_orthogonality_error, Decimal::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+For each column j, start a Householder reflector F at row j+1 and
+stop at the last nonzero entry. Skip the reflection when the column
+already has the required zeros. This preserves existing upper block
+triangular splits. Choose the target subdiagonal sign opposite to
+the leading component to avoid cancellation. Replacing H by F H F
+and Q by Q F preserves A Q = Q H in exact arithmetic because F² = I.
+Already processed columns remain unchanged. A zero subdiagonal of
+the returned H allows a split into diagonal blocks. A general block
+may still need further reduction to determine its eigenvalues.
+
+The two diagnostics are exact for the rounded outputs. `max_residual`
+is the maximum absolute entry of A Q − Q H. `max_orthogonality_error`
+is the maximum absolute entry e of QᵀQ − I. The reduction requires
+n e < 1 for order n, bounding the infinity norm of QᵀQ − I strictly
+below one and proving Q is invertible. Failure of this sufficient
+condition gives `UnresolvedBasis`. A small residual alone does not
+bound individual eigenvalue errors for general nonsymmetric matrices.
+
+Order is limited to 32 and precision to 512 digits. Nonzero inputs
+require at most 512 digits and absolute adjusted exponent ≤512.
+The shared QR reflectors use exact dot product accumulation, fused
+updates, 16 extra working digits and ties to even. Final rounding
+uses the caller's context. Conditions accumulate with deferred traps.
+The routine checks a working absolute adjusted exponent limit of
+8,192 and a dot product span of 32,768 places. Reduction and checks
+take O(n³) arithmetic operations and O(n²) decimal storage.
+
 ## Verified eigenvalue counts for interval matrices
 
 Use `VerifiedGershgorin` on square ndarray or nalgebra matrices with
@@ -1740,6 +1892,60 @@ Run `cargo test --locked --features ndarray`,
 `cargo test --locked --features nalgebra`,
 `cargo test --locked --features faer` and
 `cargo test --locked --all-features` in this directory.
+
+## Full decimal SVD
+
+Use `DecimalFullSvd::decimal_full_svd` for square left and right bases.
+The method calls the [compact SVD](#compact-decimal-svd) with the same
+parameters. For m × n input it returns U of shape m × m, V of shape n × n
+and the diagonal of the rectangular Σ in A ≈ U Σ Vᵀ. It preserves the
+first `retained` columns of both compact factors and their singular values,
+including the rounding and quantum of each entry. The diagonal is padded
+with zeros to length min(m, n).
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalFullSvd;
+
+let a = arr2(&[[3, 0], [4, 0], [0, 0]]).mapv(Decimal::from);
+let mut cx = Context::new(30)?;
+let f = a.decimal_full_svd(&Decimal::ZERO, &Decimal::ZERO, 0, &mut cx)?;
+assert_eq!(f.retained, 1);
+assert_eq!(f.u.dim(), (3, 3));
+assert_eq!(f.v.dim(), (2, 2));
+assert_eq!(f.singular_values, [Decimal::from(5), Decimal::ZERO]);
+assert_eq!(f.max_residual, Decimal::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each new column contributes zero to the reconstruction. Consequently the
+exact maximum entrywise residual is unchanged, even if the cutoff removed
+a nonzero value. Additional directions need not be in the exact null
+spaces. With no retained values the two bases are identity matrices,
+including on empty axes.
+
+To complete either basis, reorthogonalize a private copy of its rounded
+columns with two passes of modified Gram-Schmidt. At each subsequent step
+choose the coordinate axis with the smallest working sum of squared
+entries in the corresponding row, breaking ties by lowest index. For
+orthonormal columns this maximizes the norm left after projection.
+Orthogonalize the axis in two passes and normalize it. Work at 16 extra
+digits with ties to even, rounding the added columns in the caller's
+context. Arithmetic conditions accumulate with deferred traps.
+
+Independence is checked on the **returned** factors. For each square
+factor Q of order d compute the exact largest absolute entry e of QᵀQ − I
+and require d e < 1. This bounds the infinity norm strictly below one,
+so QᵀQ is invertible. Orthogonality remains approximate. Inspect
+`max_u_orthogonality_error` and `max_v_orthogonality_error` for the two
+errors. `FullSvdError::UnresolvedBasis` means the sufficient check failed
+or a working direction vanished. Higher precision or a tighter correlation
+tolerance can help. Compact limits apply, including order ≤16 and
+precision ≤512. Completion and checks add O(m³ + n³) arithmetic operations
+and O(m² + n²) decimal storage.
 
 ## Compact decimal SVD
 

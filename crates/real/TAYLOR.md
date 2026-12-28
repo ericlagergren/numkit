@@ -18,6 +18,9 @@ polynomial range while retaining the full remainder.
 
 ## Integrate a subinterval
 
+For the weight 1/√(x(1−x)) over the unit interval, use
+[arcsine-weighted tanh-sinh integration](ARCSINE.md).
+
 Use `integral()` for the full outward-rounded seed domain,
 `integral_on(&interval)` for a closed subinterval or
 `integral_between(&a, &b)` for exact endpoints in either order.

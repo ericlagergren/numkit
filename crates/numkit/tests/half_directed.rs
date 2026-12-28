@@ -153,9 +153,7 @@ fn rationals() {
         for mode in MODES {
             let want = nearest(n, 2, mode);
             assert_eq!(i128::from(x.round(mode).numerator()), want);
-            let z = Fixed64::<0>::from_rational_round(x.widen(), mode)
-                .unwrap()
-                .0;
+            let z = Fixed64::<0>::from_rational_round(x.into(), mode).unwrap().0;
             assert_eq!(i128::from(z.raw()), want);
         }
     }

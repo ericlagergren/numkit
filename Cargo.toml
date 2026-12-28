@@ -3,6 +3,7 @@ resolver = "3"
 members = [
 	"crates/numkit",
 	"crates/comparison",
+	"crates/geometry",
 	"crates/real",
 ]
 default-members = ["crates/numkit"]

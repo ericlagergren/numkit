@@ -152,3 +152,5 @@ impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
         Ok(w)
     }
 }
+
+mod cosine_sine;

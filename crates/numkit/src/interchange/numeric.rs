@@ -1016,6 +1016,28 @@ macro_rules! numeric {
                 self.edge_products([Self::raw(b), Self::raw(c), Self::raw(d)], true, mode)
             }
 
+            /// Logarithmic derivative Γ′(x)/Γ(x) rounded to nearest, ties to even.
+            /// See [`Self::digamma_round`] for special cases.
+            pub const fn digamma(self) -> Self {
+                self.digamma_round(Rounding::HalfEven).0
+            }
+
+            /// Return ψ(x) rounded with the requested mode and its flags.
+            /// Signed zeros signal division by zero with opposite-signed
+            /// infinities. Negative integers and negative infinity are invalid.
+            /// An unresolved rounding gives a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let (psi, flags) = Bid64::ONE.digamma_round(Rounding::HalfEven);
+            /// assert_eq!(psi.to_string(), "-0.5772156649015329");
+            /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+            /// ```
+            pub const fn digamma_round(self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.digamma(self.fields().math_word(), mode))
+            }
+
             /// Compute (ln|Γ(x)|, sign Γ(x)) with ties to even.
             /// See [`Self::log_gamma_round`] for special cases.
             pub const fn log_gamma(self) -> (Self, i8) {

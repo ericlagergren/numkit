@@ -1643,7 +1643,7 @@ operations! {
 
 operations! {
     /// Directed Gaussian functions on BID and DPD formats.
-    /// At either signed zero the two probabilities are exactly 1/2.
+    /// At either signed zero the two normal probabilities are exactly 1/2.
     /// At infinity the limiting values are exact.
     ///
     /// ```
@@ -1657,6 +1657,18 @@ operations! {
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
     DecimalGaussianRound {
+        /// Gaussian error function. Preserve both sign and exponent of zero.
+        erf_round => error_function(false);
+        /// Complementary error function. Compute the positive tail directly.
+        ///
+        /// ```
+        /// use numkit::{Bid64, Rounding};
+        /// let x = "10".parse::<Bid64>()?;
+        /// assert_eq!(x.erf_round(Rounding::HalfEven).0, Bid64::ONE);
+        /// assert_eq!(x.erfc_round(Rounding::HalfEven).0.to_string(), "2.088487583762545E-45");
+        /// # Ok::<(), numkit::ParseError>(())
+        /// ```
+        erfc_round => error_function(true);
         /// Standard normal cumulative probability Φ(x).
         normal_cdf_round => normal(normal::Normal::Cdf);
         /// Standard normal survival probability Φ(−x), with a direct small tail.

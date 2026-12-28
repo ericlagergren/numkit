@@ -30,6 +30,7 @@ struct Axis<T: RealEndpoint> {
     cx: T::Context,
 }
 
+pub(crate) mod arcsine;
 mod arctangent;
 
 /// A polynomial in the displacement from a common center plus a uniform

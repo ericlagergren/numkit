@@ -136,7 +136,7 @@ fn endpoint<T: RealEndpoint>(
 /// the density. For J_n = ∫₀^∞ tⁿ exp(−xt − t²/2) dt, integration by parts
 /// gives R_n = J_n/J_(n−1) = n/(x + R_(n+1)) and J_0 = 1/(x + R_1).
 /// Every R_n is positive, so start with [0, depth/x] for R_depth.
-fn mills_ratio<T: RealEndpoint>(
+pub(crate) fn mills_ratio<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,

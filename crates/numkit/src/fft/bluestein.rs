@@ -1,4 +1,4 @@
-//! Reduce a non-power-of-two DFT to a zero-padded cyclic convolution.
+//! Linear convolutions and non-power-of-two DFTs by zero-padded cyclic convolution.
 
 use super::FftDirection;
 use crate::{Complex, ConversionError, DecimalInterchange, PairScalar, Trig};
@@ -128,6 +128,137 @@ impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
         z.finite_sample().then_some(z).ok_or(ConversionError::Range)
     }
 
+    /// Number of complex scratch elements for a full linear convolution
+    /// of two nonempty sequences of lengths n and m. Requires 2M, where
+    /// M is the smallest power of two at least n + m − 1.
+    ///
+    /// # Errors
+    ///
+    /// Empty inputs give [`ConversionError::Invalid`]. Reject overflow
+    /// in the output length, padded length or workspace layout and a
+    /// padded length that does not fit the component exactly.
+    pub fn convolution_scratch_len(n: usize, m: usize) -> Result<usize, ConversionError> {
+        Ok(Self::linear_layout(n, m)?.1)
+    }
+
+    /// Compute the full linear convolution of two sequences. Output k
+    /// is the sum of `a[i] * b[j]` over all valid i + j = k. Supply
+    /// exactly a.len() + b.len() − 1 output elements. A pair of padded
+    /// forward FFTs, pointwise products and a normalized inverse FFT
+    /// give approximate results. Intermediate overflow can occur even
+    /// if the exact output would fit.
+    ///
+    /// Uses the first [`Self::convolution_scratch_len`] elements of
+    /// scratch. Previous contents are ignored. The suffix is untouched.
+    ///
+    /// ```
+    /// use numkit::{Bid64, Complex};
+    /// let zero = Complex::new(Bid64::ZERO, Bid64::ZERO);
+    /// let one = Complex::new(Bid64::ONE, Bid64::ZERO);
+    /// let mut output = [zero; 3];
+    /// let mut scratch = [zero; 8];
+    /// Complex::try_convolve_with_scratch(&[one, one], &[one, -one], &mut output, &mut scratch)?;
+    /// assert_eq!(output, [one, zero, -one]);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Reject invalid lengths, nonfinite inputs and short scratch before
+    /// any writes. A wrong output length gives [`ConversionError::Invalid`].
+    /// Short scratch gives [`ConversionError::Range`]. An arithmetic
+    /// error can change scratch. Output is unchanged on every error.
+    pub fn try_convolve_with_scratch(
+        a: &[Self],
+        b: &[Self],
+        output: &mut [Self],
+        scratch: &mut [Self],
+    ) -> Result<(), ConversionError> {
+        let len = Self::linear_input(a, b, output.len())?;
+        let work = scratch.get_mut(..len).ok_or(ConversionError::Range)?;
+        Self::linear_product(a, b, output, work)
+    }
+
+    /// Compute [`Self::try_convolve_with_scratch`] with a workspace
+    /// reserved internally.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::try_convolve_with_scratch`]. A failed workspace
+    /// reservation gives [`ConversionError::Range`] before any writes.
+    #[cfg(feature = "alloc")]
+    pub fn try_convolve(
+        a: &[Self],
+        b: &[Self],
+        output: &mut [Self],
+    ) -> Result<(), ConversionError> {
+        use alloc::vec::Vec;
+
+        let len = Self::linear_input(a, b, output.len())?;
+        let mut work = Vec::new();
+        work.try_reserve_exact(len)
+            .map_err(|_| ConversionError::Range)?;
+        work.resize(len, Self::new(T::ZERO, T::ZERO));
+        Self::linear_product(a, b, output, &mut work)
+    }
+
+    /// Validate output and workspace sizes before padding either input.
+    fn linear_layout(n: usize, m: usize) -> Result<(usize, usize), ConversionError> {
+        if n == 0 || m == 0 {
+            return Err(ConversionError::Invalid);
+        }
+        let out = n.checked_add(m - 1).ok_or(ConversionError::Range)?;
+        let padded = out
+            .checked_next_power_of_two()
+            .ok_or(ConversionError::Range)?;
+        let work = padded.checked_mul(2).ok_or(ConversionError::Range)?;
+        core::alloc::Layout::array::<Self>(work).map_err(|_| ConversionError::Range)?;
+        let _ = Self::index(padded)?;
+        Ok((out, work))
+    }
+
+    /// Validate both finite input sequences and the full destination.
+    fn linear_input(a: &[Self], b: &[Self], output: usize) -> Result<usize, ConversionError> {
+        let (out, work) = Self::linear_layout(a.len(), b.len())?;
+        if out != output {
+            return Err(ConversionError::Invalid);
+        }
+        if !a.iter().chain(b).all(Self::finite_sample) {
+            return Err(ConversionError::NonFinite);
+        }
+        Ok(work)
+    }
+
+    /// M ≥ n+m−1 places every contributing index sum below M.
+    /// The cyclic convolution therefore has no wraparound contributions.
+    fn linear_product(
+        a: &[Self],
+        b: &[Self],
+        output: &mut [Self],
+        work: &mut [Self],
+    ) -> Result<(), ConversionError> {
+        let (left, right) = work.split_at_mut(work.len() / 2);
+        for (target, source) in [(&mut *left, a), (&mut *right, b)] {
+            let (head, tail) = target.split_at_mut(source.len());
+            head.copy_from_slice(source);
+            tail.fill(Self::new(T::ZERO, T::ZERO));
+        }
+        Self::cyclic_product(left, right)?;
+        output.copy_from_slice(left.get(..output.len()).ok_or(ConversionError::Range)?);
+        Ok(())
+    }
+
+    /// Multiply two equal power-of-two sequences modulo z^M−1. Return
+    /// the normalized result in the first buffer, overwriting both.
+    fn cyclic_product(a: &mut [Self], b: &mut [Self]) -> Result<(), ConversionError> {
+        Self::try_fft(a, FftDirection::Forward)?;
+        Self::try_fft(b, FftDirection::Forward)?;
+        for (x, y) in a.iter_mut().zip(b) {
+            *x = Self::fft_product(*x, *y)?;
+        }
+        Self::try_fft(a, FftDirection::Inverse)
+    }
+
     /// The caller supplied exactly two zero-filled buffers of length M.
     /// Writing c(k) for the chirp, the DFT kernel factors as
     /// c(j)c(k)conj(c(j−k)). Mirror the last factor for negative offsets.
@@ -153,12 +284,7 @@ impl<T: DecimalInterchange + Trig + PairScalar> Complex<T> {
         for (to, from) in tail.iter_mut().rev().zip(head.iter().skip(1)) {
             *to = *from;
         }
-        Self::try_fft(a, FftDirection::Forward)?;
-        Self::try_fft(b, FftDirection::Forward)?;
-        for (x, y) in a.iter_mut().zip(b) {
-            *x = Self::fft_product(*x, *y)?;
-        }
-        Self::try_fft(a, FftDirection::Inverse)?;
+        Self::cyclic_product(a, b)?;
 
         // The inverse above normalizes the convolution by M. Only the
         // inverse DFT of the original samples needs the further 1/N.

@@ -2,6 +2,7 @@
 mod inverse;
 mod normal;
 
+pub(crate) use normal::mills_ratio;
 use numkit::{ConversionError, FloatContext};
 
 use crate::{
