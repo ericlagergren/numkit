@@ -19,6 +19,7 @@ mod hurwitz;
 mod powers;
 mod zeta;
 
+mod airy;
 mod cauchy;
 mod polylog;
 
@@ -67,6 +68,7 @@ impl From<Ball<Decimal>> for RealSet {
     }
 }
 
+mod digamma;
 mod distributions;
 mod lambert;
 
@@ -105,6 +107,8 @@ pub enum PartialRange {
     /// No finite restriction, including when two rounded rays meet.
     Entire,
 }
+
+mod dirichlet;
 
 impl RealSet {
     /// Round the original measurement outward at this precision.
@@ -222,6 +226,8 @@ impl RealSet {
     }
 }
 
+mod jacobi;
+
 fn context(precision: usize) -> Result<Context, RealError> {
     Context::new(precision).map_err(|_| RealError::Limit)
 }
@@ -264,3 +270,5 @@ fn split(x: &Bounds, y: &Bounds, cx: &mut Context) -> Result<PartialRange, RealE
         _ => PartialRange::Entire,
     })
 }
+
+mod weierstrass;
