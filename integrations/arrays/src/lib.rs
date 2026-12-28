@@ -10,6 +10,9 @@ pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod rank;
+pub use rank::{ExactRankFactorization, RankFactorization};
+
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
 
