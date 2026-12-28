@@ -17,6 +17,9 @@ pub use dot::{DotElement, GemmElement};
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
 
+mod pseudoinverse;
+pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
+
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
