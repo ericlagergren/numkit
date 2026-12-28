@@ -89,7 +89,16 @@ pub trait CheckedGemm<Rhs, Addend, U> {
 }
 
 mod eigen;
-pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
+pub use eigen::{
+    DecimalSymmetricEigen, EigenError, Eigenpairs,
+    verified::{EigenvalueVerification, VerifiedSymmetricEigenvalues},
+};
+
+mod gershgorin;
+pub use gershgorin::{
+    GershgorinCover, GershgorinRegion, VerifiedGershgorin, VerifiedWeightedGershgorin,
+    WeightedGershgorinError,
+};
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
@@ -120,7 +129,10 @@ pub trait CheckedMatMul<Rhs, U> {
 }
 
 pub use solve::{
-    component::{ComponentCertificate, ComponentVerification, VerifiedComponentSolve},
+    component::{
+        ComponentCertificate, ComponentVerification, VerifiedComplexComponentSolve,
+        VerifiedComponentSolve,
+    },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
 };
 
@@ -222,4 +234,5 @@ mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
+    correction::{CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedCorrection},
 };
