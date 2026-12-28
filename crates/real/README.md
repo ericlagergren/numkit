@@ -437,6 +437,18 @@ once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
 
+## Count complex roots in a disk
+
+For a finite complex polynomial, call
+`count_roots_in_disk_at(&center, &radius, p)` with an exact
+`Complex<Decimal>` center and a positive finite decimal radius.
+The [dominance test](EVIDENCE.md#complex-disk-root-counts) returns
+`Some(k)` only when every allowed coefficient choice gives k roots
+counted with multiplicity in the open disk and no boundary roots.
+`Some(0)` excludes all roots from the closed disk. `None` leaves both
+the count and the boundary undecided. Try higher precision or a
+different circle, retaining the original coefficients.
+
 ## Certify a scalar root
 
 Use [`interval_newton`](src/newton.rs) on a closed decimal interval with
