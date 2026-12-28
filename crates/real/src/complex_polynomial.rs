@@ -21,6 +21,7 @@ mod hyperbolic;
 type Coefficient = Complex<Ball<Decimal>>;
 
 mod radius;
+mod roots;
 
 /// A univariate polynomial of degree at most 64 with complex box coefficients.
 ///
@@ -229,6 +230,7 @@ impl ComplexBallPolynomial {
 }
 
 mod disk;
+pub use disk::{DiskRefinement, DiskRefinementStop};
 
 fn is_zero(z: &Coefficient) -> bool {
     z.re.is_singleton() && z.im.is_singleton() && z.contains_zero()
@@ -263,3 +265,4 @@ fn convolve(
 }
 
 mod integral;
+mod inverse_tangents;

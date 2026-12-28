@@ -8,6 +8,16 @@ use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding};
 
 use crate::{Bounds, RealError, RealSet, newton::midpoint, polynomial::integral::add_powers};
 
+mod quadrature;
+pub use quadrature::{TaylorIntegral, TaylorStop, integrate_taylor};
+
+fn model_context(order: usize, precision: usize) -> Result<Context, RealError> {
+    if !(1..=16).contains(&order) || !(1..=4096).contains(&precision) {
+        return Err(RealError::Limit);
+    }
+    Context::new(precision).map_err(|_| RealError::Limit)
+}
+
 /// One independent measurement and the arithmetic used on its models.
 #[derive(Debug)]
 struct Axis {
@@ -55,10 +65,7 @@ impl RealSet {
     /// precisions 1 through 4,096 significant digits. Propagates arithmetic
     /// failures while enclosing the input and choosing the center.
     pub fn taylor(&self, order: usize, precision: usize) -> Result<Option<TaylorModel>, RealError> {
-        if !(1..=16).contains(&order) || !(1..=4096).contains(&precision) {
-            return Err(RealError::Limit);
-        }
-        let mut cx = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut cx = model_context(order, precision)?;
         let Some(domain) = self.bounds(&mut cx)? else {
             return Ok(None);
         };
@@ -349,6 +356,7 @@ impl TaylorModel {
 }
 
 mod inverse_hyperbolic;
+pub(crate) use inverse_hyperbolic::atanh_bounds;
 
 impl TaylorModel {
     /// Evaluate a polynomial in this model by Horner's rule. Supply

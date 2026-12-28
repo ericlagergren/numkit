@@ -64,6 +64,8 @@ fn check_coefficients(p: &P, expected: &[Gaussian]) -> Test {
 
 #[path = "complex_polynomial/disk.rs"]
 mod disk;
+#[path = "complex_polynomial/graeffe.rs"]
+mod graeffe;
 
 #[test]
 fn exact_gaussian_witnesses() -> Test {
