@@ -223,6 +223,9 @@ mod faer_adapter;
 
 mod determinant;
 pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
+pub use solve::condition::{
+    ConditionCertificate, ConditionVerification, VerifiedComplexCondition, VerifiedCondition,
+};
 
 mod solve;
 pub use solve::{

@@ -331,6 +331,73 @@ underflow and overflow fail the operation. New status flags, including
 those from working arithmetic, accumulate in the caller's context and
 traps remain deferred.
 
+## Verified condition numbers
+
+Use `VerifiedCondition::verified_condition` for a matrix of
+`Interval<Decimal>` or `VerifiedComplexCondition::verified_complex_condition`
+for a matrix of `Complex<Interval<Decimal>>`. Both ndarray and nalgebra
+return an exact rational certificate for the entire input family.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval, Rational as Q};
+use numkit_arrays::{ConditionVerification, VerifiedCondition};
+
+let one = Interval::singleton(D::ONE)?;
+let zero = Interval::singleton(D::ZERO)?;
+let r = D::new(25, 2);
+let a = arr2(&[
+    [one.clone(), Interval::new(-&r, r)?],
+    [zero, one],
+]);
+let ConditionVerification::Certified(c) = a.verified_condition()? else {
+    panic!("the contraction bound is 1/4");
+};
+assert_eq!(c.defect, Q::new(1, 4)?);
+assert_eq!(c.lower, Q::ONE);
+assert_eq!(c.upper, Q::new(5, 3)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The induced infinity norm is the largest absolute row sum. Complex
+matrices use interleaved real coordinates, replacing each `a + ib`
+by `[[a, −b], [b, a]]`. The vector norm is the largest absolute real
+or imaginary coordinate, so each complex entry contributes |a| + |b|
+to its row sum. For instance, the scalar matrix [1+i] has condition
+number two in this norm.
+
+Write M for the midpoint and E for the entrywise radius. Invert M
+exactly once to obtain R. Let q = ‖|R| E‖∞, using entrywise absolute
+values. For each admissible A, write RA = I + F. Since ‖F‖∞ ≤ q,
+when q < 1 the Neumann series gives ‖(I + F)⁻¹‖∞ ≤ 1/(1−q).
+Using A⁻¹ = (I + F)⁻¹ R and R = (I + F) A⁻¹ yields
+
+`‖R‖∞/(1+q) ≤ ‖A⁻¹‖∞ ≤ ‖R‖∞/(1−q)`.
+
+Take L and U as the largest row sums of minimum and maximum absolute
+entries respectively. Then L ≤ ‖A‖∞ ≤ U. The certificate includes L,
+U, ‖R‖∞ and q along with the bounds
+
+`max(1, L ‖R‖∞/(1+q)) ≤ κ∞(A) ≤ U ‖R‖∞/(1−q)`.
+
+These bounds coincide on nonsingular point matrices. The general
+interval can be wider than the set of attainable condition numbers.
+`Unresolved { defect }` means q ≥ 1 and leaves invertibility undecided.
+`SingularMidpoint { column }` identifies one singular matrix without
+classifying the remaining members. Both outcomes omit a finite uniform
+bound. No decimal working precision or endpoint rounding is needed.
+
+Orders run from 1 to 32 for real matrices and 1 to 16 for complex.
+Use the endpoint limits of [verified solves](#verified-interval-linear-systems).
+Elimination requires cubic rational work and quadratic storage in the
+real order. Bounding both norms adds quadratic work. Rational operands
+can grow during elimination. The [tests](tests/condition.rs) compare
+exact adjugate inverses at 16 real and 256 complex corners, including
+point equality, strict contraction, singular midpoints and ill-conditioned
+examples.
+
 ## Verified interval linear systems
 
 Use `VerifiedSolve` with the same shapes as `ExactSolve` and entries of
