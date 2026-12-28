@@ -127,6 +127,42 @@ python3 tools/student_odd.py | diff -u crates/real/tests/student_odd.txt -
 cargo test --locked -p numkit-real --test student_odd
 ```
 
+## Fisher F and Student t densities
+
+The [density methods](src/sets/beta/pdf.rs) use the same degrees of
+freedom and precision budgets as their corresponding tails above.
+Both return a defined range over every nonempty measurement within
+the arithmetic limits. Use 16 guard digits and round outward.
+
+For `f_pdf_at(2a, 2b, p)`, put z = ax/(ax+b) and w = b/(ax+b) at
+nonnegative x. The derivative of z is (a/b) w², so the density is
+
+```text
+a C(a+b−1,b) z^(a−1) w^(b+1).
+```
+
+Use the scaled weights from the tail calculation for x > 1. The
+density is zero at negative arguments. At zero use one if a = 1 and
+zero otherwise. For a > 1 the peak occurs at x = b(a−1)/(a(b+1)).
+If the mode may lie inside the measured range, include the density
+at weights a−1 and b+1. The remaining extrema occur at the endpoints.
+
+For `student_t_pdf_at(ν, p)`, let m = floor(ν/2) and
+C_m = choose(2m,m)/4^m. The peak at zero equals m C_m / √ν for
+even degrees of freedom and 1/(π C_m √ν) for odd degrees of freedom.
+Multiply by (ν/(ν+t²))^((ν+1)/2) at each measured endpoint. For
+|t| > 1 divide ν by |t| twice before forming this fraction. A range
+crossing zero includes the peak. Underflow may give a zero lower
+bound even at a positive density.
+
+The [tests](tests/beta_law_density.rs) check all 2,080 Fisher F modes
+against exact rational densities. They also check Student t values
+using a recurrence for the squared peak and 100 decimal places of π.
+
+```sh
+cargo test --locked -p numkit-real --test beta_law_density
+```
+
 ## Bounds
 
 For nonnegative x and y = 1 − x, the lower probability equals
