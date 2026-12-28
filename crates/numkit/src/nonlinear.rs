@@ -58,7 +58,7 @@ pub struct Report<const N: usize> {
 type Matrix<const N: usize> = [[Decimal; N]; N];
 
 /// Largest supported order of a square system.
-const MAX_DIMENSION: usize = 16;
+pub(crate) const MAX_DIMENSION: usize = 16;
 
 /// Require bounded coefficient sizes for all external inputs.
 const fn validate(x: &Decimal) -> Result<(), ConversionError> {
@@ -95,7 +95,16 @@ fn direction<const N: usize>(
     f: &[Decimal; N],
     mut cx: Context,
 ) -> Result<Option<[Decimal; N]>, ConversionError> {
-    let mut b = f.each_ref().map(|v| -v);
+    pivoted(a, f.each_ref().map(|v| -v), &mut cx)
+}
+
+/// Solve A x = b, exposing the working arithmetic status to the caller.
+/// Both users bound N before reserving a square workspace.
+pub(crate) fn pivoted<const N: usize>(
+    a: &mut Matrix<N>,
+    mut b: [Decimal; N],
+    cx: &mut Context,
+) -> Result<Option<[Decimal; N]>, ConversionError> {
     for k in 0..N {
         let mut best = k;
         let mut magnitude = Decimal::ZERO;
