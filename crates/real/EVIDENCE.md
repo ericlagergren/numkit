@@ -1309,6 +1309,38 @@ against π/2, signed exponential integrals, exact cancellation, overlapping
 totals with contradictory local contributions, callback counts, stalls,
 invalid decay laws and incomplete refinements.
 
+## Finite endpoint singularities
+
+[`integrate_endpoint`](src/ray/endpoint.rs) takes a closed panel [l,r]
+with l < r. A singular endpoint e < l gives the integral over (e,r],
+and e > r gives the integral over [l,e). Both run from left to right.
+The caller supplies certified finite panel integrals for one locally
+integrable function f. At cutoff c let h = |c−e| and x = e + t on
+the right of e or x = e − t on the left. For every 0 < t ≤ h the
+caller must prove
+
+```text
+f(x) ∈ E × (t/h)^(−a/b),   0 ≤ a < b.
+```
+
+Here E is a finite signed interval and a, b are `u32` integers. The
+weight is positive and integrates to h b/(b−a), proving absolute
+convergence. On the left of e, reversing the limits cancels the
+minus sign in dx. The solver subtracts the exact coordinates in both
+rounding directions and multiplies E by that interval before applying
+the positive factor b/(b−a). If h enters the caller's proof, use exact
+arithmetic or enclose it. A rounded estimate can invalidate the bound.
+For instance, to integrate 1/√t use a/b = 1/2 and enclose 1/√h in E.
+
+The [half-line refinement rules](#improper-integrals-on-rays), limits
+and stopping conditions apply with one change. Each extension requires
+a rounded mean strictly between c and e. The solver never asks for a
+panel containing e or a bound at zero distance. A new slab and tail must
+together overlap the previous tail. The [tests](tests/endpoint_integral.rs)
+check both signs and sides, verify the two contributions by exact
+rational squaring, and exercise rounded distances, cancellation,
+near-divergent powers, stalled midpoints and interrupted extensions.
+
 ## Scalar interval Newton certificates
 
 The [solver](src/newton.rs) assumes a continuously differentiable real
