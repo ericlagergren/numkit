@@ -1,6 +1,7 @@
 //! Measured digamma on increasing real branches separated by simple poles.
 
 mod evaluate;
+mod polygamma;
 
 use numkit::{Context, Decimal, Rounding, Status};
 

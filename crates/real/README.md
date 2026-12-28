@@ -71,6 +71,9 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 [`digamma_at(p)`](DIGAMMA.md) bounds ψ on increasing branches for
 x ≥ −64. A nonpositive integer in the measurement can split the
 image into two rays. Exact pole contact determines domain coverage.
+[`polygamma_at(n, p)`](DIGAMMA.md#positive-orders) uses the same
+operation at order zero and supports positive arguments at orders
+1 through 32. `trigamma_at(p)` selects order one.
 
 `square_at(p)` uses one variable. For [−2, 3] it gives [0, 9].
 `product_at(&other, p)` takes independent values and can give [−6, 9]
