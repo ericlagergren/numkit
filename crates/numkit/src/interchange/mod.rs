@@ -145,6 +145,7 @@ mod product_division;
 #[macro_use]
 mod numeric;
 mod reciprocal;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod reductions;
 pub use reductions::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, ExactSum};
 mod rounding;

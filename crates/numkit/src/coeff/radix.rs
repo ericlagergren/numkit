@@ -8,6 +8,8 @@ use alloc::{vec, vec::Vec};
 use core::cmp::Ordering;
 
 use super::Coeff;
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 
 /// Bind the shared reciprocal algorithm to this radix at compile time.
 mod inverse {
@@ -15,7 +17,8 @@ mod inverse {
 }
 mod ntt;
 mod owned;
-pub(crate) use owned::Workspace;
+pub(crate) use owned::Destination;
+pub use owned::Workspace;
 mod square;
 /// Bind Karatsuba and Toom to the local schoolbook kernel and digit operations.
 mod recursive {
@@ -467,20 +470,32 @@ const fn product(out: &mut [u64], a: &[u64], b: &[u64], s: &mut [u64]) {
 /// Temporary words for one sequence of products and reductions. The
 /// kernels initialize their own temporaries. Always lend exactly the
 /// requested prefix since some dispatch decisions depend on its length.
-#[derive(Debug, Default)]
-pub(super) struct Scratch(Vec<u64>);
+#[cfg_attr(not(has_allocator_api), derive(Default))]
+pub(super) struct Scratch<#[cfg(has_allocator_api)] A: Allocator = Global>(
+    #[cfg(not(has_allocator_api))] Vec<u64>,
+    #[cfg(has_allocator_api)] Vec<u64, A>,
+);
 
-impl Scratch {
+#[cfg(has_allocator_api)]
+impl Default for Scratch {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Grow only at a new high water mark. The contents are unspecified.
     fn words(&mut self, n: usize) -> &mut [u64] {
         if n > self.0.len() {
             // No live data to copy. Release the smaller block before growth.
-            self.0 = Vec::new();
-            self.0 = vec![0; n];
+            self.0 = vec_in!(0, self.0.allocator().clone());
+            self.0.resize(n, 0);
         }
         &mut self.0[..n]
     }
+}
 
+impl Scratch {
     /// Consume an owned product. Keep its low words for the remainder and
     /// lend the discarded quotient and the divider disjoint scratch.
     #[inline]
@@ -531,7 +546,12 @@ pub(super) fn multiply(a: &[u64], b: &[u64], scratch: &mut Scratch) -> Coeff {
 }
 
 /// The caller provides a zeroed output of exactly a.len() + b.len() words.
-fn write_product(out: &mut [u64], a: &[u64], b: &[u64], scratch: &mut Scratch) {
+fn write_product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    scratch: &mut allocated!(A, Scratch),
+) {
     let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let n = a.len();
     if n < KAR {

@@ -6,6 +6,7 @@
 //! a standard deviation whose variance would round to zero.
 
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod big;
 #[cfg(feature = "alloc")]
 pub use big::stream::{DecimalDot, DecimalSum};
@@ -299,11 +300,13 @@ mod interpolate;
 pub use interpolate::{DecimalInterpolate, LinearTable};
 
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod barycentric;
 #[cfg(feature = "alloc")]
 pub use barycentric::BarycentricTable;
 
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod pchip;
 #[cfg(feature = "alloc")]
 pub use pchip::{CubicSpline, PchipTable};

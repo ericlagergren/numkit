@@ -842,8 +842,54 @@ Rounded arithmetic can avoid filling gaps between distant exponents.
 Use `add_into`, `sub_into`, `mul_into`, `div_into`, `rem_into`, `fma_into`
 or `round_into` with a mutable `Decimal` to reuse its coefficient allocation.
 An inline result releases that allocation. Large products and divisions
-can allocate temporary storage on each call.
+can allocate temporary storage on each call. To keep scratch across
+multiplications, fused multiply-adds, divisions and remainders, borrow a
+`Workspace`. The context still records the flags and the destination owns
+the result. Both can outlive the workspace.
+
+```rust
+use numkit::{Context, Decimal, Workspace};
+
+let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+let y = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
+let mut ctx = Context::UNLIMITED;
+let mut out = Decimal::ZERO;
+let mut work = Workspace::new();
+let mut cx = ctx.with_workspace(&mut work);
+cx.mul_into(&mut out, &x, &y);
+cx.fma_into(&mut out, &x, &y, &Decimal::ONE);
+```
+
+The first product grows the result and scratch buffers. The second
+operation reuses both. Larger inputs can grow either buffer. Conversions,
+fallback arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
+
+### Allocators for reusable storage
+
+With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
+constructor. For example, replace `Workspace::new()` above with
+`Workspace::new_in(&arena)` when `arena` implements `core::alloc::Allocator`.
+A shared reference satisfies the clone requirement without copying the
+arena. The ordinary constructors use the global allocator and remain
+available on Rust 1.94.
+
+| Constructor | Storage using the allocator |
+| --- | --- |
+| `Workspace::new_in` | Scaled operands and recursive arithmetic scratch |
+| `DecimalSum`, `DecimalDot` with `new_in` or `with_limits_in` | Sparse exponent bins |
+| `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
+| `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
+| `CubicSpline::natural_in`, `clamped_in`, `akima_in` | Slopes and construction buffers |
+| `GaussLegendre::new_in`, `with_iteration_limit_in` | Nodes, weights and mapped samples |
+| `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
+| `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
+
+The sparse decimal accumulators use a tree by default. Explicit allocators
+use a sorted vector because `BTreeMap::new_in` is unstable. Inserting or
+removing an exponent group can move the following bins. Returned values,
+tape identities, nested big integers and other temporary calculations keep
+their own allocation policies.
 
 ## IEEE minimum and maximum
 

@@ -18,8 +18,10 @@ use num_traits::ToPrimitive;
 mod bridge;
 pub(crate) use bridge::{import, leaf};
 mod ntt;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
-pub(crate) use radix::Workspace;
+pub(crate) use radix::Destination;
+pub use radix::Workspace;
 pub(crate) mod uint;
 pub(crate) mod wide;
 mod words;

@@ -3,15 +3,26 @@
 
 use core::cmp::Ordering;
 
-use numkit::{Context, Decimal, Rounding};
+use numkit::{Context, Decimal, Rounding, Workspace};
 
-fn check(out: &mut Decimal, ctx: Context, x: &Decimal, y: &Decimal, z: &Decimal) {
+fn check(
+    out: &mut Decimal,
+    work: &mut Workspace,
+    ctx: Context,
+    x: &Decimal,
+    y: &Decimal,
+    z: &Decimal,
+) {
     macro_rules! compare {
         ($method:ident, $into:ident, $($arg:expr),+) => {{
             let mut a = ctx;
             let mut b = ctx;
             let expected = a.$method($($arg),+);
             let result = b.$into(out, $($arg),+);
+            assert_eq!(expected.total_cmp(result), Ordering::Equal);
+            assert_eq!(a.status(), b.status());
+            let mut b = ctx;
+            let result = b.with_workspace(work).$into(out, $($arg),+);
             assert_eq!(
                 expected.total_cmp(result),
                 Ordering::Equal,
@@ -38,6 +49,7 @@ fn check(out: &mut Decimal, ctx: Context, x: &Decimal, y: &Decimal, z: &Decimal)
 #[test]
 fn reuse_with_changing_widths_and_rounding() {
     let mut dst = Decimal::ZERO;
+    let mut work = Workspace::new();
     let mut state = 526758u64;
     let mut next = || {
         state ^= state << 13;
@@ -74,7 +86,7 @@ fn reuse_with_changing_widths_and_rounding() {
                     let x = operand(m, gap);
                     let y = operand(n, 0);
                     let z = operand(n, -3);
-                    check(&mut dst, ctx, &x, &y, &z);
+                    check(&mut dst, &mut work, ctx, &x, &y, &z);
                 }
             }
         }
@@ -84,6 +96,7 @@ fn reuse_with_changing_widths_and_rounding() {
 #[test]
 fn exact_specials_cancellation_and_tiny_results() {
     let mut out = Decimal::ZERO;
+    let mut work = Workspace::new();
     let big = "9".repeat(96);
     let values = [
         "-0.00",
@@ -112,7 +125,7 @@ fn exact_specials_cancellation_and_tiny_results() {
     ] {
         for x in &values {
             for y in &values {
-                check(&mut out, ctx, x, y, &-x);
+                check(&mut out, &mut work, ctx, x, y, &-x);
             }
         }
     }
@@ -125,6 +138,7 @@ fn exact_specials_cancellation_and_tiny_results() {
 #[test]
 fn transform_products_with_reused_destinations() {
     let mut out = Decimal::ZERO;
+    let mut work = Workspace::new();
     for n in [512, 1024, 1025, 1281, 1280, 513, 37] {
         let x =
             Decimal::from_decimal_limbs(false, &vec![9_999_999_999_999_999_999; n], -7).unwrap();
@@ -149,7 +163,10 @@ fn transform_products_with_reused_destinations() {
             let mut destination = control;
             let product = control.mul(&x, &y);
             assert_eq!(
-                destination.mul_into(&mut out, &x, &y).total_cmp(&product),
+                destination
+                    .with_workspace(&mut work)
+                    .mul_into(&mut out, &x, &y)
+                    .total_cmp(&product),
                 Ordering::Equal
             );
             assert_eq!(destination.status(), control.status());
@@ -159,6 +176,7 @@ fn transform_products_with_reused_destinations() {
             assert!(zero.is_zero());
             assert_eq!(
                 destination
+                    .with_workspace(&mut work)
                     .fma_into(&mut out, &x, &y, &cancel)
                     .total_cmp(&zero),
                 Ordering::Equal

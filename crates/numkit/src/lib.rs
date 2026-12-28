@@ -24,6 +24,9 @@
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+#[macro_use]
+mod allocator;
+
 #[doc(hidden)]
 #[path = "dec.rs"]
 pub mod __dec;
@@ -75,12 +78,14 @@ pub mod orthogonal;
 mod pairs;
 mod polynomial;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod quadrature;
 #[cfg(feature = "alloc")]
 pub mod rank;
 #[cfg(feature = "alloc")]
 mod rates;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 pub mod reverse;
 mod roots;
 
@@ -146,7 +151,11 @@ pub use cash_flow::bond::{BondMeasures, BondSettlement, FixedCouponBond};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
+pub use coeff::Workspace;
+#[cfg(feature = "alloc")]
 pub use coeff::uint::{CoefficientLimbs, DecimalUint};
+#[cfg(feature = "alloc")]
+pub use decimal::arithmetic::WorkspaceContext;
 #[cfg(feature = "alloc")]
 pub use decimal::convert::Parts;
 #[cfg(feature = "alloc")]

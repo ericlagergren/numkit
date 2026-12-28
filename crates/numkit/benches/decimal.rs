@@ -131,6 +131,19 @@ fn main() {
     bench("Decimal add", || c.add(black_box(&x), black_box(&y)));
     bench("Decimal mul", || c.mul(black_box(&x), black_box(&y)));
     bench("Decimal div", || c.div(black_box(&x), black_box(&y)));
+    // Keep the result capacity warm in both runs. Only scratch reuse varies.
+    let lhs = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+    let rhs = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
+    let mut out = Decimal::ZERO;
+    let mut exact = Context::UNLIMITED;
+    bench("512 limbs mul_into", || {
+        black_box(exact.mul_into(&mut out, black_box(&lhs), black_box(&rhs)));
+    });
+    let mut workspace = numkit::Workspace::new();
+    let mut reuse = exact.with_workspace(&mut workspace);
+    bench("512 limbs mul_into reused", || {
+        black_box(reuse.mul_into(&mut out, black_box(&lhs), black_box(&rhs)));
+    });
     // Both coefficients fill the precision. Vary signs and scales so
     // the sums exercise alignment, cancellation and rounding.
     let mut seed = 72947u64;

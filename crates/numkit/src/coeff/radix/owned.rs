@@ -6,17 +6,22 @@ use alloc::vec::Vec;
 use super::{
     Coeff, SHIFTS, Scratch, add, len, long, short, split, sub, update, update_in, write_product,
 };
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 use crate::limbs::TEN;
 
 /// Multiply by 10^places, moving high words before overwriting low ones.
-fn scale(a: &mut Vec<u64>, places: usize) {
+fn scale<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    a: &mut allocated!(A, Vec, u64),
+    places: usize,
+) {
     let count = places / 19;
     if count != 0 {
         let n = a.len();
         if n + count > a.capacity() {
             // Growing and then shifting would copy every word twice.
             let extra = usize::from(!places.is_multiple_of(19));
-            let mut out = Vec::with_capacity(n + count + extra);
+            let mut out = vec_in!(n + count + extra, a.allocator().clone());
             out.resize(count, 0);
             out.extend_from_slice(a);
             *a = out;
@@ -33,7 +38,10 @@ fn scale(a: &mut Vec<u64>, places: usize) {
 }
 
 /// A single row can overwrite each input immediately after reading it.
-fn multiply_word(a: &mut Vec<u64>, factor: u64) {
+fn multiply_word<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    a: &mut allocated!(A, Vec, u64),
+    factor: u64,
+) {
     let mut carry = 0;
     for x in &mut *a {
         // Split independent products first. Only the cheaper decimal
@@ -82,7 +90,10 @@ fn combine<const SUB: bool>(a: &mut Vec<u64>, b: &[u64], places: usize) -> bool 
 
 /// Discard low digits in place, reading each neighbor before writing it.
 /// The caller retains at least one digit. Report a nonzero discarded tail.
-fn truncate(a: &mut Vec<u64>, places: usize) -> bool {
+fn truncate<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    a: &mut allocated!(A, Vec, u64),
+    places: usize,
+) -> bool {
     let count = places / 19;
     let mut lost = a[..count].iter().any(|&v| v != 0);
     a.copy_within(count.., 0);
@@ -281,18 +292,70 @@ impl Coeff {
     }
 }
 
-/// Temporary storage for one operation with a caller-owned destination.
-#[derive(Default)]
-pub(crate) struct Workspace {
-    /// Reuse the previous coefficient until the new result takes ownership.
-    pub(crate) words: Vec<u64>,
+/// Reusable temporary storage for [`Context::with_workspace`](crate::Context::with_workspace).
+///
+/// Multiplication, fused multiply-add, division and remainder can share the
+/// same buffers across calls and destinations. The result owns its coefficient
+/// independently. Dropping the workspace releases its buffers to their allocator.
+/// Conversions, fallback arithmetic and the result itself may still allocate
+/// through the global allocator.
+pub struct Workspace<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Scaled dividend or modulus.
-    temp: Vec<u64>,
+    temp: allocated!(A, Vec, u64),
     /// Recursive multiplication and division scratch.
-    scratch: Scratch,
+    scratch: allocated!(A, Scratch),
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, Workspace) {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Workspace")
+            .field("temp_capacity", &self.temp.capacity())
+            .field("scratch_capacity", &self.scratch.0.capacity())
+            .finish()
+    }
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Workspace {
+    /// Create an empty workspace. Storage grows on demand.
+    pub const fn new() -> Self {
+        Self {
+            temp: Vec::new(),
+            scratch: Scratch(Vec::new()),
+        }
+    }
+}
+
+#[cfg(has_allocator_api)]
+impl<A: Allocator + Clone> Workspace<A> {
+    /// Use `allocator` for both temporary buffers. Available since Rust 1.100.
+    /// Pass a shared reference to borrow an arena without cloning the arena.
+    pub fn new_in(allocator: A) -> Self {
+        Self {
+            temp: Vec::new_in(allocator.clone()),
+            scratch: Scratch(Vec::new_in(allocator)),
+        }
+    }
+
+    /// The allocator used for temporary storage.
+    pub fn allocator(&self) -> &A {
+        self.temp.allocator()
+    }
+}
+
+/// Global storage that can be transferred to the resulting decimal.
+#[derive(Default)]
+pub(crate) struct Destination {
+    /// Reuse the previous coefficient until the new result takes ownership.
+    pub(crate) words: Vec<u64>,
+}
+
+impl Destination {
     /// Copy the coefficient into the destination without cloning its Vec.
     pub(crate) fn copy(&mut self, a: &Coeff) -> Coeff {
         match a {
@@ -312,55 +375,72 @@ impl Workspace {
     }
 
     /// Multiply into the destination coefficient.
-    pub(crate) fn product(&mut self, a: &Coeff, b: &Coeff) -> Coeff {
-        self.multiply(a, b);
+    pub(crate) fn product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+        &mut self,
+        work: &mut allocated!(A, Workspace),
+        a: &Coeff,
+        b: &Coeff,
+    ) -> Coeff {
+        self.multiply(work, a, b);
         Coeff::pack_reusing(&mut self.words)
     }
 
     /// Add directly into a nonzero product without first packing it.
-    pub(crate) fn fused(
+    pub(crate) fn fused<#[cfg(has_allocator_api)] A: Allocator + Clone>(
         &mut self,
+        work: &mut allocated!(A, Workspace),
         a: &Coeff,
         b: &Coeff,
         c: &Coeff,
         gap: i64,
         subtract: bool,
     ) -> (Coeff, bool) {
-        self.multiply(a, b);
+        self.multiply(work, a, b);
         self.words.truncate(len(&self.words));
         Coeff::accumulate_into(&mut self.words, c, gap, subtract)
     }
 
     /// Leave the full product in words, including any leading zero.
-    fn multiply(&mut self, a: &Coeff, b: &Coeff) {
+    fn multiply<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+        &mut self,
+        work: &mut allocated!(A, Workspace),
+        a: &Coeff,
+        b: &Coeff,
+    ) {
         let (mut left, mut right) = ([0; 3], [0; 3]);
         let (a, b) = (a.words(&mut left), b.words(&mut right));
         self.words.clear();
         self.words.resize(a.len() + b.len(), 0);
-        write_product(&mut self.words, a, b, &mut self.scratch);
+        write_product(&mut self.words, a, b, &mut work.scratch);
     }
 
     /// Generate a guarded quotient. A negative shift truncates the
     /// dividend before division, so its low digits also contribute sticky.
-    pub(crate) fn quotient(&mut self, a: &Coeff, b: &Coeff, shift: i64) -> (Coeff, bool, usize) {
-        self.temp.clear();
-        self.temp.extend_from_slice(a.words(&mut [0; 3]));
+    pub(crate) fn quotient<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+        &mut self,
+        work: &mut allocated!(A, Workspace),
+        a: &Coeff,
+        b: &Coeff,
+        shift: i64,
+    ) -> (Coeff, bool, usize) {
+        work.temp.clear();
+        work.temp.extend_from_slice(a.words(&mut [0; 3]));
         let mut sticky = false;
         if shift < 0 {
-            sticky = truncate(&mut self.temp, (-shift) as usize);
+            sticky = truncate(&mut work.temp, (-shift) as usize);
         } else {
-            scale(&mut self.temp, shift as usize);
+            scale(&mut work.temp, shift as usize);
         }
         let mut buf = [0; 3];
         let d = b.words(&mut buf);
-        let k = self.temp.len() - d.len();
+        let k = work.temp.len() - d.len();
         self.words.resize(k + 1, 0);
         if let &[word] = d {
-            sticky |= short(&self.temp, word, &mut self.words) != 0;
+            sticky |= short(&work.temp, word, &mut self.words) != 0;
         } else {
-            let s = self.scratch.words(super::division_space(k, d.len()));
-            super::divide_many(&mut self.temp, d, &mut self.words, s);
-            sticky |= len(&self.temp[..d.len()]) != 0;
+            let s = work.scratch.words(super::division_space(k, d.len()));
+            super::divide_many(&mut work.temp, d, &mut self.words, s);
+            sticky |= len(&work.temp[..d.len()]) != 0;
         }
         if !sticky && shift > 0 {
             self.words.truncate(len(&self.words));
@@ -372,16 +452,22 @@ impl Workspace {
     }
 
     /// Compute the truncating remainder when the quotient is known to fit.
-    pub(crate) fn remainder(&mut self, a: &Coeff, b: &Coeff, gap: i64) -> Coeff {
+    pub(crate) fn remainder<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+        &mut self,
+        work: &mut allocated!(A, Workspace),
+        a: &Coeff,
+        b: &Coeff,
+        gap: i64,
+    ) -> Coeff {
         self.words.clear();
         self.words.extend_from_slice(a.words(&mut [0; 3]));
         let mut buf = [0; 3];
         let mut d = b.words(&mut buf);
         if gap < 0 {
-            self.temp.clear();
-            self.temp.extend_from_slice(d);
-            scale(&mut self.temp, (-gap) as usize);
-            d = &self.temp;
+            work.temp.clear();
+            work.temp.extend_from_slice(d);
+            scale(&mut work.temp, (-gap) as usize);
+            d = &work.temp;
         } else {
             scale(&mut self.words, gap as usize);
         }
@@ -392,7 +478,7 @@ impl Workspace {
             } else {
                 super::division_space(k, d.len())
             };
-            let (q, s) = self.scratch.words(k + 1 + space).split_at_mut(k + 1);
+            let (q, s) = work.scratch.words(k + 1 + space).split_at_mut(k + 1);
             if let &[word] = d {
                 self.words[0] = short(&self.words, word, q);
             } else {

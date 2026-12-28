@@ -1,11 +1,14 @@
 //! Basic arithmetic, quantization and adjacent representable values.
 
 pub(crate) mod assign;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod destination;
 mod product_division;
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
+
+pub use destination::WorkspaceContext;
 
 use crate::{
     Context, Decimal, DecimalOperand, ExactDivisionError, Rounding, Small, Status,

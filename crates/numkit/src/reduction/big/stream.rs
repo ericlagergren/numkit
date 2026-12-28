@@ -1,8 +1,13 @@
 //! Borrowed, mergeable decimal reductions with explicit resource limits.
 
-use super::{Bin, Context, ConversionError, Decimal, MAX_PRECISION, Small, Total};
+#[cfg(has_allocator_api)]
+use alloc::vec::Vec;
 
-impl Total {
+use super::{Bin, Context, ConversionError, Decimal, MAX_PRECISION, Small, Total};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Total) {
     /// Visit every nonzero bin once without moving its coefficient.
     fn active(&self) -> impl Iterator<Item = (i64, &Bin)> {
         self.far
@@ -54,9 +59,13 @@ macro_rules! accumulator {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
         #[derive(Clone, Debug)]
-        pub struct $name {
+        pub struct $name<#[cfg(has_allocator_api)] A: Allocator = Global> {
             /// Partial coefficients and rounding metadata.
+            #[cfg(not(has_allocator_api))]
             total: Total,
+            /// Partial coefficients and rounding metadata.
+            #[cfg(has_allocator_api)]
+            total: Total<A>,
             /// Maximum input place span.
             digits: usize,
             /// Maximum occupied bins.
@@ -87,6 +96,35 @@ macro_rules! accumulator {
                     return Err(ConversionError::Range);
                 }
                 Ok(Self { total: Total::new(), digits: max_digits, capacity: max_bins })
+            }
+
+        }
+
+        impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, $name) {
+            /// Store sparse bins in a sorted vector using `allocator` (Rust 1.100+).
+            /// Inserting a new exponent group can move later bins. Decimal
+            /// coefficients retain their ordinary storage.
+            #[cfg(has_allocator_api)]
+            pub fn new_in(allocator: A) -> Self {
+                Self {
+                    total: Total::empty(super::index::Index::Sorted(Vec::new_in(allocator))),
+                    digits: MAX_PRECISION,
+                    capacity: usize::MAX,
+                }
+            }
+
+            /// Apply the same bounds as `with_limits` to custom storage.
+            ///
+            /// # Errors
+            ///
+            /// Rejects zero limits and spans above [`MAX_PRECISION`].
+            #[cfg(has_allocator_api)]
+            pub fn with_limits_in(max_digits: usize, max_bins: usize, allocator: A) -> Result<Self, ConversionError> {
+                let limits = $name::with_limits(max_digits, max_bins)?;
+                let mut result = Self::new_in(allocator);
+                result.digits = limits.digits;
+                result.capacity = limits.capacity;
+                Ok(result)
             }
 
             /// Accepted terms or pairs, including zeros.
@@ -146,7 +184,7 @@ accumulator!(
     DecimalDot
 );
 
-impl DecimalSum {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, DecimalSum) {
     /// Add one finite term.
     ///
     /// # Errors
@@ -157,7 +195,7 @@ impl DecimalSum {
     }
 }
 
-impl DecimalDot {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, DecimalDot) {
     /// Add the exact product of two finite values.
     ///
     /// # Errors
