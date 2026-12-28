@@ -49,7 +49,10 @@ mod complex;
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
 mod ray;
-pub use ray::{ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_ray};
+pub use ray::{
+    EndpointPower, ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_endpoint,
+    integrate_ray,
+};
 
 /// Evaluation failed to establish an enclosure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
