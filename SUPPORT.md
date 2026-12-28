@@ -533,6 +533,20 @@ count for ties to even, for example when rounding to a multiple of 0.05.
 For `Scaled*` and `Compact64`, `checked_mul_exact`, `checked_div_exact` and
 `rescale_exact` reject rounding.
 
+On these same types, append `_with_status` to `rescale`, `checked_mul`,
+`checked_div`, `checked_div_to` or `checked_mul_div_to` to get
+`Result<(Self, Status), ConversionError>`. The value, scale and errors
+match the original method. The preferred scale starts at the input scale,
+adds the factor scale for multiplication and subtracts the divisor scale
+for division. The [condition checks](crates/numkit/src/fixed/scaled/conditions.rs)
+compare exact terms in fixed storage, even for a full-width product.
+
+A numerical change raises `INEXACT` and `ROUNDED`. Reducing the preferred
+scale of an exact nonzero result raises only `ROUNDED`, as when storing
+`12.000 / 5` as `2.40`. Keeping or adding digits, computing `1 / 8` as
+`0.125`, and changing an exact zero's scale are quiet. Only these two
+conditions are reported. No context exponent limits or traps apply.
+
 [`Rounding`](crates/numkit/src/midpoint.rs) offers nearest with ties to even
 (`HalfEven`), away from or toward zero (`HalfUp`, `HalfDown`), or toward
 positive or negative infinity (`HalfCeiling`, `HalfFloor`). The other modes
