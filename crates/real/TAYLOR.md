@@ -60,6 +60,28 @@ arithmetic on bounds uses outward rounding.
 
 - The identity has polynomial c + h and zero remainder. Constants
   use a rounded interval for their only nonzero coefficient.
+- For `Y.ln()` and `Y.sqrt()`, start with the full range of Y, including
+  its error. Logarithm requires positive values, square root nonnegative
+  values. A wholly invalid range gives `RealError::Domain`. If the
+  enclosure includes both valid and invalid values, the result is
+  `RealError::Unresolved`. When the range is [0, b], the square root
+  derivative can be singular. Use the zero polynomial and put the
+  complete range [0, √b] in the remainder. This preserves singleton zero.
+- For a strictly positive range, choose a at the midpoint of the constant
+  coefficient if it belongs to the range, or the range midpoint otherwise.
+  The [shared recurrence](src/taylor/positive.rs) takes D = (Y − a)/a.
+  The constant is ln(a) or √a. For k ≥ 1 the coefficient of Dᵏ is
+  (−1)^(k−1)/k for logarithm or √a times binom(1/2, k) for square root.
+  Use Horner products with all truncation and remainder terms.
+  The derivative form of Taylor's theorem places the next error at some
+  ξ between a and Y. With m = n + 1, evaluate the same coefficient of
+  degree m at ξ and multiply by ((Y − a)/ξ)^m. Enclose ξ over the full
+  positive range. This bound holds even if |D| exceeds one, though wide
+  ranges can give large errors or exceed arithmetic limits. The constants,
+  rational weights and final derivative bound use 24 extra digits.
+  The [tests](tests/taylor_positive.rs) check 336 rational logarithm
+  witnesses, 336 square-root inequalities, the signed first-order errors,
+  coefficients through order 16, cancellation, zero and [Arb references](tests/reference-v1.txt).
 - Sums and differences combine like powers and remainders. Use the
   fixed coefficients of each operand to witness the new coefficients.
 - For (P + R)(Q + S) the convolution supplies PQ. Keep powers up to
