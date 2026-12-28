@@ -97,3 +97,58 @@ python3 tools/complete_gamma_ranges.py | diff -u crates/real/tests/complete_gamm
 cargo test --locked -p numkit-real --lib stationary_bracket
 cargo test --locked -p numkit-real --test complete_gamma
 ```
+
+## Complete Euler beta
+
+[`x.beta_at(&y, p)` and `x.ln_beta_at(&y, p)`](src/sets/digamma/complete/beta.rs)
+use independent measurements for the two shapes. The supported
+positive values are at most 10⁶, at 1 through 80 digits. For example,
+B([1, 4], 1) gives [1/4, 1] at two digits.
+
+For positive x and y the integral
+
+```text
+B(x,y) = ∫₀¹ t^(x−1) (1−t)^(y−1) dt
+```
+
+decreases in each coordinate. The minimum occurs at the two upper
+endpoints and the maximum at the two lower endpoints. This remains
+true after taking logs. The integral diverges as either shape
+approaches zero with the other fixed and positive. If both shapes
+have a positive choice but either also includes zero, both functions
+give a partial ray unbounded above. Otherwise a nonempty input with
+no positive pair gives `Undefined`. An empty measurement takes
+precedence over both cases.
+
+Determine coverage on the original inputs, then project only the
+required ball endpoints at p+32 digits. Evaluate
+
+```text
+ln B(x,y) = ln Γ(x) + ln Γ(y) − ln Γ(x+y).
+```
+
+An inexact sum needs a bound on ln Γ over the whole rounded sum.
+Up through one, use monotonic decrease. Above that, use the
+stationary-aware enclosure at p+16 digits. A small logarithm can
+lose relative precision through cancellation. Exponentiation for B
+uses the same certified kernel as Γ. When the shapes differ sharply,
+intersect with bounds from B(x,1) = 1/x and monotonicity in either
+coordinate. For two small shapes the identity
+B(x,y) = B(x+1,y) + B(x,y+1) also gives B(x,y) ≤ 1/y + 1/x.
+
+For a unit shape compute the reciprocal directly. For two integers
+through 256 form the exact reciprocal denominator
+(x+y−1) binomial(x+y−2, x−1). For a denominator t very close to one,
+put d = t−1 before rounding and use d/t ≤ ln t ≤ d. Excessive
+precision or shape, unrepresentable results, lost required
+positive endpoints and failed certification give `RealError::Limit`.
+
+The [tests](tests/complete_beta.rs) include severely unequal shapes,
+the recurrence x B(x,y) = (x+y) B(x+1,y), symmetry and
+[Acb incomplete beta at z = 1](../../tools/complete_beta_ranges.py).
+To regenerate with python-flint 0.9 and check the results, run
+
+```sh
+python3 tools/complete_beta_ranges.py | diff -u crates/real/tests/complete_beta_ranges.txt -
+cargo test --locked -p numkit-real --test complete_beta
+```
