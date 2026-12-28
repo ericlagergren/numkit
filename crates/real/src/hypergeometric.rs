@@ -6,6 +6,8 @@ use numkit::{Context, Decimal, Rounding};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
+mod pfq;
+
 /// Magnitude ceiling for the entire outward argument.
 const LIMIT: Decimal = Decimal::new(64, 0);
 

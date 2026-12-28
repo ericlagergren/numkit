@@ -2,6 +2,7 @@
 use core::fmt;
 
 use numkit::Rational;
+pub(crate) use verified::least_squares;
 
 mod verified;
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
@@ -227,7 +228,7 @@ mod elimination {
 }
 
 pub(crate) mod fit;
-pub(crate) use verified::component;
+pub(crate) use verified::{component, correction};
 
 #[cfg(feature = "ndarray")]
 mod nd {

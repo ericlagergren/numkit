@@ -29,9 +29,11 @@ pub use affine::Affine;
 mod complex_hyperbolic;
 pub use complex_hyperbolic::ComplexBoxHyperbolic;
 mod decision;
+mod densities;
 mod hypergeometric;
 mod newton;
 mod series;
+mod shifted;
 mod taylor;
 pub use decision::{Certified, Decision};
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
@@ -670,10 +672,16 @@ impl<'a> Product<&'a Self> for Real {
 
 mod complex_polynomial;
 mod erf;
+mod inverse_hyperbolic;
 mod polynomial;
 mod sets;
 pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
 pub use sets::{PartialRange, RealSet, SetImage};
 
+mod disk_cover;
+pub use disk_cover::DiskCover;
+
 pub mod krawczyk;
+
+pub use complex_polynomial::{DiskRefinement, DiskRefinementStop};
