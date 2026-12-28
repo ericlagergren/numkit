@@ -273,6 +273,34 @@ to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
 cargo test --locked -p numkit-real --test binomial --test beta
 ```
 
+### Quantiles for a fixed binomial law
+
+The [count methods](src/sets/beta/binomial.rs) take a fixed
+`numkit::discrete::Binomial` with rational success probability and
+up to 4,096 trials. The measurement supplies the requested probability
+levels. Both methods return a closed interval with exact integer endpoints
+covering all requested counts. There is no precision parameter.
+
+- `levels.binomial_quantile(&law)` gives the first support count k
+  satisfying Pr(X ≤ k) ≥ level.
+- `levels.binomial_isf(&law)` gives the first support count k satisfying
+  Pr(X > k) ≤ level. Replace the level by its exact rational complement,
+  including at jumps, and reverse the endpoints.
+
+Clip the original levels to [0,1] before converting them. Empty,
+undefined and partially valid inputs follow the forward methods.
+A law with only one support point needs no endpoint conversion.
+Otherwise each nonzero term of a clipped endpoint, including a center
+and signed radius before cancellation, must have stored scale and
+adjusted exponent at most 16,384. This bounds alignment work and keeps
+the exact denominator within the law's 65,536-bit budget. Excess work
+gives `RealError::Limit`.
+
+The [tests](tests/binomial.rs) check both inverse conventions at 6,435
+exact cumulative levels from Bernoulli convolutions and across each
+of the 6,240 nonterminal jumps. Additional tests cover a probability of
+10^−7680, the trial limit, exterior contacts and remote exponents.
+
 ## Independent checks
 
 The [tests](tests/beta.rs) expand (1−t)^(b−1) before integration and
@@ -336,3 +364,37 @@ The [tests](tests/beta.rs) invert both exact rational polynomial values
 at 56 combinations of shapes and roots. Additional cases cover ties,
 an unresolvable subnormal root, a probability of 10⁻⁷⁶⁸⁰ and a root
 whose exponent is below the signed 32-bit range.
+
+## Fisher F quantiles
+
+The [inverse Fisher methods](src/sets/beta/inverse/fisher.rs) take
+positive even degrees of freedom 2a and 2b with a + b ≤ 65. Use
+`f_inv_at(df1, df2, precision)` for a cumulative probability p on
+[0, 1) and `f_isf_at(df1, df2, precision)` for a survival probability q
+on (0, 1]. Both accept 1 through 128 significant digits and use the
+same solver and iteration limits as the beta inverse.
+
+The change of variable z = aX/(aX + b) gives the beta density with
+shapes a and b. If the solver returns z, form X = b z / (a (1−z)).
+If it returns the complementary coordinate w, form X = b (1−w) / (a w).
+This retains a tiny denominator even when 1−w rounds to one. For a lower
+bound, round the numerator down and denominator up. Reverse these choices
+for the upper bound. A zero denominator or nonrepresentable working ratio
+gives `RealError::Limit`. Arithmetic errors and unresolved comparisons
+propagate. The final enclosure need not be adjacent.
+
+The endpoints p = 0 and q = 1 give zero. A measurement reaching the
+open probability endpoint from within has a partial image extending to
+positive infinity. A measurement touching only that endpoint is undefined.
+For exterior tangent balls the remaining endpoint can still be expressed
+as a sum of center and signed radius. Detect exact contact by rounding
+a clipped endpoint downward at one or upward at zero. A strictly interior
+value cannot round to the tested boundary in that direction.
+
+The [tests](tests/beta.rs) include 105 exact comparisons from rational
+integrals and reciprocal symmetry, a survival probability of
+10^−5,000,000,000, and clipped, tangent and unbounded images.
+
+```sh
+cargo test --locked -p numkit-real --test beta fisher
+```
