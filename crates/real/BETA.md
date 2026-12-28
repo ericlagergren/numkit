@@ -50,6 +50,119 @@ The [tests](tests/fisher.rs) compare both tails with exact integrals
 and check reciprocal symmetry, mixed measurements and exponent limits.
 Run `cargo test --locked -p numkit-real --test fisher`.
 
+## Student t distribution
+
+[`student_t_cdf_at` and `student_t_sf_at`](src/sets/beta/student.rs)
+enclose cumulative and strict survival probabilities of the standard
+Student t distribution for measured t and fixed integer degrees of freedom
+ν from 1 through 64. They accept 1 through 4,096 significant digits for
+even ν and 1 through 256 for odd ν. Every real argument is valid. Empty
+input stays empty after parameter checks. Measurement arithmetic errors
+propagate.
+
+### Even ν = 2m
+
+Put s = t/√(ν + t²). The Student density is proportional to
+(1 + t²/ν)^(−m−1/2). Since t = √ν s/√(1−s²), the transformed density
+is proportional to (1−s²)^(m−1) on [−1, 1]. Therefore z = (1+s)/2
+has the beta distribution with shapes m and m. The CDF is I_z(m,m),
+the strict survival probability is I_(1−z)(m,m), and both are exactly
+1/2 at zero. The CDF increases throughout and survival decreases, so
+opposite endpoints give their lower bounds.
+
+For x = |t| ≤ 1 set v = x, r = ν. Otherwise scale by x, setting v = 1
+and computing r = (ν/x)/x without forming x². Write h = √(v²+r). The
+two coordinates in decreasing order are (h+v)/(2h) and r/(2h(h+v)).
+The identity (h−v)(h+v) = r avoids subtraction in the smaller one.
+Take interval bounds throughout with 16 guard digits. Swap tails for
+negative t, then evaluate the positive polynomial below with directed
+rounding. Underflow may produce a zero lower bound, and bounds need
+not be adjacent.
+
+The [tests](tests/student.rs) integrate the transformed density exactly
+when √(ν + t²) is rational. They also verify an algebraic identity for
+ν = 2, reflection, measurements spanning zero and extreme inputs.
+Run `cargo test --locked -p numkit-real --test student`.
+
+### Odd ν = 2m + 1
+
+The [odd-degree kernel](src/sets/beta/student/odd.rs) changes variables
+to θ = atan(t/√ν). The density in θ is cos(θ)^(2m)/(π C_m) where
+C_j = choose(2j,j)/4^j. Integration by parts gives the integral of
+cos(θ)^(2m) over [−π/2, π/2] as π C_m. Reflect negative inputs, then
+compute the small tail at x = |t|. At zero both tails are exactly 1/2.
+
+Up to the outward upper bound for √ν, put s = x/√ν. The integral from
+0 to atan(s) starts at A_0 = atan(s). The same integration by parts gives
+
+```text
+A_j = ((2j−1) A_(j−1) + s/(1+s²)^j) / (2j).
+Pr(T > x) = 1/2 − A_m/(π C_m).
+```
+
+For larger x put r = √ν/x and y = r²/(1+r²). The remaining area is
+the integral of sin(θ)^(2m) from 0 to atan(r). Substitution z = sin(θ)
+and expansion of (1−z²)^(−1/2) give
+
+```text
+Pr(T > x) = √y y^m / (π C_m) · Σ(j ≥ 0) C_j y^j / (ν+2j).
+```
+
+Since x > √ν, intersect the outward enclosure of y with [0, 1/2].
+The ratio of successive terms is at most 1/2, so twice the upper bound
+of the first omitted term bounds the remainder. Form √y as r/√(1+r²)
+to preserve very small Cauchy tails when squaring r underflows. The
+probability itself can still underflow, giving a zero lower bound.
+The larger tail uses the complementary interval.
+
+Work at w = precision + 32 digits with at most 31 recurrence steps and
+4w + 9 terms per series including the first omitted term. Evaluate π
+once by Machin's formula and at most one additional series per endpoint.
+The [tests](tests/student_odd.rs) compare against 72 incomplete beta
+references across all odd degrees, including neighbors of √63. They
+also compare ν = 1 with the standard Cauchy polar angle.
+
+```sh
+python3 tools/student_odd.py | diff -u crates/real/tests/student_odd.txt -
+cargo test --locked -p numkit-real --test student_odd
+```
+
+## Fisher F and Student t densities
+
+The [density methods](src/sets/beta/pdf.rs) use the same degrees of
+freedom and precision budgets as their corresponding tails above.
+Both return a defined range over every nonempty measurement within
+the arithmetic limits. Use 16 guard digits and round outward.
+
+For `f_pdf_at(2a, 2b, p)`, put z = ax/(ax+b) and w = b/(ax+b) at
+nonnegative x. The derivative of z is (a/b) w², so the density is
+
+```text
+a C(a+b−1,b) z^(a−1) w^(b+1).
+```
+
+Use the scaled weights from the tail calculation for x > 1. The
+density is zero at negative arguments. At zero use one if a = 1 and
+zero otherwise. For a > 1 the peak occurs at x = b(a−1)/(a(b+1)).
+If the mode may lie inside the measured range, include the density
+at weights a−1 and b+1. The remaining extrema occur at the endpoints.
+
+For `student_t_pdf_at(ν, p)`, let m = floor(ν/2) and
+C_m = choose(2m,m)/4^m. The peak at zero equals m C_m / √ν for
+even degrees of freedom and 1/(π C_m √ν) for odd degrees of freedom.
+Multiply by (ν/(ν+t²))^((ν+1)/2) at each measured endpoint. For
+|t| > 1 divide ν by |t| twice before forming this fraction. A range
+crossing zero includes the peak. Underflow may give a zero lower
+bound even at a positive density.
+
+The [tests](tests/beta_law_density.rs) check all 2,080 Fisher F modes
+against exact rational densities. They also check Student t values
+using a recurrence for the squared peak and 100 decimal places of π.
+
+```sh
+cargo test --locked -p numkit-real --test beta_law_density
+```
+
 ## Bounds
 
 For nonnegative x and y = 1 − x, the lower probability equals
