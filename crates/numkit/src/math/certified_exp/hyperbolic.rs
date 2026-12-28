@@ -1,7 +1,7 @@
 //! Correctly rounded hyperbolic functions from exponential bounds.
 
-use super::{MATH_PLACES, quotient, signed_bounds};
-use crate::{Context, Decimal, MAX_EXPONENT, Small, Status};
+use super::{quotient, signed_bounds};
+use crate::{Context, Decimal, MAX_EXPONENT, Small, Status, math::MATH_PLACES};
 
 /// Which function of the exponential to enclose.
 #[derive(Clone, Copy, PartialEq, Eq)]
