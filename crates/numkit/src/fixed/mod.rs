@@ -107,6 +107,7 @@ mod dotnet;
 mod dotnet_convenience;
 mod fit;
 mod kernel;
+mod means;
 mod mixed;
 mod numeric;
 mod operators;
