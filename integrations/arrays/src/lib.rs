@@ -34,7 +34,13 @@ pub enum Error {
 }
 
 mod svd;
-pub use svd::{DecimalSvd, Svd, SvdError};
+pub use svd::{
+    DecimalSvd, Svd, SvdError,
+    verified::{SingularValueBounds, VerifiedSingularValues},
+};
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod spectral;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
