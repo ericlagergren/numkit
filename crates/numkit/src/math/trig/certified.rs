@@ -1,5 +1,6 @@
-//! Directed radian sine and cosine. See docs/math/certified-trig.md.
+//! Directed radian sine, cosine and tangent. See docs/math/certified-trig.md.
 
+use num_integer::Integer;
 use num_traits::Signed;
 
 use super::super::{MATH_PLACES, constants::circle, phase};
@@ -63,23 +64,62 @@ impl Angle {
 
     /// Restore quadrant, parity and sign before destination rounding.
     fn component(&self, cx: &mut Context, w: usize, neg: bool, cosine: bool) -> Option<Decimal> {
+        self.bounds(neg, cosine)?.project(cx, w)
+    }
+
+    /// Retain the unrounded magnitude bounds for use in quotients.
+    fn bounds(&self, neg: bool, cosine: bool) -> Option<SignedBounds> {
         let swap = self.quadrant & 1 != 0;
         let even = cosine ^ swap;
         let negative =
             (self.quadrant >= 2) ^ (cosine && swap) ^ (!even && self.negative) ^ (!cosine && neg);
         let (mid, radius) = series(&self.magnitude, &self.scale, even);
         let radius = radius + &self.error;
-        // Nonzero rational inputs give transcendental components.
-        // Reject a sign ambiguity or an exact endpoint projection.
         if mid <= radius {
             return None;
         }
+        Some(SignedBounds {
+            negative,
+            lo: &mid - &radius,
+            hi: mid + radius,
+        })
+    }
+
+    /// Divide outward only after both signs are determined. In
+    /// particular, a denominator enclosing zero requires refinement.
+    fn tangent(&self, cx: &mut Context, w: usize, neg: bool) -> Option<Decimal> {
+        let sine = self.bounds(neg, false)?;
+        let cosine = self.bounds(neg, true)?;
+        SignedBounds {
+            negative: sine.negative ^ cosine.negative,
+            lo: sine.lo * &self.scale / cosine.hi,
+            hi: (sine.hi * &self.scale).div_ceil(&cosine.lo),
+        }
+        .project(cx, w)
+    }
+}
+
+/// An interval on one side of zero in units of 10^-w.
+struct SignedBounds {
+    /// Sign of every nonzero magnitude.
+    negative: bool,
+    /// Lower bound on the magnitude.
+    lo: BigUint,
+    /// Upper bound on the magnitude.
+    hi: BigUint,
+}
+
+impl SignedBounds {
+    /// The three functions are transcendental at nonzero rational
+    /// inputs. An exact endpoint projection cannot certify the result.
+    fn project(self, cx: &mut Context, w: usize) -> Option<Decimal> {
+        let Self { negative, lo, hi } = self;
         let endpoint = |m: BigUint| Decimal::raw(negative, m.into(), -(w as i64));
         let mut trial = *cx;
         trial.clear_status();
-        let a = trial.finish(endpoint(&mid - &radius), false);
+        let a = trial.finish(endpoint(lo), false);
         let flags = trial.clear_status();
-        let b = trial.finish(endpoint(mid + radius), false);
+        let b = trial.finish(endpoint(hi), false);
         if flags.contains(Status::INEXACT)
             && !flags.intersects(Status::INSUFFICIENT_STORAGE | Status::INVALID_OPERATION)
             && flags == trial.status()
@@ -119,10 +159,10 @@ fn series(a: &BigUint, scale: &BigUint, even: bool) -> (BigUint, BigUint) {
     ((sum * scale) >> bits, BigUint::from(3 * j + 5))
 }
 
-/// Round a magnitude just below |x|. Its inward displacement is less
-/// than 10^bound. Require that below both an input quantum and one grid
-/// unit. A nonzero discarded tail then exceeds the displacement.
-fn inward(cx: &mut Context, x: &Decimal, bound: i128) -> Option<Decimal> {
+/// Round a magnitude displaced from |x| by less than 10^bound.
+/// Require this below both an input quantum and one grid unit. An
+/// off-grid anchor is then farther from either edge than the correction.
+fn corrected(cx: &mut Context, x: &Decimal, bound: i128, inward: bool) -> Option<Decimal> {
     let e = x.adjusted() - cx.p as i64 - 1;
     if bound > i128::from(x.exp.min(e)) {
         return None;
@@ -133,7 +173,7 @@ fn inward(cx: &mut Context, x: &Decimal, bound: i128) -> Option<Decimal> {
         let (q, lost, _) = x.coeff.discard(e - x.exp, false);
         (q, lost)
     };
-    let m = if lost { q } else { q.sub(&Small(1)) };
+    let m = if inward && !lost { q.sub(&Small(1)) } else { q };
     Some(cx.finish(Decimal::raw(x.neg, m, e), true))
 }
 
@@ -214,6 +254,60 @@ impl Context {
         self.certify_trig::<true, true>(x, max_precision)
     }
 
+    /// Correctly round the tangent of a Decimal argument in radians.
+    /// Require a definite cosine sign and divide unrounded enclosures.
+    /// See [`Self::tan_certified_with_limit`] for work and range limits.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Rounding, Status};
+    /// let mut cx = Context::new(5)?.with_rounding(Rounding::Ceiling);
+    /// assert_eq!(cx.tan_certified(&Decimal::ONE).to_string(), "1.5575");
+    /// assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn tan_certified(&mut self, x: &Decimal) -> Decimal {
+        self.tan_certified_with_limit(x, MATH_PLACES)
+    }
+
+    /// As [`Self::tan_certified`], with the same place budget and input
+    /// limits as [`Self::sin_cos_certified_with_limit`]. Signed zeros pass
+    /// through destination rounding. An unresolved pole or projection
+    /// yields a quiet NaN and adds only [`Status::INSUFFICIENT_STORAGE`].
+    pub fn tan_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
+        if let Some(n) = self.nan(&[x]) {
+            return n;
+        }
+        if x.is_infinite() {
+            return self.invalid();
+        }
+        if x.is_zero() {
+            return self.round(x);
+        }
+        let limit = max_precision.min(MATH_PLACES);
+        if self.exact || self.p > limit || x.adjusted() > Bid256::EMAX {
+            return self.limit();
+        }
+        // The grid test implies u = |x| < 1/2. Integrate tan²(t)
+        // from 0 to u, using |tan(t)| ≤ 8t/7, for 0 < tan(u) − u < u³.
+        let a = x.adjusted();
+        if let Some(t) = corrected(self, x, 3 * (i128::from(a) + 1), false) {
+            return t;
+        }
+        if a < -(limit as i64) {
+            return self.limit();
+        }
+        let mut w = (self.p + 16).min(limit);
+        loop {
+            if let Some(t) = Angle::reduce(x, w).and_then(|angle| angle.tangent(self, w, x.neg)) {
+                return t;
+            }
+            if w == limit {
+                return self.limit();
+            }
+            w = (2 * w).min(limit);
+        }
+    }
+
     /// Keep all speculative flags private, even when just one result
     /// needs another iteration or one was obtained from a tiny input.
     fn certify_trig<const SIN: bool, const COS: bool>(
@@ -246,12 +340,12 @@ impl Context {
         // For 0 < u < 1 we have 0 < u − sin(u) < u³ and
         // 0 < 1 − cos(u) < u². Larger inputs fail the grid tests.
         let mut sine = if SIN {
-            inward(&mut trial, x, 3 * a)
+            corrected(&mut trial, x, 3 * a, true)
         } else {
             Some(Decimal::ZERO)
         };
         let mut cosine = if COS {
-            inward(&mut trial, &Decimal::ONE, 2 * a)
+            corrected(&mut trial, &Decimal::ONE, 2 * a, true)
         } else {
             Some(Decimal::ZERO)
         };
