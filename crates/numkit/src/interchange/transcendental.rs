@@ -47,6 +47,8 @@ fn large_answer(pair: &crate::math::Reduced, op: Trig, r: Rounding) -> Answer {
     Word::from_rounded(&value).map_or(UNCERTAIN, |v| (v, ctx.status()))
 }
 
+pub(crate) use power::fixed_turn;
+
 /// The 160-digit window also admits 35 to 39 digit coefficients.
 /// For these, 2*pi * 2^128 * 10^-32 < 22 million workspace units.
 /// Wider inputs use 210 digits, leaving at least 140 after multiplication.
