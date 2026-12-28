@@ -170,6 +170,8 @@ For a measured parameter m, use [complete elliptic integrals](ELLIPTIC.md)
 gives an upper ray starting at π/2, while the second kind stays in [1, π/2].
 For the third kind use `n.elliptic_pi_at(&m, p)` with an independent
 measurement of the characteristic n. Either coordinate can reach a pole.
+For [incomplete integrals](ELLIPTIC.md#incomplete-integrals), supply a
+measured amplitude in radians. Each input must lie in [−1, 1].
 
 `sqrt_at(p)` uses the nonnegative part and `quotient_at(&other, p)` excludes
 zero divisors. Match on `SetImage` before using a result.
