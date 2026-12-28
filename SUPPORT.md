@@ -1891,13 +1891,16 @@ step visits at most half as many rows as the preceding step. Selection
 is linear in the number of rows, even for highly unequal counts. It
 never expands the sample. Only actual row indices need to fit `usize`.
 
-## Streaming FIR filters
+## Streaming FIR and IIR filters
 
 [`Fir`](crates/numkit/src/reduction/fir.rs) takes finite taps and a
 borrowed history buffer. It uses exact products and rounds each
 output once, without allocating, for all 21 bounded decimal formats.
 The [filter guide](docs/math/fir.md) describes startup, reset,
 rounding flags, recovery from errors and replay costs.
+[`Iir`](crates/numkit/src/reduction/fir.rs) adds normalized direct-form I
+feedback with a separate output history. It rejects overflow before
+committing either history, including directed IEEE overflow.
 
 ## Streaming accumulation
 
