@@ -5,7 +5,6 @@ pub(crate) mod assign;
 mod destination;
 mod product_division;
 
-use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use crate::{
@@ -15,6 +14,23 @@ use crate::{
 /// Exponent gap below which aligning a dividend always beats reducing the
 /// power of ten.
 const RESIDUE: i64 = 512;
+
+/// Only storage selection depends on the operands' allocators. Both forms
+/// use the same destination kernel. A custom temporary cannot be moved into
+/// a global result, so copy its final coefficient after rounding.
+macro_rules! returning {
+    ($ctx:ident, $method:ident, $first:ident $(, $arg:ident)*) => {{
+        #[cfg(has_allocator_api)]
+        if let Some(allocator) = $first.decimal_allocator()$(.or_else(|| $arg.decimal_allocator()))* {
+            let mut out = Decimal::zero_in(allocator);
+            $ctx.$method(&mut out, $first $(, $arg)*);
+            return out.clone_in(crate::allocator::Global);
+        }
+        let mut out = Decimal::ZERO;
+        $ctx.$method(&mut out, $first $(, $arg)*);
+        out.compact()
+    }};
+}
 
 impl Decimal {
     /// Returns the exact finite quotient within the limits of [`Context::UNLIMITED`].
@@ -46,7 +62,7 @@ impl Decimal {
             return Err(ExactDivisionError::DivisionByZero);
         }
         let mut ctx = Context::UNLIMITED;
-        let (mut q, sticky) = ctx.finite_div(self, rhs)?;
+        let mut q = Context::exact_quotient(self, rhs)?;
         // A preferred exponent below Etiny can still represent an exact
         // result. Remove only the zeros needed to reach the lower bound.
         if q.exp < ctx.etiny() && !q.is_zero() {
@@ -57,7 +73,7 @@ impl Decimal {
             }
             q.exp = ctx.etiny();
         }
-        let q = ctx.finish(q, sticky);
+        let q = ctx.finish(q, false);
         // Only a precision or exponent limit can turn a successfully
         // constructed exact coefficient into a nonfinite result in finish.
         if q.is_finite() {
@@ -132,6 +148,11 @@ impl Context {
         }
     }
 
+    /// Return a rounded decimal using the same storage policy as arithmetic.
+    pub(super) fn rounded(&mut self, x: &impl Operand) -> Decimal {
+        returning!(self, round_into, x)
+    }
+
     /// Adds `x` and `y`, rounding once to the context precision.
     ///
     /// The preferred exponent is the smaller operand exponent.
@@ -149,7 +170,12 @@ impl Context {
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
     pub fn add(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
-        self.sum(&x.as_decimal(), &y.as_decimal(), false)
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_sum(&a, &b, false)
+        {
+            return result;
+        }
+        returning!(self, add_into, x, y)
     }
 
     /// Subtract `y` from `x` and round the difference once. Close operands
@@ -165,175 +191,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sub(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
-        self.sum(&x.as_decimal(), &y.as_decimal(), true)
-    }
-
-    /// When the higher-exponent operand fills the precision, align the
-    /// other operand to its right instead of expanding and then cutting
-    /// the entire sum. Cancellation may make the discarded digits significant
-    /// again, so commit no flags until the result width is known.
-    fn sum_at_precision(
-        &mut self,
-        a: &Decimal,
-        b: &Decimal,
-        neg: bool,
-        sub: bool,
-        out: &mut Vec<u64>,
-    ) -> Option<Decimal> {
-        // A gap of one decimal word or less leaves the entire fractional
-        // part in a u64. Reserve one extra exponent for a possible carry.
-        let places = usize::try_from(a.exp - b.exp).ok()?;
-        let divisor = *crate::limbs::TEN.get(places)?;
-        if self.exact || a.is_zero() || a.exp < self.etiny() || a.exp + self.p as i64 > self.emax {
-            return None;
-        }
-        let width = a.precision();
-        if width != self.p || b.precision() > self.p {
-            // Alignment can spill an inline operand into a third decimal
-            // word even when the rounded result fits inline.
-            if let Small(n) = a.coeff
-                && (39..=57).contains(&(width + places))
-            {
-                let (q, reversed, drop, sticky) =
-                    b.coeff.aligned_sum(n, places, sub, self.p, out)?;
-                let z = Decimal::raw(neg ^ reversed, q, b.exp + drop as i64);
-                return Some(self.finish_into(z, sticky));
-            }
-            return None;
-        }
-        // With p digits in a and at most p in b, a.exp > b.exp
-        // guarantees that the sign of a survives subtraction.
-        let (mut q, r) = a.coeff.shifted_sum(&b.coeff, places, sub, out)?;
-        let digits = q.digits();
-        if digits < self.p || q == Small(0) {
-            if let Large(words) = q {
-                *out = words;
-            }
-            return None;
-        }
-        if digits > self.p {
-            // The extra leading digit leaves an explicit guard digit.
-            return Some(self.finish_into(Decimal::raw(neg, q, a.exp), r != 0));
-        }
-        self.flags |= Status::ROUNDED;
-        if r != 0 {
-            self.flags |= Status::INEXACT;
-            let half = r.cmp(&(divisor / 2));
-            if self.rounding.increment(neg, q.last(), half) {
-                q.increment();
-                if q.digits() > self.p {
-                    return Some(self.finish_into(Decimal::raw(neg, q, a.exp), false));
-                }
-            }
-        }
-        Some(Decimal::raw(neg, q, a.exp))
-    }
-
-    /// Combine signs before alignment so subtraction never negates a NaN.
-    fn sum(&mut self, x: &Decimal, y: &Decimal, subtract: bool) -> Decimal {
-        let ys = y.neg ^ subtract;
-        if !x.is_finite() || !y.is_finite() {
-            if let Some(n) = self.nan(&[x, y]) {
-                return n;
-            }
-            if x.is_infinite() && y.is_infinite() && x.neg != ys {
-                return self.invalid();
-            }
-            return Decimal::INFINITY.with_sign(if x.is_infinite() { x.neg } else { ys });
-        }
-
-        if x.exp != y.exp {
-            let (a, b, neg) = if x.exp > y.exp {
-                (x, y, x.neg)
-            } else {
-                (y, x, ys)
-            };
-            if let Some(z) = self.sum_at_precision(a, b, neg, x.neg != ys, &mut Vec::new()) {
-                return z;
-            }
-        }
-
-        let long = matches!((&x.coeff, &y.coeff), (Large(_), _) | (_, Large(_)));
-        if long && let Some(z) = self.sum_limbs(x, y, ys) {
-            return z;
-        }
-
-        // Equal scales need neither alignment nor an adjusted exponent.
-        if x.exp == y.exp {
-            let (negative, coeff) = if x.neg == ys {
-                (x.neg, x.coeff.add(&y.coeff))
-            } else {
-                match x.coeff.cmp(&y.coeff) {
-                    Ordering::Less => (ys, y.coeff.sub(&x.coeff)),
-                    Ordering::Equal => (self.rounding == Rounding::Floor, Small(0)),
-                    Ordering::Greater => (x.neg, x.coeff.sub(&y.coeff)),
-                }
-            };
-            return self.finish(Decimal::raw(negative, coeff, x.exp), false);
-        }
-        // Keep a as the larger magnitude. On subtraction the
-        // sign of a survives unless the operands cancel.
-        let (a, b, sign) = if x.cmp_mag(y) == Ordering::Less {
-            (y, x, ys)
-        } else {
-            (x, y, x.neg)
-        };
-        let opposite = x.neg != ys;
-        let mut e = a.exp.min(b.exp);
-        if a.is_zero() {
-            return self.finish(
-                Decimal::raw(
-                    if opposite {
-                        self.rounding == Rounding::Floor
-                    } else {
-                        sign
-                    },
-                    Small(0),
-                    e,
-                ),
-                false,
-            );
-        }
-
-        // Limit only new zero padding. An already supplied coefficient
-        // may itself be longer than the default expansion budget.
-        if self.exact
-            && (!b.is_zero() || a.exp > e)
-            && a.exp.abs_diff(b.exp) > self.expansion() as u64
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_sum(&a, &b, true)
         {
-            return self.limit();
+            return result;
         }
-        // Align in limbs when an inline coefficient would overflow.
-        if !long
-            && a.adjusted() - e >= 37
-            && let Some(z) = self.sum_limbs(x, y, ys)
-        {
-            return z;
-        }
-
-        // Beyond the last significant digit plus two guard positions the
-        // smaller operand only contributes its sign and whether it is zero.
-        let guard = a.exp.min(a.adjusted() - self.p as i64 - 1) - 1;
-        let right = if b.is_zero() && b.exp >= a.exp {
-            Small(0)
-        } else if !self.exact && b.exp < guard && (b.is_zero() || b.adjusted() < guard) {
-            e = guard;
-            Small(u128::from(!b.is_zero()))
-        } else {
-            b.coeff.scale((b.exp - e) as usize)
-        };
-        let left = a.coeff.scale((a.exp - e) as usize);
-        let coeff = if opposite {
-            left.sub(&right)
-        } else {
-            left.add(&right)
-        };
-        let neg = if opposite && coeff == Small(0) {
-            self.rounding == Rounding::Floor
-        } else {
-            sign
-        };
-        self.finish(Decimal::raw(neg, coeff, e), false)
+        returning!(self, sub_into, x, y)
     }
 
     /// Whether the exact product of two coefficients fits u128. Limbs only
@@ -368,23 +231,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn mul(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
-        self.multiply(&x.as_decimal(), &y.as_decimal())
-    }
-
-    /// Round the exact product once, after handling NaN propagation.
-    fn multiply(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        if let Some(n) = self.nan(&[x, y]) {
-            return n;
-        }
-        if !Self::inline_product(x, y)
-            && x.is_finite()
-            && y.is_finite()
-            && let Some(z) = self.product_limbs(x, y)
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_product(&a, &b, None)
         {
-            return z;
+            return result;
         }
-        let p = self.product(x, y);
-        self.finish(p, false)
+        returning!(self, mul_into, x, y)
     }
 
     /// Computes `x × y + z` with a single rounding.
@@ -405,7 +257,7 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn fma(&mut self, x: &impl Operand, y: &impl Operand, z: &impl Operand) -> Decimal {
-        self.fused(&x.as_decimal(), &y.as_decimal(), &z.as_decimal())
+        returning!(self, fma_into, x, y, z)
     }
 
     /// Compute the dot product `a × b + c × d`, rounding only the sum.
@@ -493,25 +345,11 @@ impl Context {
         }
         let x = self.product(a, b);
         let y = self.product(c, d);
-        self.sum(&x, &y, sub)
-    }
-
-    /// Give invalid products priority over a NaN addend.
-    fn fused(&mut self, x: &Decimal, y: &Decimal, z: &Decimal) -> Decimal {
-        if (x.is_infinite() && y.is_zero()) || (x.is_zero() && y.is_infinite()) {
-            return self.invalid();
+        if sub {
+            self.sub(&x, &y)
+        } else {
+            self.add(&x, &y)
         }
-        if let Some(n) = self.nan(&[x, y, z]) {
-            return n;
-        }
-        if !Self::inline_product(x, y)
-            && [x, y, z].iter().all(|v| v.is_finite())
-            && let Some(sum) = self.fused_limbs(x, y, z)
-        {
-            return sum;
-        }
-        let p = self.product(x, y);
-        self.add(&p, z)
     }
 
     /// Divides `x` by `y`, rounding once even for a subnormal result.
@@ -535,53 +373,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn div(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
-        self.divide(&x.as_decimal(), &y.as_decimal())
-    }
-
-    /// Select the exact or guarded quotient path after operand conversion.
-    fn divide(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        if let Some(n) = self.nan(&[x, y]) {
-            return n;
-        }
-        let neg = x.neg ^ y.neg;
-        if x.is_infinite() && y.is_infinite() {
-            return self.invalid();
-        }
-        if x.is_infinite() {
-            return Decimal::INFINITY.with_sign(neg);
-        }
-        if y.is_infinite() {
-            self.flags |= Status::CLAMPED;
-            return Decimal::raw(neg, Small(0), self.etiny());
-        }
-        if y.is_zero() {
-            if x.is_zero() {
-                self.flags |= Status::DIVISION_UNDEFINED;
-                return self.invalid();
-            }
-            self.flags |= Status::DIVISION_BY_ZERO;
-            return Decimal::INFINITY.with_sign(neg);
-        }
-        if let Some(q) = Self::simple_quotient(x, y) {
-            return self.finish(q, false);
-        }
-        if !self.few_blocks(x, y)
-            && let Some(q) = self.quotient_limbs(x, y)
+        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+            && let Some(result) = self.short_quotient(&a, &b)
         {
-            return q;
+            return result;
         }
-        match self.scaled_quotient(x, y) {
-            Ok((q, sticky)) => self.finish(q, sticky),
-            Err(ExactDivisionError::Limit) => self.limit(),
-            Err(_) => self.invalid(),
-        }
-    }
-
-    /// Whether generating a quotient in u128 blocks beats long division. A
-    /// divisor below 2^96 leaves room for ten digits per block.
-    #[inline]
-    fn few_blocks(&self, x: &Decimal, y: &Decimal) -> bool {
-        self.p <= 36 && matches!((&x.coeff, &y.coeff), (Small(_), Small(d)) if d >> 96 == 0)
+        returning!(self, div_into, x, y)
     }
 
     /// Exact quotient of finite numbers that needs no scaled dividend.
@@ -600,55 +397,21 @@ impl Context {
         Some(Decimal::raw(neg, q, exp - i64::from(places)))
     }
 
-    /// Return the unrounded finite quotient and sticky bit. Preserve the reason
-    /// exact coefficient construction failed until the caller can choose
-    /// between a typed error and a context condition.
-    fn finite_div(&self, x: &Decimal, y: &Decimal) -> Result<(Decimal, bool), ExactDivisionError> {
-        match Self::simple_quotient(x, y) {
-            Some(q) => Ok((q, false)),
-            None => self.scaled_quotient(x, y),
+    /// Preserve typed failures for Decimal::checked_div_exact.
+    fn exact_quotient(x: &Decimal, y: &Decimal) -> Result<Decimal, ExactDivisionError> {
+        if let Some(q) = Self::simple_quotient(x, y) {
+            return Ok(q);
         }
-    }
-
-    /// The remaining quotients of nonzero numbers.
-    fn scaled_quotient(
-        &self,
-        x: &Decimal,
-        y: &Decimal,
-    ) -> Result<(Decimal, bool), ExactDivisionError> {
         let neg = x.neg ^ y.neg;
         let exp = x.exp - y.exp;
-        // Keep a guard digit. A successful bound also proves the sticky
-        // bit, so it is safe to bypass the exact-quotient probe.
-        let shift = self.p as i64 + 1 + y.precision() as i64 - x.precision() as i64;
-        if !self.exact
-            && let Some(q) = x.coeff.inexact_prefix(&y.coeff, shift, self.p + 2)
-        {
-            return Ok((Decimal::raw(neg, q, exp - shift), true));
-        }
-        if matches!(y.coeff, Large(_)) && self.p >= 128 && x.coeff >= y.coeff {
-            // Probe for an exact quotient before scaling.
+        if matches!(y.coeff, Large(_)) && x.coeff >= y.coeff {
             let (q, r) = x.coeff.div_rem(&y.coeff);
             if r == Small(0) {
-                return Ok((Decimal::raw(neg, q, exp), false));
+                return Ok(Decimal::raw(neg, q, exp));
             }
         }
-        if self.exact {
-            let (a, k) = x.coeff.exact_ratio(&y.coeff)?;
-            return Ok((Decimal::raw(neg, a, exp - k as i64), false));
-        }
-
-        // Exact division may shed only zeros introduced by scaling.
-        let (mut q, r) = if shift >= 0 {
-            x.coeff.scaled_div(&y.coeff, shift as usize)
-        } else {
-            x.coeff.div_rem(&y.coeff.scale((-shift) as usize))
-        };
-        let mut e = exp - shift;
-        if r == Small(0) && shift > 0 {
-            e += q.strip(shift as usize) as i64;
-        }
-        Ok((Decimal::raw(neg, q, e), r != Small(0)))
+        let (a, k) = x.coeff.exact_ratio(&y.coeff)?;
+        Ok(Decimal::raw(neg, a, exp - k as i64))
     }
 
     /// Divide `x` by `y` and discard the fractional part toward zero,
@@ -681,7 +444,7 @@ impl Context {
     /// assert_eq!(ctx.rem_near(&dec!(-7), &dec!(4)), dec!(1));
     /// ```
     pub fn rem(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
-        self.remainder(&x.as_decimal(), &y.as_decimal(), false)
+        returning!(self, rem_into, x, y)
     }
 
     /// Return `x - q × y` using the nearest integer quotient, breaking

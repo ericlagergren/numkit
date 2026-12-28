@@ -5,6 +5,11 @@ use numkit::{Context, Decimal};
 use super::{Field, MAX_DIGITS, MAX_DIMENSION, check, contains, magnitude, output, restrict};
 use crate::{Bounds, RealError};
 
+mod threshold;
+pub use threshold::{
+    Threshold, ThresholdOutcome, ThresholdReport, ThresholdStop, locate_threshold,
+};
+
 /// Fixed work limits for [`validate_polynomial`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolynomialOptions {

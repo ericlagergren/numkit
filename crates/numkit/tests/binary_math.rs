@@ -481,3 +481,12 @@ fn binary_quotient_at_the_precision_boundary() {
     assert_eq!(q.exponent(), 1);
     assert_eq!(r, Float::from(2));
 }
+
+#[test]
+fn mixed_destination_preserves_long_binary_input() {
+    let x = Float::from_parts(false, BigUint::ONE, -500).unwrap();
+    let mut cx = numkit::Context::UNLIMITED;
+    let mut dst = Decimal::ZERO;
+    cx.add_into(&mut dst, &x, &Decimal::ZERO);
+    assert_eq!(dst, x.to_decimal_exact().unwrap());
+}

@@ -1,9 +1,10 @@
-//! Regularized incomplete beta probabilities for positive integer shapes.
+//! Regularized incomplete beta probabilities and related distributions.
 
 use numkit::{Context, Decimal, DecimalSum, Rounding, Status};
 
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
 
+mod distribution;
 mod inverse;
 
 /// A clipped endpoint, represented as the exact sum of two decimals.

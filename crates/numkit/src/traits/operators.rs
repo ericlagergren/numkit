@@ -39,6 +39,66 @@ macro_rules! op {
 
         op!(@forward $ty, $ty, $trait, $name, $assign, $method);
     };
+    (@context div) => { Context::DEFAULT };
+    (@context $name:ident) => { Context::UNLIMITED };
+    (Decimal, $trait:ident, $name:ident, $assign:ident, $method:ident, $into:ident) => {
+        op!(@decimal [#[cfg(has_allocator_api)] A: crate::DecimalAllocator,
+                      #[cfg(has_allocator_api)] B: crate::DecimalAllocator]
+                      allocated!(A, Decimal), allocated!(B, Decimal),
+                      $trait, $name, $assign, $method, $into);
+    };
+    (@decimal [$($g:tt)*] $left:ty, $right:ty, $trait:ident, $name:ident,
+              $assign:ident, $method:ident, $into:ident) => {
+        impl<$($g)*> ops::$trait<&$right> for &$left {
+            type Output = $left;
+
+            fn $name(self, rhs: &$right) -> Self::Output {
+                let mut ctx = op!(@context $name);
+                #[cfg(has_allocator_api)]
+                let mut out = Decimal::zero_in(self.allocator().clone());
+                #[cfg(not(has_allocator_api))]
+                let mut out = Decimal::ZERO;
+                ctx.$into(&mut out, self, rhs);
+                out
+            }
+        }
+
+        impl<$($g)*> ops::$trait<$right> for $left {
+            type Output = Self;
+
+            fn $name(self, rhs: $right) -> Self {
+                ops::$trait::$name(&self, &rhs)
+            }
+        }
+
+        impl<$($g)*> ops::$trait<&$right> for $left {
+            type Output = Self;
+
+            fn $name(self, rhs: &$right) -> Self {
+                ops::$trait::$name(&self, rhs)
+            }
+        }
+
+        impl<$($g)*> ops::$trait<$right> for &$left {
+            type Output = $left;
+
+            fn $name(self, rhs: $right) -> Self::Output {
+                ops::$trait::$name(self, &rhs)
+            }
+        }
+
+        impl<$($g)*> ops::$assign<&$right> for $left {
+            fn $method(&mut self, rhs: &$right) {
+                crate::decimal::arithmetic::assign::$method(self, rhs);
+            }
+        }
+
+        impl<$($g)*> ops::$assign<$right> for $left {
+            fn $method(&mut self, rhs: $right) {
+                self.$method(&rhs);
+            }
+        }
+    };
     // Pass the right word in its own encoding. Converting it to the left
     // type first would pack a coefficient only to unpack it in the kernel.
     // For 123.45 × 2.50 (Dpd128 × Bid128), the median fell from 79.33 to
@@ -63,12 +123,6 @@ macro_rules! op {
 
         op!(@forward $ty, $rhs, $trait, $name, $assign, $method);
     };
-    (@write Decimal, $trait:ident, $name:ident, $method:ident, $x:ident, $y:ident) => {
-        crate::decimal::arithmetic::assign::$method($x, $y)
-    };
-    (@write $ty:ident, $trait:ident, $name:ident, $method:ident, $x:ident, $y:ident) => {
-        *$x = ops::$trait::$name(&*$x, $y)
-    };
     (@forward $ty:ident, $rhs:ident, $trait:ident, $name:ident, $assign:ident, $method:ident) => {
         impl ops::$trait<&$rhs> for $ty {
             type Output = Self;
@@ -88,7 +142,7 @@ macro_rules! op {
 
         impl ops::$assign<&$rhs> for $ty {
             fn $method(&mut self, rhs: &$rhs) {
-                op!(@write $ty, $trait, $name, $method, self, rhs)
+                *self = ops::$trait::$name(&*self, rhs)
             }
         }
 
@@ -142,7 +196,6 @@ macro_rules! arithmetic {
     (@sum_ref $ty:ident, $iter:ident) => {
         $iter.copied().reduce(ops::Add::add).unwrap_or(Self::ZERO)
     };
-    (@ops Decimal) => { arithmetic!(@big Decimal, Context); };
     (@ops Float) => { arithmetic!(@big Float, BinaryContext); };
     (@big $ty:ident, $cx:ident) => {
         op!(@big $ty, $cx, Add, add, AddAssign, add_assign);
@@ -150,6 +203,13 @@ macro_rules! arithmetic {
         op!(@big $ty, $cx, Mul, mul, MulAssign, mul_assign);
         op!(@big $ty, $cx, Div, div, DivAssign, div_assign);
         op!(@big $ty, $cx, Rem, rem, RemAssign, rem_assign);
+    };
+    (@ops Decimal) => {
+        op!(Decimal, Add, add, AddAssign, add_assign, add_into);
+        op!(Decimal, Sub, sub, SubAssign, sub_assign, sub_into);
+        op!(Decimal, Mul, mul, MulAssign, mul_assign, mul_into);
+        op!(Decimal, Div, div, DivAssign, div_assign, div_into);
+        op!(Decimal, Rem, rem, RemAssign, rem_assign, rem_into);
     };
     (@ops $ty:ident, $other:ident, $same:ident) => {
         arithmetic!(@pair $ty, $ty, $same);

@@ -210,6 +210,11 @@ The midpoint grid excludes both endpoints and one half.
 - `exponential(rate, precision)` returns −ln(1−U) / rate for a
   positive rate. The complement is exactly U(!w). The largest
   unrounded variate on the grid is 65 ln(2) / rate.
+- [`gamma(shape, scale, precision)`](crates/numkit/src/sampling/continuous/shapes.rs)
+  takes a **scale**. The mean of the underlying law is shape × scale.
+  With shape one this corresponds to the exponential law with rate 1/scale.
+- `beta(a, b, precision)` takes two shapes. Its rounded value may equal
+  one even though the exact midpoint probability is strictly below one.
 
 These are discrete approximations. A sequence of two-word draws
 revisits the same state after 2⁶³ draws, so a stream cannot visit
@@ -220,10 +225,17 @@ An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
 Request 1–96 significant digits. Nonzero parameters have at most
-128 digits and absolute adjusted exponent at most 128. The transforms
-use 24 guard digits, with additional attempts at 80 and 160 for a
-normal draw that nearly cancels the mean. If the estimated loss of
-precision leaves fewer than eight guard digits, return `Range`.
+128 digits and absolute adjusted exponent at most 128. Gamma and beta
+shapes must also lie between 10⁻¹⁶ and 10⁶ inclusive. These two draws
+use the exact smaller probability U or 1−U with the corresponding
+guarded lower or upper inverse. Even valid parameters can exceed
+the inverse solver’s work or range limits, giving `Range`. For example,
+the beta search can fail when the quantile lies within `1e-1000000` of
+an endpoint. Silently skipping a failed draw would change the sample.
+
+Normal and exponential draws use 24 guard digits, with additional
+attempts at 80 and 160 for a normal draw that nearly cancels the mean.
+A draw with fewer than eight estimated guard digits returns `Range`.
 The final operation rounds the approximation to nearest with ties
 to even. Correct rounding of the mathematical quantile is not
 guaranteed. Pin the library version to reproduce the numerical
@@ -232,7 +244,9 @@ approximations as well as the word stream.
 [Tests](crates/numkit/tests/sampling/continuous.rs) compare the
 [reference stream](crates/numkit/tests/sampling/continuous.txt)
 to independent 200- and 370-digit transforms, including at one
-significant digit.
+significant digit. [Gamma and beta checks](crates/numkit/tests/sampling/shapes.rs)
+compare both inverse tails with [independent bisections](crates/numkit/tests/sampling/shapes.txt)
+of the regularized integrals.
 
 ### Discrete sampling
 
@@ -1164,11 +1178,14 @@ ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
 ```
 
 The first product grows the result and scratch buffers. The second
-operation reuses both. Larger inputs can grow either buffer. Conversions,
-fallback arithmetic and numeric values can still allocate separately.
+operation reuses both. At precisions up to 37 digits, `mul_into_with_scratch`
+keeps large products in scratch so rounding to an inline result leaves the
+buffer available for the next call. This works with both global and custom
+allocators. Larger inputs can grow either buffer. Conversions, fallback
+arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
 
-### Allocators for reusable storage
+### Allocators for values and reusable storage
 
 With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
 constructor. For example, replace `Scratch::new()` above with
@@ -1179,6 +1196,12 @@ available on Rust 1.94.
 
 | Constructor | Storage using the allocator |
 | --- | --- |
+| `Decimal::new_in`, `zero_in`, `one_in`, `parse_in`, `parse_with_limits_in`, `from_decimal_limbs_in`, `from_parts_in`, `compose_in` | Coefficient or NaN payload above the inline range |
+| `DecimalUint::new_in`, `from_limbs_le_in` | Promoted unsigned integer limbs |
+| `Decimal::decompose_in` | Coefficient bytes in `Parts` |
+| `BigFixed::<S>::from_i128_in`, `from_raw_in`, `parse_exact_in` | Fixed-scale decimal coefficient |
+| `FloatExpansion::from_f64_in`, `from_components_in` | Normalized binary64 components |
+| `RationalPolynomial::new_in` | Descending coefficient vector |
 | `Scratch::new_in` | Scaled operands and recursive arithmetic scratch |
 | `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
 | `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
@@ -1187,9 +1210,51 @@ available on Rust 1.94.
 | `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
 | `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
 
-`DecimalSum` and `DecimalDot` keep their sparse bins in a globally allocated
-`BTreeMap`. Returned values, tape identities, nested big integers and other
-temporary calculations keep their own allocation policies.
+A decimal retains the allocator when its coefficient fits inline. On
+promotion, arithmetic operators use the left operand's allocator. Assignment,
+`clone_from` and `Context` methods ending in `_into` keep the destination's
+allocator. Use `clone_in` to copy a decimal or unsigned coefficient to another
+allocator. `into_coefficient` and `from_coefficient` move the limb buffer.
+
+```rust,ignore
+use numkit::{Context, Decimal, Scratch};
+use std::alloc::System;
+
+let values = System;
+let temps = System;
+let x = Decimal::parse_in("123456789012345678901234567890", &values).unwrap();
+let y = Decimal::new_in(123456789012345, 2, &values);
+let mut out = Decimal::zero_in(&values);
+let mut scratch = Scratch::new_in(&temps);
+let mut ctx = Context::UNLIMITED;
+ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+assert_eq!(out, &x * &y);
+```
+
+Shared references to allocators implement `DecimalAllocator` automatically.
+An owned, cloneable local allocator can opt into decimal arithmetic with
+`impl numkit::DecimalAllocator for MyAllocator {}`. The ordinary constants,
+`FromStr`, and context methods returning `Decimal` use global storage.
+For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)`.
+
+Decimal addition, subtraction, multiplication, fused multiply-add,
+division, remainder and rounding use the same arithmetic for global,
+custom and mixed allocators. The returning and destination methods
+borrow operand digits and round in place. Without an explicit `Scratch`,
+destination methods use the destination allocator for temporary buffers.
+Arithmetic operators use the left operand's allocator. Assignments can
+reuse its coefficient even when the right operand uses a different allocator.
+
+When these operations return an ordinary `Decimal`, the first custom
+operand supplies temporary storage and a promoted final result uses the
+global allocator. `DecimalUint` multiplication and division use the left
+allocator. `decompose_in` writes the coefficient bytes directly into the
+requested allocator.
+
+Other operations, including binary float conversions and integer square
+roots, can still use global buffers. `DecimalSum` and `DecimalDot` keep
+their sparse bins in a globally allocated `BTreeMap`. Tape identities
+and nested big integers keep their own allocation policies.
 
 ## IEEE minimum and maximum
 

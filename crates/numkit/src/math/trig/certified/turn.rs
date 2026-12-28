@@ -1,6 +1,8 @@
 //! Certified decimal multiples of π. Extract the fractional part and
 //! nearest half-integer exactly before enclosing the reduced angle.
 
+mod sinc;
+
 use num_integer::Integer;
 
 use super::{Angle, SignedBounds, orientation};
@@ -36,6 +38,31 @@ struct Turn {
     d: Decimal,
 }
 
+/// Floor of the magnitude times 10^(w−a). The shift is at most w
+/// since a is either zero for a fraction or the adjusted exponent of x.
+fn grid(x: &Decimal, w: usize, a: i64) -> BigUint {
+    let shift = x.exp - a + w as i64;
+    if shift < 0 {
+        x.coeff.discard(-shift, false).0.big()
+    } else {
+        x.coeff.scale(shift as usize).big()
+    }
+}
+
+/// Enclose π|x| times 10^(w−adjusted(x)). The lower endpoint must
+/// be large enough to subtract a unit before taking reciprocals.
+fn normalized(x: &Decimal, w: usize) -> Option<(BigUint, BigUint)> {
+    let scale = ten(w);
+    let pi = circle(w, 1, 1);
+    let m = grid(x, w, x.adjusted());
+    let lo = &m * pi.lo / &scale;
+    let hi = ((m + 1u8) * pi.hi).div_ceil(&scale);
+    if lo <= BigUint::from(1u8) {
+        return None;
+    }
+    Some((lo, hi))
+}
+
 impl Turn {
     /// Reflect the fractional part about a half or one. Each subtraction
     /// involves operands in [1/4, 1], avoiding large exponent gaps.
@@ -57,23 +84,12 @@ impl Turn {
         })
     }
 
-    /// Floor of the magnitude times 10^(w−a). The shift is at most w
-    /// since a is either zero or the adjusted exponent of d.
-    fn grid(&self, w: usize, a: i64) -> BigUint {
-        let shift = self.d.exp - a + w as i64;
-        if shift < 0 {
-            self.d.coeff.discard(-shift, false).0.big()
-        } else {
-            self.d.coeff.scale(shift as usize).big()
-        }
-    }
-
     /// Convert to the radian kernel's grid. Truncation of |d| costs
     /// less than π units and the product division loses less than one.
     fn angle(&self, w: usize) -> Angle {
         let scale = ten(w);
         let pi = circle(w, 1, 1);
-        let magnitude = self.grid(w, 0) * &pi.lo / &scale;
+        let magnitude = grid(&self.d, w, 0) * &pi.lo / &scale;
         Angle {
             scale,
             quadrant: self.quadrant,
@@ -100,14 +116,7 @@ impl Turn {
         }
 
         let a = self.d.adjusted();
-        let scale = ten(w);
-        let pi = circle(w, 1, 1);
-        let m = self.grid(w, a);
-        let mut lo = &m * pi.lo / &scale;
-        let mut hi = ((m + 1u8) * pi.hi).div_ceil(&scale);
-        if lo <= BigUint::from(1u8) {
-            return None;
-        }
+        let (mut lo, mut hi) = normalized(&self.d, w)?;
         // t = π|d|, t·10^−a < 40 and t² < 10^(−w−2).
         // t−t³ < sin(t) < t < tan(t) < t+t³ for 0 < t < 1/2.
         let mut exponent = a - w as i64;

@@ -1,13 +1,14 @@
 //! Decimal literals, formatting and JSON input.
 
 mod plain;
-
 use alloc::string::String;
 use core::{
     fmt::{self, Write},
     str::FromStr,
 };
 
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 use crate::{
     Context, ConversionError, Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, ParseError, Small,
     coeff::Coeff,
@@ -33,11 +34,11 @@ impl Decimal {
     /// saturates outside every context, so the caller must round the result
     /// or reject it.
     pub(crate) fn scan(s: &str) -> Result<Self, ParseError> {
-        // Up to 38 digits share the scanner of the bounded types.
-        if let Some((neg, n, exp)) = crate::literal::short_runtime(s) {
-            return Ok(Self::raw(neg, Small(n), exp));
-        }
-        Self::scan_full(s, usize::MAX, u64::MAX).map_err(|_| ParseError)
+        Self::scan_in(
+            s,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
     }
 
     /// Parse an exact decimal with inclusive limits on untrusted input.
@@ -79,7 +80,75 @@ impl Decimal {
         if s.len() > max_bytes {
             return Err(ConversionError::Range);
         }
-        Self::scan_full(s, max_digits, max_abs_exponent.min(LITERAL_EXPONENT))
+        Self::scan_full(
+            s,
+            max_digits,
+            max_abs_exponent.min(LITERAL_EXPONENT),
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
+    /// Parse exactly, allocating promoted coefficients in `allocator`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseError`] for invalid syntax or an unsupported exponent.
+    #[cfg(has_allocator_api)]
+    pub fn parse_in(s: &str, allocator: A) -> Result<Self, ParseError> {
+        let x = Self::scan_in(s, allocator)?;
+        if x.exp.unsigned_abs() > LITERAL_EXPONENT {
+            return Err(ParseError);
+        }
+        Ok(x)
+    }
+
+    /// Use the short scanner before collecting arbitrary-precision digits.
+    fn scan_in(s: &str, #[cfg(has_allocator_api)] allocator: A) -> Result<Self, ParseError> {
+        if let Some((neg, n, exp)) = crate::literal::short_runtime(s) {
+            return Ok(Self {
+                neg,
+                coeff: Small(n),
+                exp,
+                kind: Kind::Finite,
+                #[cfg(has_allocator_api)]
+                alloc: allocator,
+            });
+        }
+        Self::scan_full(
+            s,
+            usize::MAX,
+            u64::MAX,
+            #[cfg(has_allocator_api)]
+            allocator,
+        )
+        .map_err(|_| ParseError)
+    }
+
+    /// Parse with the same limits as [`Decimal::parse_with_limits`].
+    ///
+    /// # Errors
+    ///
+    /// Invalid syntax or an input beyond any limit is rejected before allocating.
+    #[cfg(has_allocator_api)]
+    pub fn parse_with_limits_in(
+        s: &str,
+        max_bytes: usize,
+        max_digits: usize,
+        max_abs_exponent: u64,
+        allocator: A,
+    ) -> Result<Self, ConversionError> {
+        if s.len() > max_bytes {
+            return Err(ConversionError::Range);
+        }
+        Self::scan_full(
+            s,
+            max_digits,
+            max_abs_exponent.min(LITERAL_EXPONENT),
+            allocator,
+        )
     }
 
     /// Validate the whole literal before collecting any coefficient words.
@@ -87,12 +156,20 @@ impl Decimal {
         s: &str,
         max_digits: usize,
         max_abs_exponent: u64,
+        #[cfg(has_allocator_api)] allocator: A,
     ) -> Result<Self, ConversionError> {
         use ConversionError::{Invalid, Range};
 
         let (neg, kind, s) = crate::literal::parse::prefix(s);
         if kind == Kind::Infinite {
-            return Ok(Self::INFINITY.with_sign(neg));
+            return Ok(Self {
+                neg,
+                kind,
+                exp: 0,
+                coeff: Small(0),
+                #[cfg(has_allocator_api)]
+                alloc: allocator,
+            });
         }
         let mut point = None;
         let mut count = 0usize;
@@ -127,18 +204,26 @@ impl Decimal {
         let coeff = if let Some((_, n, _)) = crate::literal::short_runtime(digits) {
             Small(n)
         } else {
-            Coeff::from_text(digits.as_bytes(), count).ok_or(Invalid)?
+            Coeff::read_text(
+                digits.as_bytes(),
+                count,
+                #[cfg(has_allocator_api)]
+                allocator.clone(),
+            )
+            .ok_or(Invalid)?
         };
         Ok(Self {
             neg,
             coeff,
+            #[cfg(has_allocator_api)]
+            alloc: allocator,
             exp,
             kind,
         })
     }
 }
 
-impl Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
     /// Build the unsigned significand and optional exponent before sign
     /// padding.
     fn render(
@@ -154,7 +239,7 @@ impl Decimal {
                 Kind::Quiet => "NaN",
                 _ => "sNaN",
             });
-            if self.coeff != Small(0) {
+            if !matches!(self.coeff, Small(0)) {
                 s.push_str(&self.coeff.decimal_string());
             }
             return Ok(s);
@@ -162,11 +247,18 @@ impl Decimal {
         // The formatter supplies the sign. Only explicit precision needs
         // a mutable, unsigned copy for rounding.
         let mut rounded;
-        let x = if let Some(p) = precision {
+        let (digits, exp, zero) = if let Some(p) = precision {
             if p >= Context::MAX_PRECISION {
                 return Err(fmt::Error);
             }
-            rounded = self.abs();
+            #[cfg(has_allocator_api)]
+            {
+                rounded = self.clone_in(Global).with_sign(false);
+            }
+            #[cfg(not(has_allocator_api))]
+            {
+                rounded = self.abs();
+            }
             if scientific.is_some() {
                 // Literals can carry exponents outside an arithmetic
                 // context. Round only the significand, then restore the
@@ -184,25 +276,28 @@ impl Decimal {
                     return self.render(None, None, false);
                 }
             }
-            &rounded
+            (
+                rounded.coeff.decimal_string(),
+                rounded.exp,
+                rounded.is_zero(),
+            )
         } else {
-            self
+            (self.coeff.decimal_string(), self.exp, self.is_zero())
         };
-        let digits = x.coeff.decimal_string();
-        let adjusted = x.exp + digits.len() as i64 - 1;
-        let sci = scientific.is_some() || x.exp > 0 || adjusted < -6 && precision.is_none();
+        let adjusted = exp + digits.len() as i64 - 1;
+        let sci = scientific.is_some() || exp > 0 || adjusted < -6 && precision.is_none();
         let mut e = if sci { adjusted } else { 0 };
-        if scientific.is_some() && x.is_zero() {
+        if scientific.is_some() && zero {
             e = 0;
         }
         if engineering && sci {
-            e = if x.is_zero() {
+            e = if zero {
                 (e + 2).div_euclid(3) * 3
             } else {
                 e.div_euclid(3) * 3
             };
         }
-        let pos = if scientific.is_some() && x.is_zero() {
+        let pos = if scientific.is_some() && zero {
             1
         } else {
             adjusted - e + 1
@@ -285,7 +380,7 @@ impl Decimal {
     }
 }
 
-impl fmt::Display for Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> fmt::Display for allocated!(A, Decimal) {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Write an inline coefficient from a stack buffer. An explicit
         // precision has other limits here than for the bounded types.
@@ -300,13 +395,13 @@ impl fmt::Display for Decimal {
     }
 }
 
-impl fmt::LowerExp for Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> fmt::LowerExp for allocated!(A, Decimal) {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.format(f, Some('e'))
     }
 }
 
-impl fmt::UpperExp for Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> fmt::UpperExp for allocated!(A, Decimal) {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.format(f, Some('E'))
     }

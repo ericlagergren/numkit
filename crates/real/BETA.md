@@ -21,11 +21,54 @@ ball contains 1 then c ≥ 0.5, so we can form 1 − c exactly and compare
 it with r to distinguish contact from crossing. A rounded interval
 touching 1 alone cannot establish membership.
 
+## Beta distribution probabilities
+
+[`beta_cdf_at` and `beta_sf_at`](src/sets/beta/distribution.rs) take
+fixed positive decimal shapes a and b in steps of 1/2 with a + b ≤ 65.
+Compare each shape to the exact half steps before any arithmetic, even
+on empty input. Both integer shapes allow 1 through 4,096 significant
+digits. A nonintegral shape limits the request to 1 through 256.
+
+Every real x is valid here. The CDF is zero for x ≤ 0 and one for
+x ≥ 1. Strict survival reverses these constants. Hence the endpoints
+of the measurement clamped to [0, 1] suffice, in increasing order
+for the CDF and decreasing order for survival. A nonempty measurement
+disjoint from [0, 1] gives the appropriate constant. Empty input
+remains empty. For two integer shapes use the same directed sums and
+16 guard digits as the regularized beta methods.
+
+For the other shapes use the [positive series](#fisher-f-probabilities-with-one-or-two-odd-degrees)
+with z = x, w = 1 − x and the same 40 guard digits, ratio check and
+term cap. For a singleton retain the original x until taking its
+square root. Likewise retain the raw offset for a ball centered at one
+when forming √w. Either root can be representable even when its square
+would underflow. For remaining ball endpoints at or below 1/2 use
+interval subtraction from one for w. Above that threshold form w from
+the original center and signed offset with a decimal sum, subject to
+its span limit. This preserves small differences near one.
+
+If projection encloses both zero and a positive coordinate, double
+its precision up to 8,192 digits and return `RealError::Unresolved`
+if still undecided. A proven zero coordinate gives an exact endpoint
+probability. For equal shapes at x = 1/2 symmetry gives exactly 1/2.
+The final bounds can be wider than adjacent grid points.
+
+The [tests](tests/beta_distribution.rs) compare both tails to
+[Arb references](../../tools/beta_distribution.py) and check the exact
+identity Iₓ(i/2, 1)² = x^i and its reflection for every supported odd i
+with second shape one. With python-flint 0.9 run
+
+```sh
+python3 tools/beta_distribution.py | diff -u crates/real/tests/beta_distribution.txt -
+cargo test --locked -p numkit-real --test beta_distribution --test beta --test f_odd_tails
+```
+
 ## Fisher F distribution
 
 [`f_cdf_at` and `f_sf_at`](src/sets/beta/fisher.rs) take fixed positive
-even numerator and denominator degrees of freedom 2a and 2b, with their
-sum at most 130. Precision is 1 through 4,096 significant digits. All real
+integer numerator and denominator degrees of freedom 2a and 2b, with
+their sum at most 130. Precision is 1 through 4,096 significant digits
+for two even degrees and 1 through 256 if either is odd. All real
 x are in the domain. For x ≤ 0 the CDF is zero and the strict survival
 probability is one. A measurement crossing zero is fully defined, and
 an empty measurement stays empty. Invalid parameters and precision are
@@ -37,7 +80,7 @@ the survival probability is I_w(b,a). These follow by substituting z
 in the F density. Since z increases with x, the CDF uses the measured
 endpoints in increasing order and survival uses them in reverse.
 
-Use weights (ax, b) up to x = 1 and (a, b/x) above one. Both weights
+For two even degrees use (ax, b) up to x = 1 and (a, b/x) above one. Both weights
 stay below 65 and their sum is at least one. Divide each lower weight
 by the upper total for lower coordinates, and each upper weight by
 the lower total for upper coordinates. Evaluate the positive polynomial
@@ -49,6 +92,63 @@ outward upper bounds and do not promise adjacent endpoints.
 The [tests](tests/fisher.rs) compare both tails with exact integrals
 and check reciprocal symmetry, mixed measurements and exponent limits.
 Run `cargo test --locked -p numkit-real --test fisher`.
+
+### Fisher F probabilities with one or two odd degrees
+
+For at least one odd degree the [implementation](src/sets/beta/fisher/odd.rs)
+uses the [density's square-root coordinates](#fisher-f-density-with-one-or-two-odd-degrees)
+and its normalization factor C = (a/b)/B(a,b). Select the smaller of
+the two upper bounds for √z and √w. When selecting √w, exchange the
+roles of z and w, and of a and b, in the formula below. Verify that
+the squared upper bound on the selected coordinate is at most 0.51.
+
+Integration by parts gives
+
+```text
+I_z(a,b) − I_z(a+1,b) = z^a w^b / (a B(a,b)).
+```
+
+The remainder after k steps is I_z(a+k,b). Its numerator is at most
+z^k B(a,b). Its denominator B(a+k,b) is at least (3/4)^k times the
+positive integral of t^(a−1)(1−t)^(b−1) over [3/4, 7/8]. Hence the
+remainder vanishes. With rising factorials the result is
+
+```text
+I_z(a,b) = (√z)^(2a) (√w)^(2b) / (a B(a,b))
+           × Σ_{k≥0} (a+b)_k z^k / (a+1)_k.
+```
+
+For k ≥ 160 the ratio to the next term is at most
+0.51 (65+k)/(1.5+k) < 3/4. If the upper bound on the argument is
+at most 0.01, the ratio is at most 0.01 × 65/1.5 < 1/2 for all
+k ≥ 0 and the same stopping test can start immediately.
+Add zero through four times the first
+omitted term to the partial sum. Work at d = p + 40 digits with at
+most 160 + 6d recurrence steps per endpoint, including the omitted
+term. The series stop changes the width only. Using the roots directly
+for the powers keeps half powers available even when z itself rounds
+down to zero.
+
+For the opposite probability, subtract the resulting working
+interval from one before rounding outward. Its beta coordinate is
+at least 0.49. On [0.48, 0.49] the beta integrand is at least
+0.48^(a+b) ≥ 0.48^65, while B(a,b) ≤ B(1/2,1/2) = π < 4. Thus a
+probability obtained by complement is at least 0.48^65/400.
+The very small probabilities always use the direct series. Equal
+degrees at x = 1 give 1/2 exactly by symmetry. The projection and
+π budgets match the density method at the indicated working precision.
+An unproved coordinate bound gives `RealError::Unresolved`.
+
+The [tests](tests/f_odd_tails.rs) check 56 [Arb pairs](../../tools/f_odd_tails.py)
+including the switch at 1:129 and 129:1 and the decimal exponent
+limits. They verify reciprocal tail squares by exact rational
+arithmetic at all 64 odd degrees paired with two. From the root
+with python-flint 0.9, run
+
+```sh
+python3 tools/f_odd_tails.py | diff -u crates/real/tests/f_odd_tails.txt -
+cargo test --locked -p numkit-real --test f_odd_tails --test fisher --test f_odd_density
+```
 
 ## Student t distribution
 
@@ -169,7 +269,7 @@ cargo test --locked -p numkit-real --test beta_law_density
 For `f_pdf_at(i, j, p)` with at least one odd degree use positive
 integers i and j with i + j ≤ 130 and 1 through 256 digits. Write
 a = i/2 and b = j/2. At x > 0 the
-[odd-degree calculation](src/sets/beta/pdf/odd.rs) uses
+[odd-degree calculation](src/sets/beta/fisher/odd.rs) uses
 
 ```text
 f(x) = (a/b) Γ(a+b)/(Γ(a) Γ(b)) (√z)^(i−2) (√w)^(j+2).
@@ -415,11 +515,22 @@ whose exponent is below the signed 32-bit range.
 ## Fisher F quantiles
 
 The [inverse Fisher methods](src/sets/beta/inverse/fisher.rs) take
-positive even degrees of freedom 2a and 2b with a + b ≤ 65. Use
+positive integer degrees of freedom with sum at most 130. Use
 `f_inv_at(df1, df2, precision)` for a cumulative probability p on
 [0, 1) and `f_isf_at(df1, df2, precision)` for a survival probability q
-on (0, 1]. Both accept 1 through 128 significant digits and use the
-same solver and iteration limits as the beta inverse.
+on (0, 1]. Both accept 1 through 128 significant digits.
+
+The endpoints p = 0 and q = 1 give zero. A measurement reaching the
+open probability endpoint from within has a partial image extending to
+positive infinity. A measurement touching only that endpoint is undefined.
+For exterior tangent balls the remaining endpoint can still be expressed
+as a sum of center and signed radius. Detect exact contact by rounding
+a clipped endpoint downward at one or upward at zero. A strictly interior
+value cannot round to the tested boundary in that direction.
+
+### Even-degree Fisher quantiles
+
+For degrees 2a and 2b use the solver and iteration limits of the beta inverse.
 
 The change of variable z = aX/(aX + b) gives the beta density with
 shapes a and b. If the solver returns z, form X = b z / (a (1−z)).
@@ -430,13 +541,69 @@ for the upper bound. A zero denominator or nonrepresentable working ratio
 gives `RealError::Limit`. Arithmetic errors and unresolved comparisons
 propagate. The final enclosure need not be adjacent.
 
-The endpoints p = 0 and q = 1 give zero. A measurement reaching the
-open probability endpoint from within has a partial image extending to
-positive infinity. A measurement touching only that endpoint is undefined.
-For exterior tangent balls the remaining endpoint can still be expressed
-as a sum of center and signed radius. Detect exact contact by rounding
-a clipped endpoint downward at one or upward at zero. A strictly interior
-value cannot round to the tested boundary in that direction.
+### Fisher quantiles with one or two odd degrees
+
+The [mixed solver](src/sets/beta/fisher/odd/inverse.rs) uses the
+smaller tail, with original endpoints or their direct complements.
+Since 1/X has the law with swapped degrees, invert a small upper
+probability by swapping degrees and taking the reciprocal of the
+resulting lower-tail root. Reverse the rounding direction for this
+step. Equal degrees give median one exactly.
+
+For the resulting degrees i, j and small probability r ≤ 1/2,
+start in the coordinate t = √(iX/j). Its CDF is
+
+```text
+G(t) = (2/B) ∫₀ᵗ v^(i−1) (1+v²)^(−(i+j)/2) dv,
+B = B(i/2,j/2).
+```
+
+For 1 ≤ i,j and i+j ≤ 130, B ≤ π since both beta parameters
+are at least 1/2. Restrict the beta integral to u in [0, 1/128].
+Here (1−u)^(j/2−1) ≥ (1−u)^64 ≥ 1−64u ≥ 1/2, so
+B ≥ 128^(−i/2)/i. This gives G(t) ≤ 2 (√128 t)^i for all t ≥ 0.
+For 0 ≤ t ≤ 1/10 the integrand factor (1+v²)^(−(i+j)/2)
+is at least 1−65v² ≥ 0.35, giving G(t) ≥ 10^−3 t^i.
+
+Write a = adjusted(r), so 10^a ≤ r < 10^(a+1). Take
+
+```text
+L = 10^(floor(a/i)−2)
+H = 10^ceil((a+4)/i) if this is at most 1/10, otherwise 64.
+```
+
+Then G(L) ≤ 2 (√128/100)^i 10^a < r. The small choice of H
+gives G(H) ≥ 10^(a+1). At H = 64 use the swapped upper bound
+1−G(64) ≤ 2 (√128/64)^j < 1/2. Map the bracket outward to
+X = (j/i) [L,H]², with a strictly positive lower endpoint.
+
+At interior midpoint v intersect X with
+`v − (CDF(v) − r) / PDF(X)`. The mean value theorem retains the
+root, including when the residual overlaps zero. Use the full
+density envelope with a possible interior maximum. Check that
+its lower bound is positive before division.
+
+Work at w = precision + 52 digits. Require the working r ≥ 10^(−10¹²)
+so the starting powers, positive densities and reciprocals stay within
+the exponent range. A smaller interior value gives `RealError::Limit`.
+Take at most 4(w + 8) steps, each with at most 160 + 6w series terms
+after the seed. Stop at a singleton or a width below 10^(−precision−4)
+times the lower bound. An invalid, stalled or exhausted bracket gives
+`RealError::Unresolved`.
+
+The [mixed tests](tests/f_odd_quantiles.rs) use twelve
+[independent brackets](tests/f_odd_quantiles.txt) from
+[incomplete beta bisection](../../tools/f_odd_quantiles.py).
+They also check closed forms, reciprocal symmetry, both sides of the
+half-probability switch, support contacts and the series cutoff.
+Reproduce with python-flint 0.9 and run with
+
+```sh
+python3 tools/f_odd_quantiles.py | diff -u crates/real/tests/f_odd_quantiles.txt -
+cargo test --locked -p numkit-real --test f_odd_quantiles
+```
+
+### Even-degree checks
 
 The [tests](tests/beta.rs) include 105 exact comparisons from rational
 integrals and reciprocal symmetry, a survival probability of

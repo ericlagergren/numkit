@@ -2,59 +2,72 @@
 //! directly and keep the borrowed operations for special values.
 
 use super::{Context, Decimal, Large, RESIDUE, Small};
-use crate::{MAX_PRECISION, coeff::Coeff, limbs};
+#[cfg(has_allocator_api)]
+use crate::DecimalAllocator;
+use crate::{Operand, coeff::Coeff, limbs};
 
 /// Add with the operator's unlimited context.
-pub(crate) fn add_assign(x: &mut Decimal, y: &Decimal) {
+pub(crate) fn add_assign<
+    #[cfg(has_allocator_api)] A: DecimalAllocator,
+    #[cfg(has_allocator_api)] B: DecimalAllocator,
+>(
+    x: &mut allocated!(A, Decimal),
+    y: &allocated!(B, Decimal),
+) {
     sum(x, y, false);
 }
 
 /// Subtract without changing the sign of a NaN.
-pub(crate) fn sub_assign(x: &mut Decimal, y: &Decimal) {
+pub(crate) fn sub_assign<
+    #[cfg(has_allocator_api)] A: DecimalAllocator,
+    #[cfg(has_allocator_api)] B: DecimalAllocator,
+>(
+    x: &mut allocated!(A, Decimal),
+    y: &allocated!(B, Decimal),
+) {
     sum(x, y, true);
 }
 
-/// Take the previous coefficient only after ruling out special values
-/// and shifts beyond the exact context's precision limit.
-fn sum(x: &mut Decimal, y: &Decimal, subtract: bool) {
-    let mut ctx = Context::UNLIMITED;
-    let gap = x.exp - y.exp;
-    if x.is_finite()
-        && y.is_finite()
-        && gap.unsigned_abs() <= MAX_PRECISION as u64
-        && let Large(a) = &mut x.coeff
-    {
-        let opposite = x.neg ^ y.neg ^ subtract;
-        // Same-sign addition at a common scale can grow by at most
-        // one digit. Keep the coefficient in place when even that carry
-        // fits the precision and normal exponent range.
-        if !opposite
-            && gap == 0
-            && a.len() <= (MAX_PRECISION - 1) / 19
-            && (ctx.emin..=ctx.emax - MAX_PRECISION as i64).contains(&x.exp)
-            && y.coeff.add_to_promoted(a)
-        {
-            return;
-        }
-        let (q, reversed) = Coeff::accumulate(core::mem::take(a), &y.coeff, gap, opposite);
-        // Exact cancellation under the operator's rounding mode is +0.
-        let neg = (x.neg ^ reversed) && q != Small(0);
-        *x = ctx.finish(Decimal::raw(neg, q, x.exp.min(y.exp)), false);
+/// A finite left operand is already the accumulator.
+fn sum<
+    #[cfg(has_allocator_api)] A: DecimalAllocator,
+    #[cfg(has_allocator_api)] B: DecimalAllocator,
+>(
+    x: &mut allocated!(A, Decimal),
+    y: &allocated!(B, Decimal),
+    subtract: bool,
+) {
+    if x.is_finite() && y.is_finite() {
+        let mut ctx = Context::UNLIMITED;
+        ctx.accumulate_in(x, y.decimal_ref(&mut [0; 5]), subtract);
+    } else if subtract {
+        *x = &*x - y;
     } else {
-        *x = ctx.sum(x, y, subtract);
+        *x = &*x + y;
     }
 }
 
 /// Inline factors need at most 76 digits in the two-word kernel.
 /// Away from the exponent limits the exact context has no work to do.
-pub(crate) fn mul_assign(x: &mut Decimal, y: &Decimal) {
+pub(crate) fn mul_assign<
+    #[cfg(has_allocator_api)] A: DecimalAllocator,
+    #[cfg(has_allocator_api)] B: DecimalAllocator,
+>(
+    x: &mut allocated!(A, Decimal),
+    y: &allocated!(B, Decimal),
+) {
     let mut ctx = Context::UNLIMITED;
     let exp = x.exp + y.exp;
     if let (Small(a), Small(b)) = (&x.coeff, &y.coeff)
         && x.is_finite()
         && y.is_finite()
         && (ctx.emin..=ctx.emax - 75).contains(&exp)
-        && let Some(product) = Coeff::short_product(*a, *b)
+        && let Some(product) = Coeff::short_product(
+            *a,
+            *b,
+            #[cfg(has_allocator_api)]
+            &x.alloc,
+        )
     {
         x.coeff = product;
         x.neg ^= y.neg;
@@ -64,10 +77,12 @@ pub(crate) fn mul_assign(x: &mut Decimal, y: &Decimal) {
         && !y.is_zero()
         && let Large(a) = &mut x.coeff
     {
-        let q = Coeff::product_owned(core::mem::take(a), &y.coeff);
-        *x = ctx.finish(Decimal::raw(x.neg ^ y.neg, q, exp), false);
+        Coeff::product_owned(a, y.coeff.words(&mut [0; 3]));
+        x.neg ^= y.neg;
+        x.exp = exp;
+        ctx.finish_finite(x, false);
     } else {
-        *x = ctx.multiply(x, y);
+        *x = &*x * y;
     }
 }
 
@@ -76,7 +91,7 @@ pub(crate) fn mul_assign(x: &mut Decimal, y: &Decimal) {
 /// The normalized dividend therefore fits three limbs and its upper two
 /// are strictly less than the normalized divisor.
 #[inline]
-const fn short_quotient(a: u128, b: u128, scale: u64) -> (Coeff, bool) {
+const fn short_quotient(a: u128, b: u128, scale: u64) -> (u128, bool) {
     const _: () = assert!(Context::DEFAULT.p + 2 <= 19);
     let ([lo, mid], hi) = limbs::scale(limbs::unpair(a), scale, 0);
     let shift = b.leading_zeros();
@@ -84,20 +99,26 @@ const fn short_quotient(a: u128, b: u128, scale: u64) -> (Coeff, bool) {
     // b exceeds u64::MAX, so the shift is less than one limb.
     let top = (limbs::pair([mid, hi]) << shift) | (((lo as u128) << shift) >> 64);
     let (q, rem) = limbs::three_by_two(top, lo << shift, d, limbs::inverse_pair(d));
-    (Small(q as u128), rem != 0)
+    (q as u128, rem != 0)
 }
 
 /// Reuse a promoted dividend for the remainder. For inline operands of
 /// similar width, one division supplies both the guard digits and sticky bit.
-pub(crate) fn div_assign(x: &mut Decimal, y: &Decimal) {
+pub(crate) fn div_assign<
+    #[cfg(has_allocator_api)] A: DecimalAllocator,
+    #[cfg(has_allocator_api)] B: DecimalAllocator,
+>(
+    x: &mut allocated!(A, Decimal),
+    y: &allocated!(B, Decimal),
+) {
     let mut ctx = Context::DEFAULT;
     if !x.is_finite() || !y.is_finite() || y.is_zero() || x.is_zero() {
-        *x = ctx.divide(x, y);
+        *x = &*x / y;
         return;
     }
     let shift = ctx.p as i64 + 1 + y.precision() as i64 - x.precision() as i64;
     let (mut q, sticky) = if let Large(a) = &mut x.coeff {
-        Coeff::quotient_owned(core::mem::take(a), &y.coeff, shift)
+        Coeff::quotient_owned(a, y.coeff.words(&mut [0; 3]), shift)
     } else if let (Small(a), Small(b)) = (&x.coeff, &y.coeff)
         && *b > u64::MAX as u128
         && shift >= 0
@@ -105,19 +126,31 @@ pub(crate) fn div_assign(x: &mut Decimal, y: &Decimal) {
     {
         short_quotient(*a, *b, scale)
     } else {
-        *x = ctx.divide(x, y);
+        *x = &*x / y;
         return;
     };
     let mut exp = x.exp - y.exp - shift;
     if !sticky && shift > 0 {
-        exp += q.strip(shift as usize) as i64;
+        while exp < x.exp - y.exp && q.is_multiple_of(10) {
+            q /= 10;
+            exp += 1;
+        }
     }
-    *x = ctx.finish(Decimal::raw(x.neg ^ y.neg, q, exp), sticky);
+    x.coeff = Small(q);
+    x.neg ^= y.neg;
+    x.exp = exp;
+    ctx.finish_finite(x, sticky);
 }
 
 /// Preserve the sign and preferred exponent of the truncating remainder.
 /// The general path handles very distant operands without expanding them.
-pub(crate) fn rem_assign(x: &mut Decimal, y: &Decimal) {
+pub(crate) fn rem_assign<
+    #[cfg(has_allocator_api)] A: DecimalAllocator,
+    #[cfg(has_allocator_api)] B: DecimalAllocator,
+>(
+    x: &mut allocated!(A, Decimal),
+    y: &allocated!(B, Decimal),
+) {
     let mut ctx = Context::UNLIMITED;
     let gap = x.exp - y.exp;
     let delta = x.adjusted() - y.adjusted();
@@ -128,16 +161,13 @@ pub(crate) fn rem_assign(x: &mut Decimal, y: &Decimal) {
         && delta < ctx.p as i64
         && let Large(a) = &mut x.coeff
     {
-        // Even an unchanged remainder must pass the context's exponent limits.
-        let words = core::mem::take(a);
-        let q = if gap <= 0 && delta < 0 {
-            Large(words)
-        } else {
-            Coeff::remainder_owned(words, &y.coeff, gap)
-        };
-        *x = ctx.finish(Decimal::raw(x.neg, q, x.exp.min(y.exp)), false);
+        if gap > 0 || delta >= 0 {
+            x.coeff = Coeff::remainder_owned(a, y.coeff.words(&mut [0; 3]), gap);
+        }
+        x.exp = x.exp.min(y.exp);
+        ctx.finish_finite(x, false);
     } else {
-        *x = ctx.remainder(x, y, false);
+        *x = &*x % y;
     }
 }
 

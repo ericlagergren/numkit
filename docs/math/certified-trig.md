@@ -193,3 +193,43 @@ spacing, even at p = 1.
 rounding modes. The [tests](../../crates/numkit/tests/certified_trig/turn.rs)
 also probe shifts of 10^−10000 on either side of axes, the minimum
 stored exponent, pole signs, clamps and exhausted budgets.
+
+## Certified normalized sinc
+
+[`sinc_pi_certified`](../../crates/numkit/src/math/trig/certified/turn/sinc.rs)
+rounds sin(πx)/(πx) with the same budget rules as the half-turn
+functions. Both signed zeros give one. Other integers give positive
+zero. For a nonintegral decimal argument the sine is a nonzero
+algebraic number and πx is transcendental, so an exact endpoint
+projection cannot certify the quotient.
+
+By evenness work on |x|. Enclose the unrounded sine as above and
+enclose π times the normalized magnitude of x separately. At a
+half-integer the numerator is exactly ±1. For a tiny distance about
+an integer scale the numerator relative to that distance. Divide
+magnitudes with opposite endpoints, then restore the difference of the
+two decimal exponents when checking for agreement.
+
+For 0 < |d| ≤ 1/4, the alternating sine series gives
+
+```text
+d² < (πd)²(1/6 − (πd)²/120) < 1 − sinc(d) < (πd)²/6 < 2d².
+```
+
+This determines the side of one for tiny x. It also gives a useful
+test near a nonzero integer. Write |x| = k+d, k ≥ 1, and r = |d|/k.
+The magnitude relative to r is sinc(d)/(1+d/k). It is below one when
+d > 0 or k|d| ≥ 1, and above one when d < 0 and k|d| < 1/10.
+
+Use this test only for |d| < 10^(−p−6) with a proved comparison and
+r exactly represented at p+2 digits within budget. The relative
+displacement is below 2(|d|/k + 2d²) < 3·10^(−p−6). The exact ratio
+and local p-digit boundaries, including midpoints, all lie on the
+10^(adjusted(r)−p−1) grid. Thus a small perturbation on the proved side
+gives the same result and conditions. Inconclusive comparisons and
+nonterminating ratios use the general directed quotient.
+
+The [MPFR generator](../../tools/certified_sinc.py) uses exact dyadic
+arguments. The [tests](../../crates/numkit/tests/certified_trig/sinc.rs)
+also check signed integer neighbors, midpoint and subnormal decisions,
+and cases where the quadratic correction decides the side of r.
