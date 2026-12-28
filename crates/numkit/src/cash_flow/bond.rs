@@ -3,7 +3,7 @@
 mod settlement;
 use alloc::vec::Vec;
 
-pub use settlement::{BondSettlement, CouponEntitlement};
+pub use settlement::{BondSettlement, CouponEntitlement, FirstCouponPeriod};
 
 use super::{Context, ConversionError, Decimal, MAX_DIGITS, RootBracket, Status, exact, growth};
 
