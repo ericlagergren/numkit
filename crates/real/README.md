@@ -136,6 +136,13 @@ The [coefficient bounds](EVIDENCE.md#formal-power-series) cover every
 choice of the input coefficients. Evaluating the returned polynomial
 does not bound the analytic function without a separate remainder.
 
+For a strictly positive constant coefficient, use `sqrt_series_at` and
+`recip_sqrt_series_at` for the square root and reciprocal square root.
+`truncated_sqrt_on(order, &domain, p)` and
+`truncated_recip_sqrt_on(order, &domain, p)` return models with
+[signed error bounds](EVIDENCE.md#positive-square-roots-and-reciprocal-square-roots).
+Both require positivity over the full interval joining zero to the domain.
+
 For the exponential of a finite ball polynomial, use
 `truncated_exp_on(order, &domain, p)` to add a [uniform analytic
 tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
@@ -272,6 +279,13 @@ Use order 0 through 64 and precision 1 through 4096 significant digits.
 Both coefficient uncertainty and the omitted terms contribute to the
 resulting Cartesian box. If it is too wide, raise the order, increase
 precision or split the segment and sum the enclosures.
+
+For paired integrals with the same arguments, call
+`integral_sin_cos_between` (radians) or `integral_sinh_cosh_between`.
+Each pair contains the sine integral first and the cosine integral second.
+Both include the [errors of both exponential averages](EVIDENCE.md#paired-segment-integrals).
+Near cancellation can reduce relative accuracy. Increase precision when
+the component intervals widen from rounding.
 
 ## Read the result
 

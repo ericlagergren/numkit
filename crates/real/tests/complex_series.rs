@@ -165,6 +165,8 @@ fn independent_binomial_coefficients_and_acb_constants() -> Test {
 
 #[path = "complex_series/analytic_integral.rs"]
 mod analytic_integral;
+#[path = "complex_series/paired_integrals.rs"]
+mod paired_integrals;
 
 #[test]
 fn poles_and_nonanalytic_cut_including_order_zero() -> Test {
