@@ -110,12 +110,21 @@ fn diagnostics(
     Ok((residual, orthogonality))
 }
 
-pub(crate) fn compute<M>(
+pub(crate) mod schur;
+
+struct Reduction {
+    n: usize,
+    a: Vec<Decimal>,
+    h: Vec<Decimal>,
+    q: Vec<Decimal>,
+    reflections: usize,
+}
+
+fn prepare(
     (rows, columns): (usize, usize),
     matrix: &impl Index<(usize, usize), Output = Decimal>,
     cx: &mut Context,
-    wrap: impl Fn(usize, Vec<Decimal>) -> Result<M, Error>,
-) -> Result<Hessenberg<M>, Error> {
+) -> Result<Reduction, Error> {
     if rows != columns {
         return Err(Error::NonSquare { rows, columns });
     }
@@ -142,14 +151,46 @@ pub(crate) fn compute<M>(
     let result = reduce(n, &mut h, &mut q, &mut work);
     cx.raise(work.status());
     let reflections = result.map_err(failure)?;
+    Ok(Reduction {
+        n,
+        a,
+        h,
+        q,
+        reflections,
+    })
+}
+
+fn finish(
+    n: usize,
+    a: &[Decimal],
+    q: &mut [Decimal],
+    h: &mut [Decimal],
+    cx: &mut Context,
+) -> Result<(Decimal, Decimal), Error> {
     super::operation(cx, |output| {
-        for value in h.iter_mut().chain(&mut q) {
+        for value in h.iter_mut().chain(q.iter_mut()) {
             *value = check(output.round(value), output)?;
         }
         Ok(())
     })
     .map_err(failure)?;
-    let (max_residual, max_orthogonality_error) = diagnostics(n, &a, &q, &h)?;
+    diagnostics(n, a, q, h)
+}
+
+pub(crate) fn compute<M>(
+    shape: (usize, usize),
+    matrix: &impl Index<(usize, usize), Output = Decimal>,
+    cx: &mut Context,
+    wrap: impl Fn(usize, Vec<Decimal>) -> Result<M, Error>,
+) -> Result<Hessenberg<M>, Error> {
+    let Reduction {
+        n,
+        a,
+        mut h,
+        mut q,
+        reflections,
+    } = prepare(shape, matrix, cx)?;
+    let (max_residual, max_orthogonality_error) = finish(n, &a, &mut q, &mut h, cx)?;
     Ok(Hessenberg {
         h: wrap(n, h)?,
         q: wrap(n, q)?,

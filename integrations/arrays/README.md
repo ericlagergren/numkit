@@ -1752,6 +1752,74 @@ The routine checks a working absolute adjusted exponent limit of
 8,192 and a dot product span of 32,768 places. Reduction and checks
 take O(n³) arithmetic operations and O(n²) decimal storage.
 
+## Real Schur decomposition
+
+With `DecimalSchur`, call `decimal_schur(tolerance, max_steps, cx)` to
+compute A Q ≈ Q T. The real block upper triangular T contains scalar
+real eigenvalues and 2 × 2 blocks for complex conjugate pairs. Each
+nonzero subdiagonal entry marks one such block. No ordering, balancing
+or equal-diagonal normalization of complex blocks is assumed.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal};
+use numkit_arrays::DecimalSchur;
+
+// The eigenvalues are 1 ± i even though the subdiagonal is tiny.
+let a = arr2(&[
+    [Decimal::ONE, Decimal::new(1, -40)],
+    [Decimal::new(-1, 40), Decimal::ONE],
+]);
+let r = a.decimal_schur(&Decimal::new(1, 16), 0, &mut Context::new(30)?)?;
+assert_eq!(r.complex_pairs, 1);
+assert_eq!(r.t, a);
+assert_eq!(r.max_residual, Decimal::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Start with the [upper Hessenberg reduction](#upper-hessenberg-reduction)
+before final rounding. In an active block of order ≥3, test a candidate
+link c in neighboring entries `[[a, b], [c, d]]` against both
+|c| ≤ τ (|a| + |d|) and |b c| ≤ τ |d (a − d)|, where τ is the relative
+tolerance. The latter is the Ahues–Tisseur product check after
+cancelling a common scale and omitting the machine underflow floor.
+Both comparisons use exact ratios. This guards against splitting
+on a small c amplified by a large b.
+
+For an unreduced block, apply a Francis implicit double-shift QR
+sweep. The trailing pair determines a quadratic shift polynomial.
+Evaluate its first column exactly on the active block before rounding
+the three entries for the initial reflection. Chase the bulge with
+short Householder similarities. On every tenth consecutive sweep
+without deflation, use an exceptional repeated shift d ± 3 |c| / 4,
+alternating the sign. This can break cycles such as the companion
+matrix of x⁴ − 1.
+
+Classify isolated 2 × 2 blocks **before** tolerance splitting, using
+the exact discriminant Δ = (a − d)² + 4 b c. For Δ ≥ 0 triangularize
+by a reflection from the eigenvector (λ − d, c), choosing the root
+that avoids cancellation in λ − d. Otherwise keep the block and
+recheck Δ < 0 on the returned decimals. If rounding loses the pair,
+`UnresolvedPair` identifies its starting row.
+
+Order is limited to 16. Choose 0 ≤ τ < 1 and 0–512 global steps.
+Each sweep or real pair reduction counts once. Classifying a complex
+pair or splitting a negligible link costs no step. Convergence is
+not guaranteed, especially with zero tolerance or extreme scaling.
+`NoConvergence` gives the step count and active row range `start..end`.
+The Hessenberg precision and arithmetic limits apply. The method uses
+16 guard digits and final caller rounding, preserving deferred traps.
+For order n and k steps the work is O(n³ + k n²) arithmetic operations
+with O(n²) decimal storage, excluding coefficient bit growth.
+
+Inspect the exact maximum entrywise errors in A Q − Q T and QᵀQ − I
+for the rounded output. The same strict independence check as in the
+Hessenberg reduction applies. The spectrum described by the blocks is
+that of T. The eigenvalues of a nonnormal input may be highly sensitive
+to rounding and the perturbations from deflation.
+
 ## Verified eigenvalue counts for interval matrices
 
 Use `VerifiedGershgorin` on square ndarray or nalgebra matrices with
