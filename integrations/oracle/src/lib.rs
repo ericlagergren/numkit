@@ -19,6 +19,7 @@
 //! NUMBER type in SQL. The parameter contains a signed integer coefficient
 //! and a power of ten, with no locale-dependent separator. Reads consume
 //! the driver's native NUMBER text or exact integer representation.
+#![forbid(unsafe_code)]
 
 use std::fmt;
 

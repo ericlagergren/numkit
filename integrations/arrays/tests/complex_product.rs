@@ -1,4 +1,5 @@
 //! Exact Gaussian rational corners, final rounding and matrix views.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 
 use numkit::{
     Ball, Complex, Context, ConversionError, Decimal as D, Interval, Rational as Q, Rounding,

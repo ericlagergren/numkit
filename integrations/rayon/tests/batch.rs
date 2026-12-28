@@ -1,4 +1,5 @@
 //! Reproduce every serial row, exceptional status and partial commit.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,

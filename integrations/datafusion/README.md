@@ -1,7 +1,7 @@
 # numkit-datafusion
 
 Register decimal scalar functions with Apache DataFusion 56.0.0. This
-standalone workspace uses Rust 1.95 or later and Arrow 60.3.0. The library
+crate uses Rust 1.95 or later and Arrow 60.3.0. The library
 depends on the expression and common crates. The SQL engine is only a
 test dependency.
 

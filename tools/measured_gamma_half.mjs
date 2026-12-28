@@ -1,4 +1,4 @@
-// node tools/measured_gamma_half.mjs > crates/real/tests/gamma_half.txt
+// node tools/measured_gamma_half.mjs > crates/numkit/tests/real/gamma_half.txt
 // Integrate the alternating exponential series with directed integer
 // arithmetic. Inputs are n and x, where the gamma shape is n + 1/2.
 

@@ -1,12 +1,13 @@
 [package]
 name = "numkit-mysql"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.94"
-license = "BSD-3-Clause"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
 
-[workspace]
+[lints]
+workspace = true
 
 [features]
 default = []

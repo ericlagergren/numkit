@@ -12,11 +12,11 @@ incompatible Rust types with the same names.
 
 The [workspace](../Cargo.toml) uses edition 2024 and declares Rust 1.94
 as the minimum supported Rust version (MSRV). The Rust adapters below
-are separate workspaces with their own lockfiles. They also declare 1.94
+share the workspace lockfile. They also declare 1.94
 except [DataFusion](../integrations/datafusion/Cargo.toml) and
 [Polars](../integrations/polars/Cargo.toml), which declare 1.95.
-The [DataFusion job](../.github/workflows/datafusion.yml) uses 1.95.0.
-The [Polars job](../.github/workflows/polars.yml) uses a newer compiler,
+The [integration workflow](../.github/workflows/integrations.yml) uses
+1.95.0 for DataFusion. The Polars job uses a newer compiler,
 so a green run there alone does not establish the declared minimum.
 
 The [Rust workflow](../.github/workflows/ci.yml) checks a subset on
@@ -32,10 +32,11 @@ Use the linked package documentation for supported operations at this
 revision. These are separate compatibility questions. A successful build
 can still change a rounding flag or the interpretation of a stored value.
 
-| Package | API and result checks | Stored or exchanged data |
+| Package or module | API and result checks | Stored or exchanged data |
 | --- | --- | --- |
 | [numkit](../SUPPORT.md) | Check enabled types, literals and traits. For exact or rounded operations compare the value, quantum, zero sign, flags and errors as applicable. For approximations use the documented accuracy and domain. | Retain the width and encoding for raw words. Follow the [Serde field contracts](../SUPPORT.md#serde-representation). |
-| [numkit-real](../crates/real/README.md) | Experimental. Check inclusion and the requested width or accuracy, domain coverage and refusal at limits. Enclosures may refine differently. | Keep the inputs, precision and work limits for replay. Treat internal expression trees as implementation details. |
+| [numkit::real](real/README.md) | Experimental. Check inclusion and the requested width or accuracy, domain coverage and refusal at limits. Enclosures may refine differently. | Keep the inputs, precision and work limits for replay. Treat internal expression trees as implementation details. |
+| [numkit-geometry](../crates/geometry/README.md) | Check orientation, incircle signs and degenerate cases for finite binary64 input. | Retain the coordinate bits and point order for replay. |
 | [numkit-comparison](../crates/comparison/README.md) | An unpublished benchmark package. Retain machine, build, workload and metric definitions to compare results. | Keep the report and revision together. |
 
 For adapters, pin the driver or engine and its features with the adapter.
@@ -80,6 +81,9 @@ rustup run stable python3 tools/downstream/check.py
 For each row the [driver](../tools/downstream/check.py) verifies that
 Cargo resolves one copy of numkit with precisely the listed features.
 Then it runs the [public API tests](../tools/downstream/tests/consumer.rs).
+The `real` case uses a [test fixture](../tools/downstream/bounds/Cargo.toml)
+that re-exports `numkit::real::Real`. Its dependency enables allocation
+and defaults even when the consumer disables both on its direct path.
 Here `wire` groups `serde`, `num-traits` and `large-dpd-tables`.
 
 | Consumer selection | Active numkit features |
@@ -89,7 +93,7 @@ Here `wire` groups `serde`, `num-traits` and `large-dpd-tables`.
 | Only `wire` | The three wire features |
 | Only `alloc` | `alloc` |
 | Only `std` | `std`, `alloc` |
-| Only `real` | `alloc` and `default` requested by numkit-real |
+| Only `real` | `alloc` and `default` requested by the bounds fixture |
 | All consumer features | `default`, `std`, `alloc` and the three wire features |
 
 The host harness uses the standard library. The separate
@@ -112,7 +116,7 @@ correction restoring documented behavior.
 | --- | --- |
 | All public libraries | Remove or incompatibly change a public call, required trait, feature or default capability. Raise the MSRV. |
 | numkit | Change a promised result, rounding or trap rule, status bit, accepted input or persistent encoding. |
-| Experimental and validated libraries | Narrow a guaranteed domain, weaken a bound or change the meaning of a successful result. Refining an interval within its contract is compatible. If [numkit-geometry](https://github.com/ericlagergren/numkit/pull/1052) ships, include predicate signs and degenerate cases. |
+| Experimental and validated libraries | Narrow a guaranteed domain, weaken a bound or change the meaning of a successful result. Refining an interval within its contract is compatible. For [numkit-geometry](../crates/geometry/README.md), include predicate signs and degenerate cases. |
 | Rust adapters | Break driver types in the public API, change a schema or null mapping, or drop support for previously valid bytes. |
 | Language bindings | Change C calling conventions, ownership, layout or exported codes, or break a Python or JavaScript signature, result type or exception contract. |
 

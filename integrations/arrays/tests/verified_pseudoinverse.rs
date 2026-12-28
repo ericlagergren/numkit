@@ -1,4 +1,9 @@
 //! Exact rectangular and degenerate cases for interval pseudoinverses.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Decimal as D, Interval, Rational as Q};

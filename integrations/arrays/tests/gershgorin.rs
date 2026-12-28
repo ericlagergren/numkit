@@ -1,4 +1,5 @@
 //! Exact eigenvalues, row radii and connected component witnesses.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Complex, Decimal as D, Interval, Rational as Q};

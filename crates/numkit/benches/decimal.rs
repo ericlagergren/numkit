@@ -148,6 +148,39 @@ fn main() {
             &mut scratch,
         ));
     });
+    let mut rounded = Context::new(34).unwrap();
+    bench("512 limbs mul_into p34", || {
+        black_box(rounded.mul_into_with_scratch(
+            &mut out,
+            black_box(&lhs),
+            black_box(&rhs),
+            &mut scratch,
+        ));
+    });
+    #[cfg(has_allocator_api)]
+    {
+        let arena = std::alloc::System;
+        let lhs = lhs.clone_in(&arena);
+        let rhs = rhs.clone_in(&arena);
+        let mut out = Decimal::zero_in(&arena);
+        let mut scratch = numkit::Scratch::new_in(&arena);
+        bench("512 limbs mul_into allocator", || {
+            black_box(exact.mul_into_with_scratch(
+                &mut out,
+                black_box(&lhs),
+                black_box(&rhs),
+                &mut scratch,
+            ));
+        });
+        bench("512 limbs allocator p34", || {
+            black_box(rounded.mul_into_with_scratch(
+                &mut out,
+                black_box(&lhs),
+                black_box(&rhs),
+                &mut scratch,
+            ));
+        });
+    }
     // Both coefficients fill the precision. Vary signs and scales so
     // the sums exercise alignment, cancellation and rounding.
     let mut seed = 72947u64;

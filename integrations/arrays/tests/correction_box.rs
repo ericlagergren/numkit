@@ -1,4 +1,9 @@
 //! Supplied error boxes on the strict boundary and beyond uniform contraction.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 use core::ops::Index;
 

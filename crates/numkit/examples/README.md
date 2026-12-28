@@ -26,6 +26,8 @@ cargo test --locked --features alloc --examples
 | [json_import](json_import.rs) | `alloc` | How do you reject rounding when importing nullable JSON for `NUMERIC(20, 2)`? |
 | [rotation](rotation.rs) | `alloc` | How do you get a 15-degree rotation to 50 places? |
 | [recurrence](recurrence.rs) | `alloc` | How do you notice that extra digits still converge to the wrong limit? |
+| [balance](balance.rs) | `alloc` | How many digits prove which way a balance rounds? |
+| [taylor_gaussian](taylor_gaussian/main.rs) | `alloc` | How tightly can you bound the integral of a Gaussian? |
 
 ## Reconcile a compute invoice
 

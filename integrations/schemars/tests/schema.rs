@@ -1,4 +1,6 @@
 //! Validate actual numkit JSON with an independent JSON Schema engine.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use jsonschema::Validator;
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Decimal, DotNetDecimal, Dpd32, Dpd64, Dpd96,
