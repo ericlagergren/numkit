@@ -3,6 +3,9 @@
 #[cfg(feature = "alloc")]
 #[path = "sampling/continuous.rs"]
 mod continuous;
+#[cfg(feature = "alloc")]
+#[path = "sampling/dirichlet.rs"]
+mod dirichlet;
 #[path = "sampling/discrete.rs"]
 mod discrete;
 #[cfg(feature = "alloc")]
