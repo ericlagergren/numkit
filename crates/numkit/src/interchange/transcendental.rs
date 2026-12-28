@@ -10,6 +10,7 @@ use core::marker::PhantomData;
 
 use ruint::aliases::U1024 as Int;
 
+pub(crate) use self::power::fixed_log_p1;
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},

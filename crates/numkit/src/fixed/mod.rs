@@ -121,6 +121,7 @@ mod postgres;
 mod products;
 mod scaled;
 mod scaled256;
+mod shifted_logs;
 mod sign;
 mod unsigned;
 mod wide;

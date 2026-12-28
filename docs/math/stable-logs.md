@@ -3,6 +3,7 @@
 The [allocation-backed Context methods](../../crates/numkit/src/math/extended/stable.rs)
 accept decimal operands and return a `Decimal` using the caller's rounding
 mode and exponent bounds.
+See [checked shifted logarithms](fixed-logs.md) for signed fixed and runtime scales.
 
 | Method | Real value | Exact and exceptional cases |
 | --- | --- | --- |
