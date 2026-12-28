@@ -10,7 +10,8 @@ numkit uses the Rust 2024 edition and requires Rust 1.94 or later.
 ## Installation
 
 Add the Git dependency to your `Cargo.toml`. Pin a revision if you need a
-particular API.
+particular API. Check [compiler requirements and migration](docs/compatibility.md)
+before changing revisions or exchanging stored data.
 
 ```toml
 [dependencies]
