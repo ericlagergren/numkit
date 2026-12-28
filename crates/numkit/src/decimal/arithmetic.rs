@@ -8,8 +8,6 @@ mod product_division;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-pub use destination::WorkspaceContext;
-
 use crate::{
     Context, Decimal, DecimalOperand, ExactDivisionError, Rounding, Small, Status,
     coeff::Coeff::Large,

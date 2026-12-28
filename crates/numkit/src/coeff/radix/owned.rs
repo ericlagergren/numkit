@@ -4,7 +4,7 @@
 use alloc::vec::Vec;
 
 use super::{
-    Coeff, SHIFTS, Scratch, add, len, long, short, split, sub, update, update_in, write_product,
+    Coeff, LimbScratch, SHIFTS, add, len, long, short, split, sub, update, update_in, write_product,
 };
 #[cfg(has_allocator_api)]
 use crate::allocator::{Allocator, Global};
@@ -198,7 +198,7 @@ impl Coeff {
         if a.capacity() < a.len() + b.len() {
             // Growth already requires new storage. Read the old row
             // directly instead of making a second copy of it.
-            return super::multiply(&a, b, &mut Scratch::default());
+            return super::multiply(&a, b, &mut LimbScratch::default());
         }
         let mut local = [0; 16];
         let saved;
@@ -212,7 +212,7 @@ impl Coeff {
         };
         a.clear();
         a.resize(left.len() + b.len(), 0);
-        write_product(&mut a, left, b, &mut Scratch::default());
+        write_product(&mut a, left, b, &mut LimbScratch::default());
         Self::pack(a)
     }
 
@@ -262,7 +262,7 @@ impl Coeff {
             a.truncate(v.len());
             return Self::pack(a);
         }
-        Scratch::default().reduce(Self::Large(a), modulus)
+        LimbScratch::default().reduce(Self::Large(a), modulus)
     }
 }
 
@@ -292,53 +292,71 @@ impl Coeff {
     }
 }
 
-/// Reusable temporary storage for [`Context::with_workspace`](crate::Context::with_workspace).
+/// Reusable temporary storage for decimal arithmetic.
 ///
-/// Multiplication, fused multiply-add, division and remainder can share the
-/// same buffers across calls and destinations. The result owns its coefficient
-/// independently. Dropping the workspace releases its buffers to their allocator.
+/// Pass the same scratch buffers to [`mul_into_with_scratch`](crate::Context::mul_into_with_scratch),
+/// [`fma_into_with_scratch`](crate::Context::fma_into_with_scratch),
+/// [`div_into_with_scratch`](crate::Context::div_into_with_scratch) or
+/// [`rem_into_with_scratch`](crate::Context::rem_into_with_scratch).
+/// Each result borrows only its destination.
+///
+/// ```
+/// use numkit::{Context, Decimal, Scratch};
+///
+/// let mut ctx = Context::new(100)?;
+/// let mut scratch = Scratch::new();
+/// let mut out = Decimal::ZERO;
+/// let mut other = Decimal::ZERO;
+/// let three = Decimal::from(3);
+/// let third = ctx.div_into_with_scratch(&mut out, &Decimal::ONE, &three, &mut scratch);
+/// ctx.mul_into_with_scratch(&mut other, third, &three, &mut scratch);
+/// assert!(other < Decimal::ONE);
+/// # Ok::<(), numkit::InvalidContext>(())
+/// ```
+///
+/// Dropping `Scratch` releases its buffers to their allocator.
 /// Conversions, fallback arithmetic and the result itself may still allocate
 /// through the global allocator.
-pub struct Workspace<#[cfg(has_allocator_api)] A: Allocator = Global> {
+pub struct Scratch<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Scaled dividend or modulus.
     temp: allocated!(A, Vec, u64),
     /// Recursive multiplication and division scratch.
-    scratch: allocated!(A, Scratch),
+    scratch: allocated!(A, LimbScratch),
 }
 
-impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, Workspace) {
+impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, Scratch) {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Workspace")
+        f.debug_struct("Scratch")
             .field("temp_capacity", &self.temp.capacity())
             .field("scratch_capacity", &self.scratch.0.capacity())
             .finish()
     }
 }
 
-impl Default for Workspace {
+impl Default for Scratch {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Workspace {
-    /// Create an empty workspace. Storage grows on demand.
+impl Scratch {
+    /// Create empty scratch buffers. Storage grows on demand.
     pub const fn new() -> Self {
         Self {
             temp: Vec::new(),
-            scratch: Scratch(Vec::new()),
+            scratch: LimbScratch(Vec::new()),
         }
     }
 }
 
 #[cfg(has_allocator_api)]
-impl<A: Allocator + Clone> Workspace<A> {
+impl<A: Allocator + Clone> Scratch<A> {
     /// Use `allocator` for both temporary buffers. Available since Rust 1.100.
     /// Pass a shared reference to borrow an arena without cloning the arena.
     pub fn new_in(allocator: A) -> Self {
         Self {
             temp: Vec::new_in(allocator.clone()),
-            scratch: Scratch(Vec::new_in(allocator)),
+            scratch: LimbScratch(Vec::new_in(allocator)),
         }
     }
 
@@ -377,7 +395,7 @@ impl Destination {
     /// Multiply into the destination coefficient.
     pub(crate) fn product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
         &mut self,
-        work: &mut allocated!(A, Workspace),
+        work: &mut allocated!(A, Scratch),
         a: &Coeff,
         b: &Coeff,
     ) -> Coeff {
@@ -388,7 +406,7 @@ impl Destination {
     /// Add directly into a nonzero product without first packing it.
     pub(crate) fn fused<#[cfg(has_allocator_api)] A: Allocator + Clone>(
         &mut self,
-        work: &mut allocated!(A, Workspace),
+        work: &mut allocated!(A, Scratch),
         a: &Coeff,
         b: &Coeff,
         c: &Coeff,
@@ -403,7 +421,7 @@ impl Destination {
     /// Leave the full product in words, including any leading zero.
     fn multiply<#[cfg(has_allocator_api)] A: Allocator + Clone>(
         &mut self,
-        work: &mut allocated!(A, Workspace),
+        work: &mut allocated!(A, Scratch),
         a: &Coeff,
         b: &Coeff,
     ) {
@@ -418,7 +436,7 @@ impl Destination {
     /// dividend before division, so its low digits also contribute sticky.
     pub(crate) fn quotient<#[cfg(has_allocator_api)] A: Allocator + Clone>(
         &mut self,
-        work: &mut allocated!(A, Workspace),
+        work: &mut allocated!(A, Scratch),
         a: &Coeff,
         b: &Coeff,
         shift: i64,
@@ -454,7 +472,7 @@ impl Destination {
     /// Compute the truncating remainder when the quotient is known to fit.
     pub(crate) fn remainder<#[cfg(has_allocator_api)] A: Allocator + Clone>(
         &mut self,
-        work: &mut allocated!(A, Workspace),
+        work: &mut allocated!(A, Scratch),
         a: &Coeff,
         b: &Coeff,
         gap: i64,

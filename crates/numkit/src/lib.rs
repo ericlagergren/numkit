@@ -151,11 +151,9 @@ pub use cash_flow::bond::{BondMeasures, BondSettlement, FixedCouponBond};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
-pub use coeff::Workspace;
+pub use coeff::Scratch;
 #[cfg(feature = "alloc")]
 pub use coeff::uint::{CoefficientLimbs, DecimalUint};
-#[cfg(feature = "alloc")]
-pub use decimal::arithmetic::WorkspaceContext;
 #[cfg(feature = "alloc")]
 pub use decimal::convert::Parts;
 #[cfg(feature = "alloc")]

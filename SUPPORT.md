@@ -842,22 +842,22 @@ Rounded arithmetic can avoid filling gaps between distant exponents.
 Use `add_into`, `sub_into`, `mul_into`, `div_into`, `rem_into`, `fma_into`
 or `round_into` with a mutable `Decimal` to reuse its coefficient allocation.
 An inline result releases that allocation. Large products and divisions
-can allocate temporary storage on each call. To keep scratch across
-multiplications, fused multiply-adds, divisions and remainders, borrow a
-`Workspace`. The context still records the flags and the destination owns
-the result. Both can outlive the workspace.
+can allocate temporary storage on each call. To reuse those buffers, pass
+a mutable `Scratch` to `mul_into_with_scratch`, `fma_into_with_scratch`,
+`div_into_with_scratch` or `rem_into_with_scratch`. The context records
+the flags and the destination owns the result. Both can outlive the
+scratch buffers.
 
 ```rust
-use numkit::{Context, Decimal, Workspace};
+use numkit::{Context, Decimal, Scratch};
 
 let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
 let y = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
 let mut ctx = Context::UNLIMITED;
 let mut out = Decimal::ZERO;
-let mut work = Workspace::new();
-let mut cx = ctx.with_workspace(&mut work);
-cx.mul_into(&mut out, &x, &y);
-cx.fma_into(&mut out, &x, &y, &Decimal::ONE);
+let mut scratch = Scratch::new();
+ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
 ```
 
 The first product grows the result and scratch buffers. The second
@@ -868,15 +868,15 @@ See [destination measurements](tools/destination/README.md).
 ### Allocators for reusable storage
 
 With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
-constructor. For example, replace `Workspace::new()` above with
-`Workspace::new_in(&arena)` when `arena` implements `core::alloc::Allocator`.
+constructor. For example, replace `Scratch::new()` above with
+`Scratch::new_in(&arena)` when `arena` implements `core::alloc::Allocator`.
 A shared reference satisfies the clone requirement without copying the
 arena. The ordinary constructors use the global allocator and remain
 available on Rust 1.94.
 
 | Constructor | Storage using the allocator |
 | --- | --- |
-| `Workspace::new_in` | Scaled operands and recursive arithmetic scratch |
+| `Scratch::new_in` | Scaled operands and recursive arithmetic scratch |
 | `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
 | `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
 | `CubicSpline::natural_in`, `clamped_in`, `akima_in` | Slopes and construction buffers |

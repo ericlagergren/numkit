@@ -139,10 +139,14 @@ fn main() {
     bench("512 limbs mul_into", || {
         black_box(exact.mul_into(&mut out, black_box(&lhs), black_box(&rhs)));
     });
-    let mut workspace = numkit::Workspace::new();
-    let mut reuse = exact.with_workspace(&mut workspace);
+    let mut scratch = numkit::Scratch::new();
     bench("512 limbs mul_into reused", || {
-        black_box(reuse.mul_into(&mut out, black_box(&lhs), black_box(&rhs)));
+        black_box(exact.mul_into_with_scratch(
+            &mut out,
+            black_box(&lhs),
+            black_box(&rhs),
+            &mut scratch,
+        ));
     });
     // Both coefficients fill the precision. Vary signs and scales so
     // the sums exercise alignment, cancellation and rounding.

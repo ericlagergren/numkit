@@ -80,14 +80,19 @@ fn repeated_products_reuse_scratch() {
     let y = Decimal::from_decimal_limbs(true, &[456; 512], 0).unwrap();
     let mut ctx = Context::UNLIMITED;
     let expected = ctx.fma(&x, &y, &Decimal::ONE);
-    let mut work = numkit::Workspace::default();
+    let mut scratch = numkit::Scratch::default();
     let mut out = Decimal::ZERO;
-    let mut cx = ctx.with_workspace(&mut work);
-    cx.mul_into(&mut out, &x, &y);
+    ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
     LARGEST.set(0);
     for _ in 0..8 {
-        std::hint::black_box(cx.mul_into(&mut out, &x, &y));
-        std::hint::black_box(cx.fma_into(&mut out, &x, &y, &Decimal::ONE));
+        std::hint::black_box(ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch));
+        std::hint::black_box(ctx.fma_into_with_scratch(
+            &mut out,
+            &x,
+            &y,
+            &Decimal::ONE,
+            &mut scratch,
+        ));
     }
     assert_eq!(LARGEST.get(), 0);
     assert_eq!(out, expected);
@@ -105,10 +110,10 @@ mod custom {
 
     use numkit::{
         BarycentricTable, Context, CubicSpline, Decimal, GaussLegendre, PchipTable, Rational,
-        Workspace, reverse::Tape,
+        Scratch, reverse::Tape,
     };
 
-    /// Borrow this allocator to check that a result survives its workspace.
+    /// Borrow this allocator to check that a result survives the scratch buffers.
     #[derive(Default)]
     struct Count {
         calls: Cell<usize>,
@@ -142,30 +147,29 @@ mod custom {
         let mut control = ctx;
         let result = {
             let alloc = Count::default();
-            let mut work = Workspace::new_in(&alloc);
-            assert!(std::ptr::eq(*work.allocator(), &alloc));
-            let mut cx = ctx.with_workspace(&mut work);
+            let mut scratch = Scratch::new_in(&alloc);
+            assert!(std::ptr::eq(*scratch.allocator(), &alloc));
             assert_eq!(alloc.calls.get(), 0);
-            cx.mul_into(&mut product, &x, &y);
+            ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
             assert_eq!(product, control.mul(&x, &y));
             assert!(alloc.live.get() > 0);
-            cx.div_into(&mut quotient, &x, &y);
+            ctx.div_into_with_scratch(&mut quotient, &x, &y, &mut scratch);
             assert_eq!(
                 quotient.total_cmp(&control.div(&x, &y)),
                 std::cmp::Ordering::Equal
             );
             assert_eq!(alloc.live.get(), 2);
-            cx.rem_into(&mut rem, &y, &x);
+            ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
             assert_eq!(
                 rem.total_cmp(&control.rem(&y, &x)),
                 std::cmp::Ordering::Equal
             );
             let calls = alloc.calls.get();
-            cx.div_into(&mut quotient, &x, &y);
-            cx.rem_into(&mut rem, &y, &x);
-            let z = cx.fma_into(&mut product, &x, &y, &Decimal::ONE);
+            ctx.div_into_with_scratch(&mut quotient, &x, &y, &mut scratch);
+            ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
+            let z = ctx.fma_into_with_scratch(&mut product, &x, &y, &Decimal::ONE, &mut scratch);
             assert_eq!(alloc.calls.get(), calls);
-            drop(work);
+            drop(scratch);
             assert_eq!(alloc.live.get(), 0);
             z
         };

@@ -18,7 +18,7 @@ mod inverse {
 mod ntt;
 mod owned;
 pub(crate) use owned::Destination;
-pub use owned::Workspace;
+pub use owned::Scratch;
 mod square;
 /// Bind Karatsuba and Toom to the local schoolbook kernel and digit operations.
 mod recursive {
@@ -471,19 +471,19 @@ const fn product(out: &mut [u64], a: &[u64], b: &[u64], s: &mut [u64]) {
 /// kernels initialize their own temporaries. Always lend exactly the
 /// requested prefix since some dispatch decisions depend on its length.
 #[cfg_attr(not(has_allocator_api), derive(Default))]
-pub(super) struct Scratch<#[cfg(has_allocator_api)] A: Allocator = Global>(
+pub(super) struct LimbScratch<#[cfg(has_allocator_api)] A: Allocator = Global>(
     #[cfg(not(has_allocator_api))] Vec<u64>,
     #[cfg(has_allocator_api)] Vec<u64, A>,
 );
 
 #[cfg(has_allocator_api)]
-impl Default for Scratch {
+impl Default for LimbScratch {
     fn default() -> Self {
         Self(Vec::new())
     }
 }
 
-impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, LimbScratch) {
     /// Grow only at a new high water mark. The contents are unspecified.
     fn words(&mut self, n: usize) -> &mut [u64] {
         if n > self.0.len() {
@@ -495,7 +495,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     }
 }
 
-impl Scratch {
+impl LimbScratch {
     /// Consume an owned product. Keep its low words for the remainder and
     /// lend the discarded quotient and the divider disjoint scratch.
     #[inline]
@@ -532,14 +532,14 @@ impl Scratch {
 }
 
 /// Allocate only the result and the scratch required by the square kernel.
-pub(super) fn square(a: &[u64], scratch: &mut Scratch) -> Coeff {
+pub(super) fn square(a: &[u64], scratch: &mut LimbScratch) -> Coeff {
     let mut out = vec![0; 2 * a.len()];
     square::write(&mut out, a, scratch.words(square::workspace(a.len())));
     Coeff::pack(out)
 }
 
 /// Multiply longer operands in blocks, reusing the same scratch.
-pub(super) fn multiply(a: &[u64], b: &[u64], scratch: &mut Scratch) -> Coeff {
+pub(super) fn multiply(a: &[u64], b: &[u64], scratch: &mut LimbScratch) -> Coeff {
     let mut out = vec![0; a.len() + b.len()];
     write_product(&mut out, a, b, scratch);
     Coeff::pack(out)
@@ -550,7 +550,7 @@ fn write_product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
     out: &mut [u64],
     a: &[u64],
     b: &[u64],
-    scratch: &mut allocated!(A, Scratch),
+    scratch: &mut allocated!(A, LimbScratch),
 ) {
     let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let n = a.len();
@@ -1374,7 +1374,7 @@ fn diagonal_windows() {
 
 #[test]
 fn scratch_lends_exact_dirty_prefixes() {
-    let mut scratch = Scratch::default();
+    let mut scratch = LimbScratch::default();
     assert!(scratch.words(0).is_empty());
     assert_eq!(scratch.0.capacity(), 0);
     scratch.words(8192).fill(u64::MAX);
