@@ -1601,6 +1601,60 @@ In particular `None` cannot establish a boundary root. A positive
 degree-zero certificate `Some(0)` excludes roots on the entire closed
 disk.
 
+### Graeffe root squaring
+
+The [optional extension](src/complex_polynomial/disk/graeffe.rs) starts
+with the direct test and returns any certificate immediately. With
+a zero budget it returns that result even when inconclusive. If all
+coefficient boxes contain zero, the family includes the zero polynomial
+and the result is inconclusive.
+
+After an inconclusive test, substitute z = c + r w. For positive r
+this sends the unit disk and its boundary to the requested disk
+and its boundary. Write the new polynomial as
+
+    P(w) = E(w²) + w O(w²).
+
+For t = w² the next polynomial is
+
+    G(t) = E(t)² − t O(t)² = P(w) P(−w).
+
+For each fixed nonzero polynomial P of degree d with leading coefficient
+a and roots λⱼ, factorization gives
+
+    G(t) = (−1)ᵈ a² ∏ⱼ (t − λⱼ²).
+
+Thus every root inside the unit disk stays inside, every exterior
+root stays outside and every boundary root stays on the boundary.
+Coincident squares retain their combined multiplicity, including
+repeated zeros. The identity holds at each actual degree even if
+the input leading box contains zero. Outward polynomial operations
+enclose the transformed coefficients for every original choice.
+Any strict dominance certificate for G therefore applies to the
+original disk. A count of zero certifies an empty closed disk.
+Failure to certify within the budget makes no boundary claim.
+
+For roots 0.6 and 0.7 on the unit disk, neither the original monic
+quadratic nor the first transformed polynomial has a dominant term.
+After two squarings the two roots are 0.1296 and 0.2401 and the
+leading term dominates. The [tests](tests/complex_polynomial/graeffe.rs)
+also cover 192 translated disks with prescribed Gaussian roots,
+two colliding double roots, zero clusters, both degree parities,
+uncertain leading degree and boundary cases.
+
+Each step squares polynomials of degree at most 32. The odd part has
+degree at most 31, so even after multiplication by t its square has
+degree at most 63. The transformed degree stays at most 64. There are
+at most eight steps, each with quadratic work and linear storage in
+the original degree bound. Squaring can amplify interval widths and
+coefficient magnitudes rapidly. Arithmetic limits propagate.
+
+```sh
+cargo test --locked -p numkit-real --test complex_polynomial graeffe::
+```
+
+### Direct test costs and checks
+
 The precision range is 1 to 4,096 digits and the maximum degree is
 64. The translation takes quadratic work and linear storage. The
 dominance scan uses a linear number of operations and constant
