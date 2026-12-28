@@ -1,6 +1,7 @@
 //! Finite polynomials with independent Cartesian complex coefficients.
 
 mod product;
+mod winding;
 use alloc::vec::Vec;
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal};

@@ -4,6 +4,8 @@ use numkit_real::{ComplexBallPolynomial as P, RealError};
 
 #[path = "complex_polynomial/integral.rs"]
 mod integral;
+#[path = "complex_polynomial/winding.rs"]
+mod winding;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Z = Complex<Ball<D>>;

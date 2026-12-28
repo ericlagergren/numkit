@@ -6,7 +6,7 @@ fn center(x: i32, y: i32) -> Complex<D> {
 }
 
 // Multiply out the linear factors with ordinary small integer pairs.
-fn coefficients(roots: &[(i32, i32)]) -> Test<Vec<Z>> {
+pub(super) fn coefficients(roots: &[(i32, i32)]) -> Test<Vec<Z>> {
     let mut a = vec![(1, 0)];
     for &(r, s) in roots {
         a.push((0, 0));
