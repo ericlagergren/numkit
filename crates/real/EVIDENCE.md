@@ -957,6 +957,44 @@ a short displacement at large offsets, zero length and input limits.
 cargo test --locked -p numkit-real --test complex_series analytic_integral::
 ```
 
+## Paired segment integrals
+
+The [paired methods](src/complex_polynomial/analytic_integral.rs) use
+the same centered path and limits as the [exponential integral](#exponential-segment-integrals).
+Compute H once, then take K = iH for circular functions or K = H for
+hyperbolic ones. Multiplication by i permutes the Cartesian axes and
+negates one center, preserving the radii.
+
+Let A₊ and A₋ denote the averages of exp(K) and exp(−K) over [−1, 1].
+Each exponential uses its own Taylor polynomial through the requested
+order and its own uniform tail. Include the full tail on both axes of
+each average, even at order zero. Then form
+
+    U = A₊/2 − A₋/2,    V = A₊/2 + A₋/2.
+
+The hyperbolic integrals are (Δ U, Δ V), since U averages sinh(H) and
+V averages cosh(H) when K = H. For K = iH the circular integrals are
+(−i Δ U, Δ V) by the identities sinh(iH) = i sin(H) and cosh(iH) = cos(H).
+Here Δ is the signed complex displacement of the original segment.
+
+The same fixed polynomial determines both averages. Independent interval
+operations can lose correlations, so nearly cancelling exponentials can
+give a wide relative error. The guard digits are capped by the polynomial
+precision limit of 4096. Large arguments can exceed the limits of either
+exponential. Each method requires two exponential series after one affine
+composition. A zero-length path returns two zeros after validation.
+
+The [paired tests](tests/complex_series/paired_integrals.rs) compare
+diagonal affine paths, reversed limits and uncertain slopes with Acb
+values of independent primitives. Quadratic arguments use direct Gaussian
+rational series on both coordinate axes with the same bound 4/(51·25!)
+as the exponential test. A constant argument of 10⁻¹⁵ checks cancellation
+in the odd component. Other cases cover zero inputs and resource limits.
+
+```sh
+cargo test --locked -p numkit-real --test complex_series paired_integrals::
+```
+
 ## Exponential remainder
 
 For a finite ball polynomial P, [`truncated_exp_on`](src/polynomial/remainder.rs)
