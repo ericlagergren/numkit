@@ -26,7 +26,15 @@ name = "exp_series"
 required-features = ["count"]
 
 [[example]]
+name = "rational_reuse"
+required-features = ["count"]
+
+[[example]]
 name = "rational_reductions"
+required-features = ["count"]
+
+[[example]]
+name = "q_conversion"
 required-features = ["count"]
 
 [[example]]

@@ -49,3 +49,75 @@ in ten rounding modes with [mpmath references](../../tools/bessel.py)
 generated independently at 260 and 340 digits. Two consecutive decimal
 arguments spaced by 10⁻¹¹⁰ straddle the first positive zero of J₀.
 Additional checks cover the order recurrences, signs and exponent limits.
+
+## Strictly positive zeros
+
+[`Context::bessel_j_zero(n, k)`](../../crates/numkit/src/math/bessel/zeros.rs)
+returns the kth strictly positive zero of Jₙ. For example the first zero
+of J₀ rounds to 2.404825558 at ten digits with ties to even. The index
+is one-based. Any zero at the origin is excluded. The identity
+J₋ₙ = (−1)ⁿ Jₙ gives the same positive zeros at either sign of n.
+
+Use |n| ≤ 8, 1 ≤ k ≤ 16 and 1 through 34 requested digits. Index zero
+signals `INVALID_OPERATION`. Unsupported sizes or unresolved work give
+quiet NaN with `INSUFFICIENT_STORAGE`.
+
+### Counting roots
+
+For m = |n| and 0 < x ≤ 1, the alternating term magnitudes decrease
+with successive ratio at most 1/4. Thus Jₘ(x) is strictly positive.
+For x ≥ 1 set y(x) = √x Jₘ(x). Bessel's equation gives
+
+```text
+y″ + Q(x) y = 0,    Q(x) = 1 − (m²−1/4)/x² ≤ 5/4.
+```
+
+A double zero would force y to vanish identically by uniqueness of
+the initial value problem. At two zeros a < b, integration by parts
+and the Dirichlet Poincaré inequality give
+
+```text
+(π/(b−a))² ∫ y² ≤ ∫ (y′)² = ∫ Q y² ≤ (5/4) ∫ y².
+```
+
+The integrals are over [a,b]. Hence b−a ≥ π/√(5/4) > 2, including
+for J₀. Each cell of the grid 1, 3, …, 63, 64 contains at most one
+zero. Require each sampled J interval to lie strictly to one side of
+zero. A sign change then identifies a unique zero, and equal signs
+exclude a zero. In order from m = 0 through 8 there are 20, 20, 19,
+19, 18, 18, 17, 17 and 16 changes through 64. The last cell [63,64]
+contains a zero for each odd order in this range.
+
+### Refinement and rounding
+
+Every sign comes from the directed [power series](#power-series)
+before rounding to the caller's context. The factored power of ten is
+positive. Use one signed endpoint to suggest secant probes, restoring
+that factor for the interpolation. Only a certified sign at a strictly
+interior point moves the bracket. If a proposal rounds to an endpoint,
+try its adjacent interior neighbor. Fall back to a rounded midpoint
+for a discarded proposal or after 16 iterations.
+
+Use 12 guard digits for the probe coordinates. Grid signs start at
+40 digits and refinement signs at 52 digits beyond the request.
+Double ambiguous sign precision up to 192 digits, with at most 1,024
+series steps per attempt. Use at most 33 grid points and 176 refinement
+probes. Exhaustion, a stalled midpoint or an unresolved sign can fail.
+
+Round both ends of the strict bracket in the caller's mode. Accept only
+if the results agree including quantum and flags, signal inexactness and
+lie outside the open bracket. This excludes a possible exact result
+between the endpoints. Only the selected flags are raised on success.
+The implementation has no machine-checked proof.
+
+The [generator](../../tools/bessel_j_zeros.py) uses mpmath 1.3 to locate
+each zero and python-flint 0.9 to check both endpoint signs with Arb.
+It counts all 164 roots on the grid and stores [144 strict brackets](../../crates/numkit/tests/bessel_j_zeros.txt)
+of width 10⁻⁶⁰ for the supported indices. The [tests](../../crates/numkit/tests/bessel_j_zeros.rs)
+check each at 34 digits and selected signed orders in all ten modes.
+
+```sh
+python3 -B tools/bessel_j_zeros.py | diff -u crates/numkit/tests/bessel_j_zeros.txt -
+cargo test --locked -p numkit --features alloc --test bessel_j_zeros
+cargo test --locked -p numkit --features alloc --lib full_sign_grid
+```
