@@ -151,9 +151,10 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 ## Reproducible simulation sampling
 
 [`sampling::Pcg32`](crates/numkit/src/sampling.rs) implements PCG XSH RR
-64/32 with explicit seed and stream selection. It works with core alone
-and never allocates. Use it only for deterministic simulations. It is
-unsuitable for secrets, tokens or other security-sensitive data.
+64/32 with explicit seed and stream selection. The raw stream and discrete
+methods work with core alone and never allocate. Use the generator
+only for deterministic simulations. It is unsuitable for secrets,
+tokens or other security-sensitive data.
 
 Call `Pcg32::new(seed, stream)` with any 64-bit seed and a 63-bit stream.
 The odd increment is 2·stream + 1. Start from zero, step once, add the
@@ -190,6 +191,46 @@ stream and call sequence to replay a run. Distinct streams do not imply
 statistical independence. The optional `rand` adapter implements
 `TryRng` with infallible word and byte methods. Pin external distributions
 separately if their consumption must also be reproducible.
+
+### Continuous distributions
+
+With `alloc`, [continuous draws](crates/numkit/src/sampling/continuous.rs)
+use the same two consecutive words as `next_u64()`, least significant
+word first. For the resulting integer w, `unit_open()` returns the
+exact decimal U(w) = (2w + 1) / 2⁶⁵. Under an independent uniform
+word model this selects equal-probability midpoints in (0, 1).
+The midpoint grid excludes both endpoints and one half.
+
+- `normal(mean, std_dev, precision)` applies the standard normal
+  quantile, scales it by a positive standard deviation and adds the
+  mean. Complementary words give opposite standard scores. Before
+  scaling, the extreme scores are about ±9.15529.
+- `exponential(rate, precision)` returns −ln(1−U) / rate for a
+  positive rate. The complement is exactly U(!w). The largest
+  unrounded variate on the grid is 65 ln(2) / rate.
+
+These are discrete approximations. A sequence of two-word draws
+revisits the same state after 2⁶³ draws, so a stream cannot visit
+every possible 64-bit word pair in this pattern. More significant
+digits do not increase the randomness. Each successful call consumes
+exactly two words, including retries at higher working precision.
+An error consumes none. Repeating an unchanged call at the same
+stream position repeats the error.
+
+Request 1–96 significant digits. Nonzero parameters have at most
+128 digits and absolute adjusted exponent at most 128. The transforms
+use 24 guard digits, with additional attempts at 80 and 160 for a
+normal draw that nearly cancels the mean. If the estimated loss of
+precision leaves fewer than eight guard digits, return `Range`.
+The final operation rounds the approximation to nearest with ties
+to even. Correct rounding of the mathematical quantile is not
+guaranteed. Pin the library version to reproduce the numerical
+approximations as well as the word stream.
+
+[Tests](crates/numkit/tests/sampling/continuous.rs) compare the
+[reference stream](crates/numkit/tests/sampling/continuous.txt)
+to independent 200- and 370-digit transforms, including at one
+significant digit.
 
 ### Discrete sampling
 
