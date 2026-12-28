@@ -26,6 +26,8 @@ impl PolynomialCoefficient for Rational {
     }
 }
 
+pub use sturm::{RectangleIsolation, RectangleRootCount, RootRectangle};
+
 /// An owned polynomial with exact [`Rational`] coefficients in descending
 /// order. Leading zeros are removed. The empty vector represents zero.
 ///

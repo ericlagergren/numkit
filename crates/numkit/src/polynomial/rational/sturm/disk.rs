@@ -3,8 +3,8 @@
 use alloc::{vec, vec::Vec};
 use core::ops::Bound::Unbounded;
 
-use super::{RationalPolynomial, primitive, signed_chain, variations};
-use crate::{BigInt, Complex, ConversionError, Rational};
+use super::{RationalPolynomial, contour_variations};
+use crate::{Complex, ConversionError, Rational};
 
 /// An exact disk count or a witness that the contour meets the zero set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,24 +42,6 @@ fn transform(lead: &Rational, rest: &[Rational], center: &Z, radius: &Rational) 
         }
     }
     h
-}
-
-/// A real zero of the last remainder lies on the contour. A nonconstant
-/// gcd alone does not suffice, since its roots may all be nonreal.
-/// Sturm variations at the two infinities count distinct real zeros
-/// even when the polynomial and its derivative have a common factor.
-fn has_real_zero(p: &[BigInt]) -> bool {
-    if p.len() <= 1 {
-        return false;
-    }
-    let degree = p.len() - 1;
-    let derivative = p
-        .iter()
-        .zip((1..=degree).rev())
-        .map(|(a, i)| a * i)
-        .collect();
-    let chain = signed_chain(p.to_vec(), derivative);
-    variations(&chain, Unbounded, true) != variations(&chain, Unbounded, false)
 }
 
 impl RationalPolynomial {
@@ -119,21 +101,12 @@ impl RationalPolynomial {
                 (z.re, z.im)
             })
             .unzip();
-        let v = RationalPolynomial::new(v);
-        let second = if v.is_zero() {
-            Vec::new()
-        } else {
-            primitive(v.coefficients()).0
-        };
-        let chain = signed_chain(primitive(&u).0, second);
-        if chain.last().is_some_and(|g| has_real_zero(g)) {
+        let Some((start, end)) = contour_variations(&u, v, Unbounded, Unbounded) else {
             return Ok(DiskRootCount::BoundaryRoot);
-        }
+        };
         // V/U tends to zero at both ends. Its Cauchy index is the
         // variation drop, so the change of arg(H) is minus that many
         // half-turns. Removing (1−it)^n contributes n more half-turns.
-        let start = variations(&chain, Unbounded, true);
-        let end = variations(&chain, Unbounded, false);
         let turns = n - start + end;
         debug_assert!(turns.is_multiple_of(2));
         Ok(DiskRootCount::Certified(turns / 2))

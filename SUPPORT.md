@@ -2112,6 +2112,12 @@ heuristic.
   use `RationalPolynomial::count_roots_in_disk` with a rational center
   and radius. `Certified(k)` counts multiplicities and excludes boundary
   roots. `BoundaryRoot` reports a root on the contour.
+- [Exact rectangle counts and isolation](docs/math/complex-roots.md#exact-rectangle-counts-and-isolation)
+  use rational corners and reject roots on the initial contour.
+  `RationalPolynomial::isolate_roots_in_rectangle` preserves distinct
+  and weighted counts even when the global cut budget runs out.
+  Isolation accepts degree up to 16, input components up to 256 bits
+  and at most 128 attempted lines.
 - [Exact basis conversions](crates/numkit/src/polynomial/rational/basis.rs)
   use `to_lagrange` and `from_lagrange` for values in caller node order.
   `to_newton` and `from_newton` use the same n distinct rational nodes,
