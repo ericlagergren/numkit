@@ -222,4 +222,5 @@ mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
+    correction::{CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedCorrection},
 };

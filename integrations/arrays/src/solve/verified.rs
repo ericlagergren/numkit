@@ -138,7 +138,7 @@ mod kernel {
 
     // Preflight powers of ten before conversion, including extreme quanta
     // on zeros which carry no magnitude.
-    fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
+    pub(crate) fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
         if x.is_zero() {
             return Ok(Rational::ZERO);
         }
@@ -463,3 +463,4 @@ mod na {
 }
 
 pub(crate) mod component;
+pub(crate) mod correction;
