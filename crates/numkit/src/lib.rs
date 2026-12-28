@@ -84,6 +84,7 @@ mod rates;
 #[cfg(feature = "alloc")]
 pub mod reverse;
 mod roots;
+pub mod sampling;
 
 pub mod bid;
 #[cfg(feature = "alloc")]
