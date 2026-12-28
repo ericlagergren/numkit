@@ -1,9 +1,28 @@
-//! Bracket the inverse of either regularized integer-shape gamma tail.
+//! Bracket the inverse of either regularized gamma tail.
 
-use numkit::{Context, Decimal, DecimalSum, Rounding};
+use numkit::{Context, ConversionError, Decimal, DecimalSum, Rounding, Status};
 
 use super::endpoint;
 use crate::{Bounds, PartialRange, RealError, RealSet, SetImage};
+
+mod half;
+mod quantiles;
+
+/// Apply a positive scale directly to a working bracket endpoint.
+/// Directed overflow is an arithmetic error even if rounding down
+/// would return the largest finite decimal.
+fn rescale(value: &Decimal, scale: &Decimal, mut cx: Context) -> Result<Decimal, RealError> {
+    let x = if *scale == Decimal::ONE {
+        cx.round(value)
+    } else {
+        cx.mul(value, scale)
+    };
+    let failed = Status::OVERFLOW | Status::INSUFFICIENT_STORAGE | Status::INVALID_OPERATION;
+    if !x.is_finite() || cx.status().intersects(failed) {
+        return Err(RealError::Arithmetic(ConversionError::Range));
+    }
+    Ok(x)
+}
 
 /// A finite probability endpoint before rounding, as center plus offset.
 type Point = (Decimal, Decimal);
@@ -138,7 +157,7 @@ fn proves(
 /// comparisons. Return just the side needed by the caller.
 fn solve(
     at: &Point,
-    n: u32,
+    df: u32,
     upper: bool,
     high: bool,
     mut work: Context,
@@ -163,6 +182,10 @@ fn solve(
         return Err(RealError::Limit);
     }
     let t = if high ^ upper { higher } else { lower };
+    if !df.is_multiple_of(2) {
+        return half::solve(t, df, upper, high, work);
+    }
+    let n = df / 2;
     let mut lo = Decimal::ZERO;
     let mut hi = start(n, &t, upper)?;
     let digits = work.precision() as i64 - 12;
@@ -213,7 +236,7 @@ impl RealSet {
     /// exponential certification, give [`RealError::Limit`]. A stalled
     /// bracket gives [`RealError::Unresolved`]. Arithmetic errors propagate.
     pub fn gamma_p_inv_at(&self, n: u32, precision: usize) -> Result<SetImage, RealError> {
-        self.gamma_inverse(n, precision, false)
+        self.gamma_inverse(n.saturating_mul(2), &Decimal::ONE, precision, false)
     }
 
     /// Enclose the decreasing inverse of [`Self::gamma_q_at`] for
@@ -224,14 +247,22 @@ impl RealSet {
     ///
     /// The same limits apply as for [`Self::gamma_p_inv_at`].
     pub fn gamma_q_inv_at(&self, n: u32, precision: usize) -> Result<SetImage, RealError> {
-        self.gamma_inverse(n, precision, true)
+        self.gamma_inverse(n.saturating_mul(2), &Decimal::ONE, precision, true)
     }
 
-    fn gamma_inverse(&self, n: u32, precision: usize, upper: bool) -> Result<SetImage, RealError> {
-        if n == 0 {
+    /// The shape is df/2. Solve at unit scale, then round outward
+    /// at the requested scale.
+    fn gamma_inverse(
+        &self,
+        df: u32,
+        scale: &Decimal,
+        precision: usize,
+        upper: bool,
+    ) -> Result<SetImage, RealError> {
+        if df == 0 {
             return Err(RealError::Domain);
         }
-        if n > 64 || !(1..=34).contains(&precision) {
+        if df > 128 || !(1..=34).contains(&precision) {
             return Err(RealError::Limit);
         }
         if matches!(self, Self::Empty) {
@@ -241,18 +272,18 @@ impl RealSet {
             return Ok(SetImage::Undefined);
         };
         let work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
-        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let out = Context::new(precision).map_err(|_| RealError::Limit)?;
         let low = match input.low {
-            Some(x) => solve(&x, n, upper, false, work)?,
+            Some(x) => solve(&x, df, upper, false, work)?,
             None => Decimal::ZERO,
         };
+        let low = rescale(&low, scale, out.with_rounding(Rounding::Floor))?;
         let Some(at) = input.high else {
-            out.rounding = Rounding::Floor;
-            let edge = out.round(&low);
-            return Ok(SetImage::Partial(PartialRange::AtLeast(edge)));
+            return Ok(SetImage::Partial(PartialRange::AtLeast(low)));
         };
-        let high = solve(&at, n, upper, true, work)?;
-        let range = Bounds::new(low, high)?.round_with(&mut out)?;
+        let high = solve(&at, df, upper, true, work)?;
+        let high = rescale(&high, scale, out.with_rounding(Rounding::Ceiling))?;
+        let range = Bounds::new(low, high)?;
         Ok(if input.partial {
             SetImage::Partial(PartialRange::Bounded(range))
         } else {

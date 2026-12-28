@@ -24,6 +24,10 @@ macro_rules! interchange {
             fn cube_root(self, mode: Rounding) -> (Self, Status) {
                 self.cbrt_round(mode)
             }
+
+            fn finish_accumulated(x: reductions::Accumulated, mode: Rounding) -> (Self, Status) {
+                Self::reduction_round(x.0, mode)
+            }
         }
         impl $name {
             /// Smallest quantum exponent.
@@ -178,6 +182,10 @@ macro_rules! interchange {
 
             fn cube_root(self, mode: Rounding) -> (Self, Status) {
                 self.cbrt_round(mode)
+            }
+
+            fn finish_accumulated(x: reductions::Accumulated, mode: Rounding) -> (Self, Status) {
+                Self::reduction_round(x.0, mode)
             }
         }
 

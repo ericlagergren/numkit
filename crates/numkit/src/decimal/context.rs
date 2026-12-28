@@ -1,6 +1,5 @@
 //! Precision, exponent bounds, exceptional values and final rounding.
 
-use alloc::vec::Vec;
 use core::{cmp::Ordering, fmt};
 
 use crate::{Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, Small, Status, midpoint::Rounding};
@@ -579,27 +578,16 @@ impl Context {
     /// A sticky remainder is strictly less than one unit of the input coefficient.
     /// Callers supply at least one explicit guard digit when sticky is set.
     pub(crate) fn finish(&mut self, x: Decimal, sticky: bool) -> Decimal {
-        self.finish_inner::<false>(x, sticky, &mut Vec::new())
+        self.finish_inner::<false>(x, sticky)
     }
 
-    /// Round an owned intermediate, returning demoted storage to the caller.
-    pub(crate) fn finish_into(
-        &mut self,
-        x: Decimal,
-        sticky: bool,
-        spare: &mut Vec<u64>,
-    ) -> Decimal {
-        self.finish_inner::<true>(x, sticky, spare)
+    /// Round in place, preserving capacity while the result stays promoted.
+    pub(crate) fn finish_into(&mut self, x: Decimal, sticky: bool) -> Decimal {
+        self.finish_inner::<true>(x, sticky)
     }
 
-    /// Returning operations compact their output even after a very large
-    /// cut. Only a reusable destination retains the larger workspace.
-    fn finish_inner<const REUSE: bool>(
-        &mut self,
-        mut x: Decimal,
-        sticky: bool,
-        spare: &mut Vec<u64>,
-    ) -> Decimal {
+    /// Returning operations compact their output even after a very large cut.
+    fn finish_inner<const REUSE: bool>(&mut self, mut x: Decimal, sticky: bool) -> Decimal {
         if !x.is_finite() {
             return self.nan(&[&x]).unwrap_or(x);
         }
@@ -631,7 +619,7 @@ impl Context {
             }
             self.flags |= Status::ROUNDED;
             let (mut q, inexact, half) = if REUSE {
-                x.coeff.discard_owned(cut, sticky, digits, spare)
+                x.coeff.discard_owned(cut, sticky, digits)
             } else {
                 x.coeff.discard_known(cut, sticky, digits)
             };
@@ -651,7 +639,7 @@ impl Context {
             // Moving its last zero into the exponent is exact.
             if kept > self.p {
                 q = if REUSE {
-                    q.discard_owned(1, false, kept as i64, spare).0
+                    q.discard_owned(1, false, kept as i64).0
                 } else {
                     q.div_rem(&Small(10)).0
                 };

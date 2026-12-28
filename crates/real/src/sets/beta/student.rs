@@ -1,13 +1,13 @@
-//! Standard Student t probabilities for even degrees of freedom.
+//! Standard Student t probabilities for integer degrees of freedom.
 
 use numkit::{Context, Decimal, Rounding};
 
 use crate::{Bounds, RealError, RealSet, SetImage};
 
-/// Return large and small beta coordinates for x = |t|. Use a scaled
-/// square root above one. The smaller coordinate uses the conjugate
-/// identity to avoid subtracting two nearly equal numbers.
-fn coordinates(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
+pub(super) mod odd;
+
+/// Ratio v² : r = x² : ν without ever squaring a large input.
+pub(super) fn scaled(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
     let nu = Bounds::singleton(Decimal::from(df))?;
     let arg = Bounds::singleton(x)?;
     let (v, r) = if *arg.as_bounds().0 > Decimal::ONE {
@@ -16,6 +16,21 @@ fn coordinates(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds)
     } else {
         (arg, nu)
     };
+    Ok((v, r))
+}
+
+/// C_m = choose(2m,m) / 4^m. Here m ≤ 32.
+pub(super) fn cosine_factor(m: u32, cx: &mut Context) -> Result<Bounds, RealError> {
+    let numerator = Bounds::singleton(Decimal::from(super::choose(2 * m, m)))?;
+    let denominator = Bounds::singleton(Decimal::from(4u128.pow(m)))?;
+    Ok(numerator.div_with(&denominator, cx)?)
+}
+
+/// Return large and small beta coordinates for x = |t|. Use a scaled
+/// square root above one. The smaller coordinate uses the conjugate
+/// identity to avoid subtracting two nearly equal numbers.
+fn coordinates(x: Decimal, df: u32, cx: &mut Context) -> Result<(Bounds, Bounds), RealError> {
+    let (v, r) = scaled(x, df, cx)?;
     let root = v.square_with(cx)?.add_with(&r, cx)?.sqrt_with(cx)?;
     let plus = root.add_with(&v, cx)?;
     let double = root.add_with(&root, cx)?;
@@ -47,7 +62,9 @@ fn student_endpoint(
 
 impl RealSet {
     /// Enclose the standard Student t cumulative probability Pr(T ≤ t)
-    /// over all measured t, with fixed positive even degrees of freedom.
+    /// over all measured t, with fixed positive integer degrees of freedom.
+    /// Even degrees use a finite beta sum. Odd degrees use a cosine
+    /// integral near the origin and a direct positive series in the tails.
     ///
     /// ```
     /// use numkit::Decimal;
@@ -60,10 +77,10 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Zero degrees of freedom gives [`RealError::Domain`]. Odd degrees
-    /// of freedom, more than 64 degrees of freedom or precision outside
-    /// 1 through 4,096 digits give [`RealError::Limit`]. Arithmetic
-    /// errors propagate.
+    /// Zero degrees of freedom gives [`RealError::Domain`]. More than
+    /// 64 degrees of freedom or precision outside 1 through 4,096 digits
+    /// (1 through 256 for odd degrees) gives [`RealError::Limit`].
+    /// Arithmetic errors propagate.
     pub fn student_t_cdf_at(&self, df: u32, precision: usize) -> Result<SetImage, RealError> {
         self.student_t_probability(df, precision, false)
     }
@@ -90,19 +107,25 @@ impl RealSet {
         if df == 0 {
             return Err(RealError::Domain);
         }
-        if !df.is_multiple_of(2) || df > 64 || !(1..=4096).contains(&precision) {
+        let even = df.is_multiple_of(2);
+        let (limit, guard) = if even { (4096, 16) } else { (256, 32) };
+        if df > 64 || !(1..=limit).contains(&precision) {
             return Err(RealError::Limit);
         }
-        let mut work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
+        let mut work = Context::new(precision + guard).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut work)? else {
             return Ok(SetImage::Empty);
         };
+        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
+        if !even {
+            let range = odd::bounds(&x, df, upper, &mut work)?;
+            return Ok(SetImage::Defined(range.round_with(&mut out)?));
+        }
         let (lo, hi) = x.as_bounds();
         let (left, right) = if upper { (hi, lo) } else { (lo, hi) };
         work.clear_status();
         let low = student_endpoint(left, df, upper, work.with_rounding(Rounding::Floor))?;
         let high = student_endpoint(right, df, upper, work.with_rounding(Rounding::Ceiling))?;
-        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
         let range = Bounds::new(low, high)?.round_with(&mut out)?;
         Ok(SetImage::Defined(range))
     }

@@ -1,4 +1,7 @@
-//! The Dirichlet L-function for the nonprincipal character modulo four.
+//! Dirichlet beta and L-values of real characters.
+
+mod integer;
+mod real;
 
 use alloc::vec::Vec;
 

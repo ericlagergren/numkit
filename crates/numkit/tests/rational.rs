@@ -142,7 +142,7 @@ fn decimal_roundtrip() -> Result<(), ConversionError> {
     type Cents = Fixed64<2>;
     const X: Result<Rational256, ConversionError> = Cents::from_raw(-125).to_rational();
     assert_eq!(Cents::from_rational_exact(X?)?.raw(), -125);
-    let third = Rational64::new(1, 3)?.widen();
+    let third = Rational256::from(Rational64::new(1, 3)?);
     assert_eq!(
         Cents::from_rational_exact(third),
         Err(ConversionError::Inexact)
@@ -152,7 +152,7 @@ fn decimal_roundtrip() -> Result<(), ConversionError> {
     assert!(status.contains(Status::INEXACT));
     assert_eq!(d64::from_rational_exact(X?)?.to_rational()?, X?);
     assert_eq!(d64::NAN.to_rational(), Err(ConversionError::NonFinite));
-    let half = Rational32::new(1, 8)?.widen();
+    let half = Rational256::from(Rational32::new(1, 8)?);
     assert_eq!(
         Cents::from_rational_round(half, Rounding::HalfEven)?
             .0
@@ -265,7 +265,7 @@ fn bounded_oracle() -> Result<(), ConversionError> {
     assert_eq!(tiny.limit_denominator(u64::MAX)?, Rational256::ZERO);
     assert_eq!(
         tiny.limit_denominator_round(3, Floor)?,
-        Rational32::new(-1, 3)?.widen()
+        Rational256::from(Rational32::new(-1, 3)?)
     );
     Ok(())
 }
@@ -476,7 +476,7 @@ fn wide_common_power() -> Result<(), ConversionError> {
     let a = Fixed256::from_raw([0, 0, 0, 3 << 50]);
     assert_eq!(
         Rational256::new(a, [0, 0, 0, 5 << 50])?,
-        Rational32::new(3, 5)?.widen()
+        Rational256::from(Rational32::new(3, 5)?)
     );
     assert_eq!(
         Rational256::new(Fixed256::ZERO, [u64::MAX; 4])?,
@@ -525,11 +525,13 @@ fn native_products_match_wide() -> Result<(), ConversionError> {
             assert_eq!(a.checked_mul($r::ZERO)?, $r::ZERO);
             for x in [a, b, c, d] {
                 for y in [a, b, c, d] {
+                    // Keep the four-word kernel as the reference for every width.
+                    let (wx, wy) = (Rational256::from(x), Rational256::from(y));
                     if let Ok(p) = x.checked_mul(y) {
-                        assert_eq!(p.widen(), x.widen().checked_mul(y.widen())?);
+                        assert_eq!(Rational256::from(p), wx.checked_mul(wy)?);
                     }
                     if let Ok(q) = x.checked_div(y) {
-                        assert_eq!(q.widen(), x.widen().checked_div(y.widen())?);
+                        assert_eq!(Rational256::from(q), wx.checked_div(wy)?);
                     }
                 }
             }

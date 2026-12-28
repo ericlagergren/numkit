@@ -1,0 +1,205 @@
+//! Exact decimal cuts, flags and preferred exponents of real algebraic numbers.
+#![cfg(feature = "alloc")]
+
+use numkit::{
+    AlgebraicReal as A, Context, ConversionError, Decimal, Rational as Q, RationalPolynomial as P,
+    Rounding, Status,
+};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+const MODES: [Rounding; 10] = [
+    Rounding::Down,
+    Rounding::Up,
+    Rounding::Floor,
+    Rounding::Ceiling,
+    Rounding::ZeroFiveUp,
+    Rounding::HalfEven,
+    Rounding::HalfUp,
+    Rounding::HalfDown,
+    Rounding::HalfFloor,
+    Rounding::HalfCeiling,
+];
+
+fn ten(k: i32) -> Result<Q, ConversionError> {
+    Q::from_integer(10).checked_powi(k)
+}
+
+// The two other roots are nonreal. Keep both endpoints far from
+// the chosen rational, including when its sign is negative.
+fn hidden(q: &Q) -> Result<A, ConversionError> {
+    let bound = ten(6)?;
+    A::new(P::new([Q::ONE, -q, Q::ONE, -q]), -&bound..=bound)
+}
+
+fn same(x: &A, reference: &Q, cx: Context) {
+    let mut control = cx;
+    let mut actual = cx;
+    let want = reference.to_decimal(&mut control);
+    let got = x.to_decimal(&mut actual);
+    let same_value = got == want || got.is_nan() && want.is_nan();
+    assert!(
+        same_value && got.same_quantum(&want) && got.is_sign_negative() == want.is_sign_negative(),
+        "root {x:?}, context {cx:?}, got {got}, expected {want}"
+    );
+    assert_eq!(
+        actual.status(),
+        control.status(),
+        "root {x:?}, context {cx:?}"
+    );
+    assert_eq!(actual.check(), control.check());
+}
+
+#[test]
+fn hidden_rationals_keep_quantum_and_flags() -> Test {
+    for value in [
+        Q::ZERO,
+        Q::ONE,
+        Q::from_integer(100),
+        Q::from_integer(1200),
+        Q::new(1, 3)?,
+        Q::new(25, 2)?,
+        Q::new(19, 2000)?,
+        Q::new(1, 2000)?,
+        Q::new(1, 2500)?,
+        Q::new(1, 10000)?,
+        Q::new(501, 1000)?,
+        Q::new(1999, 2)?,
+    ] {
+        for q in [value.clone(), -value] {
+            let x = hidden(&q)?;
+            let original = x.clone();
+            for mode in MODES {
+                for (p, narrow) in [(1, false), (2, false), (2, true), (5, true)] {
+                    let mut cx = Context::new(p)?.with_rounding(mode);
+                    if narrow {
+                        cx = cx.with_exponents(-2, 2)?.with_clamp(true);
+                    }
+                    cx.traps = Status::ALL;
+                    same(&x, &q, cx);
+                }
+            }
+            same(&x, &q, Context::UNLIMITED);
+            same(&x, &q, Context::new(A::MAX_DECIMAL_PRECISION + 1)?);
+            assert_eq!(x.bounds(), original.bounds());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_halfway_and_irrational_neighbors() -> Test {
+    // At the chosen two-digit precision each t is a boundary.
+    // The offset of √(t² ± 10⁻¹²⁸) from t is less than 10⁻¹²⁸/t,
+    // so the rational witness 10⁻⁷⁰ away stays on the same side
+    // and crosses no further rounding boundary.
+    for t in [
+        Q::new(5, 4)?,
+        Q::new(27, 20)?,
+        Q::new(199, 20)?,
+        Q::new(1, 2000)?,
+        Q::new(19, 2000)?,
+        Q::from_integer(995),
+    ] {
+        let squared = &t * &t;
+        for direction in [-1, 0, 1] {
+            let k = Q::from_integer(direction);
+            let target = &squared + &k * ten(-128)?;
+            let witness = &t + &k * ten(-70)?;
+            let p = P::new([Q::ONE, Q::ZERO, -target]);
+            let pos = A::new(p.clone(), Q::ZERO..=ten(4)?)?;
+            let neg = A::new(p, -ten(4)?..=Q::ZERO)?;
+            for mode in MODES {
+                let cx = Context::new(2)?.with_exponents(-2, 2)?.with_rounding(mode);
+                same(&pos, &witness, cx);
+                same(&neg, &-&witness, cx);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn adjusted_exponent_extremes() -> Test {
+    let max = Q::from_integer(2).checked_powi(512)? - Q::ONE;
+    let small = max.checked_recip()?;
+    let bound = ten(309)?;
+    for (a, b) in [(&small, &max), (&max, &small)] {
+        for signed in [b.clone(), -b] {
+            let x = A::new(P::new([a.clone(), -&signed]), -&bound..=bound.clone())?;
+            let q = signed.checked_div(a)?;
+            for mode in MODES {
+                same(&x, &q, Context::new(7)?.with_rounding(mode));
+            }
+            same(&x, &q, Context::new(901)?);
+            same(&x, &q, Context::UNLIMITED);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn high_precision_and_irrational_limits() -> Test {
+    let two = Q::from_integer(2);
+    let x = A::new(P::new([Q::ONE, Q::ZERO, -&two]), Q::ONE..=two.clone())?;
+    let mut down = Context::new(A::MAX_DECIMAL_PRECISION)?.with_rounding(Rounding::Floor);
+    let mut up = down.with_rounding(Rounding::Ceiling);
+    let lo = x.to_decimal(&mut down).to_rational()?;
+    let hi = x.to_decimal(&mut up).to_rational()?;
+    assert!(&lo * &lo < two);
+    assert!(&hi * &hi > two);
+    assert_eq!(hi - lo, ten(-899)?);
+    for cx in [down, up] {
+        assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+    }
+
+    let mut large = Context::new(A::MAX_DECIMAL_PRECISION + 1)?;
+    large.traps = Status::INSUFFICIENT_STORAGE;
+    assert!(x.to_decimal(&mut large).is_nan());
+    assert_eq!(large.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(large.check(), Err(Status::INSUFFICIENT_STORAGE));
+    let mut exact = Context::UNLIMITED;
+    exact.traps = Status::INVALID_OPERATION;
+    assert!(x.to_decimal(&mut exact).is_nan());
+    assert_eq!(exact.status(), Status::INVALID_OPERATION);
+    assert_eq!(exact.check(), Err(Status::INVALID_OPERATION));
+    Ok(())
+}
+
+#[test]
+fn rational_theorem_uses_the_cleared_leading_coefficient() -> Test {
+    // −(2x − 1/5)(x² + 1) / 7. The reduced denominator 10 need
+    // not divide the numerator of the original leading coefficient.
+    let p = P::new([
+        Q::new(-2, 7)?,
+        Q::new(1, 35)?,
+        Q::new(-2, 7)?,
+        Q::new(1, 35)?,
+    ]);
+    let x = A::new(&p * &p, -Q::ONE..=Q::ONE)?;
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(x.to_decimal(&mut cx), Decimal::new(1, 1));
+    assert_eq!(cx.status(), Status::EMPTY);
+    same(&x, &Q::new(1, 10)?, Context::new(999)?);
+    Ok(())
+}
+
+#[test]
+fn retains_prior_flags_and_traps() -> Test {
+    let x = A::new(
+        P::new([1, 0, 0, -2].map(Q::from_integer)),
+        Q::ZERO..=ten(1)?,
+    )?;
+    let mut cx = Context::new(8)?;
+    cx.traps = Status::INEXACT;
+    assert!(cx.div(&Decimal::ONE, &Decimal::ZERO).is_infinite());
+    assert_eq!(x.to_decimal(&mut cx), Decimal::new(12599210, 7));
+    assert_eq!(
+        cx.status(),
+        Status::DIVISION_BY_ZERO | Status::ROUNDED | Status::INEXACT
+    );
+    assert_eq!(cx.check(), Err(Status::INEXACT));
+    assert_eq!(cx.precision(), 8);
+    assert_eq!(cx.rounding, Rounding::HalfEven);
+    Ok(())
+}

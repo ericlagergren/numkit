@@ -1,13 +1,19 @@
 //! Exact real algebraic numbers from rational isolating intervals.
 
+mod arithmetic;
+mod evaluate;
+mod powers;
+
 use alloc::vec::Vec;
 use core::{
     cmp::Ordering,
     ops::{Bound::Included, RangeInclusive},
 };
 
-use super::{super::common_denominator, RationalPolynomial, sign};
+use super::{super::common_denominator, RationalPolynomial, RealRootCounter, sign};
 use crate::{BigInt, ConversionError, Rational};
+
+mod binary;
 
 /// A square-free integer factor containing the chosen root. Other
 /// roots of this factor are outside the original isolating interval.
@@ -30,6 +36,8 @@ impl Factor {
         )
     }
 }
+
+mod decimal;
 
 /// A real root of a nonconstant [`RationalPolynomial`] with a closed,
 /// rational interval isolating that root. The polynomial need not be
@@ -101,12 +109,23 @@ impl AlgebraicReal {
             Some(n) if n > Self::MAX_DEGREE => return Err(ConversionError::Range),
             _ => {}
         }
-        let (mut lower, mut upper) = interval.into_inner();
+        let (lower, upper) = interval.into_inner();
         lower.check_bits(Self::MAX_ENDPOINT_BITS)?;
         upper.check_bits(Self::MAX_ENDPOINT_BITS)?;
         if lower > upper {
             return Err(ConversionError::Invalid);
         }
+        let counter = Self::checked_counter(&polynomial)?;
+        let count = counter.count((Included(&lower), Included(&upper)));
+        if count.distinct != 1 {
+            return Err(ConversionError::Invalid);
+        }
+        Self::from_isolator(polynomial, counter, lower, upper, count.with_multiplicity)
+    }
+
+    /// Check coefficient limits before evaluating or transforming a
+    /// polynomial. The constructor and each operation check degree first.
+    fn check_coefficients(polynomial: &RationalPolynomial) -> Result<(), ConversionError> {
         for c in polynomial.coefficients() {
             c.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         }
@@ -115,16 +134,30 @@ impl AlgebraicReal {
         {
             return Err(ConversionError::Range);
         }
-        let counter = polynomial
+        Ok(())
+    }
+
+    /// Check coefficient limits before building the Sturm chains.
+    fn checked_counter(
+        polynomial: &RationalPolynomial,
+    ) -> Result<RealRootCounter, ConversionError> {
+        Self::check_coefficients(polynomial)?;
+        polynomial
             .real_root_counter()
-            .ok_or(ConversionError::Invalid)?;
-        let count = counter.count((Included(&lower), Included(&upper)));
-        if count.distinct != 1 {
-            return Err(ConversionError::Invalid);
-        }
+            .ok_or(ConversionError::Invalid)
+    }
+
+    /// Consume the chains once the checked bounds isolate one
+    /// distinct root with the given multiplicity.
+    fn from_isolator(
+        polynomial: RationalPolynomial,
+        counter: RealRootCounter,
+        mut lower: Rational,
+        mut upper: Rational,
+        multiplicity: usize,
+    ) -> Result<Self, ConversionError> {
         // The multiplicity identifies the unique factor group. Retain
         // its first polynomial, discarding the remaining Sturm chains.
-        let multiplicity = count.with_multiplicity;
         let mut coefficients = counter
             .chains
             .into_iter()
@@ -205,6 +238,21 @@ impl AlgebraicReal {
         Ok(x)
     }
 
+    /// Narrow a private copy of the current isolator by one split.
+    fn bisect(&self, bounds: &mut (Rational, Rational)) -> Result<(), ConversionError> {
+        let (a, b) = bounds;
+        let x = Self::midpoint(a, b)?;
+        match self.compare_at(&x) {
+            Ordering::Less => *b = x,
+            Ordering::Greater => *a = x,
+            Ordering::Equal => {
+                a.clone_from(&x);
+                *b = x;
+            }
+        }
+        Ok(())
+    }
+
     /// Bisect the interval `steps` times or until an exact root is
     /// encountered. Each split halves the width or collapses it to zero.
     /// Errors leave both endpoints unchanged.
@@ -217,24 +265,14 @@ impl AlgebraicReal {
         if steps > Self::MAX_STEPS {
             return Err(ConversionError::Range);
         }
-        let mut a = self.lower.clone();
-        let mut b = self.upper.clone();
+        let mut bounds = (self.lower.clone(), self.upper.clone());
         for _ in 0..steps {
-            if a == b {
+            if bounds.0 == bounds.1 {
                 break;
             }
-            let x = Self::midpoint(&a, &b)?;
-            match self.compare_at(&x) {
-                Ordering::Less => b = x,
-                Ordering::Greater => a = x,
-                Ordering::Equal => {
-                    a = x.clone();
-                    b = x;
-                }
-            }
+            self.bisect(&mut bounds)?;
         }
-        self.lower = a;
-        self.upper = b;
+        (self.lower, self.upper) = bounds;
         Ok(())
     }
 
@@ -352,6 +390,8 @@ impl AlgebraicReal {
         Self::new(polynomial, lo..=hi)
     }
 }
+
+mod surd;
 
 impl TryFrom<Rational> for AlgebraicReal {
     type Error = ConversionError;
