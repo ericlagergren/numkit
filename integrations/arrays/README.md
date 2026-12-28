@@ -288,6 +288,45 @@ exponent below 1,024 and scale at most 1,024. For an oriented m × n input
 with n positive, the work is O(m² n) rational operations with O(m n)
 stored rationals. The size of the exact intermediates can grow.
 
+### Complex rectangular families
+
+`VerifiedComplexPseudoinverse` accepts `Complex<Interval<Decimal>>` entries,
+with axes up to 16 × 8 in either orientation. Endpoint and precision limits
+match the real method. The defect uses the induced infinity norm after
+interleaving the real and imaginary coordinates. The radius bounds each
+coordinate of the displacement separately. A missing midpoint pivot
+reports the corresponding complex column of the oriented normal matrix.
+
+```rust
+# #[cfg(feature = "nalgebra")] {
+use nalgebra::SMatrix;
+use numkit::{Complex, Decimal as D, Interval, Rational as Q};
+use numkit_arrays::{Verification, VerifiedComplexPseudoinverse};
+
+let zero = Interval::singleton(D::ZERO)?;
+let one = Interval::singleton(D::ONE)?;
+let a = SMatrix::<_, 1, 2>::from_row_slice(&[
+    Complex::new(one.clone(), zero.clone()), Complex::new(zero, one)
+]);
+let Verification::Certified { bounds, radius, .. } =
+    a.verified_complex_pseudoinverse(8)? else { panic!("expected full rank") };
+assert_eq!(radius, Q::ZERO);
+assert_eq!(bounds[(1, 0)].im, Interval::singleton(D::new(-5, 1))?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Replace a + ib by the real block [[a, −b], [b, a]]. This representation
+preserves products and sends the complex adjoint to the real transpose.
+Consequently the four Moore–Penrose identities for A and A⁺ hold for
+their real block matrices, so the real pseudoinverse has exactly these
+blocks. Returning only the first column of each block recovers both
+complex coordinates. For wide inputs the internal transpose corresponds
+to Aᴴ, hence the normal matrix is AAᴴ. The contraction test permits the
+repeated block entries to vary independently. Every allowed complex
+matrix belongs to this larger real family. The enlargement can weaken
+the certificate or leave full rank unresolved.
+
 ## Exact rational linear systems
 
 Import `ExactDeterminant` and `ExactSolve` for square matrices of
