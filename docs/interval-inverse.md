@@ -1,6 +1,6 @@
 # Inverse trigonometric and hyperbolic intervals
 
-The [interval methods](../crates/numkit/src/interval/inverse.rs) use
+The [word methods](../crates/numkit/src/interval/inverse.rs) use
 finite BID or DPD endpoints of any supported width. Angles are in radians.
 Each operation requires the entire input to lie in the function's
 domain and returns `ConversionError::Invalid` for a domain violation.
@@ -44,7 +44,7 @@ Each bound uses the [directed word kernels](../crates/numkit/src/interchange/tra
 The lower endpoint rounds toward negative infinity and the upper toward
 positive infinity. Directed underflow remains valid. Overflow, including
 finite saturation, and an unresolved rounding return
-`ConversionError::Range`. All methods use fixed storage.
+`ConversionError::Range`. The word methods use fixed storage.
 
 The [reference generator](../tools/interval_inverse.py) samples dyadic
 points with 1024-bit MPFR. The grid includes endpoints, interior points,
@@ -59,3 +59,52 @@ python3 -B tools/interval_inverse.py | diff - crates/numkit/tests/interval_inver
 cargo test --locked --test interval_inverse
 cargo run --locked --manifest-path tools/noalloc/Cargo.toml --features count
 ```
+
+## Decimal intervals and balls
+
+With `alloc`, [`asinh_with`, `acosh_with` and `atanh_with`](../crates/numkit/src/interval/inverse/decimal.rs)
+take a mutable `Context`. The domains are all real numbers, [1, +∞)
+and (−1, 1), respectively. An invalid interval returns `Invalid` before
+changing the context. A ball first rounds its endpoints outward, so the
+resulting interval can touch a pole even for a point strictly inside
+the domain. Round the output midpoint to nearest even and cover both
+distances with an upward-rounded radius.
+
+Each function is increasing. Round the lower bound down and the upper
+bound up. For negative arguments of the odd functions evaluate the
+magnitude with the direction reversed before negating. This preserves
+the signs of zero. For a nonnegative argument a use the following
+formulas with [certified logarithms](math/certified-log.md) and directed
+square roots.
+
+- For a < 1 use asinh(a) = ln(a + √(1 + a²)). For a ≥ 1 use
+  ln(a) + ln(1 + √(1 + (1/a)²)). Evaluate both terms at the same
+  supplied a. The correction decreases with a, so first compute the
+  reciprocal in the required direction. Form 1 + r² with one fused
+  operation to avoid a separate rounding of the square.
+- For acosh(a) use 2 asinh(√((a − 1)/2)). Subtract one directly from
+  the original input. All subsequent operations are increasing.
+- For atanh(a) use ln((1 + a)/(1 − a))/2. Round the denominator in
+  the opposite direction. The two sums use the original argument
+  even arbitrarily close to one.
+
+At precision p the odd functions use p + 24 + max(0, −adjusted(a))
+working digits to preserve the displacement from one inside a logarithm.
+For adjusted(a) < −p − 1, bound asinh(a) between a − a² and a and
+atanh(a) between a and a + a². In this region a < 1/2. The derivatives
+of a − asinh(a) and atanh(a) − a lie between zero and 2a², so either
+difference is at most 2a³/3. A directed fused multiply-add keeps the
+correction on the correct side of a.
+
+The acosh transformation uses 12 extra digits before calling the
+asinh formula at that precision. Work uses the full exponent range.
+A nontrivial exact-context request or exhaustion of the 100,000-place
+working budget gives `Range` with `INSUFFICIENT_STORAGE`. The odd
+functions at zero and acosh(1) are exact. Working or final overflow
+gives `Range` with `OVERFLOW`. Working and final conditions accumulate.
+These enclosures can be wider than the tightest representable interval.
+
+[Decimal tests](../crates/numkit/tests/interval_decimal_inverse.rs)
+reuse the directed MPFR data and exercise 1 ± 10⁻⁵⁰⁰, extreme exponents,
+domain boundaries, signed zeros and ball recentering. The three values
+asinh(3/4), acosh(5/4) and atanh(3/5) all equal ln(2).

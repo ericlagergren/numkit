@@ -100,8 +100,9 @@ of the prefix image on any sub-box by that bound. An inconclusive
 disk test gives `RealError::Unresolved`.
 
 On a complex polynomial, call `recip_series_at(order, p)`,
-`exp_series_at(order, p)`, `ln_series_at(order, p)` or
-`sin_cos_series_at(order, p)` for formal coefficients through degree
+`exp_series_at(order, p)`, `ln_series_at(order, p)`,
+`sin_cos_series_at(order, p)` or `sinh_cosh_series_at(order, p)`
+for formal coefficients through degree
 `order` (0 to 64). The reciprocal requires a constant box excluding
 zero. The logarithm requires a constant box avoiding the closed
 nonpositive real axis. These [local recurrences](EVIDENCE.md#complex-formal-series)
@@ -120,8 +121,14 @@ sine and cosine polynomials in that order and a [joint error bound](EVIDENCE.md#
 Apply the full bound to each Cartesian component of either evaluated
 polynomial inside the original domain.
 
+For complex hyperbolic sine and cosine, use
+`truncated_sinh_cosh_on(order, &domain, p)`. The two polynomials
+come in that order, followed by a [joint error bound](EVIDENCE.md#complex-hyperbolic-remainders).
+Apply it to both components just as for sine and cosine.
+
 For a [formal power series](src/polynomial/formal.rs) about zero,
-`recip_series_at`, `exp_series_at`, `ln_series_at` and `sin_cos_series_at`
+`recip_series_at`, `exp_series_at`, `ln_series_at`, `sin_cos_series_at`
+and `sinh_cosh_series_at`
 take the highest retained degree (0 to 64) and the precision (1 to
 4,096 digits). The reciprocal requires a constant interval excluding
 zero and the logarithm requires a positive constant interval.
@@ -129,11 +136,20 @@ The [coefficient bounds](EVIDENCE.md#formal-power-series) cover every
 choice of the input coefficients. Evaluating the returned polynomial
 does not bound the analytic function without a separate remainder.
 
+For a strictly positive constant coefficient, use `sqrt_series_at` and
+`recip_sqrt_series_at` for the square root and reciprocal square root.
+`truncated_sqrt_on(order, &domain, p)` and
+`truncated_recip_sqrt_on(order, &domain, p)` return models with
+[signed error bounds](EVIDENCE.md#positive-square-roots-and-reciprocal-square-roots).
+Both require positivity over the full interval joining zero to the domain.
+
 For the exponential of a finite ball polynomial, use
 `truncated_exp_on(order, &domain, p)` to add a [uniform analytic
 tail](EVIDENCE.md#exponential-remainder). For sine and cosine in radians,
 `truncated_sin_cos_on(order, &domain, p)` returns a pair with a [shared
 bound on the joint error](EVIDENCE.md#sine-and-cosine-remainders).
+For hyperbolic sine and cosine, `truncated_sinh_cosh_on(order, &domain, p)`
+returns a pair with a [shared tail accounting for exponential growth](EVIDENCE.md#hyperbolic-sine-and-cosine-remainders).
 For a [signed remainder](EVIDENCE.md#reciprocal-and-logarithm-remainders),
 use `truncated_recip_on` or `truncated_ln_on` with the same arguments.
 The polynomial must stay away from zero on the entire path from zero to
@@ -156,6 +172,13 @@ Both methods use Bernstein control points and optional subdivision.
 For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
 [0, 0.25], the exact range. The methods support up to 65 coefficients,
 with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
+
+For real roots of a `BallPolynomial`, use
+[`isolate_roots_at(&domain, p, max_nodes)`](EVIDENCE.md#real-root-isolation-for-ball-polynomials).
+Each interval in `simple` contains one simple root for every allowed
+polynomial. Check `is_complete()` before treating the length as an exact
+root count. The disjoint `unresolved` intervals retain all other possible
+roots, including any regions the node budget left unvisited.
 
 For repeated uses of one measurement, [Taylor models](TAYLOR.md)
 retain the dependence through sums, products, polynomial composition
@@ -284,6 +307,13 @@ Both coefficient uncertainty and the omitted terms contribute to the
 resulting Cartesian box. If it is too wide, raise the order, increase
 precision or split the segment and sum the enclosures.
 
+For paired integrals with the same arguments, call
+`integral_sin_cos_between` (radians) or `integral_sinh_cosh_between`.
+Each pair contains the sine integral first and the cosine integral second.
+Both include the [errors of both exponential averages](EVIDENCE.md#paired-segment-integrals).
+Near cancellation can reduce relative accuracy. Increase precision when
+the component intervals widen from rounding.
+
 ## Read the result
 
 `enclose(3)` promises an inclusive interval of absolute width at most
@@ -397,6 +427,13 @@ decimal parameters and measured x. Both include nonpositive inputs
 in the domain. Beyond standardized arguments ±64 they return wider
 bounds by monotonicity.
 
+### Weibull probabilities
+
+[Weibull cumulative and strict survival probabilities](WEIBULL.md)
+use fixed positive shape and scale. The implementation evaluates
+`weibull_cdf_at` and `weibull_sf_at` with bounds on the log of the
+cumulative hazard and a positive series for a small CDF.
+
 ### Standard normal quantiles
 
 Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
@@ -456,6 +493,18 @@ bounds on the difference and can prove equality of a shared expression
 once its domain is established. General equality can remain undecided.
 [Tests](tests/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
+
+## Count complex roots in a disk
+
+For a finite complex polynomial, call
+`count_roots_in_disk_at(&center, &radius, p)` with an exact
+`Complex<Decimal>` center and a positive finite decimal radius.
+The [dominance test](EVIDENCE.md#complex-disk-root-counts) returns
+`Some(k)` only when every allowed coefficient choice gives k roots
+counted with multiplicity in the open disk and no boundary roots.
+`Some(0)` excludes all roots from the closed disk. `None` leaves both
+the count and the boundary undecided. Try higher precision or a
+different circle, retaining the original coefficients.
 
 ## Certify a scalar root
 

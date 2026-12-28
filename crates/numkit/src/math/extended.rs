@@ -521,7 +521,8 @@ impl Context {
         })
     }
 
-    /// Three-dimensional norm. Square the unsigned coefficients exactly,
+    /// Three-dimensional norm, rounded once in the direction of
+    /// [`Context::rounding`]. Square the unsigned coefficients exactly,
     /// bounding the alignment for very distant terms by a guard window.
     pub fn hypot3(
         &mut self,
@@ -579,7 +580,7 @@ impl Context {
             };
             sum = sum.add(&term);
         }
-        self.sqrt(&Decimal::raw(false, sum, 2 * e))
+        self.sqrt_round(&Decimal::raw(false, sum, 2 * e), self.rounding)
     }
 
     /// Encode the direction of a correction smaller than the last

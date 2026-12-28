@@ -122,6 +122,8 @@ pub trait DecimalSymmetricEigen {
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod kernel;
 
+pub(crate) mod verified;
+
 #[cfg(feature = "ndarray")]
 mod nd {
     use ndarray::{Array2, ArrayBase, Data, Ix2};
