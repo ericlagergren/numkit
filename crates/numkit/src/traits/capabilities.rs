@@ -407,6 +407,14 @@ pub trait DecimalInterchange:
     }
     /// Square root with rounding and flags.
     fn sqrt_round(self, mode: Rounding) -> (Self, Status);
+    /// Return Γ′(x)/Γ(x) with directed rounding and status.
+    /// Signed zeros signal division by zero. Negative integers and
+    /// negative infinity are invalid.
+    fn digamma_round(self, mode: Rounding) -> (Self, Status);
+    /// Return (ln|Γ(x)|, sign Γ(x)) with directed rounding and status.
+    /// The sign is zero only for a NaN. Signed zeros signal division by
+    /// zero. Negative integers and negative infinity are invalid.
+    fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status);
     /// General Decimal Arithmetic power with either encoding of the exponent.
     fn pow_round(
         self,
@@ -420,6 +428,9 @@ pub trait DecimalInterchange:
         y: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// Real rational power, rounded once. Negative nonzero bases require
+    /// an odd reduced denominator. A zero denominator and 0^0 are invalid.
+    fn pow_ratio_round(self, numerator: i32, denominator: u32, mode: Rounding) -> (Self, Status);
     /// Real nth root with rounding and flags. Degree zero and even roots of
     /// negative nonzero numbers signal invalid operation.
     fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
@@ -427,6 +438,8 @@ pub trait DecimalInterchange:
     fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
     /// IEEE 754 compound, (1 + self)^n. Rates below −1 signal invalid operation.
     fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status);
+    /// Compound increment (1 + self)^n − 1 with one rounding and flags.
+    fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status);
     /// Fused multiply-add with rounding and flags.
     fn mul_add_round(
         self,
@@ -757,8 +770,25 @@ macro_rules! floating {
                 self.powr_round(Self::from_bid_bits(y.to_bid_bits()), mode)
             }
 
+            fn digamma_round(self, mode: Rounding) -> (Self, Status) {
+                self.digamma_round(mode)
+            }
+
+            fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status) {
+                self.log_gamma_round(mode)
+            }
+
             fn sqrt_round(self, mode: Rounding) -> (Self, Status) {
                 self.sqrt_round(mode)
+            }
+
+            fn pow_ratio_round(
+                self,
+                numerator: i32,
+                denominator: u32,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.pow_ratio_round(numerator, denominator, mode)
             }
 
             fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
@@ -771,6 +801,10 @@ macro_rules! floating {
 
             fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status) {
                 self.compound_round(n, mode)
+            }
+
+            fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                self.compound_m1_round(n, mode)
             }
 
             fn mul_add_round(
