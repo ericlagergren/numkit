@@ -2,16 +2,26 @@
 
 use core::fmt;
 
+pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky};
 use numkit::{ConversionError, DecimalArithmetic, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
 
+mod inertia;
+pub use inertia::{InertiaBounds, InertiaError, VerifiedInertia};
+
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod rank;
+pub use rank::{ExactRankFactorization, RankFactorization};
+
 mod lu;
 pub use lu::{DecimalLu, Lu, LuError};
+
+mod pseudoinverse;
+pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
 
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +43,17 @@ pub enum Error {
     },
 }
 
+mod full_svd;
+pub use full_svd::{DecimalFullSvd, FullSvd, FullSvdError};
+
 mod svd;
-pub use svd::{DecimalSvd, Svd, SvdError};
+pub use svd::{
+    DecimalSvd, Svd, SvdError,
+    verified::{SingularValueBounds, VerifiedSingularValues},
+};
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod spectral;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -44,6 +63,9 @@ impl fmt::Display for Error {
         }
     }
 }
+
+mod linear_program;
+pub use linear_program::{ExactLinearProgram, LinearProgram, LpCertificate, LpError};
 
 mod complex_product;
 pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
@@ -57,8 +79,14 @@ impl core::error::Error for Error {
     }
 }
 
+mod hessenberg;
+pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
+
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
+
+mod sparse;
+pub use sparse::{CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError};
 
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {
@@ -128,6 +156,8 @@ pub trait CheckedMatMul<Rhs, U> {
     ) -> Result<Self::Output, Error>;
 }
 
+#[doc(inline)]
+pub use solve::fit::{ExactRidge, RidgeError, RidgeFit};
 pub use solve::{
     component::{
         ComponentCertificate, ComponentInverseVerification, ComponentVerification,
@@ -135,6 +165,7 @@ pub use solve::{
         VerifiedComponentSolve,
     },
     fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+    least_squares::{LeastSquaresEnclosure, VerifiedLeastSquares},
 };
 
 /// Pair elements by logical coordinates. The inputs may have different
@@ -228,12 +259,20 @@ mod adapters;
 #[cfg(feature = "faer")]
 mod faer_adapter;
 
+pub use solve::VerifiedPseudoinverse;
+
 mod determinant;
 pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
+pub use solve::condition::{
+    ConditionCertificate, ConditionVerification, VerifiedComplexCondition, VerifiedCondition,
+};
 
 mod solve;
 pub use solve::{
     ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
     VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
-    correction::{CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedCorrection},
+    correction::{
+        CorrectionError, CorrectionEvidence, CorrectionVerification, VerifiedComplexCorrection,
+        VerifiedCorrection,
+    },
 };

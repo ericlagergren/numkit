@@ -97,6 +97,7 @@ use crate::{Decimal, Small};
 
 mod allocate;
 pub use allocate::{AllocationWeight, EvenShares};
+mod angles;
 mod arrow;
 pub use arrow::{ArrowDecimal, ByteOrder};
 #[cfg(feature = "alloc")]
@@ -107,6 +108,7 @@ mod cbor;
 pub use cbor::{read_cbor_decimal, write_cbor_decimal};
 mod dotnet;
 mod dotnet_convenience;
+mod exponentials;
 mod fit;
 mod kernel;
 mod means;
@@ -124,8 +126,10 @@ pub use packed::PackedDecimal;
 pub use parquet::{ParquetDecimal, ParquetStorage};
 mod postgres;
 mod products;
+mod roots;
 mod scaled;
 mod scaled256;
+mod shifted_logs;
 mod sign;
 mod unsigned;
 mod uscaled;

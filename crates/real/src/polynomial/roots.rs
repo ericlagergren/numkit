@@ -8,7 +8,7 @@ use crate::{Bounds, RealError};
 
 /// Choose the exponent σ/2.
 #[derive(Clone, Copy)]
-enum Root {
+pub(super) enum Root {
     /// σ = 1.
     Direct,
     /// σ = −1.
@@ -184,7 +184,7 @@ impl Root {
     /// prefix this gives qₖ. For k above the order it is the residual
     /// coefficient before applying the integrating factor. The slice a
     /// starts at degree one and q at degree zero.
-    fn coefficient(
+    pub(super) fn coefficient(
         self,
         a: &[Bounds],
         q: &[Bounds],
