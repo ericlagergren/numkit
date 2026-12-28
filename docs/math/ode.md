@@ -200,6 +200,101 @@ The [tests](../../crates/numkit/tests/stiff.rs) include decay rates up to
 10⁹, an exact moving equilibrium, row swaps, nonlinear convergence,
 singular systems, and forward and backward clipping.
 
+## Variable-step backward differentiation
+
+[`solve_bdf2`](../../crates/numkit/src/ode/bdf.rs) handles one to 16
+components with the same joint derivative and dense Jacobian callback.
+Each evaluation uses a fresh context, the proposed end time and the
+**current Newton iterate**. Fill every output, including zeros.
+
+Start by solving backward Euler over one full interval and then over
+the two intervals on either side of its rounded midpoint. Use the
+actual signed widths of the two substeps. Compare both solutions at
+the endpoint and retain the two-substep result on acceptance. This
+startup gives second-order accuracy at the first endpoint for smooth
+problems as the initial step tends to zero.
+
+Let p and y be the two latest accepted states at times t − k and t.
+For the next endpoint s = t + h, interpolate the quadratic through p,
+y and the unknown state z. Its derivative at s is
+
+    (z − y)/h + h/(h+k) × [(z − y)/h − (y − p)/k].
+
+Equating this to f(s,z) and multiplying by hk(h+k) gives the
+variable-step second-order backward differentiation formula.
+
+    A(z − y) − B(y − p) = C f(s,z)
+    A = k(2h + k),  B = h²,  C = hk(h+k)
+
+Use the actual gaps between represented times, including when
+integrating backward. The two widths have the same sign. With
+r = h/k the history multiplier B/A is r²/(1 + 2r). On the test
+equation y′ = 0 this multiplies the previous difference between
+successive states. For 0 < r ≤ 2 it is at most 4/5. Round proposed
+interior times toward the current time, clip to the exact target
+when within the requested width and check this ratio bound again
+when forming the coefficients.
+
+### Implicit solves
+
+Backward Euler has A = 1, B = 0 and C = h. Both equations use the
+[same Newton iteration](../../crates/numkit/src/ode/bdf/newton.rs).
+Start at y, evaluate f and its Jacobian J at (s,z), and form
+
+    R = A(z − y) − B(y − p) − C f(s,z)
+    (A I − C J) δ = −R.
+
+The solver uses partial row pivoting. It computes the residual of the
+represented callback values using exact sums of products. At each new
+iterate the residual and Jacobian are recomputed, including after the
+last permitted correction. Even at an exact zero residual the solver
+checks for a zero pivot. Unless the initial residual vanishes, take
+at least one update z ← z + δ. To accept an iterate require, for
+each component i,
+
+    max(|Rᵢ|/A, |δᵢ|) ≤ (absolute_tolerance
+        + relative_tolerance × max(|yᵢ|, |zᵢ|)) / 16.
+
+The normalized residual rounds upward and the threshold downward.
+The correction comes from a working-precision solve. These tests do
+not certify existence, uniqueness, conditioning or distance to a true
+solution. An inaccurate Jacobian or a distant initial guess can also
+cause failure or convergence to an unintended root.
+
+### Local control and limits
+
+Every trial compares the candidate to a separate full backward Euler
+solution with the same starting state and endpoint. The absolute
+difference of the represented states rounds upward. Scale each
+component as in `solve`. This compares to a first-order formula whose
+local error is typically of order h² on smooth problems. A ratio above
+one rejects and halves the step. A ratio at most 1/4 permits doubling.
+This estimate can miss global error and abrupt variation. For example,
+on stiff decay the BDF2 approximation can change sign even when the
+true solution remains positive.
+
+Only acceptance changes the history. `BdfReport::singular` counts trials
+rejected for a zero pivot, `nonconverged` those exhausting a Newton
+budget. Either failure halves the step and clears `solution.last`.
+An unresolved time or a lost Newton update gives `Stop::Resolution`.
+Inspect `solution.stop` before using the result at the requested time.
+
+The correction budget M ranges from 1 through 32. Each trial costs
+at most 3(M + 1) joint callbacks and dense solves during startup or
+2(M + 1) afterward. The dimension is checked before reserving square
+workspaces. The 4,096-digit limit also applies to exact time gaps.
+Equation coefficients and their intermediate results are limited to
+16,384 digits. Within each residual component nonzero products must
+span at most 20,480 decimal places, counting canceled terms. Range,
+arithmetic and callback failures propagate to the caller.
+
+The [tests](../../crates/numkit/tests/bdf2.rs) include y′ = t from
+zero with absolute tolerance 2. Accepted widths 1, 2 and 1/2 give
+states 3/4, 99/20 and 79/12 in exact arithmetic. Negating every width
+produces the same states. Other tests check retries, singular startup,
+nonlinear convergence, row swaps, stiff decay and the ratio bound where
+nearest rounding would make the represented step too large.
+
 ## Reading the result
 
 `Solution::state` belongs to `Solution::time`, the last accepted point.
