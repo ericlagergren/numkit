@@ -55,10 +55,10 @@ results. No intermediate rounding conditions reach the caller.
 
 ## Limits and verification
 
-For finite nonzero inputs n is at most 1024. The degree bound limits the
+The default degree budget for finite nonzero inputs is 1024. The degree bound limits the
 cost of integer root iteration. Finite context precision, M, the scaled
-radicand and the reciprocal numerator each have a limit of 100,000
-decimal digits. The numerator and scaled radicand limits apply only
+radicand and the reciprocal numerator each default to 100,000
+decimal digits. `Context::with_work_limit(n)` sets both budgets to n. The numerator and scaled radicand limits apply only
 when needed. An exceeded limit yields a quiet NaN and
 `INSUFFICIENT_STORAGE`. These bounds describe the root calculation.
 Integer arithmetic needs additional scratch space and final division
@@ -275,13 +275,13 @@ maximum precision leaves the magnitude beyond overflow or below half
 the smallest subnormal. The remainder r is always computed exactly.
 
 The 1024 degree limit applies to the reduced denominator. Before forming
-C^m require m times the digit count of C, plus r, to be at most 100,000.
+C^m require m times the digit count of C, plus r, to fit the digit budget.
 This conservative bound can return `INSUFFICIENT_STORAGE` even if the
 actual power would be shorter. For a power of ten with a large numerator,
 move all coefficient zeros into the exponent instead. On an exact positive
 power, restore preferred trailing zeros up to one digit beyond the
 destination precision so a cut still signals `ROUNDED`. An exact context
-rejects a required coefficient of more than 100,000 digits on this path.
+rejects a required coefficient of more than the configured digit budget on this path.
 
 [The rational power tests](../../crates/numkit/tests/pow_ratio.rs)
 raise adjacent directed results and their midpoint to n using exact

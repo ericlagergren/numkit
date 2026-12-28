@@ -1,4 +1,5 @@
 //! Interleave serial and parallel batches on identical preallocated columns.
+#![allow(clippy::unwrap_used, reason = "a failure here should stop the program")]
 
 use std::{hint::black_box, time::Instant};
 

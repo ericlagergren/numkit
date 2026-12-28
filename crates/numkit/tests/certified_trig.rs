@@ -3,6 +3,8 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
+#[path = "certified_trig/sinc.rs"]
+mod sinc;
 #[path = "certified_trig/tangent.rs"]
 mod tangent;
 #[path = "certified_trig/turn.rs"]

@@ -5,8 +5,11 @@ use super::{
 };
 use crate::{
     ConversionError,
-    bounded::power,
-    elementary::{arith::by_word, constants::PI_FINE},
+    bounded::{digits, power},
+    elementary::{
+        arith::{by_word, div_rem},
+        constants::PI_FINE,
+    },
 };
 
 /// Use the existing decimal grid with 150 fractional places throughout.
@@ -172,4 +175,132 @@ pub(crate) const fn fixed_inverse_angle(
         v
     };
     Ok(endpoints(m, 0, !cosine && x.neg))
+}
+
+/// Transfer a positive value on the 165-place grid. All relevant
+/// boundaries are already present at 78 places, so keep 100 and sticky.
+const fn transfer(m: Int, d: i64, neg: bool) -> Value {
+    let (q, rem) = div_rem(m, ten(65));
+    Value {
+        neg,
+        m: narrow(q),
+        e: d - 100,
+        tail: !rem.const_is_zero(),
+    }
+}
+
+/// Tiny atan2 in radians. Preserve rational distances to decimal
+/// midpoints through the cubic correction, even for two 77-digit inputs.
+const fn tiny_radians(y: Value, x: Value, d: i64) -> (Value, Option<Value>) {
+    // q is the ratio of the two decimal significands. The power
+    // exponent is in [89, 241] and the dividend is below 10^242.
+    let places = 165 + digits(x.m) - digits(y.m);
+    let (q, rem) = div_rem(product(extend(y.m), ten(places)), extend(x.m));
+    if rem.const_is_zero() && div_rem(q, ten(87)).1.const_is_zero() {
+        // On the grid, move strictly below. The displacement of the
+        // true magnitude is < 10^-83 in units of 10^d.
+        return (transfer(q.wrapping_sub(Int::ONE), d, y.neg), None);
+    }
+    if d <= -84 {
+        // Every distinct boundary is farther away than 10^-155.
+        return (transfer(q, d, y.neg), None);
+    }
+    // At -83 <= d <= -43, q^3 * 10^(165+2d)/3 costs < 1 unit
+    // to approximate from the leading 90 places before truncation.
+    let u = quotient(q, ten(75));
+    let cube = product(product(u, u), u);
+    let correction = by_word(quotient(cube, ten(105 - 2 * d)), 3);
+    let m = q.wrapping_sub(correction);
+    (
+        transfer(m.wrapping_sub(word(4)), d, y.neg),
+        Some(transfer(m.wrapping_add(word(4)), d, y.neg)),
+    )
+}
+
+/// Form the ratio of significands on the ordinary grid and retain the
+/// scale of atan(t)/π when the angle is close to zero.
+const fn tiny_turns(y: Value, x: Value, d: i64) -> (Value, Option<Value>) {
+    let q = quotient(
+        product(small::significand(y.m), UNIT),
+        small::significand(x.m),
+    );
+    let t = shrink(q, -d);
+    let factor = UNIT.wrapping_sub(by_word(small::mul(t, t), 3));
+    endpoints(quotient(product(q, factor), PI_FINE), d, y.neg)
+}
+
+/// A ratio of significands is below ten, so 151 places suffice to
+/// truncate it to zero on this grid.
+const fn shrink(v: Int, gap: i64) -> Int {
+    if gap > small::PLACES {
+        Int::ZERO
+    } else {
+        quotient(v, ten(gap))
+    }
+}
+
+/// Polar angle of nonzero coordinates. Scale the longer leg to one.
+const fn polar_radians(y: Int, x: Int, d: i64, reflect: bool) -> Int {
+    let swap = d > 0 || d == 0 && lt(x, y);
+    let (a, b) = if swap { (x, y) } else { (y, x) };
+    let slope = shrink(quotient(product(a, UNIT), b), d.abs());
+    let first = if swap {
+        angle(UNIT, slope)
+    } else {
+        angle(slope, UNIT)
+    };
+    if reflect {
+        PI_FINE.wrapping_sub(first)
+    } else {
+        first
+    }
+}
+
+/// Signed principal argument atan2(y, x), optionally in half-turns.
+pub(crate) const fn fixed_polar(y: Value, x: Value, turns: bool) -> (Value, Option<Value>) {
+    if y.exact_zero() {
+        return if !x.neg {
+            exact(y.neg, 0, 0)
+        } else if turns {
+            exact(y.neg, 1, 0)
+        } else {
+            endpoints(PI_FINE, 0, y.neg)
+        };
+    }
+    if x.exact_zero() {
+        return if turns {
+            exact(y.neg, 5, -1)
+        } else {
+            endpoints(HALF_PI, 0, y.neg)
+        };
+    }
+    let d = y.adjusted() - x.adjusted();
+    if !x.neg && d <= -43 {
+        return if turns {
+            tiny_turns(y, x, d)
+        } else {
+            tiny_radians(y, x, d)
+        };
+    }
+    if turns && d >= 84 {
+        return beside_half(y.neg, x.neg);
+    }
+    if turns && d <= -84 {
+        return (
+            Value::new(y.neg, power(80).wrapping_sub(Wide::ONE), -80),
+            None,
+        );
+    }
+    let a = small::significand(y.m);
+    let b = small::significand(x.m);
+    if turns && d == 0 && a.const_eq(&b) {
+        return exact(y.neg, if x.neg { 75 } else { 25 }, -2);
+    }
+    let v = polar_radians(a, b, d, x.neg);
+    let m = if turns {
+        quotient(product(v, UNIT), PI_FINE)
+    } else {
+        v
+    };
+    endpoints(m, 0, y.neg)
 }

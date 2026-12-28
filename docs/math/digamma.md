@@ -37,10 +37,9 @@ There is no universal correct-rounding guarantee. Nontrivial results
 raise `INEXACT` and `ROUNDED`. For p requested digits, try p+48,
 2p+96 and 3p+640 places. Check cancellation and proximity to rounding
 boundaries before accepting a result. The Bernoulli workspace grows
-quadratically in the number of places. Exact contexts, p above 4096,
+quadratically in the number of places. Exact contexts, exhausted work budgets (default p up to 4096),
 exhausted half-turn reduction or unresolved cancellation return a quiet
-NaN and `INSUFFICIENT_STORAGE`. Half-turn reduction supports up to
-99,900 input digits.
+NaN and `INSUFFICIENT_STORAGE`. The near-pole shortcut reserves 100 places from the work budget.
 
 [The tests](../../crates/numkit/tests/digamma.rs) compare 24 inputs at
 7, 34 and 100 digits under ten rounding modes. The dyadic cases include

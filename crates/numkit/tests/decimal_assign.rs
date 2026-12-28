@@ -9,6 +9,16 @@ fn compare(x: &Decimal, y: &Decimal) {
     macro_rules! check {
         ($assign:tt, $op:tt) => {{
             let expected = x $op y;
+            #[cfg(has_allocator_api)]
+            {
+                let arena = std::alloc::System;
+                let mut left = x.clone_in(&arena);
+                left $assign y;
+                assert!(left.total_cmp(&expected).is_eq());
+                let mut global = x.clone();
+                global $assign &y.clone_in(&arena);
+                assert!(global.total_cmp(&expected).is_eq());
+            }
             let mut z = x.clone();
             z $assign y;
             assert_eq!(z.total_cmp(&expected), Ordering::Equal, "{} {} {} = {} vs {}", x, stringify!($op), y, z, expected);

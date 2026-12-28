@@ -2,8 +2,10 @@
 use alloc::vec::Vec;
 
 use super::{BASE, Coeff, Small};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, DecimalAllocator, Global};
 use crate::{
-    BigUint, ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION,
+    BigUint, ConversionError, Decimal, MAX_EXPONENT,
     operators::{accumulate, check, operators},
 };
 
@@ -23,8 +25,45 @@ use crate::{
 /// assert_eq!(d.coefficient_limbs().as_slice(), &[1, 1]);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct DecimalUint(Coeff);
+#[cfg_attr(not(has_allocator_api), derive(Clone))]
+pub struct DecimalUint<#[cfg(has_allocator_api)] A: Allocator = Global>(
+    #[cfg(not(has_allocator_api))] Coeff,
+    #[cfg(has_allocator_api)] Coeff<A>,
+    #[cfg(has_allocator_api)] A,
+);
+
+impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, DecimalUint) {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("DecimalUint").field(&self.0).finish()
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator, #[cfg(has_allocator_api)] B: Allocator>
+    PartialEq<allocated!(B, DecimalUint)> for allocated!(A, DecimalUint)
+{
+    fn eq(&self, other: &allocated!(B, DecimalUint)) -> bool {
+        self.0.compare(&other.0).is_eq()
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator> Eq for allocated!(A, DecimalUint) {}
+impl<#[cfg(has_allocator_api)] A: Allocator> PartialOrd for allocated!(A, DecimalUint) {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator> Ord for allocated!(A, DecimalUint) {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.0.compare(&other.0)
+    }
+}
+#[cfg(has_allocator_api)]
+impl<A: Allocator + Clone> Clone for DecimalUint<A> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone(), self.1.clone())
+    }
+    fn clone_from(&mut self, other: &Self) {
+        self.0.copy_in(&other.0, &self.1);
+    }
+}
 
 /// Little-endian coefficient words. Large values borrow the stored slice,
 /// small values carry their digits inline. Zero has one word.
@@ -42,7 +81,7 @@ enum View<'a> {
 
 impl<'a> CoefficientLimbs<'a> {
     /// Pack an inline value or borrow the entire promoted slice.
-    const fn view(x: &'a Coeff) -> Self {
+    const fn view<#[cfg(has_allocator_api)] A: Allocator>(x: &'a allocated!(A, Coeff)) -> Self {
         match x {
             Coeff::Large(w) => Self(View::Borrowed(w.as_slice())),
             Small(_) => {
@@ -62,11 +101,19 @@ impl<'a> CoefficientLimbs<'a> {
 }
 
 impl DecimalUint {
+    /// Wrap a coefficient allocated by the global allocator.
+    const fn global(n: Coeff) -> Self {
+        Self(
+            n,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
     /// Exclusive upper bound on a limb.
     pub const RADIX: u64 = BASE;
     /// Construct a small value without allocating.
     pub const fn new(value: u128) -> Self {
-        Self(Small(value))
+        Self::global(Small(value))
     }
     /// Construct from owned little-endian words. Leading zeros are ignored.
     /// The empty vector denotes zero.
@@ -77,23 +124,58 @@ impl DecimalUint {
         if words.iter().any(|&w| w >= BASE) {
             return Err(ConversionError::Invalid);
         }
-        Ok(Self(Coeff::pack(words)))
+        Ok(Self::global(Coeff::pack(words)))
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, DecimalUint) {
+    /// Construct an inline integer with a specified allocator for growth.
+    #[cfg(has_allocator_api)]
+    pub const fn new_in(value: u128, allocator: A) -> Self {
+        Self(Small(value), allocator)
+    }
+    /// The allocator retained for limb storage.
+    #[cfg(has_allocator_api)]
+    pub const fn allocator(&self) -> &A {
+        &self.1
+    }
+    /// Copy little-endian words into the specified allocator.
+    ///
+    /// # Errors
+    /// Rejects limbs outside the radix.
+    #[cfg(has_allocator_api)]
+    pub fn from_limbs_le_in(words: &[u64], allocator: A) -> Result<Self, ConversionError> {
+        if words.iter().any(|&w| w >= BASE) {
+            return Err(ConversionError::Invalid);
+        }
+        let mut out = Vec::with_capacity_in(words.len(), allocator.clone());
+        out.extend_from_slice(words);
+        Ok(Self(Coeff::pack(out), allocator))
     }
     /// View the magnitude without copying a large coefficient.
     pub const fn limbs(&self) -> CoefficientLimbs<'_> {
         CoefficientLimbs::view(&self.0)
     }
     /// Move the coefficient out, allocating only for an inline value.
-    pub fn into_limbs_le(self) -> Vec<u64> {
+    pub fn into_limbs_le(self) -> allocated!(A, Vec, u64) {
         match self.0 {
             Coeff::Large(v) => v,
-            x => x.words(&mut [0; 3]).to_vec(),
+            x => {
+                let mut buf = [0; 3];
+                let words = x.words(&mut buf);
+                let mut out = vec_in!(words.len(), self.1);
+                out.extend_from_slice(words);
+                out
+            }
         }
     }
     /// Decimal length, counting zero as one digit.
     pub const fn digits(&self) -> usize {
         self.0.digits()
     }
+}
+
+impl DecimalUint {
     /// Convert a nonnegative binary32 integer exactly.
     ///
     /// # Errors
@@ -116,51 +198,159 @@ impl DecimalUint {
         if e < 0 {
             return Err(ConversionError::Inexact);
         }
-        Ok(Self(Coeff::float_coefficient(m, e)))
+        Ok(Self::global(Coeff::float_coefficient(m, e)))
     }
+}
+impl<#[cfg(has_allocator_api)] A: DecimalAllocator> allocated!(A, DecimalUint) {
+    /// Retain the allocator for an inline result, or move a global kernel's
+    /// output when compatible.
+    fn result(&self, n: Coeff) -> Self {
+        #[cfg(has_allocator_api)]
+        {
+            Decimal::adopt(Decimal::raw(false, n, 0), self.1.clone()).into_coefficient()
+        }
+        #[cfg(not(has_allocator_api))]
+        Self::global(n)
+    }
+
+    /// Borrow ordinary operands without copying their words.
+    fn ordinary(&self) -> alloc::borrow::Cow<'_, DecimalUint> {
+        #[cfg(has_allocator_api)]
+        {
+            if let Some(x) = A::global_uint(self) {
+                return alloc::borrow::Cow::Borrowed(x);
+            }
+            alloc::borrow::Cow::Owned(self.clone_in(Global))
+        }
+        #[cfg(not(has_allocator_api))]
+        alloc::borrow::Cow::Borrowed(self)
+    }
+
+    /// Copy this integer into the given allocator.
+    #[cfg(has_allocator_api)]
+    pub fn clone_in<B: Allocator + Clone>(&self, allocator: B) -> DecimalUint<B> {
+        let mut out = DecimalUint::new_in(0, allocator);
+        out.0.copy_in(&self.0, &out.1);
+        out
+    }
+
     /// Round to the nearest binary32 value, breaking ties to even.
     /// Returns [`crate::Conversion::Exact`] if the integer is representable.
     pub fn to_f32(&self) -> crate::Conversion<f32> {
-        crate::binary::signed32(false, crate::binary::F32.decimal(&self.0, 0))
+        crate::binary::signed32(false, crate::binary::F32.decimal(&self.ordinary().0, 0))
     }
     /// Round to the nearest binary64 value, breaking ties to even.
     /// Returns [`crate::Conversion::Exact`] if the integer is representable.
     pub fn to_f64(&self) -> crate::Conversion<f64> {
-        crate::binary::signed64(false, crate::binary::F64.decimal(&self.0, 0))
+        crate::binary::signed64(false, crate::binary::F64.decimal(&self.ordinary().0, 0))
+    }
+    /// Align two unsigned magnitudes in the left allocator.
+    fn combine(&self, b: &Self, subtract: bool) -> Self {
+        if let (Small(x), Small(y)) = (&self.0, &b.0)
+            && let Some(z) = if subtract {
+                x.checked_sub(*y)
+            } else {
+                x.checked_add(*y)
+            }
+        {
+            return Self(
+                Small(z),
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            );
+        }
+        let (a, b) = (self.limbs(), b.limbs());
+        let mut words = vec_in!(
+            a.as_slice().len().max(b.as_slice().len()) + 1,
+            self.1.clone()
+        );
+        words.extend_from_slice(a.as_slice());
+        let (n, _) = Coeff::combine_words(&mut words, b.as_slice(), 0, subtract);
+        Self(
+            n,
+            #[cfg(has_allocator_api)]
+            self.1.clone(),
+        )
     }
     /// Exact sum.
     pub fn add(&self, b: &Self) -> Self {
-        Self(self.0.add(&b.0))
+        self.combine(b, false)
     }
     /// Exact difference, or None on unsigned underflow.
     pub fn checked_sub(&self, b: &Self) -> Option<Self> {
-        (self >= b).then(|| Self(self.0.sub(&b.0)))
+        (self >= b).then(|| self.combine(b, true))
     }
     /// Exact product.
     pub fn mul(&self, b: &Self) -> Self {
-        Self(self.0.mul(&b.0))
+        if let (Small(x), Small(y)) = (&self.0, &b.0)
+            && let Some(n) = x.checked_mul(*y)
+        {
+            return Self(
+                Small(n),
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            );
+        }
+        if matches!(self.0, Small(0)) || matches!(b.0, Small(0)) {
+            return Self(
+                Small(0),
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            );
+        }
+        let mut words = vec_in!(0, self.1.clone());
+        #[cfg(has_allocator_api)]
+        let mut scratch = crate::Scratch::new_in(&self.1);
+        #[cfg(not(has_allocator_api))]
+        let mut scratch = crate::Scratch::new();
+        scratch.write_mul(&mut words, self.limbs().as_slice(), b.limbs().as_slice());
+        Self(
+            Coeff::pack(words),
+            #[cfg(has_allocator_api)]
+            self.1.clone(),
+        )
     }
     /// Euclidean quotient and remainder, or None for a zero divisor.
     pub fn div_rem(&self, b: &Self) -> Option<(Self, Self)> {
-        if b.0 == Small(0) {
+        if matches!(b.0, Small(0)) {
             return None;
         }
-        let (q, r) = self.0.div_rem(&b.0);
-        Some((Self(q), Self(r)))
+        let (q, r) = if let (Small(x), Small(y)) = (&self.0, &b.0) {
+            (Small(x / y), Small(x % y))
+        } else {
+            super::radix::quotient_in(
+                self.limbs().as_slice(),
+                b.limbs().as_slice(),
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            )
+        };
+        Some((
+            Self(
+                q,
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            ),
+            Self(
+                r,
+                #[cfg(has_allocator_api)]
+                self.1.clone(),
+            ),
+        ))
     }
     /// Floor square root and the remainder after subtracting its square.
     pub fn sqrt_rem(&self) -> (Self, Self) {
-        let (s, r) = self.0.sqrt_rem();
-        (Self(s), Self(r))
+        let (q, r) = self.ordinary().0.sqrt_rem();
+        (self.result(q), self.result(r))
     }
 }
 
 // Unsigned underflow and zero divisors panic.
 operators! {
-    [] DecimalUint, [];
-    + |a, b| DecimalUint::add(a, b);
+    [#[cfg(has_allocator_api)] A:DecimalAllocator] allocated!(A,DecimalUint), [];
+    + |a, b| <allocated!(A,DecimalUint)>::add(a, b);
     - |a, b| check(a.checked_sub(b).ok_or(ConversionError::Range));
-    * |a, b| DecimalUint::mul(a, b);
+    * |a, b| <allocated!(A,DecimalUint)>::mul(a, b);
     / |a, b| check(a.div_rem(b).ok_or(ConversionError::DivisionByZero)).0;
     % |a, b| check(a.div_rem(b).ok_or(ConversionError::DivisionByZero)).1;
 }
@@ -168,31 +358,19 @@ accumulate!([] DecimalUint, []; Self::new(0), Self::new(1));
 
 impl From<BigUint> for DecimalUint {
     fn from(n: BigUint) -> Self {
-        Self(n.into())
+        Self::global(n.into())
     }
 }
-impl From<DecimalUint> for BigUint {
-    fn from(n: DecimalUint) -> Self {
+impl<#[cfg(has_allocator_api)] A: Allocator> From<allocated!(A, DecimalUint)> for BigUint {
+    fn from(n: allocated!(A, DecimalUint)) -> Self {
         n.0.big()
     }
 }
 
 impl Decimal {
-    /// Build a finite decimal, taking ownership of the coefficient.
-    ///
-    /// # Errors
-    /// Returns [`ConversionError::Range`] for an out-of-range exponent.
-    pub fn from_coefficient(
-        negative: bool,
-        coefficient: DecimalUint,
-        exponent: i64,
-    ) -> Result<Self, ConversionError> {
-        Self::check_exponent(exponent)?;
-        Ok(Self::raw(negative, coefficient.0, exponent))
-    }
     /// Check a finite construction exponent before any conversion.
     pub(crate) const fn check_exponent(exponent: i64) -> Result<(), ConversionError> {
-        if exponent.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
+        if exponent.unsigned_abs() > (MAX_EXPONENT + crate::Context::MAX_PRECISION as i64) as u64 {
             return Err(ConversionError::Range);
         }
         Ok(())
@@ -210,12 +388,56 @@ impl Decimal {
         let coefficient = DecimalUint::from_limbs_le(words.to_vec())?;
         Ok(Self::raw(negative, coefficient.0, exponent))
     }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
+    /// Build a finite decimal, taking ownership of the coefficient.
+    ///
+    /// # Errors
+    /// Returns [`ConversionError::Range`] for an out-of-range exponent.
+    pub fn from_coefficient(
+        negative: bool,
+        coefficient: allocated!(A, DecimalUint),
+        exponent: i64,
+    ) -> Result<Self, ConversionError> {
+        Decimal::check_exponent(exponent)?;
+        Ok(Self {
+            neg: negative,
+            coeff: coefficient.0,
+            exp: exponent,
+            kind: crate::Kind::Finite,
+            #[cfg(has_allocator_api)]
+            alloc: coefficient.1,
+        })
+    }
+    /// Construct from decimal limbs with storage in `allocator`.
+    ///
+    /// # Errors
+    /// Rejects invalid limbs or an out-of-range exponent.
+    #[cfg(has_allocator_api)]
+    pub fn from_decimal_limbs_in(
+        negative: bool,
+        words: &[u64],
+        exponent: i64,
+        allocator: A,
+    ) -> Result<Self, ConversionError> {
+        Decimal::check_exponent(exponent)?;
+        Self::from_coefficient(
+            negative,
+            DecimalUint::from_limbs_le_in(words, allocator)?,
+            exponent,
+        )
+    }
     /// View the coefficient, NaN payload, or zero for infinity without allocation.
     pub const fn coefficient_limbs(&self) -> CoefficientLimbs<'_> {
         CoefficientLimbs::view(&self.coeff)
     }
     /// Move the coefficient or diagnostic payload out without converting.
-    pub fn into_coefficient(self) -> DecimalUint {
-        DecimalUint(self.coeff)
+    pub fn into_coefficient(self) -> allocated!(A, DecimalUint) {
+        DecimalUint(
+            self.coeff,
+            #[cfg(has_allocator_api)]
+            self.alloc,
+        )
     }
 }

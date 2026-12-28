@@ -1,10 +1,10 @@
 //! Sparse conjugate gradients in exact rational arithmetic.
-use core::fmt;
 
 use numkit::Rational as Q;
 
 use super::{
     CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, Storage, budget, buffer, bytes,
+    iterative::{SparseSolveError, apply, dot, symmetric, validate},
 };
 
 /// Why the exact conjugate-gradient iteration stopped.
@@ -35,88 +35,6 @@ pub struct CgReport {
     pub stop: CgStop,
 }
 
-/// Failure to initialize a sparse iterative solve.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SparseSolveError {
-    /// Input is rectangular.
-    NonSquare {
-        /// Number of rows.
-        rows: usize,
-        /// Number of columns.
-        columns: usize,
-    },
-    /// A stored nonzero differs from the transposed entry.
-    Asymmetric {
-        /// Zero-based row of the stored entry.
-        row: usize,
-        /// Zero-based column of the stored entry.
-        column: usize,
-    },
-    /// The absolute residual tolerance must be nonnegative.
-    NegativeTolerance,
-    /// Response length, workspace budget or allocation failure.
-    Storage(SparseError),
-}
-
-impl From<SparseError> for SparseSolveError {
-    fn from(error: SparseError) -> Self {
-        Self::Storage(error)
-    }
-}
-
-impl fmt::Display for SparseSolveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NonSquare { rows, columns } => {
-                write!(f, "expected a square matrix, got {rows} × {columns}")
-            }
-            Self::Asymmetric { row, column } => write!(
-                f,
-                "matrix entry ({row}, {column}) differs from its transpose"
-            ),
-            Self::NegativeTolerance => f.write_str("negative residual tolerance"),
-            Self::Storage(error) => error.fmt(f),
-        }
-    }
-}
-
-impl core::error::Error for SparseSolveError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        if let Self::Storage(e) = self {
-            Some(e)
-        } else {
-            None
-        }
-    }
-}
-
-// After the symmetry check, either storage order gives the rows of A.
-// The transpose may omit an explicitly stored zero. Every nonzero must
-// have an equal stored counterpart, including when the reverse is zero.
-fn symmetric<T: PartialEq>(a: &Storage<T>, csc: bool, zero: &T) -> Result<(), SparseSolveError> {
-    for (i, pair) in a.offsets.windows(2).enumerate() {
-        for k in pair[0]..pair[1] {
-            let j = a.indices[k];
-            if i == j || &a.values[k] == zero {
-                continue;
-            }
-            let range = a.offsets[j]..a.offsets[j + 1];
-            let equal = a.indices[range.clone()]
-                .binary_search(&i)
-                .is_ok_and(|index| a.values[range.start + index] == a.values[k]);
-            if !equal {
-                let (row, column) = if csc { (j, i) } else { (i, j) };
-                return Err(SparseSolveError::Asymmetric { row, column });
-            }
-        }
-    }
-    Ok(())
-}
-
-fn dot(a: &[Q], b: &[Q]) -> Q {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
 fn solve(
     a: &Storage<Q>,
     csc: bool,
@@ -125,21 +43,8 @@ fn solve(
     max_steps: usize,
     limit: usize,
 ) -> Result<CgReport, SparseSolveError> {
+    validate(a, csc, b.len(), tolerance)?;
     let n = a.segments;
-    if n != a.bound {
-        let (rows, columns) = if csc { (a.bound, n) } else { (n, a.bound) };
-        return Err(SparseSolveError::NonSquare { rows, columns });
-    }
-    if b.len() != n {
-        return Err(SparseError::Length {
-            expected: n,
-            actual: b.len(),
-        }
-        .into());
-    }
-    if tolerance < &Q::ZERO {
-        return Err(SparseSolveError::NegativeTolerance);
-    }
     let required = bytes::<Q>(n)?.checked_mul(4).ok_or(SparseError::Capacity)?;
     budget(required, limit)?;
     symmetric(a, csc, &Q::ZERO)?;
@@ -164,11 +69,7 @@ fn solve(
             break CgStop::StepLimit;
         }
         // Apply A to p without allocating a new vector for each step.
-        for (value, pair) in image.iter_mut().zip(a.offsets.windows(2)) {
-            *value = (pair[0]..pair[1])
-                .map(|k| &a.values[k] * &direction[a.indices[k]])
-                .sum();
-        }
+        apply(a, csc, &direction, &mut image);
         let curvature = dot(&direction, &image);
         if curvature <= Q::ZERO {
             break CgStop::NonPositiveCurvature { curvature };

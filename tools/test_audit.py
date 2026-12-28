@@ -1,9 +1,22 @@
 """The audit must reject disappeared, ignored and filtered-out checks."""
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
 from audit import check_floors, witnesses
+
+
+class DisposableWorkspace(unittest.TestCase):
+    def test_cargo_can_load_each_copy(self):
+        import mutations
+        import proof_kani
+
+        for tool in (mutations, proof_kani):
+            with self.subTest(tool=tool.__name__), tempfile.TemporaryDirectory() as tmp:
+                tool.copy_workspace(Path(tmp))
+                subprocess.run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+                               cwd=tmp, check=True, stdout=subprocess.DEVNULL)
 
 
 class Audit(unittest.TestCase):
@@ -26,6 +39,17 @@ class Audit(unittest.TestCase):
                       "Running tests/two.rs (path)\ntest example ... FAILED\n"]:
             with self.assertRaises(ValueError):
                 self.parse(lines)
+
+    def test_file_missing_from_main(self):
+        (self.root / "tests/group").mkdir()
+        for name in ["main", "listed", "forgotten"]:
+            (self.root / f"tests/group/{name}.rs").touch()
+        lines = ("Running tests/two.rs (path)\ntest example ... ok\n"
+                 "Running tests/group/main.rs (path)\ntest listed::example ... ok\n")
+        with self.assertRaisesRegex(ValueError, "forgotten"):
+            self.parse(lines)
+        passed, _ = self.parse(lines + "test forgotten::example ... ok\n")
+        self.assertIn("group/listed::example", passed)
 
     def test_ignored_is_separate(self):
         passed, ignored = self.parse("Running tests/two.rs (path)\ntest example ... ignored, oracle\n")

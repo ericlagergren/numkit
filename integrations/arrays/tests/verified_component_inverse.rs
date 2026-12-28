@@ -1,4 +1,5 @@
 //! Exact comparison equations, scaled inverse columns and failure semantics.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Complex, Decimal as D, Interval, Rational as Q};

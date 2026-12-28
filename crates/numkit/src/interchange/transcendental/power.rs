@@ -167,7 +167,7 @@ const fn extreme(neg: bool, below: bool) -> Value {
 const Q: Int = Int::ONE.wrapping_shl(960);
 
 mod shifted_log;
-pub(crate) use shifted_log::fixed_log;
+pub(crate) use shifted_log::{InverseHyperbolic, fixed_log};
 
 /// Floor of a*b/d. All quotients fit 16 limbs.
 const fn ratio(a: Int, b: Int, d: Int) -> Int {
@@ -252,14 +252,18 @@ impl ExpBase {
 /// the log and subtracting decades each cost <2^50 units of
 /// 2^-960. The reduced exponential and its series fit 2^57.
 pub(crate) const fn fixed_exp_bounds(x: Value, base: ExpBase) -> (Value, Value) {
+    refine(argument(x, base), word(1 << 16), false, x.neg)
+}
+
+/// |x| ln b in units of 2^-960. Same limits as fixed_exp_bounds.
+const fn argument(x: Value, base: ExpBase) -> Int {
     let log = base.log();
     let c = extend(x.m);
-    let arg = if x.e < 0 {
+    if x.e < 0 {
         ratio(log, c, ten(-x.e))
     } else {
         product(log, product(c, ten(x.e)))
-    };
-    refine(arg, word(1 << 16), false, x.neg)
+    }
 }
 
 /// Enclose |b^x-1| / 10^a for a = adjusted(x) <= -3, carrying
@@ -306,6 +310,16 @@ const fn endpoint(m: Int, e: i64, neg: bool) -> Value {
 
 /// Recompute a difficult rounding independently of the 128-place window.
 const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) {
+    let (m, e) = reduced_exp(arg, below);
+    let error = product(word(1 << 41), scale);
+    (
+        endpoint(m.wrapping_sub(error), e, neg),
+        endpoint(m.wrapping_add(error), e, neg),
+    )
+}
+
+/// Exponential center and the corresponding power of ten.
+const fn reduced_exp(arg: Int, below: bool) -> (Int, i64) {
     let (q, mut rem) = div_rem(arg, TEN);
     let mut e = q.as_limbs()[0] as i64;
     if below {
@@ -326,11 +340,55 @@ const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) 
         m = times(m, m);
         i += 1;
     }
-    let error = product(word(1 << 41), scale);
-    (
-        endpoint(m.wrapping_sub(error), e, neg),
-        endpoint(m.wrapping_add(error), e, neg),
-    )
+    (m, e)
+}
+
+/// Hyperbolic functions using one reduced exponential.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Hyperbolic {
+    /// Hyperbolic sine.
+    Sinh,
+    /// Hyperbolic cosine.
+    Cosh,
+    /// Hyperbolic tangent.
+    Tanh,
+}
+
+impl Hyperbolic {
+    /// Bound the magnitudes for 10^-42 <= |x| < 10^11. The caller
+    /// handles |x| >= 100 separately for tanh. See stable-logs.md.
+    pub(crate) const fn bounds(self, x: Value) -> (Value, Value) {
+        // exp(|x|) = u * 10^n with u at least one on the working
+        // grid. Put exp(-|x|) on the same scale as v = 10^(-2n)/u.
+        let (u, n) = reduced_exp(argument(x, ExpBase::Natural), false);
+        let v = if n >= 146 {
+            // 10^-292 is below one working unit.
+            Int::ZERO
+        } else {
+            div_rem(ratio(Q, Q, u), ten(2 * n)).0
+        };
+        let sum = u.wrapping_add(v);
+        let diff = u.wrapping_sub(v);
+        let (mut m, e) = match self {
+            Self::Sinh => (diff.wrapping_shr(1), n),
+            Self::Cosh => (sum.wrapping_shr(1), n),
+            Self::Tanh => (ratio(diff, Q, sum), 0),
+        };
+        // Reciprocal and quotient have positive denominators. The
+        // 2^57-unit input error grows to less than 2^62 units.
+        let mut error = word(1 << 62);
+        let mut shift = 0;
+        while shift < 43 && lt(m, Q) {
+            m = product(m, word(10));
+            error = product(error, word(10));
+            shift += 1;
+        }
+        let neg = x.neg && !matches!(self, Self::Cosh);
+        (
+            endpoint(m.wrapping_sub(error), e - shift, neg),
+            endpoint(m.wrapping_add(error), e - shift, neg),
+        )
+    }
 }
 
 /// Enclose a power of a fixed-format value after resolving exact cases.

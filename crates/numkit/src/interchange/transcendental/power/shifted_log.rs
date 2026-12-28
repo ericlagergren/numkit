@@ -1,4 +1,4 @@
-//! Fixed-scale logarithms of x or 1+x. See docs/math/fixed-logs.md.
+//! Fixed logarithms and inverse hyperbolic functions. See docs/math/fixed-logs.md.
 
 use super::{
     Int, Q, TEN, TWO, Value, Wide, by_word, div_rem, endpoint, extend, log_abs, lt, narrow,
@@ -7,7 +7,7 @@ use super::{
 use crate::{
     ConversionError,
     bounded::{digits, power},
-    elementary::approx::Log,
+    elementary::{approx::Log, arith::isqrt},
 };
 
 /// Exact integer logarithm of a positive m * 10^e.
@@ -99,21 +99,34 @@ pub(crate) const fn fixed_log(
         return Ok((v, None));
     }
     let a = x.e + d - 1;
-    let mut y = convert(log_abs(extend(x.m), d, a), op);
-    let mut error = word(1 << 53);
-    // Normalize before transferring 100 fractional digits. For a
-    // nonunit input with <=77 digits the smallest log magnitude
-    // exceeds 10^-78. Scale the two endpoints together.
+    let y = convert(log_abs(extend(x.m), d, a), op);
+    Ok(normalized_endpoints(y, word(1 << 53), a < 0))
+}
+
+/// Normalize before transferring 100 fractional digits. All nonzero
+/// magnitudes here exceed 10^-78. Scale the endpoints together.
+const fn normalized_endpoints(mut y: Int, mut error: Int, neg: bool) -> (Value, Option<Value>) {
     let mut shift = 0;
     while shift > -78 && lt(y, Q) {
         y = product(y, word(10));
         error = product(error, word(10));
         shift -= 1;
     }
-    Ok((
-        endpoint(y.wrapping_sub(error), shift, a < 0),
-        Some(endpoint(y.wrapping_add(error), shift, a < 0)),
-    ))
+    (
+        endpoint(y.wrapping_sub(error), shift, neg),
+        Some(endpoint(y.wrapping_add(error), shift, neg)),
+    )
+}
+
+/// A strict displacement of the magnitude inside the rounding cell.
+const fn beside(x: Value, a: i64, larger: bool) -> Value {
+    let m = x.m.wrapping_mul(power((81 - (a - x.e)) as usize));
+    let m = if larger {
+        m.wrapping_add(Wide::ONE)
+    } else {
+        m.wrapping_sub(Wide::ONE)
+    };
+    Value::new(x.neg, m, a - 81)
 }
 
 /// Logarithms of 1+x preserve the sign and scale of zero.
@@ -133,13 +146,7 @@ const fn shifted(x: Value, op: Log) -> Result<(Value, Option<Value>), Conversion
     if matches!(op, Log::PlusOne) && a <= -84 {
         // 0 < x - ln(1+x) < x² < 10^(a-81), inside the same
         // rounding cell even when x is an exact decade.
-        let m = x.m.wrapping_mul(power((81 - (a - x.e)) as usize));
-        let m = if x.neg {
-            m.wrapping_add(Wide::ONE)
-        } else {
-            m.wrapping_sub(Wide::ONE)
-        };
-        return Ok((Value::new(x.neg, m, a - 81), None));
+        return Ok((beside(x, a, x.neg), None));
     }
     if matches!(op, Log::DecimalPlusOne) && a >= 90 && x.m.const_eq(&power((a - x.e) as usize)) {
         // x = 10^a. Its shifted logarithm lies strictly above a,
@@ -181,4 +188,100 @@ const fn shifted(x: Value, op: Log) -> Result<(Value, Option<Value>), Conversion
         endpoint(y.wrapping_sub(error), shift, x.neg),
         Some(endpoint(y.wrapping_add(error), shift, x.neg)),
     ))
+}
+
+/// Inverse hyperbolic functions with a common logarithm workspace.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum InverseHyperbolic {
+    /// Inverse hyperbolic sine.
+    Asinh,
+    /// Inverse hyperbolic cosine.
+    Acosh,
+    /// Inverse hyperbolic tangent.
+    Atanh,
+}
+
+impl InverseHyperbolic {
+    /// Check the exact input before forming either logarithm.
+    pub(crate) const fn bounds(self, x: Value) -> Result<(Value, Option<Value>), ConversionError> {
+        let cosine = matches!(self, Self::Acosh);
+        let tangent = matches!(self, Self::Atanh);
+        if x.exact_zero() {
+            return if cosine {
+                Err(ConversionError::NonFinite)
+            } else {
+                Ok((x, None))
+            };
+        }
+        let a = x.adjusted();
+        let unit = a == 0 && x.m.const_eq(&power(-x.e as usize));
+        if cosine {
+            if x.neg || a < 0 {
+                return Err(ConversionError::NonFinite);
+            }
+            if unit {
+                return Ok((Value::new(false, Wide::ZERO, 0), None));
+            }
+        }
+        if tangent && a >= 0 {
+            return if unit {
+                Err(ConversionError::DivisionByZero)
+            } else {
+                Err(ConversionError::NonFinite)
+            };
+        }
+        if a <= -43 {
+            // The correction is smaller than |x|^3. Only atanh
+            // increases the magnitude, including for negative x.
+            return Ok((beside(x, a, tangent), None));
+        }
+        let (y, error) = if tangent {
+            (atanh(x), word(1 << 53))
+        } else {
+            // The lower logarithm argument differs by less than
+            // 10^-150 relatively. 2^464 units cover that error and
+            // the logarithm evaluation. See fixed-logs.md.
+            (root_log(x, a, cosine), Int::ONE.wrapping_shl(464))
+        };
+        Ok(normalized_endpoints(y, error, x.neg))
+    }
+}
+
+/// For 10^-42 <= |x| < 1, form both 1 ± |x| exactly. Even the
+/// widest input needs at most 119 digits, below the U512 limit.
+const fn atanh(x: Value) -> Int {
+    let one = power(-x.e as usize);
+    let plus = one.wrapping_add(x.m);
+    let minus = one.wrapping_sub(x.m);
+    let p = digits(plus);
+    let m = digits(minus);
+    // The logarithms have opposite signs.
+    let a = log_abs(extend(plus), p, x.e + p - 1);
+    let b = log_abs(extend(minus), m, x.e + m - 1);
+    a.wrapping_add(b).wrapping_shr(1)
+}
+
+/// ln(t + sqrt(t² ± 1)), t = |x|. Scale the coefficient exactly to
+/// [10^108, 10^151). Both squares and their sum fit in U1024.
+const fn root_log(x: Value, a: i64, cosine: bool) -> Int {
+    let k = if a > 0 { a } else { 0 };
+    let m = product(extend(x.m), ten(x.e + 150 - k));
+    let q = if k <= 150 {
+        let square = product(m, m);
+        let one = ten(300 - 2 * k);
+        isqrt(if cosine {
+            square.wrapping_sub(one)
+        } else {
+            square.wrapping_add(one)
+        })
+    } else if cosine {
+        // A strictly positive perturbation smaller than one in
+        // the radicand puts its root just below or above m.
+        m.wrapping_sub(Int::ONE)
+    } else {
+        m
+    };
+    let n = m.wrapping_add(q);
+    let d = if lt(n, ten(151)) { 151 } else { 152 };
+    log_abs(n, d, d - 1 + k - 150)
 }

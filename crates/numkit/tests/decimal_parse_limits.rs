@@ -4,7 +4,7 @@
 use numkit::{
     Context,
     ConversionError::{Invalid, Range},
-    Decimal, MAX_EXPONENT, MAX_PRECISION, Status,
+    Decimal, MAX_EXPONENT, Status,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -84,7 +84,7 @@ fn promoted_coefficients_and_long_zero_runs() -> Test {
 
 #[test]
 fn written_and_stored_exponents_obey_the_global_bound() -> Test {
-    let limit = MAX_EXPONENT + MAX_PRECISION as i64;
+    let limit = MAX_EXPONENT + Context::MAX_PRECISION as i64;
     for e in [-limit, limit] {
         let text = format!("0e{e}");
         let x = Decimal::parse_with_limits(&text, text.len(), 1, u64::MAX)?;

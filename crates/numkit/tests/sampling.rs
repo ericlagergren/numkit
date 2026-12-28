@@ -1,7 +1,16 @@
 //! Reproducible simulation words and range mapping.
 
+#[cfg(feature = "alloc")]
+#[path = "sampling/continuous.rs"]
+mod continuous;
+#[cfg(feature = "alloc")]
+#[path = "sampling/dirichlet.rs"]
+mod dirichlet;
 #[path = "sampling/discrete.rs"]
 mod discrete;
+#[cfg(feature = "alloc")]
+#[path = "sampling/shapes.rs"]
+mod shapes;
 
 use numkit::{
     ConversionError::{DivisionByZero, Invalid, Range},
@@ -198,3 +207,11 @@ fn optional_rand_words_and_decimal_distributions() -> Test {
     }
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[path = "sampling/multivariate.rs"]
+mod multivariate;
+
+#[cfg(feature = "alloc")]
+#[path = "sampling/wishart.rs"]
+mod wishart;

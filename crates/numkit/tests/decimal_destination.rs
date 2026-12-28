@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 
-use numkit::{Context, Decimal, Rounding, Scratch};
+use numkit::{BigUint, Context, Decimal, Rounding, Scratch, Status};
 
 fn check(
     out: &mut Decimal,
@@ -13,11 +13,27 @@ fn check(
     y: &Decimal,
     z: &Decimal,
 ) {
+    #[cfg(has_allocator_api)]
+    let allocator = std::alloc::System;
+    #[cfg(has_allocator_api)]
+    let mut custom = Decimal::zero_in(&allocator);
+    #[cfg(has_allocator_api)]
+    let mut work = Scratch::new_in(&allocator);
     macro_rules! compare {
-        ($method:ident, $into:ident, $($arg:expr),+ $(; $extra:expr)?) => {{
+        ($method:ident, $into:ident, $($arg:ident),+ $(; $extra:ident)?) => {{
             let mut a = ctx;
             let mut b = ctx;
             let expected = a.$method($($arg),+);
+            #[cfg(has_allocator_api)]
+            {
+                let mut c=ctx;
+                $(let $arg=&$arg.clone_in(&allocator);)+
+                $(let $extra=&mut work;)?
+                let result=c.$into(&mut custom,$($arg),+ $(,$extra)?);
+                assert_eq!(expected.total_cmp(result),Ordering::Equal,
+                    "{} {ctx:?} {x} {y} {z} custom {result} vs {expected}",stringify!($method));
+                assert_eq!(a.status(),c.status(),"{} {ctx:?} {x} {y} {z}",stringify!($method));
+            }
             let result = b.$into(out, $($arg),+ $(, $extra)?);
             assert_eq!(
                 expected.total_cmp(result),
@@ -180,6 +196,50 @@ fn transform_products_with_reused_destinations() {
                 Ordering::Equal
             );
             assert_eq!(destination.status(), control.status());
+        }
+    }
+}
+
+#[test]
+fn exact_remainder_keeps_the_quotient_budget() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::default();
+    for (x, y) in [("1", "2"), ("99", "2"), ("1e2", "1001")] {
+        let x: Decimal = x.parse().unwrap();
+        let y: Decimal = y.parse().unwrap();
+        for limit in 0..=2 {
+            let mut cx = Context::UNLIMITED.with_work_limit(limit);
+            let mut reference = cx;
+            let expected = reference.div_rem(&x, &y).1;
+            let actual = cx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            assert_eq!(
+                expected.total_cmp(actual),
+                Ordering::Equal,
+                "{x} % {y}, {limit}"
+            );
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+}
+
+#[test]
+fn exact_division_needs_no_padding_budget() {
+    // Every decimal place comes from a factor already in the divisor.
+    let power = Decimal::from(BigUint::from(2u8).pow(200));
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::default();
+    for limit in 0..=2 {
+        let mut cx = Context::UNLIMITED.with_work_limit(limit);
+        for (x, y) in [
+            (Decimal::ONE, Decimal::from(8)),
+            (Decimal::from(3), power.clone()),
+            (power.clone(), Decimal::from(BigUint::from(5u8).pow(90))),
+        ] {
+            let q = cx.div(&x, &y);
+            let mut exact = Context::UNLIMITED;
+            assert_eq!(exact.mul(&q, &y), x, "limit {limit}");
+            assert_eq!(cx.div_into_with_scratch(&mut out, &x, &y, &mut scratch), &q);
+            assert_eq!(cx.status(), Status::EMPTY);
         }
     }
 }

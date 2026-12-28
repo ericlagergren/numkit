@@ -95,13 +95,19 @@ pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
 mod schur;
 pub use schur::{DecimalSchur, RealSchur, SchurError};
 
+mod spectrum;
+pub use spectrum::{DecimalSpectrum, SchurSpectrum};
+
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
 
 mod sparse;
 pub use sparse::{
-    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, SparseSolveError,
+    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, GmresReport, GmresStop,
+    LanczosReport, LanczosStop, RitzEstimate, SparseError, SparseSolveError,
 };
+#[doc(inline)]
+pub use sparse::{DecimalCgReport, DecimalCgStop};
 
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {

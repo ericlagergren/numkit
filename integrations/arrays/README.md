@@ -112,6 +112,170 @@ limiting the element storage of four length-n vectors, including the
 solution. The default is 256 MiB. Numerators and denominators can grow
 rapidly and internal allocations are outside that budget.
 
+### Decimal conjugate gradients
+
+Use `conjugate_gradient_at(b, tolerance, max_steps, precision)` with a
+symmetric positive-definite CSR or CSC matrix of `Decimal` entries.
+Symmetry is checked and positive definiteness is a caller assumption.
+The solver rounds solution and direction coordinates to `precision`
+significant digits, ties to even. It evaluates products and coefficients
+as exact rationals. Every residual uses the actual rounded solution x
+and the original b and A, including digits beyond the working precision.
+
+```rust
+use numkit::{Decimal as D, Rational};
+use numkit_arrays::{CsrMatrix, DecimalCgStop};
+
+let a = CsrMatrix::new(1, 1, vec![0, 1], vec![0], vec![D::new(3, 0)])?;
+// At three significant digits the scalar line search returns 0.333.
+let r = a.conjugate_gradient_at(&[D::ONE], &D::ZERO, 2, 3)?;
+assert_eq!(r.solution, [D::new(333, 3)]);
+assert_eq!(r.residual_squared, Rational::new(1, 1_000_000)?);
+assert_eq!(r.stop, DecimalCgStop::Stagnation);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Start at zero with r = b and p = round(r). A direction can already
+differ from r at the first step. For positive curvature c = pᵀAp,
+minimizing xᵀAx / 2 − bᵀx along p gives α = rᵀp / c. Form
+x′ = round(x + αp) and recompute r′ = b − Ax′. If another step is
+needed, take β = −r′ᵀAp / c so that r′ + βp is A-orthogonal to p
+before rounding. Use p′ = round(r′ + βp). Each round acts just once
+per coordinate after the full exact update.
+
+Convergence requires ‖r‖₂ ≤ tolerance and takes priority, including
+at zero steps. `Stagnation` means an update left x unchanged (counted)
+or a further step had a zero direction (uncounted). A nonzero direction
+with c ≤ 0 gives `NonPositiveCurvature` without changing the iterate.
+Rounding can lead to cycles or more steps than the matrix order. Check
+`stop` and the exact `residual_squared` even for positive-definite input.
+
+Choose 1–4096 digits. Nonzero inputs require ≤1024 coefficient digits
+and absolute stored exponent ≤1024. Zeros may have any quantum.
+Rounded nonzero coordinates have absolute adjusted exponent ≤4096.
+Each update takes O(n + s) rational operations for order n and s stored
+entries, including two sparse products. `conjugate_gradient_at_with_limit`
+takes a fifth argument for buffer bytes (default 256 MiB). It covers
+the decimal result, five length-n rational vectors and s rational matrix
+values. Internal coefficient allocations are excluded.
+
+### Exact restarted GMRES
+
+Use `gmres(b, tolerance, restart, max_steps)` on a square CSR or CSC
+matrix of `Rational` entries, including nonsymmetric systems. The initial
+vector is zero. Each cycle minimizes the Euclidean residual norm over
+successively larger Krylov spaces, starting from the previous iterate.
+The result includes the exact squared residual, completed projections,
+number of new cycles after the first, and a stopping reason.
+
+```rust
+use numkit::Rational as Q;
+use numkit_arrays::{CsrMatrix, GmresStop};
+
+// This rotation needs two directions. Its first projection is zero.
+let a = CsrMatrix::new(2, 2, vec![0, 1, 2], vec![1, 0], vec![-Q::ONE, Q::ONE])?;
+let b = [Q::ONE, Q::ZERO];
+let one = a.gmres(&b, &Q::ZERO, 1, 2)?;
+assert_eq!(one.stop, GmresStop::Stagnation);
+let two = a.gmres(&b, &Q::ZERO, 2, 2)?;
+assert_eq!(two.stop, GmresStop::Converged);
+assert_eq!(two.solution, [Q::ZERO, -Q::ONE]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Begin a cycle with residual r₀. The first direction is r₀ and each
+subsequent direction starts from the previous image. For a direction p,
+orthogonalize w = Ap against earlier images, applying the same corrections
+to p so w = Ap still holds. These subtractions change only lower powers
+of A, so the first k images span the columns Ar₀, …, Aᵏr₀. Projecting
+the current residual onto w and subtracting that projection leaves
+the residual orthogonal to all k images. Adding the same multiple of
+p to the solution therefore realizes the exact least-squares minimum
+over the initial cycle iterate plus span(r₀, …, Aᵏ⁻¹r₀).
+
+Convergence at ‖b − Ax‖₂ ≤ tolerance takes priority over step exhaustion.
+If w vanishes during orthogonalization, the image space is invariant
+under A and the current Krylov space cannot improve the residual. This
+returns `InvariantSubspace` without counting a failed projection. If a
+whole cycle leaves the norm unchanged and steps remain, all projections
+in it were zero and restarting would repeat it. This gives `Stagnation`.
+
+The restart length must be positive. With order n, s stored entries and
+k = min(n, restart, max_steps), each projection takes O(s + n k) rational
+operations. `gmres_with_limit` takes a fifth argument limiting storage
+for 2 n (1 + k) rationals. The default is 256 MiB. Large bit lengths
+and internal coefficient allocations can still make exact iteration
+expensive.
+
+### Exact symmetric Lanczos projection
+
+For a symmetric CSR or CSC matrix A of rationals, use
+`lanczos(seed, max_steps, bisections)` to estimate eigenvalues from
+the subspace generated by a nonzero seed. The report gives the exact
+diagonal and squared off-diagonals of the symmetric tridiagonal
+projection T, a bracket for each eigenvalue of T (Ritz value) in
+increasing order, and a squared residual bound for each midpoint.
+
+```rust
+use numkit::Rational as Q;
+use numkit_arrays::{CsrMatrix, LanczosStop};
+
+let a = CsrMatrix::new(2, 2, vec![0, 1, 2], vec![0, 1],
+    vec![Q::from_integer(-3), Q::from_integer(4)])?;
+// Both eigenvalues lie at the endpoints of the starting hull.
+let r = a.lanczos(&[Q::ONE, Q::ONE], 2, 0)?;
+assert_eq!(r.stop, LanczosStop::InvariantSubspace);
+assert_eq!(r.estimates[0].midpoint(), Q::from_integer(-3));
+assert_eq!(r.estimates[1].midpoint(), Q::from_integer(4));
+assert_eq!(r.estimates[1].residual_squared_upper, Q::ZERO);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The recurrence uses unnormalized orthogonal directions qⱼ starting
+at the seed q₀. Write dⱼ = qⱼᵀqⱼ, αⱼ = qⱼᵀAqⱼ / dⱼ and βⱼ = dⱼ / dⱼ₋₁
+for j ≥ 1, with β₀ = 0. Subtract αⱼqⱼ and, after the first step,
+βⱼqⱼ₋₁ from Aqⱼ to form qⱼ₊₁. Symmetry gives exactly these two
+orthogonalization coefficients and zero inner products with earlier
+directions. In the normalized basis, T has diagonal α and off-diagonals
+√β. For k completed steps the final βₖ is `coupling_squared`.
+
+Every Ritz value is a Rayleigh quotient of A, hence within the
+Gershgorin hull. At a rational probe x, count sign changes among the
+leading determinants of xI − T starting with 1 and skipping zeros.
+The three-term determinant recurrence makes the neighbors of an
+interior zero opposite in sign. A terminal zero gives the count
+immediately to its right, so the result counts Ritz values strictly
+above x. All internal off-diagonals are nonzero, giving simple Ritz
+values. Exact hits at the hull endpoints and during bisection return
+points. A single step gives a point directly. Coarse brackets may overlap.
+
+For an enclosed Ritz value λ, let y be its exact unit eigenvector in
+the projected basis and u the corresponding unit vector in the original
+space. With bracket midpoint μ, orthogonality gives
+‖Au − μu‖₂² = βₖ yₖ₋₁² + (λ − μ)². To bound the last coordinate, start
+with zₖ = 0 and zₖ₋₁ = 1. For i from k−1 down to 1 use
+zᵢ₋₁ = (λ − αᵢ) zᵢ − βᵢ₊₁ zᵢ₊₁. Solving the tridiagonal equations
+backward gives (yᵢ₋₁ / yₖ₋₁)² = zᵢ₋₁² / (βᵢ ⋯ βₖ₋₁).
+Evaluate that recurrence over the whole bracket with rational intervals.
+Adding lower bounds on these squared ratios to 1 bounds 1 / yₖ₋₁²
+from below. The squared half-width covers the midpoint term.
+
+By the spectral theorem at least one eigenvalue of A is within
+`residual_squared_upper` in squared distance of μ. Midpoints need
+not be eigenvalues. Several estimates can witness the same eigenvalue.
+If the coupling vanishes the subspace is invariant, so all Ritz values
+belong to the original spectrum. Even then a seed can miss entire
+eigenspaces and hide multiplicities.
+
+Choose 1–64 steps and 0–128 bisections per estimate. With order n,
+s stored entries and at most k steps, the projection and brackets take
+O(k (n + s) + k² (1 + bisections)) rational operations after checking
+symmetry by binary search. `lanczos_with_limit` takes a fourth argument
+limiting buffer bytes (default 256 MiB). With m = min(n, max_steps),
+it reserves three length-n rational vectors, 2m − 1 rational recurrence
+entries and m estimates. Internal allocations for coefficients are
+excluded. Large numerator and denominator bit lengths can dominate cost.
+
 ## faer matrices
 
 The `faer` feature implements `CheckedArray` and `CheckedMatMul` for
@@ -1819,6 +1983,50 @@ for the rounded output. The same strict independence check as in the
 Hessenberg reduction applies. The spectrum described by the blocks is
 that of T. The eigenvalues of a nonnormal input may be highly sensitive
 to rounding and the perturbations from deflation.
+
+### Schur spectrum and backward error
+
+Call `DecimalSpectrum::decimal_spectrum` with the same arguments as
+[`decimal_schur`](#real-schur-decomposition). It computes fresh factors
+and returns them in `schur` alongside the spectrum of the **single
+nearby matrix B = Q T Q⁻¹**. The rectangles cover the eigenvalues of B
+with algebraic multiplicity in Schur block order. An empty input gives
+an empty spectrum and zero error.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Context, Decimal, Rational};
+use numkit_arrays::DecimalSpectrum;
+
+let a = arr2(&[[1, 2], [-1, 1]]).mapv(Decimal::from);
+let r = a.decimal_spectrum(&Decimal::ZERO, 0, &mut Context::new(3)?)?;
+// The eigenvalues are 1 ± i√2. The positive imaginary part comes first.
+assert_eq!(r.eigenvalues[0].im.as_bounds(),
+           (&Decimal::new(141, 2), &Decimal::new(142, 2)));
+assert_eq!(r.backward_error_squared_upper, Rational::ZERO);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each real singleton is exact. In a complex block `[[a, b], [c, d]]`
+the real part (a + d) / 2 and squared imaginary magnitude
+−((a − d)² + 4 b c) / 4 are terminating decimals. Compute both exactly
+and round the square root outward. Check both endpoint squares against
+the exact radicand and reflect the interval for the conjugate root.
+As diagnostics, real parts can exceed caller precision. Imaginary
+endpoints use caller precision with wide exponent limits, including
+when cancellation gives an imaginary part below the caller's exponent
+range. Arithmetic conditions accumulate with deferred traps.
+
+For order n let r and e be the largest absolute entries of A Q − Q T
+and QᵀQ − I. The spectral norm of QᵀQ − I is at most n e < 1, so the
+squared smallest singular value of Q is at least 1 − n e. Since
+A − B = (A Q − Q T) Q⁻¹ and the Frobenius norm of A Q − Q T is at most
+n r, the exact rational `backward_error_squared_upper` = (n r)² / (1 − n e)
+bounds the **absolute squared Frobenius norm** of A − B. This measures
+the input perturbation. A highly nonnormal A may have eigenvalues
+outside these rectangles even when the bound is small.
 
 ## Verified eigenvalue counts for interval matrices
 

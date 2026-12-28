@@ -1,4 +1,5 @@
 //! Single-rounding, exact rational references and adapter-specific storage order.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{ConversionError, Fixed32, Rational, Rounding};

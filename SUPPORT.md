@@ -139,7 +139,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 
 | Feature | Adds |
 | --- | --- |
-| `alloc` | `Decimal`, `Context`, `Rational`, `QuadraticSurd`, adaptive accumulators and extended radian reduction in `no_std` |
+| `alloc` | `Decimal`, `Context`, `Rational`, `QuadraticSurd`, [real enclosures](docs/real/README.md), adaptive accumulators and extended radian reduction in `no_std` |
 | `std` | `alloc` and standard-library support in the integer dependencies |
 | `large-dpd-tables` | Two extra decode tables totaling 8 KiB for DPD64, DPD96, DPD128 and DPD256 |
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
@@ -153,9 +153,10 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 ## Reproducible simulation sampling
 
 [`sampling::Pcg32`](crates/numkit/src/sampling.rs) implements PCG XSH RR
-64/32 with explicit seed and stream selection. It works with core alone
-and never allocates. Use it only for deterministic simulations. It is
-unsuitable for secrets, tokens or other security-sensitive data.
+64/32 with explicit seed and stream selection. The raw stream and discrete
+methods work with core alone and never allocate. Use the generator
+only for deterministic simulations. It is unsuitable for secrets,
+tokens or other security-sensitive data.
 
 Call `Pcg32::new(seed, stream)` with any 64-bit seed and a 63-bit stream.
 The odd increment is 2·stream + 1. Start from zero, step once, add the
@@ -192,6 +193,159 @@ stream and call sequence to replay a run. Distinct streams do not imply
 statistical independence. The optional `rand` adapter implements
 `TryRng` with infallible word and byte methods. Pin external distributions
 separately if their consumption must also be reproducible.
+
+### Wishart sampling
+
+With `alloc`, [`Pcg32::wishart_cholesky`](crates/numkit/src/sampling/continuous/multivariate/wishart.rs)
+takes a dimension d, degrees of freedom df, a lower factor L and
+the requested number of significant digits. L is the Cholesky
+factor of the **scale** V = L Lᵀ. Both L and the returned factor B
+use d×d row-major storage with positive diagonal and explicit zeros
+above it. B represents a draw X = B Bᵀ. This keeps X positive
+definite in exact arithmetic. Under the ideal continuous law
+the mean of X is df V.
+
+Bartlett's construction forms B = L A. Row i of A, numbering from
+zero, takes i standard normals followed by the square root of a
+gamma draw with shape (df−i)/2 and scale 2. A successful factor
+consumes d(d+1) words. All draws use the finite midpoint grid,
+which limits tail coverage. An error leaves the stream unchanged.
+
+Use 1–16 dimensions, 1–72 digits and d−1 < df ≤ 10⁶. Each shape
+must be at least 10⁻¹⁶. The difference df−i is computed exactly
+before checking the scalar input limits. All nonzero inputs and
+derived shapes allow 128 digits and absolute adjusted exponents
+up to 128. Zero entries may have any exponent.
+
+The sampler computes the scalar draws and square roots with
+24 extra digits. Each entry of the triangular product uses an
+exact dot product of the guarded values and rounds to nearest
+even. The cancellation check below is applied once with that
+guard. A failed projection returns `Range`. These approximations
+carry no correct rounding guarantee. The product uses O(d³)
+operations and the sampler stores O(d²) decimal values.
+
+[Tests](crates/numkit/tests/sampling/wishart.rs) compare
+[dense reference factors](crates/numkit/tests/sampling/wishart.txt)
+obtained by independent inverse evaluations followed by Cholesky
+factorization of the full X. They also check replay, the degree
+boundary and cancellation in a late product.
+
+### Multivariate normal sampling
+
+With `alloc`, [`Pcg32::multivariate_normal`](crates/numkit/src/sampling/continuous/multivariate.rs)
+takes a mean vector, the **lower Cholesky factor** L and a significant
+digit precision. Supply 1–16 coordinates and the full square factor
+in row-major order, including zeros above the diagonal. The diagonal
+must be positive. Precompute the factor once and reuse it for multiple
+draws. The target covariance is L Lᵀ. For example, the factor
+`[2,0,-1,3]` gives variances 4 and 10 and covariance −2.
+
+The transform is μ + Lz. Each standard score in z uses the same
+discrete midpoint grid as the scalar normal method. The ideal normal
+law assumes independent uniforms. Finite simulation words limit the
+tails and do not guarantee independence. Each vector consumes two
+raw words per coordinate in order. An error advances none.
+
+Request 1–96 significant digits. The scalar normal parameter limits
+also apply here. Zero entries can have any exponent. For each row,
+`DecimalDot` adds the exact products of coefficients and guarded
+scores to the mean before a single nearest-even rounding. A retry
+recomputes all scores from the same words. Attempts use 24, 80 and
+160 extra digits. The cancellation check reserves eight digits and
+two more for a row with multiple nonzero factors. This is an accuracy
+heuristic. An unresolved row returns `Range` for the entire vector.
+Each attempt uses d inverse evaluations and at most d(d+1)/2
+factor products, with O(d) additional decimal values.
+
+[Tests](crates/numkit/tests/sampling/multivariate.rs) compare
+[correlated reference vectors](crates/numkit/tests/sampling/multivariate.txt)
+from independent inverse error function evaluations. They also check
+diagonal factors, zero exponents, replay and severe cancellation.
+
+### Continuous distributions
+
+With `alloc`, [scalar continuous draws](crates/numkit/src/sampling/continuous.rs)
+use the same two consecutive words as `next_u64()`, least significant
+word first. For the resulting integer w, `unit_open()` returns the
+exact decimal U(w) = (2w + 1) / 2⁶⁵. Under an independent uniform
+word model this selects equal-probability midpoints in (0, 1).
+The midpoint grid excludes both endpoints and one half.
+
+- `normal(mean, std_dev, precision)` applies the standard normal
+  quantile, scales it by a positive standard deviation and adds the
+  mean. Complementary words give opposite standard scores. Before
+  scaling, the extreme scores are about ±9.15529.
+- `exponential(rate, precision)` returns −ln(1−U) / rate for a
+  positive rate. The complement is exactly U(!w). The largest
+  unrounded variate on the grid is 65 ln(2) / rate.
+- [`gamma(shape, scale, precision)`](crates/numkit/src/sampling/continuous/shapes.rs)
+  takes a **scale**. The mean of the underlying law is shape × scale.
+  With shape one this corresponds to the exponential law with rate 1/scale.
+- `beta(a, b, precision)` takes two shapes. Its rounded value may equal
+  one even though the exact midpoint probability is strictly below one.
+
+These are discrete approximations. A sequence of two-word draws
+revisits the same state after 2⁶³ draws, so a stream cannot visit
+every possible 64-bit word pair in this pattern. More significant
+digits do not increase the randomness. Each successful scalar draw
+consumes exactly two words, including retries at higher working precision.
+An error consumes none. Repeating an unchanged call at the same
+stream position repeats the error.
+
+Request 1–96 significant digits. Nonzero parameters have at most
+128 digits and absolute adjusted exponent at most 128. Gamma and beta
+shapes must also lie between 10⁻¹⁶ and 10⁶ inclusive. These two draws
+use the exact smaller probability U or 1−U with the corresponding
+guarded lower or upper inverse. Even valid parameters can exceed
+the inverse solver’s work or range limits, giving `Range`. For example,
+the beta search can fail when the quantile lies within `1e-1000000` of
+an endpoint. Silently skipping a failed draw would change the sample.
+
+Normal and exponential draws use 24 guard digits, with additional
+attempts at 80 and 160 for a normal draw that nearly cancels the mean.
+A draw with fewer than eight estimated guard digits returns `Range`.
+The final operation rounds the approximation to nearest with ties
+to even. Correct rounding of the mathematical quantile is not
+guaranteed. Pin the library version to reproduce the numerical
+approximations as well as the word stream.
+
+[Tests](crates/numkit/tests/sampling/continuous.rs) compare the
+[reference stream](crates/numkit/tests/sampling/continuous.txt)
+to independent 200- and 370-digit transforms, including at one
+significant digit. [Gamma and beta checks](crates/numkit/tests/sampling/shapes.rs)
+compare both inverse tails with [independent bisections](crates/numkit/tests/sampling/shapes.txt)
+of the regularized integrals.
+
+### Dirichlet sampling
+
+With `alloc`, [`dirichlet(shapes, places)`](crates/numkit/src/sampling/continuous/dirichlet.rs)
+samples a **quantized** simplex vector. Supply 2–64 shapes satisfying
+the gamma limits and request 1–72 fractional places. A successful
+d-dimensional draw consumes 2d words in coordinate order. An error
+leaves the stream at its original position, even if the final
+normalization fails.
+
+The ideal distribution normalizes independent positive gamma variables.
+This simulation draws unit-scale gamma weights at `places + 24`
+significant digits, subject to the same discrete probabilities and
+approximate inversions as scalar draws. If the largest and smallest
+coefficient exponents differ by more than 4,096, it returns `Range`
+before expanding the large shift.
+
+The normalization uses exact integer weights. Take the floor of
+each share of 10^places units, then assign leftover units to the
+largest remainders in descending order. Earlier components win ties.
+Every result has exponent `-places`, and the sum is exactly one.
+Each coordinate is within one grid unit of its share of the computed
+weights. That bound accounts only for quantization. Even with positive
+weights, a coordinate can become zero or one. On a tenths grid, at most
+ten coordinates can be positive.
+
+[Tests](crates/numkit/tests/sampling/dirichlet.rs) include
+[reference vectors](crates/numkit/tests/sampling/dirichlet.txt)
+from independent incomplete integral bisections followed by rational
+apportionment.
 
 ### Discrete sampling
 
@@ -569,7 +723,7 @@ and `Product` for owned and borrowed values. Signed types also implement
 negation. Integer coefficients, decimals and rationals add `%`. For types
 without infinities or NaNs, eager arithmetic operators panic where the
 checked method returns an error, even in release builds. The operators on
-[`numkit_real::Real`](crates/real/src/lib.rs) build an expression and defer
+[`numkit::real::Real`](crates/numkit/src/real/mod.rs) build an expression and defer
 arithmetic errors until you request an enclosure.
 
 For two BID or DPD values of the same type, `a.scaled_prod(b)` returns a
@@ -1006,7 +1160,7 @@ use the byte budget. The exponent bound applies both to the written
 exponent and to the stored exponent after subtracting the fractional
 digit count, even for zero. For example, `-0.00e-3` needs eight bytes,
 three digits and an exponent limit of five. Both exponents must also fit
-within ±(`MAX_EXPONENT` + `MAX_PRECISION`).
+within ±(`MAX_EXPONENT` + `Context::MAX_PRECISION`).
 
 Limits are inclusive. Exceeding one returns `ConversionError::Range`
 without rounding. The adjusted exponent can still be larger, as in
@@ -1016,13 +1170,30 @@ existing behavior.
 
 ### Working storage
 
-`Context::new` accepts 1 through `MAX_PRECISION` (10,000,000) digits.
-Default adjusted exponent bounds are ±999,999,999,999,999,999. The same
-digit limit applies to `Context::UNLIMITED`, bounded conversions and binary
-serialization of `Decimal`. Use trusted precision settings, since some
-operations allocate space for every requested digit. Transcendental
-functions raise `INSUFFICIENT_STORAGE` when they need more than 100,000
-working places.
+`Context::new` accepts 1 through `Context::MAX_PRECISION` digits.
+The upper bound leaves room for intermediate sizes and exponent offsets
+on the target. Default adjusted exponent bounds are ±999,999,999,999,999,999.
+The module constant `numkit::MAX_PRECISION` (10,000,000) remains the default
+expansion budget. Exact arithmetic can retain larger supplied coefficients.
+
+Use trusted settings. Some operations allocate space for every requested
+digit. `with_work_limit` sets a per-operation allowance for dense expansion
+and mathematical work, including guard places. It can raise or lower the
+defaults. It does not measure bytes, elapsed time or total allocations.
+For example, `Context::new(99_969)?.with_work_limit(100_001)` allows π to
+use 32 guard places. A shortfall can signal `INSUFFICIENT_STORAGE` or
+return `ConversionError::Range` on a fallible conversion or reduction.
+
+| Operation | Default budget | How to change it |
+| --- | --- | --- |
+| Exact alignment and dense reductions | 10,000,000 places | `Context::UNLIMITED.with_work_limit(n)` |
+| General math including scaled integer roots | 100,000 working places | `cx.with_work_limit(n)` |
+| Gamma series | 4,096 requested digits | Allow working places including guards with `cx.with_work_limit(n)`. Coefficient storage grows quadratically. |
+| Decimal to integer or ratio | 10,000,000 places of expansion | `to_bigint_with_limit`, `to_ratio_with_limit`, `to_rational_with_limit` |
+| Rational expansion, scaling and powers | 10,000,000 digits | `parse_decimal_with_limit`, `to_decimal_scale_with_limit`, `checked_powi_with_limit` |
+| Fixed decimal text | Display can fall back to exponent notation | `write_fixed(places, mode, out)` uses the caller's byte slice and reports insufficient space. |
+
+
 Exact addition of `1e9999999` and `1` can require ten million digits.
 Limit input length, exponent and requested precision before exact
 arithmetic, conversion to integers or ratios, or summing weights.
@@ -1052,11 +1223,14 @@ ctx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
 ```
 
 The first product grows the result and scratch buffers. The second
-operation reuses both. Larger inputs can grow either buffer. Conversions,
-fallback arithmetic and numeric values can still allocate separately.
+operation reuses both. At precisions up to 37 digits, `mul_into_with_scratch`
+keeps large products in scratch so rounding to an inline result leaves the
+buffer available for the next call. This works with both global and custom
+allocators. Larger inputs can grow either buffer. Conversions, fallback
+arithmetic and numeric values can still allocate separately.
 See [destination measurements](tools/destination/README.md).
 
-### Allocators for reusable storage
+### Allocators for values and reusable storage
 
 With `alloc` and Rust 1.100 or later, pass an allocator to an `_in`
 constructor. For example, replace `Scratch::new()` above with
@@ -1067,6 +1241,12 @@ available on Rust 1.94.
 
 | Constructor | Storage using the allocator |
 | --- | --- |
+| `Decimal::new_in`, `zero_in`, `one_in`, `parse_in`, `parse_with_limits_in`, `from_decimal_limbs_in`, `from_parts_in`, `compose_in` | Coefficient or NaN payload above the inline range |
+| `DecimalUint::new_in`, `from_limbs_le_in` | Promoted unsigned integer limbs |
+| `Decimal::decompose_in` | Coefficient bytes in `Parts` |
+| `BigFixed::<S>::from_i128_in`, `from_raw_in`, `parse_exact_in` | Fixed-scale decimal coefficient |
+| `FloatExpansion::from_f64_in`, `from_components_in` | Normalized binary64 components |
+| `RationalPolynomial::new_in` | Descending coefficient vector |
 | `Scratch::new_in` | Scaled operands and recursive arithmetic scratch |
 | `ExactSum::<Bid128>::new_in`, `ExactDot::<Bid128>::new_in` and other BID/DPD 96, 128 and 256 formats | Bins that outgrow inline storage |
 | `BarycentricTable::new_in`, `PchipTable::new_in` | Sorted point references and weights, or slopes |
@@ -1075,9 +1255,51 @@ available on Rust 1.94.
 | `reverse::Tape::new_in` | Recorded nodes and temporary adjoints |
 | `RationalPolynomial::real_root_counter_in` | Retained Sturm chains and their coefficient lists |
 
-`DecimalSum` and `DecimalDot` keep their sparse bins in a globally allocated
-`BTreeMap`. Returned values, tape identities, nested big integers and other
-temporary calculations keep their own allocation policies.
+A decimal retains the allocator when its coefficient fits inline. On
+promotion, arithmetic operators use the left operand's allocator. Assignment,
+`clone_from` and `Context` methods ending in `_into` keep the destination's
+allocator. Use `clone_in` to copy a decimal or unsigned coefficient to another
+allocator. `into_coefficient` and `from_coefficient` move the limb buffer.
+
+```rust,ignore
+use numkit::{Context, Decimal, Scratch};
+use std::alloc::System;
+
+let values = System;
+let temps = System;
+let x = Decimal::parse_in("123456789012345678901234567890", &values).unwrap();
+let y = Decimal::new_in(123456789012345, 2, &values);
+let mut out = Decimal::zero_in(&values);
+let mut scratch = Scratch::new_in(&temps);
+let mut ctx = Context::UNLIMITED;
+ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+assert_eq!(out, &x * &y);
+```
+
+Shared references to allocators implement `DecimalAllocator` automatically.
+An owned, cloneable local allocator can opt into decimal arithmetic with
+`impl numkit::DecimalAllocator for MyAllocator {}`. The ordinary constants,
+`FromStr`, and context methods returning `Decimal` use global storage.
+For APIs that require an ordinary `Decimal`, use `x.clone_in(std::alloc::Global)`.
+
+Decimal addition, subtraction, multiplication, fused multiply-add,
+division, remainder and rounding use the same arithmetic for global,
+custom and mixed allocators. The returning and destination methods
+borrow operand digits and round in place. Without an explicit `Scratch`,
+destination methods use the destination allocator for temporary buffers.
+Arithmetic operators use the left operand's allocator. Assignments can
+reuse its coefficient even when the right operand uses a different allocator.
+
+When these operations return an ordinary `Decimal`, the first custom
+operand supplies temporary storage and a promoted final result uses the
+global allocator. `DecimalUint` multiplication and division use the left
+allocator. `decompose_in` writes the coefficient bytes directly into the
+requested allocator.
+
+Other operations, including binary float conversions and integer square
+roots, can still use global buffers. `DecimalSum` and `DecimalDot` keep
+their sparse bins in a globally allocated `BTreeMap`. Tape identities
+and nested big integers keep their own allocation policies.
 
 ## IEEE minimum and maximum
 
@@ -1187,10 +1409,10 @@ free, as is the implicit denominator of an integer. The length check
 rejects more than `max_digits + 2` bytes before scanning. The exact
 digit check precedes coefficient storage and reduction.
 
-The caller sets this digit budget. Each input magnitude on the bounded
-types must still fit 512 bits before reduction. The 154-digit bounded
-limit for `parse_decimal_with_limit` concerns decimal expansion, so
-it does not apply to integer or fraction text.
+With `alloc`, bounded rational types retry oversized components at arbitrary
+precision before narrowing the reduced ratio. Without `alloc`, components
+must fit 512 bits before reduction and decimal expansion uses at most 154
+digits. The default bounded decimal parser allows 154 digits in either build.
 
 Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
 numerator and a `BigUint` denominator, or `Rational::from` to widen a
@@ -1354,7 +1576,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
-  split result from a decimal measurement, use [RealSet](crates/real/README.md#measured-sets).
+  split result from a decimal measurement, use [RealSet](docs/real/README.md#measured-sets).
 - `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
@@ -1729,7 +1951,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 | Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. Each stored numerator and denominator is limited to 4,096 bits. Requires `alloc`. |
-| A lazy expression with an absolute error budget | [`numkit-real`](crates/real/README.md) is a separate experimental crate. |
+| A lazy expression with an absolute error budget | [`real::Real`](docs/real/README.md) refines its bounds on request. Requires `alloc`. |
 
 For BID, DPD and allocating `Decimal` components, `Complex` provides
 `try_tan`, `try_sinh`, `try_cosh` and `try_tanh`. The tangents scale the
@@ -1866,7 +2088,9 @@ leading window when bounds on the lower terms agree on all digits needed
 for rounding. Otherwise it processes inputs ordered by exponent in either
 direction in one more pass. Unordered inputs can take one pass per occupied
 window when cancellation or rounding leaves the bounds inconclusive.
-`Decimal` alignment can return `Range` beyond `MAX_PRECISION`.
+Rounded `Decimal` means and norms retain sparse terms across exponent gaps.
+Dense exact alignment checks the remaining bins against the expansion budget
+after cancellation.
 
 ### Median and quantiles
 
@@ -1910,8 +2134,8 @@ all terms within `u128` even at `u64::MAX`. The interpolation weights sum to
 at most 8q. Divide the exact weighted sum before the only rounding.
 Bounded formats preserve a single selected observation and raise no
 flags for it. For `Decimal`, the context also applies
-to a single selected value. Interpolating two observations uses the
-weighted mean's `MAX_PRECISION` limit on the digit span of the products.
+to a single selected value. Interpolation uses the weighted mean's sparse
+numerator and checks the denominator against the dense expansion budget.
 
 ### Quantiles of frequency counts
 
@@ -1976,6 +2200,24 @@ give −0 in every mode. Cancellation across signs gives −0 under
 `Floor` and +0 otherwise. The [tests](crates/numkit/tests/accumulator_destinations.rs)
 check encoded words as well as values and flags.
 
+To select a signed fixed destination, call
+`try_finish_fixed::<D>(mode)` on any `ExactSum` or `ExactDot`, or on
+either borrowed decimal256 accumulator. Choose `Fixed32` through
+`Fixed256` with any compile-time scale, or `Numeric<P, S>` with
+1 through 76 digits. Generic callers use `D: Accumulate + DecimalFixed`.
+This permits changing the width, scale and decimal precision independently
+of the input. For example, at scale −2 the exact sum 9950 rounds to
+10000 under HalfEven. That fits `Numeric<3, -2>` and exceeds
+`Numeric<2, -2>`. A result outside the destination bounds after rounding
+gives `ConversionError::Range` and leaves the total intact.
+
+For a nonzero total, dropping digits from the preferred quantum sets
+`ROUNDED` even when all discarded digits are zero. A numerical change
+also sets `INEXACT`. Exact zero loses its sign and raises no flags.
+The [fixed destination tests](crates/numkit/tests/fixed_accumulator_destinations.rs)
+exercise both signed 77-digit endpoints and compare final values and
+flags with separately quantized decimal totals.
+
 | Inputs | Available storage |
 | --- | --- |
 | `Fixed*`, `Numeric`, BID/DPD32 and 64 | Inline `ExactSum` and `ExactDot` |
@@ -2013,7 +2255,7 @@ context's flags and leave the stream intact. An empty stream gives +0.
 
 Use `with_limits(max_digits, max_bins)` to bound work. The span from the
 smallest input exponent to the largest adjusted exponent, inclusive,
-cannot exceed `max_digits` (default and ceiling `MAX_PRECISION`). Count
+cannot exceed `max_digits` (default `MAX_PRECISION`). Count
 each product as one exact term, including zeros. A nonzero bin groups
 stored exponents in a block of 1,024 places. Merge checks the union of
 occupied bins against the receiver's limit before cancellation. Failed
@@ -2650,6 +2892,11 @@ handle dimensions 1–16 and require a positive definite covariance.
 The determinant and quadratic form stay exact until log-density
 evaluation. Mixed moments through total order 12 round once.
 
+The [Wishart law](docs/math/wishart.md) uses a positive definite scale
+matrix and real degrees of freedom above the dimension minus one.
+Compute densities and log densities on positive definite observations,
+or means and covariances of individual matrix entries.
+
 The [log-normal and Weibull methods](docs/math/positive-distributions.md)
 provide densities, lower and upper probabilities, quantiles and inverse
 survival probabilities. They use up to 960 requested digits and evaluate
@@ -2661,7 +2908,7 @@ from poles, and evaluates the density and log density. Means, covariances
 and mixed moments up to total order 64 divide exact integers once.
 
 Gamma has poles at nonpositive integers. Its arbitrary
-precision series path supports up to 4,096 requested digits.
+precision series path defaults to 4,096 requested digits.
 
 With `alloc`, [real Lambert W](docs/math/lambert-w.md) solves w exp(w) = x
 on the principal (`Context::lambert_w0`) and lower (`Context::lambert_wm1`)
@@ -2679,7 +2926,7 @@ radian reduction entirely.
 | Bounded, default build | A 33,000-digit table covers stored exponents through 32,840 for coefficients up to 128 bits and 32,790 for wider ones. |
 | Decimal256 with `alloc` | A packed reciprocal table adds 662,480 read-only bytes when linked. A 12-word window covers the full finite range. Ambiguous rounding can trigger heap-backed retries. |
 | `Scaled96`, `Scaled128`, `Scaled256` with `alloc` | Extended reduction through adjusted exponent 1,572,864. |
-| `Context` | Higher precision from adjusted exponent 1,024. Up to 100,000 fractional input places and 100,000 working places including 160 guard places. Long windows can require exponent-sized temporaries. |
+| `Context` | Higher precision from adjusted exponent 1,024. Defaults to adjusted exponent ≤ 1,572,864 and 100,000 working places including 160 guard places. Use `with_work_limit` to change both. Fractional input is reduced to the working window. Long windows can require exponent-sized temporaries. |
 
 Exhaustion raises `INSUFFICIENT_STORAGE` on floating words or contexts,
 or `ConversionError::Range` on checked bounded calls.
@@ -2801,6 +3048,9 @@ scale that fits `i32`. It rejects trailing items, indefinite lengths and
 special values.
 
 ## Integrations
+
+Cargo features implement traits from other libraries on numkit types.
+Separate packages hold [adapters with their own types](integrations/README.md).
 
 - The standalone [MySQL adapter](integrations/mysql/README.md) provides
   exact signed DECIMAL(P,S) columns for SQLx and Diesel. It checks scale
@@ -2970,12 +3220,15 @@ decoding. `Rounding` uses the variant name as text. Binary codes 0 through
 9 denote `HalfEven`, `HalfUp`, `HalfDown`, `Down`, `Up`, `Ceiling`, `Floor`,
 `ZeroFiveUp`, `HalfCeiling` and `HalfFloor` in that order.
 
-With `alloc`, `Context` is a tuple of version (u8, currently 1), precision
+With `alloc`, `Context` is a tuple of version (u8), precision
 (u32), minimum and maximum adjusted exponents (i64), clamp and exact
 booleans, rounding mode, trap mask and sticky flags. Decoding checks
 precision and exponent bounds. Exact mode requires the precision of
-`Context::UNLIMITED`. Before using untrusted settings, impose application
-limits on precision and exponent range. Arithmetic with a valid context
+`Context::UNLIMITED`. Settings in the original range without a work override
+keep version 1. Wider contexts and explicit work budgets use version 2,
+replacing the precision field with `(precision, optional work limit)` as
+`(usize, Option<usize>)`. Before using untrusted settings, impose application
+limits on precision, work and exponent range. Arithmetic with a valid context
 can still require substantial memory.
 
 ### Binary decimal fields
@@ -2998,7 +3251,8 @@ can change scale or type if the destination fits exactly.
 or NaN payload. The reader rejects more than 4,152,411 coefficient bytes
 before constructing an integer. Set a message size limit in the outer format
 as well, since it may buffer bytes before calling Serde. For larger trusted
-coefficients, use `Decimal::from_parts` directly.
+coefficients, use `Decimal::serialize_binary_with_limit` and
+`Decimal::deserialize_binary_with_limit` with an explicit digit budget.
 
 ### Rational serialization
 

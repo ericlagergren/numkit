@@ -1,13 +1,14 @@
-[workspace]
-
 [package]
 name = "numkit-arrays"
 version = "0.1.0"
 description = "Checked array arithmetic and exact dot products with numkit"
-edition = "2024"
-rust-version = "1.94"
-license = "BSD-3-Clause"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
+
+[lints]
+workspace = true
 
 [features]
 default = []
@@ -40,10 +41,3 @@ required-features = ["ndarray", "rayon"]
 [[example]]
 name = "lu_timings"
 required-features = ["ndarray", "rayon"]
-
-[lints.rust]
-missing_docs = "deny"
-unsafe_code = "deny"
-
-[lints.clippy]
-wildcard_imports = "deny"

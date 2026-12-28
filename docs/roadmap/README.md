@@ -18,26 +18,26 @@ correctness and performance checks for each milestone.
 Use [issue #435](https://github.com/ericlagergren/numkit/issues/435) as
 the live tracker for priorities, open proposals and review status.
 The tables below summarize merged work in this checkout, including
-[`numkit-real`](../../crates/real/README.md) and the standalone adapters.
+[`numkit::real`](../real/README.md) and the [integrations](../../integrations/README.md).
 Each linked implementation has its own domain and work limits.
 
-**First milestone reached.** The [balance example](../../crates/real/examples/balance.rs)
+**First milestone reached.** The [balance example](../../crates/numkit/examples/balance.rs)
 certifies that 100 × exp(1/20) rounds half-even to **105.13**. At three
 working digits the evaluator returns the last bounds and `Stop::Precision`.
-The [decision tests](../../crates/real/tests/decision.rs) check both outcomes.
+The [decision tests](../../crates/numkit/tests/real/decision.rs) check both outcomes.
 
 | Stage | Available now | Remaining work |
 | --- | --- | --- |
-| V1–V3 | [Measured sets](../../crates/real/tests/sets.rs), [adaptive evaluation](../../crates/real/tests/adaptive.rs), certified decisions, [affine arithmetic](../../crates/real/tests/affine.rs) and [Taylor models](../../crates/real/TAYLOR.md) | Carry dependencies and partial domains through more composed expressions. Extend [boundary checks](../../crates/real/tests/review_regressions.rs) to final flags. |
+| V1–V3 | [Measured sets](../../crates/numkit/tests/real/sets.rs), [adaptive evaluation](../../crates/numkit/tests/real/adaptive.rs), certified decisions, [affine arithmetic](../../crates/numkit/tests/real/affine.rs) and [Taylor models](../real/TAYLOR.md) | Carry dependencies and partial domains through more composed expressions. Extend [boundary checks](../../crates/numkit/tests/real/review_regressions.rs) to final flags. |
 | V4 | [Direct decimal ball arithmetic and chain measurements](../ball-arithmetic.md), [geometry](../../crates/numkit/tests/ball_geometry.rs) and a [compact radius experiment](../../crates/numkit/tests/compact_ball.rs) | Keep [compact radii](../ball-arithmetic.md#choosing-the-radius-precision) opt-in. Compare enclosure width and cost on more workloads before changing defaults. |
-| V5 | [Measured elementary functions](../../crates/real/tests/measured_functions.rs), [atan2](../../crates/real/tests/atan2.rs), [powers and logarithms](../../crates/real/tests/powers.rs) | Share reductions and error bounds across real expressions, measured sets and balls. |
+| V5 | [Measured elementary functions](../../crates/numkit/tests/real/measured_functions.rs), [atan2](../../crates/numkit/tests/real/atan2.rs), [powers and logarithms](../../crates/numkit/tests/real/powers.rs) | Share reductions and error bounds across real expressions, measured sets and balls. |
 | V6 | [Complex boxes](../complex-boxes.md) support arithmetic, modulus, square root, argument, log, powers, exp, sin, cos, tan and tanh | Extend inverse and hyperbolic functions with explicit cut and pole tests. |
-| V7 | [Gaussian error functions](../../crates/real/EVIDENCE.md#gaussian-error-functions), [normal tails](../../crates/real/tests/normal.rs) and [quantiles](../../crates/real/tests/normal_inverse.rs) | Enclose more special functions, distribution tails and inverses. |
-| V8 | [Real ball polynomials and series](../../crates/real/EVIDENCE.md#formal-power-series) include analytic bounds for exp, sin, cos, reciprocal and log. [Complex ball polynomials](../../crates/real/EVIDENCE.md#complex-ball-polynomials) and [formal series](../../crates/real/EVIDENCE.md#complex-formal-series) enclose coefficients. [Complex products](../../crates/real/EVIDENCE.md#complex-product-remainders) also bound discarded terms. | Bound analytic tails for complex elementary functions, including near poles and cuts. |
-| V9 | [Scalar interval Newton](../../crates/real/EVIDENCE.md#scalar-interval-newton-certificates), [Krawczyk certificates](../krawczyk.md) and [exact real root counts](../../crates/numkit/tests/sturm_counts.rs) with multiplicities | Certify complex disk counts and root clusters under coefficient uncertainty. |
-| V10 | [Verified Simpson integration](../math/verified-integral.md), [real polynomial integrals with signed remainders](../../crates/real/EVIDENCE.md#integrals-of-ball-polynomials) and [complex polynomial segments](../../crates/real/EVIDENCE.md#complex-segment-integrals) | Extend validated quadrature, piecewise paths and integrals of composed functions. |
+| V7 | [Gaussian error functions](../real/EVIDENCE.md#gaussian-error-functions), [normal tails](../../crates/numkit/tests/real/normal.rs) and [quantiles](../../crates/numkit/tests/real/normal_inverse.rs) | Enclose more special functions, distribution tails and inverses. |
+| V8 | [Real ball polynomials and series](../real/EVIDENCE.md#formal-power-series) include analytic bounds for exp, sin, cos, reciprocal and log. [Complex ball polynomials](../real/EVIDENCE.md#complex-ball-polynomials) and [formal series](../real/EVIDENCE.md#complex-formal-series) enclose coefficients. [Complex products](../real/EVIDENCE.md#complex-product-remainders) also bound discarded terms. | Bound analytic tails for complex elementary functions, including near poles and cuts. |
+| V9 | [Scalar interval Newton](../real/EVIDENCE.md#scalar-interval-newton-certificates), [Krawczyk certificates](../krawczyk.md) and [exact real root counts](../../crates/numkit/tests/sturm_counts.rs) with multiplicities | Certify complex disk counts and root clusters under coefficient uncertainty. |
+| V10 | [Verified Simpson integration](../math/verified-integral.md), [real polynomial integrals with signed remainders](../real/EVIDENCE.md#integrals-of-ball-polynomials) and [complex polynomial segments](../real/EVIDENCE.md#complex-segment-integrals) | Extend validated quadrature, piecewise paths and integrals of composed functions. |
 | V11 | The array adapter verifies [real](../../integrations/arrays/README.md#verified-interval-linear-systems) and [complex](../../integrations/arrays/README.md#verified-complex-linear-systems) solves and inverses. It encloses [determinants](../../integrations/arrays/README.md#verified-interval-determinants) and [matrix products](../../integrations/arrays/README.md#verified-interval-matrix-products). | Increase supported dimensions and test certificate widths against exact solutions. |
-| V12 | [Exact, Arb and Acb reference cases](../../crates/real/EVIDENCE.md) and a reproducible cost report | Extend independent checks to new domains and measure time to a specified accuracy. |
+| V12 | [Exact, Arb and Acb reference cases](../real/EVIDENCE.md) and a reproducible cost report | Extend independent checks to new domains and measure time to a specified accuracy. |
 
 ## Status by area
 
@@ -74,8 +74,8 @@ and describe the limits of each implementation.
    values and wider argument ranges.
 
 The area pages link to the tests for each extension. Query engines,
-archives and migration adapters live in standalone packages under
-[`integrations/`](../../integrations).
+archives and migration adapters live in separate workspace packages under
+[`integrations/`](../../integrations/README.md).
 
 ## Dependencies
 
@@ -104,7 +104,7 @@ tests. [Verification](../../VERIFICATION.md) covers formatting, independent
 references and broader feature combinations.
 
 ```sh
-cargo test --locked -p numkit-real
+cargo test --locked --features alloc --test real
 cargo test --locked --test engineering --test interval_round --test interval_subdivision
 cargo check --locked --lib --no-default-features --features serde
 cargo test --locked --features serde --test rational_integrations

@@ -1,4 +1,9 @@
 //! Condition-number witnesses independent of midpoint elimination.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Complex, Decimal as D, Interval, MAX_EXPONENT, Rational as Q};

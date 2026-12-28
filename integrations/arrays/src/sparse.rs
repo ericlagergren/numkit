@@ -6,7 +6,15 @@ use numkit::ConversionError;
 use crate::DotElement;
 
 mod cg;
-pub use cg::{CgReport, CgStop, SparseSolveError};
+mod decimal_cg;
+mod gmres;
+mod iterative;
+mod lanczos;
+pub use cg::{CgReport, CgStop};
+pub use decimal_cg::{DecimalCgReport, DecimalCgStop};
+pub use gmres::{GmresReport, GmresStop};
+pub use iterative::SparseSolveError;
+pub use lanczos::{LanczosReport, LanczosStop, RitzEstimate};
 
 /// Default byte limit for newly requested sparse operation buffers (256 MiB).
 ///

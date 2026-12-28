@@ -439,6 +439,52 @@ endpoints use the 4,096-bit component limit. A b-bit integer has
 an nth power of at least n(b−1)+1 bits, so some oversize powers
 can be rejected before exponentiation.
 
+## Evaluating a rational polynomial
+
+Use [`RationalPolynomial::evaluate_algebraic`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/evaluate.rs)
+for a polynomial f at one root α. For example, if α⁶ = 2, the
+binary product α(α+1) uses two degree-six inputs and would exceed
+the degree limit of 32. Direct evaluation of α² + α + 1 uses the
+same α throughout and needs degree six.
+
+```rust
+use numkit::{AlgebraicReal, ConversionError, Rational as Q, RationalPolynomial as P};
+
+let n = Q::from_integer;
+let p = P::new([1, 0, 0, 0, 0, 0, -2].map(n));
+let x = AlgebraicReal::new(p, n(1)..=n(2))?;
+let shifted = x.checked_affine(&n(1), &n(1))?;
+assert_eq!(x.checked_mul(&shifted, 16), Err(ConversionError::Range));
+let f = P::new([1, 1, 1].map(n));
+let y = f.evaluate_algebraic(&x, 16)?.unwrap();
+let expected = P::new([1, -6, 15, -24, 9, 6, 1].map(n));
+assert_eq!(y, AlgebraicReal::new(expected, n(3)..=n(4))?);
+# Ok::<(), ConversionError>(())
+```
+
+For a monic defining polynomial p of degree d, the resultant in z of
+p(z) and t−f(z) equals the product of t−f(β) over all roots β of p,
+counting multiplicity. Its degree is d, including when distinct
+conjugates have the same image. Recover the polynomial by the same
+d+1 exact samples used for arithmetic. Constant polynomials, recognized
+rational arguments and affine functions have direct paths.
+
+Enclose the selected value by interval Horner evaluation. At each
+step take the extrema of four exact endpoint products before adding
+the next coefficient. The enclosure can contain extra candidate
+values, including real images of nonreal roots. If so, bisect the
+input isolator and recompute the enclosure. Each bisection costs
+one step. `Ok(None)` means the budget ran out before the candidate
+was unique.
+
+Check the map's degree and coefficients even for a zero argument.
+The same limits apply to the result polynomial. Every retained
+Horner product and sum, including on the rational path, must fit
+the 4,096-bit component bound. A later cancellation cannot undo a
+size error. There are at most 32 Horner stages per enclosure and
+at most 4,096 bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
+with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
+
 ## Limits and checks
 
 | Input or operation | Maximum |

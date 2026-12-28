@@ -35,8 +35,8 @@ includes `alloc`.
   Treasury prices or estimate clock drift from the included data.
 - [Look up an operation](SUPPORT.md) or [choose Cargo features](SUPPORT.md#cargo-features)
   for Serde, JSON numbers, PostgreSQL and other integrations.
-- [Try experimental real expressions](crates/real/README.md) in the separate
-  `numkit-real` crate.
+- [Enclose real expressions](docs/real/README.md) and refine the bounds to a
+  requested accuracy.
 - [Check planar orientation and circle membership](crates/geometry/README.md)
   exactly for binary64 points with `numkit-geometry`.
 - [Run the checks](VERIFICATION.md), inspect the [proofs](proofs/README.md)

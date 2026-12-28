@@ -1,4 +1,5 @@
 //! Independent rational diagnostics of square factors and padded values.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 use core::ops::Index;
 

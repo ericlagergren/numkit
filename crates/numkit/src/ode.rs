@@ -3,8 +3,8 @@
 //! [`solve`] uses the explicit Bogacki–Shampine 3(2) pair and [`solve_rk45`]
 //! uses Dormand–Prince 5(4). [`solve_rk78`] uses Fehlberg 8(7). For stiff
 //! systems [`solve_stiff`] uses linearly implicit Euler step doubling.
-//! All report local numerical estimates
-//! without a global error bound.
+//! [`solve_rk45_until`] monitors one terminal event. All methods
+//! report local numerical estimates without a global error bound.
 
 use alloc::{vec, vec::Vec};
 use core::mem;
@@ -12,9 +12,14 @@ use core::mem;
 use crate::{Context, ConversionError, Decimal, Rounding, Status};
 
 mod embedded;
+mod event;
 mod rk45;
 mod rk78;
 mod stiff;
+pub use event::{
+    EventDirection, EventHit, EventOptions, EventOutcome, EventPoint, EventReport, EventStatus,
+    solve_rk45_until,
+};
 pub use rk45::solve_rk45;
 pub use rk78::solve_rk78;
 pub use stiff::solve_stiff;

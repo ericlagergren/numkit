@@ -1,13 +1,14 @@
-[workspace]
-
 [package]
 name = "numkit-tiberius"
 version = "0.1.0"
 description = "Exact SQL Server DECIMAL and NUMERIC parameters and columns"
-edition = "2024"
-rust-version = "1.94"
-license = "BSD-3-Clause"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
+
+[lints]
+workspace = true
 
 [features]
 live = ["tiberius/native-tls"]
@@ -19,10 +20,3 @@ tiberius = { version = "0.13", default-features = false, features = ["tds73"] }
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "net"] }
 tokio-util = { version = "0.7", features = ["compat"] }
-
-[lints.rust]
-unsafe_code = "forbid"
-missing_docs = "deny"
-
-[lints.clippy]
-wildcard_imports = "deny"

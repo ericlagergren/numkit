@@ -99,6 +99,86 @@ fn repeated_products_reuse_scratch() {
     assert!(ctx.status().is_empty());
 }
 
+/// The exact product exceeds u128, but the binary kernel can round it
+/// without growing even an empty scratch buffer.
+#[test]
+fn inline_operands_round_without_allocating() {
+    let x = "9".repeat(34).parse::<Decimal>().unwrap();
+    for p in [34, 38] {
+        let mut ctx = Context::new(p).unwrap();
+        let mut out = Decimal::ZERO;
+        let mut scratch = numkit::Scratch::new();
+        LARGEST.set(0);
+        ctx.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+        assert_eq!(LARGEST.get(), 0);
+        assert!(out.total_cmp(&ctx.mul(&x, &x)).is_eq());
+    }
+}
+
+/// Rounding leaves no heap storage in the result. The next product must
+/// reuse the full coefficient buffer in scratch instead.
+#[test]
+fn rounded_products_reuse_scratch() {
+    let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+    let y = Decimal::from_decimal_limbs(true, &[456; 512], -2).unwrap();
+    let mut control = Context::new(34).unwrap();
+    let expected = control.mul(&x, &y);
+    let mut ctx = Context::new(34).unwrap();
+    let mut scratch = numkit::Scratch::default();
+    let mut out = Decimal::ZERO;
+    ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    LARGEST.set(0);
+    for _ in 0..8 {
+        std::hint::black_box(ctx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch));
+    }
+    assert_eq!(LARGEST.get(), 0);
+    assert!(out.total_cmp(&expected).is_eq());
+    assert_eq!(ctx.status(), control.status());
+}
+
+/// Equal-length repeated limbs cancel to the ratio of the repeated words.
+/// A short quotient should only need the leading digits and warmed scratch.
+#[test]
+fn rounded_quotients_reuse_scratch() {
+    let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+    let y = Decimal::from_decimal_limbs(true, &[456; 512], 0).unwrap();
+    let mut ctx = Context::new(34).unwrap();
+    let mut control = ctx;
+    let expected = control.div(&Decimal::from(123), &Decimal::from(-456));
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    LARGEST.set(0);
+    ctx.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert!(LARGEST.get() < 512 * size_of::<u64>());
+    LARGEST.set(0);
+    ctx.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert_eq!(LARGEST.get(), 0);
+    assert!(out.total_cmp(&expected).is_eq());
+    assert_eq!(ctx.status(), control.status());
+}
+
+/// A distant remainder only needs the residue of the power of ten.
+#[test]
+fn distant_remainder_bounds_storage() {
+    let x = "17e9000000".parse::<Decimal>().unwrap();
+    let modulus = numkit::BigUint::from(10u8).pow(88) + 37u8;
+    let power = numkit::BigUint::from(10u8).modpow(&9_000_000u32.into(), &modulus);
+    let expected = Decimal::from(power * 17u8 % &modulus);
+    let y = Decimal::from(modulus);
+    let mut ctx = Context::UNLIMITED;
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    LARGEST.set(0);
+    ctx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert!(LARGEST.get() < 4096);
+    assert_eq!(out, expected);
+    assert!(ctx.status().is_empty());
+    LARGEST.set(0);
+    ctx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(out, expected);
+}
+
 #[cfg(has_allocator_api)]
 #[clippy::msrv = "1.100.0"]
 mod custom {
@@ -118,12 +198,14 @@ mod custom {
     struct Count {
         calls: Cell<usize>,
         live: Cell<usize>,
+        fail: Cell<bool>,
     }
 
     // SAFETY: System handles every block and layout. Counters are local to
     // this instance and do not affect block ownership or lifetime.
     unsafe impl Allocator for Count {
         fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+            assert!(!self.fail.get(), "simulated allocator panic");
             let block = System.allocate(layout)?;
             self.calls.set(self.calls.get() + 1);
             self.live.set(self.live.get() + 1);
@@ -134,6 +216,315 @@ mod custom {
             // SAFETY: The block was allocated by System with this layout.
             unsafe { System.deallocate(ptr, layout) };
         }
+    }
+
+    #[test]
+    fn clone_from_preserves_value_if_growth_panics() {
+        let arena = Count::default();
+        let mut dst = Decimal::parse_in(&"7".repeat(80), &arena).unwrap();
+        let src = Decimal::parse_in(&"9".repeat(1024), &arena).unwrap();
+        let before = dst.clone();
+        arena.fail.set(true);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            dst.clone_from(&src);
+        }));
+        arena.fail.set(false);
+        assert!(result.is_err());
+        assert_eq!(dst.precision(), before.precision());
+        assert_eq!(dst, before);
+        dst.clone_from(&src);
+        assert_eq!(dst, src);
+    }
+
+    #[test]
+    fn decimal_ownership_follows_the_left_operand_or_destination() {
+        let left = Count::default();
+        let right = Count::default();
+        {
+            let mut x = Decimal::one_in(&left);
+            assert_eq!(left.calls.get(), 0);
+            let text = "9".repeat(100);
+            assert!(Decimal::parse_with_limits_in(&text, 100, 99, 0, &right).is_err());
+            assert_eq!(right.calls.get(), 0);
+            let y = Decimal::parse_in(&text, &right).unwrap();
+            assert_eq!(right.live.get(), 1);
+            let expected = text.parse::<Decimal>().unwrap();
+            assert_eq!(y, expected);
+            assert_eq!(y.to_string(), text);
+            x += &y;
+            assert!(std::ptr::eq(*x.allocator(), &left));
+            assert_eq!(x, &expected + Decimal::ONE);
+            assert_eq!(left.live.get(), 1);
+            let calls = left.calls.get();
+            x.clone_from(&y);
+            assert_eq!(left.calls.get(), calls);
+            assert!(std::ptr::eq(*x.allocator(), &left));
+            assert_eq!(&x + &y, &expected + &expected);
+            assert_eq!(&x * &y, &expected * &expected);
+            assert_eq!(&x / &Decimal::ONE, &expected / &Decimal::ONE);
+            assert_eq!(&x % &y, Decimal::ZERO);
+            assert_eq!(Decimal::ONE + &x, Decimal::ONE + &expected);
+            let parts = x.decompose_in(&right).unwrap();
+            assert!(std::ptr::eq(*parts.coefficient.allocator(), &right));
+            assert_eq!(Decimal::compose_in(&parts, &left).unwrap(), x);
+            let words = x.into_coefficient();
+            let n = numkit::DecimalUint::new_in(2, &left);
+            assert_eq!((&words * &n).div_rem(&n).unwrap().0, words);
+            assert_eq!((&words * &words).sqrt_rem().0, words);
+            let ptr = words.limbs().as_slice().as_ptr();
+            let x = Decimal::from_coefficient(false, words, 0).unwrap();
+            let v = x.into_coefficient().into_limbs_le();
+            assert_eq!(v.as_ptr(), ptr);
+            assert!(std::ptr::eq(*v.allocator(), &left));
+        }
+        assert_eq!((left.live.get(), right.live.get()), (0, 0));
+    }
+
+    #[test]
+    fn mixed_assignments_reuse_the_left_coefficient() {
+        let arena = Count::default();
+        let n = numkit::BigUint::from(10u8).pow(99);
+        let mut x = Decimal::from(&n * 3u8).clone_in(&arena);
+        let y = Decimal::from(&n * 8u8);
+        let modulus = Decimal::from(&n * 4u8);
+        let expected = Decimal::from(&n * 2u8);
+        let calls = arena.calls.get();
+        super::LARGEST.set(0);
+        x -= &y;
+        x += &y;
+        x *= &Decimal::from(2);
+        x %= &modulus;
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(arena.calls.get(), calls);
+        assert_eq!(x, expected);
+        assert!(std::ptr::eq(*x.allocator(), &arena));
+        x /= &Decimal::from(3);
+        assert_eq!(arena.live.get(), 0);
+        assert_eq!(x, expected / Decimal::from(3));
+    }
+
+    #[test]
+    fn mixed_operands_reuse_short_quotient_scratch() {
+        let arena = Count::default();
+        let mut work = Scratch::new_in(&arena);
+        let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
+        let y = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
+        let mut ctx = Context::new(34).unwrap();
+        let mut out = Decimal::ZERO;
+        ctx.div_into_with_scratch(&mut out, &x, &y, &mut work);
+        let custom = y.clone_in(&arena);
+        let mut dst = Decimal::zero_in(&arena);
+        let calls = arena.calls.get();
+        super::LARGEST.set(0);
+        ctx.div_into_with_scratch(&mut dst, &x, &custom, &mut work);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(arena.calls.get(), calls);
+        assert!(out.total_cmp(&dst).is_eq());
+    }
+
+    #[test]
+    fn decimal_result_and_scratch_have_independent_allocators() {
+        let storage = Count::default();
+        let mut out = Decimal::zero_in(&storage);
+        let expected = {
+            let inputs = Count::default();
+            let temp = Count::default();
+            let x = Decimal::from_decimal_limbs_in(false, &[123; 512], 0, &inputs).unwrap();
+            let y = Decimal::from_decimal_limbs_in(true, &[456; 512], 0, &inputs).unwrap();
+            let mut scratch = Scratch::new_in(&temp);
+            let mut cx = Context::UNLIMITED;
+            let expected = cx.fma(&x, &y, &Decimal::ONE);
+            cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            assert!(temp.live.get() > 0);
+            assert_eq!(storage.live.get(), 1);
+            let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+            super::LARGEST.set(0);
+            cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            cx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
+            assert_eq!(super::LARGEST.get(), 0);
+            assert_eq!(
+                calls,
+                (inputs.calls.get(), temp.calls.get(), storage.calls.get())
+            );
+            expected
+        };
+        assert_eq!(out, expected);
+        out -= &expected;
+        assert_eq!(out, Decimal::ZERO);
+        assert_eq!(storage.live.get(), 0);
+    }
+
+    #[test]
+    fn rounded_arithmetic_uses_only_the_selected_allocators() {
+        let (inputs, storage, temp) = (Count::default(), Count::default(), Count::default());
+        let x = Decimal::from_decimal_limbs_in(false, &[123; 512], 0, &inputs).unwrap();
+        let y = Decimal::from_decimal_limbs_in(true, &[456; 512], -2, &inputs).unwrap();
+        let mut scratch = Scratch::new_in(&temp);
+        let mut out = Decimal::zero_in(&storage);
+        // A rounded inline result can release its coefficient without
+        // throwing away the product storage needed by the next operation.
+        let mut rounded = Context::new(34).unwrap();
+        rounded.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+        // Changing to global operands and output must reuse the same scratch.
+        let a = x.clone_in(std::alloc::Global);
+        let b = y.clone_in(std::alloc::Global);
+        let mut global = Decimal::ZERO;
+        super::LARGEST.set(0);
+        rounded.mul_into_with_scratch(&mut global, &a, &b, &mut scratch);
+        rounded.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(
+            calls,
+            (inputs.calls.get(), temp.calls.get(), storage.calls.get())
+        );
+        assert_eq!(out.precision(), 34);
+        let mut control = Context::new(34).unwrap();
+        let expected = control.mul(&a, &b);
+        assert!(global.total_cmp(&expected).is_eq());
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(rounded.status(), control.status());
+        for p in [34, 90] {
+            let mut cx = Context::new(p).unwrap();
+            super::LARGEST.set(0);
+            cx.mul_into(&mut out, &x, &y);
+            cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            cx.fma_into_with_scratch(&mut out, &x, &y, &x, &mut scratch);
+            cx.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            cx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            cx.round_into(&mut out, &x);
+            cx.add_into(&mut out, &x, &y);
+            cx.sub_into(&mut out, &x, &y);
+            cx.div_into(&mut out, &x, &y);
+            cx.rem_into(&mut out, &x, &y);
+            assert_eq!(super::LARGEST.get(), 0);
+            assert!(temp.calls.get() > 0);
+            assert!(storage.calls.get() > 0);
+        }
+        // The default context returns an inline result. No ordinary copies
+        // of the 512-word operands are necessary.
+        let mut cx = Context::DEFAULT;
+        super::LARGEST.set(0);
+        assert_eq!(cx.mul(&x, &y).precision(), 16);
+        assert_eq!(cx.add(&x, &y).precision(), 16);
+        assert_eq!(cx.div(&x, &y).precision(), 16);
+        assert_eq!(cx.rem(&x, &y).precision(), 16);
+        assert_eq!(super::LARGEST.get(), 0);
+        let a = x.into_coefficient();
+        let b = y.into_coefficient();
+        let product = &a * &b;
+        let (q, r) = product.div_rem(&b).unwrap();
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(q, a);
+        assert_eq!(r, numkit::DecimalUint::new(0));
+    }
+
+    #[test]
+    fn mixed_wide_operands_borrow_stack_words() {
+        let storage = Count::default();
+        let mut out = Decimal::zero_in(&storage);
+        let mut cx = Context::new(100).unwrap();
+        let x = numkit::Fixed256::<2>::from_raw([7, 0, 0, 1]);
+        let y = "99999999999999999999999999999999999999999999999999999999999"
+            .parse::<numkit::Bid256>()
+            .unwrap();
+        let expected = cx.add(&x, &y);
+        super::LARGEST.set(0);
+        cx.add_into(&mut out, &x, &y);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert!(out.total_cmp(&expected).is_eq());
+    }
+
+    #[test]
+    fn custom_interchange_uses_only_the_byte_and_coefficient_allocators() {
+        let storage = Count::default();
+        let bytes = Count::default();
+        for text in [
+            "0.00",
+            "-1",
+            "18446744073709551615",
+            "18446744073709551616",
+            "340282366920938463463374607431768211456",
+            &"9".repeat(1300),
+            "Infinity",
+            "-NaN123",
+        ] {
+            let x = Decimal::parse_in(text, &storage).unwrap();
+            let ordinary = x.decompose().unwrap();
+            let expected = Decimal::compose(&ordinary).unwrap();
+            super::LARGEST.set(0);
+            let parts = x.decompose_in(&bytes).unwrap();
+            let round_trip = Decimal::compose_in(&parts, &storage).unwrap();
+            assert_eq!(super::LARGEST.get(), 0);
+            assert!(parts == ordinary);
+            assert!(round_trip.total_cmp(&expected).is_eq());
+        }
+    }
+
+    #[test]
+    fn custom_results_match_global_rounding_and_flags() {
+        let a = Count::default();
+        let mut out = Decimal::zero_in(&a);
+        let n = "8".repeat(90);
+        for text in ["-0.00", "Infinity", "-sNaN123", "NaN123", &n] {
+            let x = Decimal::parse_in(text, &a).unwrap();
+            let y = text.parse::<Decimal>().unwrap();
+            assert!(x.total_cmp(&y).is_eq());
+        }
+        let x = Decimal::parse_in(&n, &a).unwrap();
+        for text in ["-1e-12", "1e3", "-2.50", "-Infinity", "-0", "NaN9", &n] {
+            let y = Decimal::parse_in(text, &a).unwrap();
+            for p in [7, 65, 200] {
+                let mut cx = Context::new(p).unwrap();
+                let mut control = cx;
+                macro_rules! compare {
+                    ($dest:ident,$op:ident,$($arg:expr),+) => {{
+                        let expected=control.$op($(&$arg.clone_in(std::alloc::Global)),+);
+                        cx.$dest(&mut out,$($arg),+);
+                        assert!(out.total_cmp(&expected).is_eq(),"{} {text} {p}: {out} vs {expected}",stringify!($op));
+                        assert_eq!(cx.status(),control.status());
+                        cx=Context::new(p).unwrap();
+                        control=cx;
+                    }};
+                }
+                compare!(add_into, add, &x, &y);
+                compare!(sub_into, sub, &x, &y);
+                compare!(mul_into, mul, &x, &y);
+                compare!(fma_into, fma, &x, &y, &x);
+                compare!(div_into, div, &x, &y);
+                compare!(rem_into, rem, &x, &y);
+                assert_eq!(cx.status(), control.status());
+            }
+        }
+    }
+
+    #[test]
+    fn owned_numeric_containers_retain_allocator() {
+        use numkit::{BigFixed, FloatExpansion, RationalPolynomial};
+        let a = Count::default();
+        {
+            let x = FloatExpansion::from_components_in(&[1.0, 1e-50], &a).unwrap();
+            let square = x.try_mul(&x).unwrap();
+            assert!(std::ptr::eq(*square.allocator(), &a));
+            assert_eq!(square.hi(), 1.0);
+            let p = RationalPolynomial::new_in([Rational::ZERO, Rational::ONE, Rational::ONE], &a);
+            let product = &p * &p;
+            assert_eq!(&product / &p, p);
+            assert_eq!(
+                product.derivative().evaluate(&Rational::ONE),
+                Rational::from_integer(4)
+            );
+            assert!(std::ptr::eq(*product.into_coefficients().allocator(), &a));
+            let cents = BigFixed::<2>::parse_exact_in(&"1".repeat(100), &a).unwrap();
+            let twice = cents.checked_add(&cents).unwrap();
+            assert!(std::ptr::eq(*twice.allocator(), &a));
+            assert_eq!(twice.raw(), cents.raw() * 2);
+            assert_eq!(
+                twice.checked_div_exact(&cents).unwrap(),
+                BigFixed::<2>::from_i128(200)
+            );
+        }
+        assert_eq!(a.live.get(), 0);
     }
 
     #[test]

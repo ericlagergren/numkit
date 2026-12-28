@@ -124,3 +124,85 @@ python3 -B tools/fixed_logs.py | diff - crates/numkit/tests/fixed_logs.txt
 python3 -B tools/fixed_logs.py --standard | diff - crates/numkit/tests/fixed_standard_logs.txt
 cargo test --locked -p numkit --no-default-features --test fixed_logs
 ```
+
+## Inverse hyperbolic functions
+
+All eleven [signed formats](../../crates/numkit/src/fixed/shifted_logs.rs)
+support the following const methods without allocation. They round
+once, using the finest fitting runtime scale for inexact results.
+They return `Range` for overflow and `Inexact` if the fixed workspace
+cannot establish the rounding decision.
+
+| Operation | Domain | Exact results |
+| --- | --- | --- |
+| `checked_asinh(mode)` | All inputs | Preserve zero sign and scale |
+| `checked_acosh(mode)` | x ≥ 1 | At one, positive zero with preferred scale zero |
+| `checked_atanh(mode)` | −1 < x < 1 | Preserve zero sign and scale |
+
+Inputs outside the domain give `NonFinite` except that both poles of
+atanh give `DivisionByZero`. Check these conditions before forming
+any approximate values. A nonzero rational result would make its
+exponential algebraic, contrary to the Hermite–Lindemann theorem.
+Indeed the defining formula for each hyperbolic function would give
+a polynomial of degree at most two in that exponential. This excludes
+all further exact results and midpoint ties.
+
+### Exact squares and aligned sums
+
+Let t = |x| and a be its adjusted exponent. Restore the sign for
+asinh and atanh after evaluating at t. For t ≥ 10^−42 the
+[integer kernel](../../crates/numkit/src/interchange/transcendental/power/shifted_log.rs)
+uses
+
+```text
+asinh(t) = ln(t + sqrt(t² + 1))
+acosh(t) = ln(t + sqrt(t² − 1))
+atanh(t) = (ln(1+t) + |ln(1−t)|) / 2.
+```
+
+For the first two, set k = max(a, 0) and m = t × 10^(150−k).
+This is an exact integer since the original exponent is at least
+k−118, including the smallest inputs reaching the kernel. Also
+10^108 ≤ m < 10^151. For k ≤ 150 take the integer square root q
+of m² ± 10^(300−2k), with plus for asinh. Both the square and
+the sum lie below 10^303 and fit in 1,024 bits. For k > 150 the
+perturbation has magnitude strictly between zero and one. The floor
+of the square root is then m for asinh and m−1 for acosh.
+
+In either case n = m+q lies in [10^150, 10^152). For k > 0 or
+t ≥ 1 the lower bound follows from m alone. Otherwise the plus
+sign gives q ≥ 10^150. The true logarithm argument lies in
+[n, n+1) × 10^(k−150), so using n introduces a logarithm error
+less than 1/n ≤ 10^−150. An allowance of 2^464 units of 2^−960
+covers this and the ordinary logarithm error.
+
+For atanh, 10^−42 ≤ t < 1 implies −118 ≤ e ≤ −1.
+Form 1±t at exponent e using at most 119 digits in 512 bits.
+Both log arguments are strictly positive and no subtraction of
+logarithms is needed after taking magnitudes. The allowance of
+2^53 units covers both logarithm errors and truncation in halving.
+
+Normalize the result and error together as for ordinary logarithms.
+For 0 ≤ t ≤ 1, asinh(t) ≥ t/2, and for 0 ≤ t < 1, atanh(t) ≥ t.
+For acosh, t > 1 implies t−1 ≥ 10^−77, and cosh(s)−1 ≤ s²
+for 0 ≤ s ≤ 1. At most 43 decimal shifts suffice. Even the larger
+error allowance then remains below 2^607 working units.
+
+### Tiny arguments
+
+For 0 < t < 10^−42, both t−asinh(t) and atanh(t)−t are positive
+and below t³. Integrate the derivative differences from zero to t,
+using 1−1/sqrt(1+s²) ≤ s² and s²/(1−s²) < 2s² for positive s in
+this interval. Since t³ < 10^(a−81), the same strict displacement
+used for ln(1+x) applies. Move the magnitude inward for asinh and
+outward for atanh, preserving the direction at the finest runtime
+scale and at a coefficient limit.
+
+The [additional vectors](../../crates/numkit/tests/fixed_inverse_hyperbolics.txt)
+cover both poles and their decimal neighbors, the transition at k = 150,
+the widest aligned sums, exact zeros and all ten rounding modes.
+
+```sh
+python3 -B tools/fixed_logs.py --inverse | diff - crates/numkit/tests/fixed_inverse_hyperbolics.txt
+cargo test --locked -p numkit --no-default-features --test fixed_logs
+```
