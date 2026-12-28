@@ -333,6 +333,7 @@ pub extern "C" fn exercise_decimals() {
                     let _ = write!(Sink, "{a} {b} {c}");
                 }
             }
+            let _ = black_box(<$t>::parse_ratio_with_limit(black_box("-006/012"), 6));
             let r = black_box(<$t>::ONE);
             let _ = black_box((
                 r.checked_add(r),
@@ -347,6 +348,13 @@ pub extern "C" fn exercise_decimals() {
     rational!(numkit::Rational64);
     rational!(numkit::Rational128);
     rational!(numkit::Rational256);
+    let mut sum = numkit::BoundedRationalSum::new();
+    let min = black_box(numkit::Rational256::from_integer(Fixed256::MIN));
+    let _ = black_box(sum.add_product(min, min));
+    let _ = black_box(numkit::Bid128::from_rational_sum_round(
+        &sum,
+        numkit::Rounding::HalfEven,
+    ));
     let q = black_box(numkit::Rational32::from_integer(i32::MIN));
     let wide = numkit::Rational256::from(black_box(numkit::Rational64::from(q)));
     let _ = black_box(numkit::Rational128::try_from(black_box(wide)));
@@ -529,6 +537,15 @@ pub extern "C" fn exercise_decimals() {
     let mut fixed = numkit::ExactDot::<Fixed256<2>>::new();
     let _ = black_box(fixed.add_product(black_box(Fixed256::MIN), black_box(Fixed256::MAX)));
     let _ = black_box(fixed.finish_round::<2>(numkit::Rounding::HalfEven));
+    let sample = numkit::Complex::new(d64::ONE, d64::ZERO);
+    let mut signal = black_box([sample; 3]);
+    let mut scratch = [sample; 16];
+    let _ = black_box(numkit::Complex::try_fft_with_scratch(
+        &mut signal,
+        numkit::FftDirection::Forward,
+        &mut scratch,
+    ));
+    black_box(signal);
     exercise::<DotNetDecimal>();
     let _ = black_box(d64::try_from_exact(&Dpd(black_box(1u32))));
     let _ = black_box(d128::try_from_exact(&Dpd(black_box(1u64))));
@@ -664,6 +681,19 @@ fn main() {
     let _ = black_box(Numeric::<15, 4>::try_from(black_box(&price)).unwrap());
     let _ = black_box(Scaled256::try_from(black_box(&price)).unwrap());
     assert_eq!(counter::calls(), before, "decimal conversion allocated");
+
+    // A reducible ratio still pays for all written digits. Check the
+    // preflight length and the exact digit count before allocating limbs.
+    let digits = "9".repeat(10_000);
+    let text = format!("{digits}/{digits}");
+    let before = counter::calls();
+    for limit in [64, 19_999] {
+        assert_eq!(
+            numkit::Rational::parse_ratio_with_limit(black_box(&text), limit),
+            Err(numkit::ConversionError::Range)
+        );
+    }
+    assert_eq!(counter::calls(), before, "rejected ratio allocated");
 
     // Construct the inputs before measuring. Reusing a four-word pair
     // must not allocate scratch buffers, even with a mixed-width operand.
