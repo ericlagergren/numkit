@@ -1,4 +1,4 @@
-//! Reciprocal and quotient models from a finite geometric identity.
+//! Reciprocal, quotient and integer power models.
 
 use numkit::{Context, Decimal};
 
@@ -76,6 +76,56 @@ impl TaylorModel {
     pub fn div(&self, rhs: &Self) -> Result<Self, RealError> {
         self.shared(rhs)?;
         self.mul(&rhs.recip()?)
+    }
+
+    /// Enclose an integer power, retaining the original seed and order.
+    ///
+    /// Exponent zero gives the constant one, including at zero. For
+    /// negative exponents first enclose the [reciprocal](Self::recip)
+    /// on the entire domain. Binary exponentiation then needs at most
+    /// 60 model products for any `i32`, including `i32::MIN`.
+    ///
+    /// ```
+    /// use numkit::Decimal as D;
+    /// use numkit_real::{Bounds, RealError, RealSet};
+    ///
+    /// let input = RealSet::from(Bounds::new(-D::ONE, D::ONE)?);
+    /// let x = input.taylor(2, 20)?.ok_or(RealError::Domain)?;
+    /// let y = x.add(&x.constant(D::from(2))?)?;
+    /// let cube = y.powi(3)?;
+    /// // (2+x)³ = 8 + 12x + 6x² + x³. Keep the first three terms.
+    /// assert_eq!(cube.coefficients()[0], Bounds::singleton(D::from(8))?);
+    /// assert_eq!(cube.remainder(), &Bounds::new(-D::ONE, D::ONE)?);
+    /// # Ok::<(), RealError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A negative exponent gives [`RealError::Domain`] for a singleton
+    /// zero range or [`RealError::Unresolved`] for a range including
+    /// zero and other values. Propagates intermediate arithmetic limits.
+    pub fn powi(&self, exponent: i32) -> Result<Self, RealError> {
+        let magnitude = exponent.unsigned_abs();
+        let Some(top) = magnitude.checked_ilog2() else {
+            return self.constant(Decimal::ONE);
+        };
+        let inverse;
+        let base = if exponent < 0 {
+            inverse = self.recip()?;
+            &inverse
+        } else {
+            self
+        };
+        // Start at the leading one. For each following bit b replace
+        // the current power j by 2j + b, retaining every product error.
+        let mut result = base.clone();
+        for bit in (0..top).rev() {
+            result = result.mul(&result)?;
+            if magnitude & (1 << bit) != 0 {
+                result = result.mul(base)?;
+            }
+        }
+        Ok(result)
     }
 }
 
