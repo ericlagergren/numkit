@@ -127,7 +127,7 @@ pub trait VerifiedInverse {
 }
 
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
-mod kernel {
+pub(super) mod kernel {
     use core::ops::Index;
 
     use numkit::{Context, Decimal, Interval};
@@ -138,7 +138,7 @@ mod kernel {
 
     // Preflight powers of ten before conversion, including extreme quanta
     // on zeros which carry no magnitude.
-    fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
+    pub(crate) fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
         if x.is_zero() {
             return Ok(Rational::ZERO);
         }
@@ -174,7 +174,7 @@ mod kernel {
         values.iter().max().cloned().unwrap_or(Rational::ZERO)
     }
 
-    pub(super) fn checked_context(
+    pub(crate) fn checked_context(
         shape: (usize, usize),
         rhs_len: Option<usize>,
         precision: usize,
@@ -237,11 +237,47 @@ mod kernel {
         )
     }
 
-    type BoxEntry = numkit::Complex<Bounds>;
+    pub(super) type BoxEntry = numkit::Complex<Bounds>;
+
+    pub(super) fn complex_context(
+        shape: (usize, usize),
+        rhs_len: Option<usize>,
+        precision: usize,
+    ) -> Result<Context, VerificationError> {
+        let cx = checked_context(shape, rhs_len, precision)?;
+        if shape.0 > 16 {
+            return Err(VerificationError::Limit);
+        }
+        Ok(cx)
+    }
 
     // Interleave Re, Im so each scalar a + ib becomes [[a, -b], [b, a]].
     // The real family allows the copies to vary independently. Every
     // complex system maps into that family, so contraction suffices.
+    pub(super) fn complex_entry(
+        matrix: &impl Index<(usize, usize), Output = BoxEntry>,
+        i: usize,
+        j: usize,
+    ) -> Result<(Rational, Rational), VerificationError> {
+        let z = &matrix[(i / 2, j / 2)];
+        if i % 2 == j % 2 {
+            split(&z.re)
+        } else {
+            let (m, r) = split(&z.im)?;
+            Ok((if i.is_multiple_of(2) { -m } else { m }, r))
+        }
+    }
+
+    pub(super) fn complex_bounds(data: Vec<Bounds>) -> Vec<BoxEntry> {
+        let mut bounds = Vec::with_capacity(data.len() / 2);
+        let mut axes = data.into_iter();
+        while let Some(re) = axes.next() {
+            let im = axes.next().expect("each real column has even length");
+            bounds.push(BoxEntry::new(re, im));
+        }
+        bounds
+    }
+
     pub(super) fn complex<'a, V>(
         shape: (usize, usize),
         matrix: &impl Index<(usize, usize), Output = BoxEntry>,
@@ -249,10 +285,7 @@ mod kernel {
         precision: usize,
         output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
     ) -> Result<Verification<V>, VerificationError> {
-        let cx = checked_context(shape, rhs.as_ref().map(ExactSizeIterator::len), precision)?;
-        if shape.0 > 16 {
-            return Err(VerificationError::Limit);
-        }
+        let cx = complex_context(shape, rhs.as_ref().map(ExactSizeIterator::len), precision)?;
         let n = 2 * shape.0;
         let rhs = if let Some(entries) = rhs {
             let mut mid = Vec::with_capacity(n);
@@ -269,24 +302,13 @@ mod kernel {
             // A real unit column gives both axes of the complex inverse.
             RightHandSide::Identity { stride: 2 }
         };
-        let entry = |i: usize, j: usize| {
-            let z = &matrix[(i / 2, j / 2)];
-            if i % 2 == j % 2 {
-                split(&z.re)
-            } else {
-                let (m, r) = split(&z.im)?;
-                Ok((if i.is_multiple_of(2) { -m } else { m }, r))
-            }
-        };
-        let result = enclose(entry, n, rhs, cx, |data| {
-            let mut bounds = Vec::with_capacity(data.len() / 2);
-            let mut axes = data.into_iter();
-            while let Some(re) = axes.next() {
-                let im = axes.next().expect("each real column has even length");
-                bounds.push(BoxEntry::new(re, im));
-            }
-            output(bounds)
-        })?;
+        let result = enclose(
+            |i, j| complex_entry(matrix, i, j),
+            n,
+            rhs,
+            cx,
+            |data| output(complex_bounds(data)),
+        )?;
         Ok(match result {
             Verification::SingularMidpoint { column } => {
                 Verification::SingularMidpoint { column: column / 2 }
@@ -463,3 +485,4 @@ mod na {
 }
 
 pub(crate) mod component;
+pub(crate) mod correction;
