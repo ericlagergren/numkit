@@ -5,6 +5,9 @@
 mod continuous;
 #[path = "sampling/discrete.rs"]
 mod discrete;
+#[cfg(feature = "alloc")]
+#[path = "sampling/shapes.rs"]
+mod shapes;
 
 use numkit::{
     ConversionError::{DivisionByZero, Invalid, Range},
