@@ -12,7 +12,7 @@ use crate::{
 };
 
 mod turns;
-pub(crate) use turns::fixed_turn;
+pub(crate) use turns::{fixed_sinc, fixed_turn};
 
 impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// The fields of a GDA power and its conditions.
