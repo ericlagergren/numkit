@@ -163,6 +163,9 @@ const fn extreme(neg: bool, below: bool) -> Value {
 /// One at the second working precision, just under 289 decimal places.
 const Q: Int = Int::ONE.wrapping_shl(960);
 
+mod shifted_log;
+pub(crate) use shifted_log::fixed_log_p1;
+
 /// Floor of a*b/d. All quotients fit 16 limbs.
 const fn ratio(a: Int, b: Int, d: Int) -> Int {
     let (lo, hi) = limbs::mul(a.into_limbs(), b.into_limbs());
@@ -383,4 +386,16 @@ impl Hyperbolic {
             endpoint(m.wrapping_add(error), e - shift, neg),
         )
     }
+}
+
+/// Bound a fixed-format irrational root directly from its exact input.
+/// A signed 32-bit scale and 77 digits put |adjusted| below 2^32.
+/// In units of 2^-960, the logarithm error is below 2^46 even at
+/// those limits, division by n adds <1 and exponential reduction
+/// costs <2^46. The extra 12 bits in the error budget cover both.
+pub(crate) const fn fixed_root_bounds(x: Value, n: u32, reciprocal: bool) -> (Value, Value) {
+    let e = x.adjusted();
+    let log = log_abs(extend(x.m), crate::bounded::digits(x.m), e);
+    let arg = by_word(log, n as u64);
+    refine(arg, word(4096), x.neg, (e < 0) ^ reciprocal)
 }
