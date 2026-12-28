@@ -268,6 +268,17 @@ pub extern "C" fn exercise_decimals() {
         &mut cents,
     ));
     black_box(cents);
+    let mut small = [Fixed32::<2>::ZERO; 9];
+    let mut large = [Fixed64::<2>::ZERO; 9];
+    let _ = black_box(d32::batch_to_fixed_exact(
+        black_box(&[d32::ONE; 9]),
+        &mut small,
+    ));
+    let _ = black_box(d64::batch_to_fixed_exact(
+        black_box(&[d64::ONE; 9]),
+        &mut large,
+    ));
+    black_box((small, large));
     #[cfg(feature = "serde")]
     {
         use serde::{
