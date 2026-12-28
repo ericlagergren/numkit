@@ -106,6 +106,8 @@ pub use sparse::{
     CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, GmresReport, GmresStop,
     LanczosReport, LanczosStop, RitzEstimate, SparseError, SparseSolveError,
 };
+#[doc(inline)]
+pub use sparse::{DecimalCgReport, DecimalCgStop};
 
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {

@@ -112,6 +112,53 @@ limiting the element storage of four length-n vectors, including the
 solution. The default is 256 MiB. Numerators and denominators can grow
 rapidly and internal allocations are outside that budget.
 
+### Decimal conjugate gradients
+
+Use `conjugate_gradient_at(b, tolerance, max_steps, precision)` with a
+symmetric positive-definite CSR or CSC matrix of `Decimal` entries.
+Symmetry is checked and positive definiteness is a caller assumption.
+The solver rounds solution and direction coordinates to `precision`
+significant digits, ties to even. It evaluates products and coefficients
+as exact rationals. Every residual uses the actual rounded solution x
+and the original b and A, including digits beyond the working precision.
+
+```rust
+use numkit::{Decimal as D, Rational};
+use numkit_arrays::{CsrMatrix, DecimalCgStop};
+
+let a = CsrMatrix::new(1, 1, vec![0, 1], vec![0], vec![D::new(3, 0)])?;
+// At three significant digits the scalar line search returns 0.333.
+let r = a.conjugate_gradient_at(&[D::ONE], &D::ZERO, 2, 3)?;
+assert_eq!(r.solution, [D::new(333, 3)]);
+assert_eq!(r.residual_squared, Rational::new(1, 1_000_000)?);
+assert_eq!(r.stop, DecimalCgStop::Stagnation);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Start at zero with r = b and p = round(r). A direction can already
+differ from r at the first step. For positive curvature c = pᵀAp,
+minimizing xᵀAx / 2 − bᵀx along p gives α = rᵀp / c. Form
+x′ = round(x + αp) and recompute r′ = b − Ax′. If another step is
+needed, take β = −r′ᵀAp / c so that r′ + βp is A-orthogonal to p
+before rounding. Use p′ = round(r′ + βp). Each round acts just once
+per coordinate after the full exact update.
+
+Convergence requires ‖r‖₂ ≤ tolerance and takes priority, including
+at zero steps. `Stagnation` means an update left x unchanged (counted)
+or a further step had a zero direction (uncounted). A nonzero direction
+with c ≤ 0 gives `NonPositiveCurvature` without changing the iterate.
+Rounding can lead to cycles or more steps than the matrix order. Check
+`stop` and the exact `residual_squared` even for positive-definite input.
+
+Choose 1–4096 digits. Nonzero inputs require ≤1024 coefficient digits
+and absolute stored exponent ≤1024. Zeros may have any quantum.
+Rounded nonzero coordinates have absolute adjusted exponent ≤4096.
+Each update takes O(n + s) rational operations for order n and s stored
+entries, including two sparse products. `conjugate_gradient_at_with_limit`
+takes a fifth argument for buffer bytes (default 256 MiB). It covers
+the decimal result, five length-n rational vectors and s rational matrix
+values. Internal coefficient allocations are excluded.
+
 ### Exact restarted GMRES
 
 Use `gmres(b, tolerance, restart, max_steps)` on a square CSR or CSC

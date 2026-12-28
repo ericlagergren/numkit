@@ -6,10 +6,12 @@ use numkit::ConversionError;
 use crate::DotElement;
 
 mod cg;
+mod decimal_cg;
 mod gmres;
 mod iterative;
 mod lanczos;
 pub use cg::{CgReport, CgStop};
+pub use decimal_cg::{DecimalCgReport, DecimalCgStop};
 pub use gmres::{GmresReport, GmresStop};
 pub use iterative::SparseSolveError;
 pub use lanczos::{LanczosReport, LanczosStop, RitzEstimate};
