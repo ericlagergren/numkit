@@ -1,6 +1,11 @@
 //! Fixed coupons at regular intervals with settlement between payment dates.
 
+mod first;
+
+use alloc::vec::Vec;
 use core::{cmp::Ordering, ops::RangeInclusive};
+
+pub use first::FirstCouponPeriod;
 
 use super::{
     Context, ConversionError, Decimal, FixedCouponBond, RootBracket, discounted, exact, growth,
@@ -111,23 +116,8 @@ impl FixedCouponBond {
         let mut cx = Context::new(precision).map_err(|_| ConversionError::Range)?;
         let q = growth(rate)?;
         let ex = entitlement == CouponEntitlement::Ex && !self.coupon.is_zero();
-        let mut flows = self.flows(Decimal::ZERO);
-        if ex {
-            // Remove only the upcoming coupon before discounting. The
-            // final payment includes principal even in the last period.
-            let payment = flows.get_mut(1).ok_or(ConversionError::Invalid)?;
-            *payment = if self.periods == 1 {
-                let mut work = Context::UNLIMITED;
-                let face = work.sub(&self.redemption, &self.coupon);
-                exact(&work, face)?
-            } else {
-                Decimal::ZERO
-            };
-        }
-        let initial = Interval::new(
-            discounted(rate, &flows, &mut cx.with_rounding(Rounding::Floor))?,
-            discounted(rate, &flows, &mut cx.with_rounding(Rounding::Ceiling))?,
-        )?;
+        let flows = self.transferred_cash(entitlement)?;
+        let initial = price_range(rate, &flows, cx)?;
         if !ex && *elapsed == Rational::ZERO {
             return Ok(BondSettlement {
                 clean: initial.clone(),
@@ -220,34 +210,85 @@ impl FixedCouponBond {
         precision: usize,
         limit: u32,
     ) -> Result<RootBracket<Decimal>, ConversionError> {
-        let (lower, upper) = rates.into_inner();
-        if !lower.is_finite() || !upper.is_finite() {
-            return Err(ConversionError::NonFinite);
-        }
-        if lower <= -Decimal::ONE {
-            return Err(ConversionError::Invalid);
-        }
-        bisect(
-            core::iter::once(price),
-            lower,
-            upper,
-            limit,
-            |rate| {
-                let image = self
-                    .settlement_bounds_with(rate, elapsed, entitlement, precision)?
-                    .clean;
-                let (lo, hi) = image.as_bounds();
-                Ok(if lo > price {
-                    Some(Ordering::Greater)
-                } else if hi < price {
-                    Some(Ordering::Less)
-                } else if lo == hi {
-                    Some(Ordering::Equal)
-                } else {
-                    None
-                })
-            },
-            Decimal::mean_exact,
-        )
+        bracket(price, rates, limit, |rate| {
+            self.settlement_bounds_with(rate, elapsed, entitlement, precision)
+        })
     }
+
+    /// Recover the face amount from the exact regular redemption.
+    fn principal(&self) -> Result<Decimal, ConversionError> {
+        if self.coupon.is_zero() {
+            return Ok(self.redemption.clone());
+        }
+        let mut work = Context::UNLIMITED;
+        let face = work.sub(&self.redemption, &self.coupon);
+        exact(&work, face)
+    }
+
+    /// Form the transferred cash flows including the zero at time zero.
+    fn transferred_cash(
+        &self,
+        entitlement: CouponEntitlement,
+    ) -> Result<Vec<Decimal>, ConversionError> {
+        let mut flows = self.flows(Decimal::ZERO);
+        if entitlement == CouponEntitlement::Ex && !self.coupon.is_zero() {
+            // Remove only the upcoming coupon before discounting. The
+            // final payment includes principal even in the last period.
+            let payment = flows.get_mut(1).ok_or(ConversionError::Invalid)?;
+            *payment = if self.periods == 1 {
+                self.principal()?
+            } else {
+                Decimal::ZERO
+            };
+        }
+        Ok(flows)
+    }
+}
+
+/// Price an explicit flow vector in both directions.
+fn price_range(
+    rate: &Decimal,
+    flows: &[Decimal],
+    cx: Context,
+) -> Result<Interval<Decimal>, ConversionError> {
+    Interval::new(
+        discounted(rate, flows, &mut cx.with_rounding(Rounding::Floor))?,
+        discounted(rate, flows, &mut cx.with_rounding(Rounding::Ceiling))?,
+    )
+}
+
+/// Require an exact root or opposite certified endpoint signs.
+fn bracket(
+    price: &Decimal,
+    rates: RangeInclusive<Decimal>,
+    limit: u32,
+    value: impl Fn(&Decimal) -> Result<BondSettlement, ConversionError>,
+) -> Result<RootBracket<Decimal>, ConversionError> {
+    let (lower, upper) = rates.into_inner();
+    if !lower.is_finite() || !upper.is_finite() {
+        return Err(ConversionError::NonFinite);
+    }
+    if lower <= -Decimal::ONE {
+        return Err(ConversionError::Invalid);
+    }
+    bisect(
+        core::iter::once(price),
+        lower,
+        upper,
+        limit,
+        |rate| {
+            let image = value(rate)?.clean;
+            let (lo, hi) = image.as_bounds();
+            Ok(if lo > price {
+                Some(Ordering::Greater)
+            } else if hi < price {
+                Some(Ordering::Less)
+            } else if lo == hi {
+                Some(Ordering::Equal)
+            } else {
+                None
+            })
+        },
+        Decimal::mean_exact,
+    )
 }
