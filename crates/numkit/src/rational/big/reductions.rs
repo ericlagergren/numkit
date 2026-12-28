@@ -129,6 +129,12 @@ macro_rules! reduction {
             /// Transfer an owned first term or copy a borrowed one.
             /// Only capped updates require a separate candidate.
             fn combine(&mut self, term: Cow<'_, Rational>) -> Result<(), ConversionError> {
+                // The additive identity fits every cap. Leave a cleared
+                // destination available for the first nonzero term, and
+                // never skip zero in a multiplicative reduction.
+                if Rational::$identity.zero() && term.zero() {
+                    return Ok(());
+                }
                 if !self.active {
                     if self.limit != 0 {
                         term.check_bits(self.limit)?;
@@ -190,8 +196,23 @@ impl RationalDot {
     ///
     /// Returns [`ConversionError::Range`] without changing the destination
     /// if the reduced result exceeds its cap.
+    #[inline]
     pub fn add_product(&mut self, x: &Rational, y: &Rational) -> Result<(), ConversionError> {
-        self.combine(Cow::Owned(x * y))
+        if x.zero() || y.zero() {
+            return Ok(());
+        }
+        // A unit weight lets combine reuse the retained destination or
+        // borrow the factor for addition. Apply the usual result cap.
+        // Reduced +1 always has native components.
+        let unit = |t: &Rational| matches!(t.0, Repr::Native(false, 1, 1));
+        let term = if unit(y) {
+            Cow::Borrowed(x)
+        } else if unit(x) {
+            Cow::Borrowed(y)
+        } else {
+            Cow::Owned(x * y)
+        };
+        self.combine(term)
     }
 
     /// Add a complete dot product. Check the cap on the final result of
@@ -224,8 +245,12 @@ impl RationalDot {
                 self.add_product(x, y)?;
             }
         } else if !left.is_empty() {
-            let partial = left.iter().zip(right).map(|(x, y)| x * y).sum();
-            self.combine(Cow::Owned(partial))?;
+            // Apply the receiver's cap only after all cancellations.
+            let mut partial = Self::default();
+            for (x, y) in left.iter().zip(right) {
+                partial.add_product(x, y)?;
+            }
+            self.combine(Cow::Owned(partial.into_inner()))?;
         }
         Ok(())
     }

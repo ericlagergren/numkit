@@ -1,15 +1,18 @@
 name: Proofs
+# Pull requests run this only with the full-ci label. Main always runs it.
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', 'tools/*proof*.py', '.github/workflows/proofs.yml']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', 'tools/*proof*.py', '.github/workflows/proofs.yml']
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Adding an unrelated label must not cancel a run.
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.run_id || github.ref }}
   # On main, let the running commit finish. Only the newest waiting one runs next.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
@@ -18,6 +21,10 @@ env:
   RUSTDOCFLAGS: "-D warnings"
 jobs:
   models:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -47,6 +54,10 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.100.1
           PROOF_BASE: ${{ github.event.pull_request.base.sha }}
   kani:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -79,7 +90,7 @@ jobs:
   verify:
     needs: [models, kani]
     # Report failures, but let a cancelled run end without waiting for a runner.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.models.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ needs.models.result }}" = success && test "${{ needs.kani.result }}" = success
