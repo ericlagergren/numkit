@@ -956,7 +956,7 @@ macro_rules! numeric {
             }
 
             /// Lower regularized beta tail at self, rounded with flags.
-            /// Requires self in [0,1] and finite positive shapes a and b.
+            /// Requires self in `[0, 1]` and finite positive shapes a and b.
             /// Endpoints, uniform laws, symmetry, some terminating square
             /// roots and small integer shapes have exact paths. Otherwise both
             /// shapes must lie between 10⁻¹⁶ and 64 inclusive. Larger work
@@ -984,7 +984,7 @@ macro_rules! numeric {
             }
 
             /// Upper regularized beta tail at self, rounded with flags.
-            /// Requires self in [0,1] and finite positive shapes a and b.
+            /// Requires self in `[0, 1]` and finite positive shapes a and b.
             /// The shape limits and exact paths match [`Self::regularized_beta_round`].
             /// The complement is evaluated before rounding either probability.
             pub const fn regularized_beta_complement_round(self, a: Self, b: Self, mode: Rounding) -> (Self, Status) {

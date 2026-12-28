@@ -408,7 +408,7 @@ pub trait DecimalInterchange:
     /// Square root with rounding and flags.
     fn sqrt_round(self, mode: Rounding) -> (Self, Status);
     /// Lower regularized beta tail at self with flags. Requires self
-    /// in [0,1] and finite positive shapes. Outside exact paths, both
+    /// in `[0, 1]` and finite positive shapes. Outside exact paths, both
     /// shapes must be between 10⁻¹⁶ and 64 inclusive.
     fn regularized_beta_round(
         self,
@@ -417,7 +417,7 @@ pub trait DecimalInterchange:
         mode: Rounding,
     ) -> (Self, Status);
     /// Upper regularized beta tail at self with flags. Requires self
-    /// in [0,1] and finite positive shapes. Outside exact paths, both
+    /// in `[0, 1]` and finite positive shapes. Outside exact paths, both
     /// shapes must be between 10⁻¹⁶ and 64 inclusive.
     fn regularized_beta_complement_round(
         self,
