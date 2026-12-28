@@ -325,3 +325,59 @@ fn full_width_32_minima_and_overflow_prefix() {
     assert_eq!(out[..21], [G::from_raw(-6); 21]);
     assert_eq!(out[21..], [G::MAX; 14]);
 }
+
+#[test]
+fn sum_tail_commits_only_rows_before_the_first_overflow() {
+    macro_rules! check {
+        ($fixed:ty) => {{
+            type T = $fixed;
+            for head in [0, 8, 64, 72] {
+                for tail in 0..8 {
+                    let n = head + tail;
+                    let b = vec![T::from_raw(1); n];
+                    for (op, limit, value) in [
+                        (T::batch_add as fn(&[T], &[T], &mut [T]) -> _, T::MAX, 7),
+                        (T::batch_sub, T::MIN, 5),
+                    ] {
+                        for first in 0..=n {
+                            let mut a = vec![T::from_raw(6); n];
+                            a[first..].fill(limit);
+                            let mut out = vec![T::from_raw(-19); n];
+                            let expected = if first == n {
+                                Ok(())
+                            } else {
+                                Err(BatchError::Row {
+                                    index: first,
+                                    error: ConversionError::Range,
+                                })
+                            };
+                            assert_eq!(op(&a, &b, &mut out), expected);
+                            assert!(out[..first].iter().all(|x| x.raw() == value));
+                            assert!(out[first..].iter().all(|x| x.raw() == -19));
+                        }
+                    }
+                }
+            }
+        }};
+    }
+    check!(Fixed32<2>);
+    check!(Fixed64<-2>);
+
+    type F = Fixed64<2>;
+    const TAIL: (Result<(), BatchError>, [F; 66]) = {
+        let mut a = [F::from_raw(9); 66];
+        a[65] = F::MIN;
+        let mut out = [F::MAX; 66];
+        let result = F::batch_sub(&a, &[F::from_raw(1); 66], &mut out);
+        (result, out)
+    };
+    assert_eq!(
+        TAIL.0,
+        Err(BatchError::Row {
+            index: 65,
+            error: ConversionError::Range
+        })
+    );
+    assert_eq!(TAIL.1[..65], [F::from_raw(8); 65]);
+    assert_eq!(TAIL.1[65], F::MAX);
+}

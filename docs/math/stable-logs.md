@@ -95,6 +95,47 @@ representation and flags, including inexactness. On disagreement, double
 the working precision and recompute from the original operands. This
 retry matters when a is negative and almost cancels the correction.
 
+## Certified log-sum-exp
+
+[`Context::logaddexp_certified`](../../crates/numkit/src/math/certified_exp/logaddexp.rs)
+encloses both the gap and the correction. It uses the same NaN and
+infinity rules as `logaddexp`. Every finite result must have an inexact
+projection. If x, y and the exact answer were rational with a common
+denominator D, the equality of exponentials would give a nonzero
+polynomial over the integers vanishing at exp(1/D), after clearing
+negative powers. This contradicts the transcendence of e.
+
+1. Round b−a toward both infinities in private contexts with w digits
+   and the full exponent range. Pass these endpoints through the
+   [directed exponential](certified-exp.md) without narrowing them
+   to the destination.
+2. Let t be an endpoint for exp(b−a). For t ≥ 10^−w, form 1+t exactly
+   and use the [directed logarithm](certified-log.md). For a smaller
+   nonnegative t, integrating 1/(1+s) from zero to t gives
+   t(1−10^−w) ≤ ln(1+t) ≤ t. The separate exponent keeps the correction
+   even when it lies below the smallest representable positive number.
+3. Add both bounds to a with the destination settings. Commit only
+   agreeing inexact representations and conditions, otherwise double w
+   up to the limit. If the upper gap is at most −10¹⁹, the correction
+   lies strictly between zero and 10^(−4·10¹⁸), since e⁵ > 100. Every
+   possible input quantum and every destination rounding boundary is on
+   a grid coarser than 10^(−2·10¹⁸). A positive perturbation below the
+   input quantum and the adjacent rounding boundaries therefore suffices.
+   For a = 0 round a positive value below half the least subnormal.
+
+For finite operands, `logaddexp_certified_with_limit` needs a finite
+destination precision p and a budget at least p. Start at p+24 places
+or the limit if smaller. Both methods cap w at 100,000. Exact products
+may use 2w digits plus carry space. The initial subtraction and final
+addition can also operate on full input coefficients. Failure to decide
+returns a quiet NaN and raises only `INSUFFICIENT_STORAGE`.
+
+The [MPFR generator](../../tools/certified_logaddexp.py) uses the direct
+expression, with MPFR `log1p` for extreme tails when one argument is zero.
+The [tests](../../crates/numkit/tests/certified_logaddexp.rs) exercise
+both argument orders, cancellation, signed zeros, the smallest stored
+exponent and exhaustion.
+
 ## Interchange words
 
 `exp10_round`, `exp2m1_round`, `exp10m1_round`, `log2p1_round` and

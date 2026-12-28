@@ -12,7 +12,8 @@ use crate::{
 mod rational;
 #[cfg(feature = "alloc")]
 pub use rational::{
-    DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter, SquareFreeFactorization,
+    AlgebraicReal, DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter,
+    SquareFreeFactorization,
 };
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].
