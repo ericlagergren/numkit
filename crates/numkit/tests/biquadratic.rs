@@ -3,7 +3,9 @@
 
 use core::cmp::Ordering;
 
-use numkit::{Biquadratic as B, Context, ConversionError, QuadraticSurd, Rational as Q};
+use numkit::{
+    AlgebraicReal, Biquadratic as B, Context, ConversionError, QuadraticSurd, Rational as Q,
+};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -148,10 +150,12 @@ fn flint_qqbar_witnesses() -> Test {
             a.checked_div(&b)?,
         ] {
             let bound: Q = get()?.parse()?;
-            assert!(z.isolates(
-                &bound.checked_div(&scale)?,
-                &(&bound + Q::ONE).checked_div(&scale)?
-            )?);
+            let lo = bound.checked_div(&scale)?;
+            let hi = (&bound + Q::ONE).checked_div(&scale)?;
+            assert!(z.isolates(&lo, &hi)?);
+            let root = AlgebraicReal::try_from(&z)?;
+            assert_eq!(root.try_cmp_rational(&lo)?, Ordering::Greater);
+            assert_eq!(root.try_cmp_rational(&hi)?, Ordering::Less);
             vanishes(&z)?;
         }
         assert!(items.next().is_none());

@@ -5,6 +5,7 @@ use numkit::{Context, ConversionError, Decimal, Rounding, Status};
 use crate::{Bounds, RealError, RealSet};
 
 mod lognormal;
+mod quantiles;
 mod weibull;
 
 /// The probability at a negative argument is the probability at zero.

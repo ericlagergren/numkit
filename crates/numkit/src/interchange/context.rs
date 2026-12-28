@@ -51,6 +51,18 @@ impl InterchangeContext {
         }
     }
 
+    /// Return Γ′(x)/Γ(x), recording flags.
+    /// See [`DecimalInterchange::digamma_round`] for the domain.
+    pub fn digamma<T: DecimalInterchange>(&mut self, x: T) -> T {
+        self.record(x.digamma_round(self.rounding))
+    }
+
+    /// Return (ln|Γ(x)|, sign Γ(x)), recording flags.
+    /// See [`DecimalInterchange::log_gamma_round`] for the domain.
+    pub fn log_gamma<T: DecimalInterchange>(&mut self, x: T) -> (T, i8) {
+        self.record(x.log_gamma_round(self.rounding))
+    }
+
     /// Raise a word to a power, keeping the encoding of the base.
     pub fn pow<T: DecimalInterchange>(
         &mut self,
@@ -252,6 +264,31 @@ impl InterchangeContext {
         quantize(scale:i64) => quantize_round;
         /// Round to a whole number.
         round_to_int() => round_to_int;
+    }
+
+    /// Gaussian error function, recording flags.
+    pub fn erf<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erf_round(self.rounding))
+    }
+
+    /// Complementary error function, recording flags.
+    pub fn erfc<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erfc_round(self.rounding))
+    }
+
+    /// Inverse error function on [−1, 1], recording flags.
+    pub fn erf_inv<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erf_inv_round(self.rounding))
+    }
+
+    /// Inverse complementary error function on [0, 2], recording flags.
+    pub fn erfc_inv<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.erfc_inv_round(self.rounding))
+    }
+
+    /// Standard normal quantile on [0, 1], recording flags.
+    pub fn normal_inv<T: crate::DecimalGaussianRound>(&mut self, x: T) -> T {
+        self.record(x.normal_inv_round(self.rounding))
     }
 
     /// Standard normal cumulative probability, recording flags.

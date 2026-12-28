@@ -407,6 +407,14 @@ pub trait DecimalInterchange:
     }
     /// Square root with rounding and flags.
     fn sqrt_round(self, mode: Rounding) -> (Self, Status);
+    /// Return Γ′(x)/Γ(x) with directed rounding and status.
+    /// Signed zeros signal division by zero. Negative integers and
+    /// negative infinity are invalid.
+    fn digamma_round(self, mode: Rounding) -> (Self, Status);
+    /// Return (ln|Γ(x)|, sign Γ(x)) with directed rounding and status.
+    /// The sign is zero only for a NaN. Signed zeros signal division by
+    /// zero. Negative integers and negative infinity are invalid.
+    fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status);
     /// General Decimal Arithmetic power with either encoding of the exponent.
     fn pow_round(
         self,
@@ -760,6 +768,14 @@ macro_rules! floating {
                 mode: Rounding,
             ) -> (Self, Status) {
                 self.powr_round(Self::from_bid_bits(y.to_bid_bits()), mode)
+            }
+
+            fn digamma_round(self, mode: Rounding) -> (Self, Status) {
+                self.digamma_round(mode)
+            }
+
+            fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status) {
+                self.log_gamma_round(mode)
             }
 
             fn sqrt_round(self, mode: Rounding) -> (Self, Status) {

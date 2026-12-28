@@ -4,10 +4,15 @@
 mod chains;
 #[path = "../src/counter.rs"]
 mod counter;
+#[path = "roots/mod.rs"]
+mod roots;
 
 use std::{hint::black_box, sync::atomic::Ordering::Relaxed, time::Instant};
 
-use numkit::{Ball, Bid64, Context, ConversionError, Decimal, Rational, Rounding::Ceiling, Status};
+use numkit::{
+    Ball, Bid64, Bid128, Bid256, Context, ConversionError, Decimal, Rational, Rounding::Ceiling,
+    Status,
+};
 
 type B = Ball<Decimal>;
 type Result<T> = std::result::Result<T, ConversionError>;
@@ -101,38 +106,74 @@ fn bounds(x: &B) -> Result<[Rational; 2]> {
     Ok([&m - &r, m + r])
 }
 
-// Round magnitudes up first. Include all conversions so the result is
-// the same type as on the full-radius path. Only for fresh half-even
-// contexts and inputs whose centers stay within the Decimal range.
-fn compact([a, b, _]: &[B; 3], cx: &mut Context) -> Result<B> {
-    compact_product(a, b, cx, false)
+#[derive(Clone, Copy)]
+enum Width {
+    Bid64,
+    Bid128,
+    Bid256,
 }
 
-fn compact_product(a: &B, b: &B, cx: &mut Context, reject_underflow: bool) -> Result<B> {
-    let check = |(v, flags): (Bid64, Status)| {
-        if !v.is_finite()
-            || flags.contains(Status::OVERFLOW)
-            || (reject_underflow && flags.contains(Status::UNDERFLOW))
-        {
-            return Err(ConversionError::Range);
-        }
-        Ok(v)
-    };
-    let up = |x: &Decimal| check(Bid64::try_from_with_status(x, Ceiling)?);
+impl Width {
+    const ALL: [Self; 3] = [Self::Bid64, Self::Bid128, Self::Bid256];
 
-    let center = cx.mul(a.center(), b.center());
-    let r = up(a.radius())?;
-    let s = up(b.radius())?;
-    let x = up(&a.center().abs())?;
-    let y = up(&b.center().abs())?;
-    let cross = check(x.mul_add_mul_round(s, y, r, Ceiling))?;
-    let mut radius = check(r.mul_add_round(s, cross, Ceiling))?;
-    if cx.status().contains(Status::INEXACT) {
-        // Half a unit of the last place of this nearest product.
-        let half = Decimal::from_parts(false, 5u8.into(), center.exponent() - 1)?;
-        radius = check(radius.add_round(up(&half)?, Ceiling))?;
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Bid64 => "bid64-radius",
+            Self::Bid128 => "bid128-radius",
+            Self::Bid256 => "bid256-radius",
+        }
     }
-    B::new(center, radius.to_decimal())
+
+    // Round all magnitudes up. Include conversion in both directions.
+    // Use fresh half-even contexts and in-range, normal centers or exact zero.
+    fn product(
+        self,
+        a: &B,
+        b: &B,
+        addend: Option<&B>,
+        cx: &mut Context,
+        reject_underflow: bool,
+    ) -> Result<B> {
+        let center = match addend {
+            Some(c) => cx.fma(a.center(), b.center(), c.center()),
+            None => cx.mul(a.center(), b.center()),
+        };
+        // The BID methods are inherent, with identical signatures.
+        macro_rules! radius {
+            ($format:ty) => {{
+                let check = |(v, flags): ($format, Status)| {
+                    if !v.is_finite()
+                        || flags.contains(Status::OVERFLOW)
+                        || (reject_underflow && flags.contains(Status::UNDERFLOW))
+                    {
+                        return Err(ConversionError::Range);
+                    }
+                    Ok(v)
+                };
+                let up = |x: &Decimal| check(<$format>::try_from_with_status(x, Ceiling)?);
+                let r = up(a.radius())?;
+                let s = up(b.radius())?;
+                let x = up(&a.center().abs())?;
+                let y = up(&b.center().abs())?;
+                let cross = check(x.mul_add_mul_round(s, y, r, Ceiling))?;
+                let mut radius = check(r.mul_add_round(s, cross, Ceiling))?;
+                if let Some(c) = addend {
+                    radius = check(radius.add_round(up(c.radius())?, Ceiling))?;
+                }
+                if cx.status().contains(Status::INEXACT) {
+                    let half = Decimal::from_parts(false, 5u8.into(), center.exponent() - 1)?;
+                    radius = check(radius.add_round(up(&half)?, Ceiling))?;
+                }
+                radius.to_decimal()
+            }};
+        }
+        let radius = match self {
+            Self::Bid64 => radius!(Bid64),
+            Self::Bid128 => radius!(Bid128),
+            Self::Bid256 => radius!(Bid256),
+        };
+        B::new(center, radius)
+    }
 }
 
 fn measure(
@@ -174,8 +215,10 @@ fn measure(
 }
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("--chains") {
-        return chains::report();
+    match std::env::args().nth(1).as_deref() {
+        Some("--chains") => return chains::report(),
+        Some("--roots") => return roots::report(),
+        _ => {}
     }
     let ball = |x, r| B::new(x, r);
     let ops = [
@@ -207,12 +250,25 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             ball(Decimal::new(3, 0), Decimal::new(1, 70))?,
             ball(Decimal::new(-3, -60), Decimal::ZERO)?,
         ];
-        for (case, inputs) in [("dense", &dense), ("narrow", &narrow)] {
-            for op in ops {
+        let signed = [
+            ball(-x, Decimal::new(1, 30))?,
+            ball(y, Decimal::new(1, 40))?,
+            ball(digits("9")?, Decimal::new(9, 31))?,
+        ];
+        for (case, inputs, operations) in [
+            ("dense", &dense, ops.as_slice()),
+            ("narrow", &narrow, ops.as_slice()),
+            ("signed", &signed, &[Op::Fma]),
+        ] {
+            for &op in operations {
                 measure(case, op, "endpoints", inputs, cx, |x, c| op.endpoints(x, c))?;
                 measure(case, op, "direct", inputs, cx, |x, c| op.direct(x, c))?;
-                if matches!(op, Op::Mul) {
-                    measure(case, op, "bid64-radius", inputs, cx, compact)?;
+                if matches!(op, Op::Mul | Op::Fma) {
+                    for width in Width::ALL {
+                        measure(case, op, width.name(), inputs, cx, |[a, b, c], cx| {
+                            width.product(a, b, matches!(op, Op::Fma).then_some(c), cx, false)
+                        })?;
+                    }
                 }
             }
         }
