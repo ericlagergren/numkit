@@ -451,3 +451,145 @@ On `tiny128` the overflow-only path grew to about 6.86 × 10⁴⁷ times the
 direct width. On `huge128` both BID128 policies retried every step.
 Widening the radius format moves the boundary where these costs appear.
 All three BID variants remain experiments in this probe.
+
+## Square and square-root comparison near zero
+
+The [host probe](../tools/noalloc/examples/roots/mod.rs) measures
+conversion, arithmetic and any retries together. Every path starts with
+the same `Ball<Decimal>` and returns that type. No stored radius format
+or default changes. Run from the repository root with Rust 1.94.0.
+
+```sh
+cargo +1.94.0 build --release --locked --manifest-path tools/noalloc/Cargo.toml --features count --example ball_cost
+for i in 1 2 3
+do
+    taskset -c 4 "${CARGO_TARGET_DIR:-tools/noalloc/target}/release/examples/ball_cost" --roots > "roots-$i.csv"
+done
+python3 tools/noalloc/examples/roots/check.py roots-1.csv roots-2.csv roots-3.csv > summary.csv
+```
+
+Choose an available core on Linux or omit `taskset -c 4`. Each operation
+uses a fresh half-even context at 1, 16, 34 or 100 significant digits
+with the default exponent range. The CSV gives the original and output
+coordinates, full width, allocation calls, peak additional live requested
+bytes and nanoseconds per operation. Each row uses nine timed batches
+of 32 operations. Input construction, exact checks and CSV output are
+outside the timed loop.
+
+* `Endpoints` constructs the result via outward interval operations.
+* `Direct` uses the full decimal direct method.
+* `Compact18` converts to `CompactBall`, invokes the corresponding
+  direct method, then converts back. Its internal full-width cases are
+  part of that method. If raising the input radius makes the lower
+  endpoint negative for a valid square root, the probe records
+  `RetryDomain` and retries the original decimal ball.
+* `BidOverflow` and `BidBoth` test BID128 radius arithmetic. Both fall
+  back to full decimal on nonfinite or overflowing BID calculations.
+  The latter also retries on the underflow flag, which requires
+  inexactness. An exact subnormal alone does not trigger it. The CSV
+  marks these retries `RetryBid`. A converted radius larger than the
+  radicand center gives `RetryDomain`.
+
+### BID128 radius calculations
+
+For a square away from zero reuse the product probe with the same
+operand twice. It rounds all magnitudes up and includes the half-ulp
+allowance for an inexact **nearest** decimal center. These nonzero
+center products are normal at the tested decimal precisions. Use the
+full direct square for nonsingletons containing zero. Also use the
+full direct root for broad radicands, where the positive input radius
+is within one decade of the center's leading position. Both selections
+appear as `Broad`.
+
+The root probe computes m = √a to nearest at p digits. An exact center
+has zero displacement. Otherwise compute directed decimal bounds
+L ≤ √a ≤ H at p + 4 digits and round max(m − L, H − m) upward to
+BID128, including the cost of both directed evaluations. This gives
+the displacement allowance e. For an exact center take L = m.
+For a positive radius R rounded up to BID128, round L **down** to a
+BID128 value d. For every exact input x in the original ball,
+
+    |√x − √a| = |x − a| / (√x + √a) ≤ R/d ≤ q,
+    √x + √a ≥ 2d − q.
+
+Compute q upward and both operations forming 2d − q downward.
+Require d and the final denominator to be positive before division.
+Failure gives `Clearance` and a decimal retry. Add R/(2d − q) to e
+with both operations rounded up. Singletons need only e. Every retry
+uses the original decimal inputs and a fresh context.
+
+The exact checks use rational endpoints from the original decimal
+inputs. For a square include both squared endpoints and the interior
+minimum when the input straddles zero. For a square root over [a,b],
+check the returned [l,h] by h ≥ 0, h² ≥ b and either l ≤ 0 or l² ≤ a.
+This avoids treating rounded square roots as reference values.
+
+### Observations near zero
+
+Three release runs on a shared AMD EPYC 9V74 Linux host used CPU 4,
+Rust 1.94.0 and the kernels at `a49e6f986`. Each run checked 700
+enclosures and 20 expected domain errors. The latter were untimed
+square roots of 1 ± 2. The [CSV checker](../tools/noalloc/examples/roots/check.py)
+repeated containment with Python fractions and verified agreement of
+coordinates, widths, path selections, allocations and peak bytes.
+Times below give the median of the three run medians and their range.
+Widths are rounded to six significant digits.
+
+At 34 digits, consider 1 ± r with r at and around the smallest positive
+BID128 value. Each entry shows the full width.
+
+| Operation | r | Direct | Compact18 | BidOverflow | BidBoth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Square | 1E−6175 | 4E−6175 | 4E−6175 | 4.2E−6175 | 4E−6175 |
+| Square | 1E−6176 | 4E−6176 | 4E−6176 | 6E−6176 | 4E−6176 |
+| Square | 1E−6177 | 4E−6177 | 4E−6177 | 6E−6176 | 4E−6177 |
+| Root | 1E−6175 | 1E−6175 | 1E−6175 | 1.2E−6175 | 1E−6175 |
+| Root | 1E−6176 | 1E−6176 | 1E−6176 | 2E−6176 | 1E−6176 |
+| Root | 1E−6177 | 1E−6177 | 1E−6177 | 2E−6176 | 1E−6177 |
+
+`BidBoth` retried every row. Even for exact subnormal inputs the
+positive r² term or a division can round upward to the next subnormal.
+For 1E−6190 ± 1E−6230 the overflow-only square width was 4E−6176,
+about 10^6244 times the direct width of 4E−12420. Its root required
+a domain retry because rounding the input radius up crossed zero.
+
+For the singleton 2E−12352, the root displacement alone tests the
+radius floor. At 34 digits the direct width was 1.57139E−6210.
+The compact half-ulp allowance gave 1E−6209. The overflow-only
+prototype gave 2E−6176, while retrying on underflow restored the direct
+width. In contrast, squaring this input was exact on all five paths.
+The strict converter still retried when converting the center
+magnitude for the square.
+
+At 100 digits these root costs show the impact of retrying a completed
+or partially completed calculation. The thin case is 4 ± 1E−80,
+the floor case is 1 ± 1E−6176, and the contact case is
+1E−6176 ± 1E−6176.
+
+| Case | Path | Width | Calls | Peak bytes | Median ns (range) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Thin | Endpoints | 5E−81 | 86 | 600 | 2963 (2947–4544) |
+| Thin | Direct | 5E−81 | 77 | 552 | 2715 (2708–4071) |
+| Thin | Compact18 | 5E−81 | 27 | 256 | 1029 (1023–1473) |
+| Thin | BidBoth | 5E−81 | 27 | 256 | 1078 (1078–1597) |
+| Floor | Endpoints | 2E−99 | 90 | 560 | 4795 (3214–5321) |
+| Floor | Direct | 1E−6176 | 81 | 512 | 4296 (2871–4690) |
+| Floor | Compact18 | 1E−6176 | 27 | 256 | 1473 (1027–1634) |
+| Floor | BidOverflow | 2E−6176 | 27 | 256 | 1795 (1202–2014) |
+| Floor | BidBoth | 1E−6176 | 108 | 512 | 6128 (4060–6926) |
+| Contact | Direct | 1.41421E−3088 | 38 | 416 | 2141 (1397–2343) |
+| Contact | Compact18 | 1.41421E−3088 | 38 | 408 | 2488 (1591–2738) |
+
+Both compact and direct kernels retained exact lower endpoints of
+zero at contact. Two thin **positive gaps** in the input also matter.
+In `gap18` and `gap34` the lower endpoints are 5E−19 and 5E−35.
+Rounding the radius up to 18 digits made both lower endpoints
+negative, causing eight compact root retries over four precisions.
+At 34 radius digits only `gap34` required this retry.
+
+These samples support explicit radius selection. The compact
+representation saved work on some thin roots, paid for conversion on
+contact, and sometimes required the original input to resolve the
+domain. The fixed-exponent BID128 alternatives can lose substantial
+accuracy or do extra work even with an exact output. The measured
+tradeoffs and shared-host variability do not justify a default change.
