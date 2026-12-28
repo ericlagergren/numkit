@@ -1233,6 +1233,57 @@ deferred until checked by the caller.
 Factorization takes O(n³) rational operations and O(n²) stored entries.
 Each subsequent solve takes O(n²) decimal operations.
 
+### Verified Cholesky factors
+
+`VerifiedCholesky` checks a symmetric family of real interval matrices.
+Mirrored entries must be equal intervals and represent one shared
+value. A certificate encloses every lower triangular factor with
+positive diagonal and reports exact rational pivot bounds.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal as D, Interval, Rational as Q};
+use numkit_arrays::{CholeskyVerification, VerifiedCholesky};
+
+let x = Interval::new(-D::ONE, D::ONE)?;
+let a = arr2(&[
+    [Interval::singleton(D::from(2))?, x.clone()],
+    [x, Interval::singleton(D::ONE)?],
+]);
+let CholeskyVerification::Certified { lower, pivots } =
+    a.verified_cholesky(8)? else {
+    panic!("expected positive pivots");
+};
+assert_eq!(pivots[1], (Q::new(1, 2)?, Q::ONE));
+assert_eq!(lower[(0, 1)], Interval::singleton(D::ZERO)?);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+At a strictly positive pivot d with column v below the diagonal,
+update the trailing matrix by subtracting vvᵀ/d in rational interval
+arithmetic. The diagonal uses the range of each square, including
+zero if the interval crosses zero. The pivot decisions are independent
+of output precision. A pivot with upper bound at most zero proves
+that no member is positive definite (`NonPositive`). A pivot admitting
+both zero and positive values is `Unresolved`. Dependency between
+entries can cause this even for a uniformly positive definite family.
+
+On success, enclose √d and each vᵢ/√d by rounding the signed squares
+d and vᵢ|vᵢ|/d outward at 2p + 4 digits, followed by directed signed
+square roots at p digits. Here the signed square root of t means
+sign(t)√|t|. Bounds on different entries need not be jointly attainable.
+
+Orders 0 through 16 and precisions 1 through 1,024 use the
+[verified solve](#verified-interval-linear-systems) input endpoint limits.
+Each stored rational Schur endpoint must fit 8,192 bits per reduced
+numerator and denominator. Larger endpoints return
+`CholeskyError::Limit`. Intermediate expressions can grow before
+reduction. The algorithm uses cubic rational work and quadratic storage.
+[Tests](tests/verified_cholesky.rs) compare 729 three-row matrices at
+three precisions using exact minors and signed squares.
+
 ## Matrix products with scaling and addition
 
 `CheckedGemm` evaluates αAB + βC. A is m × k, B is k × n and C is
