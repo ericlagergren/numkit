@@ -205,3 +205,37 @@ The [tests](tests/beta.rs) invert both exact rational polynomial values
 at 56 combinations of shapes and roots. Additional cases cover ties,
 an unresolvable subnormal root, a probability of 10⁻⁷⁶⁸⁰ and a root
 whose exponent is below the signed 32-bit range.
+
+## Fisher F quantiles
+
+The [inverse Fisher methods](src/sets/beta/inverse/fisher.rs) take
+positive even degrees of freedom 2a and 2b with a + b ≤ 65. Use
+`f_inv_at(df1, df2, precision)` for a cumulative probability p on
+[0, 1) and `f_isf_at(df1, df2, precision)` for a survival probability q
+on (0, 1]. Both accept 1 through 128 significant digits and use the
+same solver and iteration limits as the beta inverse.
+
+The change of variable z = aX/(aX + b) gives the beta density with
+shapes a and b. If the solver returns z, form X = b z / (a (1−z)).
+If it returns the complementary coordinate w, form X = b (1−w) / (a w).
+This retains a tiny denominator even when 1−w rounds to one. For a lower
+bound, round the numerator down and denominator up. Reverse these choices
+for the upper bound. A zero denominator or nonrepresentable working ratio
+gives `RealError::Limit`. Arithmetic errors and unresolved comparisons
+propagate. The final enclosure need not be adjacent.
+
+The endpoints p = 0 and q = 1 give zero. A measurement reaching the
+open probability endpoint from within has a partial image extending to
+positive infinity. A measurement touching only that endpoint is undefined.
+For exterior tangent balls the remaining endpoint can still be expressed
+as a sum of center and signed radius. Detect exact contact by rounding
+a clipped endpoint downward at one or upward at zero. A strictly interior
+value cannot round to the tested boundary in that direction.
+
+The [tests](tests/beta.rs) include 105 exact comparisons from rational
+integrals and reciprocal symmetry, a survival probability of
+10^−5,000,000,000, and clipped, tangent and unbounded images.
+
+```sh
+cargo test --locked -p numkit-real --test beta fisher
+```
