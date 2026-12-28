@@ -405,3 +405,131 @@ fn fisher_direct_tails_and_limits() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn student_quantiles_against_exact_density_integrals() -> Result {
+    let half = D::new(5, 1).to_rational()?;
+    let mut exact = Context::UNLIMITED;
+    let mut count = 0;
+    for m in [1, 2, 7, 16, 32] {
+        for offset in [
+            D::new(1, 60),
+            D::new(5, 4),
+            D::new(78125, 7),
+            D::new(7812501, 9),
+            D::new(125, 3),
+            D::new(499, 3),
+        ] {
+            let z = exact.add(&D::new(5, 1), &offset).to_rational()?;
+            let w = &Rational::ONE - &z;
+            let p = RealSet::from(Bounds::singleton(integral(m, m, &z).to_decimal_exact()?)?);
+            let q = RealSet::from(Bounds::singleton(integral(m, m, &w).to_decimal_exact()?)?);
+            // True t is positive. Its square is rational even when t
+            // is irrational, so test both inequalities without sqrt.
+            let d = &z - &half;
+            let square =
+                (Rational::from_integer(i128::from(2 * m)) * &d * &d).checked_div(&(&z * &w))?;
+            let lower = defined(p.student_t_inv_at(2 * m, 16)?)?;
+            let upper = defined(q.student_t_isf_at(2 * m, 16)?)?;
+            assert_eq!(
+                lower.clone().try_neg()?,
+                defined(p.student_t_isf_at(2 * m, 16)?)?
+            );
+            assert_eq!(
+                upper.clone().try_neg()?,
+                defined(q.student_t_inv_at(2 * m, 16)?)?
+            );
+            for range in [lower, upper] {
+                let (l, h) = range.into_bounds();
+                assert!(l > D::ZERO);
+                let lo = l.to_rational()?;
+                let hi = h.to_rational()?;
+                assert!(
+                    &lo * &lo <= square && square <= &hi * &hi,
+                    "m={m}, offset={offset}"
+                );
+                assert!(&hi - &lo <= &hi * D::new(4, 15).to_rational()?);
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 60);
+    Ok(())
+}
+
+#[test]
+fn student_tiny_median_offsets_and_survival() -> Result {
+    let half = D::new(5, 1);
+    let median = RealSet::from(Bounds::singleton(half.clone())?);
+    let zero = SetImage::Defined(Bounds::singleton(D::ZERO)?);
+    assert_eq!(median.student_t_inv_at(64, 128)?, zero);
+    assert_eq!(median.student_t_isf_at(2, 1)?, zero);
+
+    let tiny = D::new(1, 120);
+    let center = Context::UNLIMITED.clone().add(&half, &D::new(2, 120));
+    let ball = RealSet::from(Ball::new(center, tiny.clone())?);
+    let centered = RealSet::from(Ball::new(half, tiny.clone())?);
+    for df in [2, 12, 64] {
+        let quantiles = defined(ball.student_t_inv_at(df, 34)?)?;
+        assert!(quantiles.as_bounds().0 > &D::ZERO);
+        assert_eq!(quantiles.as_bounds().0.adjusted(), -120);
+        assert_eq!(quantiles.as_bounds().1.adjusted(), -120);
+        assert_eq!(
+            quantiles.try_neg()?,
+            defined(ball.student_t_isf_at(df, 34)?)?
+        );
+        let range = defined(centered.student_t_inv_at(df, 16)?)?;
+        let (l, h) = range.into_bounds();
+        assert!(h > D::ZERO);
+        assert_eq!(l, -h);
+    }
+    let probability = D::new(1, 7680);
+    let q = RealSet::from(Bounds::singleton(probability)?);
+    let t = defined(q.student_t_isf_at(64, 16)?)?;
+    assert!(t.as_bounds().0 > &D::ZERO);
+    assert_eq!(t.as_bounds().0.adjusted(), 120);
+    assert_eq!(t.try_neg()?, defined(q.student_t_inv_at(64, 16)?)?);
+    Ok(())
+}
+
+#[test]
+fn student_open_endpoints_and_rays() -> Result {
+    let x = |a, b| -> Result<RealSet> { Ok(Bounds::new(a, b)?.into()) };
+    let half = D::new(5, 1);
+    for excluded in [
+        x(D::ZERO, D::ZERO)?,
+        x(D::ONE, D::ONE)?,
+        x(-D::ONE, D::ZERO)?,
+        RealSet::from(Ball::new(D::from(2), D::ONE)?),
+        RealSet::from(Ball::new(-D::ONE, D::ONE)?),
+    ] {
+        assert_eq!(excluded.student_t_inv_at(6, 7)?, SetImage::Undefined);
+        assert_eq!(excluded.student_t_isf_at(6, 7)?, SetImage::Undefined);
+    }
+    let both = x(D::ZERO, D::ONE)?;
+    let all = SetImage::Partial(PartialRange::Entire);
+    assert_eq!(both.student_t_inv_at(6, 7)?, all);
+    assert_eq!(both.student_t_isf_at(6, 7)?, all);
+    let left = x(-D::ONE, half.clone())?;
+    let right = x(half, D::ONE)?;
+    let negative = SetImage::Partial(PartialRange::AtMost(D::ZERO));
+    let positive = SetImage::Partial(PartialRange::AtLeast(D::ZERO));
+    assert_eq!(left.student_t_inv_at(6, 7)?, negative);
+    assert_eq!(left.student_t_isf_at(6, 7)?, positive);
+    assert_eq!(right.student_t_inv_at(6, 7)?, positive);
+    assert_eq!(right.student_t_isf_at(6, 7)?, negative);
+
+    // ν=2 at p=3/4 has t=√(2/3). Bound the finite side of each ray.
+    let right = x(D::new(75, 2), D::ONE)?;
+    let low = SetImage::Partial(PartialRange::AtLeast(D::new(816, 3)));
+    let high = SetImage::Partial(PartialRange::AtMost(D::new(-816, 3)));
+    assert_eq!(right.student_t_inv_at(2, 3)?, low);
+    assert_eq!(right.student_t_isf_at(2, 3)?, high);
+    let empty = RealSet::Empty;
+    assert_eq!(empty.student_t_inv_at(2, 128)?, SetImage::Empty);
+    assert_eq!(empty.student_t_isf_at(0, 16), Err(RealError::Domain));
+    for (df, p) in [(1, 1), (63, 16), (66, 1), (2, 0), (64, 129)] {
+        assert_eq!(empty.student_t_inv_at(df, p), Err(RealError::Limit));
+    }
+    Ok(())
+}

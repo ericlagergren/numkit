@@ -1,26 +1,10 @@
 //! Invert the standard Fisher F law with even degrees of freedom 2a and 2b.
 
-use super::{Endpoint, coordinate, direction};
+use super::{Endpoint, boundary, coordinate, direction};
 use crate::{
     Context, Decimal, Rounding, Status,
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
-
-/// An exterior tangent ball can have its remaining endpoint written
-/// as c ± r. For a clipped value in [0,1], rounding toward the opposite
-/// endpoint reaches zero or one only at the exact boundary.
-fn boundary(at: &Endpoint, one: bool) -> Result<bool, RealError> {
-    let edge = if one { Decimal::ONE } else { Decimal::ZERO };
-    if at.1.is_zero() {
-        return Ok(at.0 == edge);
-    }
-    let mut cx = Context::DEFAULT.with_rounding(direction(!one));
-    let x = cx.add(&at.0, &at.1);
-    if !x.is_finite() {
-        return Err(RealError::Limit);
-    }
-    Ok(x == edge)
-}
 
 /// For beta coordinate z, X = b z / (a (1−z)). Round the numerator
 /// in the requested direction and the denominator in the other direction.

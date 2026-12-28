@@ -6,6 +6,7 @@ use numkit::{ConversionError, Rational};
 use super::SolveError;
 
 mod complex;
+pub(crate) mod condition;
 pub use complex::{VerifiedComplexInverse, VerifiedComplexSolve};
 
 /// Result of testing an entire family of square systems.

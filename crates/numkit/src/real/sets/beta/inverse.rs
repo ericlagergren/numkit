@@ -7,6 +7,7 @@ use crate::{
 };
 
 mod fisher;
+mod student;
 
 /// A rounded trial point is sufficient if it lies strictly inside
 /// the bracket. Otherwise the current grid cannot certify progress.
@@ -86,6 +87,22 @@ const fn direction(high: bool) -> Rounding {
     } else {
         Rounding::Floor
     }
+}
+
+/// An exterior tangent ball can have its remaining endpoint written
+/// as c ± r. For a clipped value in [0,1], rounding toward the opposite
+/// endpoint reaches zero or one only at the exact boundary.
+fn boundary(at: &Endpoint, one: bool) -> Result<bool, RealError> {
+    let edge = if one { Decimal::ONE } else { Decimal::ZERO };
+    if at.1.is_zero() {
+        return Ok(at.0 == edge);
+    }
+    let mut cx = Context::DEFAULT.with_rounding(direction(!one));
+    let x = cx.add(&at.0, &at.1);
+    if !x.is_finite() {
+        return Err(RealError::Limit);
+    }
+    Ok(x == edge)
 }
 
 /// Invert the smaller probability, forming its complement from original
