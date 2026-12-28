@@ -260,3 +260,15 @@ const fn refine(arg: Int, scale: Int, neg: bool, below: bool) -> (Value, Value) 
         endpoint(m.wrapping_add(error), e, neg),
     )
 }
+
+/// Bound a fixed-format irrational root directly from its exact input.
+/// A signed 32-bit scale and 77 digits put |adjusted| below 2^32.
+/// In units of 2^-960, the logarithm error is below 2^46 even at
+/// those limits, division by n adds <1 and exponential reduction
+/// costs <2^46. The extra 12 bits in the error budget cover both.
+pub(crate) const fn fixed_root_bounds(x: Value, n: u32, reciprocal: bool) -> (Value, Value) {
+    let e = x.adjusted();
+    let log = log_abs(extend(x.m), crate::bounded::digits(x.m), e);
+    let arg = by_word(log, n as u64);
+    refine(arg, word(4096), x.neg, (e < 0) ^ reciprocal)
+}
