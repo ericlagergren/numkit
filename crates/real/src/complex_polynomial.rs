@@ -11,11 +11,14 @@ use crate::{
     polynomial::{DEGREE, context},
 };
 
+mod analytic_integral;
 mod exponential;
 mod formal;
 mod guarded;
 
 type Coefficient = Complex<Ball<Decimal>>;
+
+mod radius;
 
 /// A univariate polynomial of degree at most 64 with complex box coefficients.
 ///

@@ -1119,6 +1119,7 @@ pub use big::RationalWeightedMoments;
 
 mod decimal;
 mod fused;
+pub use fused::BoundedRationalSum;
 
 mod approx;
 
