@@ -34,7 +34,7 @@ impl Context {
     /// Positive infinity maps to itself. Finite non-poles use guarded
     /// approximations and the caller's rounding mode.
     ///
-    /// Exact contexts, more than 4096 requested digits, exhausted half-turn
+    /// Exact contexts, exceeding the work budget, exhausted half-turn
     /// reduction or unresolved cancellation signal insufficient storage.
     ///
     /// ```
@@ -58,15 +58,19 @@ impl Context {
         if x.is_infinite() {
             return Decimal::INFINITY;
         }
-        if self.exact || self.p > GAMMA_PRECISION {
+        if self.exact || self.p > self.budget(GAMMA_PRECISION) {
             return self.limit();
         }
         if let Some(z) = self.psi_near_pole(&x) {
             return z;
         }
         for places in [self.p + 48, 2 * self.p + 96, 3 * self.p + 640] {
+            if places > self.math_places() {
+                break;
+            }
             let mut guard = Self {
                 p: places,
+                work_limit: self.work_limit,
                 ..Self::DEFAULT
             };
             let w = Work::new(places);
@@ -103,14 +107,17 @@ impl Context {
     }
 
     /// At x = −k + d, ψ(x) = −1/d + H_k − γ + O(d). The correction
-    /// is negative only for k = 0. At the half-turn input limit its
-    /// magnitude is below 10^6 since H_k ≤ 1 + ln(k) for positive k.
+    /// is negative only for k = 0. Its magnitude grows at most
+    /// logarithmically since H_k ≤ 1 + ln(k) for positive k.
     /// Preserve this side of an exact reciprocal at a rounding boundary.
     fn psi_near_pole(&mut self, x: &Decimal) -> Option<Decimal> {
         let threshold = -(self.p as i64 + 48);
         let (mut d, zero_pole) = if x.adjusted() < threshold {
             (x.clone(), true)
-        } else if x.neg && x.exp < threshold && x.precision() <= 99_900 {
+        } else if x.neg
+            && x.exp < threshold
+            && x.precision() <= self.math_places().saturating_sub(100)
+        {
             let mut c = Self {
                 p: x.precision() + 2,
                 ..Self::DEFAULT

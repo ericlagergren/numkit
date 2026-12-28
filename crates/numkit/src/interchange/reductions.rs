@@ -25,8 +25,8 @@ use self::window::Window as AdaptiveBins;
 /// Allocator-free builds retain full inline capacity.
 type AdaptiveBins<const N: usize> = [i64; N];
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, ConversionError, DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128,
-    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Rounding, Status,
+    Bid32, Bid64, Bid96, Bid128, ConversionError, DecimalFixed, DecimalInterchange, Dpd32, Dpd64,
+    Dpd96, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Rounding, Status,
     bounded::{Value, Wide},
 };
 
@@ -104,6 +104,13 @@ mod sealed {
         type Dot: Owned;
         /// Smallest exponent of one input.
         const LOW: i64;
+        /// Apply this layout's checked finalizer to a guarded total.
+        fn finish_checked(
+            total: super::Accumulated,
+            mode: super::Rounding,
+        ) -> Result<(Self, super::Status), ConversionError>
+        where
+            Self: Sized;
     }
 }
 
@@ -120,7 +127,7 @@ impl<N: crate::fixed::BinCount> Owned for Array<i64, N> {
 pub trait Accumulate: Layout {}
 impl<T: Layout> Accumulate for T {}
 
-/// Opaque carrier for the sealed interchange finalizer. Only an
+/// Opaque carrier for the sealed finalizers. Only an
 /// accumulator may supply a guarded magnitude and preferred exponent.
 #[derive(Debug)]
 pub struct Accumulated(pub(super) Value);
@@ -302,6 +309,15 @@ impl<B: Bins> State<B> {
         D::finish_accumulated(Accumulated(self.finish(low, mode)), mode)
     }
 
+    /// Select the fixed destination independently of the source layout.
+    fn try_finish_fixed<D: Accumulate + DecimalFixed>(
+        &self,
+        low: i64,
+        mode: Rounding,
+    ) -> Result<(D, Status), ConversionError> {
+        D::finish_checked(Accumulated(self.finish(low, mode)), mode)
+    }
+
     /// Read signed digits as a magnitude without touching the bins, since
     /// a dense decimal256 state is too large to copy. Keep six leading bins
     /// (at least 91 digits when a bin is discarded) and a sticky bit.
@@ -436,6 +452,52 @@ accumulator!(
     ExactDot, Dot
 );
 
+impl<S: Accumulate> ExactSum<S> {
+    /// Round once to any signed compile-time fixed scale or [`Numeric`]
+    /// precision and scale, retaining the exact sum. Dropping digits of
+    /// a nonzero value sets [`Status::ROUNDED`]. A change in value also
+    /// sets [`Status::INEXACT`]. Exact zero has no flags.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] if the rounded coefficient
+    /// exceeds the destination's bounds.
+    ///
+    /// ```
+    /// use numkit::{ExactSum, Fixed32, Numeric, Rounding, Status};
+    /// let mut sum = ExactSum::<Fixed32<2>>::new();
+    /// sum.push(Fixed32::from_raw(12_550))?;
+    /// let (tens, flags) = sum.try_finish_fixed::<Numeric<2, -1>>(Rounding::HalfEven)?;
+    /// assert_eq!(tens, Numeric::from_i128(13)?);
+    /// assert_eq!(flags, Status::ROUNDED | Status::INEXACT);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn try_finish_fixed<D: Accumulate + DecimalFixed>(
+        &self,
+        mode: Rounding,
+    ) -> Result<(D, Status), ConversionError> {
+        self.0.try_finish_fixed(S::LOW, mode)
+    }
+}
+
+impl<S: Accumulate> ExactDot<S> {
+    /// Round the exact dot product once to a signed compile-time fixed
+    /// scale or [`Numeric`] destination, with the flags of
+    /// [`ExactSum::try_finish_fixed`]. Each product contributes the sum
+    /// of its factor exponents to the preferred quantum.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] if the final rounded
+    /// coefficient exceeds the destination's bounds.
+    pub fn try_finish_fixed<D: Accumulate + DecimalFixed>(
+        &self,
+        mode: Rounding,
+    ) -> Result<(D, Status), ConversionError> {
+        self.0.try_finish_fixed(2 * S::LOW, mode)
+    }
+}
+
 impl<S: Accumulate + DecimalInterchange> ExactSum<S> {
     /// Round the exact sum once to any BID or DPD destination. Report
     /// only destination flags and retain the accumulator for reuse.
@@ -476,6 +538,9 @@ macro_rules! layout {
             type Sum = layout!(@bins $n $(,$storage)?);
             type Dot = layout!(@bins $m $(,$storage)?);
             const LOW: i64 = $lo;
+            fn finish_checked(total: Accumulated, mode: Rounding) -> Result<(Self, Status), ConversionError> {
+                Self::finish_reduction(total.0, mode)
+            }
         }
     };
 }

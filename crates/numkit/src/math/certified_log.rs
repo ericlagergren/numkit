@@ -7,7 +7,6 @@ mod plus_one;
 
 use num_integer::Integer;
 
-use super::MATH_PLACES;
 use crate::{BigInt, BigUint, Context, Decimal, Status, coeff::ten};
 
 /// Enclose 2 atanh(z) in units of 2^-bits for 0 <= z <= 1/3.
@@ -17,7 +16,7 @@ fn series(mut power: BigUint, bits: usize) -> (BigUint, BigUint) {
     // for each successive odd power, including when it reaches zero.
     let square = (&power * &power) >> bits;
     let mut lower = BigUint::ZERO;
-    let mut terms = 0u32;
+    let mut terms = 0u64;
     while power != BigUint::ZERO {
         lower += &power / (2 * terms + 1);
         power = (power * &square) >> bits;
@@ -113,7 +112,7 @@ fn rounded(mut cx: Context, n: BigInt, places: usize) -> (Decimal, Status) {
 impl Context {
     /// Natural logarithm, certified for the context's rounding mode.
     /// Returns a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the
-    /// enclosure cannot decide rounding within 100,000 working places.
+    /// enclosure cannot decide rounding within the work budget (default 100,000 places).
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -122,11 +121,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn ln_certified(&mut self, x: &Decimal) -> Decimal {
-        self.ln_certified_with_limit(x, MATH_PLACES)
+        self.ln_certified_with_limit(x, self.math_places())
     }
 
     /// As [`Self::ln_certified`], limiting fractional working places to
-    /// `max_precision` (capped at 100,000). Special and exact cases bypass
+    /// `max_precision`. Special and exact cases bypass
     /// the budget. Other inputs require at least the context precision.
     pub fn ln_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
         self.certified_log(x, false, max_precision)
@@ -135,9 +134,9 @@ impl Context {
     /// Base-ten logarithm, certified for the context's rounding mode.
     /// Powers of ten give the context-rounded integer exponent. Returns
     /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the enclosure
-    /// cannot decide rounding within 100,000 working places.
+    /// cannot decide rounding within the work budget (default 100,000 places).
     pub fn log10_certified(&mut self, x: &Decimal) -> Decimal {
-        self.log10_certified_with_limit(x, MATH_PLACES)
+        self.log10_certified_with_limit(x, self.math_places())
     }
 
     /// As [`Self::log10_certified`], using the same working budget as
@@ -168,7 +167,7 @@ impl Context {
             return self.round(&Decimal::from(x.adjusted()));
         }
 
-        let limit = limit.min(MATH_PLACES);
+        let limit = limit.min(Self::MAX_PRECISION);
         if self.exact || limit < self.p {
             return self.limit();
         }

@@ -33,7 +33,7 @@ mod polylog;
 /// is treated as possible. The set cannot be refined back to the original point.
 ///
 /// All operations start from the original endpoints or center and radius.
-/// Use a trusted working precision in `1..=numkit::MAX_PRECISION` significant
+/// Use a trusted working precision within the selected context’s range of significant
 /// digits (bits for [`crate::BinarySet`], decimal digits for [`crate::DecimalSet`]).
 /// Increasing it can reduce arithmetic error without reducing the
 /// input uncertainty. Binary operations use independent values even when

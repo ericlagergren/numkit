@@ -145,13 +145,14 @@ fn exact_at_smallest_exponent() {
 #[test]
 fn denominator_beyond_precision_limit() {
     let power = BigUint::from(1u8) << (numkit::MAX_PRECISION + 1);
-    // Check the residual factor before applying the precision limit.
+    // Check the residual factor before constructing the coefficient.
     assert_eq!(
         Decimal::ONE.checked_div_exact(&Decimal::from(&power * 3u8)),
         Err(ExactDivisionError::NonTerminating)
     );
-    assert_eq!(
-        Decimal::ONE.checked_div_exact(&Decimal::from(power)),
-        Err(ExactDivisionError::Limit)
-    );
+    let q = Decimal::ONE
+        .checked_div_exact(&Decimal::from(power))
+        .unwrap();
+    assert_eq!(q.scale(), 10_000_001);
+    assert_eq!(q.precision(), 6_989_701);
 }

@@ -143,7 +143,7 @@ pub(crate) fn mills_ratio<T: RealEndpoint>(
 ) -> Result<Bounds<T>, RealError> {
     let one = Bounds::singleton(T::ONE)?;
     let target = cx.precision().saturating_sub(8).max(1);
-    let cap = 4 * cx.precision() as u32 + 512;
+    let cap = 4 * cx.precision() as u64 + 512;
     let mut depth = 8;
     loop {
         meter.term()?;

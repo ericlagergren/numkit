@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use super::{BASE, Coeff, Small};
 use crate::{
-    BigUint, ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION,
+    BigUint, ConversionError, Decimal, MAX_EXPONENT,
     operators::{accumulate, check, operators},
 };
 
@@ -192,7 +192,7 @@ impl Decimal {
     }
     /// Check a finite construction exponent before any conversion.
     pub(crate) const fn check_exponent(exponent: i64) -> Result<(), ConversionError> {
-        if exponent.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
+        if exponent.unsigned_abs() > (MAX_EXPONENT + crate::Context::MAX_PRECISION as i64) as u64 {
             return Err(ConversionError::Range);
         }
         Ok(())

@@ -174,8 +174,11 @@ fn remainder_survives_quotient_overflow() -> Result {
     assert_eq!(z.exponent(), -2);
     assert!(a.checked_is_multiple_of(&Decimal::from(8))?);
 
-    // Context arithmetic still requires a representable quotient.
-    let mut cx = Context::UNLIMITED;
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(exact.rem_near(&a, &b), Decimal::from(-2));
+    assert_eq!(exact.status(), Status::EMPTY);
+    // Finite contexts still require a representable quotient.
+    let mut cx = Context::DEFAULT;
     assert!(cx.rem_near(&a, &b).is_nan());
     assert!(cx.status().contains(Status::DIVISION_IMPOSSIBLE));
     Ok(())

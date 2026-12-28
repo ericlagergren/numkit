@@ -2,6 +2,7 @@
 //! never wraps the unsigned workspace. See docs/math/log-gamma.md.
 
 mod digamma;
+mod incomplete;
 
 use super::{
     Answer, Bounds, INVALID, Int, Kind, Layout, Math, ONE, PI, Rounding, Status, UNCERTAIN, UNIT,
@@ -45,7 +46,7 @@ const fn correction(inverse: Bounds, derivative: bool) -> Bounds {
     result
 }
 
-/// Split ln Γ(1+a) as positive minus negative terms for 0 < a < 256.
+/// Split ln Γ(1+a) as positive minus negative terms for 0 < a ≤ 256.
 /// Keep the product of the recurrence factors in normalized decades.
 const fn shifted(a: Bounds) -> (Bounds, Bounds) {
     let mut z = UNIT.plus(a);

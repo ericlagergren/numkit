@@ -184,7 +184,7 @@ fn positive<T: RealEndpoint>(
     let mut bracket = Bounds::new(T::ZERO, T::from(64))?;
     let target = Bounds::singleton(q.clone())?;
     let two = Bounds::singleton(T::from(2))?;
-    let tolerance = T::unit(cx.precision().saturating_sub(6) as i32)?;
+    let tolerance = T::unit(cx.precision().saturating_sub(6) as i64)?;
     for _ in 0..STEPS {
         meter.term()?;
         let (lo, hi) = bracket.as_bounds();

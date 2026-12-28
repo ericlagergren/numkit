@@ -55,8 +55,8 @@ fn exp_m1<T: RealEndpoint>(
     let p = cx.precision();
     // exp(3) > 10. Both exp(x) and this positive proxy are
     // below the spacing immediately above -1 after subtraction.
-    if *hi <= -T::from(3 * (p as u32 + 1)) {
-        let tiny = Bounds::singleton(T::unit(p as i32 + 1)?)?;
+    if *hi <= -T::from(3 * (p as u64 + 1)) {
+        let tiny = Bounds::singleton(T::unit(p as i64 + 1)?)?;
         return Ok(tiny.sub_with(&one, cx)?);
     }
     if *lo >= -T::ONE && *hi <= T::ONE {

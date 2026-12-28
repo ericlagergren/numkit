@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// Largest absolute stored exponent allowed for an exact literal.
-const LITERAL_EXPONENT: u64 = (MAX_EXPONENT + MAX_PRECISION as i64) as u64;
+const LITERAL_EXPONENT: u64 = (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64;
 
 impl FromStr for Decimal {
     type Err = ParseError;
@@ -49,7 +49,7 @@ impl Decimal {
     ///
     /// Both the written exponent (default zero) and the stored exponent
     /// (written exponent minus fractional digit count) must have magnitude at
-    /// most `max_abs_exponent` and at most [`MAX_EXPONENT`] + [`MAX_PRECISION`].
+    /// most `max_abs_exponent` and at most [`MAX_EXPONENT`] + [`Context::MAX_PRECISION`].
     /// This applies even to signed zeros. Exponent digits count toward the
     /// byte limit only. The adjusted exponent can exceed the supplied limit.
     ///
@@ -163,7 +163,7 @@ impl Decimal {
         // a mutable, unsigned copy for rounding.
         let mut rounded;
         let x = if let Some(p) = precision {
-            if p >= MAX_PRECISION {
+            if p >= Context::MAX_PRECISION {
                 return Err(fmt::Error);
             }
             rounded = self.abs();
@@ -250,13 +250,13 @@ impl Decimal {
 
     /// Expand a positive exponent in fixed-point notation. The zeros are
     /// only text, so do not build and convert the integer they belong to.
-    /// Return `None` for other values and beyond the coefficient limit.
+    /// Keep the default padding budget. Use Decimal::write_fixed for larger output.
     fn expand(&self, precision: usize) -> Option<String> {
         if !self.is_finite()
             || self.is_zero()
             || self.exp <= 0
-            || precision >= MAX_PRECISION
-            || self.adjusted() >= (MAX_PRECISION - precision) as i64
+            || precision > MAX_PRECISION
+            || self.exp > (MAX_PRECISION - precision) as i64
         {
             return None;
         }

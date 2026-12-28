@@ -359,7 +359,11 @@ fn context_at_and_between_ranks() -> Test {
     assert_eq!(cx.quantile(&mut xs, 0, 1)?, Decimal::from(2));
     assert_eq!(Decimal::median_exact(&mut xs)?, "2.5005".parse()?);
     let mut wide = [Decimal::ONE, Decimal::new(1, MAX_PRECISION as i32)];
-    assert_eq!(cx.median(&mut wide), Err(ConversionError::Range));
+    assert_eq!(cx.median(&mut wide)?, Decimal::new(5, 1));
+    assert_eq!(
+        Decimal::median_exact(&mut wide),
+        Err(ConversionError::Range)
+    );
     assert_eq!(cx.quantile(&mut wide, 1, 1)?, Decimal::ONE);
     assert_eq!(
         cx.quantile_with(&mut xs, 1, 2, QuantileMethod::Type2)?,

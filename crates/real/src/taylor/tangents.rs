@@ -177,7 +177,7 @@ impl Function {
 
 // For |x| ≥ 2p, 0 < 1−tanh(|x|) < 2 exp(−4p) < 2 × 10^−p.
 fn asymptote<T: RealEndpoint>(x: &T, cx: &T::Context) -> Result<(T, Bounds<T>), RealError> {
-    let error = T::from(2).try_mul(&T::unit(cx.precision() as i32)?)?;
+    let error = T::from(2).try_mul(&T::unit(cx.precision() as i64)?)?;
     if x.is_sign_negative() {
         Ok((-T::ONE, Bounds::new(T::ZERO, error)?))
     } else {

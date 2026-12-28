@@ -329,6 +329,55 @@ endpoints must respect the 4,096-bit component bound. Exceeding
 a size limit returns `ConversionError::Range`, even when a smaller
 defining polynomial could describe the same value.
 
+## Complex algebraic numbers
+
+Use [`Complex<AlgebraicReal>`](../../crates/numkit/src/pairs/algebraic.rs)
+when the real and imaginary components are known separately.
+Each component has its own polynomial and real isolator. Equality
+compares both values exactly, even across different defining
+polynomials. Construction does not require a common number field.
+
+```rust
+use numkit::{AlgebraicReal as A, Complex, Rational as Q, RationalPolynomial as P};
+
+let n = Q::from_integer;
+let x = A::new(P::new([1, 0, -2].map(n)), n(1)..=n(2))?;
+let y = A::new(P::new([1, 0, -3].map(n)), n(1)..=n(2))?;
+let z = Complex::new(x.clone(), y.clone());
+let w = Complex::new(y, x);
+let value = z.try_div(&w, 32)?.unwrap();
+// (√2 + i√3)/(√3 + i√2) = (2√6 + i)/5.
+let real = A::new(P::new([25, 0, -24].map(n)), n(0)..=n(1))?;
+assert_eq!(value, Complex::new(real, A::try_from(Q::new(1, 5)?)?));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The step limit applies to **each** scalar isolation. For a limit
+of s ≤ 4,096 the maximum number of bisections is as follows.
+
+| Method | Calculation for z = a + ib and w = c + id | Bisections |
+| --- | --- | --- |
+| `try_conj()` | a − ib | 0 |
+| `try_add(w, s)`, `try_sub(w, s)` | Component sums or differences | 2s |
+| `try_norm_sqr(s)` | a² + b² | 3s |
+| `try_mul(w, s)` | (ac − bd) + i(ad + bc) | 6s |
+| `try_div(w, s)` | ((ac + bd) + i(bc − ad))/(c² + d²) | 11s |
+
+The product of conjugates uses the squared modulus. For a square,
+double the single product ab to compute the imaginary part.
+Dividing by a real or purely imaginary value skips the squared
+modulus. Check the divisor's components against zero exactly,
+even when both isolators contain zero. A zero divisor gives
+`DivisionByZero`, including for zero divided by zero.
+
+The first unresolved isolation gives `Ok(None)`. Neither input
+changes. The scalar size limits apply to every intermediate,
+so degree growth can cause `Range` even for a simple result.
+The representation requires two real algebraic inputs. It does
+not isolate complex roots from a polynomial and a region.
+Run the [tests](../../crates/numkit/tests/algebraic_complex.rs)
+with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
+
 ## Integer powers and real roots
 
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
@@ -389,6 +438,52 @@ the next half interval. Both this comparison and powers of input
 endpoints use the 4,096-bit component limit. A b-bit integer has
 an nth power of at least n(b−1)+1 bits, so some oversize powers
 can be rejected before exponentiation.
+
+## Evaluating a rational polynomial
+
+Use [`RationalPolynomial::evaluate_algebraic`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/evaluate.rs)
+for a polynomial f at one root α. For example, if α⁶ = 2, the
+binary product α(α+1) uses two degree-six inputs and would exceed
+the degree limit of 32. Direct evaluation of α² + α + 1 uses the
+same α throughout and needs degree six.
+
+```rust
+use numkit::{AlgebraicReal, ConversionError, Rational as Q, RationalPolynomial as P};
+
+let n = Q::from_integer;
+let p = P::new([1, 0, 0, 0, 0, 0, -2].map(n));
+let x = AlgebraicReal::new(p, n(1)..=n(2))?;
+let shifted = x.checked_affine(&n(1), &n(1))?;
+assert_eq!(x.checked_mul(&shifted, 16), Err(ConversionError::Range));
+let f = P::new([1, 1, 1].map(n));
+let y = f.evaluate_algebraic(&x, 16)?.unwrap();
+let expected = P::new([1, -6, 15, -24, 9, 6, 1].map(n));
+assert_eq!(y, AlgebraicReal::new(expected, n(3)..=n(4))?);
+# Ok::<(), ConversionError>(())
+```
+
+For a monic defining polynomial p of degree d, the resultant in z of
+p(z) and t−f(z) equals the product of t−f(β) over all roots β of p,
+counting multiplicity. Its degree is d, including when distinct
+conjugates have the same image. Recover the polynomial by the same
+d+1 exact samples used for arithmetic. Constant polynomials, recognized
+rational arguments and affine functions have direct paths.
+
+Enclose the selected value by interval Horner evaluation. At each
+step take the extrema of four exact endpoint products before adding
+the next coefficient. The enclosure can contain extra candidate
+values, including real images of nonreal roots. If so, bisect the
+input isolator and recompute the enclosure. Each bisection costs
+one step. `Ok(None)` means the budget ran out before the candidate
+was unique.
+
+Check the map's degree and coefficients even for a zero argument.
+The same limits apply to the result polynomial. Every retained
+Horner product and sum, including on the rational path, must fit
+the 4,096-bit component bound. A later cancellation cannot undo a
+size error. There are at most 32 Horner stages per enclosure and
+at most 4,096 bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
+with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
 ## Limits and checks
 

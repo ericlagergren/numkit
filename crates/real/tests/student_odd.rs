@@ -1,7 +1,7 @@
 //! Odd-degree Student probabilities from independent incomplete beta values.
 
 use numkit::{Ball, Context, Decimal as D, MAX_EXPONENT};
-use numkit_real::{Bounds, Real, RealError, RealSet, SetImage};
+use numkit_real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage};
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

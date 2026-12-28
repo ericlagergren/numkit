@@ -354,15 +354,15 @@ impl Context {
             if w.is_zero() {
                 continue;
             }
-            d.push(w)?;
-            n.push(&Decimal::raw(
+            d.push_sparse(w)?;
+            n.push_sparse(&Decimal::raw(
                 x.neg ^ w.neg,
                 x.coeff.mul(&w.coeff),
                 x.exp + w.exp,
             ))?;
         }
-        let divisor = d.finish(self.rounding);
-        let sum = self.dividend(n, &divisor);
+        let divisor = d.dense(self, self.rounding)?;
+        let sum = self.dividend(n, &divisor)?;
         ratio(self, sum, divisor)
     }
 }

@@ -168,8 +168,8 @@ pub trait ComputableReal<T: RealEndpoint = Decimal> {
 }
 
 /// A lazy expression over exact inputs. Cloning shares subexpressions.
-/// Each evaluation pass computes a shared node only once. Up to 256 nested
-/// operations are supported. Errors are reported during evaluation.
+/// Each evaluation pass computes a shared node only once. Use
+/// [Limits::max_nodes] to bound evaluation of deep expressions.
 ///
 /// `Real<Decimal>` uses decimal digits and `Real<binary::Float>` uses bits.
 /// When the type cannot be inferred, use [`DecimalReal`] or [`BinaryReal`]
@@ -216,7 +216,6 @@ enum Node<T: RealEndpoint> {
     Pi,
     Apply(Unary<T>, Real<T>),
     Combine(Binary<T>, Real<T>, Real<T>),
-    Limit,
 }
 
 impl<T: RealEndpoint> From<i32> for Real<T> {
@@ -259,6 +258,34 @@ impl TryFrom<Decimal> for Real<binary::Float> {
     }
 }
 
+// Detach uniquely owned children before their Rc drops. Shared subtrees
+// stay intact until the last owner visits them. Pi is a childless
+// placeholder in a node which can no longer be observed.
+impl<T: RealEndpoint> Drop for Real<T> {
+    fn drop(&mut self) {
+        fn detach<T: RealEndpoint>(value: &mut Real<T>, pending: &mut Vec<Real<T>>) {
+            value.depth = 0;
+            if let Some(node) = Rc::get_mut(&mut value.node) {
+                match core::mem::replace(node, Node::Pi) {
+                    Node::Apply(_, a) => pending.push(a),
+                    Node::Combine(_, a, b) => {
+                        pending.push(a);
+                        pending.push(b);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if self.depth != 0 {
+            let mut pending = Vec::new();
+            detach(self, &mut pending);
+            while let Some(mut child) = pending.pop() {
+                detach(&mut child, &mut pending);
+            }
+        }
+    }
+}
+
 impl TryFrom<Decimal> for Real<Decimal> {
     type Error = ConversionError;
     fn try_from(x: Decimal) -> Result<Self, ConversionError> {
@@ -287,9 +314,8 @@ impl<T: RealEndpoint> Real<T> {
     }
 
     fn new(node: Node<T>, depth: usize) -> Self {
-        // Also bound the depth of recursive Rc destruction.
         Self {
-            node: Rc::new(if depth > 256 { Node::Limit } else { node }),
+            node: Rc::new(node),
             depth,
         }
     }
@@ -570,7 +596,7 @@ impl<T: RealEndpoint> Real<T> {
     /// doubling the working precision as needed up to `limit` significant
     /// digits. Cancellation can require many more working digits than
     /// the requested number of fractional places. Use a trusted limit in
-    /// `1..=numkit::MAX_PRECISION`. Memory and runtime grow with precision.
+    /// the selected context’s precision range. Memory and runtime grow with precision.
     ///
     /// # Errors
     ///
@@ -589,7 +615,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn enclose_with_limit(&self, digits: usize, limit: usize) -> Result<Bounds<T>, RealError> {
-        let scale = i32::try_from(digits).map_err(|_| RealError::Limit)?;
+        let scale = i64::try_from(digits).map_err(|_| RealError::Limit)?;
         if digits > limit || T::Context::new(limit).is_err() {
             return Err(RealError::Limit);
         }
@@ -611,12 +637,8 @@ impl<T: RealEndpoint> Real<T> {
         // expression straddles a grid point or the grid does not fit.
         let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let (lo, hi) = bounds.as_bounds();
-        let floor = cx
-            .with_rounding(Rounding::Floor)
-            .quantize(lo, i64::from(scale));
-        let ceil = cx
-            .with_rounding(Rounding::Ceiling)
-            .quantize(hi, i64::from(scale));
+        let floor = cx.with_rounding(Rounding::Floor).quantize(lo, scale);
+        let ceil = cx.with_rounding(Rounding::Ceiling).quantize(hi, scale);
         if let Ok(grid) = Bounds::new(floor, ceil)
             && grid.width_with(&mut cx)? <= tolerance
         {

@@ -13,7 +13,7 @@ use numkit::FloatContext;
 use crate::{Bounds, RealEndpoint, RealError, adaptive::Meter};
 
 /// Exact integer constant.
-fn point<T: RealEndpoint>(n: u32) -> Result<Bounds<T>, RealError> {
+fn point<T: RealEndpoint>(n: u64) -> Result<Bounds<T>, RealError> {
     Ok(Bounds::singleton(T::from(n))?)
 }
 
@@ -39,9 +39,9 @@ fn tail<T: RealEndpoint>(
 }
 
 /// Allow slightly more than the 3.322 terms per digit required by the
-/// slowest geometric majorant. Precision is bounded by numkit::MAX_PRECISION.
-fn terms(cx: &impl FloatContext) -> u32 {
-    4 * cx.precision() as u32 + 8
+/// slowest geometric majorant. The context precision limit leaves room for twice this count.
+fn terms(cx: &impl FloatContext) -> u64 {
+    4 * cx.precision() as u64 + 8
 }
 
 fn reduced<T: RealEndpoint>(x: &Bounds<T>) -> bool {

@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use num_traits::Signed;
 
 use super::Work;
-use crate::{BigInt, BigUint, Coeff, Context, Decimal, MAX_PRECISION, Operand, Small, Status};
+use crate::{BigInt, BigUint, Coeff, Context, Decimal, Operand, Small, Status};
 
 mod digamma;
 mod log_gamma;
@@ -107,7 +107,7 @@ impl Work {
 impl Context {
     /// Real gamma function. Signed zero signals division by zero. Negative
     /// integers and negative infinity signal invalid operation. The noninteger
-    /// path uses guard digits and at most 4096 requested digits because its
+    /// path uses guard digits and by default at most 4096 requested digits because its
     /// coefficient workspace grows quadratically with precision.
     pub fn gamma(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
@@ -134,18 +134,23 @@ impl Context {
             {
                 // The largest half alone can exceed the expansion budget.
                 let half = n / 2;
-                if half > 0 && u64::from(half) * u64::from(half.ilog10()) > MAX_PRECISION as u64 {
+                if half > 0 && u64::from(half) * u64::from(half.ilog10()) > self.expansion() as u64
+                {
                     return self.limit();
                 }
                 let value = Decimal::from(factorial(1, n));
-                if value.precision() > MAX_PRECISION {
+                if value.precision() > self.expansion() {
                     return self.limit();
                 }
                 return self.round(&value);
             }
         }
-        if self.exact || self.p > GAMMA_PRECISION {
+        if self.exact || self.p > self.budget(GAMMA_PRECISION) {
             return self.limit();
+        }
+        if *x == Decimal::new(5, 1) {
+            // Gamma(1/2) = sqrt(pi), without a quadratic correction table.
+            return self.refined(0, &[&x], false, |w| Some(w.decimal(&w.sqrt(&w.pi()))));
         }
         if x.adjusted() >= 18 {
             if !x.neg {
@@ -235,7 +240,7 @@ impl Context {
     /// Evaluate a noninteger argument with a number of extra places.
     fn gamma_value(&mut self, x: &Decimal, extra: usize) -> Option<Decimal> {
         let w = self.math_work(extra)?;
-        let (log, neg) = w.gamma_log(x)?;
+        let (log, neg) = w.gamma_log(x, self.work_limit)?;
         Some(w.exp(&log).with_sign(neg))
     }
 }
@@ -243,13 +248,14 @@ impl Context {
 impl Work {
     /// Recurrence for positive arguments and reflection for negative ones.
     /// The logarithm and the sign of gamma are computed separately.
-    fn gamma_log(&self, x: &Decimal) -> Option<(BigInt, bool)> {
+    fn gamma_log(&self, x: &Decimal, work_limit: Option<usize>) -> Option<(BigInt, bool)> {
         let pi = self.pi();
         let ln10 = self.ln10();
         let g = self.log_gamma_one_plus(self.fixed(x).abs(), &pi, &ln10);
         if x.neg {
             let mut guard = Context {
                 p: self.places,
+                work_limit,
                 ..Context::DEFAULT
             };
             let sine = guard.sin_pi(x);

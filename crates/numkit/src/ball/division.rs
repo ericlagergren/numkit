@@ -5,7 +5,7 @@
 //! changes quickly. Recenter those results from the two limiting values.
 
 use super::{Ball, Ceiling, Context, ConversionError, Decimal, Floor, Rounding, directed};
-use crate::{MAX_PRECISION, Status};
+use crate::Status;
 
 /// Temporary exponents use the full working range, so a small residual
 /// survives even when its unscaled value would underflow in the destination.
@@ -14,11 +14,7 @@ pub(super) fn guarded<T, C: crate::FloatContext>(
     cx: &mut C,
     f: impl FnOnce(&mut C, &mut C) -> Result<T, ConversionError>,
 ) -> Result<T, ConversionError> {
-    let mut work = if cx.is_unlimited() {
-        C::UNLIMITED
-    } else {
-        C::new((cx.precision() + 4).min(MAX_PRECISION)).map_err(|_| ConversionError::Range)?
-    };
+    let mut work = cx.temporary()?;
     let result = f(cx, &mut work);
     cx.raise(work.status());
     result
@@ -77,10 +73,10 @@ impl Ball<Decimal> {
     /// its two extreme magnitudes to bound and recenter the result.
     ///
     /// Center and radius use the caller's precision and exponent bounds.
-    /// Temporary bounds use the full decimal exponent range and up to
-    /// four extra digits, capped at [`MAX_PRECISION`]. Exact contexts
-    /// continue to require exact arithmetic. All arithmetic flags merge
-    /// into `cx`, without changing its traps or rounding direction.
+    /// Temporary bounds use the full decimal exponent range and four
+    /// extra digits. Exact contexts continue to require exact arithmetic.
+    /// All arithmetic flags merge into `cx`, without changing its traps
+    /// or rounding direction.
     ///
     /// # Errors
     ///

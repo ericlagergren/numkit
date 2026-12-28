@@ -2,7 +2,7 @@
 
 mod sine;
 
-use super::{Complex, Context, ConversionError, Decimal, components, guarded};
+use super::{Complex, Context, ConversionError, Decimal, components, guarded, guarded_extra};
 
 /// A complex decimal with finite components.
 type Z = Complex<Decimal>;
@@ -83,10 +83,7 @@ fn inverse_work(
     if !y.is_zero() {
         gap = gap.max(y.adjusted().unsigned_abs());
     }
-    guarded(cx, |w| {
-        w.p = (w.precision() + 2 * gap.min(256) as usize).min(crate::MAX_PRECISION);
-        evaluate(w)
-    })
+    guarded_extra(cx, 2 * gap.min(256) as usize, evaluate)
 }
 
 /// Apply the sign before the caller's directional rounding.

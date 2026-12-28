@@ -3,6 +3,8 @@
 use super::{Bounds, Ceiling, Context, Floor, MAX_DIGITS, cached_half_pi, directed, unit};
 use crate::{Ball, ConversionError, Decimal, Interval, Status};
 
+mod extended;
+
 /// Enclose atan(small / large) for 0 < small <= large. The ratio
 /// never exceeds one, even after rounding up.
 fn acute(small: &Decimal, large: &Decimal, cx: &mut Context) -> Result<Bounds, ConversionError> {
@@ -66,15 +68,38 @@ fn direction(
     }
 }
 
+/// Retain both limiting angles at a branch jump.
+fn full_cut(cx: &mut Context) -> Result<Bounds, ConversionError> {
+    let half = super::half_pi(cx)?;
+    let end = half.add_with(&half, cx)?.hi;
+    Bounds::new(-&end, end)
+}
+
+/// Share the precision limit, work flags and final directed rounding.
+fn evaluate(
+    cx: &mut Context,
+    image: impl FnOnce(&mut Context) -> Result<Bounds, ConversionError>,
+) -> Result<Bounds, ConversionError> {
+    if cx.exact || cx.precision() > MAX_DIGITS {
+        cx.raise(Status::INSUFFICIENT_STORAGE);
+        return Err(ConversionError::Range);
+    }
+    let mut work = Context {
+        p: cx.precision() + 16,
+        ..Context::DEFAULT
+    };
+    let result = image(&mut work);
+    cx.raise(work.status());
+    result?.round_with(cx)
+}
+
 /// A cut crossing reaches both limiting angles. Elsewhere the two
 /// partial derivatives have constant signs along each rectangle edge.
 fn rectangle(y: &Bounds, x: &Bounds, cx: &mut Context) -> Result<Bounds, ConversionError> {
-    let mut pi = None;
     if x.hi < Decimal::ZERO && y.lo.is_sign_negative() != y.hi.is_sign_negative() {
-        let half = cached_half_pi(&mut pi, cx)?;
-        let end = half.add_with(half, cx)?.hi;
-        return Bounds::new(-&end, end);
+        return full_cut(cx);
     }
+    let mut pi = None;
     let mut hull = direction(&y.lo, &x.lo, &mut pi, cx)?;
     if !x.is_singleton() || !y.is_singleton() {
         for (a, b) in [(&y.lo, &x.hi), (&y.hi, &x.lo), (&y.hi, &x.hi)] {
@@ -111,17 +136,7 @@ impl Interval<Decimal> {
         if self.lo.is_zero() && self.hi.is_zero() && x.lo > Decimal::ZERO {
             return self.round_with(cx);
         }
-        if cx.exact || cx.precision() > MAX_DIGITS {
-            cx.raise(Status::INSUFFICIENT_STORAGE);
-            return Err(ConversionError::Range);
-        }
-        let mut work = Context {
-            p: cx.precision() + 16,
-            ..Context::DEFAULT
-        };
-        let result = rectangle(self, x, &mut work);
-        cx.raise(work.status());
-        result?.round_with(cx)
+        evaluate(cx, |work| rectangle(self, x, work))
     }
 }
 

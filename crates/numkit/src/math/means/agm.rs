@@ -1,6 +1,6 @@
 //! Integer enclosures for the arithmetic-geometric mean.
 
-use crate::{Coeff, Context, Decimal, Operand, Small, Status, math::MATH_PLACES};
+use crate::{Coeff, Context, Decimal, Operand, Small, Status};
 
 /// Enclose x on the grid with unit 10^e.
 fn grid(x: &Decimal, e: i64) -> (Coeff, Coeff) {
@@ -72,11 +72,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn arithmetic_geometric_mean(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
-        self.arithmetic_geometric_mean_with_limit(x, y, MATH_PLACES)
+        self.arithmetic_geometric_mean_with_limit(x, y, self.math_places())
     }
 
     /// As [`Self::arithmetic_geometric_mean`], limiting the working grid
-    /// to `max_digits` decimal digits, capped at 100,000. The grid covers
+    /// to `max_digits` decimal digits. The grid covers
     /// the adjusted exponent gap. Products can require twice that width.
     /// Each grid uses at most 64 simultaneous steps. Zero and equal
     /// inputs bypass the grid.
@@ -94,7 +94,7 @@ impl Context {
             return self.round(if x.exp <= y.exp { &x } else { &y });
         }
         let (x, y) = if x < y { (&*x, &*y) } else { (&*y, &*x) };
-        let limit = max_digits.min(MATH_PLACES);
+        let limit = max_digits.min(Self::MAX_PRECISION);
         let gap = y.adjusted() - x.adjusted();
         if self.exact || limit < self.p || gap >= limit as i64 {
             return self.limit();

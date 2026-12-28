@@ -3,15 +3,13 @@
 use core::ffi::c_char;
 use std::panic::{UnwindSafe, catch_unwind};
 
-use numkit::{Classify, Context, Decimal, MAX_PRECISION, Status};
+use numkit::{Context, Decimal, Classify, Status};
 
 use crate::{
-    abi::{Class, Flagged, NUMKIT_MAX_PRECISION, Order, status_bits},
+    abi::{Class, Flagged, Order, status_bits},
     bid::{class, compare},
     boundary::{borrow, copy, guard},
 };
-
-const _: () = assert!(NUMKIT_MAX_PRECISION as usize == MAX_PRECISION);
 
 /// An immutable decimal of any precision, behind a pointer.
 ///

@@ -134,7 +134,7 @@ fn contains_both_reference_endpoints() -> Result {
                 lo.to_rational()? <= lower && upper <= hi.to_rational()?,
                 "{name} at {bits} bits"
             );
-            assert!(hi - lo <= Float::unit(i32::try_from(bits)?)?);
+            assert!(hi - lo <= Float::unit(i64::try_from(bits)?)?);
         }
         for digits in [1, 2, 3, 16, 34, 36, 70, 100] {
             let y = x.enclose(digits)?;

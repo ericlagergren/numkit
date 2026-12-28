@@ -132,9 +132,9 @@ fn endpoint<T: RealEndpoint>(
     meter.term()?;
     let mut power = Bounds::singleton(T::ONE)?;
     let mut sum = power.clone();
-    // The context caps precision at numkit::MAX_PRECISION. Even 2*n+1
-    // fits in u32. The extra terms cover initial growth up to x² = 64.
-    for n in 1..=4 * cx.precision() as u32 + 512 {
+    // Context::MAX_PRECISION leaves room for 2*n+1 in u64.
+    // The extra terms cover initial growth up to x² = 64.
+    for n in 1..=4 * cx.precision() as u64 + 512 {
         meter.term()?;
         power = power
             .mul_with(&square, cx)?

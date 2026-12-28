@@ -74,6 +74,19 @@ pub trait FloatContext: Copy {
     ///
     /// Rejects precision outside `1..=MAX_PRECISION`.
     fn new(precision: usize) -> Result<Self, crate::InvalidContext>;
+    /// Full exponent range with four guard places for ball arithmetic.
+    ///
+    /// # Errors
+    ///
+    /// Returns a range error if the requested precision is unsupported.
+    fn temporary(&self) -> Result<Self, ConversionError> {
+        if self.is_unlimited() {
+            Ok(Self::UNLIMITED)
+        } else {
+            Self::new((self.precision() + 4).min(crate::MAX_PRECISION))
+                .map_err(|_| ConversionError::Range)
+        }
+    }
     /// Working precision in decimal digits or binary bits.
     fn precision(&self) -> usize;
     /// Inclusive adjusted exponent range for normal results.
@@ -143,9 +156,10 @@ pub trait FloatContext: Copy {
 
 /// Bind the shared arithmetic to each radix's native kernels.
 macro_rules! context {
-    ($cx:ty,$value:ty,$convert:ident) => {
+    ($cx:ty,$value:ty,$convert:ident $(, $extra:item)?) => {
         impl FloatContext for $cx {
             type Value = $value;
+            $($extra)?
             const ZERO: Self::Value = <$value>::ZERO;
             const ONE: Self::Value = <$value>::ONE;
             const UNLIMITED: Self = Self::UNLIMITED;
@@ -246,5 +260,17 @@ macro_rules! context {
         }
     };
 }
-context!(Context, Decimal, to_decimal);
+context!(
+    Context,
+    Decimal,
+    to_decimal,
+    fn temporary(&self) -> Result<Self, ConversionError> {
+        Ok(Context {
+            p: if self.exact { self.p } else { self.p + 4 },
+            exact: self.exact,
+            work_limit: self.work_limit,
+            ..Context::DEFAULT
+        })
+    }
+);
 context!(binary::Context, binary::Float, to_binary);

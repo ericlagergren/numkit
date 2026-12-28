@@ -5,6 +5,8 @@
 //! when sharing fused scalar operations between the two representations.
 
 #[cfg(feature = "alloc")]
+mod algebraic;
+#[cfg(feature = "alloc")]
 mod decimal;
 mod hyperbolic;
 mod power;
@@ -239,6 +241,10 @@ pub struct Dual<T> {
 /// operations and division may round intermediates. Nonfinite components
 /// generally follow the scalar formulas. The tangent and hyperbolic
 /// functions handle signed zeros on their axes explicitly.
+///
+/// With `alloc`, `Complex<AlgebraicReal>` supports exact component
+/// equality and bounded arithmetic through `try_add`, `try_sub`,
+/// `try_mul`, `try_div`, `try_conj` and `try_norm_sqr`.
 ///
 /// ```
 /// use numkit::{Complex, d64, dec};

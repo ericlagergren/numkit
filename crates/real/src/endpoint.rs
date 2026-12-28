@@ -167,6 +167,7 @@ pub trait RealEndpoint:
     + From<i128>
     + From<i32>
     + From<u32>
+    + From<u64>
     + From<f64>
     + Neg<Output = Self>
 {
@@ -181,21 +182,29 @@ pub trait RealEndpoint:
     /// # Errors
     ///
     /// Rejects an exponent beyond the representation's limits.
-    fn unit(places: i32) -> Result<Self, ConversionError>;
+    fn unit(places: i64) -> Result<Self, ConversionError>;
 }
 
 impl RealEndpoint for Decimal {
     type Context = Context;
 
-    fn unit(places: i32) -> Result<Self, ConversionError> {
-        Ok(Self::new(1, places))
+    fn unit(places: i64) -> Result<Self, ConversionError> {
+        Self::from_parts(
+            false,
+            BigUint::ONE,
+            places.checked_neg().ok_or(ConversionError::Range)?,
+        )
     }
 }
 
 impl RealEndpoint for binary::Float {
     type Context = binary::Context;
 
-    fn unit(places: i32) -> Result<Self, ConversionError> {
-        Self::from_parts(false, BigUint::ONE, -i64::from(places))
+    fn unit(places: i64) -> Result<Self, ConversionError> {
+        Self::from_parts(
+            false,
+            BigUint::ONE,
+            places.checked_neg().ok_or(ConversionError::Range)?,
+        )
     }
 }

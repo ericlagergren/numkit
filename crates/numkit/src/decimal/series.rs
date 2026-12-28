@@ -87,13 +87,17 @@ impl<T> Split<T> {
 }
 
 impl Context {
-    /// Add guard digits for convergence checks within the precision ceiling.
-    fn guard(&self) -> Self {
+    /// Keep all requested digits plus the convergence guards.
+    const fn guard(&self) -> Self {
         if self.exact {
-            return Self::UNLIMITED;
+            return Self {
+                work_limit: self.work_limit,
+                ..Self::UNLIMITED
+            };
         }
         Self {
-            p: (self.p + 12).min(MAX_PRECISION),
+            p: self.p + 12,
+            work_limit: self.work_limit,
             ..Self::DEFAULT
         }
     }

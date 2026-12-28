@@ -3,7 +3,7 @@
 use num_integer::Integer;
 use num_traits::Signed;
 
-use super::{MATH_PLACES, Work};
+use super::Work;
 use crate::{
     BigInt, BigUint, Context, Decimal, Operand, Small, Status,
     coeff::ten,
@@ -57,7 +57,7 @@ impl Reduced {
     /// the first two terms each ratio is <1/10). Sine and cosine are
     /// 1-Lipschitz. Even at 100000 places this fits well inside 10^10.
     fn bounds(&self, op: Component) -> Option<(BigInt, BigInt)> {
-        let e = 10_000_000_000u64;
+        let e = 10_000_000_000u64.max(200 * (self.places as u64 + 2));
         match op {
             Component::Sin => Some((&self.sin - e, &self.sin + e)),
             Component::Cos => Some((&self.cos - e, &self.cos + e)),
@@ -216,7 +216,7 @@ impl Context {
             return None;
         }
         let places = Self::angle_places(x);
-        let w = self.math_work(places.first.min(100_001) as usize)?;
+        let w = self.math_work(usize::try_from(places.first).unwrap_or(usize::MAX))?;
         let (s, c) = w.sin_cos(&w.fixed(x));
         let (s, c) = (w.decimal(&s), w.decimal(&c));
         Some((
@@ -240,10 +240,25 @@ impl Context {
 
     /// Avoid carrying all the integer digits through Machin and Taylor.
     fn reduce_large(&self, x: &Decimal) -> Option<Reduced> {
-        if self.exact || x.exp < -100_000 || x.adjusted() > crate::Bid256::EMAX {
+        self.reduce_at(x, self.p)
+    }
+
+    /// Check integer and fractional work before constructing the reciprocal.
+    pub(super) fn reduce_at(&self, x: &Decimal, precision: usize) -> Option<Reduced> {
+        let places = Reduced::places(precision)?;
+        if self.exact
+            || places > self.math_places()
+            || x.adjusted() > self.budget(crate::Bid256::EMAX as usize) as i64
+        {
             return None;
         }
-        Reduced::new(x.neg, &x.coefficient(), x.exp, self.p)
+        // Truncation here contributes less than 10^-8 phase units.
+        let cut = (-x.exp - places as i64 - 8).max(0);
+        if cut >= x.precision() as i64 {
+            return None;
+        }
+        let coeff = x.coeff.discard(cut, false).0;
+        Reduced::new(x.neg, &coeff.big(), x.exp + cut, precision)
     }
 
     /// Inverse sine in radians. See [`Self::asin_certified`] for a
@@ -415,7 +430,7 @@ impl Context {
     /// Evaluate with a number of extra places before rounding. Zero means that
     /// the workspace is too short to separate the result from zero or a pole.
     fn trig_value(&mut self, x: &Decimal, kind: Trig, extra: u64) -> Option<Decimal> {
-        let w = self.math_work(extra.min(100_001) as usize)?;
+        let w = self.math_work(usize::try_from(extra).unwrap_or(usize::MAX))?;
         let v = match kind {
             Trig::Sin | Trig::Cos | Trig::Tan => {
                 let (s, c) = w.sin_cos(&w.fixed(x));
@@ -471,7 +486,7 @@ impl Context {
         // distance shrinks with the digits of the operands. Beyond the workspace
         // limit the quotient is still within one unit in the last place.
         let long = y.precision().max(self.p + 1 + x.precision()) as i64;
-        let room = MATH_PLACES.saturating_sub(self.p + 32) as i64;
+        let room = self.math_places().saturating_sub(self.p + 32) as i64;
         let decided = 2 * (gap - 2) >= long || gap > room;
         let mut extra = if gap > self.p as i64 + 33 && decided {
             0

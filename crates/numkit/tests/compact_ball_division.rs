@@ -2,8 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Ball, CompactBall as B, Context, ConversionError, Decimal as D, MAX_EXPONENT, MAX_PRECISION,
-    Rational as Q, Rounding, Status,
+    Ball, CompactBall as B, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational as Q,
+    Rounding, Status,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -214,7 +214,7 @@ fn center_flags_traps_and_subnormal_rounding() -> Test {
 
 #[test]
 fn storage_floor_and_range_errors() -> Test {
-    let limit = MAX_EXPONENT + MAX_PRECISION as i64;
+    let limit = MAX_EXPONENT + Context::MAX_PRECISION as i64;
     let raw = |c: u128, e| D::from_parts(false, c.into(), e);
     let mut cx = Context::new(20)?;
     let floor = raw(1, -limit)?;

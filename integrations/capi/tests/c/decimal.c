@@ -121,14 +121,19 @@ static void rules(void) {
     decimal *ones[3] = {one, one, one};
     for (size_t i = 0; i < COUNT(table); i++) {
         check_decimal(call(&table[i], none, 9, 0), "NaN", invalid);
-        for (size_t j = 0; j < 4; j++) {
-            static const uint32_t precisions[] = {0, NUMKIT_MAX_PRECISION + 1, 9, 9};
-            static const int32_t modes[] = {0, 0, -1, 10};
+        static const uint32_t precisions[] = {0, 9, 9};
+        static const int32_t modes[] = {0, -1, 10};
+        for (size_t j = 0; j < COUNT(precisions); j++) {
             check_decimal(call(&table[i], ones, precisions[j], modes[j]), "NaN", context);
         }
     }
     check_decimal(numkit_decimal_add(one, NULL, 9, 0), "NaN", invalid);
+    check_decimal(numkit_decimal_add(one, one, 10000001, 0), "2", 0);
+#if SIZE_MAX > UINT32_MAX
     check_decimal(numkit_decimal_add(one, one, NUMKIT_MAX_PRECISION, 0), "2", 0);
+#else
+    check_decimal(numkit_decimal_add(one, one, NUMKIT_MAX_PRECISION, 0), "NaN", context);
+#endif
 
     numkit_comparison q = numkit_decimal_compare(NULL, one);
     numkit_comparison r = numkit_decimal_compare_signaling(one, NULL);

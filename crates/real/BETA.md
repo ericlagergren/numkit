@@ -129,13 +129,14 @@ cargo test --locked -p numkit-real --test student_odd
 
 ## Fisher F and Student t densities
 
-The [density methods](src/sets/beta/pdf.rs) use the same degrees of
-freedom and precision budgets as their corresponding tails above.
-Both return a defined range over every nonempty measurement within
-the arithmetic limits. Use 16 guard digits and round outward.
+The [density methods](src/sets/beta/pdf.rs) for Student t and Fisher F
+with two even degrees use the same degrees of freedom and precision
+budgets as their respective tails. These paths use 16 guard digits
+and round outward. For Fisher F with one or two odd degrees see below.
 
-For `f_pdf_at(2a, 2b, p)`, put z = ax/(ax+b) and w = b/(ax+b) at
-nonnegative x. The derivative of z is (a/b) w², so the density is
+For `f_pdf_at(2a, 2b, p)` with integer a, b, put z = ax/(ax+b) and
+w = b/(ax+b) at nonnegative x. The derivative of z is (a/b) w²,
+so the density is
 
 ```text
 a C(a+b−1,b) z^(a−1) w^(b+1).
@@ -155,12 +156,60 @@ Multiply by (ν/(ν+t²))^((ν+1)/2) at each measured endpoint. For
 crossing zero includes the peak. Underflow may give a zero lower
 bound even at a positive density.
 
-The [tests](tests/beta_law_density.rs) check all 2,080 Fisher F modes
+The [tests](tests/beta_law_density.rs) check all 2,080 even Fisher F modes
 against exact rational densities. They also check Student t values
 using a recurrence for the squared peak and 100 decimal places of π.
 
 ```sh
 cargo test --locked -p numkit-real --test beta_law_density
+```
+
+### Fisher F density with one or two odd degrees
+
+For `f_pdf_at(i, j, p)` with at least one odd degree use positive
+integers i and j with i + j ≤ 130 and 1 through 256 digits. Write
+a = i/2 and b = j/2. At x > 0 the
+[odd-degree calculation](src/sets/beta/pdf/odd.rs) uses
+
+```text
+f(x) = (a/b) Γ(a+b)/(Γ(a) Γ(b)) (√z)^(i−2) (√w)^(j+2).
+```
+
+Reduce each gamma factor by steps of one to Γ(1) = 1 or Γ(1/2) = √π.
+When one degree is odd the square roots of π cancel. With two odd
+degrees the denominator includes π. For i = 2 the constant is one.
+
+For x ≤ 1 use D = ix+j and compute √z = √x √(i/D), √w = √(j/D).
+For x > 1 use D = i+j/x and compute √z = √(i/D), √w = √(j/D)/√x.
+These identities keep D between 1 and 130 and retain the smaller
+square root even if the weight itself underflows. Each square root
+uses directed rounding. The logarithmic derivative has the sign of
+j(i−2) − i(j+2)x. For i > 2 include the interior mode as above using
+z = (i−2)/(i+j) and w = (j+2)/(i+j) if it may lie in the measurement.
+For i ≤ 2 the density decreases on positive arguments.
+
+All negative arguments give zero. At zero the density is one for
+i = 2 and zero for i > 2. When i = 1, zero alone is undefined.
+A negative interval ending at zero has a bounded partial image
+containing just zero. A measurement starting at zero and extending
+to a positive argument gives a partial ray with its lower bound
+at the right endpoint. If the measurement also extends below zero,
+use zero as the lower bound of the ray.
+
+Work at d = p + 24 digits, with at most 8d + 18 terms for π.
+Interval endpoints and singleton balls use exact inputs. A ball
+projection that loses a strictly positive lower endpoint retries
+up to 8192 digits, then gives `RealError::Unresolved`. Directed
+products can widen the bounds, including near decimal powers.
+
+The [tests](tests/f_odd_density.rs) check 253 interior modes by a
+squared beta recurrence, 57 independent [Arb values](../../tools/f_odd_density.py)
+and the reciprocal law x² f(i,j,x) = f(j,i,1/x). Run from the root
+with python-flint 0.9.
+
+```sh
+python3 tools/f_odd_density.py | diff -u crates/real/tests/f_odd_density.txt -
+cargo test --locked -p numkit-real --test f_odd_density --test beta_law_density
 ```
 
 ## Bounds

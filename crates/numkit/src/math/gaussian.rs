@@ -102,7 +102,7 @@ impl Context {
         if x.is_infinite() {
             return limit;
         }
-        if self.exact || self.p > 99_968 {
+        if self.exact || self.p + 32 > self.math_places() {
             return self.limit();
         }
         if complement && x.adjusted() < -(self.p as i64 + 5) {
