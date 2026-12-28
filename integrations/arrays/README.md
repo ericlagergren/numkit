@@ -1585,3 +1585,77 @@ nonfinite inputs, overflow, underflow, working or output components with
 absolute adjusted exponent above 4,096 and dot product spans above 32,768
 places. With k = min(m, n), each sweep and the final checks take O(m n k)
 arithmetic and working storage is O(m n) for nonempty inputs.
+
+## Verified singular values
+
+`VerifiedSingularValues` accepts rectangular ndarray and nalgebra
+matrices of independent `Interval<Decimal>` entries. The result encloses
+all k = min(m, n) singular values in nonincreasing order, including ties
+and zeros. The compact approximation can retain fewer values. Use
+`rank_bounds()` for an inclusive range covering the rank of **every**
+matrix in the input intervals. It counts positive lower and positive
+upper endpoints separately.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::{Decimal, Interval};
+use numkit_arrays::VerifiedSingularValues;
+
+// The midpoint has rank one. The family also includes rank two.
+let zero = Interval::singleton(Decimal::ZERO)?;
+let a = arr2(&[
+    [Interval::singleton(Decimal::from(4))?, zero.clone()],
+    [zero, Interval::new(-Decimal::ONE, Decimal::ONE)?],
+]);
+let r = a.verified_singular_values(&Decimal::ZERO, &Decimal::ZERO, 0, 16)?;
+assert_eq!(r.rank_bounds(), (1, 2));
+assert_eq!(r.approximation.singular_values.len(), 1);
+assert_eq!(r.values.len(), 2);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Use the same [rounded centers](#verified-ordered-eigenvalues) as in the
+symmetric method. Let E contain the maximum distances from each center
+to its two endpoints. For center matrix A₀ and any admissible A, the
+bound ‖A − A₀‖₂ ≤ √(‖E‖₁ ‖E‖∞) uses the largest column and row sums.
+This gives `input_radius`.
+
+Compute the [compact SVD](#compact-decimal-svd) of A₀, retaining r values
+and returning factors U, V and a diagonal Σ. The exact reconstruction
+diagnostic bounds the error in B = UΣVᵀ. Use
+`residual_radius` = √(mn) max |A₀ − B|, where the maximum is over all
+entries. This covers both numerical error and discarded columns.
+
+Write a = r max |UᵀU − I| and b = r max |VᵀV − I|. These bound the two
+Gram defects in spectral norm. For every r-vector x,
+
+```text
+max(0, 1−a) ‖x‖² ≤ ‖Ux‖² ≤ (1+a) ‖x‖²,
+```
+
+and the same inequalities hold for V with b. Apply the singular value
+min-max characterization to left multiplication by U, then transpose
+the remaining product and apply it to left multiplication by V.
+For i ≤ r this bounds the ith singular value of B between the ith
+diagonal entry of Σ times the lower and upper factors
+
+```text
+√(max(0, 1−a) max(0, 1−b))   and   √((1+a)(1+b)).
+```
+
+These two factors form `factor_bounds`. For i > r use zero since B has
+rank at most r. Weyl's inequality bounds each singular value change
+from B to A by the sum of the two radii. Use 16 extra digits and directed
+square roots for the factors and radii. A final outward fused multiply-add
+at the requested precision combines each scaled value with the total
+radius. Clip negative lower endpoints to zero.
+
+The compact SVD limits and sweep failure behavior apply. Even a zero
+cutoff can leave nearly dependent columns with large correlation after
+rounding. A positive cutoff can help convergence and the residual still
+covers its effect. The [tests](tests/verified_singular_values.rs) check
+all 64 corners of a 2 × 3 family and its transpose across five precisions
+and three cutoffs, both Gram inequalities, rank variation, lost columns,
+extreme scales and empty dimensions.
