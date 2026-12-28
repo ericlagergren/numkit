@@ -19,6 +19,7 @@ mod hurwitz;
 mod powers;
 mod zeta;
 
+mod airy;
 mod cauchy;
 mod polylog;
 

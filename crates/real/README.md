@@ -73,6 +73,10 @@ denominator. Exceeding either limit returns `RealError::Limit`.
 even when both inputs refer to the same object. Cloning or sharing a point
 expression does not establish dependency in interval arithmetic either.
 
+For the [Airy functions](AIRY.md), use `x.airy_ai_at(p)` or
+`x.airy_bi_at(p)` on measurements in [−32, 32]. On negative intervals
+the bounds cover extrema between the two measured endpoints.
+
 [BallPolynomial](src/polynomial.rs) encloses coefficients of products,
 compositions and Taylor shifts. Use `mul_truncated_at` for a formal
 product through a chosen degree. To bound its value as well, use
