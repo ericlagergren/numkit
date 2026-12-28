@@ -129,6 +129,8 @@ fn bounds(
     None
 }
 
+mod roots;
+
 impl Context {
     /// Real Airy function Ai(x), the solution of y′′=xy that decays
     /// at positive infinity. Both infinite limits are zero.

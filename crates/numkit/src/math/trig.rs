@@ -246,12 +246,14 @@ impl Context {
         Reduced::new(x.neg, &x.coefficient(), x.exp, self.p)
     }
 
-    /// Inverse sine in radians.
+    /// Inverse sine in radians. See [`Self::asin_certified`] for a
+    /// directed check in the destination rounding mode.
     pub fn asin(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Asin)
     }
 
-    /// Inverse cosine in radians.
+    /// Inverse cosine in radians. See [`Self::acos_certified`] for a
+    /// directed check in the destination rounding mode.
     pub fn acos(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Acos)
     }

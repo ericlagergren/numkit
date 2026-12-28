@@ -215,6 +215,26 @@ The [tests](../../crates/numkit/tests/interval_decimal_hyperbolic.rs)
 use [directed MPFR references](../../crates/numkit/tests/interval_inverse.txt)
 and check zero, tiny arguments, underflow, overflow and exhaustion.
 
+## Hyperbolic functions on decorated intervals
+
+The [decorated methods](../../crates/numkit/src/interval/hyperbolic/extended.rs)
+reuse the finite decimal bounds. Both `sinh_with` and `tanh_with` increase
+on the entire real line. An unbounded end stays unbounded for sinh.
+For tanh use the closed limit −1 or 1, rounded in the caller’s context
+so clamping applies. A bounded result from a ray still has decoration
+at most `Dac`.
+
+For `cosh_with`, select the point nearest zero for the minimum. An input
+containing zero has minimum one. Either unbounded side makes the result
+unbounded above. Otherwise round up the value at the endpoint of greater
+magnitude. Only required extrema can cause an arithmetic error. For
+example, [−10, +∞) maps to [1, +∞) even when cosh(−10) would overflow.
+
+All three methods preserve the input decoration, empty intervals and NaI.
+The [tests](../../crates/numkit/tests/extended_decimal_hyperbolic.rs)
+cover rays, crossing zero, finite saturation, tiny arguments, signed
+zero, clamped limits and discarded endpoints.
+
 ## Hyperbolic tangent on finite intervals
 
 [`Interval<Decimal>::tanh_with`](../../crates/numkit/src/interval/hyperbolic.rs)
@@ -237,3 +257,17 @@ for the upper bound. This avoids a growing exponential.
 Neither shortcut needs an exponential evaluation. Other nonzero inputs
 use the same working precision and certification budget as `sinh_with`.
 An exact context accepts only zero arguments.
+
+## Hyperbolic functions on decimal balls
+
+The [ball methods](../../crates/numkit/src/interval/hyperbolic.rs)
+`sinh_with`, `cosh_with` and `tanh_with` first round the input endpoints
+outward in the caller's context. The resulting interval must fit, even
+when the function is bounded. After evaluating the interval image,
+round its midpoint to nearest even and cover both distances with an
+upward-rounded radius.
+
+For example, at four digits tanh(1) lies in [0.7615, 0.7616]. Its
+midpoint rounds to 0.7616. A radius of 0.0001 is necessary to cover
+the lower endpoint. This widening can carry a ball past ±1 near the
+limits of the hyperbolic tangent.

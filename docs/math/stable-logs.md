@@ -24,6 +24,9 @@ The four shifted functions preserve both signs of zero.
 The [real polylogarithms](polylog.md) include Li₁(x) = −ln(1−x)
 for x < 1, with their own series and work limits.
 
+For directed checks on both the representation and the flags, see
+[certified shifted logarithms](certified-shifted-logs.md).
+
 ## Accuracy and resource limits
 
 Exact cases round in the destination context, including its exponent

@@ -1,5 +1,7 @@
 //! Correctly rounded logarithm of one plus a decimal.
 
+mod scaled;
+
 use super::{super::MATH_PLACES, bounds};
 use crate::{BigInt, Context, Decimal, Rounding, Status, math::correction};
 

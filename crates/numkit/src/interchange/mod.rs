@@ -208,6 +208,13 @@ pair!(Bid64, Dpd64, u64, 16, 384, DECIMAL64);
 pair!(Bid96, Dpd96, Bits96, 25, 1536, DECIMAL96);
 pair!(Bid128, Dpd128, u128, 34, 6144, DECIMAL128);
 
+#[cfg(all(
+    test,
+    target_arch = "aarch64",
+    target_endian = "little",
+    target_feature = "neon"
+))]
+mod neon;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]

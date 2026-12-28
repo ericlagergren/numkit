@@ -2691,6 +2691,10 @@ bytes and can render longer rows twice.
 
 ### Vector instructions
 
+On AArch64 the parser uses scalar code. A [test-only NEON scanner](docs/neon-parser.md)
+checks 16–32 byte fields on little-endian AArch64 and includes a native
+comparison harness.
+
 For WebAssembly targets with SIMD128, enable `-Ctarget-feature=+simd128`
 at compile time. The [vector scanner](crates/numkit/src/simd_wasm.rs)
 handles an optional sign followed by exactly 16 or 32 ASCII bytes of
@@ -2862,6 +2866,46 @@ Human-readable formats store decimal `Display` strings. Both text and
 binary representations carry trailing zeros, signed zeros and diagnostic
 digits where supported. Use `#[serde(deserialize_with = "numkit::deserialize_exact")]`
 to reject inexact BID or DPD text input.
+
+### Checking older Serde payloads
+
+[Compatibility tests](crates/numkit/tests/serde_compat.rs) read
+[the fixture](crates/numkit/tests/serde_compat.tsv) from
+[the merge of #438](https://github.com/ericlagergren/numkit/commit/ed4586daa9e83995b52a2098b523695ab7ad19b6).
+Each tab-separated row gives a case label, a JSON value and the
+full Postcard payload in hexadecimal, including length prefixes.
+Malformed rows check rejection in both formats. The two inputs
+may be invalid for different reasons. For example, a denominator
+of zero in JSON is paired with a noncanonical binary fraction.
+
+The recorded comparison used that baseline and
+[`00aa4a379`](https://github.com/ericlagergren/numkit/commit/00aa4a3791705e8fe8e67ad9418f95a6b9c6ce0d)
+on Rust 1.94 with Serde 1.0.230, serde_json 1.0.157 and Postcard
+1.2.0. Both directions matched for these cases. The evidence
+covers only the selected values, revisions and serializers.
+
+Run the local regression with
+`cargo test --locked -p numkit --features alloc,serde --test serde_compat`.
+For a comparison in both directions, run the
+[driver](tools/serde-compat.py) from the repository root with
+Python 3.12+, Rust 1.94 and both commits in your local Git history.
+Choose trusted revisions because the driver builds and runs their code.
+
+```sh
+python3 tools/serde-compat.py
+```
+
+The driver builds the same probe against the baseline and the
+selected commit (default `HEAD`) in temporary directories. Both
+builds use their own lockfiles. Each decodes the other's payloads
+and checks that local output matches byte for byte. JSON can
+canonicalize a redundant DPD declet while Postcard preserves its
+original bits. Decoded contexts also run arithmetic to check
+trapping, sticky flags, clamping and exact mode.
+
+To inspect the baseline separately, use
+`--emit-baseline /path/to/new-file.tsv` with a new path. The
+committed fixture stays unchanged.
 
 ### Arithmetic settings
 

@@ -188,3 +188,40 @@ Pricing and yield search with L = 1 delegate to the regular settlement
 methods after validation. The [tests](../../crates/numkit/tests/bond_first_coupon.rs)
 include 360 directly discounted rational schedules, exact yield
 recovery and boundary cases for the elapsed fraction and yield.
+
+## Irregular final coupon
+
+Use [`schedule_bounds` and `yield_from_schedule_clean_price`](../../crates/numkit/src/cash_flow/bond/settlement/first/schedule.rs)
+with a `FirstCouponPeriod` and the final period length H in regular
+periods. Both ends may be irregular. H must be in (0, 2] with at most
+8,192 bits in each reduced component. A final length of one selects
+the regular final payment when at least two dates remain.
+
+**With only one date left the two lengths must match.** That date
+pays principal plus at most one coupon. The elapsed fraction refers
+to this last period and the entitlement selects who receives that
+single coupon. The calculation uses `first_coupon_bounds` directly.
+
+With N ≥ 2 dates, let T = L(1−f) be the time until the first payment.
+The current period determines signed accrual and entitlement to the
+upcoming coupon. Every intermediate payment is a full cash coupon C.
+The final date pays principal F plus one coupon C·H. From the first
+payment date, the value of all later payments is
+
+```text
+Σ(k = 1..N−2) C / q^k + (F + C·H) / (q^(N−2) q^H).
+```
+
+The sum is empty for N = 2. Compute the NPV of the regular intermediate
+coupons and enclose the two terminal discount factors separately.
+Add the upcoming coupon C·L for `Cum` only, then divide by qᵀ. This
+gives the dirty price. Subtract the signed accrual from the current
+period to obtain the clean price. The final period length never changes
+the current accrual when at least two dates remain.
+
+For example, take two half-length periods, f = 0, principal 118,
+regular coupon 6 and ex-coupon settlement. The upcoming coupon
+of 3 stays with the seller. The buyer receives 121 one regular period
+from now. At a 21% yield the dirty price is 100, accrual is −3 and
+the clean price is 103. The [schedule tests](../../crates/numkit/tests/bond_schedule.rs)
+check this yield and 432 directly discounted rational schedules.
