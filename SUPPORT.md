@@ -210,6 +210,11 @@ The midpoint grid excludes both endpoints and one half.
 - `exponential(rate, precision)` returns −ln(1−U) / rate for a
   positive rate. The complement is exactly U(!w). The largest
   unrounded variate on the grid is 65 ln(2) / rate.
+- [`gamma(shape, scale, precision)`](crates/numkit/src/sampling/continuous/shapes.rs)
+  takes a **scale**. The mean of the underlying law is shape × scale.
+  With shape one this corresponds to the exponential law with rate 1/scale.
+- `beta(a, b, precision)` takes two shapes. Its rounded value may equal
+  one even though the exact midpoint probability is strictly below one.
 
 These are discrete approximations. A sequence of two-word draws
 revisits the same state after 2⁶³ draws, so a stream cannot visit
@@ -220,10 +225,17 @@ An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
 Request 1–96 significant digits. Nonzero parameters have at most
-128 digits and absolute adjusted exponent at most 128. The transforms
-use 24 guard digits, with additional attempts at 80 and 160 for a
-normal draw that nearly cancels the mean. If the estimated loss of
-precision leaves fewer than eight guard digits, return `Range`.
+128 digits and absolute adjusted exponent at most 128. Gamma and beta
+shapes must also lie between 10⁻¹⁶ and 10⁶ inclusive. These two draws
+use the exact smaller probability U or 1−U with the corresponding
+guarded lower or upper inverse. Even valid parameters can exceed
+the inverse solver’s work or range limits, giving `Range`. For example,
+the beta search can fail when the quantile lies within `1e-1000000` of
+an endpoint. Silently skipping a failed draw would change the sample.
+
+Normal and exponential draws use 24 guard digits, with additional
+attempts at 80 and 160 for a normal draw that nearly cancels the mean.
+A draw with fewer than eight estimated guard digits returns `Range`.
 The final operation rounds the approximation to nearest with ties
 to even. Correct rounding of the mathematical quantile is not
 guaranteed. Pin the library version to reproduce the numerical
@@ -232,7 +244,9 @@ approximations as well as the word stream.
 [Tests](crates/numkit/tests/sampling/continuous.rs) compare the
 [reference stream](crates/numkit/tests/sampling/continuous.txt)
 to independent 200- and 370-digit transforms, including at one
-significant digit.
+significant digit. [Gamma and beta checks](crates/numkit/tests/sampling/shapes.rs)
+compare both inverse tails with [independent bisections](crates/numkit/tests/sampling/shapes.txt)
+of the regularized integrals.
 
 ### Discrete sampling
 

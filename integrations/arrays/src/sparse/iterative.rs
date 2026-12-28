@@ -8,6 +8,10 @@ use super::{SparseError, Storage};
 /// Failure to initialize a sparse iterative solve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SparseSolveError {
+    /// A decimal matrix entry, response or tolerance is nonfinite.
+    NonFinite,
+    /// Unsupported decimal precision or coefficient range.
+    DecimalLimit,
     /// Input is rectangular.
     NonSquare {
         /// Number of rows.
@@ -43,6 +47,8 @@ impl From<SparseError> for SparseSolveError {
 impl fmt::Display for SparseSolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NonFinite => f.write_str("nonfinite sparse solver input"),
+            Self::DecimalLimit => f.write_str("sparse solver precision or decimal range exceeded"),
             Self::NonSquare { rows, columns } => {
                 write!(f, "expected a square matrix, got {rows} × {columns}")
             }
