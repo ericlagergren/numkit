@@ -15,7 +15,7 @@ pub use sturm::{AlgebraicReal, DiskRootCount, RealRootCount, RealRootCounter};
 
 use super::{Polynomial, PolynomialCoefficient};
 use crate::{
-    BigInt, BigUint, ConversionError, DecimalOperand, Rational,
+    ConversionError, DecimalOperand, Rational,
     operators::{check, negate, operators},
     traits::polynomial::rational_horner,
 };
@@ -25,6 +25,8 @@ impl PolynomialCoefficient for Rational {
         *self == Self::ZERO
     }
 }
+
+pub use sturm::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 /// An owned polynomial with exact [`Rational`] coefficients in descending
 /// order. Leading zeros are removed. The empty vector represents zero.
@@ -67,30 +69,8 @@ pub struct SquareFreeFactorization {
     pub factors: Vec<(RationalPolynomial, usize)>,
 }
 
-/// Least common denominator. Stop early if it already exceeds the
-/// packing budget. Callers needing the exact value pass u64::MAX.
-fn common_denominator(a: &[Rational], max_bits: u64) -> BigUint {
-    let mut d = BigUint::ONE;
-    for x in a {
-        if !x.denominator_limbs().eq([1]) {
-            d = d.lcm(&x.denominator());
-            if d.bits() > max_bits {
-                break;
-            }
-        }
-    }
-    d
-}
-
-/// Scale just once per input coefficient before integer arithmetic.
-fn clear_denominators(a: &[Rational], d: &BigUint) -> Vec<BigInt> {
-    if *d == BigUint::ONE {
-        return a.iter().map(Rational::numerator).collect();
-    }
-    a.iter()
-        .map(|x| x.numerator() * BigInt::from(d / x.denominator()))
-        .collect()
-}
+mod denominator;
+use denominator::{clear_denominators, common_denominator};
 
 impl RationalPolynomial {
     /// The zero polynomial, with no degree.

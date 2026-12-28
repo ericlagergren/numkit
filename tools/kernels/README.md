@@ -48,10 +48,14 @@ python3 tools/kernels/inventory.py target/core-doc/doc/numkit target/alloc-doc/d
 - The rational cases use odd numerators and a shared power of two.
   [KernelPairs](../../proofs/KernelPairs.lean) models the schedule and
   remainder bound.
+  The [rational reuse example](../../docs/rational-reuse.md) measures
+  checked sums and dot products over repeated groups of fractions.
 - For decimal256, compare the previous dense core layout with 32-position
   `SparseSum` and `SparseDot` only where both fit. Both `alloc` builds use
   adaptive storage. [Borrowed storage tests](../../crates/numkit/tests/decimal256_storage.rs)
   exercise full capacity separately.
+  The [sparse reductions example](../../docs/sparse-reductions.md)
+  measures complete sum and dot streams with and without sharding.
 - `scratch` compares decimal remainders at exponent gaps 2,097,153 and
   2,097,151. Both square repeatedly. The second also multiplies at every
   step. Widths count 19-digit words. Single products and squares are
@@ -86,6 +90,10 @@ uses the whole input. ECB parsing, encoding and decoding use one field.
 The paired run records compiler, host, flags and input hashes in
 `environment.txt`. The last column reports the median absolute deviation
 of paired speed ratios. A same-revision run measures host noise.
+
+For a full payment column, the [payment example](../../docs/batch-payments.md)
+checks and times parsing, conversion and packing together. It compares
+both paths on identical buffers and counts allocations during the calls.
 
 The separate `batch_parse` benchmark adds synthetic payment adjustments
 from seed 917203 at 7, 1,024 and 65,537 fields. Every seventh row is a
