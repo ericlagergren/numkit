@@ -1163,6 +1163,24 @@ All bounded endpoints support `try_cbrt`. BID and DPD also support
 A partial domain weakens the decoration to `Trv`. For example, the natural
 logarithm of [0, 1] gives the ray (−∞, 0].
 
+For [real powers](crates/numkit/src/extended/real_power.rs), pass an
+independent exponent interval to `try_pow` on BID or DPD and `pow_with`
+on `Decimal`. The domain is x > 0 for every y, together with x = 0 for
+y > 0. Negative bases are outside this domain even at integer exponents.
+Discarding a pair of inputs gives `Trv`. For example, [0, 1] raised to
+[−1, 1] gives [0, +∞) with `Trv`. Restricting the exponent to [1, 2]
+gives [0, 1] with `Com` for common inputs.
+
+Select the extrema by comparing the base bounds to one and the exponent
+bounds to zero. Finite BID and DPD bounds use the directed
+[`powr` kernel](docs/power.md#ieee-754-powr) with the existing scalar
+error estimates. Decimal bounds use the identity, reciprocal, square
+or square root for exponents 1, −1, 2 or 0.5. Other nontrivial cases
+use certified logarithms and exponentials with directed multiplication.
+Intermediate results can widen the enclosure and must fit the context.
+[Tests](crates/numkit/tests/extended_real_power.rs) cover exact grids,
+partial domains, unbounded limits and fractional powers from Arb.
+
 `try_neg`, `try_add`, `try_sub`, `try_mul`, `try_mul_add` and `try_square`
 take all valid sets. Zero times an unbounded set is `{0}`. Finite endpoint
 overflow returns an error. An endpoint that does not affect a bound
