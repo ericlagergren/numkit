@@ -101,17 +101,33 @@ thousand. All [fixed-point types](crates/numkit/src/fixed/mod.rs) support numeri
 ### Unsigned fixed-point prototypes
 
 [`UFixed64<S>` and `UFixed128<S>`](crates/numkit/src/fixed/unsigned.rs) store
-a `u64` or `u128` in units of `10^(-S)`, including the top bit. They support
-checked arithmetic, mixed scales, `DecimalConvert`, integer conversion,
+a `u64` or `u128` in units of `10^(-S)`.
+[`UFixed256<S>`](crates/numkit/src/fixed/unsigned/wide.rs) uses four
+unsigned `u64` words, least significant first. The top bit contributes to
+the magnitude at every width. All three support checked arithmetic,
+mixed scales, `DecimalConvert`, integer conversion,
 parsing and display in `core`. Negative nonzero inputs and subtraction
 below zero return `Range`. Ordinary conversion accepts negative zero.
 `parse_quantum` requires the stored sign and exponent to match.
 Rounded results can underflow to zero. The exact methods reject lost digits
-with `Inexact`. See the [boundary tests](crates/numkit/tests/unsigned_fixed.rs).
+with `Inexact`. See the [native boundary tests](crates/numkit/tests/unsigned_fixed.rs)
+and [full-width tests](crates/numkit/tests/unsigned_fixed256.rs).
+
+For a proportional payout, `balance.checked_mul_div_to(held, total, mode)`
+retains all 512 product bits before division. The
+[unsigned storage guide](docs/math/unsigned-fixed.md) covers the rounding
+boundaries and measured cost.
 
 These prototypes are separate from the 21 formats with the full decimal
 trait suite. They omit arithmetic operators, elementary functions, reductions
 and adapter integration.
+
+[`UScaled128`](crates/numkit/src/fixed/uscaled.rs) carries a signed 32-bit
+scale beside an unsigned 128-bit coefficient in 20 bytes. Use it when
+decimal places vary between records. Compare the exact stored pairs via
+`coefficient()` and `scale()`. Equality and hashing compare numerical
+values. The same prototype limits apply. See the
+[scale rules and trade settlement example](docs/math/unsigned-runtime.md).
 
 ## Cargo features
 
@@ -519,6 +535,20 @@ count for ties to even, for example when rounding to a multiple of 0.05.
 For `Scaled*` and `Compact64`, `checked_mul_exact`, `checked_div_exact` and
 `rescale_exact` reject rounding.
 
+On these same types, append `_with_status` to `rescale`, `checked_mul`,
+`checked_div`, `checked_div_to` or `checked_mul_div_to` to get
+`Result<(Self, Status), ConversionError>`. The value, scale and errors
+match the original method. The preferred scale starts at the input scale,
+adds the factor scale for multiplication and subtracts the divisor scale
+for division. The [condition checks](crates/numkit/src/fixed/scaled/conditions.rs)
+compare exact terms in fixed storage, even for a full-width product.
+
+A numerical change raises `INEXACT` and `ROUNDED`. Reducing the preferred
+scale of an exact nonzero result raises only `ROUNDED`, as when storing
+`12.000 / 5` as `2.40`. Keeping or adding digits, computing `1 / 8` as
+`0.125`, and changing an exact zero's scale are quiet. Only these two
+conditions are reported. No context exponent limits or traps apply.
+
 [`Rounding`](crates/numkit/src/midpoint.rs) offers nearest with ties to even
 (`HalfEven`), away from or toward zero (`HalfUp`, `HalfDown`), or toward
 positive or negative infinity (`HalfCeiling`, `HalfFloor`). The other modes
@@ -553,6 +583,43 @@ coarser scale, down to zero. It becomes `MIN` or `MAX` only if the rounded
 integer does not fit either. `Scaled*` and `Compact64` have no saturating
 methods. There an exact sum can fail for lack of digits, far below the
 largest value at the coarsest scale.
+
+### Saturating expressions
+
+Use [`numkit::Saturating`](crates/numkit/src/fixed/saturating.rs) or
+`numkit::fixed::Saturating` for signed `Fixed*`, `Numeric` and
+`DotNetDecimal`. The wrapper preserves the size of its value. Import it
+under an alias alongside `core::num::Saturating` for integers. Each
+operator makes its own saturation decision. For example, with one
+decimal place and a 99.9 limit, 50 × 2 saturates before subtracting 1.
+Fusing the calculation preserves the exact product until the addition.
+
+```rust
+use numkit::{ConversionError, Numeric, Rounding, Saturating as Sat};
+
+type Amount = Numeric<3, 1>;
+let amount = Sat("50.0".parse::<Amount>()?);
+let twice = Sat("2.0".parse::<Amount>()?);
+let rebate = Sat("1.0".parse::<Amount>()?);
+assert_eq!((amount * twice - rebate).to_string(), "98.9");
+assert_eq!(amount.mul_add(twice, -rebate, Rounding::HalfEven).to_string(), "99.0");
+assert_eq!(amount.try_div(Sat(Amount::ZERO)), Err(ConversionError::DivisionByZero));
+# Ok::<(), ConversionError>(())
+```
+
+`+`, `-`, `*` and their assignments keep the declared scale on `Fixed*`
+and `Numeric`. Unary minus and `abs` saturate an asymmetric minimum.
+Multiplication and `try_div` use half-even rounding. Use `mul_round`,
+`mul_add` or `try_div_round` to choose the direction. Division has no
+operator because the result must preserve zero-divisor errors.
+
+On `DotNetDecimal`, addition and subtraction prefer the finer scale,
+multiplication prefers the sum of scales and division prefers the
+difference, bounded below by zero. Division can use extra places for
+fractional results. The scale stays within 0–28, and fitting can round
+to a coarser scale before saturation. The sign of zero is reversed by
+unary minus. The [wrapper tests](crates/numkit/tests/saturating.rs)
+include signed limits, ties, scale changes and signed zeros.
 
 ### Recovering the rounding error
 
@@ -742,6 +809,18 @@ shares to within one unit. `allocate_into(&weights, &mut out)` accepts
 unsigned or fixed-point weights. The largest discarded fractions receive
 the leftover units, with earlier entries winning ties. With `alloc`,
 `allocate` returns a vector. See [split_bill](crates/numkit/examples/split_bill.rs).
+
+### Currency tags and minor units
+
+[`money::Money<C, S>`](crates/numkit/src/money.rs) pairs a caller-defined
+currency tag with `Fixed128<S>` in the core build. A minor unit is
+`10^(-S)` major units. The caller chooses the scale and tag, including
+whether a negative scale (e.g. whole hundreds at `-2`) is appropriate.
+Distinct marker types and scales cannot be added. For runtime tags, both
+addition and subtraction check equality before arithmetic, even for zero.
+Use exact conversion or pass a rounding mode for fractional minor units.
+Equal and weighted shares keep the tag and sum to the original amount.
+The module has no currency table, exchange rates or date dependency.
 
 ## Arbitrary precision and Context
 

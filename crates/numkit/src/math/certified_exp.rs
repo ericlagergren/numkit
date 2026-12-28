@@ -1,5 +1,6 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
+mod pow;
 
 use super::MATH_PLACES;
 use crate::{Coeff, Context, Decimal, Rounding, Small, Status};
@@ -265,3 +266,5 @@ impl Context {
         self.exp_certified(&arg)
     }
 }
+
+mod powers;

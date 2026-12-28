@@ -24,6 +24,10 @@ every width from zero through the word width.
 
 ## Arithmetic
 
+For a [measured comparison](../../tools/binary-fixed/README.md) of checked
+multiplication and division, see how the wider word changes range, error
+and cost at equal fractional precision or equal integer range.
+
 Both inputs have the same type. The result stays in that type unless
 you explicitly rescale. For raw integers `a` and `b`, the unrounded
 output word is
