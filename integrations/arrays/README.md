@@ -450,6 +450,50 @@ equations in `f64` leaves about eight correct digits.
 cargo run --locked --features nalgebra --example longley
 ```
 
+## Exact rank factorization and nullspace
+
+For an m × n matrix A of `Rational` entries, use `ExactRankFactorization`
+on ndarray or nalgebra. The result gives rank r, the original pivot
+columns C in increasing column order, and coordinates F such that
+A = C F. Both factors are owned and column-major. To obtain a basis
+for all solutions of Ax = 0, call `right_nullspace()` on the factors.
+
+```rust
+# #[cfg(feature = "ndarray")] {
+use ndarray::arr2;
+use numkit::Rational as Q;
+use numkit_arrays::ExactRankFactorization;
+
+let a = arr2(&[[1, 3, 0], [2, 6, 1]]).mapv(Q::from_integer);
+let f = a.exact_rank_factorization()?;
+assert_eq!(f.rank(), 2);
+assert_eq!(f.pivot_columns(), &[0, 2]);
+assert_eq!(f.columns(), &arr2(&[[1, 0], [2, 1]]).mapv(Q::from_integer));
+assert_eq!(f.coordinates(), &arr2(&[[1, 3, 0], [0, 0, 1]]).mapv(Q::from_integer));
+assert_eq!(f.right_nullspace()?, arr2(&[[-3], [1], [0]]).mapv(Q::from_integer));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Exact row reduction searches columns left to right, selecting the first
+available nonzero pivot in each. The nonzero rows of the reduced row
+echelon form are F. The same row operations transform C into an identity
+above zero rows, so C F and A reduce to the same matrix. Inverting these
+row operations proves A = C F and the independence of the pivot columns.
+
+Each basis vector sets one free coordinate to one and the remaining free
+coordinates to zero. Its pivot coordinates are the negatives of the
+corresponding column of F. This gives n − r independent solutions and
+every solution is determined by its free coordinates. The basis is the
+n × n identity for zero rank, including zero rows. Full column rank gives
+an n × 0 result.
+
+Nonempty inputs take O(m n (r + 1)) rational operations and O(m n)
+stored entries. Bit lengths can grow. The optional basis separately
+requires n (n − r) entries, which can greatly exceed the input size.
+Unrepresentable shapes and failed reservations return
+`SolveError::Capacity`. The factors remain available if the basis fails.
+
 ## Decimal QR and least squares
 
 Import `DecimalQr` for a thin QR decomposition of a rectangular matrix of
