@@ -177,10 +177,11 @@ report `ROUNDED` and `INEXACT` for products, quotients and rescaling.
 [Tests](../../crates/numkit/tests/runtime_status.rs) distinguish
 discarded trailing zeros from numerical changes across scale limits.
 
-**Proposed.** Add a Python fixed-point type. Feed successful operations'
-conditions to the [context](../../integrations/python/src/context.rs) so
-both sticky flags are recorded before checking the current operation's
-traps. Map range and zero-divisor failures separately.
+**Available in Python.** [Scaled128](../../integrations/python/README.md#scaled128)
+uses signed integer parts and rounds with the explicit or current numkit
+context. [Wheel tests](../../integrations/python/tests/test_scaled.py) compare
+all eight Python rounding modes, sticky flags, trap priority and failed
+operations without a finite result.
 
 ## E8 · Trait coverage
 
