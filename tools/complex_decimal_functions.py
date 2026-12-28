@@ -13,16 +13,16 @@ def value(text):
     return arb(x.numerator) / x.denominator
 
 
-def endpoints(x):
-    scaled = x * 10**PLACES
+def endpoints(x, places=PLACES):
+    scaled = x * 10**places
     lo = scaled.floor().unique_fmpz()
     if lo is None:
         raise ArithmeticError(x)
     if scaled == lo:
-        return (str(x.unique_fmpz()),) * 2 if x.is_integer() else (f"{lo}e-{PLACES}",) * 2
+        return (str(x.unique_fmpz()),) * 2 if x.is_integer() else (f"{lo}e-{places}",) * 2
     if not lo < scaled < lo + 1:
         raise ArithmeticError(x)
-    return f"{lo}e-{PLACES}", f"{lo + 1}e-{PLACES}"
+    return f"{lo}e-{places}", f"{lo + 1}e-{places}"
 
 
 if __name__ == "__main__":

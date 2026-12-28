@@ -281,8 +281,8 @@ unit tests.
 
 - **On pull requests** retain [current CI](../../.github/workflows/ci.yml),
   including the Rust 1.94 subset, representative lints, external conformance,
-  bounded fuzzing, wasm no-allocator link, allocation counts and applicable
-  [proof checks](../../.github/workflows/proofs.yml). Add fixture validation,
+  bounded fuzzing, wasm no-allocator link, allocation counts and, with the
+  `full-ci` label, [proof checks](../../.github/workflows/proofs.yml). Add fixture validation,
   workload correctness and coverage review for changed contracts. Check
   that expected tests actually ran under their feature gates.
 - **On main and manual runs** retain stable/MSRV feature combinations,
@@ -297,7 +297,7 @@ unit tests.
   benchmarks on x86-64 and AArch64. Exercise the scalar path under Miri
   where supported. Track the native masked load on actual hardware.
   [Kernel CI](../../.github/workflows/kernels.yml) runs on driver, source,
-  example and benchmark changes. [Audit CI](../../.github/workflows/audit.yml)
+  example and benchmark changes in pull requests labeled `full-ci`. [Audit CI](../../.github/workflows/audit.yml)
   collects feature coverage and runs mutations and live consumers.
 
 To close the audit, require a passing test for each inventory row and
