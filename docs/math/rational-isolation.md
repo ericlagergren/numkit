@@ -65,6 +65,9 @@ closed ones could count a neighboring exact root twice. Use
 `result.is_complete()` to require individual isolation at the
 requested width. The total count is available at every budget.
 
+An exact [minimax certificate](rational-minimax.md) uses these
+inclusion flags to identify the signs of successive error contacts.
+
 A width of zero requests exact points only. A rational root can
 remain unresolved in a bisection that never lands on it. A reversed
 range or negative width returns `ConversionError::Invalid`. The

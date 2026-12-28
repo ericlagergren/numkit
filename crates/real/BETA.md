@@ -54,10 +54,13 @@ Run `cargo test --locked -p numkit-real --test fisher`.
 
 [`student_t_cdf_at` and `student_t_sf_at`](src/sets/beta/student.rs)
 enclose cumulative and strict survival probabilities of the standard
-Student t distribution for measured t and fixed even degrees of freedom
-ν = 2m from 2 through 64. They accept 1 through 4,096 significant digits.
-Every real argument is valid. Empty input stays empty, after parameter
-checks. Measurement arithmetic errors propagate.
+Student t distribution for measured t and fixed integer degrees of freedom
+ν from 1 through 64. They accept 1 through 4,096 significant digits for
+even ν and 1 through 256 for odd ν. Every real argument is valid. Empty
+input stays empty after parameter checks. Measurement arithmetic errors
+propagate.
+
+### Even ν = 2m
 
 Put s = t/√(ν + t²). The Student density is proportional to
 (1 + t²/ν)^(−m−1/2). Since t = √ν s/√(1−s²), the transformed density
@@ -80,6 +83,85 @@ The [tests](tests/student.rs) integrate the transformed density exactly
 when √(ν + t²) is rational. They also verify an algebraic identity for
 ν = 2, reflection, measurements spanning zero and extreme inputs.
 Run `cargo test --locked -p numkit-real --test student`.
+
+### Odd ν = 2m + 1
+
+The [odd-degree kernel](src/sets/beta/student/odd.rs) changes variables
+to θ = atan(t/√ν). The density in θ is cos(θ)^(2m)/(π C_m) where
+C_j = choose(2j,j)/4^j. Integration by parts gives the integral of
+cos(θ)^(2m) over [−π/2, π/2] as π C_m. Reflect negative inputs, then
+compute the small tail at x = |t|. At zero both tails are exactly 1/2.
+
+Up to the outward upper bound for √ν, put s = x/√ν. The integral from
+0 to atan(s) starts at A_0 = atan(s). The same integration by parts gives
+
+```text
+A_j = ((2j−1) A_(j−1) + s/(1+s²)^j) / (2j).
+Pr(T > x) = 1/2 − A_m/(π C_m).
+```
+
+For larger x put r = √ν/x and y = r²/(1+r²). The remaining area is
+the integral of sin(θ)^(2m) from 0 to atan(r). Substitution z = sin(θ)
+and expansion of (1−z²)^(−1/2) give
+
+```text
+Pr(T > x) = √y y^m / (π C_m) · Σ(j ≥ 0) C_j y^j / (ν+2j).
+```
+
+Since x > √ν, intersect the outward enclosure of y with [0, 1/2].
+The ratio of successive terms is at most 1/2, so twice the upper bound
+of the first omitted term bounds the remainder. Form √y as r/√(1+r²)
+to preserve very small Cauchy tails when squaring r underflows. The
+probability itself can still underflow, giving a zero lower bound.
+The larger tail uses the complementary interval.
+
+Work at w = precision + 32 digits with at most 31 recurrence steps and
+4w + 9 terms per series including the first omitted term. Evaluate π
+once by Machin's formula and at most one additional series per endpoint.
+The [tests](tests/student_odd.rs) compare against 72 incomplete beta
+references across all odd degrees, including neighbors of √63. They
+also compare ν = 1 with the standard Cauchy polar angle.
+
+```sh
+python3 tools/student_odd.py | diff -u crates/real/tests/student_odd.txt -
+cargo test --locked -p numkit-real --test student_odd
+```
+
+## Fisher F and Student t densities
+
+The [density methods](src/sets/beta/pdf.rs) use the same degrees of
+freedom and precision budgets as their corresponding tails above.
+Both return a defined range over every nonempty measurement within
+the arithmetic limits. Use 16 guard digits and round outward.
+
+For `f_pdf_at(2a, 2b, p)`, put z = ax/(ax+b) and w = b/(ax+b) at
+nonnegative x. The derivative of z is (a/b) w², so the density is
+
+```text
+a C(a+b−1,b) z^(a−1) w^(b+1).
+```
+
+Use the scaled weights from the tail calculation for x > 1. The
+density is zero at negative arguments. At zero use one if a = 1 and
+zero otherwise. For a > 1 the peak occurs at x = b(a−1)/(a(b+1)).
+If the mode may lie inside the measured range, include the density
+at weights a−1 and b+1. The remaining extrema occur at the endpoints.
+
+For `student_t_pdf_at(ν, p)`, let m = floor(ν/2) and
+C_m = choose(2m,m)/4^m. The peak at zero equals m C_m / √ν for
+even degrees of freedom and 1/(π C_m √ν) for odd degrees of freedom.
+Multiply by (ν/(ν+t²))^((ν+1)/2) at each measured endpoint. For
+|t| > 1 divide ν by |t| twice before forming this fraction. A range
+crossing zero includes the peak. Underflow may give a zero lower
+bound even at a positive density.
+
+The [tests](tests/beta_law_density.rs) check all 2,080 Fisher F modes
+against exact rational densities. They also check Student t values
+using a recurrence for the squared peak and 100 decimal places of π.
+
+```sh
+cargo test --locked -p numkit-real --test beta_law_density
+```
 
 ## Bounds
 
@@ -141,6 +223,54 @@ to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
 ```sh
 cargo test --locked -p numkit-real --test binomial --test beta
 ```
+
+### Mass over a measured success probability
+
+Use [`x.binomial_pmf_at(n, k, p)`](src/sets/beta/binomial.rs) for
+Pr(X = k) with the same trial and precision limits as the tails.
+For 0 ≤ k ≤ n form the mass C(n,k) x^k (1−x)^(n−k) directly using
+the original coordinates and 16 guard digits. Empty products equal one,
+including at x = 0 or 1. Counts outside the support have zero mass.
+The zero-trial and out-of-range constant cases still check the domain.
+
+In the open unit interval the derivative has the sign of k − n x.
+The minimum therefore occurs at an endpoint. For 0 < k < n include
+the peak whenever the outward enclosure of k/n overlaps the measured
+range. Round k/n and (n−k)/n upward separately to bound this maximum.
+For example, n = 3 and k = 1 over [1/4, 3/4] gives a maximum of 4/9
+at 1/3. Both endpoint masses are smaller.
+
+The [tests](tests/binomial.rs) check all 6,435 masses from independent
+Bernoulli convolutions, interior peaks, signed count limits, clipped
+measurements and masses down to 10^−7680.
+
+### Quantiles for a fixed binomial law
+
+The [count methods](src/sets/beta/binomial.rs) take a fixed
+`numkit::discrete::Binomial` with rational success probability and
+up to 4,096 trials. The measurement supplies the requested probability
+levels. Both methods return a closed interval with exact integer endpoints
+covering all requested counts. There is no precision parameter.
+
+- `levels.binomial_quantile(&law)` gives the first support count k
+  satisfying Pr(X ≤ k) ≥ level.
+- `levels.binomial_isf(&law)` gives the first support count k satisfying
+  Pr(X > k) ≤ level. Replace the level by its exact rational complement,
+  including at jumps, and reverse the endpoints.
+
+Clip the original levels to [0,1] before converting them. Empty,
+undefined and partially valid inputs follow the forward methods.
+A law with only one support point needs no endpoint conversion.
+Otherwise each nonzero term of a clipped endpoint, including a center
+and signed radius before cancellation, must have stored scale and
+adjusted exponent at most 16,384. This bounds alignment work and keeps
+the exact denominator within the law's 65,536-bit budget. Excess work
+gives `RealError::Limit`.
+
+The [tests](tests/binomial.rs) check both inverse conventions at 6,435
+exact cumulative levels from Bernoulli convolutions and across each
+of the 6,240 nonterminal jumps. Additional tests cover a probability of
+10^−7680, the trial limit, exterior contacts and remote exponents.
 
 ## Independent checks
 
@@ -238,4 +368,57 @@ integrals and reciprocal symmetry, a survival probability of
 
 ```sh
 cargo test --locked -p numkit-real --test beta fisher
+```
+
+## Student t quantiles
+
+The [inverse Student methods](src/sets/beta/inverse/student.rs) accept
+fixed even ν = 2m from 2 through 64 and 1 through 128 significant digits.
+Both `student_t_inv_at` and `student_t_isf_at` use the open probability
+interval (0, 1). Approaching an endpoint from the interior gives an
+unbounded partial image, while contact only at zero or one gives an
+undefined image. The inverse survival function reverses the direction.
+
+Work with w = precision + 20 digits. Away from the center, invert the
+smaller probability using the symmetric beta distribution with shapes
+m and m. Its coordinate z = (1 + t/√(ν+t²))/2 is increasing, so apply
+the increasing transform
+
+```text
+t = √ν (z−1/2) / (√z √(1−z)).
+```
+
+For a complementary coordinate negate the result and reverse the
+direction of the bound. Taking separate square roots avoids underflow
+of the product before the division. The beta solver uses at most
+4(w + 8) iterations per endpoint and can return `RealError::Unresolved`
+on inconclusive comparisons.
+
+### Close to the median
+
+Compute the directed shift p−1/2 from the original endpoint, using
+`DecimalSum` for balls. This preserves offsets smaller than one unit at
+the median, subject to the decimal span and exponent limits. For a
+shift of magnitude at most 1/128 put r = 2|p−1/2| and v = |t|/√(ν+t²).
+The normalized central mass satisfies
+
+```text
+r = v M(v),    M(v) = Σ(j = 0..m−1) choose(2j,j) ((1−v²)/4)^j.
+```
+
+Indeed, differentiate v M(v). Successive terms cancel by the coefficient
+ratio (2j−1)/(2j), leaving a constant times (1−v²)^(m−1). The values at
+zero and one fix the normalization. Since M ≥ 1, start with [0,r].
+Intersect the current interval V with r/M(V) up to w times. Every step
+retains the true solution. In exact arithmetic the derivative of r/M
+on [0,r] is nonnegative and at most 2(m−1)r²/(1−r²) < 1/64. Even when
+rounding stops contraction the remaining interval is valid. Convert
+back using |t| = v √(ν/(1−v²)) and apply the requested sign.
+
+The [tests](tests/beta.rs) check squared quantiles using exact rational
+density integrals, offsets as small as 10^−120 in measured balls,
+a survival probability of 10^−7680 and both open boundaries.
+
+```sh
+cargo test --locked -p numkit-real --test beta student
 ```

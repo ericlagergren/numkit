@@ -7,15 +7,17 @@ use crate::{
     Rounding::{Ceiling, Floor},
 };
 
+mod absolute;
 mod analytic;
 mod arithmetic;
+#[cfg(feature = "alloc")]
+mod backward;
 #[cfg(feature = "alloc")]
 mod decimal;
 mod pown;
 mod quotient;
 mod real_power;
 mod relations;
-#[cfg(feature = "alloc")]
 mod reverse_square;
 mod rounding;
 
