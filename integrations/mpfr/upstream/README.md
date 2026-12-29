@@ -273,14 +273,59 @@ C API checks measure which numkit functions were called.
 The [private implementation](standalone-gamma-inc.inc) lets
 `tgamma_inc` link without libmpfr. The program still exits 86. With
 the stock MPFR 4.2.1 objects on x86-64 Linux, the first unsupported
-call was Γ(2²⁵, 2⁻²⁵), rounded to nearest at one bit, after 26 calls.
-Repeat with `standalone.py ROOT OUT --tests tgamma_inc`. Either sign of zero
-for x delegates to the existing complete gamma function, with
-its existing limitations. Other than special cases, this adapter
-supports only shapes −n with integer 0 ≤ n ≤ 256.
+call is now Γ(−2, 639048726998157 / 2⁵²), rounded toward zero at 73
+bits, after 47 calls. Repeat with `standalone.py ROOT OUT --tests tgamma_inc`.
+Either sign of zero for x delegates to the existing complete gamma
+function, with its existing limitations.
 
-For x > 0, substitute t = x(1+u) in the integral from x to infinity
-of t^(−n−1) exp(−t). Then Γ(−n,x) = x^(−n) exp(−x) F₀. Define
+### Large positive integer shapes
+
+For integers 1024 ≤ n < 2³², 0 < x ≤ 1 and up to 64 result bits, bound
+Γ(n,x) using the complete gamma ratio to a fixed reference. This keeps
+the largest factorial at 1023! even for Γ(2²⁵, 2⁻²⁵), whose one-bit
+nearest result is finite at 2^790451976 in the default MPFR range.
+
+Write C(z) for the correction to (z−½) ln z − z + ½ ln(2π) in ln Γ(z).
+For real z > 0, the [Stirling remainder theorem](https://dlmf.nist.gov/5.11#ii)
+gives the remainder the sign of the first omitted term and bounds its
+magnitude by that term. In particular,
+
+```text
+T(z) = 1/(12z) − 1/(360z³) + 1/(1260z⁵) − 1/(1680z⁷)
+T(z) ≤ C(z) ≤ T(z) + 1/(1188z⁹).
+```
+
+Subtract ln Γ(1024) to cancel the constant. Since ln 1024 = 10 ln 2,
+
+```text
+L = ln(Γ(n)/1023!)
+  = (n−½) ln n − 10235 ln 2 − (n−1024) + C(n) − C(1024).
+```
+
+Use the [certified logarithm and exponential](../../capi/src/decimal.rs)
+at 64 decimal digits. Round logarithms and correction terms outward on
+a grid with 192 fractional bits. Reverse directions for subtractions.
+For a lower bound v on L use an upper bound h on ln 2. Set
+k = max(0, floor(v/h)). Then v − kh ≤ L − k ln 2. The inequality reverses
+for the other bound, which can use its own k. Exponentiate the dyadic
+remainder outward, multiply the exact resulting ratio by 1023! and
+retain k as a separate binary shift. The rounded logarithm of n is
+below 32 and each correction has magnitude below 1. Thus v < 2³⁸
+and h > ½ give k < 2³⁹. No shift by k is materialized.
+
+The omitted integral from zero to x is positive and less than
+x^n/n ≤ 1/n. Since Γ(n) = (n−1)! ≥ 2^(n−2), its relative contribution
+is below 2^−192. Multiply the lower ratio exactly by (2¹⁹²−1)/2¹⁹²
+before binary rounding and keep the upper ratio unchanged. This also
+covers a sparse x at the minimum exponent without expanding its digits.
+Require equal values, nonzero directions and new flags on both sides.
+Stop as unsupported if the enclosure does not decide rounding.
+
+### Nonpositive integer shapes
+
+For integer 0 ≤ n ≤ 256 and x > 0, substitute t = x(1+u) in the integral
+from x to infinity of t^(−n−1) exp(−t). Then Γ(−n,x) = x^(−n) exp(−x) F₀.
+Define
 
 ```text
 fⱼ(u) = exp(−xu) u^j / (1+u)^(n+j+1)
