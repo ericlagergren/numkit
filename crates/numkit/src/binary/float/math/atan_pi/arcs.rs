@@ -58,7 +58,7 @@ impl Context {
                 self.div(&Float::ONE.with_sign(x.neg), &Float::from(6))
             };
         }
-        self.refine_turn(|work, pi| {
+        self.refine_inverse_turn(|work, pi| {
             let lo = complement(x, work.with_rounding(Rounding::Floor));
             let hi = complement(x, work.with_rounding(Rounding::Ceiling));
             // For variable r, atan2(x,r) has derivative sign −sign(x),

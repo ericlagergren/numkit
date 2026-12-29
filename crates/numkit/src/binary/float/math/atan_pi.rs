@@ -84,7 +84,9 @@ fn distance(
 /// Keep the dyadic center separate until the destination rounding.
 #[derive(Clone)]
 struct Bound {
+    /// Axis or diagonal in signed half-turns.
     center: Float,
+    /// Signed displacement from the center.
     delta: Float,
 }
 
@@ -157,12 +159,12 @@ impl Context {
             let diagonal = Float::from(if x.neg { 0.75 } else { 0.25 });
             return self.round(&diagonal.with_sign(y.neg));
         }
-        self.refine_turn(|work, pi| polar(y, x, work, pi))
+        self.refine_inverse_turn(|work, pi| polar(y, x, work, pi))
     }
 
     /// All exact and rational cases have already been dispatched.
     /// Share one π interval across every endpoint of the same attempt.
-    fn refine_turn(
+    fn refine_inverse_turn(
         &mut self,
         bounds: impl Fn(Context, &(Float, Float)) -> Option<(Bound, Bound)>,
     ) -> Float {
