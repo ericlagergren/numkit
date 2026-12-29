@@ -329,6 +329,11 @@ harness = false
 required-features = ["alloc"]
 
 [[bench]]
+name = "isolation"
+harness = false
+required-features = ["alloc"]
+
+[[bench]]
 name = "rational_polynomial"
 harness = false
 required-features = ["alloc"]

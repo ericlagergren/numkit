@@ -136,6 +136,14 @@ These are separate nine-sample timings **with** allocation counting.
 Compare widths and retries as well as time and peak bytes per chain.
 See [decimal ball arithmetic](../../docs/ball-arithmetic.md) for the cases.
 
+The workload run also builds the same [isolation benchmark](../../crates/numkit/benches/isolation.rs)
+against both revisions on each native runner. The two covers can legitimately
+differ. See `isolation-0.csv` (base) and `isolation-1.csv` (candidate) for
+split counts, stopping reasons, simple and unresolved counts and median
+microseconds. The driver passes `--short` to cap both degree-20 cases at
+64 splits. Use `cargo bench --locked --features alloc --bench isolation`
+for the 20,000-split comparison from [PR #576](https://github.com/ericlagergren/numkit/pull/576).
+
 ## Word kernels and caller-owned Scratch
 
 Both revisions must expose the Scratch destination methods. For a native
