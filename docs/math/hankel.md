@@ -31,10 +31,11 @@ Positive finite inputs require x ≥ 10⁻¹⁰⁰⁰, adjusted exponent at most
 1,572,864, |n| ≤ 64 and 1 through 256 significant digits. The
 [Y recurrence](bessel-second.md) allows 2,016 series steps per attempt
 with up to 640 working digits and eight additional places for constants.
-The [J series](bessel.md) allows 2,784 steps and up to 1,024 working digits.
-Above 672 for Y and 928 for J use a [Hankel expansion](bessel-wave.md)
-with up to 2,016 terms and the same working precisions. Exceeded limits,
-unlimited precision on this domain and unresolved rounding give quiet
+The [J series](bessel.md) determines its index bound from the argument
+and working precision. Above 672 for Y and 928 for J use a
+[Hankel expansion](bessel-wave.md), with a convergent-series fallback
+for J when the working precision calls for a tighter enclosure.
+Exceeded limits, exact contexts and unresolved rounding give quiet
 NaNs with `INSUFFICIENT_STORAGE`. No formal proof of correct rounding
 is claimed.
 
