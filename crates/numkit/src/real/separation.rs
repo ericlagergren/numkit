@@ -61,6 +61,13 @@ impl Height {
         Self::rational(part).combine(BinaryOp::Add, root)
     }
 
+    /// Every conjugate bound raises to the same positive power.
+    pub(super) fn positive_power(mut self, power: &BigUint) -> Self {
+        self.n *= power;
+        self.d *= power;
+        self
+    }
+
     /// Propagate height through a supported unary operation.
     pub(super) fn apply(mut self, op: UnaryOp, key: usize) -> Option<Self> {
         match op {

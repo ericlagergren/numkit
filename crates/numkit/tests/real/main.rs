@@ -99,6 +99,7 @@ mod polylog;
 mod power_log;
 mod powers;
 mod quotient_remainder;
+mod rational_power;
 mod ray;
 mod reductions;
 mod review_regressions;
