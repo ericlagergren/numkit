@@ -383,6 +383,29 @@ impl<T: RealEndpoint> Real<T> {
         self.apply(UnaryOp::Sqrt)
     }
 
+    /// Build the real nth root. Odd degrees allow negative inputs.
+    /// Degree one returns the input and degree two uses [`Self::sqrt`].
+    /// A zero degree or a negative argument to an even root gives
+    /// [`RealError::Domain`] during evaluation. If an even root's input straddles
+    /// zero, evaluation needs more precision.
+    ///
+    /// The underlying decimal or binary context's root and storage
+    /// limits apply. A kernel limit can give an arithmetic range error.
+    ///
+    /// ```
+    /// use numkit::{Decimal, real::DecimalReal};
+    /// let x = DecimalReal::from(-32).nth_root(5);
+    /// assert!(x.enclose(4)?.contains(Decimal::from(-2)));
+    /// # Ok::<(), numkit::real::RealError>(())
+    /// ```
+    pub fn nth_root(self, n: u32) -> Self {
+        match n {
+            1 => self,
+            2 => self.sqrt(),
+            _ => self.apply(UnaryOp::NthRoot(n)),
+        }
+    }
+
     /// Build e raised to this expression. The input is evaluated and
     /// reduced when bounds are requested. Very large arguments can
     /// exceed the reduction limit and return [`RealError::Limit`].

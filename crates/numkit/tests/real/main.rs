@@ -91,6 +91,7 @@ mod model_integral;
 mod newton;
 mod normal;
 mod normal_inverse;
+mod nth_root;
 mod pfq;
 mod picard;
 mod picard_polynomial;

@@ -126,7 +126,7 @@ impl<F: RealEndpoint> Real<F> {
     /// supplies precision, rounding and exponent limits independently of
     /// the evaluation budget. Its status and traps remain untouched.
     /// The lower endpoint supplies the output quantum. For arithmetic and
-    /// square roots over rational or exact endpoint inputs, a separation
+    /// integer-degree roots over exact inputs, a separation
     /// proof may narrow the result to a nonzero grid point or midpoint.
     ///
     /// # Errors
