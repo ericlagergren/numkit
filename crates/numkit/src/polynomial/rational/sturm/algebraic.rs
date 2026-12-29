@@ -10,7 +10,7 @@ use core::{
     ops::{Bound::Included, RangeInclusive},
 };
 
-use super::{super::common_denominator, RationalPolynomial, RealRootCounter, sign};
+use super::{RationalPolynomial, RealRootCounter, sign};
 use crate::{BigInt, ConversionError, Rational};
 
 mod binary;
@@ -81,11 +81,9 @@ pub struct AlgebraicReal {
 impl AlgebraicReal {
     /// Historical degree limit, retained for compatibility and no longer enforced.
     pub const MAX_DEGREE: usize = 32;
-    /// Component bit limit for rational point conversions, affine parameters
-    /// and selected arithmetic operations. Does not restrict [`Self::new`].
+    /// Historical coefficient component bit limit, no longer enforced.
     pub const MAX_COEFFICIENT_BITS: u64 = 512;
-    /// Common denominator bit limit for selected arithmetic operations.
-    /// Does not restrict [`Self::new`].
+    /// Historical common denominator bit limit, no longer enforced.
     pub const MAX_DENOMINATOR_BITS: u64 = 1024;
     /// Historical endpoint component bit limit, no longer enforced.
     pub const MAX_ENDPOINT_BITS: u64 = 4096;
@@ -97,11 +95,6 @@ impl AlgebraicReal {
     /// Sturm chains can need quadratically many coefficients. Bound the
     /// degree, coefficient sizes and endpoint sizes for untrusted inputs.
     /// Exact polynomial and integer arithmetic can exhaust memory.
-    ///
-    /// The separate coefficient limits for arithmetic and conversions
-    /// are [`Self::MAX_COEFFICIENT_BITS`] per reduced component and
-    /// [`Self::MAX_DENOMINATOR_BITS`] for the common denominator. Neither
-    /// restricts the polynomial passed to this constructor.
     ///
     /// # Errors
     ///
@@ -118,9 +111,7 @@ impl AlgebraicReal {
         if lower > upper {
             return Err(ConversionError::Invalid);
         }
-        let counter = polynomial
-            .real_root_counter()
-            .ok_or(ConversionError::Invalid)?;
+        let counter = Self::checked_counter(&polynomial)?;
         let count = counter.count((Included(&lower), Included(&upper)));
         if count.distinct != 1 {
             return Err(ConversionError::Invalid);
@@ -128,24 +119,10 @@ impl AlgebraicReal {
         Self::from_isolator(polynomial, counter, lower, upper, count.with_multiplicity)
     }
 
-    /// Check the separate limits for polynomial evaluation and images.
-    fn check_coefficients(polynomial: &RationalPolynomial) -> Result<(), ConversionError> {
-        for c in polynomial.coefficients() {
-            c.check_bits(Self::MAX_COEFFICIENT_BITS)?;
-        }
-        if common_denominator(polynomial.coefficients(), Self::MAX_DENOMINATOR_BITS).bits()
-            > Self::MAX_DENOMINATOR_BITS
-        {
-            return Err(ConversionError::Range);
-        }
-        Ok(())
-    }
-
-    /// Check coefficient limits before building the Sturm chains.
+    /// Require a nonzero defining polynomial for root counting.
     fn checked_counter(
         polynomial: &RationalPolynomial,
     ) -> Result<RealRootCounter, ConversionError> {
-        Self::check_coefficients(polynomial)?;
         polynomial
             .real_root_counter()
             .ok_or(ConversionError::Invalid)
@@ -336,15 +313,12 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] when a scale or shift component
-    /// exceeds [`Self::MAX_COEFFICIENT_BITS`].
+    /// Propagates errors from the inverse substitution or root isolation.
     pub fn checked_affine(
         &self,
         scale: &Rational,
         shift: &Rational,
     ) -> Result<Self, ConversionError> {
-        scale.check_bits(Self::MAX_COEFFICIENT_BITS)?;
-        shift.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         if *scale == Rational::ZERO {
             return Self::try_from(shift.clone());
         }
@@ -396,7 +370,6 @@ impl TryFrom<Rational> for AlgebraicReal {
 
     /// Represent a rational point by a monic linear polynomial.
     fn try_from(x: Rational) -> Result<Self, Self::Error> {
-        x.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         Self::new(RationalPolynomial::new([Rational::ONE, -&x]), x.clone()..=x)
     }
 }

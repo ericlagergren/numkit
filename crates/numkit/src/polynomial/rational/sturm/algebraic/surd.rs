@@ -14,17 +14,14 @@ impl TryFrom<&QuadraticSurd> for AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] if the monic polynomial
-    /// exceeds the limits of [`AlgebraicReal::new`].
+    /// Propagates errors from computing the Cauchy bound or isolating the root.
     fn try_from(value: &QuadraticSurd) -> Result<Self, Self::Error> {
         let (a, q, subtract) = value.parts();
         if *q == Rational::ZERO {
             return Self::try_from(a.clone());
         }
         let linear = -a * Rational::from_integer(2);
-        linear.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         let constant = a * a - q;
-        constant.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         let polynomial = RationalPolynomial::new([Rational::ONE, linear, constant]);
         // The two distinct real roots lie on opposite sides of a.
         let radius = polynomial.cauchy_radius()?;
@@ -65,8 +62,7 @@ impl TryFrom<&Biquadratic> for AlgebraicReal {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] if the minimal polynomial
-    /// exceeds the limits of [`Biquadratic::minimal_polynomial`] or
-    /// [`AlgebraicReal::new`].
+    /// exceeds the limits of [`Biquadratic::minimal_polynomial`].
     fn try_from(value: &Biquadratic) -> Result<Self, Self::Error> {
         let polynomial = RationalPolynomial::new(value.minimal_polynomial()?);
         match polynomial.degree() {

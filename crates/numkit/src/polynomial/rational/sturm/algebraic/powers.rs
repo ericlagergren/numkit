@@ -67,7 +67,7 @@ impl AlgebraicReal {
     ///
     /// Negative powers of zero give [`ConversionError::DivisionByZero`].
     /// [`ConversionError::Range`] reports an exponent magnitude above
-    /// [`Self::MAX_POWER`] or excessive polynomial or sample sizes as in
+    /// [`Self::MAX_POWER`] or a failure to reserve buffers as in
     /// [`Self::checked_add`].
     pub fn checked_powi(&self, k: i32, steps: u32) -> Result<Option<Self>, ConversionError> {
         let n = k.unsigned_abs();
@@ -120,7 +120,7 @@ impl AlgebraicReal {
     ///
     /// Degree zero and even roots of negative numbers give
     /// [`ConversionError::Invalid`]. [`ConversionError::Range`] reports
-    /// a degree above [`Self::MAX_POWER`] or excessive polynomial sizes.
+    /// a degree above [`Self::MAX_POWER`] or insufficient buffer capacity.
     /// Unless a rational root is recognized, the degree of p times n
     /// and the expanded coefficient array must fit.
     pub fn checked_nth_root(&self, n: u32, steps: u32) -> Result<Option<Self>, ConversionError> {

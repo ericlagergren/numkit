@@ -3,9 +3,7 @@
 use alloc::vec::Vec;
 use core::ops::Bound::Included;
 
-use super::{
-    AlgebraicReal, BigInt, ConversionError, Rational, RationalPolynomial, common_denominator,
-};
+use super::{AlgebraicReal, BigInt, ConversionError, Rational, RationalPolynomial};
 
 /// Binary resultants and p(tⁿ) multiply degrees.
 pub(super) fn product_degree(m: usize, n: usize) -> Result<usize, ConversionError> {
@@ -19,18 +17,6 @@ pub(super) fn buffer(degree: usize) -> Result<Vec<Rational>, ConversionError> {
     row.try_reserve_exact(len)
         .map_err(|_| ConversionError::Range)?;
     Ok(row)
-}
-
-/// At 0 ≤ t ≤ d the absolute value is below (d+1) max(1,d)^d 2^B,
-/// where B bounds coefficient numerators. The denominator divides
-/// the common denominator. Round the two logarithms up separately.
-/// Saturation only weakens this early check, never the final limits.
-fn sample_bits(degree: usize) -> u64 {
-    let d = degree as u64;
-    let terms = u64::from(u64::BITS - d.leading_zeros());
-    let base = u64::from(u64::BITS - d.saturating_sub(1).leading_zeros());
-    (AlgebraicReal::MAX_COEFFICIENT_BITS + AlgebraicReal::MAX_DENOMINATOR_BITS + terms)
-        .saturating_add(d.saturating_mul(base))
 }
 
 /// Closed rational interval under refinement.
@@ -98,17 +84,10 @@ impl AlgebraicReal {
         let mut nodes = buffer(degree)?;
         let mut values = buffer(degree)?;
         let p = self.polynomial.clone().monic();
-        let bits = sample_bits(degree);
         for i in 0..=degree {
             let t = Rational::from_integer(i as i128);
-            let value = p.resultant(&substitute(&t));
-            value.check_bits(bits)?;
+            values.push(p.resultant(&substitute(&t)));
             nodes.push(t);
-            values.push(value);
-        }
-        let limit = AlgebraicReal::MAX_DENOMINATOR_BITS;
-        if common_denominator(&values, limit).bits() > limit {
-            return Err(ConversionError::Range);
         }
         // For differences the leading sign is (−1)^degree.
         let polynomial = RationalPolynomial::from_lagrange(&nodes, &values)?.monic();
@@ -233,7 +212,9 @@ impl AlgebraicReal {
     /// Return the exact sum when a unique result can be isolated.
     /// `steps` counts operand bisections, alternating sides. `Ok(None)`
     /// means that several distinct roots remain in the result interval.
-    /// Neither input changes.
+    /// Neither input changes. Exact samples and intermediate coefficients
+    /// can require far more memory than the inputs. Limit degrees and
+    /// component sizes for untrusted inputs.
     ///
     /// ```
     /// use numkit::{AlgebraicReal as A, Rational as Q, RationalPolynomial as P};
@@ -248,8 +229,8 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for excessive sample or coefficient
-    /// sizes, an unrepresentable degree product or failure to reserve the
+    /// Returns [`ConversionError::Range`] for an unrepresentable degree
+    /// product or coefficient count, or failure to reserve the
     /// interpolation buffers. Known rational operands use
     /// [`Self::checked_affine`] or a rational point.
     pub fn checked_add(&self, other: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
@@ -298,19 +279,14 @@ impl AlgebraicReal {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConversionError, buffer, product_degree, sample_bits};
+    use super::{ConversionError, buffer, product_degree};
 
     #[test]
-    fn image_sizes_and_sample_bounds() {
+    fn image_sizes() {
         assert_eq!(product_degree(usize::MAX, 0), Ok(0));
         assert_eq!(product_degree(usize::MAX, 1), Ok(usize::MAX));
         assert_eq!(product_degree(usize::MAX, 2), Err(ConversionError::Range));
         assert_eq!(buffer(usize::MAX), Err(ConversionError::Range));
         assert_eq!(buffer(isize::MAX as usize), Err(ConversionError::Range));
-        assert_eq!(sample_bits(0), 1536);
-        assert_eq!(sample_bits(1), 1537);
-        assert_eq!(sample_bits(32), 1702);
-        assert_eq!(sample_bits(33), 1740);
-        assert!(sample_bits(usize::MAX) >= sample_bits(33));
     }
 }

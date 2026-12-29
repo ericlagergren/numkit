@@ -142,11 +142,14 @@ fn division_by_zero_checks_the_roots() -> Test {
         assert_eq!(x.try_div(&z, 0), Err(ConversionError::DivisionByZero));
     }
 
-    // Squaring this component would exceed the coefficient limit.
+    // Squaring this component needs a 1001-bit coefficient.
     let big = q(2).checked_powi(500)?;
     let reciprocal = big.checked_recip()?;
     let axis = embed(Complex::new(Q::ZERO, big.clone()))?;
-    assert_eq!(axis.try_norm_sqr(0), Err(ConversionError::Range));
+    assert_eq!(
+        exact(axis.try_norm_sqr(0))?,
+        A::try_from(q(2).checked_powi(1000)?)?
+    );
     assert_eq!(
         exact(one.try_div(&axis, 0))?,
         embed(Complex::new(Q::ZERO, -&reciprocal))?
@@ -160,7 +163,11 @@ fn division_by_zero_checks_the_roots() -> Test {
     assert_eq!(w.try_div(&z, 0), Err(ConversionError::DivisionByZero));
     assert_eq!(exact(z.try_div(&w, 0))?, z);
     assert_eq!(exact(w.try_div(&w, 0))?, one);
-    assert_eq!(one.try_div(&w, 0), Err(ConversionError::Range));
+    let half = q(2).checked_powi(-501)?;
+    assert_eq!(
+        exact(one.try_div(&w, 0))?,
+        embed(Complex::new(half.clone(), -half))?
+    );
     Ok(())
 }
 
