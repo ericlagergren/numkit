@@ -1,0 +1,224 @@
+//! Decoded BID storage and classification. Arithmetic still uses BID.
+mod storage;
+
+use numkit::{Bid32, Bid64, Bid128, Rounding, Status};
+use storage::compare;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Kind {
+    Finite,
+    Infinity,
+    Quiet,
+    Signaling,
+}
+
+// A scan classifies signs, special values and finite quantum exponents.
+// Each side consumes exactly the same metadata from the same input order.
+fn key((negative, kind, exponent): (bool, Kind, i16)) -> u64 {
+    (kind as u64) << 17 | (negative as u64) << 16 | exponent as u16 as u64
+}
+
+fn words() -> impl Iterator<Item = u128> {
+    let mut state = 435_u128;
+    std::iter::from_fn(move || {
+        state ^= state << 23;
+        state ^= state >> 17;
+        state ^= state << 26;
+        Some(state)
+    })
+}
+
+macro_rules! format_pair {
+    ($fast:ident, $bid:ident, $bits:ty, $shift:expr) => {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct $fast {
+            coefficient: $bits,
+            exponent: i16,
+            kind: Kind,
+            negative: bool,
+        }
+
+        impl $fast {
+            const LOW: i64 = $bid::EMIN - ($bid::DIGITS as i64 - 1);
+            const HIGH: i64 = $bid::EMAX - ($bid::DIGITS as i64 - 1);
+            const STEERING: $bits = 3 << (<$bits>::BITS - 3);
+            const HIGH_BIT: $bits = 1 << $shift;
+
+            fn metadata(x: $bid) -> (bool, Kind, i16) {
+                let (kind, exponent) = if x.is_finite() {
+                    (Kind::Finite, x.exponent() as i16)
+                } else if x.is_infinite() {
+                    (Kind::Infinity, 0)
+                } else if x.is_signaling() {
+                    (Kind::Signaling, 0)
+                } else {
+                    (Kind::Quiet, 0)
+                };
+                (x.is_sign_negative(), kind, exponent)
+            }
+
+            // The steering bits move the exponent down two places and
+            // replace three high coefficient bits with an implicit 100.
+            #[inline(never)]
+            fn unpack(x: $bid) -> Self {
+                let (negative, kind, exponent) = Self::metadata(x);
+                let bits = x.to_bits();
+                let coefficient = if kind == Kind::Finite {
+                    let c = if bits & Self::STEERING == Self::STEERING {
+                        Self::HIGH_BIT | (bits & ((Self::HIGH_BIT >> 2) - 1))
+                    } else {
+                        bits & (Self::HIGH_BIT - 1)
+                    };
+                    if c > $bid::MAX_COEFFICIENT { 0 } else { c }
+                } else {
+                    x.payload().unwrap_or(0)
+                };
+                Self {
+                    coefficient,
+                    exponent,
+                    kind,
+                    negative,
+                }
+            }
+
+            #[inline(never)]
+            fn pack(self) -> $bid {
+                let c = self.coefficient;
+                let bits = match self.kind {
+                    Kind::Infinity => $bid::INFINITY.to_bits(),
+                    Kind::Quiet => $bid::NAN.to_bits() | c,
+                    Kind::Signaling => $bid::SNAN.to_bits() | c,
+                    Kind::Finite => {
+                        let e = (i64::from(self.exponent) - Self::LOW) as $bits;
+                        if c < Self::HIGH_BIT {
+                            (e << $shift) | c
+                        } else {
+                            Self::STEERING | (e << ($shift - 2)) | (c - Self::HIGH_BIT)
+                        }
+                    }
+                };
+                $bid::from_bits(bits).with_sign(self.negative)
+            }
+
+            fn check() -> Result<(), Box<dyn std::error::Error>> {
+                const {
+                    assert!($fast::LOW >= i16::MIN as i64 && $fast::HIGH <= i16::MAX as i64);
+                }
+                // Exercise both coefficient encodings where steering is needed.
+                for exponent in Self::LOW..=Self::HIGH {
+                    for coefficient in [0, $bid::MAX_COEFFICIENT] {
+                        let x = Self {
+                            negative: true,
+                            kind: Kind::Finite,
+                            coefficient,
+                            exponent: exponent as i16,
+                        }
+                        .pack();
+                        assert!(x.is_canonical() && x.is_sign_negative());
+                        assert_eq!(x.exponent(), exponent);
+                        assert_eq!(Self::unpack(x).coefficient, coefficient);
+                    }
+                }
+                let zero: $bid = "-0.000".parse()?;
+                let trailing: $bid = "1.2300".parse()?;
+                let quiet = $bid::NAN.with_payload($bid::MAX_PAYLOAD)?.with_sign(true);
+                let signaling = $bid::SNAN.with_payload(37)?.with_sign(true);
+                let bad =
+                    $bid::from_bits(Self::STEERING | ((Self::HIGH_BIT >> 2) - 1)).with_sign(true);
+                let bad_nan = $bid::from_bits($bid::NAN.to_bits() | ($bid::MAX_PAYLOAD + 1));
+                assert!(!bad.is_canonical() && !bad_nan.is_canonical());
+                assert_eq!(Self::unpack(bad).coefficient, 0);
+                assert_eq!(Self::unpack(bad_nan).coefficient, 0);
+                assert!(Self::unpack(zero).negative);
+                assert_eq!(Self::unpack(zero).exponent, -3);
+                assert_eq!(Self::unpack(trailing).exponent, -4);
+                assert_eq!(Self::unpack(trailing).coefficient, 12300);
+                assert_eq!(Self::unpack(quiet).coefficient, $bid::MAX_PAYLOAD);
+                assert_eq!(Self::unpack(signaling).kind, Kind::Signaling);
+                let edges = [
+                    zero,
+                    trailing,
+                    quiet,
+                    signaling,
+                    bad,
+                    bad_nan,
+                    $bid::MIN,
+                    $bid::MAX,
+                    $bid::MIN_POSITIVE_SUBNORMAL,
+                    $bid::NEG_INFINITY,
+                ];
+                for x in edges
+                    .into_iter()
+                    .chain(words().take(65_536).map(|w| $bid::from_bits(w as $bits)))
+                {
+                    let y = Self::unpack(x);
+                    assert_eq!(y.pack().to_bits(), x.canonical().to_bits());
+                    if x.is_finite() {
+                        assert_eq!(i64::from(y.exponent), x.exponent());
+                    }
+                }
+                let inexact = Status::INEXACT | Status::ROUNDED;
+                for (a, b, required) in [
+                    (quiet, $bid::ONE, Status::EMPTY),
+                    (signaling, $bid::ONE, Status::INVALID_OPERATION),
+                    ($bid::MAX, $bid::MAX, Status::OVERFLOW | inexact),
+                    ($bid::ONE, $bid::MIN_POSITIVE_SUBNORMAL, inexact),
+                    (bad, zero, Status::EMPTY),
+                ] {
+                    let (expected, flags) = a.add_round(b, Rounding::HalfEven);
+                    let (sum, actual) = Self::unpack(a)
+                        .pack()
+                        .add_round(Self::unpack(b).pack(), Rounding::HalfEven);
+                    assert_eq!((sum.to_bits(), actual), (expected.to_bits(), flags));
+                    assert_eq!(flags, required);
+                }
+                eprintln!(
+                    "{}: {}..={}, {} -> {} bytes, alignment {}",
+                    stringify!($bid),
+                    Self::LOW,
+                    Self::HIGH,
+                    size_of::<$bid>(),
+                    size_of::<Self>(),
+                    align_of::<Self>()
+                );
+                Ok(())
+            }
+
+            fn measure() {
+                let n = 36 * 1024 * 1024 / size_of::<$bid>();
+                let input: Vec<_> = words()
+                    .take(n)
+                    .map(|w| $bid::from_bits(w as $bits))
+                    .collect();
+                compare(
+                    stringify!($bid),
+                    &input,
+                    Self::unpack,
+                    Self::pack,
+                    |x| key(Self::metadata(*x)),
+                    |x| key((x.negative, x.kind, x.exponent)),
+                );
+            }
+        }
+    };
+}
+
+// Low coefficient bits below the exponent for unsteered finite BID.
+format_pair!(DecimalFast32, Bid32, u32, 23);
+format_pair!(DecimalFast64, Bid64, u64, 53);
+format_pair!(DecimalFast128, Bid128, u128, 113);
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    DecimalFast32::check()?;
+    DecimalFast64::check()?;
+    DecimalFast128::check()?;
+    if !std::env::args().any(|arg| arg == "--check") {
+        println!("format,case,trial,left_rows,right_rows,left_ns_per_row,right_ns_per_row");
+        DecimalFast32::measure();
+        DecimalFast64::measure();
+        DecimalFast128::measure();
+    }
+    Ok(())
+}
