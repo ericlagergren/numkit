@@ -220,3 +220,46 @@ last place leaves a gap.
 cargo test --locked -p numkit --no-default-features --test extended_trig
 cargo test --locked -p numkit --features alloc --test extended_trig
 ```
+
+## Binary64 examples in decimal arithmetic
+
+The [decimal checks](../crates/numkit/tests/interval_decimal_conformance.rs)
+use selected ITF1788 examples published with inari 2.0.2. Its
+[conformance notes](https://docs.rs/crate/inari/2.0.2/source/src/_docs/conformance.md)
+describe a subset of IEEE 1788-2015. These comparisons cover individual
+operations shared with IEEE 1788.1. They do not certify conformance.
+
+| Published examples | Additional decimal checks |
+| --- | --- |
+| [Sine near π/2][isin] and [cosine near π][icos] | At 50 digits, the adjacent binary64 points individually miss the extremum. Their interval reaches it exactly. |
+| [Decorated tangent][itan] | Compare both finite singleton bounds, the entire hull at a pole and the two finite boundaries of a split. |
+| [Inverse sine and cosine][iinverse] | Check the nearest binary64 neighbors inside and outside ±1, including clipping to a nonempty image with `Trv`. |
+| [Oliver Heimlich’s polar examples][ipolar] | Check the branch cut at the smallest normal binary64 magnitude and the decoration change when the rectangle includes the origin. |
+
+[isin]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L7990-L8001
+[icos]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L8185-L8196
+[itan]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L8437-L8520
+[iinverse]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L8582-L8698
+[ipolar]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/atan2.rs#L47-L72
+
+Splitting is a numkit extension. Let b be the first binary64 number
+above π. Then 2⁻⁵² < b − π < 2⁻⁵¹. Both [2⁻⁵², b] and [2⁻⁵¹, b] cross
+one tangent pole and have the entire hull with `Trv`. Only the first
+covers a complete period. The second leaves a gap between the rays.
+
+For the [polar cut](interval-inverse.md), use +0 for an unsigned zero
+ordinate in the IEEE examples. For t = 2⁻¹⁰²² and x = −t, the interval
+[−t, +0] reaches both sides and gives [−π, π] with `Def`. In numkit,
+[−t, −0] stays on the lower side and gives [−π, −3π/4] with `Dac`.
+
+The [generator](../tools/interval_decimal_conformance.py) starts from
+exact binary64 inputs and evaluates scalar endpoints in both directions
+with 1024-bit MPFR. For the polar endpoints the common positive scale t
+cancels. The tests require the decimal bounds to enclose the outward
+80-digit references. They also compare the projected binary64 bounds
+bit for bit. Regeneration requires Python 3.9 or newer and libmpfr6.
+
+```sh
+python3 -B tools/interval_decimal_conformance.py | diff - crates/numkit/tests/interval_decimal_conformance.txt
+cargo test --locked --features alloc --test interval_decimal_conformance
+```

@@ -235,6 +235,7 @@ RUSTC_BOOTSTRAP=1 cbindgen --output include/numkit.h
 cargo test --locked --no-default-features
 cargo test --locked
 CC=clang CXX=clang++ cargo test --locked --release
+cargo build --locked --release
 python3 tests/bindings.py ../../target/release/libnumkit_capi.so
 python3 tests/rational.py ../../target/release/libnumkit_capi.so
 python3 tests/calls.py ../../target/release
@@ -243,9 +244,19 @@ python3 -m pip install mpmath==1.3.0
 python3 tests/c/vectors.py --check
 ```
 
-[The tests](tests/c.rs) build both libraries, compile [C programs](tests/c)
-as C and C++ with strict warnings and run them against each library. They
-also run the example above and compare the exported symbols with the header.
+[The tests](tests/c.rs) compile [C programs](tests/c) as C and C++ with
+strict warnings and run them against both libraries Cargo built for the
+test. This preserves the chosen target, profile and output directory. Set `CC`, `CXX`, `CFLAGS` and `NUMKIT_CAPI_RUNNER` as needed
+for the target. The separate `cargo build` step places libraries at the
+paths used by the Python scripts.
+
+On x86-64 Linux, check the [i686 layouts](tests/c/layout.h) without
+linking or running 32-bit code.
+
+```sh
+cc -m32 -ffreestanding -std=c11 -x c -Iinclude -fsyntax-only tests/c/layout.h
+c++ -m32 -ffreestanding -std=c++17 -x c++ -Iinclude -fsyntax-only tests/c/layout.h
+```
 
 [A script](tests/c/vectors.py) generates the expected words, text and
 conditions with Python's `decimal` module and its own BID encoder. They cover

@@ -782,9 +782,11 @@ dependencies = [
 name = "numkit-interop"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "diesel",
  "numkit",
  "postgres",
+ "postgres-types",
  "sqlx",
  "tokio",
 ]

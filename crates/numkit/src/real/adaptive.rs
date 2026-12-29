@@ -4,7 +4,7 @@ use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use crate::{
     ConversionError, Decimal, FloatContext, Rounding, Status,
-    real::{Bounds, Node, Real, RealEndpoint, RealError, series},
+    real::{Bounds, Node, Real, RealEndpoint, RealError, UnaryOp, series},
 };
 
 /// A bound on the full width of an enclosure, with finite nonnegative
@@ -372,6 +372,36 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
+impl<T: RealEndpoint> UnaryOp<T> {
+    /// Evaluate an operation after its input has been enclosed and charged.
+    fn evaluate(
+        &self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
+            Self::Other(op) => op(x, cx, meter),
+            Self::Exp => series::exp(x, cx, meter),
+            Self::Ln => series::ln(x, cx, meter),
+            Self::ExpLn => {
+                series::log_domain(x)?;
+                Ok(x.clone())
+            }
+            Self::Sqrt => {
+                let (lo, hi) = x.as_bounds();
+                if hi < &T::ZERO {
+                    return Err(RealError::Domain);
+                }
+                if lo < &T::ZERO {
+                    return Err(RealError::Unresolved);
+                }
+                Ok(x.sqrt_with(cx)?)
+            }
+        }
+    }
+}
+
 impl<T: RealEndpoint> Node<T> {
     /// Stop as soon as a decision is certified on the unformatted bounds.
     pub(crate) fn refine(
@@ -479,9 +509,9 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op(y, cx, meter)?
+                    op.evaluate(y, cx, meter)?
                 }
-                Node::Combine(op, a, b) => {
+                Node::Combine(_, a, b) | Node::Product(a, b) => {
                     let (Some(y), Some(z)) = (
                         cache.get(&Rc::as_ptr(&a.node)),
                         cache.get(&Rc::as_ptr(&b.node)),
@@ -490,7 +520,20 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op(y, z, cx, meter)?
+                    if let Node::Combine(op, _, _) = x {
+                        op(y, z, cx, meter)?
+                    } else if let (Node::Apply(UnaryOp::Sqrt, u), Node::Apply(UnaryOp::Sqrt, v)) =
+                        (&*a.node, &*b.node)
+                        && Rc::ptr_eq(&u.node, &v.node)
+                        && let Some(radicand) = cache.get(&Rc::as_ptr(&u.node))
+                    {
+                        // Both square roots succeeded, proving the domain.
+                        // Either sign of zero squares to positive zero.
+                        let (lo, hi) = radicand.as_bounds();
+                        Bounds::new(lo.abs(), hi.abs())?
+                    } else {
+                        y.mul_with(z, cx)?
+                    }
                 }
             };
             cache.insert(key, result);
