@@ -1,0 +1,122 @@
+//! Normalized sinc after exact half-turn reduction.
+
+use super::{Context, Float};
+use crate::{Rounding, Status};
+
+/// Enclose (πf)². The decimal quarter-turn constant uses directed
+/// Machin bounds. Convert outward before doing any binary arithmetic.
+fn square(c: &mut Context, f: &Float) -> Option<Float> {
+    let digits = c.precision().div_ceil(3) + 1;
+    let mut decimal = crate::Context::new(digits).ok()?.with_rounding(c.rounding);
+    let half_pi = c.from_decimal(&decimal.frac_pi_2());
+    let mut angle = c.mul(f, &half_pi);
+    angle.exp += 1;
+    let z = c.mul(&angle, &angle);
+    (z.is_finite() && z > Float::ZERO).then_some(z)
+}
+
+/// Enclose the magnitude (f/|x|) sinc(f) for 0 < f ≤ 1/2.
+/// Consecutive term magnitudes have ratio ≤ π²/24 < 1/2.
+fn magnitude(x: &Float, f: &Float, bits: usize) -> Option<(Float, Float)> {
+    let work = Context::new(bits).ok()?;
+    let mut down = work.with_rounding(Rounding::Floor);
+    let mut up = work.with_rounding(Rounding::Ceiling);
+    let z_lo = square(&mut down, f)?;
+    let z_hi = square(&mut up, f)?;
+    let (mut lo, mut hi) = (Float::ONE, Float::ONE);
+    let (mut a, mut b) = (Float::ONE, Float::ONE);
+    for j in 1..=bits {
+        let k = 2 * j as u128;
+        let d = Float::from(k * (k + 1));
+        a = down.mul(&a, &z_lo);
+        a = down.div(&a, &d);
+        b = up.mul(&b, &z_hi);
+        b = up.div(&b, &d);
+        // If this term is small enough, include only its outer
+        // endpoint. The alternating tail lies strictly between
+        // the two consecutive partial sums.
+        let stop = b.adjusted() < -(bits as i64);
+        if j % 2 == 1 {
+            lo = down.sub(&lo, &b);
+            if !stop {
+                hi = up.sub(&hi, &a);
+            }
+        } else {
+            hi = up.add(&hi, &b);
+            if !stop {
+                lo = down.add(&lo, &a);
+            }
+        }
+        if stop {
+            if f != x {
+                lo = down.mul(&lo, f);
+                lo = down.div(&lo, x);
+                hi = up.mul(&hi, f);
+                hi = up.div(&hi, x);
+            }
+            return (lo > Float::ZERO && lo < hi && hi.is_finite()).then_some((lo, hi));
+        }
+    }
+    None
+}
+
+impl Context {
+    /// Normalized sinc, sin(πx)/(πx), rounded in the context.
+    /// Either signed zero gives one. Nonzero integers give positive
+    /// zero. Infinite arguments signal invalid operation. An exact
+    /// context with a noninteger input or exhaustion during refinement
+    /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+    ///
+    /// ```
+    /// use numkit::binary::{Context, Float};
+    /// let mut c = Context::new(8)?;
+    /// assert_eq!(c.sinc_pi(&Float::from(-0.5)), Float::from(0.63671875));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn sinc_pi(&mut self, x: &Float) -> Float {
+        if x.is_nan() {
+            return self.round(x);
+        }
+        if x.is_infinite() {
+            return self.invalid();
+        }
+        if x.is_zero() {
+            return Float::ONE;
+        }
+        if x.is_integer() {
+            return Float::ZERO;
+        }
+        if self.exact {
+            return self.storage();
+        }
+        // 0 < 1 − sinc(x) < 2x². Keep this correction strictly
+        // below half the spacing on the low side of one.
+        if 2 * x.adjusted() + 4 <= -(self.precision() as i64) {
+            return self.near(&Float::ONE, true);
+        }
+        let negative = x.sig.bit((-x.exp) as u64);
+        let x = x.abs();
+        let mut f = Self::reduced_fraction(&x);
+        if f > Float::from(0.5) {
+            f = Float::ONE - f;
+        }
+        let mut bits = self.precision() + 32;
+        while let Some((lo, hi)) = magnitude(&x, &f, bits) {
+            // Round just inside the strict bounds, reversing the
+            // direction of each infinitesimal for a negative result.
+            let mut left = *self;
+            let mut right = *self;
+            left.clear_status();
+            right.clear_status();
+            let a = left.near(&lo.with_sign(negative), negative);
+            let b = right.near(&hi.with_sign(negative), !negative);
+            if a == b && left.status() == right.status() && left.status().contains(Status::INEXACT)
+            {
+                self.flags |= left.status();
+                return a;
+            }
+            bits *= 2;
+        }
+        self.storage()
+    }
+}
