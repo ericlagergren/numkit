@@ -899,6 +899,13 @@ can prove equality of independently constructed algebraic expressions,
 including nth roots. The same proof can settle a nonzero destination grid
 point or rounding midpoint even if the ordinary enclosure straddles it.
 
+For the point expression √(1 + x) − 1, the evaluator checks the original
+square root domain and intersects the subtraction enclosure with a
+directed enclosure of x / (√(1 + x) + 1). It uses the original x, so a
+small displacement survives even when the rounded sum has an endpoint
+equal to one. The [matched-width experiment](REFINEMENT-COST.md) checks
+the resulting bounds in both radices.
+
 Exact zero rounds to +0, including after cancellation. On the negative x
 axis, `atan2(0, x)` gives +π. A negative nonzero value can still underflow
 to −0. Endpoint arithmetic and measured sets retain their signed zeros.
@@ -925,8 +932,17 @@ assert_eq!(e.progress().passes, 2);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`step()` starts at 16 significant digits or bits and doubles the precision.
-`refine_with` reads only the precision and skips equal or smaller requests.
+`step()` starts at 16 significant digits or bits. When a sum, difference
+or square root is still wide, it can increase precision on the branches
+contributing most of the width. Shared nodes combine requests before
+evaluation, and dependent parents refresh even when their own working
+precision stays the same. Inconclusive estimates or stalled progress
+lead back to uniform doubling. Outward bounds still determine every
+answer.
+
+`refine_with` reads only the precision and requests one uniform pass. It
+reuses existing work when the requested precision is at or below that of
+the last completed uniform pass.
 For each node, the evaluator keeps exact results, intersects successive
 enclosures and reuses algebraic proof metadata. Inspection never starts a
 pass. A missing bound or decision means the current information is

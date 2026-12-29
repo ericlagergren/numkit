@@ -201,7 +201,7 @@ pub struct Evaluator<T: RealEndpoint = Decimal> {
     cache: Cache<T>,
     /// Private traversal and arithmetic state through a budget interruption.
     active: Option<ActivePass<T>>,
-    /// Latest uniform pass precision, including an attempted domain check.
+    /// Latest completed uniform pass precision, including an inconclusive domain check.
     uniform: usize,
     /// Use ordinary refinement after an inconclusive local pass.
     force_uniform: bool,
@@ -394,15 +394,15 @@ impl<T: RealEndpoint> Evaluator<T> {
         if target.is_unlimited() {
             return Err(RealError::Limit);
         }
+        if target.precision() == self.progress.precision
+            && self
+                .active
+                .as_ref()
+                .is_some_and(|pass| pass.prior_width.is_none())
+        {
+            return self.step();
+        }
         if target.precision() <= self.uniform {
-            if target.precision() == self.uniform
-                && self
-                    .active
-                    .as_ref()
-                    .is_some_and(|pass| pass.prior_width.is_none())
-            {
-                return self.step();
-            }
             return Ok(());
         }
         self.advance(target.precision(), Schedule::Uniform, None)
@@ -419,9 +419,6 @@ impl<T: RealEndpoint> Evaluator<T> {
         let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
         if let Some(pass) = self.active.take() {
             self.cache = pass.into_cache();
-        }
-        if matches!(schedule, Schedule::Uniform) {
-            self.uniform = p;
         }
         self.progress.passes += 1;
         self.progress.precision = p;
@@ -478,6 +475,9 @@ impl<T: RealEndpoint> Evaluator<T> {
         cx: T::Context,
         prior_width: Option<i64>,
     ) -> Result<(), RealError> {
+        if prior_width.is_none() {
+            self.uniform = self.progress.precision;
+        }
         self.force_uniform = prior_width.is_some_and(|prior| match &result {
             Ok(bounds) if bounds.is_singleton() => false,
             Ok(bounds) => local::width(bounds, &mut { cx }).is_none_or(|w| w >= prior),

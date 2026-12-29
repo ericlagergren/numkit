@@ -87,7 +87,7 @@ fn displacements_and_domain_contact() -> Test {
             for reverse in [false, true] {
                 let expr = difference::<T>(Real::from(x.clone()), reverse);
                 let bounds = expr.bounds_with(&cx)?;
-                polynomial_witness(&bounds, &x, &exact)?;
+                let _ = polynomial_witness(&bounds, &x, &exact)?;
                 if x == Rational::ZERO {
                     assert!(bounds.is_singleton() && !bounds.as_bounds().0.is_sign_negative());
                 }
@@ -103,11 +103,11 @@ fn displacements_and_domain_contact() -> Test {
         assert_eq!(below.sign(), Err(RealError::Domain));
         // This radicand approaches zero through cancellation in a shared
         // expression. A coarse pass cannot prove which side of zero it is on.
-        let third = Real::from(Rational::new(1, 3)?);
-        let displacement = third * Real::from(3) - Real::from(Rational::from_integer(2) - &epsilon);
+        let root = Real::<T>::from(2).sqrt();
+        let displacement = (&root - (&root - Real::from(epsilon.clone()))) - Real::from(1);
         let near = difference::<T>(displacement, false);
         assert_eq!(near.bounds_with(&cx), Err(RealError::Unresolved));
-        polynomial_witness(&near.enclose(50)?, &(-Rational::ONE + epsilon), &exact)?;
+        let _ = polynomial_witness(&near.enclose(50)?, &(-Rational::ONE + epsilon), &exact)?;
         Ok(())
     }
     check(Decimal::to_rational)?;

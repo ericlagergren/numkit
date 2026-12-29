@@ -251,13 +251,13 @@ pub(super) fn plan<T: RealEndpoint>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::rc::Rc;
+    use alloc::{rc::Rc, vec::Vec};
 
-    use super::*;
+    use super::Schedule;
     use crate::{
         Rational,
         binary::{Context, Float},
-        real::{Accuracy, Real},
+        real::{Accuracy, Real, RealEndpoint},
     };
 
     #[test]
@@ -275,17 +275,23 @@ mod tests {
         let mut resumed = point.evaluator();
         let mut uniform = point.evaluator();
         let mut series_precisions = [Vec::new(), Vec::new()];
+        let mut high_precision = [0, 0];
         for (i, eval) in [&mut adaptive, &mut uniform].into_iter().enumerate() {
             let mut p = 16;
             for _ in 0..10 {
                 if i == 0 {
                     eval.step()?;
                     assert!(!resumed.step_with_budget(0)?);
-                    if !resumed.step_with_budget(1)? {
-                        resumed.step()?;
+                    let mut done = false;
+                    for _ in 0..500 {
+                        if resumed.step_with_budget(1)? {
+                            done = true;
+                            break;
+                        }
                     }
+                    assert!(done, "one-unit slices never completed the pass");
                     assert_eq!(eval.bounds(), resumed.bounds());
-                    assert_eq!(eval.progress().passes, resumed.progress().passes);
+                    assert_eq!(eval.progress(), resumed.progress());
                 } else {
                     eval.refine_with(&Context::new(p)?)?;
                     p *= 2;
@@ -302,6 +308,7 @@ mod tests {
                 if entries[3].1 {
                     series_precisions[i].push(entries[3].0);
                 }
+                high_precision[i] += entries.iter().filter(|&&(p, ran)| ran && p >= 128).count();
                 if goal.satisfied(
                     eval.bounds().unwrap(),
                     &mut Context::new(progress.precision)?,
@@ -318,7 +325,44 @@ mod tests {
                 .encloses(uniform.bounds().unwrap().clone())
         );
         assert!(series_precisions[0].len() < series_precisions[1].len());
+        assert!(high_precision[0] < high_precision[1]);
         assert!(adaptive.progress().series_terms < uniform.progress().series_terms);
+        Ok(())
+    }
+
+    #[test]
+    fn refresh_displacement_through_a_singleton_sum() -> Result<(), Box<dyn std::error::Error>> {
+        let displacement = Real::<Float>::from(
+            Rational::from_integer(3) * Float::unit(25)?.to_rational()? - Rational::ONE,
+        );
+        let sum = Real::from(1) + &displacement;
+        let point = sum.clone().sqrt() - Real::from(1);
+        let mut eval = point.evaluator();
+        eval.refine_with(&Context::new(60)?)?;
+        let displacement_key = Rc::as_ptr(&displacement.node);
+        let sum_key = Rc::as_ptr(&sum.node);
+        assert!(eval.cache[&sum_key].bounds.is_singleton());
+
+        // Model a valid displacement enclosure cached at lower precision
+        // than a singleton sum.
+        let entry = eval.cache.get_mut(&displacement_key).unwrap();
+        entry.bounds = displacement.bounds_with(&Context::new(16)?)?;
+        entry.precision = 16;
+        assert!(!entry.bounds.is_singleton());
+        let nodes = [(displacement_key, 42), (Rc::as_ptr(&point.node), 45)]
+            .into_iter()
+            .collect();
+        eval.advance(
+            60,
+            Schedule::Local {
+                nodes,
+                prior_width: 0,
+                highest: 45,
+            },
+            None,
+        )?;
+        assert_eq!(eval.cache[&displacement_key].precision, 42);
+        assert_ne!(eval.cache[&sum_key].pass, eval.progress().passes);
         Ok(())
     }
 
