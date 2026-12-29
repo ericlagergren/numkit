@@ -26,9 +26,22 @@ pub(super) enum Function {
     Psi,
 }
 
-/// Exact integer singleton.
-fn point(n: usize) -> Result<Bounds> {
-    Bounds::singleton(Decimal::from(n as u64))
+const ZERO: Bounds = Bounds::decimal_point(0, 0);
+const ONE: Bounds = Bounds::decimal_point(1, 0);
+const TWO: Bounds = Bounds::decimal_point(2, 0);
+const HALF: Bounds = Bounds::decimal_point(5, 1);
+
+/// Evaluate a single value in both rounding directions.
+fn enclose(c: &Context, evaluate: impl Fn(&mut Context) -> Decimal) -> Result<Bounds> {
+    Bounds::new(
+        evaluate(&mut c.with_rounding(Rounding::Floor)),
+        evaluate(&mut c.with_rounding(Rounding::Ceiling)),
+    )
+}
+
+/// Reflect an enclosure when its sign must be reversed.
+fn reflect_if(bounds: Bounds, reflect: bool) -> Bounds {
+    if reflect { bounds.reflected() } else { bounds }
 }
 
 /// The absolute coefficients a_k = |B_2k| 6^(2k)/(2k)! satisfy
@@ -50,7 +63,7 @@ fn coefficient(values: &mut Vec<BigUint>, scale: &BigUint, places: usize) -> Res
         }
         sum <<= 1usize;
         if k.is_multiple_of(2) {
-            let x = values.get(k / 2 - 1).ok_or(ConversionError::Invalid)?;
+            let x = &values[values.len() / 2];
             sum += x * x;
         }
         sum / scale / (2 * k + 1)
@@ -66,37 +79,32 @@ fn coefficient(values: &mut Vec<BigUint>, scale: &BigUint, places: usize) -> Res
 /// sign of the first omitted term and no greater absolute value.
 /// Stop at any term by replacing its magnitude with [0, upper].
 fn correction(c: &mut Context, z: &Bounds, psi: bool) -> Result<Bounds> {
-    let one = point(1)?;
     if z.as_bounds().0.adjusted() >= c.p as i64 {
-        return Bounds::new(Decimal::ZERO, one.div_with(z, c)?.into_bounds().1);
+        return Bounds::new(Decimal::ZERO, z.recip_with(c)?.into_bounds().1);
     }
     let scale = ten(2 * c.p);
     let mut values = Vec::new();
-    let denom = point(36)?.mul_with(z, c)?;
-    let mut weight = one.div_with(&denom, c)?;
+    let denom = Bounds::decimal_point(36, 0).mul_with(z, c)?;
     let square = denom.mul_with(z, c)?;
-    let mut sum = point(0)?;
+    // The factor (2k−1)/z for ψ changes the initial weight and replaces
+    // the odd factor 2k−1 with 2k+1 in the ratio of successive weights.
+    let mut weight = (if psi { &square } else { &denom }).recip_with(c)?;
+    let mut sum = ZERO;
     for k in 1..=c.p {
         let mut term = coefficient(&mut values, &scale, 2 * c.p)?.mul_with(&weight, c)?;
-        let odd = point(2 * k - 1)?;
-        if psi {
-            term = term.mul_with(&odd, c)?.div_with(z, c)?;
-        }
         let last = k == c.p || term.as_bounds().1.adjusted() < -(c.p as i64);
         if last {
             term = Bounds::new(Decimal::ZERO, term.into_bounds().1)?;
         }
-        sum = if k.is_multiple_of(2) {
-            sum.sub_with(&term, c)?
-        } else {
-            sum.add_with(&term, c)?
-        };
+        sum = sum.add_with(&reflect_if(term, k.is_multiple_of(2)), c)?;
         if last {
             break;
         }
+        // The integer ratio numerator fits i128 at MAX_PRECISION.
+        let even = 2 * k as i128;
+        let odd = if psi { even + 1 } else { even - 1 };
         weight = weight
-            .mul_with(&odd, c)?
-            .mul_with(&point(2 * k)?, c)?
+            .mul_with(&Bounds::decimal_point(even * odd, 0), c)?
             .div_with(&square, c)?;
     }
     Ok(sum)
@@ -107,28 +115,32 @@ fn correction(c: &mut Context, z: &Bounds, psi: bool) -> Result<Bounds> {
 struct Schedule {
     /// Lower bound on the shifted argument.
     minimum: u64,
-    /// Number of Stirling correction terms to retain.
-    terms: usize,
+    /// Generated coefficients of the retained terms.
+    coefficients: &'static [([u64; 5], i16)],
     /// The remainder has magnitude at most 2 to this negative power.
     remainder_bits: u32,
 }
 
 impl Schedule {
+    const fn new(index: usize, words: u32) -> Self {
+        let (minimum, terms) = ORDER[index];
+        let (coefficients, _) = STIRLING.split_at(terms);
+        Self {
+            minimum,
+            coefficients,
+            remainder_bits: 64 * words - 24,
+        }
+    }
+
     /// Select an initial schedule with at least 31, 50 or 89 decimal
     /// places in the remainder bound. Unresolved roundings use refinement.
     fn for_precision(p: usize) -> Option<Self> {
-        let (index, words) = match p {
-            ..=16 => (0, 2),
-            17..=34 => (1, 3),
-            35..=70 => (2, 5),
-            _ => return None,
-        };
-        let &(minimum, terms) = ORDER.get(index)?;
-        Some(Self {
-            minimum,
-            terms,
-            remainder_bits: 64 * words - 24,
-        })
+        match p {
+            ..=16 => Some(const { Self::new(0, 2) }),
+            17..=34 => Some(const { Self::new(1, 3) }),
+            35..=70 => Some(const { Self::new(2, 5) }),
+            _ => None,
+        }
     }
 
     /// Each exact coefficient is between m·2^(e−320) and
@@ -137,11 +149,10 @@ impl Schedule {
         let places = c.p;
         let unit = ten(places);
         let decimal = |coeff: BigUint| Decimal::raw(false, coeff.into(), -(places as i64));
-        let reciprocal = point(1)?.div_with(z, c)?;
+        let reciprocal = z.recip_with(c)?;
         let square = reciprocal.square_with(c)?;
-        let table = STIRLING.get(..self.terms).ok_or(ConversionError::Invalid)?;
-        let mut sum = point(0)?;
-        for &(words, exponent) in table.iter().rev() {
+        let mut sum = ZERO;
+        for &(words, exponent) in self.coefficients.iter().rev() {
             let m = ruint::Uint::<320, 5>::from_limbs(words);
             let scaled = BigUint::from_bytes_le(&m.to_le_bytes::<40>()) * &unit;
             let shift = (320 - exponent) as usize;
@@ -157,11 +168,10 @@ impl Schedule {
             -i64::from(self.remainder_bits),
         );
         let tail = Bounds::new(Decimal::ZERO, remainder)?;
-        if self.terms.is_multiple_of(2) {
-            sum.add_with(&tail, c)
-        } else {
-            sum.sub_with(&tail, c)
-        }
+        sum.add_with(
+            &reflect_if(tail, !self.coefficients.len().is_multiple_of(2)),
+            c,
+        )
     }
 }
 
@@ -173,18 +183,16 @@ fn positive(
     psi: bool,
     schedule: Option<Schedule>,
 ) -> Result<Bounds> {
-    let one = point(1)?;
-    let half = Bounds::singleton(Decimal::new(5, 1))?;
-    let mut z = one.add_with(x, c)?;
-    let mut undo = point(usize::from(!psi))?;
+    let mut z = ONE.add_with(x, c)?;
+    let mut undo = if psi { ZERO } else { ONE };
     let threshold = Decimal::from(schedule.map_or(c.p as u64, |s| s.minimum));
     while z.as_bounds().0 < &threshold {
         undo = if psi {
-            undo.add_with(&one.div_with(&z, c)?, c)?
+            undo.add_with(&z.recip_with(c)?, c)?
         } else {
             undo.mul_with(&z, c)?
         };
-        z = z.add_with(&one, c)?;
+        z = z.add_with(&ONE, c)?;
     }
     let log = z.ln_with(c)?;
     let tail = if let Some(schedule) = schedule {
@@ -193,12 +201,12 @@ fn positive(
         correction(c, &z, psi)?
     };
     if psi {
-        log.sub_with(&half.div_with(&z, c)?, c)?
+        log.sub_with(&HALF.div_with(&z, c)?, c)?
             .sub_with(&tail, c)?
             .sub_with(&undo, c)
     } else {
-        let constant = pi.mul_with(&point(2)?, c)?.ln_with(c)?.mul_with(&half, c)?;
-        z.sub_with(&half, c)?
+        let constant = pi.mul_with(&TWO, c)?.ln_with(c)?.mul_with(&HALF, c)?;
+        z.sub_with(&HALF, c)?
             .mul_with(&log, c)?
             .sub_with(&z, c)?
             .add_with(&constant, c)?
@@ -218,13 +226,11 @@ fn near_zero(c: &mut Context, x: &Decimal) -> Result<Option<Bounds>> {
     if !h.is_finite() || h.adjusted() >= -(c.p as i64) {
         return Ok(None);
     }
-    let h = Bounds::singleton(h)?;
-    let euler = Bounds::new(
-        c.with_rounding(Rounding::Floor).euler_gamma(),
-        c.with_rounding(Rounding::Ceiling).euler_gamma(),
-    )?;
-    let main = point(k - 1)?.sub_with(&euler, c)?.mul_with(&h, c)?;
-    let error = h.square_with(c)?.mul_with(&point(2)?, c)?.into_bounds().1;
+    let h = Bounds::finite_point(h);
+    let euler = enclose(c, Context::euler_gamma)?;
+    let slope = if k == 1 { ZERO } else { ONE };
+    let main = slope.sub_with(&euler, c)?.mul_with(&h, c)?;
+    let error = h.square_with(c)?.mul_with(&TWO, c)?.into_bounds().1;
     Ok(Some(main.add_with(&Bounds::new(Decimal::ZERO, error)?, c)?))
 }
 
@@ -240,47 +246,43 @@ fn attempt(
     {
         return Ok((b, false));
     }
-    let mut down = c.with_rounding(Rounding::Floor);
-    let mut up = c.with_rounding(Rounding::Ceiling);
     if f == Function::Psi && *x == Decimal::ONE {
-        return Ok((Bounds::new(-up.euler_gamma(), -down.euler_gamma())?, false));
+        return Ok((enclose(c, Context::euler_gamma)?.reflected(), false));
     }
-    let pi = Bounds::new(down.pi(), up.pi())?;
-    if f == Function::Log && *x == Decimal::new(5, 1) {
-        return Ok((pi.ln_with(c)?.div_with(&point(2)?, c)?, false));
-    }
-    let a = Bounds::singleton(x.abs())?;
+    let a = Bounds::finite_point(x.abs());
     // For 0 < t <= 1/4, 0 < ln Γ(1-t) < 2t by monotonicity
     // of psi and -2 < psi(3/4) < psi(1) < 0. Factor out the pole
     // before sin(pi*x) or a rounded input can underflow.
     if x.neg && f != Function::Psi && x.adjusted() < -(c.p as i64) {
-        let hi = up.mul(&x.abs(), &Decimal::from(2));
+        let hi = c
+            .with_rounding(Rounding::Ceiling)
+            .mul(a.as_bounds().0, &Decimal::from(2));
         return Ok((
             Bounds::new(Decimal::ZERO, hi)?.sub_with(&a.ln_with(c)?, c)?,
             true,
         ));
     }
+    let pi = enclose(c, Context::pi)?;
+    if f == Function::Log && *x == Decimal::new(5, 1) {
+        return Ok((pi.ln_with(c)?.div_with(&TWO, c)?, false));
+    }
     let psi = f == Function::Psi;
     let regular = positive(c, &a, &pi, psi, schedule)?;
     if !x.neg {
-        let term = if psi {
-            point(1)?.div_with(&a, c)?
-        } else {
-            a.ln_with(c)?
-        };
+        let term = if psi { a.recip_with(c)? } else { a.ln_with(c)? };
         return Ok((regular.sub_with(&term, c)?, false));
     }
-    let sine = Bounds::new(down.sin_pi(x), up.sin_pi(x))?;
+    let sine = enclose(c, |c| c.sin_pi(x))?;
     if sine.contains_zero() {
         return Err(ConversionError::Range);
     }
     let negative = sine.as_bounds().1.is_sign_negative();
     if psi {
-        let cos = Bounds::new(down.cos_pi(x), up.cos_pi(x))?;
+        let cos = enclose(c, |c| c.cos_pi(x))?;
         let cot = cos.div_with(&sine, c)?;
         Ok((regular.sub_with(&pi.mul_with(&cot, c)?, c)?, false))
     } else {
-        let magnitude = if negative { sine.try_neg()? } else { sine };
+        let magnitude = reflect_if(sine, negative);
         let log = pi.ln_with(c)?.sub_with(&magnitude.ln_with(c)?, c)?;
         Ok((log.sub_with(&regular, c)?, negative))
     }
@@ -310,11 +312,7 @@ impl Context {
             if hi.is_finite() && !hi.is_zero() && hi.adjusted() < self.etiny() - 1 {
                 return Ok(Some((self.extreme(neg, false), 0)));
             }
-            bounds = if neg {
-                Bounds::new(-hi, -lo)
-            } else {
-                Bounds::new(lo, hi)
-            }?;
+            bounds = reflect_if(Bounds::new(lo, hi)?, neg);
         }
         let (a, b) = bounds.as_bounds();
         let mut left = *self;
