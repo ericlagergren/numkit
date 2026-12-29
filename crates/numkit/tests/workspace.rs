@@ -180,6 +180,11 @@ fn fixed_fma_allocates_nothing() {
     LARGEST.set(0);
     assert_eq!(c.fixed_fma(x, y, add).unwrap(), Scaled256::from_i128(-1, 0));
     assert!(c.fixed_fma(x, y, tiny).is_ok());
+    assert_eq!(
+        c.fixed_mul_sub_mul(x, y, y, x).unwrap(),
+        Scaled256::from_i128(0, 0)
+    );
+    assert!(c.fixed_mul_add_mul(x, y, tiny, tiny).is_ok());
     assert_eq!(LARGEST.get(), 0);
 }
 

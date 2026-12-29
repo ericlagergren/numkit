@@ -12,6 +12,11 @@ fn fields(x: &impl DecimalFixed) -> Option<Value> {
     x.bounded().map(|v| v.wide()).or_else(|| extended(x))
 }
 
+/// Keep the full product and the sum of the two input exponents.
+fn exact_product<T: DecimalFixed>(x: &T, y: &T) -> Option<Value> {
+    Some(product(fields(x)?, fields(y)?))
+}
+
 impl InterchangeContext {
     /// Round a fixed-point square root using the context's direction.
     /// The result has the same type as the input. Runtime formats
@@ -95,13 +100,79 @@ impl InterchangeContext {
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     pub fn fixed_fma<T: DecimalFixed>(&mut self, x: T, y: T, z: T) -> Result<T, ConversionError> {
-        let (Some(a), Some(b), Some(add)) = (fields(&x), fields(&y), fields(&z)) else {
+        self.fixed_fused(exact_product(&x, &y), fields(&z), false)
+    }
+
+    /// Compute `x * y + z * w` with one rounding. The preferred scale
+    /// is the finer of the two product scales, even for zero products.
+    /// Rounding conditions follow [`Self::fixed_fma`].
+    ///
+    /// # Errors
+    ///
+    /// Only an unrepresentable final result gives [`ConversionError::Range`]
+    /// and [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{Fixed32, InterchangeContext, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let x = Fixed32::<2>::from_raw(5);
+    /// let y = Fixed32::<2>::from_raw(10);
+    /// // Each product is half a cent. The sum is exactly one cent.
+    /// assert_eq!(c.fixed_mul_add_mul(x, y, x, y)?.raw(), 1);
+    /// assert_eq!(c.status(), Status::ROUNDED);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_mul_add_mul<T: DecimalFixed>(
+        &mut self,
+        x: T,
+        y: T,
+        z: T,
+        w: T,
+    ) -> Result<T, ConversionError> {
+        self.fixed_fused(exact_product(&x, &y), exact_product(&z, &w), false)
+    }
+
+    /// Compute `x * y - z * w` with one rounding. Scale and conditions
+    /// follow [`Self::fixed_mul_add_mul`].
+    ///
+    /// # Errors
+    ///
+    /// Only an unrepresentable final result gives [`ConversionError::Range`]
+    /// and [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{Fixed32, InterchangeContext, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let x = Fixed32::<0>::MIN;
+    /// // Neither product fits the format.
+    /// assert_eq!(c.fixed_mul_sub_mul(x, x, x, x)?.raw(), 0);
+    /// assert_eq!(c.status(), Status::EMPTY);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_mul_sub_mul<T: DecimalFixed>(
+        &mut self,
+        x: T,
+        y: T,
+        z: T,
+        w: T,
+    ) -> Result<T, ConversionError> {
+        self.fixed_fused(exact_product(&x, &y), exact_product(&z, &w), true)
+    }
+
+    /// Combine two signed terms before fitting and reporting conditions.
+    fn fixed_fused<T: DecimalFixed>(
+        &mut self,
+        left: Option<Value>,
+        right: Option<Value>,
+        subtract: bool,
+    ) -> Result<T, ConversionError> {
+        let (Some(p), Some(mut q)) = (left, right) else {
             self.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Inexact);
         };
-        let p = product(a, b);
-        let sum = fused_sum(p, add, matches!(self.rounding, crate::Rounding::Floor));
-        self.fixed_sum_result(sum, p.e.min(add.e))
+        q.neg ^= subtract;
+        let sum = fused_sum(p, q, matches!(self.rounding, crate::Rounding::Floor));
+        self.fixed_sum_result(sum, p.e.min(q.e))
     }
 
     /// Divide two signed fixed-point values in the context's direction.

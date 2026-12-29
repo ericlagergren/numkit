@@ -1,4 +1,4 @@
-//! Single rounding and flags after a signed fixed-point product and addition.
+//! Single rounding and flags for fused fixed-point operations.
 
 use numkit::{
     Compact64, ConversionError, DecimalFixed, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128,
@@ -34,6 +34,11 @@ fn rational_midpoints_in_all_formats() -> Test {
                 for sign in [-1, 1] {
                     let x = at(sign * ((n + 3) * 100 + k))?;
                     let z = at(-sign * 3)?;
+                    // For a pair of products, compensate a one-unit
+                    // decrement by subtracting 299 instead of 300.
+                    let a = at(sign * ((n + 3) * 100 + k - 1))?;
+                    let b = at(-sign * 299)?;
+                    let d = at(sign * 299)?;
                     for mode in MODES {
                         let up = match mode {
                             Rounding::HalfEven => k > 50 || k == 50 && n == 5,
@@ -50,6 +55,12 @@ fn rational_midpoints_in_all_formats() -> Test {
                         let want = at(sign * (n + i128::from(up)))?;
                         let mut c = InterchangeContext::new(mode);
                         let got = c.fixed_fma(x, hundredth, z)?;
+                        assert_eq!((got, got.scale()), (want, want.scale()));
+                        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+                        let got = c.fixed_mul_add_mul(a, hundredth, b, hundredth)?;
+                        assert_eq!((got, got.scale()), (want, want.scale()));
+                        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+                        let got = c.fixed_mul_sub_mul(a, hundredth, d, hundredth)?;
                         assert_eq!((got, got.scale()), (want, want.scale()));
                         assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
                     }
@@ -219,6 +230,21 @@ fn dotnet_signed_zeros_at_both_scale_limits() -> Test {
                 let want = zero(neg, (a + b).max(d).min(28))?;
                 assert_eq!(c.fixed_fma(x, y, z)?.to_bits(), want.to_bits());
                 assert_eq!(x.checked_mul_add(y, z, mode)?.to_bits(), want.to_bits());
+                for sign in [false, true] {
+                    let w = zero(sign, a)?;
+                    let pair = |sub| {
+                        let q = z.is_sign_negative() ^ sign ^ sub;
+                        zero(if p == q { p } else { floor }, (a + b).max(d + a).min(28))
+                    };
+                    assert_eq!(
+                        c.fixed_mul_add_mul(x, y, z, w)?.to_bits(),
+                        pair(false)?.to_bits()
+                    );
+                    assert_eq!(
+                        c.fixed_mul_sub_mul(x, y, z, w)?.to_bits(),
+                        pair(true)?.to_bits()
+                    );
+                }
             }
         }
         let x = DotNetDecimal::new(true, 1, 28)?;
@@ -287,5 +313,92 @@ fn coefficient_fallback_and_overflow_traps() -> Test {
         c.status(),
         Status::OVERFLOW | Status::ROUNDED | Status::INEXACT
     );
+    Ok(())
+}
+
+#[test]
+fn cancellation_and_carry_between_two_full_products() -> Test {
+    // t^2 - (t+1)(t-1) = 1 even though neither product fits.
+    type F = Fixed256<0>;
+    let t: F = format!("1{}", "0".repeat(76)).parse()?;
+    let next: F = format!("1{}1", "0".repeat(75)).parse()?;
+    let prev: F = "9".repeat(76).parse()?;
+    let neg: F = format!("-{}", "9".repeat(76)).parse()?;
+    let unit: F = "1".parse()?;
+    for mode in MODES {
+        let mut c = InterchangeContext::new(mode);
+        assert_eq!(c.fixed_mul_sub_mul(t, t, next, prev)?, unit);
+        assert_eq!(c.fixed_mul_add_mul(t, t, next, neg)?, unit);
+        assert_eq!(c.status(), Status::EMPTY);
+        assert_eq!(
+            c.fixed_mul_add_mul(t, t, next, prev),
+            Err(ConversionError::Range)
+        );
+        assert_eq!(c.status(), Status::OVERFLOW);
+    }
+    // The sum of two squared minimum coefficients is 2^511.
+    // Dividing by 10^77 still exceeds 2^255−1. At scale −78
+    // the discarded fraction begins 0.773488...
+    let min = Scaled256::new([0, 0, 0, 1 << 63], 0);
+    let want = Scaled256::parse_quantum(
+        "6703903964971298549787012499102923063739682910296196688861780721860882015037",
+    )?;
+    let mut c = InterchangeContext::new(Rounding::HalfEven);
+    let z = c.fixed_mul_add_mul(min, min, min, min)?;
+    assert_eq!((z.raw(), z.scale()), (want.raw(), -78));
+    assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn exact_pair_loses_154_zeros() -> Test {
+    // At scale i32::MAX + 154 the coefficients sum to
+    // 10^152 + 99*10^150*10^2 = 10^154. Both products are
+    // below the smallest stored unit but the sum is exact.
+    let at = |n, s| -> Result<_, ConversionError> {
+        let m = Scaled256::parse_quantum(&format!("{n}{}", "0".repeat(75)))?;
+        Ok(Scaled256::new(m.raw(), s))
+    };
+    let mut c = InterchangeContext::default();
+    let z = c.fixed_mul_add_mul(
+        at(10, i32::MAX)?,
+        at(10, 154)?,
+        at(9, i32::MAX)?,
+        at(11, 152)?,
+    )?;
+    assert_eq!((z.raw(), z.scale()), ([1, 0, 0, 0], i32::MAX));
+    assert_eq!(c.status(), Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
+fn opposite_product_scale_limits() -> Test {
+    let x = Scaled128::new(1, i32::MIN);
+    let t = Scaled128::new(1, i32::MAX);
+    let mut c = InterchangeContext::new(Rounding::Floor);
+    c.traps = Status::OVERFLOW;
+    // Both products lie beyond the coarsest representable scale.
+    let z = c.fixed_mul_sub_mul(x, x, x, x)?;
+    assert_eq!((z.coefficient(), z.scale()), (0, i32::MIN));
+    let z = c.fixed_mul_sub_mul(t, t, t, t)?;
+    assert_eq!((z.coefficient(), z.scale()), (0, i32::MAX));
+    assert_eq!(c.status(), Status::EMPTY);
+    assert_eq!(
+        c.checked(|w| w.fixed_mul_sub_mul(x, x, t, t)),
+        Err(Status::OVERFLOW)
+    );
+    assert_eq!(c.clear_status(), Status::OVERFLOW);
+    // The product at scale i32::MIN − 1 expands exactly.
+    let ten = Scaled128::new(1, -1);
+    let z = c.fixed_mul_add_mul(x, ten, x, ten)?;
+    assert_eq!((z.coefficient(), z.scale()), (20, i32::MIN));
+    assert_eq!(c.status(), Status::EMPTY);
+    // Subtract a positive amount beyond the alignment window.
+    let z = c.fixed_mul_sub_mul(x, ten, t, t)?;
+    assert_eq!(
+        (z.coefficient(), z.scale()),
+        (10_i128.pow(38) - 1, i32::MIN + 37)
+    );
+    assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
     Ok(())
 }
