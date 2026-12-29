@@ -783,3 +783,22 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, LimbScratch) 
         q
     }
 }
+
+/// A larger table must serve smaller transforms and survive oversized
+/// operations without an unbounded allocation or a change in its stride.
+#[test]
+fn plan_retention() {
+    let mut s = Scratch::new();
+    assert!(!s.plan(32, 32));
+    assert!(s.roots.is_empty());
+    assert!(s.plan(16384, 16384));
+    assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
+    let ptr = s.roots.as_ptr();
+    assert!(!s.plan(20485, 20485));
+    assert!(s.plan(1024, 3072));
+    assert_eq!(s.roots.as_ptr(), ptr);
+    assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
+    let mut once = Scratch::new().transient();
+    assert!(!once.plan(1024, 3072));
+    assert!(once.roots.is_empty());
+}

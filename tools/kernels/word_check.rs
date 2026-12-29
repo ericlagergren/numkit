@@ -12,7 +12,7 @@ fn main() {
         let mut read = || fields.next().unwrap().parse::<Decimal>().unwrap();
         let (x, lo, hi) = (read(), read(), read());
         assert!(fields.next().is_none() && lo <= hi);
-        for p in [7, 16, 17, 34, 35, 70] {
+        for p in [1, 2, 7, 15, 16, 17, 28, 33, 34, 35, 50, 69, 70] {
             for mode in [
                 Rounding::HalfEven,
                 Rounding::HalfDown,
@@ -52,6 +52,6 @@ fn main() {
             }
         }
     }
-    assert_eq!(tested, 1294 * 6 * 10);
+    assert_eq!(tested, 2094 * 13 * 10);
     println!("{tested} roundings matched");
 }

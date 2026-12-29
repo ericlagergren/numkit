@@ -1,13 +1,15 @@
 # Decimal arithmetic measurements
 
 These are local release measurements against `b52e77b8` on one shared
-Linux x86-64 host (AMD EPYC 9V74, rustc 1.101.0, `alloc`). The library
-changes through `76265f6a` were linked with the same downstream
+Linux x86-64 host (AMD EPYC 9V74, rustc 1.101.0, `alloc`). The two
+revisions were linked with the same downstream
 [driver](../../tools/kernels/README.md#word-kernels-and-caller-owned-scratch).
 The driver alternated order and pinned each pair to the same logical CPU.
 There were nine pairs for elementary functions and products, five for cold
 and mixed operations, and three for divisions. The default driver runs
-twenty. Timing and allocation counting ran separately.
+twenty. Timing and allocation counting ran separately. These measurements
+precede the rebase onto `52fa92c6` and the removal of redundant temporary
+root storage for unbalanced products.
 
 ## Word kernels
 

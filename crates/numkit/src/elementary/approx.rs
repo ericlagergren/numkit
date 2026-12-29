@@ -886,6 +886,61 @@ mod tests {
         }
     }
 
+    /// Check the claimed error intervals themselves, including cells where
+    /// rounding at the target precision could hide an underestimated bound.
+    #[test]
+    fn special_enclosures() {
+        fn compare<const N: usize>() {
+            for c in [
+                1, 125, 1999, 3999, 4000, 4001, 7999, 8000, 15999, 16000, 32000, 64000,
+            ] {
+                for neg in [false, true] {
+                    let a = Arg {
+                        neg,
+                        c: [c, 0, 0, 0],
+                        exp: -3,
+                    };
+                    if c < 16000 {
+                        check(
+                            "erf",
+                            a,
+                            Approx::<N>::gaussian(a, false),
+                            elementary::erf(input(a)),
+                        );
+                    }
+                    let hit = check(
+                        "erfc",
+                        a,
+                        Approx::<N>::gaussian(a, true),
+                        elementary::erfc(input(a)),
+                    );
+                    if !neg && c >= 4000 {
+                        assert!(hit, "erfc({a:?}) at {N} words");
+                    }
+                }
+            }
+            #[cfg(feature = "alloc")]
+            for c in [
+                1, 999, 1001, 1999, 2001, 14999, 15001, 24999, 25001, 44999, 45001, 128125, 8192125,
+            ] {
+                let a = Arg {
+                    neg: false,
+                    c: [c, 0, 0, 0],
+                    exp: -3,
+                };
+                assert!(check(
+                    "gamma",
+                    a,
+                    Approx::<N>::gamma(a),
+                    elementary::gamma(input(a))
+                ));
+            }
+        }
+        compare::<2>();
+        compare::<3>();
+        compare::<5>();
+    }
+
     #[test]
     fn two_words_enclose() {
         run::<2>(16);

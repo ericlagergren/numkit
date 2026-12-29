@@ -586,12 +586,16 @@ fn write_planned<#[cfg(has_allocator_api)] A: Allocator + Clone>(
             );
         }
     } else {
-        let extra = if !roots.is_empty() && b.len() >= 2 * n {
-            3 * transform_len(n)
+        let (extra, block) = if roots.is_empty() {
+            (0, space(n))
         } else {
-            0
+            let length = transform_len(n);
+            let spectra = if b.len() >= 2 * n { 3 * length } else { 0 };
+            // Planned blocks borrow their roots. Only rectangular tails
+            // can need an unplanned product, at most half the width.
+            (spectra, (4 * n + 2 * length).max(space(n / 2)))
         };
-        let (saved, work) = scratch.words(extra + 3 * n + space(n)).split_at_mut(extra);
+        let (saved, work) = scratch.words(extra + 3 * n + block).split_at_mut(extra);
         if !saved.is_empty() {
             ntt::spectra(a, roots, saved);
         }

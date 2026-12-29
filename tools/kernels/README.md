@@ -137,9 +137,10 @@ bash tools/kernels/rectangular.sh HEAD
   methods outside timing. Only their exponents enter the timed probe digest.
 
 [The oracle](../word_oracle.py) generates exactly representable dyadic
-inputs, including neighbors of binary exponent boundaries. For each input
+inputs, including neighbors of binary exponent boundaries, positive integers
+and the Stirling shift thresholds. For each input
 [the checker](word_check.rs) rounds directed MPFR endpoints under all ten
-modes at 7, 16, 17, 34, 35 and 70 digits. If the upper bound for erf is
+modes at 13 precisions from 1 to 70 digits. If the upper bound for erf is
 one, strict monotonicity below one resolves the open endpoint when the
 lower bound already exceeds 1 − 10⁻¹⁰⁰. Every other ambiguity fails.
 

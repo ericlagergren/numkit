@@ -1,8 +1,12 @@
 // Appended only to a disposable copy of the decimal radix module.
 #[cfg(test)]
 mod rectangular_probe {
-    use super::*;
     use std::{hint::black_box, time::Instant};
+
+    use super::{
+        BASE, LimbScratch, clear, divide_digit, ntt, product, recursive, school, sub,
+        transform_len, update, use_transform, write_planned,
+    };
 
     // Two blocks by three blocks. Evaluate at 0, 1, -1 and infinity.
     fn asymmetric(z: &mut [u64], a: &[u64], b: &[u64], s: &mut [u64]) {
