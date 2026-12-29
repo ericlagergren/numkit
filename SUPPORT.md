@@ -1116,6 +1116,10 @@ calculations. The decimal context accepts binary inputs through
 exceeds the conversion budget, `try_as_decimal` returns a range error
 and `as_decimal` supplies a signaling NaN.
 
+Use [binary `log2p1` and `log10p1`](docs/math/binary-shifted-logs.md)
+to round the logarithm of one plus a dyadic input directly. They
+preserve signed zeros and detect exact powers before refinement.
+
 Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
 ln(exp(x)+exp(y)) without forming the individual exponentials.
 It preserves the direction of a correction too small to represent.
