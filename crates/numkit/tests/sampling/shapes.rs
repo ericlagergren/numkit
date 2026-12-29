@@ -106,21 +106,20 @@ fn parameters_and_inverse_rejections_are_atomic() -> Test {
         assert_eq!(g.beta(&D::ONE, &x, 16), Err(Range));
     }
     assert_eq!(g, initial);
-    // Let the inverse determine whether this extreme beta quantile
-    // is available. A failure must leave both words for the next call.
-    let mut replay = initial.clone();
-    let u = replay.unit_open();
-    let a = D::new(1, 16);
-    let quantile = Context::new(16)?.beta_inv(&u, &a, &D::ONE);
-    if quantile.is_finite() && quantile > D::ZERO {
-        assert_eq!(g.beta(&a, &D::ONE, 16)?, quantile);
-        assert_eq!(g, replay);
-    } else {
-        for _ in 0..2 {
-            assert_eq!(g.beta(&a, &D::ONE, 16), Err(Range));
-            assert_eq!(g, initial);
-        }
-        assert_eq!(g.unit_open(), u);
-    }
+    assert_eq!(g.unit_open(), initial.clone().unit_open());
+    Ok(())
+}
+
+#[test]
+fn tiny_beta_quantile_consumes_one_midpoint() -> Test {
+    let mut stream = Pcg32::new(42, 54)?;
+    let mut replay = stream.clone();
+    replay.advance(2);
+    // The first word is 0x7b47f409a15c02b7. For Beta(a,1),
+    // U^(1/a) rounds to this value at 16 significant digits.
+    // Independently evaluated from the exact midpoint at 80 and 120 digits.
+    let expected = "4.725139422568395e-3173435791075664".parse::<D>()?;
+    assert_eq!(stream.beta(&D::new(1, 16), &D::ONE, 16)?, expected);
+    assert_eq!(stream, replay);
     Ok(())
 }
