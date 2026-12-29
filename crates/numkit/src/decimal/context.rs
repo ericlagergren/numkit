@@ -2,7 +2,7 @@
 
 use core::{cmp::Ordering, fmt};
 
-use crate::{Decimal, Kind, MAX_EXPONENT, Small, Status, midpoint::Rounding};
+use crate::{Decimal, Kind, MAX_EXPONENT, Small, Status, coeff::fits, midpoint::Rounding};
 
 /// A precision or exponent bound is out of range.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -549,7 +549,10 @@ impl Context {
     }
 
     /// Largest finite magnitude with the requested sign.
-    pub(crate) fn max_finite(&self, neg: bool) -> Decimal {
+    pub(crate) fn max_finite(&mut self, neg: bool) -> Decimal {
+        if !fits(self.p as u64) {
+            return self.limit();
+        }
         Decimal::raw(
             neg,
             crate::Coeff::nines(
@@ -607,6 +610,18 @@ impl Context {
         x.compact()
     }
 
+    /// Replace a result in its own allocator when it cannot be represented.
+    fn storage_failure<#[cfg(has_allocator_api)] A: crate::allocator::Allocator + Clone>(
+        &mut self,
+        x: &mut allocated!(A, Decimal),
+    ) {
+        self.raise(Status::INSUFFICIENT_STORAGE);
+        x.kind = Kind::Quiet;
+        x.neg = false;
+        x.exp = 0;
+        x.coeff = Small(0);
+    }
+
     /// Round an owned finite coefficient without changing allocators. The
     /// same guard digit, exponent bounds and status rules apply to all outputs.
     pub(crate) fn finish_finite<
@@ -646,11 +661,7 @@ impl Context {
         let cut = precision_cut.max(self.etiny() - x.exp).max(0);
         if cut > 0 || sticky {
             if self.exact {
-                self.raise(Status::INSUFFICIENT_STORAGE);
-                x.kind = Kind::Quiet;
-                x.neg = false;
-                x.exp = 0;
-                x.coeff = Small(0);
+                self.storage_failure(x);
                 return;
             }
             self.flags |= Status::ROUNDED;
@@ -688,6 +699,8 @@ impl Context {
                 x.kind = Kind::Infinite;
                 x.exp = 0;
                 x.coeff = Small(0);
+            } else if !fits(self.p as u64) {
+                self.storage_failure(x);
             } else {
                 x.coeff = crate::Coeff::nines(
                     self.p,
@@ -699,9 +712,14 @@ impl Context {
             return;
         }
         if x.exp > self.etop() {
+            let pad = (x.exp - self.etop()) as u64;
+            if !fits(x.precision() as u64 + pad) {
+                self.storage_failure(x);
+                return;
+            }
             let q = core::mem::replace(&mut x.coeff, Small(0));
             x.coeff = q.scale_owned(
-                (x.exp - self.etop()) as usize,
+                pad as usize,
                 #[cfg(has_allocator_api)]
                 &x.alloc,
             );

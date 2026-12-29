@@ -758,6 +758,29 @@ fn power_wide_exponent() {
     assert_eq!(z.exponent(), -2);
 }
 
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn exponent_boundary_storage_failures() {
+    let mut cx = Context::UNLIMITED;
+    if Vec::<u64>::new()
+        .try_reserve_exact(cx.precision() / 19)
+        .is_ok()
+    {
+        return;
+    }
+    assert!(cx.next_minus(&Decimal::INFINITY).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut clamp = cx.with_clamp(true);
+    assert!(clamp.round(&d("1e999999999999999999")).is_nan());
+    assert_eq!(clamp.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut down = cx.with_rounding(Rounding::Down);
+    assert!(down.parse("1e1000000000000000000").is_nan());
+    assert!(
+        down.status()
+            .contains(Status::INSUFFICIENT_STORAGE | Status::OVERFLOW)
+    );
+}
+
 #[test]
 fn logical_exact_window() {
     let mut cx = Context::UNLIMITED;
