@@ -69,7 +69,30 @@ pub(super) enum UnaryOp {
     Ln1p,
 }
 
+/// Two enclosures produced by one series, in operand order.
+type Pair<T> = (Bounds<T>, Bounds<T>);
+
 impl UnaryOp {
+    /// Evaluate complementary trigonometric functions of one input.
+    pub(super) fn paired<T: RealEndpoint>(
+        self,
+        other: Self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Option<Pair<T>>, RealError> {
+        let (s, c) = match (self, other) {
+            (Self::Sin, Self::Cos) | (Self::Cos, Self::Sin) => series::sin_cos(x, cx, meter)?,
+            (Self::Sinh, Self::Cosh) | (Self::Cosh, Self::Sinh) => series::sinh_cosh(x, cx, meter)?,
+            _ => return Ok(None),
+        };
+        Ok(Some(if matches!(self, Self::Sin | Self::Sinh) {
+            (s, c)
+        } else {
+            (c, s)
+        }))
+    }
+
     /// Apply the operation to outward bounds at the current precision.
     pub(super) fn evaluate<T: RealEndpoint>(
         self,

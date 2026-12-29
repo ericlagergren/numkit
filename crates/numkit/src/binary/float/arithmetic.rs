@@ -54,9 +54,44 @@ impl Context {
             return self.storage();
         }
         let exp = if tail { keep } else { hi.exp.min(lo.exp) };
+        let subtract = x.neg != y_neg;
+        if tail
+            && hi.adjusted() - exp >= Self::PROBE_BITS
+            && hi.precision() <= self.precision()
+            && hi.exp >= self.etiny()
+        {
+            // A sufficiently small correction cannot reach the midpoint
+            // to the next value. If rounding selects hi, there is no need
+            // to materialize its zero guard bits.
+            let adjusted = hi.adjusted() - i64::from(subtract && hi.sig == BigUint::ONE);
+            if adjusted > self.exponents().1 {
+                return self.overflow(neg);
+            }
+            let unit = (adjusted - self.precision() as i64 + 1).max(self.etiny());
+            let last = u8::from((hi.exp == unit) ^ subtract);
+            let half = if subtract {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
+            if self.rounding.increment(neg, last, half) == subtract {
+                if hi.adjusted() > self.exponents().1 {
+                    return self.overflow(neg);
+                }
+                self.flags |= Status::INEXACT | Status::ROUNDED;
+                if adjusted < self.exponents().0 {
+                    self.flags |= Status::SUBNORMAL | Status::UNDERFLOW;
+                }
+                return hi.clone().with_sign(neg);
+            }
+        }
+        // The larger magnitude also has the wider aligned significand.
+        if !usize::try_from(hi.adjusted() - exp + 2).is_ok_and(Self::fits_bits) {
+            return self.storage();
+        }
         let mut sig = &hi.sig << (hi.exp - exp);
         if tail {
-            if x.neg != y_neg {
+            if subtract {
                 sig -= 1u8;
             }
         } else if x.neg == y_neg {
@@ -132,6 +167,21 @@ impl Context {
         {
             return self.div(x, y);
         }
+        let leading = x.adjusted() - y.adjusted() - 1;
+        let divisor_bits = y.precision() as i64;
+        if !self.exact
+            && (leading > self.exponents().1
+                || (x.exp - y.exp > divisor_bits
+                    && leading - self.precision() as i64 >= divisor_bits))
+        {
+            // For an inexact quotient q truncated after scaling the
+            // numerator, q times the odd divisor differs from the scaled
+            // numerator by a nonzero remainder. Its trailing zeros are
+            // those of q, fewer than divisor_bits. All rounding boundaries
+            // (including midpoints) are multiples of 2^divisor_bits here,
+            // so the omitted fraction cannot cross or leave a boundary.
+            return self.div(x, y);
+        }
         match x.checked_div_int(y) {
             Ok(q) => self.round(&q),
             Err(_) => self.storage(),
@@ -183,16 +233,26 @@ impl Context {
         if *d == BigUint::ONE {
             return self.finish(neg, n.clone(), exp, false);
         }
-        if self.exact {
+        let diff = n.bits() as i64 - d.bits() as i64;
+        if !self.exact && exp + diff - 1 > self.exponents().1 {
+            return self.overflow(neg);
+        }
+        let shift = self.precision() as i64 + 1 - diff;
+        if self.exact || shift >= Self::PROBE_BITS {
             // The significands are odd, so a remaining denominator cannot
-            // be absorbed into the binary exponent.
+            // be absorbed into the binary exponent. Try compact exact
+            // division before building a large numerator.
             let (q, r) = n.div_rem(d);
-            if r != BigUint::ZERO {
+            if r == BigUint::ZERO {
+                return self.finish(neg, q, exp, false);
+            }
+            if self.exact {
                 return self.invalid();
             }
-            return self.finish(neg, q, exp, false);
         }
-        let shift = self.precision() as i64 + 1 + d.bits() as i64 - n.bits() as i64;
+        if shift > 0 && !Self::fits_shift(n.bits(), shift) {
+            return self.storage();
+        }
         let (q, r) = if shift >= 0 {
             (n << shift).div_rem(d)
         } else {
@@ -213,18 +273,30 @@ impl Context {
         if x.is_infinite() {
             return Float::INFINITY;
         }
-        if self.exact {
-            let q = x.sig.sqrt();
-            if x.exp % 2 != 0 || &q * &q != x.sig {
-                return self.invalid();
-            }
-            return self.finish(false, q, x.exp / 2, false);
+        let adjusted = x.adjusted().div_euclid(2);
+        if !self.exact && adjusted > self.exponents().1 {
+            return self.overflow(false);
         }
         // Use an even exponent for the radicand. The integer root retains
         // a guard bit, and the square test supplies the sticky bit.
-        let exp = x.adjusted().div_euclid(2) - self.precision() as i64;
+        let exp = adjusted - self.precision() as i64;
         let exp = exp.min(x.exp.div_euclid(2));
-        let n = &x.sig << (x.exp - 2 * exp);
+        let shift = x.exp - 2 * exp;
+        if self.exact || shift >= Self::PROBE_BITS {
+            if x.exp % 2 == 0 {
+                let q = x.sig.sqrt();
+                if &q * &q == x.sig {
+                    return self.finish(false, q, x.exp / 2, false);
+                }
+            }
+            if self.exact {
+                return self.invalid();
+            }
+        }
+        if !Self::fits_shift(x.sig.bits(), shift) {
+            return self.storage();
+        }
+        let n = &x.sig << shift;
         let q = n.sqrt();
         let tail = &q * &q != n;
         self.finish(false, q, exp, tail)

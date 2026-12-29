@@ -199,6 +199,10 @@ jobs:
         run: |
           python3 tools/constants.py
           git diff --exit-code -- crates/numkit/src/elementary/constants.rs
+      - name: Verify the Gaussian and Stirling word tables
+        run: |
+          python3 tools/word_series.py
+          git diff --exit-code -- crates/numkit/src/elementary/approx/{gaussian,stirling}_table.rs
       - name: Certify all packed reciprocal digits with directed MPFR rounding
         run: |
           python3 -m pip install gmpy2==2.3.2
