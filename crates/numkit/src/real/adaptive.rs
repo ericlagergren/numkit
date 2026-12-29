@@ -112,7 +112,7 @@ pub struct Progress {
     pub cache_hits: usize,
     /// Series terms started, including omitted terms used for tail bounds.
     pub series_terms: usize,
-    /// Argument halvings, rational power exponent halvings and logarithm square roots.
+    /// Argument halvings, rational power bits and logarithm square roots.
     pub reductions: usize,
 }
 

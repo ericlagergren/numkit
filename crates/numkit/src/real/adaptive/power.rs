@@ -7,7 +7,7 @@ use num_traits::Pow;
 
 use super::{Bounds, Enclosed, Height, Meter, RealEndpoint, RealError, check_overflow};
 use crate::{
-    BigInt, BigUint, FloatContext, MAX_EXPONENT, Rational, Rounding,
+    BigInt, BigUint, ConversionError, FloatContext, MAX_EXPONENT, Rational, Rounding,
     coeff::{fives, perfect_root},
     interval::directed,
     real::{BinaryOp, Node, Real, UnaryOp, operation::nth_root, series},
@@ -74,6 +74,13 @@ impl Scaled {
     fn combine(&self, op: BinaryOp, rhs: &Self, radix: u8) -> Option<Self> {
         let bits = self.bits.max(rhs.bits);
         let (coefficient, scale) = match op {
+            BinaryOp::Add | BinaryOp::Sub if rhs.coefficient == Rational::ZERO => {
+                (self.coefficient.clone(), self.scale)
+            }
+            BinaryOp::Add if self.coefficient == Rational::ZERO => {
+                (rhs.coefficient.clone(), rhs.scale)
+            }
+            BinaryOp::Sub if self.coefficient == Rational::ZERO => (-&rhs.coefficient, rhs.scale),
             BinaryOp::Add | BinaryOp::Sub => {
                 let scale = self.scale.min(rhs.scale);
                 let a = Self::shift(
@@ -122,13 +129,13 @@ impl Scaled {
         if self.coefficient <= Rational::ZERO {
             return None;
         }
-        if q == &BigUint::ONE {
-            return Some(self);
-        }
         let (n, mut d) = self.coefficient.into_parts();
         let mut a = n.into_parts().1;
         let degree = BigInt::from(q.clone());
         let divide = |e: i128| {
+            if q == &BigUint::ONE {
+                return Some(e);
+            }
             let (quotient, remainder) = BigInt::from(e).div_rem(&degree);
             if remainder != BigInt::ZERO {
                 return None;
@@ -143,7 +150,7 @@ impl Scaled {
         };
         let u = divide(self.scale.checked_add(twos(&mut a) - twos(&mut d))?)?;
         let root = |x: BigUint| {
-            if x == BigUint::ONE {
+            if q == &BigUint::ONE || x == BigUint::ONE {
                 return Some(x);
             }
             // For a nontrivial root the input has at least q + 1 bits.
@@ -328,6 +335,30 @@ async fn enclose<T: RealEndpoint>(
 /// A power enclosure and its optional algebraic separation evidence.
 type Proof<T> = (Bounds<T>, Option<Rc<Height>>);
 
+/// Use the logarithmic enclosure on the reassociated operands after a
+/// rational proof declines. Returning no result selects the original
+/// operands in the caller when nothing was reassociated.
+async fn fallback<T: RealEndpoint>(
+    base: &Bounds<T>,
+    combined: Option<&Scaled>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Option<Proof<T>>, RealError> {
+    if cx.is_unlimited() {
+        return Err(RealError::Arithmetic(ConversionError::Invalid));
+    }
+    let Some(exponent) = combined else {
+        return Ok(None);
+    };
+    let range = if exponent.coefficient.is_sign_negative() {
+        project::<T>(&-&exponent.coefficient, exponent.scale, cx)?.try_neg()?
+    } else {
+        project::<T>(&exponent.coefficient, exponent.scale, cx)?
+    };
+    let bounds = BinaryOp::Pow.evaluate(base, &range, cx, meter).await?;
+    Ok(Some((bounds, None)))
+}
+
 /// Try the rational specialization after both original operands are ready.
 pub(super) async fn evaluate<T: RealEndpoint>(
     a: &Real<T>,
@@ -338,7 +369,14 @@ pub(super) async fn evaluate<T: RealEndpoint>(
     meter: &Meter,
 ) -> Result<Option<Proof<T>>, RealError> {
     let radix = T::ONE.log_parts().1;
-    let p = cx.precision();
+    // An exact context uses a sentinel precision. Permit a native scale's
+    // worth of work and sizes backed by stored operands in that context.
+    let p = if cx.is_unlimited() {
+        i128::BITS as usize / 4
+    } else {
+        cx.precision()
+    };
+    let original = a;
     let mut a = a;
     let mut base = cache
         .get(&Rc::as_ptr(&a.node))
@@ -366,7 +404,7 @@ pub(super) async fn evaluate<T: RealEndpoint>(
         }
     }
     let Some(mut exponent) = b.node.power_operand(cache, p, radix) else {
-        return Ok(None);
+        return fallback(&base.bounds, None, cx, meter).await;
     };
     if exponent.coefficient == Rational::ZERO {
         return if lo > &T::ZERO || exact.is_some() {
@@ -378,7 +416,9 @@ pub(super) async fn evaluate<T: RealEndpoint>(
 
     // A previously evaluated positive power is still a power of its
     // original base. Cross-cancel the exponents before testing for a root.
-    while let Node::Combine(BinaryOp::Pow, inner, e) = a.node.as_ref() {
+    while exact.is_none()
+        && let Node::Combine(BinaryOp::Pow, inner, e) = a.node.as_ref()
+    {
         let Some(combined) = e
             .node
             .power_operand(cache, p, radix)
@@ -393,11 +433,12 @@ pub(super) async fn evaluate<T: RealEndpoint>(
             .ok_or(RealError::Unresolved)?;
         exact = a.node.power_operand(cache, p, radix);
     }
-    let Some(exponent) = Scaled::shift(&exponent.coefficient, exponent.scale, radix, exponent.bits)
+    let combined = (!Rc::ptr_eq(&a.node, &original.node)).then_some(&exponent);
+    let Some(ratio) = Scaled::shift(&exponent.coefficient, exponent.scale, radix, exponent.bits)
     else {
-        return Ok(None);
+        return fallback(&base.bounds, combined, cx, meter).await;
     };
-    let (n, q) = exponent.into_parts();
+    let (n, q) = ratio.into_parts();
     let (sign, power) = n.into_parts();
     if power == BigUint::ZERO {
         return one();
@@ -416,7 +457,7 @@ pub(super) async fn evaluate<T: RealEndpoint>(
     // The endpoint root is an optimization for small degrees. The
     // numerator stays arbitrary precision even when this path is taken.
     let Ok(degree) = u32::try_from(q) else {
-        return Ok(None);
+        return fallback(&base.bounds, combined, cx, meter).await;
     };
     series::log_domain(&base.bounds)?;
     let mut factor = base.bounds.clone();

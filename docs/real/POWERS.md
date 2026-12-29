@@ -27,9 +27,10 @@ and avoid the dense polynomial expansion discussed in
 Exact probes expand radix shifts and arithmetic products only within a
 size allowance derived from stored coefficients and pass precision. When
 there is no exact root proof, a native directed root can supply bounds
-for the same arbitrary-precision numerator loop. The general path uses
-exp(y ln(x)). Equality of arbitrary transcendental expressions can remain
-undecided.
+for the same arbitrary-precision numerator loop. The general path uses exp(y ln(x)), with the reassociated operands when
+their exponents have been combined. An unlimited context can return an
+arithmetic error when the result requires an approximation. Equality
+of arbitrary transcendental expressions can remain undecided.
 
 `x.log(b)` requires x > 0, b > 0 and b ≠ 1. For positive rational leaves
 the evaluator compares the exponents of 2 and 5 separately, then tests

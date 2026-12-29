@@ -1145,8 +1145,8 @@ still leave a domain or rounding decision open.
 A pause retains completed nodes, previously certified bounds and the private
 state of the traversal and active kernels. The extra storage holds pending
 node visits and live local values such as reduced arguments, term indices,
-outward sums and a power's accumulator. Large endpoint significands and
-exponents contribute their own storage. The evaluator releases this state on
+outward sums and a power's accumulator. It grows with traversal depth and
+the sizes of those values. Completed steps require no history. The evaluator releases this state on
 completion or drop. Requesting higher working precision discards the old
 incomplete operation while retaining certified nodes and bounds. Scratch
 arithmetic flags stay in the working context.
@@ -1154,7 +1154,7 @@ arithmetic flags stay in the working context.
 Each charged operation may include indivisible integer arithmetic. The work
 budget gives no wall-clock guarantee. The
 [resumption tests](../../crates/numkit/tests/real/resumption.rs) compare
-sliced and uninterrupted passes in both radices.
+sliced and uninterrupted passes in both radices. See the [release probe](REFINEMENT-COST.md#cooperative-passes) for timings and retained storage.
 
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,

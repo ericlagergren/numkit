@@ -58,7 +58,7 @@ fn probe<T: RealEndpoint>(radix: &str, label: &str, expr: Real<T>) -> Result<(),
     } else {
         0
     };
-    let charged_in_slices = charged(sliced.progress());
+    let sliced_progress = sliced.progress();
     let allocations = counter::calls() - allocs_before;
     drop(sliced);
     assert_eq!(counter::LIVE.load(Relaxed), initial);
@@ -69,7 +69,10 @@ fn probe<T: RealEndpoint>(radix: &str, label: &str, expr: Real<T>) -> Result<(),
     assert_eq!(counter::LIVE.load(Relaxed), initial);
 
     println!(
-        "{radix},{label},{allowance},{finished},{charged_in_slices},{:.1},{stack_bytes},{max_paused_bytes},{done_bytes},{allocations}",
+        "{radix},{label},{allowance},{finished},{},{},{},{:.1},{stack_bytes},{max_paused_bytes},{done_bytes},{allocations}",
+        sliced_progress.nodes_evaluated,
+        sliced_progress.series_terms,
+        sliced_progress.reductions,
         timings[timings.len() / 2],
     );
     Ok(())
@@ -94,7 +97,7 @@ fn run<T: RealEndpoint>(radix: &str) -> Result<(), RealError> {
 
 fn main() -> Result<(), RealError> {
     println!(
-        "radix,case,units,sliced_completed,sliced_charged,unrestricted_ns,evaluator_bytes,max_paused_heap_bytes,completed_heap_bytes,sliced_allocations"
+        "radix,case,units,sliced_completed,sliced_nodes,sliced_terms,sliced_reductions,unrestricted_ns,evaluator_bytes,max_paused_heap_bytes,completed_heap_bytes,sliced_allocations"
     );
     run::<Decimal>("decimal")?;
     run::<binary::Float>("binary")

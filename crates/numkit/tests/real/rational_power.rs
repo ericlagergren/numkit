@@ -172,6 +172,88 @@ fn nested<T: RealEndpoint + core::fmt::Debug>(
     Ok(())
 }
 
+/// The logarithmic fallback must use the reassociated operands even if
+/// it cannot take an exact or native root.
+fn nested_below_range<T: RealEndpoint + core::fmt::Debug>(
+    to_q: fn(&T) -> Result<Q, ConversionError>,
+) -> Test {
+    let cx = T::Context::new(192)?;
+    let n = 1i128 << 100;
+    let base = Real::<T>::from(3).pow(Real::from(Q::from_integer(-n)));
+    assert!(base.bounds_with(&cx)?.as_bounds().0.is_zero());
+
+    for q in [n - 1, n + 1] {
+        // The exponent after reassociation is -1 ± 1/q. Bound 3^(1/q)
+        // using (1 + 1/(2q))^q < 2 and (1 + 2/q)^q > 3.
+        let low = Q::new(2 * q + 1, (2 * q) as u128)?;
+        let high = Q::new(q + 2, q as u128)?;
+        let three = Q::from_integer(3);
+        let (low, high) = if q > n {
+            (low.checked_div(&three)?, high.checked_div(&three)?)
+        } else {
+            (
+                (&high * &three).checked_recip()?,
+                (&low * &three).checked_recip()?,
+            )
+        };
+        let value = base.clone().pow(Real::from(Q::new(1, q as u128)?));
+        let bounds = value.bounds_with(&cx)?;
+        let (lo, hi) = bounds.as_bounds();
+        assert!(low < to_q(lo)? && to_q(hi)? < high);
+    }
+    Ok(())
+}
+
+/// Adding an exact zero must preserve the other operand's symbolic scale.
+fn scaled_zero<T: RealEndpoint + core::fmt::Debug>() -> Test {
+    let cx = T::Context::new(64)?;
+    let q = (1i128 << 32) + 1;
+    let common = Real::<T>::from_exact(T::unit(-450_000_000)?)?;
+    let a = common.clone() * Real::from(Q::new(3, 7)?);
+    let b = common * Real::from(Q::new(3 * q, 7)?);
+    let z = Real::from(4) - Real::from(2) * Real::from(2);
+    let base = Real::<T>::from(3).pow(Real::from(Q::from_integer(q)));
+    for r in [
+        (a.clone() + z.clone()) / b.clone(),
+        (z.clone() + a.clone()) / b.clone(),
+        (a.clone() - z.clone()) / b.clone(),
+        (z - a) / -b,
+    ] {
+        let bounds = base.clone().pow(r).bounds_with(&cx)?;
+        assert!(bounds.is_singleton() && bounds.contains(T::from(3)));
+    }
+    Ok(())
+}
+
+/// Pure radix powers keep a single significant digit even in exact work.
+fn compact_unlimited<T: RealEndpoint + core::fmt::Debug>(
+    from_parts: fn(bool, BigUint, i64) -> Result<T, ConversionError>,
+    radix: i32,
+) -> Test {
+    let cx = T::Context::UNLIMITED;
+    let padded = Real::<T>::from_exact(from_parts(
+        false,
+        (radix * radix).unsigned_abs().into(),
+        -1,
+    )?)?;
+    for base in [Real::<T>::from(radix), padded] {
+        for n in [16_384, -16_384, 1i64 << 40, -(1i64 << 40)] {
+            let value = base.clone().pow(Real::from(Q::from_integer(i128::from(n))));
+            let bounds = value.bounds_with(&cx)?;
+            assert!(bounds.is_singleton());
+            let lo = bounds.as_bounds().0;
+            assert_eq!(lo.precision(), 1);
+            assert_eq!(lo.exponent(), n);
+        }
+    }
+    let tiny = Real::<T>::from_exact(T::unit(450_000_000)?)?;
+    assert_eq!(
+        Real::<T>::from(radix).pow(tiny).bounds_with(&cx),
+        Err(RealError::Arithmetic(ConversionError::Invalid))
+    );
+    Ok(())
+}
+
 /// Verify a non-radix root of a compact leaf without opening its shift.
 fn scaled<T: RealEndpoint + core::fmt::Debug>(
     from_parts: fn(bool, BigUint, i64) -> Result<T, ConversionError>,
@@ -281,6 +363,9 @@ fn decimal() -> Test {
     wide(Decimal::to_rational)?;
     wide_near_misses(Decimal::to_rational)?;
     nested(Decimal::from_parts, 10)?;
+    nested_below_range(Decimal::to_rational)?;
+    scaled_zero::<Decimal>()?;
+    compact_unlimited(Decimal::from_parts, 10)?;
     scaled(Decimal::from_parts, 12)?;
     pure_radix_range::<Decimal>(numkit::Context::new(10)?.with_exponents(-10, 10)?)
 }
@@ -292,6 +377,9 @@ fn binary() -> Test {
     wide(binary::Float::to_rational)?;
     wide_near_misses(binary::Float::to_rational)?;
     nested(binary::Float::from_parts, 2)?;
+    nested_below_range(binary::Float::to_rational)?;
+    scaled_zero::<binary::Float>()?;
+    compact_unlimited(binary::Float::from_parts, 2)?;
     scaled(binary::Float::from_parts, 40)?;
     pure_radix_range::<binary::Float>(binary::Context::new(10)?.with_exponents(-10, 10)?)
 }
