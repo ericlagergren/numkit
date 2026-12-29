@@ -34,7 +34,7 @@ fn arb_bounds_through_the_argument_limit() -> Result {
             .collect::<core::result::Result<Vec<_>, _>>()?
             .try_into()
             .map_err(|_| "reference")?;
-        let p = if x.abs() == D::from(128) { 256 } else { 40 };
+        let p = if x.abs() >= D::from(128) { 256 } else { 40 };
         let input = interval(x.clone(), x)?;
         let y = if name == "ei" {
             input.ei_at(p)?
@@ -50,7 +50,34 @@ fn arb_bounds_through_the_argument_limit() -> Result {
         }
         count += 1;
     }
-    assert_eq!((count, roots), (30, 2));
+    assert_eq!((count, roots), (41, 2));
+    Ok(())
+}
+
+#[test]
+fn large_positive_balls_and_overflow() -> Result {
+    let p = 40;
+    let wide = ball(D::from(480), D::from(224))?;
+    assert_eq!(
+        wide.ei_at(p)?,
+        interval(D::from(256), D::from(704))?.ei_at(p)?
+    );
+    let touch = ball(D::from(256), D::from(256))?;
+    let upper = Context::new(p)?
+        .with_rounding(Rounding::Ceiling)
+        .ei(&D::from(512));
+    assert_eq!(
+        touch.ei_at(p)?,
+        SetImage::Partial(PartialRange::AtMost(upper))
+    );
+    let huge: D = "1e999999999999999999".parse()?;
+    for input in [
+        interval(D::ONE, D::from(3_000_000_000_000_000_000i64))?,
+        ball(huge.clone(), D::ONE)?,
+        ball(D::ONE, huge)?,
+    ] {
+        assert_eq!(input.ei_at(p), Err(RealError::Limit));
+    }
     Ok(())
 }
 
@@ -133,7 +160,9 @@ fn gaps_underflow_and_limits() -> Result {
     assert_eq!(rounded.ei_at(16), Err(RealError::Unresolved));
     assert_eq!(rounded.expint_at(1, 16), Err(RealError::Unresolved));
     let edge = ball(D::from(128), D::new(1, 320))?;
-    assert_eq!(edge.ei_at(1), Err(RealError::Limit));
+    assert!(defined(edge.ei_at(1)?)?.contains(Context::new(40)?.ei(&D::from(128))));
+    let negative = ball(D::from(-128), D::new(1, 320))?;
+    assert_eq!(negative.ei_at(1), Err(RealError::Limit));
     assert_eq!(edge.expint_at(2, 1), Err(RealError::Limit));
     let hard: D = format!("0.{}e-900", "9".repeat(800)).parse()?;
     assert_eq!(ball(hard, D::ZERO)?.expint_at(0, 20), Err(RealError::Limit));
