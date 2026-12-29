@@ -2,7 +2,7 @@
 
 `x.hyp2f1_at(a, b, c, p)` encloses ₂F₁(a, b; c; x) over a complete
 interval or ball. The integer parameters must satisfy 0 ≤ a ≤ 16
-and 0 ≤ b ≤ c with c positive. The work limits are |x| ≤ 1/2 and
+and 0 ≤ b ≤ c with c positive. The work limits are |x| ≤ 3/4 and
 1 through 256 output digits. These restrictions apply to the stated
 order of the upper parameters, even though the function is symmetric
 in a and b. A nonpositive c gives `RealError::Domain`. Other unsupported
@@ -17,7 +17,7 @@ F(a, b; c; x) = ∫₀¹ (1−xt)^(−a) t^(b−1) (1−t)^(c−b−1) dt / B(b,
 ```
 
 Expand the first factor in its uniformly convergent binomial series
-on |x| ≤ 1/2. The beta moments (b)ⱼ/(c)ⱼ recover the defining series.
+on |x| ≤ 3/4. The beta moments (b)ⱼ/(c)ⱼ recover the defining series.
 The integrand increases with x, so the lower and upper bounds follow
 from the corresponding ends of the outward measurement.
 
@@ -36,17 +36,27 @@ Both factors are positive and the transformed function is increasing.
 Monotonicity also bounds the negative side above by 1.
 
 Work at p + 24 digits. Check the actual rounded series argument r lies
-in [0, 1/2]. With upper parameters a and d, starting at T₀ = 1, compute
+in [0, 3/4]. With upper parameters a and d, starting at T₀ = 1, compute
 
 ```text
 Tⱼ = Tⱼ₋₁ r (a + j − 1) (d + j − 1) / (j (c + j − 1)).
 ```
 
-Both b and c−b are at most c. For j ≥ 2a all subsequent ratios
-are at most (1 + (a−1)/(j+1))/2 ≤ 3/4. The tail beginning with term
-j is therefore between zero and four times an upward bound for Tⱼ.
-After that ratio test, stop on a small term, underflow or j = 1,536.
-The enclosures need not use adjacent grid points.
+Both b and c−b are at most c. All ratios after term j are bounded by
+r (1 + (a−1)/(j+1)). At r ≤ 1/2 and j ≥ 2a this is at most 3/4.
+The transformed negative side remains in this case because its exact
+argument is at most 3/7. At 1/2 < r ≤ 3/4 and j ≥ 6a the bound is at
+most (3/4)(1+1/6) = 7/8. The tail starting at j is therefore between
+zero and four or eight times the upward bound for Tⱼ, respectively.
+
+After the ratio test, stop on a small term, underflow or at the
+[precision-dependent step count](PFQ.md#precision-dependent-step-count)
+9(p+194). At p ≤ 256 this is at most 4050, so both integer products
+fit in 64 bits even when c is the largest positive signed 32-bit
+integer. The enclosures need not use adjacent grid points. The
+parameter and precision restrictions above remain, and arguments
+beyond ±3/4 still give `RealError::Limit`. See
+[#1085](https://github.com/ericlagergren/numkit/issues/1085).
 
 ## Independent checks
 
@@ -58,7 +68,8 @@ selected inputs. For a = b = 1 and c = 2, the identity
 F = −ln(1−x)/x at x ≠ 0 also supplies a check against independent
 [mpmath values](../../crates/numkit/tests/hypergeometric.txt). The tests
 include both signs, the largest denominator parameter, tiny inputs
-and intervals crossing zero.
+and intervals crossing zero. At ±3/4 and 256 digits the exact identity
+₂F₁(16,15;16;x) = (1−x)⁻¹⁵ checks the series and the Pfaff transform.
 
 ```sh
 cargo test --locked --features alloc --test real gauss::
