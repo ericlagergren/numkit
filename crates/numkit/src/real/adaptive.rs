@@ -473,15 +473,26 @@ impl<T: RealEndpoint> Node<T> {
                     charge()?;
                     series::pi(cx, meter)?
                 }
-                Node::Apply(op, a) => {
+                Node::Apply(_, a) | Node::Sqrt(a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
                         stack.extend([x, &a.node]);
                         continue;
                     };
                     charge()?;
-                    op(y, cx, meter)?
+                    if let Node::Apply(op, _) = x {
+                        op(y, cx, meter)?
+                    } else {
+                        let (lo, hi) = y.as_bounds();
+                        if hi < &T::ZERO {
+                            return Err(RealError::Domain);
+                        }
+                        if lo < &T::ZERO {
+                            return Err(RealError::Unresolved);
+                        }
+                        y.sqrt_with(cx)?
+                    }
                 }
-                Node::Combine(op, a, b) => {
+                Node::Combine(_, a, b) | Node::Product(a, b) => {
                     let (Some(y), Some(z)) = (
                         cache.get(&Rc::as_ptr(&a.node)),
                         cache.get(&Rc::as_ptr(&b.node)),
@@ -490,7 +501,19 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op(y, z, cx, meter)?
+                    if let Node::Combine(op, _, _) = x {
+                        op(y, z, cx, meter)?
+                    } else if let (Node::Sqrt(u), Node::Sqrt(v)) = (&*a.node, &*b.node)
+                        && Rc::ptr_eq(&u.node, &v.node)
+                        && let Some(radicand) = cache.get(&Rc::as_ptr(&u.node))
+                    {
+                        // Both square roots succeeded, proving the domain.
+                        // Either sign of zero squares to positive zero.
+                        let (lo, hi) = radicand.as_bounds();
+                        Bounds::new(lo.abs(), hi.abs())?
+                    } else {
+                        y.mul_with(z, cx)?
+                    }
                 }
             };
             cache.insert(key, result);

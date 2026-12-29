@@ -201,3 +201,81 @@ fn identity_requires_a_defined_value() -> Test {
     assert_eq!(root.sign(0), Err(RealError::Limit));
     Ok(())
 }
+
+#[test]
+fn shared_square_roots_decide_products_in_both_radices() -> Test {
+    use numkit::{
+        FloatContext,
+        real::{Bounds, Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let two = Real::<T>::from(2);
+        let root = two.clone().sqrt();
+        for product in [&root * &root, &root * two.clone().sqrt()] {
+            let proof = product.compare(&two, 8)?;
+            assert_eq!(proof.value, Ordering::Equal);
+            assert!(proof.bounds.is_singleton() && proof.bounds.contains_zero());
+            for mode in MODES {
+                let cx = T::Context::new(3)?.with_rounding(mode);
+                let rounded = product.round_with(&cx, 8)?;
+                assert_eq!(rounded.value, T::from(2));
+                assert_eq!(rounded.bounds, Bounds::singleton(T::from(2))?);
+                assert!(cx.status().is_empty());
+            }
+        }
+        // 5/4 is exactly representable in both radices and ties at one decimal place.
+        let r = Real::<T>::from(Rational::new(5, 4)?).sqrt();
+        let tie = &r * &r;
+        for (mode, expected) in [(EVEN, 12), (Rounding::HalfUp, 13)] {
+            assert_eq!(tie.round_to::<Fixed64<1>>(mode, 8)?.value.raw(), expected);
+        }
+        let mut limits = Limits::new(8);
+        limits.max_nodes = 2;
+        let product = &root * &root;
+        assert_eq!(product.decide_sign(limits).evaluation.stop, Stop::Work);
+        limits.max_nodes = 3;
+        let report = product.decide_sign(limits).evaluation;
+        assert_eq!(report.stop, Stop::Satisfied);
+        assert_eq!(report.work.nodes, 3);
+
+        // Equal-looking bounds do not prove that the radicands agree.
+        let separate = &root * Real::<T>::from(2).sqrt();
+        assert!(!separate.enclose(8)?.is_singleton());
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let r = third.clone().sqrt();
+        assert_eq!((&r * &r).enclose(8)?, third.enclose(8)?);
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn shared_square_roots_require_a_valid_domain() -> Test {
+    use numkit::{
+        FloatContext,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let negative = Real::<T>::from(-1).sqrt();
+        assert_eq!((&negative * &negative).sign(16), Err(RealError::Domain));
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let uncertain = (third * Real::from(3) - Real::from(1)).sqrt();
+        assert_eq!(
+            (&uncertain * &uncertain).sign(16),
+            Err(RealError::Unresolved)
+        );
+        let one = Real::<T>::from(1);
+        for zero in [Real::from_exact(-T::ZERO)?, Real::from(0), &one - &one] {
+            let root = zero.sqrt();
+            let cx = T::Context::new(8)?;
+            let z = (&root * &root).round_with(&cx, 16)?.value;
+            assert!(z.is_zero() && !z.is_sign_negative());
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
