@@ -221,6 +221,7 @@ jobs:
           python3 -B tools/binary_mpc.py | diff -u crates/numkit/tests/binary_mpc.txt -
       - run: python3 -B tools/test_paired.py
       - run: python3 -B tools/test_audit.py
+      - run: python3 -B tools/test_witness_check.py
       - run: cargo test --locked -p numkit-comparison --test cli
       - run: python3 -B tools/kernels/test_run.py
       - run: tools/check.sh
