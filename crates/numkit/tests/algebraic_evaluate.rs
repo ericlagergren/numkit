@@ -29,12 +29,14 @@ fn preserves_a_single_input_degree() -> Test {
     let shifted = x.checked_affine(&Q::ONE, &Q::ONE)?;
     // Horner with a general product would first form x(x+1).
     // Two independent degree-six operands would require degree 36.
-    assert_eq!(x.checked_mul(&shifted, 32), Err(ConversionError::Range));
+    let product = unique(x.checked_mul(&shifted, 32))?;
+    assert_eq!(product.polynomial().degree(), Some(36));
     let f = p([1, 1, 1]);
     let y = unique(f.evaluate_algebraic(&x, 0))?;
     let expected = p([1, -6, 15, -24, 9, 6, 1]);
     assert_eq!(y.polynomial(), &expected);
     assert_eq!(y, root(expected, 3, 4)?);
+    assert_eq!(y, product.checked_affine(&Q::ONE, &Q::ONE)?);
     Ok(())
 }
 
@@ -143,7 +145,7 @@ fn check_the_map_even_for_zero() -> Test {
     let x = A::try_from(Q::ZERO)?;
     let range = Err(ConversionError::Range);
     assert_eq!(unique(P::ZERO.evaluate_algebraic(&x, u32::MAX))?, x);
-    assert_eq!(monomial(33).evaluate_algebraic(&x, 0), range);
+    assert_eq!(unique(monomial(33).evaluate_algebraic(&x, 0))?, x);
     let huge = q(2).checked_powi(512)?;
     assert_eq!(P::new([huge, q(1)]).evaluate_algebraic(&x, 0), range);
     let denominators = P::new([
@@ -160,6 +162,10 @@ fn check_the_map_even_for_zero() -> Test {
     assert_eq!(
         monomial(32).evaluate_algebraic(&z, 8)?,
         z.checked_powi(32, 8)?
+    );
+    assert_eq!(
+        unique(monomial(33).evaluate_algebraic(&z, 8))?,
+        z.checked_affine(&q(65536), &Q::ZERO)?
     );
     Ok(())
 }

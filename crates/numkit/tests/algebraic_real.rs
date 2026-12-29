@@ -113,14 +113,16 @@ fn close_unequal_roots_do_not_round_to_equality() -> Test {
 }
 
 #[test]
-fn large_defining_coefficients_and_degree_limit() -> Test {
+fn large_defining_coefficients_and_repeated_roots() -> Test {
     let range = Err(ConversionError::Range);
     let mut coeffs = vec![Q::ONE];
     coeffs.resize(A::MAX_DEGREE + 1, Q::ZERO);
     let x = root(P::new(coeffs.clone()), -1, 1)?;
     assert_eq!(x.multiplicity(), A::MAX_DEGREE);
     coeffs.push(Q::ZERO);
-    assert_eq!(root(P::new(coeffs), -1, 1), range);
+    let higher = root(P::new(coeffs), -1, 1)?;
+    assert_eq!(higher.multiplicity(), 33);
+    assert_eq!(higher, x);
 
     let big = BigUint::from(1u8) << A::MAX_COEFFICIENT_BITS as usize;
     let tiny = Q::from_ratio(BigInt::from(1u8), big)?;

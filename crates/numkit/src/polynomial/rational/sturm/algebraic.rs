@@ -79,7 +79,7 @@ pub struct AlgebraicReal {
 }
 
 impl AlgebraicReal {
-    /// Maximum degree of a defining polynomial.
+    /// Historical degree limit, retained for compatibility and no longer enforced.
     pub const MAX_DEGREE: usize = 32;
     /// Component bit limit for rational point conversions, affine parameters
     /// and selected arithmetic operations. Does not restrict [`Self::new`].
@@ -95,8 +95,9 @@ impl AlgebraicReal {
 
     /// Verify that a closed interval contains exactly one distinct real
     /// root. An endpoint root collapses the interval to that point.
-    /// Large coefficients and endpoints can make factorization and exact
-    /// sign evaluation costly. Bound their sizes for untrusted inputs.
+    /// Sturm chains can need quadratically many coefficients. Bound the
+    /// degree, coefficient sizes and endpoint sizes for untrusted inputs.
+    /// Exact polynomial and integer arithmetic can exhaust memory.
     ///
     /// The separate coefficient limits for arithmetic and conversions
     /// are [`Self::MAX_COEFFICIENT_BITS`] per reduced component and
@@ -107,15 +108,12 @@ impl AlgebraicReal {
     ///
     /// Returns [`ConversionError::Invalid`] for a constant polynomial,
     /// an empty interval, or any root count other than one distinct root.
-    /// Returns [`ConversionError::Range`] above [`Self::MAX_DEGREE`].
     pub fn new(
         polynomial: RationalPolynomial,
         interval: RangeInclusive<Rational>,
     ) -> Result<Self, ConversionError> {
-        match polynomial.degree() {
-            None | Some(0) => return Err(ConversionError::Invalid),
-            Some(n) if n > Self::MAX_DEGREE => return Err(ConversionError::Range),
-            _ => {}
+        if polynomial.degree() <= Some(0) {
+            return Err(ConversionError::Invalid);
         }
         let (lower, upper) = interval.into_inner();
         if lower > upper {
@@ -364,8 +362,7 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// A zero root gives [`ConversionError::DivisionByZero`]. The
-    /// transformed representation must meet the limits of [`Self::new`].
+    /// A zero root gives [`ConversionError::DivisionByZero`].
     pub fn checked_recip(&self) -> Result<Self, ConversionError> {
         let side = self.compare_at(&Rational::ZERO);
         if side.is_eq() {

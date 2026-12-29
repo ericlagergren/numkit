@@ -58,7 +58,7 @@ impl RationalPolynomial {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] for excessive work or size.
-    /// The polynomial being evaluated must satisfy the degree and
+    /// The polynomial being evaluated must satisfy the
     /// coefficient limits of [`AlgebraicReal::new`]. Each retained
     /// Horner product and sum must fit [`AlgebraicReal::MAX_ENDPOINT_BITS`].
     /// The limits of [`AlgebraicReal::checked_add`] on samples and result
@@ -68,9 +68,6 @@ impl RationalPolynomial {
         x: &AlgebraicReal,
         steps: u32,
     ) -> Result<Option<AlgebraicReal>, ConversionError> {
-        if self.degree().is_some_and(|d| d > AlgebraicReal::MAX_DEGREE) {
-            return Err(ConversionError::Range);
-        }
         AlgebraicReal::check_coefficients(self)?;
         let Some((lead, tail)) = self.coefficients().split_first() else {
             return AlgebraicReal::try_from(Rational::ZERO).map(Some);

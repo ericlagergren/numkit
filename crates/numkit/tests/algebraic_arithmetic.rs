@@ -200,10 +200,18 @@ fn reject_excessive_degrees_samples_and_bounds() -> Test {
     let range = Err(ConversionError::Range);
     let x = root(p([1, 0, 0, 0, 0, 0, -2]), 1, 2)?;
     let y = root(p([1, 0, 0, 0, 0, 0, -3]), 1, 2)?;
-    assert_eq!(x.checked_add(&y, 8), range);
-    assert_eq!(x.checked_sub(&y, 8), range);
-    assert_eq!(x.checked_mul(&y, 8), range);
-    assert_eq!(x.checked_div(&y, 8), range);
+    // Each general operation interpolates a degree-36 resultant.
+    for (result, lo, hi) in [
+        (x.checked_add(&y, 8), 2, 3),
+        (x.checked_sub(&y, 8), -1, 0),
+        (x.checked_mul(&y, 8), 1, 2),
+        (x.checked_div(&y, 8), 0, 1),
+    ] {
+        let result = unique(result)?;
+        assert_eq!(result.polynomial().degree(), Some(36));
+        assert!(result.try_cmp_rational(&Q::from_integer(lo))?.is_gt());
+        assert!(result.try_cmp_rational(&Q::from_integer(hi))?.is_lt());
+    }
     assert_eq!(unique(x.checked_sub(&x, u32::MAX))?, A::try_from(Q::ZERO)?);
     assert_eq!(unique(x.checked_div(&x, u32::MAX))?, A::try_from(Q::ONE)?);
 

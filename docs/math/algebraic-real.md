@@ -343,12 +343,17 @@ Thus the resultant in t has degree d and leading coefficient ±1.
 Use [exact interpolation](../../crates/numkit/src/polynomial/rational/basis.rs)
 and normalize the leading sign.
 
-Before interpolation, require d ≤ 32. A monic output meeting the
-coefficient limits has magnitude at each node bounded by
-33·32³²·2⁵¹². The common denominator of the samples divides the
-common denominator of the coefficients. This gives an early
-1,702-bit numerator bound and a 1,024-bit common denominator bound.
-Check the actual coefficients again before constructing Sturm chains.
+Check the degree product and d+1 for overflow and reserve d+1 nodes
+and values before sampling. A monic output meeting the coefficient
+limits has magnitude below (d+1)·max(1,d)ᵈ·2⁵¹² at each node. The common
+denominator of the samples divides that of the coefficients. Thus a
+sample numerator needs at most
+
+    512 + 1024 + ⌈log₂(d+1)⌉ + d · ⌈log₂(max(1,d))⌉
+
+bits. At d = 32 this is 1,702 bits. Saturation to the largest `u64`
+only relaxes this early check. The 1,024-bit common denominator limit
+and the final coefficient checks still apply.
 
 ### Selecting the root
 
@@ -455,8 +460,9 @@ Zero degree and even roots of negative numbers give
 `ConversionError::Invalid`. An even root is nonnegative. An odd root
 has the sign of its input. Recognized rational points with an exact
 rational root can be returned directly. Otherwise substitute tⁿ
-into p. Check n times the original degree against the degree limit
-before constructing the polynomial.
+into p. For degree m check the product mn and length mn+1 before
+reserving the output buffer. Place successive input coefficients
+n slots apart and fill the gaps with zeros.
 
 On the chosen side of zero, map the endpoints to integer root
 bounds rounded outward. For a nonnegative rational a/b, the integer
@@ -476,8 +482,8 @@ can be rejected before exponentiation.
 
 Use [`RationalPolynomial::evaluate_algebraic`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/evaluate.rs)
 for a polynomial f at one root α. For example, if α⁶ = 2, the
-binary product α(α+1) uses two degree-six inputs and would exceed
-the degree limit of 32. Direct evaluation of α² + α + 1 uses the
+binary product α(α+1) uses two degree-six inputs and interpolates
+a degree-36 polynomial. Direct evaluation of α² + α + 1 uses the
 same α throughout and needs degree six.
 
 ```rust
@@ -510,23 +516,28 @@ input isolator and recompute the enclosure. Each bisection costs
 one step. `Ok(None)` means the budget ran out before the candidate
 was unique.
 
-Check the map's degree and coefficients even for a zero argument.
+Check the map's coefficients even for a zero argument.
 The same limits apply to the result polynomial. Every retained
 Horner product and sum, including on the rational path, must fit
 the 4,096-bit component bound. A later cancellation cannot undo a
-size error. There are at most 32 Horner stages per enclosure and
+size error. There is one Horner stage per degree per enclosure and
 at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
 ## Limits and checks
 
-Only the degree limit applies to the input polynomial in `new`.
+The historical `MAX_DEGREE` constant remains available for compatibility.
+There is no fixed degree cap. A degree product or coefficient count
+that overflows `usize` gives `Range`, as does failure to reserve the
+interpolation or expanded substitution buffers. Other polynomial and
+integer allocations can still exhaust memory. Limit degrees for
+untrusted inputs. Sturm chains can use quadratically many coefficients.
+
 The coefficient limits below apply to selected arithmetic operations
 and conversions, including the map and result of polynomial evaluation.
 
 | Input or operation | Maximum |
 | --- | ---: |
-| Defining polynomial degree | 32 |
 | Absolute exponent or root degree | 32 |
 | Bits of a reduced coefficient numerator or denominator | 512 |
 | Bits of the common denominator of all coefficients | 1,024 |

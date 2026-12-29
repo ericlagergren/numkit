@@ -204,7 +204,13 @@ fn degrees_and_special_values() -> Test {
     let two = A::try_from(Q::from_integer(2))?;
     let full = unique(two.checked_nth_root(32, 0))?;
     assert_eq!(full.polynomial().degree(), Some(A::MAX_DEGREE));
-    assert_eq!(full.checked_nth_root(2, 32), range);
+    let higher = unique(full.checked_nth_root(2, 0))?;
+    assert_eq!(higher.polynomial().degree(), Some(64));
+    let mut expected = vec![Q::ZERO; 65];
+    expected[0] = Q::ONE;
+    expected[64] = Q::from_integer(-2);
+    assert_eq!(higher.polynomial(), &P::new(expected));
+    assert_eq!(unique(higher.checked_powi(2, 0))?, full);
     let recovered = unique(full.checked_powi(32, 0))?;
     assert_eq!(recovered.multiplicity(), 32);
     assert_eq!(recovered, two);
