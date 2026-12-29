@@ -932,6 +932,20 @@ operand cache. By default, exponential and forward trigonometric reduction
 must reach magnitude at most 1/2 in 32 halvings. Logarithm reduction
 permits 64 square roots.
 
+Within one precision pass, the [evaluator](../../crates/numkit/src/real/adaptive.rs)
+computes π once for all explicit `Real::pi()` nodes. A binary operation
+such as `x.clone().sin() - x.cos()` can also use one paired series.
+The two operands must be sine and cosine of the same expression node,
+in either order, and both must still need evaluation. The same rule
+applies to `sinh` and `cosh`. Equal values constructed independently
+still require separate reductions.
+
+Each distinct result retains its own node and scratch charges. Only
+the series terms and reduction steps performed count against their
+respective limits. A new precision pass recomputes inexact bounds.
+The [budget tests](../../crates/numkit/tests/real/adaptive.rs) cover
+both radices, signed zeros, cached operands and interrupted retries.
+
 [Boundary tests](../../crates/numkit/tests/real/review_regressions.rs) cover two reasons to retry
 at higher precision. A coarse outward bound can overflow even though the
 input fits. A square root can also leave a logarithm argument unchanged,
