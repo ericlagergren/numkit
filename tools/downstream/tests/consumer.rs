@@ -36,12 +36,41 @@ fn tie_flags_quantum_and_native_words() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "wire")]
+// Run the same redundant declets through both table configurations,
+// including builds without Serde or num-traits.
 #[test]
-fn checked_trait_and_postcard_bytes() -> Test {
-    use num_traits::CheckedAdd;
+fn redundant_dpd_declets() -> Test {
+    let canonical = Dpd64::parse_exact("999")?;
+    for declet in [0xff, 0x1ff, 0x2ff, 0x3ff] {
+        let bits = 0x2238_0000_0000_0000 | declet;
+        let x = Dpd64::from_bits(bits);
+        assert_eq!(x.to_bits(), bits);
+        assert_eq!(x.to_string(), "999");
+        assert_eq!(x.canonical().to_bits(), canonical.to_bits());
+        assert_eq!(x.to_bid_bits(), Bid64::parse_exact("999")?.to_bits());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "num-traits")]
+#[test]
+fn checked_and_ordered_through_upstream_traits() -> Test {
+    use core::cmp::Ordering;
+
+    use num_traits::{CheckedAdd, float::TotalOrder};
 
     assert_eq!(CheckedAdd::checked_add(&Fixed64::<2>::MAX, &AMOUNT), None);
+    let fine = Bid64::parse_exact("1.00")?;
+    let coarse = Bid64::parse_exact("1.0")?;
+    assert_eq!(fine, coarse);
+    assert_eq!(TotalOrder::total_cmp(&fine, &coarse), Ordering::Less);
+    assert_eq!(TotalOrder::total_cmp(&-fine, &-coarse), Ordering::Greater);
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn postcard_bytes() -> Test {
     // Postcard prefixes each byte string with its length. Check both
     // directions against fixed bytes, including a redundant DPD declet.
     let mut buf = [0; 12];
@@ -59,6 +88,34 @@ fn checked_trait_and_postcard_bytes() -> Test {
     assert_eq!(x.to_string(), "999");
     assert_ne!(x.canonical().to_bits(), x.to_bits());
     assert_eq!(postcard::to_slice(&x, &mut buf)?, raw);
+    Ok(())
+}
+
+#[cfg(all(
+    feature = "serde",
+    any(feature = "alloc", feature = "std", feature = "real")
+))]
+#[test]
+fn decimal_postcard_preserves_quantum_and_diagnostics() -> Test {
+    use numbers::Decimal;
+
+    let cases: &[(&str, &[u8])] = &[
+        ("-0.000", &[2, 0x81, 0xfd]),
+        ("3.2500", &[4, 1, 0xfc, 0x7e, 0xf4]),
+        ("-sNaN674", &[3, 0xb0, 2, 0xa2]),
+    ];
+    for &(text, bytes) in cases {
+        let mut buf = [0; 8];
+        assert_eq!(
+            postcard::to_slice(&text.parse::<Decimal>()?, &mut buf)?,
+            bytes
+        );
+        let x = postcard::from_bytes::<Decimal>(bytes)?;
+        assert_eq!(x.to_string(), text);
+        assert_eq!(postcard::to_slice(&x, &mut buf)?, bytes);
+    }
+    // A complete two-byte frame whose header asks for two exponent bytes.
+    assert!(postcard::from_bytes::<Decimal>(&[2, 0x82, 0xfd]).is_err());
     Ok(())
 }
 
