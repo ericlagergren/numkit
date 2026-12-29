@@ -64,7 +64,7 @@ const fn repair<const M: u64, const SQUARE: bool>(
 pub(super) const MAX_PLAN: usize = 1 << 15;
 
 /// Initialize the three prime tables. No mutable spectra are retained here.
-pub(super) fn prepare(roots: &mut [u64]) {
+pub(super) const fn prepare(roots: &mut [u64]) {
     let n = roots.len() / 3;
     let (p, rest) = roots.split_at_mut(n);
     let (q, r) = rest.split_at_mut(n);
@@ -139,7 +139,7 @@ pub(super) fn planned(
 
 /// Just beyond a cyclic repair boundary a few rows cost less than
 /// doubling all six forward transforms and three inverse transforms.
-pub(super) fn prefix(n: usize) -> usize {
+pub(super) const fn prefix(n: usize) -> usize {
     if cfg!(target_arch = "x86_64") && n >= 1024 {
         let base = 1usize << n.ilog2();
         let m = base + base / 4;

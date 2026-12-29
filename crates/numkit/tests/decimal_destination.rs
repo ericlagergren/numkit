@@ -250,6 +250,9 @@ fn exact_division_needs_no_padding_budget() {
 fn repeated_inverse_windows() {
     let mut digits = vec![8_000_000_000_000_000_003; 2048];
     let mut out = Decimal::ZERO;
+    #[cfg(has_allocator_api)]
+    let mut scratch = Scratch::new_in(&std::alloc::System);
+    #[cfg(not(has_allocator_api))]
     let mut scratch = Scratch::new();
     let x = Decimal::from_decimal_limbs(false, &digits, 7).unwrap();
     for (i, digit) in [11, 11, 13, 11].into_iter().enumerate() {
@@ -270,6 +273,9 @@ fn repeated_inverse_windows() {
 /// carry propagation across adjacent blocks. Compare to a binary integer.
 #[test]
 fn planned_products() {
+    #[cfg(has_allocator_api)]
+    let mut scratch = Scratch::new_in(&std::alloc::System);
+    #[cfg(not(has_allocator_api))]
     let mut scratch = Scratch::new();
     let mut out = Decimal::ZERO;
     for (m, n) in [

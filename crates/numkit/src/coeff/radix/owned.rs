@@ -468,7 +468,7 @@ impl<A: Allocator + Clone> Scratch<A> {
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Disable retention on temporary workspaces used inside one-shot APIs.
-    pub(crate) fn transient(mut self) -> Self {
+    pub(crate) const fn transient(mut self) -> Self {
         self.retain = false;
         self
     }
