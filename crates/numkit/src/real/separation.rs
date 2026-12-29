@@ -9,10 +9,12 @@
 //! graph stays alive for the lifetime of the evaluator. Thus the node
 //! address identifies the same extension even across refinement passes.
 
+use alloc::collections::BTreeMap;
+
+use num_traits::ToPrimitive;
+
 use super::{BinaryOp, Bounds, RealEndpoint, UnaryOp};
 use crate::{BigUint, FloatContext, QuadraticSurd, Rational};
-use alloc::collections::BTreeMap;
-use num_traits::ToPrimitive;
 
 /// Bounds for one representation as a quotient of algebraic integers.
 #[derive(Clone)]
