@@ -1144,6 +1144,10 @@ For [binary normalized sinc](docs/math/binary-sinc.md), use
 and refines directed bounds until the rounded value and flags agree.
 Both signed zeros give one and nonzero integers give positive zero.
 
+Use [binary `atan_pi` and `atan2_pi`](docs/math/binary-atan-pi.md)
+to round inverse tangents directly in half-turns. They preserve signed
+axes and resolve exact diagonals before refinement.
+
 Both contexts evaluate generalized continued fractions with `wallis`
 and `lentz` and factored series with `binary_split` and
 `binary_split_dynamic`. Use `Term<binary::Float>` and
@@ -2528,8 +2532,8 @@ moment would round to zero or infinity.
 ### Logistic regression
 
 With `alloc`, use [weighted Bernoulli logistic regression](docs/math/logistic.md)
-for up to 64 predictors and 4,096 observations. Specify any intercept and
-per-column quadratic penalties explicitly. The fit reports the last
+for up to 64 predictors. Specify any intercept and per-column quadratic
+penalties explicitly. The fit reports the last
 accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
 reason. Request both probabilities directly to retain small tails.
 
