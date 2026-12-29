@@ -42,11 +42,15 @@ over cancelling coincident parameters. For example ₁F₁(−1; −1; 2)
 equals 1 + 2 in this convention. The method forms the exact rational sum
 and converts it once with the caller's context.
 
-For a nonterminating ₁F₁, Kummer's transformation gives
-₁F₁(a; c; x) = exp(x) ₁F₁(c−a; c; −x). If c−a is a negative integer,
-test the transformed polynomial for exact zero when its degree fits
-the initial working precision (32 for unlimited precision). Otherwise
-leave the exponential factor implicit and use the original series.
+For a nonterminating ₁F₁ with a = c, evaluate exp(x) directly.
+Otherwise Kummer's transformation gives
+₁F₁(a; c; x) = exp(x) ₁F₁(c−a; c; −x). When c−a = −n is a negative
+integer the transformed polynomial can prove an exact zero. For positive
+integral c, multiplying by the rising product (c)ₙ makes the polynomial
+monic with integer coefficients. The coefficient at degree k < n is
+binomial(n,k) (c+k)ₙ₋ₖ, divisible by n!/k!. A rational root x must
+therefore be an integer with n dividing xⁿ. This necessary condition
+can reject a root without expanding the entire polynomial.
 
 For a nonterminating ₂F₁ in range, Euler's transformation can also yield
 a rational result. If c − a or c − b is a nonpositive integer, the
@@ -62,6 +66,13 @@ the power to be evaluated exactly as well. Otherwise the solver returns
 to the original series. Rational conversions
 follow the usual rules, including invalid operation for a repeating
 quotient under unlimited precision.
+
+In finite precision, an exact transform may require many more terms
+or power factors than the original series. If the geometric bound
+below is already available at that index, try the original series
+first. Revisit the transform once the working precision reaches its
+cost. Exact contexts try it directly. Postponement never certifies
+a value or discards a possible zero.
 
 ## Tail bounds
 

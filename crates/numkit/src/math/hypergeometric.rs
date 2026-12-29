@@ -1,6 +1,6 @@
 //! Real 0F1, 1F1 and 2F1 with one lower parameter.
 
-use crate::{Context, ConversionError, Decimal, Operand, Rational, Rounding, Status};
+use crate::{BigUint, Context, ConversionError, Decimal, Operand, Rational, Rounding, Status};
 
 /// Preflight dense integer arithmetic before aligning distant exponents.
 fn fits(digits: u128) -> bool {
@@ -144,61 +144,103 @@ impl Series<'_> {
         None
     }
 
-    /// Kummer's transformation gives M(a,c,x) = exp(x) M(c-a,c,-x).
-    /// A terminating right-hand polynomial can prove an exact zero.
-    /// Limit this extra work to one term per working digit.
-    fn kummer_zero(&self, work: usize) -> bool {
-        let [a] = self.upper else { return false };
-        let ca = Context::UNLIMITED.clone().sub(self.c, *a);
-        if !ca.is_finite() || !ca.neg || !ca.is_integer() {
+    /// For positive integer c, (c)_n M(-n,c,-x) is monic with integer
+    /// coefficients. Any rational root is therefore an integer. Each
+    /// coefficient below the leading one is binomial(n,k) (c+k)_(n-k),
+    /// a multiple of n!/k! and hence of n. Thus n must divide x^n.
+    /// Reject impossible zeros before starting a potentially long sum.
+    fn possible_kummer_root(&self, degree: u32) -> bool {
+        if !self.c.neg && !self.x.neg {
+            // Every term of the transformed polynomial is positive.
             return false;
         }
-        let Ok(degree) = u32::try_from(&ca.abs()) else {
-            return false;
-        };
-        if degree == 0 || degree as usize > work {
+        if !self.c.is_integer() {
+            return true;
+        }
+        let x = self.x.trim();
+        if x.exp < 0 {
             return false;
         }
-        let transformed = Series {
-            upper: &[&ca],
-            x: &-self.x,
-            ..*self
-        };
-        transformed.polynomial(degree) == Ok(Rational::ZERO)
+        let n = BigUint::from(degree);
+        let shift = BigUint::from(10u8).modpow(&(x.exp as u64).into(), &n);
+        (x.coefficient() * shift).modpow(&n, &n) == BigUint::ZERO
     }
 
-    /// Euler's transformation can give an exact rational even for an
-    /// infinite binomial series. This includes (1−x)^(-a) when b = c.
-    fn transformed(&self) -> Option<Rational> {
-        let [a, b] = self.upper else { return None };
+    /// Prefer the original series when it can start bounding the tail
+    /// before a large exact operation. Otherwise try the exact identity
+    /// now, even when the series would exhaust its index near |x| = 1.
+    fn defer(&self, cost: u32, work: usize, retry: &mut Option<usize>) -> bool {
+        if cost as usize > work && self.geometric(cost).is_some() {
+            *retry = Some(cost as usize);
+            return true;
+        }
+        false
+    }
+
+    /// Test a terminating Kummer or Euler transform. Schedule expensive
+    /// polynomials and powers alongside refinement rather than making the
+    /// first working precision a permanent cutoff. An exact context can
+    /// attempt any degree supported by the polynomial kernel.
+    fn transformed(&self, work: usize, retry: &mut Option<usize>) -> Option<Rational> {
+        *retry = None;
+        let [a, rest @ ..] = self.upper else {
+            return None;
+        };
         let mut exact = Context::UNLIMITED;
         let ca = exact.sub(self.c, *a);
-        let cb = exact.sub(self.c, *b);
-        if !ca.is_finite() || !cb.is_finite() {
+        if !ca.is_finite() {
             return None;
         }
-        let upper = [&ca, &cb];
-        let last = termination(&upper)?;
-        let series = Series {
-            upper: &upper,
+        let cb = if let [b] = rest {
+            exact.sub(self.c, *b)
+        } else {
+            Decimal::ZERO
+        };
+        if !cb.is_finite() {
+            return None;
+        }
+        let shifted = [&ca, &cb];
+        let upper = &shifted[..self.upper.len()];
+        let last = termination(upper)?;
+        let degree = u32::try_from(&last.abs()).ok()?;
+        if rest.is_empty() && (degree == 0 || !self.possible_kummer_root(degree)) {
+            return None;
+        }
+        if self.defer(degree, work, retry) {
+            return None;
+        }
+        let argument = if rest.is_empty() {
+            -self.x
+        } else {
+            self.x.clone()
+        };
+        let transformed = Series {
+            upper,
+            x: &argument,
             ..*self
         };
-        let poly = series.polynomial(u32::try_from(&last.abs()).ok()?).ok()?;
+        let poly = transformed.polynomial(degree).ok()?;
         if poly == Rational::ZERO {
             return Some(poly);
         }
-        // For a reduced exponent n/d, take the exact d-th root first.
+        // A nonzero Kummer polynomial still carries exp(x).
+        let [b] = rest else { return None };
+        // Euler gives (1-x)^(c-a-b) times the transformed polynomial.
         let exponent = exact.sub(&ca, *b);
         let (n, d) = exponent.to_rational().ok()?.into_parts();
+        let power = i32::try_from(n).ok()?;
+        if self.defer(power.unsigned_abs(), work, retry) {
+            return None;
+        }
         let base = exact.sub(&Decimal::ONE, self.x);
-        let power = base
+        let factor = base
             .to_rational()
             .ok()?
             .nth_root_exact(u32::try_from(d).ok()?)
             .ok()?
-            .checked_powi(i32::try_from(n).ok()?)
+            .checked_powi(power)
             .ok()?;
-        Some(power * poly)
+        Some(factor * poly)
     }
 }
 
@@ -268,6 +310,14 @@ impl Context {
         if x.is_zero() || end.is_some_and(Decimal::is_zero) {
             return self.round(&Decimal::ONE);
         }
+        // Cancellation is valid only after the terminating convention
+        // and pole checks. No dense alignment or summation is necessary.
+        if let [a] = upper
+            && *a == c
+            && end.is_none()
+        {
+            return self.exp_certified(x);
+        }
         // Include all u32 indices, the units place and two extra
         // digits for Euler differences and shifts. Three factors
         // cover the largest exact ratio numerator and D − N.
@@ -294,19 +344,17 @@ impl Context {
         if upper.len() == 2 && x.abs() >= Decimal::ONE {
             return self.limit();
         }
-        if let Some(value) = series.transformed() {
-            return value.to_decimal(self);
-        }
-        // An exact context has no working precision, so use only
-        // the initial guard digits for the optional polynomial.
-        let mut p = if self.exact { 32 } else { self.p + 32 };
-        if series.kummer_zero(p) {
-            return self.round(&Decimal::ZERO);
-        }
-        if self.exact || !fits(p as u128) {
-            return self.limit();
-        }
+        let mut p = if self.exact { usize::MAX } else { self.p + 32 };
+        let mut retry = Some(0);
         loop {
+            if retry.is_some_and(|cost| cost <= p)
+                && let Some(value) = series.transformed(p, &mut retry)
+            {
+                return value.to_decimal(self);
+            }
+            if self.exact || !fits(p as u128) {
+                return self.limit();
+            }
             let Some((lo, hi)) = series.bounds(p) else {
                 return self.limit();
             };

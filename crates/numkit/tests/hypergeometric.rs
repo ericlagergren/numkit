@@ -115,6 +115,11 @@ fn kummer_polynomial_zeros() -> Test {
         assert_eq!(c.status(), Status::EMPTY);
     }
     let mut exact = Context::UNLIMITED;
+    // A negative unit cannot be a root at degree u32::MAX, since
+    // the degree must divide the argument raised to that power.
+    let large = Decimal::from(1u64 << 32);
+    assert!(exact.hyp1f1(&large, &one, &(-&one)).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     // A nonzero polynomial cannot eliminate the exponential factor.
     assert!(exact.hyp1f1(&two, &one, &one).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
@@ -238,5 +243,77 @@ fn general_tail_and_wide_inputs() -> Test {
         Decimal::from(-99)
     );
     assert!(exact.status().is_empty());
+    Ok(())
+}
+
+#[test]
+fn transformations_adapt_to_work() -> Test {
+    let one = Decimal::ONE;
+    let half = Decimal::new(5, 1);
+    // Euler reduces this to a factor times 2F1(-65,65;1/2;1/2)
+    // = cos(65 π/2). The first pass at one digit has only 33 places.
+    for mut c in [Context::new(1)?, Context::UNLIMITED] {
+        assert_eq!(
+            c.hyp2f1(&Decimal::new(655, 1), &Decimal::new(-645, 1), &half, &half),
+            Decimal::ZERO
+        );
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    // (1 + 1/4)^(-400) = (4/5)^400 has exactly 362 digits.
+    // At p = 362 the first pass defers the power (394 < 400).
+    // The enclosure cannot exclude the exact value, so refinement
+    // must revisit that transform to decide the result and flags.
+    let base = Decimal::new(8, 1);
+    let expected = (0..400).fold(Decimal::ONE, |v, _| &v * &base);
+    let mut c = Context::new(362)?;
+    assert_eq!(
+        c.hyp2f1(&one, &Decimal::from(400), &one, &Decimal::new(-25, 2)),
+        expected
+    );
+    assert_eq!(c.status(), Status::EMPTY);
+
+    // At x close to one the original series cannot reach its tail
+    // test. The transformed form (1+99x)/(1-x)^101 is still exact.
+    let mut c = Context::new(16)?;
+    assert_eq!(
+        c.hyp2f1(
+            &Decimal::from(2),
+            &Decimal::from(100),
+            &one,
+            &Decimal::new(99999999, 8)
+        ),
+        "99.99999901e808".parse::<Decimal>()?
+    );
+    // The original series converges in a few steps. Euler would
+    // otherwise expand a degree-u32::MAX polynomial or an enormous
+    // power of a 20-digit fraction before trying that series.
+    let tiny = Decimal::new(1, 20);
+    for (a, b, expected) in [
+        (Decimal::from(1u64 << 32), half, "1.000000000021475"),
+        (
+            Decimal::from(2),
+            Decimal::from(i32::MAX - 1),
+            "1.000000000042950",
+        ),
+    ] {
+        let mut c = Context::new(16)?;
+        assert_eq!(c.hyp2f1(&a, &b, &one, &tiny), expected.parse::<Decimal>()?);
+        assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn kummer_parameter_cancellation_precedes_alignment() -> Test {
+    let a = Decimal::from_parts(false, 1u8.into(), numkit::MAX_EXPONENT)?;
+    let x = Decimal::from_parts(false, 1u8.into(), -numkit::MAX_EXPONENT)?;
+    let mut c = Context::new(8)?.with_rounding(Rounding::Ceiling);
+    let above = c.next_plus(&Decimal::ONE);
+    assert_eq!(c.hyp1f1(&a, &a, &x), above);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    // The terminating convention has priority even if a = c.
+    let m = Decimal::from(-1);
+    assert_eq!(c.hyp1f1(&m, &m, &Decimal::ONE), Decimal::from(2));
+    assert_eq!(c.status(), Status::EMPTY);
     Ok(())
 }
