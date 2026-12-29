@@ -1,9 +1,11 @@
 //! Standard normal probabilities with a positive continued fraction in the tails.
-mod inverse;
+pub(in crate::real) mod inverse;
 
 use crate::{
     ConversionError, FloatContext,
-    real::{Bounds, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series},
+    real::{
+        Bounds, Real, RealEndpoint, RealError, RealSet, SetImage, UnaryOp, adaptive::Meter, series,
+    },
 };
 
 impl<T: RealEndpoint> Real<T> {
@@ -17,7 +19,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn normal_cdf(self) -> Self {
-        self.unary(cdf)
+        self.apply(UnaryOp::NormalCdf)
     }
 
     /// Standard normal survival probability Φ(−x) on [−64, 64].
@@ -34,7 +36,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn normal_sf(self) -> Self {
-        self.unary(sf)
+        self.apply(UnaryOp::NormalSf)
     }
 }
 
@@ -62,7 +64,7 @@ impl<T: RealEndpoint> RealSet<T> {
 }
 
 /// Enclose the standard normal distribution function.
-fn cdf<T: RealEndpoint>(
+pub(in crate::real) fn cdf<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
@@ -71,7 +73,7 @@ fn cdf<T: RealEndpoint>(
 }
 
 /// Enclose the standard normal upper tail probability.
-fn sf<T: RealEndpoint>(
+pub(in crate::real) fn sf<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
