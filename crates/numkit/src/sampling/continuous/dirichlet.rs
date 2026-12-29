@@ -24,16 +24,16 @@ fn align(weights: &[Decimal], places: usize) -> Result<Vec<(usize, BigUint)>, Co
         .max()
         .ok_or(ConversionError::Invalid)?;
     let gap = digits + places + weights.len().ilog10() as usize + 2;
-    let mut indices: Vec<_> = (0..weights.len()).collect();
-    indices.sort_unstable_by_key(|&i| weights[i].exponent());
-    let mut previous = weights[indices[0]].exponent();
+    let mut ordered: Vec<_> = weights.iter().enumerate().collect();
+    ordered.sort_unstable_by_key(|(_, weight)| weight.exponent());
+    let mut previous = None;
     let mut shift = 0usize;
     let ten = BigUint::from(10u8);
     let mut aligned = Vec::with_capacity(weights.len());
-    for i in indices {
-        let weight = &weights[i];
-        let delta = weight.exponent().abs_diff(previous).min(gap as u64);
-        previous = weight.exponent();
+    for (i, weight) in ordered {
+        let exp = weight.exponent();
+        let delta = exp.abs_diff(previous.unwrap_or(exp)).min(gap as u64);
+        previous = Some(exp);
         shift = shift
             .checked_add(delta as usize)
             .ok_or(ConversionError::Range)?;
