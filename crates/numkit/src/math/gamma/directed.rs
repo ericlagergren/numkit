@@ -105,8 +105,11 @@ fn correction(c: &mut Context, z: &Bounds, psi: bool) -> Result<Bounds> {
 /// A short Stirling expansion with a generated bound on the omitted term.
 #[derive(Clone, Copy)]
 struct Schedule {
+    /// Lower bound on the shifted argument.
     minimum: u64,
+    /// Number of Stirling correction terms to retain.
     terms: usize,
+    /// The remainder has magnitude at most 2 to this negative power.
     remainder_bits: u32,
 }
 
