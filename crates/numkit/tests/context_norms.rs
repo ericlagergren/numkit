@@ -166,3 +166,56 @@ fn square_root_stays_half_even() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn exact_norms_and_unaddressable_scale_gaps() -> Test {
+    let tiny: Decimal = "1e-999999999999999999".parse()?;
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(
+        exact.hypot(&Decimal::from(3), &Decimal::from(4)),
+        Decimal::from(5)
+    );
+    assert_eq!(
+        exact.hypot3(&Decimal::from(3), &Decimal::from(-4), &Decimal::from(12)),
+        Decimal::from(13)
+    );
+    assert_eq!(exact.clear_status(), Status::EMPTY);
+    assert!(exact.hypot(&Decimal::ONE, &tiny).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(exact.hypot3(&Decimal::ONE, &Decimal::ZERO, &tiny).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+
+    // sqrt(1 + tiny^2) is strictly above one and below its next neighbor.
+    for (mode, expected) in [
+        (Rounding::Floor, Decimal::ONE),
+        (Rounding::Ceiling, Decimal::new(1001, 3)),
+    ] {
+        let mut cx = Context::new(4)?.with_rounding(mode);
+        assert_eq!(cx.hypot(&Decimal::ONE, &tiny), expected);
+        assert_eq!(cx.clear_status(), inexact());
+        assert_eq!(cx.hypot3(&Decimal::ONE, &Decimal::ZERO, &tiny), expected);
+        assert_eq!(cx.clear_status(), inexact());
+    }
+    Ok(())
+}
+
+#[test]
+fn norm_special_values() -> Test {
+    let zero = Decimal::ZERO;
+    let signal: Decimal = "-sNaN42".parse()?;
+    let quiet: Decimal = "NaN19".parse()?;
+    let inf = -Decimal::INFINITY;
+    let mut cx = Context::new(4)?;
+    assert_eq!(cx.hypot(&inf, &signal).to_string(), "-NaN42");
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    assert_eq!(cx.hypot3(&quiet, &inf, &signal).to_string(), "-NaN42");
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+    assert_eq!(cx.hypot(&quiet, &inf), Decimal::INFINITY);
+    assert_eq!(cx.hypot3(&quiet, &zero, &inf), Decimal::INFINITY);
+    assert_eq!(cx.hypot(&quiet, &zero).to_string(), "NaN19");
+    assert_eq!(cx.hypot3(&zero, &quiet, &zero).to_string(), "NaN19");
+    let norm = cx.hypot3(&-&zero, &zero, &-&zero);
+    assert!(norm.is_zero() && !norm.is_sign_negative());
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+    Ok(())
+}

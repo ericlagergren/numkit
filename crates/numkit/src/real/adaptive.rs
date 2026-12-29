@@ -426,8 +426,17 @@ impl<T: RealEndpoint> Node<T> {
         cache: &BTreeMap<*const Self, Enclosed<T>>,
         p: usize,
     ) -> Option<crate::Rational> {
+        self.ratio_with_cache(cache, p, &mut BTreeMap::new())
+    }
+
+    /// Share reconstructed values when one proof uses several roots.
+    fn ratio_with_cache(
+        &self,
+        cache: &BTreeMap<*const Self, Enclosed<T>>,
+        p: usize,
+        values: &mut BTreeMap<*const Self, crate::Rational>,
+    ) -> Option<crate::Rational> {
         let mut stack = vec![self];
-        let mut values = BTreeMap::new();
         while let Some(node) = stack.pop() {
             let key = core::ptr::from_ref(node);
             if values.contains_key(&key) {
@@ -439,6 +448,13 @@ impl<T: RealEndpoint> Node<T> {
                 Self::Surd(x) => x.as_rational()?.clone(),
                 Self::Exact(x) => x.pass_ratio(p)?,
                 _ if bounds.is_singleton() => bounds.as_bounds().0.pass_ratio(p)?,
+                Self::Apply(UnaryOp::Neg, x) => {
+                    let Some(value) = values.get(&Rc::as_ptr(&x.node)) else {
+                        stack.extend([node, &x.node]);
+                        continue;
+                    };
+                    -value
+                }
                 Self::Combine(
                     op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div),
                     a,
@@ -470,7 +486,7 @@ impl<T: RealEndpoint> Node<T> {
             };
             values.insert(key, value);
         }
-        values.remove(&core::ptr::from_ref(self))
+        values.get(&core::ptr::from_ref(self)).cloned()
     }
 
     /// Evaluate every node once at the precision of `cx`.
@@ -672,9 +688,11 @@ impl<T: RealEndpoint> Node<T> {
                     }
                 } else if bounds.contains_zero()
                     && matches!(x, Node::Combine(BinaryOp::Add | BinaryOp::Sub, ..))
-                    && x.logs_cancel()
                 {
-                    bounds = Bounds::new(-T::ZERO, T::ZERO)?;
+                    let mut values = BTreeMap::new();
+                    if x.logs_cancel(|arg| arg.ratio_with_cache(cache, precision, &mut values)) {
+                        bounds = Bounds::singleton(T::ZERO)?;
+                    }
                 }
             }
             if bounds.is_singleton() && bounds.contains_zero() {

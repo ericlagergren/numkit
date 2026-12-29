@@ -5,7 +5,8 @@ use alloc::vec::Vec;
 use super::{accumulator, dot, finite, validate};
 use crate::{Context, ConversionError, Decimal, lbfgs};
 
-/// Maximum number of observations, including zero-weight rows.
+/// Former observation limit, retained for source compatibility.
+/// Both fitting functions accept longer slices.
 pub const MAX_ROWS: usize = 4096;
 /// Maximum absolute adjusted exponent of each numerical input or coefficient.
 pub const MAX_ADJUSTED: u64 = 8192;
@@ -53,17 +54,20 @@ pub(super) fn fit<const N: usize, R: Family<N>>(
     penalties: &[Decimal; N],
     options: &lbfgs::Options,
 ) -> Result<Fit<N>, ConversionError> {
-    if rows.len() > MAX_ROWS || N > 64 || !(1..=4096).contains(&options.precision) {
+    if N > 64 || !(1..=4096).contains(&options.precision) {
         return Err(ConversionError::Range);
     }
     let mut work = context(options.precision + GUARD)?;
-    let mut prepared = Vec::with_capacity(rows.len());
+    let mut prepared = Vec::new();
     for row in rows {
         let (predictors, weight) = row.design();
         predictors.iter().try_for_each(input)?;
         nonnegative(weight)?;
         let state = row.prepare(&mut work)?;
         if !weight.is_zero() {
+            prepared
+                .try_reserve(1)
+                .map_err(|_| ConversionError::Range)?;
             prepared.push((row, state));
         }
     }

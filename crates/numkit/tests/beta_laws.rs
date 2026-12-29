@@ -113,6 +113,19 @@ fn cancellation_in_terminating_densities() -> Test {
 }
 
 #[test]
+fn terminating_density_with_one_large_shape() -> Test {
+    // B(n,1) = 1/n. At 0.1 the density n*x^(n-1) fits exactly even
+    // though a product with n factors would be unsuitable here.
+    let n = D::from(100_001);
+    let expected = D::new(100_001, 100_000);
+    let mut cx = Context::new(8)?.with_rounding(Rounding::Floor);
+    assert_eq!(cx.beta_pdf(&D::new(1, 1), &n, &D::ONE), expected);
+    assert_eq!(cx.beta_pdf(&D::new(9, 1), &D::ONE, &n), expected);
+    assert!(cx.status().is_empty());
+    Ok(())
+}
+
+#[test]
 fn direct_small_tails_and_near_median_inverse() -> Test {
     let mut c = Context::new(18)?;
     let t = D::from(2);
