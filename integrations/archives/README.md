@@ -82,6 +82,13 @@ the payload. Bound the whole message and collection counts separately.
 Large integer conversion and fraction reduction can require additional
 time and scratch memory.
 
+The [compatibility tests](tests/serde_compat.rs) read the scalar fields of
+the [historical Serde corpus](../../crates/numkit/tests/serde_compat.tsv).
+They remove Postcard framing, wrap the payload in each enabled archive
+format and compare the decoded number's Postcard bytes to the original
+field. This preserves redundant DPD declets even when text would normalize
+them. Complex numbers are tested as two scalar fields.
+
 ```sh
 cargo test --locked
 cargo test --locked --features borsh

@@ -26,7 +26,7 @@ use core::fmt;
 
 use arrow_array::{
     PrimitiveArray,
-    builder::PrimitiveBuilder,
+    builder::{ArrayBuilder, PrimitiveBuilder},
     types::{DecimalType, validate_decimal_precision_and_scale},
 };
 use arrow_schema::DataType;
@@ -34,7 +34,7 @@ use num_traits::{FromBytes, ToBytes};
 use numkit::{ArrowDecimal, ByteOrder, ConversionError, Operand, Scaled256};
 pub use parquet::{decode_parquet_payloads, encode_parquet_payloads};
 
-/// Invalid metadata or the first non-null row that could not be converted.
+/// Invalid metadata or a non-null row that could not be converted.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Error {
     /// Arrow width, precision and signed scale.
@@ -92,23 +92,66 @@ pub fn encode<D: DecimalType<Native: FromBytes<Bytes: Default + Sized>>>(
     precision: u8,
     scale: i8,
 ) -> Result<PrimitiveArray<D>, Error> {
-    let codec = codec::<D>(precision, scale)?;
-    let mut builder = PrimitiveBuilder::<D>::with_capacity(rows.len())
-        .with_data_type(D::TYPE_CONSTRUCTOR(precision, scale));
-    for (i, row) in rows.iter().enumerate() {
-        if let Some(value) = row {
-            let mut bytes = <D::Native as FromBytes>::Bytes::default();
-            codec.write(value, bytes.as_mut()).map_err(|source| Error {
-                data_type: D::TYPE_CONSTRUCTOR(precision, scale),
-                row: Some(i),
-                source,
-            })?;
-            builder.append_value(D::Native::from_le_bytes(&bytes));
-        } else {
-            builder.append_null();
-        }
+    let mut builder = DecimalBuilder::<D>::with_capacity(rows.len(), precision, scale)?;
+    for row in rows {
+        builder.append(row.as_ref())?;
     }
     Ok(builder.finish())
+}
+
+/// Incremental form of [`encode`] for checking output precision before
+/// evaluating the next input row.
+#[derive(Debug)]
+pub struct DecimalBuilder<D: DecimalType> {
+    codec: ArrowDecimal,
+    data_type: DataType,
+    builder: PrimitiveBuilder<D>,
+}
+
+impl<D: DecimalType<Native: FromBytes<Bytes: Default + Sized>>> DecimalBuilder<D> {
+    /// Reserve space for `capacity` rows at the given precision and scale.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid decimal metadata before allocating buffers.
+    pub fn with_capacity(capacity: usize, precision: u8, scale: i8) -> Result<Self, Error> {
+        let codec = codec::<D>(precision, scale)?;
+        let data_type = D::TYPE_CONSTRUCTOR(precision, scale);
+        let builder = PrimitiveBuilder::with_capacity(capacity).with_data_type(data_type.clone());
+        Ok(Self {
+            codec,
+            data_type,
+            builder,
+        })
+    }
+
+    /// Append a value or null, rescaling exactly as in [`encode`].
+    ///
+    /// # Errors
+    ///
+    /// Non-finite values, inexact scale changes and precision overflow
+    /// leave the builder unchanged. The error row counts prior appends.
+    pub fn append(&mut self, row: Option<&impl Operand>) -> Result<(), Error> {
+        if let Some(value) = row {
+            let mut bytes = <D::Native as FromBytes>::Bytes::default();
+            self.codec
+                .write(value, bytes.as_mut())
+                .map_err(|source| Error {
+                    data_type: self.data_type.clone(),
+                    row: Some(self.builder.len()),
+                    source,
+                })?;
+            self.builder.append_value(D::Native::from_le_bytes(&bytes));
+        } else {
+            self.builder.append_null();
+        }
+        Ok(())
+    }
+
+    /// Return the array of successfully appended rows.
+    pub fn finish(mut self) -> PrimitiveArray<D> {
+        self.builder.finish()
+    }
 }
 
 /// Read an Arrow array or slice at its declared scale. Null payloads are ignored.
@@ -120,18 +163,33 @@ pub fn encode<D: DecimalType<Native: FromBytes<Bytes: Default + Sized>>>(
 pub fn decode<D: DecimalType<Native: ToBytes>>(
     array: &PrimitiveArray<D>,
 ) -> Result<Vec<Option<Scaled256>>, Error> {
+    let iter = decode_iter(array)?;
+    let mut rows = Vec::with_capacity(iter.len());
+    for row in iter {
+        rows.push(row?);
+    }
+    Ok(rows)
+}
+
+/// Read an Arrow array or slice one row at a time, ignoring null payloads.
+/// Each item is checked independently, so iteration can resume after a bad row.
+///
+/// # Errors
+///
+/// Rejects invalid metadata immediately, including for empty arrays. A
+/// coefficient outside the declared precision produces an error item at
+/// its zero-based row relative to the slice.
+pub fn decode_iter<D: DecimalType<Native: ToBytes>>(
+    array: &PrimitiveArray<D>,
+) -> Result<impl ExactSizeIterator<Item = Result<Option<Scaled256>, Error>> + '_, Error> {
     let codec = codec::<D>(array.precision(), array.scale())?;
-    let mut rows = Vec::with_capacity(array.len());
-    for (i, row) in array.iter().enumerate() {
-        let value = row
-            .map(|n| codec.read(n.to_le_bytes().as_ref()))
+    Ok(array.iter().enumerate().map(move |(i, row)| {
+        row.map(|n| codec.read(n.to_le_bytes().as_ref()))
             .transpose()
             .map_err(|source| Error {
                 data_type: D::TYPE_CONSTRUCTOR(array.precision(), array.scale()),
                 row: Some(i),
                 source,
-            })?;
-        rows.push(value);
-    }
-    Ok(rows)
+            })
+    }))
 }
