@@ -136,6 +136,43 @@ fn repeated_products_reuse_scratch() {
     assert!(ctx.status().is_empty());
 }
 
+#[test]
+fn clenshaw_curtis_allocates_only_for_complete_grids() {
+    use numkit::ClenshawCurtisStop::{Converged, EvaluationLimit};
+
+    LARGEST.set(0);
+    let report = Decimal::clenshaw_curtis(
+        Decimal::ZERO,
+        Decimal::ONE,
+        Context::MAX_PRECISION - 24,
+        &Decimal::ZERO,
+        2,
+        |_, _| Err(numkit::ConversionError::Invalid),
+    )
+    .unwrap();
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(report.stop, EvaluationLimit);
+    assert_eq!(report.evaluations, 0);
+
+    let run = |budget| {
+        LARGEST.set(0);
+        let report = Decimal::clenshaw_curtis(
+            Decimal::ZERO,
+            Decimal::ONE,
+            24,
+            &Decimal::new(1, 12),
+            budget,
+            |_, _| Ok(Decimal::ONE),
+        )
+        .unwrap();
+        let largest = LARGEST.get();
+        assert_eq!(report.stop, Converged);
+        assert_eq!(report.evaluations, 9);
+        largest
+    };
+    assert_eq!(run(9), run(u32::MAX));
+}
+
 /// The exact product exceeds u128, but the binary kernel can round it
 /// without growing even an empty scratch buffer.
 #[test]
