@@ -1,10 +1,11 @@
 # Four-lane fixed-point products on AArch64
 
-The [product experiment](../crates/numkit/src/interchange/neon/products.rs)
+The [NEON kernel](../crates/numkit/src/interchange/neon/cent_kernel.rs)
 builds only in unit tests on little-endian AArch64 with NEON enabled.
 It multiplies two `Fixed32<2>` columns, rounding each product once to two
 places with ties to even. Production dispatch is unchanged. Native ARM
-measurements are pending.
+measurements are pending. The [test harness](../crates/numkit/src/interchange/products.rs)
+also exercises an [eight-lane AVX2 kernel](avx2-products.md) on x86-64.
 
 ## Exact quotient and rounding
 
@@ -37,7 +38,7 @@ failing slot and the entire suffix untouched.
 The tests check every unsigned 16-bit magnitude against both 1 and
 65,535, with both signs, using an independent signed 64-bit quotient and
 remainder. Offset slices exercise all four word positions within a
-16-byte boundary, lengths 0–11 and 63–71, and every first overflow
+16-byte boundary, lengths 0–16 and 63–79, and every first overflow
 position. Whole backing arrays include sentinel rows before and after
 the destination. Both the scalar loop and the public batch method are
 checked against the same reference.
@@ -75,7 +76,8 @@ done
 Each process checks three paths on the same input and output shapes.
 `scalar` calls the checked scalar operation per row, `batch` calls
 `Fixed32::batch_mul` and `neon` tries the four-lane kernel.
-Lengths 3 and 7 exercise a tail and one vector plus a tail. At 1,025
+Lengths 3 and 7 exercise a tail and one vector plus a tail. The 8, 9,
+15 and 16 row controls also match the AVX2 experiment. At 1,025
 rows the inputs are all eligible, exceed the bound every thirteenth
 row, or exceed it on every row. Buffer construction, warmup and
 verification happen outside the timed loop. Each sample lasts at least

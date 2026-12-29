@@ -171,6 +171,9 @@ impl Context {
     }
 
     /// Logarithm in a finite positive base other than one.
+    /// Rational results use a single context division, including
+    /// [`Status::INVALID_OPERATION`] for a repeating binary expansion
+    /// in an exact context. Irrational results use the logarithm series.
     pub fn log_base(&mut self, x: &Float, base: &Float) -> Float {
         self.logarithm(x, Some(base))
     }
@@ -212,8 +215,17 @@ impl Context {
             if x == b {
                 return Float::ONE;
             }
-            if x.sig == BigUint::ONE && b.sig == BigUint::ONE {
-                return self.div(&Float::from(x.exp), &Float::from(b.exp));
+            // log2 just above or below an exact power of two can round
+            // differently even when the mantissa rounds to the power.
+            if *b == Float::from(2) && x.precision() > self.precision() + 8 {
+                let mut m = x.clone();
+                m.exp -= x.adjusted();
+                if let Some((n, delta)) = m.near_integer(self.precision()) {
+                    let k = x.adjusted() + n - 1;
+                    if k != 0 {
+                        return self.near(&Float::from(k), delta.neg);
+                    }
+                }
             }
             if let Some(r) = BinaryReal::exact_log_ratio(x, b) {
                 return self.from_rational(&r);

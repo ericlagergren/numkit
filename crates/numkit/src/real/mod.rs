@@ -454,8 +454,18 @@ impl<T: RealEndpoint> Real<T> {
         self.unary(UnaryOp::Powi(exponent))
     }
 
-    /// Principal real root. Negative arguments need an odd degree.
-    /// A zero degree gives a domain error when evaluated.
+    /// Build the principal real nth root. Degree one returns the input and
+    /// degree two uses [`Self::sqrt`]. Odd degrees allow negative arguments.
+    /// A zero degree or a negative argument to an even root gives
+    /// [`RealError::Domain`] during evaluation. Even roots whose inputs
+    /// straddle zero may require further refinement.
+    ///
+    /// ```
+    /// use numkit::{Decimal, real::DecimalReal};
+    /// let x = DecimalReal::from(-32).nth_root(5);
+    /// assert!(x.enclose(4)?.contains(Decimal::from(-2)));
+    /// # Ok::<(), numkit::real::RealError>(())
+    /// ```
     pub fn nth_root(self, degree: u32) -> Self {
         match degree {
             1 => self,
@@ -506,7 +516,9 @@ impl<T: RealEndpoint> Real<T> {
     /// the angle lets the evaluator refine π along with the sine. For
     /// π and direct products or quotients of π by a nonzero rational
     /// leaf, exact multiples of π/2 use their quarter-turn values.
-    /// Exact zeros follow the usual real-point convention and round to +0.
+    /// Exact zeros round to +0. A single addition or subtraction of a
+    /// recognized quarter turn and a small nonzero rational leaf can
+    /// also use the quarter turn to reduce the argument.
     ///
     /// ```
     /// use numkit::Decimal;

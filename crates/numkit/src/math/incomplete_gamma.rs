@@ -5,6 +5,7 @@ use super::{Work, reflected};
 use crate::{BigInt, Context, Decimal, Operand, Status};
 
 mod distribution;
+pub(crate) mod integer;
 mod inverse;
 mod poisson;
 
@@ -160,8 +161,8 @@ impl Context {
     /// t^(a−1) exp(−t) from zero to x divided by Γ(a).
     ///
     /// Requires finite a > 0 and x ≥ 0, including +∞. Uses directed
-    /// bounds and the context rounding mode. At a = 1, round −expm1(−x)
-    /// with certified bounds.
+    /// bounds in the context's rounding mode. At a = 1, round −expm1(−x)
+    /// with certified bounds. See [`Self::gamma_q`] for working limits.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -179,38 +180,13 @@ impl Context {
     /// infinity divided by Γ(a). The domain is finite a > 0 and x ≥ 0,
     /// including +∞. Both endpoints are exact.
     ///
-    /// At a = 1, round exp(−x) using [`Self::exp_certified`]. Other shapes
+    /// At a = 1, round exp(−x) using [`Self::exp_certified`]. Integer
+    /// shapes through 64 use a finite sum or a positive series. Other shapes
     /// use a positive series or an enclosed continued fraction.
-    /// Unrepresentable work signals [`Status::INSUFFICIENT_STORAGE`].
+    /// After endpoint handling, an exact context or exhausted working
+    /// precision or storage signals [`Status::INSUFFICIENT_STORAGE`].
     pub fn gamma_q(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
-    }
-
-    /// At a small integer shape k the first term is x^k/k!. The
-    /// true P lies strictly below it with relative error less than x.
-    /// Use the side only if the coefficient is short and exact, or
-    /// for k=1 if x² is smaller than the input quantum.
-    fn gamma_leading_term(&self, a: &Decimal, x: &Decimal) -> Option<Decimal> {
-        let k = u32::try_from(a).ok()?;
-        if k == 1 && 2 * (x.adjusted() + 1) <= x.exp {
-            return Some(x.clone());
-        }
-        if k > 64 {
-            return None;
-        }
-        let mut guard = Self {
-            p: self.p + 4,
-            ..Self::DEFAULT
-        };
-        let mut term = Decimal::ONE;
-        for i in 1..=k {
-            term = guard.mul(&term, x);
-            term = guard.div(&term, &Decimal::from(i));
-            if !term.is_finite() || term.is_zero() || guard.status().contains(Status::INEXACT) {
-                return None;
-            }
-        }
-        Some(term)
     }
 
     /// Round the negation once, reflecting all sign-sensitive modes.
@@ -245,17 +221,15 @@ impl Context {
                 self.exp_certified(&neg_x)
             };
         }
+        if let Ok(n @ 2..=64) = u32::try_from(a) {
+            return self.integer_gamma(n, x, want);
+        }
         if !self.refinable() {
             return self.limit();
         }
-        if x.adjusted() < -(self.p as i64 + 8) && *a >= Decimal::ONE {
+        if want == Tail::Upper && x.adjusted() < -(self.p as i64 + 8) && *a > Decimal::ONE {
             // P ≤ x^a/Γ(a+1) ≤ x, strictly positive even after underflow.
-            if want == Tail::Upper {
-                return self.near(&Decimal::ONE, true);
-            }
-            if let Some(lead) = self.gamma_leading_term(a, x) {
-                return self.near(&lead, true);
-            }
+            return self.near(&Decimal::ONE, true);
         }
         if x.adjusted() >= 19 && a.adjusted() < x.adjusted() - 1 {
             // Markov's inequality gives Q ≤ 2^a exp(−x/2).

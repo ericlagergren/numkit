@@ -112,6 +112,12 @@ class Inventory(unittest.TestCase):
         self.assertEqual(contract.read_bytes(), b"candidate")
         self.assertEqual(harness.read_bytes(), b"edited")
 
+    def test_new_kani_controls(self):
+        current = set(proof_kani.inventory(True))
+        proof_kani.require_controls(current - {"proofs::fixed64_checked_add"})
+        with self.assertRaisesRegex(ValueError, "covers and a mutation"):
+            proof_kani.require_controls(current - {"proofs::add_sub_32"})
+
     def test_kani(self):
         name = proof_kani.PREFIX + "add"
         harness = {

@@ -41,10 +41,15 @@ and status against the limit from below at L. If they disagree, the
 density calculation resolves the result.
 
 The CDF and survival function use the respective
-[regularized incomplete gamma kernels](incomplete-gamma.md). Pass a
-small upper probability directly to `poisson_isf`. At λ = 2 a survival
-probability of 10⁻²⁰⁰⁰ is meaningful even when the finite-precision CDF
-rounds to one.
+[regularized incomplete gamma kernels](incomplete-gamma.md) with shape
+k+1. Counts 0 through 63 use certified
+bounds specialized to small integer shapes. Larger supported counts use
+the general directed gamma enclosures.
+
+To recover a rare upper-tail count, pass the small probability to
+`poisson_isf` directly. For example, at λ = 2
+a survival probability of 10⁻²⁰⁰⁰ is meaningful even when the corresponding
+finite-precision CDF rounds to one.
 
 ## Quantile decisions
 
