@@ -342,14 +342,18 @@ fn high_mixed_moments() -> Test {
     let f = factorial(65);
     let numerator = &f * &f;
     let denominator = factorial(131);
-    for mode in MODES {
-        let mut c = Context::new(16)?.with_rounding(mode);
-        let mut reference = c;
-        assert_eq!(
-            c.dirichlet_moment(&pair, &[65, 65]),
-            reference.div(&numerator, &denominator)
-        );
-        assert_eq!(c.status(), reference.status());
+    // The lower precision uses log-gamma bounds, while the higher
+    // precision can form the exact rising product on its first pass.
+    for precision in [16, 130] {
+        for mode in MODES {
+            let mut c = Context::new(precision)?.with_rounding(mode);
+            let mut reference = c;
+            assert_eq!(
+                c.dirichlet_moment(&pair, &[65, 65]),
+                reference.div(&numerator, &denominator)
+            );
+            assert_eq!(c.status(), reference.status());
+        }
     }
     // X(1-X) <= 1/4, so the positive moment is below the smallest subnormal.
     let halves = [D::new(5, 1), D::new(5, 1)];
@@ -389,6 +393,31 @@ fn variance_with_remote_common_scale() -> Test {
             a
         );
         assert!(exact.status().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_covariance_preserves_sign_at_underflow() -> Test {
+    // For a = 2.5e599, the exact magnitude 1 / (4 + 8a) lies just
+    // below half the least subnormal. Both signs matter for ties and
+    // directed modes. The larger shape exercises deeper underflow.
+    for shape in ["2.5e599", "2.5e900"] {
+        let a: D = shape.parse()?;
+        let denominator = &D::from(4) + &(&a * D::from(8));
+        let pair = [a.clone(), a];
+        for mode in MODES {
+            let mut c = Context::new(3)?
+                .with_exponents(-598, 598)?
+                .with_rounding(mode);
+            let mut reference = c;
+            for (i, numerator) in [(0, D::ONE), (1, -D::ONE)] {
+                let value = c.dirichlet_covariance(&pair, 0, i);
+                let expected = reference.div(&numerator, &denominator);
+                assert!(value.total_cmp(&expected).is_eq(), "{shape} {mode:?} {i}");
+                assert_eq!(c.clear_status(), reference.clear_status());
+            }
+        }
     }
     Ok(())
 }
