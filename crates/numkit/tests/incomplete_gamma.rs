@@ -89,6 +89,18 @@ fn domains_and_work_limits() {
 }
 
 #[test]
+fn normalization_outside_working_range() -> Result<(), Box<dyn std::error::Error>> {
+    let shape: Decimal = format!("1e{}", numkit::MAX_EXPONENT).parse()?;
+    let mut cx = Context::new(8)?;
+    cx.raise(Status::CLAMPED);
+    // The finite shape can be supplied even though its log-gamma exceeds
+    // the working exponent range. Only the final failure reaches the caller.
+    assert!(cx.gamma_q(&shape, &Decimal::ONE).is_nan());
+    assert_eq!(cx.status(), Status::CLAMPED | Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
 fn extreme_tails() {
     // mpmath.gammainc(a,x,inf,regularized=True) at 40 digits. As a→0
     // the leading coefficient of Q(a,x) is the exponential integral E1(x).

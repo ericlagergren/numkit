@@ -52,14 +52,14 @@ pub(super) fn shapes(a: &Decimal, b: &Decimal) -> Option<(u32, u32)> {
 /// the same shape range. All binomials and their updates fit u128.
 pub(super) fn tail(cx: &mut Context, u: &Bounds, v: &Bounds, a: u32, b: u32, upper: bool) -> Pass {
     let n = a + b - 1;
-    let mut sum = point(&Decimal::ZERO)?;
+    let mut sum = Bounds::decimal_point(0, 0);
     let mut choose = 1u128;
     for j in 0..=n {
         if (j < a) == upper {
             let term = u
                 .powi_with(j as i32, cx)?
                 .mul_with(&v.powi_with((n - j) as i32, cx)?, cx)?
-                .mul_with(&point(&Decimal::from(choose))?, cx)?;
+                .mul_with(&point(&Decimal::from(choose)), cx)?;
             sum = sum.add_with(&term, cx)?;
         }
         if j < n {
