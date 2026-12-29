@@ -82,12 +82,70 @@ fn invalid_or_nearby_inputs_do_not_prove_equality() -> Test {
         assert!(gap.bounds_with(&T::Context::new(16)?)?.contains_zero());
         assert_eq!(gap.sign()?, Ordering::Less);
         // An unsupported input expression keeps the ordinary enclosure.
-        let unresolved = (Real::<T>::from(1) + Real::from(1)).ln() - log(2);
-        assert!(
-            unresolved
-                .bounds_with(&T::Context::new(32)?)?
-                .contains_zero()
-        );
+        let log_sin = || Real::<T>::from(1).sin().ln();
+        let bounds = (log_sin() - log_sin()).bounds_with(&T::Context::new(32)?)?;
+        assert!(bounds.contains_zero() && !bounds.is_singleton());
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
+fn exact_arithmetic_inside_logs_reuses_shared_operands() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let log = |n: i32| Real::<T>::from(n).ln();
+        let shared = Real::<T>::from(1) + Real::from(2);
+        assert_eq!(shared.clone().ln().compare(&log(3))?, Ordering::Equal);
+
+        // A separate use of the same addition still means 3, not ln(3).
+        let mixed = &shared + shared.clone().ln();
+        assert_eq!(mixed.enclose(8)?, (Real::from(3) + log(3)).enclose(8)?);
+
+        // The same node is both a coefficient and part of a log argument.
+        // 2 ln(1 + 2) = ln(9).
+        let two = Real::<T>::from(2);
+        let gap = &two * (Real::from(1) + &two).ln() - log(9);
+        assert_eq!(gap.sign()?, Ordering::Equal);
+
+        // The two logarithms share an arithmetic subtree. Each doubling
+        // followed by division keeps its exact value unchanged.
+        let mut x = shared;
+        for _ in 0..256 {
+            x = (&x + &x) / Real::from(2);
+        }
+        let a = -(&x * Real::from(-2));
+        let b = Real::from(2) * (&x - Real::from(1));
+        let product = a.ln() + b.ln();
+        let mut proof = (product - log(24)).evaluator();
+        assert!(!proof.step_with_budget(256)?);
+        assert!(proof.bounds().is_none());
+        proof.step()?;
+        assert_eq!(proof.try_sign()?, Some(Ordering::Equal));
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
+fn arithmetic_arguments_retain_domain_and_refinement_failures() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let two = Real::<T>::from(2);
+        let one = Real::<T>::from(1);
+        for arg in [&one - &two, &two - &two, &two / Real::from(0)] {
+            let invalid = arg.ln();
+            assert_eq!((&invalid - &invalid).sign(), Err(RealError::Domain));
+        }
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let zero = (third * Real::from(3) - &one).ln();
+        assert_eq!((&zero - &zero).sign(), Err(RealError::Domain));
+        let tiny = Real::from(Rational::new(1, 1_000_000_000_000_000_000)?);
+        let gap = (&two + tiny).ln() - two.clone().ln();
+        let mut trial = gap.evaluator();
+        trial.refine_with(&T::Context::new(8)?)?;
+        assert_eq!(trial.try_sign()?, None);
+        assert_eq!(gap.sign()?, Ordering::Greater);
         Ok(())
     }
     check::<Decimal>()?;

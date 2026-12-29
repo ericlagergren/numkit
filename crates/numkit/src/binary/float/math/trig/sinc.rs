@@ -4,7 +4,7 @@ use super::{Context, Float};
 use crate::{Rounding, Status};
 
 /// Enclose πf. The decimal quarter-turn constant uses directed
-/// Machin bounds. Convert outward before doing any binary arithmetic.
+/// Chudnovsky bounds. Convert outward before doing any binary arithmetic.
 pub(super) fn angle(c: &mut Context, f: &Float) -> Option<Float> {
     let digits = c.precision().div_ceil(3) + 1;
     let mut decimal = crate::Context::new(digits).ok()?.with_rounding(c.rounding);

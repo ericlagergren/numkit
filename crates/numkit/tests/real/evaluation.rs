@@ -47,7 +47,7 @@ fn widths_meet_the_requested_tolerance() -> Result {
     // The first two straddle a grid point, so rounding them to the grid
     // would double the width. The last needs more than the initial precision.
     for (x, digits) in [
-        ((Real::pi() * Real::from(2)).sin(), 3),
+        ((Real::pi() * (Real::from(1) + Real::from(1))).sin(), 3),
         (Real::from(1).exp() * Real::from(-1).exp(), 20),
         (huge * root, 5),
     ] {
