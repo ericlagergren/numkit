@@ -580,8 +580,9 @@ impl<T: RealEndpoint> Real<T> {
         self.unary(series::cosh)
     }
 
-    /// Hyperbolic tangent with the reduction limit of [Self::sinh].
-    /// The enclosure stays within the closed interval from −1 to 1.
+    /// Hyperbolic tangent, enclosed within [−1, 1]. At finite precision
+    /// p, arguments entirely above 2p or below −2p need no reduction.
+    /// Otherwise the reduction limit of [Self::sinh] applies.
     pub fn tanh(self) -> Self {
         self.unary(series::tanh)
     }
