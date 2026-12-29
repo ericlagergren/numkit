@@ -147,3 +147,63 @@ fn shared_decimal_and_refinable_bounds() -> Test {
     assert!(upper - lower <= Decimal::new(1, 12));
     Ok(())
 }
+
+#[cfg(feature = "json")]
+#[test]
+fn json_numbers_preserve_the_original_digits() -> Test {
+    use numbers::{Decimal, json_number::JsonNumber};
+
+    // These spellings distinguish exact input from a binary float or
+    // an encoder which discards quantum and zero sign.
+    for text in ["9007199254740993.00", "0.10000000000000000001", "-0.000"] {
+        let number: JsonNumber<Decimal> = json::from_slice(text.as_bytes())?;
+        assert_eq!(number.0.to_string(), text);
+        assert_eq!(json::to_string(&number)?, text);
+        assert_eq!(json::to_string(&number.0)?, format!(r#""{text}""#));
+    }
+    assert!(json::to_string(&JsonNumber(Bid64::INFINITY)).is_err());
+    Ok(())
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn json_cents_require_an_exact_fit() -> Test {
+    use numbers::json_number::JsonNumber;
+
+    type Cents = JsonNumber<Fixed64<2>>;
+    for bytes in [b"123.45".as_slice(), br#""123.45""#] {
+        let cents: Cents = json::from_slice(bytes)?;
+        assert_eq!(cents.0, AMOUNT);
+        assert_eq!(json::to_string(&cents)?, "123.45");
+    }
+    for bytes in [b"123.451".as_slice(), br#""123.451""#, b"1e100"] {
+        assert!(json::from_slice::<Cents>(bytes).is_err());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn json_buffering_can_hide_a_loss_of_precision() -> Test {
+    use numbers::{
+        Decimal,
+        json_number::{self, JsonNumber},
+    };
+    use serde::{Deserialize, de::value::F64Deserializer};
+
+    // The locked serde_json can supply a Value as newly formatted text.
+    // Only the direct input gives the adapter the original token.
+    let text = "0.10000000000000000001";
+    let direct: JsonNumber<Decimal> = json::from_str(text)?;
+    assert_eq!(direct.0.to_string(), text);
+    let value: json::Value = json::from_str(text)?;
+    let buffered: JsonNumber<Decimal> = json::from_value(value)?;
+    assert_eq!(buffered.0.to_string(), "0.1");
+
+    // Receiving an f64 directly is distinguishable from receiving text.
+    let float = || F64Deserializer::<json::Error>::new(0.1);
+    assert!(JsonNumber::<Decimal>::deserialize(float()).is_err());
+    let rounded: Decimal = json_number::shortest::deserialize(float())?;
+    assert_eq!(rounded.to_string(), "0.1");
+    Ok(())
+}
