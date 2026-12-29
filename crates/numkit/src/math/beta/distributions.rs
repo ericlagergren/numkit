@@ -326,6 +326,14 @@ fn probability(
     upper: bool,
 ) -> Pass {
     let (u, v) = coordinates(c, law, x, d, e)?;
+    if law == Law::Fisher
+        && a.is_integer()
+        && b.is_integer()
+        && let (Ok(m), Ok(n)) = (u32::try_from(a), u32::try_from(b))
+        && m.checked_add(n).is_some_and(|sum| sum <= 65)
+    {
+        return fisher::tail(c, &u, &v, m, n, upper);
+    }
     let tail = law == Law::Fisher && upper;
     let (z, a, b, tail) = if u.as_bounds().1 <= v.as_bounds().1 {
         (u, a, b, tail)
