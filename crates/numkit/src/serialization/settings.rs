@@ -151,7 +151,7 @@ impl<'de> de::Visitor<'de> for Settings {
                 }
                 p as usize
             }
-            2 => next::<(usize, Option<usize>), _>(&mut seq)?.0,
+            2 => next::<(usize, Option<u64>), _>(&mut seq)?.0,
             3 => next(&mut seq)?,
             _ => return Err(de::Error::custom("unsupported decimal context version")),
         };
