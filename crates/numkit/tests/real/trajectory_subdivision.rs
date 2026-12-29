@@ -248,7 +248,6 @@ fn checked_term_count_includes_optional_path() -> Test {
     );
     for (steps, order) in [
         (0, 1),
-        (129, 0),
         (usize::MAX, 1),
         (1, usize::MAX),
         (2, usize::MAX / 2),
@@ -260,7 +259,7 @@ fn checked_term_count_includes_optional_path() -> Test {
         include_path: false,
         ..controls(1, usize::MAX / 2)
     };
-    for opts in [controls(128, 16), endpoint] {
+    for opts in [controls(129, 16), endpoint] {
         let r = run(opts)?;
         assert_eq!(r.endpoint.state, x);
         assert_eq!(r.endpoint.accumulated_remainder, D::ZERO);

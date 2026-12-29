@@ -16,7 +16,7 @@ pub const MAX_DIMENSION: usize = 8;
 /// Maximum requested output precision in significant digits.
 pub const MAX_PRECISION: usize = Context::MAX_PRECISION - 16;
 /// Maximum additional field evaluations after the two initial calls.
-pub const MAX_REFINEMENTS: usize = 32;
+pub const MAX_REFINEMENTS: usize = usize::MAX - 2;
 /// Maximum number of digits in each supplied endpoint.
 pub const MAX_DIGITS: usize = Context::MAX_PRECISION;
 
@@ -118,7 +118,7 @@ pub struct Report<const N: usize> {
 /// # Errors
 ///
 /// Returns [`RealError::Limit`] outside 1–8 dimensions, 1–[`MAX_PRECISION`] digits,
-/// 0–32 refinements or above [`MAX_DIGITS`] digits per external endpoint.
+/// 0–[`MAX_REFINEMENTS`] refinements or above [`MAX_DIGITS`] digits per external endpoint.
 /// Nonfinite times, invalid initial containment or detected contradictory
 /// enclosures give [`RealError::Domain`]. A failed self-map or contraction
 /// check gives [`RealError::Unresolved`]. Try a shorter interval or a

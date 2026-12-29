@@ -19,7 +19,7 @@ pub struct Threshold {
     pub level: Decimal,
     /// Absolute width goal for the physical time interval.
     pub target: Decimal,
-    /// Maximum interval Newton passes, 0 through 128.
+    /// Maximum interval Newton passes.
     pub max_iterations: usize,
 }
 
@@ -107,7 +107,7 @@ pub struct ThresholdReport<const N: usize> {
 ///
 /// An invalid component, nonfinite level, negative or nonfinite
 /// target or detected contradiction gives [`RealError::Domain`].
-/// More than eight dimensions, 128 passes or [`MAX_DIGITS`] digits in a query decimal gives
+/// More than eight dimensions or [`MAX_DIGITS`] digits in a query decimal gives
 /// [`RealError::Limit`]. Validation, field and arithmetic errors
 /// propagate. A failed trajectory proof is an error. A valid trajectory
 /// with an undecided threshold gives [`ThresholdOutcome::Unresolved`].
@@ -128,9 +128,7 @@ pub fn locate_threshold<const N: usize>(
     {
         return Err(RealError::Domain);
     }
-    if query.max_iterations > 128
-        || query.level.precision().max(query.target.precision()) > MAX_DIGITS
-    {
+    if query.level.precision().max(query.target.precision()) > MAX_DIGITS {
         return Err(RealError::Limit);
     }
     if N > super::MAX_DIMENSION {

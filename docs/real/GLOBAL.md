@@ -73,7 +73,8 @@ used. `Stop::Stalled` means no leaf that could improve the upper bound
 can split further at this precision. All three outcomes preserve the
 global bound and feasible point.
 
-Use 1–8 axes, a positive precision p and 0–256 splits. The limit for p
+Use 1–8 axes, a positive precision p and a split budget s such that
+3 + 2s potential point probes fit in `usize`. The limit for p
 and each external coefficient is `Context::MAX_PRECISION`, which leaves
 room for exponent arithmetic and internal offsets on this platform.
 For s completed splits the search uses
@@ -84,7 +85,7 @@ errors propagate, including overflow while bounding the gap.
 The [tests](../../crates/numkit/tests/real/global.rs) include a two-well polynomial, a constrained
 mixed-corner minimum, a quadratic on a box crossing zero, equal upper
 bounds with different point values, an unattained infimum, stalled
-leaves, contradictory callbacks and the full 256-split budget.
+leaves, contradictory callbacks and a 257-split budget.
 
 ## Simultaneous inequalities
 

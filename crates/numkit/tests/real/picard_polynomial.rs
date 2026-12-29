@@ -96,7 +96,7 @@ fn coupled_polynomial_satisfies_the_ode_with_lipschitz_one() -> Test {
 fn refining_exponential_residual_retains_the_uncertain_family() -> Test {
     // P = 1+s+s²/2, f=y. True residual −s²/2 and E=0.1.
     let mut prior = D::ONE;
-    for depth in [0, 1, 3, 6] {
+    for depth in [0, 1, 3, 6, 7] {
         let initial = span(D::new(95, 2), D::new(11, 1))?;
         let r = validate_polynomial(
             core::array::from_ref(&initial),
@@ -346,6 +346,39 @@ fn higher_degree_candidate_uses_every_coefficient() -> Test {
 }
 
 #[test]
+fn deepest_grid_has_an_exact_first_midpoint() -> Test {
+    // Stop after inspecting the first midpoint. Computing its coefficient
+    // as 5^(depth+1) in i128 would overflow on 64-bit targets.
+    let options = PolynomialOptions {
+        precision: 80,
+        depth: usize::BITS - 2,
+    };
+    let mut calls = 0;
+    let r = validate_polynomial(
+        &[point(0)?],
+        &[point(0)?],
+        &D::ZERO,
+        &D::ONE,
+        &[&[]],
+        options,
+        |time, _, mut cx| {
+            calls += 1;
+            if calls == 3 {
+                assert_eq!(
+                    time.mul_with(&point(1usize << (options.depth + 1))?, &mut cx)?,
+                    point(1)?
+                );
+                return Err(RealError::Unresolved);
+            }
+            fixed(0)
+        },
+    );
+    assert_eq!(calls, 3);
+    assert_eq!(r, Err(RealError::Unresolved));
+    Ok(())
+}
+
+#[test]
 fn dimension_and_resource_limits() -> Test {
     let zero = point(0)?;
     let initial: [Bounds; 8] = core::array::from_fn(|_| zero.clone());
@@ -382,7 +415,12 @@ fn dimension_and_resource_limits() -> Test {
             |_, _, _| Err(RealError::Unresolved),
         )
     };
-    for (p, d) in [(0, 0), (Context::MAX_PRECISION, 0), (1, 7), (1, u32::MAX)] {
+    for (p, d) in [
+        (0, 0),
+        (Context::MAX_PRECISION, 0),
+        (1, usize::BITS - 1),
+        (1, u32::MAX),
+    ] {
         assert_eq!(run(&[], p, d), Err(RealError::Limit));
     }
     assert_eq!(run(&[D::NAN], 1, 0), Err(RealError::Domain));
