@@ -87,8 +87,7 @@ impl AlgebraicReal {
     /// Common denominator bit limit for selected arithmetic operations.
     /// Does not restrict [`Self::new`].
     pub const MAX_DENOMINATOR_BITS: u64 = 1024;
-    /// Component bit limit for arithmetic images and radical conversions.
-    /// Does not restrict constructor endpoints, refinement or comparisons.
+    /// Historical endpoint component bit limit, no longer enforced.
     pub const MAX_ENDPOINT_BITS: u64 = 4096;
     /// Historical bisection limit, no longer enforced on caller requests.
     pub const MAX_STEPS: u32 = 4096;
