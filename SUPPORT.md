@@ -1119,6 +1119,10 @@ calculations. The decimal context accepts binary inputs through
 exceeds the conversion budget, `try_as_decimal` returns a range error
 and `as_decimal` supplies a signaling NaN.
 
+Use [binary `log2p1` and `log10p1`](docs/math/binary-shifted-logs.md)
+to round the logarithm of one plus a dyadic input directly. They
+preserve signed zeros and detect exact powers before refinement.
+
 Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
 ln(exp(x)+exp(y)) without forming the individual exponentials.
 It preserves the direction of a correction too small to represent.
@@ -1187,9 +1191,11 @@ assert!(cx.clear_status().contains(Status::INEXACT));
   digits. Set a finite precision with `Context::new`. `DECIMAL32` through
   `DECIMAL256` apply the corresponding interchange limits and clamping.
 - For floating words, `InterchangeContext` gets precision from the type
-  and needs no allocator. Its [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags)
-  also records rounding conditions for all signed `DecimalFixed` types
-  while preserving checked errors. Both context types accumulate conditions until
+  and needs no allocator. For all signed `DecimalFixed` types use
+  [`fixed_mul` and `fixed_div`](docs/math/fixed-products.md) or
+  [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags).
+  These methods record rounding conditions and preserve checked
+  errors. Both context types accumulate conditions until
   `clear_status`. `check` inspects all accumulated traps. `checked` and
   `eval` report only conditions from the current block that intersect the
   parent's trap mask, then retain the flags in the parent.
@@ -1263,8 +1269,11 @@ the machine has. It does not measure elapsed time. Bound the precision, the
 exponents and the length of untrusted input before calculating with it.
 
 See the [numerical guarantees](docs/math/guarantees.md) for rounding
-rules, unresolved decisions and approximations. Some functions still
-have limits of their own.
+rules, unresolved decisions and approximations. Decimal gamma and
+Gaussian functions refine within the context's working precision
+capacity. The Gaussian `*_certified_with_limit` methods accept an
+explicit limit on working precision. Some functions still have limits
+of their own.
 
 | Operation | Limit |
 | --- | --- |
@@ -1924,6 +1933,16 @@ workspace internally. Every method leaves the destination unchanged on
 error, including intermediate overflow.
 
 ## Composite types
+
+With `alloc`, [`Quaternion`](crates/numkit/src/quaternion.rs) stores four
+exact `Rational` components in real, i, j, k order. The Hamilton product
+is associative and order matters. For example, `I * J = K` and `J * I = −K`.
+Iterator products preserve factor order. For nonzero `q`, `checked_recip`
+returns `q.conj()` scaled by the reciprocal of `q.norm_sqr()`. Multiplying
+by this inverse on the left or right solves different equations. Zero
+returns `DivisionByZero`. Large components and repeated products can
+exhaust memory. The [tests](crates/numkit/tests/quaternion.rs) compare
+products against exact complex matrices and check two-sided inverses.
 
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
 accepts a mutable `Context` as the final argument to `add_with`,
@@ -2955,12 +2974,19 @@ directed result alone cannot certify an enclosure. Powers that end
 within the working precision, such as 4^1.5 and 32^−0.2, round correctly
 in every mode, including midpoints. The fixed-width `pow` also resolves
 bases next to a short number with a rational power, as in 3.000…01^5
-and 3.000…01^−3. For other fixed-width powers, arbitrary-base logs and special
-functions, check each operation’s guarantee. See the [decimal scalar
-rules](docs/math/guarantees.md) for allocation-backed arithmetic. Use `try_erfc` directly for
-small Gaussian tails. With `alloc`, [`Context::normal_sf`](docs/math/normal.md)
-computes the standard normal upper tail directly and `normal_pdf` gives
-the density. Both use directed bounds to decide rounding and flags.
+and 3.000…01^−3. Other fixed-width powers and arbitrary-base logs can
+round guarded approximations.
+The bounded `try_gamma` method uses a guarded approximation. The bounded
+`try_erf` and `try_erfc` methods use a guarded fallback when the word
+kernel leaves the rounding undecided. Use `try_erfc` directly for small
+Gaussian tails.
+
+With `alloc`, [`Context::erf` and `Context::erfc`](docs/math/certified-erf.md)
+use directed enclosures to settle rounding and status. The [normal
+methods](docs/math/normal.md) provide the same guarantee, including
+`normal_sf` for the direct upper tail and `normal_pdf` for the density.
+See the [decimal scalar rules](docs/math/guarantees.md) for the guarantees
+of other allocation-backed operations.
 
 The [multivariate normal methods](docs/math/multivariate-normal.md)
 handle dimensions 1–16 and require a positive definite covariance.
@@ -2983,8 +3009,9 @@ path-dependent limits from poles, and evaluates the density and log
 density. Means, covariances and mixed moments use exact ratios or
 directed bounds.
 
-Gamma has poles at nonpositive integers. The decimal [gamma family](docs/math/gamma.md)
-uses directed Stirling bounds and checks the destination conditions.
+Gamma has poles at nonpositive integers. The Decimal
+[gamma family](docs/math/gamma.md) uses directed Stirling bounds and
+refines to settle the destination rounding and status.
 
 With `alloc`, [real Lambert W](docs/math/lambert-w.md) solves w exp(w) = x
 on the principal (`Context::lambert_w0`) and lower (`Context::lambert_wm1`)

@@ -1046,7 +1046,7 @@ mod binary {
                 return fail(ConversionError::DivisionByZero);
             }
             let neg = self.is_sign_negative() ^ b.is_sign_negative();
-            let (mut q, mut r) = if self.is_zero() || self.abs() < b.abs() {
+            let (mut q, mut r) = if self.is_zero() || self.cmp_abs(b).is_lt() {
                 (BigUint::ZERO, self.clone())
             } else {
                 let gap = self.exponent() - b.exponent();
@@ -1068,12 +1068,11 @@ mod binary {
                     if width > Context::MAX_PRECISION as i64 + b.precision() as i64 {
                         return fail(ConversionError::Range);
                     }
-                    // The width check bounds gap by three times the native
-                    // precision limit, even on a 32-bit target.
-                    let bits = self.precision() + gap as usize;
-                    if !Context::fits_bits(bits) {
-                        return fail(ConversionError::Range);
-                    }
+                }
+                if !Context::fits_shift(self.significand().bits(), gap.max(0))
+                    || !Context::fits_shift(b.significand().bits(), (-gap).max(0))
+                {
+                    return fail(ConversionError::Range);
                 }
                 let n = self.significand() << gap.max(0);
                 let d = b.significand() << (-gap).max(0);

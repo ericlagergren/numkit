@@ -5,6 +5,7 @@ use crate::{BigUint, MAX_EXPONENT, Rounding, Status, real::BinaryReal};
 mod exp;
 mod logaddexp;
 mod roots;
+mod shifted;
 mod special;
 mod trig;
 
@@ -28,13 +29,21 @@ impl Context {
         self.add(x, &Float::finite(negative, BigUint::ONE, e))
     }
 
-    /// A finite nonzero result beyond even the widest exponent range.
-    fn extreme(&mut self, neg: bool, large: bool) -> Float {
-        let e = if large {
-            2 * MAX_EXPONENT
+    /// Binary logarithm magnitude at the first overflowing power of two
+    /// or at the midpoint between zero and the smallest subnormal.
+    const fn log2_range_limit(&self, large: bool) -> i64 {
+        if large {
+            self.exponents().1 + 1
         } else {
-            -2 * MAX_EXPONENT
-        };
+            1 - self.etiny()
+        }
+    }
+
+    /// A finite result at or above the first overflowing power of two,
+    /// or with magnitude strictly between zero and half the least subnormal.
+    fn extreme(&mut self, neg: bool, large: bool) -> Float {
+        let limit = self.log2_range_limit(large);
+        let e = if large { limit } else { -limit - 1 };
         self.finish(neg, BigUint::ONE, e, false)
     }
 
@@ -60,6 +69,15 @@ impl Context {
     /// Reuse the directed binary point kernels, which use only basic
     /// arithmetic, square roots and rigorously bounded series.
     fn certified(&mut self, expr: BinaryReal) -> Float {
+        self.certified_bounds(expr, Self::agreed)
+    }
+
+    /// Refine an expression until its bounds determine the final rounding.
+    fn certified_bounds(
+        &mut self,
+        expr: BinaryReal,
+        round: impl Fn(&mut Self, &Float, &Float) -> Option<Float>,
+    ) -> Float {
         if self.exact {
             return self.storage();
         }
@@ -71,7 +89,7 @@ impl Context {
             }
             if let Some(bounds) = eval.bounds() {
                 let (lo, hi) = bounds.as_bounds();
-                if let Some(y) = self.agreed(lo, hi) {
+                if let Some(y) = round(self, lo, hi) {
                     return y;
                 }
             }
@@ -108,15 +126,6 @@ impl Context {
 }
 
 impl Float {
-    /// Extra fractional bits needed to distinguish the magnitude from one.
-    fn near_one(&self) -> i64 {
-        if (-1..=0).contains(&self.adjusted()) && self.sig != BigUint::ONE {
-            -(self.abs() - Self::ONE).adjusted()
-        } else {
-            0
-        }
-    }
-
     /// A nonzero integral part and a signed displacement so small that
     /// rounding an elementary function can depend on its direction.
     fn near_integer(&self, bits: usize) -> Option<(i64, Self)> {
@@ -165,7 +174,7 @@ impl Float {
         sqrt; cbrt; hypot(y: &Self); hypot3(y: &Self, z: &Self);
         nth_root(n: u32); recip_nth_root(n: u32);
         pow_ratio(numerator: i32, denominator: u32);
-        exp; exp_m1; exp2; ln; ln_1p; log2; log10; log_base(base: &Self);
+        exp; exp_m1; exp2; ln; ln_1p; log2; log10; log2p1; log10p1; log_base(base: &Self);
         logaddexp(y: &Self);
         pow(y: &Self); powi(n: i32);
         sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi; tan_pi; sinc_pi;

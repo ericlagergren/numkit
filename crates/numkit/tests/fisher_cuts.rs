@@ -167,3 +167,86 @@ fn clamping_and_subnormal_flags() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn tails_at_the_global_exponent_limit() -> Test {
+    let (two, four, sixty_four) = (D::from(2), D::from(4), D::from(64));
+    let small: D = "1e-500000000000000000".parse()?;
+    let smaller: D = "1e-600000000000000000".parse()?;
+    let large: D = "1e500000000000000000".parse()?;
+    let larger: D = "1e600000000000000000".parse()?;
+    let beyond_emax: D = "1e1000000000000000000".parse()?;
+    let one_square: D = "1e-1000000000000000000".parse()?;
+    let three_squares: D = "3e-1000000000000000000".parse()?;
+    let six_smaller: D = "6e-600000000000000000".parse()?;
+    let below_etiny: D = "1e-1000000000000000010".parse()?;
+    for mode in MODES {
+        let mut cx = Context::new(6)?.with_rounding(mode);
+        let mut reference = cx;
+        let expected = reference.round(&side(&one_square, true));
+        assert_eq!(cx.f_pdf(&large, &two, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&below_etiny);
+        assert_eq!(cx.f_pdf(&larger, &two, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&one_square, true));
+        assert_eq!(cx.f_sf(&beyond_emax, &two, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&three_squares, true));
+        assert_eq!(cx.f_cdf(&small, &four, &four), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&three_squares, true));
+        assert_eq!(cx.f_sf(&large, &four, &four), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&six_smaller, true));
+        assert_eq!(cx.f_pdf(&smaller, &four, &four), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        // 1 - (1+1/(32x))^-32 is just below 1/x. Terms of its
+        // comparison polynomial have exponent magnitudes beyond i64.
+        let expected = reference.round(&side(&small, true));
+        assert_eq!(cx.f_sf(&large, &sixty_four, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&one_square, true));
+        assert_eq!(
+            cx.f_sf(&beyond_emax, &sixty_four, &two),
+            expected,
+            "{mode:?}"
+        );
+        assert_eq!(cx.clear_status(), reference.clear_status());
+    }
+    Ok(())
+}
+
+#[test]
+fn fisher_density_with_a_large_variate() -> Test {
+    let (two, four, six) = (D::from(2), D::from(4), D::from(6));
+    let beyond_emax: D = "1e1000000000000000000".parse()?;
+    let far_below_etiny: D = "1e-1000000000000000010".parse()?;
+    let near_cut: D = "1e250000000000000001".parse()?;
+    let leading: D = "81e-1000000000000000004".parse()?;
+    for mode in MODES {
+        let mut cx = Context::new(6)?.with_rounding(mode);
+        let mut reference = cx;
+        // When x exceeds emax these densities are below half a unit
+        // at etiny. Upward modes must still return a positive value.
+        let expected = reference.round(&far_below_etiny);
+        for (d, e) in [(&four, &four), (&two, &four), (&four, &two), (&two, &six)] {
+            assert_eq!(cx.f_pdf(&beyond_emax, d, e), expected, "{d} {e} {mode:?}");
+            assert_eq!(cx.clear_status(), reference.status(), "{d} {e} {mode:?}");
+        }
+        reference.clear_status();
+        // For F(2,6), f(x)=(1+x/3)^-4 is just below 81/x^4.
+        let expected = reference.round(&side(&leading, true));
+        assert_eq!(cx.f_pdf(&near_cut, &two, &six), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        // At x=3 the same density is 1/16, a midpoint at p=2.
+        for p in [2, 6] {
+            let mut cx = Context::new(p)?.with_rounding(mode);
+            let mut reference = cx;
+            let expected = reference.round(&D::new(625, 4));
+            assert_eq!(cx.f_pdf(&D::from(3), &two, &six), expected, "{p} {mode:?}");
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+    Ok(())
+}
