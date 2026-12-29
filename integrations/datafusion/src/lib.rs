@@ -129,40 +129,64 @@ impl Hash for DecimalFunction {
     }
 }
 
-fn decode(input: &ArrayRef) -> Result<Vec<Option<Scaled256>>> {
-    macro_rules! read {
-        ($ty:ty) => {{
-            let Some(column) = input.as_any().downcast_ref::<$ty>() else {
-                return exec_err!("unexpected physical array for {}", input.data_type());
-            };
-            numkit_arrow::decode(column)
-        }};
-    }
-    match input.data_type() {
-        DataType::Null => return Ok(vec![None; input.len()]),
-        DataType::Decimal32(..) => read!(Decimal32Array),
-        DataType::Decimal64(..) => read!(Decimal64Array),
-        DataType::Decimal128(..) => read!(Decimal128Array),
-        DataType::Decimal256(..) => read!(Decimal256Array),
-        ty => return exec_err!("expected decimal, got {ty}"),
-    }
-    .map_err(|e| DataFusionError::Execution(e.to_string()))
-}
+type Rows<'a> = Box<dyn ExactSizeIterator<Item = Result<Option<Scaled256>>> + 'a>;
 
-fn encode(rows: &[Option<Scaled256>], output: &DataType) -> Result<ArrayRef> {
-    macro_rules! write {
-        ($ty:ty, $p:expr, $s:expr) => {
-            numkit_arrow::encode::<$ty>(rows, $p, $s).map(|a| Arc::new(a) as ArrayRef)
-        };
+impl DecimalFunction {
+    fn conversion_error(&self, column: &str, error: numkit_arrow::Error) -> DataFusionError {
+        DataFusionError::Execution(match error.row {
+            Some(row) => format!(
+                "{} at row {row}: {column} {}: {}",
+                self.name, error.data_type, error.source
+            ),
+            None => format!("{}: {column}: {error}", self.name),
+        })
     }
-    match *output {
-        DataType::Decimal32(p, s) => write!(Decimal32Type, p, s),
-        DataType::Decimal64(p, s) => write!(Decimal64Type, p, s),
-        DataType::Decimal128(p, s) => write!(Decimal128Type, p, s),
-        DataType::Decimal256(p, s) => write!(Decimal256Type, p, s),
-        _ => return exec_err!("expected decimal, got {output}"),
+
+    fn decode<'a>(&'a self, input: &'a ArrayRef, column: &'static str) -> Result<Rows<'a>> {
+        let failure = move |e| self.conversion_error(column, e);
+        macro_rules! read {
+            ($ty:ty) => {{
+                let Some(array) = input.as_any().downcast_ref::<$ty>() else {
+                    return exec_err!("unexpected physical array for {}", input.data_type());
+                };
+                let iter = numkit_arrow::decode_iter(array).map_err(failure)?;
+                Box::new(iter.map(move |row| row.map_err(failure)))
+            }};
+        }
+        Ok(match input.data_type() {
+            DataType::Null => Box::new((0..input.len()).map(|_| Ok(None))),
+            DataType::Decimal32(..) => read!(Decimal32Array),
+            DataType::Decimal64(..) => read!(Decimal64Array),
+            DataType::Decimal128(..) => read!(Decimal128Array),
+            DataType::Decimal256(..) => read!(Decimal256Array),
+            ty => return exec_err!("expected decimal, got {ty}"),
+        })
     }
-    .map_err(|e| DataFusionError::Execution(e.to_string()))
+
+    fn encode(
+        &self,
+        rows: impl ExactSizeIterator<Item = Result<Option<Scaled256>>>,
+    ) -> Result<ArrayRef> {
+        let failure = |e| self.conversion_error("output", e);
+        macro_rules! write {
+            ($ty:ty, $p:expr, $s:expr) => {{
+                let mut builder =
+                    numkit_arrow::DecimalBuilder::<$ty>::with_capacity(rows.len(), $p, $s)
+                        .map_err(failure)?;
+                for row in rows {
+                    builder.append(row?.as_ref()).map_err(failure)?;
+                }
+                Arc::new(builder.finish())
+            }};
+        }
+        Ok(match self.output {
+            DataType::Decimal32(p, s) => write!(Decimal32Type, p, s),
+            DataType::Decimal64(p, s) => write!(Decimal64Type, p, s),
+            DataType::Decimal128(p, s) => write!(Decimal128Type, p, s),
+            DataType::Decimal256(p, s) => write!(Decimal256Type, p, s),
+            _ => return exec_err!("expected decimal, got {}", self.output),
+        })
+    }
 }
 
 impl ScalarUDFImpl for DecimalFunction {
@@ -197,9 +221,15 @@ impl ScalarUDFImpl for DecimalFunction {
             .iter()
             .all(|x| matches!(x, ColumnarValue::Scalar(_)));
         let inputs = ColumnarValue::values_to_arrays(&args.args)?;
-        let (mut values, rhs) = match inputs.as_slice() {
-            [a] => (decode(a)?, None),
-            [a, b] => (decode(a)?, Some(decode(b)?)),
+        // Dividing by one rounds a single value or a full-width product.
+        // Fitting the product to Scaled256 first could round twice.
+        let one = Scaled256::from_i128(1, 0);
+        let (lhs, rhs): (Rows<'_>, Rows<'_>) = match inputs.as_slice() {
+            [a] => (
+                self.decode(a, "input 1")?,
+                Box::new((0..a.len()).map(|_| Ok(Some(one)))),
+            ),
+            [a, b] => (self.decode(a, "input 1")?, self.decode(b, "input 2")?),
             _ => return exec_err!("{} expects one or two arguments", self.name),
         };
         let scale = match self.output {
@@ -209,24 +239,21 @@ impl ScalarUDFImpl for DecimalFunction {
             | DataType::Decimal256(_, s) => i32::from(s),
             _ => return exec_err!("expected decimal output"),
         };
-        // Dividing by one rounds a single value or a full-width product.
-        // Fitting the product to Scaled256 first could round twice.
-        let one = Scaled256::from_i128(1, 0);
-        for (row, value) in values.iter_mut().enumerate() {
-            let other = rhs.as_ref().map_or(Some(one), |b| b[row]);
-            let (Some(a), Some(b)) = (*value, other) else {
-                *value = None;
-                continue;
+        // Validate both inputs, then compute and encode each result before
+        // reading the next row. A later error must not mask an earlier one.
+        let rows = lhs.zip(rhs).enumerate().map(|(row, (left, right))| {
+            let (Some(a), Some(b)) = (left?, right?) else {
+                return Ok(None);
             };
             let result = match self.operation {
                 Operation::Multiply => a.checked_mul_div_to(b, one, scale, self.mode),
                 Operation::Round | Operation::Divide => a.checked_div_to(b, scale, self.mode),
             };
-            *value = Some(result.map_err(|e| {
-                DataFusionError::Execution(format!("{} at row {row}: {e}", self.name))
-            })?);
-        }
-        let result = encode(&values, &self.output)?;
+            result
+                .map(Some)
+                .map_err(|e| DataFusionError::Execution(format!("{} at row {row}: {e}", self.name)))
+        });
+        let result = self.encode(rows)?;
         if scalar {
             Ok(ColumnarValue::Scalar(ScalarValue::try_from_array(
                 &result, 0,
