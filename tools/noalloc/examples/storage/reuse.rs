@@ -1,5 +1,7 @@
 //! Count the cost of materializing a decoded column for repeated scans.
-use std::{hint::black_box, time::Instant};
+use std::{hint::black_box, sync::atomic::Ordering::Relaxed, time::Instant};
+
+use super::counter;
 
 fn sample(run: &mut impl FnMut() -> u64, rows: usize) -> f64 {
     let start = Instant::now();
@@ -14,7 +16,7 @@ fn sample(run: &mut impl FnMut() -> u64, rows: usize) -> f64 {
     }
 }
 
-fn scan<T>(column: &[T], passes: usize, key: &impl Fn(T) -> u64) -> u64
+pub(super) fn scan<T>(column: &[T], passes: usize, key: &impl Fn(T) -> u64) -> u64
 where
     T: Copy,
 {
@@ -28,7 +30,7 @@ where
     })
 }
 
-fn write<T: Copy, U>(input: &[T], output: &mut [U], convert: &impl Fn(T) -> U) {
+pub(super) fn write<T: Copy, U>(input: &[T], output: &mut [U], convert: &impl Fn(T) -> U) {
     for (&x, dest) in black_box(input).iter().zip(output.iter_mut()) {
         *dest = convert(x);
     }
@@ -77,6 +79,81 @@ pub(super) fn measure<T: Copy, U: Copy>(
                 assert_eq!(packed_key(x), decoded_key(y));
                 assert_eq!(bits(left[i]), bits(right[i]));
             }
+        }
+    }
+}
+
+pub(super) fn block_rows<T>() -> usize {
+    16 * 1024 / size_of::<T>()
+}
+
+// Measure the additional live bytes requested from the global allocator.
+// Each scratch column needs one allocation and stays live throughout scans.
+fn scratch<T: Copy>(seed: T, rows: usize) -> (Vec<T>, usize) {
+    let base = counter::LIVE.load(Relaxed);
+    let before = counter::calls();
+    let data = vec![seed; rows];
+    let bytes = counter::LIVE.load(Relaxed) - base;
+    assert_eq!(counter::calls() - before, 1);
+    assert_eq!(bytes, rows * size_of::<T>());
+    (data, bytes)
+}
+
+pub(super) fn blocks<T: Copy, U: Copy>(
+    label: &str,
+    input: &[T],
+    seed: U,
+    packed: impl Fn(&[T], &mut [T], usize) -> u64,
+    decoded: impl Fn(&[T], &mut [T], &mut [U], usize) -> u64,
+    bits: impl Fn(T) -> u128,
+    check: bool,
+) {
+    let rows = input.len();
+    let n = block_rows::<U>();
+    let (mut full, full_bytes) = scratch(seed, rows);
+    let (mut block, block_bytes) = scratch(seed, n);
+    eprintln!("{label} {n} rows/block, {full_bytes} full bytes, {block_bytes} block bytes");
+    let mut direct = vec![input[0]; rows];
+    let mut whole = direct.clone();
+    let mut tiled = direct.clone();
+    for passes in [1, 4, 16] {
+        let mut a = || packed(input, &mut direct, passes);
+        let mut b = || decoded(input, &mut whole, &mut full, passes);
+        let mut c = || decoded(input, &mut tiled, &mut block, passes);
+        let before = counter::calls();
+        let expected = a();
+        assert_eq!(b(), expected);
+        assert_eq!(c(), expected);
+        assert_eq!(counter::calls(), before);
+
+        if !check {
+            // Every path appears first, second and third equally often.
+            let orders = [
+                [0, 1, 2],
+                [2, 1, 0],
+                [1, 2, 0],
+                [0, 2, 1],
+                [2, 0, 1],
+                [1, 0, 2],
+            ];
+            for (trial, order) in orders.into_iter().enumerate() {
+                let before = counter::calls();
+                let mut times = [0.; 3];
+                for id in order {
+                    times[id] = match id {
+                        0 => sample(&mut a, rows),
+                        1 => sample(&mut b, rows),
+                        _ => sample(&mut c, rows),
+                    };
+                }
+                assert_eq!(counter::calls(), before);
+                let [x, y, z] = times;
+                println!("{label},{rows},{n},{passes},{trial},{x:.3},{y:.3},{z:.3}");
+            }
+        }
+        for ((&x, &y), &z) in direct.iter().zip(&whole).zip(&tiled) {
+            assert_eq!(bits(x), bits(y));
+            assert_eq!(bits(x), bits(z));
         }
     }
 }
