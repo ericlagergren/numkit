@@ -14,7 +14,7 @@ concentrations the density is constant at (d−1)!.
 
 ## Support and boundary values
 
-Supply 2–64 positive finite concentrations and nonnegative finite
+Supply at least two positive finite concentrations and nonnegative finite
 coordinates with the same length. The [implementation](../../crates/numkit/src/math/distributions/dirichlet.rs)
 checks the sum exactly before testing boundary factors. A malformed
 point, including a sum other than one, yields NaN and `INVALID_OPERATION`.
@@ -36,7 +36,7 @@ factors equal one, evaluate the remaining expression.
 `dirichlet_mean(alpha, i)` and `dirichlet_covariance(alpha, i, j)` use
 zero-based indices. Give the same index twice for the variance. For
 nonnegative orders kᵢ, `dirichlet_moment(alpha, orders)` gives the raw
-moment of the product of powers. The total order is at most 64.
+moment of the product of powers. Each order is a `u32`.
 
 ```text
 E[Xᵢ]        = αᵢ / A
@@ -45,12 +45,21 @@ E[∏ Xᵢ^kᵢ]  = ∏ (αᵢ)_(kᵢ) / (A)_(Σkᵢ)
 ```
 
 Here (a)ₖ is the rising product from a through a+k−1, with empty
-product one. Multiply every concentration by a common power of ten Q
-that clears all denominators. Each rising product then advances by Q.
-The numerator and denominator contain the same number of factors, so
-the powers of Q cancel. The final integer division is the only rounding.
+product one. Short products use exact decimal arithmetic followed by
+one division. Long products can instead use directed bounds on
+log Γ(a+k) − log Γ(a). If a later pass has as many working digits as
+the total order, it switches to exact products to resolve ties.
+For shapes (a,1) the single-coordinate moment of order k simplifies to
+a/(a+k), even for the largest `u32`.
 
-For integer shapes with A ≤ 128, multiply exact coordinate powers by
+A common power of ten cancels in the mean. For a large exponent gap,
+the evaluator bounds the quotient, then compares a candidate times the
+denominator with the numerator using an exact sparse dot product.
+This resolves rounding boundaries without filling the gap with zeros.
+Covariances can use the same comparison when the shapes are close
+in scale to each other but far from one.
+
+For integer shapes with A ≤ 128 or all shapes one, multiply exact coordinate powers by
 (A−1)! / ∏ (αᵢ−1)! before rounding. At a vertex with finite nonzero
 density the sole positive coordinate i also gives the exact product
 (αᵢ)_(d−1). Log density uses these values before any destination
@@ -65,12 +74,16 @@ The [tests](../../crates/numkit/tests/dirichlet_law.rs) include direct
 at 200 and 275 decimal digits. The log and its exponential use outward
 bounds until both endpoints establish rounding and flags.
 
-- Nonzero inputs have at most 256 coefficient digits and absolute
-  adjusted exponent at most 256. Shapes are at most 10⁶. These limits
-  bound the common decimal scale by 511 and the largest lifted sum by
-  519 digits. The largest moment uses at most 64 such factors.
-- An exact context accepts terminating integer ratios and the exact
-  density cases described above.
-- Size or work exhaustion returns NaN with `INSUFFICIENT_STORAGE`.
-  This can happen even for mathematically exact answers, for example
-  if intermediate quantities cannot be represented.
+- Dimension, coefficient length and concentration magnitude have no
+  separate input cutoffs. Simplex checks use a sparse sum and reject
+  any nonzero residual, however small.
+- Some formulas still require dense alignment. General mixed products
+  and densities align shapes with one. Covariance can instead center
+  the shapes on a common scale. The dense path accepts adjusted
+  exponents within 256 places of the alignment point, extended to
+  the widest input shape or the requested finite precision if larger.
+- An exact context handles terminating dense ratios through order 64,
+  the cancellation above, and exact density products. It cannot use
+  the sparse ratio or log-gamma fallback.
+- Unavailable work or an unrepresentable intermediate can yield NaN
+  with `INSUFFICIENT_STORAGE`, including when the final value would fit.

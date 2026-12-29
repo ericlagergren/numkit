@@ -176,7 +176,7 @@ fn log_density_survives_range_clipping() -> Test {
 }
 
 #[test]
-fn invalid_parameters_and_budgets() -> Test {
+fn invalid_parameters_and_nan_priority() -> Test {
     let mut c = Context::new(20)?;
     let a = [D::ONE, D::ONE];
     let x = [D::new(5, 1), D::new(5, 1)];
@@ -200,15 +200,6 @@ fn invalid_parameters_and_budgets() -> Test {
     let q = c.dirichlet_pdf(&[D::NAN, D::ONE], &["sNaN789".parse()?, D::ONE]);
     assert_eq!(q.to_string(), "NaN789");
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    assert!(c.dirichlet_mean(&vec![D::ONE; 65], 1).is_nan());
-    assert!(c.dirichlet_moment(&x, &[u32::MAX, u32::MAX]).is_nan());
-    assert!(c.dirichlet_mean(&["1e-257".parse()?, D::ONE], 0).is_nan());
-    assert!(c.dirichlet_mean(&[D::from(1_000_001), D::ONE], 0).is_nan());
-    assert!(
-        c.dirichlet_mean(&[format!("1.{}", "1".repeat(256)).parse()?, D::ONE], 0)
-            .is_nan()
-    );
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut high = Context::new(97)?;
     assert_eq!(high.dirichlet_pdf(&x, &a), D::ONE);
     assert!(high.dirichlet_pdf(&x, &x).is_finite());
@@ -217,7 +208,7 @@ fn invalid_parameters_and_budgets() -> Test {
 }
 
 #[test]
-fn tiny_log_density_and_work_refusal() -> Test {
+fn tiny_log_density_and_exact_unit_density() -> Test {
     let x = [D::new(5, 1), D::new(5, 1)];
     // At shape (1+d,1) and x0=1/2, log f = ln(1+d)−d ln(2).
     let d: D = format!("1.{}2", "0".repeat(81)).parse()?;
@@ -237,5 +228,167 @@ fn tiny_log_density_and_work_refusal() -> Test {
         D::ZERO
     );
     assert_eq!(c.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn arbitrary_dimension_and_width() -> Test {
+    let mut exact = Context::UNLIMITED;
+    let alpha = vec![D::ONE; 200];
+    let x = vec![D::new(5, 3); 200];
+    let mut factorial = D::ONE;
+    for k in 2..200 {
+        factorial = &factorial * D::from(k);
+    }
+    assert_eq!(exact.dirichlet_pdf(&x, &alpha), factorial);
+    assert_eq!(exact.dirichlet_mean(&alpha, 1), x[1]);
+    let tiny = "1e-300".parse()?;
+    let rest = format!("0.{}", "9".repeat(300)).parse()?;
+    assert_eq!(
+        exact.dirichlet_pdf(&[tiny, rest], &[D::from(2), D::ONE]),
+        "2e-300".parse::<D>()?
+    );
+    assert!(exact.status().is_empty());
+    for mode in MODES {
+        let mut c = Context::new(16)?.with_rounding(mode);
+        let mut reference = c;
+        assert_eq!(
+            c.dirichlet_covariance(&alpha, 1, 1),
+            reference.div(&D::from(199), &D::from(40_000 * 201))
+        );
+        for a in [
+            D::from(1_000_001),
+            format!("1.{}", "1".repeat(300)).parse()?,
+            "1e-257".parse()?,
+        ] {
+            let sum = &a + &D::ONE;
+            assert_eq!(
+                c.dirichlet_mean(&[a.clone(), D::ONE], 0),
+                reference.div(&a, &sum)
+            );
+        }
+        let a: D = "7".repeat(300).parse()?;
+        let pair = [a.clone(), a.clone()];
+        let next = &(&a + &a) + &D::ONE;
+        assert_eq!(
+            c.dirichlet_covariance(&pair, 0, 0),
+            reference.div(&D::ONE, &(&next * D::from(4)))
+        );
+        assert_eq!(
+            c.dirichlet_moment(&pair, &[1, 1]),
+            reference.div(&a, &(&next * D::from(2)))
+        );
+        assert_eq!(c.status(), reference.status());
+    }
+    Ok(())
+}
+
+#[test]
+fn remote_scales() -> Test {
+    let mut exact = Context::UNLIMITED;
+    let half = D::new(5, 1);
+    for exp in [-numkit::MAX_EXPONENT, numkit::MAX_EXPONENT] {
+        let a: D = format!("1e{exp}").parse()?;
+        let pair = [a.clone(), a];
+        assert_eq!(exact.dirichlet_mean(&pair, 0), half);
+        assert_eq!(exact.dirichlet_moment(&pair, &[0, 1]), half);
+    }
+    assert!(exact.status().is_empty());
+    let a: D = "1e-1000000000000000".parse()?;
+    let pair = [a.clone(), D::ONE];
+    let mut c = Context::new(10)?.with_rounding(Rounding::Floor);
+    assert!(c.dirichlet_pdf(&pair, &[D::ONE, D::ONE]).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    for (i, v) in pair.iter().enumerate() {
+        c.rounding = Rounding::Floor;
+        let below = c.next_minus(v);
+        assert_eq!(c.dirichlet_mean(&pair, i), below);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        c.rounding = Rounding::Ceiling;
+        assert_eq!(c.dirichlet_mean(&pair, i), *v);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn high_mixed_moments() -> Test {
+    let pair = [D::ONE, D::ONE];
+    let mut exact = Context::UNLIMITED;
+    let dyadic = exact.div(&D::ONE, &D::from(1u64 << 32));
+    assert_eq!(exact.dirichlet_moment(&pair, &[u32::MAX, 0]), dyadic);
+    assert!(exact.status().is_empty());
+    let factorial = |n: i32| (2..=n).fold(D::ONE, |v, k| &v * D::from(k));
+    let f = factorial(65);
+    let numerator = &f * &f;
+    let denominator = factorial(131);
+    for mode in MODES {
+        let mut c = Context::new(16)?.with_rounding(mode);
+        let mut reference = c;
+        assert_eq!(
+            c.dirichlet_moment(&pair, &[65, 65]),
+            reference.div(&numerator, &denominator)
+        );
+        assert_eq!(c.status(), reference.status());
+    }
+    // X(1-X) <= 1/4, so the positive moment is below the smallest subnormal.
+    let halves = [D::new(5, 1), D::new(5, 1)];
+    let mut c = Context::new(10)?
+        .with_exponents(-10, 10)?
+        .with_rounding(Rounding::Ceiling);
+    assert_eq!(
+        c.dirichlet_moment(&halves, &[u32::MAX, u32::MAX]),
+        D::new(1, 19)
+    );
+    assert!(c.status().contains(Status::UNDERFLOW | Status::INEXACT));
+    Ok(())
+}
+
+#[test]
+fn variance_with_remote_common_scale() -> Test {
+    // Variance = 1 / (4 + 8a) and off-diagonal covariance = -variance.
+    // Check both sides of a directed boundary against exact division.
+    for exp in [-600, 600] {
+        let a: D = format!("1e{exp}").parse()?;
+        let denominator = &D::from(4) + &(&a * D::from(8));
+        let pair = [a.clone(), a.clone()];
+        for mode in MODES {
+            let mut c = Context::new(12)?.with_rounding(mode);
+            let mut reference = c;
+            for (i, n) in [(0, D::ONE), (1, -D::ONE)] {
+                assert_eq!(
+                    c.dirichlet_covariance(&pair, 0, i),
+                    reference.div(&n, &denominator)
+                );
+                assert_eq!(c.clear_status(), reference.clear_status());
+            }
+        }
+        let mut exact = Context::UNLIMITED;
+        assert_eq!(
+            exact.dirichlet_pdf(&[D::ONE, D::ZERO], &[a.clone(), D::ONE]),
+            a
+        );
+        assert!(exact.status().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_means_at_rounding_boundaries() -> Test {
+    for mode in MODES {
+        for p in [1, 2, 12] {
+            for first in [1, 3, 5, 7] {
+                let a = D::from(first);
+                let alpha = [a.clone(), D::from(8 - first), "1e-3000".parse()?];
+                let mut c = Context::new(p)?.with_exponents(-2, 2)?.with_rounding(mode);
+                let mut reference = c;
+                let denominator = &D::from(8) + &alpha[2];
+                for (i, x) in alpha.iter().enumerate() {
+                    assert_eq!(c.dirichlet_mean(&alpha, i), reference.div(x, &denominator));
+                    assert_eq!(c.clear_status(), reference.clear_status());
+                }
+            }
+        }
+    }
     Ok(())
 }
