@@ -252,6 +252,7 @@ mod custom {
         calls: Cell<usize>,
         live: Cell<usize>,
         fail: Cell<bool>,
+        refuse: Cell<bool>,
     }
 
     // SAFETY: System handles every block and layout. Counters are local to
@@ -259,6 +260,9 @@ mod custom {
     unsafe impl Allocator for Count {
         fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
             assert!(!self.fail.get(), "simulated allocator panic");
+            if self.refuse.get() {
+                return Err(AllocError);
+            }
             let block = System.allocate(layout)?;
             self.calls.set(self.calls.get() + 1);
             self.live.set(self.live.get() + 1);
@@ -269,6 +273,30 @@ mod custom {
             // SAFETY: The block was allocated by System with this layout.
             unsafe { System.deallocate(ptr, layout) };
         }
+    }
+
+    #[test]
+    fn quadrature_handles_node_and_sample_allocation_failures() {
+        let alloc = Count::default();
+        alloc.refuse.set(true);
+        let failure = numkit::GaussLegendreError::Arithmetic(numkit::ConversionError::Range);
+        assert_eq!(
+            GaussLegendre::new_in(u32::MAX, 16, &alloc).err(),
+            Some(failure)
+        );
+        alloc.refuse.set(false);
+        let rule = GaussLegendre::new_in(2, 16, &alloc).unwrap();
+        alloc.refuse.set(true);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Err(failure),
+        );
+        assert_eq!(alloc.live.get(), 1);
+        alloc.refuse.set(false);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Ok(Decimal::ONE),
+        );
     }
 
     #[test]
