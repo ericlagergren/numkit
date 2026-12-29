@@ -102,6 +102,25 @@ fn decimal_alignment_reports_a_refused_initial_allocation() {
     assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
 }
 
+#[test]
+fn decimal_ball_hull_reports_a_refused_alignment() -> Result<(), numkit::ConversionError> {
+    use numkit::{Ball, ConversionError};
+
+    let center = "1e1000000000000".parse::<Decimal>().unwrap();
+    let radius = "1e-1000000000000".parse::<Decimal>().unwrap();
+    let point = Ball::new(center.clone(), Decimal::ZERO)?;
+    let narrow = Ball::new(center, radius)?;
+    let mut cx = Context::UNLIMITED;
+    // Exercise the storage error without relying on the host's policy
+    // for reserving virtual memory or committing it to physical pages.
+    LIMIT.set(256);
+    let result = point.hull_with(&narrow, &mut cx);
+    LIMIT.set(usize::MAX);
+    assert_eq!(result, Err(ConversionError::Range));
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
 /// Check each query separately so setup and sign changes stay outside
 /// the measured region.
 #[test]
