@@ -197,7 +197,7 @@ fn tangent(m: u32) -> BigUint {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BigUint, binomial_blocks};
 
     #[test]
     fn binomial_block_boundaries() {
