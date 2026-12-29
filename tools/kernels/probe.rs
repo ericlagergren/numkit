@@ -1,6 +1,8 @@
 //! Downstream kernel measurements. Compile this exact file against both revisions.
 use std::{env, fmt::Debug, hint::black_box as bb, mem::size_of, time::Instant};
 
+#[cfg(arithmetic_probe)]
+mod arithmetic;
 #[cfg(count)]
 #[path = "../noalloc/src/counter.rs"]
 mod counter;
@@ -408,6 +410,14 @@ fn main() {
         "ntt" => transforms(&mut s),
         #[cfg(feature = "alloc")]
         "scratch" => scratch(&mut s),
+        #[cfg(arithmetic_probe)]
+        "elementary" => arithmetic::elementary(),
+        #[cfg(arithmetic_probe)]
+        "products" => arithmetic::products(&mut s),
+        #[cfg(arithmetic_probe)]
+        "reuse" => arithmetic::reuse(&mut s),
+        #[cfg(arithmetic_probe)]
+        "divisions" => arithmetic::divisions(&mut s),
         #[cfg(destination_probe)]
         "destinations" => destinations::run(&mut s),
         #[cfg(workload_probe)]

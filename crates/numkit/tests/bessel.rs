@@ -133,6 +133,8 @@ fn budgets_and_nan_propagation() -> Test {
     for (n, x) in [(0, 929), (-3, -929), (257, 1), (i32::MIN, 2)] {
         assert!(c.bessel_i(n, &Decimal::from(x)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    for (n, x) in [(257, 1), (i32::MIN, 2), (-257, -70000)] {
         assert!(c.bessel_j(n, &Decimal::from(x)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }

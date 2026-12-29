@@ -136,6 +136,43 @@ fn repeated_products_reuse_scratch() {
     assert!(ctx.status().is_empty());
 }
 
+#[test]
+fn clenshaw_curtis_allocates_only_for_complete_grids() {
+    use numkit::ClenshawCurtisStop::{Converged, EvaluationLimit};
+
+    LARGEST.set(0);
+    let report = Decimal::clenshaw_curtis(
+        Decimal::ZERO,
+        Decimal::ONE,
+        Context::MAX_PRECISION - 24,
+        &Decimal::ZERO,
+        2,
+        |_, _| Err(numkit::ConversionError::Invalid),
+    )
+    .unwrap();
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(report.stop, EvaluationLimit);
+    assert_eq!(report.evaluations, 0);
+
+    let run = |budget| {
+        LARGEST.set(0);
+        let report = Decimal::clenshaw_curtis(
+            Decimal::ZERO,
+            Decimal::ONE,
+            24,
+            &Decimal::new(1, 12),
+            budget,
+            |_, _| Ok(Decimal::ONE),
+        )
+        .unwrap();
+        let largest = LARGEST.get();
+        assert_eq!(report.stop, Converged);
+        assert_eq!(report.evaluations, 9);
+        largest
+    };
+    assert_eq!(run(9), run(u32::MAX));
+}
+
 /// The exact product exceeds u128, but the binary kernel can round it
 /// without growing even an empty scratch buffer.
 #[test]
@@ -165,6 +202,26 @@ fn fixed_sqrt_allocates_nothing() {
     assert!(c.fixed_sqrt(fixed).is_ok());
     assert!(c.fixed_sqrt(wide).is_ok());
     assert!(c.fixed_sqrt(tiny).is_ok());
+    assert_eq!(LARGEST.get(), 0);
+}
+
+/// Products and quotients reuse the same eight-limb comparison.
+#[test]
+fn fixed_products_allocate_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Scaled128, Scaled256};
+
+    let mut c = InterchangeContext::default();
+    let a = "4".parse::<Fixed256<76>>().unwrap();
+    let b = "1.25".parse::<Fixed256<76>>().unwrap();
+    let wide = Scaled256::from_i128(3, 0);
+    let tiny = Scaled128::new(1, i32::MAX);
+    let huge = Scaled128::new(1, i32::MIN);
+    LARGEST.set(0);
+    let product = c.fixed_mul(a, b).unwrap();
+    assert_eq!(c.fixed_div(product, b).unwrap(), a);
+    assert!(c.fixed_div(Scaled256::from_i128(1, 0), wide).is_ok());
+    assert!(c.fixed_mul(tiny, tiny).is_ok());
+    assert!(c.fixed_div(huge, tiny).is_err());
     assert_eq!(LARGEST.get(), 0);
 }
 
@@ -252,6 +309,7 @@ mod custom {
         calls: Cell<usize>,
         live: Cell<usize>,
         fail: Cell<bool>,
+        refuse: Cell<bool>,
     }
 
     // SAFETY: System handles every block and layout. Counters are local to
@@ -259,6 +317,9 @@ mod custom {
     unsafe impl Allocator for Count {
         fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
             assert!(!self.fail.get(), "simulated allocator panic");
+            if self.refuse.get() {
+                return Err(AllocError);
+            }
             let block = System.allocate(layout)?;
             self.calls.set(self.calls.get() + 1);
             self.live.set(self.live.get() + 1);
@@ -269,6 +330,30 @@ mod custom {
             // SAFETY: The block was allocated by System with this layout.
             unsafe { System.deallocate(ptr, layout) };
         }
+    }
+
+    #[test]
+    fn quadrature_handles_node_and_sample_allocation_failures() {
+        let alloc = Count::default();
+        alloc.refuse.set(true);
+        let failure = numkit::GaussLegendreError::Arithmetic(numkit::ConversionError::Range);
+        assert_eq!(
+            GaussLegendre::new_in(u32::MAX, 16, &alloc).err(),
+            Some(failure)
+        );
+        alloc.refuse.set(false);
+        let rule = GaussLegendre::new_in(2, 16, &alloc).unwrap();
+        alloc.refuse.set(true);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Err(failure),
+        );
+        assert_eq!(alloc.live.get(), 1);
+        alloc.refuse.set(false);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Ok(Decimal::ONE),
+        );
     }
 
     #[test]
@@ -602,7 +687,12 @@ mod custom {
                 quotient.total_cmp(&control.div(&x, &y)),
                 std::cmp::Ordering::Equal
             );
-            assert_eq!(alloc.live.get(), 2);
+            // The two work buffers and the cached transform roots.
+            assert_eq!(alloc.live.get(), 3);
+            let warmed = alloc.calls.get();
+            ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
+            assert_eq!(alloc.calls.get(), warmed);
+            assert_eq!(product, control.mul(&x, &y));
             ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
             assert_eq!(
                 rem.total_cmp(&control.rem(&y, &x)),

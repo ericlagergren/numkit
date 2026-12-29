@@ -7,7 +7,7 @@ const ORDER: u32 = 256;
 /// Maximum requested precision for nontrivial results.
 const PRECISION: usize = 512;
 /// Maximum working precision, including cancellation near a zero of J.
-const WORK: usize = 1024;
+pub(super) const WORK: usize = 1024;
 /// Reserve the original rounding margin after allowing for series growth.
 pub(super) const GUARD: usize = 48;
 /// I₀(x) ≤ exp(x) < 10^(x/2). Reserve one digit per two units.
@@ -136,8 +136,10 @@ mod zeros;
 
 impl Context {
     /// Integer-order Bessel function of the first kind Jₙ(x).
-    /// For finite nonzero arguments the series supports |n| ≤ 256, |x| ≤ 928
-    /// and at most 512 requested digits. Exceeding a limit or failing to
+    /// For finite nonzero arguments the limits are |n| ≤ 256, adjusted
+    /// exponent at most 1,572,864 and at most 512 requested digits.
+    /// Use the power series through |x| = 928 and a Hankel expansion
+    /// beyond that point. Exceeding a limit or failing to
     /// resolve cancellation or rounding returns NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -157,7 +159,8 @@ impl Context {
     }
 
     /// Integer-order modified Bessel function of the first kind Iₙ(x).
-    /// The same work limits apply as for [`Self::bessel_j`].
+    /// For finite nonzero arguments the limits are |n| ≤ 256, |x| ≤ 928
+    /// and at most 512 requested digits.
     ///
     /// I₀(0) = 1. Other orders give zero at the origin. The limit at
     /// positive infinity is positive infinity. Negating x negates the
@@ -190,6 +193,9 @@ impl Context {
         }
 
         let Some(size) = argument_ceiling(&x, ARGUMENT) else {
+            if !modified {
+                return self.large_bessel(&x, m, false, neg);
+            }
             return self.limit();
         };
         // If |x| < 1, either series is bounded in magnitude by 2|x|^m.
