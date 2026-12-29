@@ -1,6 +1,8 @@
 # numkit reference
 
 Start with the [guides](docs/guides/README.md) for worked examples.
+See the [evidence matrix](docs/roadmap/evidence.md) for the scope of proofs and tests.
+
 A *bounded* decimal uses a fixed amount of storage. This includes decimal
 floating-point words. *Scale* counts decimal places. *Precision* limits
 the number of coefficient digits. For example, 12.300 has scale 3,
@@ -1262,6 +1264,19 @@ defaults. It does not measure bytes, elapsed time or total allocations.
 For example, `Context::new(99_969)?.with_work_limit(100_001)` allows π to
 use 32 guard places. A shortfall can signal `INSUFFICIENT_STORAGE` or
 return `ConversionError::Range` on a fallible conversion or reduction.
+
+A quiet NaN alone cannot identify a budget failure. Use a trap to distinguish
+exhaustion from a mathematical domain error. The resulting flags remain
+available on the parent context.
+
+```rust
+# #[cfg(feature = "alloc")] {
+use numkit::{Context, Status};
+let mut cx = Context::new(99_969)?.with_traps(Status::INSUFFICIENT_STORAGE);
+assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
+# }
+# Ok::<(), numkit::InvalidContext>(())
+```
 
 | Operation | Default budget | How to change it |
 | --- | --- | --- |

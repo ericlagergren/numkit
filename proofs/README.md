@@ -21,13 +21,38 @@ tools/prove.sh
 
 [The driver](../tools/prove.sh) runs Rust const checks, supporting tests,
 Verus, Lean, the seven Python scripts, Kani with and without `alloc` and
-the deliberate faults. All run on main and on pull requests
-labeled `full-ci`. Use `--models` to skip
+the deliberate faults. The full workflow runs on changes to library source, proof inputs and
+verification tooling on main and pull requests. Use `--models` to skip
 Kani and its mutation job or `--alloc-only` to skip the core-only pass.
 Unwinding assertions remain enabled. [The Kani inventory](kani.txt)
 records the configuration, harness, explicit bound (`-` for the default)
 and optional minimum number of required covers. The driver rejects a
 missing harness, changed bound, failed check or unsatisfied cover.
+
+## Bounds on checked arithmetic and parsing
+
+The following [Rust harnesses](../crates/numkit/src/proofs.rs) run with and
+without allocation. Each requires three reachability checks.
+
+| Harness | Symbolic domain | Required result |
+| --- | --- | --- |
+| `fixed64_checked_add` | All pairs of raw i64 values at scale two | Exact sum or Range in either overflow direction |
+| `fixed64_zero_divisor` | All raw i64 dividends at scale two, half-even, divisor zero | DivisionByZero including zero divided by zero |
+| `fixed32_double` | All raw i32 values at scale zero, half-even, multiplier two | Exact double or Range |
+| `saturated_exponent` | Overflow helper, either sign followed by twenty nines and any one byte | Saturate at ±4 × 10¹⁸ only for a final digit |
+
+These bounds leave other scales, divisors, general products, rounding
+decisions and the path into the overflow helper outside these checks.
+The [public API tests](../crates/numkit/tests/precision_budgets.rs)
+exercise short UTF-8 inputs, larger digit limits and context boundaries.
+They supply test evidence for those inputs. No general panic or allocation
+guarantee for parsing or the operators follows from these harnesses.
+
+On pull requests the mutation runner compares the inventory with the base
+commit. A new harness needs covers and a named fault that fails its intended
+assertion. Investigate any surviving fault. Strengthen the check or record
+why the change is equivalent or outside the contract and replace it with a
+fault inside the domain.
 
 ## How the checks can fail
 

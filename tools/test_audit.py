@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-from audit import check_floors, witnesses
+from audit import check_floors, counters, witnesses
 
 
 class DisposableWorkspace(unittest.TestCase):
@@ -64,6 +64,16 @@ class Audit(unittest.TestCase):
             "test simd::tests::vectors_match_lanes ... ignored\n")
         self.assertEqual(passed, {"one/example", "two/example"})
         self.assertEqual(ignored, {"lib/simd::tests::vectors_match_lanes"})
+
+    def test_absent_counters(self):
+        self.assertEqual(list(counters([0, 3, 0, 0, 5, 7])), [0, 3, "", "", 5, 7])
+        with self.assertRaises(ValueError):
+            list(counters([5, 4]))
+
+    def test_branch_drops(self):
+        for hit, count in [(0, 0), (1, 100)]:
+            with self.assertRaisesRegex(ValueError, "bounded.*branches"):
+                check_floors({"bounded": [100, 100, 100, 100, hit, count]}, branches=True)
 
     def test_coverage_drops(self):
         for measured in ([0, 0, 0, 0], [1, 100, 100, 100], [100, 100, 1, 100]):

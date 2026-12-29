@@ -14,7 +14,11 @@ python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch d
 Select only relevant suites. `storage` requests both core and `alloc`
 builds. The
 [workflow](../../.github/workflows/kernels.yml) compares the tested
-merge and its base on pull requests labeled `full-ci`.
+merge and its base on pull requests labeled `full-ci`. The weekly run uses
+the newest first-parent commit at least seven days old, falling back to
+the previous commit for younger histories. Compare each architecture
+separately. The x86-64 job also exports public signatures for core,
+`alloc` and all features.
 
 ## Read the output
 

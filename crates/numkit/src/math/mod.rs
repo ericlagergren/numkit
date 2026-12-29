@@ -302,8 +302,8 @@ impl Context {
     ///
     /// The functions rounded to nearest are irrational after their exact
     /// cases, so more places eventually separate them from a midpoint. At
-    /// the workspace limit the last approximation is used, which is within
-    /// one unit in the last place. Other functions can be exact here.
+    /// the workspace limit we use the last approximation. Agreement between
+    /// passes does not establish a worst-case error bound.
     fn refined(
         &mut self,
         extra: usize,
@@ -378,7 +378,11 @@ impl Context {
         }
     }
 
-    /// Natural exponential, rounded to nearest with even ties.
+    /// Natural exponential using guarded half-even arithmetic.
+    ///
+    /// At the workspace limit the general path can return its last
+    /// approximation. For a directed enclosure check with explicit exhaustion
+    /// use [`Self::exp_certified`] with the desired rounding mode.
     pub fn exp(&mut self, x: &impl Operand) -> Decimal {
         self.exponential(&x.as_decimal())
     }

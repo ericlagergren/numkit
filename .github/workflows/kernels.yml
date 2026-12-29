@@ -13,6 +13,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'tools/noalloc/src/counter.rs'
+  schedule:
+    - cron: "15 6 * * 1"
   workflow_dispatch:
     inputs:
       baseline:
@@ -55,6 +57,10 @@ jobs:
         env:
           BASE: ${{ inputs.baseline || github.event.pull_request.base.sha }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            BASE=$(git rev-list --first-parent -1 --before="7 days ago" "$GITHUB_SHA")
+            BASE=${BASE:-$GITHUB_SHA^}
+          fi
           ulimit -c 0
           python3 -u tools/kernels/run.py "$BASE" "$GITHUB_SHA" scalar numeric wide moments ntt scratch destinations storage workloads | tee kernel.log
       - name: Collect public API signatures

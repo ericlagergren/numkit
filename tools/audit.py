@@ -56,7 +56,7 @@ def check(log):
     external = {"dectest/dectest", "dectest/native_words", "dpd/dpd", "transcendental/mpfr",
                 "interval_decimal_trig/mpfr", "native_power/mpfr", "serialization/decimal_binary_last_byte",
                 "word_functions/mpfr_full", "real/evidence::cost_by_width",
-                "precision_budgets/large_workspaces",
+                "precision_budgets/large_workspaces", "precision_budgets/pi_above_default_budget",
                 "precision_budgets/wide_complex_powers_and_balls_keep_every_digit"}
     external.update(f"differential/{name}" for name in
                     ["arithmetic", "bid", "extended_math", "fixed", "fixed_trig", "rounding_policies", "trig"])
@@ -67,7 +67,7 @@ def check(log):
     missing = set()
     with open("docs/roadmap/contracts.tsv") as f:
         for row in csv.DictReader(f, delimiter="\t"):
-            if not all(row.values()) or row['status'] not in ('partial', 'missing', 'verified'):
+            if not all(row.values()) or row['status'] not in ('partial', 'missing', 'tested'):
                 raise ValueError(row)
             modules.update(row['modules'].split())
             if row['build'] != 'all':
@@ -82,15 +82,18 @@ def check(log):
           f"{len(all_passed)} test names, {len(ignored)} external tests")
 
 
-def check_floors(totals):
+def check_floors(totals, *, branches=False):
     with open("crates/numkit/tests/support/coverage.tsv") as f:
         rules = list(csv.DictReader(f, delimiter="\t"))
     if not rules:
         raise ValueError("no module coverage baselines")
+    metrics = [(4, "branches")] if branches else [(0, "lines"), (2, "regions")]
     for rule in rules:
         name = rule["module"]
-        for i, metric in [(0, "lines"), (2, "regions")]:
+        for i, metric in metrics:
             required = int(rule[metric + "_percent"])
+            if not 0 < required <= 100:
+                raise ValueError(f"{name}: invalid {metric} floor")
             hit, total = totals[name][i], totals[name][i + 1]
             if not total or hit * 100 < required * total:
                 raise ValueError(f"{name}: {hit}/{total} {metric} covered, require {required}%")
@@ -99,6 +102,14 @@ def check_floors(totals):
 def summaries(report):
     data, = json.loads(Path(report).read_text())["data"]
     return {Path(f["filename"]).resolve(): f["summary"] for f in data["files"]}
+
+
+def counters(values):
+    # Distinguish "no instrumentation" from zero executed branches.
+    for hit, count in zip(values[::2], values[1::2], strict=True):
+        if not 0 <= hit <= count:
+            raise ValueError("invalid LLVM counters")
+        yield from (hit, count) if count else ("", "")
 
 
 def coverage(report, floors, branches):
@@ -117,16 +128,16 @@ def coverage(report, floors, branches):
         stats = files.get(path.resolve(), {})
         values = [stats.get(metric, {}).get(key, 0) for metric in ("lines", "regions", "branches")
                   for key in ("covered", "count")]
-        writer.writerow([module, path, *values])
+        writer.writerow([module, path, *counters(values)])
         totals[module].update(dict(enumerate(values)))
     if not any(c[0] for c in totals.values()):
         raise ValueError("no production coverage found")
     for module, stats in sorted(totals.items()):
-        writer.writerow([module, "TOTAL", *[stats[i] for i in range(6)]])
+        writer.writerow([module, "TOTAL", *counters([stats[i] for i in range(6)])])
     if floors:
         check_floors(totals)
-    if branches and not any(c[4] for c in totals.values()):
-        raise ValueError("no branch coverage recorded")
+    if branches:
+        check_floors(totals, branches=True)
 
 
 if __name__ == "__main__":
