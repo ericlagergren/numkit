@@ -427,6 +427,22 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
+/// The zero sign of a shared square, possibly with one explicit negation.
+/// Equal interval endpoints alone do not establish this relationship.
+fn square_zero_is_negative<T: RealEndpoint>(a: &Real<T>, b: &Real<T>) -> Option<bool> {
+    if Rc::ptr_eq(&a.node, &b.node) {
+        return Some(false);
+    }
+    for (x, y) in [(a, b), (b, a)] {
+        if let Node::Apply(UnaryOp::Neg, v) = &*x.node
+            && Rc::ptr_eq(&v.node, &y.node)
+        {
+            return Some(true);
+        }
+    }
+    None
+}
+
 impl<T: RealEndpoint> Node<T> {
     /// Stop as soon as a decision is certified on the unformatted bounds.
     pub(crate) fn refine(
@@ -607,6 +623,22 @@ impl<T: RealEndpoint> Node<T> {
                         // Either sign of zero squares to positive zero.
                         let (lo, hi) = radicand.as_bounds();
                         Bounds::new(lo.abs(), hi.abs())?
+                    } else if matches!(op, BinaryOp::Mul)
+                        && y.contains_zero()
+                        && z.contains_zero()
+                        && let Some(negative) = square_zero_is_negative(a, b)
+                        && (y.is_singleton() || z.is_singleton() || domain_zero(&a.node, y))
+                    {
+                        // Both children succeeded. Use the ordinary product's
+                        // quanta for zero points, and leave the operands alone:
+                        // another use of x may still need either zero sign.
+                        let square = if y.is_singleton() && z.is_singleton() {
+                            let (lo, hi) = y.mul_with(z, cx)?.into_bounds();
+                            Bounds::new(lo.abs(), hi.abs())?
+                        } else {
+                            Bounds::singleton(T::ZERO)?
+                        };
+                        if negative { square.try_neg()? } else { square }
                     } else {
                         op.evaluate(y, z, cx, meter)?
                     }
