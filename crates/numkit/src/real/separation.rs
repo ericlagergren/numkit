@@ -4,6 +4,7 @@
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use super::{BinaryOp, Bounds, Node, RealEndpoint, UnaryOp};
+use crate::Rational;
 
 mod rounding;
 pub(super) use rounding::rounding_test;
@@ -50,6 +51,18 @@ struct Height {
 }
 
 impl Height {
+    /// Integer bounds for a rational leaf or one component of a surd.
+    fn rational(q: &Rational) -> Self {
+        Self {
+            top: bits(q.numerator_limbs()),
+            bottom: if q.is_integer() {
+                0
+            } else {
+                bits(q.denominator_limbs())
+            },
+        }
+    }
+
     /// x = c R^e. Move negative exponents into the denominator, without
     /// forming either power. The adjusted exponent counts all digits in
     /// the integer numerator after that shift, including trailing zeros.
@@ -126,14 +139,24 @@ fn estimate<T: RealEndpoint>(root: &Node<T>) -> Option<(u128, Height)> {
         }
         let height = match node {
             Node::Exact(x) => Height::exact(x)?,
-            Node::Number(q) => Height {
-                top: bits(q.numerator_limbs()),
-                bottom: if q.is_integer() {
-                    0
+            Node::Number(q) => Height::rational(q),
+            Node::Surd(s) => {
+                let (a, q, subtract) = s.parts();
+                let rational = Height::rational(a);
+                if *q == Rational::ZERO {
+                    rational
                 } else {
-                    bits(q.denominator_limbs())
-                },
-            },
+                    // The stored magnitude squared already includes the
+                    // coefficient. One root suffices for either sign.
+                    degree = degree.checked_mul(2)?;
+                    let op = if subtract {
+                        BinaryOp::Sub
+                    } else {
+                        BinaryOp::Add
+                    };
+                    rational.combine(op, Height::rational(q).sqrt()?)?
+                }
+            }
             Node::Apply(op @ (UnaryOp::Neg | UnaryOp::Sqrt), arg) => {
                 let Some(&h) = heights.get(&Rc::as_ptr(&arg.node)) else {
                     stack.extend([node, &arg.node]);

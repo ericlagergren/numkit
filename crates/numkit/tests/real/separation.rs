@@ -126,3 +126,54 @@ fn native_radicals_against_rational_leaves() -> Test {
     check::<Decimal>(10)?;
     check::<Float>(2)
 }
+
+#[test]
+fn surd_leaves_match_independent_radicals() -> Test {
+    use numkit::QuadraticSurd;
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let a = Rational::new(3, 5)?;
+        let d = Rational::new(7, 2)?;
+        for sign in [-1, 1] {
+            let b = Rational::new(2 * sign, 3)?;
+            let surd = QuadraticSurd::new(a.clone(), b.clone(), d.clone())?;
+            let leaf = Real::<T>::from(surd);
+            let expanded =
+                Real::<T>::from(a.clone()) + Real::from(b) * Real::from(d.clone()).sqrt();
+            assert_eq!(leaf.compare(&expanded, 256)?.value, Equal);
+            let epsilon = Real::<T>::from(Rational::new(sign, 10_u128.pow(20))?);
+            let expected = if sign > 0 { Greater } else { Less };
+            assert_eq!((leaf - expanded + epsilon).sign(192)?.value, expected);
+        }
+        // A perfect-square radicand leaves a nonterminating rational.
+        let collapsed = QuadraticSurd::new(
+            Rational::new(1, 3)?,
+            Rational::ONE,
+            Rational::from_integer(4),
+        )?;
+        let exact = Real::<T>::from(Rational::new(7, 3)?);
+        assert_eq!(Real::from(collapsed).compare(&exact, 64)?.value, Equal);
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
+fn surd_conjugates_certify_a_directed_rounding_boundary() -> Test {
+    use numkit::{QuadraticSurd, Rounding};
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let q = QuadraticSurd::new(Rational::ONE, Rational::ONE, Rational::from_integer(2))?;
+        let a = Real::<T>::from(q.clone());
+        let b = Real::<T>::from(q.conjugate());
+        let product = &a * &b;
+        assert_eq!(product.compare(&Real::from(-1), 96)?.value, Equal);
+        let cx = T::Context::new(3)?.with_rounding(Rounding::Floor);
+        let rounded = product.round_with(&cx, 128)?;
+        assert_eq!(rounded.value, -T::ONE);
+        assert!(rounded.bounds.is_singleton());
+        assert_eq!(b.sqrt().sign(32), Err(RealError::Domain));
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
