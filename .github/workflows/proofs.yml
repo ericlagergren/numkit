@@ -30,7 +30,9 @@ jobs:
       - id: paths
         shell: bash
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # Only filter pull requests. On main a docs-only push can replace
+          # a queued source change, so the latest push must run every suite.
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           run=true
           if [[ -n "$BASE" ]] && git diff --quiet "$BASE" HEAD -- \

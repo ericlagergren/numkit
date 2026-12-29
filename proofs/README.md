@@ -21,8 +21,9 @@ tools/prove.sh
 
 [The driver](../tools/prove.sh) runs Rust const checks, supporting tests,
 Verus, Lean, the seven Python scripts, Kani with and without `alloc` and
-the deliberate faults. The full workflow runs on changes to library source, proof inputs and
-verification tooling on main and pull requests. Use `--models` to skip
+the deliberate faults. The full workflow runs on main and on pull requests
+that change library source, proof inputs or verification tooling.
+Use `--models` to skip
 Kani and its mutation job or `--alloc-only` to skip the core-only pass.
 Unwinding assertions remain enabled. [The Kani inventory](kani.txt)
 records the configuration, harness, explicit bound (`-` for the default)
