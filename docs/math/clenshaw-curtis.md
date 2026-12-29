@@ -19,9 +19,10 @@ assert_eq!(report.estimate.unwrap().to_string(), "1.7182818284590452353602874713
 # Ok::<(), numkit::ConversionError>(())
 ```
 
-Choose 1 through 4,096 significant output digits. Each call gets a fresh
-half-even context with 24 guard digits. The initial sequence is lower
-endpoint, midpoint and upper endpoint, even when limits are reversed.
+Choose positive output precision p with p + 24 ≤ `Context::MAX_PRECISION`.
+Each call gets a fresh half-even context with 24 guard digits.
+The initial sequence is lower endpoint, midpoint and upper endpoint,
+even when limits are reversed.
 Later passes visit only new points, in increasing order within each
 pass. Reversal negates the estimate. Equal limits give zero without
 evaluation.
@@ -29,17 +30,26 @@ evaluation.
 ## Reading a report
 
 At degree n, exactly n + 1 samples have been taken across all passes.
-The degrees are 2, 4, 8, …, 256. A budget of 16 pays for the 9-point
-grid. The next grid would need 17, so the last seven calls stay unused.
-Set the absolute tolerance to zero to disable early convergence. For
-example, a budget of 33 then selects degree 32.
+The degree starts at 2 and doubles on each refinement. A budget of 16
+pays for the 9-point grid. The next grid would need 17, so the last
+seven calls stay unused.
+
+Set the absolute tolerance to zero to disable early convergence. The
+evaluation budget then selects the largest complete grid that fits,
+subject to storage and numerical checks. **Zero-tolerance calls no
+longer stop automatically at degree 256.** Pass 257 to retain that
+degree, or 513 for degree 512. With a budget of 257 the stop is now
+`EvaluationLimit` when the last grid is reached without convergence.
+Choose a practical budget even with positive tolerance. The weight
+calculation takes quadratic work and the stopping test can fail to
+trigger.
 
 | Stop | Interpretation |
 | --- | --- |
 | `ZeroWidth` | Exact zero from equal limits |
 | `Converged` | Two successive absolute changes and the latest roundoff indicator are at most the positive tolerance |
 | `EvaluationLimit` | The next whole grid would exceed the budget |
-| `DegreeLimit` | The last complete grid has degree 256 |
+| `DegreeLimit` | Doubling degree 2³¹ would overflow the report’s `u32` degree |
 | `Resolution` | The nodes could not be separated or the estimate stabilized with excessive arithmetic noise |
 
 The estimate belongs to the last complete grid. It is absent if no grid
@@ -64,7 +74,9 @@ indices are old nodes. Form each new positive cosine from its cached
 double-angle value using the positive square root of (1 + cⱼ)/2.
 Reflect the remaining cosines exactly. Check that every new coordinate
 lies strictly between its two neighbors before sampling that pass.
-Coordinates retain up to 512 extra digits for narrow translated intervals.
+For a short translated interval, coordinates gain one digit for each
+place by which the largest endpoint’s adjusted exponent exceeds that
+of h. The resulting precision must fit `Context::MAX_PRECISION`.
 
 The integral of an odd Chebyshev mode vanishes. For even index 2k the
 integral on [−1, 1] is 2/(1 − 4k²). Apply these moments to the discrete
@@ -76,17 +88,23 @@ weights are h/(n² − 1). At an interior index j the weight is
 ```
 
 where k runs from 1 through n/2 − 1. Fold the cosine arguments by
-periodicity and reflection to reuse the existing grid. With even n,
-the ideal rule integrates through degree n + 1 by interpolation and
-symmetry. Decimal nodes, weights and callback results are approximate.
+periodicity and reflection to reuse the existing grid. Compute 2kj
+and the squared frequencies in 64 bits. With n ≤ 2³¹ and k, j ≤ n/2
+on the computed half-grid, all these products are at most 2⁶².
+For even n, interpolation and symmetry give exactness through degree
+n + 1 for the ideal rule. Decimal nodes, weights and callback results
+are approximate.
 [`DecimalDot`](../../crates/numkit/src/reduction/big/stream.rs) accumulates
 the computed products exactly before one final half-even rounding.
 
 Through degree n, all levels together require O(n²) decimal operations,
-O(n) stored samples and n + 1 callback evaluations. Large coefficient
-sizes and the digit span of weighted products affect cost. Nonfinite
-data, negative tolerance, invalid precision, arithmetic limits and
-callback failures return an error.
+O(n) stored samples and n + 1 callback evaluations. Check the budget
+before reserving each grid. The initial grid needs just three samples
+even with a very large budget. Failed buffer reservations return
+`ConversionError::Range`. Decimal arithmetic still has its own storage
+requirements, including the default digit-span policy of `DecimalDot`.
+Nonfinite data, negative tolerance, invalid precision, arithmetic
+limits and callback failures return an error.
 
 ## Independent checks
 
@@ -95,7 +113,10 @@ Arb to construct nodes by direct cosines. It solves a Vandermonde system
 for the monomial moments to obtain the weights independently. The
 [fixture](../../crates/numkit/tests/clenshaw_curtis.txt) covers all 67
 nodes and weights through degree 32. Tests also compare 216 integrals
-of monomials on [0, 1] with exact fractions.
+of monomials on [0, 1] with exact fractions. At degree 512 an additional
+test checks the 24-digit integral of x⁵¹² against the rounded value of
+1/513. A workspace test compares the largest allocation at budgets of
+9 and `u32::MAX` when both runs converge after nine evaluations.
 
 Each run allowed up to 257 calls.
 Errors compare with 100-place references for e − 1, π/2 and √π erf(1).
@@ -105,7 +126,7 @@ Errors compare with 100-place references for e − 1, π/2 and √π erf(1).
 | exp(x) | [0, 1] | 30 | 1e−18 | 65 | Converged | 2.66e−30 |
 | exp(x) | [0, 1] | 68 | 1e−55 | 129 | Converged | 2.34e−68 |
 | 1/(1 + x²) | [−1, 1] | 30 | 1e−18 | 257 | Converged | 2.49e−31 |
-| 1/(1 + x²) | [−1, 1] | 68 | 1e−55 | 257 | DegreeLimit | 8.20e−69 |
+| 1/(1 + x²) | [−1, 1] | 68 | 1e−55 | 257 | EvaluationLimit | 8.20e−69 |
 | exp(−x²) | [−1, 1] | 30 | 1e−18 | 129 | Converged | 3.71e−30 |
 | exp(−x²) | [−1, 1] | 68 | 1e−55 | 257 | Converged | 1.07e−68 |
 

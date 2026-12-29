@@ -63,8 +63,13 @@ computed gradient does not establish a finite or unique solution.
 `Limit`, `LineSearch` and `Resolution` expose an exhausted step budget,
 a failed line search and loss of numerical resolution, respectively.
 
-The model accepts 1–64 predictors and 1–4,096 rows, at least one with
-positive weight. Predictors, weights, penalties and coefficients must
+The model accepts 1–64 predictors and requires at least one row with
+positive weight. Both logistic and Poisson fits validate every row in
+order and reserve storage only for positive-weight rows. The historical
+`MAX_ROWS` value of 4,096 remains available for source compatibility.
+Longer observation slices are supported.
+
+Predictors, weights, penalties and coefficients must
 be finite, have at most 4,096 coefficient digits and have an adjusted
 exponent in [−8,192, 8,192]. The rounded score must lie in
 [−32,768, 32,768]. Each model reduction allows a span of 65,536 decimal

@@ -100,11 +100,12 @@ def reference(p, emin, emax, mode, op, args):
     return f"{text(value)}:{flags or '-'}"
 
 
-for p, emin, emax in [(3, -4, 4), (24, -126, 127), (53, -1022, 1023),
-                      (113, -16382, 16383), (257, -1024, 1024)]:
-    for op, *values in cases(p, emin, emax):
-        fractions = list(map(Q, values))
-        tiny = is_tiny(op, fractions, emin)
-        args = list(map(exact, fractions))
-        results = [reference(p, emin, emax, m, op, args) for m in MODES]
-        print(p, emin, emax, op, int(tiny), *map(text, args), *results)
+if __name__ == "__main__":
+    for p, emin, emax in [(3, -4, 4), (24, -126, 127), (53, -1022, 1023),
+                          (113, -16382, 16383), (257, -1024, 1024)]:
+        for op, *values in cases(p, emin, emax):
+            fractions = list(map(Q, values))
+            tiny = is_tiny(op, fractions, emin)
+            args = list(map(exact, fractions))
+            results = [reference(p, emin, emax, m, op, args) for m in MODES]
+            print(p, emin, emax, op, int(tiny), *map(text, args), *results)

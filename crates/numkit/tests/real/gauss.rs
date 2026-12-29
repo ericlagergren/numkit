@@ -69,7 +69,7 @@ fn integral(a: usize, b: usize, c: usize, x: &D) -> Result<Bounds> {
 fn exact_beta_integrals() -> Result {
     let mut count = 0;
     for (a, b, c) in [(3, 1, 3), (7, 3, 5), (8, 4, 7), (16, 1, 16), (16, 15, 16)] {
-        for t in [-500, -250, -125, 125, 250, 500] {
+        for t in [-750, -501, -500, -250, -125, 125, 250, 500, 501, 750] {
             let x = D::new(t, 3);
             let target = integral(a, b, c, &x)?;
             let input = point(x)?;
@@ -84,7 +84,7 @@ fn exact_beta_integrals() -> Result {
             }
         }
     }
-    assert_eq!(count, 90);
+    assert_eq!(count, 150);
     Ok(())
 }
 
@@ -103,14 +103,14 @@ fn logarithmic_references_and_measured_extrema() -> Result {
         }
     }
     assert_eq!(count, 6);
-    let half = D::new(5, 1);
-    let left = point(-&half)?;
-    let right = point(half.clone())?;
+    let edge = D::new(75, 2);
+    let left = point(-&edge)?;
+    let right = point(edge.clone())?;
     let lo = defined(left.hyp2f1_at(3, 5, 7, 34)?)?.into_bounds().0;
     let hi = defined(right.hyp2f1_at(3, 5, 7, 34)?)?.into_bounds().1;
     let expected = Bounds::new(lo, hi)?;
-    let interval = RealSet::from(Bounds::new(-&half, half.clone())?);
-    let ball = RealSet::from(Ball::new(D::ZERO, half)?);
+    let interval = RealSet::from(Bounds::new(-&edge, edge.clone())?);
+    let ball = RealSet::from(Ball::new(D::ZERO, edge)?);
     for x in [interval, ball] {
         assert_eq!(defined(x.hyp2f1_at(3, 5, 7, 34)?)?, expected);
         assert!(expected.contains(D::ONE));
@@ -158,8 +158,30 @@ fn empty_poles_and_work_limits() -> Result {
         assert_eq!(x.hyp2f1_at(1, 1, 2, p), Err(RealError::Limit));
     }
     let mut exact = Context::UNLIMITED;
-    let radius = exact.add(&D::new(5, 1), &D::new(1, 90));
+    let radius = exact.add(&D::new(75, 2), &D::new(1, 90));
     let beyond = RealSet::from(Ball::new(D::ZERO, radius)?);
     assert_eq!(beyond.hyp2f1_at(1, 1, 2, 1), Err(RealError::Limit));
+    Ok(())
+}
+
+#[test]
+fn gauss_endpoints_at_full_precision() -> Result {
+    for sign in [-1, 1] {
+        let edge = D::new(75 * sign, 2);
+        let input = point(edge.clone())?;
+        let y = defined(input.hyp2f1_at(16, 15, 16, 256)?)?;
+        // The first upper parameter cancels the lower one, giving
+        // (1-x)^(-15). The implementation still sums a positive series.
+        let fraction = Rational::new(4, (4 - 3 * sign) as u128)?;
+        let target = power(&fraction, 15);
+        let mut reference = Context::new(290)?;
+        assert!(y.contains(target.to_decimal(&mut reference)));
+        let mut cx = Context::new(256)?;
+        let tolerance = cx.mul(y.as_bounds().1, &D::new(4, 255));
+        assert!(y.width_with(&mut cx)? <= tolerance);
+
+        let beyond = RealSet::from(Ball::new(edge, D::new(1, 320))?);
+        assert_eq!(beyond.hyp2f1_at(1, 1, 2, 1), Err(RealError::Limit));
+    }
     Ok(())
 }

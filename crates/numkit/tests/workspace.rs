@@ -45,6 +45,43 @@ unsafe impl GlobalAlloc for Largest {
     }
 }
 
+/// Check each query separately so setup and sign changes stay outside
+/// the measured region.
+#[test]
+fn binary_ball_comparisons_borrow_significands() {
+    use std::hint::black_box;
+
+    use numkit::{Ball, BigUint, Inspect, MAX_EXPONENT, binary::Float};
+
+    fn no_alloc<T>(f: impl FnOnce() -> T) -> T {
+        LARGEST.set(0);
+        let value = black_box(f());
+        assert_eq!(LARGEST.get(), 0);
+        value
+    }
+
+    let sig = (BigUint::ONE << 512usize) + 1u8;
+    let near = Float::from_parts(false, sig.clone(), -512).unwrap();
+    let tiny = Float::from_parts(false, sig, -MAX_EXPONENT).unwrap();
+    for sign in [false, true] {
+        let signed = |x: Float| x.with_sign(sign);
+        let unit = Ball::new(signed(Float::ONE), Float::ONE).unwrap();
+        let zero = Ball::new(signed(Float::ZERO), Float::ZERO).unwrap();
+        let narrow = Ball::new(signed(tiny.clone()), tiny.clone()).unwrap();
+        let point = Ball::new(signed(near.clone()), Float::ZERO).unwrap();
+        let outside = -narrow.center();
+
+        assert_eq!(no_alloc(|| black_box(&near).iter_digits().sum::<u8>()), 2);
+        assert!(no_alloc(|| black_box(&near) > black_box(&Float::ONE)));
+        for x in [&zero, &point, &narrow] {
+            assert!(no_alloc(|| black_box(&unit).contains_ball(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).overlaps(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).contains(black_box(x.center()))));
+        }
+        assert!(!no_alloc(|| black_box(&unit).contains(black_box(&outside))));
+    }
+}
+
 /// The logarithm splits off the power of ten, so the leading zeros of its
 /// operand need no digits. They used to ask for 100,000, or 41 KB, and the
 /// calls took seconds.
@@ -99,6 +136,43 @@ fn repeated_products_reuse_scratch() {
     assert!(ctx.status().is_empty());
 }
 
+#[test]
+fn clenshaw_curtis_allocates_only_for_complete_grids() {
+    use numkit::ClenshawCurtisStop::{Converged, EvaluationLimit};
+
+    LARGEST.set(0);
+    let report = Decimal::clenshaw_curtis(
+        Decimal::ZERO,
+        Decimal::ONE,
+        Context::MAX_PRECISION - 24,
+        &Decimal::ZERO,
+        2,
+        |_, _| Err(numkit::ConversionError::Invalid),
+    )
+    .unwrap();
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(report.stop, EvaluationLimit);
+    assert_eq!(report.evaluations, 0);
+
+    let run = |budget| {
+        LARGEST.set(0);
+        let report = Decimal::clenshaw_curtis(
+            Decimal::ZERO,
+            Decimal::ONE,
+            24,
+            &Decimal::new(1, 12),
+            budget,
+            |_, _| Ok(Decimal::ONE),
+        )
+        .unwrap();
+        let largest = LARGEST.get();
+        assert_eq!(report.stop, Converged);
+        assert_eq!(report.evaluations, 9);
+        largest
+    };
+    assert_eq!(run(9), run(u32::MAX));
+}
+
 /// The exact product exceeds u128, but the binary kernel can round it
 /// without growing even an empty scratch buffer.
 #[test]
@@ -113,6 +187,74 @@ fn inline_operands_round_without_allocating() {
         assert_eq!(LARGEST.get(), 0);
         assert!(out.total_cmp(&ctx.mul(&x, &x)).is_eq());
     }
+}
+
+/// The square used to determine exactness can need all eight limbs.
+#[test]
+fn fixed_sqrt_allocates_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Rounding, Scaled128, Scaled256};
+
+    let mut c = InterchangeContext::new(Rounding::Ceiling);
+    let fixed = Fixed256::<76>::from_i128(2);
+    let wide = Scaled256::new(Fixed256::<0>::from_i128(2).raw(), 0);
+    let tiny = Scaled128::new(1, i32::MAX);
+    LARGEST.set(0);
+    assert!(c.fixed_sqrt(fixed).is_ok());
+    assert!(c.fixed_sqrt(wide).is_ok());
+    assert!(c.fixed_sqrt(tiny).is_ok());
+    assert_eq!(LARGEST.get(), 0);
+}
+
+/// Products and quotients reuse the same eight-limb comparison.
+#[test]
+fn fixed_products_allocate_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Scaled128, Scaled256};
+
+    let mut c = InterchangeContext::default();
+    let a = "4".parse::<Fixed256<76>>().unwrap();
+    let b = "1.25".parse::<Fixed256<76>>().unwrap();
+    let wide = Scaled256::from_i128(3, 0);
+    let tiny = Scaled128::new(1, i32::MAX);
+    let huge = Scaled128::new(1, i32::MIN);
+    LARGEST.set(0);
+    let product = c.fixed_mul(a, b).unwrap();
+    assert_eq!(c.fixed_div(product, b).unwrap(), a);
+    assert!(c.fixed_div(Scaled256::from_i128(1, 0), wide).is_ok());
+    assert!(c.fixed_mul(tiny, tiny).is_ok());
+    assert!(c.fixed_div(huge, tiny).is_err());
+    assert_eq!(LARGEST.get(), 0);
+}
+
+/// Even an i32-wide scale gap only needs the guarded alignment window.
+#[test]
+fn fixed_sums_allocate_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Scaled256};
+
+    let mut c = InterchangeContext::default();
+    let x = Fixed256::<76>::MIN;
+    let tiny = Scaled256::from_i128(1, i32::MAX);
+    let huge = Scaled256::from_i128(1, i32::MIN);
+    LARGEST.set(0);
+    assert_eq!(c.fixed_sub(x, x).unwrap(), Fixed256::ZERO);
+    assert_eq!(c.fixed_add(tiny, huge).unwrap(), huge);
+    assert_eq!(c.fixed_sub(huge, tiny).unwrap(), huge);
+    assert_eq!(LARGEST.get(), 0);
+}
+
+/// Exercise the full product, cancellation and the long-gap sticky path.
+#[test]
+fn fixed_fma_allocates_nothing() {
+    use numkit::{InterchangeContext, Scaled256};
+
+    let x = Scaled256::parse_quantum(&format!("1{}1", "0".repeat(75))).unwrap();
+    let y = Scaled256::parse_quantum(&"9".repeat(76)).unwrap();
+    let add = Scaled256::from_i128(-1, -152);
+    let tiny = Scaled256::from_i128(-1, i32::MAX);
+    let mut c = InterchangeContext::default();
+    LARGEST.set(0);
+    assert_eq!(c.fixed_fma(x, y, add).unwrap(), Scaled256::from_i128(-1, 0));
+    assert!(c.fixed_fma(x, y, tiny).is_ok());
+    assert_eq!(LARGEST.get(), 0);
 }
 
 /// Rounding leaves no heap storage in the result. The next product must
@@ -199,6 +341,7 @@ mod custom {
         calls: Cell<usize>,
         live: Cell<usize>,
         fail: Cell<bool>,
+        refuse: Cell<bool>,
     }
 
     // SAFETY: System handles every block and layout. Counters are local to
@@ -206,6 +349,9 @@ mod custom {
     unsafe impl Allocator for Count {
         fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
             assert!(!self.fail.get(), "simulated allocator panic");
+            if self.refuse.get() {
+                return Err(AllocError);
+            }
             let block = System.allocate(layout)?;
             self.calls.set(self.calls.get() + 1);
             self.live.set(self.live.get() + 1);
@@ -216,6 +362,30 @@ mod custom {
             // SAFETY: The block was allocated by System with this layout.
             unsafe { System.deallocate(ptr, layout) };
         }
+    }
+
+    #[test]
+    fn quadrature_handles_node_and_sample_allocation_failures() {
+        let alloc = Count::default();
+        alloc.refuse.set(true);
+        let failure = numkit::GaussLegendreError::Arithmetic(numkit::ConversionError::Range);
+        assert_eq!(
+            GaussLegendre::new_in(u32::MAX, 16, &alloc).err(),
+            Some(failure)
+        );
+        alloc.refuse.set(false);
+        let rule = GaussLegendre::new_in(2, 16, &alloc).unwrap();
+        alloc.refuse.set(true);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Err(failure),
+        );
+        assert_eq!(alloc.live.get(), 1);
+        alloc.refuse.set(false);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Ok(Decimal::ONE),
+        );
     }
 
     #[test]
@@ -549,7 +719,12 @@ mod custom {
                 quotient.total_cmp(&control.div(&x, &y)),
                 std::cmp::Ordering::Equal
             );
-            assert_eq!(alloc.live.get(), 2);
+            // The two work buffers and the cached transform roots.
+            assert_eq!(alloc.live.get(), 3);
+            let warmed = alloc.calls.get();
+            ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
+            assert_eq!(alloc.calls.get(), warmed);
+            assert_eq!(product, control.mul(&x, &y));
             ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
             assert_eq!(
                 rem.total_cmp(&control.rem(&y, &x)),

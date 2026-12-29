@@ -27,11 +27,14 @@ with a valid enclosure of the integrand on every subinterval.
 
 ## Construction
 
-Choose order n from 1 through 128 and output precision p from 1 through
-4,096. Generate the positive zeros of Pₙ in descending order from the
-cosine seeds cos(π(4k − 1)/(4n + 2)), starting at k = 1. Compute each
-seed with 20 decimal digits. Newton refinement, weights and subsequent
-integration use p + 24 digits. With P₀ = 1 and P₁ = x, the formulas are
+Choose a positive `u32` order n and positive output precision p with
+p + 24 ≤ `Context::MAX_PRECISION`. Generate the positive zeros of Pₙ
+in descending order from the cosine seeds cos(π(4k − 1)/(4n + 2)),
+starting at k = 1. Compute each seed with 20 decimal digits. At the
+largest order the first seed is about 1.5 × 10⁻¹⁹ below 1, roughly 15 steps
+on this grid. Form 4k − 1, 4n + 2 and 2j − 1 using 64-bit indices.
+Newton refinement, weights and subsequent integration use p + 24 digits.
+With P₀ = 1 and P₁ = x, the formulas are
 
 ```text
 j Pⱼ = (2j − 1) x Pⱼ₋₁ − (j − 1) Pⱼ₋₂
@@ -42,7 +45,8 @@ weight = 2 / ((1 − x²) P′ₙ²)
 
 Require the absolute Newton correction to be at most 10⁻⁽ᵖ⁺¹²⁾ and
 repeat that check at the accepted root. The default limit is 32 updates
-per positive root. Use `with_iteration_limit` to lower it. An odd-order
+per positive root. Use `with_iteration_limit` to supply any `u32` budget.
+A zero budget only permits the one-node midpoint rule. An odd-order
 rule obtains its middle node at zero without iteration. Reflect the
 positive nodes and weights by symmetry. The checks require strictly
 ordered interior nodes, positive weights and a weight sum within
@@ -56,16 +60,24 @@ uses O(n) additional decimal operations, n callbacks and one exact
 weighted accumulation. The work per decimal operation depends on precision
 and input sizes. Equal limits return zero without calling the integrand.
 
+Choose these parameters according to the time and space available.
+In particular, the largest representable order is impractical. The
+rule reserves storage for all n pairs up front and again for n mapped
+samples during integration. Capacity overflow or an allocator refusing
+either reservation returns `Arithmetic(ConversionError::Range)`. This
+does not make allocations inside decimal arithmetic fallible.
+
 ## Applying the rule
 
 For ordered endpoints a and b, form m = a/2 + b/2 and h = b/2 − a/2 with
 fused products so the full width need never fit. Map each node x to
 m + hx and each weight w to hw. The coordinate calculation retains extra
 digits up to the difference between the largest endpoint's adjusted
-exponent and that of h. The limit is 512 extra digits. Check all nodes
-for strict ordering and interior membership before sampling.
+exponent and that of h. The sum of p, 24 guard digits and the extra
+digits must fit `Context::MAX_PRECISION`. Check all nodes for strict
+ordering and interior membership before sampling.
 
-On a short translated interval such as [10²⁰⁰, 10²⁰⁰ + 1], subtract the
+On a short translated interval such as [10⁶⁰⁰, 10⁶⁰⁰ + 1], subtract the
 origin directly from the supplied node before rounding it. Each callback
 receives a fresh half-even context at p + 24 digits. Reversed limits
 visit the same increasing sequence and negate the estimate.
@@ -73,12 +85,14 @@ visit the same increasing sequence and negate the estimate.
 The scaled weights and returned samples are finite decimals.
 [`DecimalDot`](../../crates/numkit/src/reduction/big/stream.rs) accumulates
 their exact products before one final half-even rounding to p digits.
-The library digit-span limit still applies. Errors in nodes, weights,
-coordinate mapping and callback values remain in the estimate.
+The default digit-span policy of `DecimalDot::new` and the storage
+and exponent limits of the underlying decimal operations still apply.
+Errors in nodes, weights, coordinate mapping and callback values
+remain in the estimate.
 
 | Failure | Meaning |
 | --- | --- |
-| `InvalidParameters` | Order, precision or iteration limit outside the supported range |
+| `InvalidParameters` | Zero order or precision, or no room for the guard digits |
 | `NoConvergence` | Iteration budget exhausted or node and weight checks failed |
 | `Resolution` | Coordinate precision budget exceeded or nodes could not be separated |
 | `Arithmetic` | Nonfinite data, storage or arithmetic limits, or a callback error |
@@ -96,7 +110,11 @@ through that degree for all orders 1 through 12. Absolute errors must
 be at most 10⁻ᵖ for p = 1, 16, 48 and 96. There are 624 cases. A
 degree-four example with two nodes shows where the exactness ends.
 
-The [Arb generator](../../tools/gauss_legendre.py) computes 69 independent
+The order-129 rule also reproduces the rounded moments of degrees 0, 2,
+128, 256 and 257 on [−1, 1] at p = 16. A two-node rule at p = 4,097
+integrates x² on [0, 1] to the rounded value of 1/3.
+
+The [Arb generator](../../tools/gauss_legendre.py) computes 76 independent
 node and weight pairs using `legendre_p_root`. It checks that each
 640-bit enclosure determines a unique nearest 125-place decimal.
 The [fixture](../../crates/numkit/tests/gauss_legendre.txt) also gives

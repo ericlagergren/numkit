@@ -244,7 +244,9 @@ impl Work {
         let m = (n.isqrt().max(1)) as usize;
         let mut powers = Vec::with_capacity(m + 1);
         powers.push(self.one());
-        for i in 0..m {
+        // Multiplication by the exact fixed-point unit just copies z.
+        powers.push(z.clone());
+        for i in 1..m {
             let next = powers.get(i).map(|p| self.mul(p, z)).unwrap_or_default();
             powers.push(next);
         }
@@ -290,7 +292,9 @@ impl Work {
         let sum = w.series(&t, false, |j| j);
         let mut u = sum - w.one();
         for _ in 0..k {
-            u = (&u << 1usize) + w.mul(&u, &u);
+            let square = w.mul(&u, &u);
+            u <<= 1usize;
+            u += square;
         }
         u >> (k + 16)
     }
