@@ -200,7 +200,7 @@ impl Series<'_> {
             return None;
         }
         let shifted = [&ca, &cb];
-        let upper = &shifted[..self.upper.len()];
+        let upper = shifted.get(..self.upper.len())?;
         let last = termination(upper)?;
         let degree = u32::try_from(&last.abs()).ok()?;
         if rest.is_empty() && (degree == 0 || !self.possible_kummer_root(degree)) {
