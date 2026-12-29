@@ -499,6 +499,32 @@ static void check_variadic_strings(const char *expected, const char *fmt, ...) {
     mpfr_free_str(s);
 }
 
+static void check_significant_strings(void) {
+    mpfr_t x;
+    mpfr_init2(x, 24);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    /* A carry can cross either boundary of the fixed notation range. */
+    assert(mpfr_set_d(x, 999.5, MPFR_RNDN) == 0);
+    check_variadic_strings("1e+03|999|1.00E+03", "%.3Rg|%.3RDg|%#.3RG", x, x, x);
+    assert(mpfr_set_ui_2exp(x, 13, -17, MPFR_RNDN) == 0);
+    check_variadic_strings("0.0001|9e-05|0.0001", "%.0Rg|%.1RDg|%.1RUg", x, x, x);
+    assert(mpfr_set_ui(x, 85, MPFR_RNDN) == 0);
+    check_variadic_strings("8e+01|9e+01", "%.0Re|%.0RUe", x, x);
+    assert(mpfr_set_ui(x, 95, MPFR_RNDN) == 0);
+    check_variadic_strings("1E+02|9E+01", "%.0RE|%.0RDG", x, x);
+    mpfr_set_zero(x, -1);
+    check_variadic_strings("-0.00000000e+00|-0.00000000E+00|-0.00",
+                           "%Re|%.*RE|%#.3RG", x, -1, x, x);
+    assert(mpfr_set_ui_2exp(x, 1, -1000000, MPFR_RNDN) == 0);
+    check_variadic_strings("1.01e-301030|1.010034e-301030", "%.2Re|%.7Rg", x, x);
+    assert(mpfr_set_ui_2exp(x, 1, 1000000, MPFR_RNDN) == 0);
+    check_variadic_strings("9.90e+301029|9.900656e+301029", "%.2Re|%.7Rg", x, x);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_clear_flags();
+    mpfr_clear(x);
+}
+
 static void check_fixed_strings(void) {
     mpfr_t x;
     mpfr_init2(x, 53);
@@ -636,6 +662,7 @@ int main(void) {
     check_rationals();
     check_tiny();
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_significant_strings();
     check_fixed_strings();
     check_fixed_print();
     check_erandom();

@@ -1,7 +1,7 @@
-/* C-locale fixed-point output. Buffer the complete result so an
+/* C-locale decimal output. Buffer the complete result so an
  * unsupported field never leaves a partially formatted line. No part of
  * the caller's format string is passed to a native printf function. */
-enum { PRINT_LIMIT = 1000000 };
+enum { PRINT_DEFAULT = -2, PRINT_STAR = -1, PRINT_LIMIT = 1000000 };
 
 struct print_buffer {
     char *data;
@@ -51,20 +51,56 @@ static char *fixed_digits(mpfr_srcptr x, int p, mpfr_rnd_t r) {
     return digits;
 }
 
+/* Round once to significant digits. For g, choose the layout from the
+ * rounded exponent, including a carry into the next power of ten. */
+static char *significant_digits(mpfr_srcptr x, int *p, mpfr_rnd_t r, int general,
+                                int upper, int alt, char *suffix) {
+    int count = general ? (*p ? *p : 1) : *p + 1;
+    if (count > PRINT_LIMIT) unsupported("formatted precision");
+    char *digits = malloc((size_t)count + 2);
+    if (!digits) abort();
+    mpfr_exp_t e;
+    mpfr_flags_t saved = flags;
+    mpfr_get_str(digits, &e, 10, count, x, r);
+    flags = saved;
+    if (*digits == '-') memmove(digits, digits + 1, (size_t)count + 1);
+    /* mpfr_get_str places the point before all digits. Zero needs an
+     * explicit one-digit integer part in either notation. */
+    if (mpfr_zero_p(x)) e = 1;
+    if (!general || e - 1 < -4 || e - 1 >= count) {
+        snprintf(suffix, 32, "%c%+03ld", upper ? 'E' : 'e', (long)e - 1);
+        e = 1;
+    }
+    *p = count - (int)e;
+    if (general && !alt) {
+        while (*p && count > 1 && digits[count - 1] == '0') {
+            digits[--count] = '\0';
+            --*p;
+        }
+    }
+    return digits;
+}
+
 struct print_flags { int left, plus, space, zero, alt; };
 
-static void print_fixed(struct print_buffer *buf, mpfr_srcptr x, int p, mpfr_rnd_t r,
-                        int width, int upper, struct print_flags f) {
+static void print_decimal(struct print_buffer *buf, mpfr_srcptr x, int p, mpfr_rnd_t r,
+                          int width, char conversion, struct print_flags f) {
+    int upper = isupper((unsigned char)conversion);
+    int kind = tolower((unsigned char)conversion);
+    if (p < 0) p = kind == 'e' ? (int)mpfr_get_str_ndigits(10, x->_mpfr_prec) - 1 : 6;
+    char suffix[32] = "";
     char sign = mpfr_signbit(x) ? '-' : f.plus ? '+' : f.space ? ' ' : 0;
     char *digits = NULL;
     size_t n = 3;
     if (mpfr_number_p(x)) {
-        digits = fixed_digits(x, p, r);
+        digits = kind == 'f' ? fixed_digits(x, p, r)
+                             : significant_digits(x, &p, r, kind == 'g', upper, f.alt, suffix);
         n = strlen(digits);
     } else f.zero = 0;
     size_t count = digits && n <= (size_t)p ? (size_t)p + 1 : n;
     int point = digits && (p || f.alt);
-    size_t len = count + point + (sign != 0);
+    size_t tail = strlen(suffix);
+    size_t len = count + point + (sign != 0) + tail;
     size_t gap = (size_t)width > len ? (size_t)width - len : 0;
     char *out = print_reserve(buf, len + gap);
     if (f.left) memset(out + len, ' ', gap);
@@ -85,6 +121,7 @@ static void print_fixed(struct print_buffer *buf, mpfr_srcptr x, int p, mpfr_rnd
     memset(out, '0', count - n);
     memcpy(out + count - n, digits, n);
     free(digits);
+    if (tail) memcpy(out + count + point, suffix, tail);
     if (point) {
         out += count - p;
         memmove(out + 1, out, p);
@@ -96,7 +133,7 @@ static void print_fixed(struct print_buffer *buf, mpfr_srcptr x, int p, mpfr_rnd
 static int print_field(const char **fmt) {
     if (**fmt == '*') {
         ++*fmt;
-        return -1;
+        return PRINT_STAR;
     }
     int n = 0;
     while (isdigit((unsigned char)**fmt)) {
@@ -133,7 +170,7 @@ static struct print_buffer print_render(const char *fmt, va_list args) {
             else break;
         }
         int width = print_field(&fmt);
-        int p = 6;
+        int p = PRINT_DEFAULT;
         if (*fmt == '.') {
             fmt++;
             p = print_field(&fmt);
@@ -149,23 +186,22 @@ static struct print_buffer print_render(const char *fmt, va_list args) {
             case 'D': r = MPFR_RNDD; fmt++; break;
             case 'Y': r = MPFR_RNDA; fmt++; break;
         }
-        if (*fmt != 'f' && *fmt != 'F') unsupported("formatted output conversion");
-        int upper = *fmt++ == 'F';
-        if (width < 0) width = va_arg(ap, int);
+        if (!*fmt || !strchr("fFeEgG", *fmt)) unsupported("formatted output conversion");
+        char conversion = *fmt++;
+        if (width == PRINT_STAR) width = va_arg(ap, int);
         if (width < -PRINT_LIMIT || width > PRINT_LIMIT) unsupported("formatted width");
         if (width < 0) {
             f.left = 1;
             width = -width;
         }
-        if (p < 0) p = va_arg(ap, int);
-        if (p < 0) p = 6;
+        if (p == PRINT_STAR) p = va_arg(ap, int);
         if (p > PRINT_LIMIT) unsupported("formatted precision");
         if (dynamic) {
             r = va_arg(ap, int);
             if ((unsigned)r > MPFR_RNDA) unsupported("formatted rounding mode");
         }
         mpfr_srcptr x = va_arg(ap, mpfr_ptr);
-        print_fixed(&buf, x, p, r, width, upper, f);
+        print_decimal(&buf, x, p, r, width, conversion, f);
     }
     va_end(ap);
     return buf;

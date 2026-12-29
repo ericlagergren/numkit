@@ -129,31 +129,41 @@ In the hybrid run, 198 programs passed and 158 invoked at least one of
 addition, subtraction, multiplication and division. Direct Decimal tests
 separately covered 150 gamma and 210 zeta comparisons.
 
-### Standalone fixed-point output
+### Standalone decimal output
 
 The [private formatter](standalone-printf.inc) implements a C-locale
 subset of `mpfr_printf`, `mpfr_fprintf`, `mpfr_sprintf`, `mpfr_snprintf`,
 `mpfr_asprintf` and their `va_list` counterparts. All ten entries use
-one renderer. It accepts literal text, `%%` and fixed-point `%Rf`
-and `%RF` fields with `-`, `+`, space, `0` and `#` flags. Width and
+one renderer. It accepts literal text, `%%`, fixed-point `%Rf`, scientific
+`%Re` and general `%Rg` fields, including their upper-case variants.
+Supported flags are `-`, `+`, space, `0` and `#`. Width and
 precision can be literal or supplied with `*`. Rounding defaults to
 nearest with ties to even. Use `N`, `Z`, `U`, `D`, `Y` after `R` or
 supply one of those five modes with `R*`.
 
-To print p decimal places, scale the exact binary significand by 5^p,
+For `%Rf` with p decimal places, scale the exact binary significand by 5^p,
 add p to the binary shift and round the resulting ratio once using the
 original sign. For MPFR exponent e < −4p, the scaled magnitude is below
 one half because |x| < 2^e and 10^p ≤ 2^(4p). This case only needs the
 rounding direction. Preserve the sign when rounding to zero and leave
 the caller's sticky flags untouched.
 
+For `%Re` with p decimal places, obtain p+1 significant digits using
+`mpfr_get_str` in base ten. If p is omitted, use the round-trip digit
+count for the input precision. For `%Rg`, request p significant digits,
+defaulting to six and treating zero precision as one. Select scientific
+notation if the rounded leading digit has decimal exponent below −4
+or at least p. Thus `%.3Rg` rounds 999.5 to `1e+03` while `%.3RDg`
+prints `999`. Remove trailing fractional zeros for general notation
+unless `#` is present. Restore sticky flags after digit conversion.
+
 Fields and total output are capped at 1,000,000 bytes. Unsupported
 fields, malformed conversions and over-budget requests stop with
 status 86 before any output. The adapter never forwards the template
 to a native formatter. Ordinary stream errors return a negative value.
 The wider `tprintf` and `tfprintf` programs still stop at `%Ra`.
-The original `tsprintf` now links but stops on its first conversion,
-`%.20RNg`, with the MPFR 4.2.1 test objects on x86-64 Linux.
+With the MPFR 4.2.1 test objects on x86-64 Linux, `tsprintf` passes its
+first `%.20RNg` carry check, then stops at the native `%c` conversion.
 
 String lengths exclude the terminating null byte. Supply a separate
 destination with enough space for the full string when using
@@ -170,7 +180,8 @@ Run `standalone.py ROOT OUT --tests tvalist terandom`. The original
 Run `OUT/terandom 10` to exercise its optional fixed-point diagnostics.
 The [regressions](regression.c) check exact bytes, counts, rounding
 ties, special values, tiny inputs at the minimum exponent, repeated
-numeric arguments and every truncation point of a fixed-point example.
+numeric arguments, notation changes near powers of ten and every
+truncation point of a fixed-point example.
 
 ### Standalone exponential draws
 
