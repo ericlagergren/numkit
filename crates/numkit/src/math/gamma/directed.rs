@@ -1,10 +1,11 @@
 //! Directed Stirling expansions on the positive axis, with recurrence
 //! and reflection. See docs/math/gamma.md for the error bounds.
 
+use alloc::vec::Vec;
+
 use crate::{
     BigUint, Context, ConversionError, Decimal, Interval, Rounding, Status, coeff::ten, math::finer,
 };
-use alloc::vec::Vec;
 
 /// Private outward decimal bounds.
 type Bounds = Interval<Decimal>;
