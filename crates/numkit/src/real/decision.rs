@@ -1,7 +1,8 @@
 //! Observations of one expression. Inspection never starts a new pass.
+use core::cmp::Ordering;
+
 use super::{Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact};
 use crate::{ConversionError, FloatContext, IntervalTarget, Rounding};
-use core::cmp::Ordering;
 
 impl<T: RealEndpoint> Evaluator<T> {
     /// Inspect the sign without advancing. Zero requires a proof of equality.

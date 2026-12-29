@@ -1,9 +1,10 @@
 //! Gaussian error functions on lazy points and uncertain inputs.
-use super::Probe;
 use numkit::{
     Ball, Bid64, Context, Decimal, Rounding,
     real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

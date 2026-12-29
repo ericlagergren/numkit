@@ -1,9 +1,7 @@
 //! Gaussian error functions and real gamma.
 
-use crate::{Context as DecimalContext, Decimal, Interval, Rounding};
-
 use super::{BinaryReal, Context, Float, Status};
-use crate::math::factorial;
+use crate::{Context as DecimalContext, Decimal, Interval, Rounding, math::factorial};
 
 impl Context {
     /// Gaussian error function.
