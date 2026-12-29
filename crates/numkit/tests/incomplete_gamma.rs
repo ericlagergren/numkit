@@ -370,7 +370,7 @@ fn integer_shape_restores_underflowed_exponential() {
 #[test]
 fn integer_shape_beyond_guarded_precision_limit() {
     // Q(2, 1) = 2/e. Compare independently rounded bounds on this
-    // expression at a precision that the noninteger path rejects.
+    // expression above the previous precision limit.
     let mut lower = Context::new(550).unwrap().with_rounding(Rounding::Floor);
     let mut upper = lower.with_rounding(Rounding::Ceiling);
     let e_lo = lower.exp_certified(&Decimal::ONE);
