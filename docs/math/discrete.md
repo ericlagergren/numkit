@@ -13,15 +13,13 @@ accepts every pair of `u32` arguments.
 | `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 618,821,159 on 32-bit targets and `u32::MAX` on 64-bit targets |
 | `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
 | `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | Every `u32` index (`MAX_FIBONACCI` = `u32::MAX`) |
-| `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | `MAX_HARMONIC` = 10,000 |
+| `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | Every `u32` index (`MAX_HARMONIC` = `u32::MAX`) |
 | `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | `MAX_EVEN_BERNOULLI` = 1,024 for even indices |
 
 **B₁ = −1/2.** Every larger odd index gives zero without using the
 recurrence. A binomial coefficient with k > n is zero. Otherwise replace
 k by min(k, n−k). The historical `MAX_BINOMIAL_TERMS` constant retains
 its value of 10,000 for compatibility. It no longer limits the calculation.
-The [exact inference tests](../../crates/numkit/src/inference.rs) retain
-their separate 20,000-observation limit.
 
 ## Algorithms and work bounds
 
@@ -43,10 +41,10 @@ their separate 20,000-observation limit.
   so the larger member of the final pair fits in n+1 bits. Both the
   output and the working integers grow linearly in bit length with n.
   Choose an index that leaves room for the multiplication scratch space.
-- Harmonic numbers use a balanced tree of rational additions. Each
-  partial denominator divides the product of its indices and thus n!.
-  Its numerator is at most n times that product. Both product and
-  addition trees have logarithmic depth.
+- [Harmonic numbers](harmonic.md) use a balanced tree of n−1 rational
+  additions for n > 0. Its depth is at most 32. Each denominator divides
+  the least common multiple of 1 through n. Both components take O(n)
+  bits, including the intermediate sums before final reduction.
 - For n = 2m > 0, form the positive tangent number Tₘ, the derivative of
   order 2m−1 of tan at zero. The identity tan(x) = cot(x) − 2 cot(2x)
   and the Bernoulli generating function give
@@ -129,6 +127,36 @@ For 10,001 factors the tests compare bit lengths and residues from
 Python's `math.comb` in the middle of a row and at n = `u32::MAX`.
 The internal test forces short blocks and compares against a recurrence
 along the row, including partial final blocks.
+
+## Exact hypothesis tests
+
+The [inference routines](../../crates/numkit/src/inference.rs) accept
+table totals and untied pair counts through `u32::MAX`. The historical
+`MAX_OBSERVATIONS` value of 20,000 is retained for compatibility.
+The table total is checked before adding margins. The sign test checks
+each untied pair before incrementing the positive count, then obtains
+the negative count by subtraction. Ties count toward the slice length
+only. A sample consisting entirely of ties still returns `Invalid`.
+
+For a table with total n, first row r and first column s, the support
+is max(0, r−(n−s)) through min(r, s). Fisher's test visits each
+possible count k once. Its weight C(s,k) C(n−s,r−k) and the sum of
+selected weights are bounded by C(n,r) ≤ 2ⁿ. Advancing to k+1 first
+multiplies the weight by (s−k)(r−k), which fits in `u64`, then divides
+by (k+1)(n−s−(r−k)+1). Both denominator factors fit in `u32` because
+k < r at every advance and r−k ≤ n−s. The temporary product takes
+at most n+64 bits.
+
+The sign test uses a total weight 2ⁿ and sums at most half a binomial
+row, taking the complement or doubling a tail when needed. Its
+temporary product takes at most n+32 bits. The denominator itself
+requires n+1 bits before reduction.
+
+These bounds describe arithmetic sizes. They do not guarantee enough
+memory or time for the initial binomial products, the support sweep
+and the final fraction reduction. Large balanced margins can be
+especially costly. Applications accepting untrusted counts should
+check them before starting the test.
 
 ## Exact binomial quantiles
 

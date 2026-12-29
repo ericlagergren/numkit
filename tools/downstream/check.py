@@ -11,8 +11,12 @@ WIRE = {"large-dpd-tables", "num-traits", "serde"}
 CASES = [
     (CORE, set()),
     ([], {"default"}),
+    (CORE + ["--features", "large-dpd-tables"], {"large-dpd-tables"}),
+    (CORE + ["--features", "num-traits"], {"num-traits"}),
+    (CORE + ["--features", "serde"], {"serde"}),
     (CORE + ["--features", "wire"], WIRE),
     (CORE + ["--features", "alloc"], {"alloc"}),
+    (CORE + ["--features", "alloc,serde"], {"alloc", "serde"}),
     (CORE + ["--features", "std"], {"alloc", "std"}),
     # The bounds fixture requests the default features and alloc itself.
     (CORE + ["--features", "real"], {"alloc", "default"}),

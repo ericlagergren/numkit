@@ -52,6 +52,7 @@ pub mod cubature;
 mod decision;
 mod densities;
 mod hypergeometric;
+mod log_sum;
 mod newton;
 mod operations;
 use operations::{BinaryOp, UnaryOp};
@@ -534,8 +535,9 @@ impl<T: RealEndpoint> Real<T> {
         self.apply(UnaryOp::Cosh)
     }
 
-    /// Hyperbolic tangent with the reduction limit of [Self::sinh].
-    /// The enclosure stays within the closed interval from −1 to 1.
+    /// Hyperbolic tangent, enclosed within [−1, 1]. At finite precision
+    /// p, arguments entirely above 2p or below −2p need no reduction.
+    /// Otherwise the reduction limit of [Self::sinh] applies.
     pub fn tanh(self) -> Self {
         self.apply(UnaryOp::Tanh)
     }

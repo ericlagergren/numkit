@@ -85,8 +85,7 @@ impl AlgebraicReal {
     pub const MAX_COEFFICIENT_BITS: u64 = 512;
     /// Maximum bits of the least common denominator of the coefficients.
     pub const MAX_DENOMINATOR_BITS: u64 = 1024;
-    /// Component bit limit for arithmetic images and radical conversions.
-    /// Does not restrict constructor endpoints, refinement or comparisons.
+    /// Historical endpoint component bit limit, no longer enforced.
     pub const MAX_ENDPOINT_BITS: u64 = 4096;
     /// Historical bisection limit, no longer enforced on caller requests.
     pub const MAX_STEPS: u32 = 4096;
@@ -221,7 +220,13 @@ impl AlgebraicReal {
         if x > &self.upper {
             return Ordering::Less;
         }
-        let s = self.factor.sign_at(x);
+        self.compare_inside(&x.numerator(), &BigInt::from(x.denominator()))
+    }
+
+    /// Compare with an interior cut n/d, d > 0. Reduction is unnecessary
+    /// because the integer sign test scales by a positive power of d.
+    fn compare_inside(&self, n: &BigInt, d: &BigInt) -> Ordering {
+        let s = sign(&self.factor.lead, &self.factor.tail, n, d);
         if s.is_eq() {
             Ordering::Equal
         } else if s == self.left_sign {
