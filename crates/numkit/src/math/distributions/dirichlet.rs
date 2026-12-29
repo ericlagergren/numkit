@@ -430,9 +430,9 @@ impl Context {
         // At a finite two-dimensional vertex the product is just
         // the corresponding shape, regardless of its exponent.
         if x.len() == 2
-            && let Some(i) = x.iter().position(|v| *v == Decimal::ONE)
+            && let Some((_, shape)) = x.iter().zip(alpha).find(|(v, _)| **v == Decimal::ONE)
         {
-            let a = &alpha[i].trim();
+            let a = &shape.trim();
             return if logarithm {
                 self.ln_certified(a)
             } else {
