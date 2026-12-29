@@ -125,7 +125,9 @@ impl<F: RealEndpoint> Real<F> {
     /// Certify a finite result in the endpoint radix. The context
     /// supplies precision, rounding and exponent limits independently of
     /// the evaluation budget. Its status and traps remain untouched.
-    /// The lower endpoint supplies the output quantum.
+    /// The lower endpoint supplies the output quantum. For arithmetic and
+    /// square roots over rational or exact endpoint inputs, a separation
+    /// proof may narrow the result to a nonzero grid point or midpoint.
     ///
     /// # Errors
     ///
@@ -141,8 +143,23 @@ impl<F: RealEndpoint> Real<F> {
 
     /// Like [`Self::round_with`], retaining the last bounds and work report.
     pub fn decide_round_with(&self, target: &F::Context, limits: Limits) -> Decision<F, F> {
-        self.node
-            .decide(limits, |x| rounding(x, x.try_round_in(target)))
+        let mut prove = super::separation::rounding_test(&self.node, target);
+        let mut witness = None;
+        let mut decision = self.node.decide(limits, |x| {
+            let ordinary = x.try_round_in(target);
+            if let Ok(None) = ordinary
+                && let Some(point) = prove(x)
+                && let Ok(Some(value)) = point.try_round_in(target)
+            {
+                witness = Some(point);
+                return Ok(Some(value));
+            }
+            rounding(x, ordinary)
+        });
+        if decision.value.is_some() && witness.is_some() {
+            decision.evaluation.bounds = witness;
+        }
+        decision
     }
 
     /// Compare the expression with zero. Either sign of zero is equal.

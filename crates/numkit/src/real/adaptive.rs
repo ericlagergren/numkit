@@ -123,7 +123,8 @@ impl Default for ReductionLimits {
 /// Evaluation costs. These counters describe algorithmic work, not time
 /// or allocator bytes. Arithmetic inside a single operation can grow with
 /// the size of the inputs and the working precision. The algebraic
-/// zero test uses O(nodes) temporary records once per evaluation.
+/// zero and rounding boundary tests each use O(nodes) temporary records
+/// at most once per evaluation.
 /// They hold integer bounds, so they do not count as enclosures.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Work {
