@@ -17,7 +17,7 @@ fn independent_quantiles_and_stream_positions() -> Test {
         let start = raw.clone();
         let word = u64::from_str_radix(fields[0], 16)?;
         assert_eq!(raw.next_u64(), word);
-        for precision in [1, 16, 96] {
+        for precision in [1, 16, 96, 97] {
             let mut c = Context::new(precision)?;
             let mut gamma = start.clone();
             let mut beta = start.clone();
@@ -80,10 +80,15 @@ fn elementary_laws_and_rounded_endpoint() -> Test {
 fn parameters_and_inverse_rejections_are_atomic() -> Test {
     let initial = Pcg32::new(42, 54)?;
     let mut g = initial.clone();
-    for p in [0, 97, usize::MAX] {
+    for p in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(g.gamma(&D::ONE, &D::ONE, p), Err(Range));
-        assert_eq!(g.beta(&D::ONE, &D::ONE, p), Err(Range));
+        assert_eq!(g.beta(&D::from(2), &D::from(2), p), Err(Range));
     }
+    // The uniform beta quantile requires no iterative inversion.
+    assert_eq!(
+        g.clone().beta(&D::ONE, &D::ONE, 129)?,
+        g.clone().unit_open()
+    );
     for (x, error) in [
         (D::NAN, NonFinite),
         (D::INFINITY, NonFinite),
@@ -106,12 +111,21 @@ fn parameters_and_inverse_rejections_are_atomic() -> Test {
         assert_eq!(g.beta(&D::ONE, &x, 16), Err(Range));
     }
     assert_eq!(g, initial);
-    // Beta(a,1) has quantile U^(1/a). This U is below 1/2 and a
-    // is valid but tiny. The result lies beyond the endpoint limit.
-    for _ in 0..2 {
-        assert_eq!(g.beta(&D::new(1, 16), &D::ONE, 16), Err(Range));
-        assert_eq!(g, initial);
+    // Let the inverse determine whether this extreme beta quantile
+    // is available. A failure must leave both words for the next call.
+    let mut replay = initial.clone();
+    let u = replay.unit_open();
+    let a = D::new(1, 16);
+    let quantile = Context::new(16)?.beta_inv(&u, &a, &D::ONE);
+    if quantile.is_finite() && quantile > D::ZERO {
+        assert_eq!(g.beta(&a, &D::ONE, 16)?, quantile);
+        assert_eq!(g, replay);
+    } else {
+        for _ in 0..2 {
+            assert_eq!(g.beta(&a, &D::ONE, 16), Err(Range));
+            assert_eq!(g, initial);
+        }
+        assert_eq!(g.unit_open(), u);
     }
-    assert_eq!(g.unit_open(), initial.clone().unit_open());
     Ok(())
 }
