@@ -14,7 +14,7 @@ impl Context {
     /// The kth negative zero of [`Self::airy_ai`], counted from zero
     /// toward negative infinity. The index starts at one.
     ///
-    /// Supports 1 ≤ k ≤ 32 and 1 through 34 requested digits.
+    /// Supports 1 ≤ k ≤ 38 and 1 through 34 requested digits.
     /// Index zero signals [`crate::Status::INVALID_OPERATION`].
     /// Exceeding a work limit or failing to certify a sign or rounding
     /// returns quiet NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
@@ -29,7 +29,7 @@ impl Context {
         self.airy_zero(k, false)
     }
 
-    /// The kth negative zero of [`Self::airy_bi`]. The indexing and
+    /// The kth negative zero of [`Self::airy_bi`] for 1 ≤ k ≤ 39. Other
     /// work limits match [`Self::airy_ai_zero`].
     ///
     /// ```
@@ -48,7 +48,8 @@ impl Context {
         if k == 0 {
             return self.invalid();
         }
-        if k > 32 || self.p > 34 || self.exact {
+        let last = if bi { 39 } else { 38 };
+        if k > last || self.p > 34 || self.exact {
             return self.limit();
         }
         let Some(data) = initial(bi) else {

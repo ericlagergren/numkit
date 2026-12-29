@@ -56,6 +56,65 @@ the tests check candidate prefix writes against `Bid128::batch_parse_round`,
 including every first error position, untouched suffixes and a long run
 of zeroes. QEMU can check these results but cannot establish native throughput.
 
+## Long integer zero prefixes
+
+The [prefix tests](../crates/numkit/src/interchange/neon/prefix.rs)
+compare a separate candidate for fields longer than 32 bytes after the
+sign. It checks the prefix in 32-byte blocks and then checks the remaining
+bytes individually. Every byte before the last 32 must be ASCII zero.
+The NEON scanner must accept the final 32 bytes as an unsigned field.
+This preserves the sign and every digit after the point. Discarding
+leading integer zeros changes neither the coefficient nor the quantum.
+Any point in the prefix, nonzero prefix digit or invalid tail causes a
+decline. The ordinary parser handles those fields.
+
+The tests require direct hits and compare the complete unrounded
+coefficient, sign, exponent and sticky bit with the general parser.
+They compare BID32 and BID128 encodings and flags in ten rounding modes,
+including signed zero with an exponent, trailing zeros, ties, overflow
+and underflow. They also check the first error and unchanged suffix in
+BID64 batches with competing malformed fields and valid fallbacks.
+
+On Rust 1.94.0 and QEMU 10.0.13, the AArch64 test binary passed all nine
+scanner and comparison tests with `-cpu cortex-a72`. The build used the
+generic CPU and `-Crelocation-model=static` for tracing. The three
+prefix tests also passed with `-cpu max` at every SVE vector length from
+16 through 256 bytes in steps of 16. To repeat, set `exe` to the unit
+test executable reported by the cross-build above.
+
+```sh
+qemu-aarch64 -cpu cortex-a72 "$exe" interchange::neon --test-threads=1
+for n in $(seq 1 16)
+do
+    qemu-aarch64 -cpu "max,sve-max-vq=$n,sve-default-vector-length=$((16*n))" \
+        "$exe" interchange::neon::prefix --test-threads=1
+done
+```
+
+QEMU instruction traces for the prefix tests showed the NEON two-table
+lookup (`TBL`) at every setting. The binary uses the same NEON path
+regardless of SVE availability. Native throughput remains unmeasured.
+
+### SVE compiler experiment
+
+A standalone probe compiled for AArch64 Linux musl with Rust 1.94.0,
+LLVM 21.1.8, `+sve`, optimization level 2, static relocation and debug
+assertions generated ordinary integer comparisons for the fixed blocks.
+It passed at all 16 emulated vector lengths for inputs of 0–1,024 zeros
+and a nonzero final byte at every nonempty length.
+
+A different standalone probe combined bytewise XOR differences from
+ASCII zero with a bitwise OR reduction. With the same compiler settings
+it raised SIGSEGV on 1,024 ASCII zeros under QEMU with a 48-byte
+vector length. The cause
+remains unresolved. An experimental LLVM setting
+(`-prefer-predicate-over-epilogue=predicate-dont-vectorize`) generated
+a predicated loop with `WHILELO`, `LD1B` and `ORV`. That version passed
+the same 0–1,024 byte sweep at all 16 lengths. The crate contains
+neither the variable-length reduction nor a compiler setting for it.
+The observation needs investigation on native SVE hardware before
+considering that approach.
+
 ## Native comparison
 
 Run the ignored test alone on a little-endian AArch64 machine with NEON.

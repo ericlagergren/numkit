@@ -23,29 +23,44 @@ pub use distribution::Binomial;
 
 use crate::{BigInt, BigUint, ConversionError, Rational, math::gamma::factorial as product};
 
-/// Largest argument for [`factorial`].
-pub const MAX_FACTORIAL: u32 = 100_000;
+/// Largest [`factorial`] index whose result fits the integer storage type.
+/// This does not guarantee sufficient memory for the result or workspace.
+pub const MAX_FACTORIAL: u32 = if cfg!(target_pointer_width = "32") {
+    // BigUint uses Vec<u32> here, at most floor(isize::MAX / 4) limbs.
+    // The bit lengths of this factorial and the next are 17,179,869,127
+    // and 17,179,869,156, straddling the 17,179,869,152-bit capacity.
+    618_821_159
+} else {
+    u32::MAX
+};
 /// Maximum number of factors after applying binomial symmetry.
 /// This historical limit is retained for callers that use this work size.
 /// [`binomial`] itself accepts every pair of `u32` arguments.
 pub const MAX_BINOMIAL_TERMS: u32 = 10_000;
-/// Largest index for [`fibonacci`].
-pub const MAX_FIBONACCI: u32 = 1_000_000;
+/// Largest index representable by the argument type of [`fibonacci`].
+pub const MAX_FIBONACCI: u32 = u32::MAX;
 /// Largest argument for [`harmonic`].
 pub const MAX_HARMONIC: u32 = 10_000;
 /// Largest even index for [`bernoulli`]. All odd indices are inexpensive.
 pub const MAX_EVEN_BERNOULLI: u32 = 1_024;
 
 /// The product of the integers from one through n. The empty product is one.
+/// Choose n to allow space for both the result and multiplication workspace.
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_FACTORIAL`].
+/// Returns [`ConversionError::Range`] above [`MAX_FACTORIAL`] on 32-bit
+/// targets. On 64-bit targets every `u32` index is accepted.
 pub fn factorial(n: u32) -> Result<BigUint, ConversionError> {
+    #[cfg(target_pointer_width = "32")]
     if n > MAX_FACTORIAL {
         return Err(ConversionError::Range);
     }
-    Ok(product(1, n + 1))
+    if n == 0 {
+        return Ok(BigUint::ONE);
+    }
+    // Keep the exclusive endpoint representable even for u32::MAX.
+    Ok(product(1, n) * n)
 }
 
 /// The number of unordered k-element subsets of an n-element set.
@@ -96,15 +111,15 @@ fn binomial_blocks(n: u32, k: u32, block: u32) -> BigUint {
 
 /// The nth Fibonacci number, with F₀ = 0, F₁ = 1 and Fₙ₊₂ = Fₙ₊₁ + Fₙ.
 ///
-/// Uses one fast doubling step per significant bit of the index.
+/// Every `u32` index is accepted. Fast doubling takes one step per
+/// significant bit of the index, at most 32 steps. The number of bits
+/// in the result grows linearly with n. Choose an index that fits the
+/// available time and memory.
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_FIBONACCI`].
+/// The return type is retained for compatibility. No index returns an error.
 pub fn fibonacci(n: u32) -> Result<BigUint, ConversionError> {
-    if n > MAX_FIBONACCI {
-        return Err(ConversionError::Range);
-    }
     // For the prefix k read so far, keep (F_k, F_{k+1}).
     let (mut a, mut b) = (BigUint::ZERO, BigUint::from(1u8));
     for bit in (0..u32::BITS - n.leading_zeros()).rev() {

@@ -80,19 +80,26 @@ fn fibonacci_matches_the_additive_recurrence() -> Test {
 }
 
 #[test]
-fn fibonacci_budget_edges() -> Test {
-    for n in [MAX_FIBONACCI + 1, u32::MAX] {
-        assert_eq!(fibonacci(n), Err(ConversionError::Range));
-    }
-    let high = fibonacci(MAX_FIBONACCI)?;
-    assert_eq!(high.bits(), 694_241);
+fn fibonacci_beyond_one_million() -> Test {
+    assert_eq!(MAX_FIBONACCI, u32::MAX);
     // Independent small-word recurrence modulo 10^18.
     const M: u64 = 1_000_000_000_000_000_000;
     let (mut a, mut b) = (0u64, 1u64);
-    for _ in 0..MAX_FIBONACCI {
-        (a, b) = (b, (a + b) % M);
+    let mut index = 0;
+    // Bit counts from GMP mpz_fib_ui and mpz_sizeinbase(F_n, 2).
+    for (n, bits) in [
+        (1_000_000, 694_241),
+        (1_000_001, 694_242),
+        (1 << 20, 727_965),
+    ] {
+        while index < n {
+            (a, b) = (b, (a + b) % M);
+            index += 1;
+        }
+        let high = fibonacci(n)?;
+        assert_eq!(high.bits(), bits, "F({n})");
+        assert_eq!(high % M, BigUint::from(a), "F({n})");
     }
-    assert_eq!(high % M, BigUint::from(a));
     Ok(())
 }
 
@@ -139,10 +146,39 @@ fn bernoulli_generating_function() -> Test {
 }
 
 #[test]
-fn budget_edges() -> Test {
-    for n in [MAX_FACTORIAL + 1, u32::MAX] {
-        assert_eq!(factorial(n), Err(ConversionError::Range));
+fn factorial_beyond_one_hundred_thousand() -> Test {
+    // Independent modular product, with bit lengths from GMP mpz_fac_ui.
+    const M: u64 = 1_000_000_007;
+    let mut residue = 1u64;
+    let mut index = 0;
+    for (n, bits) in [(100_000, 1_516_705), (100_001, 1_516_721)] {
+        while index < n {
+            index += 1;
+            residue = residue * u64::from(index) % M;
+        }
+        let value = factorial(n)?;
+        assert_eq!(value.bits(), bits);
+        assert_eq!(value.trailing_zeros(), Some(99_994));
+        assert_eq!(value % M, BigUint::from(residue));
     }
+    Ok(())
+}
+
+#[test]
+fn factorial_index_fits_the_output_type() {
+    #[cfg(target_pointer_width = "32")]
+    {
+        assert_eq!(MAX_FACTORIAL, 618_821_159);
+        for n in [MAX_FACTORIAL + 1, u32::MAX] {
+            assert_eq!(factorial(n), Err(ConversionError::Range));
+        }
+    }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(MAX_FACTORIAL, u32::MAX);
+}
+
+#[test]
+fn budget_edges() -> Test {
     assert_eq!(
         binomial(u32::MAX, MAX_BINOMIAL_TERMS + 1)?,
         binomial(u32::MAX, u32::MAX - MAX_BINOMIAL_TERMS - 1)?
@@ -156,7 +192,6 @@ fn budget_edges() -> Test {
     assert_eq!(bernoulli(u32::MAX - 1), Err(ConversionError::Range));
     assert_eq!(bernoulli(u32::MAX)?, Rational::ZERO);
 
-    assert_eq!(factorial(MAX_FACTORIAL)?.trailing_zeros(), Some(99_994));
     let k = MAX_BINOMIAL_TERMS;
     assert_eq!(binomial(2 * k, k)? * k, binomial(2 * k, k - 1)? * (k + 1));
     let n = MAX_HARMONIC;

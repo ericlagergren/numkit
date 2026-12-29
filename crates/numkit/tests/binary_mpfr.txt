@@ -1,0 +1,195 @@
+3 -4 4 plus 0 0x9p-3 0x1p0:i 0x1p0:i 0x5p-2:i 0x1p0:i 0x5p-2:i
+3 -4 4 plus 0 0xbp-3 0x3p-1:i 0x5p-2:i 0x3p-1:i 0x5p-2:i 0x3p-1:i
+3 -4 4 add 0 0x9p-3 0x1p-6 0x5p-2:i 0x1p0:i 0x5p-2:i 0x1p0:i 0x5p-2:i
+3 -4 4 sub 0 0x1p0 0x1p-6 0x1p0:i 0x7p-3:i 0x1p0:i 0x7p-3:i 0x1p0:i
+3 -4 4 mul 0 0x7p2 0x1p1 Infinity:io 0x7p2:io Infinity:io 0x7p2:io Infinity:io
+3 -4 4 add 0 0x7p2 0x1p1 Infinity:io 0x7p2:i Infinity:io 0x7p2:i Infinity:io
+3 -4 4 div 0 0x1p0 0x3p0 0x5p-4:i 0x5p-4:i 0x3p-3:i 0x5p-4:i 0x3p-3:i
+3 -4 4 div 1 0x1p-6 0x1p1 0:iu 0:iu 0x1p-6:iu 0:iu 0x1p-6:iu
+3 -4 4 div 1 0x1p-4 0x1p1 0x1p-5:u 0x1p-5:u 0x1p-5:u 0x1p-5:u 0x1p-5:u
+3 -4 4 mul 1 0x1p-4 0x7p-3 0x1p-4:iu 0x3p-6:iu 0x1p-4:iu 0x3p-6:iu 0x1p-4:iu
+3 -4 4 mul 1 0x1p-4 0xfp-4 0x1p-4:i 0x3p-6:iu 0x1p-4:i 0x3p-6:iu 0x1p-4:i
+3 -4 4 fma 0 0x1p-6 0x1p-1 0x1p-4 0x1p-4:i 0x1p-4:i 0x5p-6:i 0x1p-4:i 0x5p-6:i
+3 -4 4 fma 0 0x7p2 0x1p1 -0x7p2 0x7p2:- 0x7p2:- 0x7p2:- 0x7p2:- 0x7p2:-
+3 -4 4 fma 0 0x5p-2 0x3p-2 -0x1p0 -0x1p-4:- -0x1p-4:- -0x1p-4:- -0x1p-4:- -0x1p-4:-
+3 -4 4 fmod 0 0x39p-3 0x1p1 0x1p0:i 0x1p0:i 0x5p-2:i 0x1p0:i 0x5p-2:i
+3 -4 4 plus 0 -0x9p-3 -0x1p0:i -0x5p-2:i -0x1p0:i -0x1p0:i -0x5p-2:i
+3 -4 4 plus 0 -0xbp-3 -0x3p-1:i -0x3p-1:i -0x5p-2:i -0x5p-2:i -0x3p-1:i
+3 -4 4 add 0 -0x9p-3 -0x1p-6 -0x5p-2:i -0x5p-2:i -0x1p0:i -0x1p0:i -0x5p-2:i
+3 -4 4 sub 0 -0x1p0 -0x1p-6 -0x1p0:i -0x1p0:i -0x7p-3:i -0x7p-3:i -0x1p0:i
+3 -4 4 mul 0 -0x7p2 0x1p1 -Infinity:io -Infinity:io -0x7p2:io -0x7p2:io -Infinity:io
+3 -4 4 add 0 -0x7p2 0x1p1 -0x3p3:i -0x7p2:i -0x3p3:i -0x3p3:i -0x7p2:i
+3 -4 4 div 0 -0x1p0 0x3p0 -0x5p-4:i -0x3p-3:i -0x5p-4:i -0x5p-4:i -0x3p-3:i
+3 -4 4 div 1 -0x1p-6 0x1p1 -0:iu -0x1p-6:iu -0:iu -0:iu -0x1p-6:iu
+3 -4 4 div 1 -0x1p-4 0x1p1 -0x1p-5:u -0x1p-5:u -0x1p-5:u -0x1p-5:u -0x1p-5:u
+3 -4 4 mul 1 -0x1p-4 0x7p-3 -0x1p-4:iu -0x1p-4:iu -0x3p-6:iu -0x3p-6:iu -0x1p-4:iu
+3 -4 4 mul 1 -0x1p-4 0xfp-4 -0x1p-4:i -0x1p-4:i -0x3p-6:iu -0x3p-6:iu -0x1p-4:i
+3 -4 4 fma 0 -0x1p-6 0x1p-1 -0x1p-4 -0x1p-4:i -0x5p-6:i -0x1p-4:i -0x1p-4:i -0x5p-6:i
+3 -4 4 fma 0 -0x7p2 0x1p1 0x7p2 -0x7p2:- -0x7p2:- -0x7p2:- -0x7p2:- -0x7p2:-
+3 -4 4 fma 0 -0x5p-2 0x3p-2 0x1p0 0x1p-4:- 0x1p-4:- 0x1p-4:- 0x1p-4:- 0x1p-4:-
+3 -4 4 fmod 0 -0x39p-3 0x1p1 -0x1p0:i -0x5p-2:i -0x1p0:i -0x1p0:i -0x5p-2:i
+3 -4 4 sub 0 0x1p0 0x1p0 0:- -0:- 0:- 0:- 0:-
+3 -4 4 sqrt 0 0x1p1 0x3p-1:i 0x5p-2:i 0x3p-1:i 0x5p-2:i 0x3p-1:i
+3 -4 4 sqrt 0 0x1p-2 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:-
+3 -4 4 sqrt 0 -0x1p0 NaN:v NaN:v NaN:v NaN:v NaN:v
+3 -4 4 hypot 0 0x3p0 0x1p2 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:-
+3 -4 4 hypot 0 0x1p0 0x1p-6 0x1p0:i 0x1p0:i 0x5p-2:i 0x1p0:i 0x5p-2:i
+3 -4 4 hypot 1 0x1p-6 0x1p-6 0x1p-6:iu 0x1p-6:iu 0x1p-5:iu 0x1p-6:iu 0x1p-5:iu
+3 -4 4 div 0 0x1p0 0 Infinity:z Infinity:z Infinity:z Infinity:z Infinity:z
+3 -4 4 div 0 0 0 NaN:v NaN:v NaN:v NaN:v NaN:v
+24 -126 127 plus 0 0x1000001p-24 0x1p0:i 0x1p0:i 0x800001p-23:i 0x1p0:i 0x800001p-23:i
+24 -126 127 plus 0 0x1000003p-24 0x400001p-22:i 0x800001p-23:i 0x400001p-22:i 0x800001p-23:i 0x400001p-22:i
+24 -126 127 add 0 0x1000001p-24 0x1p-149 0x800001p-23:i 0x1p0:i 0x800001p-23:i 0x1p0:i 0x800001p-23:i
+24 -126 127 sub 0 0x1p0 0x1p-149 0x1p0:i 0xffffffp-24:i 0x1p0:i 0xffffffp-24:i 0x1p0:i
+24 -126 127 mul 0 0xffffffp104 0x1p1 Infinity:io 0xffffffp104:io Infinity:io 0xffffffp104:io Infinity:io
+24 -126 127 add 0 0xffffffp104 0x1p103 Infinity:io 0xffffffp104:i Infinity:io 0xffffffp104:i Infinity:io
+24 -126 127 div 0 0x1p0 0x3p0 0xaaaaabp-25:i 0x555555p-24:i 0xaaaaabp-25:i 0x555555p-24:i 0xaaaaabp-25:i
+24 -126 127 div 1 0x1p-149 0x1p1 0:iu 0:iu 0x1p-149:iu 0:iu 0x1p-149:iu
+24 -126 127 div 1 0x1p-126 0x1p1 0x1p-127:u 0x1p-127:u 0x1p-127:u 0x1p-127:u 0x1p-127:u
+24 -126 127 mul 1 0x1p-126 0xffffffp-24 0x1p-126:iu 0x7fffffp-149:iu 0x1p-126:iu 0x7fffffp-149:iu 0x1p-126:iu
+24 -126 127 mul 1 0x1p-126 0x1ffffffp-25 0x1p-126:i 0x7fffffp-149:iu 0x1p-126:i 0x7fffffp-149:iu 0x1p-126:i
+24 -126 127 fma 0 0x1p-149 0x1p-1 0x1p-126 0x1p-126:i 0x1p-126:i 0x800001p-149:i 0x1p-126:i 0x800001p-149:i
+24 -126 127 fma 0 0xffffffp104 0x1p1 -0xffffffp104 0xffffffp104:- 0xffffffp104:- 0xffffffp104:- 0xffffffp104:- 0xffffffp104:-
+24 -126 127 fma 0 0x800001p-23 0x7fffffp-23 -0x1p0 -0x1p-46:- -0x1p-46:- -0x1p-46:- -0x1p-46:- -0x1p-46:-
+24 -126 127 fmod 0 0x7000001p-24 0x1p1 0x1p0:i 0x1p0:i 0x800001p-23:i 0x1p0:i 0x800001p-23:i
+24 -126 127 plus 0 -0x1000001p-24 -0x1p0:i -0x800001p-23:i -0x1p0:i -0x1p0:i -0x800001p-23:i
+24 -126 127 plus 0 -0x1000003p-24 -0x400001p-22:i -0x400001p-22:i -0x800001p-23:i -0x800001p-23:i -0x400001p-22:i
+24 -126 127 add 0 -0x1000001p-24 -0x1p-149 -0x800001p-23:i -0x800001p-23:i -0x1p0:i -0x1p0:i -0x800001p-23:i
+24 -126 127 sub 0 -0x1p0 -0x1p-149 -0x1p0:i -0x1p0:i -0xffffffp-24:i -0xffffffp-24:i -0x1p0:i
+24 -126 127 mul 0 -0xffffffp104 0x1p1 -Infinity:io -Infinity:io -0xffffffp104:io -0xffffffp104:io -Infinity:io
+24 -126 127 add 0 -0xffffffp104 0x1p103 -0x7fffffp105:i -0xffffffp104:i -0x7fffffp105:i -0x7fffffp105:i -0xffffffp104:i
+24 -126 127 div 0 -0x1p0 0x3p0 -0xaaaaabp-25:i -0xaaaaabp-25:i -0x555555p-24:i -0x555555p-24:i -0xaaaaabp-25:i
+24 -126 127 div 1 -0x1p-149 0x1p1 -0:iu -0x1p-149:iu -0:iu -0:iu -0x1p-149:iu
+24 -126 127 div 1 -0x1p-126 0x1p1 -0x1p-127:u -0x1p-127:u -0x1p-127:u -0x1p-127:u -0x1p-127:u
+24 -126 127 mul 1 -0x1p-126 0xffffffp-24 -0x1p-126:iu -0x1p-126:iu -0x7fffffp-149:iu -0x7fffffp-149:iu -0x1p-126:iu
+24 -126 127 mul 1 -0x1p-126 0x1ffffffp-25 -0x1p-126:i -0x1p-126:i -0x7fffffp-149:iu -0x7fffffp-149:iu -0x1p-126:i
+24 -126 127 fma 0 -0x1p-149 0x1p-1 -0x1p-126 -0x1p-126:i -0x800001p-149:i -0x1p-126:i -0x1p-126:i -0x800001p-149:i
+24 -126 127 fma 0 -0xffffffp104 0x1p1 0xffffffp104 -0xffffffp104:- -0xffffffp104:- -0xffffffp104:- -0xffffffp104:- -0xffffffp104:-
+24 -126 127 fma 0 -0x800001p-23 0x7fffffp-23 0x1p0 0x1p-46:- 0x1p-46:- 0x1p-46:- 0x1p-46:- 0x1p-46:-
+24 -126 127 fmod 0 -0x7000001p-24 0x1p1 -0x1p0:i -0x800001p-23:i -0x1p0:i -0x1p0:i -0x800001p-23:i
+24 -126 127 sub 0 0x1p0 0x1p0 0:- -0:- 0:- 0:- 0:-
+24 -126 127 sqrt 0 0x1p1 0xb504f3p-23:i 0xb504f3p-23:i 0x2d413dp-21:i 0xb504f3p-23:i 0x2d413dp-21:i
+24 -126 127 sqrt 0 0x1p-2 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:-
+24 -126 127 sqrt 0 -0x1p0 NaN:v NaN:v NaN:v NaN:v NaN:v
+24 -126 127 hypot 0 0x3p0 0x1p2 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:-
+24 -126 127 hypot 0 0x1p0 0x1p-149 0x1p0:i 0x1p0:i 0x800001p-23:i 0x1p0:i 0x800001p-23:i
+24 -126 127 hypot 1 0x1p-149 0x1p-149 0x1p-149:iu 0x1p-149:iu 0x1p-148:iu 0x1p-149:iu 0x1p-148:iu
+24 -126 127 div 0 0x1p0 0 Infinity:z Infinity:z Infinity:z Infinity:z Infinity:z
+24 -126 127 div 0 0 0 NaN:v NaN:v NaN:v NaN:v NaN:v
+53 -1022 1023 plus 0 0x20000000000001p-53 0x1p0:i 0x1p0:i 0x10000000000001p-52:i 0x1p0:i 0x10000000000001p-52:i
+53 -1022 1023 plus 0 0x20000000000003p-53 0x8000000000001p-51:i 0x10000000000001p-52:i 0x8000000000001p-51:i 0x10000000000001p-52:i 0x8000000000001p-51:i
+53 -1022 1023 add 0 0x20000000000001p-53 0x1p-1074 0x10000000000001p-52:i 0x1p0:i 0x10000000000001p-52:i 0x1p0:i 0x10000000000001p-52:i
+53 -1022 1023 sub 0 0x1p0 0x1p-1074 0x1p0:i 0x1fffffffffffffp-53:i 0x1p0:i 0x1fffffffffffffp-53:i 0x1p0:i
+53 -1022 1023 mul 0 0x1fffffffffffffp971 0x1p1 Infinity:io 0x1fffffffffffffp971:io Infinity:io 0x1fffffffffffffp971:io Infinity:io
+53 -1022 1023 add 0 0x1fffffffffffffp971 0x1p970 Infinity:io 0x1fffffffffffffp971:i Infinity:io 0x1fffffffffffffp971:i Infinity:io
+53 -1022 1023 div 0 0x1p0 0x3p0 0x15555555555555p-54:i 0x15555555555555p-54:i 0xaaaaaaaaaaaabp-53:i 0x15555555555555p-54:i 0xaaaaaaaaaaaabp-53:i
+53 -1022 1023 div 1 0x1p-1074 0x1p1 0:iu 0:iu 0x1p-1074:iu 0:iu 0x1p-1074:iu
+53 -1022 1023 div 1 0x1p-1022 0x1p1 0x1p-1023:u 0x1p-1023:u 0x1p-1023:u 0x1p-1023:u 0x1p-1023:u
+53 -1022 1023 mul 1 0x1p-1022 0x1fffffffffffffp-53 0x1p-1022:iu 0xfffffffffffffp-1074:iu 0x1p-1022:iu 0xfffffffffffffp-1074:iu 0x1p-1022:iu
+53 -1022 1023 mul 1 0x1p-1022 0x3fffffffffffffp-54 0x1p-1022:i 0xfffffffffffffp-1074:iu 0x1p-1022:i 0xfffffffffffffp-1074:iu 0x1p-1022:i
+53 -1022 1023 fma 0 0x1p-1074 0x1p-1 0x1p-1022 0x1p-1022:i 0x1p-1022:i 0x10000000000001p-1074:i 0x1p-1022:i 0x10000000000001p-1074:i
+53 -1022 1023 fma 0 0x1fffffffffffffp971 0x1p1 -0x1fffffffffffffp971 0x1fffffffffffffp971:- 0x1fffffffffffffp971:- 0x1fffffffffffffp971:- 0x1fffffffffffffp971:- 0x1fffffffffffffp971:-
+53 -1022 1023 fma 0 0x10000000000001p-52 0xfffffffffffffp-52 -0x1p0 -0x1p-104:- -0x1p-104:- -0x1p-104:- -0x1p-104:- -0x1p-104:-
+53 -1022 1023 fmod 0 0xe0000000000001p-53 0x1p1 0x1p0:i 0x1p0:i 0x10000000000001p-52:i 0x1p0:i 0x10000000000001p-52:i
+53 -1022 1023 plus 0 -0x20000000000001p-53 -0x1p0:i -0x10000000000001p-52:i -0x1p0:i -0x1p0:i -0x10000000000001p-52:i
+53 -1022 1023 plus 0 -0x20000000000003p-53 -0x8000000000001p-51:i -0x8000000000001p-51:i -0x10000000000001p-52:i -0x10000000000001p-52:i -0x8000000000001p-51:i
+53 -1022 1023 add 0 -0x20000000000001p-53 -0x1p-1074 -0x10000000000001p-52:i -0x10000000000001p-52:i -0x1p0:i -0x1p0:i -0x10000000000001p-52:i
+53 -1022 1023 sub 0 -0x1p0 -0x1p-1074 -0x1p0:i -0x1p0:i -0x1fffffffffffffp-53:i -0x1fffffffffffffp-53:i -0x1p0:i
+53 -1022 1023 mul 0 -0x1fffffffffffffp971 0x1p1 -Infinity:io -Infinity:io -0x1fffffffffffffp971:io -0x1fffffffffffffp971:io -Infinity:io
+53 -1022 1023 add 0 -0x1fffffffffffffp971 0x1p970 -0xfffffffffffffp972:i -0x1fffffffffffffp971:i -0xfffffffffffffp972:i -0xfffffffffffffp972:i -0x1fffffffffffffp971:i
+53 -1022 1023 div 0 -0x1p0 0x3p0 -0x15555555555555p-54:i -0xaaaaaaaaaaaabp-53:i -0x15555555555555p-54:i -0x15555555555555p-54:i -0xaaaaaaaaaaaabp-53:i
+53 -1022 1023 div 1 -0x1p-1074 0x1p1 -0:iu -0x1p-1074:iu -0:iu -0:iu -0x1p-1074:iu
+53 -1022 1023 div 1 -0x1p-1022 0x1p1 -0x1p-1023:u -0x1p-1023:u -0x1p-1023:u -0x1p-1023:u -0x1p-1023:u
+53 -1022 1023 mul 1 -0x1p-1022 0x1fffffffffffffp-53 -0x1p-1022:iu -0x1p-1022:iu -0xfffffffffffffp-1074:iu -0xfffffffffffffp-1074:iu -0x1p-1022:iu
+53 -1022 1023 mul 1 -0x1p-1022 0x3fffffffffffffp-54 -0x1p-1022:i -0x1p-1022:i -0xfffffffffffffp-1074:iu -0xfffffffffffffp-1074:iu -0x1p-1022:i
+53 -1022 1023 fma 0 -0x1p-1074 0x1p-1 -0x1p-1022 -0x1p-1022:i -0x10000000000001p-1074:i -0x1p-1022:i -0x1p-1022:i -0x10000000000001p-1074:i
+53 -1022 1023 fma 0 -0x1fffffffffffffp971 0x1p1 0x1fffffffffffffp971 -0x1fffffffffffffp971:- -0x1fffffffffffffp971:- -0x1fffffffffffffp971:- -0x1fffffffffffffp971:- -0x1fffffffffffffp971:-
+53 -1022 1023 fma 0 -0x10000000000001p-52 0xfffffffffffffp-52 0x1p0 0x1p-104:- 0x1p-104:- 0x1p-104:- 0x1p-104:- 0x1p-104:-
+53 -1022 1023 fmod 0 -0xe0000000000001p-53 0x1p1 -0x1p0:i -0x10000000000001p-52:i -0x1p0:i -0x1p0:i -0x10000000000001p-52:i
+53 -1022 1023 sub 0 0x1p0 0x1p0 0:- -0:- 0:- 0:- 0:-
+53 -1022 1023 sqrt 0 0x1p1 0x16a09e667f3bcdp-52:i 0x5a827999fcef3p-50:i 0x16a09e667f3bcdp-52:i 0x5a827999fcef3p-50:i 0x16a09e667f3bcdp-52:i
+53 -1022 1023 sqrt 0 0x1p-2 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:-
+53 -1022 1023 sqrt 0 -0x1p0 NaN:v NaN:v NaN:v NaN:v NaN:v
+53 -1022 1023 hypot 0 0x3p0 0x1p2 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:-
+53 -1022 1023 hypot 0 0x1p0 0x1p-1074 0x1p0:i 0x1p0:i 0x10000000000001p-52:i 0x1p0:i 0x10000000000001p-52:i
+53 -1022 1023 hypot 1 0x1p-1074 0x1p-1074 0x1p-1074:iu 0x1p-1074:iu 0x1p-1073:iu 0x1p-1074:iu 0x1p-1073:iu
+53 -1022 1023 div 0 0x1p0 0 Infinity:z Infinity:z Infinity:z Infinity:z Infinity:z
+53 -1022 1023 div 0 0 0 NaN:v NaN:v NaN:v NaN:v NaN:v
+113 -16382 16383 plus 0 0x20000000000000000000000000001p-113 0x1p0:i 0x1p0:i 0x10000000000000000000000000001p-112:i 0x1p0:i 0x10000000000000000000000000001p-112:i
+113 -16382 16383 plus 0 0x20000000000000000000000000003p-113 0x8000000000000000000000000001p-111:i 0x10000000000000000000000000001p-112:i 0x8000000000000000000000000001p-111:i 0x10000000000000000000000000001p-112:i 0x8000000000000000000000000001p-111:i
+113 -16382 16383 add 0 0x20000000000000000000000000001p-113 0x1p-16494 0x10000000000000000000000000001p-112:i 0x1p0:i 0x10000000000000000000000000001p-112:i 0x1p0:i 0x10000000000000000000000000001p-112:i
+113 -16382 16383 sub 0 0x1p0 0x1p-16494 0x1p0:i 0x1ffffffffffffffffffffffffffffp-113:i 0x1p0:i 0x1ffffffffffffffffffffffffffffp-113:i 0x1p0:i
+113 -16382 16383 mul 0 0x1ffffffffffffffffffffffffffffp16271 0x1p1 Infinity:io 0x1ffffffffffffffffffffffffffffp16271:io Infinity:io 0x1ffffffffffffffffffffffffffffp16271:io Infinity:io
+113 -16382 16383 add 0 0x1ffffffffffffffffffffffffffffp16271 0x1p16270 Infinity:io 0x1ffffffffffffffffffffffffffffp16271:i Infinity:io 0x1ffffffffffffffffffffffffffffp16271:i Infinity:io
+113 -16382 16383 div 0 0x1p0 0x3p0 0x15555555555555555555555555555p-114:i 0x15555555555555555555555555555p-114:i 0xaaaaaaaaaaaaaaaaaaaaaaaaaaabp-113:i 0x15555555555555555555555555555p-114:i 0xaaaaaaaaaaaaaaaaaaaaaaaaaaabp-113:i
+113 -16382 16383 div 1 0x1p-16494 0x1p1 0:iu 0:iu 0x1p-16494:iu 0:iu 0x1p-16494:iu
+113 -16382 16383 div 1 0x1p-16382 0x1p1 0x1p-16383:u 0x1p-16383:u 0x1p-16383:u 0x1p-16383:u 0x1p-16383:u
+113 -16382 16383 mul 1 0x1p-16382 0x1ffffffffffffffffffffffffffffp-113 0x1p-16382:iu 0xffffffffffffffffffffffffffffp-16494:iu 0x1p-16382:iu 0xffffffffffffffffffffffffffffp-16494:iu 0x1p-16382:iu
+113 -16382 16383 mul 1 0x1p-16382 0x3ffffffffffffffffffffffffffffp-114 0x1p-16382:i 0xffffffffffffffffffffffffffffp-16494:iu 0x1p-16382:i 0xffffffffffffffffffffffffffffp-16494:iu 0x1p-16382:i
+113 -16382 16383 fma 0 0x1p-16494 0x1p-1 0x1p-16382 0x1p-16382:i 0x1p-16382:i 0x10000000000000000000000000001p-16494:i 0x1p-16382:i 0x10000000000000000000000000001p-16494:i
+113 -16382 16383 fma 0 0x1ffffffffffffffffffffffffffffp16271 0x1p1 -0x1ffffffffffffffffffffffffffffp16271 0x1ffffffffffffffffffffffffffffp16271:- 0x1ffffffffffffffffffffffffffffp16271:- 0x1ffffffffffffffffffffffffffffp16271:- 0x1ffffffffffffffffffffffffffffp16271:- 0x1ffffffffffffffffffffffffffffp16271:-
+113 -16382 16383 fma 0 0x10000000000000000000000000001p-112 0xffffffffffffffffffffffffffffp-112 -0x1p0 -0x1p-224:- -0x1p-224:- -0x1p-224:- -0x1p-224:- -0x1p-224:-
+113 -16382 16383 fmod 0 0xe0000000000000000000000000001p-113 0x1p1 0x1p0:i 0x1p0:i 0x10000000000000000000000000001p-112:i 0x1p0:i 0x10000000000000000000000000001p-112:i
+113 -16382 16383 plus 0 -0x20000000000000000000000000001p-113 -0x1p0:i -0x10000000000000000000000000001p-112:i -0x1p0:i -0x1p0:i -0x10000000000000000000000000001p-112:i
+113 -16382 16383 plus 0 -0x20000000000000000000000000003p-113 -0x8000000000000000000000000001p-111:i -0x8000000000000000000000000001p-111:i -0x10000000000000000000000000001p-112:i -0x10000000000000000000000000001p-112:i -0x8000000000000000000000000001p-111:i
+113 -16382 16383 add 0 -0x20000000000000000000000000001p-113 -0x1p-16494 -0x10000000000000000000000000001p-112:i -0x10000000000000000000000000001p-112:i -0x1p0:i -0x1p0:i -0x10000000000000000000000000001p-112:i
+113 -16382 16383 sub 0 -0x1p0 -0x1p-16494 -0x1p0:i -0x1p0:i -0x1ffffffffffffffffffffffffffffp-113:i -0x1ffffffffffffffffffffffffffffp-113:i -0x1p0:i
+113 -16382 16383 mul 0 -0x1ffffffffffffffffffffffffffffp16271 0x1p1 -Infinity:io -Infinity:io -0x1ffffffffffffffffffffffffffffp16271:io -0x1ffffffffffffffffffffffffffffp16271:io -Infinity:io
+113 -16382 16383 add 0 -0x1ffffffffffffffffffffffffffffp16271 0x1p16270 -0xffffffffffffffffffffffffffffp16272:i -0x1ffffffffffffffffffffffffffffp16271:i -0xffffffffffffffffffffffffffffp16272:i -0xffffffffffffffffffffffffffffp16272:i -0x1ffffffffffffffffffffffffffffp16271:i
+113 -16382 16383 div 0 -0x1p0 0x3p0 -0x15555555555555555555555555555p-114:i -0xaaaaaaaaaaaaaaaaaaaaaaaaaaabp-113:i -0x15555555555555555555555555555p-114:i -0x15555555555555555555555555555p-114:i -0xaaaaaaaaaaaaaaaaaaaaaaaaaaabp-113:i
+113 -16382 16383 div 1 -0x1p-16494 0x1p1 -0:iu -0x1p-16494:iu -0:iu -0:iu -0x1p-16494:iu
+113 -16382 16383 div 1 -0x1p-16382 0x1p1 -0x1p-16383:u -0x1p-16383:u -0x1p-16383:u -0x1p-16383:u -0x1p-16383:u
+113 -16382 16383 mul 1 -0x1p-16382 0x1ffffffffffffffffffffffffffffp-113 -0x1p-16382:iu -0x1p-16382:iu -0xffffffffffffffffffffffffffffp-16494:iu -0xffffffffffffffffffffffffffffp-16494:iu -0x1p-16382:iu
+113 -16382 16383 mul 1 -0x1p-16382 0x3ffffffffffffffffffffffffffffp-114 -0x1p-16382:i -0x1p-16382:i -0xffffffffffffffffffffffffffffp-16494:iu -0xffffffffffffffffffffffffffffp-16494:iu -0x1p-16382:i
+113 -16382 16383 fma 0 -0x1p-16494 0x1p-1 -0x1p-16382 -0x1p-16382:i -0x10000000000000000000000000001p-16494:i -0x1p-16382:i -0x1p-16382:i -0x10000000000000000000000000001p-16494:i
+113 -16382 16383 fma 0 -0x1ffffffffffffffffffffffffffffp16271 0x1p1 0x1ffffffffffffffffffffffffffffp16271 -0x1ffffffffffffffffffffffffffffp16271:- -0x1ffffffffffffffffffffffffffffp16271:- -0x1ffffffffffffffffffffffffffffp16271:- -0x1ffffffffffffffffffffffffffffp16271:- -0x1ffffffffffffffffffffffffffffp16271:-
+113 -16382 16383 fma 0 -0x10000000000000000000000000001p-112 0xffffffffffffffffffffffffffffp-112 0x1p0 0x1p-224:- 0x1p-224:- 0x1p-224:- 0x1p-224:- 0x1p-224:-
+113 -16382 16383 fmod 0 -0xe0000000000000000000000000001p-113 0x1p1 -0x1p0:i -0x10000000000000000000000000001p-112:i -0x1p0:i -0x1p0:i -0x10000000000000000000000000001p-112:i
+113 -16382 16383 sub 0 0x1p0 0x1p0 0:- -0:- 0:- 0:- 0:-
+113 -16382 16383 sqrt 0 0x1p1 0x16a09e667f3bcc908b2fb1366ea95p-112:i 0x16a09e667f3bcc908b2fb1366ea95p-112:i 0xb504f333f9de6484597d89b3754bp-111:i 0x16a09e667f3bcc908b2fb1366ea95p-112:i 0xb504f333f9de6484597d89b3754bp-111:i
+113 -16382 16383 sqrt 0 0x1p-2 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:-
+113 -16382 16383 sqrt 0 -0x1p0 NaN:v NaN:v NaN:v NaN:v NaN:v
+113 -16382 16383 hypot 0 0x3p0 0x1p2 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:-
+113 -16382 16383 hypot 0 0x1p0 0x1p-16494 0x1p0:i 0x1p0:i 0x10000000000000000000000000001p-112:i 0x1p0:i 0x10000000000000000000000000001p-112:i
+113 -16382 16383 hypot 1 0x1p-16494 0x1p-16494 0x1p-16494:iu 0x1p-16494:iu 0x1p-16493:iu 0x1p-16494:iu 0x1p-16493:iu
+113 -16382 16383 div 0 0x1p0 0 Infinity:z Infinity:z Infinity:z Infinity:z Infinity:z
+113 -16382 16383 div 0 0 0 NaN:v NaN:v NaN:v NaN:v NaN:v
+257 -1024 1024 plus 0 0x20000000000000000000000000000000000000000000000000000000000000001p-257 0x1p0:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i
+257 -1024 1024 plus 0 0x20000000000000000000000000000000000000000000000000000000000000003p-257 0x8000000000000000000000000000000000000000000000000000000000000001p-255:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i 0x8000000000000000000000000000000000000000000000000000000000000001p-255:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i 0x8000000000000000000000000000000000000000000000000000000000000001p-255:i
+257 -1024 1024 add 0 0x20000000000000000000000000000000000000000000000000000000000000001p-257 0x1p-1280 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i
+257 -1024 1024 sub 0 0x1p0 0x1p-1280 0x1p0:i 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-257:i 0x1p0:i 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-257:i 0x1p0:i
+257 -1024 1024 mul 0 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 0x1p1 Infinity:io 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:io Infinity:io 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:io Infinity:io
+257 -1024 1024 add 0 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 0x1p767 Infinity:io 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:i Infinity:io 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:i Infinity:io
+257 -1024 1024 div 0 0x1p0 0x3p0 0x15555555555555555555555555555555555555555555555555555555555555555p-258:i 0x15555555555555555555555555555555555555555555555555555555555555555p-258:i 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabp-257:i 0x15555555555555555555555555555555555555555555555555555555555555555p-258:i 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabp-257:i
+257 -1024 1024 div 1 0x1p-1280 0x1p1 0:iu 0:iu 0x1p-1280:iu 0:iu 0x1p-1280:iu
+257 -1024 1024 div 1 0x1p-1024 0x1p1 0x1p-1025:u 0x1p-1025:u 0x1p-1025:u 0x1p-1025:u 0x1p-1025:u
+257 -1024 1024 mul 1 0x1p-1024 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-257 0x1p-1024:iu 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu 0x1p-1024:iu 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu 0x1p-1024:iu
+257 -1024 1024 mul 1 0x1p-1024 0x3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-258 0x1p-1024:i 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu 0x1p-1024:i 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu 0x1p-1024:i
+257 -1024 1024 fma 0 0x1p-1280 0x1p-1 0x1p-1024 0x1p-1024:i 0x1p-1024:i 0x10000000000000000000000000000000000000000000000000000000000000001p-1280:i 0x1p-1024:i 0x10000000000000000000000000000000000000000000000000000000000000001p-1280:i
+257 -1024 1024 fma 0 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 0x1p1 -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:-
+257 -1024 1024 fma 0 0x10000000000000000000000000000000000000000000000000000000000000001p-256 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-256 -0x1p0 -0x1p-512:- -0x1p-512:- -0x1p-512:- -0x1p-512:- -0x1p-512:-
+257 -1024 1024 fmod 0 0xe0000000000000000000000000000000000000000000000000000000000000001p-257 0x1p1 0x1p0:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i
+257 -1024 1024 plus 0 -0x20000000000000000000000000000000000000000000000000000000000000001p-257 -0x1p0:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i -0x1p0:i -0x1p0:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i
+257 -1024 1024 plus 0 -0x20000000000000000000000000000000000000000000000000000000000000003p-257 -0x8000000000000000000000000000000000000000000000000000000000000001p-255:i -0x8000000000000000000000000000000000000000000000000000000000000001p-255:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i -0x8000000000000000000000000000000000000000000000000000000000000001p-255:i
+257 -1024 1024 add 0 -0x20000000000000000000000000000000000000000000000000000000000000001p-257 -0x1p-1280 -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i -0x1p0:i -0x1p0:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i
+257 -1024 1024 sub 0 -0x1p0 -0x1p-1280 -0x1p0:i -0x1p0:i -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-257:i -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-257:i -0x1p0:i
+257 -1024 1024 mul 0 -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 0x1p1 -Infinity:io -Infinity:io -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:io -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:io -Infinity:io
+257 -1024 1024 add 0 -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 0x1p767 -0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp769:i -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:i -0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp769:i -0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp769:i -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:i
+257 -1024 1024 div 0 -0x1p0 0x3p0 -0x15555555555555555555555555555555555555555555555555555555555555555p-258:i -0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabp-257:i -0x15555555555555555555555555555555555555555555555555555555555555555p-258:i -0x15555555555555555555555555555555555555555555555555555555555555555p-258:i -0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabp-257:i
+257 -1024 1024 div 1 -0x1p-1280 0x1p1 -0:iu -0x1p-1280:iu -0:iu -0:iu -0x1p-1280:iu
+257 -1024 1024 div 1 -0x1p-1024 0x1p1 -0x1p-1025:u -0x1p-1025:u -0x1p-1025:u -0x1p-1025:u -0x1p-1025:u
+257 -1024 1024 mul 1 -0x1p-1024 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-257 -0x1p-1024:iu -0x1p-1024:iu -0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu -0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu -0x1p-1024:iu
+257 -1024 1024 mul 1 -0x1p-1024 0x3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-258 -0x1p-1024:i -0x1p-1024:i -0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu -0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-1280:iu -0x1p-1024:i
+257 -1024 1024 fma 0 -0x1p-1280 0x1p-1 -0x1p-1024 -0x1p-1024:i -0x10000000000000000000000000000000000000000000000000000000000000001p-1280:i -0x1p-1024:i -0x1p-1024:i -0x10000000000000000000000000000000000000000000000000000000000000001p-1280:i
+257 -1024 1024 fma 0 -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 0x1p1 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768 -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:- -0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp768:-
+257 -1024 1024 fma 0 -0x10000000000000000000000000000000000000000000000000000000000000001p-256 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-256 0x1p0 0x1p-512:- 0x1p-512:- 0x1p-512:- 0x1p-512:- 0x1p-512:-
+257 -1024 1024 fmod 0 -0xe0000000000000000000000000000000000000000000000000000000000000001p-257 0x1p1 -0x1p0:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i -0x1p0:i -0x1p0:i -0x10000000000000000000000000000000000000000000000000000000000000001p-256:i
+257 -1024 1024 sub 0 0x1p0 0x1p0 0:- -0:- 0:- 0:- 0:-
+257 -1024 1024 sqrt 0 0x1p1 0x16a09e667f3bcc908b2fb1366ea957d3e3adec17512775099da2f590b0667322bp-256:i 0xb504f333f9de6484597d89b3754abe9f1d6f60ba893ba84ced17ac8583339915p-255:i 0x16a09e667f3bcc908b2fb1366ea957d3e3adec17512775099da2f590b0667322bp-256:i 0xb504f333f9de6484597d89b3754abe9f1d6f60ba893ba84ced17ac8583339915p-255:i 0x16a09e667f3bcc908b2fb1366ea957d3e3adec17512775099da2f590b0667322bp-256:i
+257 -1024 1024 sqrt 0 0x1p-2 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:- 0x1p-1:-
+257 -1024 1024 sqrt 0 -0x1p0 NaN:v NaN:v NaN:v NaN:v NaN:v
+257 -1024 1024 hypot 0 0x3p0 0x1p2 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:- 0x5p0:-
+257 -1024 1024 hypot 0 0x1p0 0x1p-1280 0x1p0:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i 0x1p0:i 0x10000000000000000000000000000000000000000000000000000000000000001p-256:i
+257 -1024 1024 hypot 1 0x1p-1280 0x1p-1280 0x1p-1280:iu 0x1p-1280:iu 0x1p-1279:iu 0x1p-1280:iu 0x1p-1279:iu
+257 -1024 1024 div 0 0x1p0 0 Infinity:z Infinity:z Infinity:z Infinity:z Infinity:z
+257 -1024 1024 div 0 0 0 NaN:v NaN:v NaN:v NaN:v NaN:v
