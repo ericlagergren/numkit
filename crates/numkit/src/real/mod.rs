@@ -340,9 +340,14 @@ impl<T: RealEndpoint> Real<T> {
         Self::new(Node::Apply(op, self), depth)
     }
 
+    /// Count a binary operation above the deeper operand.
+    fn binary_depth(&self, rhs: &Self) -> usize {
+        self.depth.max(rhs.depth) + 1
+    }
+
     /// Apply `op` to two expressions.
     fn binary(self, rhs: Self, op: Binary<T>) -> Self {
-        let depth = self.depth.max(rhs.depth) + 1;
+        let depth = self.binary_depth(&rhs);
         Self::new(Node::Combine(op, self, rhs), depth)
     }
 
@@ -688,7 +693,7 @@ impl<T: RealEndpoint> Sub for Real<T> {
 impl<T: RealEndpoint> Mul for Real<T> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        let depth = self.depth.max(rhs.depth) + 1;
+        let depth = self.binary_depth(&rhs);
         Self::new(Node::Product(self, rhs), depth)
     }
 }
