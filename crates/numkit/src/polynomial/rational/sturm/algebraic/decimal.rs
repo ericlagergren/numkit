@@ -36,7 +36,7 @@ fn ten(e: i64) -> (BigUint, BigUint) {
 
 impl Magnitude<'_> {
     /// Reflect a signed comparison into the magnitude coordinate.
-    fn order(&self, order: Ordering) -> Ordering {
+    const fn order(&self, order: Ordering) -> Ordering {
         if self.negative {
             order.reverse()
         } else {
