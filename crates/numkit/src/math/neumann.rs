@@ -12,8 +12,10 @@ use crate::{BigInt, Context, ConversionError, Decimal, Interval, Operand, Status
 const ORDER: u32 = 64;
 /// Maximum requested significant digits.
 const PRECISION: usize = 256;
-/// Maximum working precision after cancellation retries.
+/// Maximum working precision after second-kind cancellation retries.
 const WORK: usize = 640;
+/// Supported phase range for the large-argument J and Y kernels.
+const WAVE_MAX_ADJUSTED: i64 = 1_572_864;
 /// Y's absolute series grows on the exp(x) scale. K additionally
 /// decays on the exp(-x) scale, so reserve twice as many digits.
 const K_ARGUMENT: usize = WORK - PRECISION - GUARD;
@@ -225,6 +227,9 @@ impl Context {
         second: bool,
         reflect: bool,
     ) -> Decimal {
+        if x.adjusted() > WAVE_MAX_ADJUSTED {
+            return self.limit();
+        }
         let work = if second { WORK } else { super::bessel::WORK };
         self.round_bessel(self.p + GUARD, work, reflect, |p| {
             wave::evaluate(x, n, second, p)
