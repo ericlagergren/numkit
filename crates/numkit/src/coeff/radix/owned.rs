@@ -475,7 +475,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
 
     /// Reuse a plan only for a product already eligible for the transform.
     fn plan(&mut self, m: usize, n: usize) -> bool {
-        if !self.retain || m != n || !super::use_transform(m) {
+        let m = m.min(n);
+        if !self.retain || !super::use_transform(m) {
             return false;
         }
         let length = super::transform_len(m);
@@ -502,14 +503,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         debug_assert!((1..=38).contains(&keep));
         self.temp.clear();
         self.temp.resize(a.len() + b.len(), 0);
-        if self.plan(a.len(), b.len()) {
-            let s = self
-                .scratch
-                .words(4 * a.len() + 2 * super::transform_len(a.len()));
-            super::ntt::planned(&mut self.temp, a, b, &self.roots, s);
-        } else {
-            write_product(&mut self.temp, a, b, &mut self.scratch);
-        }
+        let planned = self.plan(a.len(), b.len());
+        super::write_planned(
+            &mut self.temp,
+            a,
+            b,
+            &mut self.scratch,
+            if planned { &self.roots } else { &[] },
+        );
         self.temp.truncate(len(&self.temp));
         let n = self.temp.len();
         // Both inputs are nonzero, so the leading limb has a logarithm.
@@ -533,14 +534,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     ) {
         words.clear();
         words.resize(a.len() + b.len(), 0);
-        if self.plan(a.len(), b.len()) {
-            let s = self
-                .scratch
-                .words(4 * a.len() + 2 * super::transform_len(a.len()));
-            super::ntt::planned(words, a, b, &self.roots, s);
-        } else {
-            write_product(words, a, b, &mut self.scratch);
-        }
+        let planned = self.plan(a.len(), b.len());
+        super::write_planned(
+            words,
+            a,
+            b,
+            &mut self.scratch,
+            if planned { &self.roots } else { &[] },
+        );
     }
 }
 

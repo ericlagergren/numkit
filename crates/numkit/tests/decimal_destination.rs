@@ -265,3 +265,42 @@ fn repeated_inverse_windows() {
         assert_eq!(c.status(), reference.status());
     }
 }
+
+/// Exercise table growth, prefix reuse, cyclic repair, uneven tails, and
+/// carry propagation across adjacent blocks. Compare to a binary integer.
+#[test]
+fn planned_products() {
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    for (m, n) in [
+        (1024, 1024),
+        (1025, 2050),
+        (1280, 5123),
+        (1281, 5051),
+        (512, 1216),
+        (2048, 4096),
+        (1025, 2700),
+        (512, 512),
+    ] {
+        let value = |n, k| {
+            let mut limbs = vec![9_999_999_999_999_999_999; n];
+            for (i, x) in limbs.iter_mut().enumerate().step_by(5) {
+                *x -= (i as u64 + 1) * k;
+            }
+            Decimal::from_decimal_limbs(false, &limbs, 0).unwrap()
+        };
+        let a = value(m, 3);
+        let b = value(n, 5);
+        let expected = Decimal::from(a.coefficient() * b.coefficient());
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            let mut c = Context::UNLIMITED;
+            c.mul_into_with_scratch(&mut out, x, y, &mut scratch);
+            assert_eq!(out, expected, "{m} by {n}");
+            c.fma_into_with_scratch(&mut out, x, y, &Decimal::ONE, &mut scratch);
+            assert_eq!(out, c.add(&expected, &Decimal::ONE));
+            let mut c = Context::new(16).unwrap();
+            c.mul_into_with_scratch(&mut out, x, y, &mut scratch);
+            assert_eq!(out, c.round(&expected));
+        }
+    }
+}
