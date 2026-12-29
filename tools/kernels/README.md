@@ -14,7 +14,11 @@ python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch d
 Select only relevant suites. `storage` requests both core and `alloc`
 builds. The
 [workflow](../../.github/workflows/kernels.yml) compares the tested
-merge and its base on pull requests labeled `full-ci`.
+merge and its base on pull requests labeled `full-ci`. The weekly run uses
+the newest first-parent commit at least seven days old, falling back to
+the previous commit for younger histories. Compare each architecture
+separately. The x86-64 job also exports public signatures for core,
+`alloc` and all features.
 
 ## Read the output
 
@@ -103,6 +107,11 @@ The paired driver alternates which width runs first with the seed and
 keeps the input order fixed. Compare the two fingerprints and counts
 within each build. A timing ratio between revisions refers to the same
 width on both sides.
+
+The [nullable invoice comparison](../../docs/nullable-invoices.md) starts
+from two text columns, totals rounded cents and checks packed output
+and offsets. It measures scalar loops, valid runs and compacted columns
+at three fixed widths with allocation counters.
 
 The paired run records compiler, host, flags and input hashes in
 `environment.txt`. The last column reports the median absolute deviation

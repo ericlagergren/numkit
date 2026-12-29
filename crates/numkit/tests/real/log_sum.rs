@@ -162,9 +162,16 @@ fn arithmetic_arguments_retain_domain_and_refinement_failures() -> Test {
             assert_eq!((&invalid - &invalid).sign(), Err(RealError::Domain));
         }
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let zero = (third * Real::from(3) - &one).ln();
+        let argument = third * Real::from(3) - &one;
+        let zero = argument.clone().ln();
         assert_eq!((&zero - &zero).sign(), Err(RealError::Domain));
         let tiny = Real::from(Rational::new(1, 1_000_000_000_000_000_000)?);
+        // This argument is positive but still straddles zero at low precision.
+        let uncertain = (argument + &tiny).ln();
+        assert_eq!(
+            (&uncertain - &uncertain).bounds_with(&T::Context::new(8)?),
+            Err(RealError::Unresolved)
+        );
         let gap = (&two + tiny).ln() - two.clone().ln();
         let mut trial = gap.evaluator();
         trial.refine_with(&T::Context::new(8)?)?;

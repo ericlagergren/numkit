@@ -505,8 +505,28 @@ pub trait DecimalInterchange:
     fn round_to_int(self, mode: Rounding) -> (Self, Status);
 }
 
+/// Internal argument for the sealed destination kernel.
+#[derive(Debug)]
+pub struct FixedInput(pub(crate) Value);
+
+/// Keep the bounded intermediate private while dispatching on the result type.
+pub trait FixedDestination: Sized {
+    /// Apply the destination's scale and coefficient limits exactly once.
+    fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError>;
+
+    /// Most formats keep all digits of an inexact quotient. DotNetDecimal
+    /// also strips trailing zeros beyond the preferred scale.
+    fn fit_fixed_quotient(
+        input: FixedInput,
+        _preferred: i64,
+        mode: Rounding,
+    ) -> Result<Self, ConversionError> {
+        Self::fit_fixed(input, mode)
+    }
+}
+
 /// Operations for finite fixed-point numbers, including variable scale.
-pub trait DecimalFixed: Round + Arithmetic + crate::Fused + Ord + Copy {
+pub trait DecimalFixed: Round + Arithmetic + crate::Fused + Ord + Copy + FixedDestination {
     /// Number of fractional decimal places in this representation.
     fn scale(&self) -> i32;
 
@@ -951,7 +971,7 @@ floating!(Dpd256, crate::Bits256);
 
 /// Classification and checked operations on compact fixed-point types.
 macro_rules! fixed {
-    ($t:ident $(<$s:ident>)?, $mul:ident, $div:ident) => {
+    ($t:ident $(<$s:ident>)?, $mul:ident, $div:ident $(, $trim:ident)?) => {
         classify!($t$(<$s>)?);
         impl$(<const $s: i16>)? $t$(<$s>)? {
             /// Square root, rounded to nearest with ties to even.
@@ -972,6 +992,22 @@ macro_rules! fixed {
             pub const fn try_sqrt_round(&self, mode: Rounding) -> Result<Self, ConversionError> {
                 self.rounded_root(mode)
             }
+        }
+
+        impl$(<const $s: i16>)? FixedDestination for $t$(<$s>)? {
+            fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError> {
+                Self::fit(input.0, Some(mode))
+            }
+
+            $(
+                fn fit_fixed_quotient(
+                    input: FixedInput,
+                    preferred: i64,
+                    mode: Rounding,
+                ) -> Result<Self, ConversionError> {
+                    Self::fit_fixed(input, mode)?.$trim(preferred)
+                }
+            )?
         }
 
         impl$(<const $s: i16>)? DecimalFixed for $t$(<$s>)? {
@@ -1010,7 +1046,12 @@ fixed!(Compact64, checked_mul, checked_div);
 fixed!(Fixed64<S>, checked_mul, checked_div);
 fixed!(Fixed96<S>, checked_mul, checked_div);
 fixed!(Fixed128<S>, checked_mul, checked_div);
-fixed!(DotNetDecimal, checked_mul_round, checked_div_round);
+fixed!(
+    DotNetDecimal,
+    checked_mul_round,
+    checked_div_round,
+    trim_quotient
+);
 
 /// Delegate inspection to each arbitrary-precision representation.
 #[cfg(feature = "alloc")]
@@ -1197,6 +1238,12 @@ macro_rules! wide_fixed {
             /// Rejects negative values and unrepresentable results.
             pub const fn try_sqrt_round(&self, mode: Rounding) -> Result<Self, ConversionError> {
                 self.rounded_root(mode)
+            }
+        }
+
+        impl$(<$(const $s: i16),+>)? FixedDestination for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError> {
+                Self::fit(input.0, Some(mode))
             }
         }
 

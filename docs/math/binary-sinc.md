@@ -34,11 +34,10 @@ subnormal spacing applies. Round from strictly below one, retaining
 the direction of the correction for tiny sparse inputs.
 
 For the remaining arguments start with w = p+32 bits. At each
-precision, use [directed Chudnovsky bounds](constants.md) for π/2 at
-ceil(w/3)+1 decimal digits. Since 10 > 2³ this gives at least w
-bits of fractional resolution. Convert each bound to binary in the
-same direction, multiply by f, double and square outward to bound
-z = (πf)². Form the alternating sum with positive term magnitudes
+precision, use [directed Chudnovsky bounds](binary-atan-pi.md#bounds-and-projection)
+for π in units of 2^−w. Multiply the same-direction bound by f and
+square outward to bound z = (πf)². Form the alternating sum with
+positive term magnitudes
 
 ```text
 a₀ = 1
@@ -67,8 +66,8 @@ nonzero and algebraic. Division by πx gives a transcendental value
 which cannot equal a binary rounding boundary. Close cases, especially
 arguments adjacent to integers, can still need much more precision
 than requested. An exact context on this path, exhaustion of the
-binary precision or decimal constant budget, or a failed enclosure
-returns quiet NaN with `INSUFFICIENT_STORAGE`. There is no general
+binary context precision, unavailable temporary storage, or a
+failed enclosure returns quiet NaN with `INSUFFICIENT_STORAGE`. There is no general
 bound on the number of extra bits needed here.
 
 ## Checks
