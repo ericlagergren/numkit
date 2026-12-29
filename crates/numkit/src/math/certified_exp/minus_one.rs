@@ -8,7 +8,7 @@ impl Context {
     /// Subtraction near zero can need substantially more working places
     /// than the requested precision. An exact context rejects nonzero
     /// finite inputs as [`Self::exp_certified`] does. See
-    /// [`Self::exp_m1`] for the guarded approximation.
+    /// [`Self::exp_m1`] for the ordinary entry point.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};

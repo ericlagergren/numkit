@@ -52,23 +52,55 @@ fn packed(which: Constant, bits: usize) -> Option<BigUint> {
 }
 
 /// Sum of 1 / ((2k+1) q^(2k+1)) over [lo, hi) as (b, p, t) with value
-/// t / (b p), relative to the preceding power of q.
-fn atanh_split(q: u64, lo: u64, hi: u64) -> (BigUint, BigUint, BigUint) {
+/// t / (b p), relative to the preceding power of q. For atan alternate
+/// signs starting with a positive term.
+fn odd_split(q: u64, lo: u64, hi: u64, alternating: bool) -> (BigUint, BigUint, BigUint) {
     if hi - lo == 1 {
         let p = if lo == 0 { q } else { q * q };
         return ((2 * lo + 1).into(), p.into(), BigUint::one());
     }
     let mid = lo.midpoint(hi);
-    let (b, p, t) = atanh_split(q, lo, mid);
-    let (c, r, u) = atanh_split(q, mid, hi);
-    let t = t * &c * &r + &b * u;
+    let (b, p, t) = odd_split(q, lo, mid, alternating);
+    let (c, r, u) = odd_split(q, mid, hi, alternating);
+    // Each block starts with a positive term. If the left block
+    // has odd length the right block begins with a minus sign.
+    let left = t * &c * &r;
+    let right = &b * u;
+    let t = if alternating && (mid - lo) % 2 == 1 {
+        left - right
+    } else {
+        left + right
+    };
     (b * c, p * r, t)
+}
+
+/// For an exact reciprocal with a small denominator binary splitting
+/// avoids a full-width multiplication per term. Both tails are below
+/// one binary unit, and rounding the sum down loses less than one more.
+pub(super) fn reciprocal_series(
+    n: &BigUint,
+    d: &BigUint,
+    bits: usize,
+    alternating: bool,
+) -> Option<(BigUint, BigUint)> {
+    if bits < 4096 || *n == BigUint::ZERO {
+        return None;
+    }
+    let (q, rem) = d.div_rem(n);
+    let q = u64::from(u32::try_from(q).ok()?);
+    if q < 2 || rem != BigUint::ZERO {
+        return None;
+    }
+    let count = bits as u64 / (2 * u64::from(q.ilog2())) + 1;
+    let (b, p, t) = odd_split(q, 0, count, alternating);
+    let floor = (t << bits) / (b * p);
+    Some((&floor - 1u8, floor + 2u8))
 }
 
 /// atanh(1/q) in units of 2^-bits.
 fn atanh_inverse(q: u64, bits: usize) -> BigUint {
     let n = bits as u64 / (2 * u64::from(q.ilog2())) + 1;
-    let (b, p, t) = atanh_split(q, 0, n);
+    let (b, p, t) = odd_split(q, 0, n, false);
     (t << bits) / (b * p)
 }
 

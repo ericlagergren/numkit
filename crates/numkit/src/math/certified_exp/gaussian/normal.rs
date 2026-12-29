@@ -102,7 +102,7 @@ impl Context {
     }
 
     /// As [`Self::normal_cdf_certified`] with working decimal places
-    /// limited to `min(max_precision, 4096)`. Integer scratch can use
+    /// limited to `max_precision`. Integer scratch can use
     /// three times that width plus guards. NaNs, infinities and signed
     /// zeros bypass this budget. Other inputs require finite destination
     /// precision within budget. If rounding or conditions are unresolved,
@@ -121,7 +121,7 @@ impl Context {
         self.normal_sf_certified_with_limit(x, PLACES)
     }
 
-    /// As [`Self::normal_sf_certified`] with the same 4,096-place limit
+    /// As [`Self::normal_sf_certified`] with the same caller-selected limit
     /// and exhaustion rules as [`Self::normal_cdf_certified_with_limit`].
     pub fn normal_sf_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
         self.certified_normal(x, probability(x, true), max_precision)
@@ -133,7 +133,7 @@ impl Context {
         self.normal_pdf_certified_with_limit(x, PLACES)
     }
 
-    /// As [`Self::normal_pdf_certified`] with the 4,096-place limit and
+    /// As [`Self::normal_pdf_certified`] with the caller-selected limit and
     /// exhaustion rules of [`Self::normal_cdf_certified_with_limit`].
     /// The density requires a finite budgeted precision for **all**
     /// finite arguments, including signed zeros.
@@ -159,7 +159,7 @@ impl Context {
             return self.round(&half);
         }
         let limit = max_precision.min(PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() || self.p > limit {
             return self.limit();
         }
         if q != Quantity::Density && x.adjusted() < -(self.p as i64) - 2 {

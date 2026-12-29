@@ -119,7 +119,7 @@ mod hyperbolic;
 
 impl Context {
     /// Correctly round the natural exponential in the context's rounding
-    /// mode. Unlike [`Self::exp`], this operation checks directed bounds
+    /// mode. Like [`Self::exp`], this operation checks directed bounds
     /// and adds working places until they decide the result and its
     /// conditions. Exact products can use twice the working places plus
     /// carry space.

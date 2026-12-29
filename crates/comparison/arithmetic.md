@@ -13,6 +13,13 @@ root storage for unbalanced products.
 
 ## Word kernels
 
+The Decimal timings below measured the original word dispatch. The current
+Decimal methods use directed refinements. Positive noninteger gamma uses
+the generated Stirling schedule in a directed decimal first pass, and the
+Gaussian continued fraction shares each exact numerator between its two
+endpoint divisions. The bounded runtime Gaussian methods use the word
+dispatch measured here.
+
 Median nanoseconds per call and allocation calls per operation follow.
 The Gaussian cases use a direct positive tail. Gamma uses 1.2345678901234567.
 
@@ -38,9 +45,10 @@ uses an alternating-series remainder. Between 4 and 16 the determinant
 of consecutive continued fractions bounds the error of a single backward
 evaluation. At and above 16 the first omitted asymptotic term bounds the
 error. The bins include a margin for operand conversion. These boundaries
-are conservative, with no claim of an optimal crossover. Decimal and the
-bounded runtime methods use the existing rounding interval test. The
-original implementations handle ambiguous cases and explicit work limits.
+are conservative, with no claim of an optimal crossover. The measured
+revision used the word rounding interval test for Decimal and the bounded
+runtime methods. Its original implementations handled ambiguous cases
+and explicit work limits.
 
 For positive nonintegral gamma, minimum arguments 14, 24 and 44 and
 correction lengths 19, 29 and 50 minimize the sum of shift threshold and
@@ -48,7 +56,8 @@ series length in the generator's search under the first omitted term bound.
 An exploratory Taylor expansion of log Gamma around 8 showed mixed results
 on this one input. It did not establish a general advantage or a certified
 remainder over the full input range. The implementation keeps the shift
-product separate and uses the existing guarded path for reflection.
+product separate. The current Decimal implementation uses directed
+refinement for reflection.
 
 ## Reusing Scratch
 

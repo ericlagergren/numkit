@@ -194,3 +194,19 @@ fn classify_tenths_by_exact_power_identities() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn arbitrary_base_respects_the_destination() -> Test {
+    let mut cx = Context::new(3)?.with_rounding(Rounding::Ceiling);
+    assert_eq!(cx.log_base(&D::from(2), &D::from(10)), D::new(302, 3));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    // GDA log10 itself rounds to nearest even.
+    assert_eq!(cx.log10(&D::from(2)), D::new(301, 3));
+
+    let mut clamp = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    assert_eq!(clamp.log_base(&D::from(2), &D::from(2)).to_string(), "1.00");
+    assert_eq!(clamp.clear_status(), Status::CLAMPED);
+    assert_eq!(clamp.log_base(&D::ONE, &D::new(5, 1)).to_string(), "-0.00");
+    assert_eq!(clamp.status(), Status::CLAMPED);
+    Ok(())
+}

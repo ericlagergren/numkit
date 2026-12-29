@@ -292,3 +292,37 @@ fn high_precision_and_output_range() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn representable_integral_over_a_span_above_the_exponent_limit() -> Test {
+    let edge: D = "6e999999999999999999".parse()?;
+    let inverse_scale: D = "1e-999999999999999999".parse()?;
+    // The width itself is out of range. Scaling the integrand leaves an area of 12.
+    let report = D::clenshaw_curtis(-&edge, edge.clone(), 24, &D::new(1, 10), 9, |_, x| {
+        assert!(x >= &-&edge && x <= &edge);
+        Ok(inverse_scale.clone())
+    })?;
+    assert_eq!(report.stop, Converged);
+    assert_eq!(report.estimate, Some(D::from(12)));
+    assert_eq!(report.evaluations, 9);
+    Ok(())
+}
+
+#[test]
+fn arithmetic_failure_at_a_new_node_stops_refinement() -> Test {
+    let mut seen = Vec::new();
+    let result = D::clenshaw_curtis(-D::ONE, D::ONE, 24, &D::ZERO, 9, |cx, x| {
+        seen.push(x.clone());
+        // The endpoint and midpoint samples succeed. The first new interior
+        // node cannot be evaluated by this integrand.
+        if !x.is_zero() && x.abs() != D::ONE {
+            let _ = cx.div(&D::ONE, &D::ZERO);
+        }
+        Ok(D::ONE)
+    });
+    assert_eq!(result, Err(ConversionError::Range));
+    assert_eq!(seen.len(), 4);
+    assert_eq!(seen[..3], [-D::ONE, D::ZERO, D::ONE]);
+    assert!(seen[3] > -D::ONE && seen[3] < D::ZERO);
+    Ok(())
+}

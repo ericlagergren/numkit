@@ -56,10 +56,13 @@ const WHEEL: u64 = 3 * 7 * 11 * 13 * 17 * 19 * 23 * 29;
 /// Exact results that need more storage than the machine has are reported
 /// as a condition instead of aborting the process.
 pub(crate) fn fits(digits: u64) -> bool {
+    // A limb count can fit even when the digit offset passed to scale
+    // would wrap on a 32-bit target.
+    let Ok(digits) = usize::try_from(digits) else {
+        return false;
+    };
     // Skip the probe for less than a megabyte.
-    digits < 1 << 21
-        || usize::try_from(digits / 19 + 1)
-            .is_ok_and(|n| Vec::<u64>::new().try_reserve_exact(n).is_ok())
+    digits < 1 << 21 || Vec::<u64>::new().try_reserve_exact(digits / 19 + 1).is_ok()
 }
 
 /// Compute an exact power of ten for a bounded digit count.

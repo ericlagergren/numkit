@@ -74,13 +74,11 @@ could contain an exactly representable root.
 
 ## Explicit budgets
 
-The `_with_limit` variants cap seed precision at min(max_precision, 1024).
-The default is 1,024 seed digits. Nontrivial results require finite
-destination precision p ≤ 512 and p within the seed budget. Start at
-min(p+16, budget), doubling up to the limit. Each trial permits at most
-32 Newton steps and two forward checks. The forward grid has at most
-2,144 places. Each forward recurrence has a linear term bound in w and
-integer products can take three times the grid width plus guards.
+The `_with_limit` variants limit seed precision to the supplied budget.
+For a seed of d digits the forward grid needs 2(d+48) places, which must
+fit a context. Start at min(p+16, budget) and double as needed. A pass
+allows floor(log₂ d) + 16 Newton steps and two forward checks. Integer
+products can take three times the grid width plus guards.
 
 An unresolved bracket, precision or flag decision at the limit gives
 a quiet NaN with only `INSUFFICIENT_STORAGE` added. The methods make

@@ -81,56 +81,51 @@ fn guarded_limits() -> Result {
     Ok(())
 }
 
-/// MPFR endpoints in gaussian.txt resolve these roundings. For saturated
-/// erf values the rounded fixture can equal one, so also check a second
-/// independently bounded implementation on either side of each switch.
+/// Compare the bounded runtime methods with directed Decimal enclosures
+/// on both sides of the word kernel's dispatch boundaries.
 #[cfg(feature = "alloc")]
 #[test]
 fn word_boundaries() -> Result {
-    use numkit::{Context, Decimal, Rounding, Status};
-    for p in [7, 16, 17, 34, 35, 70, 71] {
-        for mode in [
-            Rounding::HalfEven,
-            Rounding::HalfDown,
-            Rounding::HalfUp,
-            Rounding::HalfCeiling,
-            Rounding::HalfFloor,
-            Rounding::Down,
-            Rounding::Up,
-            Rounding::Ceiling,
-            Rounding::Floor,
-            Rounding::ZeroFiveUp,
-        ] {
-            for text in [
-                "-4.01",
-                "-0.5",
-                "0.00003125",
-                "1.75",
-                "3.9999999",
-                "4",
-                "4.0000001",
-                "7.9999999",
-                "8",
-                "15.9999999",
-                "16",
-                "16.0000001",
-                "32",
-                "40",
-                "64.125",
-            ] {
-                let x = text.parse::<Decimal>()?;
-                let mut cx = Context::new(p)?.with_rounding(mode);
-                let mut reference = cx;
-                let y = cx.erfc(&x);
-                assert_eq!(y, reference.erfc_certified(&x), "erfc({x}) p{p} {mode:?}");
-                assert!(cx.status().contains(Status::INEXACT | Status::ROUNDED));
+    use numkit::Context;
+    for text in [
+        "-4.01",
+        "-0.5",
+        "0.00003125",
+        "1.75",
+        "3.9999999",
+        "4",
+        "4.0000001",
+        "7.9999999",
+        "8",
+        "15.9999999",
+        "16",
+        "16.0000001",
+        "32",
+        "40",
+        "64.125",
+    ] {
+        macro_rules! compare {
+            ($t:ty, $context:expr) => {{
+                let x = text.parse::<$t>()?;
+                let decimal = x.to_decimal();
+                let mut reference = $context;
                 assert_eq!(
-                    cx.erf(&x),
-                    reference.erf_certified(&x),
-                    "erf({x}) p{p} {mode:?}"
+                    x.try_erf()?.to_decimal(),
+                    reference.erf_certified(&decimal),
+                    "erf({text}) {}",
+                    stringify!($t)
                 );
-            }
+                assert_eq!(
+                    x.try_erfc()?.to_decimal(),
+                    reference.erfc_certified(&decimal),
+                    "erfc({text}) {}",
+                    stringify!($t)
+                );
+            }};
         }
+        compare!(d64, Context::DECIMAL64);
+        compare!(Dpd128, Context::DECIMAL128);
+        compare!(d256, Context::DECIMAL256);
     }
     Ok(())
 }

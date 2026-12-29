@@ -63,7 +63,9 @@ def check(log):
     external.update(f"wide_precision/{name}" for name in
                     ["coefficient_and_series_above_ten_million_digits",
                      "constants_past_one_hundred_thousand_digits",
+                     "directed_special_functions_beyond_previous_limits",
                      "exact_conversions_have_no_digit_limit",
+                     "gamma_series_above_4096",
                      "logarithms_next_to_one",
                      "long_operands_next_to_a_midpoint",
                      "trigonometry_of_a_huge_argument",

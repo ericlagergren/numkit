@@ -2,7 +2,7 @@
 
 With `alloc`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
 uses the caller's rounding mode. The existing `Context::exp` keeps its
-guarded half-even contract. Working places grow until the result is
+half-even rounding rule and uses the same directed bounds. Working places grow until the result is
 certified. If the allocator refuses the space, the result is a quiet NaN
 with `INSUFFICIENT_STORAGE`.
 
@@ -98,9 +98,9 @@ call remain open. In the [implementation](../../crates/numkit/src/math/certified
 `reduce` encloses the input, `term` and `series` enclose the partial sum and
 tail, `signed_bounds` reverses reciprocal endpoints and calls `square`,
 and `refine_exp` compares both projected results and their full flags.
-The ordinary `Context::exp` can use a word kernel, the small-argument
-bound or the guard-digit test in `refined`. It has no equivalent
-end-to-end guarantee.
+The ordinary `Context::exp` uses separate enclosures for the constant
+e and for tiny corrections near one. Its general path uses `refine_exp`
+with half-even rounding.
 
 ## Independent checks
 

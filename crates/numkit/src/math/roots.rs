@@ -114,6 +114,16 @@ impl Context {
                 Decimal::INFINITY.with_sign(neg)
             };
         }
+        // These specialized integer kernels only need a guard digit and
+        // a sticky remainder, even at very large destination precisions.
+        if !reciprocal && power == 1 {
+            match n {
+                1 => return self.round(x),
+                2 => return self.sqrt_round(x, self.rounding),
+                3 => return self.cbrt(x),
+                _ => (),
+            }
+        }
         let pad = exponent.rem_euclid(i128::from(n)) as u32;
         let digits = x.precision() as u128 * u128::from(power) + u128::from(pad);
         // An inexact root needs a radicand of about n p digits.
@@ -151,13 +161,7 @@ impl Context {
             Rational::Endless if self.exact => return self.invalid(),
             _ => {}
         }
-        // The numerator multiplies the error of the logarithm.
-        let order = power.ilog10() as usize + 1;
-        self.refined(order, false, |w| {
-            let t = w.ln(&x.abs()) * power / n;
-            let z = w.exp(&if reciprocal { -t } else { t });
-            (z.with_sign(neg), order)
-        })
+        self.inexact_root_power(x, power, n, reciprocal, neg)
     }
 
     /// Split the powered magnitude as M * 10^(n*e) with integral M.

@@ -99,6 +99,39 @@ fn project(
 }
 
 impl Context {
+    /// Finish a reduced rational power after exact and halfway results
+    /// have been excluded. Enclose the magnitude of the logarithm first,
+    /// then multiply by m/n with directed integer division.
+    pub(in crate::math) fn inexact_root_power(
+        &mut self,
+        x: &Decimal,
+        m: u32,
+        n: u32,
+        reciprocal: bool,
+        negative: bool,
+    ) -> Decimal {
+        use num_integer::Integer;
+        if !self.refinable() {
+            return self.limit();
+        }
+        let below = x.cmp_mag(&Decimal::ONE).is_lt();
+        let mut w = self.p + 16;
+        loop {
+            let (lo, hi) = certified_log::bounds(x, w, false);
+            let (lo, hi) = if below { (-hi, -lo) } else { (lo, hi) };
+            let scale = |v: BigInt| Decimal::raw(false, v.into_parts().1.into(), -(w as i64));
+            let a = scale(lo.max(BigInt::ZERO) * m / n);
+            let b = scale((hi * m).div_ceil(&BigInt::from(n)));
+            if let Some(z) = project(self, a, b, below ^ reciprocal, negative, w) {
+                return z;
+            }
+            let Some(next) = finer(w) else {
+                return self.limit();
+            };
+            w = next;
+        }
+    }
+
     /// Correctly round a Decimal power using the context rounding mode.
     /// Integer powers preserve the preferred exponent. Fractional powers
     /// require a nonnegative base and signal inexact and rounded for

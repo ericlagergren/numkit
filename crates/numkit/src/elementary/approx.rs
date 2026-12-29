@@ -7,12 +7,12 @@
 //! callers do not need to recognize those first. In both cases the caller
 //! continues with the wide workspace.
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "alloc", test))]
 mod gamma;
 mod gaussian;
 mod gaussian_table;
 #[cfg(feature = "alloc")]
-mod stirling_table;
+pub(crate) mod stirling_table;
 
 use super::{
     Trig, arith,
@@ -133,9 +133,6 @@ pub(crate) enum Inverse {
 /// One elementary function with its operands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Op {
-    /// Gamma on a positive noninteger.
-    #[cfg(feature = "alloc")]
-    Gamma(Arg),
     /// Gaussian integral or its complement.
     Gaussian(Arg, bool),
     /// Exponential family.
@@ -158,9 +155,6 @@ pub(crate) enum Op {
     Radians(Trig, Arg),
     /// Function of an angle in half turns.
     HalfTurns(Trig, Arg),
-    /// Circle constant.
-    #[cfg(feature = "alloc")]
-    Pi,
 }
 
 impl Op {
@@ -168,8 +162,6 @@ impl Op {
     #[inline(never)]
     pub(crate) const fn eval<const N: usize>(self) -> Option<Approx<N>> {
         match self {
-            #[cfg(feature = "alloc")]
-            Self::Gamma(x) => Approx::gamma(x),
             Self::Gaussian(x, complement) => Approx::gaussian(x, complement),
             Self::Exp(op, x) => Approx::exp(x, op),
             Self::Log(op, x) => Approx::log(x, op),
@@ -181,34 +173,12 @@ impl Op {
             Self::PolarTurns(y, x) => Some(some!(Approx::polar(y, x)).turns()),
             Self::Radians(op, x) => Approx::trig(op, some!(Turns::radians(x))),
             Self::HalfTurns(op, x) => Approx::trig(op, some!(Turns::half_turns(x))),
-            #[cfg(feature = "alloc")]
-            Self::Pi => Some(Approx::new(false, Approx::pi(), 0)),
         }
     }
 }
 
 /// Largest exponent of ten in the integer differences below.
 const MAX_PLACES: i64 = 76;
-
-#[cfg(feature = "alloc")]
-impl Arg {
-    /// Take a finite nonzero number of up to four words.
-    pub(crate) fn new(x: &crate::Decimal) -> Option<Self> {
-        if !x.is_finite() || x.is_zero() {
-            return None;
-        }
-        let c = match x.coeff {
-            crate::Small(n) => [n as u64, (n >> 64) as u64, 0, 0],
-            // The checked fold stops at the first overflowing word.
-            crate::Coeff::Large(_) => x.coeff.binary_limbs::<4>()?,
-        };
-        Some(Self {
-            neg: x.neg,
-            c,
-            exp: x.exp,
-        })
-    }
-}
 
 /// Starting values for Newton's iteration in the high-precision workspace.
 #[cfg(feature = "alloc")]
@@ -603,18 +573,6 @@ impl<const N: usize> Turns<N> {
         let cn = (q == 1 || q == 2) ^ (swap && self.before);
         (Approx::new(sn, s, 0), Approx::new(cn, c, 0))
     }
-}
-
-/// Sine and cosine of an angle, rounded separately after one reduction.
-#[cfg(feature = "alloc")]
-#[inline(never)]
-pub(crate) fn angle<const N: usize>(
-    x: Arg,
-    p: usize,
-    mode: Rounding,
-) -> Option<(Rounded, Rounded)> {
-    let (s, c) = Turns::<N>::radians(x)?.pair();
-    Some((s.round(p, mode)?, c.round(p, mode)?))
 }
 
 /// Intervals around the sine and cosine of an angle after one reduction.

@@ -12,10 +12,16 @@ can lose a digit.
 | `ln_2`, `ln_10` | ln 2, ln 10 | [Certified logarithms](certified-log.md) |
 | `sqrt_2` | √2 | `sqrt_round` with the caller's mode |
 | `golden_ratio` | φ | Integer square root |
-| `tau`, `frac_pi_2`, `frac_pi_4` | 2π, π/2, π/4 | Chudnovsky's series |
+| `pi`, `tau`, `frac_pi_2`, `frac_pi_4` | π, 2π, π/2, π/4 | Chudnovsky's series |
+| `gamma(0.5)` | √π | Integer square roots of bounds on π at twice the working precision |
 | `euler_gamma` | γ | Exponential series weighted by harmonic numbers |
 | `catalan` | G | Integral of a geometric series |
 | `apery` | ζ(3) | Alternating binomial series |
+
+Euler’s number has a different rounding rule. `Context::e()` calls
+`exp(1)` and rounds to nearest with ties to even. For example, at
+three digits with `Rounding::Floor`, `e()` returns 2.72. To obtain
+2.71, call `exp_certified(&Decimal::ONE)` on the same context.
 
 The [second-kind Bessel functions](bessel-second.md) use bounds on
 γ and π/2 before rounding their final values.

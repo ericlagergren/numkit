@@ -159,8 +159,9 @@ git diff --exit-code -- crates/numkit/src/elementary/approx
 bash tools/kernels/rectangular.sh HEAD
 ```
 
-- `elementary` measures Decimal at 7, 16, 34, 70, 100, 256 and 1024 digits.
-  The `bid128-const` cases call the const implementation at runtime.
+- `elementary` measures directed Decimal at 7, 16, 34, 70, 100, 256 and
+  1024 digits and the bounded runtime Gaussian word kernel. The
+  `bid128-const` cases call the const implementation at runtime.
 - `products` varies the long/short ratio from 1 to 64 within 65,536 words.
   `warm-NxR` uses one destination and Scratch for widths N and N×R.
   `batch-N-K` includes construction and destruction for K products.

@@ -55,7 +55,8 @@ fn poles_and_limits() {
     assert_eq!(cx.digamma(&Decimal::INFINITY), Decimal::INFINITY);
     assert_eq!(cx.digamma(&decimal("NaN37")).to_string(), "NaN37");
     assert_eq!(cx.clear_status(), Status::EMPTY);
-    for mut exact_or_large in [Context::UNLIMITED, Context::new(4097).unwrap()] {
+    {
+        let mut exact_or_large = Context::UNLIMITED;
         assert!(exact_or_large.digamma(&Decimal::ONE).is_nan());
         assert_eq!(exact_or_large.status(), Status::INSUFFICIENT_STORAGE);
     }

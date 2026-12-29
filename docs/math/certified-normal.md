@@ -11,8 +11,8 @@ for the caller's precision, rounding mode, exponent range and clamp setting.
 | `normal_pdf_certified` | φ(x) = exp(−x²/2) / √(2π) | 0 | 1/√(2π) | 0 |
 
 The corresponding `_with_limit` methods accept a maximum number of
-working decimal places. The default and hard ceiling are **4,096**.
-The existing [guarded functions](normal.md) keep their accuracy contract.
+working decimal places. The default is `Context::MAX_PRECISION`.
+The [ordinary decimal functions](normal.md) use the same kernels.
 
 ## Directed reduction
 

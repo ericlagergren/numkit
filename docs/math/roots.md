@@ -64,8 +64,9 @@ Write |x| = 2^u 5^v a with gcd(a, 10) = 1. The
 a rational root exactly when n divides u and v and a is a perfect nth power.
 Its result is exact and is rounded once. A root with more than p + 1 digits, or
 one that repeats or is irrational, is neither representable nor a midpoint.
-Evaluate those as exp(±ln|x|/n) and double the working places until the guard
-digits leave the rounding no choice. The value lies at a positive distance from
+Enclose exp(±ln|x|/n) with directed logarithms, outward integer division
+and exponential bounds. Double the working precision until both endpoints
+agree on destination representation and flags. The value lies at a positive distance from
 every rounding boundary, so this ends.
 
 No limit applies to the degree, the precision or the operands. If the

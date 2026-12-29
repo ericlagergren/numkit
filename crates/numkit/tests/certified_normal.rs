@@ -34,7 +34,8 @@ fn special_values_and_budget() -> Test {
             assert!(f(&mut cx, &x.parse()?, 4).is_nan());
             assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         }
-        for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+        {
+            let mut cx = Context::UNLIMITED;
             assert!(f(&mut cx, &Decimal::ONE, usize::MAX).is_nan());
             assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
         }

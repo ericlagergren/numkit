@@ -22,6 +22,40 @@ fn difference(a: Bounds, b: Bounds) -> Bounds {
     }
 }
 
+/// Split a wide angle into reciprocal arguments. Choosing the closest
+/// integer q to d/n leaves |qn-d| ≤ n/2, so the next reciprocal is at
+/// least 2q²−q+2. The u32 denominator of the split kernel bounds the
+/// recursion. If the reduction does not finish, use the ordinary series.
+fn reciprocal_angle(n: &BigUint, d: &BigUint, bits: usize) -> Option<Bounds> {
+    if *n == BigUint::ZERO || n.bits() + bits as u64 <= d.bits() + 1 {
+        // 0 ≤ atan(n/d) ≤ n/d < 4 × 2^(-bits).
+        return Some(Bounds {
+            lo: BigUint::ZERO,
+            hi: BigUint::from(4u8),
+        });
+    }
+    let (q, r) = d.div_rem(n);
+    let mut q = u32::try_from(q).ok()?;
+    let subtract = (&r << 1usize) <= *n;
+    let residual = if subtract {
+        r
+    } else {
+        q = q.checked_add(1)?;
+        n - r
+    };
+    // atan(n/d) = atan(1/q) + atan((qn−d)/(qd+n)).
+    let tail = reciprocal_angle(&residual, &(d * q + n), bits)?;
+    let (lo, hi) = super::work::reciprocal_series(&BigUint::from(1u8), &q.into(), bits, true)?;
+    Some(if subtract {
+        difference(Bounds { lo, hi }, tail)
+    } else {
+        Bounds {
+            lo: lo + tail.lo,
+            hi: hi + tail.hi,
+        }
+    })
+}
+
 /// Enclose atan(n/d) in units of 1/B for B = 10^w and 0 ≤ n/d ≤ 1/2.
 fn series(n: &BigUint, d: &BigUint, scale: &BigUint) -> Bounds {
     if *n == BigUint::ZERO {
@@ -33,6 +67,14 @@ fn series(n: &BigUint, d: &BigUint, scale: &BigUint) -> Bounds {
     // Work in units of 1/D for D = 2^bits > B. Rounding the argument
     // down loses less than one such unit since atan has slope at most 1.
     let bits = scale.bits() as usize;
+    if bits >= 4096
+        && let Some(Bounds { lo, hi }) = reciprocal_angle(n, d, bits)
+    {
+        return Bounds {
+            lo: (lo * scale) >> bits,
+            hi: ((hi * scale) >> bits) + 1u8,
+        };
+    }
     let mut power = (n << bits) / d;
     let square = (&power * &power) >> bits;
     let mut sum = BigUint::ZERO;

@@ -70,8 +70,10 @@ a negative exponent then gives a repeating decimal.
   and 5. The counts u and v stay below 2^62, so for k > 62 n divides them
   only if both are zero. Then x is an integer above one coprime to ten,
   its coefficient has fewer than 2^62 bits, and no b exists.
-- To test a, take the rounded value b of exp(ln(a)/n) and compare b^n with
-  a. Any b above one needs n below the bit length of a.
+- Any b above one needs n below the bit length of a. Compare the integer
+  nth root raised to n with a. For large degrees and short roots, bisect
+  the possible integers using exact powers. Both branches prove a negative
+  answer as well as a positive one.
 - The result is 2^i 5^j b^m with integers i and j. Removing the common
   power of ten leaves a coefficient that does not end in zero. If a lower
   bound on its bit length exceeds 4(p+1), it has more than p + 1 digits

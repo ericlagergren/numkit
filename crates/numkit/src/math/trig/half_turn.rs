@@ -1,232 +1,39 @@
-//! Guarded trigonometric functions measured in half-turns.
-
-use crate::{Context, Decimal, Operand, Status};
-
-/// One right angle in half-turns.
-const HALF: Decimal = Decimal::new(5, 1);
-/// Half a right angle in half-turns.
-const QUARTER: Decimal = Decimal::new(25, 2);
+//! Trigonometric functions in half turns.
+use crate::{Context, Decimal, Operand};
 
 impl Context {
-    /// The magnitude is strictly on the given side of a simple angle,
-    /// closer than half its smaller adjacent spacing at this precision.
-    fn turn_near(&mut self, angle: Decimal, neg: bool, below: bool) -> Decimal {
-        if self.exact {
-            return self.limit();
-        }
-        self.near(&angle.with_sign(neg), neg ^ below)
-    }
-
     /// Tangent of π times x. Integers give signed zero and half-integers
     /// give signed infinity with division by zero. The sign in both cases
     /// is that of x, reversed for odd integer parts of |x|. Infinite
     /// arguments signal invalid operation. Other results use guard digits.
     pub fn tan_pi(&mut self, x: &impl Operand) -> Decimal {
-        let x = x.as_decimal();
-        if let Some(q) = self.nan(&[&x]) {
-            return q;
-        }
-        if x.is_infinite() {
-            return self.invalid();
-        }
-        let odd = x.exp <= 0 && x.coeff.discard(-x.exp, false).0.odd();
-        if x.is_integer() {
-            return self.round(&Decimal::ZERO.with_sign(x.neg ^ odd));
-        }
-        // Take the fractional part exactly before multiplying by π.
-        let places = (-x.exp).min(x.precision() as i64) as usize;
-        let mut f = Decimal::raw(false, x.coeff.low(places), x.exp);
-        if f == HALF {
-            self.raise(Status::DIVISION_BY_ZERO);
-            return Decimal::INFINITY.with_sign(x.neg ^ odd);
-        }
-        let mut exact = Self::UNLIMITED;
-        let neg = x.neg ^ (f > HALF);
-        if f > HALF {
-            f = exact.sub(&Decimal::ONE, &f);
-            if !f.is_finite() || f.is_zero() {
-                return self.limit();
-            }
-        }
-        if f == QUARTER {
-            return self.round(&Decimal::ONE.with_sign(neg));
-        }
-        if f.adjusted() == -1 {
-            let d = exact.sub(&f, &QUARTER);
-            if d.adjusted() < -(self.p as i64 + 8) {
-                return self.turn_near(Decimal::ONE, neg, d.neg);
-            }
-        }
-        if f.adjusted() < -(self.p as i64 + 40) {
-            return self.guarded(None, 0, 0, |w| {
-                // The relative correction in tan(πf)/(πf) is below 4 f².
-                if 2 * f.adjusted() + 3 > -(w.p as i64) {
-                    let s = w.sin_pi(&f);
-                    let c = w.cos_pi(&f);
-                    return w.div(&s, &c).with_sign(neg);
-                }
-                // Keep extreme exponents out of the intermediate product.
-                let pi = w.pi();
-                let mut z = w.mul(&pi, &Self::mantissa(&f)).with_sign(neg);
-                z.exp += f.adjusted();
-                z
-            });
-        }
-        self.guarded(None, 0, 0, |w| {
-            let s = w.sin_pi(&f);
-            let c = w.cos_pi(&f);
-            w.div(&s, &c).with_sign(neg)
-        })
+        self.tan_pi_certified(&x.as_decimal())
     }
 
     /// Normalized sinc, sin(πx)/(πx), with the removable singularity set
     /// to one. Nonzero integers give positive zero. Infinite arguments
     /// signal invalid operation. Other results use guard digits.
     pub fn sinc_pi(&mut self, x: &impl Operand) -> Decimal {
-        let x = x.as_decimal();
-        if let Some(q) = self.nan(&[&x]) {
-            return q;
-        }
-        if x.is_infinite() {
-            return self.invalid();
-        }
-        if x.is_zero() {
-            return self.round(&Decimal::ONE);
-        }
-        if x.is_integer() {
-            return self.round(&Decimal::ZERO);
-        }
-        if 2 * x.adjusted() < -(self.p as i64 + 8) {
-            // 0 < 1 − sinc(x) < 2 x².
-            return self.turn_near(Decimal::ONE, false, true);
-        }
-        if x.precision() > self.p + 8
-            && let Some(z) = self.sinc_near_integer(&x)
-        {
-            return z;
-        }
-        self.guarded(None, 0, 0, |w| {
-            let s = w.sin_pi(x.as_ref());
-            let pi = w.pi();
-            let angle = w.mul(&pi, x.as_ref());
-            w.div(&s, &angle)
-        })
-    }
-
-    /// For |x| = k + d, k ≥ 1, the magnitude relative to |d|/k is
-    /// sinc(d)/(1+d/k). If k|d| < 0.1 then 2d² < |d|/k and the linear
-    /// correction dominates. Keep its direction at an exact boundary.
-    fn sinc_near_integer(&mut self, x: &Decimal) -> Option<Decimal> {
-        let mut exact = Self::UNLIMITED;
-        let a = x.abs();
-        let k = exact.integral_value(&a);
-        if k.is_zero() {
-            return None;
-        }
-        let d = exact.sub(&a, &k);
-        if !d.is_finite()
-            || d.is_zero()
-            || d.adjusted() >= -(self.p as i64 + 8)
-            || k.adjusted() + d.adjusted() > -3
-        {
-            return None;
-        }
-        let mut guard = Self {
-            p: self.p + 2,
-            ..Self::DEFAULT
-        };
-        let q = guard.div(&d.abs(), &k);
-        if !q.is_finite() || guard.status().contains(Status::INEXACT) {
-            return None;
-        }
-        Some(self.turn_near(q, k.coeff.odd() ^ d.neg, !d.neg))
+        self.sinc_pi_certified(&x.as_decimal())
     }
 
     /// Principal inverse sine divided by π, in [−½, ½]. Both signs of
     /// zero are preserved. Magnitudes above one signal invalid operation.
     /// Inexact results use guard digits.
     pub fn asin_pi(&mut self, x: &impl Operand) -> Decimal {
-        self.inverse_turn(&x.as_decimal(), false)
+        self.asin_pi_certified(&x.as_decimal())
     }
 
     /// Principal inverse cosine divided by π, in [0, 1]. Magnitudes
     /// above one signal invalid operation. Inexact results use guard digits.
     pub fn acos_pi(&mut self, x: &impl Operand) -> Decimal {
-        self.inverse_turn(&x.as_decimal(), true)
-    }
-
-    /// Avoid cancellation in acos(1−d) by evaluating 2 asin(sqrt(d/2)).
-    fn inverse_turn(&mut self, x: &Decimal, cosine: bool) -> Decimal {
-        if let Some(q) = self.nan(&[x]) {
-            return q;
-        }
-        let a = x.abs();
-        if a > Decimal::ONE {
-            return self.invalid();
-        }
-        if x.is_zero() {
-            return if cosine {
-                self.round(&HALF)
-            } else {
-                self.round(x)
-            };
-        }
-        if a == Decimal::ONE {
-            return self.round(&if cosine {
-                if x.neg { Decimal::ONE } else { Decimal::ZERO }
-            } else {
-                HALF.with_sign(x.neg)
-            });
-        }
-        let tiny = -(self.p as i64 + 40);
-        if x.adjusted() < tiny {
-            return if cosine {
-                self.turn_near(HALF, false, !x.neg)
-            } else {
-                self.small_turn(x, &Decimal::ONE, |w| w.asin(x))
-            };
-        }
-        if a > HALF {
-            let mut exact = Self::UNLIMITED;
-            let d = exact.sub(&Decimal::ONE, &a);
-            if !d.is_finite() || d.is_zero() {
-                return self.limit();
-            }
-            if d.adjusted() < 2 * tiny {
-                if !cosine {
-                    return self.turn_near(HALF, x.neg, true);
-                }
-                if x.neg {
-                    return self.turn_near(Decimal::ONE, false, true);
-                }
-            }
-            return self.guarded(None, 0, 0, |w| {
-                let half = w.mul(&d, &HALF);
-                let t = w.sqrt(&half);
-                let angle = w.asin(&t);
-                let pi = w.pi();
-                let h = w.div(&angle, &pi);
-                let acute = w.add(&h, &h);
-                if !cosine {
-                    w.sub(&HALF, &acute).with_sign(x.neg)
-                } else if x.neg {
-                    w.sub(&Decimal::ONE, &acute)
-                } else {
-                    acute
-                }
-            });
-        }
-        self.guarded(None, 0, 0, |w| {
-            let angle = if cosine { w.acos(x) } else { w.asin(x) };
-            let pi = w.pi();
-            w.div(&angle, &pi)
-        })
+        self.acos_pi_certified(&x.as_decimal())
     }
 
     /// Principal inverse tangent divided by π. Infinities give ±½.
     /// Inexact results use guard digits.
     pub fn atan_pi(&mut self, x: &impl Operand) -> Decimal {
-        self.atan2_pi(x, &Decimal::ONE)
+        self.atan_pi_certified(&x.as_decimal())
     }
 
     /// Polar angle divided by π, in [−1, 1]. Signed zeros distinguish
@@ -243,73 +50,6 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn atan2_pi(&mut self, y: &impl Operand, x: &impl Operand) -> Decimal {
-        let (y, x) = (y.as_decimal(), x.as_decimal());
-        if let Some(q) = self.nan(&[&y, &x]) {
-            return q;
-        }
-        if y.is_zero() || (x.is_infinite() && y.is_finite()) {
-            let axis = if x.neg { Decimal::ONE } else { Decimal::ZERO };
-            return self.round(&axis.with_sign(y.neg));
-        }
-        if x.is_zero() || (y.is_infinite() && x.is_finite()) {
-            return self.round(&HALF.with_sign(y.neg));
-        }
-        let diagonal = if x.neg { Decimal::new(75, 2) } else { QUARTER };
-        let (mut a, mut b) = (y.abs(), x.abs());
-        if a == b {
-            return self.round(&diagonal.with_sign(y.neg));
-        }
-        let gap = a.adjusted() - b.adjusted();
-        let large = self.p as i64 + 40;
-        if gap > large {
-            return self.turn_near(HALF, y.neg, !x.neg);
-        }
-        if gap < -large {
-            return if x.neg {
-                self.turn_near(Decimal::ONE, y.neg, true)
-            } else {
-                self.small_turn(&y, &x, |w| w.atan2(y.as_ref(), x.as_ref()))
-            };
-        }
-        if gap.abs() <= 1 {
-            // Normalize both operands together to retain the relative
-            // difference even at the smallest supported exponent.
-            let e = b.adjusted();
-            a.exp -= e;
-            b.exp -= e;
-            let mut guard = Self::DEFAULT;
-            let d = guard.sub(&a, &b);
-            if d.is_finite() && !d.is_zero() && d.adjusted() < -large {
-                return self.turn_near(diagonal, y.neg, (a < b) ^ x.neg);
-            }
-        }
-        self.guarded(None, 0, 0, |w| {
-            let angle = w.atan2(y.as_ref(), x.as_ref());
-            let pi = w.pi();
-            w.div(&angle, &pi)
-        })
-    }
-
-    /// For tiny ratios t both atan and asin differ from the argument by
-    /// less than t³. Keep the decade outside the division through final
-    /// rounding. Use the inverse function itself if t² could matter.
-    fn small_turn(
-        &mut self,
-        y: &Decimal,
-        x: &Decimal,
-        inverse: impl Fn(&mut Self) -> Decimal,
-    ) -> Decimal {
-        self.guarded(None, 0, 0, |w| {
-            if 2 * (y.adjusted() - x.adjusted() + 1) > -(w.p as i64) {
-                let angle = inverse(w);
-                let pi = w.pi();
-                return w.div(&angle, &pi);
-            }
-            let t = w.div(&Self::mantissa(y), &Self::mantissa(x));
-            let pi = w.pi();
-            let mut z = w.div(&t, &pi).with_sign(y.neg);
-            z.exp += y.adjusted() - x.adjusted();
-            z
-        })
+        self.atan2_pi_certified(&y.as_decimal(), &x.as_decimal())
     }
 }

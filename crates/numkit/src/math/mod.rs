@@ -16,11 +16,7 @@ pub(crate) use self::{
     gamma::factorial,
     work::{Work, pi_bounds},
 };
-use crate::{
-    BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status,
-    coeff::fits,
-    elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
-};
+use crate::{Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status, coeff::fits};
 
 mod hankel;
 mod hypergeometric;
@@ -199,77 +195,6 @@ impl Context {
         valid.then_some(places)
     }
 
-    /// Evaluate with a word kernel for up to 70 digits. None means that the
-    /// operands, the range or the rounding need the general path. `nearest`
-    /// selects ties to even instead of the context rounding.
-    fn quick(&mut self, op: Option<Op>, nearest: bool) -> Option<Decimal> {
-        if self.exact {
-            return None;
-        }
-        let mode = if nearest {
-            Rounding::HalfEven
-        } else {
-            self.rounding
-        };
-        let op = op?;
-        let z = self.accept(match self.p {
-            ..=16 => op.eval::<2>()?.round(self.p, mode)?,
-            17..=34 => op.eval::<3>()?.round(self.p, mode)?,
-            35..=70 => op.eval::<5>()?.round(self.p, mode)?,
-            _ => return None,
-        })?;
-        self.flags |= Status::INEXACT | Status::ROUNDED;
-        Some(z)
-    }
-
-    /// Like [`Self::quick`] for the sine and cosine after one reduction.
-    fn quick_pair(&mut self, x: Arg) -> Option<(Decimal, Decimal)> {
-        let (sin, cos) = match self.p {
-            ..=16 => angle::<2>(x, self.p, self.rounding)?,
-            17..=34 => angle::<3>(x, self.p, self.rounding)?,
-            35..=70 => angle::<5>(x, self.p, self.rounding)?,
-            _ => return None,
-        };
-        let pair = (self.accept(sin)?, self.accept(cos)?);
-        self.flags |= Status::INEXACT | Status::ROUNDED;
-        Some(pair)
-    }
-
-    /// Accept an inexact result of a word kernel inside the normal range.
-    fn accept(&self, (neg, c, exp): Rounded) -> Option<Decimal> {
-        // Tininess is decided before rounding, and a value below the least
-        // normal number can round up to it.
-        let adjusted = exp + self.p as i64 - 1;
-        if adjusted <= self.emin || adjusted > self.emax || exp > self.etop() {
-            return None;
-        }
-        let [a, b, x, y] = c;
-        let coeff = if x | y == 0 {
-            Small(u128::from(b) << 64 | u128::from(a))
-        } else {
-            let mut n = BigUint::from(u128::from(y) << 64 | u128::from(x));
-            n <<= 128;
-            Coeff::from(n + (u128::from(b) << 64 | u128::from(a)))
-        };
-        Some(Decimal::raw(neg, coeff, exp))
-    }
-
-    /// Digits lost when a function vanishes at one. The first nonlinear
-    /// term is another factor of the difference below the leading one.
-    /// Never request more than the full input precision.
-    fn near_one(x: &Decimal) -> usize {
-        if !(-1..=0).contains(&x.adjusted()) {
-            return 0;
-        }
-        let mut exact = Self::UNLIMITED;
-        let gap = exact.sub(&x.abs(), &Decimal::ONE);
-        if !gap.is_finite() || gap.is_zero() {
-            return x.precision();
-        }
-        let lost = usize::try_from(-gap.adjusted()).unwrap_or(0);
-        (2 * lost).min(x.precision())
-    }
-
     /// Whether the guard digits decide the rounding of an approximation.
     ///
     /// Working errors stay far below 10^12 units of the last place, times
@@ -293,34 +218,6 @@ impl Context {
         let half = Small(5).scale(cut as usize - 1);
         let gap = if r < half { half.sub(&r) } else { r.sub(&half) };
         gap > error && (nearest || (r > error && Small(1).scale(cut as usize).sub(&r) > error))
-    }
-
-    /// Evaluate with `extra` places and double them until the rounding is
-    /// certain. The evaluation returns an approximation and the digits that
-    /// it may lose, as in [`Self::resolved`].
-    ///
-    /// Callers handle representable results first, and midpoints too if
-    /// they are possible. The distance from every other result to the
-    /// nearest boundary is positive, so the refinement ends.
-    fn refined(
-        &mut self,
-        extra: usize,
-        nearest: bool,
-        f: impl Fn(&Work) -> (Decimal, usize),
-    ) -> Decimal {
-        let Some(mut places) = self.places(extra) else {
-            return self.limit();
-        };
-        loop {
-            let (v, lost) = f(&Work::new(places));
-            if self.resolved(&v, lost, nearest) {
-                return self.approximate(v, nearest);
-            }
-            let Some(next) = finer(places) else {
-                return self.limit();
-            };
-            places = next;
-        }
     }
 
     /// The significand of |x| in [1, 10), without its power of ten.
@@ -352,10 +249,9 @@ impl Context {
         }
     }
 
-    /// Natural exponential using guarded half-even arithmetic.
+    /// Natural exponential rounded to nearest with ties to even.
     ///
-    /// The general path refines using a guard-digit estimate. For a directed
-    /// enclosure check, use [`Self::exp_certified`] with the desired rounding mode.
+    /// See [`Self::exp_certified`] to use the context's rounding mode.
     pub fn exp(&mut self, x: &impl Operand) -> Decimal {
         self.exponential(&x.as_decimal())
     }
@@ -382,13 +278,19 @@ impl Context {
             self.rounding = r;
             return z;
         }
-        if let Some(z) = self.quick(Arg::new(x).map(|x| Op::Exp(Exp::Natural, x)), true) {
+        if *x == Decimal::ONE {
+            let mut dest = self.with_rounding(Rounding::HalfEven);
+            let z = dest.constant(constants::natural_base);
+            self.flags = dest.flags;
             return z;
         }
         if let Some(z) = self.exp_near_one(x) {
             return z;
         }
-        self.refined(0, true, |w| (w.exp(&w.fixed(x)), 0))
+        let mut dest = self.with_rounding(Rounding::HalfEven);
+        let value = dest.exp_certified(x);
+        self.flags = dest.flags;
+        value
     }
 
     /// Near a midpoint, x²/2 can decide the result even when it falls
@@ -475,31 +377,22 @@ impl Context {
             return z;
         }
 
-        let op = if base10 { Log::Decimal } else { Log::Natural };
-        if let Some(z) = self.quick(Arg::new(x).map(|x| Op::Log(op, x)), true) {
-            return z;
-        }
-
-        if let Some(z) = self.long_logarithm(x, base10) {
-            return z;
-        }
-
-        // Extra places retain cancellation in ln(1 + epsilon).
-        self.refined(Self::near_one(x), true, |w| {
-            let mut v = w.ln(x);
-            if base10 {
-                v = w.div(&v, &w.ln10());
-            }
-            (w.decimal(&v), 0)
-        })
+        let mut dest = self.with_rounding(Rounding::HalfEven);
+        let value = if base10 {
+            dest.log10_certified(x)
+        } else {
+            dest.ln_certified(x)
+        };
+        self.flags = dest.flags;
+        value
     }
 
     /// Raises `x` to the power `y`.
     ///
     /// Integer powers use exact products while the intermediate
     /// size is practical. A power of one half uses the square-root
-    /// kernel with the context rounding mode. Other powers may
-    /// require the logarithm and exponential approximations.
+    /// kernel with the context rounding mode. Other powers use directed
+    /// logarithm and exponential bounds until rounding is determined.
     ///
     /// Zero to the power zero and a negative finite nonzero base
     /// with a fractional exponent signal [`Status::INVALID_OPERATION`].
@@ -614,51 +507,7 @@ impl Context {
             }
             return z;
         }
-        let args = Arg::new(&mag).zip(Arg::new(y));
-        if let Some(z) = self.quick(args.map(|(x, y)| Op::Pow(neg, x, y)), false) {
-            return z;
-        }
-        if !integral && let Some(z) = self.fractional_power(&mag, y) {
-            return z;
-        }
-        let extra = if (-1..=0).contains(&x.adjusted()) {
-            x.precision()
-        } else {
-            0
-        };
-        if y.adjusted() > extra as i64 + 20 {
-            return self.extreme(neg, (mag > Decimal::ONE) ^ y.neg);
-        }
-        if let Some(z) = self.long_power(&mag, y, neg) {
-            return z;
-        }
-        // The exponent multiplies the absolute error of the logarithm.
-        let order = usize::try_from(y.adjusted()).unwrap_or(0);
-        // Never truncate the required guard: rounding the base to one
-        // before multiplying its logarithm can erase the entire exponent.
-        let extra = Self::near_one(&mag).saturating_add(order);
-        let Some(mut places) = self.places(extra) else {
-            return self.limit();
-        };
-        loop {
-            let w = Work::new(places);
-            let t = w.mul(&w.ln(&mag), &w.fixed(y));
-            if w.below(&t, self.p + 4) {
-                // The deviation from one is below every retained digit. Its
-                // direction still distinguishes predecessor, one and successor.
-                let inward = (mag < Decimal::ONE) ^ y.neg;
-                let delta = Decimal::raw(neg ^ inward, Small(1), -(self.p as i64) - 3);
-                return self.add(&Decimal::ONE.with_sign(neg), &delta);
-            }
-            let z = w.exp(&t);
-            if self.resolved(&z, order + 1, false) {
-                return self.approximate(z.with_sign(neg), false);
-            }
-            let Some(next) = finer(places) else {
-                return self.limit();
-            };
-            places = next;
-        }
+        self.pow_certified(x, y)
     }
 }
 

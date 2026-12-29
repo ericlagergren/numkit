@@ -111,6 +111,38 @@ fn flags() -> Result {
 
 #[cfg(feature = "alloc")]
 #[test]
+fn exponent_limits_in_stirling_projection() -> Result {
+    use numkit::{Context, Decimal, Rounding, Status};
+
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let overflow = inexact | Status::OVERFLOW;
+    let underflow = inexact | Status::UNDERFLOW | Status::SUBNORMAL;
+    // The logarithms have magnitude greater than 3e19 by Stirling's
+    // formula and reflection. The half-integer sines give each sign.
+    for (input, floor, ceiling, flags) in [
+        ("900000000000000000.5", "9.99e5", "Infinity", overflow),
+        ("-900000000000000000.5", "-1e-7", "-0e-7", underflow),
+        ("-900000000000000001.5", "0e-7", "1e-7", underflow),
+    ] {
+        let x: Decimal = input.parse()?;
+        for (mode, expected) in [(Rounding::Floor, floor), (Rounding::Ceiling, ceiling)] {
+            let mut cx = Context::new(3)?.with_exponents(-5, 5)?.with_rounding(mode);
+            let expected: Decimal = expected.parse()?;
+            let got = cx.gamma(&x);
+            assert!(got.total_cmp(&expected).is_eq(), "{input} {mode:?}: {got}");
+            let flags = if expected.is_zero() {
+                flags | Status::CLAMPED
+            } else {
+                flags
+            };
+            assert_eq!(cx.status(), flags, "{input} {mode:?}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "alloc")]
+#[test]
 fn near_integers() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
     // The reference has 130 digits, enough to show the second term.
@@ -217,9 +249,32 @@ fn positive_exponent_integer() -> Result {
     Ok(())
 }
 
+/// Truncate the positive solution above 2 of Γ(x) = 1.5 at 680 places.
+/// With mpmath at 760 digits Γ(x) − 1.5 is about −1.006 × 10⁻⁶⁸⁰.
 #[cfg(feature = "alloc")]
 #[test]
-fn word_gamma_rounding() -> Result {
+fn below_halfway_after_a_long_common_prefix() -> Result {
+    use numkit::{Context, Decimal, Rounding, Status};
+
+    let x: Decimal = "2.66276634532014729544129874272811879543145515134628183757342612635483126061\
+        8343464371814945416130634902557281625264076520743423793392217841611201504693\
+        2586116580070884873970381297322465722736738762195406780262188048068662590360\
+        7324230345060587899993919300574995215325451738315419843861900216630597278992\
+        5523687578186778700740751112986559956906009997750388400288148766924849672506\
+        6675303881644783150873837395814075954522884307175500731322952155846406911938\
+        7908455032931405516975466096752450604358172819583899066460977784105236714837\
+        2151708812250017439061148940724452356131466736649254633510634743571159228113\
+        30631549907680624754860787317910417680353944170814623717748552936384488562"
+        .parse()?;
+    let mut cx = Context::new(1)?.with_rounding(Rounding::HalfEven);
+    assert_eq!(cx.gamma(&x), Decimal::ONE);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn shifted_stirling_rounding() -> Result {
     use numkit::{Context, Decimal, Rounding};
     for line in fixtures::rows(include_str!("gamma.txt"), 20, 0x452bfded7e420817) {
         let (arg, value) = line.split_once(' ').ok_or("row")?;

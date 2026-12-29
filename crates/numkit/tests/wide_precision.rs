@@ -334,6 +334,24 @@ fn fractional_powers_with_exact_results() -> Test {
 }
 
 #[test]
+fn distinguish_perfect_powers_from_their_neighbors() {
+    for degree in [5, 32, 33, 125] {
+        let base = Decimal::from(17);
+        let power = exact_power(&base, degree);
+        let mut cx = Context::UNLIMITED;
+        assert_eq!(cx.nth_root(&power, degree as u32), base);
+        assert_eq!(cx.clear_status(), Status::EMPTY);
+        // ±10 preserves both valuations, so rejection has to come
+        // from the integer root test.
+        for delta in [-10, 10] {
+            let near = &power + &Decimal::from(delta);
+            assert!(cx.nth_root(&near, degree as u32).is_nan());
+            assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+        }
+    }
+}
+
+#[test]
 fn roots_of_large_degree() -> Test {
     let mut cx = Context::DEFAULT;
     let three = Decimal::from(3);
@@ -438,5 +456,137 @@ fn padded_square_does_not_claim_inexactness() -> Test {
         assert_eq!(cx.powi(&x, 2), Decimal::from(4));
         assert_eq!(cx.status(), Status::ROUNDED);
     }
+    Ok(())
+}
+
+#[test]
+fn gamma_half_beyond_the_series_limit() -> Test {
+    // MPFR gamma(0.5) at 15,000 bits in both directions agrees through
+    // digit 4098. The first discarded digit is 2.
+    for (mode, last) in [
+        (Rounding::Floor, "345333090296109499874937413478"),
+        (Rounding::Ceiling, "345333090296109499874937413479"),
+    ] {
+        let mut cx = Context::new(4097)?.with_rounding(mode);
+        let y = cx.gamma(&Decimal::new(5, 1));
+        assert_eq!(cx.status(), inexact());
+        digits(&y, 4097, "17724538509055160272", last);
+    }
+    Ok(())
+}
+
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn expansion_requires_an_addressable_digit_count() -> Test {
+    let huge = "1e4294967296".parse::<Decimal>()?;
+    assert_eq!(huge.to_bigint(), Err(Range));
+    let mut cx = Context::UNLIMITED;
+    assert!(cx.quantize(&huge, 0).is_nan());
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn integer_power_requires_an_addressable_exponent() -> Test {
+    let n = "4294967296".parse::<Decimal>()?;
+    for f in [Context::pow, Context::pow_certified] {
+        let mut cx = Context::UNLIMITED;
+        // 2 requires a large power, 10 requires all the preferred zeros.
+        for base in [2, 10] {
+            let z = f(&mut cx, &Decimal::from(base), &n);
+            assert!(z.is_nan(), "got {z}");
+            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
+        // 1e1 has no trailing zeros and needs only a scale adjustment.
+        assert_eq!(
+            f(&mut cx, &"1e1".parse::<Decimal>()?, &n),
+            "1e4294967296".parse()?
+        );
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+    Ok(())
+}
+
+/// MPFR at 15,000 bits in both directions agrees on each 4097-digit
+/// projection. The quantile uses mpmath 1.3.0 at 4250 decimal places.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow without optimization")]
+fn directed_special_functions_beyond_previous_limits() -> Test {
+    let mut cx = Context::new(4097)?;
+    let (log, sign) = cx.log_gamma(&Decimal::new(5, 1));
+    assert_eq!(sign, 1);
+    digits(
+        &log,
+        4097,
+        "57236494292470008707",
+        "057879361949982698489129329402",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &-cx.digamma(&Decimal::ONE),
+        4097,
+        "57721566490153286060",
+        "691859936712201321501448014242",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &cx.erf(&Decimal::ONE),
+        4097,
+        "84270079294971486934",
+        "357950745253368408439552165985",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &cx.normal_pdf(&Decimal::ZERO),
+        4097,
+        "39894228040143267793",
+        "767326141782826044816732189736",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    let mut inv = Context::new(1025)?;
+    digits(
+        &inv.normal_inv(&Decimal::new(75, 2)),
+        1025,
+        "67448975019608174320",
+        "683815390574104894103878062962",
+    );
+    assert_eq!(inv.clear_status(), inexact());
+    Ok(())
+}
+
+/// Exercise the general Stirling series separately from the half-integer shortcut.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow without optimization")]
+fn gamma_series_above_4096() -> Test {
+    let mut cx = Context::new(4097)?;
+    digits(
+        &cx.gamma(&Decimal::new(125, 2)),
+        4097,
+        "90640247705547707798",
+        "337556290635086416463454624799",
+    );
+    assert_eq!(cx.status(), inexact());
+    Ok(())
+}
+
+/// mpmath 1.3.0 at 1600 places. Exercise both signs of the split recurrence.
+#[test]
+fn split_odd_series() -> Test {
+    let mut cx = Context::new(1500)?;
+    digits(
+        &cx.atan2(&Decimal::ONE, &Decimal::from(2)),
+        1500,
+        "46364760900080611621",
+        "732593752734891484156866315007",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &cx.ln_1p(&Decimal::new(25, 2)),
+        1500,
+        "22314355131420975576",
+        "475389112124911320588751434846",
+    );
+    assert_eq!(cx.status(), inexact());
     Ok(())
 }
