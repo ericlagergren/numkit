@@ -77,7 +77,8 @@ Integrating the derivative of tⁿ exp(−t²−2ut) gives
 
 Every ratio is positive. At depth d, start with 0 ≤ R_d ≤ d/(2u).
 Working backwards, divide by the upper denominator for the lower bound
-and by the lower denominator for the upper bound. The
+and by the lower denominator for the upper bound. Both divisions share
+the exact scaled numerator k·10^(2w)/2 at level k. The
 [existing depth estimate](../../crates/numkit/src/math/gaussian.rs)
 is capped at 8w+8. Every such depth yields an enclosure. The estimate
 affects efficiency only. The direct expression preserves the tail even

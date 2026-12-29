@@ -7,6 +7,35 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 const HALF: Decimal = Decimal::new(5, 1);
 
 #[test]
+fn exact_unit_shape_with_a_compact_extreme_power() -> Test {
+    let x = Decimal::new(1, 200_000_000);
+    let expected = Decimal::new(1, 400_000_000);
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(
+        cx.regularized_beta(&x, &Decimal::from(2), &Decimal::ONE),
+        expected
+    );
+    assert_eq!(cx.status(), Status::EMPTY);
+    assert_eq!(
+        cx.regularized_beta(&x, &HALF, &Decimal::ONE),
+        Decimal::new(1, 100_000_000)
+    );
+    assert_eq!(cx.status(), Status::EMPTY);
+    assert!(
+        cx.regularized_beta(&Decimal::new(1, 200_000_001), &HALF, &Decimal::ONE)
+            .is_nan()
+    );
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut rounded = Context::new(6)?.with_rounding(Rounding::Floor);
+    assert_eq!(
+        rounded.regularized_beta_complement(&x, &Decimal::from(2), &Decimal::ONE),
+        Decimal::new(999999, 6)
+    );
+    assert_eq!(rounded.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
 fn mpmath_references() -> Test {
     for line in include_str!("decimal_beta.txt").lines() {
         let mut words = line.split_whitespace();

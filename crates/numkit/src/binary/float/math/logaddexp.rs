@@ -27,6 +27,9 @@ fn exponential(
         a = down.div(&a, &d);
         b = up.mul(&b, &hi);
         b = up.div(&b, &d);
+        if a.is_nan() || b.is_nan() {
+            return None;
+        }
         let stop = b.adjusted() < -(bits as i64);
         if j % 2 == 1 {
             lower = down.sub(&lower, &b);
@@ -38,6 +41,9 @@ fn exponential(
             if !stop {
                 lower = down.add(&lower, &a);
             }
+        }
+        if lower.is_nan() || upper.is_nan() {
+            return None;
         }
         if stop {
             // Intersect with [0, 1] before monotone squaring.
@@ -58,8 +64,8 @@ fn exponential(
 }
 
 /// Enclose log(1+t) = 2z(1 + z²/3 + z⁴/5 + ...) for z = t/(2+t).
-/// With 0 ≤ t ≤ 1 the upper bound on z is at most 1/2.
-fn correction(
+/// With 0 ≤ t ≤ 2 the exact z is at most 1/2.
+pub(super) fn correction(
     lo: &Float,
     hi: &Float,
     down: &mut Context,
@@ -68,28 +74,46 @@ fn correction(
     let two = Float::from(2);
     let x = down.div(lo, &up.add(&two, lo));
     let y = up.div(hi, &down.add(&two, hi));
-    let l = down.mul(&x, &x);
-    let h = up.mul(&y, &y);
+    let (lower, upper) = series(&x, &y, down, up)?;
+    let left = down.mul(&two, &x);
+    let right = up.mul(&two, &y);
+    Some((down.mul(&left, &lower), up.mul(&right, &upper)))
+}
+
+/// Enclose 1 + z²/3 + z⁴/5 + ... for 0 ≤ x ≤ z ≤ y and z ≤ 1/2.
+pub(super) fn series(
+    x: &Float,
+    y: &Float,
+    down: &mut Context,
+    up: &mut Context,
+) -> Option<(Float, Float)> {
+    if x.is_nan() || y.is_nan() {
+        return None;
+    }
+    let two = Float::from(2);
+    let l = down.mul(x, x);
+    let h = up.mul(y, y);
     let (mut a, mut b) = (Float::ONE, Float::ONE);
     let (mut lower, mut upper) = (Float::ONE, Float::ONE);
     let bits = down.precision();
     for j in 1..=bits {
         a = down.mul(&a, &l);
         b = up.mul(&b, &h);
-        if b.adjusted() < -(bits as i64) {
+        if b.is_zero() || b.adjusted() < -(bits as i64) {
             // All omitted terms together are below twice the first
             // omitted power, even without their odd denominators.
             let tail = up.mul(&two, &b);
             upper = up.add(&upper, &tail);
-            let left = down.mul(&two, &x);
-            let right = up.mul(&two, &y);
-            return Some((down.mul(&left, &lower), up.mul(&right, &upper)));
+            return (!upper.is_nan()).then_some((lower, upper));
         }
         let d = Float::from(2 * j + 1);
         let term = down.div(&a, &d);
         lower = down.add(&lower, &term);
         let term = up.div(&b, &d);
         upper = up.add(&upper, &term);
+        if lower.is_nan() || upper.is_nan() {
+            return None;
+        }
     }
     None
 }
@@ -107,8 +131,8 @@ impl Context {
     /// Round ln(exp(x) + exp(y)) without overflowing the individual
     /// exponentials. Negative infinity is an identity, positive infinity
     /// dominates, and NaNs propagate first. Two finite inputs require a
-    /// finite-precision context. If refinement exhausts the binary
-    /// precision limit, return NaN with [`Status::INSUFFICIENT_STORAGE`].
+    /// finite-precision context. If refinement exhausts the binary precision
+    /// limit or available storage, return NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::binary::{Context, Float};
@@ -128,7 +152,16 @@ impl Context {
         if self.exact {
             return self.storage();
         }
+        if self.precision() as i64 >= Self::PROBE_BITS
+            && Context::DEFAULT.with_rounding(Rounding::Floor).sub(a, b)
+                >= Float::from(2 * MAX_EXPONENT)
+        {
+            return above(self, a);
+        }
         for bits in self.refinement_bits() {
+            if !Self::fits_bits(2 * bits + 1) {
+                return self.storage();
+            }
             let Ok(work) = Self::new(bits) else {
                 return self.storage();
             };
@@ -141,6 +174,9 @@ impl Context {
                 return above(self, a);
             }
             let gap_hi = up.sub(a, b);
+            if !gap_lo.is_finite() || !gap_hi.is_finite() {
+                return self.storage();
+            }
             let Some((lo, hi)) = exponential(gap_lo, gap_hi, &mut down, &mut up)
                 .and_then(|(l, h)| correction(&l, &h, &mut down, &mut up))
             else {
@@ -156,6 +192,9 @@ impl Context {
                 left.add(a, &lo)
             };
             let upper = right.add(a, &hi);
+            if lower.is_nan() || upper.is_nan() {
+                return self.storage();
+            }
             if lower.total_cmp(&upper).is_eq()
                 && left.status() == right.status()
                 && left.status().contains(Status::INEXACT)

@@ -144,18 +144,23 @@ fn zero_signs_empty_sets_and_limits() -> Result {
         RealSet::tan_at,
         RealSet::sinh_at,
         RealSet::cosh_at,
+        RealSet::tanh_at,
     ] {
         assert_eq!(f(&RealSet::Empty, 16)?, SetImage::Empty);
         assert_eq!(f(&zero, 0), Err(RealError::Limit));
-        assert!(matches!(
-            f(&interval("2147483649", "2147483649")?, 25)?,
-            SetImage::Defined(_)
-        ));
     }
-    assert_eq!(RealSet::Empty.tanh_at(16)?, SetImage::Empty);
-    assert_eq!(zero.tanh_at(0), Err(RealError::Limit));
-    let y = defined(interval("2147483649", "2147483649")?.tanh_at(25)?)?;
-    assert_eq!(y.as_bounds().1, &Decimal::ONE);
+    let outside = interval("2147483649", "2147483649")?;
+    for f in [
+        RealSet::sin_at,
+        RealSet::cos_at,
+        RealSet::tan_at,
+        RealSet::sinh_at,
+        RealSet::cosh_at,
+    ] {
+        assert!(matches!(f(&outside, 25)?, SetImage::Defined(_)));
+    }
+    let expected = Bounds::new(Decimal::new(10_i128.pow(25) - 1, 25), Decimal::ONE)?;
+    assert_eq!(defined(outside.tanh_at(25)?)?, expected);
     Ok(())
 }
 
