@@ -1,7 +1,7 @@
 //! Guarded arbitrary-precision error functions.
 use num_traits::{Signed, ToPrimitive};
 
-use super::Work;
+use super::{Arg, Op, Work};
 use crate::{BigInt, Context, Decimal, Operand};
 
 mod normal;
@@ -47,9 +47,15 @@ impl Work {
     /// so its depth grows at most linearly with that precision.
     fn tail_denominator(&self, x: &BigInt, square: u64) -> BigInt {
         let mut d = x.clone();
-        let unit = self.one();
-        for k in (1..=tail_levels(square, self.bits())).rev() {
-            d = x + self.div(&(&unit * k), &(d * 2));
+        // k*U²/(2*d) has the same truncation as the scaled division.
+        // Decrement its numerator in place rather than rebuilding both
+        // scaled operands at every level.
+        let levels = tail_levels(square, self.bits());
+        let step = self.one() << (self.bits() - 1);
+        let mut numerator = &step * levels;
+        for _ in 0..levels {
+            d = x + &numerator / d;
+            numerator -= &step;
         }
         d
     }
@@ -115,12 +121,20 @@ impl Context {
                 self.near(&limit, complement || !x.neg)
             };
         }
+        // Explicit budgets can also cap the extra places needed by 1-erf.
+        // Preserve those decisions on the original guarded path.
+        if self.p <= 70
+            && self.work_limit.is_none()
+            && let Some(y) = self.quick(Arg::new(x).map(|a| Op::Gaussian(a, complement)), false)
+        {
+            return y;
+        }
         let Some(mut w) = self.math_work(0) else {
             return Decimal::NAN;
         };
         let mut a = w.fixed(x).abs();
         let mut z = w.mul(&a, &a);
-        let square = (&z / w.one()).to_u64().unwrap_or(u64::MAX);
+        let square = (&z >> w.bits()).to_u64().unwrap_or(u64::MAX);
         if !direct_tail && square > 3 * (self.p as u64 + 8) {
             return self.near(&limit, complement || !x.neg);
         }

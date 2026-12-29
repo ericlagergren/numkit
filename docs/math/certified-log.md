@@ -21,6 +21,9 @@ caller change the default limit of 100,000 fractional working places.
   fraction a/b, then x^b = 10^a. Counting factors of two on each side gives
   b times an integer equal to a, forcing b = 1 and x a power of ten.
 
+For a fixed base of two, [`Context::log2_certified`](certified-log2.md)
+classifies powers of two directly before enclosing a logarithm ratio.
+
 ## Reduction and series bounds
 
 Write x = m × 10^k with 1 ≤ m < 10 and k the adjusted decimal exponent.

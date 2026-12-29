@@ -114,11 +114,13 @@ impl<const N: usize> Solver<'_, '_, N> {
         previous: &[Decimal; N],
     ) -> Result<[Decimal; N], Failure> {
         let mut point = state.clone();
+        // The inclusive range keeps the final check without computing
+        // limit + 1, even for u32::MAX. Count actual calls separately.
         for count in 0..=self.limit {
             let mut f = [const { Decimal::NAN }; N];
             let mut matrix = [const { [const { Decimal::NAN }; N] }; N];
+            crate::ode::count_call(&mut self.calls)?;
             stiff::evaluate(self.base, time, &point, self.system, &mut f, &mut matrix)?;
-            self.calls += 1;
             let mut cx = self.base;
             let mut up = self.base.with_rounding(Rounding::Ceiling);
             let mut down = self.base.with_rounding(Rounding::Floor);

@@ -81,28 +81,32 @@ pub struct AlgebraicReal {
 impl AlgebraicReal {
     /// Maximum degree of a defining polynomial.
     pub const MAX_DEGREE: usize = 32;
-    /// Maximum significant bits of each reduced coefficient component.
+    /// Component bit limit for rational point conversions, affine parameters
+    /// and selected arithmetic operations. Does not restrict [`Self::new`].
     pub const MAX_COEFFICIENT_BITS: u64 = 512;
-    /// Maximum bits of the least common denominator of the coefficients.
+    /// Common denominator bit limit for selected arithmetic operations.
+    /// Does not restrict [`Self::new`].
     pub const MAX_DENOMINATOR_BITS: u64 = 1024;
-    /// Component bit limit for arithmetic images and radical conversions.
-    /// Does not restrict constructor endpoints, refinement or comparisons.
+    /// Historical endpoint component bit limit, no longer enforced.
     pub const MAX_ENDPOINT_BITS: u64 = 4096;
     /// Historical bisection limit, no longer enforced on caller requests.
     pub const MAX_STEPS: u32 = 4096;
 
     /// Verify that a closed interval contains exactly one distinct real
     /// root. An endpoint root collapses the interval to that point.
-    /// Large rational endpoints can make exact sign evaluation costly.
-    /// Bound their sizes separately for untrusted inputs.
+    /// Large coefficients and endpoints can make factorization and exact
+    /// sign evaluation costly. Bound their sizes for untrusted inputs.
+    ///
+    /// The separate coefficient limits for arithmetic and conversions
+    /// are [`Self::MAX_COEFFICIENT_BITS`] per reduced component and
+    /// [`Self::MAX_DENOMINATOR_BITS`] for the common denominator. Neither
+    /// restricts the polynomial passed to this constructor.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for a constant polynomial,
     /// an empty interval, or any root count other than one distinct root.
-    /// [`ConversionError::Range`] reports a degree, coefficient or common
-    /// denominator limit. These limits apply to the input polynomial.
-    /// Intermediate integer polynomial calculations can use more bits.
+    /// Returns [`ConversionError::Range`] above [`Self::MAX_DEGREE`].
     pub fn new(
         polynomial: RationalPolynomial,
         interval: RangeInclusive<Rational>,
@@ -116,7 +120,9 @@ impl AlgebraicReal {
         if lower > upper {
             return Err(ConversionError::Invalid);
         }
-        let counter = Self::checked_counter(&polynomial)?;
+        let counter = polynomial
+            .real_root_counter()
+            .ok_or(ConversionError::Invalid)?;
         let count = counter.count((Included(&lower), Included(&upper)));
         if count.distinct != 1 {
             return Err(ConversionError::Invalid);
@@ -124,8 +130,7 @@ impl AlgebraicReal {
         Self::from_isolator(polynomial, counter, lower, upper, count.with_multiplicity)
     }
 
-    /// Check coefficient limits before evaluating or transforming a
-    /// polynomial. The constructor and each operation check degree first.
+    /// Check the separate limits for polynomial evaluation and images.
     fn check_coefficients(polynomial: &RationalPolynomial) -> Result<(), ConversionError> {
         for c in polynomial.coefficients() {
             c.check_bits(Self::MAX_COEFFICIENT_BITS)?;
@@ -221,7 +226,13 @@ impl AlgebraicReal {
         if x > &self.upper {
             return Ordering::Less;
         }
-        let s = self.factor.sign_at(x);
+        self.compare_inside(&x.numerator(), &BigInt::from(x.denominator()))
+    }
+
+    /// Compare with an interior cut n/d, d > 0. Reduction is unnecessary
+    /// because the integer sign test scales by a positive power of d.
+    fn compare_inside(&self, n: &BigInt, d: &BigInt) -> Ordering {
+        let s = sign(&self.factor.lead, &self.factor.tail, n, d);
         if s.is_eq() {
             Ordering::Equal
         } else if s == self.left_sign {
@@ -328,8 +339,7 @@ impl AlgebraicReal {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] when a scale or shift component
-    /// exceeds [`Self::MAX_COEFFICIENT_BITS`] or the transformed polynomial
-    /// exceeds the limits of [`Self::new`].
+    /// exceeds [`Self::MAX_COEFFICIENT_BITS`].
     pub fn checked_affine(
         &self,
         scale: &Rational,
