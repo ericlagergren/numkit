@@ -153,14 +153,17 @@ fn distribute<T: RealEndpoint>(
     {
         // The denominator is at least one. Its width contributes
         // at most its own width times max_abs(x) to the quotient.
-        narrow(displacement, goal - 2);
-        narrow(&root.node, goal - 3 - magnitude(&x.bounds));
+        narrow(displacement, goal.saturating_sub(2));
+        narrow(
+            &root.node,
+            goal.saturating_sub(3).saturating_sub(magnitude(&x.bounds)),
+        );
         return true;
     }
     match node {
         Node::Combine(BinaryOp::Add | BinaryOp::Sub, a, b) => {
-            narrow(&a.node, goal - 1);
-            narrow(&b.node, goal - 1);
+            narrow(&a.node, goal.saturating_sub(1));
+            narrow(&b.node, goal.saturating_sub(1));
         }
         Node::Apply(UnaryOp::Sqrt, arg) => {
             let lo = cache[&core::ptr::from_ref(node)].bounds.as_bounds().0;
@@ -168,7 +171,10 @@ fn distribute<T: RealEndpoint>(
                 return false;
             }
             // √b − √a = (b − a)/(√b + √a).
-            narrow(&arg.node, goal + lo.adjusted() - 1);
+            narrow(
+                &arg.node,
+                goal.saturating_add(lo.adjusted()).saturating_sub(1),
+            );
         }
         _ => return false,
     }
@@ -217,14 +223,18 @@ pub(super) fn plan<T: RealEndpoint>(
         let mut required = request.uniform;
         let mut subtree = request.uniform;
         if let Some(goal) = request.width {
-            let width_shortfall = width(&entry.bounds, &mut cx)? - goal + 1;
+            let width_shortfall = width(&entry.bounds, &mut cx)?
+                .saturating_sub(goal)
+                .saturating_add(1);
             if width_shortfall > 0 {
                 if distribute(node, goal, cache, &mut requests) {
-                    let rounds = magnitude(&entry.bounds) - goal + 3;
+                    let rounds = magnitude(&entry.bounds)
+                        .saturating_sub(goal)
+                        .saturating_add(3);
                     required =
                         required.max(usize::try_from(rounds.max(1)).unwrap_or(next).min(next));
                 } else {
-                    let grow = usize::try_from(width_shortfall + 2).unwrap_or(next);
+                    let grow = usize::try_from(width_shortfall.saturating_add(2)).unwrap_or(next);
                     required = required.max(entry.precision.saturating_add(grow).min(next));
                     subtree = required;
                 }
