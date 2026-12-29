@@ -189,10 +189,7 @@ fn json_buffering_can_hide_a_loss_of_precision() -> Test {
         Decimal,
         json_number::{self, JsonNumber},
     };
-    use serde::{
-        Deserialize,
-        de::value::{Error, F64Deserializer},
-    };
+    use serde::{Deserialize, de::value::F64Deserializer};
 
     // The locked serde_json can supply a Value as newly formatted text.
     // Only the direct input gives the adapter the original token.
@@ -204,7 +201,7 @@ fn json_buffering_can_hide_a_loss_of_precision() -> Test {
     assert_eq!(buffered.0.to_string(), "0.1");
 
     // Receiving an f64 directly is distinguishable from receiving text.
-    let float = || F64Deserializer::<Error>::new(0.1);
+    let float = || F64Deserializer::<json::Error>::new(0.1);
     assert!(JsonNumber::<Decimal>::deserialize(float()).is_err());
     let rounded: Decimal = json_number::shortest::deserialize(float())?;
     assert_eq!(rounded.to_string(), "0.1");
