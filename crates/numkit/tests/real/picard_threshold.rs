@@ -334,9 +334,8 @@ fn callback_errors_and_contradictions_are_propagated() -> Test {
 #[test]
 fn invalid_query_and_work_limits() -> Test {
     let mut goal = query(1);
-    goal.max_iterations = 129;
-    assert_eq!(family(&goal), Err(RealError::Limit));
-    goal.max_iterations = 128;
+    goal.max_iterations = usize::MAX;
+    assert_eq!(family(&goal)?.outcome, family(&query(1))?.outcome);
     goal.component = 1;
     assert_eq!(family(&goal), Err(RealError::Domain));
     goal.component = 0;
@@ -346,7 +345,7 @@ fn invalid_query_and_work_limits() -> Test {
     goal.level = D::NAN;
     assert_eq!(family(&goal), Err(RealError::Domain));
     goal.level = "1".repeat(4097).parse()?;
-    assert_eq!(family(&goal), Err(RealError::Limit));
+    assert_eq!(family(&goal)?.outcome, Absent);
     Ok(())
 }
 

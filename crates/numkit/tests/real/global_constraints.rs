@@ -363,10 +363,14 @@ fn constraint_errors_propagate_even_on_excluded_leaves() -> Test {
     );
     let giant = point("2".repeat(4097).parse::<D>()?)?;
     assert_eq!(
-        run(core::array::from_ref(&giant), root),
-        Err(RealError::Limit)
+        run(core::array::from_ref(&giant), giant.clone())?.outcome,
+        Infeasible
     );
-    assert_eq!(run(&[point(1)?], giant), Err(RealError::Limit));
+    assert_eq!(
+        run(core::array::from_ref(&giant), root),
+        Err(RealError::Domain)
+    );
+    assert_eq!(run(&[point(1)?], giant), Err(RealError::Domain));
     Ok(())
 }
 
@@ -396,7 +400,7 @@ fn constraint_count_limits_precede_callbacks() -> Test {
         &axes,
         512,
         &D::ZERO,
-        256,
+        numkit::real::global::MAX_SPLITS,
         |_, _| Ok(image.clone()),
         |_, _| Ok(image.clone()),
     )?;

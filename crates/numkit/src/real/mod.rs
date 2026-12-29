@@ -486,9 +486,23 @@ impl<T: RealEndpoint> Real<T> {
         self.nth_root(denominator / g).powi(power)
     }
 
-    /// Raise a strictly positive real to a real power by evaluating
-    /// `exp(exponent * ln(self))`. Zero and negative bases are outside this operation's
-    /// domain even for integral exponents.
+    /// Raise a strictly positive real to a real power. Zero and negative
+    /// bases are outside this operation's domain even for integral exponents.
+    ///
+    /// During evaluation, a reduced rational exponent can admit an exact
+    /// rational root. The evaluator cancels exponents of nested positive
+    /// powers and checks the stored integer factors and symbolic radix
+    /// scales for perfect roots. Numerator powering uses directed squaring,
+    /// one reduction per remaining bit.
+    /// If [`Evaluator::step_with_budget`] interrupts the loop, the evaluator
+    /// saves the next exponent bit, projected factor and outward accumulator
+    /// for the next slice at the same precision.
+    ///
+    /// Exact probes can decline to expand a radix shift or product that
+    /// would exceed the operand sizes and working precision. When no exact
+    /// root is recovered, the evaluator can use a directed endpoint root
+    /// or `exp(exponent * ln(self))`. Equality of general real expressions
+    /// can remain undecided.
     ///
     /// ```
     /// use numkit::Decimal;
@@ -758,7 +772,6 @@ fn quotient<T: RealEndpoint>(
     a: &Bounds<T>,
     b: &Bounds<T>,
     cx: &mut T::Context,
-    _: &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError> {
     if b.contains_zero() {
         return Err(if b.is_singleton() {

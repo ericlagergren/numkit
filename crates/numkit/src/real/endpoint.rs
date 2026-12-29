@@ -20,7 +20,7 @@ mod sealed {
     type DecimalKernel = fn(&Bounds, &mut Context) -> Result<Bounds, ConversionError>;
 
     /// Keep the endpoint types to decimal and binary.
-    pub trait Sealed<C: FloatContext<Value = Self>>: Sized {
+    pub trait Sealed<C: FloatContext<Value = Self>>: Sized + 'static {
         /// Highest supported pass precision.
         const MAX_WORK: usize;
         /// Round one root endpoint using the native context.
@@ -29,6 +29,8 @@ mod sealed {
         fn abs(&self) -> Self;
         /// Unsigned significand and radix for an exact logarithm argument.
         fn log_parts(&self) -> (BigUint, u8);
+        /// Positive stored coefficient and scale for a rational power.
+        fn power_part(coefficient: BigUint, exponent: i64) -> Result<Self, ConversionError>;
         /// Exact operand using shift space proportional to this pass.
         fn pass_ratio(&self, p: usize) -> Option<crate::Rational>;
         /// The exact value, within the size limit for affine forms.
@@ -62,6 +64,9 @@ mod sealed {
         }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.coefficient(), 10)
+        }
+        fn power_part(coefficient: BigUint, exponent: i64) -> Result<Self, ConversionError> {
+            Self::from_parts(false, coefficient, exponent)
         }
         fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
             if self.is_zero() {
@@ -126,6 +131,9 @@ mod sealed {
         }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.significand().clone(), 2)
+        }
+        fn power_part(coefficient: BigUint, exponent: i64) -> Result<Self, ConversionError> {
+            Self::from_parts(false, coefficient, exponent)
         }
         fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
             if self.is_zero() {
@@ -219,7 +227,7 @@ pub trait RealEndpoint:
     + Neg<Output = Self>
 {
     /// Arithmetic used for directed rounding throughout a refinement pass.
-    type Context: FloatContext<Value = Self> + core::fmt::Debug;
+    type Context: FloatContext<Value = Self> + core::fmt::Debug + 'static;
     /// Exact zero.
     const ZERO: Self = Self::Context::ZERO;
     /// Exact one.

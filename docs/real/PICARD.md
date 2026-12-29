@@ -87,9 +87,11 @@ a new self-map check.
 
 ## Work, rounding and stops
 
-Use 1–8 coordinates, p from 1 through 512 significant digits and
-0–32 refinements. All external endpoints, including callback results,
-may contain at most 4,096 coefficient digits. The callback receives
+Use 1–8 coordinates, a positive p with room for 16 guard digits in
+`Context::MAX_PRECISION` and a refinement budget r such that
+2 + r field evaluations fit in `usize`. External endpoints,
+including callback results, may use the full context limit for their
+coefficients. The callback receives
 a fresh decimal context with p + 16 digits. The contraction bound
 retains its working precision to preserve the strict inequality.
 Round states outward to p digits, clip the path to B and clip the
@@ -154,10 +156,11 @@ including an invalid proposed tube, propagate immediately.
 
 Inspect `time` before using the result. If no trial succeeded, the
 endpoint and path are the exact original initial box. A successful
-call uses exactly `accepted + rejected` tube calls, at most 256.
+call uses exactly `accepted + rejected` tube calls, at most `max_trials`.
 `evaluations` counts every field call including those made in rejected
 trials. With r refinements allowed per trial, each trial uses up to
-2 + r field calls. The pending stack grows by at most one time per
+2 + r field calls. The solver checks for overflow of the actual
+evaluation count across trials. The pending stack grows by at most one time per
 rejection.
 
 The [adaptive tests](../../crates/numkit/tests/real/adaptive_picard.rs) exercise both orientations,
@@ -232,7 +235,7 @@ uncertain velocities has d = 0 while the trajectories diverge.
 
 All bounds use outward arithmetic. Scale by h twice in succession to
 avoid forming a possibly unrepresentable h² on a long step. Limits
-match the adaptive solver, with up to 4,096 coefficient digits per goal.
+match the adaptive solver, with up to `Context::MAX_PRECISION` digits per goal.
 The extra work and storage for retained coefficients are linear in the
 number of coordinates per accepted step. Any arithmetic failure
 propagates.

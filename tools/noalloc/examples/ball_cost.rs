@@ -216,7 +216,8 @@ fn measure(
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
-        Some("--chains") => return chains::report(),
+        Some("--chains") => return chains::report(false),
+        Some("--mag-input") => return chains::report(true),
         Some("--roots") => return roots::report(),
         _ => {}
     }
@@ -269,6 +270,9 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                             width.product(a, b, matches!(op, Op::Fma).then_some(c), cx, false)
                         })?;
                     }
+                }
+                if matches!(op, Op::Mul) {
+                    chains::one_product(case, inputs, cx)?;
                 }
             }
         }

@@ -16,11 +16,12 @@ use crate::{
 /// Maximum number of coordinates.
 pub const MAX_DIMENSION: usize = 8;
 /// Maximum number of subdivisions, including those yielding pruned boxes.
-pub const MAX_SPLITS: usize = 256;
+/// Allow three initial probes and two further probes per split.
+pub const MAX_SPLITS: usize = (usize::MAX - 3) / 2;
 /// Maximum precision in significant digits for callbacks and bisection.
-pub const MAX_PRECISION: usize = 512;
+pub const MAX_PRECISION: usize = Context::MAX_PRECISION;
 /// Maximum coefficient length per input or callback endpoint.
-pub const MAX_DIGITS: usize = 4096;
+pub const MAX_DIGITS: usize = Context::MAX_PRECISION;
 
 pub use crate::real::taylor::minimum::minimize_taylor;
 
@@ -99,8 +100,8 @@ pub struct Report<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 axes, 1–512 digits, 0–256
-/// splits or above 4,096 digits per external coefficient. A negative
+/// Returns [`RealError::Limit`] outside 1–8 axes, 1–[`MAX_PRECISION`] digits,
+/// 0–[`MAX_SPLITS`] splits or above [`MAX_DIGITS`] digits per external coefficient. A negative
 /// or nonfinite target or detected inconsistent bounds give
 /// [`RealError::Domain`]. Arithmetic and callback failures propagate.
 pub fn minimize<const N: usize>(
@@ -310,6 +311,7 @@ impl<const N: usize, const M: usize> Partition<N, M> {
                 sample.value = sample.value.clone().restrict(&leaf.range)?;
             }
         }
+        self.leaves.try_reserve(1).map_err(|_| RealError::Limit)?;
         self.leaves.insert(index, leaf);
         Ok(())
     }
@@ -333,6 +335,7 @@ impl<const N: usize, const M: usize> Partition<N, M> {
                 }
             }
         }
+        self.samples.try_reserve(1).map_err(|_| RealError::Limit)?;
         self.samples.push(Sample { point, value });
         Ok(())
     }
