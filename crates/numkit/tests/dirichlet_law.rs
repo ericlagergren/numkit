@@ -197,6 +197,15 @@ fn invalid_parameters_and_nan_priority() -> Test {
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     assert!(c.dirichlet_mean(&[D::ONE, D::NAN], 0).is_nan());
     assert!(c.status().is_empty());
+    let shapes = ["NaN12".parse()?, "-sNaN34".parse()?];
+    assert_eq!(c.dirichlet_covariance(&shapes, 0, 1).to_string(), "-NaN34");
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    assert_eq!(
+        c.dirichlet_moment(&[D::ONE, "NaN56".parse()?], &[1, 1])
+            .to_string(),
+        "NaN56"
+    );
+    assert_eq!(c.clear_status(), Status::EMPTY);
     let q = c.dirichlet_pdf(&[D::NAN, D::ONE], &["sNaN789".parse()?, D::ONE]);
     assert_eq!(q.to_string(), "NaN789");
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
@@ -495,6 +504,139 @@ fn half_shape_keeps_the_exact_divisor_at_a_tie() -> Test {
             reference.round(&D::new(125, 2))
         );
         assert_eq!(cx.status(), reference.status());
+    }
+    Ok(())
+}
+
+#[test]
+fn logarithms_at_exact_densities_and_vertices() -> Test {
+    let mut exact = Context::UNLIMITED;
+    // With a=5/4 and x=(4/5)^4, the fourth root cancels a exactly.
+    let fourth_power = D::new(4096, 4);
+    assert_eq!(
+        exact.dirichlet_log_pdf(
+            &[&D::ONE - &fourth_power, fourth_power],
+            &[D::ONE, D::new(125, 2)],
+        ),
+        D::ZERO
+    );
+    assert_eq!(exact.status(), Status::EMPTY);
+
+    // At a finite vertex (1,0), the density is the first shape.
+    // The interior formula (1/4)*(1/16)^(-3/4) also gives exactly 2.
+    let ln2: D = "0.6931471805599453094172321214581765680755".parse()?;
+    for mode in MODES {
+        let mut cx = Context::new(12)?.with_rounding(mode);
+        let mut reference = cx;
+        let expected = reference.round(&ln2);
+        assert_eq!(
+            cx.dirichlet_log_pdf(&[D::ONE, -D::ZERO], &[D::from(2), D::ONE]),
+            expected
+        );
+        assert_eq!(cx.clear_status(), reference.status());
+        assert_eq!(
+            cx.dirichlet_log_pdf(&[D::new(625, 4), D::new(9375, 4)], &[D::new(25, 2), D::ONE]),
+            expected
+        );
+        assert_eq!(cx.clear_status(), reference.status());
+    }
+    Ok(())
+}
+
+#[test]
+fn two_coordinate_log_density_beyond_small_rational_shapes() -> Test {
+    // Independent mpmath evaluations of ln(a)+(a−1)ln(x).
+    // The exact power path cannot represent these reduced numerators,
+    // denominators or powers of ten as machine-word integers.
+    for (a, x, log_density) in [
+        (
+            "18446744073709551615.5",
+            "0.99999999999999999999",
+            "44.17695211509940428652982838180747726",
+        ),
+        (
+            "1e20",
+            "0.99999999999999999999",
+            "45.05170185988091368036482909368728415",
+        ),
+        ("1e-21", "0.5", "-47.66113977231501405496128157409403173"),
+        ("1e-64", "0.5", "-146.67229877105897846773422097834113272"),
+    ] {
+        let a: D = a.parse()?;
+        let x: D = x.parse()?;
+        let log: D = log_density.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling] {
+            let mut cx = Context::new(16)?.with_rounding(mode);
+            let mut reference = cx;
+            assert_eq!(
+                cx.dirichlet_log_pdf(&[&D::ONE - &x, x.clone()], &[D::ONE, a.clone()]),
+                reference.round(&log)
+            );
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_inputs_report_storage_without_losing_flags() -> Test {
+    let alpha = ["1e-1000".parse()?, "1e1000".parse()?];
+    let x = [D::new(5, 1), D::new(5, 1)];
+    let trapped = Status::INSUFFICIENT_STORAGE;
+    let mut exact = Context::UNLIMITED.with_traps(trapped);
+    assert_eq!(
+        exact.checked(|cx| cx.dirichlet_mean(&alpha, 0)),
+        Err(trapped)
+    );
+    assert_eq!(exact.clear_status(), trapped);
+    // The centered variance would require the nonterminating quotient
+    // 1/(4+8a), so the sparse projection also requires finite precision.
+    let common = [alpha[1].clone(), alpha[1].clone()];
+    assert_eq!(
+        exact.checked(|cx| cx.dirichlet_covariance(&common, 0, 0)),
+        Err(trapped)
+    );
+    assert_eq!(exact.clear_status(), trapped);
+
+    let mut cx = Context::new(16)?.with_traps(trapped);
+    cx.raise(Status::DIVISION_BY_ZERO);
+    assert_eq!(
+        cx.checked(|c| c.dirichlet_covariance(&alpha, 0, 1)),
+        Err(trapped)
+    );
+    assert_eq!(
+        cx.checked(|c| c.dirichlet_moment(&alpha, &[1, 1])),
+        Err(trapped)
+    );
+    assert_eq!(cx.checked(|c| c.dirichlet_pdf(&x, &alpha)), Err(trapped));
+    assert_eq!(cx.status(), Status::DIVISION_BY_ZERO | trapped);
+    Ok(())
+}
+
+#[test]
+fn density_when_the_unscaled_coordinate_power_is_unstorable() -> Test {
+    let alpha = [D::from(2_000_000_000_000_000_000u64), D::ONE];
+    let x = [D::new(1, 1), D::new(9, 1)];
+    // The log density is finite, while the positive density lies below
+    // half of even the default context's least subnormal.
+    let log: D = "-4605170185988091323.5937189619219151094431332167964".parse()?;
+    for (mode, positive) in [(Rounding::Floor, false), (Rounding::Ceiling, true)] {
+        let mut cx = Context::new(16)?.with_rounding(mode);
+        let mut reference = cx;
+        assert_eq!(cx.dirichlet_log_pdf(&x, &alpha), reference.round(&log));
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let density = cx.dirichlet_pdf(&x, &alpha);
+        let want = D::from_parts(false, u32::from(positive).into(), cx.etiny())?;
+        assert!(density.total_cmp(&want).is_eq());
+        let status = Status::INEXACT | Status::ROUNDED | Status::SUBNORMAL | Status::UNDERFLOW;
+        assert_eq!(
+            cx.status(),
+            if positive {
+                status
+            } else {
+                status | Status::CLAMPED
+            }
+        );
     }
     Ok(())
 }
