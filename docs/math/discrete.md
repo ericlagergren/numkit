@@ -7,7 +7,7 @@ reduced fractions. To obtain a rounded decimal from a fraction, use
 
 | Function | Result | Limit |
 | --- | --- | --- |
-| `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 100,000 |
+| `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 618,821,159 on 32-bit targets and `u32::MAX` on 64-bit targets |
 | `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
 | `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | `MAX_FIBONACCI` = 1,000,000 |
 | `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | `MAX_HARMONIC` = 10,000 |
@@ -21,8 +21,10 @@ limit returns `ConversionError::Range` before constructing any large value.
 ## Algorithms and work bounds
 
 - Factorial uses the same balanced integer product as
-  [gamma](../../crates/numkit/src/math/gamma.rs). Every factor fits
-  17 bits. The largest product occupies at most 1,700,000 bits.
+  [gamma](../../crates/numkit/src/math/gamma.rs). For n > 0 the product
+  tree covers [1, n), then a final multiplication includes n. Its
+  exclusive endpoint fits even at `u32::MAX`. Each factor fits in 32
+  bits, so n! takes at most 32n bits for n > 0.
 - Binomial divides the product of the k largest consecutive factors
   ending at n by k!. The numerator fits 32k bits. Taking n separately
   permits n = `u32::MAX` with no overflow of an exclusive upper limit.
@@ -57,6 +59,30 @@ arithmetic scratch space.
 The [Hurwitz zeta function](hurwitz-zeta.md) uses exact Bernoulli
 coefficients to bound its Euler–Maclaurin tail.
 
+## Factorial storage
+
+For large integers `num-bigint` 0.5 stores the magnitude in a vector of
+machine words. A Rust vector allocation can use at most `isize::MAX`
+bytes. On a 64-bit target even the bound 32n fits comfortably within
+this capacity for every `u32` index.
+
+On a 32-bit target the vector holds at most ⌊(2³¹−1)/4⌋ unsigned
+32-bit words, or 17,179,869,152 bits. With m = 618,821,159 the two
+adjacent bit lengths satisfy
+
+    bits(m!) = 17,179,869,127 ≤ 17,179,869,152 < 17,179,869,156 = bits((m+1)!).
+
+To check these integers, evaluate ln Γ(n+1) / ln 2 using 160-bit MPFR.
+Round the numerator down and the denominator up for a lower bound,
+and reverse both directions for an upper bound. Round the division
+outward in each case. Both bounds have the same floor for each n.
+Adding one gives the bit length. Since factorials increase for n ≥ 1,
+the first unrepresentable result is (m+1)!.
+
+This limit describes the output type alone. Callers must allow for
+available memory, intermediate products and multiplication scratch
+space. An allocation can fail well before the type limit.
+
 ## Verification
 
 [The tests](../../crates/numkit/tests/discrete.rs) use Pascal's rule,
@@ -64,6 +90,11 @@ the additive Fibonacci recurrence (modulo 10¹⁸ at the largest index),
 an alternating binomial identity for harmonic numbers and the Bernoulli
 generating function independently of the tangent recurrence. They check
 each limit, including the denominator of B₁₀₂₄ by von Staudt–Clausen.
+
+At 100,000! and 100,001! the tests compare a sequential product modulo
+1,000,000,007, the number of trailing zero bits and the bit length from
+GMP. On 32-bit targets they also check rejection above the vector limit
+without constructing either adjacent factorial.
 
 ```sh
 cargo test --locked --features alloc --test discrete --test gamma

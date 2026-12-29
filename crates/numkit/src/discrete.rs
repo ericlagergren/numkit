@@ -23,8 +23,16 @@ pub use distribution::Binomial;
 
 use crate::{BigInt, BigUint, ConversionError, Rational, math::gamma::factorial as product};
 
-/// Largest argument for [`factorial`].
-pub const MAX_FACTORIAL: u32 = 100_000;
+/// Largest [`factorial`] index whose result fits the integer storage type.
+/// This does not guarantee sufficient memory for the result or workspace.
+pub const MAX_FACTORIAL: u32 = if cfg!(target_pointer_width = "32") {
+    // BigUint uses Vec<u32> here, at most floor(isize::MAX / 4) limbs.
+    // The bit lengths of this factorial and the next are 17,179,869,127
+    // and 17,179,869,156, straddling the 17,179,869,152-bit capacity.
+    618_821_159
+} else {
+    u32::MAX
+};
 /// Maximum number of factors after applying binomial symmetry.
 pub const MAX_BINOMIAL_TERMS: u32 = 10_000;
 /// Largest index for [`fibonacci`].
@@ -35,15 +43,22 @@ pub const MAX_HARMONIC: u32 = 10_000;
 pub const MAX_EVEN_BERNOULLI: u32 = 1_024;
 
 /// The product of the integers from one through n. The empty product is one.
+/// Choose n to allow space for both the result and multiplication workspace.
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_FACTORIAL`].
+/// Returns [`ConversionError::Range`] above [`MAX_FACTORIAL`] on 32-bit
+/// targets. On 64-bit targets every `u32` index is accepted.
 pub fn factorial(n: u32) -> Result<BigUint, ConversionError> {
+    #[cfg(target_pointer_width = "32")]
     if n > MAX_FACTORIAL {
         return Err(ConversionError::Range);
     }
-    Ok(product(1, n + 1))
+    if n == 0 {
+        return Ok(BigUint::ONE);
+    }
+    // Keep the exclusive endpoint representable even for u32::MAX.
+    Ok(product(1, n) * n)
 }
 
 /// The number of unordered k-element subsets of an n-element set.
