@@ -183,7 +183,6 @@ fn signed_rational_grid() -> Test {
 
 #[test]
 fn degrees_and_special_values() -> Test {
-    let range = Err(ConversionError::Range);
     let zero = root(p([1, 0, 0]), -1, 1)?;
     let one = A::try_from(Q::ONE)?;
     assert_eq!(unique(zero.checked_powi(0, 0))?, one);
@@ -197,8 +196,8 @@ fn degrees_and_special_values() -> Test {
     assert_eq!(unique(zero.checked_nth_root(1, u32::MAX))?, zero);
     assert_eq!(unique(one.checked_powi(0, u32::MAX))?, one);
     for k in [i32::MIN, -33, 33, i32::MAX] {
-        assert_eq!(one.checked_powi(k, 0), range);
-        assert_eq!(one.checked_nth_root(k.unsigned_abs(), 0), range);
+        assert_eq!(unique(one.checked_powi(k, 0))?, one);
+        assert_eq!(unique(one.checked_nth_root(k.unsigned_abs(), 0))?, one);
     }
 
     let two = A::try_from(Q::from_integer(2))?;
@@ -257,5 +256,89 @@ fn powered_cut_beyond_4096_bits() -> Test {
     let hi = Q::from_integer(2).checked_powi(4100)?;
     let x = A::new(p([1, -5, 6]), Q::new(5, 2)?..=hi)?;
     assert_eq!(x.checked_nth_root(2, 1)?, None);
+    Ok(())
+}
+
+#[test]
+fn full_width_indices_on_zero_and_hidden_units() -> Test {
+    let zero = root(p([1, 0, 1, 0]), -1, 1)?;
+    assert_eq!(
+        zero.checked_powi(i32::MIN, 0),
+        Err(ConversionError::DivisionByZero)
+    );
+    assert_eq!(unique(zero.checked_powi(i32::MAX, 0))?, zero);
+    assert_eq!(unique(zero.checked_nth_root(u32::MAX, 0))?, zero);
+
+    // A nonlinear factor and a wide interval conceal ±1. Neither
+    // endpoint powers nor dense substitutions are needed.
+    let one = root(p([1, -1, 1, -1]), -2, 2)?;
+    let minus = root(p([1, 1, 1, 1]), -2, 2)?;
+    for x in [&one, &minus] {
+        assert_eq!(unique(x.checked_powi(i32::MIN, 0))?, one);
+        assert_eq!(unique(x.checked_powi(i32::MAX, 0))?, *x);
+        assert_eq!(unique(x.checked_nth_root(u32::MAX, 0))?, *x);
+    }
+    assert_eq!(
+        minus.checked_nth_root(u32::MAX - 1, 0),
+        Err(ConversionError::Invalid)
+    );
+    Ok(())
+}
+
+#[test]
+fn large_powers_of_repeated_nonmonic_roots() -> Test {
+    let p = p([2, 0, -3]);
+    let ratio = Q::new(3, 2)?;
+    for neg in [false, true] {
+        let (lo, hi) = if neg { (-2, -1) } else { (1, 2) };
+        let x = root(&p * &p, lo, hi)?;
+        for k in [-127, -126, -33, 33, 126, 127] {
+            let y = unique(x.checked_powi(k, 0))?;
+            if k % 2 == 0 {
+                assert_eq!(y, A::try_from(ratio.checked_powi(k / 2)?)?);
+                assert_eq!(y.multiplicity(), 4);
+            } else {
+                let square = ratio.checked_powi(k)?;
+                let bound = &square + Q::ONE;
+                let interval = if neg {
+                    -bound..=Q::ZERO
+                } else {
+                    Q::ZERO..=bound
+                };
+                let factor = P::new([Q::ONE, Q::ZERO, -square]);
+                assert_eq!(y.polynomial(), &(&factor * &factor));
+                assert_eq!(y, A::new(factor, interval)?);
+                assert_eq!(y.multiplicity(), 2);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn high_degree_roots_and_colliding_powers() -> Test {
+    let two = A::try_from(Q::from_integer(2))?;
+    let x = unique(two.checked_nth_root(127, 0))?;
+    assert_eq!(x.polynomial().degree(), Some(127));
+    let recovered = unique(x.checked_powi(127, 0))?;
+    assert_eq!(recovered, two);
+    assert_eq!(recovered.multiplicity(), 127);
+    let neg = A::try_from(Q::from_integer(-2))?;
+    let y = unique(neg.checked_nth_root(33, 0))?;
+    assert_eq!(unique(y.checked_powi(33, 0))?, neg);
+    Ok(())
+}
+
+#[test]
+fn large_exact_rational_images() -> Test {
+    // A genuine rational point with an exact high-degree root.
+    let two = Q::from_integer(2);
+    let x = A::try_from(two.checked_powi(1024)?)?;
+    assert_eq!(unique(x.checked_nth_root(1024, 0))?, A::try_from(two)?);
+
+    // The nonreal conjugates of 2/3 remain nonreal for odd powers.
+    let y = root(p([3, -2, 3, -2]), 0, 1)?;
+    let expected = Q::new(2, 3)?.checked_powi(4097)?;
+    assert_eq!(unique(y.checked_powi(4097, 0))?, A::try_from(expected)?);
     Ok(())
 }

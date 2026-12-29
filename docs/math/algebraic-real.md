@@ -460,8 +460,9 @@ cmp crates/numkit/tests/algebraic_complex_cuts.txt /tmp/numkit-projections/cuts.
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
 use the same exact `Some` and unresolved `None` results as binary
 arithmetic. The budget counts input bisections for a power and
-output bisections for a root. Excessive exponent magnitudes
-return `ConversionError::Range` even for rational inputs.
+output bisections for a root. Exponents use the full `i32` range and
+root degrees are positive `u32` values. Bound them for untrusted
+inputs. A small step count does not limit polynomial or integer size.
 
 ```rust
 use numkit::{AlgebraicReal as A, Rational as Q, RationalPolynomial as P};
@@ -481,12 +482,23 @@ assert_eq!(reciprocal_square.checked_powi(3, 4)?, Some(half));
 ### Raising a root to a power
 
 Zero to zero is one. A negative exponent first takes the reciprocal,
-so a zero base gives `ConversionError::DivisionByZero`. For a positive
-power k of a general input, use the resultant of monic p(x) and
+so a zero base gives `ConversionError::DivisionByZero`. Keep its
+magnitude unsigned to include `i32::MIN`. Recognize zero and ±1 by
+exact comparison even if a higher-degree polynomial hides the value.
+
+For a positive power k of a general input, use the resultant of monic p(x) and
 t−xᵏ. The product of t−αᵏ over all roots α of p has the original
 degree. Different roots can produce the same power, which increases
 its multiplicity. For example, cubing a root of x³−2 gives a root
 of (t−2)³.
+
+If k is smaller than the degree d of p, construct the monomial directly.
+Otherwise use repeated squaring with exact polynomial remainders to
+compute r(x) = xᵏ mod p(x). Because p divides xᵏ−r(x), every root α
+of p satisfies r(α) = αᵏ. Replacing xᵏ by r in the resultant preserves
+every factor, including its multiplicity. This uses O(log k)
+polynomial products of degree at most 2d−2 before reduction.
+The coefficient bit lengths can still grow linearly in k.
 
 First clip the input interval to the sign of the selected root.
 The power is monotone on this interval. Compute the two endpoint
@@ -514,7 +526,10 @@ The map t ↦ tⁿ increases strictly on the selected branch. Compare
 each midpoint's exact nth power with the original number to choose
 the next half interval. Compute powers of the rational numerator
 and denominator separately. A b-bit integer raised to the nth
-power can need up to nb bits.
+power can need up to nb bits. For nonzero components, reject powers
+whose lower bound (b−1)n+1 already exceeds the integer capacity.
+Neither this check nor the reservation for the dense substitution
+guarantees sufficient memory for the operation.
 
 ## Evaluating a rational polynomial
 
@@ -565,11 +580,10 @@ with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 ## Limits and checks
 
 The historical constants `MAX_DEGREE`, `MAX_COEFFICIENT_BITS`,
-`MAX_DENOMINATOR_BITS`, `MAX_ENDPOINT_BITS` and `MAX_STEPS` remain
-available for compatibility. They impose no limits on algebraic
-arithmetic. `MAX_POWER` still restricts absolute exponents and root
-degrees to 32. A caller can request up to `u32::MAX` bisections per
-scalar operation.
+`MAX_DENOMINATOR_BITS`, `MAX_ENDPOINT_BITS`, `MAX_POWER` and `MAX_STEPS`
+remain available for compatibility. They impose no limits on algebraic
+arithmetic. A caller can request up to `u32::MAX` bisections per scalar
+operation.
 
 A degree product or coefficient count that overflows `usize` gives
 `Range`, as does failure to reserve the interpolation or expanded
