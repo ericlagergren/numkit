@@ -3345,7 +3345,7 @@ can change scale or type if the destination fits exactly.
 
 The fixed-point readers accept up to 32 coefficient bytes. A nonzero
 coefficient can absorb a shift at either runtime scale limit if the
-result fits exactly. For example, a `Decimal` encoding of 1 × 10²¹⁴⁷⁴⁸³⁶⁴⁹
+result fits exactly. For example, a `Decimal` encoding of `1e2147483649`
 decodes as a `Scaled128` with coefficient 10 at scale `i32::MIN`.
 A fractional remainder or overflow fails decoding. Zero payloads still
 require a stored exponent of magnitude at most 2³¹.

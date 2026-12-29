@@ -180,10 +180,21 @@ fn exact_binary_rescaling_at_the_runtime_limits() {
             assert!(read::<Fixed256<0>>(&raw).is_none());
         }
     }
+    // A signed fixed-point coefficient has only one zero. Preserve
+    // the old treatment of zero quanta at both scale boundaries.
+    for (raw, scale) in [
+        (&[0x85, 0, 0x80, 0, 0, 0][..], i32::MIN),
+        (&[0x84, 0x80, 0, 0, 0], i32::MAX),
+    ] {
+        let x = read::<Scaled128>(raw).unwrap();
+        assert_eq!((x.coefficient(), x.scale()), (0, scale));
+        assert_eq!(bytes(&x), bytes(&Scaled128::new(0, scale)));
+    }
     for body in [
         &[5, 0xff, 0x7f, 0xff, 0xff, 0xff, 101][..], // inexact
         &[5, 0, 0x80, 0, 0, 77, 1],                  // 10^77 exceeds the signed range
         &[5, 0, 0x80, 0, 0, 1],                      // zero with out-of-range exponent
+        &[0x85, 0xff, 0x7f, 0xff, 0xff, 0xff],       // negative zero below the boundary
         &[6, 0, 0, 0x80, 0, 0, 1, 1],                // redundant exponent byte
         &[5, 0, 0x80, 0, 0, 1, 0, 1],                // redundant coefficient byte
     ] {
