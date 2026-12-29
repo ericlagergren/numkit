@@ -58,14 +58,38 @@ of J₀ rounds to 2.404825558 at ten digits with ties to even. The index
 is one-based. Any zero at the origin is excluded. The identity
 J₋ₙ = (−1)ⁿ Jₙ gives the same positive zeros at either sign of n.
 
-Use |n| ≤ 8, 1 ≤ k ≤ 16 and 1 through 34 requested digits. Index zero
-signals `INVALID_OPERATION`. Unsupported sizes or unresolved work give
-quiet NaN with `INSUFFICIENT_STORAGE`.
+At 1 through 34 requested digits, the search covers the positive
+zeros through x = 64. For each index k the supported absolute orders
+run from zero through the entry in the table.
+
+| k | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Maximum order | 56 | 51 | 46 | 42 | 39 | 35 | 32 | 29 | 26 | 24 |
+| k | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
+| Maximum order | 21 | 19 | 16 | 14 | 11 | 9 | 7 | 5 | 3 | 1 |
+
+Index zero signals `INVALID_OPERATION`. Unsupported sizes or unresolved
+work give quiet NaN with `INSUFFICIENT_STORAGE`. A refusal makes no
+claim about roots beyond x = 64.
 
 ### Counting roots
 
 For m = |n| and 0 < x ≤ 1, the alternating term magnitudes decrease
 with successive ratio at most 1/4. Thus Jₘ(x) is strictly positive.
+
+For m > 0 we can skip all cells ending at or before m. Indeed the
+leading term (x/2)ᵐ/m! gives Jₘ > 0 and Jₘ′ > 0 just to the right
+of zero. Up to a hypothetical first zero at or before m,
+
+```text
+(x Jₘ′)′ = (m²/x − x) Jₘ ≥ 0.
+```
+
+Thus x Jₘ′ stays positive and Jₘ increases, contradicting that zero.
+The scan starts at the last odd integer at or below m, or at one for
+order zero. In particular, no order m ≥ 64 contributes a root on
+(0,64].
+
 For x ≥ 1 set y(x) = √x Jₘ(x). Bessel's equation gives
 
 ```text
@@ -84,16 +108,22 @@ The integrals are over [a,b]. Hence b−a ≥ π/√(5/4) > 2, including
 for J₀. Each cell of the grid 1, 3, …, 63, 64 contains at most one
 zero. Require each sampled J interval to lie strictly to one side of
 zero. A sign change then identifies a unique zero, and equal signs
-exclude a zero. In order from m = 0 through 8 there are 20, 20, 19,
-19, 18, 18, 17, 17 and 16 changes through 64. The last cell [63,64]
-contains a zero for each odd order in this range.
+exclude a zero. The full sign scan for each m from 0 through 64
+checks the table above, including the absence of sign changes for
+orders 57 through 64. The last cell [63,64] contains the first
+positive root for m = 56. Orders zero and one each have 20 roots
+through 64. No order contributes a 21st root in that interval.
 
 ### Refinement and rounding
 
 Every sign comes from the directed [power series](#power-series)
 before rounding to the caller's context. The factored power of ten is
 positive. Use one signed endpoint to suggest secant probes, restoring
-that factor for the interpolation. Only a certified sign at a strictly
+that factor for the interpolation. On this grid 1 ≤ x ≤ 64, so
+the restored exponent m floor(log₁₀ x) lies in [0,56] for supported
+orders. Restoring it matters when successive probes lie on opposite
+sides of ten. This scaling does not extend the scalar series beyond
+64 or remove cancellation near a root. Only a certified sign at a strictly
 interior point moves the bracket. If a proposal rounds to an endpoint,
 try its adjacent interior neighbor. Fall back to a rounded midpoint
 for a discarded proposal or after 16 iterations.
@@ -112,7 +142,8 @@ The implementation has no machine-checked proof.
 
 The [generator](../../tools/bessel_j_zeros.py) uses mpmath 1.3 to locate
 each zero and python-flint 0.9 to check both endpoint signs with Arb.
-It counts all 164 roots on the grid and stores [144 strict brackets](../../crates/numkit/tests/bessel_j_zeros.txt)
+It scans every cell, including those skipped during evaluation, and
+stores [506 strict brackets](../../crates/numkit/tests/bessel_j_zeros.txt)
 of width 10⁻⁶⁰ for the supported indices. The [tests](../../crates/numkit/tests/bessel_j_zeros.rs)
 check each at 34 digits and selected signed orders in all ten modes.
 
