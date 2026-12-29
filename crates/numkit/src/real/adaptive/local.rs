@@ -5,20 +5,27 @@ use alloc::{collections::BTreeMap, vec, vec::Vec};
 use super::{BinaryOp, Bounds, Enclosed, Node, RealEndpoint, UnaryOp};
 use crate::FloatContext;
 
+/// The address of a node owned by the evaluator's expression.
 type Key<T> = *const Node<T>;
 
 /// A uniform pass uses its requested precision throughout the graph. A
 /// local pass refreshes the listed nodes and reuses all other enclosures.
 pub(super) enum Schedule<T: RealEndpoint> {
+    /// Request the same working precision throughout the graph.
     Uniform,
+    /// Refresh the selected nodes at their assigned working precisions.
     Local {
+        /// Nodes whose precision or input enclosures will change.
         nodes: BTreeMap<Key<T>, usize>,
+        /// Adjusted exponent of the previous output width.
         prior_width: i64,
+        /// Highest working precision requested by this plan.
         highest: usize,
     },
 }
 
 impl<T: RealEndpoint> Schedule<T> {
+    /// Return the width estimate used to detect a stalled local pass.
     pub(super) const fn prior_width(&self) -> Option<i64> {
         match self {
             Self::Uniform => None,
@@ -26,6 +33,7 @@ impl<T: RealEndpoint> Schedule<T> {
         }
     }
 
+    /// Select the arithmetic precision when evaluating this node.
     pub(super) fn precision(&self, key: Key<T>, uniform: usize) -> usize {
         match self {
             Self::Uniform => uniform,
@@ -33,6 +41,7 @@ impl<T: RealEndpoint> Schedule<T> {
         }
     }
 
+    /// Whether this pass can use the existing enclosure for the node.
     pub(super) fn ready(&self, key: Key<T>, entry: &Enclosed<T>, p: usize, pass: usize) -> bool {
         entry.bounds.is_singleton()
             || match self {
@@ -46,11 +55,14 @@ impl<T: RealEndpoint> Schedule<T> {
 /// is visited. Each absolute goal is expressed as a radix exponent.
 #[derive(Default)]
 struct Request {
+    /// Tightest width goal received from a parent.
     width: Option<i64>,
+    /// Minimum uniform precision for the node and its descendants.
     uniform: usize,
 }
 
 impl Request {
+    /// Combine another parent's width goal with the existing requests.
     fn narrow(&mut self, goal: i64) {
         self.width = Some(self.width.map_or(goal, |width| width.min(goal)));
     }
@@ -63,6 +75,7 @@ pub(super) fn width<T: RealEndpoint>(bounds: &Bounds<T>, cx: &mut T::Context) ->
     (!w.is_zero() && w.is_finite()).then(|| w.adjusted())
 }
 
+/// Adjusted exponent of the largest possible magnitude.
 fn magnitude<T: RealEndpoint>(bounds: &Bounds<T>) -> i64 {
     let (lo, hi) = bounds.as_bounds();
     [lo, hi]
@@ -83,6 +96,7 @@ fn children<T: RealEndpoint>(node: &Node<T>) -> [Option<&Node<T>>; 3] {
     }
 }
 
+/// Precision supported throughout the non-exact portion of the subtree.
 pub(super) fn uniform_precision<T: RealEndpoint>(
     node: &Node<T>,
     precision: usize,

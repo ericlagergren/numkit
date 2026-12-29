@@ -162,3 +162,18 @@ fn signed_rounding_and_flags() -> Test {
         6,
     )
 }
+
+#[test]
+fn displacement_is_shared_with_another_parent() -> Test {
+    let large = Real::from_exact(Float::unit(-132)?)?;
+    let third = Rational::new(1, 3)?;
+    let x = (&large + Real::from(third.clone())) - large;
+    let expr = difference(x.clone(), false) + x;
+    let bounds = expr.enclose(16)?;
+    let (lo, hi) = bounds.as_bounds();
+    let lo = lo.to_rational()? - &third;
+    let hi = hi.to_rational()? - &third;
+    assert!(lo >= Rational::ZERO);
+    assert!(polynomial(&lo) <= third && third <= polynomial(&hi));
+    Ok(())
+}
