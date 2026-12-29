@@ -45,14 +45,14 @@ fn arb_bounds_and_rounding_boundaries() -> Test {
             .try_into()
             .map_err(|_| "invalid reference")?;
         let k = k.parse::<u32>()?;
-        let root: Root = if count < 32 {
+        let (root, index): (Root, _) = if count < 38 {
             assert_eq!(name, "Ai");
-            Context::airy_ai_zero
+            (Context::airy_ai_zero, count + 1)
         } else {
             assert_eq!(name, "Bi");
-            Context::airy_bi_zero
+            (Context::airy_bi_zero, count - 38 + 1)
         };
-        assert_eq!(k, count % 32 + 1);
+        assert_eq!(k, index);
         let (lo, hi) = (lo.parse::<D>()?, hi.parse::<D>()?);
         let value = check(Context::new(34)?, root, k, &lo, &hi);
         assert!(value < D::ZERO && (k == 1 || value < previous));
@@ -63,7 +63,7 @@ fn arb_bounds_and_rounding_boundaries() -> Test {
             (_, 1) => Some(1),
             ("Ai", 24) => Some(7),
             ("Bi", 26) => Some(14),
-            (_, 32) => Some(34),
+            (_, 32) | ("Ai", 38) | ("Bi", 39) => Some(34),
             _ => None,
         };
         if let Some(p) = precision {
@@ -74,7 +74,7 @@ fn arb_bounds_and_rounding_boundaries() -> Test {
         }
         count += 1;
     }
-    assert_eq!(count, 64);
+    assert_eq!(count, 77);
     Ok(())
 }
 
@@ -102,11 +102,14 @@ fn overflow_direction_and_traps() -> Test {
 
 #[test]
 fn index_and_precision_limits() -> Test {
-    for root in [Context::airy_ai_zero, Context::airy_bi_zero] {
+    for (root, last) in [
+        (Context::airy_ai_zero as Root, 38),
+        (Context::airy_bi_zero, 39),
+    ] {
         let mut cx = Context::DEFAULT;
         assert!(root(&mut cx, 0).is_nan());
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-        for k in [33, u32::MAX] {
+        for k in [last + 1, u32::MAX] {
             assert!(root(&mut cx, k).is_nan());
             assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         }

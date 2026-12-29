@@ -4,14 +4,33 @@ use crate::{Context, Decimal, Operand, Rounding, Status};
 
 /// Bound the length of the leading product.
 const ORDER: u32 = 256;
-/// Bound cancellation and the initial growth of the power series.
-const ARGUMENT: i128 = 64;
-/// Maximum requested precision for nontrivial results.
-const PRECISION: usize = WORK - 64;
-/// Maximum working precision, including cancellation near a zero of J.
-const WORK: usize = Context::MAX_PRECISION;
-/// Maximum number of term recurrences in one attempt.
-const TERMS: u32 = u32::MAX;
+/// Reserve the original rounding margin after allowing for series growth.
+pub(super) const GUARD: usize = 48;
+/// Preserve the scalar series domain, independently of precision.
+const ARGUMENT: usize = 928;
+
+/// For k ≥ 3x, (x/2)^(2k)/(k!)² < (3x/(2k))^(2k) ≤ 4^(-k).
+/// At k ≥ 2(p+8) this is below 10^(-p-8). Higher orders only
+/// reduce the ratio to the leading term.
+pub(super) const fn term_bound(argument: usize, work: usize) -> u32 {
+    let size = 3 * argument;
+    let digits = 2 * (work + 8);
+    let bound = if size > digits { size } else { digits };
+    assert!(bound <= u32::MAX as usize);
+    bound as u32
+}
+
+/// Check the positive finite argument before any conversion, including
+/// sparse inputs far beyond machine integer range.
+pub(super) fn argument_ceiling(x: &Decimal, limit: usize) -> Option<usize> {
+    if *x > Decimal::from(limit) {
+        return None;
+    }
+    if x.adjusted() < 0 {
+        return Some(1);
+    }
+    usize::try_from(&Context::default().ceil(x)).ok()
+}
 
 /// Positive magnitudes are computed twice with directed rounding.
 struct Side {
@@ -76,7 +95,10 @@ fn series(x: &Decimal, m: u32, modified: bool, p: usize) -> Option<(Decimal, Dec
     hi.set_ratio(x);
     let twice = hi.c.mul(&hi.ratio, &Decimal::from(2));
     let cutoff = hi.term.adjusted() - p as i64;
-    for k in 1..=TERMS {
+    // The same estimate as term_bound, with a wider index at high
+    // precision. Only a directed tail check can accept a result.
+    let terms = (3 * ARGUMENT).max(2 * (p + 8));
+    for k in 1..=terms as u64 {
         let divisor = Decimal::from(u128::from(k) * (u128::from(k) + u128::from(m)));
         lo.advance(&divisor);
         hi.advance(&divisor);
@@ -110,8 +132,8 @@ mod zeros;
 
 impl Context {
     /// Integer-order Bessel function of the first kind Jₙ(x).
-    /// For finite nonzero arguments the series supports |n| ≤ 256, |x| ≤ 64
-    /// and requires a finite precision. Exceeding a limit or failing to
+    /// For finite nonzero arguments the series supports |n| ≤ 256, |x| ≤ 928
+    /// and finite precision. Exceeding a limit or failing to
     /// resolve cancellation or rounding returns NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -159,10 +181,13 @@ impl Context {
             return self.round(&value.with_sign(neg));
         }
         let x = x.abs();
-        if m > ORDER || x > Decimal::from(ARGUMENT) || self.exact || self.p > PRECISION {
+        if m > ORDER || self.exact {
             return self.limit();
         }
 
+        let Some(size) = argument_ceiling(&x, ARGUMENT) else {
+            return self.limit();
+        };
         // If |x| < 1, either series is bounded in magnitude by 2|x|^m.
         // Check this before narrowing the scale to the stored exponent.
         let scale = i128::from(x.adjusted()) * i128::from(m);
@@ -170,7 +195,9 @@ impl Context {
             return self.extreme(neg, false);
         }
 
-        let mut p = self.p + 48;
+        let Some(mut p) = self.places(GUARD - 32 + size.div_ceil(2)) else {
+            return self.limit();
+        };
         loop {
             let Some((lo, hi, tiny)) = series(&x, m, modified, p) else {
                 return self.limit();
@@ -191,18 +218,25 @@ impl Context {
                 } else {
                     out.round(&v)
                 };
-                (z, out.status())
+                (z, out.status(), v)
             };
-            let (a, flags) = round(lo);
-            let (b, other) = round(hi);
-            if flags.contains(Status::INEXACT) && flags == other && a.total_cmp(&b).is_eq() {
+            let (a, flags, left) = round(lo);
+            let (b, other, right) = round(hi);
+            let (left, right) = if neg { (right, left) } else { (left, right) };
+            // A rounded point strictly inside the enclosure could be exact.
+            // For the tiny branch, near() uses the strict correction sign.
+            if flags.contains(Status::INEXACT)
+                && flags == other
+                && a.total_cmp(&b).is_eq()
+                && (tiny || a <= left || a >= right)
+            {
                 self.raise(flags);
                 return a;
             }
-            if p == WORK {
+            let Some(next) = super::finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(WORK);
+            };
+            p = next;
         }
     }
 }

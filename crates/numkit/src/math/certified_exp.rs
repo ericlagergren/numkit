@@ -83,7 +83,7 @@ fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
 }
 
 /// Bound exp(x) at w working places.
-fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
+pub(super) fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
     signed_bounds(x, w, x.neg)
 }
 

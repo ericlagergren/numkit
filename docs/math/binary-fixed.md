@@ -144,6 +144,11 @@ and a tail above the last representable unsigned integer at F = 0.
 
 ### Conversion cost
 
+The [fixed-point conversion study](../../tools/binary-fixed/decimal.md)
+checks signed and unsigned words against arbitrary-precision integers.
+It measures conversion from `Fixed128<9>` to Q and from Q to `Fixed64<10>` on
+separate batches, including overflow and values near rounding boundaries.
+
 At F = 32, both signed formats have spacing 2⁻³². The signed range
 grows from [−2³¹, 2³¹) to [−2⁹⁵, 2⁹⁵) and the raw word size grows from
 8 to 16 bytes. The unsigned range grows from [0, 2³²) to [0, 2⁹⁶).

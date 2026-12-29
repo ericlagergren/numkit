@@ -51,12 +51,50 @@ fn arb_bounds_and_cancellation() -> Test {
         for mode in MODES {
             compare(Context::new(40)?.with_rounding(mode))?;
         }
-        if x.abs() == Decimal::from(128) {
+        if x.abs() >= Decimal::from(128) {
             compare(Context::new(256)?)?;
         }
         count += 1;
     }
-    assert_eq!(count, 30);
+    assert_eq!(count, 56);
+    Ok(())
+}
+
+#[test]
+fn positive_overflow_and_sticky_flags() -> Test {
+    // The Arb generator checks consecutive integers on either side
+    // of 10^(MAX_EXPONENT+1). Also exercise the sparse shortcut.
+    for text in ["2302585092994045727", "1e999999999999999999"] {
+        let x: Decimal = text.parse()?;
+        for mode in MODES {
+            let mut c = Context::new(40)?
+                .with_rounding(mode)
+                .with_traps(Status::OVERFLOW);
+            let mut oracle = c;
+            let expected = oracle.mul(
+                &"1e999999999999999999".parse::<Decimal>()?,
+                &Decimal::from(10),
+            );
+            c.raise(Status::DIVISION_BY_ZERO);
+            assert!(c.ei(&x).total_cmp(&expected).is_eq(), "{text} {mode:?}");
+            assert_eq!(c.check(), Err(Status::OVERFLOW));
+            assert_eq!(
+                c.status(),
+                Status::OVERFLOW | Status::INEXACT | Status::ROUNDED | Status::DIVISION_BY_ZERO
+            );
+        }
+    }
+    // Ei(256) fits with emax = 108 even though exp(256) does not.
+    let x = Decimal::from(256);
+    let mut c = Context::new(40)?.with_exponents(-108, 108)?;
+    assert!(c.ei(&x).total_cmp(&Context::new(40)?.ei(&x)).is_eq());
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let mut narrow = c.with_exponents(-107, 107)?;
+    assert_eq!(narrow.ei(&x), Decimal::INFINITY);
+    assert_eq!(
+        narrow.status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
     Ok(())
 }
 
@@ -131,6 +169,31 @@ fn tiny_positive_argument_and_underflow() -> Test {
 }
 
 #[test]
+fn decay_underflow_modes_and_traps() -> Test {
+    let huge: Decimal = "1e999999999999999999".parse()?;
+    let proxy: Decimal = "1e-1000000000000000100".parse()?;
+    for mode in MODES {
+        let mut c = Context::new(40)?
+            .with_rounding(mode)
+            .with_traps(Status::UNDERFLOW);
+        let mut oracle = c;
+        for n in [0, 1, 64, u32::MAX] {
+            let expected = oracle.round(&proxy);
+            let actual = c.expint(n, &huge);
+            assert!(actual.total_cmp(&expected).is_eq(), "E{n} {mode:?}");
+            assert_eq!(c.check(), Err(Status::UNDERFLOW));
+            assert_eq!(c.clear_status(), oracle.clear_status());
+        }
+        let expected = oracle.round(&-&proxy);
+        let actual = c.ei(&-&huge);
+        assert!(actual.total_cmp(&expected).is_eq(), "Ei {mode:?}");
+        assert_eq!(c.check(), Err(Status::UNDERFLOW));
+        assert_eq!(c.clear_status(), oracle.clear_status());
+    }
+    Ok(())
+}
+
+#[test]
 fn recurrence_and_first_order_identity() -> Test {
     let x = Decimal::new(125, 2);
     let mut c = Context::new(66)?;
@@ -147,7 +210,7 @@ fn recurrence_and_first_order_identity() -> Test {
 }
 
 #[test]
-fn work_limits_and_unresolved_direction() -> Test {
+fn precision_and_order_boundaries() -> Test {
     for mut c in [Context::UNLIMITED, Context::new(257)?] {
         assert_eq!(c.expint(2, &Decimal::ZERO), Decimal::ONE);
         let y = c.ei(&Decimal::ONE);
@@ -173,14 +236,57 @@ fn work_limits_and_unresolved_direction() -> Test {
     assert_eq!(wide.expint(65, &Decimal::ZERO), Decimal::new(15625, 6));
     assert_eq!(wide.expint(u32::MAX, &Decimal::INFINITY), Decimal::ZERO);
     assert_eq!(wide.clear_status(), Status::EMPTY);
-    assert!(c.ei(&Decimal::new(-12801, 2)).is_nan());
-    assert!(c.expint(3, &Decimal::from(129)).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     // E₀ is close to 10^900. The displacement of the reciprocal
     // from that boundary is about 10^100, far larger than the exponential correction.
     let x: Decimal = format!("0.{}e-900", "9".repeat(800)).parse()?;
     c.rounding = Rounding::Floor;
     assert_eq!(c.expint(0, &x), Decimal::new(1, -900));
     assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn positive_tail_above_the_old_work_limit() -> Test {
+    // At 800 digits B = 6(832+6) = 5028, so x = 6000 takes
+    // the large-positive branch. mpmath at 900 and 1000 digits.
+    let mut cx = Context::new(800)?;
+    let y = cx.ei(&Decimal::from(6000));
+    assert_eq!(y.precision(), 800);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        Context::new(70)?.round(&y),
+        "9.745689479932564617081473169784405903979848047991277770849225166415777e+2601"
+            .parse::<Decimal>()?
+    );
+    Ok(())
+}
+
+#[test]
+fn maximum_order_decay_across_scales() -> Test {
+    // Independent mpmath quadrature at 90 and 126 digits using
+    // t = 1 + y/(x+n) to resolve the lower endpoint for large n.
+    for (x, reference) in [
+        (
+            129,
+            "2.2031900440415466202387248519805321347571898466955228983206459203826e-66",
+        ),
+        (
+            1000,
+            "1.1818385026591436090642428583889435395297855277369938336477375870879e-444",
+        ),
+        (
+            u32::MAX,
+            "7.8086182117295917001159222425129538681457902465253917640435966673252e-1865280607",
+        ),
+    ] {
+        let x = Decimal::from(x);
+        let reference: Decimal = reference.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+            let mut c = Context::new(48)?.with_rounding(mode);
+            let mut oracle = c;
+            assert_eq!(c.expint(u32::MAX, &x), oracle.round(&reference));
+            assert_eq!(c.status(), oracle.status());
+        }
+    }
     Ok(())
 }

@@ -154,6 +154,47 @@ Degree zero and an even root of a negative nonzero input give
 gives `DivisionByZero`. Proven overflow gives `Range`. An irrational
 result with unresolved rounding gives `Inexact`.
 
+### Square roots with context flags
+
+[`InterchangeContext::fixed_sqrt(x)`](../../crates/numkit/src/fixed/context.rs)
+uses the context's rounding mode on all eleven signed formats above.
+It returns the same checked result as `x.try_sqrt_round(mode)`. Flags
+accumulate and traps are deferred as for the context's IEEE operations.
+
+| Outcome | New conditions |
+| --- | --- |
+| Exact zero, or exact nonzero at the preferred or finer scale | None |
+| Exact nonzero at a coarser scale than ceil(input scale / 2) | `ROUNDED` |
+| A returned value different from the exact root | `INEXACT` and `ROUNDED` |
+| Negative nonzero input, returning `NonFinite` | `INVALID_OPERATION` |
+| Rounded coefficient outside the format, returning `Range` | `OVERFLOW` |
+
+On failure there is no substitute numerical result. The context
+records only the failure condition. Fixed-point formats have no
+subnormal range. An inexact result rounded to zero has the same
+conditions as any other inexact result.
+
+For a returned y compare x with the exact square y². Two coefficient
+magnitudes at most 2²⁵⁵ give a product at most 2⁵¹⁰, so eight 64-bit
+limbs suffice. Double the exponent in a signed 64-bit integer. The
+[existing scale comparison](../../crates/numkit/src/fixed/scaled/conditions.rs)
+strips trailing zeros across at most 153 places. A wider gap between
+nonzero coefficients proves inequality immediately. Thus 1.42 rounds
+correctly for √2.02 in cents and raises `INEXACT` even though rounding
+1.42² = 2.0164 back to cents would reproduce the input. When y² = x
+and x is nonzero, 2eᵧ > eₓ exactly when eᵧ > floor(eₓ/2). This detects
+discarded zeros relative to the preferred root exponent.
+
+The [context tests](../../crates/numkit/tests/fixed_context.rs) check
+ties, signed zeros, extreme runtime scales and repeated traps.
+The [allocation probe](../../crates/numkit/tests/workspace.rs) checks
+the same bounded path when `alloc` is enabled.
+
+```sh
+cargo test --locked -p numkit --no-default-features --test fixed_context --test fixed_roots
+cargo test --locked -p numkit --features alloc --test workspace fixed_sqrt_allocates_nothing
+```
+
 ### Rounding argument
 
 Ordinary square roots delegate to `try_sqrt_round`. For other nonzero

@@ -5,12 +5,9 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
-/// Bound the original measurement and the rounded series argument.
-const HALF: Decimal = Decimal::new(5, 1);
-
-/// Positive terms for 1 ≤ a ≤ 16, 0 < b < c and 0 ≤ t ≤ 1/2.
+/// Positive terms for 1 ≤ a ≤ 16, 0 < b < c and 0 ≤ t ≤ 3/4.
 fn positive(a: u64, b: u64, c: u64, t: &Decimal, cx: &mut Context) -> Result<Decimal, RealError> {
-    if !t.is_finite() || *t < Decimal::ZERO || *t > HALF {
+    if !t.is_finite() || *t < Decimal::ZERO || *t > super::THREE_QUARTERS {
         return Err(RealError::Limit);
     }
     if t.is_zero() {
@@ -19,8 +16,16 @@ fn positive(a: u64, b: u64, c: u64, t: &Decimal, cx: &mut Context) -> Result<Dec
     let mut term = Decimal::ONE;
     let mut sum = Decimal::ONE;
     let digits = cx.precision() as i64;
-    for j in 1..=1536u64 {
-        // Products are bounded by 1551 × (i32::MAX + 1535).
+    let steps = u64::from(super::series_steps(cx.precision()));
+    // Subsequent ratios are at most t (1 + (a−1)/(j+1)). Keep the
+    // 3/4 bound through t = 1/2, then use 7/8 from j = 6a.
+    let (start, factor) = if *t <= Decimal::new(5, 1) {
+        (2 * a, 4)
+    } else {
+        (6 * a, 8)
+    };
+    for j in 1..=steps {
+        // Products are bounded by 4065 × (i32::MAX + 4049).
         let numerator = Decimal::from((a + j - 1) * (b + j - 1));
         let divisor = Decimal::from(j * (c + j - 1));
         let product = cx.mul(&term, t);
@@ -28,11 +33,10 @@ fn positive(a: u64, b: u64, c: u64, t: &Decimal, cx: &mut Context) -> Result<Dec
         if !term.is_finite() {
             return Err(RealError::Limit);
         }
-        // The following ratios are ≤ (1 + (a−1)/(j+1))/2 ≤ 3/4.
         let small = term.adjusted() + digits < sum.adjusted();
-        if j >= 2 * a && (small || j == 1536 || cx.status().contains(Status::UNDERFLOW)) {
+        if j >= start && (small || j == steps || cx.status().contains(Status::UNDERFLOW)) {
             if cx.rounding == Rounding::Ceiling {
-                let tail = cx.mul(&term, &Decimal::from(4));
+                let tail = cx.mul(&term, &Decimal::from(factor));
                 sum = cx.add(&sum, &tail);
             }
             return Ok(sum);
@@ -101,8 +105,8 @@ impl RealSet {
     /// # Errors
     ///
     /// Nonpositive c gives [`RealError::Domain`]. Requires 0 ≤ a ≤ 16,
-    /// 0 ≤ b ≤ c, |x| ≤ 1/2 and 1 through 256 digits. At most 1,536
-    /// terms plus a geometric remainder. Unsupported work gives
+    /// 0 ≤ b ≤ c, |x| ≤ 3/4 and 1 through 256 digits. At most
+    /// 9 × (digits + 194) steps plus a geometric remainder. Unsupported work gives
     /// [`RealError::Limit`]. Measurement arithmetic errors propagate.
     pub fn hyp2f1_at(
         &self,
@@ -118,13 +122,10 @@ impl RealSet {
             return Err(RealError::Limit);
         }
         let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
-        let Some(x) = self.bounds(&mut work)? else {
+        let Some(x) = super::argument(self, &super::THREE_QUARTERS, &mut work)? else {
             return Ok(SetImage::Empty);
         };
         let (lo, hi) = x.as_bounds();
-        if *lo < -HALF || *hi > HALF {
-            return Err(RealError::Limit);
-        }
         work.clear_status();
         let (a, b, c) = (a as u64, b as u64, c as u64);
         let lower = endpoint(a, b, c, lo, work.with_rounding(Rounding::Floor))?;

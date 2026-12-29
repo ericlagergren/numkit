@@ -3,6 +3,7 @@ use super::{Context, Float};
 use crate::{BigUint, MAX_EXPONENT, Rounding, Status, real::BinaryReal};
 
 mod exp;
+mod logaddexp;
 mod roots;
 mod special;
 mod trig;
@@ -153,9 +154,12 @@ impl Float {
 
     functions! {
         sqrt; cbrt; hypot(y: &Self); hypot3(y: &Self, z: &Self);
+        nth_root(n: u32); recip_nth_root(n: u32);
+        pow_ratio(numerator: i32, denominator: u32);
         exp; exp_m1; exp2; ln; ln_1p; log2; log10; log_base(base: &Self);
+        logaddexp(y: &Self);
         pow(y: &Self); powi(n: i32);
-        sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi;
+        sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi; tan_pi; sinc_pi;
         asin; acos; atan; atan2(x: &Self);
         sinh; cosh; tanh; asinh; acosh; atanh;
         erf; erfc; gamma;
