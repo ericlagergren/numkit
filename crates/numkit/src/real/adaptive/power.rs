@@ -10,7 +10,7 @@ use crate::{
     BigInt, BigUint, FloatContext, MAX_EXPONENT, Rational, Rounding,
     coeff::{fives, perfect_root},
     interval::directed,
-    real::{BinaryOp, Node, Real, UnaryOp},
+    real::{BinaryOp, Node, Real, UnaryOp, operation::nth_root, series},
 };
 
 /// A rational coefficient times an unevaluated power of the endpoint radix.
@@ -418,17 +418,17 @@ pub(super) async fn evaluate<T: RealEndpoint>(
     let Ok(degree) = u32::try_from(q) else {
         return Ok(None);
     };
-    let mut factor = UnaryOp::RequirePositive
-        .evaluate(&base.bounds, cx, meter)
-        .await?;
+    series::log_domain(&base.bounds)?;
+    let mut factor = base.bounds.clone();
     let mut height = base.height.as_deref().cloned();
     if degree > 1 {
         let root = if degree == 2 {
+            factor = factor.sqrt_with(cx)?;
             UnaryOp::Sqrt
         } else {
+            factor = nth_root(&factor, degree, cx)?;
             UnaryOp::Root(degree)
         };
-        factor = root.evaluate(&factor, cx, meter).await?;
         height = height.and_then(|h| h.apply(root, key));
     }
     if inverse {

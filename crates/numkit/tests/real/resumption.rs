@@ -71,6 +71,10 @@ fn schedules<T: RealEndpoint + Debug>(
         }
         assert_eq!(eval.progress(), expected.progress(), "{label}");
         same_result(&eval, &expected, target)?;
+        if let Some(error) = terminal {
+            assert_eq!(eval.step_with_budget(0), Err(error));
+            assert_eq!(eval.progress(), expected.progress());
+        }
     }
     Ok(())
 }
@@ -80,13 +84,18 @@ fn both_radices<T: RealEndpoint + Debug>(target: T::Context) -> Test {
     let thirds = Real::<T>::from(Rational::new(1, 3)?);
     let angle = r(100) + thirds.clone();
     let shared = angle.clone().sin() + angle.cos();
+    let hyperbolic = r(3);
     let power_exponent = |n| Real::from(Rational::from_integer(n));
     let positive = r(3).pow(power_exponent((1 << 33) + 19));
     let negative = -r(3).pow(power_exponent(-((1 << 100) + 19)));
+    let inexact_root = r(3).pow(Real::from(Rational::new((1 << 40) + 1, 2)?));
     let ratio = Real::<T>::from(Rational::new(1, 40)?);
     for (label, expr) in [
         ("paired circular with nested pi", &shared * &shared),
-        ("paired hyperbolic", r(3).sinh() + r(3).cosh()),
+        (
+            "paired hyperbolic",
+            hyperbolic.clone().sinh() + hyperbolic.cosh(),
+        ),
         ("exp reductions", r(12).exp()),
         ("ln reductions", r(171).ln()),
         (
@@ -96,6 +105,7 @@ fn both_radices<T: RealEndpoint + Debug>(target: T::Context) -> Test {
         ("power via exp and ln", r(3).pow(r(2).sqrt())),
         ("power with wide positive exponent", positive),
         ("power with wide negative exponent", negative),
+        ("wide power of a directed irrational root", inexact_root),
         ("inverse circular endpoints and pi", -r(3).atan()),
         (
             "polar rectangle",

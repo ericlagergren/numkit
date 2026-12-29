@@ -188,7 +188,7 @@ impl UnaryOp {
 }
 
 /// Enclose an increasing root after the caller checks its domain.
-fn nth_root<T: RealEndpoint>(
+pub(super) fn nth_root<T: RealEndpoint>(
     x: &Bounds<T>,
     n: u32,
     cx: &mut T::Context,
