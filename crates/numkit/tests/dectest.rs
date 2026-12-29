@@ -1643,3 +1643,42 @@ fn native_words() {
     }
     assert!(counts.is_empty(), "unexpected native groups: {counts:?}");
 }
+
+/// Replay the adjudicated results without the C oracle, network or MPFR.
+#[test]
+fn reviewed_stress_cases() {
+    let mut count = 0;
+    for row in include_str!("support/stress.tsv").lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [
+            id,
+            op,
+            p,
+            max,
+            min,
+            mode,
+            clamp,
+            inputs,
+            answer,
+            _,
+            _,
+            _,
+            _,
+            _,
+        ] = fields[..]
+        else {
+            panic!("malformed stress row {row}");
+        };
+        let vector = format!(
+            "precision: {p}\nmaxexponent: {max}\nminexponent: {min}\nrounding: {mode}\nclamp: {clamp}\n{id} {op} {inputs} -> {answer}"
+        );
+        parse(&vector, |case| {
+            let mut cx = case.context(false).unwrap();
+            let got = run(&mut cx, &case.op, case.args, case.want, case.extended);
+            assert_eq!(got.as_deref(), Some(case.want), "{id}");
+            assert_eq!(cx.inner.status(), case.flags, "{id}");
+            count += 1;
+        });
+    }
+    assert_eq!(count, 751);
+}

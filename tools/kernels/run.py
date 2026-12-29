@@ -13,14 +13,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SAMPLES = 20
-ALLOC_SUITES = {'ntt', 'scratch', 'destinations', 'workloads'}
+ARITHMETIC = {'elementary', 'products', 'divisions', 'reuse'}
+ALLOC_SUITES = ARITHMETIC | {'ntt', 'scratch', 'destinations', 'workloads'}
 
 
 def run(*cmd, **kwargs):
     return sp.check_output(cmd, text=True, **kwargs).strip()
 
 
-def build(src, root, alloc, destinations=False, workloads=False):
+def build(src, root, alloc, destinations=False, workloads=False, arithmetic=False):
     # The same driver also measures revisions from before the crate rename.
     if (src / 'crates/numkit/Cargo.toml').is_file():
         src = src / 'crates/numkit'
@@ -32,6 +33,8 @@ def build(src, root, alloc, destinations=False, workloads=False):
            env=dict(os.environ, CARGO_TARGET_DIR=str(root / 'target')))
     paths = {f.parent for ext in ['*.rlib', '*.so'] for f in lib.rglob(ext)}
     flags = ['--cfg', 'feature="alloc"'] if alloc else []
+    if arithmetic:
+        flags += ['--cfg', 'arithmetic_probe']
     if destinations:
         flags += ['--cfg', 'destination_probe']
     if not alloc and (src/'src/interchange/reductions/borrowed.rs').exists():
@@ -138,7 +141,8 @@ def compare(roots, suite, output):
                     products = n * (8 if k == 'mixed-fma' else 1)
                     if calls > products:
                         raise ValueError(f'{k} allocated {calls} times for {products} products')
-                if suite not in ALLOC_SUITES and calls:
+                warm = suite == 'reuse' or (suite == 'products' and k.startswith('warm-'))
+                if (warm or suite not in ALLOC_SUITES) and calls:
                     raise ValueError(f'{k} allocated {calls} times')
 
 
@@ -173,7 +177,7 @@ def main(base, head, *suites):
                 continue
             commands = []
             for root in roots:
-                commands.append(build(root, root, alloc, 'destinations' in selected, 'workloads' in selected))
+                commands.append(build(root, root, alloc, 'destinations' in selected, 'workloads' in selected, ARITHMETIC.intersection(selected)))
                 binary = root/'probe'
                 sections = [l for l in run('size','-A',binary).splitlines()
                             if l.startswith(('.text ', '.rodata '))]

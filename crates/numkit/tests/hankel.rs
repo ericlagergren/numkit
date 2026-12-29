@@ -64,11 +64,11 @@ fn acb_bounds_in_all_modes() -> Test {
         for mode in MODES {
             check(Context::new(40)?.with_rounding(mode));
         }
-        if x == D::from(64) {
+        if x == D::from(64) || x == D::from(672) {
             check(Context::new(256)?);
         }
     }
-    assert_eq!(count, 404);
+    assert_eq!(count, 486);
     Ok(())
 }
 
@@ -176,7 +176,7 @@ fn invalid_arguments_nan_payloads_and_resource_limits() -> Test {
         nan_pair(cx.hankel_1(n, &D::ONE));
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for x in [D::new(6401, 2), "1e-1001".parse()?] {
+    for x in ["1e1572865".parse::<D>()?, "1e-1001".parse()?] {
         nan_pair(cx.hankel_2(1, &x));
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
