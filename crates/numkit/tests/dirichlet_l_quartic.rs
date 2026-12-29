@@ -53,7 +53,7 @@ fn independent_acb_and_exact_series() -> Test {
         let chi = table(fields.next().ok_or("missing table")?)?;
         let s = fields.next().ok_or("missing order")?.parse::<i32>()?;
         let values = fields.collect::<Vec<_>>();
-        let precision = if chi.len() == 5 && s == 1 { 96 } else { 34 };
+        let precision = if chi.len() == 5 && s == 1 { 97 } else { 34 };
         for mode in MODES {
             let mut cx = Context::new(precision)?.with_rounding(mode);
             let mut oracle = cx;
@@ -156,11 +156,9 @@ fn alphabet_multiplicativity_and_limits() -> Test {
         failure(cx.dirichlet_l_quartic_integer(s, &CHI));
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for mut cx in [Context::new(97)?, Context::UNLIMITED] {
-        failure(cx.dirichlet_l_quartic_integer(1, &CHI));
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
     let mut exact = Context::UNLIMITED;
+    failure(exact.dirichlet_l_quartic_integer(1, &CHI));
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     failure(exact.dirichlet_l_quartic_integer(-2, &table("0+j+-jjii+-i-")?));
     assert_eq!(exact.status(), Status::INVALID_OPERATION);
     Ok(())
