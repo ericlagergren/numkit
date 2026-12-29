@@ -145,7 +145,7 @@ Each nonzero coefficient magnitude lies between 1/(2⁵¹²−1) and 2⁵¹²−
 Hence 10⁻³⁰⁹ < |α| < 10³⁰⁹. At most ten exact comparisons with powers
 of ten determine the adjusted exponent e.
 
-For precision p through `MAX_DECIMAL_PRECISION` (900), search the grid
+For any finite context precision p, search the grid
 k·10^(e−p) for 0 ≤ k < 10^(p+1). On exact equality, convert the signed
 rational directly to preserve the preferred exponent and trailing
 zero behavior of `Rational::to_decimal`. Otherwise k for the greatest
@@ -154,28 +154,48 @@ and the remaining fraction is strictly positive and less than one
 grid step. The context uses these facts for a single rounding,
 including subnormal, carry and overflow cases.
 
-The coefficient search needs at most ⌈(p+1)·log₂(10)⌉ comparisons,
-or 2,994 at the limit. Its largest denominator is 10¹²⁰⁹, which
-has 4,017 bits. A cut
-inside the isolator can require an integer polynomial evaluation
-linear in the factor degree, with larger intermediate integers.
+### Searching a grid
 
-### Higher precision and exact contexts
+Reflect negative roots and their isolators into positive magnitudes.
+For either grid, intersect the strict isolator with [10ᵉ, 10ᵉ⁺¹) before
+scaling the endpoints. For a grid step n/d, the scaled index of x is
+xd/n. Round the upper index up. Round the lower index down when it
+comes from the strict isolator. When clipping at 10ᵉ, choose the
+greatest integer strictly below its scaled index, since 10ᵉ can itself
+be the root.
 
-For a larger precision or `Context::UNLIMITED`, clear the original
+The indices strictly enclose the desired value in grid units. Every
+intermediate grid point lies inside the original isolator, so the
+square-free factor tells which direction to search. Its integer sign
+test uses the unreduced grid fraction directly. Only an exact hit
+needs reduction to recover the preferred decimal exponent.
+
+The coefficient search needs at most ⌈(p+1)·log₂(10)⌉ comparisons.
+Its largest denominator is 10^(p+309). A cut inside the isolator
+can require an integer polynomial evaluation linear in the factor
+degree, with larger intermediate integers. The cost of each comparison
+can grow substantially with precision. Limit precision for untrusted
+requests. The context precision bound leaves room for p+1 and p+309
+in `usize` and for e−p in `i64` on both 32- and 64-bit targets.
+
+### Rational shortcuts and exact contexts
+
+Above the historical `MAX_DECIMAL_PRECISION` threshold (900), check
+for rational roots first. A short terminating result then needs no
+precision-sized grid. For this check and `Context::UNLIMITED`, clear the original
 polynomial's denominators. Its absolute integer leading coefficient D
 has at most 512 + 1,024 = 1,536 bits. By the rational root theorem,
 α is rational exactly when D·α is an integer. Search the grid k/D
-up to the strict upper index ⌊D·10^(e+1)⌋ + 1. This takes at most
+up to the strict upper index ⌈D·10^(e+1)⌉. This takes at most
 2,563 comparisons. A rational root delegates to `Rational::to_decimal`
 with the caller's full settings and usual resource limits. In exact
 mode a nonterminating rational is invalid.
 
-For an irrational root, a larger finite precision raises
-`INSUFFICIENT_STORAGE` and an exact context raises `INVALID_OPERATION`.
-Both return a quiet NaN. The [tests](../../crates/numkit/tests/algebraic_decimal.rs)
+For an irrational root, an exact context raises `INVALID_OPERATION`
+and returns a quiet NaN. Finite contexts continue with the decimal
+grid at the requested precision. The [tests](../../crates/numkit/tests/algebraic_decimal.rs)
 cover all rounding modes, hidden rationals, exact ties, irrational
-neighbors and both precision limits. Run them with
+neighbors, subnormal rounding and directed cuts through 1,250 digits. Run them with
 `cargo test --locked -p numkit --features alloc --test algebraic_decimal`.
 
 ## Equality and bounded ordering
