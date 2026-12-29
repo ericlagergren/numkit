@@ -9,6 +9,14 @@ use crate::{
 /// Closed decimal argument or result.
 type Bounds = Interval<Decimal>;
 
+/// Bound |T″ₖ| on [−1, 1]. Since k < 2³², the product is below 2¹²⁸
+/// even before exact division by three. One of k−1, k and k+1 is a
+/// multiple of three. The constant polynomial has zero derivative.
+const fn second_derivative_bound(k: u32) -> u128 {
+    let square = (k as u128) * (k as u128);
+    square * square.saturating_sub(1) / 3
+}
+
 /// Intersect two enclosures of the same nonempty set.
 fn intersect(x: Bounds, y: Bounds) -> Result<Bounds, ConversionError> {
     x.intersection(y).ok_or(ConversionError::Invalid)
@@ -121,15 +129,15 @@ fn enclose<const DERIVATIVE: bool>(
         }
         // |T′ₖ| ≤ k². Write Uₖ₋₁ as the sum of T_{|k−1−2r|}
         // for 0 ≤ r < k. Then |T″ₖ| ≤ k ∑ (k−1−2r)² = k²(k²−1)/3.
-        // The division is exact and k ≤ 10,000, so both fit i128.
-        let k = (i + 1) as i128;
+        // The constructor guarantees that every degree fits u32.
+        let k = u32::try_from(i + 1).map_err(|_| ConversionError::Range)?;
         let magnitude = if c.is_sign_negative() { -c } else { c.clone() };
         let bound = directed(cx, Ceiling, |w| magnitude.to_decimal(w))?;
         first = directed(cx, Ceiling, |w| {
-            w.fma(&bound, &Decimal::from(k * k), &first)
+            w.fma(&bound, &Decimal::from(u64::from(k).pow(2)), &first)
         })?;
         if DERIVATIVE && k > 1 {
-            let factor = Decimal::from(k * k * (k * k - 1) / 3);
+            let factor = Decimal::from(second_derivative_bound(k));
             second = directed(cx, Ceiling, |w| w.fma(&bound, &factor, &second))?;
         }
     }
@@ -274,4 +282,18 @@ fn before_mean_value_intersection() -> Result<(), ConversionError> {
         Bounds::new(Decimal::from(-4096), Decimal::from(4096))?
     );
     Ok(())
+}
+
+/// The undivided product exceeds i128::MAX at the largest degree.
+#[cfg(test)]
+#[test]
+fn full_degree_second_derivative() {
+    assert_eq!(second_derivative_bound(0), 0);
+    assert_eq!(second_derivative_bound(1), 0);
+    assert_eq!(second_derivative_bound(2), 4);
+    assert_eq!(second_derivative_bound(3), 24);
+    assert_eq!(
+        second_derivative_bound(u32::MAX),
+        113_427_455_534_675_271_166_183_659_139_183_411_200
+    );
 }

@@ -400,7 +400,9 @@ fn radix_power<T: RealEndpoint>(base: &Bounds<T>, ratio: &crate::Rational) -> Op
 impl<T: RealEndpoint> Node<T> {
     /// Recover exact rational operands on demand. Grow the budget for
     /// expanding radix shifts with the pass instead of imposing a fixed
-    /// literal width. Stop at singleton subtrees.
+    /// literal width. Stop at singleton subtrees. Shared squaring can
+    /// double the exact fraction size at every level of a small graph.
+    /// Keep reconstructed results proportional to the pass as well.
     fn ratio(
         &self,
         cache: &BTreeMap<*const Self, Enclosed<T>>,
@@ -431,12 +433,20 @@ impl<T: RealEndpoint> Node<T> {
                         stack.extend([node, &a.node, &b.node]);
                         continue;
                     };
-                    match op {
+                    let ratio = match op {
                         BinaryOp::Add => u + v,
                         BinaryOp::Sub => u - v,
                         BinaryOp::Mul => u * v,
                         _ => u.checked_div(v).ok()?,
+                    };
+                    // Four bits cover one digit of either radix. Abandon
+                    // only this shortcut. Directed evaluation can still
+                    // settle the result, or a later pass can try again.
+                    let bits = 4 * p as u64;
+                    if ratio.numerator().bits() > bits || ratio.denominator().bits() > bits {
+                        return None;
                     }
+                    ratio
                 }
                 _ => return None,
             };

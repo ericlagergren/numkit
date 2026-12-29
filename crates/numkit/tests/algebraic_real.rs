@@ -141,36 +141,68 @@ fn coefficient_and_degree_limits() -> Test {
 }
 
 #[test]
-fn failed_refinement_does_not_commit_a_prefix() -> Test {
-    let one = BigUint::from(1u8);
-    let wide = Q::from_ratio(BigInt::from(1u8), &one << A::MAX_ENDPOINT_BITS as usize)?;
-    let range = Err(ConversionError::Range);
-    assert_eq!(
-        A::new(p([1, 0, -2]), wide.clone()..=Q::from_integer(2)),
-        range
-    );
-
-    // Midpoints one and two fit. The next denominator is 2^4096.
-    let eps = Q::from_ratio(
-        BigInt::from(1u8),
-        one << (A::MAX_ENDPOINT_BITS - 3) as usize,
-    )?;
-    let hi = Q::from_integer(2) + eps;
+fn growing_midpoints_and_rational_cuts() -> Test {
+    let eps = Q::from_integer(2).checked_powi(-4098)?;
+    let hi = Q::from_integer(2) + &eps;
     let mut a = A::new(p([1, 0, -2]), Q::ZERO..=hi.clone())?;
     let b = A::new(p([1, 0, -2]) * p([1, -4]), Q::ZERO..=hi.clone())?;
     let c = A::new(p([10, 0, -21]), Q::ZERO..=hi.clone())?;
     assert_eq!(a.try_cmp(&b, 0)?, Some(Equal));
     assert_eq!(a.try_cmp(&c, 2)?, None);
-    assert_eq!(a.try_cmp(&c, 3), Err(ConversionError::Range));
+    assert_eq!(a.try_cmp(&c, 3)?, None);
+    assert_eq!(a.try_cmp(&c, 5)?, Some(Less));
     assert_eq!(c.bounds(), (&Q::ZERO, &hi));
-    assert_eq!(a.try_cmp_rational(&wide), Err(ConversionError::Range));
-    assert_eq!(a.try_cmp(&b, u32::MAX), Err(ConversionError::Range));
-    assert_eq!(a.refine(u32::MAX), Err(ConversionError::Range));
-    assert_eq!(a.refine(3), Err(ConversionError::Range));
+    assert_eq!(a.try_cmp_rational(&eps)?, Greater);
+    assert_eq!(a.try_cmp_rational(&(Q::from_integer(2) - eps))?, Less);
+    assert_eq!(a.try_cmp(&b, u32::MAX)?, Some(Equal));
     assert_eq!(a.bounds(), (&Q::ZERO, &hi));
-    a.refine(2)?;
-    assert_ne!(a.bounds(), b.bounds());
+    a.refine(3)?;
+    assert_eq!(a.bounds(), (&(&hi * Q::new(5, 8)?), &(&hi * Q::new(3, 4)?)));
     assert_eq!(a, b);
+    Ok(())
+}
+
+#[test]
+fn separation_after_4097_splits() -> Test {
+    // After 4096 bisections both roots remain strictly inside [0, 4].
+    let hi = Q::from_integer(2).checked_powi(4098)?;
+    let mut a = A::new(p([1, -1]), Q::ZERO..=hi.clone())?;
+    let b = A::new(p([1, -2]), Q::ZERO..=hi.clone())?;
+    assert_eq!(a.try_cmp(&b, 4096)?, None);
+    assert_eq!(a.try_cmp(&b, 4097)?, Some(Less));
+    assert_eq!(a.bounds(), (&Q::ZERO, &hi));
+    assert_eq!(b.bounds(), a.bounds());
+    a.refine(u32::MAX)?;
+    assert_eq!(a.bounds(), (&Q::ONE, &Q::ONE));
+    Ok(())
+}
+
+#[test]
+fn wide_isolators_round_and_transform_exactly() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Context, Rounding};
+    let big = Q::from_integer(2).checked_powi(4098)?;
+    let tiny = big.checked_recip()?;
+    let f = p([1, 0, -2]);
+    let wide = A::new(f.clone(), tiny.clone()..=big.clone())?;
+    let narrow = root(f, 1, 2)?;
+    for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+        assert_eq!(wide.to_f64_round(mode), narrow.to_f64_round(mode));
+        let mut a = Context::new(38)?.with_rounding(mode);
+        let mut b = a;
+        assert_eq!(wide.to_decimal(&mut a), narrow.to_decimal(&mut b));
+        assert_eq!(a.status(), b.status());
+    }
+    assert_eq!(wide.checked_recip()?, narrow.checked_recip()?);
+    assert_eq!(
+        wide.checked_affine(&-Q::ONE, &Q::ONE)?,
+        narrow.checked_affine(&-Q::ONE, &Q::ONE)?
+    );
+    // The positive product interval excludes the negative conjugate.
+    assert_eq!(
+        wide.checked_mul(&narrow, 0)?,
+        Some(A::try_from(Q::from_integer(2))?)
+    );
+    assert_eq!(wide.bounds(), (&tiny, &big));
     Ok(())
 }
 

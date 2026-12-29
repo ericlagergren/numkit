@@ -28,8 +28,7 @@ def generate():
                 x, y = arb(a) / scale, arb(b) / scale
                 assert lo < x < y < hi
                 assert sign(value(x)) == current and sign(value(y)) == previous
-                if k <= 32:
-                    print(name, k, f"{a}e-60", f"{b}e-60")
+                print(name, k, f"{a}e-60", f"{b}e-60")
             hi, previous = lo, current
         assert k == total
 

@@ -71,6 +71,22 @@ pub struct Float {
     kind: Kind,
 }
 
+/// Read high words with the leading one at bit 63. Only one adjacent
+/// word is needed to fill the low bits. A nonzero significand is odd,
+/// so any remaining suffix after a shared prefix is strictly positive.
+fn aligned_words(x: &BigUint) -> impl Iterator<Item = u64> {
+    let shift = (64 - x.bits() % 64) % 64;
+    let mut words = x.iter_u64_digits().rev().peekable();
+    core::iter::from_fn(move || {
+        let hi = words.next()?;
+        if shift == 0 {
+            return Some(hi);
+        }
+        let lo = words.peek().copied().unwrap_or(0);
+        Some((hi << shift) | (lo >> (64 - shift)))
+    })
+}
+
 impl Float {
     /// Positive zero.
     pub const ZERO: Self = Self {
@@ -204,10 +220,12 @@ impl Float {
             .cmp(&rhs.kind)
             .then_with(|| rhs.is_zero().cmp(&self.is_zero()))
             .then_with(|| self.adjusted().cmp(&rhs.adjusted()))
-            .then_with(|| match self.exp.cmp(&rhs.exp) {
-                Ordering::Less => self.sig.cmp(&(&rhs.sig << (rhs.exp - self.exp))),
-                Ordering::Greater => (&self.sig << (self.exp - rhs.exp)).cmp(&rhs.sig),
-                Ordering::Equal => self.sig.cmp(&rhs.sig),
+            .then_with(|| {
+                if self.exp == rhs.exp {
+                    self.sig.cmp(&rhs.sig)
+                } else {
+                    aligned_words(&self.sig).cmp(aligned_words(&rhs.sig))
+                }
             })
     }
 }

@@ -2,6 +2,7 @@
 use core::{
     cmp::Ordering,
     hash::{Hash, Hasher},
+    iter::FusedIterator,
 };
 
 use super::{Context, Float};
@@ -121,6 +122,13 @@ impl Inspect for Float {
         } else {
             Default::default()
         }
+    }
+    fn iter_digits(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator {
+        (0..self.coefficient_digits())
+            .rev()
+            .map(|i| u8::from(self.sig.bit(i as u64)))
     }
     fn coefficient_digits(&self) -> usize {
         self.precision().max(usize::from(self.is_finite()))

@@ -310,3 +310,181 @@ fn log_relations_use_exact_weights_and_preserve_domains() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn shared_square_roots_decide_products_in_both_radices() -> Test {
+    use numkit::{
+        FloatContext,
+        real::{Bounds, Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let two = Real::<T>::from(2);
+        let root = two.clone().sqrt();
+        for product in [&root * &root, &root * two.clone().sqrt()] {
+            let proof = product.compare(&two)?;
+            assert_eq!(proof, Ordering::Equal);
+            for mode in MODES {
+                let cx = T::Context::new(3)?.with_rounding(mode);
+                let rounded = product.round_with(&cx)?;
+                assert_eq!(rounded, T::from(2));
+                assert_eq!(product.bounds_with(&cx)?, Bounds::singleton(T::from(2))?);
+                assert!(cx.status().is_empty());
+            }
+        }
+        // 5/4 is exactly representable in both radices and ties at one decimal place.
+        let r = Real::<T>::from(Rational::new(5, 4)?).sqrt();
+        let tie = &r * &r;
+        for (mode, expected) in [(EVEN, 12), (Rounding::HalfUp, 13)] {
+            assert_eq!(tie.round_to::<Fixed64<1>>(mode)?.raw(), expected);
+        }
+        let mut product = (&root * &root).evaluator();
+        assert!(!product.step_with_budget(1)?);
+        product.step()?;
+        assert_eq!(product.try_sign()?, Some(Ordering::Greater));
+
+        // Equal leaves denote the same radicand. Equal-looking
+        // enclosures of distinct rationals do not.
+        let separate = &root * Real::<T>::from(2).sqrt();
+        assert!(separate.enclose(8)?.is_singleton());
+        let nearby = Real::<T>::from(Rational::new(2_000_001, 1_000_000)?).sqrt();
+        assert_eq!((&root * nearby).compare(&two)?, Ordering::Greater);
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let r = third.clone().sqrt();
+        assert_eq!((&r * &r).enclose(8)?, third.enclose(8)?);
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn shared_square_roots_require_a_valid_domain() -> Test {
+    use numkit::{
+        FloatContext,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let negative = Real::<T>::from(-1).sqrt();
+        assert_eq!((&negative * &negative).sign(), Err(RealError::Domain));
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let uncertain = (third * Real::from(3) - Real::from(1)).sqrt();
+        assert_eq!((&uncertain * &uncertain).sign()?, Ordering::Equal);
+        let one = Real::<T>::from(1);
+        for zero in [Real::from_exact(-T::ZERO)?, Real::from(0), &one - &one] {
+            let root = zero.sqrt();
+            let cx = T::Context::new(8)?;
+            let z = (&root * &root).round_with(&cx)?;
+            assert!(z.is_zero() && !z.is_sign_negative());
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn exp_of_log_certifies_the_input_without_reductions() -> Test {
+    use numkit::{
+        FloatContext,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let two = Real::<T>::from(2);
+        let identity = two.clone().ln().exp();
+        let mut e = identity.evaluator();
+        assert!(!e.step_with_budget(1)?);
+        e.step()?;
+        assert_eq!(e.progress().reductions, 0);
+        assert_eq!(e.progress().series_terms, 0);
+        assert_eq!(e.try_sign()?, Some(Ordering::Greater));
+        assert_eq!(identity.compare(&two)?, Ordering::Equal);
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let same = third.clone().ln().exp();
+        for mode in MODES {
+            let cx = T::Context::new(8)?.with_rounding(mode);
+            assert_eq!(same.round_with(&cx)?, third.round_with(&cx)?);
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn exp_of_log_preserves_domains_and_shared_logarithms() -> Test {
+    use numkit::real::{Real, RealEndpoint};
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        for x in [
+            Real::<T>::from(-1),
+            Real::from(0),
+            Real::from_exact(-T::ZERO)?,
+            Real::from(-1).sqrt(),
+            Real::from(1) / Real::from(0),
+        ] {
+            assert_eq!(x.ln().exp().sign(), Err(RealError::Domain));
+        }
+        let big = Real::<T>::from(100_000);
+        let one = (&big + Real::from(1)) - big;
+        let identity = one.ln().exp();
+        assert_eq!(identity.sign()?, Ordering::Greater);
+
+        let mut pi = Real::<T>::pi().ln().exp().evaluator();
+        assert!(!pi.step_with_budget(2)?);
+
+        let log = Real::<T>::from(2).ln();
+        let exp = log.clone().exp();
+        for (gap, sign) in [
+            (&exp - &log, Ordering::Greater),
+            (&log - &exp, Ordering::Less),
+        ] {
+            let mut e = gap.evaluator();
+            assert!(!e.step_with_budget(2)?);
+            e.step()?;
+            assert_eq!(e.try_sign()?, Some(sign));
+            assert!(e.progress().series_terms > 0);
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn asymmetric_operations_keep_operand_order_and_domain_checks() -> Test {
+    use numkit::real::{Real, RealEndpoint};
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let a = Real::<T>::from(2);
+        let b = Real::<T>::from(8);
+        for (expr, expected) in [
+            (&a - &b, T::from(-6)),
+            (&b - &a, T::from(6)),
+            (&a / &b, T::from(0.25)),
+            (&b / &a, T::from(4)),
+        ] {
+            let bounds = expr.enclose(8)?;
+            assert!(bounds.is_singleton() && bounds.contains(expected));
+        }
+        let small = a.clone().atan2(b.clone()).enclose(8)?;
+        let large = b.atan2(a).enclose(8)?;
+        assert!(small.as_bounds().0 > &T::ZERO && small.as_bounds().1 < &T::ONE);
+        assert!(large.as_bounds().0 > &T::ONE && large.as_bounds().1 < &T::from(2));
+
+        let zero = Real::<T>::from(0);
+        let one = Real::<T>::from(1);
+        assert_eq!((&one / &zero).sign(), Err(RealError::Domain));
+        assert_eq!((&zero / &one).sign()?, Ordering::Equal);
+        assert_eq!(zero.clone().atan2(zero).sign(), Err(RealError::Domain));
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let uncertain = third * Real::from(3) - &one;
+        assert_eq!((&one / &uncertain).sign(), Err(RealError::Domain));
+        assert_eq!(uncertain.atan2(-one).sign()?, Ordering::Greater);
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
