@@ -3,12 +3,8 @@
 
 /* -log is decreasing, and ratio() decodes a magnitude. Evaluate log
  * upward at the right endpoint for a lower bound and vice versa. */
-static int erandom_bound(mpfr_ptr out, mpz_srcptr prefix, long bits,
-                         int upper, mpfr_rnd_t r) {
-    mpz_t n, d;
-    mpz_inits(n, d, NULL);
-    mpz_add_ui(n, prefix, !upper);
-    numkit_decimal *x = dyadic(n, -bits, 0);
+static void deviate_log_ratio(mpz_ptr n, mpz_ptr d, long scale, long bits, int upper) {
+    numkit_decimal *x = dyadic(n, -scale, 0);
     uint32_t places = (uint32_t)(bits * 30103 / 100000 + 10);
     numkit_decimal_result z = numkit_decimal_log(x, places,
         upper ? NUMKIT_ROUNDING_FLOOR : NUMKIT_ROUNDING_CEILING);
@@ -16,8 +12,22 @@ static int erandom_bound(mpfr_ptr out, mpz_srcptr prefix, long bits,
     if (!z.value || z.flags & ~(NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED) ||
         numkit_decimal_class(z.value) != NUMKIT_CLASS_NEGATIVE_NORMAL ||
         ratio(n, d, z.value) || mpz_sgn(n) <= 0)
-        unsupported("exponential deviate logarithm");
+        unsupported("random deviate logarithm");
     numkit_decimal_free(z.value);
+}
+
+static void extend_prefix(mpz_ptr prefix, gmp_randstate_t state, mpz_ptr extra, long more) {
+    mpz_urandomb(extra, state, more);
+    mpz_mul_2exp(prefix, prefix, more);
+    mpz_add(prefix, prefix, extra);
+}
+
+static int erandom_bound(mpfr_ptr out, mpz_srcptr prefix, long bits,
+                         int upper, mpfr_rnd_t r) {
+    mpz_t n, d;
+    mpz_inits(n, d, NULL);
+    mpz_add_ui(n, prefix, !upper);
+    deviate_log_ratio(n, d, bits, bits, upper);
     int t = store(out, n, d, 0, 1, r);
     mpz_clears(n, d, NULL);
     return t;
@@ -49,9 +59,7 @@ int mpfr_erandom(mpfr_ptr out, gmp_randstate_t state, mpfr_rnd_t r) {
         /* Resampling an ambiguous prefix would bias the distribution. */
         if (bits == MAX_BITS) unsupported("exponential deviate refinement");
         long more = bits < MAX_BITS - bits ? bits : MAX_BITS - bits;
-        mpz_urandomb(extra, state, more);
-        mpz_mul_2exp(prefix, prefix, more);
-        mpz_add(prefix, prefix, extra);
+        extend_prefix(prefix, state, extra, more);
         bits += more;
     }
     flags |= saved;
