@@ -7,41 +7,70 @@ use super::{
 /// One operation on an enclosed operand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum UnaryOp {
+    /// Arithmetic negation.
     Neg,
+    /// Principal nonnegative square root.
     Sqrt,
+    /// Natural exponential.
     Exp,
+    /// Natural logarithm on positive inputs.
     Ln,
     /// Identity on the strictly positive reals.
     ExpLn,
+    /// Natural exponential minus one.
     ExpM1,
+    /// Natural logarithm of one plus the input.
     Ln1p,
+    /// Sine in radians.
     Sin,
+    /// Cosine in radians.
     Cos,
+    /// Tangent in radians.
     Tan,
+    /// Principal arcsine.
     Asin,
+    /// Principal arccosine.
     Acos,
+    /// Principal arctangent.
     Atan,
+    /// Hyperbolic sine.
     Sinh,
+    /// Hyperbolic cosine.
     Cosh,
+    /// Hyperbolic tangent.
     Tanh,
+    /// Inverse hyperbolic sine.
     Asinh,
+    /// Nonnegative inverse hyperbolic cosine.
     Acosh,
+    /// Inverse hyperbolic tangent.
     Atanh,
+    /// Gaussian error function.
     Erf,
+    /// Complementary Gaussian error function.
     Erfc,
+    /// Standard normal lower tail.
     NormalCdf,
+    /// Standard normal upper tail.
     NormalSf,
+    /// Standard normal lower quantile.
     NormalInv,
+    /// Standard normal inverse survival probability.
     NormalIsf,
 }
 
 /// One operation on two enclosed operands, in expression order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BinaryOp {
+    /// Sum of the two inputs.
     Add,
+    /// First input minus second.
     Sub,
+    /// Product of the two inputs.
     Mul,
+    /// First input divided by second.
     Div,
+    /// Principal angle with operands in (y, x) order.
     Atan2,
 }
 
