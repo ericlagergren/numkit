@@ -8,7 +8,7 @@ use arrow_array::{
 use arrow_buffer::{NullBuffer, i256};
 use arrow_schema::DataType;
 use numkit::{ArrowDecimal, Bid64, ByteOrder, ConversionError, Fixed64, Scaled256};
-use numkit_arrow::{Error, decode, encode};
+use numkit_arrow::{DecimalBuilder, Error, decode, decode_iter, encode};
 
 macro_rules! round_trip {
     ($name:ident, $ty:ty, $native:ty, $p:literal, $schema:ident) => {
@@ -165,5 +165,40 @@ fn special_values_do_not_create_nulls() -> Result<(), Error> {
         assert_eq!(error.source, ConversionError::NonFinite);
         assert_eq!(error.row, Some(if offset == 0 { 2 } else { 0 }));
     }
+    Ok(())
+}
+
+#[test]
+fn incremental_rows_check_metadata_and_allow_recovery() -> Result<(), Box<dyn std::error::Error>> {
+    let invalid = Decimal32Array::from(Vec::<i32>::new()).with_data_type(DataType::Decimal32(1, 2));
+    assert!(decode_iter(&invalid).is_err());
+    assert!(DecimalBuilder::<Decimal32Type>::with_capacity(0, 1, 2).is_err());
+
+    let input = Decimal32Array::from(vec![Some(100), None, Some(-100), Some(99)])
+        .with_precision_and_scale(2, -1)?
+        .slice(1, 3);
+    let mut rows = decode_iter(&input)?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.next(), Some(Ok(None)));
+    let error = Error {
+        data_type: DataType::Decimal32(2, -1),
+        row: Some(1),
+        source: ConversionError::Range,
+    };
+    assert_eq!(rows.next(), Some(Err(error.clone())));
+    let last = Scaled256::from_i128(99, -1);
+    assert_eq!(rows.next(), Some(Ok(Some(last))));
+    assert_eq!(rows.next(), None);
+
+    let mut output = DecimalBuilder::<Decimal32Type>::with_capacity(2, 2, -1)?;
+    output.append(None::<&Scaled256>)?;
+    assert_eq!(
+        output.append(Some(&Scaled256::from_i128(-100, -1))),
+        Err(error)
+    );
+    output.append(Some(&last))?;
+    let array = output.finish();
+    assert_eq!(array.data_type(), &DataType::Decimal32(2, -1));
+    assert_eq!(array.iter().collect::<Vec<_>>(), [None, Some(99)]);
     Ok(())
 }

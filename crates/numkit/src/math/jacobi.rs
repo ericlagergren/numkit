@@ -1,7 +1,9 @@
 //! Jacobi elliptic functions by repeated argument doubling.
 
-use crate::{BigUint, Context, ConversionError, Decimal, Interval, Operand, Status};
+use crate::{BigUint, Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
+/// Skip period reduction when three extra doublings suffice.
+const DIRECT: u32 = 8;
 /// Maximum requested digits for nontrivial results.
 const PRECISION: usize = 96;
 /// Maximum working digits after refinement.
@@ -103,8 +105,9 @@ impl Values {
     }
 }
 
-/// Enclose a positive argument. For very small arguments bound each
-/// correction directly, without requiring a representable squared sine.
+/// Enclose the positive argument after removing an integer multiple of
+/// 2K. Only the parity of the multiple matters, so the approximate
+/// quotient need not certify a nearest integer.
 fn bounds(
     x: &Decimal,
     parameter: &Decimal,
@@ -115,9 +118,57 @@ fn bounds(
         p,
         ..Context::DEFAULT
     };
-    let u = Bounds::singleton(x.clone())?.round_with(c)?;
+    let u = Bounds::singleton(x.clone())?;
+    if *x <= Decimal::from(DIRECT) {
+        return local(u.round_with(c)?, parameter, which, c);
+    }
+    let mut down = c.with_rounding(Rounding::Floor);
+    let mut up = c.with_rounding(Rounding::Ceiling);
+    if *parameter == Decimal::ONE {
+        // sn uses tanh directly. Both remaining functions equal sech.
+        let cosh = Bounds::new(down.cosh_certified(x), up.cosh_certified(x))?;
+        return point(1)?.div_with(&cosh, c);
+    }
+    let k = Bounds::new(down.elliptic_k(parameter), up.elliptic_k(parameter))?;
+    let period = k.add_with(&k, c)?;
+    let ratio = c.div(x, period.as_bounds().0);
+    let n = c.quantize(&ratio, 0);
+    if !n.is_finite() {
+        return Err(ConversionError::Range);
+    }
+    // Quantize fixes the exponent at zero and rejects excessive digits.
+    let odd = n.coeff.last() % 2 == 1;
+    let offset = Bounds::singleton(n)?.mul_with(&period, c)?;
+    let residual = u.sub_with(&offset, c)?;
+    if residual.contains_zero() {
+        return Err(ConversionError::Inexact);
+    }
+    let negative = residual.as_bounds().1.neg;
+    let magnitude = if negative {
+        residual.try_neg()?
+    } else {
+        residual
+    };
+    let value = local(magnitude, parameter, which, c)?;
+    let negate = match which {
+        Component::Sn => odd != negative,
+        Component::Cn => odd,
+        Component::Dn => false,
+    };
+    if negate { value.try_neg() } else { Ok(value) }
+}
+
+/// Enclose a positive residual. For very small arguments bound each
+/// correction directly, without requiring a representable squared sine.
+fn local(
+    u: Bounds,
+    parameter: &Decimal,
+    which: Component,
+    c: &mut Context,
+) -> Result<Bounds, ConversionError> {
+    let x = u.as_bounds().1;
     let m = Bounds::singleton(parameter.clone())?.round_with(c)?;
-    if x.adjusted() < -(p as i64) {
+    if x.adjusted() < -(c.p as i64) {
         let factor = point(1)?.sub_with(&u.square_with(c)?, c)?;
         let lower = if which == Component::Sn {
             u.mul_with(&factor, c)?
@@ -131,10 +182,17 @@ fn bounds(
         };
         return Bounds::new(lower.into_bounds().0, upper);
     }
-    let shifts = [1u32, 2, 4]
-        .into_iter()
-        .take_while(|&k| *x > Decimal::from(k))
-        .count();
+    // K can grow without bound as m approaches one. Use at most p
+    // extra halvings, with every power of two exact at p digits.
+    let mut shifts = 0;
+    let mut scale = Decimal::ONE;
+    while *x > scale {
+        if shifts == c.p {
+            return Err(ConversionError::Range);
+        }
+        scale = c.add(&scale, &scale);
+        shifts += 1;
+    }
     let q = reduced_square(&u, &m, shifts, c)?;
     let mut values = Values::reduced(q, &m, c)?;
     for _ in 0..shifts {
@@ -158,7 +216,7 @@ impl Context {
     /// Jacobi elliptic sine sn(u|m), using parameter m (the squared modulus).
     /// At m = 0 this is sin(u), at m = 1 it is tanh(u). Preserve signed zero.
     ///
-    /// Supports |u| ≤ 8 and 0 ≤ m ≤ 1. Nontrivial results require at most
+    /// Supports finite u and 0 ≤ m ≤ 1. Nontrivial results require at most
     /// 96 requested digits. Infinite inputs signal invalid operation.
     /// Exceeded limits and unresolved rounding return quiet NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
@@ -198,7 +256,7 @@ impl Context {
             return self.invalid();
         }
         let x = u.abs();
-        if x > Decimal::from(8) || *m < Decimal::ZERO || *m > Decimal::ONE {
+        if *m < Decimal::ZERO || *m > Decimal::ONE {
             return self.limit();
         }
         if x.is_zero() || (which == Component::Dn && m.is_zero()) {
@@ -210,6 +268,9 @@ impl Context {
         }
         if self.exact || self.p > PRECISION {
             return self.limit();
+        }
+        if *m == Decimal::ONE && which == Component::Sn && x > Decimal::from(DIRECT) {
+            return self.tanh_certified(u);
         }
         let mut p = self.p + 24;
         loop {

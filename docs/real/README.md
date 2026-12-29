@@ -768,6 +768,16 @@ sign as well as value. The lower endpoint supplies the output quantum.
 Agreement alone cannot establish exactness, tininess or final status flags.
 A destination context keeps its existing flags and traps.
 
+A shared expression minus itself gives zero once its domain is established.
+Two square roots of the same input reuse the radicand after checking the
+square root domain. Shared nodes and equal leaves count as the same input.
+Matching rounded enclosures alone cannot establish equality. For
+`x.ln().exp()` the evaluator must establish strict positivity of x, even
+when no logarithm series is needed. Other uses of the logarithm still
+evaluate it. The evaluator can also prove cancellation of rational
+multiples of logarithms by splitting their bases into coprime factors
+after establishing the logarithms' domains.
+
 Exact zero rounds to +0, including after cancellation. On the negative x
 axis, `atan2(0, x)` gives +π. A negative nonzero value can still underflow
 to −0. Endpoint arithmetic and measured sets retain their signed zeros.

@@ -235,6 +235,19 @@ impl Context {
         &mut self,
         positive: bool,
         probability: bool,
+        pass: impl FnMut(&mut Context) -> Pass,
+    ) -> Decimal {
+        self.project_with_cut(positive, probability, |_, _| None, pass)
+    }
+
+    /// When an enclosure straddles a rounding boundary, its endpoint can
+    /// suggest a cut. Only an independent proof may settle it. Failed
+    /// attempts leave the caller's status untouched and refinement proceeds.
+    pub(super) fn project_with_cut(
+        &mut self,
+        positive: bool,
+        probability: bool,
+        mut cut: impl FnMut(&mut Context, &Decimal) -> Option<Decimal>,
         mut pass: impl FnMut(&mut Context) -> Pass,
     ) -> Decimal {
         if !self.refinable() {
@@ -280,6 +293,14 @@ impl Context {
             {
                 self.raise(left.status());
                 return y;
+            }
+            let mut probe = *self;
+            probe.clear_status();
+            if let Some(exact) = cut(&mut probe, lo)
+                && !exact.is_nan()
+            {
+                self.raise(probe.status());
+                return exact;
             }
             let Some(next) = super::finer(p) else {
                 break;
