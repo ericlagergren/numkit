@@ -31,7 +31,8 @@ pub(super) fn argument_ceiling(x: &Decimal, limit: usize) -> Option<usize> {
     if x.adjusted() < 0 {
         return Some(1);
     }
-    usize::try_from(&Context::UNLIMITED.ceil(x)).ok()
+    let mut exact = Context::UNLIMITED;
+    usize::try_from(&exact.ceil(x)).ok()
 }
 
 /// Enclose (u/2)^m / m! for a large order. All factors are positive.
