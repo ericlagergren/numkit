@@ -67,14 +67,13 @@ fn exact_input_fits_after_refining_the_upper_endpoint() -> Test {
 #[test]
 fn provisional_intermediate_overflow_can_cancel() -> Test {
     let digits = 12_345_678_901_234_567u64;
-    let a = Real::try_from(Decimal::from_parts(
-        false,
-        digits.into(),
-        MAX_EXPONENT - 16,
-    )?)?;
-    // At 16 digits the subtraction straddles zero and the product
-    // overflows. One more digit makes the cancellation exact.
-    let x = (&a - &a) * a;
+    let value = Decimal::from_parts(false, digits.into(), MAX_EXPONENT - 16)?;
+    let a = Real::try_from(value.clone())?;
+    // Sharing proves cancellation before the product can overflow.
+    assert_eq!(((&a - &a) * &a).sign(16)?.value, Ordering::Equal);
+    // At 16 digits independently built inputs straddle zero on
+    // subtraction and the product overflows. One more digit suffices.
+    let x = (&a - Real::try_from(value)?) * a;
     let decision = x.decide_sign(Limits::new(17));
     assert_eq!(decision.evaluation.passes, 2);
     assert_eq!(decision.result()?.value, Ordering::Equal);
@@ -138,4 +137,76 @@ fn comparison_shares_nodes_and_charges_the_difference() {
     let comparison = a.decide_compare(&b, limits);
     assert_eq!(comparison.value, Some(Ordering::Less));
     assert_eq!(comparison.evaluation.work.nodes, 5);
+}
+
+#[test]
+fn shared_differences_prove_zero_after_evaluating_the_input() -> Test {
+    use numkit::{
+        FloatContext, Rational,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let root = Real::<T>::from(2).sqrt();
+        let zero = &root - &root;
+        let result = zero.sign(8)?;
+        assert_eq!(result.value, Ordering::Equal);
+        let (lo, hi) = result.bounds.as_bounds();
+        assert!(lo.is_zero() && lo.is_sign_negative());
+        assert!(hi.is_zero() && !hi.is_sign_negative());
+        let exact = zero.evaluate(Accuracy::absolute(T::ZERO), Limits::new(8));
+        assert_eq!(exact.passes, 1);
+        assert_eq!(exact.work.nodes, 3);
+        assert!(exact.result()?.is_singleton());
+        assert_eq!(
+            zero.round_with(&T::Context::new(4)?, 16),
+            Err(RealError::Unresolved)
+        );
+        assert_eq!((Real::from(1) / zero).sign(16), Err(RealError::Domain));
+
+        let independent = &root - Real::from(2).sqrt();
+        assert_eq!(independent.sign(1), Err(RealError::Unresolved));
+        assert_eq!(independent.sign(16)?.value, Ordering::Equal);
+        let near = Real::from(Rational::new(10_001, 10_000)?);
+        let below = Real::from(Rational::new(10_002, 10_000)?);
+        let gap: Real<T> = near - below;
+        assert_eq!(gap.sign(3), Err(RealError::Unresolved));
+        assert_eq!(gap.sign(32)?.value, Ordering::Less);
+
+        let invalid = Real::<T>::from(-1).sqrt();
+        assert_eq!((&invalid - &invalid).sign(8), Err(RealError::Domain));
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let uncertain = (third * Real::from(3) - Real::from(1)).sqrt();
+        assert_eq!(
+            (&uncertain - &uncertain).sign(16),
+            Err(RealError::Unresolved)
+        );
+        let mut limits = Limits::new(8);
+        limits.max_terms = 0;
+        let pi = Real::<T>::pi();
+        assert_eq!((&pi - &pi).decide_sign(limits).evaluation.stop, Stop::Work);
+
+        let mut deep = root;
+        for _ in 0..1024 {
+            deep = -deep;
+        }
+        let gap = &deep - &deep;
+        limits.max_nodes = 1026;
+        assert_eq!(gap.decide_sign(limits).evaluation.stop, Stop::Work);
+        limits.max_nodes += 1;
+        assert_eq!(gap.decide_sign(limits).result()?.value, Ordering::Equal);
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn shared_exact_decimal_difference_retains_its_quantum() -> Test {
+    let x = Real::try_from(Decimal::new(12345, 3))?;
+    let (lo, hi) = (&x - &x).enclose(8)?.into_bounds();
+    assert_eq!((lo.scale(), hi.scale()), (3, 3));
+    assert!(lo.is_zero() && lo.is_sign_negative());
+    assert!(hi.is_zero() && !hi.is_sign_negative());
+    Ok(())
 }

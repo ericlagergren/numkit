@@ -194,8 +194,8 @@ fn degrees_and_special_values() -> Test {
     assert_eq!(zero.checked_nth_root(0, 0), Err(ConversionError::Invalid));
     assert_eq!(unique(zero.checked_nth_root(A::MAX_POWER, 0))?, zero);
     assert_eq!(unique(one.checked_nth_root(A::MAX_POWER, 0))?, one);
-    assert_eq!(zero.checked_nth_root(1, u32::MAX), range);
-    assert_eq!(one.checked_powi(0, u32::MAX), range);
+    assert_eq!(unique(zero.checked_nth_root(1, u32::MAX))?, zero);
+    assert_eq!(unique(one.checked_powi(0, u32::MAX))?, one);
     for k in [i32::MIN, -33, 33, i32::MAX] {
         assert_eq!(one.checked_powi(k, 0), range);
         assert_eq!(one.checked_nth_root(k.unsigned_abs(), 0), range);

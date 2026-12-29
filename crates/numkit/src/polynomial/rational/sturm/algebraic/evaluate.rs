@@ -61,16 +61,14 @@ impl RationalPolynomial {
     /// The polynomial being evaluated must satisfy the degree and
     /// coefficient limits of [`AlgebraicReal::new`]. Each retained
     /// Horner product and sum must fit [`AlgebraicReal::MAX_ENDPOINT_BITS`].
-    /// The limits of [`AlgebraicReal::checked_add`] on samples, result
-    /// coefficients and step budgets apply.
+    /// The limits of [`AlgebraicReal::checked_add`] on samples and result
+    /// coefficients apply.
     pub fn evaluate_algebraic(
         &self,
         x: &AlgebraicReal,
         steps: u32,
     ) -> Result<Option<AlgebraicReal>, ConversionError> {
-        if steps > AlgebraicReal::MAX_STEPS
-            || self.degree().is_some_and(|d| d > AlgebraicReal::MAX_DEGREE)
-        {
+        if self.degree().is_some_and(|d| d > AlgebraicReal::MAX_DEGREE) {
             return Err(ConversionError::Range);
         }
         AlgebraicReal::check_coefficients(self)?;
