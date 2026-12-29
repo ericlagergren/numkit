@@ -1,7 +1,7 @@
 //! Regularized incomplete beta probabilities. Parameter order is x, a, b.
 
 use super::certified_exp::{Rational, rational_power};
-use crate::{BigUint, Coeff, Context, Decimal, Operand, Status};
+use crate::{BigUint, Coeff, Context, Decimal, Operand, Status, coeff::fits};
 
 mod distributions;
 mod inverse;
@@ -17,13 +17,14 @@ fn binomial(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool, work: usize) -> 
     let x = x.trim();
     let scale = usize::try_from(-x.exp).ok()?;
     let places = scale.checked_mul(n)?;
-    // Try the exact identity as soon as its common denominator fits
-    // this pass. Larger shapes can still resolve via the series.
-    if places > work || scale == 0 {
+    // The sums fit in `places` digits. Reserve space for 10^scale
+    // and for multiplying a binomial term by n-j before dividing.
+    let digits = places.checked_add((n.ilog10() + 1) as usize)?;
+    if places > work || scale == 0 || !fits(digits as u64) {
         return None;
     }
     let m = x.coefficient();
-    let rest = num_traits::pow(BigUint::from(10u8), scale) - &m;
+    let rest = crate::coeff::ten(scale) - &m;
     let mut sum = BigUint::ZERO;
     let mut term = num_traits::pow(rest.clone(), n);
     for j in 0..=n {
@@ -47,6 +48,27 @@ fn binomial(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool, work: usize) -> 
     ))
 }
 
+/// Recognize a compact terminating power using the exact decimal factors
+/// of the base. This does not align x with the unit at exponent zero.
+fn exact_power(x: &Decimal, a: &Decimal, work: usize) -> Option<Decimal> {
+    let (m, d) = if a.is_integer() {
+        (u64::try_from(a).ok()?, 1)
+    } else {
+        let a = a.trim();
+        // The denominator is at least 2^k after removing trailing zeros
+        // from a decimal with k fractional places.
+        if a.exp < -63 || a.adjusted() > 19 {
+            return None;
+        }
+        let (m, d) = a.to_ratio().ok()?;
+        (m.try_into().ok()?, d.try_into().ok()?)
+    };
+    match rational_power(work, x, m, d, false) {
+        Rational::Exact(power) => Some(power),
+        _ => None,
+    }
+}
+
 /// With integral b the series terminates after a change of variables:
 /// I_x(a,b) = x^a sum_{j=0}^{b-1} (a)_j (1-x)^j / j!.
 /// Test x^a for an exact rational power before using logarithms.
@@ -66,21 +88,38 @@ fn power_polynomial(
     let n = usize::try_from(b).ok()?;
     let shape = a.trim();
     let x = &x.trim();
-    // A reduced decimal with k fractional digits has denominator ≥ 2^k.
-    // Bound the expansion of 1-x and the terminating polynomial too.
-    if shape.exp < -63 || n > work || x.exp < -(work as i64) {
+    let scale = usize::try_from(-x.exp).ok()?;
+    let count_digits = (n.ilog10() + 1) as usize;
+    let degree = n - 1;
+    let factorial = degree.checked_mul(count_digits)?;
+    // The stored coefficient of (a+j)(1-x) uses at most one sum
+    // carry beyond the larger addend in a+j, plus both decimal scales.
+    let factor = usize::try_from(
+        (shape.adjusted() + 1)
+            .max(count_digits as i64)
+            .checked_sub(shape.exp)?,
+    )
+    .ok()?;
+    let factor = factor.checked_add(scale)?.checked_add(1)?;
+    // Include the factorial, an addition carry for the sum of n terms,
+    // and up to four places per factorial digit in a terminating quotient.
+    let polynomial = degree
+        .checked_mul(factor)?
+        .checked_add(factorial.checked_mul(5)?)?
+        .checked_add(count_digits)?;
+    let digits = polynomial.max(scale.checked_add(1)?);
+    if shape.exp < -63 || digits > work || !fits(digits as u64) {
         return None;
     }
-    let (m, d) = shape.to_ratio().ok()?;
     let mut exact = Context::UNLIMITED;
     let rest = exact.sub(&Decimal::ONE, x);
     let (z, other) = if flip { (&rest, x) } else { (x, &rest) };
-    let Rational::Exact(power) =
-        rational_power(work, z, m.try_into().ok()?, d.try_into().ok()?, false)
-    else {
-        return None;
-    };
-    if power.exp < -(work as i64) {
+    let power = exact_power(z, &shape, work)?;
+    let span = usize::try_from(power.exp.unsigned_abs())
+        .ok()?
+        .max(power.precision());
+    let digits = polynomial.checked_add(span)?.checked_add(1)?;
+    if digits > work || !fits(digits as u64) {
         return None;
     }
     let mut den = Decimal::ONE;
@@ -303,15 +342,31 @@ impl Context {
         if a == b && *x == Decimal::new(5, 1) {
             return self.round(&Decimal::new(5, 1));
         }
+        if *b == Decimal::ONE {
+            let x = x.trim();
+            if let Some(value) = exact_power(&x, a, self.p.saturating_add(24)) {
+                if upper {
+                    return self.sub(&Decimal::ONE, &value);
+                }
+                if self.exact && value.exp < self.etiny() {
+                    return self.limit();
+                }
+                return self.round(&value);
+            }
+            if !upper {
+                return if self.exact {
+                    self.limit()
+                } else {
+                    self.pow(&x, a)
+                };
+            }
+        }
         let exact = |p| binomial(x, a, b, upper, p).or_else(|| power_polynomial(x, a, b, upper, p));
         if let Some(z) = exact(self.p.saturating_add(24)) {
             return self.round(&z);
         }
         if self.exact {
             return self.limit();
-        }
-        if *b == Decimal::ONE && !upper {
-            return self.pow(x, a);
         }
         self.refine_positive(true, |c| {
             if let Some(z) = exact(c.p) {

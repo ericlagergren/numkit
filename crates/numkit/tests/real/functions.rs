@@ -2,7 +2,7 @@
 use core::{cmp::Ordering, f64::consts::FRAC_PI_2};
 
 use numkit::{
-    Bid32, Decimal, Rounding,
+    Bid32, Context, Decimal, Rounding,
     real::{Accuracy, Bounds, DecimalReal as Real, RealError},
 };
 
@@ -93,13 +93,23 @@ fn hyperbolic_tangent_at_the_reduction_limit() -> Test {
 }
 
 #[test]
-fn work_reduction_and_domain_failures_remain_distinct() {
+fn work_reduction_and_domain_failures_remain_distinct() -> Test {
     for f in [Real::tan, Real::sinh, Real::cosh, Real::tanh] {
         let mut eval = f(Real::from(1)).evaluator();
-        assert!(eval.step().is_ok());
+        assert!(!eval.step_with_budget(4)?);
+        assert_eq!(eval.progress().series_terms, 1);
+        assert_eq!(eval.bounds(), None);
+        eval.step()?;
         assert!(eval.progress().series_terms > 1);
         assert_eq!(f(Real::from(0).ln()).enclose(3), Err(RealError::Domain));
     }
+    let outside = -Real::from(i32::MIN) + Real::from(1);
+    let cx = Context::new(25)?;
+    for f in [Real::tan, Real::sinh, Real::cosh] {
+        assert!(f(outside.clone()).bounds_with(&cx).is_ok());
+    }
+    assert!(outside.tanh().enclose(3).is_ok());
+    Ok(())
 }
 
 #[test]

@@ -255,7 +255,8 @@ impl Context {
                 self.near(x, x.neg)
             };
         }
-        if x.adjusted() >= 60 {
+        // For t > 0, cosh(t) > exp(t)/2 and sinh(t) > (exp(t) - 1)/2.
+        if self.exp_outside_range(x, true, 1, !cosine) {
             return self.extreme(neg, true);
         }
         self.unary(

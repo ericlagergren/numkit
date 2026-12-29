@@ -591,8 +591,8 @@ impl<T: RealEndpoint> Real<T> {
         self.unary(UnaryOp::Cosh)
     }
 
-    /// Hyperbolic tangent.
-    /// The enclosure stays within the closed interval from −1 to 1.
+    /// Hyperbolic tangent, enclosed within [−1, 1]. At finite precision
+    /// p, arguments at least 2p or at most −2p need no reduction.
     pub fn tanh(self) -> Self {
         self.unary(UnaryOp::Tanh)
     }

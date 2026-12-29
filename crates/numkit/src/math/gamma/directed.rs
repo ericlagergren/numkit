@@ -4,7 +4,10 @@
 use alloc::vec::Vec;
 
 use crate::{
-    BigUint, Context, ConversionError, Decimal, Interval, Rounding, Status, coeff::ten, math::finer,
+    BigUint, Context, ConversionError, Decimal, Interval, Rounding, Status,
+    coeff::ten,
+    elementary::approx::stirling_table::{ORDER, STIRLING},
+    math::finer,
 };
 
 /// Private outward decimal bounds.
@@ -99,13 +102,79 @@ fn correction(c: &mut Context, z: &Bounds, psi: bool) -> Result<Bounds> {
     Ok(sum)
 }
 
+/// A short Stirling expansion with a generated bound on the omitted term.
+#[derive(Clone, Copy)]
+struct Schedule {
+    minimum: u64,
+    terms: usize,
+    remainder_bits: u32,
+}
+
+impl Schedule {
+    /// Select an initial schedule with at least 31, 50 or 89 decimal
+    /// places in the remainder bound. Unresolved roundings use refinement.
+    fn for_precision(p: usize) -> Option<Self> {
+        let (index, words) = match p {
+            ..=16 => (0, 2),
+            17..=34 => (1, 3),
+            35..=70 => (2, 5),
+            _ => return None,
+        };
+        let &(minimum, terms) = ORDER.get(index)?;
+        Some(Self {
+            minimum,
+            terms,
+            remainder_bits: 64 * words - 24,
+        })
+    }
+
+    /// Each exact coefficient is between m·2^(e−320) and
+    /// (m+1)·2^(e−320). Convert both to the decimal grid outwards.
+    fn correction(self, c: &mut Context, z: &Bounds) -> Result<Bounds> {
+        let places = c.p;
+        let unit = ten(places);
+        let decimal = |coeff: BigUint| Decimal::raw(false, coeff.into(), -(places as i64));
+        let reciprocal = point(1)?.div_with(z, c)?;
+        let square = reciprocal.square_with(c)?;
+        let table = STIRLING.get(..self.terms).ok_or(ConversionError::Invalid)?;
+        let mut sum = point(0)?;
+        for &(words, exponent) in table.iter().rev() {
+            let m = ruint::Uint::<320, 5>::from_limbs(words);
+            let scaled = BigUint::from_bytes_le(&m.to_le_bytes::<40>()) * &unit;
+            let shift = (320 - exponent) as usize;
+            let lo = &scaled >> shift;
+            let hi = ((scaled + &unit - 1u8) >> shift) + 1u8;
+            let coefficient = Bounds::new(decimal(lo), decimal(hi))?;
+            sum = coefficient.sub_with(&square.mul_with(&sum, c)?, c)?;
+        }
+        let sum = sum.mul_with(&reciprocal, c)?;
+        let remainder = Decimal::raw(
+            false,
+            BigUint::from(5u8).pow(self.remainder_bits).into(),
+            -i64::from(self.remainder_bits),
+        );
+        let tail = Bounds::new(Decimal::ZERO, remainder)?;
+        if self.terms.is_multiple_of(2) {
+            sum.add_with(&tail, c)
+        } else {
+            sum.sub_with(&tail, c)
+        }
+    }
+}
+
 /// Shift 1+|x| upward, collecting either a product or reciprocal sum.
-fn positive(c: &mut Context, x: &Bounds, pi: &Bounds, psi: bool) -> Result<Bounds> {
+fn positive(
+    c: &mut Context,
+    x: &Bounds,
+    pi: &Bounds,
+    psi: bool,
+    schedule: Option<Schedule>,
+) -> Result<Bounds> {
     let one = point(1)?;
     let half = Bounds::singleton(Decimal::new(5, 1))?;
     let mut z = one.add_with(x, c)?;
     let mut undo = point(usize::from(!psi))?;
-    let threshold = Decimal::from(c.p as u64);
+    let threshold = Decimal::from(schedule.map_or(c.p as u64, |s| s.minimum));
     while z.as_bounds().0 < &threshold {
         undo = if psi {
             undo.add_with(&one.div_with(&z, c)?, c)?
@@ -115,7 +184,11 @@ fn positive(c: &mut Context, x: &Bounds, pi: &Bounds, psi: bool) -> Result<Bound
         z = z.add_with(&one, c)?;
     }
     let log = z.ln_with(c)?;
-    let tail = correction(c, &z, psi)?;
+    let tail = if let Some(schedule) = schedule {
+        schedule.correction(c, &z)?
+    } else {
+        correction(c, &z, psi)?
+    };
     if psi {
         log.sub_with(&half.div_with(&z, c)?, c)?
             .sub_with(&tail, c)?
@@ -153,7 +226,12 @@ fn near_zero(c: &mut Context, x: &Decimal) -> Result<Option<Bounds>> {
 }
 
 /// Reflect at the original decimal argument, before rounding near a pole.
-fn attempt(c: &mut Context, x: &Decimal, f: Function) -> Result<(Bounds, bool)> {
+fn attempt(
+    c: &mut Context,
+    x: &Decimal,
+    f: Function,
+    schedule: Option<Schedule>,
+) -> Result<(Bounds, bool)> {
     if f == Function::Log
         && let Some(b) = near_zero(c, x)?
     {
@@ -180,7 +258,7 @@ fn attempt(c: &mut Context, x: &Decimal, f: Function) -> Result<(Bounds, bool)> 
         ));
     }
     let psi = f == Function::Psi;
-    let regular = positive(c, &a, &pi, psi)?;
+    let regular = positive(c, &a, &pi, psi, schedule)?;
     if !x.neg {
         let term = if psi {
             point(1)?.div_with(&a, c)?
@@ -206,51 +284,73 @@ fn attempt(c: &mut Context, x: &Decimal, f: Function) -> Result<(Bounds, bool)> 
 }
 
 impl Context {
+    /// Project the log-gamma enclosure through exp when needed, and test
+    /// both endpoints independently in the destination context.
+    fn gamma_pass(
+        &mut self,
+        c: &mut Context,
+        x: &Decimal,
+        f: Function,
+        schedule: Option<Schedule>,
+    ) -> Result<Option<(Decimal, i8)>> {
+        let (mut bounds, neg) = attempt(c, x, f, schedule)?;
+        if f == Function::Gamma {
+            let (a, b) = bounds.as_bounds();
+            let mut down = c.with_rounding(Rounding::Floor);
+            let mut up = c.with_rounding(Rounding::Ceiling);
+            down.clear_status();
+            let lo = down.exp_certified(a);
+            if down.status().contains(Status::OVERFLOW) {
+                return Ok(Some((self.extreme(neg, true), 0)));
+            }
+            let hi = up.exp_certified(b);
+            if hi.is_finite() && !hi.is_zero() && hi.adjusted() < self.etiny() - 1 {
+                return Ok(Some((self.extreme(neg, false), 0)));
+            }
+            bounds = if neg {
+                Bounds::new(-hi, -lo)
+            } else {
+                Bounds::new(lo, hi)
+            }?;
+        }
+        let (a, b) = bounds.as_bounds();
+        let mut left = *self;
+        left.clear_status();
+        let mut right = left;
+        let first = left.round(a);
+        let second = right.round(b);
+        if first.total_cmp(&second).is_eq()
+            && left.status() == right.status()
+            && left.status().contains(Status::INEXACT)
+            && (&first < a || &first > b)
+        {
+            self.raise(left.status());
+            return Ok(Some((first, if neg { -1 } else { 1 })));
+        }
+        Ok(None)
+    }
+
     /// Require agreement on representation and flags and exclude the
     /// rounded number from the enclosure to prove inexactness.
     pub(super) fn directed_gamma(&mut self, x: &Decimal, f: Function) -> (Decimal, i8) {
         let mut p = self.p + 20;
+        if f == Function::Gamma
+            && !x.neg
+            && !x.is_integer()
+            && let Some(schedule) = Schedule::for_precision(self.p)
+        {
+            let mut c = Self { p, ..Self::DEFAULT };
+            if let Ok(Some(answer)) = self.gamma_pass(&mut c, x, f, Some(schedule)) {
+                return answer;
+            }
+        }
         while p <= Context::MAX_PRECISION && crate::coeff::fits(2 * p as u64) {
             let mut c = Self { p, ..Self::DEFAULT };
-            let Ok((mut bounds, neg)) = attempt(&mut c, x, f) else {
+            let Ok(answer) = self.gamma_pass(&mut c, x, f, None) else {
                 break;
             };
-            if f == Function::Gamma {
-                let (a, b) = bounds.as_bounds();
-                let mut down = c.with_rounding(Rounding::Floor);
-                let mut up = c.with_rounding(Rounding::Ceiling);
-                down.clear_status();
-                let lo = down.exp_certified(a);
-                if down.status().contains(Status::OVERFLOW) {
-                    return (self.extreme(neg, true), 0);
-                }
-                let hi = up.exp_certified(b);
-                if hi.is_finite() && !hi.is_zero() && hi.adjusted() < self.etiny() - 1 {
-                    return (self.extreme(neg, false), 0);
-                }
-                let pair = if neg {
-                    Bounds::new(-hi, -lo)
-                } else {
-                    Bounds::new(lo, hi)
-                };
-                let Ok(pair) = pair else {
-                    break;
-                };
-                bounds = pair;
-            }
-            let (a, b) = bounds.as_bounds();
-            let mut left = *self;
-            left.clear_status();
-            let mut right = left;
-            let first = left.round(a);
-            let second = right.round(b);
-            if first.total_cmp(&second).is_eq()
-                && left.status() == right.status()
-                && left.status().contains(Status::INEXACT)
-                && (&first < a || &first > b)
-            {
-                self.raise(left.status());
-                return (first, if neg { -1 } else { 1 });
+            if let Some(answer) = answer {
+                return answer;
             }
             let Some(next) = finer(p) else {
                 break;
@@ -258,5 +358,31 @@ impl Context {
             p = next;
         }
         (self.limit(), 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Function, Schedule};
+
+    #[test]
+    fn short_expansion_agrees_with_general_bounds() {
+        let x = Decimal::new(3, 1);
+        for p in [16, 34, 70] {
+            let mut cx = Context::new(p).unwrap();
+            let mut reference = cx;
+            let mut work = Context::new(p + 20).unwrap();
+            let schedule = Schedule::for_precision(p).unwrap();
+            let fast = cx
+                .gamma_pass(&mut work, &x, Function::Gamma, Some(schedule))
+                .unwrap()
+                .unwrap();
+            let answer = reference
+                .gamma_pass(&mut work, &x, Function::Gamma, None)
+                .unwrap()
+                .unwrap();
+            assert!(fast.0.total_cmp(&answer.0).is_eq());
+            assert_eq!(cx.status(), reference.status());
+        }
     }
 }
