@@ -4,6 +4,8 @@ use std::{env, fmt::Debug, hint::black_box as bb, mem::size_of, time::Instant};
 #[cfg(count)]
 #[path = "../noalloc/src/counter.rs"]
 mod counter;
+#[cfg(arithmetic_probe)]
+mod arithmetic;
 #[cfg(destination_probe)]
 mod destinations;
 #[cfg(workload_probe)]
@@ -408,6 +410,12 @@ fn main() {
         "ntt" => transforms(&mut s),
         #[cfg(feature = "alloc")]
         "scratch" => scratch(&mut s),
+        #[cfg(arithmetic_probe)]
+        "elementary" => arithmetic::elementary(),
+        #[cfg(arithmetic_probe)]
+        "products" => arithmetic::products(&mut s),
+        #[cfg(arithmetic_probe)]
+        "divisions" => arithmetic::divisions(&mut s),
         #[cfg(destination_probe)]
         "destinations" => destinations::run(&mut s),
         #[cfg(workload_probe)]
