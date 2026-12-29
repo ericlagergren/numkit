@@ -1,6 +1,9 @@
 //! Integer-order Bessel functions of the second kind on the positive real axis.
 
-use super::{certified_log, constants};
+use super::{
+    bessel::{GUARD, argument_ceiling, term_bound},
+    certified_log, constants,
+};
 use crate::{BigInt, Context, ConversionError, Decimal, Interval, Operand, Status};
 
 /// Maximum absolute order evaluated by the recurrence.
@@ -9,8 +12,14 @@ const ORDER: u32 = 64;
 const PRECISION: usize = 256;
 /// Maximum working precision after cancellation retries.
 const WORK: usize = 640;
-/// Maximum power series index per evaluation.
-const TERMS: u32 = 1024;
+/// Y's absolute series grows on the exp(x) scale. K additionally
+/// decays on the exp(-x) scale, so reserve twice as many digits.
+const K_ARGUMENT: usize = WORK - PRECISION - GUARD;
+/// Y can use two argument units per spare digit.
+const Y_ARGUMENT: usize = 2 * K_ARGUMENT;
+/// This bound also keeps 3(1+2(k+1)4001) below the tail factor.
+const TERMS: u32 = term_bound(Y_ARGUMENT, WORK);
+const _: () = assert!(3 * (1 + 2 * (TERMS + 1) * 4001) < 100_000_000);
 
 /// Finite interval at the current working precision.
 type Bounds = Interval<Decimal>;
@@ -63,7 +72,7 @@ fn series(
         let upper = magnitude.as_bounds().1;
         if *x <= Decimal::from(k + 1) && upper.adjusted() < -(c.p as i64 + 8) {
             // The magnitudes now decrease by at least a factor of four.
-            // For |L−H_k| < 4000 and k ≤ 1024, both omitted tails are
+            // For |L−H_k| < 4000 and k ≤ TERMS, both omitted tails are
             // strictly smaller than 10^8 times this magnitude.
             let mut error = upper.clone();
             error.exp += 8;
@@ -137,7 +146,7 @@ impl Context {
     /// [`Status::DIVISION_BY_ZERO`]. At positive infinity, return zero
     /// with the sign given by the order parity rule.
     ///
-    /// For nonzero finite x the computation supports 10⁻¹⁰⁰⁰ ≤ x ≤ 64,
+    /// For nonzero finite x the computation supports 10⁻¹⁰⁰⁰ ≤ x ≤ 672,
     /// |n| ≤ 64 and 1 to 256 requested digits. Exceeded limits and
     /// unresolved evaluations give NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -154,8 +163,8 @@ impl Context {
 
     /// Integer-order modified Bessel function of the second kind Kₙ(x).
     /// K₋ₙ(x) = Kₙ(x). Either zero gives +∞ with division by zero.
-    /// Positive infinity gives +0. The domain and work limits otherwise
-    /// match [`Self::bessel_y`].
+    /// Positive infinity gives +0. For finite positive x the upper
+    /// argument limit is 336. Other limits match [`Self::bessel_y`].
     pub fn bessel_k(&mut self, n: i32, x: &impl Operand) -> Decimal {
         self.second_kind(n, &x.as_decimal(), true)
     }
@@ -177,15 +186,14 @@ impl Context {
         if x.is_infinite() {
             return self.round(&Decimal::ZERO.with_sign(reflect));
         }
-        if self.exact
-            || self.p > PRECISION
-            || order > ORDER
-            || x.adjusted() < -1000
-            || *x > Decimal::from(64)
-        {
+        if self.exact || self.p > PRECISION || order > ORDER || x.adjusted() < -1000 {
             return self.limit();
         }
-        let mut p = self.p + 48;
+        let limit = if modified { K_ARGUMENT } else { Y_ARGUMENT };
+        let Some(size) = argument_ceiling(x, limit) else {
+            return self.limit();
+        };
+        let mut p = self.p + GUARD + if modified { size } else { size.div_ceil(2) };
         loop {
             let Ok(bounds) = evaluate(x, order, modified, p) else {
                 return self.limit();

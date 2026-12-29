@@ -9,6 +9,49 @@ use numkit::{
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn circular_reconstruction_respects_the_unit_range() -> Test {
+    use numkit::{
+        binary::Float,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        // At half a radian the series needs no doubling. At ±4096 the
+        // argument is exact in both radices and needs thirteen doublings.
+        for (angle, precision) in [(T::from(0.5), 1), (T::from(4096), 4), (T::from(-4096), 4)] {
+            let x = Real::from_exact(angle)?;
+            let sin = x.clone().sin();
+            let cos = x.cos();
+            let limits = Limits::new(precision);
+            for (expr, maximum) in [(&sin + &cos, 2), (sin, 1), (cos, 1)] {
+                let report = expr.evaluate(Accuracy::absolute(T::from(2 * maximum)), limits);
+                assert_eq!(report.stop, Stop::Satisfied);
+                assert_eq!(report.passes, 1);
+                let range = Bounds::new(-T::from(maximum), T::from(maximum))?;
+                assert!(range.encloses(report.result()?));
+            }
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()?;
+
+    // Clipping only the final decimal sin(3) at two digits would give
+    // [−0.84, 1]. Clipping each intermediate cosine brings the lower
+    // endpoint up to −0.56, enough for the requested width on this pass.
+    let report = Real::<Decimal>::from(3)
+        .sin()
+        .evaluate(Accuracy::absolute(Decimal::new(16, 1)), Limits::new(2));
+    let bounds = report.result()?;
+    // MPFR sin(3), rounded outward to 16 decimal places.
+    assert!(bounds.encloses(Bounds::new(
+        Decimal::new(1411200080598672, 16),
+        Decimal::new(1411200080598673, 16)
+    )?));
+    Ok(())
+}
+
+#[test]
 fn tangent_distinguishes_a_possible_pole_from_nearby_points() -> Test {
     let half_pi = Real::pi() / Real::from(2);
     let pole = half_pi.clone().tan().decide_sign(Limits::new(64));
@@ -104,10 +147,13 @@ fn work_reduction_and_domain_failures_remain_distinct() {
         assert_eq!(report.work.terms, 1);
         assert_eq!(report.bounds, None);
 
-        let outside = -Real::from(i32::MIN) + Real::from(1);
-        assert_eq!(f(outside).enclose(3), Err(RealError::Limit));
         assert_eq!(f(Real::from(0).ln()).enclose(3), Err(RealError::Domain));
     }
+    let outside = -Real::from(i32::MIN) + Real::from(1);
+    for f in [Real::tan, Real::sinh, Real::cosh] {
+        assert_eq!(f(outside.clone()).enclose(3), Err(RealError::Limit));
+    }
+    assert!(outside.tanh().enclose(3).is_ok());
 }
 
 #[test]

@@ -6,8 +6,8 @@ two integrals with different limits and signs.
 
 | Method | Definition | Finite domain | At infinity |
 | --- | --- | --- | --- |
-| `ei(x)` | Principal value of ∫ exp(t)/t dt from −∞ to x | x ≥ −128 | −0 at −∞ and +∞ at +∞ |
-| `expint(n, x)` | Eₙ(x) = ∫ exp(−xt)/tⁿ dt from 1 to ∞ | 0 ≤ x ≤ 128, integer 0 ≤ n ≤ 64 | +0 at +∞ |
+| `ei(x)` | Principal value of ∫ exp(t)/t dt from −∞ to x | All real x | −0 at −∞ and +∞ at +∞ |
+| `expint(n, x)` | Eₙ(x) = ∫ exp(−xt)/tⁿ dt from 1 to ∞ | x ≥ 0, integer 0 ≤ n ≤ 64 | +0 at +∞ |
 
 At either signed zero, Ei returns −∞ and E₀ and E₁ return +∞, all
 with `DIVISION_BY_ZERO`. For n ≥ 2, Eₙ(0) uses context division for
@@ -16,9 +16,10 @@ with `DIVISION_BY_ZERO`. For n ≥ 2, Eₙ(0) uses context division for
 NaNs raise `INVALID_OPERATION`.
 
 Nonzero finite evaluations require 1 to 256 significant digits. Values
-beyond the argument, order or precision limits and unresolved rounding
-give quiet NaN with `INSUFFICIENT_STORAGE`. A positive Ei argument has
-no fixed upper limit. The result can overflow the destination context.
+beyond the order or precision limits and unresolved rounding give
+quiet NaN with `INSUFFICIENT_STORAGE`. Neither integral imposes a fixed
+argument magnitude limit. The result can overflow or underflow the
+destination context.
 
 ## Taylor bounds
 
@@ -88,7 +89,7 @@ Otherwise x < 4·10¹⁸ and the saved exponent fits a signed 64-bit integer.
 
 ## Generalized integrals
 
-For x > 0 use E₀(x) = exp(−x)/x, E₁(x) = −Ei(−x), and
+For 0 < x ≤ 128 use E₀(x) = exp(−x)/x, E₁(x) = −Ei(−x), and
 
 ```text
 j E_(j+1)(x) = exp(−x) − x E_j(x).
@@ -100,6 +101,62 @@ decimal argument its exact value lies strictly inside these bounds.
 Use interval arithmetic through the recurrence. Tight cancellation
 at large x or high order can cause the first attempt to lose many
 digits.
+
+### Decaying integrals beyond 128
+
+For x > 128 evaluate Fₙ = x exp(x) Eₙ(x). Changing variables gives
+
+```text
+Fₙ = ∫₀^∞ exp(−t) (1+t/x)^(−n) dt.
+```
+
+Thus F₀ = 1. For n ≥ 1 use a positive continued fraction. Define
+I(0,b) = 1 and for integers a,b ≥ 1 let
+
+```text
+I(a,b) = ∫₀^∞ t^(a−1) exp(−t) (1+t/x)^(−b) dt / (a−1)!.
+```
+
+Integrating the derivative of tᵃ exp(−t) (1+t/x)^(−b) / a! gives
+the first identity below, with I(0,b) from the boundary at zero.
+Expanding a factor 1+t/x gives the second.
+
+```text
+I(a,b)   = I(a+1,b)   + (b/x) I(a+1,b+1)
+I(a+1,b) = I(a+1,b+1) + ((a+1)/x) I(a+2,b+1)
+```
+
+Take Rⱼ = I(j+1,n+j)/I(j,n+j). Every integral is positive, so the
+first identity gives 0 < Rⱼ < 1. Combining the two identities yields
+
+```text
+Fₙ = R₀
+Rⱼ = Tⱼ(Rⱼ₊₁)
+Tⱼ(t) = (x+(j+1)t)/(x+(j+1)t+j+n).
+```
+
+The map increases strictly in both t and x. At depth m = w+n start
+with 0 and 1 and iterate backwards, rounding outwards. These endpoints
+bound the exact remainder at every depth. Specifically, if u and v
+bound Rⱼ₊₁ with u < v, the exact width after the step is
+
+```text
+Tⱼ(v) − Tⱼ(u) = (j+1)(j+n)(v−u) / (Dⱼ(u) Dⱼ(v))
+Dⱼ(t) = x+(j+1)t+j+n.
+```
+
+This is at most ((j+n)/(x+j+n))² times the previous width.
+The product of those factors tends to zero because the sum of
+x/(x+j+n) diverges. The choice of m sets the work per attempt.
+The computed outward intervals determine whether to accept a result.
+
+Multiply Fₙ by exp(−x)/x using directed exponential bounds with the
+exponent saved through the division. Negate and reverse the endpoints
+for Ei(−x) = −E₁(x). Since 0 < Eₙ(x) ≤ exp(−x)/x < 10^(−x/3),
+x ≥ 3(2−Etiny) gives a magnitude below 10^(Etiny−2), where Etiny
+is the exponent of the smallest subnormal. A proxy of that magnitude
+with the same sign has the same rounded value and flags. This test
+also avoids expanding a sparse enormous x.
 
 ## Rounding
 
@@ -122,6 +179,8 @@ the cutoffs 468 and 1764, and consecutive integers straddling the
 overflow boundary at the maximum exponent. Two arguments near 500
 land on opposite sides of a 40-digit midpoint and force refinement
 from the asymptotic bound to the Taylor series in nearest modes.
+Decaying examples cross the old argument boundary at orders 0, 1
+and 64 and reach subnormal and zero rounding at the minimum exponent.
 
 ```sh
 python3 -B tools/exp_integrals.py

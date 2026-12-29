@@ -192,8 +192,8 @@ fn identity_requires_a_defined_value() -> Test {
     assert_eq!(same.value, Ordering::Equal);
     assert!(same.bounds.contains_zero() && same.bounds.is_singleton());
     assert_eq!(
-        root.compare(&Real::from(2).sqrt(), 32),
-        Err(RealError::Unresolved)
+        root.compare(&Real::from(2).sqrt(), 32)?.value,
+        Ordering::Equal
     );
     let invalid = Real::from(-1).sqrt();
     assert_eq!(invalid.compare(&invalid, 16), Err(RealError::Domain));

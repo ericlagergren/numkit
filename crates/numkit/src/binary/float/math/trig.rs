@@ -1,5 +1,6 @@
 //! Circular and hyperbolic functions and their inverses.
 mod sinc;
+mod tangent;
 
 use super::{BigInt, BigUint, Context, Float, Status};
 
