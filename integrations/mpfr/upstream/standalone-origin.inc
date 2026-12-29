@@ -1,3 +1,13 @@
+static int normal_magnitude(mpq_ptr q, numkit_decimal_result z, int positive) {
+    int ok = z.flags == (NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED) &&
+        numkit_decimal_class(z.value) == (positive ? NUMKIT_CLASS_POSITIVE_NORMAL
+                                                   : NUMKIT_CLASS_NEGATIVE_NORMAL) &&
+        !ratio(mpq_numref(q), mpq_denref(q), z.value);
+    numkit_decimal_free(z.value);
+    if (ok) mpq_canonicalize(q);
+    return ok;
+}
+
 /* Ai is positive at zero. The other kernels are negative at the small
  * positive surrogate, so their magnitude bounds reverse the direction. */
 enum origin_function { ORIGIN_EI, ORIGIN_Y0, ORIGIN_Y1, ORIGIN_AI };
@@ -9,13 +19,7 @@ static int origin_value(mpq_ptr q, const numkit_decimal *t, uint32_t p,
     numkit_decimal_result z = positive ? numkit_decimal_airy_ai(t, p, m)
         : op == ORIGIN_EI ? numkit_decimal_ei(t, p, m)
         : numkit_decimal_bessel_y(t, op == ORIGIN_Y1, p, m);
-    int ok = z.flags == (NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED) &&
-        numkit_decimal_class(z.value) == (positive ? NUMKIT_CLASS_POSITIVE_NORMAL
-                                                   : NUMKIT_CLASS_NEGATIVE_NORMAL) &&
-        !ratio(mpq_numref(q), mpq_denref(q), z.value);
-    numkit_decimal_free(z.value);
-    if (ok) mpq_canonicalize(q);
-    return ok;
+    return normal_magnitude(q, z, positive);
 }
 
 static int origin_pair(mpq_ptr lo, mpq_ptr hi, mpfr_srcptr t, uint32_t p,
@@ -77,14 +81,29 @@ static int origin_bounds(mpq_ptr lo, mpq_ptr hi, mpfr_srcptr y, uint32_t p,
 }
 
 /* Check both endpoint roundings before writing a possibly aliased x.
- * Test newly raised flags separately from the caller's sticky flags. */
+ * Test newly raised flags separately from the caller's sticky flags.
+ * Both rational arguments are consumed as scratch space by store. */
+static int round_bounds(mpfr_ptr x, mpq_ptr lo, mpq_ptr hi, long shift,
+                        int sign, mpfr_rnd_t r) {
+    mpfr_flags_t saved = flags;
+    mpfr_t a, b;
+    mpfr_inits2(x->_mpfr_prec, a, b, (mpfr_ptr)0);
+    flags = 0;
+    int first = store(a, mpq_numref(lo), mpq_denref(lo), shift, sign, r);
+    mpfr_flags_t raised = flags;
+    flags = 0;
+    int last = store(b, mpq_numref(hi), mpq_denref(hi), shift, sign, r);
+    int agree = first && first == last && raised == flags && mpfr_equal_p(a, b);
+    if (agree) mpfr_set(x, a, MPFR_RNDN);
+    flags = agree ? saved | raised : saved;
+    mpfr_clears(a, b, (mpfr_ptr)0);
+    return agree ? first : 0;
+}
+
 static int origin_limit(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r,
                         enum origin_function op, int sign) {
     if (y->_mpfr_exp < -EXP_LIMIT || y->_mpfr_exp >= MIN_DYADIC_SHIFT)
         unsupported("tiny argument exponent");
-    mpfr_flags_t saved = flags;
-    mpfr_t a, b;
-    mpfr_inits2(x->_mpfr_prec, a, b, (mpfr_ptr)0);
     mpq_t lo, hi;
     mpq_inits(lo, hi, NULL);
     uint32_t limit = op == ORIGIN_AI ? 512 : 256;
@@ -96,24 +115,13 @@ static int origin_limit(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r,
         if (op != ORIGIN_AI && mpfr_min_prec(y) > -MIN_DYADIC_SHIFT - 4L * p - 1) break;
         long shift;
         if (origin_bounds(lo, hi, y, p, op, &shift)) {
-            flags = 0;
-            int first = store(a, mpq_numref(lo), mpq_denref(lo), shift, sign, r);
-            mpfr_flags_t raised = flags;
-            flags = 0;
-            int last = store(b, mpq_numref(hi), mpq_denref(hi), shift, sign, r);
-            if (first && first == last && raised == flags && mpfr_equal_p(a, b)) {
-                direction = first;
-                mpfr_set(x, a, MPFR_RNDN);
-                flags = saved | raised;
-                break;
-            }
-            flags = saved;
+            direction = round_bounds(x, lo, hi, shift, sign, r);
+            if (direction) break;
         }
         if (p == limit) break;
         p = p > limit / 2 ? limit : 2 * p;
     }
     mpq_clears(lo, hi, NULL);
-    mpfr_clears(a, b, (mpfr_ptr)0);
     if (!direction) unsupported("tiny argument rounding");
     record_arithmetic();
     return direction;

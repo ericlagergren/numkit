@@ -77,7 +77,12 @@ int mpfr_eint(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     return unary(x, y, r, work(x), numkit_decimal_ei);
 }
 
+#include "standalone-li2.inc"
+
 int mpfr_li2(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (mpfr_regular_p(y) && y->_mpfr_exp > MAX_DYADIC_SHIFT &&
+        mpfr_min_prec(y) <= 1 - MIN_DYADIC_SHIFT)
+        return large_li2(x, y, r);
     /* Li₂(y) − y is positive and O(y²) near the origin. */
     if (tiny(x, y)) return near_value(x, y, 1, r);
     uint32_t p = unary_work(x, y);

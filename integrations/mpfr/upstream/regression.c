@@ -480,6 +480,70 @@ static void check_sparse_sum(void) {
 }
 
 #ifdef NUMKIT_MPFR_STANDALONE
+/* Acb bounds identify the lower 144-bit magnitude and the side of its
+ * midpoint. At emax the two signs differ only near the 120th bit. */
+static void check_large_li2(void) {
+    const struct {
+        long e;
+        int k;
+        const char *m;
+        long shift;
+        int increment;
+    } cases[] = {
+#include "standalone-li2-vectors.inc"
+    };
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    mpfr_t x, expected;
+    mpfr_inits2(144, x, expected, (mpfr_ptr)0);
+    mpz_t m;
+    mpz_init(m);
+    for (size_t j = 0; j < sizeof cases / sizeof cases[0]; ++j) {
+        for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+            mpfr_rnd_t r = modes[k];
+            int incr = r == MPFR_RNDN ? cases[j].increment : r == MPFR_RNDD || r == MPFR_RNDA;
+            assert(mpz_set_str(m, cases[j].m, 10) == 0);
+            mpz_add_ui(m, m, incr);
+            mpz_neg(m, m);
+            assert(mpfr_set_z_2exp(expected, m, cases[j].shift, MPFR_RNDN) == 0);
+            assert(mpfr_set_si_2exp(x, cases[j].k, cases[j].e - 2, MPFR_RNDN) == 0);
+            mpfr_clear_flags();
+            mpfr_set_erangeflag();
+            int t = mpfr_li2(x, x, r);
+            assert(mpfr_equal_p(x, expected));
+            assert((incr ? -t : t) > 0);
+            assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+        }
+    }
+    /* The least significant bit of u has shift -143067. The final
+     * displacement is below the Acb bracket width at 144 bits. */
+    mpfr_t wide;
+    mpfr_init2(wide, 143068);
+    assert(mpfr_set_si_2exp(wide, 3, mpfr_get_emax() - 2, MPFR_RNDN) == 0);
+    mpfr_nextabove(wide);
+    assert(mpfr_min_prec(wide) == 143068);
+    mpfr_set_prec(x, 53);
+    assert(mpfr_set_si_2exp(expected, -8655072057804175L, 69, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_li2(x, wide, MPFR_RNDN) < 0);
+    assert(mpfr_equal_p(x, expected));
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+    mpfr_clear(wide);
+    /* The argument stays in range even when the result is below emin. */
+    assert(mpfr_set_si_2exp(x, -1, mpfr_get_emax() - 1, MPFR_RNDN) == 0);
+    assert(mpfr_set_emin(128) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_li2(x, x, MPFR_RNDN) > 0);
+    assert(mpfr_zero_p(x) && mpfr_signbit(x));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_UNDERFLOW));
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+    mpz_clear(m);
+    mpfr_clears(x, expected, (mpfr_ptr)0);
+    mpfr_clear_flags();
+}
+
 /* Check the first guaranteed Ei overflow and underflow, both signs
  * in place. Test the widest available bounds and a narrower range. */
 static void check_large_ei(void) {
@@ -610,6 +674,7 @@ static void check_origin(void) {
 
 int main(void) {
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_large_li2();
     check_large_ei();
     check_origin();
 #endif

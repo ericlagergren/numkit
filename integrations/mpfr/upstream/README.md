@@ -112,6 +112,12 @@ For [extreme Ei arguments](#ei-at-the-largest-binary-exponents), the
 adapter applies the range result directly when the integral bounds
 settle it for every supported exponent range.
 
+The [large-exponent Li₂ path](standalone-li2.md) resolves the historical
+`tli2` blocker using real inversion and directed bounds. The separate
+MPFR 4.2.1 run of `tli2` passes with `decimal_conversion=yes` and
+`rust_arithmetic=dilog,log`. The full program inventory above has
+not been rerun.
+
 Standalone angle functions use [Rust angle reduction](../../../docs/math/half-turn.md)
 and the C adapter translates MPFR's exceptional conventions, including
 `atan2u` at zero scale. The [real dilogarithm](../../../docs/math/polylog.md)
