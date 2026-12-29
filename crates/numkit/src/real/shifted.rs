@@ -20,14 +20,14 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn exp_m1(self) -> Self {
-        self.unary(exp_m1)
+        self.unary(crate::real::UnaryOp::ExpM1)
     }
 
     /// Build ln(1 + x). Evaluation refines an input that might reach −1
     /// and reports [RealError::Domain] if the entire enclosure is at or
     /// below −1. Near zero the odd series avoids cancellation.
     pub fn ln_1p(self) -> Self {
-        self.unary(ln_1p)
+        self.unary(crate::real::UnaryOp::Ln1p)
     }
 }
 
@@ -45,7 +45,7 @@ fn small_log<T: RealEndpoint>(
 }
 
 /// Exponential minus one, keeping small arguments.
-fn exp_m1<T: RealEndpoint>(
+pub(in crate::real) fn exp_m1<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
@@ -75,7 +75,7 @@ fn exp_m1<T: RealEndpoint>(
 }
 
 /// Logarithm of one plus x, keeping small arguments.
-fn ln_1p<T: RealEndpoint>(
+pub(in crate::real) fn ln_1p<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,

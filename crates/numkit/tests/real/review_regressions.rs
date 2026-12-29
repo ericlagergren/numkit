@@ -74,7 +74,8 @@ fn provisional_intermediate_overflow_can_cancel() -> Test {
     )?)?;
     // At 16 digits the subtraction straddles zero and the product
     // overflows. One more digit makes the cancellation exact.
-    let x = (&a - &a) * a;
+    // Keep the two operands structurally distinct to exercise the retry.
+    let x = (&a - (-(-&a))) * a;
     let decision = x.decide_sign(Limits::new(17));
     assert_eq!(decision.evaluation.passes, 2);
     assert_eq!(decision.result()?.value, Ordering::Equal);

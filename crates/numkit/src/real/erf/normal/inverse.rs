@@ -26,14 +26,14 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn normal_inv(self) -> Self {
-        self.unary(inv)
+        self.unary(crate::real::UnaryOp::NormalInv)
     }
 
     /// Inverse standard normal survival function. Pass the right-tail
     /// probability directly, especially near zero. The domain and range
     /// limits are those of [`Self::normal_inv`].
     pub fn normal_isf(self) -> Self {
-        self.unary(isf)
+        self.unary(crate::real::UnaryOp::NormalIsf)
     }
 }
 
@@ -99,7 +99,7 @@ impl<T: RealEndpoint> RealSet<T> {
 }
 
 /// Enclose the lower tail quantile.
-fn inv<T: RealEndpoint>(
+pub(in crate::real) fn inv<T: RealEndpoint>(
     p: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
@@ -126,7 +126,7 @@ fn small<T: RealEndpoint>(p: &T, cx: &mut T::Context) -> Result<T, RealError> {
 }
 
 /// Enclose the upper tail quantile.
-fn isf<T: RealEndpoint>(
+pub(in crate::real) fn isf<T: RealEndpoint>(
     p: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,

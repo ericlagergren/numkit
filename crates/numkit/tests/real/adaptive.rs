@@ -46,6 +46,9 @@ fn relative_near_zero_needs_an_absolute_fallback() -> Result {
     assert!(zero.result()?.is_singleton());
 
     let x = Real::from(Rational::new(1, 3)?) * Real::from(3) - Real::from(1);
+    assert!(x.evaluate(exact(), limits).result()?.is_singleton());
+    // The algebraic proof does not cover a transcendental expression.
+    let x = Real::pi().sin();
     let pure = x.evaluate(Accuracy::relative(relative.clone()), limits);
     assert_eq!(pure.stop, Stop::Precision);
     assert_eq!(pure.passes, 2);

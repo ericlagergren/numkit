@@ -1,6 +1,6 @@
 //! Gaussian error functions with a signed alternating-series remainder.
 mod inverse;
-mod normal;
+pub(super) mod normal;
 
 pub(crate) use normal::mills_ratio;
 
@@ -22,13 +22,13 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn erf(self) -> Self {
-        self.unary(erf)
+        self.unary(crate::real::UnaryOp::Erf)
     }
 
     /// Complementary error function with the limits of [Self::erf].
     /// Near 8, subtracting from one can require additional working digits.
     pub fn erfc(self) -> Self {
-        self.unary(erfc)
+        self.unary(crate::real::UnaryOp::Erfc)
     }
 }
 
@@ -82,7 +82,7 @@ impl<T: RealEndpoint> RealSet<T> {
 }
 
 /// Enclose 1 − erf(x).
-fn erfc<T: RealEndpoint>(
+pub(in crate::real) fn erfc<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
@@ -91,7 +91,7 @@ fn erfc<T: RealEndpoint>(
 }
 
 /// Enclose erf(x).
-fn erf<T: RealEndpoint>(
+pub(in crate::real) fn erf<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,

@@ -192,12 +192,140 @@ fn identity_requires_a_defined_value() -> Test {
     assert_eq!(same.value, Ordering::Equal);
     assert!(same.bounds.contains_zero() && same.bounds.is_singleton());
     assert_eq!(
-        root.compare(&Real::from(2).sqrt(), 32),
-        Err(RealError::Unresolved)
+        root.compare(&Real::from(2).sqrt(), 32)?.value,
+        Ordering::Equal
     );
     let invalid = Real::from(-1).sqrt();
     assert_eq!(invalid.compare(&invalid, 16), Err(RealError::Domain));
     assert_eq!(Real::from(0).sign(16)?.value, Ordering::Equal);
     assert_eq!(root.sign(0), Err(RealError::Limit));
+    Ok(())
+}
+
+#[test]
+fn exact_identities_retain_domain_checks() -> Test {
+    let cx = Context::new(5)?.with_rounding(Rounding::Floor);
+    let root = Real::from(2).sqrt();
+    let square = &root * Real::from(2).sqrt();
+    let two = Decimal::from(2);
+    for expr in [square, Real::from(2).ln().exp()] {
+        let bounds = expr.bounds_with(&cx)?;
+        assert_eq!(bounds.as_bounds(), (&two, &two));
+        assert_eq!(expr.round_with(&cx, 5)?.value, two);
+    }
+    let gap = &root - &root;
+    assert_eq!(gap.sign(5)?.value, Ordering::Equal);
+    assert_eq!(
+        (Real::from(1) / gap).bounds_with(&cx),
+        Err(RealError::Domain)
+    );
+
+    let bad = Real::from(-1).sqrt();
+    for expr in [
+        &bad * &bad,
+        &bad - &bad,
+        Real::from(0).ln().exp(),
+        Real::from(-1).ln().exp(),
+    ] {
+        assert_eq!(expr.bounds_with(&cx), Err(RealError::Domain));
+        assert_eq!(expr.sign(16), Err(RealError::Domain));
+    }
+    let negative_zero = Real::try_from(-Decimal::ZERO)?.sqrt();
+    let squared = (&negative_zero * &negative_zero).bounds_with(&cx)?;
+    assert!(squared.is_singleton() && squared.contains_zero());
+    assert!(!squared.as_bounds().0.is_sign_negative());
+    Ok(())
+}
+
+#[test]
+fn one_pass_keeps_uncertainty_and_uses_the_target_precision() -> Test {
+    let cx = Context::new(3)?.with_rounding(Rounding::Up);
+    let third = Real::from(Rational::new(1, 3)?);
+    assert_eq!(third.bounds_with(&cx)?.to_string(), "[0.333, 0.334]");
+    let x = Real::try_from("1.000001".parse::<Decimal>()?)? - Real::from(1);
+    let bounds = x.bounds_with(&cx)?;
+    assert!(bounds.contains_zero() && !bounds.is_singleton());
+    assert_eq!(
+        x.clone().ln().exp().bounds_with(&cx),
+        Err(RealError::Unresolved)
+    );
+    assert_eq!(x.ln().exp().sign(16)?.value, Ordering::Greater);
+    assert_eq!(cx.status(), Status::EMPTY);
+    assert_eq!(
+        third.bounds_with(&Context::UNLIMITED),
+        Err(RealError::Limit)
+    );
+
+    let root = numkit::real::BinaryReal::from(2).sqrt();
+    let bounds = (&root * &root).bounds_with(&numkit::binary::Context::BINARY64)?;
+    assert!(bounds.is_singleton() && bounds.contains(numkit::binary::Float::from(2)));
+    Ok(())
+}
+
+#[test]
+fn radical_separation_proves_zero_only_inside_the_bound() -> Test {
+    let left = Real::from(2).sqrt() * Real::from(3).sqrt();
+    let right = Real::from(6).sqrt();
+    let gap = &left - &right;
+    let coarse = gap.bounds_with(&Context::new(4)?)?;
+    assert!(coarse.contains_zero() && !coarse.is_singleton());
+    let fine = gap.bounds_with(&Context::new(64)?)?;
+    assert!(fine.contains_zero() && fine.is_singleton());
+    assert_eq!(left.compare(&right, 64)?.value, Ordering::Equal);
+    assert_eq!((Real::from(1) / gap).sign(64), Err(RealError::Domain));
+
+    // The perturbation disappears from both rounded operands at 64 digits.
+    let tiny = Real::try_from(Decimal::new(1, 90))?;
+    let near = (&left + tiny) - &right;
+    assert!(!near.bounds_with(&Context::new(64)?)?.is_singleton());
+    assert_eq!(near.sign(128)?.value, Ordering::Greater);
+
+    let nested = Real::from(2).sqrt().sqrt();
+    let identity = (&nested * &nested) / Real::from(2).sqrt() - Real::from(1);
+    assert_eq!(identity.sign(128)?.value, Ordering::Equal);
+    Ok(())
+}
+
+#[test]
+fn radical_products_on_rounding_boundaries() -> Test {
+    let four = Real::from(2).sqrt() * Real::from(8).sqrt();
+    let tie = &four / Real::from(32);
+    for mode in MODES {
+        let mut cx = Context::new(2)?.with_rounding(mode);
+        assert_eq!(four.round_with(&cx, 64)?.value, Decimal::from(4));
+        assert_eq!(
+            tie.round_with(&cx, 128)?.value,
+            cx.round(&Decimal::new(125, 3))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn log_relations_use_exact_weights_and_preserve_domains() -> Test {
+    let cx = Context::new(16)?;
+    let ln = |n| Real::from(n).ln();
+    let half = Real::from(Rational::new(1, 2)?);
+    let ratio = Real::from(Rational::new(2, 3)?);
+    for x in [
+        ln(2) + ln(3) - ln(6),
+        Real::try_from(Decimal::new(1, -5000))?.ln() - Real::from(5000) * ln(10),
+        half * ln(36) - ln(6),
+        ln(8) / Real::from(3) - ln(2),
+        ratio.ln() + ln(3) - ln(2),
+        ln(12) - ln(18) + ln(3) - ln(2),
+    ] {
+        let bounds = x.bounds_with(&cx)?;
+        assert!(bounds.contains_zero() && bounds.is_singleton());
+        assert_eq!(x.sign(16)?.value, Ordering::Equal);
+    }
+    let near = Real::try_from("6.000000000000000000000000001".parse::<Decimal>()?)?;
+    let diff = ln(2) + ln(3) - near.ln();
+    assert!(!diff.bounds_with(&cx)?.is_singleton());
+    assert_eq!(diff.sign(64)?.value, Ordering::Less);
+    assert_eq!(
+        (ln(-2) + ln(-3) - ln(6)).bounds_with(&cx),
+        Err(RealError::Domain)
+    );
     Ok(())
 }

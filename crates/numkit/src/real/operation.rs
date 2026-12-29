@@ -1,0 +1,172 @@
+//! Named operations on lazy points. Domain checks are part of evaluation,
+//! including for identities that no longer need the original kernel.
+
+use super::{
+    Bounds, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, quotient, series,
+    shifted,
+};
+
+/// A function of a single lazy point, including domain-checked identities.
+#[derive(Clone, Copy)]
+pub(super) enum UnaryOp {
+    /// Change the sign.
+    Neg,
+    /// Nonnegative square root.
+    Sqrt,
+    /// Difference of a defined expression with itself.
+    Cancel,
+    /// Product of matching square roots.
+    SquaredRoot,
+    /// Argument recovered from the exponential of a logarithm.
+    RequirePositive,
+    /// Principal arctangent.
+    Atan,
+    /// Principal arcsine.
+    Asin,
+    /// Principal arccosine.
+    Acos,
+    /// Natural exponential.
+    Exp,
+    /// Natural logarithm.
+    Ln,
+    /// Sine in radians.
+    Sin,
+    /// Cosine in radians.
+    Cos,
+    /// Tangent in radians.
+    Tan,
+    /// Hyperbolic sine.
+    Sinh,
+    /// Hyperbolic cosine.
+    Cosh,
+    /// Hyperbolic tangent.
+    Tanh,
+    /// Gaussian error function.
+    Erf,
+    /// Complementary error function.
+    Erfc,
+    /// Standard normal cumulative probability.
+    NormalCdf,
+    /// Standard normal survival probability.
+    NormalSf,
+    /// Standard normal quantile.
+    NormalInv,
+    /// Inverse standard normal survival function.
+    NormalIsf,
+    /// Inverse hyperbolic sine.
+    Asinh,
+    /// Inverse hyperbolic cosine.
+    Acosh,
+    /// Inverse hyperbolic tangent.
+    Atanh,
+    /// Natural exponential minus one.
+    ExpM1,
+    /// Natural logarithm of one plus the input.
+    Ln1p,
+}
+
+impl UnaryOp {
+    /// Apply the operation to outward bounds at the current precision.
+    pub(super) fn evaluate<T: RealEndpoint>(
+        self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
+            Self::Neg => Ok(x.clone().try_neg()?),
+            // The evaluator has already established that x is defined.
+            Self::Cancel => Ok(Bounds::new(-T::ZERO, T::ZERO)?),
+            Self::Sqrt | Self::SquaredRoot | Self::RequirePositive => {
+                let (lo, hi) = x.as_bounds();
+                let outside =
+                    |v: &T| v < &T::ZERO || (matches!(self, Self::RequirePositive) && v.is_zero());
+                if outside(hi) {
+                    return Err(RealError::Domain);
+                }
+                if outside(lo) {
+                    return Err(RealError::Unresolved);
+                }
+                match self {
+                    Self::Sqrt => Ok(x.sqrt_with(cx)?),
+                    // Squaring a negative zero gives positive zero.
+                    Self::SquaredRoot => Ok(Bounds::new(lo.try_abs()?, hi.try_abs()?)?),
+                    _ => Ok(x.clone()),
+                }
+            }
+            Self::Atan => series::Inverse::Atan.enclose(x, cx, meter),
+            Self::Asin => series::Inverse::Asin.enclose(x, cx, meter),
+            Self::Acos => series::Inverse::Acos.enclose(x, cx, meter),
+            Self::Exp => series::exp(x, cx, meter),
+            Self::Ln => series::ln(x, cx, meter),
+            Self::Sin => series::sin(x, cx, meter),
+            Self::Cos => series::cos(x, cx, meter),
+            Self::Tan => series::tan(x, cx, meter),
+            Self::Sinh => series::sinh(x, cx, meter),
+            Self::Cosh => series::cosh(x, cx, meter),
+            Self::Tanh => series::tanh(x, cx, meter),
+            Self::Erf => erf::erf(x, cx, meter),
+            Self::Erfc => erf::erfc(x, cx, meter),
+            Self::NormalCdf => erf::normal::cdf(x, cx, meter),
+            Self::NormalSf => erf::normal::sf(x, cx, meter),
+            Self::NormalInv => erf::normal::inverse::inv(x, cx, meter),
+            Self::NormalIsf => erf::normal::inverse::isf(x, cx, meter),
+            Self::Asinh => inverse_hyperbolic::asinh(x, cx, meter),
+            Self::Acosh => inverse_hyperbolic::acosh(x, cx, meter),
+            Self::Atanh => inverse_hyperbolic::atanh(x, cx, meter),
+            Self::ExpM1 => shifted::exp_m1(x, cx, meter),
+            Self::Ln1p => shifted::ln_1p(x, cx, meter),
+        }
+    }
+}
+
+/// A function of two lazy points.
+#[derive(Clone, Copy)]
+pub(super) enum BinaryOp {
+    /// Sum.
+    Add,
+    /// Difference.
+    Sub,
+    /// Product.
+    Mul,
+    /// Quotient with a nonzero denominator.
+    Div,
+    /// Polar angle with the ordinate first.
+    Atan2,
+}
+
+impl BinaryOp {
+    /// Apply the operation to outward bounds at the current precision.
+    pub(super) fn evaluate<T: RealEndpoint>(
+        self,
+        a: &Bounds<T>,
+        b: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
+            Self::Add => Ok(a.add_with(b, cx)?),
+            Self::Sub => Ok(a.sub_with(b, cx)?),
+            Self::Mul => Ok(a.mul_with(b, cx)?),
+            Self::Div => quotient(a, b, cx, meter),
+            Self::Atan2 => {
+                let (y, x) = (a, b);
+                if y.contains_zero() && x.contains_zero() {
+                    return Err(if y.is_singleton() && x.is_singleton() {
+                        RealError::Domain
+                    } else {
+                        RealError::Unresolved
+                    });
+                }
+                let (lo, hi) = y.as_bounds();
+                if x.as_bounds().0 < &T::ZERO
+                    && y.contains_zero()
+                    && (!y.is_singleton() || lo.is_sign_negative() != hi.is_sign_negative())
+                {
+                    return Err(RealError::Unresolved);
+                }
+                series::polar(y, x, cx, meter)
+            }
+        }
+    }
+}

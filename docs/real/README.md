@@ -896,6 +896,33 @@ disk. The common degree follows from the normalized coefficient count.
 A zero polynomial or an uncertified leading coefficient gives `None`.
 Choosing a center near a cluster can give a much smaller disk.
 
+## Check a lazy point at one precision
+
+`x.bounds_with(&cx)` makes one pass at the precision of a finite decimal
+or binary context. It rounds the endpoints outward into the requested
+exponent range. For a difference, an interval above or below zero proves
+the ordering. A singleton zero proves equality. A wider interval containing
+zero leaves the order open.
+
+The evaluator cancels a shared expression subtracted from itself, recovers
+the radicand in a product of matching square roots, and recovers the
+positive argument of `exp(ln(x))`. It checks the original domains before
+returning a simplified value. An uncertain domain can require a finer pass.
+
+For arithmetic and square roots, a [separation bound](../../crates/numkit/src/real/separation.rs)
+can also prove that a narrow interval contains an exact zero or a short
+radix fraction. The proof applies to the difference from the candidate,
+including a rounding midpoint. It counts repeated roots conservatively.
+If the degree or height bound overflows, the evaluator keeps the interval.
+A proven zero can still have two possible signs for rounding.
+
+For a sum of rational multiples of logarithms, the
+[logarithm rule](../../crates/numkit/src/real/logarithms.rs) splits common
+factors of the positive arguments and checks whether their weights cancel.
+It covers rational leaves and finite endpoint arguments. For example,
+`ln(2) + ln(3) − ln(6)` has singleton zero bounds. Expressions with
+transcendental functions can still straddle a boundary at every precision.
+
 ## Handle an unsuccessful evaluation
 
 | `RealError` | What to check |

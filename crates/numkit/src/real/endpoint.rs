@@ -11,8 +11,8 @@ use crate::{
 mod sealed {
     use super::{Bounds, RealError};
     use crate::{
-        Ball, Complex, Context, ConversionError, Decimal, DecimalSum, FloatContext, Rounding,
-        binary,
+        Ball, BigUint, Complex, Context, ConversionError, Decimal, DecimalSum, FloatContext,
+        Rounding, binary,
         real::{Limits, Unary, adaptive::Meter},
     };
 
@@ -23,6 +23,8 @@ mod sealed {
     pub trait Sealed<C: FloatContext<Value = Self>>: Sized {
         /// Clear the sign.
         fn abs(&self) -> Self;
+        /// Unsigned significand and radix for an exact logarithm argument.
+        fn log_parts(&self) -> (BigUint, u8);
         /// The exact value, within the size limit for affine forms.
         fn affine_ratio(&self) -> Result<crate::Rational, RealError>;
         /// Enclose an increasing function with the kernel for this radix.
@@ -48,6 +50,9 @@ mod sealed {
     }
 
     impl Sealed<Context> for Decimal {
+        fn log_parts(&self) -> (BigUint, u8) {
+            (self.coefficient(), 10)
+        }
         fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             if self.is_zero() {
                 return Ok(crate::Rational::ZERO);
@@ -98,6 +103,9 @@ mod sealed {
     }
 
     impl Sealed<binary::Context> for binary::Float {
+        fn log_parts(&self) -> (BigUint, u8) {
+            (self.significand().clone(), 2)
+        }
         fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             if self.adjusted().unsigned_abs() > 4096 || self.exponent() < -4096 {
                 return Err(RealError::Limit);

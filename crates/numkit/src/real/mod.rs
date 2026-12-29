@@ -52,8 +52,12 @@ pub mod cubature;
 mod decision;
 mod densities;
 mod hypergeometric;
+mod logarithms;
 mod newton;
+mod operation;
+use operation::{BinaryOp, UnaryOp};
 pub mod picard;
+mod separation;
 mod series;
 mod shifted;
 mod taylor;
@@ -202,13 +206,6 @@ type Unary<T = Decimal> = fn(
     &mut <T as RealEndpoint>::Context,
     &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError>;
-/// Encloses a function of two arguments.
-type Binary<T> = fn(
-    &Bounds<T>,
-    &Bounds<T>,
-    &mut <T as RealEndpoint>::Context,
-    &mut adaptive::Meter,
-) -> Result<Bounds<T>, RealError>;
 
 /// One step of an expression.
 enum Node<T: RealEndpoint> {
@@ -221,9 +218,9 @@ enum Node<T: RealEndpoint> {
     /// The constant π.
     Pi,
     /// A function of one expression.
-    Apply(Unary<T>, Real<T>),
+    Apply(UnaryOp, Real<T>),
     /// A function of two expressions.
-    Combine(Binary<T>, Real<T>, Real<T>),
+    Combine(BinaryOp, Real<T>, Real<T>),
 }
 
 impl<T: RealEndpoint> From<i32> for Real<T> {
@@ -330,14 +327,29 @@ impl<T: RealEndpoint> Real<T> {
         }
     }
 
+    /// Shared nodes and equal leaves denote the same input. Comparing
+    /// rounded bounds would conflate distinct values at low precision.
+    fn same_input(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.node, &other.node)
+            || match (self.node.as_ref(), other.node.as_ref()) {
+                (Node::Number(a), Node::Number(b)) => a == b,
+                (Node::Exact(a), Node::Exact(b)) => {
+                    a == b && a.is_sign_negative() == b.is_sign_negative()
+                }
+                (Node::Surd(a), Node::Surd(b)) => a == b,
+                (Node::Pi, Node::Pi) => true,
+                _ => false,
+            }
+    }
+
     /// Apply `op` to this expression.
-    fn unary(self, op: Unary<T>) -> Self {
+    fn unary(self, op: UnaryOp) -> Self {
         let depth = self.depth + 1;
         Self::new(Node::Apply(op, self), depth)
     }
 
     /// Apply `op` to two expressions.
-    fn binary(self, rhs: Self, op: Binary<T>) -> Self {
+    fn binary(self, rhs: Self, op: BinaryOp) -> Self {
         let depth = self.depth.max(rhs.depth) + 1;
         Self::new(Node::Combine(op, self, rhs), depth)
     }
@@ -383,16 +395,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn sqrt(self) -> Self {
-        self.unary(|x, cx, _| {
-            let (lo, hi) = x.as_bounds();
-            if hi < &T::ZERO {
-                return Err(RealError::Domain);
-            }
-            if lo < &T::ZERO {
-                return Err(RealError::Unresolved);
-            }
-            Ok(x.sqrt_with(cx)?)
-        })
+        self.unary(UnaryOp::Sqrt)
     }
 
     /// Build e raised to this expression. The input is evaluated and
@@ -407,7 +410,10 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn exp(self) -> Self {
-        self.unary(series::exp)
+        if let Node::Apply(UnaryOp::Ln, x) = self.node.as_ref() {
+            return x.clone().unary(UnaryOp::RequirePositive);
+        }
+        self.unary(UnaryOp::Exp)
     }
 
     /// Build the natural logarithm of a positive expression. Evaluation
@@ -423,7 +429,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn ln(self) -> Self {
-        self.unary(series::ln)
+        self.unary(UnaryOp::Ln)
     }
 
     /// Raise a strictly positive real to a real power by evaluating
@@ -461,7 +467,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn sin(self) -> Self {
-        self.unary(series::sin)
+        self.unary(UnaryOp::Sin)
     }
 
     /// Build the cosine of an angle in radians. Even when the exact
@@ -475,7 +481,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn cos(self) -> Self {
-        self.unary(series::cos)
+        self.unary(UnaryOp::Cos)
     }
 
     /// Tangent in radians, with up to 32 halvings by default to reduce
@@ -484,7 +490,7 @@ impl<T: RealEndpoint> Real<T> {
     /// [unresolved](RealError::Unresolved) at every precision, including
     /// for a computed π/2.
     pub fn tan(self) -> Self {
-        self.unary(series::tan)
+        self.unary(UnaryOp::Tan)
     }
 
     /// Principal arctangent in radians. Large inputs use a reciprocal,
@@ -497,7 +503,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn atan(self) -> Self {
-        self.unary(|x, cx, meter| series::Inverse::Atan.enclose(x, cx, meter))
+        self.unary(UnaryOp::Atan)
     }
 
     /// Principal angle of the point `(x, self)` in radians. The origin
@@ -511,53 +517,37 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn atan2(self, x: Self) -> Self {
-        self.binary(x, |y, x, cx, meter| {
-            if y.contains_zero() && x.contains_zero() {
-                return Err(if y.is_singleton() && x.is_singleton() {
-                    RealError::Domain
-                } else {
-                    RealError::Unresolved
-                });
-            }
-            let (lo, hi) = y.as_bounds();
-            if x.as_bounds().0 < &T::ZERO
-                && y.contains_zero()
-                && (!y.is_singleton() || lo.is_sign_negative() != hi.is_sign_negative())
-            {
-                return Err(RealError::Unresolved);
-            }
-            series::polar(y, x, cx, meter)
-        })
+        self.binary(x, BinaryOp::Atan2)
     }
 
     /// Principal arcsine in radians, from −π/2 to π/2 inclusive.
     /// Evaluation must establish that the input lies in [−1, 1].
     /// An enclosure crossing a boundary may remain unresolved.
     pub fn asin(self) -> Self {
-        self.unary(|x, cx, meter| series::Inverse::Asin.enclose(x, cx, meter))
+        self.unary(UnaryOp::Asin)
     }
 
     /// Principal arccosine in radians, from 0 to π inclusive.
     /// The domain and boundary behavior are the same as for [Self::asin].
     pub fn acos(self) -> Self {
-        self.unary(|x, cx, meter| series::Inverse::Acos.enclose(x, cx, meter))
+        self.unary(UnaryOp::Acos)
     }
 
     /// Hyperbolic sine. Like [Self::exp], evaluation allows 32 halvings
     /// by default to reduce the magnitude to at most one half.
     pub fn sinh(self) -> Self {
-        self.unary(series::sinh)
+        self.unary(UnaryOp::Sinh)
     }
 
     /// Hyperbolic cosine with the reduction limit of [Self::sinh].
     pub fn cosh(self) -> Self {
-        self.unary(series::cosh)
+        self.unary(UnaryOp::Cosh)
     }
 
     /// Hyperbolic tangent with the reduction limit of [Self::sinh].
     /// The enclosure stays within the closed interval from −1 to 1.
     pub fn tanh(self) -> Self {
-        self.unary(series::tanh)
+        self.unary(UnaryOp::Tanh)
     }
 
     /// Enclose the result between two inclusive bounds at most
@@ -669,31 +659,30 @@ impl<T: RealEndpoint> ComputableReal<T> for Real<T> {
 impl<T: RealEndpoint> Add for Real<T> {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx, _| Ok(a.add_with(b, cx)?))
+        self.binary(rhs, BinaryOp::Add)
     }
-}
-
-/// Enclose a − b.
-fn subtract<T: RealEndpoint>(
-    a: &Bounds<T>,
-    b: &Bounds<T>,
-    cx: &mut T::Context,
-    _: &mut adaptive::Meter,
-) -> Result<Bounds<T>, RealError> {
-    Ok(a.sub_with(b, cx)?)
 }
 
 impl<T: RealEndpoint> Sub for Real<T> {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        self.binary(rhs, subtract)
+        if self.same_input(&rhs) {
+            return self.unary(UnaryOp::Cancel);
+        }
+        self.binary(rhs, BinaryOp::Sub)
     }
 }
 
 impl<T: RealEndpoint> Mul for Real<T> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        self.binary(rhs, |a, b, cx, _| Ok(a.mul_with(b, cx)?))
+        if let (Node::Apply(UnaryOp::Sqrt, a), Node::Apply(UnaryOp::Sqrt, b)) =
+            (self.node.as_ref(), rhs.node.as_ref())
+            && a.same_input(b)
+        {
+            return a.clone().unary(UnaryOp::SquaredRoot);
+        }
+        self.binary(rhs, BinaryOp::Mul)
     }
 }
 
@@ -717,14 +706,14 @@ fn quotient<T: RealEndpoint>(
 impl<T: RealEndpoint> Div for Real<T> {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
-        self.binary(rhs, quotient)
+        self.binary(rhs, BinaryOp::Div)
     }
 }
 
 impl<T: RealEndpoint> Neg for Real<T> {
     type Output = Self;
     fn neg(self) -> Self {
-        self.unary(|x, _, _| Ok(x.clone().try_neg()?))
+        self.unary(UnaryOp::Neg)
     }
 }
 

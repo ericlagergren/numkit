@@ -4,7 +4,7 @@ use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use crate::{
     ConversionError, Decimal, FloatContext, Rounding, Status,
-    real::{Bounds, Node, Real, RealEndpoint, RealError, series},
+    real::{BinaryOp, Bounds, Node, Real, RealEndpoint, RealError, separation::Height, series},
 };
 
 /// A bound on the full width of an enclosure, with finite nonnegative
@@ -308,6 +308,29 @@ impl Meter {
 }
 
 impl<T: RealEndpoint> Real<T> {
+    /// Evaluate once at the supplied precision and round both bounds
+    /// outward into the destination exponent range. A range containing
+    /// zero with positive width leaves the sign undecided. The caller's
+    /// status and rounding mode are preserved.
+    ///
+    /// # Errors
+    ///
+    /// An exact context has no finite precision for the pass and gives
+    /// [`RealError::Limit`]. Domain, reduction and arithmetic errors
+    /// propagate. An inconclusive domain test gives [`RealError::Unresolved`].
+    pub fn bounds_with(&self, target: &T::Context) -> Result<Bounds<T>, RealError> {
+        if target.is_unlimited() {
+            return Err(RealError::Limit);
+        }
+        let precision = target.precision();
+        let mut work = T::Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut meter = Meter::new(Limits::new(precision));
+        let bounds = self
+            .node
+            .pass(&mut work, &mut meter, &mut BTreeMap::new(), 0)?;
+        Ok(bounds.round_with(&mut { *target })?)
+    }
+
     /// Refine unformatted bounds until the accuracy goal is proved or a
     /// limit is reached. Invalid tolerances report [`ConversionError::Invalid`]
     /// inside [`RealError::Arithmetic`]. Precision doubles up to the ceiling.
@@ -372,6 +395,14 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
+/// Keep the proof metadata with its enclosure across refinement passes.
+struct Enclosed<T> {
+    /// Most recent outward interval for this node.
+    bounds: Bounds<T>,
+    /// Bounds on conjugates when an algebraic proof is available.
+    height: Option<Height>,
+}
+
 impl<T: RealEndpoint> Node<T> {
     /// Stop as soon as a decision is certified on the unformatted bounds.
     pub(crate) fn refine(
@@ -429,7 +460,7 @@ impl<T: RealEndpoint> Node<T> {
             }
             p = p.saturating_mul(2).min(limits.max_precision);
             // Only singleton enclosures meet every later precision request.
-            cache.retain(|_, bounds| bounds.is_singleton());
+            cache.retain(|_, entry| entry.bounds.is_singleton());
         };
         report.work = meter.work;
         report
@@ -442,7 +473,7 @@ impl<T: RealEndpoint> Node<T> {
         &self,
         cx: &mut T::Context,
         meter: &mut Meter,
-        cache: &mut BTreeMap<*const Node<T>, Bounds<T>>,
+        cache: &mut BTreeMap<*const Node<T>, Enclosed<T>>,
         previous: usize,
     ) -> Result<Bounds<T>, RealError> {
         let mut stack = vec![self];
@@ -452,10 +483,10 @@ impl<T: RealEndpoint> Node<T> {
                 continue;
             }
             let mut charge = || meter.node(cache.len() + previous);
-            let result = match x {
+            let (mut bounds, height) = match x {
                 Node::Number(r) => {
                     charge()?;
-                    Bounds::from_rational(r, cx)?
+                    (Bounds::from_rational(r, cx)?, Some(Height::rational(r)))
                 }
                 Node::Exact(x) => {
                     charge()?;
@@ -463,15 +494,18 @@ impl<T: RealEndpoint> Node<T> {
                     if !x.is_zero() && x.adjusted() > cx.exponents().1 {
                         return Err(RealError::Arithmetic(ConversionError::Range));
                     }
-                    Bounds::singleton(x.clone())?.round_with(cx)?
+                    (
+                        Bounds::singleton(x.clone())?.round_with(cx)?,
+                        Some(Height::exact(x)),
+                    )
                 }
                 Node::Surd(q) => {
                     charge()?;
-                    q.enclose(cx)?
+                    (q.enclose(cx)?, Height::surd(q))
                 }
                 Node::Pi => {
                     charge()?;
-                    series::pi(cx, meter)?
+                    (series::pi(cx, meter)?, None)
                 }
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
@@ -479,7 +513,10 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op(y, cx, meter)?
+                    (
+                        op.evaluate(&y.bounds, cx, meter)?,
+                        y.height.and_then(|h| h.apply(*op)),
+                    )
                 }
                 Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
@@ -490,14 +527,29 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op(y, z, cx, meter)?
+                    let bounds = op.evaluate(&y.bounds, &z.bounds, cx, meter)?;
+                    let height = y.height.zip(z.height).and_then(|(a, b)| a.combine(*op, b));
+                    (bounds, height)
                 }
             };
-            cache.insert(key, result);
+            if !bounds.is_singleton() {
+                if let Some(h) = height {
+                    if let Some(exact) = h.identify(&bounds, cx) {
+                        bounds = exact;
+                    }
+                } else if bounds.contains_zero()
+                    && matches!(x, Node::Combine(BinaryOp::Add | BinaryOp::Sub, ..))
+                    && x.logs_cancel()
+                {
+                    bounds = Bounds::new(-T::ZERO, T::ZERO)?;
+                }
+            }
+            cache.insert(key, Enclosed { bounds, height });
             meter.work.scratch = meter.work.scratch.max(cache.len() + previous);
         }
         cache
             .remove(&core::ptr::from_ref(self))
+            .map(|entry| entry.bounds)
             .ok_or(RealError::Unresolved)
     }
 }
