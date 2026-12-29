@@ -3,7 +3,10 @@
 use alloc::vec;
 use core::cmp::Ordering;
 
-use super::{AlgebraicReal, ConversionError, Rational, RationalPolynomial, arithmetic::Bounds};
+use super::{
+    AlgebraicReal, ConversionError, Rational, RationalPolynomial,
+    arithmetic::{Bounds, buffer, product_degree},
+};
 
 /// The monomial x^n for an already checked degree.
 fn monomial(n: u32) -> RationalPolynomial {
@@ -119,7 +122,7 @@ impl AlgebraicReal {
     /// [`ConversionError::Invalid`]. [`ConversionError::Range`] reports
     /// a degree above [`Self::MAX_POWER`] or excessive polynomial sizes.
     /// Unless a rational root is recognized, the degree of p times n
-    /// must fit [`Self::MAX_DEGREE`].
+    /// and the expanded coefficient array must fit.
     pub fn checked_nth_root(&self, n: u32, steps: u32) -> Result<Option<Self>, ConversionError> {
         if n == 0 {
             return Err(ConversionError::Invalid);
@@ -141,11 +144,21 @@ impl AlgebraicReal {
                 Err(error) => return Err(error),
             }
         }
-        let degree = self.polynomial.degree().ok_or(ConversionError::Invalid)?;
-        if degree * n as usize > Self::MAX_DEGREE {
-            return Err(ConversionError::Range);
+        let degree = product_degree(
+            self.polynomial.degree().ok_or(ConversionError::Invalid)?,
+            n as usize,
+        )?;
+        // In p(tⁿ) consecutive input coefficients are n slots apart.
+        let mut coefficients = buffer(degree)?;
+        coefficients.resize(degree + 1, Rational::ZERO);
+        for (slot, c) in coefficients
+            .iter_mut()
+            .step_by(n as usize)
+            .zip(self.polynomial.coefficients())
+        {
+            slot.clone_from(c);
         }
-        let polynomial = self.polynomial.compose(&monomial(n));
+        let polynomial = RationalPolynomial::new(coefficients);
         let (a, b) = self.signed_bounds(negative);
         let bounds = if negative {
             (-root_bound(&-a, n, true)?, -root_bound(&-b, n, false)?)

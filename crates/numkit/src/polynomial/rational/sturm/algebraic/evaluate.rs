@@ -43,8 +43,8 @@ impl RationalPolynomial {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] for excessive work or size.
-    /// The polynomial being evaluated must satisfy the degree and
-    /// coefficient limits of [`AlgebraicReal::new`].
+    /// The polynomial being evaluated must satisfy the
+    /// coefficient limits described in [`AlgebraicReal::new`].
     /// The limits of [`AlgebraicReal::checked_add`] on samples and result
     /// coefficients apply.
     pub fn evaluate_algebraic(
@@ -52,9 +52,6 @@ impl RationalPolynomial {
         x: &AlgebraicReal,
         steps: u32,
     ) -> Result<Option<AlgebraicReal>, ConversionError> {
-        if self.degree().is_some_and(|d| d > AlgebraicReal::MAX_DEGREE) {
-            return Err(ConversionError::Range);
-        }
         AlgebraicReal::check_coefficients(self)?;
         let Some((lead, tail)) = self.coefficients().split_first() else {
             return AlgebraicReal::try_from(Rational::ZERO).map(Some);
