@@ -12,12 +12,7 @@ impl Total {
     }
 
     /// Check the union of occupied positions before combining coefficients.
-    fn merge(
-        &mut self,
-        other: &Self,
-        digits: u64,
-        capacity: usize,
-    ) -> Result<(), ConversionError> {
+    fn merge(&mut self, other: &Self, digits: u64, capacity: usize) -> Result<(), ConversionError> {
         if other.count == 0 {
             return Ok(());
         }
