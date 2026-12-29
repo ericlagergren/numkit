@@ -3368,7 +3368,13 @@ and `JsonNumber<T>` for elements of a collection. Writing NaN or infinity
 fails. With `alloc` alone, `Decimal::from_json` reads a number, quoted
 decimal or null.
 
-Deserialize from the original JSON bytes. `serde_json::Value`, flattened
-fields and untagged enums can buffer fractions as binary floats. The
-adapter rejects buffered floats by default. `json_number::shortest` accepts
+Deserialize directly from the original JSON text or bytes to preserve
+the input digits. Going through `serde_json::Value` can round a fraction
+to a binary float and pass newly formatted text to the adapter.
+For example, `0.10000000000000000001` can arrive as `0.1`. Even the
+default adapter cannot detect a loss that occurred before it received
+the text.
+
+Flattened fields and untagged enums can pass binary floats directly.
+The adapter rejects those by default. `json_number::shortest` accepts
 their shortest round-trip decimal, which may lose digits or trailing zeros.

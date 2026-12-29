@@ -17,10 +17,11 @@ CASES = [
     (CORE + ["--features", "wire"], WIRE),
     (CORE + ["--features", "alloc"], {"alloc"}),
     (CORE + ["--features", "alloc,serde"], {"alloc", "serde"}),
+    (CORE + ["--features", "json"], {"alloc", "serde", "serde_json"}),
     (CORE + ["--features", "std"], {"alloc", "std"}),
     # The bounds fixture requests the default features and alloc itself.
     (CORE + ["--features", "real"], {"alloc", "default"}),
-    (["--all-features"], WIRE | {"alloc", "default", "std"}),
+    (["--all-features"], WIRE | {"alloc", "default", "serde_json", "std"}),
 ]
 
 
@@ -34,7 +35,15 @@ def resolved(options):
     if len(ids) != 1:
         raise SystemExit(f"Expected one numkit dependency, found {sorted(ids)}")
     node = next(n for n in graph["resolve"]["nodes"] if n["id"] in ids)
-    return set(node["features"])
+    features = set(node["features"])
+    if "serde_json" in features and "std" not in features:
+        # Workspace dev-dependencies can enable std on the serializers.
+        names = {p["id"]: p["name"] for p in graph["packages"]}
+        for dep in graph["resolve"]["nodes"]:
+            name = names[dep["id"]]
+            if name in {"serde", "serde_core", "serde_json"} and "std" in dep["features"]:
+                raise SystemExit(f"{name} unexpectedly enabled std in the JSON consumer")
+    return features
 
 
 def main():
