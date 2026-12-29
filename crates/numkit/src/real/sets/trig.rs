@@ -310,28 +310,42 @@ impl<T: RealEndpoint> RealSet<T> {
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        let minimum = minimum_at_zero && x.contains_zero();
         let mut meter = Meter::new(Limits::new(precision));
-        if x.is_singleton() {
-            return Ok(SetImage::Defined(
-                if x.contains_zero() && !minimum_at_zero {
-                    x
-                } else {
-                    f(&x, &mut cx, &mut meter)?
-                },
-            ));
-        }
-        let (lo, hi) = x.into_bounds();
-        let mut out = f(&Bounds::singleton(lo)?, &mut cx, &mut meter)?.hull(f(
-            &Bounds::singleton(hi)?,
-            &mut cx,
-            &mut meter,
-        )?);
-        if minimum {
-            out = out.hull(Bounds::singleton(T::ONE)?);
-        }
-        Ok(SetImage::Defined(out))
+        let range = hyperbolic_range(x, minimum_at_zero, |arg| f(arg, &mut cx, &mut meter))?;
+        Ok(SetImage::Defined(range))
     }
+}
+
+/// Select endpoints after rounding the measurement outwards. On a symmetric
+/// domain the odd functions share a single reduction and remainder bound.
+fn hyperbolic_range<T: RealEndpoint>(
+    x: Bounds<T>,
+    cosine: bool,
+    mut evaluate: impl FnMut(&Bounds<T>) -> Result<Bounds<T>, RealError>,
+) -> Result<Bounds<T>, RealError> {
+    if x.is_singleton() {
+        return if x.contains_zero() && !cosine {
+            Ok(x)
+        } else {
+            evaluate(&x)
+        };
+    }
+    let crosses_zero = x.contains_zero();
+    let (lo, hi) = x.into_bounds();
+    if cosine && crosses_zero {
+        // The maximum is at the farther endpoint, even when the two
+        // original magnitudes rounded to the same value.
+        let left = -lo;
+        let far = Bounds::singleton(if left > hi { left } else { hi })?;
+        let (_, hi) = evaluate(&far)?.into_bounds();
+        return Ok(Bounds::new(T::ONE, hi)?);
+    }
+    if !cosine && crosses_zero && lo.abs() == hi {
+        // The upward bound at +a gives the downward bound at -a.
+        let (_, upper) = evaluate(&Bounds::singleton(hi)?)?.into_bounds();
+        return Ok(Bounds::new(-upper.clone(), upper)?);
+    }
+    Ok(evaluate(&Bounds::singleton(lo)?)?.hull(evaluate(&Bounds::singleton(hi)?)?))
 }
 
 /// Intersect a computed range with the exact range of the function.
@@ -390,4 +404,33 @@ fn arc<T: RealEndpoint>(a: &Sample<T>, b: &Sample<T>) -> Result<Bounds<T>, RealE
         lo = -T::ONE;
     }
     Ok(Bounds::new(lo, hi)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bounds, RealError, hyperbolic_range};
+    use crate::Decimal;
+
+    #[test]
+    fn hyperbolic_endpoint_counts() -> Result<(), RealError> {
+        for (a, b, cosine, count) in [
+            (-2, 1, true, 1),
+            (-1, 2, true, 1),
+            (-2, 2, false, 1),
+            (-2, 1, false, 2),
+            (1, 2, true, 2),
+        ] {
+            let x = Bounds::new(Decimal::from(a), Decimal::from(b))?;
+            let mut calls = 0;
+            let _ = hyperbolic_range(x, cosine, |point| {
+                calls += 1;
+                if count == 1 {
+                    assert_eq!(point, &Bounds::singleton(Decimal::from(2))?);
+                }
+                Ok(point.clone())
+            })?;
+            assert_eq!(calls, count);
+        }
+        Ok(())
+    }
 }
