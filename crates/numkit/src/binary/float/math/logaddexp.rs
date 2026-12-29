@@ -1,7 +1,6 @@
 //! Binary log-sum-exp with a positive correction to the larger operand.
 
 use super::{Context, Float, MAX_EXPONENT, Rounding, Status};
-use crate::MAX_PRECISION;
 
 /// Enclose exp(−g) for a nonnegative interval. Halve until the
 /// alternating series has ratio at most 1/2, then square back.
@@ -129,8 +128,7 @@ impl Context {
         if self.exact {
             return self.storage();
         }
-        let mut bits = (self.precision() + 32).min(MAX_PRECISION);
-        loop {
+        for bits in self.refinement_bits() {
             let Ok(work) = Self::new(bits) else {
                 return self.storage();
             };
@@ -165,10 +163,21 @@ impl Context {
                 self.flags |= left.status();
                 return lower;
             }
-            if bits == MAX_PRECISION {
-                return self.storage();
-            }
-            bits = (bits * 2).min(MAX_PRECISION);
         }
+        self.storage()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Context;
+
+    #[test]
+    fn refinement_keeps_requested_bits_and_tries_capacity_once() {
+        let wide = Context::new(10_000_001).unwrap();
+        assert_eq!(wide.refinement_bits().next(), Some(10_000_033));
+        assert_eq!(wide.refinement_bits().last(), Some(Context::MAX_PRECISION));
+        let edge = Context::new(Context::MAX_PRECISION - 1).unwrap();
+        assert!(edge.refinement_bits().eq([Context::MAX_PRECISION]));
     }
 }

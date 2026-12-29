@@ -1,5 +1,6 @@
 //! Binary precision, exponent limits and final rounding.
 
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use super::Float;
@@ -182,6 +183,13 @@ impl Context {
     /// Returns the intersection with the mask when nonempty.
     pub const fn check(&self) -> Result<(), Status> {
         self.flags.check_traps(self.traps)
+    }
+
+    /// Probe the allocator before expanding a compact input into a wide
+    /// integer. A successful reservation cannot rule out OS overcommit.
+    pub(crate) fn fits_bits(bits: usize) -> bool {
+        // Skip the probe for less than a megabyte, as for decimal limbs.
+        bits < 1 << 23 || Vec::<u8>::new().try_reserve_exact(bits.div_ceil(8)).is_ok()
     }
 
     /// An exact result would exceed the available storage.

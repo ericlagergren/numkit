@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    BigUint, MAX_EXPONENT, MAX_PRECISION, Rounding, Status,
+    BigUint, MAX_EXPONENT, Rounding, Status,
     binary::{Context, Float},
 };
 
@@ -74,7 +74,7 @@ fn exact_and_special() -> Test {
         assert!(c.sinc_pi(&bad).is_nan());
         assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     }
-    for mut exhausted in [c, Context::new(MAX_PRECISION)?] {
+    for mut exhausted in [c, Context::new(Context::MAX_PRECISION)?] {
         assert!(exhausted.sinc_pi(&Float::from(0.5)).is_nan());
         assert_eq!(exhausted.clear_status(), Status::INSUFFICIENT_STORAGE);
     }

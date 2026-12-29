@@ -359,3 +359,25 @@ fn binary_digit_views_agree_at_both_ends() {
         assert_eq!(borrowed.next_back(), None);
     }
 }
+
+#[test]
+fn dense_quotients_and_sparse_remainders() {
+    // 2^even = 1 mod 3. The quotient has an alternating significand
+    // ending in one, so normalization cannot shorten it.
+    let three = Float::from(3);
+    let x = Float::from_parts(false, BigUint::ONE, 10_000_002).unwrap();
+    let q = x.checked_div_int(&three).unwrap();
+    assert_eq!(q.precision(), 10_000_001);
+    assert_eq!(q.exponent(), 0);
+    assert_eq!(&q * &three + Float::ONE, x);
+    assert_eq!(x.checked_rem_near(&three), Ok(Float::ONE));
+
+    // The same remainder rules work without storing a dense quotient.
+    let odd = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT).unwrap();
+    assert_eq!(odd.checked_div_int(&three), Err(ConversionError::Range));
+    assert_eq!(odd.checked_rem_near(&three), Ok(-Float::ONE));
+    assert_eq!((-&odd).checked_rem_euclid(&three), Ok(Float::ONE));
+    let multiple = Float::from_parts(false, BigUint::from(3u8), MAX_EXPONENT).unwrap();
+    assert_eq!(multiple.checked_div_int(&three), Ok(odd));
+    assert!(multiple.checked_is_multiple_of(&three).unwrap());
+}
