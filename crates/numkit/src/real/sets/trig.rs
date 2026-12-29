@@ -11,6 +11,48 @@ use crate::{
     },
 };
 
+/// Exact binary64 constants. The rational test below proves
+/// H + LOW < π/2 < H + HIGH for both endpoint types.
+const H: f64 = core::f64::consts::FRAC_PI_2;
+/// Lower endpoint for the low part.
+const LOW: f64 = f64::from_bits(0x3c91_a626_3314_5c06);
+/// Upper endpoint for the low part.
+const HIGH: f64 = f64::from_bits(0x3c91_a626_3314_5c07);
+
+/// Retry an inconclusive cosine sign near ±π/2 using the original
+/// interval endpoint. Subtract H before the low part, so the small
+/// difference survives even when rounding x alone would lose it.
+fn near_pole<T: RealEndpoint>(
+    x: &T,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<(Bounds<T>, bool), RealError> {
+    let magnitude = x.try_abs()?;
+    if magnitude < T::ONE || magnitude > T::from(3) {
+        return Err(RealError::Unresolved);
+    }
+    let high = Bounds::singleton(T::from(H))?;
+    let low = Bounds::new(T::from(LOW), T::from(HIGH))?;
+    let d = Bounds::singleton(magnitude)?
+        .sub_with(&high, cx)?
+        .sub_with(&low, cx)?;
+    if d.contains_zero() || !series::reduced(&d) {
+        return Err(RealError::Unresolved);
+    }
+    let (sin, cos) = series::sin_cos(&d, cx, meter)?;
+    if sin.contains_zero() {
+        return Err(RealError::Unresolved);
+    }
+    // cos(x) = cos(|x|) = −sin(d). Tangent is odd and tan(|x|) = −cot(d).
+    let cot = cos.div_with(&sin, cx)?;
+    let tangent = if x.is_sign_negative() {
+        cot
+    } else {
+        cot.try_neg()?
+    };
+    Ok((tangent, sin.as_bounds().1 < &T::ZERO))
+}
+
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose sine in radians over the whole measurement, including interior extrema.
     ///
@@ -82,6 +124,8 @@ impl<T: RealEndpoint> RealSet<T> {
 
     /// Enclose tangent in radians, preserving two rays across a pole.
     /// A full period covers all real values and at least one pole.
+    /// For intervals, an inconclusive endpoint near ±π/2 gets one
+    /// additional sign test using that endpoint before rounding.
     ///
     /// # Errors
     ///
@@ -127,20 +171,32 @@ impl<T: RealEndpoint> RealSet<T> {
         // On an arc shorter than π a change of cosine sign is necessary
         // and sufficient for exactly one pole. Finite endpoints are
         // rational, so neither can equal an odd multiple of π/2.
-        let mut endpoint = |x: &Bounds<T>| -> Result<_, RealError> {
+        let originals = match self {
+            Self::Interval(x) => Some(x.as_bounds()),
+            _ => None,
+        };
+        let mut endpoint = |x: &Bounds<T>, original: Option<&T>| -> Result<_, RealError> {
             let (sin, cos) = series::sin_cos(x, &mut cx, &mut meter)?;
             if cos.contains_zero() {
-                return Err(RealError::Unresolved);
+                let value = original.ok_or(RealError::Unresolved)?;
+                let (tan, positive) = near_pole(value, &mut cx, &mut meter)?;
+                // This certificate covers just one exact endpoint. The
+                // other may round to x from the opposite side of a pole.
+                return Ok((tan, positive, false));
             }
-            Ok((sin.div_with(&cos, &mut cx)?, cos.as_bounds().0 > &T::ZERO))
+            Ok((
+                sin.div_with(&cos, &mut cx)?,
+                cos.as_bounds().0 > &T::ZERO,
+                true,
+            ))
         };
-        let (left, positive) = endpoint(&a)?;
-        if a == b && !a.contains_zero() {
+        let (left, positive, shared) = endpoint(&a, originals.map(|(l, _)| l))?;
+        if shared && a == b && !a.contains_zero() {
             // The shared enclosure contains both endpoints. The cosine
             // test above excludes poles throughout this whole enclosure.
             return Ok(SetImage::Defined(left));
         }
-        let (right, other_positive) = endpoint(&b)?;
+        let (right, other_positive, _) = endpoint(&b, originals.map(|(_, h)| h))?;
         // Tangent increases on each branch. At a pole the left
         // endpoint starts the right ray, and vice versa.
         let lo = left.into_bounds().0;
@@ -408,8 +464,40 @@ fn arc<T: RealEndpoint>(a: &Sample<T>, b: &Sample<T>) -> Result<Bounds<T>, RealE
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, RealError, hyperbolic_range};
-    use crate::Decimal;
+    use super::{Bounds, H, HIGH, LOW, RealError, hyperbolic_range};
+    use crate::{ConversionError, Decimal, Rational, binary::Float};
+
+    #[test]
+    fn split_half_pi_contains_the_machin_bounds() -> Result<(), ConversionError> {
+        fn atan_recip(d: u128) -> Result<(Rational, Rational), ConversionError> {
+            // The alternating series after 32 and 33 terms brackets atan(1/d).
+            let mut power = Rational::new(1, d)?;
+            let square = &power * &power;
+            let mut sum = Rational::ZERO;
+            for i in 0..32_u128 {
+                let sign = if i % 2 == 0 { 1 } else { -1 };
+                sum += &power * Rational::new(sign, 2 * i + 1)?;
+                power *= &square;
+            }
+            let next = power * Rational::new(1, 65)?;
+            Ok((sum.clone(), sum + next))
+        }
+        let (a, b) = atan_recip(5)?;
+        let (c, d) = atan_recip(239)?;
+        let lower = Rational::from_integer(8) * a - Rational::from_integer(2) * d;
+        let upper = Rational::from_integer(8) * b - Rational::from_integer(2) * c;
+        assert!(lower < upper);
+        for f in [H, LOW, HIGH] {
+            assert_eq!(
+                Float::from(f).to_rational()?,
+                Decimal::from(f).to_rational()?
+            );
+        }
+        let h = Decimal::from(H).to_rational()?;
+        assert!(&h + Decimal::from(LOW).to_rational()? < lower);
+        assert!(upper < h + Decimal::from(HIGH).to_rational()?);
+        Ok(())
+    }
 
     #[test]
     fn hyperbolic_endpoint_counts() -> Result<(), RealError> {

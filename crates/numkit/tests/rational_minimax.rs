@@ -36,10 +36,10 @@ fn best_constant_and_error_are_separate_claims() -> Test {
 }
 
 #[test]
-fn all_allowed_degrees_on_affine_intervals() -> Test {
+fn chebyshev_alternation_on_affine_intervals() -> Test {
     let linear = P::new([Q::new(1, 2)?, Q::new(-3, 2)?]);
     let mut checked = 0;
-    for n in 1..=P::MAX_MINIMAX_DEGREE {
+    for n in 1..=18 {
         let residual = t(n).compose(&linear);
         let candidate = if n == 1 { p([1]) } else { p([2, -5]) };
         for sign in [-1, 1] {
@@ -58,7 +58,7 @@ fn all_allowed_degrees_on_affine_intervals() -> Test {
             );
         }
     }
-    assert_eq!(checked, 64);
+    assert_eq!(checked, 72);
     Ok(())
 }
 
@@ -162,27 +162,50 @@ fn exact_targets_and_invalid_domains() -> Test {
 }
 
 #[test]
-fn size_limits_precede_shortcuts() -> Test {
-    let range = Err(ConversionError::Range);
-    let check = |f: &P, g: &P, e: &Q, end: Q, steps| {
-        f.certify_minimax(g, usize::MAX, e, Q::ZERO..=end, steps)
-    };
-    let zero = P::ZERO;
+fn large_components_and_exact_shortcuts() -> Test {
+    let scale = q(2).checked_powi(512)?;
+    let candidate = t(17) * P::new([scale.clone()]);
+    let f = &candidate + &t(18) * P::new([scale.clone()]);
+    let check = |m, e: &Q| f.certify_minimax(&candidate, m, e, q(-1)..=q(1), u32::MAX);
+    assert_eq!(check(17, &scale)?, Some(true));
+    assert_eq!(check(16, &scale)?, Some(false));
+    assert_eq!(check(17, &-&scale), Err(ConversionError::Invalid));
+    assert_eq!(check(usize::MAX, &Q::ZERO)?, Some(false));
     assert_eq!(
-        check(&zero, &zero, &Q::ZERO, Q::ONE, P::MAX_MINIMAX_STEPS + 1),
-        range
+        f.certify_minimax(&f, usize::MAX, &Q::ZERO, -&scale..=scale, u32::MAX)?,
+        Some(true)
     );
-    let large = q(2).checked_powi(P::MAX_MINIMAX_BITS as i32)?;
-    assert_eq!(check(&zero, &zero, &Q::ZERO, large.clone(), 0), range);
-    assert_eq!(check(&zero, &zero, &large, Q::ONE, 0), range);
-    let denominators = P::new([
-        q(2).checked_powi(-400)?,
-        q(3).checked_powi(-250)?,
-        q(5).checked_powi(-170)?,
-    ]);
-    for invalid in [t(P::MAX_MINIMAX_DEGREE + 1), P::new([large]), denominators] {
-        assert_eq!(check(&invalid, &zero, &Q::ZERO, Q::ONE, 0), range);
-        assert_eq!(check(&zero, &invalid, &Q::ZERO, Q::ONE, 0), range);
+    Ok(())
+}
+
+#[test]
+fn large_common_denominator() -> Test {
+    // Pairwise coprime denominators with product above 2^1024.
+    // This odd, strictly increasing polynomial has opposite extrema
+    // at ±1, so zero is the best constant with error a + b + c.
+    let a = q(2).checked_powi(-400)?;
+    let b = q(3).checked_powi(-250)?;
+    let c = q(5).checked_powi(-170)?;
+    let error = &a + &b + &c;
+    let f = P::new([a, Q::ZERO, b, Q::ZERO, c, Q::ZERO]);
+    for (m, want) in [(0, true), (1, false)] {
+        assert_eq!(
+            f.certify_minimax(&P::ZERO, m, &error, q(-1)..=q(1), 0)?,
+            Some(want)
+        );
     }
+    Ok(())
+}
+
+#[test]
+fn contact_order_after_4097_splits() -> Test {
+    // The two simple contacts are 1 and 2. After 4096 splits both
+    // remain in (0, 4). The next midpoint exposes the crossing at 2.
+    let f = p([2, -3]);
+    let end = q(2).checked_powi(4098)?;
+    let check = |steps| f.certify_minimax(&P::ZERO, 0, &Q::ONE, Q::ZERO..=end.clone(), steps);
+    assert_eq!(check(4096)?, None);
+    assert_eq!(check(4097)?, Some(false));
+    assert_eq!(check(u32::MAX)?, Some(false));
     Ok(())
 }

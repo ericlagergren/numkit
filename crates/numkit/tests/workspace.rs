@@ -45,6 +45,43 @@ unsafe impl GlobalAlloc for Largest {
     }
 }
 
+/// Check each query separately so setup and sign changes stay outside
+/// the measured region.
+#[test]
+fn binary_ball_comparisons_borrow_significands() {
+    use std::hint::black_box;
+
+    use numkit::{Ball, BigUint, Inspect, MAX_EXPONENT, binary::Float};
+
+    fn no_alloc<T>(f: impl FnOnce() -> T) -> T {
+        LARGEST.set(0);
+        let value = black_box(f());
+        assert_eq!(LARGEST.get(), 0);
+        value
+    }
+
+    let sig = (BigUint::ONE << 512usize) + 1u8;
+    let near = Float::from_parts(false, sig.clone(), -512).unwrap();
+    let tiny = Float::from_parts(false, sig, -MAX_EXPONENT).unwrap();
+    for sign in [false, true] {
+        let signed = |x: Float| x.with_sign(sign);
+        let unit = Ball::new(signed(Float::ONE), Float::ONE).unwrap();
+        let zero = Ball::new(signed(Float::ZERO), Float::ZERO).unwrap();
+        let narrow = Ball::new(signed(tiny.clone()), tiny.clone()).unwrap();
+        let point = Ball::new(signed(near.clone()), Float::ZERO).unwrap();
+        let outside = -narrow.center();
+
+        assert_eq!(no_alloc(|| black_box(&near).iter_digits().sum::<u8>()), 2);
+        assert!(no_alloc(|| black_box(&near) > black_box(&Float::ONE)));
+        for x in [&zero, &point, &narrow] {
+            assert!(no_alloc(|| black_box(&unit).contains_ball(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).overlaps(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).contains(black_box(x.center()))));
+        }
+        assert!(!no_alloc(|| black_box(&unit).contains(black_box(&outside))));
+    }
+}
+
 /// The logarithm splits off the power of ten, so the leading zeros of its
 /// operand need no digits. They used to ask for 100,000, or 41 KB, and the
 /// calls took seconds.
@@ -97,6 +134,43 @@ fn repeated_products_reuse_scratch() {
     assert_eq!(LARGEST.get(), 0);
     assert_eq!(out, expected);
     assert!(ctx.status().is_empty());
+}
+
+#[test]
+fn clenshaw_curtis_allocates_only_for_complete_grids() {
+    use numkit::ClenshawCurtisStop::{Converged, EvaluationLimit};
+
+    LARGEST.set(0);
+    let report = Decimal::clenshaw_curtis(
+        Decimal::ZERO,
+        Decimal::ONE,
+        Context::MAX_PRECISION - 24,
+        &Decimal::ZERO,
+        2,
+        |_, _| Err(numkit::ConversionError::Invalid),
+    )
+    .unwrap();
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(report.stop, EvaluationLimit);
+    assert_eq!(report.evaluations, 0);
+
+    let run = |budget| {
+        LARGEST.set(0);
+        let report = Decimal::clenshaw_curtis(
+            Decimal::ZERO,
+            Decimal::ONE,
+            24,
+            &Decimal::new(1, 12),
+            budget,
+            |_, _| Ok(Decimal::ONE),
+        )
+        .unwrap();
+        let largest = LARGEST.get();
+        assert_eq!(report.stop, Converged);
+        assert_eq!(report.evaluations, 9);
+        largest
+    };
+    assert_eq!(run(9), run(u32::MAX));
 }
 
 /// The exact product exceeds u128, but the binary kernel can round it
@@ -276,6 +350,7 @@ mod custom {
         calls: Cell<usize>,
         live: Cell<usize>,
         fail: Cell<bool>,
+        refuse: Cell<bool>,
     }
 
     // SAFETY: System handles every block and layout. Counters are local to
@@ -283,6 +358,9 @@ mod custom {
     unsafe impl Allocator for Count {
         fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
             assert!(!self.fail.get(), "simulated allocator panic");
+            if self.refuse.get() {
+                return Err(AllocError);
+            }
             let block = System.allocate(layout)?;
             self.calls.set(self.calls.get() + 1);
             self.live.set(self.live.get() + 1);
@@ -293,6 +371,30 @@ mod custom {
             // SAFETY: The block was allocated by System with this layout.
             unsafe { System.deallocate(ptr, layout) };
         }
+    }
+
+    #[test]
+    fn quadrature_handles_node_and_sample_allocation_failures() {
+        let alloc = Count::default();
+        alloc.refuse.set(true);
+        let failure = numkit::GaussLegendreError::Arithmetic(numkit::ConversionError::Range);
+        assert_eq!(
+            GaussLegendre::new_in(u32::MAX, 16, &alloc).err(),
+            Some(failure)
+        );
+        alloc.refuse.set(false);
+        let rule = GaussLegendre::new_in(2, 16, &alloc).unwrap();
+        alloc.refuse.set(true);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Err(failure),
+        );
+        assert_eq!(alloc.live.get(), 1);
+        alloc.refuse.set(false);
+        assert_eq!(
+            rule.integrate(&Decimal::ZERO, &Decimal::ONE, |_, _| Ok(Decimal::ONE)),
+            Ok(Decimal::ONE),
+        );
     }
 
     #[test]
@@ -626,7 +728,12 @@ mod custom {
                 quotient.total_cmp(&control.div(&x, &y)),
                 std::cmp::Ordering::Equal
             );
-            assert_eq!(alloc.live.get(), 2);
+            // The two work buffers and the cached transform roots.
+            assert_eq!(alloc.live.get(), 3);
+            let warmed = alloc.calls.get();
+            ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
+            assert_eq!(alloc.calls.get(), warmed);
+            assert_eq!(product, control.mul(&x, &y));
             ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
             assert_eq!(
                 rem.total_cmp(&control.rem(&y, &x)),

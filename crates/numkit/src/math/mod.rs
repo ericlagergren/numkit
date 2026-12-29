@@ -10,7 +10,7 @@ mod bessel;
 mod beta;
 mod elliptic;
 
-pub(crate) use self::{gamma::factorial, work::Work};
+pub(crate) use self::{constants::binary_pi_bounds, gamma::factorial, work::Work};
 use crate::{
     BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status,
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
@@ -61,6 +61,18 @@ mod certified_log;
 
 // Entire real solutions of the Airy equation.
 mod airy;
+
+/// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
+/// also depend on the sign, including when the result is a signed zero.
+const fn reflected(mode: Rounding) -> Rounding {
+    match mode {
+        Rounding::Ceiling => Rounding::Floor,
+        Rounding::Floor => Rounding::Ceiling,
+        Rounding::HalfCeiling => Rounding::HalfFloor,
+        Rounding::HalfFloor => Rounding::HalfCeiling,
+        other => other,
+    }
+}
 
 impl Context {
     /// Computes the square root, rounded to nearest with ties
@@ -153,6 +165,7 @@ impl Context {
 
 mod dirichlet;
 mod incomplete_gamma;
+pub(crate) use incomplete_gamma::integer as integer_gamma;
 mod weierstrass;
 
 /// Largest workspace, in decimal places including guard digits.
@@ -302,8 +315,8 @@ impl Context {
     ///
     /// The functions rounded to nearest are irrational after their exact
     /// cases, so more places eventually separate them from a midpoint. At
-    /// the workspace limit the last approximation is used, which is within
-    /// one unit in the last place. Other functions can be exact here.
+    /// the workspace limit we use the last approximation. Agreement between
+    /// passes does not establish a worst-case error bound.
     fn refined(
         &mut self,
         extra: usize,
@@ -378,7 +391,11 @@ impl Context {
         }
     }
 
-    /// Natural exponential, rounded to nearest with even ties.
+    /// Natural exponential using guarded half-even arithmetic.
+    ///
+    /// At the workspace limit the general path can return its last
+    /// approximation. For a directed enclosure check with explicit exhaustion
+    /// use [`Self::exp_certified`] with the desired rounding mode.
     pub fn exp(&mut self, x: &impl Operand) -> Decimal {
         self.exponential(&x.as_decimal())
     }
