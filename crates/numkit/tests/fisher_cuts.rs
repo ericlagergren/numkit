@@ -167,3 +167,52 @@ fn clamping_and_subnormal_flags() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn tails_at_the_global_exponent_limit() -> Test {
+    let (two, four, sixty_four) = (D::from(2), D::from(4), D::from(64));
+    let small: D = "1e-500000000000000000".parse()?;
+    let smaller: D = "1e-600000000000000000".parse()?;
+    let large: D = "1e500000000000000000".parse()?;
+    let larger: D = "1e600000000000000000".parse()?;
+    let beyond_emax: D = "1e1000000000000000000".parse()?;
+    let one_square: D = "1e-1000000000000000000".parse()?;
+    let three_squares: D = "3e-1000000000000000000".parse()?;
+    let six_smaller: D = "6e-600000000000000000".parse()?;
+    let below_etiny: D = "1e-1000000000000000010".parse()?;
+    for mode in MODES {
+        let mut cx = Context::new(6)?.with_rounding(mode);
+        let mut reference = cx;
+        let expected = reference.round(&side(&one_square, true));
+        assert_eq!(cx.f_pdf(&large, &two, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&below_etiny);
+        assert_eq!(cx.f_pdf(&larger, &two, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&one_square, true));
+        assert_eq!(cx.f_sf(&beyond_emax, &two, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&three_squares, true));
+        assert_eq!(cx.f_cdf(&small, &four, &four), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&three_squares, true));
+        assert_eq!(cx.f_sf(&large, &four, &four), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&six_smaller, true));
+        assert_eq!(cx.f_pdf(&smaller, &four, &four), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        // 1 - (1+1/(32x))^-32 is just below 1/x. Terms of its
+        // comparison polynomial have exponent magnitudes beyond i64.
+        let expected = reference.round(&side(&small, true));
+        assert_eq!(cx.f_sf(&large, &sixty_four, &two), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        let expected = reference.round(&side(&one_square, true));
+        assert_eq!(
+            cx.f_sf(&beyond_emax, &sixty_four, &two),
+            expected,
+            "{mode:?}"
+        );
+        assert_eq!(cx.clear_status(), reference.clear_status());
+    }
+    Ok(())
+}

@@ -1,7 +1,7 @@
 //! Continuous laws reducible to the regularized incomplete beta integral.
 
 use super::{Context, Decimal, Operand, Status};
-use crate::{ConversionError, Interval, Rounding};
+use crate::{ConversionError, Interval, Rounding, Small};
 
 mod fisher;
 
@@ -288,12 +288,23 @@ impl Context {
         match op {
             Op::Inv => self.div(x, &down.sub(&one, x)),
             Op::Isf => self.div(&down.sub(&one, x), x),
-            Op::Cdf => self.div(x, &up.add(&one, x)),
-            Op::Sf => self.div(&one, &up.add(&one, x)),
-            Op::Pdf => {
-                let sum = up.add(&one, x);
-                let square = { Self::UNLIMITED }.mul(&sum, &sum);
-                self.div(&one, &square)
+            Op::Cdf | Op::Sf | Op::Pdf => {
+                // Give the denominator a unit-scale leading term. Its
+                // square stays finite even when (1+x)^2 would overflow.
+                // Carry the removed scale into the final division.
+                let scale = x.adjusted().max(0);
+                let scaled_one = Decimal::raw(false, Small(1), -scale);
+                let mut scaled_x = x.clone();
+                scaled_x.exp -= scale;
+                let sum = up.add(&scaled_one, &scaled_x);
+                match op {
+                    Op::Cdf => self.div(&scaled_x, &sum),
+                    Op::Sf => self.div(&scaled_one, &sum),
+                    _ => {
+                        let square = { Self::UNLIMITED }.mul(&sum, &sum);
+                        self.div(&Decimal::raw(false, Small(1), -2 * scale), &square)
+                    }
+                }
             }
         }
     }
@@ -309,7 +320,16 @@ fn coordinates(
 ) -> Result<(Bounds, Bounds), ConversionError> {
     let (u, v) = match law {
         Law::Student => (point(d)?, point(x)?.square_with(c)?),
-        Law::Fisher => (point(d)?.mul_with(&point(x)?, c)?, point(e)?),
+        Law::Fisher => {
+            // Both coordinates share the same denominator. Remove
+            // enough scale to leave a carry digit in dx+e.
+            let scale = ((d.adjusted() + x.adjusted() + 2).max(e.adjusted() + 1) - c.emax).max(0);
+            let mut x = x.clone();
+            let mut e = e.clone();
+            x.exp -= scale;
+            e.exp -= scale;
+            (point(d)?.mul_with(&point(&x)?, c)?, point(&e)?)
+        }
         Law::Beta => return Ok((point(x)?, point(&Decimal::ONE)?.sub_with(&point(x)?, c)?)),
     };
     let sum = u.add_with(&v, c)?;
@@ -327,10 +347,7 @@ fn probability(
 ) -> Pass {
     let (u, v) = coordinates(c, law, x, d, e)?;
     if law == Law::Fisher
-        && a.is_integer()
-        && b.is_integer()
-        && let (Ok(m), Ok(n)) = (u32::try_from(a), u32::try_from(b))
-        && m.checked_add(n).is_some_and(|sum| sum <= 65)
+        && let Some((m, n)) = fisher::shapes(a, b)
     {
         return fisher::tail(c, &u, &v, m, n, upper);
     }
@@ -411,22 +428,27 @@ fn quantile(
 
 /// Use B(n,b)^(-1) = b (b+1) ... (b+n-1)/(n-1)! when affordable.
 /// This settles exact polynomial densities without taking logarithms.
-fn normalization(c: &mut Context, a: &Decimal, b: &Decimal) -> Pass {
+fn normalization(
+    c: &mut Context,
+    a: &Decimal,
+    b: &Decimal,
+) -> Result<(Bounds, Bounds), ConversionError> {
     let (a, b) = if a.is_integer() { (a, b) } else { (b, a) };
+    let mut denominator = point(&Decimal::ONE)?;
     if a.is_integer()
         && let Ok(n) = usize::try_from(a)
         && n <= c.p
     {
-        let mut value = point(b)?;
+        let mut numerator = point(b)?;
         for j in 1..n {
             let k = point(&Decimal::from(j))?;
-            value = value
-                .mul_with(&point(b)?.add_with(&k, c)?, c)?
-                .div_with(&k, c)?;
+            numerator = numerator.mul_with(&point(b)?.add_with(&k, c)?, c)?;
+            denominator = denominator.mul_with(&k, c)?;
         }
-        Ok(value)
+        Ok((numerator, denominator))
     } else {
-        super::super::probability::beta_normalization(c, a, b)?.exp_with(c)
+        let value = super::super::probability::beta_normalization(c, a, b)?.exp_with(c)?;
+        Ok((value, denominator))
     }
 }
 
@@ -451,25 +473,61 @@ fn density(
     [a, b]: [&Decimal; 2],
     [d, e]: [&Decimal; 2],
 ) -> Pass {
-    let norm = normalization(c, a, b)?;
-    let (u, v) = coordinates(c, law, x, d, e)?;
+    let (mut numerator, mut denominator) = normalization(c, a, b)?;
     let mut exact = Context::UNLIMITED;
-    let (left, right) = match law {
-        Law::Beta => (exact.sub(a, &Decimal::ONE), exact.sub(b, &Decimal::ONE)),
+    if law == Law::Student
+        && let Ok(n) = u64::try_from(a)
+        && 2 * i128::from(x.adjusted()).abs().max(20) * (i128::from(n) + 1)
+            < i128::from(crate::MAX_EXPONENT)
+    {
+        // For even degrees the powers of d and d+x² are integral
+        // after extracting one square root. Independent roots of
+        // d/(d+x²) and d can obscure an exact density.
+        let d = point(d)?;
+        let sum = d.add_with(&point(x)?.square_with(c)?, c)?;
+        numerator = numerator.mul_with(&power(c, &d, a)?, c)?;
+        denominator = denominator
+            .mul_with(&power(c, &sum, a)?, c)?
+            .mul_with(&sum.sqrt_with(c)?, c)?;
+        return numerator.div_with(&denominator, c);
+    }
+    let (u, v) = coordinates(c, law, x, d, e)?;
+    match law {
+        Law::Beta => {
+            for (base, shape) in [(&u, a), (&v, b)] {
+                let exponent = exact.sub(shape, &Decimal::ONE);
+                if exponent.is_sign_negative() {
+                    // Defer the reciprocal so other rational factors
+                    // can cancel it before any quotient needs rounding.
+                    denominator = denominator.mul_with(&power(c, base, &-exponent)?, c)?;
+                } else {
+                    numerator = numerator.mul_with(&power(c, base, &exponent)?, c)?;
+                }
+            }
+        }
         Law::Student => {
             let sum = exact.add(a, b);
-            return norm
-                .mul_with(&power(c, &u, &sum)?, c)?
-                .div_with(&point(d)?.sqrt_with(c)?, c);
+            numerator = numerator.mul_with(&power(c, &u, &sum)?, c)?;
+            denominator = denominator.mul_with(&point(d)?.sqrt_with(c)?, c)?;
         }
-        Law::Fisher => (a.clone(), b.clone()),
-    };
-    let product = norm
-        .mul_with(&power(c, &u, &left)?, c)?
-        .mul_with(&power(c, &v, &right)?, c)?;
-    if law == Law::Fisher {
-        product.div_with(&point(x)?, c)
-    } else {
-        Ok(product)
+        Law::Fisher => {
+            if x < &Decimal::ONE && fisher::shapes(a, b).is_some() {
+                // Cancel x before evaluating a small power that could
+                // underflow. The coordinates satisfy u/x = (d/e)v.
+                let left = exact.sub(a, &Decimal::ONE);
+                let right = exact.add(b, &Decimal::ONE);
+                numerator = numerator
+                    .mul_with(&power(c, &u, &left)?, c)?
+                    .mul_with(&power(c, &v, &right)?, c)?
+                    .mul_with(&point(d)?, c)?;
+                denominator = denominator.mul_with(&point(e)?, c)?;
+            } else {
+                numerator = numerator
+                    .mul_with(&power(c, &u, a)?, c)?
+                    .mul_with(&power(c, &v, b)?, c)?;
+                denominator = denominator.mul_with(&point(x)?, c)?;
+            }
+        }
     }
+    numerator.div_with(&denominator, c)
 }
