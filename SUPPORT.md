@@ -2782,9 +2782,11 @@ heuristic.
   `f.revert_series(n)` requires `f(0) = 0` and `f′(0) ≠ 0` and gives the
   two-sided inverse modulo `xⁿ`. Orders 0 and 1 give zero on valid input.
   Lagrange inversion takes at most cubic work in rational operations
-  and linear scratch space up to order 256. Higher orders give `Range`.
-  Limit coefficient sizes separately. These formal identities give no
-  analytic remainder bound.
+  and linear scratch space. A linear input needs no order-sized storage.
+  Otherwise, failure to reserve the coefficient buffers gives `Range`.
+  Limit the order and coefficient sizes for untrusted inputs. Arithmetic
+  can still exhaust memory. These formal identities give no analytic
+  remainder bound.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit
