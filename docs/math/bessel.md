@@ -9,8 +9,8 @@ For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
 The power series supports |x| ≤ 928 and |n| ≤ 1,539,948. Above that
 argument limit J uses a [Hankel expansion](bessel-wave.md) or the convergent
 series for |n| ≤ 256 and adjusted exponents through 1,572,864. I uses
-the power series within |x| ≤ 928. Inputs beyond these ranges, unlimited precision
-and unresolved rounding all return a quiet NaN with `INSUFFICIENT_STORAGE`.
+the power series within |x| ≤ 928. Unsupported inputs, exact contexts
+and unresolved rounding return a quiet NaN with `INSUFFICIENT_STORAGE`.
 NaNs follow the context propagation rules. The following special cases are
 handled before the work limits.
 
@@ -46,8 +46,9 @@ For r = |x|, the sum of absolute magnitudes is Iₘ(r) ≤ exp(r).
 Indeed each term is bounded by r^(2k+m)/(2k+m)! since the binomial
 coefficient C(2k+m,k) is at most 2^(2k+m). As exp(r) < 10^(r/2)
 for positive r, start with the requested precision plus 48 digits and
-ceil(r/2) additional places for possible cancellation. The scalar
-argument range remains r ≤ 928.
+ceil(r/2) additional places for possible cancellation. The fallback for
+large J arguments adds the same cancellation guard to the current working
+precision.
 
 The stopping threshold is relative to the leading term of the
 normalized series. It does not imply a small absolute error in J.
