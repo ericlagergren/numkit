@@ -140,6 +140,9 @@ impl Series<'_> {
                 lo = down.add(&lo, &a);
                 hi = up.add(&hi, &b);
             }
+            if !lo.is_finite() || !hi.is_finite() {
+                return None;
+            }
         }
         None
     }

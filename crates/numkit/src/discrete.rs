@@ -182,8 +182,8 @@ fn last_reciprocals() -> Result<(), ConversionError> {
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] if even a lower bound on the initial
-/// row exceeds the address space or its vector cannot be reserved. Later
+/// Returns [`ConversionError::Range`] if the allocator refuses the row
+/// vector or a lower bound on its initial coefficient storage. Later
 /// integer allocations can still exhaust memory. Odd indices need no row.
 pub fn bernoulli(n: u32) -> Result<Rational, ConversionError> {
     match n {
@@ -216,10 +216,11 @@ fn tangent(m: u32) -> Result<BigUint, ConversionError> {
     // The last floor(m/2) entries of the first row are at least
     // floor(m/2)! each. Since r! ≥ 2^(r−1), they need at least
     // floor(m/2)^2 bits in total, even before allocation overhead.
-    let half = u128::from(m / 2);
-    if half * half > 8u128 << usize::BITS {
-        return Err(ConversionError::Range);
-    }
+    let half = u64::from(m / 2);
+    let bytes = usize::try_from((half * half).div_ceil(8)).map_err(|_| ConversionError::Range)?;
+    Vec::<u8>::new()
+        .try_reserve_exact(bytes)
+        .map_err(|_| ConversionError::Range)?;
     let mut row = Vec::new();
     row.try_reserve_exact(m as usize)
         .map_err(|_| ConversionError::Range)?;

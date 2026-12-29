@@ -99,10 +99,42 @@ fn special_cases_and_limits() -> Test {
         }
     }
     let mut c = Context::new(20)?;
-    for s in [Decimal::from(-1025), Decimal::new(-15, 1)] {
+    for s in [
+        -Decimal::from(u32::MAX),
+        -Decimal::from(u32::MAX - 2),
+        Decimal::new(-15, 1),
+    ] {
         assert!(c.zeta(&s).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
+    Ok(())
+}
+
+#[test]
+fn negative_odd_beyond_historical_limit() -> Test {
+    // Adjacent 50-digit bounds from FLINT's exact -B_1026 / 1026.
+    for (mode, expected) in [
+        (
+            Rounding::Floor,
+            "-12974490468739322867304423000893702133243984595432e1775",
+        ),
+        (
+            Rounding::Ceiling,
+            "-12974490468739322867304423000893702133243984595431e1775",
+        ),
+    ] {
+        let mut c = Context::new(50)?.with_rounding(mode);
+        assert_eq!(c.zeta(&Decimal::from(-1025)), expected.parse::<Decimal>()?);
+        assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn excessive_zeta_workspace_signals_storage() -> Test {
+    let mut c = Context::new(Context::MAX_PRECISION - 64)?;
+    assert!(c.zeta(&Decimal::from(2)).is_nan());
+    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
 
