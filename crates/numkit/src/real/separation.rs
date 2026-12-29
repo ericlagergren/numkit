@@ -47,6 +47,22 @@ impl Height {
         }
     }
 
+    /// Preserve a separate radix scale in the numerator or denominator bound.
+    pub(super) fn scaled(mut self, exponent: i128) -> Self {
+        if exponent < 0 {
+            self.d += exponent.unsigned_abs();
+        } else {
+            self.n += exponent as u128;
+        }
+        self
+    }
+
+    /// Swap numerator and denominator bounds for a nonzero value.
+    pub(super) fn reciprocal(mut self) -> Self {
+        core::mem::swap(&mut self.n, &mut self.d);
+        self
+    }
+
     /// Bound the stored significand and its radix scaling.
     pub(super) fn exact<T: RealEndpoint>(x: &T) -> Self {
         // Keep the exponent symbolic, even for very small inputs.

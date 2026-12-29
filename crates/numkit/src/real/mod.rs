@@ -490,16 +490,19 @@ impl<T: RealEndpoint> Real<T> {
     /// bases are outside this operation's domain even for integral exponents.
     ///
     /// During evaluation, a reduced rational exponent can admit an exact
-    /// rational root. The evaluator then raises that root (or its reciprocal)
-    /// by directed squaring, one reduction per remaining numerator bit.
-    /// If [`Evaluator::step_with_budget`] interrupts this operation, the
-    /// next exponent bit, projected factor and outward accumulator stay
-    /// available for the next slice at the same precision.
+    /// rational root. The evaluator cancels exponents of nested positive
+    /// powers and checks the stored integer factors and symbolic radix
+    /// scales for perfect roots. Numerator powering uses directed squaring,
+    /// one reduction per remaining bit.
+    /// If [`Evaluator::step_with_budget`] interrupts the loop, the evaluator
+    /// saves the next exponent bit, projected factor and outward accumulator
+    /// for the next slice at the same precision.
     ///
-    /// A pass can decline the proof when recovering an operand would expand
-    /// a large radix shift or product, or a root index exceeds the integer
-    /// kernel. Other paths include directed roots and
-    /// `exp(exponent * ln(self))`. Exact equality can remain undecided.
+    /// Exact probes can decline to expand a radix shift or product that
+    /// would exceed the operand sizes and working precision. When no exact
+    /// root is recovered, the evaluator can use a directed endpoint root
+    /// or `exp(exponent * ln(self))`. Equality of general real expressions
+    /// can remain undecided.
     ///
     /// ```
     /// use numkit::Decimal;

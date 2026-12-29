@@ -29,6 +29,8 @@ mod sealed {
         fn abs(&self) -> Self;
         /// Unsigned significand and radix for an exact logarithm argument.
         fn log_parts(&self) -> (BigUint, u8);
+        /// Positive stored coefficient and scale for a rational power.
+        fn power_part(coefficient: BigUint, exponent: i64) -> Result<Self, ConversionError>;
         /// Exact operand using shift space proportional to this pass.
         fn pass_ratio(&self, p: usize) -> Option<crate::Rational>;
         /// The exact value, within the size limit for affine forms.
@@ -62,6 +64,9 @@ mod sealed {
         }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.coefficient(), 10)
+        }
+        fn power_part(coefficient: BigUint, exponent: i64) -> Result<Self, ConversionError> {
+            Self::from_parts(false, coefficient, exponent)
         }
         fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
             if self.is_zero() {
@@ -126,6 +131,9 @@ mod sealed {
         }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.significand().clone(), 2)
+        }
+        fn power_part(coefficient: BigUint, exponent: i64) -> Result<Self, ConversionError> {
+            Self::from_parts(false, coefficient, exponent)
         }
         fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
             if self.is_zero() {

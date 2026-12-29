@@ -549,31 +549,10 @@ fn check_sum_overflow<T: RealEndpoint>(
     }
 }
 
-/// For a pure radix power keep the exponent symbolic, even when the
-/// rational exponent would exceed the native root or power signatures.
-fn radix_power<T: RealEndpoint>(base: &Bounds<T>, ratio: &crate::Rational) -> Option<T> {
-    let x = base.as_bounds().0;
-    if !base.is_singleton() || x <= &T::ZERO || T::unit(-x.adjusted()).ok()? != *x {
-        return None;
-    }
-    let num = ratio.numerator() * x.adjusted();
-    let den = crate::BigInt::from(ratio.denominator());
-    if &num % &den != crate::BigInt::ZERO {
-        return None;
-    }
-    let e = i64::try_from(num / den).ok()?;
-    if e.unsigned_abs() > crate::MAX_EXPONENT as u64 {
-        return None;
-    }
-    T::unit(-e).ok()
-}
-
 impl<T: RealEndpoint> Node<T> {
     /// Recover exact rational operands on demand. Grow the budget for
     /// expanding radix shifts with the pass instead of imposing a fixed
-    /// literal width. Stop at singleton subtrees. For power probes,
-    /// guard intermediate rational products too. Repeated squaring of
-    /// a shared fraction can otherwise expand a short graph exponentially.
+    /// literal width. Stop at singleton subtrees.
     fn ratio(
         &self,
         cache: &BTreeMap<*const Self, Enclosed<T>>,
@@ -807,56 +786,13 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     }
                     meter.node().await?;
-                    // Four bits per digit cover both radices. Allow whole
-                    // limbs, then at most one product and sum above that.
-                    let max_limbs = precision.div_ceil(16);
-                    let power_ratio = if matches!(op, BinaryOp::Pow) {
-                        b.node.ratio(cache, precision, max_limbs)
+                    let power = if matches!(op, BinaryOp::Pow) {
+                        power::evaluate(a, b, cache, key as usize, cx, meter).await?
                     } else {
                         None
                     };
-                    if let Some(value) =
-                        power_ratio.as_ref().and_then(|r| radix_power(&y.bounds, r))
-                    {
-                        (Bounds::singleton(value)?, None)
-                    } else if let Some(r) = &power_ratio
-                        && let Some(base) = a
-                            .node
-                            .ratio(cache, precision, max_limbs)
-                            .and_then(|x| power::reduced_base(x, r))
-                    {
-                        let (bounds, height) = power::enclose::<T>(&base, r, cx, meter).await?;
-                        (bounds, Some(Rc::new(height)))
-                    } else if let Some(r) = power_ratio
-                        && let (Ok(m), Ok(n)) =
-                            (i32::try_from(r.numerator()), u32::try_from(r.denominator()))
-                    {
-                        let mut bounds = UnaryOp::RequirePositive
-                            .evaluate(&y.bounds, cx, meter)
-                            .await?;
-                        let mut height = y.height.as_deref().cloned();
-                        if n > 1 {
-                            let root = if n == 2 {
-                                UnaryOp::Sqrt
-                            } else {
-                                UnaryOp::Root(n)
-                            };
-                            bounds = root.evaluate(&bounds, cx, meter).await?;
-                            height = height.and_then(|h| h.apply(root, key as usize));
-                        }
-                        if m != 1 {
-                            let power = UnaryOp::Powi(m);
-                            bounds =
-                                power.evaluate(&bounds, cx, meter).await.inspect_err(|_| {
-                                    if !bounds.contains_zero() {
-                                        check_overflow::<T>(cx, |c| {
-                                            c.powi(closest(&bounds, m < 0), m)
-                                        });
-                                    }
-                                })?;
-                            height = height.and_then(|h| h.apply(power, key as usize));
-                        }
-                        (bounds, height.map(Rc::new))
+                    if let Some(result) = power {
+                        result
                     } else if matches!(op, BinaryOp::Log)
                         && let Some(r) = a.node.log_ratio(&b.node).or_else(|| {
                             let x = Self::Number(a.node.ratio(cache, precision, usize::MAX)?);

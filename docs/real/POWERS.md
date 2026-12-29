@@ -1,10 +1,35 @@
 # Powers and logarithms on points and sets
 
 For a [lazy point](../../crates/numkit/src/real/mod.rs), `x.pow(y)` requires
-x > 0 and uses exp(y ln(x)) in the general case. Small rational literals
-can take the root and integer-power path after the positivity check.
-Use `x.powi(m)`, `x.nth_root(n)` or `x.pow_ratio(m, n)` for the
-[domains that admit negative inputs](README.md#powers-and-roots).
+x > 0. The evaluator checks both children before using special cases,
+including zero exponents and unit bases. Use `x.powi(m)`, `x.nth_root(n)`
+or `x.pow_ratio(m, n)` for the [domains that admit negative inputs](README.md#powers-and-roots).
+
+When y is rational, write it as m/q in lowest terms. If x is a positive
+rational, x^(m/q) is rational exactly when every prime exponent in x is
+divisible by q. The evaluator checks the exponents of 2 and 5 with the
+radix scale still symbolic. It tests the remaining coprime numerator and
+denominator separately. A nontrivial qth root is at least 2, which excludes
+q at least as large as the stored integer's bit length. For large feasible
+degrees, integer search verifies each trial power against the stored value
+and stops multiplying as soon as it exceeds that limit.
+
+The evaluator multiplies and reduces exponents of nested positive powers
+without expanding the inner power. For an exact root, it takes a reciprocal
+before projection when m is negative, then raises the result with outward
+squaring and multiplication. A pure radix power keeps the final scale
+symbolic. Other powers store working-precision significands and charge one
+reduction per remaining bit of |m|. These checks extend the domain and
+algebraic evidence from [#1189](https://github.com/ericlagergren/numkit/pull/1189)
+and avoid the dense polynomial expansion discussed in
+[#1156](https://github.com/ericlagergren/numkit/pull/1156).
+
+Exact probes expand radix shifts and arithmetic products only within a
+size allowance derived from stored coefficients and pass precision. When
+there is no exact root proof, a native directed root can supply bounds
+for the same arbitrary-precision numerator loop. The general path uses
+exp(y ln(x)). Equality of arbitrary transcendental expressions can remain
+undecided.
 
 `x.log(b)` requires x > 0, b > 0 and b ≠ 1. For positive rational leaves
 the evaluator compares the exponents of 2 and 5 separately, then tests
@@ -80,6 +105,12 @@ significant digits. Exact powers of two give additional witnesses in
 the exact logarithm is i/j. With integral y the power is 2ⁱʸ.
 Other cases include a ball crossing one, a pole introduced by rounding,
 an empty operand, precision and work limits and tiny positive inputs.
+
+[Rational power tests](../../crates/numkit/tests/real/rational_power.rs)
+use integer inequalities to check both endpoint radices. They cover
+literal, padded and arithmetic exponents around the signed and unsigned
+index limits, perfect roots and near misses, exact exponents that cancel
+through a nested power, below-range positive results and domain errors.
 
 Regenerate the fixture with python-flint 0.9.0 and FLINT 3.6.0. The
 [generator](../../tools/real/powers.py) uses exact rational inputs and 640-bit

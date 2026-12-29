@@ -1,7 +1,9 @@
 //! Observations of one expression. Inspection never starts a new pass.
 use core::cmp::Ordering;
 
-use super::{Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact};
+use super::{
+    BinaryOp, Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact,
+};
 use crate::{ConversionError, Decimal, FloatContext, IntervalTarget, Rounding};
 
 impl<T: RealEndpoint> Evaluator<T> {
@@ -21,14 +23,21 @@ impl<T: RealEndpoint> Evaluator<T> {
             Some(Ordering::Less)
         } else if b.is_singleton() {
             Some(Ordering::Equal)
+        } else if self.positive() {
+            Some(Ordering::Greater)
         } else {
             match self.point.fact {
-                Fact::Positive => Some(Ordering::Greater),
                 Fact::Negative => Some(Ordering::Less),
                 Fact::Zero => Some(Ordering::Equal),
                 _ => None,
             }
         })
+    }
+
+    /// Once a power has a bound, strict positivity follows from its domain.
+    fn positive(&self) -> bool {
+        self.point.fact == Fact::Positive
+            || matches!(self.point.node.as_ref(), Node::Combine(BinaryOp::Pow, ..))
     }
 
     /// Test a finite projection without mutating the destination context.
@@ -112,7 +121,7 @@ impl<T: RealEndpoint> Evaluator<T> {
         // is used only for rounding, never as a new enclosure.
         let (mut lo, mut hi) = b.clone().into_bounds();
         if lo.is_zero() {
-            lo = if self.point.fact == Fact::Positive {
+            lo = if self.positive() {
                 T::unit(tiny)?
             } else {
                 T::ZERO
