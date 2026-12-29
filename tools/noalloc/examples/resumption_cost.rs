@@ -90,6 +90,11 @@ fn run<T: RealEndpoint>(radix: &str) -> Result<(), RealError> {
     probe(radix, "nested", x.erfc())?;
     probe(
         radix,
+        "quantile",
+        Real::<T>::from(Rational::new(1, 40)?).normal_isf(),
+    )?;
+    probe(
+        radix,
         "power",
         Real::<T>::from(3).pow(Real::from(Rational::from_integer(-(1 << 100)))),
     )

@@ -157,36 +157,89 @@ impl UnaryOp {
                     _ => Ok(x.clone()),
                 }
             }
-            Self::Atan => series::Inverse::Atan.enclose_kernel(x, cx, meter).await,
-            Self::Asin => series::Inverse::Asin.enclose_kernel(x, cx, meter).await,
-            Self::Acos => series::Inverse::Acos.enclose_kernel(x, cx, meter).await,
+            Self::Atan | Self::Asin | Self::Acos => {
+                let inverse = match self {
+                    Self::Atan => series::Inverse::Atan,
+                    Self::Asin => series::Inverse::Asin,
+                    _ => series::Inverse::Acos,
+                };
+                inverse.enclose_kernel(x, cx, meter).await
+            }
             Self::Exp => series::exp_kernel(x, cx, meter).await,
             Self::Ln => series::ln_kernel(x, cx, meter).await,
-            Self::Sin => series::sin(x, cx, meter).await,
-            Self::Cos => series::cos(x, cx, meter).await,
+            Self::Sin | Self::Cos | Self::Sinh | Self::Cosh => {
+                let circular = matches!(self, Self::Sin | Self::Cos);
+                let (s, c) = series::pair_kernel(x, circular, cx, meter).await?;
+                Ok(if matches!(self, Self::Sin | Self::Sinh) {
+                    s
+                } else {
+                    c
+                })
+            }
             Self::Tan => series::tan_kernel(x, cx, meter).await,
+            Self::Tanh => series::tanh_kernel(x, cx, meter).await,
             Self::SinQuarter(1) | Self::CosQuarter(0) => Ok(Bounds::singleton(T::ONE)?),
             Self::SinQuarter(3) | Self::CosQuarter(2) => Ok(Bounds::singleton(-T::ONE)?),
             Self::TanQuarter(1 | 3) => Err(RealError::Domain),
             Self::SinQuarter(_) | Self::CosQuarter(_) | Self::TanQuarter(_) => {
                 Ok(Bounds::singleton(T::ZERO)?)
             }
-            Self::Sinh => series::sinh_kernel(x, cx, meter).await,
-            Self::Cosh => series::cosh_kernel(x, cx, meter).await,
-            Self::Tanh => series::tanh_kernel(x, cx, meter).await,
-            Self::Erf => erf::point(x, false, cx, meter).await,
-            Self::Erfc => erf::point(x, true, cx, meter).await,
+            Self::Erf
+            | Self::Erfc
+            | Self::NormalCdf
+            | Self::NormalSf
+            | Self::NormalInv
+            | Self::NormalIsf => self.gaussian(x, cx, meter).await,
+            Self::Asinh | Self::Acosh | Self::Atanh => self.hyperbolic_inverse(x, cx, meter).await,
+            Self::ExpM1 | Self::Ln1p => self.shifted(x, cx, meter).await,
+        }
+    }
+
+    /// Keep Gaussian dispatch and its nested arithmetic in a separate frame.
+    async fn gaussian<T: RealEndpoint>(
+        self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
+            Self::Erf | Self::Erfc => erf::point(x, matches!(self, Self::Erfc), cx, meter).await,
             Self::NormalCdf => erf::normal::cdf_kernel(x, cx, meter).await,
             Self::NormalSf => erf::normal::sf_kernel(x, cx, meter).await,
             // Quantile inversion nests a tail enclosure in its own loop.
             // Allocate that larger state only for a quantile node.
             Self::NormalInv => Box::pin(erf::normal::inverse::inv_kernel(x, cx, meter)).await,
             Self::NormalIsf => Box::pin(erf::normal::inverse::isf_kernel(x, cx, meter)).await,
+            _ => Err(RealError::Arithmetic(crate::ConversionError::Invalid)),
+        }
+    }
+
+    /// Evaluate an inverse hyperbolic kernel in its own frame.
+    async fn hyperbolic_inverse<T: RealEndpoint>(
+        self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
             Self::Asinh => inverse_hyperbolic::asinh_kernel(x, cx, meter).await,
             Self::Acosh => inverse_hyperbolic::acosh_kernel(x, cx, meter).await,
             Self::Atanh => inverse_hyperbolic::atanh_kernel(x, cx, meter).await,
+            _ => Err(RealError::Arithmetic(crate::ConversionError::Invalid)),
+        }
+    }
+
+    /// Evaluate a shifted exponential or logarithm in its own frame.
+    async fn shifted<T: RealEndpoint>(
+        self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
             Self::ExpM1 => shifted::exp_m1_kernel(x, cx, meter).await,
             Self::Ln1p => shifted::ln_1p_kernel(x, cx, meter).await,
+            _ => Err(RealError::Arithmetic(crate::ConversionError::Invalid)),
         }
     }
 }

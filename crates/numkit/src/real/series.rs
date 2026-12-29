@@ -445,24 +445,6 @@ pub(crate) async fn sin_cos_kernel<T: RealEndpoint>(
     pair_kernel(x, true, cx, meter).await
 }
 
-/// Sine of an argument in radians.
-pub(crate) async fn sin<T: RealEndpoint>(
-    x: &Bounds<T>,
-    cx: &mut T::Context,
-    meter: &Meter,
-) -> Result<Bounds<T>, RealError> {
-    Ok(sin_cos_kernel(x, cx, meter).await?.0)
-}
-
-/// Cosine of an argument in radians.
-pub(crate) async fn cos<T: RealEndpoint>(
-    x: &Bounds<T>,
-    cx: &mut T::Context,
-    meter: &Meter,
-) -> Result<Bounds<T>, RealError> {
-    Ok(sin_cos_kernel(x, cx, meter).await?.1)
-}
-
 /// Enclose the tangent.
 pub(crate) fn tan<T: RealEndpoint>(
     x: &Bounds<T>,
