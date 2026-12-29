@@ -196,7 +196,7 @@ impl Float {
         exp; exp_m1; exp2; ln; ln_1p; log2; log10; log2p1; log10p1; log_base(base: &Self);
         exp2m1; exp10m1; logaddexp(y: &Self);
         pow(y: &Self); powi(n: i32);
-        sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi; sinc_pi;
+        sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi; tan_pi; sinc_pi;
         asin; acos; atan; atan2(x: &Self);
         sinh; cosh; tanh; asinh; acosh; atanh;
         erf; erfc; gamma;

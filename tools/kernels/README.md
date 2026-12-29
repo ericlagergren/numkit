@@ -90,6 +90,20 @@ The driver checks every published Treasury price and yield, all three
 reports and 63 independently constructed CBOR byte strings before timing.
 A bill quote uses one pre-parsed row. An audit, close, invoice or clock fit
 uses the whole input. ECB parsing, encoding and decoding use one field.
+
+The `fx-line-fixed64` and `fx-line-fixed128` rows use identical inputs and
+return the same integer cents and two-place EUR text. Each operation parses
+one signed amount and one rate, divides foreign units by the ECB quote
+(foreign units per euro), rounds once to cents with ties to even, and formats
+the result into a new string. Each cycle includes four synthetic amounts
+for every archived USD, JPY and GBP quote and four synthetic half-cent
+ties at a rate of two. Before timing, integer quotient and remainder
+calculations and integer formatting check the results for all 256 lines.
+The paired driver alternates which width runs first with the seed and
+keeps the input order fixed. Compare the two fingerprints and counts
+within each build. A timing ratio between revisions refers to the same
+width on both sides.
+
 The paired run records compiler, host, flags and input hashes in
 `environment.txt`. The last column reports the median absolute deviation
 of paired speed ratios. A same-revision run measures host noise.

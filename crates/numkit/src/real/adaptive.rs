@@ -4,7 +4,7 @@ use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use crate::{
     ConversionError, Decimal, FloatContext, Rounding, Status,
-    real::{Bounds, Node, Real, RealEndpoint, RealError, UnaryOp, series},
+    real::{BinaryOp, Bounds, Node, Real, RealEndpoint, RealError, UnaryOp, series},
 };
 
 /// A bound on the full width of an enclosure, with finite nonnegative
@@ -122,7 +122,9 @@ impl Default for ReductionLimits {
 
 /// Evaluation costs. These counters describe algorithmic work, not time
 /// or allocator bytes. Arithmetic inside a single operation can grow with
-/// the size of the inputs and the working precision.
+/// the size of the inputs and the working precision. The algebraic
+/// zero test uses O(nodes) temporary records once per evaluation.
+/// They hold integer bounds, so they do not count as enclosures.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Work {
     /// Node evaluations started, excluding cache hits.
@@ -372,36 +374,6 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
-impl<T: RealEndpoint> UnaryOp<T> {
-    /// Evaluate an operation after its input has been enclosed and charged.
-    fn evaluate(
-        &self,
-        x: &Bounds<T>,
-        cx: &mut T::Context,
-        meter: &mut Meter,
-    ) -> Result<Bounds<T>, RealError> {
-        match self {
-            Self::Other(op) => op(x, cx, meter),
-            Self::Exp => series::exp(x, cx, meter),
-            Self::Ln => series::ln(x, cx, meter),
-            Self::ExpLn => {
-                series::log_domain(x)?;
-                Ok(x.clone())
-            }
-            Self::Sqrt => {
-                let (lo, hi) = x.as_bounds();
-                if hi < &T::ZERO {
-                    return Err(RealError::Domain);
-                }
-                if lo < &T::ZERO {
-                    return Err(RealError::Unresolved);
-                }
-                Ok(x.sqrt_with(cx)?)
-            }
-        }
-    }
-}
-
 impl<T: RealEndpoint> Node<T> {
     /// Stop as soon as a decision is certified on the unformatted bounds.
     pub(crate) fn refine(
@@ -425,6 +397,7 @@ impl<T: RealEndpoint> Node<T> {
         let mut p = limits.initial_precision.min(limits.max_precision);
         let mut report = Evaluation::empty(Stop::Precision);
         let mut cache = BTreeMap::new();
+        let mut narrow = super::separation::zero_test(self);
         report.stop = loop {
             let Ok(mut cx) = T::Context::new(p) else {
                 break Stop::Error(RealError::Limit);
@@ -438,7 +411,7 @@ impl<T: RealEndpoint> Node<T> {
                 usize::from(report.bounds.is_some()),
             ) {
                 Ok(current) => match report
-                    .intersect(current)
+                    .intersect(narrow(current))
                     .and_then(|bounds| accept(bounds, &mut cx).map_err(Stop::Error))
                 {
                     Ok(true) => break Stop::Satisfied,
@@ -476,8 +449,10 @@ impl<T: RealEndpoint> Node<T> {
         previous: usize,
     ) -> Result<Bounds<T>, RealError> {
         let mut stack = vec![self];
+        // Remember the cache key only for this precision pass.
+        let mut pi = None;
         while let Some(x) = stack.pop() {
-            let key = core::ptr::from_ref(x);
+            let mut key = core::ptr::from_ref(x);
             if cache.contains_key(&key) {
                 continue;
             }
@@ -501,7 +476,12 @@ impl<T: RealEndpoint> Node<T> {
                 }
                 Node::Pi => {
                     charge()?;
-                    series::pi(cx, meter)?
+                    if let Some(first) = pi.and_then(|ptr| cache.get(&ptr)) {
+                        first.clone()
+                    } else {
+                        pi = Some(key);
+                        series::pi(cx, meter)?
+                    }
                 }
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
@@ -509,9 +489,28 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op.evaluate(y, cx, meter)?
+                    // A binary node schedules its left and right operands
+                    // consecutively. Only reuse the other component for the
+                    // very next node, after their shared input succeeded.
+                    if let Some(next) = stack.last().copied()
+                        && let Node::Apply(peer, b) = next
+                        && Rc::ptr_eq(&a.node, &b.node)
+                        && !cache.contains_key(&core::ptr::from_ref(next))
+                        && let Some((left, right)) = op.paired(*peer, y, cx, meter)?
+                    {
+                        // Store and charge in ordinary postorder. If there is
+                        // no room for the second result, the first still counts.
+                        cache.insert(key, left);
+                        let retained = cache.len() + previous;
+                        meter.work.scratch = meter.work.scratch.max(retained);
+                        meter.node(retained)?;
+                        key = core::ptr::from_ref(next);
+                        right
+                    } else {
+                        op.evaluate(y, cx, meter)?
+                    }
                 }
-                Node::Combine(_, a, b) | Node::Product(a, b) => {
+                Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
                         cache.get(&Rc::as_ptr(&a.node)),
                         cache.get(&Rc::as_ptr(&b.node)),
@@ -520,10 +519,9 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    if let Node::Combine(op, _, _) = x {
-                        op(y, z, cx, meter)?
-                    } else if let (Node::Apply(UnaryOp::Sqrt, u), Node::Apply(UnaryOp::Sqrt, v)) =
-                        (&*a.node, &*b.node)
+                    if matches!(op, BinaryOp::Mul)
+                        && let (Node::Apply(UnaryOp::Sqrt, u), Node::Apply(UnaryOp::Sqrt, v)) =
+                            (&*a.node, &*b.node)
                         && Rc::ptr_eq(&u.node, &v.node)
                         && let Some(radicand) = cache.get(&Rc::as_ptr(&u.node))
                     {
@@ -532,16 +530,26 @@ impl<T: RealEndpoint> Node<T> {
                         let (lo, hi) = radicand.as_bounds();
                         Bounds::new(lo.abs(), hi.abs())?
                     } else {
-                        y.mul_with(z, cx)?
+                        op.evaluate(y, z, cx, meter)?
                     }
                 }
             };
             cache.insert(key, result);
             meter.work.scratch = meter.work.scratch.max(cache.len() + previous);
         }
-        cache
+        let ordinary = cache
             .remove(&core::ptr::from_ref(self))
-            .ok_or(RealError::Unresolved)
+            .ok_or(RealError::Unresolved)?;
+        // The symbolic test depends only on the original expression.
+        // Try it once at the root, after the first successful pass.
+        if previous == 0
+            && !ordinary.is_singleton()
+            && ordinary.contains_zero()
+            && super::log_sum::cancels(self)
+        {
+            return Ok(Bounds::new(-T::ZERO, T::ZERO).unwrap_or(ordinary));
+        }
+        Ok(ordinary)
     }
 }
 

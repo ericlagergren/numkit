@@ -98,10 +98,13 @@ fn work_reduction_and_domain_failures_remain_distinct() {
         assert_eq!(report.work.terms, 1);
         assert_eq!(report.bounds, None);
 
-        let outside = -Real::from(i32::MIN) + Real::from(1);
-        assert_eq!(f(outside).enclose(3), Err(RealError::Limit));
         assert_eq!(f(Real::from(0).ln()).enclose(3), Err(RealError::Domain));
     }
+    let outside = -Real::from(i32::MIN) + Real::from(1);
+    for f in [Real::tan, Real::sinh, Real::cosh] {
+        assert_eq!(f(outside.clone()).enclose(3), Err(RealError::Limit));
+    }
+    assert!(outside.tanh().enclose(3).is_ok());
 }
 
 #[test]

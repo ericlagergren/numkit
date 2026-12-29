@@ -45,6 +45,43 @@ unsafe impl GlobalAlloc for Largest {
     }
 }
 
+/// Check each query separately so setup and sign changes stay outside
+/// the measured region.
+#[test]
+fn binary_ball_comparisons_borrow_significands() {
+    use std::hint::black_box;
+
+    use numkit::{Ball, BigUint, Inspect, MAX_EXPONENT, binary::Float};
+
+    fn no_alloc<T>(f: impl FnOnce() -> T) -> T {
+        LARGEST.set(0);
+        let value = black_box(f());
+        assert_eq!(LARGEST.get(), 0);
+        value
+    }
+
+    let sig = (BigUint::ONE << 512usize) + 1u8;
+    let near = Float::from_parts(false, sig.clone(), -512).unwrap();
+    let tiny = Float::from_parts(false, sig, -MAX_EXPONENT).unwrap();
+    for sign in [false, true] {
+        let signed = |x: Float| x.with_sign(sign);
+        let unit = Ball::new(signed(Float::ONE), Float::ONE).unwrap();
+        let zero = Ball::new(signed(Float::ZERO), Float::ZERO).unwrap();
+        let narrow = Ball::new(signed(tiny.clone()), tiny.clone()).unwrap();
+        let point = Ball::new(signed(near.clone()), Float::ZERO).unwrap();
+        let outside = -narrow.center();
+
+        assert_eq!(no_alloc(|| black_box(&near).iter_digits().sum::<u8>()), 2);
+        assert!(no_alloc(|| black_box(&near) > black_box(&Float::ONE)));
+        for x in [&zero, &point, &narrow] {
+            assert!(no_alloc(|| black_box(&unit).contains_ball(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).overlaps(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).contains(black_box(x.center()))));
+        }
+        assert!(!no_alloc(|| black_box(&unit).contains(black_box(&outside))));
+    }
+}
+
 /// The logarithm splits off the power of ten, so the leading zeros of its
 /// operand need no digits. They used to ask for 100,000, or 41 KB, and the
 /// calls took seconds.
@@ -113,6 +150,42 @@ fn inline_operands_round_without_allocating() {
         assert_eq!(LARGEST.get(), 0);
         assert!(out.total_cmp(&ctx.mul(&x, &x)).is_eq());
     }
+}
+
+/// The square used to determine exactness can need all eight limbs.
+#[test]
+fn fixed_sqrt_allocates_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Rounding, Scaled128, Scaled256};
+
+    let mut c = InterchangeContext::new(Rounding::Ceiling);
+    let fixed = Fixed256::<76>::from_i128(2);
+    let wide = Scaled256::new(Fixed256::<0>::from_i128(2).raw(), 0);
+    let tiny = Scaled128::new(1, i32::MAX);
+    LARGEST.set(0);
+    assert!(c.fixed_sqrt(fixed).is_ok());
+    assert!(c.fixed_sqrt(wide).is_ok());
+    assert!(c.fixed_sqrt(tiny).is_ok());
+    assert_eq!(LARGEST.get(), 0);
+}
+
+/// Products and quotients reuse the same eight-limb comparison.
+#[test]
+fn fixed_products_allocate_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Scaled128, Scaled256};
+
+    let mut c = InterchangeContext::default();
+    let a = "4".parse::<Fixed256<76>>().unwrap();
+    let b = "1.25".parse::<Fixed256<76>>().unwrap();
+    let wide = Scaled256::from_i128(3, 0);
+    let tiny = Scaled128::new(1, i32::MAX);
+    let huge = Scaled128::new(1, i32::MIN);
+    LARGEST.set(0);
+    let product = c.fixed_mul(a, b).unwrap();
+    assert_eq!(c.fixed_div(product, b).unwrap(), a);
+    assert!(c.fixed_div(Scaled256::from_i128(1, 0), wide).is_ok());
+    assert!(c.fixed_mul(tiny, tiny).is_ok());
+    assert!(c.fixed_div(huge, tiny).is_err());
+    assert_eq!(LARGEST.get(), 0);
 }
 
 /// Rounding leaves no heap storage in the result. The next product must
