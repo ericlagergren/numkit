@@ -1,5 +1,7 @@
 //! Named operations stored in lazy expressions. Dispatch stays independent of radix.
 
+mod offset;
+
 use super::{
     Bounds, Node, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, series,
     shifted,
@@ -90,11 +92,15 @@ impl UnaryOp {
         self,
         other: Self,
         x: &Bounds<T>,
+        offset: Option<&offset::Offset<'_, T>>,
         cx: &mut T::Context,
         meter: &mut Meter,
     ) -> Result<Option<Pair<T>>, RealError> {
         let (s, c) = match (self, other) {
-            (Self::Sin, Self::Cos) | (Self::Cos, Self::Sin) => series::sin_cos(x, cx, meter)?,
+            (Self::Sin, Self::Cos) | (Self::Cos, Self::Sin) => match offset {
+                Some(arg) => arg.pair(cx, meter)?,
+                None => series::sin_cos(x, cx, meter)?,
+            },
             (Self::Sinh, Self::Cosh) | (Self::Cosh, Self::Sinh) => series::sinh_cosh(x, cx, meter)?,
             _ => return Ok(None),
         };
