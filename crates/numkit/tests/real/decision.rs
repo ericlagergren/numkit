@@ -426,6 +426,15 @@ fn separated_products_round_on_nonzero_boundaries() -> Test {
                 assert_eq!(proof.value, T::from(sign * 2));
                 assert_eq!(proof.bounds.try_round_in(&cx)?, Some(proof.value));
             }
+            // At a radix transition ZeroFiveUp can skip the exact grid
+            // point in both directions and the step sizes are unequal.
+            let unit = &product / Real::from(2);
+            for precision in [2, 4, 7] {
+                let cx = T::Context::new(precision)?.with_rounding(Rounding::ZeroFiveUp);
+                let proof = unit.round_with(&cx, 256)?;
+                assert_eq!(proof.value, T::from(sign));
+                assert_eq!(proof.bounds.try_round_in(&cx)?, Some(proof.value));
+            }
             // At precision 2, 1.25 and 1.75 are exact halfway cases
             // with opposite last-digit parity in both radices.
             for n in [5, 7] {

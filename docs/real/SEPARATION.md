@@ -78,7 +78,11 @@ When the two finite endpoints round differently in `round_with`, an
 exact value may lie on a grid point or halfway between points. The
 [boundary test](../../crates/numkit/src/real/separation/rounding.rs)
 tries the two rounded endpoints and their exact midpoint as candidates.
-The rounded values need not be adjacent. The test skips zero-containing
+The rounded values need not be adjacent. For `ZeroFiveUp` the two
+neighbors may skip an exact grid point and can have unequal distances
+to it at a radix transition. In that mode, round the lower bound up
+and the upper bound down to find candidates instead. The actual result
+always uses the requested mode. The test skips zero-containing
 enclosures, zero candidates and candidates outside the source interval.
 
 For a candidate t the rational field extension has degree one. Thus the

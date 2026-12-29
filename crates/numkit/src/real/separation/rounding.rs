@@ -1,7 +1,7 @@
 //! Prove a nonzero grid value or midpoint by separating its difference.
 
 use super::{BinaryOp, Bounds, Height, Node, RealEndpoint, estimate, inside};
-use crate::{FloatContext, Status};
+use crate::{FloatContext, Rounding, Status};
 
 /// Called only on disagreement of the finite rounded endpoints. Cache
 /// the height and degree once for all candidates and precision passes.
@@ -38,14 +38,20 @@ pub(in crate::real) fn rounding_test<'a, T: RealEndpoint>(
                 None
             }
         };
-        let rounded = |x: &T| {
+        let rounded = |x: &T, mode| {
             Bounds::singleton(x.clone())
                 .ok()?
-                .try_round_in(target)
+                .try_round_in(&target.with_rounding(mode))
                 .ok()?
         };
-        let a = rounded(lo)?;
-        let b = rounded(hi)?;
+        // ZeroFiveUp can skip a grid point on both sides. At powers of
+        // the radix those neighbors need not even be equidistant.
+        if target.rounding() == Rounding::ZeroFiveUp {
+            return prove(&rounded(lo, Rounding::Ceiling)?)
+                .or_else(|| prove(&rounded(hi, Rounding::Floor)?));
+        }
+        let a = rounded(lo, target.rounding())?;
+        let b = rounded(hi, target.rounding())?;
         prove(&a).or_else(|| prove(&b)).or_else(|| {
             let precision = lo.precision().max(hi.precision());
             prove(&midpoint(&a, &b, precision)?)
