@@ -3,11 +3,11 @@
 mod power;
 mod suspend;
 
-use suspend::ActivePass;
-pub(in crate::real) use suspend::run;
-
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 use core::{cell::Cell, future::poll_fn, task::Poll};
+
+use suspend::ActivePass;
+pub(in crate::real) use suspend::run;
 
 use crate::{
     ConversionError, Decimal, FloatContext, Rounding, Status,

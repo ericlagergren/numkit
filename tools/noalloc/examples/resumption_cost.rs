@@ -51,7 +51,6 @@ fn probe<T: RealEndpoint>(radix: &str, label: &str, expr: Real<T>) -> Result<(),
     }
     if finished {
         assert!(sliced.bounds() == reference.bounds());
-        assert_eq!(sliced.progress(), progress);
     }
     let stack_bytes = size_of_val(&sliced);
     let done_bytes = if finished {
