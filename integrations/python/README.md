@@ -38,8 +38,8 @@ assert third + 1 == Fraction(4, 3)
   trailing zeros, negative zero, infinities and quiet or signaling NaNs
   with their diagnostic digits. Neither conversion rounds.
 - `Decimal.to_rational()` gives the exact numerical value and drops the
-  scale and any zero sign. Nonfinite inputs and expansions exceeding the
-  native rational conversion limit raise `ValueError`.
+  scale and any zero sign. Nonfinite inputs and expansions that memory
+  cannot hold raise `ValueError`.
 - `Rational.to_decimal(ctx)`, `Decimal.round(ctx)` and methods of `ctx`
   apply the supplied numkit context and return a numkit `Decimal`.
   Explicit rounding uses numkit arithmetic. A signaling NaN raises
@@ -197,8 +197,8 @@ assert str(ctx.sin(1)) == "0.841470984807896506652502321630"
 Functions outside of `decimal` use the names of the `math` module. They
 signal the conditions of the context instead of raising `ValueError`.
 `log1p(-1)` signals `DivisionByZero`. `log2(0)` returns `-Infinity` without
-a signal, like `ln(0)` in `decimal`. A transcendental
-function that needs more than 100,000 working digits raises `OverflowError`.
+a signal, like `ln(0)` in `decimal`. A result that memory cannot hold raises
+`OverflowError`.
 
 ## Differences from the standard types
 
@@ -264,7 +264,7 @@ raise `OverflowError`. Large integer conversions and high-precision
 arithmetic can allocate in proportion to the requested work.
 
 `int()`, `round()` and rational powers raise `OverflowError` for results
-beyond about 10,000,000 digits. Decimal comparisons, `hash()`, `//`, `%`
+that memory cannot hold. Decimal comparisons, `hash()`, `//`, `%`
 and `**` do not expand large exponents. Operations with many digits release
 the GIL.
 

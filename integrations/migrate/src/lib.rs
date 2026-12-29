@@ -16,7 +16,7 @@ use numkit::DotNetDecimal;
 #[cfg(feature = "num-rational")]
 use numkit::Rational;
 #[cfg(feature = "bigdecimal")]
-use numkit::{BigUint, Decimal, MAX_EXPONENT, MAX_PRECISION};
+use numkit::{BigUint, Context, Decimal, MAX_EXPONENT};
 
 /// Copy a rust_decimal value, including the sign of zero and trailing zeros.
 ///
@@ -63,7 +63,7 @@ pub fn from_bigdecimal(value: &bigdecimal::BigDecimal) -> Result<Decimal, Conver
     use bigdecimal::num_bigint::Sign;
 
     let (digits, scale) = value.as_bigint_and_scale();
-    if scale.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
+    if scale.unsigned_abs() > (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64 {
         return Err(ConversionError::Range);
     }
     // bigdecimal and numkit use different versions of num-bigint.

@@ -322,11 +322,14 @@ class Extended(unittest.TestCase):
         self.assertEqual(ctx.hypot(huge, tiny), huge)
         self.assertEqual(ctx.fma(huge, tiny, 1), 0)
 
-    def test_working_precision_limit(self):
-        ctx = nk.Context(d.Context(prec=1_000_000))
-        for f in (ctx.exp, ctx.ln, ctx.sin):
-            with self.assertRaises(OverflowError):
-                f(2)
+    def test_past_one_hundred_thousand_digits(self):
+        # The last digits come from Arb.
+        ctx = nk.Context(d.Context(prec=100_001))
+        for f, tail in ((ctx.exp, "917568736631"), (ctx.ln, "876968592738"),
+                        (ctx.sin, "080626343008")):
+            x = f(2)
+            self.assertEqual(len(x.to_decimal().as_tuple().digits), 100_001)
+            self.assertEqual(str(x)[-12:], tail)
 
 
 if __name__ == "__main__":

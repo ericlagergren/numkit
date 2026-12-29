@@ -2,11 +2,11 @@
 #![cfg(feature = "bigdecimal")]
 
 use bigdecimal::{BigDecimal, num_bigint::BigInt};
-use numkit::{ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION};
+use numkit::{Context, ConversionError, Decimal, MAX_EXPONENT};
 use numkit_migrate::{from_bigdecimal, to_bigdecimal};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
-const LIMIT: i64 = MAX_EXPONENT + MAX_PRECISION as i64;
+const LIMIT: i64 = MAX_EXPONENT + Context::MAX_PRECISION as i64;
 
 #[test]
 fn coefficient_and_scale() -> Test {

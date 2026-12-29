@@ -50,11 +50,10 @@ async fn example(db: &mut SqliteConnection) -> Result<(), Box<dyn std::error::Er
   `Decimal::total_cmp` to check representations.
 - Both drivers reject INTEGER, REAL, BLOB, invalid UTF-8 and malformed
   decimals. Use `Option<SqliteDecimal>` for SQL NULL.
-- The text reader accepts at most `MAX_PRECISION + 32` bytes, allowing
-  for punctuation, sign and exponent. The coefficient or NaN payload
-  must fit `MAX_PRECISION` digits. Apply additional application limits
-  when appropriate. The database or driver may already have buffered
-  the full field.
+- The text reader has no digit limit of its own. SQLite limits a field
+  to `SQLITE_MAX_LENGTH` bytes, one billion by default. Apply smaller
+  application limits when appropriate. The database or driver may
+  already have buffered the full field.
 - SQLite orders these values as text. Distinct scales can compare
   unequal. Use numkit for numeric sorting, aggregation and arithmetic.
   SQLite's numeric casts and built-in arithmetic can round the values.
