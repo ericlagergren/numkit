@@ -5,6 +5,15 @@ use numkit::{Context, Decimal, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn excessive_precision_refuses_nonterminating_series() -> Test {
+    let mut c = Context::new(Context::MAX_PRECISION - 64)?;
+    assert!(c.hyp0f1(&Decimal::from(2), &Decimal::ONE).is_nan());
+    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
 #[test]
 fn independent_mpmath_values() -> Test {
     let mut count = 0;

@@ -173,10 +173,13 @@ impl<T: RealEndpoint> Node<T> {
     }
 
     /// Called only after the pass has established every operand's domain.
-    /// Visit parents before their children, combining the weights of all
-    /// references to a shared node before processing it.
+    /// Visit parents before their children so references at the same
+    /// scale share one weight. Different scales can generate exponentially
+    /// many states, so stop rather than expanding past the pass allowance.
     pub(super) fn logs_cancel<'a>(
         &'a self,
+        mut visits: usize,
+        mut enclosed_zero: impl FnMut(&Self) -> bool,
         mut ratio: impl FnMut(&Self) -> Option<Rational>,
     ) -> bool {
         let mut pending = BTreeMap::new();
@@ -186,7 +189,11 @@ impl<T: RealEndpoint> Node<T> {
         );
         let mut factors = Vec::new();
         while let Some(((_, _, scale), (node, weight))) = pending.pop_last() {
-            if weight == Rational::ZERO {
+            if visits == 0 {
+                return false;
+            }
+            visits -= 1;
+            if weight == Rational::ZERO || enclosed_zero(node) {
                 continue;
             }
             let mut push = |x: &'a Real<T>, w: Rational, shift: i128| {
@@ -198,7 +205,6 @@ impl<T: RealEndpoint> Node<T> {
             };
             let term = |r| Weight(alloc::vec![(scale, r)]);
             match node {
-                Self::Number(q) if q == &Rational::ZERO => (),
                 Self::Apply(UnaryOp::Ln, x) => {
                     // Keep a radix exponent as a weight, even if expanding
                     // the argument as a fraction would exhaust memory.

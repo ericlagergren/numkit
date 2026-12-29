@@ -67,17 +67,17 @@ arithmetic scratch space.
 ### Bernoulli storage
 
 `MAX_EVEN_BERNOULLI` retains the historical value 1,024 for compatibility.
-The exact recurrence can continue beyond it. The [Riemann zeta
-function](riemann-zeta.md) keeps its separate negative odd integer range.
+The exact recurrence can continue beyond it, including for negative odd
+inputs to the [Riemann zeta function](riemann-zeta.md).
 
 Let h = ⌊m/2⌋. The last h entries of the first row are each at least h!.
 For h ≥ 1 the factors from 2 through h give h! ≥ 2ʰ⁻¹. Those entries
-therefore require at least h² bits in all. The recurrence returns
-`ConversionError::Range` before allocating when even this lower bound
-exceeds the entire address space. The square and the address space in
-bits are calculated in `u128`. Failure to reserve the vector of m
-integers also returns `Range`. The later allocations for their growing
-magnitudes and temporary products can still exhaust memory. Callers
+therefore require at least h² bits in all. The recurrence probes that
+many bits of storage before computing the factorials and returns
+`ConversionError::Range` if the byte count or allocation cannot fit.
+Failure to reserve the vector of m integers also returns `Range`. The
+later allocations for their growing magnitudes and temporary products
+can still exhaust memory. Callers
 should allow for O(n² log n) bits of row storage.
 
 On a 32-bit target the lower bound excludes every n ≥ 2²⁰. For smaller
