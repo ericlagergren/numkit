@@ -76,6 +76,9 @@ impl Series<'_> {
             let d = d.with_sign(false);
             a = down.mul_div(&a, &n, &d);
             b = up.mul_div(&b, &n, &d);
+            if !a.is_finite() || !b.is_finite() {
+                return None;
+            }
             if k >= 127 && b.adjusted() < -(p as i64) {
                 // For j>=128, all shifted parameters are positive and
                 // |t_(j+1)/t_j| <= 3/4 on the accepted domain. The
@@ -86,7 +89,7 @@ impl Series<'_> {
                 } else {
                     hi = up.add(&hi, &tail);
                 }
-                return Some((lo, hi));
+                return (lo.is_finite() && hi.is_finite()).then_some((lo, hi));
             }
             if negative {
                 lo = down.sub(&lo, &b);
@@ -94,6 +97,9 @@ impl Series<'_> {
             } else {
                 lo = down.add(&lo, &a);
                 hi = up.add(&hi, &b);
+            }
+            if !lo.is_finite() || !hi.is_finite() {
+                return None;
             }
         }
         None
@@ -232,6 +238,9 @@ impl Context {
         }
         let mut p = self.p + 32;
         loop {
+            if !crate::coeff::fits(p as u64) {
+                return self.limit();
+            }
             let Some((lo, hi)) = series.bounds(p) else {
                 return self.limit();
             };
