@@ -145,6 +145,18 @@ impl Context {
             };
             return self.inverse_gamma(a, x, tail, scale);
         }
+        if op == Request::Inv
+            && x.adjusted() < -(self.p as i64 + 8)
+            && let Ok(mut guard) = Self::new(self.p + 1)
+        {
+            // This is the remaining shape-one case. For tiny t,
+            // t < −ln(1−t) < t+2t². At a short exact scaled product the
+            // correction cannot reach the next destination rounding cut.
+            let lead = guard.mul(x, scale);
+            if lead.is_finite() && !lead.is_zero() && !guard.status().contains(Status::INEXACT) {
+                return self.near(&lead, false);
+            }
+        }
         if probability {
             let mut exact = Self::UNLIMITED;
             let z = exact.div(x, scale);
