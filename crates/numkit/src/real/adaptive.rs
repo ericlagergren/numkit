@@ -1,5 +1,7 @@
 //! Precision control, directed stopping tests and effort accounting.
 
+mod power;
+
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use crate::{
@@ -102,7 +104,7 @@ pub struct Progress {
     pub cache_hits: usize,
     /// Series terms started, including omitted terms used for tail bounds.
     pub series_terms: usize,
-    /// Argument halvings and logarithm square roots.
+    /// Argument halvings, rational power exponent halvings and logarithm square roots.
     pub reductions: usize,
 }
 
@@ -456,15 +458,16 @@ fn radix_power<T: RealEndpoint>(base: &Bounds<T>, ratio: &crate::Rational) -> Op
 impl<T: RealEndpoint> Node<T> {
     /// Recover exact rational operands on demand. Grow the budget for
     /// expanding radix shifts with the pass instead of imposing a fixed
-    /// literal width. Stop at singleton subtrees. Shared squaring can
-    /// double the exact fraction size at every level of a small graph.
-    /// Keep reconstructed results proportional to the pass as well.
+    /// literal width. Stop at singleton subtrees. For power probes,
+    /// guard intermediate rational products too. Repeated squaring of
+    /// a shared fraction can otherwise expand a short graph exponentially.
     fn ratio(
         &self,
         cache: &BTreeMap<*const Self, Enclosed<T>>,
         p: usize,
+        max_limbs: usize,
     ) -> Option<crate::Rational> {
-        self.ratio_with_cache(cache, p, &mut BTreeMap::new())
+        self.ratio_with_cache(cache, p, max_limbs, &mut BTreeMap::new())
     }
 
     /// Share reconstructed values when one proof uses several roots.
@@ -472,6 +475,7 @@ impl<T: RealEndpoint> Node<T> {
         &self,
         cache: &BTreeMap<*const Self, Enclosed<T>>,
         p: usize,
+        max_limbs: usize,
         values: &mut BTreeMap<*const Self, crate::Rational>,
     ) -> Option<crate::Rational> {
         let mut stack = vec![self];
@@ -505,6 +509,13 @@ impl<T: RealEndpoint> Node<T> {
                         stack.extend([node, &a.node, &b.node]);
                         continue;
                     };
+                    if max_limbs != usize::MAX
+                        && [u, v].iter().any(|r| {
+                            r.numerator_limbs().len().max(r.denominator_limbs().len()) > max_limbs
+                        })
+                    {
+                        return None;
+                    }
                     let ratio = match op {
                         BinaryOp::Add => u + v,
                         BinaryOp::Sub => u - v,
@@ -659,8 +670,11 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
+                    // Four bits per digit cover both radices. Allow whole
+                    // limbs, then at most one product and sum above that.
+                    let max_limbs = precision.div_ceil(16);
                     let power_ratio = if matches!(op, BinaryOp::Pow) {
-                        b.node.ratio(cache, precision)
+                        b.node.ratio(cache, precision, max_limbs)
                     } else {
                         None
                     };
@@ -668,6 +682,14 @@ impl<T: RealEndpoint> Node<T> {
                         power_ratio.as_ref().and_then(|r| radix_power(&y.bounds, r))
                     {
                         (Bounds::singleton(value)?, None)
+                    } else if let Some(r) = &power_ratio
+                        && let Some(base) = a
+                            .node
+                            .ratio(cache, precision, max_limbs)
+                            .and_then(|x| power::reduced_base(x, r))
+                    {
+                        let (bounds, height) = power::enclose::<T>(&base, r, cx, meter)?;
+                        (bounds, Some(Rc::new(height)))
                     } else if let Some(r) = power_ratio
                         && let (Ok(m), Ok(n)) =
                             (i32::try_from(r.numerator()), u32::try_from(r.denominator()))
@@ -695,8 +717,12 @@ impl<T: RealEndpoint> Node<T> {
                         (bounds, height.map(Rc::new))
                     } else if matches!(op, BinaryOp::Log)
                         && let Some(r) = a.node.log_ratio(&b.node).or_else(|| {
-                            let x = Self::Number(a.node.ratio(cache, precision)?);
-                            x.log_ratio(&Self::Number(b.node.ratio(cache, precision)?))
+                            let x = Self::Number(a.node.ratio(cache, precision, usize::MAX)?);
+                            x.log_ratio(&Self::Number(b.node.ratio(
+                                cache,
+                                precision,
+                                usize::MAX,
+                            )?))
                         })
                     {
                         (
@@ -765,7 +791,7 @@ impl<T: RealEndpoint> Node<T> {
                                 entry.bounds.is_singleton() && entry.bounds.contains_zero()
                             })
                         },
-                        |arg| arg.ratio_with_cache(cache, precision, &mut values),
+                        |arg| arg.ratio_with_cache(cache, precision, usize::MAX, &mut values),
                     ) {
                         bounds = Bounds::singleton(T::ZERO)?;
                     }
