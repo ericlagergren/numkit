@@ -112,6 +112,8 @@ term ratio after reduction is at most 1/2. Twice a bound on the first
 omitted term therefore covers the tail, including either component of
 the complex exponential used for sin and cos. The odd and even terms
 of the real exponential give sinh and cosh with the same tail bound.
+For a [small input](#odd-remainders-at-small-arguments) the odd component
+also has a one-sided remainder after factoring out the input.
 For either pair, doubling maps (s, c) to (2sc, 2c² − 1). Divide only
 after excluding zero from the denominator. The term limit is 4p + 8
 at working precision p. The argument relies on the underlying decimal
@@ -2578,3 +2580,49 @@ Each pair lists set first and interval second.
 | 100 | 2 × 10⁵⁰ | 1,462 / 4,447 | 6 / 35 | 208 / 984 |
 | 1,000 | 2 × 10⁵⁰⁰ | 1,843 / 9,014 | 8 / 40 | 1,344 / 6,744 |
 | 4,096 | 2 × 10²⁰⁴⁸ | 5,429 / 35,904 | 8 / 40 | 5,248 / 26,304 |
+
+### Odd remainders at small arguments
+
+For an input Y inside [−1/2, 1/2] the paired series needs no halving.
+For each y in Y let tₙ = yⁿ/n! and r bound |tₙ| over Y. The first n ≥ 2
+with r below radix⁻ᵖ (including zero) ends the sum. As before the even
+component uses [−2r, 2r] to cover all omitted terms starting at n.
+For the odd component the [kernel](../../crates/numkit/src/real/series.rs)
+reuses the same n and tₙ.
+
+* If n is even the first omitted odd index is n + 1.
+* If n is odd include tₙ with its series sign, negative for sine when
+  n ≡ 3 mod 4. The remaining odd terms start at n + 2.
+
+All terms strictly after n have total absolute value at most 2r|y|.
+The first is bounded by r|y|/(n+1) and subsequent ratios are at most
+1/2. Factor y out of the remaining odd terms. Their coefficient is
+nonnegative for sinh. For sin the alternating magnitudes decrease,
+so the coefficient is nonpositive if its first odd index is 3 mod 4
+(n ≡ 1 or 2 mod 4), and nonnegative otherwise. At y = 0 the remaining
+sum vanishes. Multiplying [−2r, 0] or [0, 2r] by Y encloses this
+remainder even across zero. For n = 2 and y ≥ 0 this gives sin(y) ≤ y
+and sinh(y) ≥ y. Neither function is replaced by y.
+
+The additional outward arithmetic runs on a context copy and its
+result intersects the old remainder. The old bound remains available
+if this computation fails. The series uses the same terms and
+reduction steps. After any halving it retains the original bound.
+For tan and tanh the paired quotient still requires a denominator
+enclosure excluding zero.
+
+At 16 decimal digits and 53 binary bits, x = 2⁻ᵏ for k = 27, 20, 13,
+10 gives n = 2, 3, 4, 5 respectively. The paired kernel tests the
+exact term budget on [−x, x] and verifies failure with one fewer term.
+The [range tests](../../crates/numkit/tests/real/series.rs) check
+each sign and both sides of zero against [directed MPFR endpoints](../../crates/numkit/tests/real/odd_tail.txt).
+These dyadics are exact at the reference precision of 1,024 bits.
+The checker rounds the witnesses outward to 40 decimal digits and
+compares the binary outputs after exact conversion to decimal.
+
+```sh
+PYTHONPATH=tools python3 -B tools/real/measured_odd.py --witnesses | \
+  diff -u crates/numkit/tests/real/odd_tail.txt -
+cargo test --locked --features alloc --lib -- real::series::
+cargo test --locked --features alloc --test real -- series::odd_remainders
+```
