@@ -24,7 +24,7 @@ fn directed_mpfr() -> Test {
         include_str!("certified_exp.txt"),
         "exp",
         Context::exp_certified,
-        410,
+        1060,
     )
 }
 
@@ -49,12 +49,21 @@ fn check_vectors(
         let mut fields = line.split_whitespace();
         let emin = fields.next().ok_or("missing emin")?.parse()?;
         let emax = fields.next().ok_or("missing emax")?.parse()?;
+        let clamp = if name == "exp" {
+            match fields.next() {
+                Some("0") => false,
+                Some("1") => true,
+                _ => return Err("invalid clamp".into()),
+            }
+        } else {
+            true
+        };
         let p = fields.next().ok_or("missing precision")?.parse()?;
         assert_eq!(fields.next(), Some(name));
         let x: Decimal = fields.next().ok_or("missing argument")?.parse()?;
         let mut cx = Context::new(p)?
             .with_exponents(emin, emax)?
-            .with_clamp(true);
+            .with_clamp(clamp);
         for mode in MODES {
             cx.rounding = mode;
             let (number, bits) = fields

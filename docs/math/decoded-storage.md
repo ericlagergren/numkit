@@ -116,6 +116,6 @@ row within each trial before computing the paired ratio medians.
 Classification took less time per record on the predecoded arrays in
 these runs. That benefit came with twice the storage, an initial decode
 and a separate conversion for writing BID. Timings varied substantially
-under load. The experiment leaves open the cost of materializing and
-reusing a column in a specific application. It does not time arithmetic,
-measure a break-even reuse count or justify a dispatch threshold.
+under load. The [reuse study](storage-reuse.md) includes materializing the decoded
+column and writing canonical BID at the end. Neither experiment times
+arithmetic or establishes a general dispatch threshold.

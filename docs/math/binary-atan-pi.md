@@ -1,4 +1,4 @@
-# Binary inverse tangents in half-turns
+# Binary inverse circular functions in half-turns
 
 [`binary::Context::atan_pi` and `atan2_pi`](../../crates/numkit/src/binary/float/math/atan_pi.rs)
 return atan(x)/π and atan2(y,x)/π. The `Float` methods use the default
@@ -79,15 +79,62 @@ The working precision starts at p+32 and doubles up to
 diagonals, lack of a guard bit, unavailable temporary storage or
 unresolved refinement returns NaN with `INSUFFICIENT_STORAGE`.
 
+## Inverse sine and cosine
+
+[`asin_pi` and `acos_pi`](../../crates/numkit/src/binary/float/math/atan_pi/arcs.rs)
+give the principal angles in [−1/2,1/2] and [0,1] respectively.
+Inputs outside [−1,1] raise `INVALID_OPERATION`. NaNs propagate.
+
+| Input | asin(x)/π | acos(x)/π |
+| --- | --- | --- |
+| −1 | −1/2 | 1 |
+| −1/2 | −1/6 | 2/3 |
+| ±0 | ±0 | 1/2 |
+| 1/2 | 1/6 | 1/3 |
+| 1 | 1/2 | +0 |
+
+These are all rational results. If θ/π is rational, exp(iθ) is a
+root of unity. Then both 2 cos θ and 2 sin θ are algebraic integers
+by summing or subtracting conjugates and multiplying by −i for sine.
+Here 2x is rational, hence an integer from −2 through 2. At ±1/2 the
+repeating binary quotients follow division, with `INVALID_OPERATION`
+in an exact context.
+
+For each other input enclose r = √(1−x²) and apply the polar bounds.
+
+```text
+asin(x) = atan2(x,r)
+acos(x) = atan2(r,x)
+```
+
+A fused multiply-add computes 1−x² with one directed rounding.
+This preserves the difference near ±1, where a rounded square
+could equal one. Two directed square roots use the integer root and
+exact square test for a sticky bit. The radicand stays positive and
+normal in the working contexts. For |x| ≥ 1/2 the spacing to 1 is
+at least 2^−pₘₐₓ, where pₘₐₓ is `binary::Context::MAX_PRECISION`.
+For smaller x the radicand exceeds 3/4.
+The fused product needs at most twice the input significand width.
+The adder uses sticky alignment for a tiny square.
+
+As r varies, the derivative of atan2(x,r) has sign −sign(x) and
+that of atan2(r,x) has sign(x). Choose the two polar endpoints in
+this order, allowing them to use different reductions or lie exactly
+on a diagonal. They share the same integer π bounds for this attempt.
+Each endpoint keeps its own center and signed correction until the
+destination projection. The same refinement and work limits apply
+as for the inverse tangents.
+
 ## Verification
 
 The [generator](../../tools/binary_atan_pi.py) calls MPFR 4.2
-`atanpi` and `atan2pi` directly with directed rounding. It checks
+`atanpi`, `atan2pi`, `asinpi` and `acospi` with directed rounding. It checks
 each bracket against the Arb angle in radians divided by π and
 retains adjacent 440-bit binary bounds. The
 [tests](../../crates/numkit/tests/binary_atan_pi.rs) compare values
-and flags in ten modes at six precisions, including one bit, plus
-signed origins, exact diagonals, infinities, sparse extremes and traps.
+and flags for 152 brackets in ten modes at six precisions, including
+one bit. Additional cases cover signed origins, exact diagonals,
+infinities, sparse extremes, traps and inputs 2^−4096 from ±1.
 The generator uses python-flint 0.9.0.
 
 ```sh
