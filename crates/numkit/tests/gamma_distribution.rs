@@ -167,3 +167,50 @@ fn tiny_exponential_tail_direction_survives_scaling() -> Test {
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
+
+#[test]
+fn tiny_scaled_quantiles_resolve_open_rounding_cells() -> Test {
+    let p: Decimal = "1e-10000000000000000".parse()?;
+    let scaled_p: Decimal = "2e-10000000000000000".parse()?;
+    let squared_lead: Decimal = format!("{}e-20000000000000", 1u128 << 119).parse()?;
+    let cancelling_scale = Decimal::from(numkit::BigUint::from(5u8).pow(60));
+    let scaled_lead: Decimal = "1e-9999999999940".parse()?;
+    let one = Decimal::ONE;
+    let two = Decimal::from(2);
+    for mode in [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfFloor,
+        Rounding::HalfCeiling,
+        Rounding::Down,
+        Rounding::Up,
+        Rounding::Floor,
+        Rounding::Ceiling,
+        Rounding::ZeroFiveUp,
+    ] {
+        let mut cx = Context::new(8)?.with_rounding(mode);
+        for (p, shape, scale, lead) in [
+            (&p, &one, &two, &scaled_p),
+            (&squared_lead, &two, &cancelling_scale, &scaled_lead),
+        ] {
+            let expected = if matches!(
+                mode,
+                Rounding::Ceiling | Rounding::Up | Rounding::ZeroFiveUp
+            ) {
+                cx.next_plus(lead)
+            } else {
+                lead.clone()
+            };
+            cx.raise(Status::DIVISION_BY_ZERO);
+            let result = cx.gamma_inv(p, shape, scale);
+            assert_eq!(result, expected, "{mode:?} for shape {shape}");
+            assert_eq!(result.exponent(), lead.exponent() - 7);
+            assert_eq!(
+                cx.clear_status(),
+                Status::DIVISION_BY_ZERO | Status::INEXACT | Status::ROUNDED
+            );
+        }
+    }
+    Ok(())
+}

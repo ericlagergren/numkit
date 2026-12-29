@@ -61,8 +61,12 @@ impl Height {
     /// Apply the arithmetic rules to the rational and radical parts.
     pub(super) fn surd(x: &QuadraticSurd, key: usize) -> Option<Self> {
         let (part, square, _) = x.parts();
+        let rational = Self::rational(part);
+        if *square == Rational::ZERO {
+            return Some(rational);
+        }
         let root = Self::rational(square).apply(UnaryOp::Sqrt, key)?;
-        Self::rational(part).combine(BinaryOp::Add, root)
+        rational.combine(BinaryOp::Add, root)
     }
 
     /// Propagate height through a supported unary operation.

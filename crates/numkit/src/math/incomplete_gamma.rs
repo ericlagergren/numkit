@@ -189,28 +189,22 @@ impl Context {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
     }
 
-    /// At a small integer shape k the first term is x^k/k!. The
-    /// true P lies strictly below it with relative error less than x.
-    /// Use the side only if the coefficient is short and exact, or
-    /// for k=1 if x² is smaller than the input quantum.
+    /// Evaluate the exact leading term x^k/k! for a small integer shape.
+    /// For positive x, P(k,x) lies strictly below it.
     fn gamma_leading_term(&self, a: &Decimal, x: &Decimal) -> Option<Decimal> {
         let k = u32::try_from(a).ok()?;
-        if k == 1 && 2 * (x.adjusted() + 1) <= x.exp {
-            return Some(x.clone());
-        }
-        if k > 64 {
+        if !(1..=64).contains(&k) {
             return None;
         }
-        let p = self.p.checked_add(4)?;
-        let mut guard = Self::new(p).ok()?;
-        if !crate::coeff::fits(p as u64) {
+        let digits = x.precision().checked_add(2)?.checked_mul(k as usize)?;
+        if !crate::coeff::fits(digits as u64) {
             return None;
         }
+        let mut exact = Self::UNLIMITED;
         let mut term = Decimal::ONE;
         for i in 1..=k {
-            term = guard.mul(&term, x);
-            term = guard.div(&term, &Decimal::from(i));
-            if !term.is_finite() || term.is_zero() || guard.status().contains(Status::INEXACT) {
+            term = exact.mul_div(&term, x, &Decimal::from(i));
+            if !term.is_finite() || term.is_zero() || exact.status().contains(Status::INEXACT) {
                 return None;
             }
         }

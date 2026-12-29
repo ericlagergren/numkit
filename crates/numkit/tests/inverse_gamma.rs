@@ -164,3 +164,57 @@ fn budgets_range_and_traps() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn fixed_point_proposal_rejects_unavailable_storage() -> Test {
+    let large = "1e999999999999999999".parse::<Decimal>()?;
+    let small = "1e-10000000000000000".parse::<Decimal>()?;
+    let half = Decimal::new(5, 1);
+    let mut cx = Context::new(8)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    cx.raise(Status::CLAMPED);
+    for (shape, p, lower) in [
+        (&large, &half, true),
+        (&large, &half, false),
+        (&small, &small, false),
+    ] {
+        let answer = cx.checked(|c| {
+            if lower {
+                c.gamma_p_inv(shape, p)
+            } else {
+                c.gamma_q_inv(shape, p)
+            }
+        });
+        assert_eq!(answer, Err(Status::INSUFFICIENT_STORAGE));
+        assert_eq!(cx.status(), Status::CLAMPED | Status::INSUFFICIENT_STORAGE);
+    }
+
+    // A larger target still has a proved tiny result and needs no
+    // fixed-point expansion.
+    cx.clear_status();
+    assert_eq!(
+        cx.checked(|c| c.gamma_q_inv(&small, &half)),
+        Ok(Decimal::ZERO)
+    );
+    assert!(cx.clear_status().contains(Status::UNDERFLOW));
+    Ok(())
+}
+
+#[test]
+fn exact_leading_term_beyond_four_guard_digits() -> Test {
+    let t: Decimal = "76207882639842e-20000000000000".parse()?;
+    let shape = Decimal::from(2);
+    for (mode, expected) in [
+        (Rounding::Floor, "12345678e-10000000000000"),
+        (Rounding::Ceiling, "12345679e-10000000000000"),
+    ] {
+        let mut cx = Context::new(8)?.with_rounding(mode);
+        let expected: Decimal = expected.parse()?;
+        cx.raise(Status::CLAMPED);
+        assert!(cx.gamma_p_inv(&shape, &t).total_cmp(&expected).is_eq());
+        assert_eq!(
+            cx.status(),
+            Status::CLAMPED | Status::INEXACT | Status::ROUNDED
+        );
+    }
+    Ok(())
+}
