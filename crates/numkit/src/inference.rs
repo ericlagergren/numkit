@@ -18,16 +18,10 @@
 
 use core::cmp::Ordering;
 
-use crate::{
-    BigUint, ConversionError, Rational,
-    discrete::{self, binomial},
-    rank::Observation,
-};
+use crate::{BigUint, ConversionError, Rational, discrete::binomial, rank::Observation};
 
-/// Maximum total cell count or number of untied pairs. At this size the
-/// smaller argument of every binomial coefficient after symmetry fits
-/// the work limit of [`discrete::binomial`].
-pub const MAX_OBSERVATIONS: u32 = 2 * discrete::MAX_BINOMIAL_TERMS;
+/// Maximum total cell count or number of untied pairs for the exact tests.
+pub const MAX_OBSERVATIONS: u32 = 20_000;
 
 /// Direction of the alternative to an exact test's null hypothesis.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
