@@ -41,6 +41,10 @@ fn weighted_intercept_and_repeated_trials() -> Test {
     };
     let weighted = fit(&rows, [D::ZERO], &[D::ZERO], &options)?;
     assert_eq!(weighted.active_rows, 2);
+    let mut sparse = vec![rows[2].clone(); MAX_ROWS + 2];
+    sparse[0] = rows[0].clone();
+    sparse[MAX_ROWS + 1] = rows[1].clone();
+    assert_eq!(fit(&sparse, [D::ZERO], &[D::ZERO], &options)?, weighted);
     for fit in [weighted, fit(&repeated, [D::ZERO], &[D::ZERO], &options)?] {
         // The optimum is ln(3) and D = -2 (3 ln(3/4) + ln(1/4)).
         let optimum: D = "1.098612288668109691395245236922526".parse()?;
@@ -183,7 +187,13 @@ fn shape_and_input_guards() -> Test {
         Err(Range)
     );
     let data = row([1], true, D::ONE);
-    assert_eq!(fit_one(&vec![data.clone(); MAX_ROWS + 1]), Err(Range));
+    // Even omitted rows beyond the historical boundary must be validated
+    // in order, before a later invalid weight or penalty.
+    let mut late = vec![row([1], false, D::ZERO); MAX_ROWS + 1];
+    late[0] = data.clone();
+    late[MAX_ROWS].predictors = [D::NAN];
+    late.push(row([1], true, -D::ONE));
+    assert_eq!(fit(&late, [D::ZERO], &[-D::ONE], &o), Err(NonFinite));
     assert_eq!(fit_one(&[row([1], true, -D::ONE)]), Err(Invalid));
     assert_eq!(fit_one(&[row([1], false, D::ZERO)]), Err(Invalid));
     assert_eq!(fit_one(&[row([1], false, D::INFINITY)]), Err(NonFinite));
@@ -230,7 +240,7 @@ fn shape_and_input_guards() -> Test {
 }
 
 #[test]
-fn maximum_shape_and_zero_gradient() -> Test {
+fn maximum_columns_and_zero_gradient() -> Test {
     let mut rows = vec![row([1; 64], false, D::ZERO); MAX_ROWS];
     rows[0].weight = D::ONE;
     rows[MAX_ROWS - 1].weight = D::ONE;
@@ -246,5 +256,29 @@ fn maximum_shape_and_zero_gradient() -> Test {
     assert_eq!(r.optimizer.iterations, 0);
     assert_eq!(r.optimizer.evaluations, 1);
     assert!(r.optimizer.gradient.iter().all(D::is_zero));
+    Ok(())
+}
+
+#[test]
+fn hourly_balanced_binary_outcomes() -> Test {
+    // An intercept-only model with 4,380 successes and as many failures
+    // has log odds zero and deviance 17,520 ln(2).
+    let rows: Vec<_> = (0..8760).map(|i| row([1], i % 2 == 0, D::ONE)).collect();
+    let grouped = [true, false].map(|y| row([1], y, D::from(4380)));
+    let options = Options {
+        precision: 12,
+        ..Options::default()
+    };
+    let model = fit(&rows, [D::ZERO], &[D::ZERO], &options)?;
+    let reference = fit(&grouped, [D::ZERO], &[D::ZERO], &options)?;
+    assert_eq!(model.active_rows, 8760);
+    assert_eq!(reference.active_rows, 2);
+    assert_eq!(model.optimizer, reference.optimizer);
+    assert_eq!(model.deviance, reference.deviance);
+    assert_eq!(model.penalty, reference.penalty);
+    assert_eq!(model.optimizer.point, [D::ZERO]);
+    assert_eq!(model.optimizer.gradient, [D::ZERO]);
+    assert_eq!(model.optimizer.stop, Stop::Zero);
+    assert_eq!(model.deviance, "12143.9386034".parse::<D>()?);
     Ok(())
 }

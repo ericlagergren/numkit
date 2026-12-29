@@ -33,11 +33,19 @@ def cases():
         "468.001", below, above, "1763.999", "1764", "1e6", "2302585092994045726",
     ]:
         yield "ei", x, arb(x).ei()
+    # At 40 digits the last magnitude produces less than one ulp
+    # at the bottom of the subnormal range.
+    for x in ["-128.0001", "-256", "-1e6", "-2302585092994045730"]:
+        yield "ei", x, arb(x).ei()
     for n, x in [
         (0, "1e-60"), (0, "0.75"), (0, "128"),
         (1, "1e-100"), (1, "1"), (1, "128"), (2, "1e-100"), (2, "0.5"),
         (3, "0.015625"), (4, "3"), (8, "12.5"), (16, "0.75"), (32, "72"),
         (64, "1e-100"), (64, "1"), (64, "128"),
+        (0, "128.0001"), (1, "128.0001"), (64, "128.0001"),
+        (3, "129"), (1, "256"), (32, "256"), (64, "256"),
+        (64, "1e6"), (0, "2302585092994045700"), (1, "2302585092994045730"),
+        (64, "2302585092994045730"),
     ]:
         yield str(n), x, arb(x).expint(n)
 
@@ -46,9 +54,9 @@ def generate():
     ctx.dps = 540
     for name, text, value in cases():
         places = 340 if text in ("-128", "128") else 240
-        if name == "ei" and arb(text) > 128:
+        if abs(arb(text)) > 128:
             # Use a floating scale even when the exponent exceeds 10^17.
-            places = 300 - (value.log() / arb(10).log()).floor().unique_fmpz()
+            places = 300 - (abs(value).log() / arb(10).log()).floor().unique_fmpz()
             scaled = value * arb(10)**places
         else:
             scaled = value * 10**places

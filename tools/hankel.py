@@ -31,15 +31,16 @@ def generate():
         (1, "0.125"), (1, "1.25"), (1, "2.19714132603101703514903356269896627305301833150033419"),
         (2, "2"), (3, "0.8"), (7, "12.75"), (32, "7"), (64, "0.25"), (64, "64"),
         (-1, "1.5"), (-13, "8.25"), (-20, "11.75"), (-64, "64"),
+        (1, "64.01"), (-64, "672"),
     ]:
-        ctx.dps = 2250 if text == "1e-1000" else 560
+        ctx.dps = {"1e-1000": 2250, "672": 720}.get(text, 560)
         x = arb(text)
         h1, h2 = hankel(n, x, -1), hankel(n, x, 1)
         if not h1.overlaps(h2.conjugate()):
             raise ArithmeticError(n, text)
         # Store common enclosures for H1 and conjugate(H2). At 10^-1000
         # the real part lies only about 10^-2000 below one.
-        digits = 320 if text == "64" else 100
+        digits = 320 if text in ("64", "672") else 100
         re = h1.real.union(h2.real)
         im = h1.imag.union(-h2.imag)
         real_digits = 2000 if text == "1e-1000" else digits

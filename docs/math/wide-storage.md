@@ -6,6 +6,9 @@ It models a column whose coefficients usually fit in 256 bits, but where
 the application might reserve room for larger values. All measurements
 use values that fit at both widths.
 
+The [decoded BID experiment](decoded-storage.md) uses the same timing
+harness to compare packed and unpacked decimal interchange records.
+
 ## Range and quantum
 
 At scale S a coefficient c represents c × 10^−S. An eight-word signed

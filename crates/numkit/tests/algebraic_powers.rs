@@ -212,7 +212,7 @@ fn degrees_and_special_values() -> Test {
 }
 
 #[test]
-fn coefficient_and_endpoint_work_limits() -> Test {
+fn wide_power_images_and_result_coefficient_limits() -> Test {
     let range = Err(ConversionError::Range);
     let two = |n: usize| Q::from_ratio(BigInt::from(1u8) << n, BigUint::from(1u8));
     let x = A::new(p([1, 0, -2]), Q::ZERO..=two(2047)?)?;
@@ -221,11 +221,30 @@ fn coefficient_and_endpoint_work_limits() -> Test {
         A::try_from(Q::from_integer(2))?
     );
     let y = A::new(p([1, 0, -2]), Q::ZERO..=two(2048)?)?;
-    assert_eq!(y.checked_powi(2, 8), range);
+    assert_eq!(
+        unique(y.checked_powi(2, 0))?,
+        A::try_from(Q::from_integer(2))?
+    );
     assert_eq!(y.bounds(), (&Q::ZERO, &two(2048)?));
     let z = A::new(p([1, 0, -2]), Q::ZERO..=two(1364)? * Q::from_integer(3))?;
-    assert_eq!(z.checked_powi(3, 0), range);
+    assert_eq!(unique(z.checked_powi(3, 0))?, root(p([1, 0, -8]), 2, 3)?);
+    let negative = A::new(p([1, 0, -2]), -two(4098)?..=-Q::ONE)?;
+    assert_eq!(
+        unique(negative.checked_powi(3, 0))?,
+        root(p([1, 0, -8]), -3, -2)?
+    );
     let wide = A::new(P::new([Q::ONE, Q::ZERO, -two(300)?]), Q::ZERO..=two(151)?)?;
     assert_eq!(wide.checked_powi(2, 0), range);
+    Ok(())
+}
+
+#[test]
+fn powered_cut_beyond_4096_bits() -> Test {
+    // The selected root is 3. Rounding the lower endpoint down to 1
+    // brings √2 into the candidate interval for √3. The first midpoint
+    // exceeds 2^2049, so squaring it needs over 4096 bits.
+    let hi = Q::from_integer(2).checked_powi(4100)?;
+    let x = A::new(p([1, -5, 6]), Q::new(5, 2)?..=hi)?;
+    assert_eq!(x.checked_nth_root(2, 1)?, None);
     Ok(())
 }

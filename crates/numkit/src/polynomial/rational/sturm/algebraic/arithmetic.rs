@@ -45,8 +45,8 @@ impl Operation {
 
     /// Enclose the image of the two current intervals by exact endpoint
     /// arithmetic. Only the retained bounds enter a Sturm query.
-    pub(super) fn image(self, (a, b): &Bounds, (c, d): &Bounds) -> Result<Bounds, ConversionError> {
-        let (lower, upper) = match self {
+    pub(super) fn image(self, (a, b): &Bounds, (c, d): &Bounds) -> Bounds {
+        match self {
             Self::Sum => (a + c, b + d),
             Self::Difference => (a - d, b - c),
             Self::Product => {
@@ -55,10 +55,7 @@ impl Operation {
                 let [lo, _, _, hi] = corners;
                 (lo, hi)
             }
-        };
-        lower.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
-        upper.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
-        Ok((lower, upper))
+        }
     }
 }
 
@@ -166,7 +163,7 @@ impl AlgebraicReal {
         }
         let mut a = (self.lower.clone(), self.upper.clone());
         let mut b = (other.lower.clone(), other.upper.clone());
-        let bounds = op.image(&a, &b)?;
+        let bounds = op.image(&a, &b);
         let q = other.polynomial.clone().monic();
         let degree = self.polynomial.degree().ok_or(ConversionError::Invalid)?
             * q.degree().ok_or(ConversionError::Invalid)?;
@@ -177,7 +174,7 @@ impl AlgebraicReal {
             } else {
                 other.bisect(&mut b)?;
             }
-            op.image(&a, &b)
+            Ok(op.image(&a, &b))
         })
     }
 
@@ -232,9 +229,8 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] if image endpoints exceed
-    /// [`Self::MAX_ENDPOINT_BITS`] or the polynomial exceeds the limits
-    /// of [`Self::new`]. For two general operands the product
+    /// Returns [`ConversionError::Range`] if the polynomial exceeds the
+    /// limits of [`Self::new`]. For two general operands the product
     /// of the defining degrees must fit [`Self::MAX_DEGREE`]. Known
     /// rational operands use [`Self::checked_affine`] or a rational point.
     pub fn checked_add(&self, other: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
