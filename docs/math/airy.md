@@ -218,10 +218,10 @@ cargo test --locked -p numkit --features alloc --test airy --test airy_positive 
 return negative zeros in descending order. The first is the one closest
 to zero. At ten digits with ties to even these first zeros round to
 −2.338107410 and −1.173713223 respectively. The index runs from 1
-through 32 and the requested precision from 1 through 34 digits. Index
-zero signals `INVALID_OPERATION`. Excess work, unsupported precision
-and unresolved signs or rounding give quiet NaN with
-`INSUFFICIENT_STORAGE`.
+through 38 for Ai and 1 through 39 for Bi. The requested precision
+runs from 1 through 34 digits. Index zero signals `INVALID_OPERATION`.
+Excess work, unsupported precision and unresolved signs or rounding
+give quiet NaN with `INSUFFICIENT_STORAGE`.
 
 ### Separation and enumeration
 
@@ -238,7 +238,10 @@ by parts and the Dirichlet Poincaré inequality give
 Thus b−a ≥ π/√32 > 1/2. Scan the 65 points x = 0, −1/2, …, −32.
 An unambiguous sign at each end of a cell determines its root count.
 Opposite signs imply one zero and equal signs exclude a zero. The full
-scan finds 38 zeros of Ai and 39 of Bi.
+scan finds 38 zeros of Ai and 39 of Bi. The signs at both ends
+of the scan are strict. The next negative zero of either function
+lies beyond the scalar series domain. Requests for those later roots
+signal `INSUFFICIENT_STORAGE`.
 
 ### Signed refinement
 
@@ -261,7 +264,7 @@ outside the open bracket.
 
 The [generator](../../tools/airy_zeros.py) uses python-flint 0.9 to
 compare an independent Arb zero enclosure with a half-step sign scan
-and direct signs at each stored endpoint. The [64 brackets](../../crates/numkit/tests/airy_zeros.txt)
+and direct signs at each stored endpoint. The [77 brackets](../../crates/numkit/tests/airy_zeros.txt)
 are each 10⁻⁶⁰ wide. The [tests](../../crates/numkit/tests/airy_zeros.rs)
 check every supported index and exercise all ten modes near a midpoint
 and a representable grid value.
