@@ -353,7 +353,7 @@ limits has magnitude below (d+1)·max(1,d)ᵈ·2⁵¹² at each node. The common
 denominator of the samples divides that of the coefficients. Thus a
 sample numerator needs at most
 
-    512 + 1024 + ⌈log₂(d+1)⌉ + d · ⌈log₂(max(1,d))⌉
+`512 + 1024 + ⌈log₂(d+1)⌉ + d · ⌈log₂(max(1,d))⌉`
 
 bits. At d = 32 this is 1,702 bits. Saturation to the largest `u64`
 only relaxes this early check. The 1,024-bit common denominator limit
