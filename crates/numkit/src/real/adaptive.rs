@@ -104,7 +104,7 @@ impl Limits {
 pub struct Progress {
     /// Attempted passes, including inconclusive ones.
     pub passes: usize,
-    /// Highest precision requested in the latest pass, or zero before the first.
+    /// Working precision ceiling of the latest pass, or zero before the first.
     pub precision: usize,
     /// Node evaluations started, excluding cached nodes.
     pub nodes_evaluated: usize,
