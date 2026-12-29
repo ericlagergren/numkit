@@ -1112,6 +1112,10 @@ calculations. The decimal context accepts binary inputs through
 exceeds the conversion budget, `try_as_decimal` returns a range error
 and `as_decimal` supplies a signaling NaN.
 
+Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
+ln(exp(x)+exp(y)) without forming the individual exponentials.
+It preserves the direction of a correction too small to represent.
+
 Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
 includes elementary functions, `gamma`, `erf` and `erfc`. Binary
 transcendentals use the shared fixed-point kernels with guard bits.
