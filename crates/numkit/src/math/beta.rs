@@ -1,5 +1,6 @@
 //! Regularized incomplete beta probabilities. Parameter order is x, a, b.
 
+use super::certified_exp::{Rational, rational_power};
 use crate::{BigUint, Coeff, Context, Decimal, Operand, Status};
 
 mod distributions;
@@ -48,9 +49,9 @@ fn binomial(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool, work: usize) -> 
 
 /// With integral b the series terminates after a change of variables:
 /// I_x(a,b) = x^a sum_{j=0}^{b-1} (a)_j (1-x)^j / j!.
-/// A half-integer a needs only an exact square root. Multiply by
-/// (b-1)! first so every intermediate division is exact.
-fn half_polynomial(
+/// Test x^a for an exact rational power before using logarithms.
+/// Multiply by (b-1)! first so every intermediate division is exact.
+fn power_polynomial(
     x: &Decimal,
     a: &Decimal,
     b: &Decimal,
@@ -59,26 +60,29 @@ fn half_polynomial(
 ) -> Option<Decimal> {
     let flip = a.is_integer();
     let (a, b) = if flip { (b, a) } else { (a, b) };
-    if !b.is_integer() || a.is_integer() || a.trim().exp != -1 || x.exp < -(work as i64) {
+    if !b.is_integer() || a.is_integer() {
         return None;
     }
-    let mut exact = Context::UNLIMITED;
     let n = usize::try_from(b).ok()?;
-    let two_a = exact.add(a, a);
-    if !two_a.is_integer() {
+    let shape = a.trim();
+    let x = &x.trim();
+    // A reduced decimal with k fractional digits has denominator ≥ 2^k.
+    // Bound the expansion of 1-x and the terminating polynomial too.
+    if shape.exp < -63 || n > work || x.exp < -(work as i64) {
         return None;
     }
-    let k = usize::try_from(&two_a).ok()?;
-    if n.checked_add(k)? > work {
-        return None;
-    }
+    let (m, d) = shape.to_ratio().ok()?;
+    let mut exact = Context::UNLIMITED;
     let rest = exact.sub(&Decimal::ONE, x);
     let (z, other) = if flip { (&rest, x) } else { (x, &rest) };
-    let root = exact.sqrt(z);
-    if !root.is_finite() {
+    let Rational::Exact(power) =
+        rational_power(work, z, m.try_into().ok()?, d.try_into().ok()?, false)
+    else {
+        return None;
+    };
+    if power.exp < -(work as i64) {
         return None;
     }
-    let power = exact.pow(&root, &two_a);
     let mut den = Decimal::ONE;
     for j in 2..n {
         den = exact.mul(&den, &Decimal::from(j));
@@ -86,7 +90,7 @@ fn half_polynomial(
     let mut term = den.clone();
     let mut sum = term.clone();
     for j in 1..n {
-        let shape = exact.add(a, &Decimal::from(j - 1));
+        let shape = exact.add(&shape, &Decimal::from(j - 1));
         term = exact.mul(&term, &shape);
         term = exact.mul(&term, other);
         term = exact.div(&term, &Decimal::from(j));
@@ -235,7 +239,7 @@ impl Context {
     /// Invalid inputs signal [`Status::INVALID_OPERATION`]. NaNs propagate.
     ///
     /// Endpoints, the uniform distribution, the symmetry center, small
-    /// integer shapes and some perfect squares have exact paths. Other
+    /// integer shapes and some rational powers have exact paths. Other
     /// cases use a positive series with a geometric remainder bound.
     /// Unrepresentable work signals [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -299,7 +303,7 @@ impl Context {
         if a == b && *x == Decimal::new(5, 1) {
             return self.round(&Decimal::new(5, 1));
         }
-        let exact = |p| binomial(x, a, b, upper, p).or_else(|| half_polynomial(x, a, b, upper, p));
+        let exact = |p| binomial(x, a, b, upper, p).or_else(|| power_polynomial(x, a, b, upper, p));
         if let Some(z) = exact(self.p.saturating_add(24)) {
             return self.round(&z);
         }
