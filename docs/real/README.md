@@ -419,6 +419,13 @@ For the [normalized Fresnel integrals](FRESNEL.md), call
 `x.fresnel_c_at(p)` or `x.fresnel_s_at(p)` on measurements in
 [−16, 16]. The result includes stationary values between endpoints.
 
+The [circular series](../../crates/numkit/src/real/series.rs) encloses
+sin and cos after reduction to [−1/2, 1/2]. After adding the tail
+and after each doubling, intersect both components with [−1, 1].
+The exact values stay in this range at every stage, even for an
+interval of angles. This limits the growth of interval widths under
+repeated squaring without changing the reduction or term counts.
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
@@ -429,7 +436,48 @@ balls. For [Jacobi elliptic functions](JACOBI.md), use
 `u.jacobi_dn_at(&m, p)`. Both the argument and squared modulus m
 can vary independently.
 
-Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept either representation.
+Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept intervals and balls.
+[Endpoint selection](../../crates/numkit/src/real/sets/trig.rs) uses the
+outward-rounded measurement. If it contains zero, cosh has minimum one
+and maximum at the endpoint of larger magnitude. On [−a, a] the odd
+functions increase, so an upper bound u at a gives [−u, u]. Both cases
+need one endpoint evaluation. Singleton zeros keep their signs for odd
+functions. If the rounded magnitudes differ, sinh and tanh still need
+both endpoints.
+
+These measurements and lazy points use the same
+[paired series](../../crates/numkit/src/real/series.rs). Halving brings
+the magnitude to at most 1/2. Twice the magnitude bound of the first
+omitted exponential term encloses each tail, since successive magnitudes
+decrease by a factor of at least two. Restore the argument by doubling
+after adding the tails. The cosine component is at least one, so division
+for tanh is defined.
+
+At finite precision p, the evaluator uses a direct tanh bound if
+the entire input lies in [2p, ∞) or (−∞, −2p]. For x ≥ 2p, since
+e > 5/2 and p ≥ 1,
+
+    0 < 1 − tanh(x) = 2 / (exp(2x) + 1) < 2 (2/5)^(4p) < 10^(−p).
+
+Thus [1 − R^(−p), 1] encloses the positive tail for radix R = 2 or 10.
+Odd symmetry gives the negative tail. The bound needs no halvings or
+series terms. The enclosure includes the limiting endpoint even though
+finite arguments give values strictly between −1 and 1.
+
+The [decimal interval and ball methods](../math/certified-exp.md#hyperbolic-sine-and-cosine-on-finite-intervals)
+use a separate directed exponential reduction.
+
+The [cross-checks](../../crates/numkit/tests/real/hyperbolic.rs) use
+1024-bit MPFR bounds on exact dyadics. These include neighbors on both
+sides of 1/2 and 36, where the 16-digit decimal interval implementation
+switches to the large-argument tanh bound and the real evaluator at
+18 digits or bits starts its tail bound. Regenerate with libmpfr6.
+
+```sh
+python3 -B tools/interval_hyperbolic.py | diff - crates/numkit/tests/real/hyperbolic.txt
+cargo test --locked --features alloc --lib hyperbolic_endpoint_counts
+cargo test --locked --features alloc --test real hyperbolic::
+```
 
 For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
 and `atanh_at(p)`. Inverse hyperbolic sine accepts all finite inputs.
@@ -587,9 +635,27 @@ It may return a singleton or endpoints with extra digits.
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
-evaluation. Angles use radians. Tangent needs a cosine enclosure that
-excludes zero. For a computed π/2 the result can remain unresolved.
+evaluation. Angles use radians.
 
+For `sin`, `cos` and `tan`, the [operation tags](../../crates/numkit/src/real/operation.rs)
+recognize π, q × π, π × q and π / q when q is a nonzero rational leaf
+and the angle is a multiple of π/2. Use `Real::from` with an `i32` or
+a `Rational` to construct such a leaf. A same-radix `Decimal` or
+`binary::Float` leaf bypasses this shortcut, even when its value is
+an integer. Write the coefficient of π in lowest terms as ±n/d with
+n and d positive. The quarter-turn count
+±2n/d is integral exactly when d divides 2. For d = 1 the residue
+modulo four is twice the signed numerator modulo four. For d = 2 it
+is the signed numerator modulo four. For π / q exchange numerator and
+denominator first. This uses only the component lengths and low limbs.
+
+The expression still evaluates its argument and charges the operation
+before using the residue. An even residue gives zero sine and tangent,
+and an odd residue gives zero cosine and a tangent domain error.
+Exact zeros round to +0. For other angles the series enclose sine and
+cosine within [−1, 1] at each doubling. Tangent needs a cosine
+enclosure excluding zero, so a possible pole can remain unresolved.
+See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the
@@ -815,6 +881,31 @@ subsequent calls. Progress counts work already done. One step can take
 arbitrarily long. Pause between steps, or drop the evaluator to stop.
 To reuse a comparison, evaluate `(&x - &y).evaluator()` and inspect its sign.
 
+### Exact cancellation of logarithms
+
+The [zero test](../../crates/numkit/src/real/logarithms.rs) proves
+identities such as `ln(1 + 2) − ln(3) = 0`. After checking the domains,
+the evaluator reconstructs arithmetic log arguments from rational
+leaves and exact subexpressions. Shared operands are cached during the
+proof. Reconstructed fractions are bounded by the working precision so
+repeated squaring cannot double the bit length at every node. If an
+operand cannot be reconstructed, the ordinary enclosure stays in force.
+
+The proof propagates rational weights through sums, differences,
+negations and scalings by rational leaves, skipping subexpressions
+already enclosed at exact zero. It visits parents before their children,
+so uses of a shared node at the same radix scale contribute to its weight
+before expansion. Visits are bounded by the number of enclosed nodes plus
+the working precision. If different scales would take more visits, the
+evaluator keeps its ordinary enclosure. A logarithm of a ratio
+contributes opposite weights for the numerator and denominator.
+For integer bases u and v with
+common divisor g > 1, weights a and b become weights a, b and a+b on
+u/g, v/g and g, respectively. Each split decreases the product of the
+unweighted bases. Once all bases are pairwise coprime, the sum is zero
+exactly when all remaining weights vanish. The proof never forms the
+powers, and it keeps radix exponents separate from the stored coefficients.
+
 ### Migrating from the experimental work limits
 
 | Previous call | Replacement |
@@ -993,6 +1084,19 @@ The endpoint format, available storage and individual kernel domains still
 apply. A single pass can be inconclusive after provisional overflow or
 stalled argument reduction. See the [boundary tests](../../crates/numkit/tests/real/review_regressions.rs).
 Independent measured-set and solver policies are documented separately.
+Within one precision pass, the evaluator computes π once for all explicit
+`Real::pi()` nodes. A binary operation such as `x.clone().sin() - x.cos()`
+can also use one paired series. Both operands must still need evaluation
+and share the same input node. The same rule applies to `sinh` and
+`cosh`. Independently constructed inputs use separate series.
+
+Each distinct result counts as a node evaluation. The series terms and
+reductions are counted as they are performed. If a budget interrupts the
+pass after a paired series or π has finished, the evaluator keeps its
+completed work. A new precision pass recomputes inexact bounds. The
+[tests](../../crates/numkit/tests/real/adaptive.rs) cover both radices,
+cached operands and interrupted retries.
+
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.

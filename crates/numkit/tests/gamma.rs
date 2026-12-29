@@ -111,6 +111,38 @@ fn flags() -> Result {
 
 #[cfg(feature = "alloc")]
 #[test]
+fn exponent_limits_in_stirling_projection() -> Result {
+    use numkit::{Context, Decimal, Rounding, Status};
+
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let overflow = inexact | Status::OVERFLOW;
+    let underflow = inexact | Status::UNDERFLOW | Status::SUBNORMAL;
+    // The logarithms have magnitude greater than 3e19 by Stirling's
+    // formula and reflection. The half-integer sines give each sign.
+    for (input, floor, ceiling, flags) in [
+        ("900000000000000000.5", "9.99e5", "Infinity", overflow),
+        ("-900000000000000000.5", "-1e-7", "-0e-7", underflow),
+        ("-900000000000000001.5", "0e-7", "1e-7", underflow),
+    ] {
+        let x: Decimal = input.parse()?;
+        for (mode, expected) in [(Rounding::Floor, floor), (Rounding::Ceiling, ceiling)] {
+            let mut cx = Context::new(3)?.with_exponents(-5, 5)?.with_rounding(mode);
+            let expected: Decimal = expected.parse()?;
+            let got = cx.gamma(&x);
+            assert!(got.total_cmp(&expected).is_eq(), "{input} {mode:?}: {got}");
+            let flags = if expected.is_zero() {
+                flags | Status::CLAMPED
+            } else {
+                flags
+            };
+            assert_eq!(cx.status(), flags, "{input} {mode:?}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "alloc")]
+#[test]
 fn near_integers() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
     // The reference has 130 digits, enough to show the second term.
@@ -237,5 +269,37 @@ fn below_halfway_after_a_long_common_prefix() -> Result {
     let mut cx = Context::new(1)?.with_rounding(Rounding::HalfEven);
     assert_eq!(cx.gamma(&x), Decimal::ONE);
     assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn shifted_stirling_rounding() -> Result {
+    use numkit::{Context, Decimal, Rounding};
+    for line in fixtures::rows(include_str!("gamma.txt"), 20, 0x452bfded7e420817) {
+        let (arg, value) = line.split_once(' ').ok_or("row")?;
+        let x: Decimal = arg.parse()?;
+        if arg.starts_with('-') || !arg.contains('.') {
+            continue;
+        }
+        let want: Decimal = value.parse()?;
+        for p in [16, 17, 34, 35, 70] {
+            for mode in [
+                Rounding::HalfEven,
+                Rounding::HalfUp,
+                Rounding::HalfDown,
+                Rounding::HalfCeiling,
+                Rounding::HalfFloor,
+                Rounding::Down,
+                Rounding::Up,
+                Rounding::Ceiling,
+                Rounding::Floor,
+                Rounding::ZeroFiveUp,
+            ] {
+                let mut cx = Context::new(p)?.with_rounding(mode);
+                assert_eq!(cx.gamma(&x), cx.round(&want), "gamma({arg}) p{p} {mode:?}");
+            }
+        }
+    }
     Ok(())
 }

@@ -80,6 +80,14 @@ impl<T: Arithmetic + Convert + Copy + sealed::Directed> IntervalEndpoint for T {
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+/// Decimal places for a positive point within half the first rounding gap.
+#[cfg(feature = "alloc")]
+pub(crate) const fn rounding_proxy_scale<D: IntervalTarget>() -> i64 {
+    // One fractional place also suffices when the quantum is an integer.
+    let scale = 1 - D::MIN_QUANTUM_EXPONENT;
+    if scale < 1 { 1 } else { scale }
+}
+
 #[cfg(feature = "alloc")]
 mod atan;
 mod cancel;
@@ -106,22 +114,42 @@ mod sealed {
 
     /// Reject overflow even if the requested mode saturates to a finite word.
     pub trait Round: Convert {
+        /// Exponent of the gap between zero and the least positive value.
+        const MIN_QUANTUM_EXPONENT: i64;
+
         /// Round an endpoint onto the destination grid.
         fn round_bound(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
             Self::try_from_rounded(x, mode)
         }
     }
     impl<T: DecimalInterchange> Round for T {
+        const MIN_QUANTUM_EXPONENT: i64 = T::EMIN - T::DIGITS as i64 + 1;
+
         fn round_bound(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
             super::finite(Self::try_from_with_status(x, mode)?)
         }
     }
-    impl<const S: i16> Round for Fixed32<S> {}
-    impl<const S: i16> Round for Fixed64<S> {}
-    impl<const S: i16> Round for Fixed96<S> {}
-    impl<const S: i16> Round for Fixed128<S> {}
-    impl<const S: i16> Round for Fixed256<S> {}
-    impl<const P: i16, const S: i16> Round for Numeric<P, S> where (): crate::NumericPrecision<P> {}
+    impl<const S: i16> Round for Fixed32<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed64<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed96<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed128<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed256<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const P: i16, const S: i16> Round for Numeric<P, S>
+    where
+        (): crate::NumericPrecision<P>,
+    {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
 
     /// Endpoints are finite and all operations are fallible.
     pub trait Directed: Sized {
@@ -946,6 +974,31 @@ impl<T: Arithmetic + Convert> Interval<T> {
 
 #[cfg(feature = "alloc")]
 impl Interval<Decimal> {
+    /// An exact constant given by a decimal coefficient and scale.
+    pub(crate) const fn decimal_point(value: i128, scale: i32) -> Self {
+        Self {
+            lo: Decimal::new(value, scale),
+            hi: Decimal::new(value, scale),
+        }
+    }
+
+    /// Lift a decimal whose finiteness has already been established.
+    pub(crate) fn finite_point(x: Decimal) -> Self {
+        debug_assert!(x.is_finite());
+        Self {
+            lo: x.clone(),
+            hi: x,
+        }
+    }
+
+    /// Decimal endpoints support exact negation without a range limit.
+    pub(crate) fn reflected(self) -> Self {
+        Self {
+            lo: -self.hi,
+            hi: -self.lo,
+        }
+    }
+
     /// Enclose the natural logarithm on a strictly positive interval.
     /// Round the logarithms of the lower and upper endpoints outward
     /// with [`Context::ln_certified`].

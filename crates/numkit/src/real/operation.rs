@@ -2,8 +2,8 @@
 //! including for identities that no longer need the original kernel.
 
 use super::{
-    Bounds, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, quotient, series,
-    shifted,
+    Bounds, Node, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, quotient,
+    series, shifted,
 };
 
 /// A function of a single lazy point, including domain-checked identities.
@@ -39,6 +39,12 @@ pub(super) enum UnaryOp {
     Cos,
     /// Tangent in radians.
     Tan,
+    /// Sine at an explicit multiple of π/2, modulo four.
+    SinQuarter(u8),
+    /// Cosine at an explicit multiple of π/2, modulo four.
+    CosQuarter(u8),
+    /// Tangent at an explicit multiple of π/2, modulo four.
+    TanQuarter(u8),
     /// Hyperbolic sine.
     Sinh,
     /// Hyperbolic cosine.
@@ -69,7 +75,30 @@ pub(super) enum UnaryOp {
     Ln1p,
 }
 
+/// Two enclosures produced by one series, in operand order.
+type Pair<T> = (Bounds<T>, Bounds<T>);
+
 impl UnaryOp {
+    /// Evaluate complementary trigonometric functions of one input.
+    pub(super) fn paired<T: RealEndpoint>(
+        self,
+        other: Self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Option<Pair<T>>, RealError> {
+        let (s, c) = match (self, other) {
+            (Self::Sin, Self::Cos) | (Self::Cos, Self::Sin) => series::sin_cos(x, cx, meter)?,
+            (Self::Sinh, Self::Cosh) | (Self::Cosh, Self::Sinh) => series::sinh_cosh(x, cx, meter)?,
+            _ => return Ok(None),
+        };
+        Ok(Some(if matches!(self, Self::Sin | Self::Sinh) {
+            (s, c)
+        } else {
+            (c, s)
+        }))
+    }
+
     /// Apply the operation to outward bounds at the current precision.
     pub(super) fn evaluate<T: RealEndpoint>(
         self,
@@ -126,6 +155,12 @@ impl UnaryOp {
             Self::Sin => series::sin(x, cx, meter),
             Self::Cos => series::cos(x, cx, meter),
             Self::Tan => series::tan(x, cx, meter),
+            Self::SinQuarter(1) | Self::CosQuarter(0) => Ok(Bounds::singleton(T::ONE)?),
+            Self::SinQuarter(3) | Self::CosQuarter(2) => Ok(Bounds::singleton(-T::ONE)?),
+            Self::TanQuarter(1 | 3) => Err(RealError::Domain),
+            Self::SinQuarter(_) | Self::CosQuarter(_) | Self::TanQuarter(_) => {
+                Ok(Bounds::singleton(T::ZERO)?)
+            }
             Self::Sinh => series::sinh(x, cx, meter),
             Self::Cosh => series::cosh(x, cx, meter),
             Self::Tanh => series::tanh(x, cx, meter),
@@ -161,6 +196,47 @@ pub(super) enum BinaryOp {
     Log,
     /// Polar angle with the ordinate first.
     Atan2,
+}
+
+impl<T: RealEndpoint> Node<T> {
+    /// Return the number of quarter turns modulo four for π, qπ, πq
+    /// or π/q with a nonzero rational leaf q. Evaluation still checks
+    /// the entire argument before using this information.
+    pub(super) fn quarter_turn(&self) -> Option<u8> {
+        // For a reduced positive n/d, 2n/d is integral iff d divides 2.
+        // Only the low two bits of n can affect the residue.
+        fn residue(
+            mut numerator: impl Iterator<Item = u64>,
+            mut denominator: impl ExactSizeIterator<Item = u64>,
+        ) -> Option<u8> {
+            if denominator.len() != 1 {
+                return None;
+            }
+            let low = (numerator.next()? & 3) as u8;
+            match denominator.next()? {
+                1 => Some((2 * low) % 4),
+                2 => Some(low),
+                _ => None,
+            }
+        }
+
+        let (op, a, b) = match self {
+            Self::Pi => return Some(2),
+            Self::Combine(op, a, b) => (op, a.node.as_ref(), b.node.as_ref()),
+            _ => return None,
+        };
+        let (q, r) = match (op, a, b) {
+            (BinaryOp::Mul, Self::Pi, Self::Number(q))
+            | (BinaryOp::Mul, Self::Number(q), Self::Pi) => {
+                (q, residue(q.numerator_limbs(), q.denominator_limbs())?)
+            }
+            (BinaryOp::Div, Self::Pi, Self::Number(q)) => {
+                (q, residue(q.denominator_limbs(), q.numerator_limbs())?)
+            }
+            _ => return None,
+        };
+        Some(if q.is_sign_negative() { (4 - r) % 4 } else { r })
+    }
 }
 
 impl BinaryOp {

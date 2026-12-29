@@ -191,6 +191,8 @@ pub struct Evaluator<T: RealEndpoint = Decimal> {
     pub(super) point: Real<T>,
     /// Enclosures and proof information keyed by immutable node identity.
     cache: BTreeMap<*const Node<T>, Enclosed<T>>,
+    /// Shared results at the precision of the active pass.
+    shared: SharedSeries<T>,
     /// Intersection of successful passes, before destination formatting.
     best: Option<Bounds<T>>,
     /// Progress across passes.
@@ -218,12 +220,24 @@ struct Enclosed<T> {
     precision: usize,
 }
 
+/// Series results used by distinct nodes during the same pass.
+struct SharedSeries<T: RealEndpoint> {
+    /// First explicit π node whose enclosure is ready.
+    pi: Option<*const Node<T>>,
+    /// Second component of a completed paired series, awaiting its node charge.
+    peer: Option<(*const Node<T>, Bounds<T>)>,
+}
+
 impl<T: RealEndpoint> Real<T> {
     /// Start a resumable evaluation without computing any digits.
     pub fn evaluator(&self) -> Evaluator<T> {
         Evaluator {
             point: self.clone(),
             cache: BTreeMap::new(),
+            shared: SharedSeries {
+                pi: None,
+                peer: None,
+            },
             best: None,
             meter: Meter::default(),
             failure: None,
@@ -325,13 +339,17 @@ impl<T: RealEndpoint> Evaluator<T> {
         let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
         if !self.meter.paused || self.meter.progress.precision != p {
             self.meter.progress.passes += 1;
+            self.shared = SharedSeries {
+                pi: None,
+                peer: None,
+            };
         }
         self.meter.paused = false;
         self.meter.progress.precision = p;
-        let result = self
-            .point
-            .node
-            .pass(&mut cx, &mut self.meter, &mut self.cache);
+        let result =
+            self.point
+                .node
+                .pass(&mut cx, &mut self.meter, &mut self.cache, &mut self.shared);
         let err = match result {
             Ok(current) => {
                 self.best = match self.best.take() {
@@ -411,8 +429,18 @@ impl<T: RealEndpoint> Node<T> {
         p: usize,
         max_limbs: usize,
     ) -> Option<crate::Rational> {
+        self.ratio_with_cache(cache, p, max_limbs, &mut BTreeMap::new())
+    }
+
+    /// Share reconstructed values when one proof uses several roots.
+    fn ratio_with_cache(
+        &self,
+        cache: &BTreeMap<*const Self, Enclosed<T>>,
+        p: usize,
+        max_limbs: usize,
+        values: &mut BTreeMap<*const Self, crate::Rational>,
+    ) -> Option<crate::Rational> {
         let mut stack = vec![self];
-        let mut values = BTreeMap::new();
         while let Some(node) = stack.pop() {
             let key = core::ptr::from_ref(node);
             if values.contains_key(&key) {
@@ -424,6 +452,13 @@ impl<T: RealEndpoint> Node<T> {
                 Self::Surd(x) => x.as_rational()?.clone(),
                 Self::Exact(x) => x.pass_ratio(p)?,
                 _ if bounds.is_singleton() => bounds.as_bounds().0.pass_ratio(p)?,
+                Self::Apply(UnaryOp::Neg, x) => {
+                    let Some(value) = values.get(&Rc::as_ptr(&x.node)) else {
+                        stack.extend([node, &x.node]);
+                        continue;
+                    };
+                    -value
+                }
                 Self::Combine(
                     op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div),
                     a,
@@ -462,7 +497,7 @@ impl<T: RealEndpoint> Node<T> {
             };
             values.insert(key, value);
         }
-        values.remove(&core::ptr::from_ref(self))
+        values.get(&core::ptr::from_ref(self)).cloned()
     }
 
     /// Evaluate every node once at the precision of `cx`.
@@ -473,13 +508,14 @@ impl<T: RealEndpoint> Node<T> {
         cx: &mut T::Context,
         meter: &mut Meter,
         cache: &mut BTreeMap<*const Node<T>, Enclosed<T>>,
+        shared: &mut SharedSeries<T>,
     ) -> Result<Bounds<T>, RealError> {
         let mut stack = vec![self];
+        let precision = cx.precision();
+        let ready =
+            |entry: &&Enclosed<T>| entry.precision == precision || entry.bounds.is_singleton();
         while let Some(x) = stack.pop() {
             let key = core::ptr::from_ref(x);
-            let precision = cx.precision();
-            let ready =
-                |entry: &&Enclosed<T>| entry.precision == precision || entry.bounds.is_singleton();
             if cache.get(&key).filter(ready).is_some() {
                 meter.progress.cache_hits += 1;
                 continue;
@@ -516,7 +552,14 @@ impl<T: RealEndpoint> Node<T> {
                 }
                 Node::Pi => {
                     charge()?;
-                    (series::pi(cx, meter)?, None)
+                    let bounds = if let Some(first) = shared.pi.and_then(|ptr| cache.get(&ptr)) {
+                        first.bounds.clone()
+                    } else {
+                        let bounds = series::pi(cx, meter)?;
+                        shared.pi = Some(key);
+                        bounds
+                    };
+                    (bounds, None)
                 }
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)).filter(ready) else {
@@ -524,22 +567,52 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    (
+                    // A binary node schedules its operands consecutively.
+                    // Keep a completed second component through a budget
+                    // interruption so it still receives its own node charge.
+                    let bounds = if let Some((_, bounds)) =
+                        shared.peer.take_if(|(peer, _)| *peer == key)
+                    {
+                        bounds
+                    } else if let Some(next) = stack.last().copied()
+                        && let Node::Apply(peer, b) = next
+                        && Rc::ptr_eq(&a.node, &b.node)
+                        && cache
+                            .get(&core::ptr::from_ref(next))
+                            .filter(ready)
+                            .is_none()
+                        && let Some((left, right)) = op.paired(*peer, &y.bounds, cx, meter)?
+                    {
+                        shared.peer = Some((core::ptr::from_ref(next), right));
+                        left
+                    } else {
                         op.evaluate(&y.bounds, cx, meter).inspect_err(|_| {
                             if let UnaryOp::Powi(n) = op
                                 && !y.bounds.contains_zero()
                             {
                                 check_overflow::<T>(cx, |c| c.powi(closest(&y.bounds, *n < 0), *n));
                             }
-                        })?,
-                        prior.unwrap_or_else(|| {
+                        })?
+                    };
+                    let height = prior.unwrap_or_else(|| {
+                        // Quarter turns establish an exact integer only after
+                        // evaluation has checked and charged the argument.
+                        if matches!(
+                            op,
+                            UnaryOp::SinQuarter(_)
+                                | UnaryOp::CosQuarter(_)
+                                | UnaryOp::TanQuarter(_)
+                        ) {
+                            Some(Rc::new(Height::exact(bounds.as_bounds().0)))
+                        } else {
                             y.height
                                 .as_deref()
                                 .cloned()
                                 .and_then(|h| h.apply(*op, key as usize))
                                 .map(Rc::new)
-                        }),
-                    )
+                        }
+                    });
+                    (bounds, height)
                 }
                 Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
@@ -650,9 +723,22 @@ impl<T: RealEndpoint> Node<T> {
                     }
                 } else if bounds.contains_zero()
                     && matches!(x, Node::Combine(BinaryOp::Add | BinaryOp::Sub, ..))
-                    && x.logs_cancel()
                 {
-                    bounds = Bounds::new(-T::ZERO, T::ZERO)?;
+                    // Allow one visit per enclosed node and the current
+                    // root, plus extra shifted visits at working precision.
+                    let visits = cache.len().saturating_add(1).saturating_add(precision);
+                    let mut values = BTreeMap::new();
+                    if x.logs_cancel(
+                        visits,
+                        |node| {
+                            cache.get(&core::ptr::from_ref(node)).is_some_and(|entry| {
+                                entry.bounds.is_singleton() && entry.bounds.contains_zero()
+                            })
+                        },
+                        |arg| arg.ratio_with_cache(cache, precision, usize::MAX, &mut values),
+                    ) {
+                        bounds = Bounds::singleton(T::ZERO)?;
+                    }
                 }
             }
             if bounds.is_singleton() && bounds.contains_zero() {

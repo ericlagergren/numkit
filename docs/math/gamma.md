@@ -39,6 +39,15 @@ Include the first omitted term as a signed interval touching zero.
 This makes the truncation choice a performance decision. For z ≥ 10ʷ
 the first term alone bounds either correction by 1/z.
 
+For positive noninteger Γ at up to 70 requested digits, the first pass
+uses one of three shorter shifted expansions. The
+[table generator](../../tools/word_series.py) uses exact rational
+arithmetic to bound the first omitted term and truncate each coefficient
+to 320 binary bits. Convert each coefficient to a decimal interval with
+outward rounding, evaluate the polynomial with interval arithmetic,
+and add the signed remainder bound. An undecided pass proceeds to the
+general directed refinement.
+
 The power series for 3t cot(3t) gives a₁ = 3 and
 (2k+1)aₖ = Σ aᵢ aₖ₋ᵢ for 1 ≤ i < k. Euler's formula gives
 aₖ = 2 ζ(2k) (3/π)^(2k) ≤ 3. At scale S = 10^(2w), store integer lower

@@ -514,7 +514,10 @@ impl<T: RealEndpoint> Real<T> {
     }
 
     /// Build the sine of an angle in radians. Using [`Self::pi`] in
-    /// the angle lets the evaluator refine π along with the sine.
+    /// the angle lets the evaluator refine π along with the sine. For
+    /// π and direct products or quotients of π by a nonzero rational
+    /// leaf, exact multiples of π/2 use their quarter-turn values.
+    /// Exact zeros follow the usual real-point convention and round to +0.
     ///
     /// ```
     /// use numkit::Decimal;
@@ -525,14 +528,15 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn sin(self) -> Self {
-        if matches!(&*self.node, Node::Pi) {
-            return Self::from(0);
-        }
-        self.unary(UnaryOp::Sin)
+        let op = self
+            .node
+            .quarter_turn()
+            .map_or(UnaryOp::Sin, UnaryOp::SinQuarter);
+        self.unary(op)
     }
 
-    /// Build the cosine of an angle in radians. Even when the exact
-    /// answer is zero, the computed interval can have positive width.
+    /// Build the cosine of an angle in radians. The same explicit
+    /// quarter turns as for [Self::sin] give exact values.
     ///
     /// ```
     /// use numkit::real::{DecimalReal, RealError};
@@ -542,15 +546,23 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn cos(self) -> Self {
-        self.unary(UnaryOp::Cos)
+        let op = self
+            .node
+            .quarter_turn()
+            .map_or(UnaryOp::Cos, UnaryOp::CosQuarter);
+        self.unary(op)
     }
 
     /// Tangent in radians. Evaluation refines until the
-    /// cosine enclosure excludes zero. A possible pole can remain
-    /// [unresolved](RealError::Unresolved) at every precision, including
-    /// for a computed π/2.
+    /// cosine enclosure excludes zero. At the explicit quarter turns
+    /// recognized by [Self::sin], poles give [RealError::Domain].
+    /// Other possible poles can remain [unresolved](RealError::Unresolved).
     pub fn tan(self) -> Self {
-        self.unary(UnaryOp::Tan)
+        let op = self
+            .node
+            .quarter_turn()
+            .map_or(UnaryOp::Tan, UnaryOp::TanQuarter);
+        self.unary(op)
     }
 
     /// Principal arctangent in radians. Large inputs use a reciprocal.
@@ -602,8 +614,8 @@ impl<T: RealEndpoint> Real<T> {
         self.unary(UnaryOp::Cosh)
     }
 
-    /// Hyperbolic tangent.
-    /// The enclosure stays within the closed interval from −1 to 1.
+    /// Hyperbolic tangent, enclosed within [−1, 1]. At finite precision
+    /// p, arguments at least 2p or at most −2p need no reduction.
     pub fn tanh(self) -> Self {
         self.unary(UnaryOp::Tanh)
     }

@@ -359,3 +359,161 @@ fn binary_digit_views_agree_at_both_ends() {
         assert_eq!(borrowed.next_back(), None);
     }
 }
+
+#[test]
+fn dense_quotients_and_sparse_remainders() {
+    // 2^even = 1 mod 3. The quotient has an alternating significand
+    // ending in one, so normalization cannot shorten it.
+    let three = Float::from(3);
+    let x = Float::from_parts(false, BigUint::ONE, 10_000_002).unwrap();
+    let q = x.checked_div_int(&three).unwrap();
+    assert_eq!(q.precision(), 10_000_001);
+    assert_eq!(q.exponent(), 0);
+    assert_eq!(&q * &three + Float::ONE, x);
+    assert_eq!(x.checked_rem_near(&three), Ok(Float::ONE));
+
+    // The same remainder rules work without storing a dense quotient.
+    let odd = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT).unwrap();
+    assert_eq!(odd.checked_div_int(&three), Err(ConversionError::Range));
+    assert_eq!(odd.checked_rem_near(&three), Ok(-Float::ONE));
+    assert_eq!((-&odd).checked_rem_euclid(&three), Ok(Float::ONE));
+    let multiple = Float::from_parts(false, BigUint::from(3u8), MAX_EXPONENT).unwrap();
+    assert_eq!(multiple.checked_div_int(&three), Ok(odd));
+    assert!(multiple.checked_is_multiple_of(&three).unwrap());
+}
+
+#[test]
+fn rounded_integer_division_avoids_dense_quotients() {
+    let x = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT).unwrap();
+    let three = Float::from(3);
+    for x in [x.clone(), -x] {
+        for rounding in [
+            Rounding::HalfEven,
+            Rounding::HalfUp,
+            Rounding::HalfDown,
+            Rounding::HalfCeiling,
+            Rounding::HalfFloor,
+            Rounding::Up,
+            Rounding::Down,
+            Rounding::Ceiling,
+            Rounding::Floor,
+            Rounding::ZeroFiveUp,
+        ] {
+            for work in [Context::DEFAULT, Context::BINARY64] {
+                let mut c = work.with_rounding(rounding);
+                let q = c.div(&x, &three);
+                let flags = c.clear_status();
+                assert_eq!(c.div_int(&x, &three), q);
+                assert_eq!(c.status(), flags);
+                assert_eq!(flags.contains(Status::OVERFLOW), work.exponents().1 == 1023);
+            }
+        }
+    }
+
+    // Truncation can affect rounding when the quotient reaches a boundary.
+    let mut c = Context::new(3).unwrap().with_rounding(Rounding::Up);
+    let n = Float::from(32);
+    let d = Float::from(5);
+    assert_eq!(c.div_int(&n, &d), Float::from(6));
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    assert_eq!(c.div(&n, &d), Float::from(7));
+}
+
+#[test]
+fn compact_arithmetic_at_maximum_precision() {
+    let mut c = Context::new(Context::MAX_PRECISION).unwrap();
+    assert_eq!(c.div(&Float::from(15), &Float::from(3)), Float::from(5));
+    assert_eq!(c.sqrt(&Float::from(9)), Float::from(3));
+    assert_eq!(c.cbrt(&Float::from(-27)), Float::from(-3));
+    assert_eq!(c.hypot(&Float::from(3), &Float::from(4)), Float::from(5));
+    assert_eq!(c.clear_status(), Status::EMPTY);
+
+    let tiny = Float::from_parts(false, BigUint::ONE, -MAX_EXPONENT).unwrap();
+    assert_eq!(c.hypot(&Float::ONE, &tiny), Float::ONE);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    for negative in [false, true] {
+        let one = Float::ONE.with_sign(negative);
+        assert_eq!(c.add(&one, &tiny), one);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        assert_eq!(c.sub(&one, &tiny), one);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    let mut c = c.with_exponents(-MAX_EXPONENT + 8, MAX_EXPONENT).unwrap();
+    let normal = Float::from_parts(false, BigUint::ONE, c.exponents().0).unwrap();
+    let correction = Float::from_parts(false, BigUint::ONE, c.etiny() - 4).unwrap();
+    assert_eq!(c.sub(&normal, &correction), normal);
+    assert_eq!(
+        c.clear_status(),
+        Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn declined_expansions_report_storage_errors() {
+    let exp = 1_i64 << 52;
+    // A platform with a wider address space may accept this reservation.
+    // Only exercise the failure path when the allocator declines it.
+    if Vec::<u64>::new()
+        .try_reserve_exact(exp as usize / 64)
+        .is_ok()
+    {
+        return;
+    }
+    let x = Float::from_parts(false, BigUint::ONE, exp).unwrap();
+    let mut c = Context::UNLIMITED;
+    assert!(c.add(&x, &Float::ONE).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.hypot(&x, &Float::ONE).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(
+        (-Float::ONE).checked_rem_euclid(&x),
+        Err(ConversionError::Range)
+    );
+    assert_eq!((-Float::ONE).checked_div_euclid(&x), Ok(-Float::ONE));
+    assert_eq!(x.to_bigint(), Err(ConversionError::Range));
+    assert_eq!(x.to_ratio(), Err(ConversionError::Range));
+    assert_eq!(x.to_decimal_exact(), Err(ConversionError::Range));
+    let x = Float::from_parts(false, BigUint::ONE, -exp).unwrap();
+    assert_eq!(x.to_ratio(), Err(ConversionError::Range));
+    assert_eq!(x.to_decimal_exact(), Err(ConversionError::Range));
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn declined_maximum_precision_rounding_reports_storage() {
+    let p = Context::MAX_PRECISION;
+    if Vec::<u64>::new().try_reserve_exact(p / 64).is_ok() {
+        return;
+    }
+    let mut c = Context::new(p).unwrap();
+    let two = Float::from(2);
+    for value in [
+        c.div(&Float::ONE, &Float::from(3)),
+        c.sqrt(&two),
+        c.cbrt(&two),
+        c.hypot(&Float::ONE, &Float::ONE),
+    ] {
+        assert!(value.is_nan());
+    }
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+
+    let huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT + 1).unwrap();
+    assert_eq!(c.round(&huge), Float::INFINITY);
+    assert_eq!(
+        c.clear_status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    c.rounding = Rounding::Down;
+    assert!(c.round(&huge).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+
+    assert!(c.next_minus(&Float::INFINITY).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.next_toward(&-Float::INFINITY, &Float::ZERO).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.next_plus(&Float::ONE).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.next_plus(&Float::ZERO).exponent(), c.etiny());
+    assert_eq!(c.status(), Status::EMPTY);
+}

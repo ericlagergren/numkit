@@ -285,7 +285,17 @@ pub(crate) fn pair<T: RealEndpoint>(
             if !alternating && c.as_bounds().0 < &T::ONE {
                 c = Bounds::new(T::ONE, c.into_bounds().1)?;
             }
-            for _ in 0..halves {
+            // Every restored pair still encloses the sine and cosine of
+            // a real angle. Intersect before each doubling so excess width
+            // cannot grow through repeated squaring, then once at output.
+            for step in 0..=halves {
+                if alternating {
+                    s = circular_range(s)?;
+                    c = circular_range(c)?;
+                }
+                if step == halves {
+                    break;
+                }
                 let sc = s.mul_with(&c, cx)?;
                 s = sc.add_with(&sc, cx)?;
                 let cc = c.square_with(cx)?;
@@ -301,6 +311,12 @@ pub(crate) fn pair<T: RealEndpoint>(
         };
     }
     Err(RealError::Limit)
+}
+
+/// A disjoint interval would contradict the series enclosure.
+fn circular_range<T: RealEndpoint>(x: Bounds<T>) -> Result<Bounds<T>, RealError> {
+    x.intersection(Bounds::new(-T::ONE, T::ONE)?)
+        .ok_or(RealError::Arithmetic(crate::ConversionError::Invalid))
 }
 
 /// Enclose the sine and cosine.
@@ -373,19 +389,26 @@ pub(crate) fn tanh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    // For t > 0, 0 < 1 - tanh(t) < 2 exp(-2t).
-    let p = cx.precision();
-    let limit = T::from(3 * (p + 1));
-    let (lo, hi) = x.as_bounds();
-    if lo >= &limit || hi <= &-limit {
-        let mut down = cx.with_rounding(crate::Rounding::Floor);
-        let lower = down.sub(&T::ONE, &T::unit(p as i64)?);
-        let b = Bounds::new(lower, T::ONE)?;
-        return if hi < &T::ZERO {
-            Ok(b.try_neg()?)
-        } else {
-            Ok(b)
-        };
+    // For x ≥ 2p and p ≥ 1, 0 < 1 − tanh(x) < 2 exp(−4p)
+    // < 2 (2/5)^(4p) < 10^(−p), since e > 5/2. The gap below one
+    // at p places is at least this large in both radices. Reflect an
+    // entirely negative tail by oddness. No large exponent is expanded.
+    if !cx.is_unlimited()
+        && let Some(limit) = cx.precision().checked_mul(2)
+    {
+        let threshold = T::from(limit);
+        let (lo, hi) = x.as_bounds();
+        if *lo >= threshold || *hi <= -threshold {
+            let places = i64::try_from(cx.precision()).map_err(|_| RealError::Limit)?;
+            let step = T::unit(places)?;
+            let lower =
+                crate::interval::directed(cx, crate::Rounding::Floor, |c| c.sub(&T::ONE, &step))?;
+            return Ok(if lo.is_sign_negative() {
+                Bounds::new(-T::ONE, -lower)?
+            } else {
+                Bounds::new(lower, T::ONE)?
+            });
+        }
     }
     let (s, c) = sinh_cosh(x, cx, meter)?;
     let unit = Bounds::new(-T::ONE, T::ONE)?;
