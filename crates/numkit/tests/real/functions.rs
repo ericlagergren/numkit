@@ -34,7 +34,21 @@ fn circular_reconstruction_respects_the_unit_range() -> Test {
         Ok(())
     }
     check::<Decimal>()?;
-    check::<Float>()
+    check::<Float>()?;
+
+    // Clipping only the final decimal sin(3) at two digits would give
+    // [−0.84, 1]. Clipping each intermediate cosine brings the lower
+    // endpoint up to −0.56, enough for the requested width on this pass.
+    let report = Real::<Decimal>::from(3)
+        .sin()
+        .evaluate(Accuracy::absolute(Decimal::new(16, 1)), Limits::new(2));
+    let bounds = report.result()?;
+    // MPFR sin(3), rounded outward to 16 decimal places.
+    assert!(bounds.encloses(Bounds::new(
+        Decimal::new(1411200080598672, 16),
+        Decimal::new(1411200080598673, 16)
+    )?));
+    Ok(())
 }
 
 #[test]
