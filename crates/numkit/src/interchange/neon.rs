@@ -10,6 +10,7 @@ use core::arch::aarch64::{
 
 use crate::literal::parse::{load, sign, sixteen};
 
+#[path = "products.rs"]
 mod products;
 
 #[path = "../simd/blocks.rs"]

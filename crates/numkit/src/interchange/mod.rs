@@ -216,6 +216,8 @@ pair!(Bid128, Dpd128, u128, 34, 6144, DECIMAL128);
     target_feature = "neon"
 ))]
 mod neon;
+#[cfg(all(test, target_arch = "x86_64"))]
+mod products;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]
