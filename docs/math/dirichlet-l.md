@@ -90,8 +90,9 @@ quiet NaN with `INVALID_OPERATION`.
 takes a decimal order and the same real character table. An integral
 operand, including a scaled integer, delegates to the integer method
 above after an exact integrality check. Fractional orders require
-10⁻¹⁰⁰⁰ ≤ s ≤ 64 and 1 through 34 requested digits. Excess work,
-unsupported orders and unresolved rounding signal `INSUFFICIENT_STORAGE`.
+10⁻¹⁰⁰⁰ ≤ s ≤ 64 and finite precision with room for the same Hurwitz
+refinement as positive integer orders. Excess work, unsupported orders
+and unresolved rounding signal `INSUFFICIENT_STORAGE`.
 NaNs propagate before table validation. For a valid character, positive
 infinity gives one and negative infinity signals `INVALID_OPERATION`.
 
@@ -105,9 +106,10 @@ D(x,u) = (x^(−u)−1)/u = −ln(x) (exp(w)−1)/w,    w = −u ln(x).
 ```
 
 The last quotient has limit one at zero. Write it as R₀ with
-Rₖ = 1 + w Rₖ₊₁/(k+2). Here |u| ≤ 0.05. Check |w| ≤ 1/2 on
-the outward interval, since the shift grows with working precision. In each remaining series
-the absolute term ratio is at most 1/4, so |Rₖ−1| ≤ 1/3. Starting
+Rₖ = 1 + w Rₖ₊₁/(k+2). The shift grows with working precision, so
+even for |u| ≤ 0.05, |w| can exceed 1/2. In that case evaluate
+(exp(w)−1)/u directly with directed rounding. Otherwise the absolute term
+ratio in each remaining series is at most 1/4, so |Rₖ−1| ≤ 1/3. Starting
 the backward recurrence with [0,2] is safe at every depth. Use at
 most six steps beyond the working precision.
 
@@ -166,8 +168,9 @@ cargo test --locked -p numkit --features alloc --test dirichlet_l_integer --test
 The [fractional generator](../../tools/dirichlet_l.py) produces 25
 [Acb enclosures](../../crates/numkit/tests/dirichlet_l.txt), including
 both sides and equality at the 10⁻⁵ cutoff. The [tests](../../crates/numkit/tests/dirichlet_l.rs)
-also cover displacements of 10⁻⁵⁰⁰⁰ from the pole and compare the
-near-zero β value across all ten rounding modes.
+also check all three progression forms at 35 digits, cover displacements
+of 10⁻⁵⁰⁰⁰ from the pole and compare the near-zero β value across all
+ten rounding modes.
 
 ```sh
 python3 tools/dirichlet_l.py | diff -u crates/numkit/tests/dirichlet_l.txt -

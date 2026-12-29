@@ -36,6 +36,12 @@ fn independent_acb_bounds() -> Test {
                 _ => Err("invalid character value"),
             })
             .collect::<Result<Vec<i8>, _>>()?;
+        // Also exercise ordinary, regular and divided-difference
+        // progressions above the former fractional precision limit.
+        let extra = match s {
+            "0.5" | "0.95" | "1.05" | "0.00001" => Some((35, Rounding::HalfEven)),
+            _ => None,
+        };
         let s: D = s.parse()?;
         let (lo, hi): (D, D) = (l.parse()?, h.parse()?);
         let modes: &[Rounding] = if chi.len() == 1 || s.adjusted() == -1000 {
@@ -43,8 +49,8 @@ fn independent_acb_bounds() -> Test {
         } else {
             &[Rounding::HalfEven]
         };
-        for &mode in modes {
-            let mut cx = Context::new(34)?.with_rounding(mode);
+        for (digits, mode) in modes.iter().map(|&mode| (34, mode)).chain(extra) {
+            let mut cx = Context::new(digits)?.with_rounding(mode);
             let mut oracle = cx;
             let expected = oracle.round(&lo);
             assert!(expected.total_cmp(&oracle.round(&hi)).is_eq());
@@ -118,10 +124,9 @@ fn integral_dispatch_and_special_cases() -> Test {
 #[test]
 fn limits_and_table_domains() -> Test {
     let half = D::new(5, 1);
-    for mut cx in [Context::UNLIMITED, Context::new(35)?] {
-        assert!(cx.dirichlet_l(&half, &[1]).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.dirichlet_l(&half, &[1]).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut cx = Context::new(18)?;
     for s in [
         D::new(1, 1001),

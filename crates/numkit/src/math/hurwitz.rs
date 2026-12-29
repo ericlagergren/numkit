@@ -50,9 +50,14 @@ fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evalu
         }
         return Ok(product);
     }
+    let exponent = log(c, x)?.mul_with(s, c)?.try_neg()?;
+    exp(c, &exponent)
+}
+
+/// Enclose exp over an interval using monotonicity.
+fn exp(c: &Context, exponent: &Bounds) -> Evaluation {
     let mut down = c.with_rounding(Rounding::Floor);
     let mut up = c.with_rounding(Rounding::Ceiling);
-    let exponent = log(c, x)?.mul_with(s, c)?.try_neg()?;
     let (a, b) = exponent.as_bounds();
     Bounds::new(
         down.exp_certified_with_limit(a, PLACES),
@@ -147,7 +152,10 @@ pub(super) fn difference(c: &mut Context, x: &Bounds, u: &Bounds) -> Evaluation 
     let w = u.mul_with(&slope, c)?;
     let (lo, hi) = w.as_bounds();
     if *lo < Decimal::new(-5, 1) || *hi > Decimal::new(5, 1) {
-        return Err(ConversionError::Range);
+        // At large shifts near the pole the Taylor seed need not
+        // enclose the tail. The direct quotient avoids cancellation
+        // in this regime and u is bounded away from zero.
+        return exp(c, &w)?.sub_with(&point(1)?, c)?.div_with(u, c);
     }
     // Fewer steps suffice for tiny w. The seed bounds the remainder
     // at every possible stopping index.
@@ -333,5 +341,29 @@ impl Context {
             }
             p = (2 * p).min(WORK);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bounds, Context, ConversionError, Decimal, difference};
+
+    #[test]
+    fn regular_part_at_large_shifts() -> Result<(), ConversionError> {
+        // |u ln x| exceeds the Taylor seed's range once x > exp(10)
+        // for u = ±0.05. Use (2²⁰)^(±0.05) = 2 or 1/2.
+        let x = Bounds::singleton(Decimal::from(1 << 20))?;
+        let target = Context::DEFAULT;
+        let mut work = Context { p: 40, ..target };
+        for (u, expected) in [(5, -10), (-5, -20)] {
+            let order = Bounds::singleton(Decimal::new(u, 2))?;
+            let result = difference(&mut work, &x, &order)?;
+            assert!(result.contains(Decimal::from(expected)));
+            assert_eq!(
+                result.try_round_with(&target)?,
+                Some(Decimal::from(expected))
+            );
+        }
+        Ok(())
     }
 }
