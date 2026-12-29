@@ -52,26 +52,30 @@ radical coefficient. When q is zero, use the rational point a.
 Otherwise the roots of (t−a)²−q lie on opposite sides of a. The
 sign selects the interval between a and the corresponding signed
 [Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
-Check a and q against the 4,096-bit component limit before arithmetic
-and check the linear coefficient before computing a².
+Check the linear coefficient before computing a².
 
 A biquadratic value has a minimal polynomial of degree one, two or
-four. The degree-one case is rational. Otherwise isolate the distinct
-real roots of the monic polynomial, use the exact signs of the
-conjugates to select a region and verify its closed root count.
-The Cauchy radius R has at most 513 bits per component. Each cut
-at depth k has the form j·R/2ᵏ with |j| ≤ 2ᵏ. At most 3,583 splits
-keep the component lengths within 4,096 bits. Failure to separate
-the selected root, or exceeding the polynomial limits in either
-conversion, gives `ConversionError::Range`.
+four. The degree-one case gives a rational point directly. In a
+quadratic subfield, sign flips can yield repeated conjugates. Count
+distinct roots with Sturm's theorem so duplicates share one location.
+
+Start with the closed interval from the negative to the positive
+Cauchy bound. If multiple distinct roots remain, compare the value
+with the rational midpoint using exact signs in the biquadratic
+field. Equality collapses the interval to a point. Otherwise keep
+the closed half containing the value. The selected root stays in
+every interval. Each split halves the width, and the finite set of
+other distinct roots has positive distance from the selected one.
+Thus a single distinct root remains after finitely many steps.
+Polynomial size limits still apply to both conversions.
 
 ### Recognizing a quadratic expression
 
 `to_quadratic_surd()` returns an exact `Some` for recognized points,
 zero and roots whose selected square-free factor is linear or
 quadratic. For ax² + bx + c, compare the root to −b/(2a) to choose
-the sign of the square root of (b²−4ac)/(2a)². The integer factor
-coefficients are checked against a 2,046-bit budget before squaring.
+the sign of the square root of (b²−4ac)/(2a)². These operations use the
+integer coefficients of the selected factor.
 
 `Ok(None)` leaves the degree of the value undetermined. For example,
 (t²−2)(t−5) on [0, 2] selects √2, but its square-free factor has
@@ -357,10 +361,10 @@ opposite endpoints or taking the extrema of four products.
 A single distinct root in that closed image certifies the result.
 Otherwise bisect one operand and recompute the image. Alternate
 between operands of positive width. Each bisection uses one step
-of the shared budget. The initial image and all later retained
-endpoints must respect the 4,096-bit component bound. Exceeding
-a size limit returns `ConversionError::Range`, even when a smaller
-defining polynomial could describe the same value.
+of the shared budget. Wide bounds can make image calculations and
+root counts expensive. A polynomial size limit can still give
+`ConversionError::Range` even when a smaller defining polynomial
+could describe the same value.
 
 ## Complex algebraic numbers
 
@@ -410,6 +414,45 @@ The representation requires two real algebraic inputs. It does
 not isolate complex roots from a polynomial and a region.
 Run the [tests](../../crates/numkit/tests/algebraic_complex.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
+
+### Independent complex projections
+
+The [generator](../../tools/algebraic_complex_cuts.py) computes each
+operation in FLINT's complex `qqbar` field before taking the real and
+imaginary parts. The [Rust test](../../crates/numkit/tests/algebraic_complex_cuts.rs)
+instead starts from two independently isolated real roots per operand.
+This checks arithmetic on complex pairs. It does not exercise a solver
+for arbitrary complex algebraic roots.
+
+Cases include four distinct quadratic fields, a cubic paired with a
+quadratic, a divisor with irrational squared modulus, both axis
+divisions, equal values from different polynomials, conjugates and
+exact cancellation. For the principal roots of 1 ± i, the real and
+imaginary components satisfy 4x⁴−4x²−1 = 0 and 4y⁴+4y²−1 = 0.
+The test selects the positive real root and the corresponding signed
+imaginary root. It also checks the principal cube root of −1.
+
+Each [row](../../crates/numkit/tests/algebraic_complex_cuts.txt)
+contains the operation, two operand names and two component witnesses.
+A dash marks an unused operand or component. A fraction requires
+exact equality. An integer k gives the strict bounds k/10⁸⁰ and
+(k+1)/10⁸⁰. The 53 complex results and six squared norms give
+35 exact comparisons and 77 strict intervals. These checks use
+the committed file without external libraries.
+
+```sh
+cargo test --locked -p numkit --features alloc --test algebraic_complex_cuts
+```
+
+To regenerate with python-flint 0.9.0 and FLINT 3.6.0, run from
+the repository root.
+
+```sh
+python3 -m venv /tmp/numkit-projections
+/tmp/numkit-projections/bin/python -m pip install python-flint==0.9.0
+/tmp/numkit-projections/bin/python tools/algebraic_complex_cuts.py > /tmp/numkit-projections/cuts.txt
+cmp crates/numkit/tests/algebraic_complex_cuts.txt /tmp/numkit-projections/cuts.txt
+```
 
 ## Integer powers and real roots
 
@@ -467,10 +510,9 @@ reverse their order.
 
 The map t ↦ tⁿ increases strictly on the selected branch. Compare
 each midpoint's exact nth power with the original number to choose
-the next half interval. Both this comparison and powers of input
-endpoints use the 4,096-bit component limit. A b-bit integer has
-an nth power of at least n(b−1)+1 bits, so some oversize powers
-can be rejected before exponentiation.
+the next half interval. Compute powers of the rational numerator
+and denominator separately. A b-bit integer raised to the nth
+power can need up to nb bits.
 
 ## Evaluating a rational polynomial
 
@@ -511,10 +553,9 @@ one step. `Ok(None)` means the budget ran out before the candidate
 was unique.
 
 Check the map's degree and coefficients even for a zero argument.
-The same limits apply to the result polynomial. Every retained
-Horner product and sum, including on the rational path, must fit
-the 4,096-bit component bound. A later cancellation cannot undo a
-size error. There are at most 32 Horner stages per enclosure and
+The same limits apply to the result polynomial. Horner products
+and sums can have much larger rational components. There are
+at most 32 Horner stages per enclosure and
 at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
@@ -530,12 +571,12 @@ and conversions, including the map and result of polynomial evaluation.
 | Absolute exponent or root degree | 32 |
 | Bits of a reduced coefficient numerator or denominator | 512 |
 | Bits of the common denominator of all coefficients | 1,024 |
-| Bits of a retained arithmetic image or powered comparison component | 4,096 |
 | Caller-requested bisections per scalar operation | `u32::MAX` |
 
-The arithmetic limit can still reject an image of a wide isolator.
-The original root remains available for exact comparisons and rounding.
-The historical `MAX_STEPS` value no longer limits caller requests.
+The historical `MAX_ENDPOINT_BITS` and `MAX_STEPS` values remain
+available for compatibility. Neither restricts caller requests.
+Limit endpoint sizes and work for untrusted inputs. Exact integer
+arithmetic can exhaust memory.
 
 The 512-bit limit applies to rational point conversions and both
 affine parameters. Limits on the transformed representation can reject
@@ -556,4 +597,62 @@ coincide after powering and exact budget boundaries.
 ```sh
 cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
 cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
+```
+
+## Independent algebraic comparisons
+
+The [reference data](../../crates/numkit/tests/algebraic_cuts.txt)
+contains 66 strict rational intervals. In each row `op d e p k` the
+selected value lies strictly between k/10ᵖ and (k+1)/10ᵖ. The [Python
+generator](../../tools/algebraic_cuts.py) takes the floor in FLINT's
+real `qqbar` field and checks both inequalities. For complex products
+and quotients it first computes the result in complex `qqbar` and
+then extracts each component. The [C++ verifier](../../tools/algebraic_cuts.cpp)
+independently isolates the positive roots of integer polynomials in
+CGAL/CORE and verifies both strict inequalities by exact comparisons.
+
+The rows cover the positive dth root of 2 for every d from 2 through
+32, positive and negative integer powers, the polynomial x²+x−1,
+a quadratic surd and a sum of independent square roots. For x = 2^(1/d)
+and y = 3^(1/e), the degree pairs (2,3), (3,5) and (4,8) exercise all
+four real arithmetic operations. The complex rows check both components
+of the product and quotient of x+iy by 2−3i.
+
+The [Rust tests](../../crates/numkit/tests/algebraic_cuts.rs) first
+compare the algebraic result with each endpoint. The downward and
+upward binary32, binary64 and 34-digit decimal results must be adjacent
+and contain the entire interval between them. The interval must lie on
+one side of their midpoint, which determines the nearest result. The
+tests also check binary rounding directions and decimal exponents and
+flags. These intervals certify the selected rounding decisions and
+bound the differences between the algebraic values.
+
+For the square root and the 32nd root of 2 the reference intervals
+have 920 decimal places. Both roots also exercise 900 significant
+digits in all three modes, bringing the total to 600 rounding checks.
+To keep this test practical, the degree-32 case starts its 900-digit
+search with the interval truncated to 895 decimal places. This leaves
+10,000 candidate cells. The comparison against the full reference
+interval and the lower-precision rounding tests start with the broad
+root returned by `checked_nth_root`.
+
+The Rust tests read the checked-in file with no external libraries.
+
+```sh
+cargo test --locked -p numkit --features alloc --test algebraic_cuts
+```
+
+To regenerate and independently verify the intervals, install CGAL
+with CORE, Boost, GMP and MPFR development headers. The comparison
+used CGAL 6.0.1, Python 3.12 and python-flint 0.9.0 with FLINT 3.6.0.
+Run from the repository root.
+
+```sh
+python3 -m venv /tmp/numkit-algebraic
+/tmp/numkit-algebraic/bin/python -m pip install python-flint==0.9.0
+data=crates/numkit/tests/algebraic_cuts.txt
+/tmp/numkit-algebraic/bin/python tools/algebraic_cuts.py > /tmp/numkit-algebraic/cuts.txt
+cmp "$data" /tmp/numkit-algebraic/cuts.txt
+c++ -std=c++20 -O1 tools/algebraic_cuts.cpp -lgmp -lmpfr -o /tmp/numkit-algebraic/check
+/tmp/numkit-algebraic/check < "$data"
 ```
