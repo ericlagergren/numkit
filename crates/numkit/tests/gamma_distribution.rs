@@ -77,6 +77,43 @@ fn support_and_inverse_endpoints() -> Test {
 }
 
 #[test]
+fn clamped_gamma_and_chi_square_inverse_endpoints() -> Test {
+    let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    let (zero, one, shape, scale, df) = (
+        -Decimal::ZERO,
+        Decimal::ONE,
+        Decimal::new(25, 1),
+        Decimal::from(3),
+        Decimal::from(5),
+    );
+    for value in [
+        cx.gamma_p_inv(&shape, &zero),
+        cx.gamma_q_inv(&shape, &one),
+        cx.gamma_inv(&zero, &shape, &scale),
+        cx.gamma_isf(&one, &shape, &scale),
+        cx.chi_square_inv(&zero, &df),
+        cx.chi_square_isf(&one, &df),
+    ] {
+        assert_eq!(value, Decimal::ZERO);
+        assert!(!value.is_sign_negative());
+        assert_eq!(value.exponent(), -2);
+    }
+    assert_eq!(cx.status(), Status::CLAMPED);
+    for value in [
+        cx.gamma_p_inv(&shape, &one),
+        cx.gamma_q_inv(&shape, &zero),
+        cx.gamma_inv(&one, &shape, &scale),
+        cx.gamma_isf(&zero, &shape, &scale),
+        cx.chi_square_inv(&one, &df),
+        cx.chi_square_isf(&zero, &df),
+    ] {
+        assert_eq!(value, Decimal::INFINITY);
+    }
+    assert_eq!(cx.status(), Status::CLAMPED | Status::DIVISION_BY_ZERO);
+    Ok(())
+}
+
+#[test]
 fn limits_and_invalid_parameters() -> Test {
     let mut cx = Context::new(16)?;
     let (z, o, t) = (Decimal::ZERO, Decimal::ONE, Decimal::from(2));
