@@ -104,3 +104,27 @@ fn charge_the_argument_and_preserve_exact_zeros_and_errors() -> Test {
     check::<Decimal>()?;
     check::<Float>()
 }
+
+#[test]
+fn exact_quarter_turns_take_part_in_cancellation_proofs() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let pi = Real::<T>::pi();
+        let half = &pi / Real::from(2);
+        let cx = T::Context::new(32)?;
+        for zero in [pi.clone().sin(), half.clone().cos(), pi.tan()] {
+            for op in [Real::ln, Real::sqrt] {
+                let expr = &zero + op(Real::from(2)) - op(Real::from(2));
+                let mut evaluator = expr.evaluator();
+                evaluator.refine_with(&cx)?;
+                assert_eq!(evaluator.try_sign()?, Some(Equal));
+                assert_eq!(evaluator.try_round_with(&cx)?, Some(T::ZERO));
+                assert!(evaluator.progress().nodes_evaluated >= 8);
+            }
+        }
+        let pole = half.tan();
+        assert_eq!((&pole - &pole).bounds_with(&cx), Err(RealError::Domain));
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}

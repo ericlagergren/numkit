@@ -583,16 +583,25 @@ impl<T: RealEndpoint> Node<T> {
                             }
                         })?
                     };
-                    (
-                        bounds,
-                        prior.unwrap_or_else(|| {
+                    let height = prior.unwrap_or_else(|| {
+                        // Quarter turns establish an exact integer only after
+                        // evaluation has checked and charged the argument.
+                        if matches!(
+                            op,
+                            UnaryOp::SinQuarter(_)
+                                | UnaryOp::CosQuarter(_)
+                                | UnaryOp::TanQuarter(_)
+                        ) {
+                            Some(Rc::new(Height::exact(bounds.as_bounds().0)))
+                        } else {
                             y.height
                                 .as_deref()
                                 .cloned()
                                 .and_then(|h| h.apply(*op, key as usize))
                                 .map(Rc::new)
-                        }),
-                    )
+                        }
+                    });
+                    (bounds, height)
                 }
                 Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
@@ -689,8 +698,19 @@ impl<T: RealEndpoint> Node<T> {
                 } else if bounds.contains_zero()
                     && matches!(x, Node::Combine(BinaryOp::Add | BinaryOp::Sub, ..))
                 {
+                    // Allow one visit per enclosed node and the current
+                    // root, plus extra shifted visits at working precision.
+                    let visits = cache.len().saturating_add(1).saturating_add(precision);
                     let mut values = BTreeMap::new();
-                    if x.logs_cancel(|arg| arg.ratio_with_cache(cache, precision, &mut values)) {
+                    if x.logs_cancel(
+                        visits,
+                        |node| {
+                            cache.get(&core::ptr::from_ref(node)).is_some_and(|entry| {
+                                entry.bounds.is_singleton() && entry.bounds.contains_zero()
+                            })
+                        },
+                        |arg| arg.ratio_with_cache(cache, precision, &mut values),
+                    ) {
                         bounds = Bounds::singleton(T::ZERO)?;
                     }
                 }
