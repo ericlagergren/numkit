@@ -64,6 +64,40 @@ fn mpmath_references() -> Test {
 }
 
 #[test]
+fn normalization_with_a_shape_sum_wider_than_working_precision() -> Test {
+    let x = Decimal::new(25, 2);
+    let reflected = Decimal::new(75, 2);
+    let tiny = Decimal::new(1, 60);
+    // mpmath at 120 digits. The shapes make a+b inexact in the first
+    // pass, on both sides of the log-gamma recurrence threshold at two.
+    for (shape, expected) in [
+        (
+            Decimal::new(75, 2),
+            "5.31787756698311368330289471711597e-61",
+        ),
+        (
+            Decimal::new(8125, 3),
+            "2.03334651175622905007639074198802e-66",
+        ),
+    ] {
+        let expected: Decimal = expected.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling] {
+            let mut cx = Context::new(12)?.with_rounding(mode);
+            let tail = cx.round(&expected);
+            cx.clear_status();
+            assert_eq!(cx.regularized_beta(&x, &shape, &tiny), tail);
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+            assert_eq!(
+                cx.regularized_beta_complement(&reflected, &tiny, &shape),
+                tail
+            );
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn exact_cases() -> Test {
     let mut cx = Context::UNLIMITED;
     for (x, a, b, lower, upper) in [

@@ -143,7 +143,7 @@ fn log_density(c: &mut Context, f: &Factors, df: &Decimal) -> Pass {
     for j in 0..f.n {
         let difference = exact.sub(df, &Decimal::from(j));
         let a = exact.div(&difference, &Decimal::from(2));
-        log = log.sub_with(&log_gamma(*c, &a)?, c)?;
+        log = log.sub_with(&log_gamma(c, &a)?, c)?;
     }
     Ok(log)
 }
