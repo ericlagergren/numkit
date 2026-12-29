@@ -318,3 +318,17 @@ fn wide_decimal_lifts_keep_cancellation_exact() -> Test {
     assert!(c.status().is_empty());
     Ok(())
 }
+
+#[test]
+fn mixed_moment_cancellation_returns_exact_zero() -> Test {
+    let mean = [D::new(5, 1), D::new(-5, 1)];
+    let covariance = [D::ONE, D::new(25, 2), D::new(25, 2), D::ONE];
+    // E[XY] = μₓμᵧ + cov(X,Y) = −1/4 + 1/4.
+    for mode in [Rounding::Floor, Rounding::Ceiling] {
+        let mut c = Context::new(1)?.with_rounding(mode);
+        let moment = c.multivariate_normal_moment(&mean, &covariance, &[1, 1]);
+        assert!(moment.total_cmp(&D::ZERO).is_eq());
+        assert!(c.status().is_empty());
+    }
+    Ok(())
+}
