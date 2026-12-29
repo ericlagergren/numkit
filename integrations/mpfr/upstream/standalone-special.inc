@@ -61,8 +61,15 @@ int mpfr_exp10m1(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return shifted_exp(x
         return unary(x, y, r, work(x), numkit_decimal_##op); \
     }
 DECIMAL_SPECIAL(ai, airy_ai)
-DECIMAL_SPECIAL(eint, ei)
 #undef DECIMAL_SPECIAL
+
+#include "standalone-origin.inc"
+
+int mpfr_eint(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)
+        return origin_limit(x, y, r, ORIGIN_EI, -1);
+    return unary(x, y, r, work(x), numkit_decimal_ei);
+}
 
 int mpfr_li2(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     /* Li₂(y) − y is positive and O(y²) near the origin. */
@@ -136,6 +143,11 @@ int mpfr_erf(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 static int bessel(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r, int second) {
     if (!second && mpfr_inf_p(y)) { mpfr_set_zero(x, 1); return 0; }
     if (n < INT32_MIN || n > INT32_MAX) unsupported("Bessel order");
+    if (second && mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT) {
+        if (mpfr_signbit(y)) { mpfr_set_nan(x); return 0; }
+        if (!n) return origin_limit(x, y, r, ORIGIN_Y0, -1);
+        if (n == 1 || n == -1) return origin_limit(x, y, r, ORIGIN_Y1, -(int)n);
+    }
     numkit_decimal *a = decimal(y);
     numkit_decimal_result z = (second ? numkit_decimal_bessel_y : numkit_decimal_bessel_j)(
         a, (int32_t)n, work(x), mode(r));

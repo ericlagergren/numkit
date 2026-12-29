@@ -479,7 +479,80 @@ static void check_sparse_sum(void) {
     mpfr_clears(big, neg, one, tiny, result, (mpfr_ptr)0);
 }
 
+#ifdef NUMKIT_MPFR_STANDALONE
+/* Truncated 53-bit magnitudes and the nearest increment for x=.75*2^e.
+ * Generate the table with tools/mpfr_origin.py. The Y1 shift includes -e. */
+static void check_origin(void) {
+    const struct {
+        long e;
+        long m[3], shift[3];
+        int increment[3];
+    } cases[] = {
+#include "standalone-origin-vectors.inc"
+    };
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(mpfr_get_emin_min()) == 0);
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    mpfr_t x, expected;
+    mpfr_inits2(53, x, expected, (mpfr_ptr)0);
+    for (size_t j = 0; j < sizeof cases / sizeof cases[0]; ++j) {
+        for (int op = 0; op < 5; ++op) {
+            /* Ei(+x), Y0, Y1, Ei(-x), Y_{-1}. Aliased input and output. */
+            int index = op == 3 ? 0 : op == 4 ? 2 : op;
+            long sign = op == 4 ? 1 : -1;
+            for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+                mpfr_rnd_t r = modes[k];
+                int incr = r == MPFR_RNDN ? cases[j].increment[index] :
+                    r == MPFR_RNDA || r == (sign < 0 ? MPFR_RNDD : MPFR_RNDU);
+                long m = sign * (cases[j].m[index] + incr);
+                assert(mpfr_set_si_2exp(expected, m, cases[j].shift[index], MPFR_RNDN) == 0);
+                assert(mpfr_set_d(x, op == 3 ? -0.75 : 0.75, MPFR_RNDN) == 0);
+                assert(mpfr_set_exp(x, cases[j].e) == 0);
+                mpfr_clear_flags();
+                mpfr_set_erangeflag();
+                int t = op == 4 ? mpfr_yn(x, -1, x, r) :
+                    op == 2 ? mpfr_y1(x, x, r) :
+                    op == 1 ? mpfr_y0(x, x, r) : mpfr_eint(x, x, r);
+                assert(mpfr_equal_p(x, expected));
+                assert((incr ? sign : -sign) * t > 0);
+                assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_ERANGE));
+            }
+        }
+    }
+    /* The very smallest positive input takes Y1 beyond emax. */
+    for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+        mpfr_rnd_t r = modes[k];
+        int outward = r == MPFR_RNDD || r == MPFR_RNDA || r == MPFR_RNDN;
+        assert(mpfr_set_d(x, 0.5, MPFR_RNDN) == 0);
+        assert(mpfr_set_exp(x, mpfr_get_emin()) == 0);
+        mpfr_clear_flags();
+        int t = mpfr_y1(x, x, r);
+        assert((outward ? -t : t) > 0);
+        assert(mpfr_signbit(x) && (mpfr_inf_p(x) != 0) == outward);
+        assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_OVERFLOW));
+    }
+    assert(mpfr_set_si_2exp(x, -1, -200000, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_y0(x, x, MPFR_RNDN) == 0);
+    assert(mpfr_nan_p(x) && mpfr_flags_save() == MPFR_FLAGS_NAN);
+    assert(mpfr_set_emax(10) == 0);
+    assert(mpfr_set_ui_2exp(x, 1, -200000, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_eint(x, x, MPFR_RNDD) < 0);
+    assert(mpfr_inf_p(x) && mpfr_signbit(x));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    mpfr_clears(x, expected, (mpfr_ptr)0);
+    mpfr_clear_flags();
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+}
+#endif
+
 int main(void) {
+#ifdef NUMKIT_MPFR_STANDALONE
+    check_origin();
+#endif
     check_sparse_sum();
     trig_ranges();
     check_hyperbolic();
