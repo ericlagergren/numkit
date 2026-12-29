@@ -115,6 +115,22 @@ fn inline_operands_round_without_allocating() {
     }
 }
 
+/// The square used to determine exactness can need all eight limbs.
+#[test]
+fn fixed_sqrt_allocates_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Rounding, Scaled128, Scaled256};
+
+    let mut c = InterchangeContext::new(Rounding::Ceiling);
+    let fixed = Fixed256::<76>::from_i128(2);
+    let wide = Scaled256::new(Fixed256::<0>::from_i128(2).raw(), 0);
+    let tiny = Scaled128::new(1, i32::MAX);
+    LARGEST.set(0);
+    assert!(c.fixed_sqrt(fixed).is_ok());
+    assert!(c.fixed_sqrt(wide).is_ok());
+    assert!(c.fixed_sqrt(tiny).is_ok());
+    assert_eq!(LARGEST.get(), 0);
+}
+
 /// Rounding leaves no heap storage in the result. The next product must
 /// reuse the full coefficient buffer in scratch instead.
 #[test]
