@@ -338,11 +338,11 @@ type Proof<T> = (Bounds<T>, Option<Rc<Height>>);
 /// Use the logarithmic enclosure on the reassociated operands after a
 /// rational proof declines. Returning no result selects the original
 /// operands in the caller when nothing was reassociated.
-fn fallback<T: RealEndpoint>(
+async fn fallback<T: RealEndpoint>(
     base: &Bounds<T>,
     combined: Option<&Scaled>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Option<Proof<T>>, RealError> {
     if cx.is_unlimited() {
         return Err(RealError::Arithmetic(ConversionError::Invalid));
@@ -355,7 +355,7 @@ fn fallback<T: RealEndpoint>(
     } else {
         project::<T>(&exponent.coefficient, exponent.scale, cx)?
     };
-    let bounds = BinaryOp::Pow.evaluate(base, &range, cx, meter)?;
+    let bounds = BinaryOp::Pow.evaluate(base, &range, cx, meter).await?;
     Ok(Some((bounds, None)))
 }
 
@@ -404,7 +404,7 @@ pub(super) async fn evaluate<T: RealEndpoint>(
         }
     }
     let Some(mut exponent) = b.node.power_operand(cache, p, radix) else {
-        return fallback(&base.bounds, None, cx, meter);
+        return fallback(&base.bounds, None, cx, meter).await;
     };
     if exponent.coefficient == Rational::ZERO {
         return if lo > &T::ZERO || exact.is_some() {
@@ -436,7 +436,7 @@ pub(super) async fn evaluate<T: RealEndpoint>(
     let combined = (!Rc::ptr_eq(&a.node, &original.node)).then_some(&exponent);
     let Some(ratio) = Scaled::shift(&exponent.coefficient, exponent.scale, radix, exponent.bits)
     else {
-        return fallback(&base.bounds, combined, cx, meter);
+        return fallback(&base.bounds, combined, cx, meter).await;
     };
     let (n, q) = ratio.into_parts();
     let (sign, power) = n.into_parts();
@@ -457,7 +457,7 @@ pub(super) async fn evaluate<T: RealEndpoint>(
     // The endpoint root is an optimization for small degrees. The
     // numerator stays arbitrary precision even when this path is taken.
     let Ok(degree) = u32::try_from(q) else {
-        return fallback(&base.bounds, combined, cx, meter);
+        return fallback(&base.bounds, combined, cx, meter).await;
     };
     series::log_domain(&base.bounds)?;
     let mut factor = base.bounds.clone();
