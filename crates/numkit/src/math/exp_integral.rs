@@ -74,13 +74,24 @@ fn series(x: &Decimal, negative: bool, w: usize) -> Result<Interval<Decimal>, Co
     Err(ConversionError::Range)
 }
 
+/// Keep exp(±x)'s exponent separate through multiplication and division
+/// so that only the final projection into the caller can change range.
+/// The extreme-value guards keep the saved exponent below 2e18 in magnitude.
+fn unscale(c: &mut Context, mut e: Decimal, sum: &Decimal, x: &Decimal) -> Decimal {
+    let shift = e.exp;
+    e.exp = 0;
+    let mut value = c.mul_div(&e, sum, x);
+    value.exp += shift;
+    value
+}
+
 /// For x ≥ cutoff(w), x exp(−x) Ei(x) differs from the sum of k!/x^k
 /// for 0 ≤ k < 2(w+1) by strictly less than 10^-w. Split the integral
 /// at x/2 to avoid the pole, as derived in docs/math/exp-integrals.md.
 fn positive_tail(x: &Decimal, w: usize) -> Result<Interval<Decimal>, ConversionError> {
     let places = w + 12 + x.adjusted() as usize;
     let (lo, hi) = certified_exp::bounds(x, places).ok_or(ConversionError::Range)?;
-    let endpoint = |mut e: Decimal, rounding: Rounding| {
+    let endpoint = |e: Decimal, rounding: Rounding| {
         let mut c = Context {
             p: w,
             rounding,
@@ -93,18 +104,50 @@ fn positive_tail(x: &Decimal, w: usize) -> Result<Interval<Decimal>, ConversionE
         }
         let error = Decimal::raw(rounding == Rounding::Floor, crate::Small(1), -(w as i64));
         sum = c.add(&sum, &error);
-        // exp(x) can exceed the decimal range even while Ei(x) fits.
-        // Restore its exponent only after dividing by x. The overflow
-        // guard keeps x below 4e18 and the saved exponent below 2e18.
-        let shift = e.exp;
-        e.exp = 0;
-        let mut value = c.mul_div(&e, &sum, x);
-        value.exp += shift;
-        value
+        unscale(&mut c, e, &sum, x)
     };
     Interval::new(
         endpoint(lo, Rounding::Floor),
         endpoint(hi, Rounding::Ceiling),
+    )
+}
+
+/// Enclose x exp(x) Eₙ(x) by truncating a positive continued fraction.
+/// At each paired step, (x + (j+1)t)/(x + (j+1)t + j+n) increases in
+/// both x and the tail t. The exact omitted tail lies strictly in (0,1)
+/// for every depth and n ≥ 1. See docs/math/exp-integrals.md.
+fn decay(x: &Decimal, n: u32, w: usize) -> Result<Interval<Decimal>, ConversionError> {
+    let places = w + 12 + x.adjusted() as usize;
+    let (lo, hi) = certified_exp::bounds(&-x, places).ok_or(ConversionError::Range)?;
+    let endpoint = |e: Decimal, rounding: Rounding, opposite: Rounding| {
+        let mut c = Context {
+            p: w,
+            rounding,
+            ..Context::DEFAULT
+        };
+        let mut other = c.with_rounding(opposite);
+        let mut tail = Decimal::ONE;
+        if n != 0 {
+            let argument = c.round(x);
+            if rounding == Rounding::Floor {
+                tail = Decimal::ZERO;
+            }
+            // Any depth gives rigorous brackets. Keep work proportional
+            // to the precision even at n = u32::MAX. Both j and j+n fit
+            // in u64 since w is bounded by Context::MAX_PRECISION.
+            let n = u64::from(n);
+            let depth = w as u64 + n.min(w as u64);
+            for j in (0..depth).rev() {
+                let t = c.fma(&Decimal::from(j + 1), &tail, &argument);
+                let divisor = other.add(&t, &Decimal::from(j + n));
+                tail = c.div(&t, &divisor);
+            }
+        }
+        unscale(&mut c, e, &tail, x)
+    };
+    Interval::new(
+        endpoint(lo, Rounding::Floor, Rounding::Ceiling),
+        endpoint(hi, Rounding::Ceiling, Rounding::Floor),
     )
 }
 
@@ -139,7 +182,7 @@ impl Context {
     /// the integral of exp(t)/t from −∞ to x. Returns −∞ at either
     /// zero with [`Status::DIVISION_BY_ZERO`], −0 at −∞ and +∞ at +∞.
     ///
-    /// Finite nonzero inputs require x ≥ −128 and finite precision.
+    /// Finite nonzero inputs require finite precision.
     /// Exceeded work limits or unresolved rounding return quiet
     /// NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -158,8 +201,8 @@ impl Context {
     /// at integer orders 0 through 64. Negative inputs raise
     /// [`Status::INVALID_OPERATION`]. At either zero return 1/(n−1)
     /// for n ≥ 2 and +∞ with [`Status::DIVISION_BY_ZERO`] otherwise.
-    /// At +∞ return +0. Positive finite inputs require x ≤ 128 and
-    /// finite precision. Work limits and unresolved rounding
+    /// At +∞ return +0. Positive finite inputs require finite
+    /// precision. Work limits and unresolved rounding
     /// give quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     pub fn expint(&mut self, n: u32, x: &impl Operand) -> Decimal {
         self.exp_integral(&x.as_decimal(), Some(n))
@@ -199,18 +242,21 @@ impl Context {
         let Some(mut w) = self.places(0) else {
             return self.limit();
         };
-        if u > Decimal::from(128) {
-            if order.is_some() || x.neg {
-                return self.limit();
+        let large = u > Decimal::from(128);
+        if large && (order.is_some() || x.neg) {
+            // Eₙ(u) ≤ exp(−u)/u < 10^(−u/3), and Ei(−u) = −E₁(u).
+            if u >= Decimal::from(3 * (2 - self.etiny())) {
+                return self.extreme(x.neg, false);
             }
+        } else if large && u >= Decimal::from(4 * (self.emax + 1)) {
             // Ei(x) > exp(x−1)/x > exp(3x/4) > 10^(x/4).
-            if u >= Decimal::from(4 * (self.emax + 1)) {
-                return self.overflow(false);
-            }
+            return self.overflow(false);
         }
         loop {
             let result = match order {
+                Some(n) if large => decay(&u, n, w),
                 Some(n) => en(&u, n, w),
+                None if large && x.neg => decay(&u, 1, w).and_then(Interval::try_neg),
                 None if u >= Decimal::from(cutoff(w)) => positive_tail(&u, w),
                 None => series(&u, x.neg, w),
             };
