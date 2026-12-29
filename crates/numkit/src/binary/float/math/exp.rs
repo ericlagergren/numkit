@@ -4,6 +4,10 @@ use num_traits::ToPrimitive;
 
 use super::{BigUint, BinaryReal, Context, Float, MAX_EXPONENT, Status};
 
+/// An upper bound on ln(2) in units of 2^-128. Sum the first 40 terms
+/// of 2 atanh(1/3), then bound the tail by 9/8 times its first term.
+const LN_2_UPPER: u128 = 0xb172_17f7_d1cf_79ab_c9e3_b398_03f2_f6b0;
+
 impl Float {
     /// Whether this value is a finite integer.
     pub const fn is_integer(&self) -> bool {
@@ -43,11 +47,24 @@ impl Float {
 }
 
 impl Context {
-    /// e > 8/3 > 2^(4/3), so exp(|x|) > 2^(4|x|/3) for |x| > 0.
-    /// Allow for a loss of `loss` bits when scaling an overflowing result.
-    pub(super) fn exp_outside_range(&self, x: &Float, large: bool, loss: i64) -> bool {
-        let limit = self.log2_range_limit(large) + loss;
-        let threshold = Float::finite(false, BigUint::from(3 * limit as u64), -2);
+    /// Compare |x| against an upper bound on n ln(2) for the power of two
+    /// at either range limit. Account for scaling and subtracting one
+    /// before rounding an overflowing exponential.
+    pub(super) fn exp_outside_range(
+        &self,
+        x: &Float,
+        large: bool,
+        scale: i64,
+        minus_one: bool,
+    ) -> bool {
+        let limit = self.log2_range_limit(large) + scale;
+        let mut bound = BigUint::from(LN_2_UPPER) * limit as u64;
+        if minus_one {
+            // ln(2^n + 1) = n ln(2) + ln(1 + 2^-n) < n ln(2) + 2^-n.
+            let shift = 128 - limit.min(128);
+            bound += BigUint::ONE << shift;
+        }
+        let threshold = Float::finite(false, bound, -128);
         !x.cmp_abs(&threshold).is_lt()
     }
 
@@ -85,13 +102,12 @@ impl Context {
                 self.near(&Float::ONE, x.neg)
             };
         }
-        // Negative expm1 approaches -1 from above. For positive expm1,
-        // subtracting one from an exponential above two loses less than one bit.
+        // Negative expm1 approaches -1 from above.
         if minus_one && x.neg {
             if x.cmp_abs(&Float::from(self.precision() + 8)).is_gt() {
                 return self.near(&-Float::ONE, false);
             }
-        } else if self.exp_outside_range(x, !x.neg, i64::from(minus_one)) {
+        } else if self.exp_outside_range(x, !x.neg, 0, minus_one) {
             return self.extreme(false, !x.neg);
         }
         if *x == Float::ONE {

@@ -287,6 +287,48 @@ fn exponential_ranges_use_the_destination() {
 }
 
 #[test]
+fn exponentials_at_wide_range_limits() {
+    let mut c = Context::DEFAULT;
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let overflow = Status::OVERFLOW | inexact;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | inexact;
+
+    // (Emax + 1) ln(2) is approximately 693147180559945309.417.
+    let below = Float::from(693_147_180_559_945_309i64);
+    let above = &below + Float::ONE;
+    assert_eq!(c.exp(&below).adjusted(), MAX_EXPONENT);
+    assert_eq!(c.clear_status(), inexact);
+    assert_eq!(c.exp(&above), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(c.exp_m1(&above), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(
+        c.exp(&Float::from(700_000_000_000_000_000i64)),
+        Float::INFINITY
+    );
+    assert_eq!(c.clear_status(), overflow);
+
+    // The factor of two moves the hyperbolic cutoff one exponent higher.
+    assert_eq!(c.cosh(&above).adjusted(), MAX_EXPONENT);
+    assert_eq!(c.clear_status(), inexact);
+    let above_hyperbolic = above + Float::ONE;
+    assert_eq!(c.cosh(&above_hyperbolic), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(c.sinh(&-above_hyperbolic), -Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+
+    // (1 - Etiny) ln(2) is approximately 693147180559945345.461.
+    let min = Float::from_parts(false, BigUint::ONE, c.etiny()).unwrap();
+    assert_eq!(c.exp(&Float::from(-693_147_180_559_945_345i64)), min);
+    assert_eq!(c.clear_status(), underflow);
+    assert_eq!(
+        c.exp(&Float::from(-693_147_180_559_945_346i64)),
+        Float::ZERO
+    );
+    assert_eq!(c.clear_status(), underflow);
+}
+
+#[test]
 fn shared_math() {
     fn calculation<T: Math + From<i32> + core::fmt::Debug>() {
         let (a, b, c) = (T::from(3), T::from(4), T::from(5));
