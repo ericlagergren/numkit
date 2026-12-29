@@ -1,7 +1,7 @@
 //! Regularized lower and upper incomplete gamma functions.
 //! See docs/math/incomplete-gamma.md for the series, tails and work limits.
 
-use super::Work;
+use super::{Work, reflected};
 use crate::{BigInt, Context, Decimal, Operand, Status};
 
 mod distribution;
@@ -164,8 +164,9 @@ impl Context {
     /// Regularized lower incomplete gamma P(a,x), the integral of
     /// t^(a−1) exp(−t) from zero to x divided by Γ(a).
     ///
-    /// Requires finite a > 0 and x ≥ 0, including +∞. Uses guard digits
-    /// and the context rounding mode. See [`Self::gamma_q`] for work limits.
+    /// Requires finite a > 0 and x ≥ 0, including +∞. At a = 1, round
+    /// −expm1(−x) with certified bounds. Other shapes use guard digits.
+    /// See [`Self::gamma_q`] for work limits.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -183,23 +184,20 @@ impl Context {
     /// infinity divided by Γ(a). The domain is finite a > 0 and x ≥ 0,
     /// including +∞. Both endpoints are exact.
     ///
-    /// General results are guarded approximations. Exact contexts, more
-    /// than 512 requested digits, shapes above one million, failure to
-    /// converge in 65,536 steps or unresolved rounding signal
-    /// [`Status::INSUFFICIENT_STORAGE`] after endpoint handling.
+    /// At a = 1, round exp(−x) using [`Self::exp_certified`]. Other
+    /// shapes use guarded approximations with limits of 512 requested
+    /// digits, a shape of one million and 65,536 steps per attempt.
+    /// After endpoint handling, an exact context or unresolved rounding
+    /// within the applicable limits signals [`Status::INSUFFICIENT_STORAGE`].
     pub fn gamma_q(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
     }
 
     /// At a small integer shape k the first term is x^k/k!. The
     /// true P lies strictly below it with relative error less than x.
-    /// Use the side only if the coefficient is short and exact, or
-    /// for k=1 if x² is smaller than the input quantum.
+    /// Use the side only if the coefficient is short and exact.
     fn gamma_leading_term(&self, a: &Decimal, x: &Decimal) -> Option<Decimal> {
         let k = u32::try_from(a).ok()?;
-        if k == 1 && 2 * (x.adjusted() + 1) <= x.exp {
-            return Some(x.clone());
-        }
         if k > 64 {
             return None;
         }
@@ -233,10 +231,23 @@ impl Context {
                 self.round(&Decimal::ONE)
             };
         }
+        if *a == Decimal::ONE {
+            if want == Tail::Upper {
+                return self.exp_certified(&-x);
+            }
+            // P(1,x) = −expm1(−x). Reflect the direction before rounding
+            // the negative result, then restore its positive sign even
+            // on underflow. An exhausted kernel already returns a quiet NaN.
+            let mut work = self.with_rounding(reflected(self.rounding));
+            work.clear_status();
+            let y = work.exp_m1_certified(&-x);
+            self.raise(work.status());
+            return if y.is_nan() { y } else { -y };
+        }
         if self.exact || self.p > 512 || *a > Decimal::from(1_000_000) {
             return self.limit();
         }
-        if x.adjusted() < -(self.p as i64 + 8) && *a >= Decimal::ONE {
+        if x.adjusted() < -(self.p as i64 + 8) && *a > Decimal::ONE {
             // P ≤ x^a/Γ(a+1) ≤ x, strictly positive even after underflow.
             if want == Tail::Upper {
                 return self.near(&Decimal::ONE, true);

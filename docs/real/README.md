@@ -418,6 +418,13 @@ For the [normalized Fresnel integrals](FRESNEL.md), call
 `x.fresnel_c_at(p)` or `x.fresnel_s_at(p)` on measurements in
 [−16, 16]. The result includes stationary values between endpoints.
 
+The [circular series](../../crates/numkit/src/real/series.rs) encloses
+sin and cos after reduction to [−1/2, 1/2]. After adding the tail
+and after each doubling, intersect both components with [−1, 1].
+The exact values stay in this range at every stage, even for an
+interval of angles. This limits the growth of interval widths under
+repeated squaring without changing the reduction or term counts.
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
@@ -628,10 +635,25 @@ you can [control argument reduction](#control-argument-reduction).
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
-evaluation. Angles use radians. Tangent needs a cosine enclosure that
-excludes zero. For a computed π/2 the result can remain unresolved.
-Forward hyperbolic and trigonometric functions use the same 32-halving
-limit.
+evaluation. Angles use radians. Forward hyperbolic and trigonometric
+series use the same 32-halving limit.
+
+For `sin`, `cos` and `tan`, the [operation tags](../../crates/numkit/src/real/operations.rs)
+recognize π, q × π, π × q and π / q when q is a nonzero rational leaf
+and the angle is a multiple of π/2. Write its coefficient of π in
+lowest terms as ±n/d with n and d positive. The quarter-turn count
+±2n/d is integral exactly when d divides 2. For d = 1 the residue
+modulo four is twice the signed numerator modulo four. For d = 2 it
+is the signed numerator modulo four. For π / q exchange numerator and
+denominator first. This uses only the component lengths and low limbs.
+
+The expression still evaluates its argument and charges the operation
+before using the residue. An even residue gives zero sine and tangent,
+and an odd residue gives zero cosine and a tangent domain error.
+These zeros keep both possible signs, so rounding can remain unresolved.
+A zero coefficient uses ordinary signed-zero arithmetic. Other angles
+use the ordinary series. Tangent then needs a cosine enclosure excluding
+zero, so a possible pole can remain unresolved. See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the
@@ -857,10 +879,13 @@ rounding and the sign and decimal128 value of e^π − π^e.
 
 For example, `ln(2) + ln(3) − ln(6)` is zero because 2 × 3 = 6. The
 [zero test](../../crates/numkit/src/real/log_sum.rs) handles sums,
-differences and negations of natural logarithms of positive integer
-or `Rational` leaves. A term or group can be multiplied on either side
-by a rational leaf or divided by a nonzero rational leaf. Floating
-inputs and general arithmetic inside a logarithm use ordinary refinement.
+differences and negations of natural logarithms of positive rationals.
+Inside each logarithm, integer and `Rational` leaves can be combined
+by addition, subtraction and negation. Both inside and outside the
+logarithm a term or group can be multiplied on either side by a rational
+leaf or divided by a nonzero rational leaf. For example, the evaluator
+can prove `ln(1 + 2) − ln(3)` is zero. Floating inputs, nonlinear
+functions and products of two computed operands keep ordinary refinement.
 
 The evaluator first encloses the full expression. Domain checks,
 series and reductions still count toward the usual limits. If the
@@ -870,6 +895,13 @@ temporary difference used for comparison. It does not simplify every
 intermediate sum. A successful proof gives [−0, +0], which establishes
 equality but leaves `round_with` undecided. If no proof is available,
 the ordinary bounds remain in force.
+
+The test reconstructs each logarithm argument in exact rational
+arithmetic, caching shared operands separately from the weights. The
+restriction on multiplication and division prevents repeated squaring
+of a shared operand from doubling the bit length at every step.
+Unsupported operands or a failed exact reciprocal leave the ordinary
+bounds in force.
 
 The test visits nodes in descending depth so shared terms accumulate
 all their weights before expansion. A logarithm of a ratio contributes
