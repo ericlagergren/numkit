@@ -776,7 +776,8 @@ Matching rounded enclosures alone cannot establish equality. For
 when no logarithm series is needed. Other uses of the logarithm still
 evaluate it. The evaluator can also prove cancellation of rational
 multiples of logarithms by splitting their bases into coprime factors
-after establishing the logarithms' domains.
+after establishing the logarithms' domains. A [separation bound](SEPARATION.md)
+can prove equality of independently constructed algebraic expressions.
 
 Exact zero rounds to +0, including after cancellation. On the negative x
 axis, `atan2(0, x)` gives +π. A negative nonzero value can still underflow
