@@ -270,6 +270,7 @@ fn zero_time_and_work_limits() -> Test {
     for (a, m, p) in [
         (point(1)?, 0, 0),
         (point(1)?, 0, trajectory::MAX_PRECISION + 1),
+        (point(1)?, usize::MAX - 1, 1),
         (point(1)?, usize::MAX, 1),
     ] {
         assert_eq!(f(a, m, p), Err(RealError::Limit));
@@ -284,7 +285,7 @@ fn zero_time_and_work_limits() -> Test {
         4097,
     )?;
     assert_eq!(r.state, [huge]);
-    let r = f(point(2)?, 512, 1)?;
+    let r = f(point(2)?, trajectory::MAX_ORDER, 1)?;
     assert_eq!(
         (r.state, r.remainder, r.ratio),
         ([span(1, 2)?], D::ZERO, None)

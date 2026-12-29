@@ -65,7 +65,8 @@ round outward to p digits.
 
 ## Costs, limits and checks
 
-Use 1–8 coordinates, degree 0–512 and a positive precision p with room
+Use 1–8 coordinates and a degree m such that the tail divisor m + 2
+fits in `usize`. Choose a positive precision p with room
 for 16 guard digits in `Context::MAX_PRECISION`. Each input coefficient
 may use the full context limit. Work is O((m+1) N²) interval
 operations with O(N²) storage for dimension N. Invalid limits or a
@@ -143,7 +144,7 @@ that contribution twice.
 The same degree and input limits apply as for one step. Allow room
 for 32 guard digits in `Context::MAX_PRECISION`.
 Choose 1 through 128 steps. The product s(m + 1), doubled when
-requesting the path, must fit 4,096. This budget is checked before
+requesting the path, must fit in `usize`. This product is checked before
 reserving the step workspaces. Inter-step enclosures use p + 16 digits
 and each local series uses another 16 guard digits. The solver stores
 only the current endpoint and path hull. A failure in a later segment

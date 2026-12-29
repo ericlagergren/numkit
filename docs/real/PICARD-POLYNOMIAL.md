@@ -91,13 +91,13 @@ exists throughout the step.
 
 ## Numerical work
 
-Use up to 8 coordinates, degree at most 16 in each, 1–128 significant
-digits and depth 0–6. External values may contain at most 4,096
-coefficient digits each. Use p + 24 digits for the callback contexts
+Use up to 8 coordinates with any polynomial degree and depth 0–6.
+Each external coefficient may use up to `Context::MAX_PRECISION` digits.
+Choose a positive p with room for 24 guard digits within that limit.
+Use p + 24 digits for the callback contexts
 and all working enclosures. Bound exp(L) by outward
 `Interval<Decimal>::exp_with`, which calls `Context::exp_certified`.
-When E + ρ is positive, L above 1024 gives `RealError::Limit` before
-exponentiation. If E and ρ both vanish the radius is exactly zero.
+If E and ρ both vanish the radius is exactly zero.
 No exponential is needed, including for large L. Intermediate overflow
 or failed scalar certification can still produce an arithmetic error.
 
@@ -111,7 +111,7 @@ dimension N and degree d. Working storage is O(N²).
 The [tests](../../crates/numkit/tests/real/picard_polynomial.rs) include polynomial solutions
 in both directions, a coupled system, an approximate exponential,
 the nonlinear equation y′ = y², and an independent factorial series
-check on tiny errors amplified by exp(1024).
+check on tiny errors amplified by exp(1024) and exp(1025).
 
 ```sh
 cargo test --locked -p numkit --features alloc --test real -- picard_polynomial:: picard::

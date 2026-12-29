@@ -7,7 +7,7 @@ use crate::{Context, Decimal};
 pub const MAX_STEPS: usize = 128;
 /// Maximum total number of retained vectors, counting degree zero
 /// and both the endpoint and whole segment when requested.
-pub const MAX_TERMS: usize = 4096;
+pub const MAX_TERMS: usize = usize::MAX;
 
 /// Equal-step controls for [`enclose_subdivided`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub struct Subdivided<const N: usize> {
 /// As for [`super::enclose_affine`] at each step. [`RealError::Limit`]
 /// also covers precision too high to reserve 32 guard digits in
 /// [`Context::MAX_PRECISION`], step counts outside 1 through 128 and a total of more
-/// than 4,096 retained vectors. Count (order + 1) times steps, doubled
+/// than [`MAX_TERMS`] retained vectors. Count (order + 1) times steps, doubled
 /// for the optional path. Errors in any segment or in the propagated tail
 /// bound abort the whole evaluation.
 pub fn enclose_subdivided<const N: usize>(
@@ -101,7 +101,7 @@ pub fn enclose_subdivided<const N: usize>(
     let terms = (order + 1)
         .checked_mul(steps)
         .and_then(|n| n.checked_mul(if include_path { 2 } else { 1 }));
-    if !(1..=MAX_STEPS).contains(&steps) || terms.is_none_or(|n| n > MAX_TERMS) {
+    if !(1..=MAX_STEPS).contains(&steps) || terms.is_none() {
         return Err(RealError::Limit);
     }
     integrate(matrix, forcing, initial, elapsed, options)

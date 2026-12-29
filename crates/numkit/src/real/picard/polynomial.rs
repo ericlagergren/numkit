@@ -14,7 +14,8 @@ pub use threshold::{
 /// Fixed work limits for [`validate_polynomial`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolynomialOptions {
-    /// Requested significant digits for state enclosures, 1 through 128.
+    /// Requested significant digits for state enclosures, positive with
+    /// room for 24 working digits in [`Context::MAX_PRECISION`].
     pub precision: usize,
     /// Use 2^depth equal panels, with depth from 0 through 6.
     pub depth: u32,
@@ -86,10 +87,9 @@ pub struct PolynomialReport<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 dimensions, 0–17 coefficients
-/// per component, [`PolynomialOptions`] limits or 4,096 coefficient digits
-/// per external decimal. When E+ρ is positive require L ≤ 1024 to bound
-/// the exponential work. Nonfinite inputs, a tube excluding initial
+/// Returns [`RealError::Limit`] outside 1–8 dimensions or the limits of
+/// [`PolynomialOptions`], or above [`MAX_DIGITS`] digits
+/// per external decimal. Nonfinite inputs, a tube excluding initial
 /// states and detected contradictions give [`RealError::Domain`].
 /// Unproved path containment gives [`RealError::Unresolved`].
 /// Arithmetic and callback errors propagate.
@@ -103,9 +103,8 @@ pub fn validate_polynomial<const N: usize>(
     mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
 ) -> Result<PolynomialReport<N>, RealError> {
     if !(1..=MAX_DIMENSION).contains(&N)
-        || !(1..=128).contains(&options.precision)
+        || !(1..=Context::MAX_PRECISION - 24).contains(&options.precision)
         || options.depth > 6
-        || coefficients.iter().any(|p| p.len() > 17)
     {
         return Err(RealError::Limit);
     }
@@ -257,9 +256,6 @@ fn error_radius(
 ) -> Result<Decimal, RealError> {
     if initial.is_zero() && residual.is_zero() {
         return Ok(Decimal::ZERO);
-    }
-    if lipschitz > &Decimal::from(1024) {
-        return Err(RealError::Limit);
     }
     let sum = point(initial.clone())?.add_with(&point(residual.clone())?, cx)?;
     let growth = point(lipschitz.clone())?.exp_with(cx)?;
