@@ -576,13 +576,13 @@ fn write_planned<#[cfg(has_allocator_api)] A: Allocator + Clone>(
         if roots.is_empty() {
             product(out, a, b, scratch.words(space(n)));
         } else {
-            ntt::planned(
+            let m = ntt::prefix(n);
+            ntt::balanced(
                 out,
                 a,
                 b,
                 roots,
-                &[],
-                scratch.words(4 * n + 2 * transform_len(n)),
+                scratch.words(4 * m + 2 * transform_len(m)),
             );
         }
     } else {

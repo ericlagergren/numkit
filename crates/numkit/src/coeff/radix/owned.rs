@@ -475,7 +475,11 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
 
     /// Reuse a plan only for a product already eligible for the transform.
     fn plan(&mut self, m: usize, n: usize) -> bool {
-        let m = m.min(n);
+        let m = if m == n {
+            super::ntt::prefix(m)
+        } else {
+            m.min(n)
+        };
         if !self.retain || !super::use_transform(m) {
             return false;
         }

@@ -136,3 +136,34 @@ pub(super) fn planned(
     block::<R>(third, a, b, x, y, r, &saved[2 * t..]);
     reconstruct(z, second, third);
 }
+
+/// Just beyond a cyclic repair boundary a few rows cost less than
+/// doubling all six forward transforms and three inverse transforms.
+pub(super) fn prefix(n: usize) -> usize {
+    if cfg!(target_arch = "x86_64") && n >= 1024 {
+        let base = 1usize << n.ilog2();
+        let m = base + base / 4;
+        if n > m && n - m <= 4 {
+            return m;
+        }
+    }
+    n
+}
+
+/// Split a=a0+B^m*a1 and likewise b. Only the cross terms use schoolbook
+/// rows. The a1*b term already includes the high-high product. Each
+/// nonnegative partial sum fits the full output. The scratch for the low
+/// product exceeds the largest row buffer n+4 for m >= 1280.
+pub(super) fn balanced(z: &mut [u64], a: &[u64], b: &[u64], roots: &[u64], s: &mut [u64]) {
+    let m = prefix(a.len());
+    planned(&mut z[..2 * m], &a[..m], &b[..m], roots, &[], s);
+    if m == a.len() {
+        return;
+    }
+    for (short, long) in [(&a[m..], b), (&b[m..], &a[..m])] {
+        let temp = &mut s[..short.len() + long.len()];
+        super::school(temp, short, long);
+        let carry = super::update::<false>(&mut z[m..], temp);
+        debug_assert!(!carry);
+    }
+}
