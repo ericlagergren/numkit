@@ -241,6 +241,22 @@ fn fixed_sums_allocate_nothing() {
     assert_eq!(LARGEST.get(), 0);
 }
 
+/// Exercise the full product, cancellation and the long-gap sticky path.
+#[test]
+fn fixed_fma_allocates_nothing() {
+    use numkit::{InterchangeContext, Scaled256};
+
+    let x = Scaled256::parse_quantum(&format!("1{}1", "0".repeat(75))).unwrap();
+    let y = Scaled256::parse_quantum(&"9".repeat(76)).unwrap();
+    let add = Scaled256::from_i128(-1, -152);
+    let tiny = Scaled256::from_i128(-1, i32::MAX);
+    let mut c = InterchangeContext::default();
+    LARGEST.set(0);
+    assert_eq!(c.fixed_fma(x, y, add).unwrap(), Scaled256::from_i128(-1, 0));
+    assert!(c.fixed_fma(x, y, tiny).is_ok());
+    assert_eq!(LARGEST.get(), 0);
+}
+
 /// Rounding leaves no heap storage in the result. The next product must
 /// reuse the full coefficient buffer in scratch instead.
 #[test]
