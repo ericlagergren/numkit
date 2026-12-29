@@ -44,3 +44,33 @@ const fn windows<const M: u64, const SQUARE: bool>(
         i += 1;
     }
 }
+
+/// A retained plan holds at most three 32768-word tables (768 KiB).
+/// Tables for every smaller transform are prefixes, including for repair.
+pub(super) const MAX_PLAN: usize = 1 << 15;
+
+/// Initialize the three prime tables. No mutable spectra are retained here.
+pub(super) fn prepare(roots: &mut [u64]) {
+    let n = roots.len() / 3;
+    let (p, rest) = roots.split_at_mut(n);
+    let (q, r) = rest.split_at_mut(n);
+    table::<P, 3>(p);
+    table::<Q, 19>(q);
+    table::<R, 3>(r);
+}
+
+/// An equal-length product using the retained plan.
+pub(super) fn planned(z: &mut [u64], a: &[u64], b: &[u64], roots: &[u64], s: &mut [u64]) {
+    let n = super::transform_len(a.len());
+    let stride = roots.len() / 3;
+    let (p, rest) = roots.split_at(stride);
+    let (q, r) = rest.split_at(stride);
+    let (second, s) = s.split_at_mut(z.len());
+    let (third, s) = s.split_at_mut(z.len());
+    let (x, s) = s.split_at_mut(n);
+    let y = &mut s[..n];
+    windows::<P, false>(z, a, b, x, y, p);
+    windows::<Q, false>(second, a, b, x, y, q);
+    windows::<R, false>(third, a, b, x, y, r);
+    reconstruct(z, second, third);
+}

@@ -398,7 +398,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
 /// ```
 ///
 /// Repeated large Barrett divisions can retain up to 768 KiB for one
-/// divisor and its reciprocal, in addition to temporary storage.
+/// divisor and its reciprocal. Large multiplications can separately retain
+/// up to 768 KiB for three root tables, in addition to temporary storage.
 /// Dropping `Scratch` releases its buffers to their allocator.
 /// Conversions, fallback arithmetic and the result itself may still allocate
 /// through the global allocator.
@@ -407,6 +408,8 @@ pub struct Scratch<#[cfg(has_allocator_api)] A: Allocator = Global> {
     retain: bool,
     /// Canonical base-10^19 divisor followed by floor(B^(2m)/d).
     prepared: allocated!(A, Vec, u64),
+    /// Three immutable prime tables between growth steps.
+    roots: allocated!(A, Vec, u64),
     /// Scaled dividend or modulus.
     temp: allocated!(A, Vec, u64),
     /// Recursive multiplication and division scratch.
@@ -416,6 +419,7 @@ pub struct Scratch<#[cfg(has_allocator_api)] A: Allocator = Global> {
 impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, Scratch) {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Scratch")
+            .field("roots_capacity", &self.roots.capacity())
             .field("prepared_capacity", &self.prepared.capacity())
             .field("temp_capacity", &self.temp.capacity())
             .field("scratch_capacity", &self.scratch.0.capacity())
@@ -434,6 +438,7 @@ impl Scratch {
     pub const fn new() -> Self {
         Self {
             retain: true,
+            roots: Vec::new(),
             prepared: Vec::new(),
             temp: Vec::new(),
             scratch: LimbScratch(Vec::new()),
@@ -448,6 +453,7 @@ impl<A: Allocator + Clone> Scratch<A> {
     pub fn new_in(allocator: A) -> Self {
         Self {
             retain: true,
+            roots: Vec::new_in(allocator.clone()),
             prepared: Vec::new_in(allocator.clone()),
             temp: Vec::new_in(allocator.clone()),
             scratch: LimbScratch(Vec::new_in(allocator)),
@@ -467,6 +473,24 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         self
     }
 
+    /// Reuse a plan only for a product already eligible for the transform.
+    fn plan(&mut self, m: usize, n: usize) -> bool {
+        if !self.retain || m != n || !super::use_transform(m) {
+            return false;
+        }
+        let length = super::transform_len(m);
+        if length > super::ntt::MAX_PLAN {
+            return false;
+        }
+        if self.roots.len() < 3 * length {
+            let mut roots = vec_in!(3 * length, self.temp.allocator().clone());
+            roots.resize(3 * length, 0);
+            super::ntt::prepare(&mut roots);
+            self.roots = roots;
+        }
+        true
+    }
+
     /// Keep a product that will round inline in scratch, including one
     /// explicit guard digit. Discard only digits below that guard.
     pub(crate) fn short_product(
@@ -478,7 +502,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         debug_assert!((1..=38).contains(&keep));
         self.temp.clear();
         self.temp.resize(a.len() + b.len(), 0);
-        write_product(&mut self.temp, a, b, &mut self.scratch);
+        if self.plan(a.len(), b.len()) {
+            let s = self
+                .scratch
+                .words(4 * a.len() + 2 * super::transform_len(a.len()));
+            super::ntt::planned(&mut self.temp, a, b, &self.roots, s);
+        } else {
+            write_product(&mut self.temp, a, b, &mut self.scratch);
+        }
         self.temp.truncate(len(&self.temp));
         let n = self.temp.len();
         // Both inputs are nonzero, so the leading limb has a logarithm.
@@ -502,7 +533,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     ) {
         words.clear();
         words.resize(a.len() + b.len(), 0);
-        write_product(words, a, b, &mut self.scratch);
+        if self.plan(a.len(), b.len()) {
+            let s = self
+                .scratch
+                .words(4 * a.len() + 2 * super::transform_len(a.len()));
+            super::ntt::planned(words, a, b, &self.roots, s);
+        } else {
+            write_product(words, a, b, &mut self.scratch);
+        }
     }
 }
 
