@@ -65,6 +65,14 @@ Double until agreement or the smaller of the caller's work limit and
 100,000 places. These guarantees also cover Poisson counts 1 through 63
 in the supported range.
 
+To reproduce the [near-boundary tests](../../crates/numkit/tests/incomplete_gamma.rs),
+use Arb at 205 decimal places. Bisect integer m in [0, 2n × 10^125]
+at x = m × 10^−125 until consecutive integers give P on opposite
+sides of a target r. Use r = 0.45 at n = 2 and r = 0.55 at n = 64.
+Independently check that the upper integral Q straddles 1 − r.
+The probability changes by less than the argument step because
+`exp(−x) x^(n−1)/(n−1)! < 1`.
+
 ## Choosing a tail for other shapes
 
 Let `L = a ln x − ln Γ(a+1)`. The [gamma recurrence and Stirling correction](../../crates/numkit/src/math/gamma.rs)
