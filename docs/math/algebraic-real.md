@@ -52,7 +52,6 @@ radical coefficient. When q is zero, use the rational point a.
 Otherwise the roots of (t−a)²−q lie on opposite sides of a. The
 sign selects the interval between a and the corresponding signed
 [Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
-Check the linear coefficient before computing a².
 
 A biquadratic value has a minimal polynomial of degree one, two or
 four. The degree-one case gives a rational point directly. In a
@@ -67,7 +66,8 @@ the closed half containing the value. The selected root stays in
 every interval. Each split halves the width, and the finite set of
 other distinct roots has positive distance from the selected one.
 Thus a single distinct root remains after finitely many steps.
-Polynomial size limits still apply to both conversions.
+The source type's `Biquadratic::minimal_polynomial` still requires
+each rational component of a coefficient to fit 4,096 bits.
 
 ### Recognizing a quadratic expression
 
@@ -348,16 +348,13 @@ Use [exact interpolation](../../crates/numkit/src/polynomial/rational/basis.rs)
 and normalize the leading sign.
 
 Check the degree product and d+1 for overflow and reserve d+1 nodes
-and values before sampling. A monic output meeting the coefficient
-limits has magnitude below (d+1)·max(1,d)ᵈ·2⁵¹² at each node. The common
-denominator of the samples divides that of the coefficients. Thus a
-sample numerator needs at most
-
-`512 + 1024 + ⌈log₂(d+1)⌉ + d · ⌈log₂(max(1,d))⌉`
-
-bits. At d = 32 this is 1,702 bits. Saturation to the largest `u64`
-only relaxes this early check. The 1,024-bit common denominator limit
-and the final coefficient checks still apply.
+and values before sampling. Keep each sample as an exact rational.
+Its denominator divides the common denominator of the coefficients,
+but the numerator can grow substantially at larger nodes. For a
+degree-d output with coefficients of absolute value at most M,
+the value at each integer node from 0 through d is bounded in
+magnitude by (d+1)·max(1,d)ᵈ·M. Neither the samples nor the recovered
+coefficients have a fixed bit limit.
 
 ### Selecting the root
 
@@ -367,9 +364,8 @@ A single distinct root in that closed image certifies the result.
 Otherwise bisect one operand and recompute the image. Alternate
 between operands of positive width. Each bisection uses one step
 of the shared budget. Wide bounds can make image calculations and
-root counts expensive. A polynomial size limit can still give
-`ConversionError::Range` even when a smaller defining polynomial
-could describe the same value.
+root counts expensive. A degree product or interpolation buffer that
+does not fit can still cause `ConversionError::Range`.
 
 ## Complex algebraic numbers
 
@@ -413,7 +409,7 @@ even when both isolators contain zero. A zero divisor gives
 `DivisionByZero`, including for zero divided by zero.
 
 The first unresolved isolation gives `Ok(None)`. Neither input
-changes. The scalar size limits apply to every intermediate,
+changes. The scalar storage checks apply to every intermediate,
 so degree growth can cause `Range` even for a simple result.
 The representation requires two real algebraic inputs. It does
 not isolate complex roots from a polynomial and a region.
@@ -521,42 +517,30 @@ input isolator and recompute the enclosure. Each bisection costs
 one step. `Ok(None)` means the budget ran out before the candidate
 was unique.
 
-Check the map's coefficients even for a zero argument.
-The same limits apply to the result polynomial. Horner products
-and sums can have much larger rational components. There is
+Exact Horner products and sums can have much larger rational
+components than the final value. There is
 one Horner stage per degree per enclosure and
 at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
 ## Limits and checks
 
-The historical `MAX_DEGREE` constant remains available for compatibility.
-There is no fixed degree cap. A degree product or coefficient count
-that overflows `usize` gives `Range`, as does failure to reserve the
-interpolation or expanded substitution buffers. Other polynomial and
-integer allocations can still exhaust memory. Limit degrees for
-untrusted inputs. Sturm chains can use quadratically many coefficients.
+The historical constants `MAX_DEGREE`, `MAX_COEFFICIENT_BITS`,
+`MAX_DENOMINATOR_BITS`, `MAX_ENDPOINT_BITS` and `MAX_STEPS` remain
+available for compatibility. They impose no limits on algebraic
+arithmetic. `MAX_POWER` still restricts absolute exponents and root
+degrees to 32. A caller can request up to `u32::MAX` bisections per
+scalar operation.
 
-The coefficient limits below apply to selected arithmetic operations
-and conversions, including the map and result of polynomial evaluation.
-
-| Input or operation | Maximum |
-| --- | ---: |
-| Absolute exponent or root degree | 32 |
-| Bits of a reduced coefficient numerator or denominator | 512 |
-| Bits of the common denominator of all coefficients | 1,024 |
-| Caller-requested bisections per scalar operation | `u32::MAX` |
-
-The historical `MAX_ENDPOINT_BITS` and `MAX_STEPS` values remain
-available for compatibility. Neither restricts caller requests.
-Limit endpoint sizes and work for untrusted inputs. Exact integer
-arithmetic can exhaust memory.
-
-The 512-bit limit applies to rational point conversions and both
-affine parameters. Limits on the transformed representation can reject
-a result even when another polynomial would fit. The limits bound
-inputs and stored results. Sturm chains, gcd calculations and changes
-of variable can use larger temporary integers.
+A degree product or coefficient count that overflows `usize` gives
+`Range`, as does failure to reserve the interpolation or expanded
+substitution buffers. Other polynomial and integer allocations can
+still exhaust memory. Limit degrees, component bit lengths and work
+for untrusted inputs. These bounds matter even with a short bisection
+budget. For example, a resultant uses all its interpolation samples
+before isolation begins. Sturm chains can use quadratically many
+coefficients, and clearing unrelated denominators can produce integers
+whose bit length approaches the sum of the input bit lengths.
 
 The [tests](../../crates/numkit/tests/algebraic_real.rs) cover repeated
 roots, shared factors outside the overlap, narrow separation, wide

@@ -114,7 +114,6 @@ fn close_unequal_roots_do_not_round_to_equality() -> Test {
 
 #[test]
 fn large_defining_coefficients_and_repeated_roots() -> Test {
-    let range = Err(ConversionError::Range);
     let mut coeffs = vec![Q::ONE];
     coeffs.resize(A::MAX_DEGREE + 1, Q::ZERO);
     let x = root(P::new(coeffs.clone()), -1, 1)?;
@@ -130,7 +129,8 @@ fn large_defining_coefficients_and_repeated_roots() -> Test {
         root(P::new([tiny.clone(), Q::ZERO]), -1, 1)?,
         A::try_from(Q::ZERO)?
     );
-    assert_eq!(A::try_from(tiny.checked_recip()?), range);
+    let big = tiny.checked_recip()?;
+    assert_eq!(A::try_from(big.clone())?.bounds(), (&big, &big));
     let mut cs = Vec::new();
     for (base, power) in [(2u8, 400), (3, 250), (5, 180)] {
         let a = Q::from_ratio(BigInt::from(1u8), BigUint::from(base).pow(power))?;
@@ -144,8 +144,10 @@ fn large_defining_coefficients_and_repeated_roots() -> Test {
     let mut exact = numkit::Context::UNLIMITED;
     assert_eq!(half.to_decimal(&mut exact), numkit::Decimal::new(5, 1));
     assert!(exact.status().is_empty());
-    assert_eq!(x.checked_affine(&tiny, &Q::ONE), range);
-    assert_eq!(x.checked_affine(&Q::ONE, &tiny), range);
+    assert_eq!(x.checked_affine(&tiny, &Q::ONE)?, A::try_from(Q::ONE)?);
+    let shifted = x.checked_affine(&Q::ONE, &tiny)?;
+    assert_eq!(shifted, A::try_from(tiny)?);
+    assert_eq!(shifted.multiplicity(), 32);
     Ok(())
 }
 

@@ -42,17 +42,13 @@ impl RationalPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for excessive work or size.
-    /// The polynomial being evaluated must satisfy the
-    /// coefficient limits described in [`AlgebraicReal::new`].
-    /// The limits of [`AlgebraicReal::checked_add`] on samples and result
-    /// coefficients apply.
+    /// Returns [`ConversionError::Range`] if the interpolation buffers
+    /// cannot be reserved. Exact Horner products and samples can exhaust memory.
     pub fn evaluate_algebraic(
         &self,
         x: &AlgebraicReal,
         steps: u32,
     ) -> Result<Option<AlgebraicReal>, ConversionError> {
-        AlgebraicReal::check_coefficients(self)?;
         let Some((lead, tail)) = self.coefficients().split_first() else {
             return AlgebraicReal::try_from(Rational::ZERO).map(Some);
         };

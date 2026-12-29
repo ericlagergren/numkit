@@ -118,7 +118,7 @@ impl Complex<AlgebraicReal> {
     /// # Errors
     ///
     /// [`ConversionError::Range`] reports an excessive intermediate
-    /// degree, coefficient or sample size.
+    /// degree product or failure to reserve the interpolation buffers.
     pub fn try_mul(&self, rhs: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
         let (a, b) = (&self.re, &self.im);
         let (c, d) = (&rhs.re, &rhs.im);

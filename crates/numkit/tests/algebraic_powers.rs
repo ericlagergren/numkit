@@ -218,8 +218,7 @@ fn degrees_and_special_values() -> Test {
 }
 
 #[test]
-fn wide_power_images_and_result_coefficient_limits() -> Test {
-    let range = Err(ConversionError::Range);
+fn wide_power_images_and_repeated_roots() -> Test {
     let two = |n: usize| Q::from_ratio(BigInt::from(1u8) << n, BigUint::from(1u8));
     let x = A::new(p([1, 0, -2]), Q::ZERO..=two(2047)?)?;
     assert_eq!(
@@ -240,7 +239,13 @@ fn wide_power_images_and_result_coefficient_limits() -> Test {
         root(p([1, 0, -8]), -3, -2)?
     );
     let wide = A::new(P::new([Q::ONE, Q::ZERO, -two(300)?]), Q::ZERO..=two(151)?)?;
-    assert_eq!(wide.checked_powi(2, 0), range);
+    let squared = unique(wide.checked_powi(2, 0))?;
+    assert_eq!(squared, A::try_from(two(300)?)?);
+    assert_eq!(squared.multiplicity(), 2);
+    assert_eq!(
+        squared.polynomial(),
+        &P::new([Q::ONE, -two(301)?, two(600)?])
+    );
     Ok(())
 }
 
