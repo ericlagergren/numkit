@@ -9,8 +9,8 @@ inputs. [SUPPORT.md](../../SUPPORT.md) defines the public promises,
 family. Each row names the test binary and test, oracle, expected observations,
 benchmark and scope. A partial row has working checks with remaining gaps.
 [Verification](../../VERIFICATION.md#test-audit) records measured results
-and reproduction commands. See the [initial per-file coverage](coverage.csv) for the
-all-features and real measurements. The sections below give the
+and reproduction commands. The [per-file snapshot](coverage.csv) includes
+nightly branch counters for the all-features build. The sections below give the
 original risks and acceptance criteria for further work.
 
 ## P0. Make the test and benchmark results trustworthy
@@ -85,7 +85,7 @@ kernels and many methods can share one.
 Track each contract in a checked-in table. Include the type family, operation,
 feature/target, rule and source version, test name, independent reference,
 required outcomes, benchmark or reason it needs none, and status. Use
-`missing`, `partial`, `verified` or a scoped exception with rationale,
+`missing`, `partial`, `tested` or a scoped exception with rationale,
 reviewer and revisit condition. Allow grouped rows only when the harness
 reports every represented type. For example, `Bid96/Dpd96 × exp_round`
 has local [limit tests](../../crates/numkit/tests/elementary_limits.rs) and a
@@ -94,7 +94,7 @@ Both encodings run in all ten rounding modes.
 
 Collect per-module line and region coverage with `cargo llvm-cov`, keeping
 core, alloc and all features reports separate as well as merged.
-Add branch coverage on a compatible nightly. Report production code
+Collect branch coverage with the pinned nightly. Report production code
 separately from fixtures, proofs and generated tables. Review uncovered
 branches for rounding, sign, special values, error returns, capacity and
 dispatch first. Require a test or explained exception for every changed
@@ -281,8 +281,8 @@ unit tests.
 
 - **On pull requests** retain [current CI](../../.github/workflows/ci.yml),
   including the Rust 1.94 subset, representative lints, external conformance,
-  bounded fuzzing, wasm no-allocator link, allocation counts and, with the
-  `full-ci` label, [proof checks](../../.github/workflows/proofs.yml). Add fixture validation,
+  bounded fuzzing, wasm no-allocator link, allocation counts and automatic
+  [proof checks](../../.github/workflows/proofs.yml). Add fixture validation,
   workload correctness and coverage review for changed contracts. Check
   that expected tests actually ran under their feature gates.
 - **On main and manual runs** retain stable/MSRV feature combinations,
@@ -297,12 +297,15 @@ unit tests.
   benchmarks on x86-64 and AArch64. Exercise the scalar path under Miri
   where supported. Track the native masked load on actual hardware.
   [Kernel CI](../../.github/workflows/kernels.yml) runs on driver, source,
-  example and benchmark changes in pull requests labeled `full-ci`. [Audit CI](../../.github/workflows/audit.yml)
+  example and benchmark changes in pull requests labeled `full-ci`. It also
+  runs weekly on both architectures against the first-parent revision from
+  a week earlier (the previous commit for younger repositories). The x86-64
+  run archives the core, alloc and all-feature API inventory. [Audit CI](../../.github/workflows/audit.yml)
   collects feature coverage and runs mutations and live consumers.
 
 To close the audit, require a passing test for each inventory row and
 either a benchmark or a documented reason to omit one. List approved
-exceptions separately and leave them out of verified totals. Resolve all
+exceptions separately and leave them out of tested totals. Resolve all
 unexplained skips, untriaged discrepancies and surviving non-equivalent
 targeted mutations. Archive per-feature coverage, corpus counts, seeds,
 raw timings and proof scope with the revision. Update the verification

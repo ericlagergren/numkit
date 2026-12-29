@@ -15,6 +15,16 @@ ROUND = "proofs::half_even_from_lean"
 SIGNED = "fixed::scaled::proofs::signed_at"
 # Change just one operation. Match the failed assertion in the designated harness.
 FAULTS = [
+    (Path("crates/numkit/src/fixed/mod.rs"), "(self.raw() as i128).checked_add(rhs.raw() as i128)",
+     "(self.raw() as i128).checked_sub(rhs.raw() as i128)", "proofs::fixed64_checked_add", "fixed64 sum or range"),
+    (Path("crates/numkit/src/literal/parse.rs"), "if !digits.is_empty() {",
+     "if digits.len() > 1 {", "proofs::saturated_exponent", "exponent suffix"),
+    (Path("crates/numkit/src/fixed/kernel.rs"),
+     "if is_zero(&b) {\n        return Err(ConversionError::DivisionByZero);",
+     "if is_zero(&b) {\n        return Err(ConversionError::Range);",
+     "proofs::fixed64_zero_divisor", "zero divisor"),
+    (Path("crates/numkit/src/fixed/mod.rs"), "self.checked_mul_to(rhs, r)",
+     "let _ = (rhs, r); Ok(Self::ZERO)", "proofs::fixed32_double", "double or range"),
     (RADIX, "y + carry as u64", "y | carry as u64", PREFIX + "add", "radix add identity"),
     (RADIX, "y + borrow as u64", "y | borrow as u64", PREFIX + "sub", "radix sub identity"),
     (CONTRACT, "x < RADIX && y < RADIX", "x < RADIX && y < RADIX && !_c",
@@ -178,10 +188,19 @@ def replay(root, base):
         harness.write_bytes(current_harness)
 
 
+def require_controls(previous):
+    """Every newly listed proof needs reachable witnesses and a named fault."""
+    for name, (_, covers) in inventory(True).items():
+        if name not in previous and (not covers or name not in PILOT):
+            raise ValueError(f"{name}: new proof requires covers and a mutation")
+
+
 def mutations(root, base):
     copy_workspace(root)
     retry_control(root)
     if base:
+        prior = subprocess.check_output(["git", "show", f"{base}:proofs/kani.txt"], text=True)
+        require_controls({line.split()[1] for line in prior.splitlines()})
         replay(root, base)
     verify(root, True, PILOT)
     # An equivalent rewrite must still satisfy the original contract.

@@ -3,7 +3,10 @@
 use alloc::vec;
 use core::cmp::Ordering;
 
-use super::{AlgebraicReal, ConversionError, Rational, RationalPolynomial, arithmetic::Bounds};
+use super::{
+    AlgebraicReal, ConversionError, Rational, RationalPolynomial,
+    arithmetic::{Bounds, buffer, product_degree},
+};
 
 /// The monomial x^n for an already checked degree.
 fn monomial(n: u32) -> RationalPolynomial {
@@ -12,15 +15,10 @@ fn monomial(n: u32) -> RationalPolynomial {
     RationalPolynomial::new(coefficients)
 }
 
-/// Check size before powering an endpoint or a root comparison cut.
-/// A b-bit component has an nth power of at least n(b−1)+1 bits.
-/// Coprime components stay coprime, so cancellation cannot reduce it.
+/// Positive powers of rational endpoints are exact. Use integer powers
+/// directly so the rational digit estimate does not cap an isolator.
 fn power(x: &Rational, n: u32) -> Result<Rational, ConversionError> {
-    let limit = AlgebraicReal::MAX_ENDPOINT_BITS;
-    x.check_bits(limit.div_ceil(u64::from(n)))?;
-    let y = x.checked_powi(n as i32)?;
-    y.check_bits(limit)?;
-    Ok(y)
+    Rational::from_ratio(x.numerator().pow(n), x.denominator().pow(n))
 }
 
 /// On one side of zero both odd and even powers are monotone.
@@ -69,8 +67,8 @@ impl AlgebraicReal {
     ///
     /// Negative powers of zero give [`ConversionError::DivisionByZero`].
     /// [`ConversionError::Range`] reports an exponent magnitude above
-    /// [`Self::MAX_POWER`] or excessive
-    /// polynomial, sample or endpoint sizes as in [`Self::checked_add`].
+    /// [`Self::MAX_POWER`] or a failure to reserve buffers as in
+    /// [`Self::checked_add`].
     pub fn checked_powi(&self, k: i32, steps: u32) -> Result<Option<Self>, ConversionError> {
         let n = k.unsigned_abs();
         if n > Self::MAX_POWER {
@@ -122,10 +120,9 @@ impl AlgebraicReal {
     ///
     /// Degree zero and even roots of negative numbers give
     /// [`ConversionError::Invalid`]. [`ConversionError::Range`] reports
-    /// a degree above [`Self::MAX_POWER`] or excessive polynomial or
-    /// powered comparison sizes.
+    /// a degree above [`Self::MAX_POWER`] or insufficient buffer capacity.
     /// Unless a rational root is recognized, the degree of p times n
-    /// must fit [`Self::MAX_DEGREE`].
+    /// and the expanded coefficient array must fit.
     pub fn checked_nth_root(&self, n: u32, steps: u32) -> Result<Option<Self>, ConversionError> {
         if n == 0 {
             return Err(ConversionError::Invalid);
@@ -147,11 +144,21 @@ impl AlgebraicReal {
                 Err(error) => return Err(error),
             }
         }
-        let degree = self.polynomial.degree().ok_or(ConversionError::Invalid)?;
-        if degree * n as usize > Self::MAX_DEGREE {
-            return Err(ConversionError::Range);
+        let degree = product_degree(
+            self.polynomial.degree().ok_or(ConversionError::Invalid)?,
+            n as usize,
+        )?;
+        // In p(tⁿ) consecutive input coefficients are n slots apart.
+        let mut coefficients = buffer(degree)?;
+        coefficients.resize(degree + 1, Rational::ZERO);
+        for (slot, c) in coefficients
+            .iter_mut()
+            .step_by(n as usize)
+            .zip(self.polynomial.coefficients())
+        {
+            slot.clone_from(c);
         }
-        let polynomial = self.polynomial.compose(&monomial(n));
+        let polynomial = RationalPolynomial::new(coefficients);
         let (a, b) = self.signed_bounds(negative);
         let bounds = if negative {
             (-root_bound(&-a, n, true)?, -root_bound(&-b, n, false)?)

@@ -156,8 +156,12 @@ the step at 0.25 detects the first zero.
 
 Derivative counts include the full crossing step. Bisection adds no
 derivative calls. Event calls total one plus the number of accepted
-steps plus the number of midpoint probes. `max_bisections` may range
-from 0 through 4,096. Zero permits reporting the original bracket.
+steps plus the number of midpoint probes. Set `max_bisections` to any
+`u32` value. Zero permits reporting the original bracket. For example,
+the event t − 10⁻¹³⁰⁰ on [0, 1] remains to the left of every midpoint
+needed to reach a width of 10⁻¹²³⁴. This takes 4,100 bisections because
+2⁴⁰⁹⁹ < 10¹²³⁴ < 2⁴¹⁰⁰. The [test](../../crates/numkit/tests/rk45_events.rs)
+checks the bracket and counts 4,102 event calls, including both endpoints.
 
 ## Fehlberg 8(7)
 
@@ -336,9 +340,11 @@ budget. Either failure halves the step and clears `solution.last`.
 An unresolved time or a lost Newton update gives `Stop::Resolution`.
 Inspect `solution.stop` before using the result at the requested time.
 
-The correction budget M ranges from 1 through 32. Each trial costs
-at most 3(M + 1) joint callbacks and dense solves during startup or
-2(M + 1) afterward. The dimension is checked before reserving square
+The correction budget M can be any positive `u32` value. Each trial
+costs at most 3(M + 1) joint callbacks and dense solves during startup
+or 2(M + 1) afterward. The inclusive Newton loop checks the initial
+point and each updated iterate, including the last, without computing
+M + 1 in a `u32`. The dimension is checked before reserving square
 workspaces. The 4,096-digit limit also applies to exact time gaps.
 Equation coefficients and their intermediate results are limited to
 16,384 digits. Within each residual component nonzero products must
@@ -350,7 +356,10 @@ zero with absolute tolerance 2. Accepted widths 1, 2 and 1/2 give
 states 3/4, 99/20 and 79/12 in exact arithmetic. Negating every width
 produces the same states. Other tests check retries, singular startup,
 nonlinear convergence, row swaps, stiff decay and the ratio bound where
-nearest rounding would make the represented step too large.
+nearest rounding would make the represented step too large. For the
+initial value 10²⁴ and y′ = −y², the first unit step requires solving
+z² + z = 10²⁴. The test exhausts 32 corrections. With 64 it reaches
+the local error estimate and rejects the step on that basis.
 
 ## Reading the result
 
@@ -367,9 +376,23 @@ in the rounded system alone does not establish the rank of the exact
 system. A time resolution stop before the first trial makes no derivative calls.
 
 All solvers permit up to 4,096 digits of precision or input and callback
-coefficient length and 1,000,000 total attempts. All explicit solvers
-accept up to 1,024 components. Attempts include both accepted and
-rejected trials. With K > 0 completed trials, `solve` uses 1 + 3K
+coefficient length. All explicit solvers accept up to 1,024 components.
+
+Choose practical budgets. The historical constants `Options::MAX_ATTEMPTS`,
+`EventOptions::MAX_BISECTIONS` and `BdfReport::MAX_NEWTON` remain for
+compatibility. They no longer constrain a caller's request.
+`max_attempts` accepts any `u32` value. Each completed trial increments
+one of the accepted or rejected counts. Their sum fits because no trial
+starts after exhausting the budget. Singular and nonconvergent trial
+counts are subsets of the rejected count.
+
+Callback counts can grow faster than trial counts. Each solver checks
+the actual count before invoking a derivative or joint Jacobian callback.
+Event evaluations have a separate count. An invocation that would
+exceed `u32::MAX` returns `ConversionError::Range` before entering user
+code. Use wider arithmetic when computing theoretical call bounds.
+
+With K > 0 completed trials, `solve` uses 1 + 3K
 derivative evaluations and `solve_rk45` uses 1 + 6K. For `solve_rk78`
 each new step uses 13 calls and each retry uses 12, giving 12K plus
 the accepted count and one more if the last completed trial was rejected.
