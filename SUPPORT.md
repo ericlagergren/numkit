@@ -2530,8 +2530,8 @@ moment would round to zero or infinity.
 ### Logistic regression
 
 With `alloc`, use [weighted Bernoulli logistic regression](docs/math/logistic.md)
-for up to 64 predictors and 4,096 observations. Specify any intercept and
-per-column quadratic penalties explicitly. The fit reports the last
+for up to 64 predictors. Specify any intercept and per-column quadratic
+penalties explicitly. The fit reports the last
 accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
 reason. Request both probabilities directly to retain small tails.
 
