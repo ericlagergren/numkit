@@ -42,7 +42,7 @@ fn quantile_proposals_require_both_inequalities() -> Result<(), crate::InvalidCo
 fn quantile_brackets_can_reach_the_support_limits() -> Result<(), crate::InvalidContext> {
     let mut c = Context::new(28)?;
     let tiny = Decimal::raw(false, Small(1), c.etiny());
-    let near_one = Context::UNLIMITED.sub(&Decimal::ONE, &Decimal::new(1, 30));
+    let near_one = { Context::UNLIMITED }.sub(&Decimal::ONE, &Decimal::new(1, 30));
     let low = verify(&mut c, &tiny, &tiny, false, true, |c, x| {
         uniform(c, x, false)
     });
