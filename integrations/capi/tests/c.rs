@@ -7,11 +7,9 @@
 //! as valgrind.
 
 use std::{
-    collections::BTreeSet,
     env,
     path::{Path, PathBuf},
     process::Command,
-    sync::OnceLock,
 };
 
 /// Warnings that a caller may have turned into errors.
@@ -49,26 +47,25 @@ fn words(name: &str) -> Vec<String> {
     value.split_whitespace().map(str::to_owned).collect()
 }
 
-/// Build both libraries once with the profile of this test. Cargo does not
-/// build them for an integration test, which cannot link to either.
-fn libraries() -> &'static Path {
-    static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
-    DIRECTORY.get_or_init(|| {
-        let release = !cfg!(debug_assertions);
-        run(Command::new(env!("CARGO"))
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .args(["build", "--locked"])
-            .args((!cfg!(feature = "decimal")).then_some("--no-default-features"))
-            .args(release.then_some("--release")));
-        let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
-        target.join(if release { "release" } else { "debug" })
-    })
+/// Cargo builds this package's staticlib and cdylib beside the integration
+/// test in the selected target and profile. A nested build would lose
+/// command-line options such as --target and --target-dir.
+fn library(shared: bool) -> PathBuf {
+    let suffix = if shared {
+        env::consts::DLL_SUFFIX
+    } else {
+        ".a"
+    };
+    let path = env::current_exe()
+        .unwrap()
+        .with_file_name(format!("libnumkit_capi{suffix}"));
+    assert!(path.is_file(), "missing test library: {}", path.display());
+    path
 }
 
 /// Compile a source file against each library, run it and return the output.
 fn check(source: &Path, standards: &[&str], args: &[&str]) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let directory = libraries();
     let mut output = String::new();
     for standard in standards {
         let cxx = standard.starts_with("c++");
@@ -92,16 +89,14 @@ fn check(source: &Path, standards: &[&str], args: &[&str]) -> String {
                 .arg("-I")
                 .arg(root.join("include"))
                 .arg(source);
+            // Select the exact artifact even if a search path contains an
+            // older build. Pass the path as one argument, including commas.
+            let artifact = library(shared);
+            command.args(["-x", "none"]).arg(&artifact);
             if shared {
                 command
-                    .arg("-L")
-                    .arg(directory)
-                    .arg("-lnumkit_capi")
-                    .arg(format!("-Wl,-rpath,{}", directory.display()));
-            } else {
-                command
-                    .args(["-x", "none"])
-                    .arg(directory.join("libnumkit_capi.a"));
+                    .args(["-Xlinker", "-rpath", "-Xlinker"])
+                    .arg(artifact.parent().unwrap());
             }
             run(command
                 .args(["-lpthread", "-ldl", "-lm", "-o"])
@@ -176,7 +171,9 @@ fn readme_example() {
 #[cfg(target_os = "linux")]
 #[test]
 fn exported_symbols() {
-    let library = libraries().join("libnumkit_capi.so");
+    use std::collections::BTreeSet;
+
+    let library = library(true);
     let symbols = run(Command::new("nm")
         .args(["-D", "--defined-only"])
         .arg(library));
