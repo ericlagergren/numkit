@@ -1103,6 +1103,10 @@ the value. `precision()` counts the remaining bits.
   through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
   Both spellings parse exactly. Use `Context::parse` for inexact decimals.
 
+Use [`nth_root`, `recip_nth_root` and `pow_ratio`](docs/math/binary-roots.md)
+for real roots and rational powers rounded directly to a binary context.
+The denominator is reduced before testing the sign domain.
+
 Binary floats implement `Math` and its constituent traits.
 Digits, precision, `quantize` and `scaleb` use base two. Spacing and
 neighbor operations on values use the default 53-bit grid.
