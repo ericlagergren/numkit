@@ -47,7 +47,7 @@ fn terms(cx: &impl FloatContext) -> u64 {
 }
 
 /// Whether every value has magnitude at most 1/2.
-fn reduced<T: RealEndpoint>(x: &Bounds<T>) -> bool {
+pub(super) fn reduced<T: RealEndpoint>(x: &Bounds<T>) -> bool {
     let (lo, hi) = x.as_bounds();
     *lo >= -T::from(0.5) && *hi <= T::from(0.5)
 }
