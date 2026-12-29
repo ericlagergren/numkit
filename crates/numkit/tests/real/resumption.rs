@@ -88,6 +88,12 @@ fn both_radices<T: RealEndpoint + Debug>(target: T::Context) -> Test {
     let power_exponent = |n| Real::from(Rational::from_integer(n));
     let positive = r(3).pow(power_exponent((1 << 33) + 19));
     let negative = -r(3).pow(power_exponent(-((1 << 100) + 19)));
+    let mut tiny = negative.evaluator();
+    tiny.step()?;
+    assert!(
+        tiny.try_round_with(&target.with_rounding(Rounding::Ceiling))?
+            .is_some_and(|x| x.is_zero() && x.is_sign_negative())
+    );
     let inexact_root = r(3).pow(Real::from(Rational::new((1 << 40) + 1, 2)?));
     let ratio = Real::<T>::from(Rational::new(1, 40)?);
     for (label, expr) in [
