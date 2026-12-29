@@ -3,7 +3,7 @@
 use num_integer::Integer;
 
 use super::{HALF, SignedBounds, Turn, normalized};
-use crate::{Coeff, Context, Decimal, Status, coeff::ten, math::MATH_PLACES};
+use crate::{Coeff, Context, Decimal, Status, coeff::ten, math::finer};
 
 /// Form sin(π|x|) with an independent decimal exponent. Only a tiny
 /// offset about a whole integer needs the scaled sine expansion.
@@ -26,9 +26,9 @@ fn numerator(turn: &Turn, w: usize) -> Option<(SignedBounds, i64)> {
 /// If |x| = k+d is extremely close to an integer k > 0 and the
 /// ratio |d|/k is a short terminating decimal, preserve the direction
 /// of the first correction even at exact rounding boundaries.
-fn near_integer(cx: &mut Context, turn: &Turn, mut k: Coeff, limit: usize) -> Option<Decimal> {
+fn near_integer(cx: &mut Context, turn: &Turn, mut k: Coeff) -> Option<Decimal> {
     let d = &turn.d;
-    if turn.quadrant & 1 != 0 || d.adjusted() >= -(cx.p as i64) - 6 || limit < cx.p + 2 {
+    if turn.quadrant & 1 != 0 || d.adjusted() >= -(cx.p as i64) - 6 {
         return None;
     }
     if d.neg {
@@ -72,7 +72,8 @@ fn near_integer(cx: &mut Context, turn: &Turn, mut k: Coeff, limit: usize) -> Op
 impl Context {
     /// Correctly round the normalized sinc sin(πx)/(πx), including
     /// the limit one at either signed zero. Nonzero integers give
-    /// positive zero. See [`Self::sinc_pi_certified_with_limit`].
+    /// positive zero. See [`Self::sin_pi_certified`] for the work and
+    /// exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -82,13 +83,6 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sinc_pi_certified(&mut self, x: &Decimal) -> Decimal {
-        self.sinc_pi_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::sinc_pi_certified`] with the working-place budget
-    /// and exhaustion behavior of [`Self::sin_pi_certified_with_limit`].
-    /// The exact integer and signed-zero cases bypass the budget.
-    pub fn sinc_pi_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
         if let Some(nan) = self.nan(&[x]) {
             return nan;
         }
@@ -101,8 +95,7 @@ impl Context {
         if x.is_integer() {
             return self.round(&Decimal::ZERO);
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         if 2 * i128::from(x.adjusted()) + 4 <= -(self.p as i128) {
@@ -120,20 +113,20 @@ impl Context {
             let Some(offset) = Turn::reduce(f, odd) else {
                 return self.limit();
             };
-            if let Some(y) = near_integer(self, &offset, whole, limit) {
+            if let Some(y) = near_integer(self, &offset, whole) {
                 return y;
             }
             Some(offset)
         };
-        let mut w = (self.p + 16).min(limit);
+        let mut w = self.p + 16;
         loop {
             if let Some(y) = quotient(self, x, turn.as_ref(), odd, w) {
                 return y;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

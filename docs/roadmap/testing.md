@@ -117,8 +117,7 @@ cannot distinguish those cases.
 - Cross p = 16/17, 34/35 and 70/71 with the precision where the deciding
   term stops fitting. For `exp(5 × 10^-p)`, the second term is
   `1.25 × 10^(1-2p)`. At p = 50,001 it lies beyond 100,000 places but
-  still moves the result above halfway. At p = 99,968 the initial 32
-  guard places just fit. At 99,969 check the failure signal separately.
+  still moves the result above halfway.
 - Include inputs where the nonlinear term crosses a boundary, so always
   setting a sticky bit also fails. Verify the quantum, flags, traps and
   restoration of rounding mode. For an enclosure require containment or

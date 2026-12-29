@@ -9,10 +9,7 @@ use core::{
 
 #[cfg(has_allocator_api)]
 use crate::allocator::{Allocator, Global};
-use crate::{
-    Context, ConversionError, Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, ParseError, Small,
-    coeff::Coeff,
-};
+use crate::{Context, Decimal, Kind, MAX_EXPONENT, ParseError, Small, coeff::Coeff};
 
 /// Largest absolute stored exponent allowed for an exact literal.
 const LITERAL_EXPONENT: u64 = (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64;
@@ -36,54 +33,6 @@ impl Decimal {
     pub(crate) fn scan(s: &str) -> Result<Self, ParseError> {
         Self::scan_in(
             s,
-            #[cfg(has_allocator_api)]
-            Global,
-        )
-    }
-
-    /// Parse an exact decimal with inclusive limits on untrusted input.
-    ///
-    /// Check `max_bytes` before scanning the entire literal, including any
-    /// sign, point and exponent. Count all coefficient or NaN payload digits
-    /// against `max_digits`, including leading and trailing zeros. Infinities
-    /// and NaNs without payloads require no digits.
-    ///
-    /// Both the written exponent (default zero) and the stored exponent
-    /// (written exponent minus fractional digit count) must have magnitude at
-    /// most `max_abs_exponent` and at most [`MAX_EXPONENT`] + [`Context::MAX_PRECISION`].
-    /// This applies even to signed zeros. Exponent digits count toward the
-    /// byte limit only. The adjusted exponent can exceed the supplied limit.
-    ///
-    /// Check all limits before allocating coefficient storage. Choose limits
-    /// suited to later operations, which may need more space than parsing.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ConversionError::Range`] on reaching a value beyond a limit
-    /// and [`ConversionError::Invalid`] on malformed syntax. A limit can
-    /// reject input before the rest of the syntax is checked.
-    ///
-    /// ```
-    /// use numkit::{ConversionError, Decimal};
-    ///
-    /// let x = Decimal::parse_with_limits("-0.00e-3", 8, 3, 5)?;
-    /// assert_eq!(x.to_string(), "-0.00000");
-    /// assert_eq!(Decimal::parse_with_limits("1.20e-3", 8, 3, 4), Err(ConversionError::Range));
-    /// # Ok::<(), ConversionError>(())
-    /// ```
-    pub fn parse_with_limits(
-        s: &str,
-        max_bytes: usize,
-        max_digits: usize,
-        max_abs_exponent: u64,
-    ) -> Result<Self, ConversionError> {
-        if s.len() > max_bytes {
-            return Err(ConversionError::Range);
-        }
-        Self::scan_full(
-            s,
-            max_digits,
-            max_abs_exponent.min(LITERAL_EXPONENT),
             #[cfg(has_allocator_api)]
             Global,
         )
@@ -119,47 +68,13 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
         }
         Self::scan_full(
             s,
-            usize::MAX,
-            u64::MAX,
             #[cfg(has_allocator_api)]
-            allocator,
-        )
-        .map_err(|_| ParseError)
-    }
-
-    /// Parse with the same limits as [`Decimal::parse_with_limits`].
-    ///
-    /// # Errors
-    ///
-    /// Invalid syntax or an input beyond any limit is rejected before allocating.
-    #[cfg(has_allocator_api)]
-    pub fn parse_with_limits_in(
-        s: &str,
-        max_bytes: usize,
-        max_digits: usize,
-        max_abs_exponent: u64,
-        allocator: A,
-    ) -> Result<Self, ConversionError> {
-        if s.len() > max_bytes {
-            return Err(ConversionError::Range);
-        }
-        Self::scan_full(
-            s,
-            max_digits,
-            max_abs_exponent.min(LITERAL_EXPONENT),
             allocator,
         )
     }
 
     /// Validate the whole literal before collecting any coefficient words.
-    fn scan_full(
-        s: &str,
-        max_digits: usize,
-        max_abs_exponent: u64,
-        #[cfg(has_allocator_api)] allocator: A,
-    ) -> Result<Self, ConversionError> {
-        use ConversionError::{Invalid, Range};
-
+    fn scan_full(s: &str, #[cfg(has_allocator_api)] allocator: A) -> Result<Self, ParseError> {
         let (neg, kind, s) = crate::literal::parse::prefix(s);
         if kind == Kind::Infinite {
             return Ok(Self {
@@ -177,30 +92,25 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
         let mut exponent = 0i64;
         for (i, b) in s.bytes().enumerate() {
             match b {
-                b'0'..=b'9' if count == max_digits => return Err(Range),
                 b'0'..=b'9' => count += 1,
                 b'.' if kind == Kind::Finite && point.is_none() => point = Some(count),
                 b'e' | b'E' if kind == Kind::Finite => {
-                    exponent = crate::literal::parse::exponent(s.get(i + 1..).ok_or(Invalid)?)
-                        .map_err(|_| Invalid)?;
+                    exponent = crate::literal::parse::exponent(s.get(i + 1..).ok_or(ParseError)?)?;
                     end = i;
                     break;
                 }
-                _ => return Err(Invalid),
+                _ => return Err(ParseError),
             }
         }
         if count == 0 && kind == Kind::Finite {
-            return Err(Invalid);
+            return Err(ParseError);
         }
         let exp = exponent
             .checked_sub((count - point.unwrap_or(count)) as i64)
-            .ok_or(Range)?;
-        if exponent.unsigned_abs() > max_abs_exponent || exp.unsigned_abs() > max_abs_exponent {
-            return Err(Range);
-        }
+            .ok_or(ParseError)?;
         // A short coefficient still fits inline when a long exponent or
         // special value prefix ruled out the short scanner on the input.
-        let digits = s.get(..end).ok_or(Invalid)?;
+        let digits = s.get(..end).ok_or(ParseError)?;
         let coeff = if let Some((_, n, _)) = crate::literal::short_runtime(digits) {
             Small(n)
         } else {
@@ -210,7 +120,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
                 #[cfg(has_allocator_api)]
                 allocator.clone(),
             )
-            .ok_or(Invalid)?
+            .ok_or(ParseError)?
         };
         Ok(Self {
             neg,
@@ -268,11 +178,10 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
                 rounded = Context::new(p + 1).map_err(|_| fmt::Error)?.round(&rounded);
                 rounded.exp += exp;
             } else {
-                let mut c = Context::UNLIMITED;
-                c.exact = false;
-                rounded = c.quantize(&rounded, p as i64);
+                let mut exact = Context::UNLIMITED;
+                rounded = exact.quantize(&rounded, p as i64);
                 if !rounded.is_finite() {
-                    // A fixed-point expansion would exceed the coefficient limit.
+                    // The allocator refused the fixed-point expansion.
                     return self.render(None, None, false);
                 }
             }
@@ -345,19 +254,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
 
     /// Expand a positive exponent in fixed-point notation. The zeros are
     /// only text, so do not build and convert the integer they belong to.
-    /// Keep the default padding budget. Use Decimal::write_fixed for larger output.
     fn expand(&self, precision: usize) -> Option<String> {
-        if !self.is_finite()
-            || self.is_zero()
-            || self.exp <= 0
-            || precision > MAX_PRECISION
-            || self.exp > (MAX_PRECISION - precision) as i64
-        {
+        if !self.is_finite() || self.is_zero() || self.exp <= 0 {
             return None;
         }
+        let zeros = usize::try_from(self.exp).ok()?;
+        let padding = zeros.checked_add(precision)?.checked_add(1)?;
         let mut s = self.coeff.decimal_string();
-        let zeros = self.exp as usize;
-        s.reserve_exact(zeros + precision + 1);
+        s.try_reserve_exact(padding).ok()?;
         s.extend(core::iter::repeat_n('0', zeros));
         if precision > 0 {
             s.push('.');

@@ -1,6 +1,7 @@
 //! Integer-period growth with exact or outward-rounded powers.
 
-use crate::{Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status};
+use super::finer;
+use crate::{Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status, coeff::fits};
 
 mod annuity;
 
@@ -51,18 +52,27 @@ fn power(x: &Decimal, mut n: u32, inverse: bool, p: usize, mode: Rounding) -> De
     result
 }
 
-/// Build (1+x)^n exactly when both alignment and growth fit the budget.
-/// The result's exponent is nonpositive, so the same bound covers
-/// aligning one with this power for the increment or reciprocal.
-fn exact_power(x: &Decimal, n: u32, limit: usize) -> Option<Decimal> {
-    let span = x.adjusted().max(0) - x.exp.min(0) + 1;
-    if span > limit as i64 {
+/// Digits needed to align one with a rate.
+const fn span(x: &Decimal) -> u64 {
+    let (top, bottom) = (x.adjusted(), x.exp);
+    let top = if top > 0 { top as u64 } else { 0 };
+    let bottom = if bottom < 0 { bottom.unsigned_abs() } else { 0 };
+    top + bottom + 1
+}
+
+/// Build (1+x)^n exactly when both alignment and growth take at most
+/// `limit` digits that the allocator can supply. The result's exponent is
+/// nonpositive, so the same bound covers aligning one with this power for
+/// the increment or reciprocal.
+fn exact_power(x: &Decimal, n: u32, limit: u64) -> Option<Decimal> {
+    if span(x) > limit || !fits(span(x)) {
         return None;
     }
-    let mut exact = Context::UNLIMITED.with_work_limit(limit);
+    let mut exact = Context::UNLIMITED;
     let base = exact.add(&Decimal::ONE, x);
-    let width = base.precision().max((-base.exp) as usize);
-    if n as usize > limit / width {
+    let width = (base.precision() as u64).max(base.exp.unsigned_abs());
+    let digits = width.checked_mul(n.into())?;
+    if digits > limit || !fits(digits) {
         return None;
     }
     Some(Decimal::raw(
@@ -79,8 +89,9 @@ impl Context {
     /// At −1 a negative count gives positive infinity with division by
     /// zero. A zero count otherwise gives one, including for quiet NaN.
     ///
-    /// Finite context precision, rate digits and working precision are
-    /// limited by default to 100,000. An unresolved result gives a quiet NaN with
+    /// Working precision grows until directed bounds decide the result. If
+    /// the allocator refuses the space, in particular for an exact power in
+    /// an exact context, the result is a quiet NaN with
     /// [`Status::INSUFFICIENT_STORAGE`]. See [`Self::compound_m1`] for
     /// the growth relative to the initial principal.
     ///
@@ -96,7 +107,7 @@ impl Context {
     }
 
     /// Correctly round (1 + x)^n − 1 without rounding the growth factor
-    /// first. Domain and limits follow [`Self::compound`]. Zero periods
+    /// first. Domain and storage follow [`Self::compound`]. Zero periods
     /// give positive zero. A zero rate keeps its sign for positive n
     /// and reverses it for negative n.
     ///
@@ -108,6 +119,15 @@ impl Context {
     /// ```
     pub fn compound_m1(&mut self, x: &impl Operand, n: i32) -> Decimal {
         self.growth(&x.as_decimal(), n, true)
+    }
+
+    /// Longest growth factor to build exactly before trying bounds.
+    fn direct_digits(&self) -> u64 {
+        if self.exact {
+            u64::MAX
+        } else {
+            (4 * self.p as u64).max(100_000)
+        }
     }
 
     /// Dispatch exceptional, exact, small-rate and bounded cases.
@@ -140,9 +160,6 @@ impl Context {
                 self.round(&Decimal::ZERO)
             };
         }
-        if (!self.exact && self.p > self.math_places()) || x.precision() > self.math_places() {
-            return self.limit();
-        }
         if n == 1 {
             return if increment {
                 self.round(x)
@@ -151,7 +168,7 @@ impl Context {
             };
         }
         let k = n.unsigned_abs();
-        if let Some(v) = exact_power(x, k, self.math_places()) {
+        if let Some(v) = exact_power(x, k, self.direct_digits()) {
             if n > 0 {
                 return if increment {
                     self.sub(&v, &Decimal::ONE)
@@ -167,7 +184,7 @@ impl Context {
             };
             return self.div(&numerator, &v);
         }
-        if self.exact {
+        if !self.refinable() {
             return self.limit();
         }
 
@@ -195,17 +212,21 @@ impl Context {
         } else {
             0
         };
-        let mut p = (self.p + 16 + extra).min(self.math_places());
+        // The increment of a growth factor of D digits is a boundary only if
+        // D is bounded by a small multiple of p. See docs/math/compound.md.
+        // Both bounds are then exact and equal once they have D digits.
+        // For other results the enclosure separates them from a boundary.
+        let mut p = self.p + 16 + extra;
         loop {
             let lo = power(x, k, n < 0, p, Rounding::Floor);
             let hi = power(x, k, n < 0, p, Rounding::Ceiling);
             if let Some(result) = self.decide_growth(&lo, &hi, increment, p) {
                 return result;
             }
-            if p == self.math_places() {
+            let Some(next) = finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(self.math_places());
+            };
+            p = next;
         }
     }
 

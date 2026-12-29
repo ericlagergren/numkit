@@ -17,9 +17,9 @@ universal correct rounding. See the [decNumber case review](docs/roadmap/stress.
 
 `Context::exp` uses guarded half-even arithmetic. For a checked rounding
 decision in the selected mode, use [`exp_certified`](docs/math/certified-exp.md).
-General decimal math defaults to 100,000 working places including guards.
-For π the initial general pass needs 32 guard places. See [working storage](SUPPORT.md#working-storage)
-for changing the budget and handling `INSUFFICIENT_STORAGE`.
+The general π calculation starts with 32 guard places and refines within
+the context's precision and storage capacity. See [working storage](SUPPORT.md#working-storage)
+for resource limits and handling `INSUFFICIENT_STORAGE`.
 
 ## Installation
 

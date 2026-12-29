@@ -1,10 +1,10 @@
 # Certified Decimal powers
 
 With `alloc`, [`Context::pow_certified(x, y)`](../../crates/numkit/src/math/certified_exp/pow.rs)
-rounds x^y in all ten modes. `pow_certified_with_limit(x, y, w)`
-sets a working budget, capped at 100,000. This is also the default.
-An inconclusive calculation returns a quiet NaN and adds only
-`INSUFFICIENT_STORAGE` to the caller's flags.
+rounds x^y in all ten modes. Exact results and midpoints are recognized
+first. For all others the working places grow until the rounding is
+certain. If the allocator refuses the space, the result is a quiet NaN
+that adds only `INSUFFICIENT_STORAGE` to the caller's flags.
 
 ## Decimal semantics
 
@@ -38,9 +38,9 @@ strips t trailing coefficient zeros to write |x| = m 10^e with m
 an integer of d digits, not divisible by ten. Let n = |y| be a positive
 integer. The exponent-one case is a single destination rounding.
 For m = 1 keep just the product of exponents. Otherwise form m^n
-exactly if nd ≤ min(w, 4p). Multiply exponents in a wider integer.
-Clipping beyond twice the global exponent limit cannot change the
-final projection because every retained coefficient is much shorter
+exactly if nd ≤ 4p, or for any n in an exact context. Multiply exponents in a
+wider integer. Clipping beyond twice the global exponent limit cannot change
+the final projection because every retained coefficient is much shorter
 than the resulting gap.
 
 For positive powers restore up to nt preferred zeros before rounding.
@@ -51,32 +51,34 @@ zeros. A terminating reciprocal of m^n has a coefficient with no
 trailing zeros and exponent at most −ne, already no greater than the
 preferred exponent −n(e−t).
 
-If m > 1, then m ≥ 2^d. When nd ≥ 4p the power m^n is greater than
+If m > 1, then m ≥ 2^d. When nd > 4p the power m^n is greater than
 10^p and has no trailing zeros. A terminating reciprocal requires
 m to equal 2^r or 5^r, with r ≥ d. Its stripped coefficient is then
-5^(rn) or 2^(rn), also greater than 10^p. Thus an integer power
-that misses the product budget can use the enclosure path once this
-inequality holds. Otherwise return insufficient storage since an exact
-answer could be hidden between two inexact endpoints.
+5^(rn) or 2^(rn), also greater than 10^p. Thus an integer power beyond
+this bound is not representable, and it can use the enclosure path.
 
 ## Fractional powers
 
-When x = 10^k and ky is an integer, the result is an exact power of
-ten before applying the fractional-power flags. The symbolic test
-retains at most min(w,84) exponent coefficient digits after removing
-trailing zeros. It handles at most 63 remaining fractional places.
-A longer reduced denominator would exceed |k| because at least one
-of 2 or 5 is absent from the stripped coefficient.
+Reduce |y| to m/n in lowest terms and write x = 2^u 5^v a with
+gcd(a, 10) = 1. Since m and n are coprime, x^(m/n) is rational exactly
+when x is the nth power of a rational number. By unique factorization this
+means that n divides u and v and that a = b^n for an integer b. If b > 1,
+a negative exponent then gives a repeating decimal.
 
-For a reduced exponent ±m/n with positive m fitting a signed 32-bit
-integer and n ≤ 1024, try the [integer root certificate](roots.md).
-Require the powered and aligned radicand to fit w digits. If its size
-bound is D, at most max(D, n(p+1)) digits suffice for the positive
-irrational root. A reciprocal root needs a power of ten with at most
-n(p+ceil(D/n))+1 digits. When that extra scaling exceeds the budget,
-the exact context can still prove a perfect root of the positive
-power. Use it only when finite, nonzero and lossless. Perform any
-reciprocal division in the destination context.
+- With k fractional digits in y after removing trailing zeros, n is at
+  least 2^k, because the stripped coefficient lacks one of the primes 2
+  and 5. The counts u and v stay below 2^62, so for k > 62 n divides them
+  only if both are zero. Then x is an integer above one coprime to ten,
+  its coefficient has fewer than 2^62 bits, and no b exists.
+- To test a, take the rounded value b of exp(ln(a)/n) and compare b^n with
+  a. Any b above one needs n below the bit length of a.
+- The result is 2^i 5^j b^m with integers i and j. Removing the common
+  power of ten leaves a coefficient that does not end in zero. If a lower
+  bound on its bit length exceeds 4(p+1), it has more than p + 1 digits
+  and is neither representable nor a midpoint. Otherwise build it and
+  round it once.
+
+Every other result is at a positive distance from all rounding boundaries.
 
 ## Logarithm and exponential bounds
 
@@ -101,19 +103,20 @@ to agree on the full representation and all flags, including
 inexactness. Decimal fractional powers require that flag by contract.
 Integer powers reaching this stage satisfy the digit proof above.
 Monotonicity of all ten rounding modes and the single pre-rounding
-tininess threshold make the agreement sufficient. Double j from p+16
-up to the budget. An exact tie or directed boundary outside the
-supported root path may remain inconclusive.
+tininess threshold make the agreement sufficient. Start with j = p+16 and
+double. The exact tests above leave only values between boundaries, so the
+refinement ends. A base within 10^−g of one needs about g places for its
+logarithm. The exponential of that small argument needs only about p, so
+its places grow separately, up to j.
 
-## Resource limits and reproduction
+## Storage and reproduction
 
-Ordinary finite-precision calls require p ≤ w. The exact context accepts
-bounded integral products, including all their preferred zeros, and
-rejects nonintegral exponents. Input storage and scans are separate.
-Logarithm and exponential products can occupy twice the working digits
-plus guard space. Integer coefficients are bounded before exponentiation.
-Reciprocal division has its own scaled dividend and exact contexts
-can require additional space for a terminating expansion.
+The exact context accepts integral exponents, keeps all preferred zeros,
+and rejects nonintegral exponents. Before forming a power, ask the
+allocator for its digits. Logarithm and exponential products can occupy
+twice the working digits plus guard space. Reciprocal division has its own
+scaled dividend and exact contexts can require additional space for a
+terminating expansion.
 
 The [generator](../../tools/certified_pow.py) applies directed GNU MPFR
 power to the corners of each decimal input enclosure. Each operand

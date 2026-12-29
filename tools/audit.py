@@ -56,10 +56,18 @@ def witnesses(log, root):
 def check(log):
     all_passed, ignored = witnesses(log, "crates/numkit")
     external = {"dectest/dectest", "dectest/native_words", "dpd/dpd", "transcendental/mpfr",
-                "interval_decimal_trig/mpfr", "native_power/mpfr", "serialization/decimal_binary_last_byte",
+                "interval_decimal_trig/mpfr", "native_power/mpfr", "serialization/decimal_binary_above_ten_million_digits",
                 "word_functions/mpfr_full", "real/evidence::cost_by_width",
-                "precision_budgets/large_workspaces", "precision_budgets/pi_above_default_budget",
-                "precision_budgets/wide_complex_powers_and_balls_keep_every_digit"}
+                "large_trig/runtime_scales_have_no_budget", "decimal_contracts/pi_above_default_budget"}
+    # Slow without optimization. CI also runs them in release mode.
+    external.update(f"wide_precision/{name}" for name in
+                    ["coefficient_and_series_above_ten_million_digits",
+                     "constants_past_one_hundred_thousand_digits",
+                     "exact_conversions_have_no_digit_limit",
+                     "logarithms_next_to_one",
+                     "long_operands_next_to_a_midpoint",
+                     "trigonometry_of_a_huge_argument",
+                     "wide_complex_powers_and_balls_keep_every_digit"])
     external.update(f"differential/{name}" for name in
                     ["arithmetic", "bid", "extended_math", "fixed", "fixed_trig", "rounding_policies", "trig"])
     if ignored != external:

@@ -8,7 +8,7 @@
 use num_traits::Signed;
 
 use super::{trig::Trig, work::Work};
-use crate::{BigInt, Context, Decimal, Status, elementary::Trig as Component};
+use crate::{BigInt, Context, Decimal, Status, coeff::fits, elementary::Trig as Component};
 
 /// Smallest operand length that can repay a separate short evaluation.
 const LONG: usize = 256;
@@ -40,9 +40,8 @@ impl Context {
     }
 
     /// Double the guard digits until the interval is decisive. Give up when
-    /// the direct evaluation would need no more digits, or when the last
-    /// attempt allowed by the work limit fails. The evaluation returns the
-    /// approximation and its error in units of the workspace.
+    /// the direct evaluation would need no more digits. The evaluation
+    /// returns the approximation and its error in units of the workspace.
     fn refine(
         &mut self,
         x: &Decimal,
@@ -53,7 +52,7 @@ impl Context {
         let mut guard = 64;
         loop {
             let digits = self.p.checked_add(places)?.checked_add(guard)?;
-            if digits > self.math_places() || guard > x.precision() {
+            if !fits(digits as u64) || guard > x.precision() {
                 return None;
             }
             if let Some((v, error)) = f(&Work::new(digits)) {

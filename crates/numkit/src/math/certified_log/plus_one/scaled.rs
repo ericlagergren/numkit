@@ -1,18 +1,7 @@
 //! Certified base-two and base-ten logarithms of one plus a decimal.
 
 use super::{super::base, shifted};
-use crate::{BigInt, Coeff, Context, Decimal, Small, math::MATH_PLACES};
-
-/// The prime 2 occurs exactly once in either base. If the logarithm
-/// is rational, the valuation of 1+x at 2 makes it an integer.
-enum Classification {
-    /// The exact exponent, before destination rounding.
-    Integer(i64),
-    /// No integral power is possible.
-    Irrational,
-    /// A possible power lies outside the bounded integer test.
-    TooLarge,
-}
+use crate::{BigInt, Coeff, Context, Decimal, Small, math::finer};
 
 /// Check whether m is an exact positive power of two.
 fn binary_exponent(m: &Coeff) -> Option<i64> {
@@ -24,38 +13,32 @@ fn binary_exponent(m: &Coeff) -> Option<i64> {
 /// Strip trailing zeros symbolically. The positive integer b^n−1
 /// has no final zero. For negative x, b^(−n)−1 lies in (−1,−0.5]
 /// and its magnitude has exactly n digits after the decimal point.
-fn classify(x: &Decimal, ten: bool) -> Classification {
+///
+/// The prime 2 occurs exactly once in either base. If the logarithm is
+/// rational, the valuation of 1+x at 2 makes it an integer. Return this
+/// exponent or `None` for an irrational logarithm.
+fn classify(x: &Decimal, ten: bool) -> Option<i64> {
     let zeros = x.coeff.trailing();
     let d = x.precision() - zeros;
     if (x.neg && x.adjusted() != -1) || (!x.neg && x.exp + zeros as i64 != 0) {
-        return Classification::Irrational;
+        return None;
     }
     if ten {
-        return if leading_nines(x) == d {
-            Classification::Integer(if x.neg { -(d as i64) } else { d as i64 })
-        } else {
-            Classification::Irrational
-        };
+        return (leading_nines(x) == d).then_some(if x.neg { -(d as i64) } else { d as i64 });
     }
     let last = x.coeff.digit(zeros);
     // Positive powers of two end in 2, 4, 8 or 6. In particular a
     // long all-nines integer never needs the binary coefficient test.
     if (x.neg && last != 5) || (!x.neg && !matches!(last, 1 | 3 | 5 | 7)) {
-        return Classification::Irrational;
-    }
-    if d > base::COEFFICIENT_DIGITS {
-        return Classification::TooLarge;
+        return None;
     }
     let m = x.coeff.discard(zeros as i64, false).0;
     if x.neg {
         // 1 − 2^(−d) = (10^d − 5^d) 10^(−d).
-        if Small(1).scale(d).sub(&m) == Small(5).pow(d) {
-            return Classification::Integer(-(d as i64));
-        }
-    } else if let Some(n) = binary_exponent(&m.add(&Small(1))) {
-        return Classification::Integer(n);
+        (Small(1).scale(d).sub(&m) == Small(5).pow(d)).then_some(-(d as i64))
+    } else {
+        binary_exponent(&m.add(&Small(1)))
     }
-    Classification::Irrational
 }
 
 /// Count the initial run without allocating a decimal string.
@@ -88,7 +71,7 @@ fn near_integer(cx: &mut Context, x: &Decimal, ten: bool) -> Option<Decimal> {
         }
     } else {
         let zeros = x.coeff.trailing();
-        if x.exp + zeros as i64 != 0 || x.precision() - zeros > base::COEFFICIENT_DIGITS {
+        if x.exp + zeros as i64 != 0 {
             return None;
         }
         (
@@ -128,7 +111,8 @@ fn numerator(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
 impl Context {
     /// Correctly round log₂(1+x) using the caller's mode. Integral
     /// logarithms are rounded from the exact integer with exponent zero.
-    /// See [`Self::log2p1_certified_with_limit`] for domain and limits.
+    /// The domain, work and exact contexts are those of
+    /// [`Self::ln_1p_certified`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -139,53 +123,33 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn log2p1_certified(&mut self, x: &Decimal) -> Decimal {
-        self.log2p1_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::log2p1_certified`], with at most 100,000 fractional
-    /// working places. Signed zeros, positive infinity, NaNs and exact
-    /// powers bypass this grid. At −1 signal division by zero with −∞.
-    /// Smaller arguments signal invalid operation. A possible power of
-    /// two needing more than 4,096 normalized input digits can exhaust
-    /// the independent integer test. Unresolved results or flags give
-    /// a quiet NaN and add only [`crate::Status::INSUFFICIENT_STORAGE`].
-    pub fn log2p1_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_shifted_log(x, false, max_precision)
+        self.certified_shifted_log(x, false)
     }
 
     /// Correctly round log₁₀(1+x) using the caller's mode. For powers
     /// of ten, round the exact integral exponent with quantum one.
+    /// See [`Self::log2p1_certified`] for the domain and work.
     pub fn log10p1_certified(&mut self, x: &Decimal) -> Decimal {
-        self.log10p1_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::log10p1_certified`], with the domain and grid limit
-    /// of [`Self::log2p1_certified_with_limit`]. The exact power-of-ten
-    /// test scans digits and has no separate coefficient limit.
-    pub fn log10p1_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_shifted_log(x, true, max_precision)
+        self.certified_shifted_log(x, true)
     }
 
     /// Prove integrality or exclude every rational result before
     /// comparing directed quotients on successively finer grids.
-    fn certified_shifted_log(&mut self, x: &Decimal, ten: bool, max_precision: usize) -> Decimal {
+    fn certified_shifted_log(&mut self, x: &Decimal, ten: bool) -> Decimal {
         if !x.is_finite() || x.is_zero() || *x <= -Decimal::ONE {
-            return self.ln_1p_certified_with_limit(x, max_precision);
+            return self.ln_1p_certified(x);
         }
-        match classify(x, ten) {
-            Classification::Integer(n) => return self.round(&Decimal::from(n)),
-            Classification::TooLarge => return self.limit(),
-            Classification::Irrational => {}
+        if let Some(n) = classify(x, ten) {
+            return self.round(&Decimal::from(n));
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         if let Some(y) = near_integer(self, x, ten) {
             return y;
         }
         let b = Decimal::from(if ten { 10 } else { 2 });
-        let mut w = (self.p + 16).min(limit);
+        let mut w = self.p + 16;
         loop {
             if let Some(n) = numerator(x, w)
                 && let Some((answer, flags)) = base::ratio(*self, n, &b, w, x.neg)
@@ -193,10 +157,10 @@ impl Context {
                 self.raise(flags);
                 return answer;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

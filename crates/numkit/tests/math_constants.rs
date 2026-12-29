@@ -90,7 +90,7 @@ fn restricted_exponents_and_sticky_flags() -> Test {
 }
 
 #[test]
-fn work_limits() -> Test {
+fn exact_contexts() -> Test {
     for (name, op) in CONSTANTS {
         let mut exact = Context::UNLIMITED;
         assert!(op(&mut exact).is_nan(), "{name}");
@@ -98,9 +98,6 @@ fn work_limits() -> Test {
             assert_eq!(exact.status(), Status::INVALID_OPERATION);
         } else {
             assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
-            let mut high = Context::new(100_001)?;
-            assert!(op(&mut high).is_nan(), "{name}");
-            assert_eq!(high.status(), Status::INSUFFICIENT_STORAGE);
         }
     }
     Ok(())

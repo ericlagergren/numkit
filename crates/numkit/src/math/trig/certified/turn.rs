@@ -9,7 +9,7 @@ use super::{Angle, SignedBounds, orientation};
 use crate::{
     BigUint, Context, Decimal, Status,
     coeff::ten,
-    math::{MATH_PLACES, constants::circle},
+    math::{constants::circle, finer},
 };
 
 /// One right angle in units of π.
@@ -155,7 +155,12 @@ impl Turn {
 
 impl Context {
     /// Correctly round sin(πx). Integers give zero with the sign of x.
-    /// Half-integers give ±1. See [`Self::sin_pi_certified_with_limit`].
+    /// Half-integers give ±1. NaNs propagate and infinite arguments are
+    /// invalid.
+    ///
+    /// For other inputs the working places grow until directed bounds
+    /// decide the result and its conditions. An exact context then gives a
+    /// quiet NaN and raises only [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -165,38 +170,19 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sin_pi_certified(&mut self, x: &Decimal) -> Decimal {
-        self.sin_pi_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::sin_pi_certified`] with at most `max_precision` working
-    /// places, capped at 100,000. Fractional reduction can require the
-    /// full input coefficient. Products use up to twice the working
-    /// places plus carry space. NaNs propagate, infinite arguments are
-    /// invalid and exact cases bypass the budget.
-    ///
-    /// Other arguments require a finite-precision context with precision
-    /// at most the budget. Exhaustion or unresolved rounding returns a
-    /// quiet NaN and raises only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn sin_pi_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_turn(x, Function::Sine, max_precision)
+        self.certified_turn(x, Function::Sine)
     }
 
     /// Correctly round cos(πx). Integers give ±1. Half-integers give
-    /// positive zero. See [`Self::sin_pi_certified_with_limit`] for limits.
+    /// positive zero. See [`Self::sin_pi_certified`] for the work.
     pub fn cos_pi_certified(&mut self, x: &Decimal) -> Decimal {
-        self.cos_pi_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::cos_pi_certified`] with the work and exhaustion
-    /// contract of [`Self::sin_pi_certified_with_limit`].
-    pub fn cos_pi_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_turn(x, Function::Cosine, max_precision)
+        self.certified_turn(x, Function::Cosine)
     }
 
     /// Correctly round tan(πx). At integers and half-integers use
     /// [`Self::tan_pi`]'s signs for zero and infinity and raise
     /// [`Status::DIVISION_BY_ZERO`] at poles. Odd quarter-integers
-    /// give ±1. See [`Self::sin_pi_certified_with_limit`] for limits.
+    /// give ±1. See [`Self::sin_pi_certified`] for the work.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -206,17 +192,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn tan_pi_certified(&mut self, x: &Decimal) -> Decimal {
-        self.tan_pi_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::tan_pi_certified`] with the work and exhaustion
-    /// contract of [`Self::sin_pi_certified_with_limit`].
-    pub fn tan_pi_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_turn(x, Function::Tangent, max_precision)
+        self.certified_turn(x, Function::Tangent)
     }
 
     /// Exclude all rational answers before the inexact agreement test.
-    fn certified_turn(&mut self, x: &Decimal, op: Function, limit: usize) -> Decimal {
+    fn certified_turn(&mut self, x: &Decimal, op: Function) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -246,8 +226,7 @@ impl Context {
         if matches!(op, Function::Tangent) && (f == QUARTER || f == THREE_QUARTERS) {
             return self.round(&Decimal::ONE.with_sign(x.neg ^ (f > HALF)));
         }
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         let Some(turn) = Turn::reduce(f, odd) else {
@@ -258,7 +237,7 @@ impl Context {
         {
             return y;
         }
-        let mut w = (self.p + 16).min(limit);
+        let mut w = self.p + 16;
         loop {
             let y = if 2 * i128::from(turn.d.adjusted()) + 6 <= -(w as i128) {
                 turn.tiny(self, w, x.neg, op)
@@ -273,10 +252,10 @@ impl Context {
             if let Some(y) = y {
                 return y;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

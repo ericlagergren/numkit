@@ -1,7 +1,7 @@
 //! Directed inverse hyperbolic functions using scaled logarithm arguments.
 //! See docs/math/certified-inverse-hyperbolic.md.
 
-use super::{super::MATH_PLACES, bounds, rounded};
+use super::{super::finer, bounds, rounded};
 use crate::{BigInt, BigUint, Context, Decimal, Small, Status, coeff::ten};
 
 /// Which principal real inverse to enclose.
@@ -74,16 +74,18 @@ fn radical(x: &Decimal, cosine: bool, w: usize) -> (BigInt, BigInt) {
     (lo, hi)
 }
 
-/// Enclose atanh(|x|) as a difference of logs. A zero lower argument
-/// is a request for more places, even when the input is close to a pole.
+/// Enclose atanh(|x|) as a difference of logs. The exact sums are no
+/// longer than the digits of x and the working places, and keep the
+/// distance to the pole.
 fn tangent(x: &Decimal, w: usize) -> Option<(BigInt, BigInt)> {
-    let (a, b) = mantissa(x, 0, w);
-    let scale = ten(w);
-    if b >= scale {
+    let mut exact = Context::UNLIMITED;
+    let (one, x) = (Decimal::ONE, x.abs());
+    let (sum, gap) = (exact.add(&one, &x), exact.sub(&one, &x));
+    if !sum.is_finite() || !gap.is_finite() {
         return None;
     }
-    let (pl, ph) = logarithm(&scale + &a, &scale + &b, w);
-    let (ql, qh) = logarithm(&scale - b, &scale - a, w);
+    let (pl, ph) = bounds(&sum, w, false);
+    let (ql, qh) = bounds(&gap, w, false);
     // Arithmetic shifts give the floor on either sign.
     Some(((pl - qh) >> 1usize, -((ql - ph) >> 1usize)))
 }
@@ -111,7 +113,7 @@ fn tiny(cx: &mut Context, x: &Decimal, inward: bool) -> Option<Decimal> {
 impl Context {
     /// Correctly round the inverse hyperbolic sine. Signed zeros pass
     /// through destination rounding and infinities retain their sign.
-    /// See [`Self::asinh_certified_with_limit`] for work limits.
+    /// See [`Self::ln_certified`] for the work and exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -120,21 +122,13 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn asinh_certified(&mut self, x: &Decimal) -> Decimal {
-        self.asinh_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::asinh_certified`], limiting working decimal places
-    /// to `max_precision`, capped at 100,000. Special and exact answers
-    /// bypass the budget. Other inputs need finite precision within the
-    /// budget. If the answer or its conditions cannot be certified,
-    /// return a quiet NaN and add only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn asinh_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certify_inverse(x, Inverse::Sine, max_precision)
+        self.certify_inverse(x, Inverse::Sine)
     }
 
     /// Correctly round the principal inverse hyperbolic cosine for x ≥ 1.
     /// At one return positive zero with destination clamping.
-    /// See [`Self::acosh_certified_with_limit`] for work limits.
+    /// Near one the working places have to reach the first nonzero
+    /// fractional digit. See [`Self::ln_certified`] for exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -143,20 +137,13 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn acosh_certified(&mut self, x: &Decimal) -> Decimal {
-        self.acosh_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::acosh_certified`], using the budget and failure rules
-    /// of [`Self::asinh_certified_with_limit`]. Near one the budget may
-    /// have to reach the first nonzero fractional digit.
-    pub fn acosh_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certify_inverse(x, Inverse::Cosine, max_precision)
+        self.certify_inverse(x, Inverse::Cosine)
     }
 
     /// Correctly round the inverse hyperbolic tangent for |x| < 1.
     /// At ±1 return the corresponding signed infinity and raise
     /// [`Status::DIVISION_BY_ZERO`]. Larger magnitudes are invalid.
-    /// See [`Self::atanh_certified_with_limit`] for work limits.
+    /// See [`Self::ln_certified`] for exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -166,18 +153,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn atanh_certified(&mut self, x: &Decimal) -> Decimal {
-        self.atanh_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::atanh_certified`], using the budget and failure rules
-    /// of [`Self::asinh_certified_with_limit`]. An unresolved distance to
-    /// a pole at this budget signals insufficient storage.
-    pub fn atanh_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certify_inverse(x, Inverse::Tangent, max_precision)
+        self.certify_inverse(x, Inverse::Tangent)
     }
 
     /// Apply the exact domain tests before truncation and sign restoration.
-    fn certify_inverse(&mut self, x: &Decimal, op: Inverse, limit: usize) -> Decimal {
+    fn certify_inverse(&mut self, x: &Decimal, op: Inverse) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -202,8 +182,7 @@ impl Context {
         if x.is_infinite() || x.is_zero() {
             return self.round(x);
         }
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         let mut w = self.p + 16;
@@ -211,13 +190,9 @@ impl Context {
             if let Some(y) = tiny(self, x, op == Inverse::Sine) {
                 return y;
             }
-            let loss = x.adjusted().unsigned_abs();
-            if loss > limit as u64 {
-                return self.limit();
-            }
-            w += loss as usize;
+            // Otherwise the precision and the digits of x bound this loss.
+            w += x.adjusted().unsigned_abs() as usize;
         }
-        w = w.min(limit);
         loop {
             let range = match op {
                 Inverse::Tangent => tangent(x, w),
@@ -236,10 +211,10 @@ impl Context {
                     return a;
                 }
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

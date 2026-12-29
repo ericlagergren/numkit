@@ -148,22 +148,8 @@ impl crate::Rational {
             return Err(Range);
         }
         let x = match style {
-            Style::Fixed => {
-                self.to_decimal_scale_with_limit(
-                    places as i64,
-                    mode,
-                    crate::Context::MAX_PRECISION,
-                )?
-                .0
-            }
-            Style::Percent => {
-                self.to_decimal_scale_with_limit(
-                    places as i64 + 2,
-                    mode,
-                    crate::Context::MAX_PRECISION,
-                )?
-                .0
-            }
+            Style::Fixed => self.to_decimal_scale(places as i64, mode)?.0,
+            Style::Percent => self.to_decimal_scale(places as i64 + 2, mode)?.0,
             Style::Scientific(_) => {
                 let mut cx = crate::Context::new(places + 1)
                     .map_err(|_| Range)?

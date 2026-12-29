@@ -137,7 +137,7 @@ fn integral<'py>(py: Python<'py>, x: &Decimal, mode: Rounding) -> PyResult<Bound
         .with_rounding(mode)
         .integral_value(x)
         .to_bigint()
-        .map_err(|_| PyOverflowError::new_err("integer exceeds 10,000,000 digits"))?;
+        .map_err(|_| PyOverflowError::new_err("integer exceeds available memory"))?;
     integer::export(py, &n)
 }
 

@@ -4,7 +4,7 @@ mod higher;
 pub use higher::RationalHigherMoments;
 
 use super::Rational;
-use crate::{ConversionError, Decimal, MAX_PRECISION, Population, QuadraticSurd};
+use crate::{ConversionError, Decimal, Population, QuadraticSurd};
 
 /// Bound power-of-ten expansion before converting an observation. When
 /// each reduced component has at most b bits, the magnitude of a nonzero
@@ -14,11 +14,7 @@ const fn preflight(x: &Decimal, limit: u64) -> Result<(), ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
     }
-    if !x.is_zero()
-        && (x.adjusted() >= MAX_PRECISION as i64
-            || x.scale() > MAX_PRECISION as i64
-            || (limit != 0 && x.adjusted().unsigned_abs() > limit))
-    {
+    if !x.is_zero() && limit != 0 && x.adjusted().unsigned_abs() > limit {
         return Err(ConversionError::Range);
     }
     Ok(())
@@ -164,9 +160,8 @@ impl RationalVariance {
     /// # Errors
     ///
     /// As for [`Self::push`]. Rejects nonfinite inputs with
-    /// [`ConversionError::NonFinite`]. For a nonzero value the number of
-    /// integral digits and the positive scale must each fit [`MAX_PRECISION`].
-    /// Expansion beyond either limit returns [`ConversionError::Range`].
+    /// [`ConversionError::NonFinite`]. Returns [`ConversionError::Range`] if
+    /// the allocator refuses the space for the expanded value.
     pub fn push_decimal(&mut self, x: &Decimal) -> Result<(), ConversionError> {
         preflight(x, self.limit)?;
         self.push(&x.to_rational()?)

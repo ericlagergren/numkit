@@ -81,14 +81,14 @@ pub(super) fn parse(s: &str, limit: usize) -> Result<Input<'_>, ConversionError>
 pub(super) const LIMIT: usize = 154;
 
 /// Form the exact ratio before checking either component against its width.
-pub(super) fn bounded(s: &str, limit: usize) -> Result<Parts, ConversionError> {
+pub(super) fn bounded(s: &str) -> Result<Parts, ConversionError> {
     let Input {
         neg,
         whole,
         frac,
         period,
         exp,
-    } = parse(s, limit.min(LIMIT))?;
+    } = parse(s, LIMIT)?;
     let digits = |part: &str| {
         if part.is_empty() {
             Ok(Wide::ZERO)

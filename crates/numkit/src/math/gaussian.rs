@@ -1,7 +1,7 @@
 //! Guarded arbitrary-precision error functions.
 use num_traits::{Signed, ToPrimitive};
 
-use super::{Arg, Op, Work};
+use super::{Arg, MATH_PLACES, Op, Work};
 use crate::{BigInt, Context, Decimal, Operand};
 
 mod normal;
@@ -108,7 +108,7 @@ impl Context {
         if x.is_infinite() {
             return limit;
         }
-        if self.exact || self.p + 32 > self.math_places() {
+        if self.exact || self.p + 32 > MATH_PLACES {
             return self.limit();
         }
         if complement && x.adjusted() < -(self.p as i64 + 5) {
@@ -121,10 +121,7 @@ impl Context {
                 self.near(&limit, complement || !x.neg)
             };
         }
-        // Explicit budgets can also cap the extra places needed by 1-erf.
-        // Preserve those decisions on the original guarded path.
         if self.p <= 70
-            && self.work_limit.is_none()
             && let Some(y) = self.quick(Arg::new(x).map(|a| Op::Gaussian(a, complement)), false)
         {
             return y;

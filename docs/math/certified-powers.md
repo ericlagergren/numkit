@@ -1,12 +1,10 @@
 # Correct rounding of powers of two and ten
 
 With `alloc`, [`Context::exp2_certified` and `Context::exp10_certified`](../../crates/numkit/src/math/certified_exp/powers.rs)
-round in the destination mode. Their `_with_limit` forms allow at most
-the requested number of working decimal places, capped at 100,000.
-NaNs, infinities and zeros bypass the work check. All other inputs,
-including integers, require a finite-precision context whose precision
-p fits the budget. Failure to certify a result returns a quiet NaN and
-adds only `INSUFFICIENT_STORAGE` to the caller's flags.
+round in the destination mode. Inputs other than NaNs, infinities and
+zeros require a finite precision p. An exact context, or an allocator that
+refuses the space, returns a quiet NaN and adds only
+`INSUFFICIENT_STORAGE` to the caller's flags.
 
 ## Exact values and range
 
@@ -65,7 +63,8 @@ cleared. Accept identical representations only if *all* final flags
 agree, including `INEXACT`, and neither endpoint signals failure. The
 exact and tie cases were separated above. The same monotonicity and
 tininess argument as for the natural exponential now applies. Otherwise
-double w up to the budget and retry from the original input. A failed
+double w and retry from the original input. The irrational result lies at
+no rounding boundary, so this ends. A failed
 attempt cannot leak intermediate conditions to the caller.
 
 ## Independent checks

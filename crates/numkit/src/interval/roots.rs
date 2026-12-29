@@ -30,9 +30,7 @@ impl Interval<Decimal> {
     /// # Errors
     ///
     /// A zero degree or an even root of any negative value gives
-    /// [`ConversionError::Invalid`]. Finite nonzero bounds have the
-    /// degree (1,024) and storage limits of [`Context::nth_root`].
-    /// Overflow or insufficient storage gives [`ConversionError::Range`].
+    /// [`ConversionError::Invalid`]. Overflow or insufficient storage gives [`ConversionError::Range`].
     /// An exact context rejects irrational bounds.
     pub fn nth_root_with(&self, n: u32, cx: &mut Context) -> Result<Self, ConversionError> {
         if n == 0 || (n.is_multiple_of(2) && self.lo < Decimal::ZERO) {
@@ -48,7 +46,7 @@ impl Interval<Decimal> {
     ///
     /// # Errors
     ///
-    /// The endpoints must fit the context and the integer root budget.
+    /// The endpoints must fit the context.
     pub fn cbrt_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.nth_root_with(3, cx)
     }
@@ -116,7 +114,7 @@ impl ExtendedInterval<Decimal> {
     ///
     /// # Errors
     ///
-    /// The finite endpoints must fit the context and integer root budget.
+    /// The finite endpoints must fit the context.
     pub fn cbrt_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.nth_root_with(3, cx)
     }
@@ -130,7 +128,7 @@ impl ExtendedInterval<Decimal> {
     ///
     /// After NaI and empty propagation, a zero degree gives
     /// [`ConversionError::Invalid`]. Required finite endpoints must
-    /// fit the context and the limits of [`Context::recip_nth_root`].
+    /// fit the context. See [`Context::recip_nth_root`].
     pub fn recip_nth_root_with(&self, n: u32, cx: &mut Context) -> Result<Self, ConversionError> {
         Ok(self.reciprocal_roots(n, false, cx)?.0)
     }

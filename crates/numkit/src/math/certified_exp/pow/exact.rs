@@ -1,9 +1,13 @@
 //! Powers with an integer certificate. Keep preferred integer exponents
 //! distinct from the full-width decimal fractional-power convention.
 
-use num_integer::Integer;
+use num_traits::{Pow, ToPrimitive};
 
-use crate::{Context, Decimal, MAX_EXPONENT, Small, Status};
+use crate::{
+    BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Rounding, Small, Status,
+    coeff::{fits, fives},
+    math::{Work, certified_log::factors},
+};
 
 /// Clipping this far outside the global range cannot affect a final
 /// projection. All retained coefficients are much shorter than the gap.
@@ -12,40 +16,45 @@ fn bounded(e: i128) -> i64 {
     e.clamp(-B, B) as i64
 }
 
+/// Whether the allocator can supply the digits of m^n.
+pub(in crate::math) fn power_fits(m: &Coeff, n: u64) -> bool {
+    // m < 2^bits and log10(2) < 0.30103.
+    let bits = match m {
+        Small(v) => u128::from(128 - v.leading_zeros()),
+        Coeff::Large(w) => 64 * w.len() as u128,
+    };
+    let digits = (bits * u128::from(n) / 100_000).saturating_mul(30_103);
+    u64::try_from(digits).is_ok_and(fits)
+}
+
 /// For an integer exponent produce an exact product or reciprocal when
 /// it could terminate at p digits. None proves an inexact projection.
-pub(super) fn integer(
-    cx: &mut Context,
-    x: &Decimal,
-    y: &Decimal,
-    neg: bool,
-    limit: usize,
-) -> Option<Decimal> {
+fn integer(cx: &mut Context, x: &Decimal, y: &Decimal, neg: bool) -> Option<Decimal> {
     let zeros = x.trailing_zeros();
     let digits = x.precision() - zeros;
     let ten = digits == 1 && x.coeff.digit(zeros) == 1;
-    // An unrepresentable exponent exceeds every product budget and
+    // An unrepresentable exponent makes every product too long and
     // saturates every nonzero base-ten exponent after multiplication.
     let n = i64::try_from(y).unwrap_or(if y.neg { i64::MIN } else { i64::MAX });
     if n == 1 {
         return Some(cx.round(x));
     }
     let count = n.unsigned_abs();
-    let cap = limit.min(4 * cx.p);
-    if !ten && count > (cap / digits) as u64 {
-        // For the stripped coefficient m > 1, m ≥ 2^digits. For a
-        // terminating reciprocal, m is 2^r or 5^r with r ≥ digits,
-        // so its stripped coefficient also grows at least this fast.
-        // If the explicit budget intervenes before that proof applies,
-        // an approximation would risk adding spurious inexactness.
-        let short = count < (4 * cx.p).div_ceil(digits) as u64;
-        return (cx.exact || short).then(|| cx.limit());
+    // For the stripped coefficient m > 1, m ≥ 2^digits. For a terminating
+    // reciprocal, m is 2^r or 5^r with r ≥ digits, so its stripped
+    // coefficient also grows at least this fast.
+    if !ten && !cx.exact && count > (4 * cx.p / digits) as u64 {
+        return None;
     }
     let e = i128::from(x.exp) + zeros as i128;
     let product = if ten {
         Small(1)
     } else {
-        x.coeff.discard(zeros as i64, false).0.pow(count as usize)
+        let m = x.coeff.discard(zeros as i64, false).0;
+        if !power_fits(&m, count) {
+            return Some(cx.limit());
+        }
+        m.pow(count as usize)
     };
     let exp = bounded(e * i128::from(count));
     if y.neg {
@@ -56,7 +65,7 @@ pub(super) fn integer(
     // Exact contexts must retain every preferred zero.
     let pad = zeros.saturating_mul(usize::try_from(count).unwrap_or(usize::MAX));
     let keep = if cx.exact {
-        if product.digits().saturating_add(pad) > limit {
+        if !fits(product.digits().saturating_add(pad) as u64) {
             return Some(cx.limit());
         }
         pad
@@ -69,123 +78,159 @@ pub(super) fn integer(
     ))
 }
 
-/// Return a small reduced fraction. After removing trailing zeros
-/// the denominator is at least 2^k when k fractional places remain.
-fn ratio(y: &Decimal) -> Option<(i32, u32)> {
-    let zeros = y.trailing_zeros();
-    let k = -(y.exp + zeros as i64);
-    if !(1..=10).contains(&k) || y.precision() - zeros > 20 {
-        return None;
-    }
-    let Small(m) = y.coeff.discard(zeros as i64, false).0 else {
-        return None;
-    };
-    let d = 10u128.pow(k as u32);
-    let gcd = m.gcd(&d);
-    let n = d / gcd;
-    if n > 1024 {
-        return None;
-    }
-    let m = i32::try_from(m / gcd).ok()?;
-    Some((if y.neg { -m } else { m }, n as u32))
+/// What the factors of x prove about a power with a rational exponent.
+pub(in crate::math) enum Rational {
+    /// The exact value, without trailing zeros.
+    Exact(Decimal),
+    /// A terminating value with more than p + 1 digits, or more than the
+    /// allocator can supply.
+    Long,
+    /// A repeating or irrational value.
+    Endless,
 }
 
-/// Recognize integral k·y for x = 10^k even when the reduced denominator
-/// exceeds the root-degree cap. The denominator must divide |k|.
-fn shift(x: &Decimal, y: &Decimal, limit: usize) -> Option<i64> {
-    if !x.is_power_of_ten() {
+/// Integer n-th root of a > 1, if a is a perfect power.
+fn perfect_root(a: &BigUint, n: u64) -> Option<BigUint> {
+    // Any other root is at least two.
+    if n >= a.bits() {
         return None;
     }
-    let zeros = y.trailing_zeros();
-    let cut = -(y.exp + zeros as i64);
-    if cut > 63 || y.precision() - zeros > limit.min(84) {
-        return None;
-    }
-    let k = x.adjusted();
-    let m = y.coeff.discard(zeros as i64, false).0;
-    let (q, lost, _) = m
-        .mul(&Small(u128::from(k.unsigned_abs())))
-        .discard(cut, false);
-    if lost {
-        return None;
-    }
-    let e = match q {
-        Small(v) => v.min(2 * MAX_EXPONENT as u128) as i64,
-        _ => 2 * MAX_EXPONENT,
-    };
-    Some(if y.neg ^ (k < 0) { -e } else { e })
+    // The root has at most this many digits. An approximation within 1/4
+    // of a perfect root rounds to it.
+    let digits = (a.bits() / n + 1) as usize / 3 + 1;
+    let w = Work::new(digits + 24);
+    let log = w.ln(&Decimal::from(a.clone())) / n;
+    let mut cx = Context::UNLIMITED.with_rounding(Rounding::HalfEven);
+    let root = cx.integral_value(&w.exp(&log)).to_bigint().ok()?;
+    let root = root.into_parts().1;
+    (Pow::pow(&root, n) == *a).then_some(root)
 }
 
-/// Use the integer root kernel when both its powered radicand and its
-/// final guard scaling are within budget. Test the domain before calling
-/// this function since Decimal power rejects all fractional negative bases.
-pub(super) fn fractional(
-    cx: &mut Context,
+/// Classify |x|^(m/n), or its reciprocal, for |x| other than zero and
+/// coprime positive m and n.
+///
+/// Write |x| = 2^u 5^v a with gcd(a, 10) = 1. Since m and n are coprime,
+/// the power is rational iff |x| is the n-th power of a rational number,
+/// that is iff n divides u and v and a = b^n. The result is then the m-th
+/// power or its reciprocal of 2^(u/n) 5^(v/n) b. The valuations stay below
+/// 2^62.
+pub(in crate::math) fn rational_power(
+    p: usize,
     x: &Decimal,
-    y: &Decimal,
-    limit: usize,
-) -> Option<Decimal> {
-    let mut trial = *cx;
-    trial.clear_status();
-    // Full padding already puts the result below Etop. A clamp on an
-    // intermediate exact root would introduce a spurious condition.
-    trial.clamp = false;
-    let mut z = if let Some(e) = shift(x, y, limit) {
-        trial.finish(Decimal::raw(false, Small(1), e), false)
+    m: u64,
+    n: u64,
+    reciprocal: bool,
+) -> Rational {
+    let (u, v, a) = factors(x);
+    let degree = i128::from(n);
+    if u % degree != 0 || v % degree != 0 {
+        return Rational::Endless;
+    }
+    let one = BigUint::from(1u8);
+    let b = if n == 1 || a == one {
+        a
+    } else if let Some(b) = perfect_root(&a, n) {
+        b
     } else {
-        let (m, n) = ratio(y)?;
-        let zeros = x.trailing_zeros();
-        let digits = x.precision() - zeros;
-        let power = m.unsigned_abs() as usize;
-        let degree = n as usize;
-        let exp = x.exp + zeros as i64;
-        let pad = (i128::from(exp) * power as i128).rem_euclid(i128::from(n)) as usize;
-        if power > limit.saturating_sub(pad) / digits {
-            return None;
-        }
-        let size = power * digits + pad;
-        let extra = if y.neg {
-            (cx.p + size.div_ceil(degree)) * degree + 1
-        } else {
-            (cx.p + 1) * degree
-        };
-        let base = Decimal::raw(false, x.coeff.discard(zeros as i64, false).0, exp);
-        if extra <= limit {
-            trial.pow_ratio(&base, m, n)
-        } else {
-            // The powered radicand fits. An exact positive power needs
-            // no further guard scaling. Probe it independently of the
-            // denominator division to avoid a nonterminating reciprocal.
-            let mut exact = Context::UNLIMITED;
-            let root = exact.pow_ratio(&base, m.abs(), n);
-            if !root.is_finite()
-                || root.is_zero()
-                || !(exact.status().is_empty() || exact.status() == Status::SUBNORMAL)
-            {
-                return None;
-            }
-            if y.neg {
-                trial.div(&Decimal::ONE, &root)
-            } else {
-                trial.round(&root)
-            }
-        }
+        return Rational::Endless;
     };
-    let flags = trial.status();
-    if flags.intersects(Status::INVALID_OPERATION | Status::INSUFFICIENT_STORAGE) {
+    if reciprocal && b != one {
+        return Rational::Endless;
+    }
+    let power = if reciprocal {
+        -i128::from(m)
+    } else {
+        i128::from(m)
+    };
+    let (u, v) = (u / degree * power, v / degree * power);
+    let e = u.min(v);
+    // The coefficient 2^(u-e) 5^(v-e) b^m does not end in zero.
+    // Compare a lower bound of its length in bits with 10^(p+1) < 2^(4p+4).
+    let (twos, fives) = ((u - e) as u128, (v - e) as u128);
+    let factor = if b == one { 0 } else { m };
+    let bits = twos + 2 * fives + u128::from(factor) * u128::from(b.bits() - 1);
+    if bits > 4 * (p as u128 + 1) || !fits(bits as u64) {
+        return Rational::Long;
+    }
+    let coeff = (Pow::pow(&BigUint::from(5u8), fives as u64) * Pow::pow(&b, factor)) << twos;
+    let z = Decimal::raw(false, coeff.into(), bounded(e));
+    if z.precision() <= p + 1 {
+        Rational::Exact(z)
+    } else {
+        Rational::Long
+    }
+}
+
+/// Reduce a nonintegral |y| to a fraction in lowest terms. The denominator
+/// is at least 2^k for k fractional digits after the trailing zeros. `None`
+/// means that it exceeds 2^62 and thus every valuation of a decimal.
+fn fraction(y: &Decimal) -> Option<(u64, u64)> {
+    let zeros = y.trailing_zeros();
+    let k = u64::try_from(-(y.exp + zeros as i64)).ok()?;
+    if k > 62 {
         return None;
     }
-    if z.is_finite() && !z.is_zero() {
-        let room = usize::try_from(z.exp - cx.etiny()).unwrap_or(usize::MAX);
-        let add = room.min(cx.p - z.precision());
-        z.coeff = z.coeff.scale(add);
-        z.exp -= add as i64;
+    let mut m = y.coeff.discard(zeros as i64, false).0.big();
+    let twos = m.trailing_zeros().unwrap_or(0).min(k);
+    m >>= twos;
+    let n = 5u64.checked_pow((k - fives(&mut m, k)) as u32)?;
+    let n = n.checked_mul(1 << (k - twos))?;
+    // A larger numerator saturates every product with a nonzero factor.
+    Some((m.to_u64().unwrap_or(u64::MAX), n))
+}
+
+impl Context {
+    /// Integral power of a finite nonzero base with the given result sign.
+    /// `None` proves that the result has more than p + 1 digits, so that it
+    /// is neither representable nor a midpoint.
+    pub(in crate::math) fn integer_power(
+        &mut self,
+        x: &Decimal,
+        y: &Decimal,
+        neg: bool,
+    ) -> Option<Decimal> {
+        // An exact product or reciprocal below Etiny can set
+        // SUBNORMAL before discovering it cannot be stored.
+        let mut trial = *self;
+        trial.clear_status();
+        let z = integer(&mut trial, x, y, neg)?;
+        if trial.status().contains(Status::INSUFFICIENT_STORAGE) {
+            return Some(self.limit());
+        }
+        self.raise(trial.status());
+        Some(z)
     }
-    // Decimal fractional powers signal both conditions even for
-    // representable values. Tininess is detected before rounding.
-    cx.raise(flags | Status::ROUNDED | Status::INEXACT);
-    if flags.contains(Status::SUBNORMAL) {
-        cx.raise(Status::UNDERFLOW);
+
+    /// Fractional power of a positive finite base other than one, if it is
+    /// representable or a midpoint at p digits. `None` proves the contrary.
+    pub(in crate::math) fn fractional_power(
+        &mut self,
+        x: &Decimal,
+        y: &Decimal,
+    ) -> Option<Decimal> {
+        let (m, n) = fraction(y)?;
+        let Rational::Exact(exact) = rational_power(self.p, x, m, n, y.neg) else {
+            return None;
+        };
+        let mut trial = *self;
+        trial.clear_status();
+        // Full padding already puts the result below Etop. A clamp on an
+        // intermediate exact root would introduce a spurious condition.
+        trial.clamp = false;
+        let mut z = trial.finish(exact, false);
+        let flags = trial.status();
+        if z.is_finite() && !z.is_zero() {
+            let room = usize::try_from(z.exp - self.etiny()).unwrap_or(usize::MAX);
+            let add = room.min(self.p - z.precision());
+            z.coeff = z.coeff.scale(add);
+            z.exp -= add as i64;
+        }
+        // Decimal fractional powers signal both conditions even for
+        // representable values. Tininess is detected before rounding.
+        self.raise(flags | Status::ROUNDED | Status::INEXACT);
+        if flags.contains(Status::SUBNORMAL) {
+            self.raise(Status::UNDERFLOW);
+        }
+        Some(z)
     }
-    Some(z)
 }

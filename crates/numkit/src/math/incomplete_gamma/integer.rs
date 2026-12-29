@@ -1,10 +1,10 @@
 //! Directed bounds for positive integer shapes. The two sums also
 //! enclose probabilities over measured arguments in `real`.
 
-use super::{STEP_LIMIT, Tail};
+use super::Tail;
 use crate::{
     Context, Decimal, Rounding, Status,
-    math::{MATH_PLACES, certified_exp},
+    math::{certified_exp, finer},
 };
 
 /// Sum x^j/j! for 0 ≤ j < n by Horner's rule.
@@ -28,7 +28,8 @@ pub(crate) fn series(n: u32, x: &Decimal, cx: &mut Context) -> (Decimal, Decimal
     let mut term = Decimal::ONE;
     let mut sum = Decimal::ZERO;
     let mut first = Decimal::ZERO;
-    let limit = (2 * n + 4 * cx.precision() as u32).min(STEP_LIMIT as u32);
+    let n = n as usize;
+    let limit = 2 * n + 4 * cx.precision();
     for j in 1..=limit {
         let product = cx.mul(&term, x);
         term = cx.div(&product, &Decimal::from(j));
@@ -130,8 +131,7 @@ impl Context {
 
     /// Refine bounded positive integer shapes until both projections agree.
     pub(super) fn integer_gamma(&mut self, n: u32, x: &Decimal, want: Tail) -> Decimal {
-        let limit = self.math_places().min(MATH_PLACES);
-        if self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         if x.adjusted() >= 19 {
@@ -142,17 +142,19 @@ impl Context {
                 self.near(&Decimal::ONE, true)
             };
         }
-        let mut w = (self.p + 16 + x.adjusted().max(0) as usize).min(limit);
+        let Some(mut w) = self.places(x.adjusted().max(0) as usize) else {
+            return self.limit();
+        };
         loop {
             if let Some((lo, hi)) = bounds(n, x, want, w)
                 && let Some(z) = self.project_gamma(lo, hi)
             {
                 return z;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

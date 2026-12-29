@@ -1,7 +1,17 @@
 //! Guarded shifted logarithms, exponentials and log-sum-exp.
 //! Accuracy, limits and independent checks are in docs/math/stable-logs.md.
 
-use crate::{Context, Decimal, MAX_EXPONENT, Operand, Small, Status, math::Work};
+use crate::{
+    Context, Decimal, MAX_EXPONENT, Operand, Small, Status,
+    coeff::fits,
+    math::{Work, finer},
+};
+
+/// Whether the linear term of a shifted function has a smaller relative
+/// error than the workspace. The next term is below 2 x² for |x| < 1.
+const fn is_linear(w: &Work, x: &Decimal) -> bool {
+    (w.places as i64) < -x.adjusted() - 2
+}
 
 /// Preserve the sign and evaluate only the significant digits when the
 /// first nonlinear term lies beyond the working precision.
@@ -21,17 +31,11 @@ fn linear(w: &Work, x: &Decimal, ten: bool, logarithm: bool) -> Decimal {
 }
 
 impl Context {
-    /// A long coefficient can put the linear term so close to a rounding
-    /// boundary that the quadratic term determines even the range flags.
-    /// The linear term is x times an irrational factor, so its distance
-    /// from a boundary can also fall below the input quantum. Keep the
-    /// full function unless the quadratic term lies 32 places further
-    /// down, provided that the workspace can accommodate cancellation.
-    fn linear_shift(&self, x: &Decimal) -> bool {
-        let adj = x.adjusted();
-        adj < -(self.p as i64 + 32)
-            && (2 * (adj + 1) + 32 <= x.exp
-                || -adj > self.math_places().saturating_sub(self.p + 32) as i64)
+    /// Whether the first evaluation of a shifted function can use its
+    /// linear term. Later ones keep the full function if the digits of the
+    /// result reach the quadratic term.
+    const fn starts_linear(&self, x: &Decimal) -> bool {
+        self.p as i64 + 32 < -x.adjusted() - 2
     }
 
     /// Guarded base-two logarithm of 1 + x. Preserves signed zero.
@@ -52,11 +56,6 @@ impl Context {
         if !x.is_finite() || x.is_zero() || *x <= -Decimal::ONE {
             return self.ln_1p(x);
         }
-        if self.linear_shift(x) {
-            return self.refined(0, &[&Self::mantissa(x)], false, |w| {
-                Some(linear(w, x, ten, true))
-            });
-        }
         if ten && x.adjusted() > self.p as i64 + 4 && x.is_power_of_ten() {
             // log10(10^n + 1) lies immediately above n.
             return if self.exact {
@@ -65,28 +64,31 @@ impl Context {
                 self.near(&Decimal::from(x.adjusted()), false)
             };
         }
-        let y = if x.exp > self.math_places() as i64 {
-            if self.exact || self.p + 32 > self.math_places() {
-                return self.limit();
-            }
-            x.clone()
-        } else {
+        let tiny = self.starts_linear(x);
+        // Only a sum of these operands can be an exact power of the base.
+        // Its length is bounded by the operand and the precision.
+        if x.exp <= 0 && !tiny {
             let mut exact = Self::UNLIMITED;
             let y = exact.add(x, &Decimal::ONE);
-            if !y.is_finite() {
-                return self.limit();
+            if !ten {
+                return self.log2(&y);
             }
-            y
-        };
-        if !ten {
-            return self.log2(&y);
+            if y.is_power_of_ten() {
+                return self.round(&Decimal::from(y.adjusted()));
+            }
         }
-        if y.is_power_of_ten() {
-            return self.round(&Decimal::from(y.adjusted()));
-        }
-        let loss = (-x.adjusted()).max(0) as usize;
-        self.refined(loss, &[&y], false, |w| {
-            Some(w.decimal(&w.div(&w.ln(&y), &w.ln10())))
+        let loss = if tiny { 0 } else { Self::zeros(x) };
+        self.refined(loss, false, |w| {
+            if is_linear(w, x) {
+                return (linear(w, x, ten, true), 0);
+            }
+            let mut c = Self {
+                p: w.places + 2,
+                ..Self::DEFAULT
+            };
+            let log = w.ln(&c.add(x, &Decimal::ONE));
+            let base = if ten { w.ln10() } else { w.ln2() };
+            (w.decimal(&w.div(&log, &base)), 0)
         })
     }
 
@@ -153,13 +155,10 @@ impl Context {
                 if !shifted {
                     return self.finish(v, false);
                 }
-                if self.exact && n.unsigned_abs() > self.math_places() as u64 {
-                    return self.limit();
-                }
                 return self.sub(&v, &Decimal::ONE);
             }
             if n.unsigned_abs() <= (4 * (self.p + 8)) as u64 {
-                if n.unsigned_abs() > self.math_places() as u64 {
+                if !fits(n.unsigned_abs()) {
                     return self.limit();
                 }
                 let v = if n < 0 {
@@ -170,7 +169,7 @@ impl Context {
                 return self.sub(&v, &Decimal::ONE);
             }
         }
-        if self.exact || self.p + 32 > self.math_places() {
+        if self.exact {
             return self.limit();
         }
         let tail = if ten { self.p + 8 } else { 4 * (self.p + 8) };
@@ -180,27 +179,27 @@ impl Context {
         if !shifted && x.adjusted() < -(self.p as i64 + 32) {
             return self.near(&Decimal::ONE, x.neg);
         }
-        if self.linear_shift(x) {
-            return self.refined(0, &[&Self::mantissa(x)], false, |w| {
-                Some(linear(w, x, ten, false))
-            });
-        }
-        let loss = if shifted {
-            x.adjusted().unsigned_abs()
+        let loss = if !shifted {
+            x.adjusted().max(0) as usize
+        } else if self.starts_linear(x) {
+            0
         } else {
-            x.adjusted().max(0) as u64
+            x.adjusted().unsigned_abs() as usize
         };
-        self.refined(loss as usize, &[x], false, |w| {
+        self.refined(loss, false, |w| {
+            if shifted && is_linear(w, x) {
+                return (linear(w, x, ten, false), 0);
+            }
             let factor = if ten { w.ln10() } else { w.ln2() };
             let v = w.exp(&w.mul(&w.fixed(x), &factor));
             if !shifted || v.adjusted() > w.places as i64 {
-                return Some(v);
+                return (v, 0);
             }
             let mut work = Self {
                 p: w.places,
                 ..Self::DEFAULT
             };
-            Some(work.sub(&v, &Decimal::ONE))
+            (work.sub(&v, &Decimal::ONE), 0)
         })
     }
 
@@ -223,16 +222,13 @@ impl Context {
         if a.is_infinite() || b.is_infinite() {
             return self.round(a);
         }
-        if self.exact {
+        // The result is irrational by the Lindemann-Weierstrass theorem, so
+        // the refinement ends.
+        let Some(mut p) = self.places(16) else {
             return self.limit();
-        }
-        let mut p = self.p + 48;
-        while p <= self.math_places() {
-            let mut work = Self {
-                p,
-                work_limit: self.work_limit,
-                ..Self::DEFAULT
-            };
+        };
+        loop {
+            let mut work = Self { p, ..Self::DEFAULT };
             let gap = work.sub(b, a);
             if gap.is_infinite() || (!gap.is_zero() && gap.adjusted() > 18) {
                 // exp(−10^19) is below every input and output quantum.
@@ -264,9 +260,11 @@ impl Context {
                     return lo;
                 }
             }
-            p *= 2;
+            let Some(next) = finer(p) else {
+                return self.limit();
+            };
+            p = next;
         }
-        self.limit()
     }
 
     /// Evaluate ln(1 + exp(gap)) with relative guard digits. Below
@@ -285,7 +283,7 @@ impl Context {
             return Some(t);
         }
         let places = self.p + lost as usize;
-        if places > self.math_places() {
+        if !fits(places as u64) {
             return None;
         }
         let w = Work::new(places);

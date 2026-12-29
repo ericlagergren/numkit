@@ -44,7 +44,7 @@ without allocation. Each requires three reachability checks.
 
 These bounds leave other scales, divisors, general products, rounding
 decisions and the path into the overflow helper outside these checks.
-The [public API tests](../crates/numkit/tests/precision_budgets.rs)
+The [public API tests](../crates/numkit/tests/decimal_contracts.rs)
 exercise short UTF-8 inputs, larger digit limits and context boundaries.
 They supply test evidence for those inputs. No general panic or allocation
 guarantee for parsing or the operators follows from these harnesses.

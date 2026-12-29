@@ -143,12 +143,13 @@ fn oversized_powers_and_exponent_products() -> Test {
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
 
     cx.traps = Status::INSUFFICIENT_STORAGE;
-    for (m, n) in [(i32::MIN, 3), (i32::MAX, 1), (1, u32::MAX)] {
-        assert_eq!(
-            cx.checked(|c| c.pow_ratio(&Decimal::from(2), m, n)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
+    for (m, n, want) in [
+        (i32::MIN, 3, "3.84323E-215485665"),
+        (i32::MAX, 1, "8.80807E+646456992"),
+        (1, u32::MAX, "1.00000"),
+    ] {
+        assert_eq!(cx.pow_ratio(&Decimal::from(2), m, n).to_string(), want);
+        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }

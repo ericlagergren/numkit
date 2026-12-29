@@ -90,14 +90,10 @@ impl Context {
     /// Keep all requested digits plus the convergence guards.
     const fn guard(&self) -> Self {
         if self.exact {
-            return Self {
-                work_limit: self.work_limit,
-                ..Self::UNLIMITED
-            };
+            return Self::UNLIMITED;
         }
         Self {
             p: self.p + 12,
-            work_limit: self.work_limit,
             ..Self::DEFAULT
         }
     }

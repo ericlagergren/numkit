@@ -1,11 +1,12 @@
 //! Certified decimal powers. See docs/math/certified-power.md.
 
 mod exact;
+pub(in crate::math) use exact::{Rational, rational_power};
 
 use super::bounds;
 use crate::{
     BigInt, Context, Decimal, Small, Status,
-    math::{MATH_PLACES, certified_log},
+    math::{certified_log, finer},
 };
 
 /// Enclose |y ln |x||. Work with a positive mantissa prefix for y and
@@ -41,6 +42,8 @@ fn exponential(t: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
 
 /// Given bounds on the argument magnitude, restore its sign and use
 /// exponential monotonicity. Apply the result sign before rounding.
+/// A logarithm next to one needs far more places than the exponential,
+/// so grow the places of the latter separately, up to w.
 fn project(
     cx: &mut Context,
     a: Decimal,
@@ -68,25 +71,30 @@ fn project(
         return Some(cx.finish(Decimal::raw(negative, m, -(cx.p as i64) - 1), false));
     }
     let (left, right) = if decreasing { (-b, -a) } else { (a, b) };
-    let lo = exponential(&left, w)?.0;
-    let hi = exponential(&right, w)?.1;
     let mut trial = *cx;
-    trial.clear_status();
-    let first = trial.finish(lo.with_sign(negative), false);
-    let flags = trial.clear_status();
-    let second = trial.finish(hi.with_sign(negative), false);
-    // Fractional powers require inexactness by the Decimal contract.
-    // Every integer power reaching this path has more than p significant
-    // digits or a nonterminating reciprocal, as proved by exact::integer.
-    if flags.contains(Status::INEXACT)
-        && !flags.intersects(Status::INVALID_OPERATION | Status::INSUFFICIENT_STORAGE)
-        && flags == trial.status()
-        && first.total_cmp(&second).is_eq()
-    {
-        cx.raise(flags);
-        Some(first)
-    } else {
-        None
+    let mut places = w.min(cx.p + 16);
+    loop {
+        let lo = exponential(&left, places)?.0;
+        let hi = exponential(&right, places)?.1;
+        trial.clear_status();
+        let first = trial.finish(lo.with_sign(negative), false);
+        let flags = trial.clear_status();
+        let second = trial.finish(hi.with_sign(negative), false);
+        // Fractional powers require inexactness by the Decimal contract.
+        // Every integer power reaching this path has more than p significant
+        // digits or a nonterminating reciprocal, as proved by exact::integer.
+        if flags.contains(Status::INEXACT)
+            && !flags.intersects(Status::INVALID_OPERATION | Status::INSUFFICIENT_STORAGE)
+            && flags == trial.status()
+            && first.total_cmp(&second).is_eq()
+        {
+            cx.raise(flags);
+            return Some(first);
+        }
+        if places == w {
+            return None;
+        }
+        places = w.min(2 * places);
     }
 }
 
@@ -96,6 +104,13 @@ impl Context {
     /// require a nonnegative base and signal inexact and rounded for
     /// finite nonzero results, including representable values. For exact
     /// rational-exponent semantics see [`Self::pow_ratio`].
+    ///
+    /// Exact results and midpoints are recognized from the factors of the
+    /// operands. For other results the working places grow until directed
+    /// bounds decide the result and its conditions. The exact context
+    /// supports integral powers and rejects nonintegral exponents. It
+    /// signals [`Status::INSUFFICIENT_STORAGE`] if the allocator refuses
+    /// the space for a power.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -108,28 +123,6 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn pow_certified(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        self.pow_certified_with_limit(x, y, MATH_PLACES)
-    }
-
-    /// As [`Self::pow_certified`], with a working decimal place budget
-    /// capped at 100,000. NaNs, zero exponents and special bases bypass
-    /// the budget. Other finite-precision calls require the destination
-    /// precision p within budget. Limit any dense integer power to
-    /// `min(max_precision, 4p)` coefficient digits before one possible
-    /// padding guard. Enclosure products and reciprocal scratch can use
-    /// twice the working digits plus guards. The exact context supports bounded integral
-    /// powers and rejects nonintegral exponents.
-    ///
-    /// If the enclosure cannot decide both the representation and the
-    /// conditions, return a quiet NaN and add only
-    /// [`Status::INSUFFICIENT_STORAGE`]. A fractional power at an exact
-    /// rounding boundary outside the supported root budget can exhaust it.
-    pub fn pow_certified_with_limit(
-        &mut self,
-        x: &Decimal,
-        y: &Decimal,
-        max_precision: usize,
-    ) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
             return n;
         }
@@ -162,20 +155,8 @@ impl Context {
                 Decimal::ZERO
             };
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if limit == 0 || (!self.exact && self.p > limit) {
-            return self.limit();
-        }
         if integral {
-            // An exact product or reciprocal below Etiny can set
-            // SUBNORMAL before discovering it cannot be stored.
-            let mut trial = *self;
-            trial.clear_status();
-            if let Some(v) = exact::integer(&mut trial, x, y, negative, limit) {
-                if trial.status().contains(Status::INSUFFICIENT_STORAGE) {
-                    return self.limit();
-                }
-                self.raise(trial.status());
+            if let Some(v) = self.integer_power(x, y, negative) {
                 return v;
             }
         } else {
@@ -186,20 +167,25 @@ impl Context {
                 self.raise(Status::INEXACT | Status::ROUNDED);
                 return Decimal::raw(false, Small(1).scale(self.p - 1), 1 - self.p as i64);
             }
-            if let Some(v) = exact::fractional(self, x, y, limit) {
+            if let Some(v) = self.fractional_power(x, y) {
                 return v;
             }
         }
-        let mut w = (self.p + 16).min(limit);
+        // The exact tests above leave only results that are neither
+        // representable nor midpoints, so refinement ends.
+        if !self.refinable() {
+            return self.limit();
+        }
+        let mut w = self.p + 16;
         loop {
             let (a, b) = product(x, y, side.is_lt(), w);
             if let Some(v) = project(self, a, b, side.is_lt() ^ y.neg, negative, w) {
                 return v;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

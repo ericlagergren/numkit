@@ -23,10 +23,9 @@ P(1,x) = −expm1(−x). For positive finite x both tails use the
 [certified exponential bounds](certified-exp.md). Subtracting a
 rounded Q from one can discard the entire lower tail.
 
-Both kernels default to 100,000 working places and honor a smaller
-`Context::with_work_limit`. A larger limit can extend the budget for Q.
-The expm1 kernel for P caps work at 100,000 places. The exact endpoints
-need no workspace.
+The certified kernels refine within the decimal context's precision and
+storage limits. An exact context signals `INSUFFICIENT_STORAGE` for
+positive finite x. The exact endpoints need no workspace.
 
 To round P, exchange floor with ceiling and half-floor with half-ceiling
 before evaluating expm1. Negating the result then gives the requested
@@ -59,10 +58,10 @@ on a grid point or midpoint.
 For positive finite decimal x the polynomial is positive and rational,
 and exp(−x) is transcendental. Both tails therefore lie strictly between
 their decimal bounds. Round each bound from the interior, accepting only
-agreement on the representation and all status flags. Start with p+16
+agreement on the representation and all status flags. Start with p+32
 working places plus the nonnegative part of the adjusted exponent of x.
-Double until agreement or the smaller of the caller's work limit and
-100,000 places. These guarantees also cover Poisson counts 1 through 63
+Double until agreement or the decimal context's working precision or
+storage runs out. These guarantees also cover Poisson counts 1 through 63
 in the supported range.
 
 To reproduce the [near-boundary tests](../../crates/numkit/tests/incomplete_gamma.rs),
@@ -109,10 +108,11 @@ Outside integer shapes 1 through 64 and the exact endpoints, the methods
 return guarded approximations. The convergence tests and guard digits do
 not establish correct rounding for every input.
 
-* After exact endpoints, the methods require a finite precision
-  p ≤ 512, a ≤ 1,000,000 and at most 65,536 terms or continued fraction
-  steps per evaluation. If the result cannot be resolved within these
-  limits the caller receives quiet NaN with `INSUFFICIENT_STORAGE`.
+* For these shapes, after exact endpoint handling, the methods require
+  finite precision p ≤ 512, a ≤ 1,000,000 and at most 65,536 terms or
+  continued fraction steps per evaluation. If the result cannot be
+  resolved within these limits the caller receives quiet NaN with
+  `INSUFFICIENT_STORAGE`.
 * For the guarded paths, try n = p+40 significant digits, then
   2p+80 when a rounding boundary remains close. Series and fraction
   tests use tolerance `10^(−n−8)`.

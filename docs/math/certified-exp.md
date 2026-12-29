@@ -2,10 +2,9 @@
 
 With `alloc`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
 uses the caller's rounding mode. The existing `Context::exp` keeps its
-guarded half-even contract. `exp_certified_with_limit(x, w)` limits the
-working decimal places to `w`. The default is 100,000. Both methods
-report a quiet NaN and `INSUFFICIENT_STORAGE` if the result cannot be
-certified in that budget.
+guarded half-even contract. Working places grow until the result is
+certified. If the allocator refuses the space, the result is a quiet NaN
+with `INSUFFICIENT_STORAGE`.
 
 [Certified powers of two and ten](certified-powers.md) combine these
 exponential bounds with directed logarithms and exact integer powers.
@@ -23,7 +22,8 @@ and checks the final subtraction of one in the requested rounding mode.
   quieted and `INVALID_OPERATION` raised.
 - A finite nonzero decimal is algebraic. By the Hermite–Lindemann theorem
   its exponential is transcendental. A decimal result must therefore be
-  inexact. An exact context reports exhaustion for these inputs.
+  inexact. An exact context gives a quiet NaN with
+  `INSUFFICIENT_STORAGE` for these inputs.
 - If the input magnitude is at least 10¹⁹, use exp(3) > 10. The result
   either exceeds 10^(3 × 10¹⁸) or falls below its reciprocal.
   These bounds are beyond the largest supported adjusted exponent and
@@ -38,9 +38,9 @@ and checks the final subtraction of one in the requested rounding mode.
 ## Enclosing a finite result
 
 Let B = 10^w for one evaluation at w decimal places. If |x| has d digits
-before the decimal point (zero when |x| < 1), choose k ≥ 4(d + 1).
-Then t = |x| / 2^k < 1/16. Extra halvings shorten the series. All
-constants here are exact integers.
+before the decimal point (zero when |x| < 1), choose k = 4(d + 1) + ⌊√w⌋.
+Then t = |x| / 2^k < 1/16. The extra ⌊√w⌋ halvings shorten the series.
+Skip them for |x| < 10^−⌊√w⌋. All constants here are exact integers.
 
 1. Enclose Bt by its integer floor and ceiling. Discarding a fractional
    part of B|x| before division by 2^k preserves the floor. Any discarded
@@ -54,8 +54,8 @@ constants here are exact integers.
 3. When the first omitted term's upper bound is at most one unit,
    every subsequent ratio is at most 1/16. The remaining scaled sum is
    between zero and 16/15. Adding two units to the upper partial sum
-   encloses the entire tail. The loop has a separate w + 2 iteration
-   limit. Failure to reach the stopping condition gives no enclosure.
+   encloses the entire tail. Term n is below 16⁻ⁿ B plus two units of
+   accumulated rounding, so fewer than w + 2 terms suffice.
 4. For negative x, take reciprocals in reversed order. For the scaled
    interval [L, U], divide B² by U downwards and by L upwards.
 5. Square both positive endpoints k times. Each coefficient square is
@@ -84,10 +84,10 @@ A nonzero finite inexact answer already fits the upper exponent limit
 after the precision cut.
 
 Only a successful decision raises the resulting flags in the caller.
-Otherwise double w, capped by the budget, and recompute from the input.
-Precision bounds the working digits. Total bytes also depend on storage and arithmetic scratch. The algorithm uses a
-fixed number of coefficient buffers and exact products with up to twice
-the working digits plus carry space.
+Otherwise double w and recompute from the input. The exact value lies at
+no rounding boundary, so some w decides it. The algorithm uses a fixed
+number of coefficient buffers and exact products with up to twice the
+working digits plus carry space.
 
 ## Implementation boundary
 
@@ -99,7 +99,7 @@ call remain open. In the [implementation](../../crates/numkit/src/math/certified
 tail, `signed_bounds` reverses reciprocal endpoints and calls `square`,
 and `refine_exp` compares both projected results and their full flags.
 The ordinary `Context::exp` can use a word kernel, the small-argument
-bound or the last approximation in `refined`. It has no equivalent
+bound or the guard-digit test in `refined`. It has no equivalent
 end-to-end guarantee.
 
 ## Independent checks
@@ -111,7 +111,7 @@ The 106 input and clamp combinations give 1,060 decisions over ten modes.
 Python's libmpdec must agree on both the value and status for both
 endpoints. Cases straddle ties, powers of ten, subnormal transitions,
 rounding to zero and overflow. [The tests](../../crates/numkit/tests/certified_exp.rs)
-also exercise repeated traps and exhaustion on an unresolved midpoint.
+also exercise repeated traps and inputs next to a midpoint.
 
 Run from the repository root with GNU/Linux libmpfr.so.6 installed.
 
@@ -165,7 +165,7 @@ Compute both terms from the exact x, directing even the reciprocal outward.
 
 These are enclosures. Guard digits improve accuracy without promising
 the narrowest representable interval. Nontrivial exact requests and
-exhaustion of the 100,000-place budget give `Range` with
+working precisions above 100,000 places give `Range` with
 `INSUFFICIENT_STORAGE`. Working or final overflow gives `Range` with
 `OVERFLOW`. Endpoint conditions accumulate without changing the caller's
 rounding mode or traps. The [tests](../../crates/numkit/tests/interval_decimal_shifted.rs)
@@ -177,8 +177,8 @@ extreme arguments, midpoint ties and narrow exponent limits.
 `Interval<Decimal>::exp_with` uses monotonicity on the whole real line.
 It rounds exp(lo) toward negative infinity and exp(hi) toward positive
 infinity. Underflow can produce a lower bound of positive zero. Overflow,
-including saturation to a finite endpoint, or exhaustion of the working
-budget returns `ConversionError::Range`.
+including saturation to a finite endpoint, or refused storage returns
+`ConversionError::Range`.
 
 `Ball<Decimal>::exp_with` first encloses the input ball by rounding its
 endpoints outward. It then encloses the exponential interval with a new
@@ -220,9 +220,8 @@ exp(a) would round to one at the target precision.
 
 These are enclosures. They can be wider than the tightest representable
 interval. Zero is exact, including the sign of sinh. An exact context
-rejects nonzero inputs. If the exponential formula exceeds the 100,000-place
-certification budget, the operation returns `Range` with
-`INSUFFICIENT_STORAGE`. Working or final overflow returns `Range` with
+rejects nonzero inputs. Exhausted working precision or storage returns
+`Range` with `INSUFFICIENT_STORAGE`. Working or final overflow returns `Range` with
 `OVERFLOW`. Intermediate and final flags accumulate in the caller.
 
 The [tests](../../crates/numkit/tests/interval_decimal_hyperbolic.rs)
@@ -269,7 +268,7 @@ for the upper bound. This avoids a growing exponential.
   gives the same directed result, even with a narrower exponent range.
 
 Neither shortcut needs an exponential evaluation. Other nonzero inputs
-use the same working precision and certification budget as `sinh_with`.
+use the same working precision and limit as `sinh_with`.
 An exact context accepts only zero arguments.
 
 ## Hyperbolic functions on decimal balls

@@ -2,7 +2,7 @@
 
 use core::{cmp::Ordering, fmt};
 
-use crate::{Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, Small, Status, midpoint::Rounding};
+use crate::{Decimal, Kind, MAX_EXPONENT, Small, Status, coeff::fits, midpoint::Rounding};
 
 /// A precision or exponent bound is out of range.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -45,8 +45,6 @@ impl core::error::Error for InvalidContext {}
 pub struct Context {
     /// Maximum number of significant digits in a rounded result.
     pub(crate) p: usize,
-    /// Optional override for expansion and mathematical work budgets.
-    pub(crate) work_limit: Option<usize>,
     /// Minimum adjusted exponent of a normal result.
     pub(crate) emin: i64,
     /// Maximum adjusted exponent of a finite result.
@@ -73,7 +71,6 @@ impl Context {
     /// Half-even rounding to 16 significant digits, wide exponent limits and no traps.
     pub const DEFAULT: Self = Self {
         p: 16,
-        work_limit: None,
         emin: -MAX_EXPONENT,
         emax: MAX_EXPONENT,
         clamp: false,
@@ -130,12 +127,13 @@ impl Context {
 
     /// Exact basic arithmetic. Nonterminating quotients are invalid.
     ///
-    /// Existing coefficients and exact products can exceed the default
-    /// width. [`MAX_PRECISION`] remains the width for logical operations
-    /// and the default expansion budget for short inputs with large
-    /// exponents. Use [`Self::with_work_limit`] to change that budget.
+    /// Only memory limits the size of a result. Adding short operands with
+    /// very different exponents writes out every digit between them. If the
+    /// allocator refuses that much space, signal
+    /// [`Status::INSUFFICIENT_STORAGE`]. The precision is
+    /// [`Self::MAX_PRECISION`], which is also the width of logical operations.
     pub const UNLIMITED: Self = Self {
-        p: MAX_PRECISION,
+        p: Self::MAX_PRECISION,
         exact: true,
         ..Self::DEFAULT
     };
@@ -147,35 +145,6 @@ impl Context {
     } else {
         (i64::MAX / 128) as usize
     };
-
-    /// Override the default digit budgets for dense exponent alignment,
-    /// integer powers, root degree, mathematical workspaces and large radian reduction.
-    /// Includes guard places on workspace paths. Word kernels and exact
-    /// shortcuts may succeed without building a workspace. This does not
-    /// bound total memory, input size or the size of an existing coefficient.
-    /// Trust this setting as you would the requested result precision.
-    ///
-    /// A shortfall signals [`Status::INSUFFICIENT_STORAGE`] or a range
-    /// error for fallible reductions. Zero disables budgeted expansions.
-    pub const fn with_work_limit(mut self, digits: usize) -> Self {
-        self.work_limit = Some(digits);
-        self
-    }
-
-    /// Caller override, or `None` for the operation's default budget.
-    pub const fn work_limit(&self) -> Option<usize> {
-        self.work_limit
-    }
-
-    /// Bound a caller-supplied budget by the arithmetic indexing range.
-    pub(crate) fn budget(&self, default: usize) -> usize {
-        self.work_limit.unwrap_or(default).min(Self::MAX_PRECISION)
-    }
-
-    /// Dense expansions driven by an exponent rather than supplied digits.
-    pub(crate) fn expansion(&self) -> usize {
-        self.budget(MAX_PRECISION.max(self.p))
-    }
 
     /// Construct a clamped IEEE format with the corresponding normal exponent
     /// range.
@@ -200,8 +169,8 @@ impl Context {
     /// Only use trusted precision values. A context is cheap to construct, but
     /// operations such as division can allocate space for all requested digits.
     /// The default exponent bounds are ±[`MAX_EXPONENT`]. Set narrower bounds
-    /// with [`Self::with_exponents`]. Mathematical functions may still signal
-    /// [`Status::INSUFFICIENT_STORAGE`] if their working precision is too large.
+    /// with [`Self::with_exponents`]. Mathematical functions compute as many
+    /// working digits as the precision requires, however long that takes.
     ///
     /// # Errors
     ///
@@ -541,7 +510,7 @@ impl Context {
         Decimal::NAN
     }
 
-    /// Report an exhausted work or precision budget.
+    /// Report a result that needs too much storage or precision.
     pub(crate) const fn limit(&mut self) -> Decimal {
         self.raise(Status::INSUFFICIENT_STORAGE);
         Decimal::NAN
@@ -580,7 +549,10 @@ impl Context {
     }
 
     /// Largest finite magnitude with the requested sign.
-    pub(crate) fn max_finite(&self, neg: bool) -> Decimal {
+    pub(crate) fn max_finite(&mut self, neg: bool) -> Decimal {
+        if !fits(self.p as u64) {
+            return self.limit();
+        }
         Decimal::raw(
             neg,
             crate::Coeff::nines(
@@ -638,6 +610,18 @@ impl Context {
         x.compact()
     }
 
+    /// Replace a result in its own allocator when it cannot be represented.
+    fn storage_failure<#[cfg(has_allocator_api)] A: crate::allocator::Allocator + Clone>(
+        &mut self,
+        x: &mut allocated!(A, Decimal),
+    ) {
+        self.raise(Status::INSUFFICIENT_STORAGE);
+        x.kind = Kind::Quiet;
+        x.neg = false;
+        x.exp = 0;
+        x.coeff = Small(0);
+    }
+
     /// Round an owned finite coefficient without changing allocators. The
     /// same guard digit, exponent bounds and status rules apply to all outputs.
     pub(crate) fn finish_finite<
@@ -677,11 +661,7 @@ impl Context {
         let cut = precision_cut.max(self.etiny() - x.exp).max(0);
         if cut > 0 || sticky {
             if self.exact {
-                self.raise(Status::INSUFFICIENT_STORAGE);
-                x.kind = Kind::Quiet;
-                x.neg = false;
-                x.exp = 0;
-                x.coeff = Small(0);
+                self.storage_failure(x);
                 return;
             }
             self.flags |= Status::ROUNDED;
@@ -719,6 +699,8 @@ impl Context {
                 x.kind = Kind::Infinite;
                 x.exp = 0;
                 x.coeff = Small(0);
+            } else if !fits(self.p as u64) {
+                self.storage_failure(x);
             } else {
                 x.coeff = crate::Coeff::nines(
                     self.p,
@@ -730,9 +712,14 @@ impl Context {
             return;
         }
         if x.exp > self.etop() {
+            let pad = (x.exp - self.etop()) as u64;
+            if !fits(x.precision() as u64 + pad) {
+                self.storage_failure(x);
+                return;
+            }
             let q = core::mem::replace(&mut x.coeff, Small(0));
             x.coeff = q.scale_owned(
-                (x.exp - self.etop()) as usize,
+                pad as usize,
                 #[cfg(has_allocator_api)]
                 &x.alloc,
             );

@@ -74,7 +74,7 @@ fn signed_zero_and_tiny_arguments() -> Test {
 }
 
 #[test]
-fn range_and_precision_limits() -> Test {
+fn ranges_and_exact_contexts() -> Test {
     // exp(7) exceeds 999.999 but both half sums fit.
     let x = I::singleton(D::from(7))?;
     let mut cx = Context::new(6)?.with_exponents(-2, 2)?;
@@ -103,12 +103,11 @@ fn range_and_precision_limits() -> Test {
     assert_eq!(huge.cosh_with(&mut cx), Err(ConversionError::Range));
     assert!(cx.clear_status().contains(Status::OVERFLOW));
 
-    for mut limited in [Context::UNLIMITED, Context::new(100_001)?] {
-        assert_eq!(x.cosh_with(&mut limited), Err(ConversionError::Range));
-        assert_eq!(limited.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert_eq!(x.tanh_with(&mut limited), Err(ConversionError::Range));
-        assert_eq!(limited.status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(x.cosh_with(&mut exact), Err(ConversionError::Range));
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(x.tanh_with(&mut exact), Err(ConversionError::Range));
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
 

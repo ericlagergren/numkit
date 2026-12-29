@@ -64,6 +64,8 @@ macro_rules! cases {
             assert_eq!(large.checked_rem(small)?, n(1, i32::MAX)?);
             assert_eq!(small.checked_rem(large)?, small);
             assert!(large.checked_add(small).is_err());
+            // Allocation makes this reduction possible, with 2^31 digits of π.
+            #[cfg(not(feature = "alloc"))]
             assert_eq!(large.try_sin(), Err(ConversionError::Range));
             assert_eq!(large.try_exp(), Err(ConversionError::Range));
             assert_eq!(large.to_string().parse(), Ok(large));

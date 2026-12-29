@@ -29,8 +29,8 @@ fn directed_mpfr() -> Test {
         let p = fields.next().ok_or("missing precision")?.parse()?;
         let op = fields.next().ok_or("missing logarithm")?;
         let f = match op {
-            "log2p1" => Context::log2p1_certified_with_limit,
-            "log10p1" => Context::log10p1_certified_with_limit,
+            "log2p1" => Context::log2p1_certified,
+            "log10p1" => Context::log10p1_certified,
             _ => return Err("unknown shifted logarithm".into()),
         };
         let x: Decimal = fields.next().ok_or("missing argument")?.parse()?;
@@ -57,7 +57,7 @@ fn directed_mpfr() -> Test {
                     expected |= flag;
                 }
             }
-            let got = f(&mut cx, &x, 512);
+            let got = f(&mut cx, &x);
             let flags = cx.clear_status();
             assert_eq!(got.to_string(), number, "{op} {x} {mode:?} {flags:?}");
             assert_eq!(flags, expected, "{op} {x} {mode:?}");
@@ -69,9 +69,9 @@ fn directed_mpfr() -> Test {
     Ok(())
 }
 
-type Function = fn(&mut Context, &Decimal, usize) -> Decimal;
-const TWO: Function = Context::log2p1_certified_with_limit;
-const TEN: Function = Context::log10p1_certified_with_limit;
+type Function = fn(&mut Context, &Decimal) -> Decimal;
+const TWO: Function = Context::log2p1_certified;
+const TEN: Function = Context::log10p1_certified;
 
 #[test]
 fn exact_integer_representation_and_conditions() -> Test {
@@ -87,7 +87,7 @@ fn exact_integer_representation_and_conditions() -> Test {
                 let x = input.parse()?;
                 let value = Decimal::from(answer);
                 let mut exact = Context::UNLIMITED;
-                assert!(f(&mut exact, &x, 0).total_cmp(&value).is_eq());
+                assert!(f(&mut exact, &x).total_cmp(&value).is_eq());
                 assert_eq!(exact.status(), Status::EMPTY);
                 for mode in MODES {
                     for p in [1, 5] {
@@ -97,7 +97,7 @@ fn exact_integer_representation_and_conditions() -> Test {
                             .with_clamp(true);
                         let expected = cx.round(&value);
                         let flags = cx.clear_status();
-                        let y = f(&mut cx, &x, 0);
+                        let y = f(&mut cx, &x);
                         assert!(
                             y.total_cmp(&expected).is_eq(),
                             "{base} {x} {mode:?} {y} vs {expected}"
@@ -112,26 +112,24 @@ fn exact_integer_representation_and_conditions() -> Test {
 }
 
 #[test]
-fn power_test_limits() -> Test {
+fn long_exact_powers() -> Test {
     let mut exact = Context::UNLIMITED;
     let padded = format!("31.{}", "0".repeat(10_000)).parse()?;
-    assert_eq!(TWO(&mut exact, &padded, 0), Decimal::from(5));
+    assert_eq!(TWO(&mut exact, &padded), Decimal::from(5));
     let minus = numkit::BigUint::from(10u8).pow(4096) - numkit::BigUint::from(5u8).pow(4096);
     let x = format!("-0.{minus}").parse()?;
-    assert_eq!(TWO(&mut exact, &x, 0), Decimal::from(-4096));
+    assert_eq!(TWO(&mut exact, &x), Decimal::from(-4096));
     assert_eq!(exact.status(), Status::EMPTY);
-    let mut cx = Context::new(16)?;
     let minus = numkit::BigUint::from(10u8).pow(4097) - numkit::BigUint::from(5u8).pow(4097);
     let x = format!("-0.{minus}").parse()?;
-    assert!(cx.log2p1_certified(&x).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(TWO(&mut exact, &x), Decimal::from(-4097));
 
     let nines = "9".repeat(10_000);
     for (s, expected) in [
         (format!("{nines}.00"), 10_000),
         (format!("-0.{nines}00"), -10_000),
     ] {
-        assert_eq!(TEN(&mut exact, &s.parse()?, 0), Decimal::from(expected));
+        assert_eq!(TEN(&mut exact, &s.parse()?), Decimal::from(expected));
         assert_eq!(exact.status(), Status::EMPTY);
     }
     Ok(())
@@ -159,7 +157,7 @@ fn long_prefixes_and_large_powers() -> Test {
             let mut cx = Context::new(5)?.with_rounding(mode);
             let expected = cx.round(&proxy);
             let flags = cx.clear_status();
-            assert!(f(&mut cx, &x, 5).total_cmp(&expected).is_eq());
+            assert!(f(&mut cx, &x).total_cmp(&expected).is_eq());
             assert_eq!(cx.clear_status(), flags);
         }
     }
@@ -211,44 +209,35 @@ fn ambiguity_and_quiet_retries() -> Test {
         let mut cx = Context::new(2)?.with_traps(Status::INSUFFICIENT_STORAGE | Status::INEXACT);
         let x = text.parse()?;
         cx.raise(Status::OVERFLOW);
-        assert_eq!(
-            cx.checked(|c| f(c, &x, 40)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
+        assert_eq!(f(&mut cx, &x).to_string(), want);
+        assert_eq!(cx.check(), Err(Status::INEXACT));
         assert_eq!(
             cx.clear_status(),
-            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+            Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
         );
-        assert_eq!(f(&mut cx, &x, 192).to_string(), want);
-        assert_eq!(cx.check(), Err(Status::INEXACT));
-        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
         let close = format!("-0.{}8", "9".repeat(200)).parse()?;
-        assert!(f(&mut cx, &close, 48).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(f(&mut cx, &close, 256).is_finite());
+        assert!(f(&mut cx, &close).is_finite());
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
     Ok(())
 }
 
 #[test]
-fn specials_and_budgets() -> Test {
+fn specials_and_exact_contexts() -> Test {
     for f in [TWO, TEN] {
         let mut cx = Context::new(6)?;
         for x in ["0.00", "-0E+3", "Infinity", "-NaN7"] {
-            assert_eq!(f(&mut cx, &x.parse()?, 0).to_string(), x);
+            assert_eq!(f(&mut cx, &x.parse()?).to_string(), x);
             assert_eq!(cx.status(), Status::EMPTY);
         }
         for s in ["-sNaN8", "-Infinity", "-1.00000001"] {
-            assert!(f(&mut cx, &s.parse()?, 0).is_nan());
+            assert!(f(&mut cx, &s.parse()?).is_nan());
             assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         }
-        assert_eq!(f(&mut cx, &-Decimal::ONE, 0), -Decimal::INFINITY);
+        assert_eq!(f(&mut cx, &-Decimal::ONE), -Decimal::INFINITY);
         assert_eq!(cx.clear_status(), Status::DIVISION_BY_ZERO);
-        assert!(f(&mut cx, &Decimal::new(1, 70), 5).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         let mut exact = Context::UNLIMITED;
-        assert!(f(&mut exact, &Decimal::new(1, 70), usize::MAX).is_nan());
+        assert!(f(&mut exact, &Decimal::new(1, 70)).is_nan());
         assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     }
     Ok(())
@@ -259,15 +248,15 @@ fn long_nonbinary_powers_and_near_pole() -> Test {
     let mut cx = Context::new(16)?;
     let x = "9".repeat(10_000).parse()?;
     // 1+x=10^10000. It cannot be a binary power.
-    assert_eq!(TWO(&mut cx, &x, 64).to_string(), "33219.28094887362");
+    assert_eq!(TWO(&mut cx, &x).to_string(), "33219.28094887362");
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     let huge = "1e999999999999999999".parse()?;
-    assert_eq!(TWO(&mut cx, &huge, 64).to_string(), "3.321928094887362E+18");
+    assert_eq!(TWO(&mut cx, &huge).to_string(), "3.321928094887362E+18");
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     let close = format!("-0.{}8", "9".repeat(9_999)).parse()?;
-    for f in [TWO, TEN] {
-        assert!(f(&mut cx, &close, 64).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for (f, want) in [(TWO, "-33218.28094887362"), (TEN, "-9999.698970004336")] {
+        assert_eq!(f(&mut cx, &close).to_string(), want);
+        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
     Ok(())
 }

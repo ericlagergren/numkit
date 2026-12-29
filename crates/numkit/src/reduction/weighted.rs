@@ -361,7 +361,7 @@ impl Context {
                 x.exp + w.exp,
             ))?;
         }
-        let divisor = d.dense(self, self.rounding)?;
+        let divisor = d.dense(self.rounding)?;
         let sum = self.dividend(n, &divisor)?;
         ratio(self, sum, divisor)
     }

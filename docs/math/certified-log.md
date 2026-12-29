@@ -2,8 +2,7 @@
 
 With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
 use the caller's rounding mode. The existing `ln` and `log10` keep their
-guarded half-even contract. The `_certified_with_limit` variants let the
-caller change the default limit of 100,000 fractional working places.
+guarded half-even contract.
 
 ## Domain and exactness
 
@@ -57,7 +56,7 @@ and the lower bound on ln(10) is positive even at w = 1. Divide the
 lower numerator by the upper denominator downwards and the upper
 numerator by the lower denominator upwards on the decimal grid.
 
-## Rounding, status and budget
+## Rounding, status and refinement
 
 Round both endpoints in copies of the destination context with cleared
 flags. Require identical representations, including sign and exponent,
@@ -71,10 +70,10 @@ An inexact zero is clamped at the minimum exponent. A nonzero finite
 inexact answer already fits the upper exponent limit after rounding.
 Only the agreed flags reach the caller, where normal trap handling applies.
 
-Start at the smaller of the limit and the destination precision plus
-16. On disagreement double w up to the limit and recompute from the
-original input. An exact context, a budget below destination precision,
-or unresolved bounds at the limit give a quiet NaN and raise only
+Start at the destination precision plus 16. On disagreement double w and
+recompute from the original input. A transcendental value lies at no
+rounding boundary, so some w decides it. An exact context, or an
+allocator that refuses the space, gives a quiet NaN and raises only
 `INSUFFICIENT_STORAGE`. Cancellation near one can consume many working
 places. Each series uses O(w) integer products because Pᵢ contracts by at
 least a factor of nine. Working integers have O(w) digits, with extra
@@ -88,15 +87,14 @@ rounds ln(1 + x) in the caller's mode. Signed zeros keep their sign
 and quantum within the destination exponent limits. The pole at −1
 gives negative infinity and `DIVISION_BY_ZERO`. Inputs below −1 give a
 quiet NaN and `INVALID_OPERATION`. Positive infinity gives infinity.
-NaNs propagate as for `ln_certified`. These cases bypass the budget.
+NaNs propagate as for `ln_certified`.
 
 For every other input the exact argument 1 + x is positive, algebraic
 and different from one. Its logarithm is transcendental. The same
-decision rule and exhaustion flags apply. The default budget is 100,000
-working places. `ln_1p_certified_with_limit` accepts a smaller budget.
+decision rule and failure flags apply.
 
 Let a be the adjusted exponent of x. At precision p, start with
-p + 16 + max(0, −a) places, capped at the budget. At w working places
+p + 16 + max(0, −a) places. At w working places
 the following rules enclose the result.
 
 1. If a ≥ w, then x ≥ 10^w. Use ln(1 + x) = ln(x) + ln(1 + 1/x).
@@ -112,8 +110,7 @@ the following rules enclose the result.
    Internal flags stay in the work contexts.
 3. If the lower argument touches zero, retry with more places. For
    example, at x = −1 + 10⁻⁹⁰ the lower argument stays at zero while
-   w < 90. Exhausting that budget raises only `INSUFFICIENT_STORAGE`.
-   The pole check uses the original input.
+   w < 90. The pole check uses the original input.
 
 For tiny x, first check the [grid spacing criterion](certified-expm1.md#small-positive-corrections)
 2(a + 1) ≤ min(q, a − p − 1), where q is the input exponent.
@@ -121,9 +118,8 @@ Here |x| < 1/2. Integrating t/(1 + t) from zero to x proves
 0 < x − ln(1 + x) < x², using |t/(1 + t)| < 2|t| away from zero.
 The [shared helper](../../crates/numkit/src/math/correction.rs) selects
 an interior point of the same grid cell, moving an exact grid point
-in the negative direction. If this test fails and a is strictly below
-the negative budget, the directed sum still encloses one at the cap.
-The method can report exhaustion immediately.
+in the negative direction. If this test fails, −a is at most about p or
+the number of input digits.
 
 ## Arbitrary base
 
@@ -140,16 +136,15 @@ Classify rational results before refining. The [same decomposition as
 for the word formats](../log-base.md#exact-classification) writes each
 input as an integer coprime to ten times signed powers of two and five.
 If x and b are powers of ten, divide the adjusted exponents directly.
-Otherwise the classification accepts coefficients of up to 4,096 digits
-each, including trailing zeros. The stored decimal exponents contribute
-only to the two prime counts. Each division in the test for a common
-integer power at least halves one residual, so the number of divisions is
-bounded by the sum of their initial bit lengths. Cross products of the
-counts fit in signed 128-bit integers under the representational limits.
+The stored decimal exponents contribute only to the two prime counts. The
+test for a common integer power divides out all factors of the smaller
+residual at once, which is one step of Euclid's algorithm on the two
+exponents. Cross products of the counts fit in signed 128-bit integers
+under the representational limits.
 
 An exact rational logarithm needs one final context division. For
-example, log₈(2) rounds as 1/3 even when the fractional work budget is
-zero. Exact contexts follow their division rules for repeating quotients.
+example, log₈(2) rounds as 1/3 without any logarithm. Exact contexts
+follow their division rules for repeating quotients.
 For an irrational result, bound |ln x| and |ln b| in the same integer
 units of 10⁻ʷ. If either lower bound is zero, increase w. Otherwise divide
 the lower numerator by the upper denominator and vice versa. Apply the
@@ -157,9 +152,8 @@ sign before both divisions and require the same inexact representation
 and status at the two endpoints. The scale cancels. The integer bounds
 allow one rounding per quotient, including when the final result is tiny.
 
-`log_base_certified_with_limit(x, b, max_precision)` sets the budget for w. The same starting precision and doubling rule
-as for ln apply. A failed size test or undecided enclosure raises only
-`INSUFFICIENT_STORAGE`. The [tests](../../crates/numkit/tests/certified_base.rs)
+The same starting precision and doubling rule as for ln apply.
+The [tests](../../crates/numkit/tests/certified_base.rs)
 use [directed MPFR references](../../tools/log_base.py) in all ten modes
 and exercise exact quotients, midpoint ties, reciprocal bases, clamping,
 extreme exponents, traps and cancellation near one. A separate test
@@ -176,7 +170,7 @@ near-one cancellation, inputs on both sides of rounding boundaries,
 tininess, overflow and large decimal exponents. For ln(1 + x) the
 generator calls MPFR's `log1p` directly, including near −1 and near zero.
 [The tests](../../crates/numkit/tests/certified_log.rs)
-also cover exact inputs, signed zeros, domains, traps and exhausted budgets.
+also cover exact inputs, signed zeros, domains, traps and exact contexts.
 
 Regenerate the vectors from the repository root on GNU/Linux with
 `libmpfr.so.6` installed.
@@ -209,8 +203,8 @@ or DPD endpoints. On `Decimal`, use `log_base_with`, `log2_with` or
 `log10_with`. The base is a single positive finite number other than one.
 The base-ten method uses `Context::log10_certified`, including when
 `log_base_with` receives ten. Other decimal bases use
-`Context::log_base_certified` with the coefficient and precision budgets
-above. Word endpoints use the existing directed scalar kernels.
+`Context::log_base_certified`. Word endpoints use the existing directed scalar
+kernels.
 
 On finite intervals every point must be positive. A nonpositive lower
 bound gives `ConversionError::Invalid`. Extended intervals clip to

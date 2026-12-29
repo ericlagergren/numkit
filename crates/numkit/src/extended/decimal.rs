@@ -226,7 +226,7 @@ impl ExtendedInterval<Decimal> {
     ///
     /// # Errors
     ///
-    /// A required finite bound must fit the context and its work budget.
+    /// A required finite bound must fit the context.
     ///
     /// ```
     /// use numkit::{Context, Decimal, ExtendedInterval as I};

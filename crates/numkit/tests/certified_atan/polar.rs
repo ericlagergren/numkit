@@ -40,8 +40,7 @@ fn signed_axes_and_diagonals() -> Test {
                     .with_rounding(mode);
                 let want = cx.round(&expected);
                 let flags = cx.clear_status();
-                let budget = if expected.is_zero() { 0 } else { 40 };
-                let got = cx.atan2_certified_with_limit(&y, &x, budget);
+                let got = cx.atan2_certified(&y, &x);
                 assert!(
                     got.total_cmp(&want).is_eq(),
                     "{y} {x} {mode:?} {got} {want}"
@@ -75,7 +74,7 @@ fn extreme_exponent_gaps() -> Test {
                 let mut cx = Context::new(4)?.with_exponents(-3, 3)?.with_rounding(mode);
                 let want = cx.round(&expected);
                 let flags = cx.clear_status();
-                let got = cx.atan2_certified_with_limit(&y, &u, 24);
+                let got = cx.atan2_certified(&y, &u);
                 assert!(got.total_cmp(&want).is_eq(), "{y} {u} {mode:?}");
                 assert_eq!(cx.clear_status(), flags);
             }
@@ -93,20 +92,16 @@ fn a_tiny_exact_quotient_can_be_a_midpoint() -> Test {
     let tie: Decimal = "3.7035e-100".parse()?;
     let x = Decimal::from(3);
     let mut cx = Context::new(4)?.with_rounding(Rounding::HalfUp);
-    for (y, expected, budget) in [
-        (tie.clone(), "1.234e-100", 4),
-        (exact.sub(&tie, &Decimal::new(1, 150)), "1.234e-100", 80),
-        (exact.add(&tie, &Decimal::new(1, 150)), "1.235e-100", 80),
-        (exact.add(&tie, &Decimal::new(1, 350)), "1.234e-100", 450),
+    for (y, expected) in [
+        (tie.clone(), "1.234e-100"),
+        (exact.sub(&tie, &Decimal::new(1, 150)), "1.234e-100"),
+        (exact.add(&tie, &Decimal::new(1, 150)), "1.235e-100"),
+        (exact.add(&tie, &Decimal::new(1, 350)), "1.234e-100"),
     ] {
         for neg in [false, true] {
             let y = y.clone().with_sign(neg);
             let want = expected.parse::<Decimal>()?.with_sign(neg);
-            if budget == 450 {
-                assert!(cx.atan2_certified_with_limit(&y, &x, 80).is_nan());
-                assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-            }
-            let got = cx.atan2_certified_with_limit(&y, &x, budget);
+            let got = cx.atan2_certified(&y, &x);
             assert!(got.total_cmp(&want).is_eq(), "{got} {want}");
             assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
         }
@@ -115,34 +110,27 @@ fn a_tiny_exact_quotient_can_be_a_midpoint() -> Test {
 }
 
 #[test]
-fn nan_propagation_and_quotas() -> Test {
+fn nan_propagation_and_flags() -> Test {
     let mut cx = Context::new(7)?.with_traps(Status::INSUFFICIENT_STORAGE);
     let q: Decimal = "-NaN7".parse()?;
     let s: Decimal = "sNaN8".parse()?;
-    assert_eq!(cx.atan2_certified_with_limit(&q, &s, 0).to_string(), "NaN8");
+    assert_eq!(cx.atan2_certified(&q, &s).to_string(), "NaN8");
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-    assert_eq!(
-        cx.atan2_certified_with_limit(&q, &Decimal::ONE, 0)
-            .to_string(),
-        "-NaN7"
-    );
+    assert_eq!(cx.atan2_certified(&q, &Decimal::ONE).to_string(), "-NaN7");
     assert_eq!(cx.status(), Status::EMPTY);
     cx.raise(Status::SUBNORMAL);
-    for (y, x) in [
-        (Decimal::ONE, Decimal::ZERO),
-        (-Decimal::ZERO, -Decimal::ZERO),
-        (Decimal::INFINITY, Decimal::INFINITY),
-        (Decimal::new(1, 200), Decimal::ONE),
+    for (y, x, want) in [
+        (Decimal::ONE, Decimal::ZERO, "1.570796"),
+        (-Decimal::ZERO, -Decimal::ZERO, "-3.141593"),
+        (Decimal::INFINITY, Decimal::INFINITY, "0.7853982"),
+        (Decimal::new(1, 200), Decimal::ONE, "1.000000E-200"),
     ] {
+        assert_eq!(cx.atan2_certified(&y, &x).to_string(), want);
         assert_eq!(
-            cx.checked(|c| c.atan2_certified_with_limit(&y, &x, 6)),
-            Err(Status::INSUFFICIENT_STORAGE)
+            cx.status(),
+            Status::SUBNORMAL | Status::INEXACT | Status::ROUNDED
         );
     }
-    assert_eq!(
-        cx.status(),
-        Status::SUBNORMAL | Status::INSUFFICIENT_STORAGE
-    );
     let mut exact = Context::UNLIMITED;
     assert!(exact.atan2_certified(&Decimal::ONE, &Decimal::ONE).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);

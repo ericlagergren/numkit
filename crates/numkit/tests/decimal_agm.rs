@@ -65,13 +65,13 @@ fn exact_domains_and_symmetry() -> Test {
     let mut cx = Context::new(8)?;
     for x in [Decimal::ZERO, -Decimal::ZERO] {
         for y in [-Decimal::ZERO, Decimal::ONE] {
-            let z = cx.arithmetic_geometric_mean_with_limit(&x, &y, 0);
+            let z = cx.arithmetic_geometric_mean(&x, &y);
             assert!(z.is_zero() && !z.is_sign_negative());
         }
     }
     let finer = Decimal::new(100, 2);
     for (x, y) in [(&Decimal::ONE, &finer), (&finer, &Decimal::ONE)] {
-        let z = cx.arithmetic_geometric_mean_with_limit(x, y, 0);
+        let z = cx.arithmetic_geometric_mean(x, y);
         assert_eq!(z.to_string(), "1.00");
     }
     assert_eq!(cx.status(), Status::EMPTY);
@@ -105,8 +105,13 @@ fn large_scales_and_gaps() -> Test {
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
     let far = Decimal::new(1, -1_000_000_000);
-    assert!(cx.arithmetic_geometric_mean(&Decimal::ONE, &far).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // For x ≪ y the mean is π y / (2 ln(4 y / x)) up to a factor
+    // 1 + O((x / y)²).
+    assert_eq!(
+        cx.arithmetic_geometric_mean(&Decimal::ONE, &far),
+        "6.82188E+999999990".parse()?
+    );
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     let mut exact = Context::UNLIMITED;
     assert_eq!(exact.arithmetic_geometric_mean(&far, &far), far);
     assert!(
@@ -125,21 +130,11 @@ fn near_midpoint_requires_refinement() -> Test {
     cx.traps = Status::INSUFFICIENT_STORAGE | Status::INEXACT;
     let x = Decimal::new(1245, 3);
     let y: Decimal = "1.245000000000000000000000000000000001".parse()?;
-    for _ in 0..2 {
-        assert_eq!(
-            cx.checked(|c| c.arithmetic_geometric_mean_with_limit(&x, &y, 24)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-    }
+    assert_eq!(cx.arithmetic_geometric_mean(&x, &y), Decimal::new(125, 2));
+    assert_eq!(cx.check(), Err(Status::INEXACT));
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    assert_eq!(
-        cx.arithmetic_geometric_mean_with_limit(&x, &y, 70),
-        Decimal::new(125, 2)
-    );
-    assert_eq!(cx.check(), Err(Status::INEXACT));
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! Binomial tails against independent Bernoulli convolutions.
 
 use numkit::{
-    Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational as Q,
+    Ball, Context, Decimal as D, MAX_EXPONENT, Rational as Q,
     discrete::Binomial,
     real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
@@ -138,8 +138,9 @@ fn extreme_counts_keep_exact_coverage() -> Result {
     let wide = RealSet::from(Ball::new(D::new(5, 1), D::new(1, 11_000_000))?);
     assert_eq!(defined(wide.binomial_cdf_at(0, 0, 1)?)?, one);
     assert_eq!(defined(wide.binomial_sf_at(64, 64, 4096)?)?, zero);
-    let error = RealError::Arithmetic(ConversionError::Range);
-    assert_eq!(wide.binomial_sf_at(64, 63, 7), Err(error));
+    // 2^-64 = 5.42101086…e-20.
+    let expected = Bounds::new(D::new(5_421_010, 26), D::new(5_421_011, 26))?;
+    assert_eq!(defined(wide.binomial_sf_at(64, 63, 7)?)?, expected);
     Ok(())
 }
 

@@ -123,9 +123,6 @@ fn rejected_updates_preserve_state() -> Result {
     );
     assert_eq!(rounded.status(), Status::ROUNDED | Status::INEXACT);
     let mut exact = Context::UNLIMITED;
-    assert!(wide.finish_round(&mut exact).is_nan());
-    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
-    let mut exact = exact.with_work_limit(MAX_PRECISION + 1);
     assert_eq!(
         wide.finish_round(&mut exact),
         exact.add(&high, &Decimal::ONE)

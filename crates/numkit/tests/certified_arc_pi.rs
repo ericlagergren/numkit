@@ -37,9 +37,9 @@ fn reference(field: &str) -> Result<(&str, Status), Box<dyn std::error::Error>> 
     Ok((value, flags))
 }
 
-type Arc = fn(&mut Context, &Decimal, usize) -> Decimal;
-const ASIN: Arc = Context::asin_pi_certified_with_limit;
-const ACOS: Arc = Context::acos_pi_certified_with_limit;
+type Arc = fn(&mut Context, &Decimal) -> Decimal;
+const ASIN: Arc = Context::asin_pi_certified;
+const ACOS: Arc = Context::acos_pi_certified;
 
 #[test]
 fn directed_mpfr() -> Test {
@@ -62,7 +62,7 @@ fn directed_mpfr() -> Test {
         for mode in MODES {
             cx.rounding = mode;
             let (value, flags) = reference(fields.next().ok_or("missing answer")?)?;
-            let got = f(&mut cx, &x, 512);
+            let got = f(&mut cx, &x);
             assert_eq!(got.to_string(), value, "{op} {x} {mode:?}");
             assert_eq!(cx.clear_status(), flags, "{op} {x} {mode:?}");
             count += 1;
@@ -73,7 +73,7 @@ fn directed_mpfr() -> Test {
     Ok(())
 }
 
-fn check(f: Arc, x: &Decimal, reference: &str, budget: usize) -> Test {
+fn check(f: Arc, x: &Decimal, reference: &str) -> Test {
     let proxy: Decimal = reference.parse()?;
     for (p, emin, emax) in [
         (1, 0, 0),
@@ -88,7 +88,7 @@ fn check(f: Arc, x: &Decimal, reference: &str, budget: usize) -> Test {
                 .with_rounding(mode);
             let expected = cx.round(&proxy);
             let flags = cx.clear_status();
-            let got = f(&mut cx, x, budget);
+            let got = f(&mut cx, x);
             assert!(
                 got.total_cmp(&expected).is_eq(),
                 "{p} {mode:?} {got} vs {expected}"
@@ -110,9 +110,9 @@ fn exact_cases_and_repeating_ratios() -> Test {
         let x: Decimal = text.parse()?;
         for (op, value) in [(ASIN, sine), (ACOS, cosine)] {
             let mut unlimited = Context::UNLIMITED;
-            assert!(op(&mut unlimited, &x, 0).total_cmp(&value.parse()?).is_eq());
+            assert!(op(&mut unlimited, &x).total_cmp(&value.parse()?).is_eq());
             assert_eq!(unlimited.status(), Status::EMPTY);
-            check(op, &x, value, 0)?;
+            check(op, &x, value)?;
         }
     }
     // Nonzero repeating tails are far enough from all tested cuts
@@ -120,12 +120,12 @@ fn exact_cases_and_repeating_ratios() -> Test {
     for negative in [false, true] {
         let x = Decimal::new(500, 3).with_sign(negative);
         let sign = if negative { "-" } else { "" };
-        check(ASIN, &x, &format!("{sign}0.1{}", "6".repeat(39)), 0)?;
+        check(ASIN, &x, &format!("{sign}0.1{}", "6".repeat(39)))?;
         let digit = if negative { "6" } else { "3" };
-        check(ACOS, &x, &format!("0.{}", digit.repeat(40)), 0)?;
+        check(ACOS, &x, &format!("0.{}", digit.repeat(40)))?;
         for op in [ASIN, ACOS] {
             let mut exact = Context::UNLIMITED;
-            assert!(op(&mut exact, &x, 0).is_nan());
+            assert!(op(&mut exact, &x).is_nan());
             assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
         }
     }
@@ -152,11 +152,11 @@ fn near_both_endpoints() -> Test {
         ),
     ] {
         let x: Decimal = format!("0.{fraction}").parse()?;
-        check(ACOS, &x, expected, 64)?;
-        check(ASIN, &x, "0.499999999999999999999999999999", 64)?;
+        check(ACOS, &x, expected)?;
+        check(ASIN, &x, "0.499999999999999999999999999999")?;
         let x = -x;
-        check(ACOS, &x, "0.999999999999999999999999999999", 64)?;
-        check(ASIN, &x, "-0.499999999999999999999999999999", 64)?;
+        check(ACOS, &x, "0.999999999999999999999999999999")?;
+        check(ASIN, &x, "-0.499999999999999999999999999999")?;
     }
     Ok(())
 }
@@ -170,24 +170,23 @@ fn tiny_inputs() -> Test {
             ASIN,
             &x,
             &format!("{sign}3.18309886183790671537767526745E-1000000000000000000"),
-            64,
         )?;
         let c = if neg {
             "0.500000000000000000000000000001"
         } else {
             "0.499999999999999999999999999999"
         };
-        check(ACOS, &x, c, 64)?;
+        check(ACOS, &x, c)?;
         let text = format!("{sign}1e-1000000000009999999");
         let x = text.parse()?;
-        check(ASIN, &x, &text, 64)?;
-        check(ACOS, &x, c, 64)?;
+        check(ASIN, &x, &text)?;
+        check(ACOS, &x, c)?;
     }
     Ok(())
 }
 
 #[test]
-fn domains_and_exhaustion() -> Test {
+fn domains_and_refinement() -> Test {
     let mut cx = Context::new(3)?.with_traps(Status::INSUFFICIENT_STORAGE);
     let outside: Decimal = format!("1.{}1", "0".repeat(10_000)).parse()?;
     for op in [ASIN, ACOS] {
@@ -198,29 +197,22 @@ fn domains_and_exhaustion() -> Test {
             Decimal::INFINITY,
             -Decimal::INFINITY,
         ] {
-            assert!(op(&mut cx, &bad, 0).is_nan());
+            assert!(op(&mut cx, &bad).is_nan());
             assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         }
-        assert_eq!(op(&mut cx, &"-NaN7".parse()?, 0).to_string(), "-NaN7");
+        assert_eq!(op(&mut cx, &"-NaN7".parse()?).to_string(), "-NaN7");
         assert_eq!(cx.status(), Status::EMPTY);
         let value = Decimal::new(3, 1);
-        assert!(op(&mut cx, &value, 2).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         let mut exact = Context::UNLIMITED;
-        assert!(op(&mut exact, &value, usize::MAX).is_nan());
+        assert!(op(&mut exact, &value).is_nan());
         assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     }
     let x = "0.3812317342691490293191919594080272946141387550410120641575526047364108".parse()?;
     cx.raise(Status::OVERFLOW);
-    assert_eq!(
-        cx.checked(|work| ASIN(work, &x, 32)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
+    assert_eq!(cx.asin_pi_certified(&x).to_string(), "0.125");
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    assert_eq!(cx.asin_pi_certified(&x).to_string(), "0.125");
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

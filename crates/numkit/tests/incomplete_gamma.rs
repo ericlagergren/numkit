@@ -84,7 +84,8 @@ fn domains_and_work_limits() {
     assert_eq!(cx.clear_status(), Status::EMPTY);
     for (mut cx, a) in [
         (cx, &one),
-        (Context::new(513).unwrap(), &one),
+        (Context::UNLIMITED, &Decimal::from(2)),
+        (Context::new(513).unwrap(), &decimal("2.5")),
         (Context::DEFAULT, &large),
     ] {
         assert!(cx.gamma_p(a, &one).is_nan());
@@ -230,11 +231,6 @@ fn integer_shape_rounding_boundaries() {
         let lo = decimal(x);
         let hi = { Context::UNLIMITED }.add(&lo, &Decimal::new(1, 125));
         let a = decimal(a);
-        let mut limited = Context::new(1).unwrap().with_work_limit(64);
-        assert!(limited.gamma_p(&a, &lo).is_nan());
-        assert_eq!(limited.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(limited.gamma_q(&a, &lo).is_nan());
-        assert_eq!(limited.clear_status(), Status::INSUFFICIENT_STORAGE);
         check_bracket(&a, percent, [lo, hi]);
     }
 }
@@ -277,10 +273,10 @@ fn unit_shape_tiny_lower_tail() {
 }
 
 #[test]
-fn unit_shape_work_limit() {
+fn unit_shape_exact_context() {
     let one = Decimal::ONE;
     let [x, _] = log_bracket(45);
-    let mut c = Context::new(1).unwrap().with_work_limit(0);
+    let mut c = Context::UNLIMITED;
     for endpoint in [-Decimal::ZERO, Decimal::ZERO, Decimal::INFINITY] {
         let (p, q) = if endpoint.is_zero() {
             (Decimal::ZERO, Decimal::ONE)
@@ -291,16 +287,28 @@ fn unit_shape_work_limit() {
         assert_eq!(c.gamma_q(&one, &endpoint), q);
         assert_eq!(c.clear_status(), Status::EMPTY);
     }
-    for limit in [0, 64] {
-        c = c.with_work_limit(limit);
-        assert_eq!(c.gamma_p(&one, &x).to_string(), "NaN");
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert_eq!(c.gamma_q(&one, &x).to_string(), "NaN");
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    c = c.with_work_limit(180);
-    assert_eq!(c.gamma_p(&one, &x), Decimal::new(4, 1));
-    assert_eq!(c.gamma_q(&one, &x), Decimal::new(6, 1));
+    assert!(c.gamma_p(&one, &x).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.gamma_q(&one, &x).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+}
+
+#[test]
+fn unit_shape_beyond_general_precision_limit() {
+    let one = Decimal::ONE;
+    let x = Decimal::new(1, 525);
+    let mut c = Context::new(513).unwrap().with_rounding(Rounding::Floor);
+    // P is below x by less than x², and Q is below one by less than x.
+    // Each is between the given number and its closest lower neighbor.
+    let nines = "9".repeat(513);
+    assert_eq!(c.gamma_p(&one, &x), decimal(&format!("{nines}e-1038")));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(c.gamma_q(&one, &x), decimal(&format!("0.{nines}")));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.gamma_p(&one, &x), x);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(c.gamma_q(&one, &x), one);
     assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
 }
 
@@ -346,33 +354,41 @@ fn integer_shape_restores_underflowed_exponential() {
 }
 
 #[test]
-fn integer_shape_series_budget() {
-    // At one working digit, 64 rounds up to 70. A short calculation
-    // may signal exhaustion, but any successful result must still agree
-    // with these independently rounded Arb values at the series cutoff.
+fn integer_shape_beyond_guarded_precision_limit() {
+    // Q(2, 1) = 2/e. Compare independently rounded bounds on this
+    // expression at a precision that the noninteger path rejects.
+    let mut lower = Context::new(550).unwrap().with_rounding(Rounding::Floor);
+    let mut upper = lower.with_rounding(Rounding::Ceiling);
+    let e_lo = lower.exp_certified(&Decimal::ONE);
+    let e_hi = upper.exp_certified(&Decimal::ONE);
+    let lo = lower.div(&Decimal::from(2), &e_hi);
+    let hi = upper.div(&Decimal::from(2), &e_lo);
+    for mode in MODES {
+        let mut c = Context::new(513).unwrap().with_rounding(mode);
+        let expected = c.round(&lo);
+        assert!(c.round(&hi).total_cmp(&expected).is_eq());
+        c.clear_status();
+        assert!(
+            c.gamma_q(&Decimal::from(2), &Decimal::ONE)
+                .total_cmp(&expected)
+                .is_eq()
+        );
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+}
+
+#[test]
+fn integer_shape_at_series_cutoff() {
+    // Independently rounded Arb values on both sides of the series cutoff.
     let a = Decimal::from(64);
     for mode in MODES {
         let mut c = Context::new(1).unwrap().with_rounding(mode);
         let p = c.round(&decimal("0.51662398750382649816821529"));
         let q = c.round(&decimal("0.48337601249617350183178471"));
         c.clear_status();
-        for budget in [0, 1, 64] {
-            c = c.with_work_limit(budget);
-            for (upper, expected) in [(false, &p), (true, &q)] {
-                let y = if upper {
-                    c.gamma_q(&a, &a)
-                } else {
-                    c.gamma_p(&a, &a)
-                };
-                if y.is_nan() {
-                    assert!(budget < 64);
-                    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-                } else {
-                    assert_ne!(budget, 0);
-                    assert_eq!(&y, expected);
-                    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-                }
-            }
-        }
+        assert_eq!(c.gamma_p(&a, &a), p);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        assert_eq!(c.gamma_q(&a, &a), q);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
 }

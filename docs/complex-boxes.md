@@ -134,7 +134,6 @@ most 1/3. The series bounds the omitted tail by twice the first omitted
 term's upper magnitude. Intersect its enclosure with [t/(2 + t), t/2],
 using positivity of the remaining terms and ln(1 + t) ≤ t. All operations
 round outward with 16 extra working digits before output rounding.
-Certified logarithms can exhaust their 100,000-place working budget.
 The component ranges can contain pairs that no input attains.
 
 The [tests](../crates/numkit/tests/real/complex_log.rs) compare 61

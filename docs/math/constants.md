@@ -1,7 +1,6 @@
 # Decimal constants
 
-The 100,000-place work budget below is the default. Use
-`Context::with_work_limit` to set a different budget.
+
 
 With `alloc`, call these methods on a `Context`. The returned `Decimal`
 uses the caller's precision, rounding mode and exponent range. Compute
@@ -13,7 +12,7 @@ can lose a digit.
 | `ln_2`, `ln_10` | ln 2, ln 10 | [Certified logarithms](certified-log.md) |
 | `sqrt_2` | √2 | `sqrt_round` with the caller's mode |
 | `golden_ratio` | φ | Integer square root |
-| `tau`, `frac_pi_2`, `frac_pi_4` | 2π, π/2, π/4 | Machin's formula |
+| `tau`, `frac_pi_2`, `frac_pi_4` | 2π, π/2, π/4 | Chudnovsky's series |
 | `euler_gamma` | γ | Exponential series weighted by harmonic numbers |
 | `catalan` | G | Integral of a geometric series |
 | `apery` | ζ(3) | Alternating binomial series |
@@ -21,18 +20,23 @@ can lose a digit.
 The [second-kind Bessel functions](bessel-second.md) use bounds on
 γ and π/2 before rounding their final values.
 
-## Rounding and work limits
+## Rounding and refinement
 
 The [integer enclosures](../../crates/numkit/src/math/constants.rs)
 start at the result precision plus 16 places and double the working
-precision on an undecided step, up to 100,000 places. Both endpoints
-must round to the same representation with the same flags, and the
-rounded result must lie strictly outside the interval. This last test
-establishes inexactness even for γ and G, whose irrationality is unknown.
-Only the agreed flags reach the caller. Failure to decide within the
-budget or a request for unlimited precision returns a quiet NaN with
-`INSUFFICIENT_STORAGE`. The integer-root operation `sqrt_2` follows
-`sqrt_round` instead, including `INVALID_OPERATION` at unlimited precision.
+precision on an undecided step. Both endpoints must round to the same
+representation with the same flags, and the rounded result must lie
+strictly outside the interval. This last test establishes inexactness
+even for γ and G, whose irrationality is unknown. Only the agreed flags
+reach the caller. A request for unlimited precision, or an allocator that
+refuses the space, returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+
+An irrational constant lies at no rounding boundary, so the refinement
+ends for every constant here except possibly γ and G. If one of those
+were rational and equal to a boundary of the context, the refinement
+would continue until memory runs out. No such case is known. The integer-root
+operation `sqrt_2` follows `sqrt_round` instead, including `INVALID_OPERATION`
+at unlimited precision.
 
 For p working places the integer scale is B = 10ᵖ. The lower and upper
 bounds use floor and ceiling in each division, respectively. With
@@ -61,18 +65,24 @@ or by differentiating the beta integral for tˢ at s = 0. The tail
 after m terms is at most 2⁻ᵐ since ∫₀¹ −ln t dt = 1. The bit length
 of B suffices for m.
 
-**Alternating series.** Use π = 16 atan(1/5) − 4 atan(1/239) and
-atan(1/q) = Σ (−1)ᵏ / ((2k+1)q²ᵏ⁺¹) from k = 0. Scale the enclosure
-before rounding. For Apéry's constant use
+**Pi.** Sum Chudnovsky's series with binary splitting and divide once.
+The [bounds](../../crates/numkit/src/math/work.rs) are integers three
+units of 2⁻ᵇ on either side of the quotient, for b fractional bits.
+Convert to the decimal grid outwards and scale the enclosure before
+rounding.
+
+**Apéry.** Use
 ζ(3) = (5/2) Σ (−1)ᵏ⁻¹ / (k³ binomial(2k,k)) from k = 1.
 The ratio of successive magnitudes is k³/(2(k+1)²(2k+1)) < 1/4.
-Both series stop when the lower bound of a magnitude reaches zero.
-Its upper bound then covers the remainder with the first omitted sign.
-At most 2p+1 terms suffice since 4²ᵖ > (5/4)10ᵖ. All ratio factors
-fit in `u64` at the working limit. The series use a linear number of
-steps in p with growing integers, so runtime can grow quadratically.
+Stop when the lower bound of a magnitude reaches zero. Its upper bound
+then covers the remainder with the first omitted sign. At most 2p+1
+terms suffice since 4²ᵖ > (5/4)10ᵖ. Form the ratio factors as big
+integers from k = 1,000,000, where they leave `u64`.
 
-[Certified arctangent](certified-atan.md) uses these same Machin bounds
+The series for γ, G and ζ(3) use a linear number of steps in p with
+growing integers, so their runtime grows quadratically.
+
+[Certified arctangent](certified-atan.md) uses the same bounds on π
 for quarter and half multiples of π during argument reduction.
 
 ## Verification
@@ -82,7 +92,9 @@ with `python3 tools/decimal_constants.py` and python-flint 0.9.0.
 Arb must place the value strictly between adjacent decimals at 300
 fractional places. The [tests](../../crates/numkit/tests/math_constants.rs)
 check both bounds in all ten rounding modes through 256 significant
-digits, plus tight exponent limits, sticky flags, traps and exhaustion.
+digits, plus tight exponent limits, sticky flags, traps and exact
+contexts. [Longer results](../../crates/numkit/tests/wide_precision.rs)
+are checked past 100,000 digits.
 
 ```sh
 cargo test --locked --features alloc --test math_constants --test certified_log

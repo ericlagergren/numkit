@@ -10,18 +10,17 @@ round to the destination context in all ten modes.
 | `tan_certified(x)` | tangent |
 | `sin_cos_certified(x)` | (sine, cosine) from a shared reduction |
 
-Each call has a `_with_limit(x, w)` version. The default and maximum
-budget is 100,000 fractional decimal places. Either signed zero gives
-the signed input for sine and tangent, and positive one for cosine,
-with destination clamping. NaNs propagate and infinities signal invalid operation. These
-special results bypass the budget.
+Either signed zero gives the signed input for sine and tangent, and
+positive one for cosine, with destination clamping. NaNs propagate and
+infinities signal invalid operation.
 
-Other arguments need finite precision p within the budget and an
-adjusted exponent at most 1,572,864. Outside these limits or on an
-inconclusive decision the result is a quiet NaN and the call adds
+Other arguments need finite precision p. Working places grow until the
+decision holds. An argument with k integer digits needs about k + p
+digits of π, so `sin(1e1000000000)` computes a billion of them. An exact
+context, or an allocator that refuses the space, gives a quiet NaN with
 only `INSUFFICIENT_STORAGE`. Single calls skip the unused component.
 A pair returns both results and their combined flags, or two NaNs on
-exhaustion. For example, just below π/2, nearest rounding can already
+failure. For example, just below π/2, nearest rounding can already
 prove sine rounds to one while cosine still needs many more places.
 
 ## Phase enclosure
@@ -38,7 +37,7 @@ quotient calls for refinement.
 Write this floor as qB + b where |b| ≤ B/2, keeping q modulo four.
 The floor and the discarded input fraction together cost less than
 two quarter-turn units since 2/π < 1. If L and H enclose Bπ/2 by
-[Machin's formula](constants.md), take the reduced angle with sign b
+[Chudnovsky's series](constants.md), take the reduced angle with sign b
 and magnitude floor(|b|L/B) in units of 1/B. Its magnitude is less
 than one radian. An absolute error allowance of H−L+5 units covers
 the constant width, conversion from quarter-turns by π/2 < 2, and
@@ -46,12 +45,11 @@ a final unit for integer division. Both components have unit slope
 bounds on the whole real line. The enclosure remains valid even if
 the true angle is on the other side of a quadrant boundary.
 
-The place budget bounds the series grid. Input storage, integer
-products and reduction scratch are additional. After truncation a
-large argument has exponent between −w and 1,572,864 and at most
-1,572,865+w retained digits. Thus even the full reduction needs fewer
-than 5.58 million reciprocal bits and 120,000 splitting terms. These
-bounds precede any expansion of the decimal exponent.
+The working places bound the series grid. Input storage, integer
+products and reduction scratch are additional. After truncation an
+argument with k integer digits retains at most k+w digits. The full
+reduction needs fewer than 3.33(k+w) + 64 reciprocal bits. Before any
+expansion of the decimal exponent, ask the allocator for k + p digits.
 
 ## Series and projection
 
@@ -80,8 +78,9 @@ Require a determined sign and agreement on the full representation
 and all flags, including inexactness, at the two endpoints. Each
 rounding mode is monotone and tininess before rounding has a single
 threshold. These checks therefore cover every possible true value.
-Start at p+16 places and double up to the budget, retaining components
-already decided. Failed projections leave no flags in the caller.
+Start at p+16 places and double, retaining components already decided.
+Transcendence keeps the value off every rounding boundary, so the
+refinement ends. Failed projections leave no flags in the caller.
 
 ## Tiny displacements
 
@@ -103,8 +102,8 @@ For nonzero decimal x the tangent is finite and transcendental.
 The poles are odd multiples of π/2, and an algebraic value t = tan(x)
 would make exp(2ix) = (1+it)/(1−it) algebraic. Require the unrounded
 sine and cosine enclosures to be strictly on one side of zero. If a
-sign is unresolved, refine or report `INSUFFICIENT_STORAGE` on
-exhaustion. This keeps division by zero out of the caller's status.
+sign is unresolved, refine. This keeps division by zero out of the
+caller's status.
 
 Let [s₀,s₁] and [c₀,c₁] be integer bounds on B times the respective
 magnitudes. Enclose B |tan(x)| by
@@ -132,11 +131,11 @@ using directed MPFR at both ends of the decimal input interval, checking
 monotonicity there. It requires agreement after libmpdec rounding.
 The [tests](../../crates/numkit/tests/certified_trig.rs) exercise
 quadrant boundaries, near ties, subnormal status, the packed window
-cutoff and adjusted exponents through 1,572,864. The
+cutoff and adjusted exponents on both sides of it. The
 [tangent generator](../../tools/certified_tangent.py) also verifies
 a constant cosine sign across the input enclosure. The
 [tangent tests](../../crates/numkit/tests/certified_trig/tangent.rs)
-cover overflow and underflow, tight budgets on either side of a pole,
+cover overflow and underflow, arguments on either side of a pole,
 and outward corrections crossing a tiny midpoint.
 
 ```sh
@@ -148,9 +147,9 @@ cargo test --locked -p numkit --features alloc --test certified_trig
 ## Certified multiples of π
 
 [`sin_pi_certified`, `cos_pi_certified` and `tan_pi_certified`](../../crates/numkit/src/math/trig/certified/turn.rs)
-use the same destination projection and 100,000-place ceiling. Their
-`_with_limit` forms accept a smaller work budget. Exact axes and
-tangent at odd quarter-integers bypass the budget.
+use the same destination projection and refinement. Exact axes and
+tangent at odd quarter-integers need none and also work in an exact
+context.
 
 | x | sin(πx) | cos(πx) | tan(πx) |
 | --- | --- | --- | --- |
@@ -170,9 +169,8 @@ cos(2πx) by the double-angle identity, leaving only the cases above.
 Extract the integer parity and fractional digits of |x| exactly.
 Measure the signed offset d from its nearest half-integer before
 multiplication by π. This reduction uses the input coefficient, with no
-expansion of a positive exponent. It works beyond the adjusted exponent
-limit for radians. On the B = 10^w grid, truncating |d| costs less than
-π units in radians. With L ≤ Bπ ≤ H, the product division costs less
+expansion of a positive exponent. On the B = 10^w grid, truncating |d| costs
+less than π units in radians. With L ≤ Bπ ≤ H, the product division costs less
 than one more unit. H−L+5 therefore covers the entire phase error for
 the reused series on |πd| ≤ π/4.
 
@@ -192,12 +190,12 @@ spacing, even at p = 1.
 [Directed MPFR cases](../../tools/certified_turn.py) exercise all ten
 rounding modes. The [tests](../../crates/numkit/tests/certified_trig/turn.rs)
 also probe shifts of 10^−10000 on either side of axes, the minimum
-stored exponent, pole signs, clamps and exhausted budgets.
+stored exponent, pole signs, clamps and exact contexts.
 
 ## Certified normalized sinc
 
 [`sinc_pi_certified`](../../crates/numkit/src/math/trig/certified/turn/sinc.rs)
-rounds sin(πx)/(πx) with the same budget rules as the half-turn
+rounds sin(πx)/(πx) with the same refinement as the half-turn
 functions. Both signed zeros give one. Other integers give positive
 zero. For a nonintegral decimal argument the sine is a nonzero
 algebraic number and πx is transcendental, so an exact endpoint
@@ -222,7 +220,7 @@ The magnitude relative to r is sinc(d)/(1+d/k). It is below one when
 d > 0 or k|d| ≥ 1, and above one when d < 0 and k|d| < 1/10.
 
 Use this test only for |d| < 10^(−p−6) with a proved comparison and
-r exactly represented at p+2 digits within budget. The relative
+r exactly represented at p+2 digits. The relative
 displacement is below 2(|d|/k + 2d²) < 3·10^(−p−6). The exact ratio
 and local p-digit boundaries, including midpoints, all lie on the
 10^(adjusted(r)−p−1) grid. Thus a small perturbation on the proved side

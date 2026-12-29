@@ -105,7 +105,7 @@ fn both_outputs_obey_the_context() -> Test {
 }
 
 #[test]
-fn validation_and_work_limits() -> Test {
+fn validation_and_storage() -> Test {
     let mut cx = Context::new(12)?;
     cx.raise(Status::ROUNDED);
     for bad in [D::INFINITY, D::NAN, D::SNAN] {
@@ -119,7 +119,7 @@ fn validation_and_work_limits() -> Test {
     let invalid = Z::from_polar_with(&-D::ONE, &D::ZERO, &mut cx);
     assert_eq!(invalid, Err(ConversionError::Invalid));
     assert_eq!(cx.clear_status(), Status::ROUNDED);
-    let huge = D::new(1, -100_000_000);
+    let huge: D = "1e999999999999999".parse()?;
     let exhausted = Z::from_polar_with(&D::ZERO, &huge, &mut cx);
     assert_eq!(exhausted, Err(ConversionError::Range));
     assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);

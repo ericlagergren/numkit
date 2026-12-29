@@ -1,7 +1,7 @@
 //! Correctly rounded hyperbolic functions from exponential bounds.
 
 use super::{quotient, signed_bounds};
-use crate::{Context, Decimal, MAX_EXPONENT, Small, Status, math::MATH_PLACES};
+use crate::{Context, Decimal, MAX_EXPONENT, Small, Status, math::finer};
 
 /// Which function of the exponential to enclose.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,8 +117,11 @@ fn decide(
 
 impl Context {
     /// Correctly round the hyperbolic sine in the context's rounding
-    /// mode. Signed zero and infinity retain their signs.
-    /// See [`Self::sinh_certified_with_limit`] for the work limit.
+    /// mode. Signed zero and infinity retain their signs. Working places
+    /// grow until directed bounds decide the result and its conditions.
+    /// Exact products and divisions can need twice these places plus
+    /// carry space. An exact context gives a quiet NaN and raises only
+    /// [`Status::INSUFFICIENT_STORAGE`] for other inputs.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -128,36 +131,19 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sinh_certified(&mut self, x: &Decimal) -> Decimal {
-        self.sinh_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::sinh_certified`], with at most `max_precision` working
-    /// decimal places capped at 100,000. Exact products and divisions
-    /// can need twice this many digits plus carry space. NaNs, zeros
-    /// and infinities bypass the limit. Other inputs need a finite
-    /// context precision within the budget. If the rounding and flags
-    /// cannot be certified, return a quiet NaN and raise only
-    /// [`Status::INSUFFICIENT_STORAGE`].
-    pub fn sinh_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_hyperbolic(x, Function::Sinh, max_precision)
+        self.certified_hyperbolic(x, Function::Sinh)
     }
 
     /// Correctly round the hyperbolic cosine in the context's rounding
     /// mode. Either zero gives the context-rounded one. Either infinity
-    /// gives positive infinity. See [`Self::cosh_certified_with_limit`].
+    /// gives positive infinity. See [`Self::sinh_certified`] for the work.
     pub fn cosh_certified(&mut self, x: &Decimal) -> Decimal {
-        self.cosh_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::cosh_certified`], with the same working budget and
-    /// exhaustion behavior as [`Self::sinh_certified_with_limit`].
-    pub fn cosh_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_hyperbolic(x, Function::Cosh, max_precision)
+        self.certified_hyperbolic(x, Function::Cosh)
     }
 
     /// Correctly round the hyperbolic tangent in the context's rounding
     /// mode. Preserve signed zeros and map infinities to the context-rounded
-    /// unit with the input sign.
+    /// unit with the input sign. See [`Self::sinh_certified`] for the work.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -167,17 +153,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn tanh_certified(&mut self, x: &Decimal) -> Decimal {
-        self.tanh_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::tanh_certified`], with the same working budget and
-    /// exhaustion behavior as [`Self::sinh_certified_with_limit`].
-    pub fn tanh_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_hyperbolic(x, Function::Tanh, max_precision)
+        self.certified_hyperbolic(x, Function::Tanh)
     }
 
     /// Handle exact cases and local inequalities before refinement.
-    fn certified_hyperbolic(&mut self, x: &Decimal, function: Function, limit: usize) -> Decimal {
+    fn certified_hyperbolic(&mut self, x: &Decimal, function: Function) -> Decimal {
         let cosine = function == Function::Cosh;
         if let Some(n) = self.nan(&[x]) {
             return n;
@@ -196,8 +176,7 @@ impl Context {
                 self.round(x)
             };
         }
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         if function == Function::Tanh {
@@ -221,21 +200,19 @@ impl Context {
             // Integrating tanh² gives 0 < t − tanh(t) < t³/3.
             return tail(self, x, function == Function::Tanh);
         }
-        if a <= -(limit as i64) {
-            // The exponential's lower endpoint remains exactly one.
-            return self.limit();
-        }
-
-        let mut w = (self.p + 16 + a.unsigned_abs() as usize).min(limit);
+        // The tests above bound |a| by the precision and the input digits.
+        // For x ≠ 0 all three functions are transcendental, so the
+        // bounds eventually exclude every rounding boundary.
+        let mut w = self.p + 16 + a.unsigned_abs() as usize;
         loop {
             if let Some((z, flags)) = decide(*self, x, function, w) {
                 self.raise(flags);
                 return z;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

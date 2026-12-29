@@ -16,7 +16,7 @@
 
 use std::{fmt, str::FromStr};
 
-use numkit::{ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION, Operand};
+use numkit::{Context, ConversionError, Decimal, MAX_EXPONENT, Operand};
 
 /// A decimal stored as exact text. Retains trailing zeros, the sign of
 /// zero, infinities and signed quiet or signaling NaNs with their payloads.
@@ -29,8 +29,8 @@ impl SqliteDecimal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] when the coefficient, payload or
-    /// exponent would exceed the decimal parser's limits.
+    /// Returns [`ConversionError::Range`] when the exponent would exceed the
+    /// decimal parser's range.
     pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         Self::try_from(value.as_decimal().into_owned())
     }
@@ -50,9 +50,7 @@ impl TryFrom<Decimal> for SqliteDecimal {
     type Error = ConversionError;
 
     fn try_from(value: Decimal) -> Result<Self, Self::Error> {
-        if value.precision() > MAX_PRECISION
-            || value.exponent().unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64
-        {
+        if value.exponent().unsigned_abs() > (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64 {
             return Err(ConversionError::Range);
         }
         Ok(Self(value))
@@ -63,10 +61,6 @@ impl FromStr for SqliteDecimal {
     type Err = ConversionError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // Leave room for the sign, decimal point, exponent or NaN tag.
-        if s.len() > MAX_PRECISION + 32 {
-            return Err(ConversionError::Range);
-        }
         Self::try_from(s.parse::<Decimal>().map_err(|_| ConversionError::Invalid)?)
     }
 }

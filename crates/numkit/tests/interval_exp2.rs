@@ -60,24 +60,7 @@ fn mpfr_images() -> Test {
 }
 
 #[test]
-fn explicit_work_limits() -> Test {
-    let mut exact = Context::UNLIMITED.with_work_limit(3);
-    for n in [-16, 16] {
-        let x = I::singleton(D::from(n))?;
-        assert_eq!(x.exp2_with(&mut exact), Err(ConversionError::Range));
-        assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(x.exp2_with(&mut exact.with_work_limit(16))?.is_singleton());
-    }
-
-    let mut cx = Context::new(12)?.with_work_limit(3);
-    let half = I::singleton(D::new(5, 1))?;
-    assert_eq!(half.exp2_with(&mut cx), Err(ConversionError::Range));
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-    Ok(())
-}
-
-#[test]
-fn exact_powers_and_limits() -> Test {
+fn exact_powers() -> Test {
     let mut exact = Context::UNLIMITED;
     for n in [-4096, -3, 0, 4096] {
         let x = I::singleton(D::from(n))?;
@@ -88,13 +71,23 @@ fn exact_powers_and_limits() -> Test {
         assert!(exact.status().is_empty());
     }
     let beyond = D::from(MAX_PRECISION + 1);
-    for x in [-&beyond, beyond, D::new(5, 1)] {
+    for x in [-&beyond, beyond] {
+        let image = I::singleton(x)?.exp2_with(&mut exact)?;
+        assert!(image.is_singleton());
+        assert_eq!(exact.clear_status(), Status::EMPTY);
+    }
+    for x in [
+        D::new(5, 1),
+        "1e17".parse()?,
+        "-1e17".parse()?,
+        "1e999999999999999999".parse()?,
+    ] {
         let result = I::singleton(x)?.exp2_with(&mut exact);
         assert_eq!(result, Err(ConversionError::Range));
         assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
 
-    // At eight digits, ±50,001 use certified logarithms and exponentials.
+    // At eight digits, these use certified logarithms and exponentials.
     let mut cx = Context::new(8)?;
     for n in [-50_001, -50_000, 50_000, 50_001] {
         let x = I::singleton(D::from(n))?;
@@ -103,12 +96,12 @@ fn exact_powers_and_limits() -> Test {
         assert!(lo.to_rational()? <= y && hi.to_rational()? >= y);
         assert!(cx.clear_status().contains(Status::INEXACT));
     }
-    let mut work = Context::new(100_001)?;
+    let mut exact = Context::UNLIMITED;
     let half = I::singleton(D::new(5, 1))?;
-    assert_eq!(half.exp2_with(&mut work), Err(ConversionError::Range));
-    assert_eq!(work.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(half.exp2_with(&mut exact), Err(ConversionError::Range));
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     let one = I::singleton(D::ONE)?;
-    assert_eq!(one.exp2_with(&mut work)?, I::singleton(D::from(2))?);
+    assert_eq!(one.exp2_with(&mut exact)?, I::singleton(D::from(2))?);
     Ok(())
 }
 

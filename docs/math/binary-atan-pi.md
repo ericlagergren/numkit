@@ -61,10 +61,10 @@ Once the upper bound on t^(2j) falls below 2^−w for w working
 bits, enclose the result between the partial sums just before and
 after that term. No estimate of an unknown tail sign is needed.
 
-The [integer Machin bounds](../../crates/numkit/src/math/constants.rs)
-use π = 16 atan(1/5) − 4 atan(1/239). The same alternating series
-used for decimal constants runs at integer scale 2^w. Divide the
-normalized atan bounds by the opposite π endpoints before restoring
+The [shared Chudnovsky bounds](../../crates/numkit/src/math/work.rs)
+enclose π in units of 2^−w using binary splitting, an integer square
+root and directed error bounds. Divide the normalized atan bounds
+by the opposite π endpoints before restoring
 the factor 2^−g, if any. Even twice the largest possible gap is at
 most 4 × `MAX_EXPONENT` + 8 × `MAX_PRECISION`, within a signed
 64-bit exponent. A distant term affects only the guard and sticky

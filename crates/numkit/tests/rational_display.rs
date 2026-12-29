@@ -1,11 +1,11 @@
-//! Bounded decimal input and one-step rounding to three output styles.
+//! Decimal input and one-step rounding to three output styles.
 use numkit::{
     ConversionError::{self, Invalid, Range},
     Fixed256, Rational32, Rational64, Rational128, Rational256, Rounding,
 };
 
 #[test]
-fn grammar_and_limits() -> Result<(), ConversionError> {
+fn grammar_and_range() -> Result<(), ConversionError> {
     for (text, n, d) in [
         ("-0.1(6)", -1, 6),
         ("+1.25e-3", 1, 800),
@@ -28,31 +28,26 @@ fn grammar_and_limits() -> Result<(), ConversionError> {
         assert_eq!(Rational256::parse_decimal(s), Err(Invalid), "{s}");
     }
     assert_eq!(
-        Rational32::parse_decimal_with_limit("1.2(3)e-03", 6)?,
+        Rational32::parse_decimal("1.2(3)e-03")?,
         Rational32::new(37, 30000)?
     );
-    for s in ["1.2(3)e-03", "1.2(3)e001", "1e-2147483648", "1e2147483648"] {
-        assert_eq!(
-            Rational64::parse_decimal_with_limit(s, 5),
-            Err(Range),
-            "{s}"
-        );
+    for s in ["1e-2147483648", "1e2147483648", "1e78", "1e-78"] {
+        assert_eq!(Rational64::parse_decimal(s), Err(Range), "{s}");
     }
     let long = format!("0.({})", "3".repeat(153));
     assert_eq!(Rational32::parse_decimal(&long)?, Rational32::new(1, 3)?);
-    assert_eq!(Rational32::parse_decimal_with_limit(&long, 153), Err(Range));
     let longer = format!("0.({})", "3".repeat(154));
     #[cfg(feature = "alloc")]
     assert_eq!(
-        Rational256::parse_decimal_with_limit(&longer, usize::MAX)?,
+        Rational256::parse_decimal(&longer)?,
         "1/3".parse::<Rational256>()?
     );
     #[cfg(not(feature = "alloc"))]
-    assert_eq!(
-        Rational256::parse_decimal_with_limit(&longer, usize::MAX),
-        Err(Range)
-    );
+    assert_eq!(Rational256::parse_decimal(&longer), Err(Range));
     assert_eq!(Rational256::parse_decimal("0e153")?, Rational256::ZERO);
+    #[cfg(feature = "alloc")]
+    assert_eq!(Rational256::parse_decimal("0e154")?, Rational256::ZERO);
+    #[cfg(not(feature = "alloc"))]
     assert_eq!(Rational256::parse_decimal("0e154"), Err(Range));
     Ok(())
 }

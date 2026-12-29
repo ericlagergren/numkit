@@ -3,7 +3,7 @@
 mod arcs;
 
 use super::{Context, Float, Rounding, Status};
-use crate::{MAX_PRECISION, math::binary_pi_bounds};
+use crate::{MAX_PRECISION, math::pi_bounds};
 
 /// Enclose atan(t)/t for t in [a,b] × 2^k and 0 < t ≤ 3/5.
 /// Each alternating tail lies between two consecutive partial sums.
@@ -176,7 +176,7 @@ impl Context {
             let Ok(work) = Self::new(bits) else {
                 break;
             };
-            let (pi_lo, pi_hi) = binary_pi_bounds(bits);
+            let (pi_lo, pi_hi) = pi_bounds(bits);
             let pi = (
                 Float::finite(false, pi_lo, -(bits as i64)),
                 Float::finite(false, pi_hi, -(bits as i64)),

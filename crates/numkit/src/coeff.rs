@@ -52,6 +52,16 @@ pub(crate) enum Coeff<#[cfg(has_allocator_api)] A: Allocator = Global> {
 /// Square-free screen for nonterminating denominators.
 const WHEEL: u64 = 3 * 7 * 11 * 13 * 17 * 19 * 23 * 29;
 
+/// Whether the allocator can supply a coefficient of this many digits.
+/// Exact results that need more storage than the machine has are reported
+/// as a condition instead of aborting the process.
+pub(crate) fn fits(digits: u64) -> bool {
+    // Skip the probe for less than a megabyte.
+    digits < 1 << 21
+        || usize::try_from(digits / 19 + 1)
+            .is_ok_and(|n| Vec::<u64>::new().try_reserve_exact(n).is_ok())
+}
+
 /// Compute an exact power of ten for a bounded digit count.
 pub(crate) fn ten(n: usize) -> BigUint {
     if let Some(&v) = POW10.get(n) {

@@ -97,27 +97,18 @@ fn check_vectors(
 }
 
 #[test]
-fn refine_or_signal_exhaustion() -> Test {
+fn refinement_near_a_midpoint() -> Test {
     let mut cx = Context::new(3)?;
     // Just below ln(1.245), a half-even rounding boundary for exp.
     let x: Decimal = "0.2191355299166709374175024293869911743991005028681846157353019851475344417831998966341852".parse()?;
     cx.traps = Status::INSUFFICIENT_STORAGE | Status::INEXACT;
     cx.raise(Status::OVERFLOW);
-    for _ in 0..2 {
-        assert_eq!(
-            cx.checked(|c| c.exp_certified_with_limit(&x, 30)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-    }
+    assert_eq!(cx.exp_certified(&x), Decimal::new(124, 2));
+    assert_eq!(cx.check(), Err(Status::INEXACT));
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::ROUNDED | Status::INEXACT
     );
-    assert_eq!(cx.exp_certified_with_limit(&x, 140), Decimal::new(124, 2));
-    assert_eq!(cx.check(), Err(Status::INEXACT));
-    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
-    assert!(cx.exp_certified_with_limit(&x, 2).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut exact = Context::UNLIMITED;
     assert!(exact.exp_certified(&Decimal::ONE).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
@@ -128,7 +119,7 @@ fn refine_or_signal_exhaustion() -> Test {
 fn exact_and_special_inputs() -> Test {
     let mut cx = Context::DEFAULT;
     for x in [Decimal::ZERO, -Decimal::ZERO] {
-        assert_eq!(cx.exp_certified_with_limit(&x, 0), Decimal::ONE);
+        assert_eq!(cx.exp_certified(&x), Decimal::ONE);
     }
     assert_eq!(cx.exp_certified(&Decimal::INFINITY), Decimal::INFINITY);
     let z = cx.exp_certified(&-Decimal::INFINITY);
@@ -139,7 +130,7 @@ fn exact_and_special_inputs() -> Test {
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     let mut clamped = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
     for x in [Decimal::ZERO, -Decimal::INFINITY] {
-        let z = clamped.exp_certified_with_limit(&x, 0);
+        let z = clamped.exp_certified(&x);
         assert_eq!(z.exponent(), -2);
         assert_eq!(clamped.clear_status(), Status::CLAMPED);
     }
@@ -180,14 +171,14 @@ fn enormous_exponents() -> Test {
 }
 
 #[test]
-fn shifted_specials_and_budgets() -> Test {
+fn shifted_specials_and_ranges() -> Test {
     let mut cx = Context::new(4)?;
     for x in ["0.00", "-0.000", "0E+2", "-NaN7", "Infinity"] {
-        let z = cx.exp_m1_certified_with_limit(&x.parse()?, 0);
+        let z = cx.exp_m1_certified(&x.parse()?);
         assert_eq!(z.to_string(), x);
         assert_eq!(cx.clear_status(), Status::EMPTY);
     }
-    let z = cx.exp_m1_certified_with_limit(&"sNaN8".parse()?, 0);
+    let z = cx.exp_m1_certified(&"sNaN8".parse()?);
     assert_eq!(z.to_string(), "NaN8");
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     let mut clamped = cx.with_exponents(-1, 1)?.with_clamp(true);
@@ -196,18 +187,22 @@ fn shifted_specials_and_budgets() -> Test {
         ("-0", "-0.00"),
         ("0.00000", "0.0000"),
     ] {
-        let z = clamped.exp_m1_certified_with_limit(&s.parse()?, 0);
+        let z = clamped.exp_m1_certified(&s.parse()?);
         assert_eq!(z.to_string(), out);
         assert_eq!(clamped.clear_status(), Status::CLAMPED);
     }
-    for mut c in [Context::UNLIMITED, Context::new(100_001)?] {
-        assert_eq!(c.exp_m1_certified(&-Decimal::INFINITY), -Decimal::ONE);
-        assert!(c.exp_m1_certified(&Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for s in ["1", "1e-500", "-1e500", "1e500"] {
-        assert!(cx.exp_m1_certified_with_limit(&s.parse()?, 3).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(exact.exp_m1_certified(&-Decimal::INFINITY), -Decimal::ONE);
+    assert!(exact.exp_m1_certified(&Decimal::ONE).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for (s, want) in [
+        ("1", "1.718"),
+        ("1e-500", "1.000E-500"),
+        ("-1e500", "-1.000"),
+        ("1e500", "Infinity"),
+    ] {
+        assert_eq!(cx.exp_m1_certified(&s.parse()?).to_string(), want);
+        assert!(cx.clear_status().contains(Status::INEXACT));
     }
     Ok(())
 }
@@ -218,22 +213,12 @@ fn shifted_refinement_and_traps() -> Test {
     // The lower decimal neighbor of ln(2.245) in the MPFR fixture.
     let x = "0.808705521194217615800306759999205018140870882921362533359981511629397733796245978399229813".parse()?;
     cx.raise(Status::OVERFLOW);
-    for _ in 0..2 {
-        assert_eq!(
-            cx.checked(|c| c.exp_m1_certified_with_limit(&x, 40)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-    }
+    assert_eq!(cx.exp_m1_certified(&x), Decimal::new(124, 2));
+    assert_eq!(cx.check(), Err(Status::INEXACT));
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    assert_eq!(
-        cx.exp_m1_certified_with_limit(&x, 140),
-        Decimal::new(124, 2)
-    );
-    assert_eq!(cx.check(), Err(Status::INEXACT));
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
@@ -243,15 +228,10 @@ fn shifted_cancellation_and_tiny_boundary() -> Test {
     // vanishingly small correction would round to the wrong neighbor.
     let mut cx = Context::new(50)?;
     let x = Decimal::new(5, 50);
-    assert!(cx.exp_m1_certified_with_limit(&x, 50).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     for (mode, digit) in [(Rounding::HalfEven, 1), (Rounding::Ceiling, 2)] {
         cx.rounding = mode;
         let expected = format!("5.{}{}E-50", "0".repeat(48), digit);
-        assert_eq!(
-            cx.exp_m1_certified_with_limit(&x, 250).to_string(),
-            expected
-        );
+        assert_eq!(cx.exp_m1_certified(&x).to_string(), expected);
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
     // Exactly at a power of ten, expm1(−x) is smaller in magnitude.
@@ -259,9 +239,9 @@ fn shifted_cancellation_and_tiny_boundary() -> Test {
     let mut cx = Context::new(3)?.with_exponents(-20, 20)?;
     let tiny = Decimal::new(1, 20);
     let inexact = Status::ROUNDED | Status::INEXACT;
-    assert_eq!(cx.exp_m1_certified_with_limit(&tiny, 3), tiny);
+    assert_eq!(cx.exp_m1_certified(&tiny), tiny);
     assert_eq!(cx.clear_status(), inexact);
-    assert_eq!(cx.exp_m1_certified_with_limit(&-tiny.clone(), 3), -tiny);
+    assert_eq!(cx.exp_m1_certified(&-tiny.clone()), -tiny);
     assert_eq!(
         cx.clear_status(),
         inexact | Status::SUBNORMAL | Status::UNDERFLOW
@@ -279,7 +259,7 @@ fn shifted_large_exponent_gaps() -> Test {
         ("-15", "-0.9999"),
         ("-1e999999999999999999", "-0.9999"),
     ] {
-        let got = cx.exp_m1_certified_with_limit(&x.parse()?, 4);
+        let got = cx.exp_m1_certified(&x.parse()?);
         assert_eq!(got.to_string(), z);
         assert_eq!(cx.clear_status(), inexact);
     }

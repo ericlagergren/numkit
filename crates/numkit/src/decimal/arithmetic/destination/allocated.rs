@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
-use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
+use crate::{Coeff, Kind, Operand, Status, coeff::fits, traits::number::DecimalRef};
 
 impl DecimalRef<'_> {
     /// Count significant digits of a canonical magnitude.
@@ -90,7 +90,7 @@ impl Context {
         if x.exp != y.exp {
             // Leave oversized exact shifts to the shared expansion check,
             // including its special handling of a zero coefficient.
-            if self.exact && x.exp.abs_diff(y.exp) > self.expansion() as u64 {
+            if self.exact && !fits(x.exp.abs_diff(y.exp)) {
                 return None;
             }
             // Next to a full significand only a guard digit and a sticky bit
@@ -276,7 +276,7 @@ impl Context {
         let mut small = y.small;
         if self.exact {
             if ((exp > ye && !matches!(a, Small(0))) || (ye > exp && !y.zero()))
-                && exp.abs_diff(ye) > self.expansion() as u64
+                && !fits(exp.abs_diff(ye))
             {
                 self.flags |= Status::INSUFFICIENT_STORAGE;
                 return out.special(Kind::Quiet, false);
@@ -652,23 +652,21 @@ impl Context {
             return self.round_in(out, x);
         }
         let gap = x.exp - y.exp;
-        let width = if self.exact { self.expansion() } else { self.p };
+        // An exact context accepts a quotient of any width.
+        let width = if self.exact {
+            i64::MAX as u64
+        } else {
+            self.p as u64
+        };
         let delta = gap + x.digits() - y.digits();
         let exp = x.exp.min(y.exp);
         if x.zero() || (delta < 0 && gap <= 0) {
             out.set_magnitude(x);
             return self.finish_in(out, x.neg, exp, false);
         }
-        // A zero integer quotient still needs the dividend padded to the
-        // smaller exponent. Match the expansion check in quot_rem.
-        if self.exact && delta < 0 && gap > width as i64 {
-            self.flags |= Status::INSUFFICIENT_STORAGE;
-            return out.special(Kind::Quiet, false);
-        }
         if gap == 0
-            && width != 0
             && let (Some(a), Some(b)) = (x.small, y.small)
-            && (delta < width as i64 || ((a / b).ilog10() as usize) < width)
+            && (delta < width as i64 || u64::from((a / b).ilog10()) < width)
         {
             out.coeff = Small(a % b);
             return self.finish_in(out, x.neg, exp, false);
@@ -684,7 +682,7 @@ impl Context {
         if delta <= width as i64 {
             let mut words = out.result_words();
             let (r, digits) = scratch.write_remainder(&mut words, x.limbs, y.limbs, gap);
-            if digits <= width {
+            if digits as u64 <= width {
                 out.coeff = r;
                 return self.finish_in(out, x.neg, exp, false);
             }

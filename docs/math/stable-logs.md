@@ -1,7 +1,6 @@
 # Shifted logarithms, exponentials and log-sum-exp
 
-The 100,000-place work budget below is the default. Use
-`Context::with_work_limit` to set a different budget.
+
 
 The [allocation-backed Context methods](../../crates/numkit/src/math/extended/stable.rs)
 accept decimal operands and return a `Decimal` using the caller's rounding
@@ -30,31 +29,28 @@ for x < 1, with their own series and work limits.
 For directed checks on both the representation and the flags, see
 [certified shifted logarithms](certified-shifted-logs.md).
 
-## Accuracy and resource limits
+## Accuracy and storage
 
 Exact cases round in the destination context, including its exponent
 clamp. Other finite results use guarded approximations with `INEXACT`
 and `ROUNDED`. Range flags follow the final result. Internal contexts
-keep speculative conditions local. The guarded methods have no universal
-correct-rounding guarantee. Inputs very close to a rounding boundary may
-still select the adjacent value. The [certified exponential](certified-exp.md)
-covers one step of log-sum-exp, with subsequent steps subject to the
-guarded contract.
+keep speculative conditions local. The guarded methods allow 14 guard
+digits for their working error, without a proved bound. The
+[certified exponential](certified-exp.md) covers one step of log-sum-exp,
+with subsequent steps subject to the guarded contract.
 
-A workspace has at most 100,000 fractional decimal places, including
-guard digits. Large input coefficients and exact arithmetic can use
-additional storage. Unsupported exact-context computations and exhausted
-workspaces signal `INSUFFICIENT_STORAGE` and return a quiet NaN.
+Working places double until the guard digits leave the rounding no choice.
+Exact results and midpoints are handled first, so this ends. Unsupported
+exact-context computations, and an allocator that refuses the space,
+signal `INSUFFICIENT_STORAGE` and return a quiet NaN.
 
 ## Certified shifted powers
 
 [`exp2m1_certified` and `exp10m1_certified`](../../crates/numkit/src/math/certified_exp/powers/minus_one.rs)
-round the entire shifted expression once. Their `_with_limit` forms cap
-working places at the smaller of the requested limit and 100,000. Except
-for NaNs, infinities and signed zeros, finite-precision contexts require
-at least the destination precision p. Exact contexts support integers of
-absolute value up to the cap. An unresolved decision raises only
-`INSUFFICIENT_STORAGE` and returns a quiet NaN.
+round the entire shifted expression once. Exact contexts support integers.
+Other finite nonzero inputs need a finite precision p. A quiet NaN with
+only `INSUFFICIENT_STORAGE` reports an unsupported exact request or an
+allocator that refuses the space.
 
 For a nonzero integer n of magnitude k, the coefficient of 10^n − 1
 has k nines and exponent min(n, 0). Keep at most p+1 nines and adjust
@@ -72,7 +68,7 @@ one outwards **before** destination rounding. A nonintegral decimal
 power of either base is irrational since 2 divides each base exactly
 once. Commit only if both resulting endpoints round inexactly to the
 same signed representation with matching conditions. Double the working
-places w on ambiguity, up to the cap. Alignment for subtraction stops at
+places w on ambiguity. Alignment for subtraction stops at
 4w+32 places. A long input can still require scanning its full coefficient.
 
 For a tiny input with adjusted exponent a ≤ −w−3, enclose t = x ln(b)
@@ -84,8 +80,8 @@ when the leading term lies extremely close to a rounding boundary.
 The [directed MPFR generator](../../tools/certified_shifted_powers.py)
 covers near-ties, narrow exponent limits and tiny inputs. The
 [regression tests](../../crates/numkit/tests/certified_shifted_powers.rs)
-also compare integer cases with exact coefficients and exercise budget
-failures and sticky flags.
+also compare integer cases with exact coefficients and exercise exact
+contexts and sticky flags.
 
 ## Guarded functions
 
@@ -96,31 +92,27 @@ cancellation or multiplication by a large exponent. The shared
 [working kernels](../../crates/numkit/src/math/work.rs) evaluate the
 logarithm as a mantissa contribution plus a multiple of ln(10), and the
 exponential with its decimal exponent kept separate. A guard-digit test
-can request a second evaluation with more places.
+can request further evaluations with twice the places.
 
-- Near −1, form 1 + x in an exact context before taking a logarithm.
-  If the stored exponent exceeds 100,000, omitting the one changes
-  ln(x) by less than 1/x. Handle a large exact power of ten separately
-  so that `log10p1` approaches its integer answer from above.
+- Test the exact sum 1 + x for a power of the base when it can be one.
+  Round 1 + x to two more digits than the workspace before taking a
+  logarithm. Handle a large exact power of ten separately so that
+  `log10p1` approaches its integer answer from above.
 - For |x| below 10^(−p−32), where p is the target precision, scale
   the mantissa by 1/ln(b) or ln(b) and restore the original exponent.
   The relative corrections in ln(1+x)/x and (exp(t)−1)/t, t = x ln(b),
   are O(|x|). This retains significant digits even when the input
   exponent is far outside the workspace. The irrational factor can
-  leave the linear term closer to a rounding boundary than one input
-  quantum. Unless the quadratic term lies at least 32 places below that
-  quantum, evaluate the full shifted function when cancellation fits
-  the workspace, so a retry retains the term. For `exp10` keep the side
-  of one indicated by the sign of x.
+  leave the linear term close to a rounding boundary. A retry with more
+  places than the quadratic term needs evaluates the full function. For
+  `exp10` keep the side of one indicated by the sign of x.
 - For a large negative exponent the shifted exponential approaches −1
   from above. When this gap is below the guard digits a positive tail
   keeps the correct side for directed rounding. At magnitude 10¹⁹ or
   above, 2^|x| and 10^|x| exceed every supported destination range.
 - For binary integer exponents up to 4(p+8) in magnitude, use 2^n or
-  5^n × 10^(−n) before subtraction. The coefficient construction is
-  limited to n ≤ 100,000. Larger positive powers beyond 4(p+8) have
-  more digits than the requested precision. In exact contexts the
-  base-ten subtraction also has a 100,000-place limit.
+  5^n × 10^(−n) before subtraction. Larger positive powers have more
+  digits than the requested precision.
 
 ### Two-argument function
 
@@ -165,19 +157,18 @@ negative powers. This contradicts the transcendence of e.
    t(1−10^−w) ≤ ln(1+t) ≤ t. The separate exponent keeps the correction
    even when it lies below the smallest representable positive number.
 3. Add both bounds to a with the destination settings. Commit only
-   agreeing inexact representations and conditions, otherwise double w
-   up to the limit. If the upper gap is at most −10¹⁹, the correction
+   agreeing inexact representations and conditions, otherwise double w.
+   If the upper gap is at most −10¹⁹, the correction
    lies strictly between zero and 10^(−4·10¹⁸), since e⁵ > 100. Every
    possible input quantum and every destination rounding boundary is on
    a grid coarser than 10^(−2·10¹⁸). A positive perturbation below the
    input quantum and the adjacent rounding boundaries therefore suffices.
    For a = 0 round a positive value below half the least subnormal.
 
-For finite operands, `logaddexp_certified_with_limit` needs a finite
-destination precision p and a budget at least p. Start at p+24 places
-or the limit if smaller. Both methods cap w at 100,000. Exact products
-may use 2w digits plus carry space. The initial subtraction and final
-addition can also operate on full input coefficients. Failure to decide
+Finite operands need a finite destination precision p. Start at p+24
+places. Exact products may use 2w digits plus carry space. The initial
+subtraction and final addition can also operate on full input
+coefficients. An exact context, or an allocator that refuses the space,
 returns a quiet NaN and raises only `INSUFFICIENT_STORAGE`.
 
 The [MPFR generator](../../tools/certified_logaddexp.py) uses the direct

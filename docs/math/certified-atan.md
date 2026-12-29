@@ -1,19 +1,19 @@
 # Certified decimal arctangent
 
 With `alloc`, [`Context::atan_certified`](../../crates/numkit/src/math/certified_atan.rs)
-rounds the principal arctangent in radians. The `_with_limit` variant
-takes a working decimal place budget, capped at 100,000. NaNs propagate
-and signed zeros pass through destination rounding, including exponent
-clamping. All other inputs need finite precision p within the budget.
-An inconclusive result adds only `INSUFFICIENT_STORAGE` to the existing
-status and returns a quiet NaN.
+rounds the principal arctangent in radians. NaNs propagate and signed
+zeros pass through destination rounding, including exponent clamping.
+All other inputs need finite precision p. Working places grow until the
+result is certain. An exact context, or an allocator that refuses the
+space, adds only `INSUFFICIENT_STORAGE` to the existing status and
+returns a quiet NaN.
 
 ## Reduction to a small positive argument
 
 At w decimal places let B = 10^w. Compute the magnitude first. For
 u = |x| > 0, use t = u below one and t = 1/u at or above one. In the
 latter case the result is π/2 − atan(t). Infinities give ±π/2. All
-multiples of π use the [Machin enclosures](constants.md).
+multiples of π use the [enclosures of Chudnovsky's series](constants.md).
 
 Enclose Bt by integers L and H. For u < 1 use decimal shifts and a
 discarded-tail flag. For a reciprocal with adjusted exponent a ≥ w,
@@ -77,24 +77,23 @@ the algebraic number (1+ix)/(1−ix), contradicting Hermite–Lindemann.
 The infinite limits are transcendental too. Thus an accepted endpoint
 pair must agree on the rounded representation and all final flags,
 including inexactness. All ten rounding modes are monotone, and the
-pre-rounding tininess boundary is a single threshold. Double w up to
-the budget on a disagreement. Input storage and exact intermediate
-products are additional to the working place budget.
+pre-rounding tininess boundary is a single threshold. Double w on a
+disagreement. Input storage and exact intermediate products are
+additional to the working places.
 
 The [generator](../../tools/certified_atan.py) uses directed MPFR and
 libmpdec. The [tests](../../crates/numkit/tests/certified_atan.rs)
 cover both sides of the reduction thresholds, positive and negative
 limits, midpoint crossings, long prefixes, exact tiny witnesses,
-untouched flags on retries and trapped exhaustion.
+untouched flags on retries and trapped conditions.
 
 ## Certified half-turn angles
 
 [`atan_pi_certified` and `atan2_pi_certified`](../../crates/numkit/src/math/certified_atan/polar/turn.rs)
-give the principal angles divided by π. Both have a `_with_limit` form,
-with the same 100,000-place ceiling. Inputs on an axis or a diagonal,
+give the principal angles divided by π. Inputs on an axis or a diagonal,
 including infinite arguments, give exact multiples of ¼ before final
 rounding. Preserve the sign of y even on the negative axis. These
-cases and NaNs bypass the work budget.
+cases also work in an exact context.
 
 For the remaining finite inputs the slope t is rational and nonzero
 with |t| ≠ 1. If θ/π were rational, 2cos(2θ) would be an algebraic
@@ -129,11 +128,9 @@ clamped and subnormal projections and exhaustion.
 ## Polar angles
 
 [`Context::atan2_certified(y, x)`](../../crates/numkit/src/math/certified_atan/polar.rs)
-and `atan2_certified_with_limit(y, x, w)` use the same refinement and
-failure rules. NaNs and exact zero outputs bypass the budget. The sign
-of y selects the sign of the angle even on either side of the negative
-axis. Exact zero outputs start at exponent zero and respect clamping.
-All angles are in radians.
+uses the same refinement and failure rules. The sign of y selects the sign of
+the angle even on either side of the negative axis. Exact zero outputs start at
+exponent zero and respect clamping. All angles are in radians.
 
 | Condition, checked in order | Magnitude |
 | --- | --- |
@@ -190,12 +187,10 @@ and perturbations above and below a tiny quotient tie.
 ## Inverse sine and cosine
 
 [The principal inverse functions](../../crates/numkit/src/math/certified_atan/arcs.rs)
-`asin_certified` and `acos_certified` return radians. Their
-`_with_limit` variants share the arctangent budget and retry rules.
-Check |x| ≤ 1 on the exact input, including any digits beyond the
-working budget. NaNs, invalid arguments and exact zero answers bypass
-that budget. For sine, either zero retains its sign and exponent
-subject to destination clamping. For cosine, +1 gives +0 starting
+`asin_certified` and `acos_certified` return radians and share the
+arctangent retry rules. Check |x| ≤ 1 on the exact input, including any
+digits beyond the working places. For sine, either zero retains its sign and
+exponent subject to destination clamping. For cosine, +1 gives +0 starting
 at exponent zero. The remaining special angles use π or ±π/2.
 
 For 0 < u = |x| < 1, use positive half-angle tangents
@@ -211,7 +206,7 @@ outwards, reversing the endpoints of any denominator interval.
 The denominators on this grid are at least B. Apply the arctangent
 enclosure above and double its endpoints. Use odd symmetry for
 negative sine inputs and π − acos(u) for negative cosine inputs.
-Near +1 the small cosine angle is computed directly. Its budget
+Near +1 the small cosine angle is computed directly. The working places
 may have to reach the first non-nine after the decimal point before
 the input enclosure can exclude +1.
 
@@ -229,15 +224,13 @@ as for arctangent. The [generator](../../tools/certified_arcs.py)
 uses directed MPFR and libmpdec on both sides of decimal rounding
 boundaries and near ±1. The [additional checks](../../crates/numkit/tests/certified_atan/arcs.rs)
 exercise exact signed zeros, domain failures, long tails, outward
-tiny corrections and a budget retry at 1−10^−300.
+tiny corrections and a retry at 1−10^−300.
 
 ## Certified inverse half-turn sine and cosine
 
 [`asin_pi_certified` and `acos_pi_certified`](../../crates/numkit/src/math/certified_atan/arcs/turn.rs)
-round principal angles divided by π. The `_with_limit` forms take the
-same 100,000-place ceiling. Check the full input against [−1,1] before
-any truncation. NaNs, domain errors and all rational results bypass
-the work budget.
+round principal angles divided by π. Check the full input against [−1,1]
+before any truncation.
 
 If the half-turn angle is rational then twice the decimal argument is
 a rational algebraic integer by the root-of-unity expressions for sine
@@ -253,8 +246,8 @@ and cosine. This leaves exactly five inputs.
 
 The repeating sixths and thirds use ordinary context division, which
 raises `INVALID_OPERATION` in an exact context. Irrational results need
-a finite precision within budget. Failure to decide yields a quiet NaN
-and `INSUFFICIENT_STORAGE`.
+a finite precision and otherwise yield a quiet NaN with
+`INSUFFICIENT_STORAGE`.
 
 For general inputs divide the unrounded radian enclosure above by
 opposite endpoints for π. Two small-angle branches keep the decimal
@@ -278,5 +271,5 @@ the derivative gives 0 < asin(u)−u < u³ on (0,½).
 
 The [MPFR generator](../../tools/certified_arc_pi.py) covers all ten
 modes. The [tests](../../crates/numkit/tests/certified_arc_pi.rs) also
-exercise 10,000-place endpoint neighbors, exact and tight budgets,
+exercise 10,000-place endpoint neighbors, exact contexts,
 pre-rounding subnormals, input-domain checks and sticky conditions.

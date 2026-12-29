@@ -51,8 +51,8 @@ Take the hull of the candidate intervals and round outward to p digits.
 
 The [scalar kernels](../../crates/numkit/src/math/fresnel.rs) compute directed
 bounds for the integrated Taylor series. They bound π/2 via the
-[Machin formula](../../crates/numkit/src/math/constants.rs), use the alternating
-tail once magnitudes decrease, and increase working precision until
+[Chudnovsky series](../../crates/numkit/src/math/constants.rs), use the
+alternating tail once magnitudes decrease, and increase working precision until
 the rounding and inexactness tests agree. The tiny-input path uses
 the leading term with a strictly negative magnitude correction.
 The scalar limits are 1,024 working digits and 4,096 series advances

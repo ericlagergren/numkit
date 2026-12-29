@@ -13,8 +13,7 @@ round to the destination in all ten modes.
 Check the exact domain first. NaNs propagate and other arguments
 outside these domains signal invalid operation. Exact zeros pass
 through destination rounding, including exponent clamping. The zero
-for acosh starts at exponent zero. Special and exact results bypass
-the working budget.
+for acosh starts at exponent zero.
 
 ## Scaled radicals
 
@@ -78,17 +77,16 @@ Require agreement on the destination representation and all flags,
 including inexactness, at both endpoints. All ten rounding modes
 are monotone and tininess before rounding has one threshold.
 
-The `_with_limit(x, w)` variants cap fractional working places.
-The default and maximum are 100,000. Finite nonzero answers need
-a finite destination precision within the budget. Refine by doubling
-up to the limit. On exhaustion return a quiet NaN and add only
-`INSUFFICIENT_STORAGE`. Near one the budget may have to reach the
+Finite nonzero answers need a finite destination precision. Refine by
+doubling the working places w. An exact context, or an allocator that
+refuses the space, gives a quiet NaN and adds only
+`INSUFFICIENT_STORAGE`. Near one the working places may have to reach the
 first input digit distinguishing the operand from one. Long tails
 can prevent the tiny shortcut when they put an operand near a grid
 boundary.
 
 Input storage and exact intermediate products are additional to the
-place budget. A refinement can scan the full input to detect a
+working places. A refinement can scan the full input to detect a
 discarded nonzero tail. The mantissa prefix needs at most w+1 digits
 and the squares at most 2w+3 digits. The expense of the logarithm
 series follows w even for inputs with enormous positive exponents.

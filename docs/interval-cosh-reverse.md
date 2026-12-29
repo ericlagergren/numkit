@@ -53,7 +53,7 @@ outward. Reflection reverses the rounding direction. Retained domain
 boundaries use `Context::round`. A selected inverse boundary must fit
 the exponent range and working precision of `Interval::acosh_with`.
 For t > 1, this requires a finite precision and enough room for the
-guard digits under the 100,000-place limit. Exact contexts can accept
+guard digits under its limit of 100,000 places. Exact contexts can accept
 a clipped hull even when its two-component representation would
 require irrational inner boundaries.
 

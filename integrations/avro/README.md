@@ -45,7 +45,7 @@ scale from the schema. `Decimal` holds any precision.
 
 | Input | Behavior |
 | --- | --- |
-| Precision | From 1 through 10,000,000 digits. Reading and writing reject wider coefficients. |
+| Precision | From 1 through `Context::MAX_PRECISION` digits. Reading and writing reject wider coefficients. |
 | Scale | From 0 through the precision. Writing rescales exactly. `with_rounding(mode)` permits rounding. |
 | Trailing zeros | The scale decides. 1.5 at scale 2 reads as 1.50. |
 | Signed zero | Written as zero |

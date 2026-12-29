@@ -4,7 +4,7 @@ mod turn;
 
 use num_integer::Integer;
 
-use super::{Bounds, MATH_PLACES, circle, decide, difference, tiny, unit, unit_angle};
+use super::{Bounds, circle, decide, difference, finer, tiny, unit, unit_angle};
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
 /// For a = uB in [0,B] and r = B√(1−u²), enclose the tangent of the
@@ -56,7 +56,7 @@ fn angle(x: &Decimal, w: usize, cosine: bool) -> Bounds {
 impl Context {
     /// Correctly round the principal inverse sine in radians on [−1,1].
     /// Preserve signed zeros with destination clamping. See
-    /// [`Self::asin_certified_with_limit`] for work limits.
+    /// [`Self::atan_certified`] for the work and exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -66,21 +66,14 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn asin_certified(&mut self, x: &Decimal) -> Decimal {
-        self.asin_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::asin_certified`], limiting working decimal places to
-    /// `max_precision`, capped at 100,000. NaNs, invalid arguments and
-    /// exact zeros bypass the budget. Other inputs need a finite precision
-    /// within the budget. Failure to certify the result and its conditions
-    /// returns a quiet NaN and raises only [`crate::Status::INSUFFICIENT_STORAGE`].
-    pub fn asin_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_arc(x, max_precision, false)
+        self.certified_arc(x, false)
     }
 
     /// Correctly round the principal inverse cosine in radians on [−1,1].
     /// Near one, compute the small angle directly using a half-angle
     /// identity. At one return positive zero with destination clamping.
+    /// Inputs extremely close to one need places through the first
+    /// differing digit. See [`Self::atan_certified`] for exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -89,19 +82,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn acos_certified(&mut self, x: &Decimal) -> Decimal {
-        self.acos_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::acos_certified`], with the same work and exhaustion
-    /// policy as [`Self::asin_certified_with_limit`]. Inputs extremely
-    /// close to one may require places through the first differing digit.
-    pub fn acos_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_arc(x, max_precision, true)
+        self.certified_arc(x, true)
     }
 
     /// Check the exact input domain before truncation. Every nonzero
     /// answer is transcendental, so exact endpoint flags cannot decide it.
-    fn certified_arc(&mut self, x: &Decimal, limit: usize, cosine: bool) -> Decimal {
+    fn certified_arc(&mut self, x: &Decimal, cosine: bool) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -115,8 +101,7 @@ impl Context {
         if !cosine && x.is_zero() {
             return self.round(x);
         }
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         let mut w = self.p + 16;
@@ -124,13 +109,9 @@ impl Context {
             if let Some(value) = tiny(self, x, false) {
                 return value;
             }
-            let loss = x.adjusted().unsigned_abs();
-            if loss > limit as u64 {
-                return self.limit();
-            }
-            w += loss as usize;
+            // Otherwise the precision and the digits of x bound this loss.
+            w += x.adjusted().unsigned_abs() as usize;
         }
-        w = w.min(limit);
         loop {
             let range = if side.is_eq() || x.is_zero() {
                 // Negative cosine endpoint gives π. The two sine
@@ -142,10 +123,10 @@ impl Context {
             if let Some(value) = decide(self, range, !cosine && x.neg, -(w as i64), false) {
                 return value;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

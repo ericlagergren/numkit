@@ -130,9 +130,9 @@ impl Interval<Decimal> {
     /// # Errors
     ///
     /// Rejects nonpositive inputs, nonpositive, nonfinite or unit bases,
-    /// finite overflow and precision exhaustion. The budgets of
-    /// [`Context::log_base_certified`] apply, except that base ten uses
-    /// [`Context::log10_certified`].
+    /// finite overflow and refused storage. The bounds come from
+    /// [`Context::log_base_certified`], or [`Context::log10_certified`] for
+    /// base ten.
     pub fn log_base_with(&self, base: &Decimal, cx: &mut Context) -> Result<Self, ConversionError> {
         if *base == Decimal::from(10) {
             return self.log10_with(cx);
@@ -171,9 +171,9 @@ impl ExtendedInterval<Decimal> {
     /// # Errors
     ///
     /// Rejects nonpositive, nonfinite and unit bases. Empty sets and NaI
-    /// pass through unchanged. Required finite bounds must fit and be
-    /// certifiable within [`Context::log_base_certified`]'s budget.
-    /// Base ten uses [`Context::log10_certified`].
+    /// pass through unchanged. Required finite bounds must fit the context.
+    /// They come from [`Context::log_base_certified`], or
+    /// [`Context::log10_certified`] for base ten.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Decoration, ExtendedInterval};

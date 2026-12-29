@@ -341,7 +341,7 @@ fn large_powers() -> Result<(), ConversionError> {
         }
     }
 
-    // The length of the result is bounded, not the exponent.
+    // Only memory bounds the length of the result.
     for x in [R::ONE, -R::ONE] {
         assert_eq!(x.checked_powi(i32::MIN)?, R::ONE);
         assert_eq!(x.checked_powi(i32::MAX)?, x);
@@ -352,18 +352,15 @@ fn large_powers() -> Result<(), ConversionError> {
         R::ZERO.checked_powi(i32::MIN),
         Err(ConversionError::DivisionByZero)
     );
-    for x in [R::new(3, 2)?, R::new(1, 2)?, R::from_integer(i128::MIN)] {
+    for (n, d) in [(3, 2), (1, 2), (i128::MIN, 1)] {
+        let x = R::new(n, d)?.checked_powi(100_000)?;
         for k in [i32::MIN, i32::MAX] {
-            assert_eq!(x.checked_powi(k), Err(ConversionError::Range), "{x}^{k}");
+            assert_eq!(x.checked_powi(k), Err(ConversionError::Range), "{k}");
         }
     }
-    // 10,000,000 digits is 33,222,656 bits after rounding up.
-    let long = R::new(1, 2)?.checked_powi(33_222_656)?;
-    assert_eq!(long.denominator().bits(), 33_222_657);
-    assert_eq!(
-        R::new(1, 2)?.checked_powi(33_222_657),
-        Err(ConversionError::Range)
-    );
+    // 33,222,656 bits are ten million digits.
+    let long = R::new(1, 2)?.checked_powi(33_222_657)?;
+    assert_eq!(long.denominator().bits(), 33_222_658);
     Ok(())
 }
 
@@ -601,10 +598,10 @@ fn decimal_ratio_oracle() -> Result<(), ConversionError> {
             assert_eq!(x.to_rational()?, Rational::from_ratio(a, b)?);
         }
     }
-    assert_eq!(
-        Decimal::new(1, i32::MIN).to_rational(),
-        Err(ConversionError::Range)
-    );
+    let vast: Decimal = "1e999999999999999"
+        .parse()
+        .map_err(|_| ConversionError::Invalid)?;
+    assert_eq!(vast.to_rational(), Err(ConversionError::Range));
     assert_eq!(Decimal::new(0, i32::MAX).to_rational()?, Rational::ZERO);
     Ok(())
 }

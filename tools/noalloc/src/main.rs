@@ -365,7 +365,7 @@ pub extern "C" fn exercise_decimals() {
                     let _ = write!(Sink, "{a} {b} {c}");
                 }
             }
-            let _ = black_box(<$t>::parse_ratio_with_limit(black_box("-006/012"), 6));
+            let _ = black_box(black_box("-006/012").parse::<$t>());
             let r = black_box(<$t>::ONE);
             let _ = black_box((
                 r.checked_add(r),
@@ -730,19 +730,9 @@ fn main() {
         "compact decimal conversion allocated"
     );
 
-    // Even an exponent rejection after a long coefficient must precede
-    // any allocation of coefficient storage.
-    let text = format!("{}e-5", "9".repeat(10_000));
     let before = counter::calls();
-    for (bytes, digits, exponent) in [(10_002, 10_000, 5), (10_003, 9999, 5), (10_003, 10_000, 4)] {
-        assert_eq!(
-            numkit::Decimal::parse_with_limits(black_box(&text), bytes, digits, exponent),
-            Err(numkit::ConversionError::Range)
-        );
-    }
-    let _ =
-        black_box(numkit::Decimal::parse_with_limits(black_box("-1.2300e+4"), 16, 5, 4).unwrap());
-    assert_eq!(counter::calls(), before, "budgeted decimal input allocated");
+    let _ = black_box(black_box("-1.2300e+4").parse::<numkit::Decimal>().unwrap());
+    assert_eq!(counter::calls(), before, "short decimal input allocated");
 
     // Include a promoted input with a long fractional tail. The
     // destinations all fit in their own storage.
@@ -757,19 +747,6 @@ fn main() {
     let _ = black_box(Numeric::<15, 4>::try_from(black_box(&price)).unwrap());
     let _ = black_box(Scaled256::try_from(black_box(&price)).unwrap());
     assert_eq!(counter::calls(), before, "decimal conversion allocated");
-
-    // A reducible ratio still pays for all written digits. Check the
-    // preflight length and the exact digit count before allocating limbs.
-    let digits = "9".repeat(10_000);
-    let text = format!("{digits}/{digits}");
-    let before = counter::calls();
-    for limit in [64, 19_999] {
-        assert_eq!(
-            numkit::Rational::parse_ratio_with_limit(black_box(&text), limit),
-            Err(numkit::ConversionError::Range)
-        );
-    }
-    assert_eq!(counter::calls(), before, "rejected ratio allocated");
 
     // Construct the inputs before measuring. Reusing a four-word pair
     // must not allocate scratch buffers, even with a mixed-width operand.

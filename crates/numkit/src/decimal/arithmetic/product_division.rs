@@ -27,6 +27,7 @@ impl Context {
     /// scales round to tens, hundreds and larger units. The requested
     /// exponent must be storable and the rounded coefficient must fit the
     /// precision, otherwise this returns quiet NaN with `INVALID_OPERATION`.
+    /// Refused storage for alignment signals `INSUFFICIENT_STORAGE`.
     ///
     /// NaNs, infinite dividends and zero divisors follow [`Self::div`].
     /// A finite value divided by infinity gives signed zero at the requested
@@ -115,7 +116,10 @@ impl Context {
             let up = self.rounding.increment(neg, 0, Ordering::Less);
             (Small(u128::from(up)), true)
         } else {
-            self.round_ratio(&x.coeff, &d.coeff, shift, neg)
+            let Some(result) = self.round_ratio(&x.coeff, &d.coeff, shift, neg) else {
+                return self.limit();
+            };
+            result
         };
         let z = Decimal::raw(neg, q, e);
         if z.precision() > self.p || z.adjusted() > self.emax {
@@ -131,7 +135,17 @@ impl Context {
 
     /// Round an integer quotient after bounded alignment. Both callers
     /// have excluded shifts larger than the input and output digit budgets.
-    pub(super) fn round_ratio(&self, a: &Coeff, b: &Coeff, shift: i64, neg: bool) -> (Coeff, bool) {
+    pub(super) fn round_ratio(
+        &self,
+        a: &Coeff,
+        b: &Coeff,
+        shift: i64,
+        neg: bool,
+    ) -> Option<(Coeff, bool)> {
+        // A wide precision budget can still exceed available storage.
+        if shift > 0 && !crate::coeff::fits(a.digits() as u64 + shift as u64) {
+            return None;
+        }
         let scaled;
         let divisor = if shift < 0 {
             scaled = b.scale((-shift) as usize);
@@ -148,6 +162,6 @@ impl Context {
         {
             count.increment();
         }
-        (count, changed)
+        Some((count, changed))
     }
 }

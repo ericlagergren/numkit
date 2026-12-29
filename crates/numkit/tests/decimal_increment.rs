@@ -193,3 +193,26 @@ fn arbitrary_precision_and_exponent_limits() {
         );
     }
 }
+
+#[cfg(all(feature = "alloc", target_pointer_width = "64"))]
+#[test]
+fn scaled_ratios_needing_unavailable_storage() {
+    let mut ctx = Context::UNLIMITED;
+    let width = ctx.precision();
+    // Only exercise refusal on machines that cannot reserve the result.
+    if Vec::<u64>::new().try_reserve_exact(width / 19).is_ok() {
+        return;
+    }
+    assert!(
+        ctx.div_to_scale(&Decimal::ONE, &Decimal::ONE, (width - 1) as i64)
+            .is_nan()
+    );
+    assert_eq!(ctx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // The first step needs a dense dividend. The second takes the
+    // divisibility shortcut but still needs to pad to the context width.
+    for gap in [width - 1, width + 1] {
+        let step = format!("1e-{gap}").parse::<Decimal>().unwrap();
+        assert!(ctx.round_to_increment(&Decimal::ONE, &step).is_nan());
+        assert_eq!(ctx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+}

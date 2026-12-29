@@ -36,7 +36,7 @@ or decimal context. Empty slices return empty states.
 | --- | --- | --- |
 | BID, DPD, Fixed, Numeric | `ExactSum`, `ExactDot` | Term count and available storage |
 | Compact64, Scaled, DotNetDecimal | `SparseSum`, `SparseDot` | 32 distinct base-10¹⁸ positions, including canceled positions |
-| Decimal | `DecimalSum`, `DecimalDot` | Default `MAX_PRECISION` span across input terms or exact products |
+| Decimal | `DecimalSum`, `DecimalDot` | Available memory |
 | All rational widths | `RationalSum`, `RationalDot` | Available memory, with bounded inputs widened before arithmetic |
 
 ```rust

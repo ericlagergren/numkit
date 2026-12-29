@@ -3,10 +3,12 @@
 
 mod asinh;
 mod base;
+pub(super) use base::{factors, rational};
 mod plus_one;
 
 use num_integer::Integer;
 
+use super::{finer, work::atanh_bounds};
 use crate::{BigInt, BigUint, Context, Decimal, Status, coeff::ten};
 
 /// Enclose 2 atanh(z) in units of 2^-bits for 0 <= z <= 1/3.
@@ -60,11 +62,11 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
 pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigInt) {
     let scale = ten(places);
     let bits = scale.bits() as usize;
-    let unit = BigUint::from(1u8) << bits;
     let k = x.adjusted();
     let (twos, mut lo, mut hi) = reduce(x, places, &scale, bits);
     let (two_lo, two_hi) = if twos != 0 || k != 0 || base10 {
-        series(&unit / 3u8, bits)
+        let (a, b) = atanh_bounds(3, bits);
+        (a << 1usize, b << 1usize)
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
@@ -72,8 +74,8 @@ pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigIn
     hi += &two_hi * twos;
     let (ten_lo, ten_hi) = if k != 0 || base10 {
         // 10 = 2^3 * 5/4, and (5/4 - 1)/(5/4 + 1) = 1/9.
-        let (a, b) = series(&unit / 9u8, bits);
-        (two_lo * 3u8 + a, two_hi * 3u8 + b)
+        let (a, b) = atanh_bounds(9, bits);
+        (two_lo * 3u8 + (a << 1usize), two_hi * 3u8 + (b << 1usize))
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
@@ -111,8 +113,10 @@ fn rounded(mut cx: Context, n: BigInt, places: usize) -> (Decimal, Status) {
 
 impl Context {
     /// Natural logarithm, certified for the context's rounding mode.
-    /// Returns a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the
-    /// enclosure cannot decide rounding within the work budget (default 100,000 places).
+    /// Working places grow until directed bounds decide the result and
+    /// its conditions. Special values and one are exact. Other results
+    /// are transcendental, so an exact context returns a quiet NaN with
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -121,28 +125,21 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn ln_certified(&mut self, x: &Decimal) -> Decimal {
-        self.ln_certified_with_limit(x, self.math_places())
+        self.ln_certified_with_limit(x, Self::MAX_PRECISION)
     }
 
-    /// As [`Self::ln_certified`], limiting fractional working places to
-    /// `max_precision`. Special and exact cases bypass
-    /// the budget. Other inputs require at least the context precision.
-    pub fn ln_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_log(x, false, max_precision)
+    /// As [`Self::ln_certified`] for kernels that bound their own work.
+    /// Signal [`Status::INSUFFICIENT_STORAGE`] if `limit` fractional
+    /// working places cannot decide the result.
+    pub(crate) fn ln_certified_with_limit(&mut self, x: &Decimal, limit: usize) -> Decimal {
+        self.certified_log(x, false, limit)
     }
 
     /// Base-ten logarithm, certified for the context's rounding mode.
-    /// Powers of ten give the context-rounded integer exponent. Returns
-    /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the enclosure
-    /// cannot decide rounding within the work budget (default 100,000 places).
+    /// Powers of ten give the context-rounded integer exponent. See
+    /// [`Self::ln_certified`] for the work and exact contexts.
     pub fn log10_certified(&mut self, x: &Decimal) -> Decimal {
-        self.log10_certified_with_limit(x, self.math_places())
-    }
-
-    /// As [`Self::log10_certified`], using the same working budget as
-    /// [`Self::ln_certified_with_limit`].
-    pub fn log10_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_log(x, true, max_precision)
+        self.certified_log(x, true, Self::MAX_PRECISION)
     }
 
     /// Preserve the logarithm domain conventions, then refine until both
@@ -168,7 +165,7 @@ impl Context {
         }
 
         let limit = limit.min(Self::MAX_PRECISION);
-        if self.exact || limit < self.p {
+        if !self.refinable() || limit < self.p {
             return self.limit();
         }
         self.refine_log(self.p + 16, limit, |w| Some(bounds(x, w, base10)))
@@ -195,10 +192,10 @@ impl Context {
                     return a;
                 }
             }
-            if places == limit {
+            let Some(next) = finer(places).filter(|_| places < limit) else {
                 return self.limit();
-            }
-            places = (2 * places).min(limit);
+            };
+            places = next.min(limit);
         }
     }
 }

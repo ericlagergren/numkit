@@ -128,7 +128,7 @@ fn signs_and_exact_context() -> Result {
 }
 
 #[test]
-fn rejected_inputs_and_work_limit() -> Result {
+fn rejected_inputs_and_distant_components() -> Result {
     let zero = Z::new(-Decimal::ZERO, Decimal::ZERO);
     let x = Z::new(Decimal::ONE, Decimal::ONE);
     let mut cx = Context::DEFAULT;
@@ -167,10 +167,91 @@ fn rejected_inputs_and_work_limit() -> Result {
     assert_eq!(axis.abs_with(&mut cx)?, far);
     assert_eq!(cx.status(), Status::EMPTY);
     let split = Z::new(far, Decimal::ONE);
-    assert_eq!(x.div_with(&split, &mut cx), Err(ConversionError::Range));
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert_eq!(split.abs_with(&mut cx), Err(ConversionError::Range));
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    // The leading component decides, without an expansion of the gap.
+    let one = Decimal::from_parts(false, 10u64.pow(15).into(), -(MAX_PRECISION as i64) - 15)?;
+    let q = x.div_with(&split, &mut cx)?;
+    assert!(q.re.total_cmp(&one).is_eq());
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(split.abs_with(&mut cx)?, split.re);
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let huge = Z::new("1e999999999999999".parse()?, "1e-999999999999999".parse()?);
+    assert_eq!(huge.abs_with(&mut cx)?, huge.re);
+    assert_eq!(huge.div_with(&huge, &mut cx)?.re, Decimal::ONE);
+    Ok(())
+}
+
+/// Compare with exact sums across gaps that are still cheap to expand.
+#[test]
+fn separated_components_round_once() -> Result {
+    const MODES: [Rounding; 10] = [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfCeiling,
+        Rounding::HalfFloor,
+        Rounding::Down,
+        Rounding::Up,
+        Rounding::Floor,
+        Rounding::Ceiling,
+        Rounding::ZeroFiveUp,
+    ];
+    let mut state = 0x5bd1_e995_9d1c_a3f7u64;
+    let mut next = |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % n
+    };
+    let mut exact = Context::UNLIMITED;
+    for i in 0..4000 {
+        let p = 1 + next(5) as usize;
+        let mode = MODES[i % MODES.len()];
+        let mut part = || {
+            let gap = [0, 0, 9, 20, 60, 200][next(6) as usize] * [-1, 1][next(2) as usize];
+            Decimal::new(i128::from(next(2000)) - 1000, gap + next(4) as i32)
+        };
+        let y = Z::new(part(), part());
+        if y.re.is_zero() || y.im.is_zero() {
+            continue;
+        }
+        // A multiple of the divisor makes values and midpoints likely.
+        let x = if i % 2 == 0 {
+            let k = Decimal::new(i128::from(next(200)) * 5 - 500, 1);
+            let tail = Decimal::new(i128::from(next(3)) - 1, 300);
+            Z::new(exact.fma(&k, &y.re, &tail), exact.mul(&k, &y.im))
+        } else {
+            Z::new(part(), part())
+        };
+        let mut cx = Context::new(p)?
+            .with_exponents(-20, 20)?
+            .with_rounding(mode);
+        let mut reference = cx;
+        let norm = exact.mul_add_mul(&y.re, &y.re, &y.im, &y.im);
+        let re = exact.mul_add_mul(&x.re, &y.re, &x.im, &y.im);
+        let im = exact.mul_sub_mul(&x.im, &y.re, &x.re, &y.im);
+        let want = Z::new(reference.div(&re, &norm), reference.div(&im, &norm));
+        match x.div_with(&y, &mut cx) {
+            Ok(got) => {
+                assert!(got.re.total_cmp(&want.re).is_eq(), "{x:?} / {y:?}: {got:?}");
+                // The sign of an exact zero follows the rounding mode.
+                assert!(got.im == want.im, "{x:?} / {y:?}: {got:?}");
+                assert_eq!(cx.clear_status(), reference.clear_status(), "{x:?} / {y:?}");
+            }
+            Err(e) => {
+                assert_eq!(e, ConversionError::Range);
+                assert!(reference.status().contains(Status::OVERFLOW));
+                cx.clear_status();
+                reference.clear_status();
+            }
+        }
+        let want = reference.sqrt_round(&norm, mode);
+        if let Ok(got) = y.abs_with(&mut cx) {
+            assert!(got.total_cmp(&want).is_eq(), "|{y:?}|: {got}");
+            assert_eq!(cx.status(), reference.status());
+        } else {
+            assert!(reference.status().contains(Status::OVERFLOW), "|{y:?}|");
+        }
+    }
     Ok(())
 }
 

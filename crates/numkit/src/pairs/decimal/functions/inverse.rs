@@ -120,7 +120,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components, poles at ±1 and exhausted work limits.
+    /// Rejects nonfinite components, poles at ±1 and insufficient storage.
     pub fn atanh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         atanh(&self.re, &self.im, cx)
@@ -132,7 +132,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components, poles at ±i and exhausted work limits.
+    /// Rejects nonfinite components, poles at ±i and insufficient storage.
     pub fn atan_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         // atan(z) = i conjugate(atanh(i conjugate(z))).

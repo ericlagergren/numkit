@@ -89,7 +89,7 @@ impl RealSet {
     }
 
     /// Enclose the decreasing upper regularized gamma probability Q(n, x)
-    /// using a finite positive sum and [`Context::exp_certified_with_limit`].
+    /// using a finite positive sum and [`Context::exp_certified`].
     /// For x ≥ 10¹⁹ the result uses a subnormal upper bound.
     ///
     /// # Errors

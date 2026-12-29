@@ -1038,9 +1038,9 @@ fn exceptional_conditions() {
         ("1.00000000E+999".into(), Status::CLAMPED)
     );
     // Insufficient storage may be reported apart from invalid operation.
-    let huge = Context::new(200_000).unwrap();
+    let exact = Context::UNLIMITED;
     assert_eq!(
-        case(huge, "exp 1"),
+        case(exact, "exp 1"),
         ("NaN".into(), Status::INSUFFICIENT_STORAGE)
     );
     // Wide exponent bounds by themselves do not exhaust the workspace.

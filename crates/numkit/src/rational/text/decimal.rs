@@ -10,7 +10,7 @@ use super::integer;
 use crate::{
     BigInt, BigUint,
     ConversionError::{self, Invalid, Range},
-    MAX_PRECISION, Rational,
+    Rational,
 };
 
 /// A nonnegative remainder strictly below a positive denominator.
@@ -45,8 +45,8 @@ impl Rational {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for malformed text and
-    /// [`ConversionError::Range`] for inputs beyond [`MAX_PRECISION`] as
-    /// counted by [`Self::parse_decimal_with_limit`].
+    /// [`ConversionError::Range`] if the allocator refuses the space to
+    /// expand the exponent.
     ///
     /// ```
     /// use numkit::Rational;
@@ -56,28 +56,13 @@ impl Rational {
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     pub fn parse_decimal(s: &str) -> Result<Self, ConversionError> {
-        Self::parse_decimal_with_limit(s, MAX_PRECISION)
-    }
-
-    /// Parse a decimal with a caller-supplied expansion budget. The total
-    /// count of input digits and the mantissa digit count plus the absolute
-    /// exponent must each fit `max_digits`.
-    /// Leading zeros and the digits of a period count towards the limit.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ConversionError::Invalid`] for malformed text or
-    /// [`ConversionError::Range`] when a limit is exceeded. The length
-    /// check can reject an oversized string before syntax validation.
-    pub fn parse_decimal_with_limit(s: &str, max_digits: usize) -> Result<Self, ConversionError> {
-        let limit = max_digits;
         let super::parse::Input {
             neg,
             whole,
             frac,
             period,
             exp,
-        } = super::parse::parse(s, limit)?;
+        } = super::parse::parse(s, usize::MAX)?;
         // With prefix digits AB and repeating block C, form
         // (AB * (10^len(C) - 1) + C) / (10^len(C) - 1), then place the point.
         let mut n = if whole.is_empty() && frac.is_empty() {
@@ -98,7 +83,7 @@ impl Rational {
             return Ok(Self::ZERO);
         }
         let shift = exp.checked_sub(frac.len() as isize).ok_or(Range)?;
-        if shift.unsigned_abs() > crate::Context::MAX_PRECISION {
+        if !crate::coeff::fits(shift.unsigned_abs() as u64) {
             return Err(Range);
         }
         if shift > 0 {
@@ -108,6 +93,26 @@ impl Rational {
         }
         let sign = if neg { Sign::Minus } else { Sign::Plus };
         Self::from_ratio(BigInt::from_biguint(sign, n), d)
+    }
+
+    /// Parse a decimal for a component width of at most 256 bits. Reject
+    /// definite overflow from the position of the leading digit, before
+    /// expanding a large exponent.
+    pub(super) fn parse_narrow(s: &str) -> Result<Self, ConversionError> {
+        let parts = super::parse::parse(s, usize::MAX)?;
+        let digits = [parts.whole, parts.frac, parts.period];
+        let lead = digits
+            .iter()
+            .flat_map(|part| part.bytes())
+            .position(|c| c != b'0');
+        if let Some(lead) = lead {
+            // One component is at least 10^(|top|-1), and 10^78 > 2^256.
+            let top = parts.exp as i128 + parts.whole.len() as i128 - lead as i128 - 1;
+            if top.unsigned_abs() > 79 {
+                return Err(Range);
+            }
+        }
+        Self::parse_decimal(s)
     }
 
     /// Stream fractional digits of the absolute value as integers from 0
@@ -152,12 +157,13 @@ impl Rational {
     }
 
     /// Format a decimal exactly, writing one minimal period in parentheses.
-    /// The budget counts all digits including the integer part. No remainder table or period-length guess is needed.
+    /// `max_digits` bounds all digits including the integer part, since a
+    /// period can be almost as long as the denominator is large.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] if the complete expansion through
-    /// one period cannot fit the digit budget.
+    /// one period has more than `max_digits` digits.
     ///
     /// ```
     /// use numkit::Rational;

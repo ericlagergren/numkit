@@ -185,12 +185,12 @@ impl Context {
     /// infinity divided by Γ(a). The domain is finite a > 0 and x ≥ 0,
     /// including +∞. Both endpoints are exact.
     ///
-    /// For integer shapes 1 through 64 both tails use certified bounds
-    /// and respect [`Self::with_work_limit`]. Other shapes use guarded
-    /// approximations. Exact contexts, more than 512 requested digits,
-    /// shapes above one million, failure to converge in 65,536 steps or
-    /// unresolved rounding signal
-    /// [`Status::INSUFFICIENT_STORAGE`] after endpoint handling.
+    /// For integer shapes 1 through 64 both tails refine certified bounds
+    /// within the context's working precision capacity. Other shapes use
+    /// guarded approximations with limits of 512 requested digits, a shape
+    /// of one million and 65,536 steps per attempt.
+    /// After endpoint handling, an exact context or unresolved rounding
+    /// within the applicable limits signals [`Status::INSUFFICIENT_STORAGE`].
     pub fn gamma_q(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
     }
@@ -233,9 +233,6 @@ impl Context {
                 self.round(&Decimal::ONE)
             };
         }
-        if self.exact || self.p > 512 || *a > Decimal::from(1_000_000) {
-            return self.limit();
-        }
         if *a == Decimal::ONE {
             if want == Tail::Upper {
                 return self.exp_certified(&-x);
@@ -245,12 +242,15 @@ impl Context {
             // on underflow. An exhausted kernel already returns a quiet NaN.
             let mut work = self.with_rounding(reflected(self.rounding));
             work.clear_status();
-            let y = work.exp_m1_certified_with_limit(&-x, self.math_places());
+            let y = work.exp_m1_certified(&-x);
             self.raise(work.status());
             return if y.is_nan() { y } else { -y };
         }
         if let Ok(n @ 2..=64) = u32::try_from(a) {
             return self.integer_gamma(n, x, want);
+        }
+        if self.exact || self.p > 512 || *a > Decimal::from(1_000_000) {
+            return self.limit();
         }
         if want == Tail::Upper && x.adjusted() < -(self.p as i64 + 8) && *a > Decimal::ONE {
             // P ≤ x^a/Γ(a+1) ≤ x, strictly positive even after underflow.

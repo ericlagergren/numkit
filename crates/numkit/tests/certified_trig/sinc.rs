@@ -1,6 +1,6 @@
 //! Directed MPFR witnesses, sign symmetry and integer neighbors.
 
-use numkit::{Context, Decimal, Rounding, Status};
+use numkit::{Context, Decimal, Status};
 
 use super::{MODES, Test, reference};
 
@@ -20,7 +20,7 @@ fn directed_mpfr() -> Test {
             cx.rounding = mode;
             let (expected, flags) = reference(fields.next().ok_or("missing result")?)?;
             for value in [x.clone(), -x.clone()] {
-                let got = cx.sinc_pi_certified_with_limit(&value, 512);
+                let got = cx.sinc_pi_certified(&value);
                 assert_eq!(got.to_string(), expected, "{value} {mode:?}");
                 assert_eq!(cx.clear_status(), flags, "{value} {mode:?}");
                 count += 1;
@@ -34,7 +34,7 @@ fn directed_mpfr() -> Test {
 
 /// Compare with a short witness in the same open rounding cell. Include
 /// signed arguments and the normal, subnormal and underflow boundaries.
-fn witness(input: &str, proxy: &str, budget: usize) -> Test {
+fn witness(input: &str, proxy: &str) -> Test {
     let x: Decimal = input.parse()?;
     let reference: Decimal = proxy.parse()?;
     for emin in [-20001, -20000, -10000, -9999, -9998, -9997, -50, 0] {
@@ -45,7 +45,7 @@ fn witness(input: &str, proxy: &str, budget: usize) -> Test {
             let expected = cx.round(&reference);
             let flags = cx.clear_status();
             for value in [x.clone(), -x.clone()] {
-                let got = cx.sinc_pi_certified_with_limit(&value, budget);
+                let got = cx.sinc_pi_certified(&value);
                 assert!(
                     got.total_cmp(&expected).is_eq(),
                     "{mode:?} {emin} {got} vs {expected}"
@@ -63,16 +63,16 @@ fn signed_integer_neighbors_and_ties() -> Test {
     let nines = "9".repeat(9_999);
     // The ratio 1.245·10^−10000 is exactly a 3-digit midpoint.
     // With k = 1 the denominator determines the side of this cut.
-    witness(&format!("1.{zeros}1245000"), "-1.244999999e-10000", 5)?;
-    witness(&format!("0.{nines}8755000"), "1.245000001e-10000", 5)?;
+    witness(&format!("1.{zeros}1245000"), "-1.244999999e-10000")?;
+    witness(&format!("0.{nines}8755000"), "1.245000001e-10000")?;
     // The absolute ratio is exactly 10^−10000. Exercise carry to
     // normal and zero-five-up on either side of that boundary.
-    witness(&format!("2.{zeros}2000"), "9.999999999e-10001", 5)?;
-    witness(&format!("1.{nines}8000"), "-1.000000001e-10000", 5)?;
+    witness(&format!("2.{zeros}2000"), "9.999999999e-10001")?;
+    witness(&format!("1.{nines}8000"), "-1.000000001e-10000")?;
     // 1/3 does not terminate. Keep both numerator and denominator
     // bounds on their own grids instead of using an exact ratio.
-    witness(&format!("3.{zeros}1"), "-3.333333333e-10001", 48)?;
-    witness(&format!("2.{nines}9"), "3.333333333e-10001", 48)?;
+    witness(&format!("3.{zeros}1"), "-3.333333333e-10001")?;
+    witness(&format!("2.{nines}9"), "3.333333333e-10001")?;
     Ok(())
 }
 
@@ -82,8 +82,8 @@ fn quadratic_correction_dominates_on_both_sides() -> Test {
     // magnitude is below |d|/k even on the left of the integer.
     let zeros = "0".repeat(9_999);
     let nines = "9".repeat(10_000);
-    witness(&format!("1{zeros}0.{zeros}100"), "9.999999999e-20001", 5)?;
-    witness(&format!("{nines}.{nines}00"), "-9.999999999e-20001", 5)?;
+    witness(&format!("1{zeros}0.{zeros}100"), "9.999999999e-20001")?;
+    witness(&format!("{nines}.{nines}00"), "-9.999999999e-20001")?;
     Ok(())
 }
 
@@ -94,20 +94,7 @@ fn ambiguous_comparison_refines() -> Test {
     // 10^−101 because 2d² < |d|/k.
     let nines = "9".repeat(50);
     let input = format!("{nines}.{nines}9");
-    let x: Decimal = input.parse()?;
-    let mut cx = Context::new(3)?
-        .with_rounding(Rounding::Floor)
-        .with_traps(Status::INSUFFICIENT_STORAGE);
-    cx.raise(Status::OVERFLOW);
-    assert_eq!(
-        cx.checked(|work| work.sinc_pi_certified_with_limit(&x, 36)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
-    assert_eq!(
-        cx.clear_status(),
-        Status::INSUFFICIENT_STORAGE | Status::OVERFLOW
-    );
-    witness(&input, "-1.00000001e-101", 256)?;
+    witness(&input, "-1.00000001e-101")?;
     Ok(())
 }
 
@@ -116,14 +103,14 @@ fn exact_and_special() -> Test {
     let mut cx = Context::UNLIMITED;
     for text in ["0", "-0.00", "0e999999999999999999"] {
         assert!(
-            cx.sinc_pi_certified_with_limit(&text.parse()?, 0)
+            cx.sinc_pi_certified(&text.parse()?)
                 .total_cmp(&Decimal::ONE)
                 .is_eq()
         );
     }
     for text in ["1", "-3.0", "1e999999999999999999"] {
         assert!(
-            cx.sinc_pi_certified_with_limit(&text.parse()?, 0)
+            cx.sinc_pi_certified(&text.parse()?)
                 .total_cmp(&Decimal::ZERO)
                 .is_eq()
         );
@@ -134,15 +121,10 @@ fn exact_and_special() -> Test {
     );
     assert_eq!(cx.status(), Status::EMPTY);
     for x in [Decimal::INFINITY, -Decimal::INFINITY, Decimal::SNAN] {
-        assert!(cx.sinc_pi_certified_with_limit(&x, 0).is_nan());
+        assert!(cx.sinc_pi_certified(&x).is_nan());
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     }
-    let half = Decimal::new(5, 1);
-    assert!(cx.sinc_pi_certified(&half).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut finite = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
-    assert!(finite.sinc_pi_certified_with_limit(&half, 3).is_nan());
-    assert_eq!(finite.clear_status(), Status::INSUFFICIENT_STORAGE);
     assert_eq!(
         finite.sinc_pi_certified(&-Decimal::ZERO).to_string(),
         "1.00"
@@ -150,6 +132,6 @@ fn exact_and_special() -> Test {
     assert_eq!(finite.clear_status(), Status::CLAMPED);
     assert_eq!(finite.sinc_pi_certified(&-Decimal::ONE).to_string(), "0.00");
     assert_eq!(finite.clear_status(), Status::CLAMPED);
-    witness("1e-1000000000009999999", "0.99999999999", 3)?;
+    witness("1e-1000000000009999999", "0.99999999999")?;
     Ok(())
 }

@@ -351,19 +351,18 @@ fn subnormal_half_plus_one_over_twice_the_denominator() -> Test {
 #[cfg(feature = "alloc")]
 #[test]
 fn context_at_and_between_ranks() -> Test {
-    use numkit::{Context, Decimal, MAX_PRECISION};
+    use numkit::{Context, Decimal};
     let mut xs = ["2.501".parse::<Decimal>()?, "2.50".parse()?];
     let mut cx = Context::new(1)?;
     assert_eq!(cx.median(&mut xs)?, Decimal::from(3));
     assert!(cx.status().contains(Status::INEXACT));
     assert_eq!(cx.quantile(&mut xs, 0, 1)?, Decimal::from(2));
     assert_eq!(Decimal::median_exact(&mut xs)?, "2.5005".parse()?);
-    let mut wide = [Decimal::ONE, Decimal::new(1, MAX_PRECISION as i32)];
+    let mut wide = [Decimal::ONE, Decimal::new(1, 10_000_001)];
     assert_eq!(cx.median(&mut wide)?, Decimal::new(5, 1));
-    assert_eq!(
-        Decimal::median_exact(&mut wide),
-        Err(ConversionError::Range)
-    );
+    let sum = { Context::UNLIMITED }.add(&wide[0], &wide[1]);
+    let half = { Context::UNLIMITED }.mul(&sum, &Decimal::new(5, 1));
+    assert_eq!(Decimal::median_exact(&mut wide)?, half);
     assert_eq!(cx.quantile(&mut wide, 1, 1)?, Decimal::ONE);
     assert_eq!(
         cx.quantile_with(&mut xs, 1, 2, QuantileMethod::Type2)?,

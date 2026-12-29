@@ -1108,7 +1108,7 @@ the value. `precision()` counts the remaining bits.
 - `Float::try_from` accepts a borrowed `Decimal` or `Rational` exactly.
   For rounding, use the context's `from_decimal` or `from_rational`.
   `to_ratio`, `to_rational` and `to_decimal_exact` expand powers up to
-  `MAX_PRECISION`. Decimal input uses the same limits as `Decimal::to_ratio`.
+  `MAX_PRECISION`.
   `to_f32` and `to_f64` return the nearest value with its `Conversion` status.
 - Default display uses exact decimal text for absolute binary exponents
   through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
@@ -1279,59 +1279,48 @@ specification requires. `sqrt_round` takes a direction. `cbrt`, `nth_root`,
 
 ### Limits on decimal input
 
-`Decimal::parse_with_limits(text, max_bytes, max_digits, max_abs_exponent)`
-checks the complete byte length first. It counts all coefficient or NaN
-payload digits, including zeros, before allocating coefficient storage.
-Signed infinities and payload-free NaNs use no digits. Exponent digits
-use the byte budget. The exponent bound applies both to the written
-exponent and to the stored exponent after subtracting the fractional
-digit count, even for zero. For example, `-0.00e-3` needs eight bytes,
-three digits and an exponent limit of five. Both exponents must also fit
-within ±(`MAX_EXPONENT` + `Context::MAX_PRECISION`).
-
-Limits are inclusive. Exceeding one returns `ConversionError::Range`
-without rounding. The adjusted exponent can still be larger, as in
-`100` with a stored exponent of zero. Choose budgets for subsequent
-arithmetic separately. Ordinary parsing and `Context::parse` keep their
-existing behavior.
+Parsing accepts text of any length. Both the written exponent and the
+stored exponent after subtracting the fractional digit count must fit
+within ±(`MAX_EXPONENT` + `Context::MAX_PRECISION`). For untrusted input,
+check the length of the text before parsing it.
 
 ### Working storage
 
 `Context::new` accepts 1 through `Context::MAX_PRECISION` digits.
 The upper bound leaves room for intermediate sizes and exponent offsets
 on the target. Default adjusted exponent bounds are ±999,999,999,999,999,999.
-The module constant `numkit::MAX_PRECISION` (10,000,000) remains the default
-expansion budget. Exact arithmetic can retain larger supplied coefficients.
+The module constant `numkit::MAX_PRECISION` (10,000,000) bounds only binary
+floats and `BigFixed`.
 
-Use trusted settings. Some operations allocate space for every requested
-digit. `with_work_limit` sets a per-operation allowance for dense expansion
-and mathematical work, including guard places. It can raise or lower the
-defaults. It does not measure bytes, elapsed time or total allocations.
-For example, `Context::new(99_969)?.with_work_limit(100_001)` allows π to
-use 32 guard places. A shortfall can signal `INSUFFICIENT_STORAGE` or
-return `ConversionError::Range` on a fallible conversion or reduction.
+Decimal arithmetic, conversions and elementary functions have no other size
+limit. They attempt whatever precision and operands you request. An exact
+result that needs more storage than the allocator can supply signals
+`INSUFFICIENT_STORAGE`, or returns `ConversionError::Range` from a fallible
+conversion or reduction. The check asks the allocator for the space of the
+result, and an operating system that overcommits memory can grant more than
+the machine has. It does not measure elapsed time. Bound the precision, the
+exponents and the length of untrusted input before calculating with it.
 
-A quiet NaN alone cannot identify a budget failure. Use a trap to distinguish
-exhaustion from a mathematical domain error. The resulting flags remain
-available on the parent context.
+A quiet NaN alone cannot identify a storage failure. Use traps to distinguish
+exhaustion from a domain error. The resulting flags remain available on the
+parent context.
 
 ```rust
 # #[cfg(feature = "alloc")] {
 use numkit::{Context, Status};
-let mut cx = Context::new(99_969).unwrap().with_traps(Status::INSUFFICIENT_STORAGE);
+let mut cx = Context::UNLIMITED.with_traps(Status::INSUFFICIENT_STORAGE);
 assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
 # }
 ```
 
-| Operation | Default budget | How to change it |
-| --- | --- | --- |
-| Exact alignment and dense reductions | 10,000,000 places | `Context::UNLIMITED.with_work_limit(n)` |
-| General math including scaled integer roots | 100,000 working places | `cx.with_work_limit(n)` |
-| Gamma series | 4,096 requested digits | Allow working places including guards with `cx.with_work_limit(n)`. Coefficient storage grows quadratically. |
-| Decimal to integer or ratio | 10,000,000 places of expansion | `to_bigint_with_limit`, `to_ratio_with_limit`, `to_rational_with_limit` |
-| Rational expansion, scaling and powers | 10,000,000 digits | `parse_decimal_with_limit`, `to_decimal_scale_with_limit`, `checked_powi_with_limit` |
-| Fixed decimal text | Display can fall back to exponent notation | `write_fixed(places, mode, out)` uses the caller's byte slice and reports insufficient space. |
+Some functions still have limits of their own.
 
+| Operation | Limit |
+| --- | --- |
+| `gamma`, `ln_gamma`, `digamma` | 4,096 requested digits |
+| `erf`, `erfc` and the normal distribution | 100,000 working places, 1,024 digits for the inverses |
+| Rates, returns and bonds | 100,000 digits |
+| Other special functions, intervals and solvers | See the documentation of each function |
 
 Exact addition of `1e9999999` and `1` can require ten million digits.
 Limit input length, exponent and requested precision before exact
@@ -1380,7 +1369,7 @@ available on Rust 1.94.
 
 | Constructor | Storage using the allocator |
 | --- | --- |
-| `Decimal::new_in`, `zero_in`, `one_in`, `parse_in`, `parse_with_limits_in`, `from_decimal_limbs_in`, `from_parts_in`, `compose_in` | Coefficient or NaN payload above the inline range |
+| `Decimal::new_in`, `zero_in`, `one_in`, `parse_in`, `from_decimal_limbs_in`, `from_parts_in`, `compose_in` | Coefficient or NaN payload above the inline range |
 | `DecimalUint::new_in`, `from_limbs_le_in` | Promoted unsigned integer limbs |
 | `Decimal::decompose_in` | Coefficient bytes in `Parts` |
 | `BigFixed::<S>::from_i128_in`, `from_raw_in`, `parse_exact_in` | Fixed-scale decimal coefficient |
@@ -1535,23 +1524,15 @@ and `FromPrimitive`. The bounded widths add `Bounded`, from the least to the
 greatest numerator over one. The infallible traits panic on overflow or a
 zero divisor just as the operators do. For example, `1/4294967295` has no
 `Rational32` inverse. Use the checked traits for fallible arithmetic.
-Even on `Rational`, `Pow<i32>` panics if the power exceeds the component
-size budget. Use `checked_powi` to handle that error.
+Even on `Rational`, `Pow<i32>` panics if the allocator refuses the space for
+the power. Use `checked_powi` to handle that error.
 `Rational` implements `MulAdd`, and each operand can be owned or borrowed.
 The bounded types offer `checked_mul_add` for explicit range checks.
 
-For untrusted integers or fractions, all five types offer
-`parse_ratio_with_limit(text, max_digits)`. Each written digit counts
-before reduction, including leading zeros. For example, `-006/012`
-needs six digits even though it reduces to −1/2. A sign or slash is
-free, as is the implicit denominator of an integer. The length check
-rejects more than `max_digits + 2` bytes before scanning. The exact
-digit check precedes coefficient storage and reduction.
-
-With `alloc`, bounded rational types retry oversized components at arbitrary
-precision before narrowing the reduced ratio. Without `alloc`, components
-must fit 512 bits before reduction and decimal expansion uses at most 154
-digits. The default bounded decimal parser allows 154 digits in either build.
+With `alloc`, bounded rational types retry oversized components and long
+decimals at arbitrary precision before narrowing the reduced ratio. Without
+`alloc`, components must fit 512 bits before reduction and decimal expansion
+uses at most 154 digits.
 
 Use `Rational::new` for machine integers, `Rational::from_ratio` for a `BigInt`
 numerator and a `BigUint` denominator, or `Rational::from` to widen a
@@ -1628,9 +1609,8 @@ to write exact text into a byte slice without allocation. A short
 buffer returns `Range` and stays unchanged. Its length bounds work
 and counts every byte, including the sign, point and parentheses.
 `decimal_places` gives the number of fractional digits before the
-period and a flag for termination. The writer can emit more than the
-bounded parser's 154-digit work limit. With `alloc`, use
-`Rational::parse_decimal` to read longer periods within its own limit.
+period and a flag for termination. The writer can emit more than the 154
+digits that `parse_decimal` reads without `alloc`.
 The [long-period tests](crates/numkit/tests/bounded_repeating.rs) include
 a 200-digit prefix followed by a 982-digit period.
 
@@ -1644,15 +1624,14 @@ assert_eq!(x.write_repeating_decimal(&mut out)?, "-0.03(571428)");
 ```
 
 With `alloc`, `Rational::parse_decimal` accepts decimal exponents and
-repeating blocks. Use `parse_decimal_with_limit` to bound input digits
-and exponent expansion. Limit `decimal_digits()` with `take` for
+repeating blocks. Limit `decimal_digits()` with `take` for
 nonterminating expansions. Ordinary `FromStr` accepts integers and fractions.
 
 ```rust
 # #[cfg(feature = "alloc")] {
 use numkit::Rational;
 
-let sixth = Rational::parse_decimal_with_limit("0.1(6)", 12)?;
+let sixth = Rational::parse_decimal("0.1(6)")?;
 assert_eq!(sixth, Rational::new(1, 6)?);
 assert_eq!(sixth.to_repeating_decimal(3)?, "0.1(6)");
 # }
@@ -2029,9 +2008,8 @@ cover both exponent limits and all ten rounding modes.
 Both components contribute flags even if one overflows. Overflow returns
 `Range`, including finite saturation. Nonfinite inputs and zero divisors
 are rejected before flags change. In `Context::UNLIMITED`, repeating
-quotients and irrational magnitudes return `Invalid`. Division and
-magnitude require the exact intermediate sums to fit `MAX_PRECISION`
-aligned digits. Exceeding that budget returns `Range` and raises
+quotients and irrational magnitudes return `Invalid`. An exact sum that
+the allocator cannot store returns `Range` and raises
 `INSUFFICIENT_STORAGE`. Zero products do not extend a nonzero term with
 trailing zeros.
 
@@ -2252,7 +2230,7 @@ for rounding. Otherwise it processes inputs ordered by exponent in either
 direction in one more pass. Unordered inputs can take one pass per occupied
 window when cancellation or rounding leaves the bounds inconclusive.
 Rounded `Decimal` means and norms retain sparse terms across exponent gaps.
-Dense exact alignment checks the remaining bins against the expansion budget
+Dense exact alignment asks the allocator for the span of the remaining bins
 after cancellation.
 
 ### Median and quantiles
@@ -2298,7 +2276,7 @@ at most 8q. Divide the exact weighted sum before the only rounding.
 Bounded formats preserve a single selected observation and raise no
 flags for it. For `Decimal`, the context also applies
 to a single selected value. Interpolation uses the weighted mean's sparse
-numerator and checks the denominator against the dense expansion budget.
+numerator.
 
 ### Quantiles of frequency counts
 
@@ -2418,9 +2396,9 @@ context's flags and leave the stream intact. An empty stream gives +0.
 
 Use `with_limits(max_digits, max_bins)` to bound work. The span from the
 smallest input exponent to the largest adjusted exponent, inclusive,
-cannot exceed `max_digits` (default `MAX_PRECISION`). Count
-each product as one exact term, including zeros. A nonzero bin groups
-stored exponents in a block of 1,024 places. Merge checks the union of
+cannot exceed `max_digits`. `new()` sets no limits. Count each product as
+one exact term, including zeros. A nonzero bin groups stored exponents in a
+block of 1,024 places. Merge checks the union of
 occupied bins against the receiver's limit before cancellation. Failed
 updates preserve the stream. Each bin holds up to the input span plus
 20 carry digits for a count of up to `u64::MAX`. Finalization copies the
@@ -2478,11 +2456,10 @@ constant x gives `DivisionByZero` for the fit. Correlation needs both
 columns to vary. Constant columns still have a defined covariance.
 
 Nonfinite observations give `NonFinite`. A nonzero decimal can require
-a large power of ten even with a short coefficient. The number of
-integral digits and positive scale must each fit `MAX_PRECISION`.
-The default state leaves rational component sizes unbounded. In
-particular, coprime input denominators can multiply, and the square
-sums can require twice as many denominator bits as the sums.
+a large power of ten even with a short coefficient. The default state leaves
+rational component sizes unbounded. In particular, coprime input denominators
+can multiply, and the square sums can require twice as many denominator bits as
+the sums.
 
 For untrusted inputs, choose `with_max_bits(b)` with b > 0. A nonzero
 fraction whose components fit b bits lies in magnitude between 2⁻ᵇ and
@@ -3079,7 +3056,7 @@ from poles, and evaluates the density and log density. Means, covariances
 and mixed moments up to total order 64 divide exact integers once.
 
 Gamma has poles at nonpositive integers. Its arbitrary
-precision series path defaults to 4,096 requested digits.
+precision series path accepts up to 4,096 requested digits.
 
 With `alloc`, [real Lambert W](docs/math/lambert-w.md) solves w exp(w) = x
 on the principal (`Context::lambert_w0`) and lower (`Context::lambert_wm1`)
@@ -3092,15 +3069,16 @@ checks signal `INSUFFICIENT_STORAGE`.
 `tan_pi` reduce half-turns directly. For enormous integer half-turns this avoids large
 radian reduction entirely.
 
-| Path | Budget |
+| Path | Range |
 | --- | --- |
 | Bounded, default build | A 33,000-digit table covers stored exponents through 32,840 for coefficients up to 128 bits and 32,790 for wider ones. |
 | Decimal256 with `alloc` | A packed reciprocal table adds 662,480 read-only bytes when linked. A 12-word window covers the full finite range. Ambiguous rounding can trigger heap-backed retries. |
-| `Scaled96`, `Scaled128`, `Scaled256` with `alloc` | Extended reduction through adjusted exponent 1,572,864. |
-| `Context` | Higher precision from adjusted exponent 1,024. Defaults to adjusted exponent ≤ 1,572,864 and 100,000 working places including 160 guard places. Use `with_work_limit` to change both. Fractional input is reduced to the working window. Long windows can require exponent-sized temporaries. |
+| `Scaled96`, `Scaled128`, `Scaled256` with `alloc` | Extended reduction at every scale. |
+| `Context` | Every argument. From adjusted exponent 1,024 it reduces with 160 guard places. An argument beyond the table needs about as many digits of π as it has integer digits. |
 
-Exhaustion raises `INSUFFICIENT_STORAGE` on floating words or contexts,
-or `ConversionError::Range` on checked bounded calls.
+An argument beyond the table, or an allocator that refuses the space, raises
+`INSUFFICIENT_STORAGE` on floating words or contexts, or returns
+`ConversionError::Range` from checked bounded calls.
 [Measure the table footprint](tools/trig_size.py) or run
 `cargo bench --locked --features alloc --bench fixed`.
 
@@ -3395,12 +3373,13 @@ With `alloc`, `Context` is a tuple of version (u8), precision
 (u32), minimum and maximum adjusted exponents (i64), clamp and exact
 booleans, rounding mode, trap mask and sticky flags. Decoding checks
 precision and exponent bounds. Exact mode requires the precision of
-`Context::UNLIMITED`. Settings in the original range without a work override
-keep version 1. Wider contexts and explicit work budgets use version 2,
-replacing the precision field with `(precision, optional work limit)` as
-`(usize, Option<usize>)`. Before using untrusted settings, impose application
-limits on precision, work and exponent range. Arithmetic with a valid context
-can still require substantial memory.
+`Context::UNLIMITED`, stored as 10,000,000. Precisions up to 10,000,000 use
+version 1. Larger ones use version 3, which stores the precision as a
+`usize`. Version 2 replaced the precision field with
+`(precision, optional work limit)`. The reader still accepts it and ignores
+the work limit. Before using untrusted settings, impose application limits
+on precision and exponent range. Arithmetic with a valid context can still
+require substantial memory.
 
 ### Binary decimal fields
 
@@ -3431,12 +3410,10 @@ limit if the result fits exactly. A `Decimal` encoding of
 A fractional remainder or overflow fails decoding. Zero payloads still
 require a stored exponent of magnitude at most 2³¹.
 
-`Decimal` reads and writes at most `MAX_PRECISION` digits in a coefficient
-or NaN payload. The reader rejects more than 4,152,411 coefficient bytes
-before constructing an integer. Set a message size limit in the outer format
-as well, since it may buffer bytes before calling Serde. For larger trusted
-coefficients, use `Decimal::serialize_binary_with_limit` and
-`Decimal::deserialize_binary_with_limit` with an explicit digit budget.
+`Decimal` reads and writes a coefficient or NaN payload of any length. For
+untrusted input, set a message size limit in the outer format.
+`Decimal::serialize_binary` and `Decimal::deserialize_binary` use this layout
+even in text formats.
 
 ### Rational serialization
 

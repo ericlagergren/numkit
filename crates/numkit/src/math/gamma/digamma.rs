@@ -3,7 +3,7 @@
 use num_traits::Signed;
 
 use super::{GAMMA_PRECISION, Work};
-use crate::{BigInt, Context, Decimal, Operand, Status};
+use crate::{BigInt, Context, Decimal, Operand, Status, math::MATH_PLACES};
 
 impl Work {
     /// Raise 1 + |x| into the Stirling range. Subtract the recurrence
@@ -58,19 +58,18 @@ impl Context {
         if x.is_infinite() {
             return Decimal::INFINITY;
         }
-        if self.exact || self.p > self.budget(GAMMA_PRECISION) {
+        if self.exact || self.p > GAMMA_PRECISION {
             return self.limit();
         }
         if let Some(z) = self.psi_near_pole(&x) {
             return z;
         }
         for places in [self.p + 48, 2 * self.p + 96, 3 * self.p + 640] {
-            if places > self.math_places() {
+            if places > MATH_PLACES {
                 break;
             }
             let mut guard = Self {
                 p: places,
-                work_limit: self.work_limit,
                 ..Self::DEFAULT
             };
             let w = Work::new(places);
@@ -114,10 +113,7 @@ impl Context {
         let threshold = -(self.p as i64 + 48);
         let (mut d, zero_pole) = if x.adjusted() < threshold {
             (x.clone(), true)
-        } else if x.neg
-            && x.exp < threshold
-            && x.precision() <= self.math_places().saturating_sub(100)
-        {
+        } else if x.neg && x.exp < threshold && x.precision() <= MATH_PLACES.saturating_sub(100) {
             let mut c = Self {
                 p: x.precision() + 2,
                 ..Self::DEFAULT

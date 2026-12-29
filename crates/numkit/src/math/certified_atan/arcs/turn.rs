@@ -2,7 +2,7 @@
 
 use num_integer::Integer;
 
-use super::{Bounds, MATH_PLACES, angle, circle, decide};
+use super::{Bounds, angle, circle, decide, finer};
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
 /// Half a unit, used for endpoints and the rational interior cases.
@@ -73,8 +73,14 @@ fn normalized(
 
 impl Context {
     /// Correctly round asin(x)/π on [−1, 1]. Both signed zeros
-    /// preserve their sign with destination clamping. See
-    /// [`Self::asin_pi_certified_with_limit`] for the budget.
+    /// preserve their sign with destination clamping.
+    ///
+    /// Rational results are exact fractions. At ±½, repeating quotients
+    /// follow [`Self::div`] including invalid operation in an exact
+    /// context. For other inputs the working places grow until directed
+    /// bounds decide the result and its conditions, and an exact context
+    /// gives a quiet NaN and raises only
+    /// [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -84,26 +90,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn asin_pi_certified(&mut self, x: &Decimal) -> Decimal {
-        self.asin_pi_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::asin_pi_certified`], limiting working places to the
-    /// smaller of `max_precision` and 100,000. Exact products can use twice
-    /// this many places plus carry space. Exact differences near ±1 can
-    /// require the full input coefficient.
-    ///
-    /// NaNs, invalid inputs and rational results bypass this budget. At
-    /// ±½, repeating quotients follow [`Self::div`] including invalid
-    /// operation in an exact context. Other non-rational cases need finite
-    /// precision within the limit. Exhaustion returns a quiet NaN and
-    /// raises only [`crate::Status::INSUFFICIENT_STORAGE`].
-    pub fn asin_pi_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_inverse_turn(x, false, max_precision)
+        self.certified_inverse_turn(x, false)
     }
 
     /// Correctly round acos(x)/π on [−1, 1]. At one return positive
-    /// zero. At minus one return one. See
-    /// [`Self::asin_pi_certified_with_limit`] for the budget.
+    /// zero. At minus one return one. See [`Self::asin_pi_certified`]
+    /// for the work and exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -113,18 +105,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn acos_pi_certified(&mut self, x: &Decimal) -> Decimal {
-        self.acos_pi_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::acos_pi_certified`] with the working-place limit
-    /// and exhaustion behavior of [`Self::asin_pi_certified_with_limit`].
-    pub fn acos_pi_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_inverse_turn(x, true, max_precision)
+        self.certified_inverse_turn(x, true)
     }
 
     /// For a rational half-turn answer, twice x is both rational and
     /// an algebraic integer. Remove all five possibilities first.
-    fn certified_inverse_turn(&mut self, x: &Decimal, cosine: bool, limit: usize) -> Decimal {
+    fn certified_inverse_turn(&mut self, x: &Decimal, cosine: bool) -> Decimal {
         if let Some(nan) = self.nan(&[x]) {
             return nan;
         }
@@ -157,8 +143,7 @@ impl Context {
             };
         }
 
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         if cosine && x.adjusted() <= -(self.p as i64) - 3 {
@@ -184,17 +169,17 @@ impl Context {
                 };
             }
         }
-        let mut w = (self.p + 16).min(limit);
+        let mut w = self.p + 16;
         loop {
             if let Some((range, exp)) = normalized(x, cosine, distance.as_ref(), w)
                 && let Some(value) = decide(self, range, !cosine && x.neg, exp, false)
             {
                 return value;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }
