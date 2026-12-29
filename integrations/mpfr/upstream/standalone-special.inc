@@ -132,8 +132,23 @@ int mpfr_erf(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     return finish(x, z, r);
 }
 
+/* For tiny y, 0 < |y/2| - |J1(y)| < |y|^3/16 by the alternating
+ * series. Keep the correction's direction on the exact half, including
+ * below emin. There is only one rounding and range check in near_value. */
+static int tiny_j1(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r) {
+    _Static_assert(-EXP_LIMIT - 1 > __MPFR_EXP_INF, "regular half");
+    _Static_assert(-EXP_LIMIT - 1 - 1000000 - 3 > LONG_MIN, "sticky shift");
+    if (y->_mpfr_exp < -EXP_LIMIT) unsupported("Bessel input exponent");
+    __mpfr_struct half = *y;
+    half._mpfr_exp--;
+    if (n < 0) half._mpfr_sign = -half._mpfr_sign;
+    return near_value(x, &half, -half._mpfr_sign, r);
+}
+
 /* MPFR uses a signed long for the order. Reject it before narrowing. */
 static int bessel(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r, int second) {
+    if (!second && (n == 1 || n == -1) && tiny(x, y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)
+        return tiny_j1(x, n, y, r);
     if (!second && mpfr_inf_p(y)) { mpfr_set_zero(x, 1); return 0; }
     if (n < INT32_MIN || n > INT32_MAX) unsupported("Bessel order");
     numkit_decimal *a = decimal(y);

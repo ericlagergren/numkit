@@ -78,6 +78,43 @@ for the corresponding Rust calls in the longer special-function, root,
 rounding and angle tests listed in `EXPECTED`. Select `full` to inventory
 outstanding failures. The workflow defaults to 300 seconds per program.
 
+### Tiny J₁ inputs
+
+The [standalone J₁ path](standalone-special.inc) handles regular y
+below the ordinary dyadic conversion range when its binary exponent
+e satisfies e < −p − q − 4 for p destination and q source bits.
+The [alternating series](../../../docs/math/bessel.md#power-series)
+has decreasing magnitudes here. The first two terms are y/2 and
+−y³/16, so the result has the sign of y and
+
+```text
+0 < |y/2| − |J₁(y)| < |y|³/16 < 2^(3e−4).
+```
+
+Reverse the sign for order −1. Decrement the copied exponent to
+form the exact half without rounding. Even at the smallest exponent,
+the new exponent −2⁶² lies above the special-value sentinels.
+[The rounding helper](adapter.c) unpacks the significand first and
+uses one inward bit at weight 2^(e−max(p,q)−4). This shift fits
+a signed long for both precisions through the adapter's million-bit
+limit. The true displacement is strictly smaller than that bit.
+
+The half has a q-bit significand. Even immediately below a power
+of two, its distance from a distinct p-bit midpoint or rounding
+boundary is at least 2^(e−max(p,q)−3) in the adjacent binades.
+The inward bit therefore preserves the side of every boundary,
+including at an exact halfway input. Apply the binary range test
+only once, after significand rounding. At the smallest positive y
+the result falls just below half the minimum, so nearest gives +0.
+At twice that input, nearest returns the minimum without underflow.
+
+The [regression](regression.c) checks both signs, orders ±1, both
+midpoint parities, aliasing, sticky flags and the underflow boundary.
+This analytical shortcut records no Decimal call. The historical
+`tj1` blocker in the inventory below is resolved by this path. On
+the same scalar base the program next stops near 127.9843769, beyond
+the J₁ argument limit of 64. This still counts as unsupported.
+
 ### Standalone coverage on MPFR 4.2.1
 
 On x86-64 Linux with GMP 6.3.0, 171 of 198 programs passed without
