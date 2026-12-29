@@ -3,7 +3,7 @@
 
 mod asinh;
 mod base;
-pub(super) use base::{factors, rational};
+pub(super) use base::factors;
 mod plus_one;
 
 use num_integer::Integer;

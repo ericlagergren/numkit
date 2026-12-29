@@ -121,7 +121,9 @@ the number of input digits.
 ## Arbitrary base
 
 [`Context::log_base_certified(x, b)`](../../crates/numkit/src/math/certified_log/base.rs)
-takes two decimal arguments. The base must be finite, positive and
+also implements `Context::log_base`. Both follow the context rounding mode
+even for base ten. GDA `Context::log10` uses nearest-even.
+The base must be finite, positive and
 different from one. As for `Context::log_base`, when x is either signed
 zero the result is infinity without a flag. Its sign is negative when
 b > 1 and positive when b < 1. For x = +∞ the signs are reversed.

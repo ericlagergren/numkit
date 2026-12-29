@@ -209,7 +209,7 @@ impl Context {
     }
 
     /// Refine until the final representation and flags are determined.
-    fn constant(&mut self, enclose: impl Fn(usize) -> Bounds) -> Decimal {
+    pub(super) fn constant(&mut self, enclose: impl Fn(usize) -> Bounds) -> Decimal {
         if !self.refinable() {
             return self.limit();
         }

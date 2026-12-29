@@ -3,8 +3,11 @@ use alloc::vec::Vec;
 
 use num_traits::Signed;
 
-use super::Work;
-use crate::{BigInt, BigUint, Coeff, Context, Decimal, MAX_PRECISION, Operand, Small, Status};
+use super::{
+    Work,
+    constants::{Bounds, circle},
+};
+use crate::{BigInt, BigUint, Coeff, Context, Decimal, Operand, Small, Status, coeff::fits};
 
 mod digamma;
 mod log_gamma;
@@ -106,9 +109,9 @@ impl Work {
 
 impl Context {
     /// Real gamma function. Signed zero signals division by zero. Negative
-    /// integers and negative infinity signal invalid operation. The noninteger
-    /// path uses guard digits and at most 4096 requested digits because its
-    /// coefficient workspace grows quadratically with precision.
+    /// integers and negative infinity signal invalid operation. At one half,
+    /// round an enclosure of √π. The general series uses guard digits and
+    /// supports up to 4096 digits due to its quadratic coefficient workspace.
     pub fn gamma(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(n) = self.nan(&[&x]) {
@@ -132,24 +135,26 @@ impl Context {
             if let Ok(n) = u32::try_from(x.as_ref())
                 && n as usize <= self.p.saturating_add(128)
             {
-                // The largest half alone can exceed the expansion budget.
-                let half = n / 2;
-                if half > 0 && u64::from(half) * u64::from(half.ilog10()) > MAX_PRECISION as u64 {
+                // Every factor of (n−1)! has at most as many digits as n.
+                if !fits(u64::from(n - 1) * u64::from(n.ilog10() + 1)) {
                     return self.limit();
                 }
-                let value = Decimal::from(factorial(1, n));
-                if value.precision() > MAX_PRECISION {
-                    return self.limit();
-                }
-                return self.round(&value);
+                return self.round(&Decimal::from(factorial(1, n)));
             }
+        }
+        if *x == Decimal::new(5, 1) {
+            // Bound π in units of 10^(-2p) so integer square roots
+            // enclose Γ(1/2) in units of 10^(-p).
+            return self.constant(|p| {
+                let pi = circle(2 * p, 1, 1);
+                Bounds {
+                    lo: pi.lo.sqrt(),
+                    hi: pi.hi.sqrt() + 1u8,
+                }
+            });
         }
         if self.exact || self.p > GAMMA_PRECISION {
             return self.limit();
-        }
-        if *x == Decimal::new(5, 1) {
-            // Gamma(1/2) = sqrt(pi), without a quadratic correction table.
-            return self.refined(0, false, |w| (w.decimal(&w.sqrt(&w.pi())), 0));
         }
         if x.adjusted() >= 18 {
             if !x.neg {
@@ -163,19 +168,20 @@ impl Context {
         {
             return z;
         }
-        let Some(value) = self.gamma_value(&x, 16) else {
-            return self.limit();
-        };
-        if self.certain(&value) {
-            return self.approximate(value, false);
+        // A long operand can put Γ(x) arbitrarily close to a rounding
+        // boundary. Never turn an undecided approximation into a tie.
+        // Double the total working places until the guard test passes
+        // or math_work reports that the workspace is exhausted.
+        let mut extra = 16;
+        loop {
+            let Some(value) = self.gamma_value(&x, extra) else {
+                return self.limit();
+            };
+            if self.certain(&value) {
+                return self.approximate(value, false);
+            }
+            extra = self.p + 32 + 2 * extra;
         }
-        // The time grows faster than the cube of the number of places. Stop
-        // well before the digits of a long operand and accept the last
-        // approximation, which can then round in the wrong direction.
-        let more = self.retry(16, &[&x]).min(2 * self.p + 608);
-        let value = self.gamma_value(&x, more).unwrap_or(value);
-        let value = self.settle(value);
-        self.approximate(value, false)
     }
 
     /// Round the leading term of the series at the nearest integer if all

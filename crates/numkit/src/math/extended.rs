@@ -1,7 +1,7 @@
 //! Extra decimal functions. Compound expressions use an independent
 //! context so intermediate flags and exponent limits stay local.
 
-use super::{certified_log::rational, finer};
+use super::finer;
 use crate::{
     Context, Decimal, Operand, Rounding, Small, Status,
     coeff::fits,
@@ -483,46 +483,11 @@ impl Context {
         })
     }
 
-    /// Logarithm with finite positive base other than one.
+    /// Logarithm with finite positive base other than one. Use the
+    /// context's rounding mode for every base, including ten. The GDA
+    /// operation [`Self::log10`] separately specifies nearest-even.
     pub fn log_base(&mut self, x: &impl Operand, base: &impl Operand) -> Decimal {
-        let x = x.as_decimal();
-        let b = base.as_decimal();
-        if let Some(z) = self.nan(&[&x, &b]) {
-            return z;
-        }
-        if b.neg || !b.is_finite() || b.is_zero() || *b == Decimal::ONE || (x.neg && !x.is_zero()) {
-            return self.invalid();
-        }
-        let reverse = *b < Decimal::ONE;
-        if x.is_infinite() || x.is_zero() {
-            return Decimal::INFINITY.with_sign(reverse ^ x.is_zero());
-        }
-        if *x == Decimal::ONE {
-            return Decimal::ZERO.with_sign(reverse);
-        }
-        if x == b {
-            return Decimal::ONE;
-        }
-        if *b == Decimal::from(2) {
-            return self.log2(x.as_ref());
-        }
-        if *b == Decimal::from(10) {
-            return self.log10(x.as_ref());
-        }
-        let op = Arg::new(&x)
-            .zip(Arg::new(&b))
-            .map(|(x, b)| Op::LogBase(x, b));
-        if let Some(z) = self.quick(op, false) {
-            return z;
-        }
-        if let Some((n, d)) = rational(&x, &b) {
-            return self.div(&Decimal::from(n), &Decimal::from(d));
-        }
-        self.guarded(None, 0, 0, |w| {
-            let a = w.ln(x.as_ref());
-            let d = w.ln(b.as_ref());
-            w.div(&a, &d)
-        })
+        self.log_base_certified(&x.as_decimal(), &base.as_decimal())
     }
 
     /// Three-dimensional norm, rounded once in the direction of

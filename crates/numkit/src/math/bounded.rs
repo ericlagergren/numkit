@@ -44,38 +44,4 @@ impl Context {
         }
         self.resolved(v, 0, nearest)
     }
-
-    /// Take a second, much longer approximation as exact if it still lies on
-    /// a representable value or a midpoint. Otherwise its truncation error
-    /// would select the direction. This is not a proof of exactness.
-    pub(super) fn settle(&self, v: Decimal) -> Decimal {
-        if self.certain(&v) {
-            return v;
-        }
-        // The error bound in `certain` covers at most 13 digits. Round the
-        // digits alone. With an exponent beyond every context they would
-        // become an infinity or zero, and the conditions would be lost.
-        let mut nearest = Self {
-            p: v.precision().saturating_sub(13).max(1),
-            ..Self::DEFAULT
-        };
-        let e = v.exp;
-        let mut z = nearest.round(&Decimal { exp: 0, ..v });
-        z.exp += e;
-        z
-    }
-
-    /// Extra places for a second evaluation within the workspace limit.
-    pub(super) fn retry(&self, extra: usize, args: &[&Decimal]) -> usize {
-        let mut more = 2 * (extra + self.p) + 64;
-        for x in args {
-            if x.is_finite() {
-                let zeros = usize::try_from(-x.adjusted()).unwrap_or(0);
-                more = more
-                    .saturating_add(x.precision())
-                    .saturating_add(zeros.saturating_mul(3));
-            }
-        }
-        more.min(MATH_PLACES.saturating_sub(self.p + 32)).max(extra)
-    }
 }

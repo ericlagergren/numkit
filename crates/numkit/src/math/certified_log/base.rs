@@ -55,7 +55,7 @@ fn common_power(mut a: BigUint, mut b: BigUint) -> Option<(i128, i128)> {
 /// Decimal exponents have magnitude below 1.1·10^18. A coefficient has
 /// fewer than 2^57 digits, so every valuation is below 2·10^18 and the
 /// products of two valuations fit i128.
-pub(in crate::math) fn rational(x: &Decimal, base: &Decimal) -> Option<(i128, i128)> {
+fn rational(x: &Decimal, base: &Decimal) -> Option<(i128, i128)> {
     let (u, v, a) = factors(x);
     let (s, t, b) = factors(base);
     let (n, d) = match (a == BigUint::ONE, b == BigUint::ONE) {

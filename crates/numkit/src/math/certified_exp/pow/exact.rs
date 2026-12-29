@@ -4,9 +4,9 @@
 use num_traits::{Pow, ToPrimitive};
 
 use crate::{
-    BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Rounding, Small, Status,
+    BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Small, Status,
     coeff::{fits, fives},
-    math::{Work, certified_log::factors},
+    math::certified_log::factors,
 };
 
 /// Clipping this far outside the global range cannot affect a final
@@ -23,7 +23,9 @@ pub(in crate::math) fn power_fits(m: &Coeff, n: u64) -> bool {
         Small(v) => u128::from(128 - v.leading_zeros()),
         Coeff::Large(w) => 64 * w.len() as u128,
     };
-    let digits = (bits * u128::from(n) / 100_000).saturating_mul(30_103);
+    let digits = (bits * u128::from(n))
+        .saturating_mul(30_103)
+        .div_ceil(100_000);
     u64::try_from(digits).is_ok_and(fits)
 }
 
@@ -51,10 +53,13 @@ fn integer(cx: &mut Context, x: &Decimal, y: &Decimal, neg: bool) -> Option<Deci
         Small(1)
     } else {
         let m = x.coeff.discard(zeros as i64, false).0;
+        let Ok(exponent) = usize::try_from(count) else {
+            return Some(cx.limit());
+        };
         if !power_fits(&m, count) {
             return Some(cx.limit());
         }
-        m.pow(count as usize)
+        m.pow(exponent)
     };
     let exp = bounded(e * i128::from(count));
     if y.neg {
@@ -65,7 +70,12 @@ fn integer(cx: &mut Context, x: &Decimal, y: &Decimal, neg: bool) -> Option<Deci
     // Exact contexts must retain every preferred zero.
     let pad = zeros.saturating_mul(usize::try_from(count).unwrap_or(usize::MAX));
     let keep = if cx.exact {
-        if !fits(product.digits().saturating_add(pad) as u64) {
+        // Saturated padding plus even a one-digit product cannot fit.
+        if !product
+            .digits()
+            .checked_add(pad)
+            .is_some_and(|d| fits(d as u64))
+        {
             return Some(cx.limit());
         }
         pad
@@ -95,15 +105,27 @@ fn perfect_root(a: &BigUint, n: u64) -> Option<BigUint> {
     if n >= a.bits() {
         return None;
     }
-    // The root has at most this many digits. An approximation within 1/4
-    // of a perfect root rounds to it.
-    let digits = (a.bits() / n + 1) as usize / 3 + 1;
-    let w = Work::new(digits + 24);
-    let log = w.ln(&Decimal::from(a.clone())) / n;
-    let mut cx = Context::UNLIMITED.with_rounding(Rounding::HalfEven);
-    let root = cx.integral_value(&w.exp(&log)).to_bigint().ok()?;
-    let root = root.into_parts().1;
-    (Pow::pow(&root, n) == *a).then_some(root)
+    let bits = a.bits().div_ceil(n);
+    if n <= bits.max(32)
+        && let Ok(degree) = u32::try_from(n)
+    {
+        let root = a.nth_root(degree);
+        return (Pow::pow(&root, degree) == *a).then_some(root);
+    }
+    // For large degrees Newton iteration can take more steps than
+    // there are bits in the root. Search the integer interval directly,
+    // keeping lo^n <= a < hi^n. This also covers degrees beyond u32.
+    let mut lo = BigUint::ONE << (bits - 1);
+    let mut hi = BigUint::ONE << bits;
+    while &hi - &lo > BigUint::ONE {
+        let mid = (&lo + &hi) >> 1usize;
+        match Pow::pow(&mid, n).cmp(a) {
+            core::cmp::Ordering::Equal => return Some(mid),
+            core::cmp::Ordering::Less => lo = mid,
+            core::cmp::Ordering::Greater => hi = mid,
+        }
+    }
+    (Pow::pow(&lo, n) == *a).then_some(lo)
 }
 
 /// Classify |x|^(m/n), or its reciprocal, for |x| other than zero and

@@ -3,7 +3,7 @@
 use num_integer::Integer;
 use num_traits::Signed;
 
-use super::{Work, finer};
+use super::{Work, constants::circle, finer};
 use crate::{
     BigInt, BigUint, Context, Decimal, Operand, Small, Status,
     coeff::{fits, ten},
@@ -150,7 +150,7 @@ impl Context {
         if let Some(z) = self.quick(Some(Op::Pi), false) {
             return z;
         }
-        self.refined(0, false, |w| (w.decimal(&w.pi()), 0))
+        self.constant(|p| circle(p, 1, 1))
     }
 
     /// Sine of an angle in radians. See [`Self::sin_certified`] for a
