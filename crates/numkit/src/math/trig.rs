@@ -94,7 +94,7 @@ impl Reduced {
 impl Context {
     /// Pi rounded to the current context.
     ///
-    /// The general path starts with 32 guard places. An exact context or
+    /// The general path starts with 16 guard places. An exact context or
     /// unresolved rounding within working precision and storage capacity
     /// signals [`Status::INSUFFICIENT_STORAGE`].
     pub fn pi(&mut self) -> Decimal {

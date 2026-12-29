@@ -16,7 +16,7 @@ directed MPFR vectors establishes neither a worst-case error bound nor
 universal correct rounding. See the [decNumber case review](docs/roadmap/stress.md).
 
 `Context::exp` rounds half-even. Use [`exp_certified`](docs/math/certified-exp.md)
-to round in the selected mode. The general π calculation starts with 32 guard
+to round in the selected mode. The general π calculation starts with 16 guard
 places and refines within the context's precision and storage capacity.
 See [working storage](SUPPORT.md#working-storage) for resource limits and
 handling `INSUFFICIENT_STORAGE`.
