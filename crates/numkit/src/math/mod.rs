@@ -58,8 +58,6 @@ mod hurwitz;
 
 // Opt-in logarithms use rigorous integer intervals independently of Work.
 mod certified_log;
-mod common_power;
-pub(crate) use common_power::common_power;
 
 // Entire real solutions of the Airy equation.
 mod airy;

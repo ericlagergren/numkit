@@ -3,7 +3,9 @@
 use num_traits::ToPrimitive;
 
 use super::{BigUint, Context, Float, MAX_EXPONENT, Status};
-use crate::{MAX_PRECISION, math::common_power};
+use crate::MAX_PRECISION;
+
+mod rational_log;
 
 impl Float {
     /// Whether this value is a finite integer.
@@ -40,21 +42,6 @@ impl Float {
         }
         let n = self.sig.to_i64()? << self.exp;
         Some(if self.neg { -n } else { n })
-    }
-}
-
-/// For x = a·2^e and b = c·2^f, with a and c odd, x^n = b^m
-/// requires both a^n = c^m and en = fm. Outside the pure powers
-/// of two the odd parts must be powers of one integer with m,n > 0.
-fn rational_log(x: &Float, b: &Float) -> Option<(i128, i128)> {
-    let (e, f) = (i128::from(x.exp), i128::from(b.exp));
-    match (x.sig == BigUint::ONE, b.sig == BigUint::ONE) {
-        (true, true) => Some((e, f)),
-        (false, false) if e.signum() == f.signum() => {
-            let (m, n) = common_power(x.sig.clone(), b.sig.clone())?;
-            (e * n == f * m).then_some((m, n))
-        }
-        _ => None,
     }
 }
 
@@ -176,7 +163,7 @@ impl Context {
             if x == b {
                 return Float::ONE;
             }
-            if let Some((m, n)) = rational_log(x, b) {
+            if let Some((m, n)) = rational_log::classify(x, b) {
                 return self.div(&Float::from(m), &Float::from(n));
             }
             // log2 just above or below an exact power of two can round

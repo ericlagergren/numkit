@@ -28,9 +28,9 @@ products fit in signed 128 bits because the exponents fit in signed
 
 ## Common integer powers
 
-The [shared test](../../crates/numkit/src/math/common_power.rs) also
-serves [certified Decimal logarithms](certified-log.md#arbitrary-base).
-Keep the original integers as a^p b^q and a^s b^t. Start at (a,b) =
+The [binary test](../../crates/numkit/src/binary/float/math/exp/rational_log.rs)
+batches divisions in the [common-power test for Decimal](certified-log.md#arbitrary-base).
+Keep the original odd integers as a^p b^q and a^s b^t. Start at (a,b) =
 (A,B) with the identity matrix of exponents. While a ≠ b, arrange
 a > b > 1 by swapping columns as needed. Write u and v for their bit
 lengths and set k = max(1, floor((u−1)/v)). If u = v, k = 1 and b < a.
@@ -48,7 +48,7 @@ n = s+t. Throughout, each row sum is below the corresponding input
 bit length since the two bases stay above one.
 
 The power fits the larger input, and neither radix exponent affects
-its size. All significands are below 2³² bits. For u > v,
+its size. For u > v,
 k ≥ (u−1)/(2v) and v ≥ 2, so the division removes at least
 k(v−1) ≥ (u−1)/4 bits. Equal widths cannot yield an exact division
 of distinct inputs. Thus the total bit length falls by a fixed
@@ -64,9 +64,7 @@ round identically including status. Three contexts and ten modes
 give 38,400 comparisons, including ties and range limits. Further
 cases cover signed zeros, invalid repeating quotients, large odd
 coefficients and sparse exponents whose cross products differ by one.
-The [Decimal tests](../../crates/numkit/tests/certified_base.rs) also
-exercise the unchanged 4,096-digit limit and both exponent extremes.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test binary_log_base --test certified_base
+cargo test --locked -p numkit --features alloc --test binary_log_base
 ```

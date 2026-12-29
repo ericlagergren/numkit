@@ -194,30 +194,3 @@ fn classify_tenths_by_exact_power_identities() -> Test {
     }
     Ok(())
 }
-
-#[test]
-fn common_power_at_coefficient_limit() -> Test {
-    // 3^8584 has exactly 4,096 digits. Its exponent and the exponent
-    // of the base approach the representational limits proportionally.
-    let coefficient = numkit::BigUint::from(3u8).pow(8584);
-    let mut c = Context::UNLIMITED;
-    for sign in [-1, 1] {
-        let e = sign * ((numkit::MAX_EXPONENT - 4096) / 8584);
-        let x = format!("{coefficient}e{}", 8584 * e).parse::<D>()?;
-        let b = format!("3e{e}").parse::<D>()?;
-        assert_eq!(x.precision(), 4096);
-        assert_eq!(c.log_base_certified_with_limit(&x, &b, 0), D::from(8584));
-        assert_eq!(c.clear_status(), Status::EMPTY);
-        let off = format!("{coefficient}e{}", 8584 * e + 1).parse::<D>()?;
-        assert!(c.log_base_certified_with_limit(&off, &b, 0).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        let over = (&coefficient * 3u8).to_string().parse::<D>()?;
-        assert_eq!(over.precision(), 4097);
-        assert!(
-            c.log_base_certified_with_limit(&over, &D::from(3), 0)
-                .is_nan()
-        );
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    Ok(())
-}

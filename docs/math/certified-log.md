@@ -142,10 +142,10 @@ input as an integer coprime to ten times signed powers of two and five.
 If x and b are powers of ten, divide the adjusted exponents directly.
 Otherwise the classification accepts coefficients of up to 4,096 digits
 each, including trailing zeros. The stored decimal exponents contribute
-only to the two prime counts. The [shared integer power test](binary-log-base.md#common-integer-powers)
-batches exact divisions using the bit lengths of the residuals.
-Cross products of the counts fit in signed 128-bit integers under
-the representational limits.
+only to the two prime counts. Each division in the test for a common
+integer power at least halves one residual, so the number of divisions is
+bounded by the sum of their initial bit lengths. Cross products of the
+counts fit in signed 128-bit integers under the representational limits.
 
 An exact rational logarithm needs one final context division. For
 example, log₈(2) rounds as 1/3 even when the fractional work budget is
