@@ -21,8 +21,9 @@ At either sign of zero the lower tail is positive zero and the upper
 tail is one. At one the results reverse. For a = b = 1 the probabilities
 are x and 1 − x. At x = 1/2 with a = b both are 1/2.
 
-Integer shapes give binomial tails. A half-integer first shape and an
-integer second shape allow a terminating polynomial times a square root.
+Integer shapes give binomial tails. For an integer second shape the
+series reduces to a polynomial times x^a. Test the reduced rational
+exponent for an exact power, including square and higher roots.
 Reflect the arguments to handle the opposite orientation. The budget for
 these exact tests grows with working precision.
 

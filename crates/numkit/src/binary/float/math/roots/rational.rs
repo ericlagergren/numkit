@@ -3,7 +3,7 @@
 use num_integer::Integer;
 
 use super::{Context, Float};
-use crate::{BigUint, MAX_EXPONENT, MAX_PRECISION, Rounding};
+use crate::{BigUint, MAX_EXPONENT, Rounding};
 
 /// Reduce the exponent before applying domain and sign rules.
 struct Power {
@@ -88,10 +88,19 @@ impl Power {
             if x.sig.bits() > u64::from(self.n) {
                 let y = root(&x.sig, self.n);
                 if y.pow(self.n) == x.sig {
-                    // A lower bound avoids rejecting a power that fits.
-                    // Otherwise y^m uses at most twice MAX_PRECISION bits.
-                    if (y.bits() - 1) * u64::from(self.m) >= MAX_PRECISION as u64 {
+                    // y^m has at least 1 + m floor(log2 y) bits. Switch to
+                    // comparisons for much larger powers so a small
+                    // precision never needs storage proportional to m.
+                    let lower = (y.bits() - 1).saturating_mul(u64::from(self.m));
+                    let direct = (4 * c.precision()).min(Context::MAX_PRECISION);
+                    if lower >= direct as u64 {
                         return self.refine(x, c);
+                    }
+                    // The lower bound above also ensures this upper bound
+                    // is at most twice the direct threshold (y ≥ 3).
+                    let upper = y.bits() as usize * self.m as usize;
+                    if c.exact && !Context::fits_bits(upper) {
+                        return c.storage();
                     }
                     let sig = y.pow(self.m);
                     return if self.inverse {
@@ -113,7 +122,10 @@ impl Power {
             .precision()
             .saturating_mul(self.m as usize)
             .saturating_add(pad);
-        if n > p + 1 || size.saturating_add(n.saturating_mul(p + 1)) > MAX_PRECISION {
+        // Keep integer workspace proportional to the requested precision.
+        // This only selects an algorithm: both paths certify the rounding.
+        let direct = (p + 1).saturating_mul(32).min(Context::MAX_PRECISION);
+        if n > p + 1 || size.saturating_add(n.saturating_mul(p + 1)) > direct {
             return self.refine(x, c);
         }
         let a = x.sig.pow(self.m) << pad;
@@ -140,8 +152,7 @@ impl Power {
         let (e, pad) = self.split(x.adjusted());
         let a = Float::finite(false, x.sig.clone(), x.exp - x.adjusted());
         let p = c.precision();
-        let mut bits = (p + 32).min(MAX_PRECISION);
-        loop {
+        for bits in c.refinement_bits() {
             let Ok(work) = Context::new(bits) else {
                 return c.storage();
             };
@@ -158,11 +169,8 @@ impl Power {
                 let scale = if self.inverse { -e } else { e };
                 return c.finish(self.negative, q, bounded(scale + i128::from(shift)), tail);
             }
-            if bits == MAX_PRECISION {
-                return c.storage();
-            }
-            bits = (bits * 2).min(MAX_PRECISION);
         }
+        c.storage()
     }
 
     /// Find the leading bit and then p further bits, including the

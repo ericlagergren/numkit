@@ -1124,14 +1124,12 @@ ln(exp(x)+exp(y)) without forming the individual exponentials.
 It preserves the direction of a correction too small to represent.
 
 Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
-includes elementary functions, `gamma`, `erf` and `erfc`. Binary
-transcendentals use the shared fixed-point kernels with guard bits.
-Correct rounding for every input is unproven. The workspace allows up
-to 299,904 bits including extra bits for cancellation and argument
-reduction. The gamma series allows 13,000 bits of result precision.
-Exceeding a workspace limit or requesting a series in `UNLIMITED`
-raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
-bypass these limits.
+includes elementary functions, `gamma`, `erf` and `erfc`. Binary elementary functions use directed bounds and refine them until
+the rounded value and status agree. Exact identities and one-sided
+corrections can settle the result earlier. Some shortcuts still need
+independent verification, so a blanket correct-rounding guarantee
+remains open. Exhausted working storage or an unresolved series in
+`UNLIMITED` raises `INSUFFICIENT_STORAGE` and returns NaN.
 
 For [binary tangent in half-turns](docs/math/binary-tan-pi.md), use
 `cx.tan_pi(&x)` or `x.tan_pi()`. Exact quarter turns and pole signs
@@ -1251,8 +1249,9 @@ check the length of the text before parsing it.
 `Context::new` accepts 1 through `Context::MAX_PRECISION` digits.
 The upper bound leaves room for intermediate sizes and exponent offsets
 on the target. Default adjusted exponent bounds are ±999,999,999,999,999,999.
-The module constant `numkit::MAX_PRECISION` (10,000,000) bounds only binary
-floats and `BigFixed`.
+For binary floats, `binary::Context::MAX_PRECISION` gives the maximum
+precision in bits. The module constant `numkit::MAX_PRECISION`
+(10,000,000) bounds `BigFixed` precision.
 
 Decimal arithmetic, conversions and elementary functions have no other size
 limit. They attempt whatever precision and operands you request. An exact
