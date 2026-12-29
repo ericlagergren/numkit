@@ -57,8 +57,6 @@ def check(row, p, case, a, b, op, path):
         raise ValueError(f"expected {key}, found {row}")
     status = row["outcome"]
     crossing = op == "tan" and case in ("pole", "wide")
-    if status == "Unresolved" and path == "set" and p == 16 and op == "tan" and case in ("near", "pole"):
-        return None
     if crossing:
         if path == "interval" and status == "Invalid":
             return None
@@ -131,8 +129,23 @@ def witnesses():
             print(n, k, op, down.create_decimal(lo), up.create_decimal(hi))
 
 
+def poles():
+    """Nearest binary64 neighbors on either side of the first tangent pole."""
+    import struct
+    from interval_inverse import bounds
+
+    for bits in range(0x3FF921FB54442D17, 0x3FF921FB54442D1B):
+        x = struct.unpack(">d", bits.to_bytes(8, "big"))[0]
+        lo, hi = bounds("tan", str(d.Decimal.from_float(x)))
+        down = d.Context(prec=90, rounding=d.ROUND_FLOOR)
+        up = d.Context(prec=90, rounding=d.ROUND_CEILING)
+        print(hex(bits)[2:], down.create_decimal(lo), up.create_decimal(hi))
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--witnesses"]:
         witnesses()
+    elif sys.argv[1:] == ["--poles"]:
+        poles()
     else:
         main()

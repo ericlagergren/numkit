@@ -352,10 +352,49 @@ midpoint, or return [−1, 1] for an upper width bound above 6.28.
 Tangent has period π. Measure the width from the original endpoints or
 twice the radius. A width of at least π gives the entire real line with
 partial domain. For smaller widths, enclose the cosine at each original
-endpoint. No finite decimal endpoint equals a pole. Opposite signs prove
+endpoint. No finite decimal or binary endpoint equals a pole. Opposite signs prove
 exactly one pole, and equal signs prove none. Tangent increases on each
 branch. Return two outward rays across a pole, merging them if their
 bounds overlap. An inconclusive width or sign test returns `Unresolved`.
+
+When the original interval endpoint x is available and its cosine
+enclosure contains zero, the [tangent kernel](../../crates/numkit/src/real/sets/trig.rs)
+can retry near ±π/2. It forms D = (|x| − H) − [L, U] using the exact
+endpoint and two outward subtractions at the requested precision.
+H is binary64 π/2 rounded to nearest. L and U are adjacent binary64
+values bracketing π/2 − H. All three constants convert exactly to
+both endpoint formats. Subtracting H first keeps a small difference
+that rounding x before subtraction could lose.
+
+The rational unit test proves H + L < π/2 < H + U using
+π/2 = 8 atan(1/5) − 2 atan(1/239). In each alternating arctangent
+series the first 32 terms give a lower bound and adding term 33
+gives an upper bound. The subtraction uses opposite endpoints.
+This verifies the constants independently of any trigonometric
+library call.
+
+Require D inside [−1/2, 1/2] excluding zero. Reuse the existing
+series budget for sin(D) and cos(D). For d = |x| − π/2,
+cos(x) = −sin(d) and tan(|x|) = −cos(d)/sin(d). Require the sine
+enclosure to exclude zero before dividing. Reflect tangent at negative
+x. This recovery certifies only the original endpoint. Two distinct
+endpoints can round into the same interval on opposite sides of a pole,
+so check the second separately even when the rounded intervals match.
+
+A successful ordinary sign test always takes precedence. In particular,
+the split constant cannot limit high-precision results. A residual
+enclosure still touching zero leaves the test unresolved. Balls keep
+their original endpoint calculation. The [tests](../../crates/numkit/tests/real/measured_functions.rs)
+use four neighboring binary64 angles, both signs, all ten intervals
+on each side of zero and [MPFR witnesses](../../crates/numkit/tests/real/tan_pole.txt).
+They run at 16 and 70 decimal digits and at 48 and 240 bits.
+
+```sh
+PYTHONPATH=tools python3 -B tools/real/measured_odd.py --poles | \
+  diff -u crates/numkit/tests/real/tan_pole.txt -
+cargo test --locked --features alloc --lib -- real::sets::trig::
+cargo test --locked --features alloc --test real -- measured_functions::
+```
 
 All three inverse circular functions are monotone, so the hull of
 the endpoint enclosures covers the whole valid range. For asin and
@@ -2663,3 +2702,21 @@ loose enclosure.
 | 100 | 2 × 10⁻¹⁰⁰ / 10⁻¹⁵⁰ | 1,482 / 1,912 | 6 / 6 | 208 / 200 |
 | 1,000 | 2 × 10⁻¹⁰⁰⁰ / 10⁻¹⁵⁰⁰ | 2,624 / 2,875 | 8 / 6 | 1,344 / 1,328 |
 | 4,096 | 2 × 10⁻⁴⁰⁹⁶ / 10⁻⁶¹⁴⁴ | 3,405 / 4,007 | 8 / 6 | 5,248 / 5,240 |
+
+### Recovery at the first tangent poles
+
+The [split π/2 retry](#ranges-of-measured-inputs) resolves the two
+formerly inconclusive 16-digit tangent cases. The rerun
+of the [comparison](#measured-odd-functions) gives the following
+bounds on the set path.
+
+| Input | Outcome | Lower endpoint or end of left ray | Upper endpoint or start of right ray |
+| --- | --- | ---: | ---: |
+| [1.57079632679489661, 1.570796326794896618] | Bounded | 1.083268499792005 × 10¹⁷ | 8.121354531392300 × 10¹⁷ |
+| [1.57079632679489661, 1.57079632679489663] | Split | −9.286190666719510 × 10¹⁶ | 1.083268499792005 × 10¹⁷ |
+
+The checker now requires both successes. Use each revision's checker
+with its own CSV. The 368 rows include 352 bounded outcomes, four
+splits, four entire images and eight bounded-interval pole rejections.
+The table concerns measured intervals near ±π/2. Other poles and
+inputs inside the split constant's uncertainty may still need retries.
