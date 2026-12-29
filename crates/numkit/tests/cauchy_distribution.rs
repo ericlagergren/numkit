@@ -115,6 +115,23 @@ fn cancellation_near_median_and_quartiles() -> Test {
 }
 
 #[test]
+fn quartile_cancellation_in_exact_context() -> Test {
+    let mut exact = Context::UNLIMITED;
+    let (p, q) = (Decimal::new(25, 2), Decimal::new(75, 2));
+    let scale: Decimal = "1e600".parse()?;
+    // A shift by one scale places a quartile at the origin. The
+    // forward tails must reconstruct it exactly after standardization.
+    for (location, p, q) in [(scale.clone(), &p, &q), (-&scale, &q, &p)] {
+        assert_eq!(exact.cauchy_inv(p, &location, &scale), Decimal::ZERO);
+        assert_eq!(exact.cauchy_isf(q, &location, &scale), Decimal::ZERO);
+        assert_eq!(exact.cauchy_cdf(&-Decimal::ZERO, &location, &scale), *p);
+        assert_eq!(exact.cauchy_sf(&Decimal::ZERO, &location, &scale), *q);
+    }
+    assert_eq!(exact.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
 fn domains_precision_and_exponents() -> Test {
     let mut c = Context::new(12)?;
     let (z, o) = (Decimal::ZERO, Decimal::ONE);

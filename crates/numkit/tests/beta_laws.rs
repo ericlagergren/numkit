@@ -79,6 +79,44 @@ fn outside_support_and_density_limits() -> Test {
 }
 
 #[test]
+fn exact_medians_and_support_before_probability_work() {
+    let mut c = Context::UNLIMITED;
+    let half = D::new(5, 1);
+    let degrees = D::new(15, 1);
+    assert_eq!(c.f_cdf(&D::ONE, &degrees, &degrees), half);
+    assert_eq!(c.f_sf(&D::ONE, &degrees, &degrees), half);
+    assert_eq!(c.f_inv(&half, &degrees, &degrees), D::ONE);
+    assert_eq!(c.f_isf(&half, &degrees, &degrees), D::ONE);
+    assert_eq!(c.student_t_cdf(&-D::ZERO, &degrees), half);
+    assert_eq!(c.student_t_sf(&D::ZERO, &degrees), half);
+    assert_eq!(c.student_t_inv(&half, &degrees), D::ZERO);
+    assert_eq!(c.student_t_isf(&half, &degrees), D::ZERO);
+    for (x, p, q) in [
+        (D::NEG_INFINITY, D::ZERO, D::ONE),
+        (D::INFINITY, D::ONE, D::ZERO),
+    ] {
+        assert_eq!(c.student_t_cdf(&x, &degrees), p);
+        assert_eq!(c.student_t_sf(&x, &degrees), q);
+        assert_eq!(c.beta_cdf(&x, &degrees, &degrees), p);
+        assert_eq!(c.beta_sf(&x, &degrees, &degrees), q);
+    }
+    let quarter = D::new(25, 2);
+    assert_eq!(c.beta_pdf(&quarter, &D::ONE, &D::ONE), D::ONE);
+    assert_eq!(c.beta_cdf(&quarter, &D::ONE, &D::ONE), quarter);
+    assert_eq!(c.beta_sf(&quarter, &D::ONE, &D::ONE), D::new(75, 2));
+    assert_eq!(c.status(), Status::EMPTY);
+
+    // These general values need finite working precision. An exhausted
+    // call adds the limit flag without disturbing an existing condition.
+    c.raise(Status::CLAMPED);
+    assert!(c.student_t_cdf(&D::ONE, &degrees).is_nan());
+    assert_eq!(
+        c.clear_status(),
+        Status::CLAMPED | Status::INSUFFICIENT_STORAGE
+    );
+}
+
+#[test]
 fn cancellation_in_terminating_densities() -> Test {
     let (half, two, six) = (D::new(5, 1), D::from(2), D::from(6));
     let (left, right) = (D::new(9, 2), D::new(91, 2));
