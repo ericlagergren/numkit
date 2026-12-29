@@ -25,7 +25,9 @@ use crate::{BigInt, BigUint, ConversionError, Rational, math::gamma::factorial a
 
 /// Largest argument for [`factorial`].
 pub const MAX_FACTORIAL: u32 = 100_000;
-/// Maximum number of factors after applying binomial symmetry.
+/// Historical number of factors allowed after applying binomial symmetry.
+/// Retained for callers that use this work size. [`binomial`] no longer
+/// enforces it.
 pub const MAX_BINOMIAL_TERMS: u32 = 10_000;
 /// Largest index for [`fibonacci`].
 pub const MAX_FIBONACCI: u32 = 1_000_000;
@@ -47,26 +49,49 @@ pub fn factorial(n: u32) -> Result<BigUint, ConversionError> {
 }
 
 /// The number of unordered k-element subsets of an n-element set.
-/// Returns zero when k exceeds n.
+/// Returns zero when k exceeds n. All `u32` arguments are accepted.
+/// Allow memory for the integer products as well as the final coefficient.
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] when min(k, n−k) exceeds
-/// [`MAX_BINOMIAL_TERMS`] for k ≤ n.
+/// The return type is retained for compatibility. No arguments return an error.
 pub fn binomial(n: u32, k: u32) -> Result<BigUint, ConversionError> {
     if k > n {
         return Ok(BigUint::ZERO);
     }
-    let k = k.min(n - k);
-    if k == 0 {
-        return Ok(BigUint::from(1u8));
+    // BigUint stores large values in a vector of machine words. Allow
+    // half its bit capacity for extra limbs and shifts. The incoming
+    // coefficient takes at most n+1 bits, then each factor adds at most
+    // 32 bits. Use u128 because even the capacity in bits can exceed u64.
+    const BLOCK: u32 = {
+        let words = isize::MAX as u128 / size_of::<usize>() as u128;
+        let bits = words * usize::BITS as u128;
+        let count = (bits / 2 - (u32::MAX as u128 + 1)) / u32::BITS as u128;
+        assert!(count > 0);
+        if count > u32::MAX as u128 {
+            u32::MAX
+        } else {
+            count as u32
+        }
+    };
+    Ok(binomial_blocks(n, k.min(n - k), BLOCK))
+}
+
+/// After j factors the accumulator is C(n−k+j, j), so each block
+/// quotient is exact. Requires k ≤ n/2 and a positive block length.
+fn binomial_blocks(n: u32, k: u32, block: u32) -> BigUint {
+    let mut value = BigUint::ONE;
+    let mut j = 0;
+    while j < k {
+        let end = j + block.min(k - j);
+        // end+1 fits after symmetry. Take the last numerator factor
+        // separately since it can equal u32::MAX.
+        let last = n - k + end;
+        value *= product(n - k + j + 1, last) * last;
+        value /= product(j + 1, end + 1);
+        j = end;
     }
-    if k > MAX_BINOMIAL_TERMS {
-        return Err(ConversionError::Range);
-    }
-    // Take n separately so that the exclusive upper limit fits even
-    // when n is u32::MAX. The quotient of the products is exact.
-    Ok((product(n - k + 1, n) * n) / product(1, k + 1))
+    value
 }
 
 /// The nth Fibonacci number, with F₀ = 0, F₁ = 1 and Fₙ₊₂ = Fₙ₊₁ + Fₙ.
@@ -168,4 +193,25 @@ fn tangent(m: u32) -> BigUint {
         }
     }
     row.pop().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binomial_block_boundaries() {
+        // Advance along the row by one column, independently of the
+        // product trees, and force both full and partial blocks.
+        for n in [0, 1, 62, 63, u32::MAX] {
+            let mut expected = BigUint::ONE;
+            for k in 0..=(n / 2).min(32) {
+                for block in [1, 2, 7, 16, 31, u32::MAX] {
+                    assert_eq!(binomial_blocks(n, k, block), expected);
+                }
+                expected *= n - k;
+                expected /= k + 1;
+            }
+        }
+    }
 }

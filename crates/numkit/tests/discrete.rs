@@ -45,6 +45,27 @@ fn integer_products_and_subsets() -> Test {
         assert_eq!(binomial(u32::MAX, k)?, expected);
     }
     assert_eq!(binomial(u32::MAX, u32::MAX)?, BigUint::from(1u8));
+    assert_eq!(binomial(u32::MAX, 0)?, BigUint::ONE);
+    for k in [1, u32::MAX - 1] {
+        assert_eq!(binomial(u32::MAX, k)?, BigUint::from(u32::MAX));
+    }
+    Ok(())
+}
+
+#[test]
+fn binomial_beyond_ten_thousand_factors() -> Test {
+    assert_eq!(MAX_BINOMIAL_TERMS, 10_000);
+    let k = MAX_BINOMIAL_TERMS + 1;
+    // Python math.comb(n, k).bit_length() and math.comb(n, k) % 1_000_000_007.
+    for (n, bits, residue) in [
+        (2 * k, 19_995, 789_734_811u32),
+        (u32::MAX, 201_561, 768_673_683),
+    ] {
+        let coefficient = binomial(n, k)?;
+        assert_eq!(coefficient.bits(), bits);
+        assert_eq!(&coefficient % 1_000_000_007u32, BigUint::from(residue));
+        assert_eq!(coefficient, binomial(n, n - k)?);
+    }
     Ok(())
 }
 
@@ -123,10 +144,6 @@ fn budget_edges() -> Test {
     for n in [MAX_FACTORIAL + 1, u32::MAX] {
         assert_eq!(factorial(n), Err(ConversionError::Range));
     }
-    assert_eq!(
-        binomial(u32::MAX, MAX_BINOMIAL_TERMS + 1),
-        Err(ConversionError::Range)
-    );
     assert_eq!(harmonic(MAX_HARMONIC + 1), Err(ConversionError::Range));
     assert_eq!(harmonic(u32::MAX), Err(ConversionError::Range));
     assert_eq!(
