@@ -412,3 +412,60 @@ fn sparse_means_at_rounding_boundaries() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn square_coordinate_resolves_long_exact_density_and_tie() -> Test {
+    // With a = 3/2 and x = t², the density is 3t/2. Forming t³ first
+    // would require more digits than x or the final rounded value.
+    let t: D = format!("0.{}3", "1".repeat(119)).parse()?;
+    let x = &t * &t;
+    let pair = [x.clone(), &D::ONE - &x];
+    let alpha = [D::new(15, 1), D::ONE];
+    let value = &alpha[0] * t;
+    assert_eq!(value.precision(), 121);
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(exact.dirichlet_pdf(&pair, &alpha), value);
+    assert!(exact.status().is_empty());
+    for mode in MODES {
+        for p in [120, 121] {
+            let mut cx = Context::new(p)?.with_rounding(mode);
+            let mut reference = cx;
+            assert_eq!(cx.dirichlet_pdf(&pair, &alpha), reference.round(&value));
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn coordinate_power_below_emin_can_give_a_normal_density() -> Test {
+    let x = [D::new(1, 1), D::new(9, 1)];
+    let k = 1_000_000_000_000_000_000_u64;
+    for a in [k, k + 1] {
+        // f(1/10) = a × 10^(1−a). The coefficient brings the
+        // adjusted exponent back into the normal range.
+        let value = D::from_parts(false, a.into(), 1 - a as i64)?;
+        for mut cx in [Context::new(19)?, Context::UNLIMITED] {
+            assert_eq!(cx.dirichlet_pdf(&x, &[D::from(a), D::ONE]), value);
+            assert!(cx.status().is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn half_shape_keeps_the_exact_divisor_at_a_tie() -> Test {
+    // 1/(2 sqrt(0.16)) = 1.25 is a midpoint at two digits.
+    let x = [D::new(84, 2), D::new(16, 2)];
+    let alpha = [D::ONE, D::new(5, 1)];
+    for mode in MODES {
+        let mut cx = Context::new(2)?.with_rounding(mode);
+        let mut reference = cx;
+        assert_eq!(
+            cx.dirichlet_pdf(&x, &alpha),
+            reference.round(&D::new(125, 2))
+        );
+        assert_eq!(cx.status(), reference.status());
+    }
+    Ok(())
+}

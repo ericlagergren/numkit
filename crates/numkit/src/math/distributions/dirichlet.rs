@@ -206,8 +206,9 @@ fn vertex(shape: &Decimal, dimension: usize) -> Decimal {
     value
 }
 
-/// For shapes (a,1), keep the factor x^a exact when the reduced
-/// denominator of a divides all prime valuations of x.
+/// For shapes (a,1), compute x^|a−1| exactly when the reduced
+/// denominator of a divides all prime valuations of x. Taking the
+/// absolute exponent keeps a terminating divisor for a < 1.
 fn coordinate_power(x: &Decimal, a: &Decimal, work: usize) -> Option<Decimal> {
     // After stripping zeros, k decimal places require denominator ≥ 2^k.
     // The reduced numerator and denominator must both fit in u64.
@@ -215,13 +216,16 @@ fn coordinate_power(x: &Decimal, a: &Decimal, work: usize) -> Option<Decimal> {
         return None;
     }
     let (m, d) = a.to_ratio().ok()?;
-    let Rational::Exact(power) =
-        rational_power(work, x, m.try_into().ok()?, d.try_into().ok()?, false)
-    else {
+    let m = u64::try_from(m).ok()?;
+    let d = u64::try_from(d).ok()?;
+    let Rational::Exact(power) = rational_power(work, x, m.abs_diff(d), d, false) else {
         return None;
     };
-    // A clipped exponent cannot be used as an exact intermediate.
-    (power.exp >= -crate::MAX_EXPONENT).then_some(power)
+    // A coefficient can extend below Emin and still yield a normal
+    // product. Reject only exponents outside the storage range, which
+    // also excludes the clipped sentinel used by rational_power.
+    Decimal::check_exponent(power.exp).ok()?;
+    Some(power)
 }
 
 /// Enclose each log term on the working grid. All gamma factors are positive.
@@ -487,7 +491,7 @@ impl Context {
         if let Some(value) = exact {
             return self.ln_certified(&value);
         }
-        // For shapes (a,1) the density is a*x^a/x. A log enclosure
+        // For shapes (a,1) the density is a*x^(a−1). A log enclosure
         // cannot certify equality to a representable density or a tie.
         if let ([a, b], [u, v]) = (alpha, x) {
             for (shape, other, coord) in [(a, b, u), (b, a, v)] {
@@ -496,14 +500,36 @@ impl Context {
                 }
                 let shape = shape.trim();
                 let coord = coord.trim();
-                let digits = if self.exact { DENSE } else { self.p + 24 };
-                let work = digits.max(coord.precision());
+                // For a < 1 the stripped power is no wider than x.
+                // For a > 1 multiplication can remove trailing zeros
+                // from the power's product with a. Each removed zero
+                // needs a factor of 2 or 5 from the shape coefficient,
+                // so fewer than four per shape digit can disappear.
+                // rational_power also allows one extra digit for ties.
+                let work = if shape < Decimal::ONE {
+                    coord.precision()
+                } else if self.exact && !logarithm {
+                    Self::MAX_PRECISION - 1
+                } else {
+                    let digits = if logarithm { 1 } else { self.p };
+                    digits + 4 * shape.precision()
+                };
                 if let Some(power) = coordinate_power(&coord, &shape, work) {
-                    if !logarithm {
-                        return self.mul_div(&shape, &power, &coord);
-                    }
-                    if Self::UNLIMITED.clone().mul(&shape, &power) == coord {
-                        return self.round(&Decimal::ZERO);
+                    if shape < Decimal::ONE {
+                        if !logarithm {
+                            return self.div(&shape, &power);
+                        }
+                        if shape == power {
+                            return self.round(&Decimal::ZERO);
+                        }
+                    } else {
+                        let value = self.product(&shape, &power).trim();
+                        if !logarithm {
+                            return self.round(&value);
+                        }
+                        if value == Decimal::ONE {
+                            return self.round(&Decimal::ZERO);
+                        }
                     }
                 }
             }

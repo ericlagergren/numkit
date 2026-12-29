@@ -64,8 +64,15 @@ For integer shapes with A ≤ 128 or all shapes one, multiply exact coordinate p
 density the sole positive coordinate i also gives the exact product
 (αᵢ)_(d−1). Log density uses these values before any destination
 exponent restriction. For shapes (a,1) or (1,a), test the coordinate
-power x^a for a rational value and round a × x^a / x just once when
-that power fits. A unit density on these paths gives exact log zero.
+power x^|a−1| for a rational value. If a < 1, divide a by this exact
+power. If a > 1, multiply and round once. This avoids forming a larger
+intermediate power that cancels against x. For multiplication, every
+trailing zero removed from the product costs a factor of two or five
+from the shape coefficient because the power has no trailing zeros.
+Allowing four extra digits per shape digit and one digit for a midpoint
+therefore covers exact results and ties. The intermediate exponent can
+lie below the minimum normal exponent when the product still fits.
+A unit density on these paths gives exact log zero.
 
 ## Directed evaluation and limits
 
