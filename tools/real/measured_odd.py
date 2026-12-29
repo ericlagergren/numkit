@@ -118,5 +118,21 @@ def main():
     print("MPFR", lib.mpfr_get_version().decode(), len(rows), counts, file=sys.stderr)
 
 
+def witnesses():
+    """Exact dyadics trigger stopping indices 2 to 5 in both radices."""
+    from interval_inverse import bounds
+
+    for n, k in enumerate((27, 20, 13, 10), start=2):
+        x = str(d.Decimal(5**k).scaleb(-k))
+        for op in ("sin", "sinh", "tan", "tanh"):
+            lo, hi = bounds(op, x)
+            down = d.Context(prec=40, rounding=d.ROUND_FLOOR)
+            up = d.Context(prec=40, rounding=d.ROUND_CEILING)
+            print(n, k, op, down.create_decimal(lo), up.create_decimal(hi))
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--witnesses"]:
+        witnesses()
+    else:
+        main()

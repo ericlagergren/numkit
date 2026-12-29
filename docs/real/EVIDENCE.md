@@ -112,6 +112,8 @@ term ratio after reduction is at most 1/2. Twice a bound on the first
 omitted term therefore covers the tail, including either component of
 the complex exponential used for sin and cos. The odd and even terms
 of the real exponential give sinh and cosh with the same tail bound.
+For a [small input](#odd-remainders-at-small-arguments) the odd component
+also has a one-sided remainder after factoring out the input.
 For either pair, doubling maps (s, c) to (2sc, 2c² − 1). Divide only
 after excluding zero from the denominator. The term limit is 4p + 8
 at working precision p. The argument relies on the underlying decimal
@@ -2579,3 +2581,85 @@ Each pair lists set first and interval second.
 | 100 | 2 × 10⁵⁰ | 1,462 / 4,447 | 6 / 35 | 208 / 984 |
 | 1,000 | 2 × 10⁵⁰⁰ | 1,843 / 9,014 | 8 / 40 | 1,344 / 6,744 |
 | 4,096 | 2 × 10²⁰⁴⁸ | 5,429 / 35,904 | 8 / 40 | 5,248 / 26,304 |
+
+### Odd remainders at small arguments
+
+For an input Y inside [−1/2, 1/2] the paired series needs no halving.
+For each y in Y let tₙ = yⁿ/n! and r bound |tₙ| over Y. The first n ≥ 2
+with r below radix⁻ᵖ (including zero) ends the sum. As before the even
+component uses [−2r, 2r] to cover all omitted terms starting at n.
+For the odd component the [kernel](../../crates/numkit/src/real/series.rs)
+reuses the same n and tₙ.
+
+* If n is even the first omitted odd index is n + 1.
+* If n is odd include tₙ with its series sign, negative for sine when
+  n ≡ 3 mod 4. The remaining odd terms start at n + 2.
+
+All terms strictly after n have total absolute value at most 2r|y|.
+The first is bounded by r|y|/(n+1) and subsequent ratios are at most
+1/2. Factor y out of the remaining odd terms. Their coefficient is
+nonnegative for sinh. For sin the alternating magnitudes decrease,
+so the coefficient is nonpositive if its first odd index is 3 mod 4
+(n ≡ 1 or 2 mod 4), and nonnegative otherwise. At y = 0 the remaining
+sum vanishes. Multiplying [−2r, 0] or [0, 2r] by Y encloses this
+remainder even across zero. For n = 2 and y ≥ 0 this gives sin(y) ≤ y
+and sinh(y) ≥ y. Neither function is replaced by y.
+
+The additional outward arithmetic runs on a context copy and its
+result intersects the old remainder. The old bound remains available
+if this computation fails. The series uses the same terms and
+reduction steps. After any halving it retains the original bound.
+For tan and tanh the paired quotient still requires a denominator
+enclosure excluding zero.
+
+At 16 decimal digits and 53 binary bits, x = 2⁻ᵏ for k = 27, 20, 13,
+10 gives n = 2, 3, 4, 5 respectively. The paired kernel tests the
+exact term budget on [−x, x] and verifies failure with one fewer term.
+The [range tests](../../crates/numkit/tests/real/series.rs) check
+each sign and both sides of zero against [directed MPFR endpoints](../../crates/numkit/tests/real/odd_tail.txt).
+These dyadics are exact at the reference precision of 1,024 bits.
+The checker rounds the witnesses outward to 40 decimal digits and
+compares the binary outputs after exact conversion to decimal.
+
+```sh
+PYTHONPATH=tools python3 -B tools/real/measured_odd.py --witnesses | \
+  diff -u crates/numkit/tests/real/odd_tail.txt -
+cargo test --locked --features alloc --lib -- real::series::
+cargo test --locked --features alloc --test real -- series::odd_remainders
+```
+
+### Width and cost after separating the odd remainder
+
+Repeat the [extended comparison](#measured-odd-functions) at baseline
+15e6197f6 and with the tighter remainder. All 368 rows passed the
+same MPFR checks on the same Linux host and toolchain. All 96 tiny
+singleton set cases narrowed. Of the other 79 bounded set cases,
+40 narrowed (24 crossing zero and 16 ordinary) and 39 were unchanged.
+These counts compare exact decimal widths before rounding ratios for
+display. Checking for strict movement of at least one endpoint gives
+the same counts. Every new bounded result lay inside its old range. The domain outcomes, ray endpoints and interval results
+were unchanged. The two unresolved tangents at p = 16 remained.
+
+For x = 10⁻⁽ᵖ⁄²⁾ the set widths for sine and hyperbolic sine now
+matched the corresponding interval widths at all six precisions.
+Quotients can still be wider. At p = 34, tan was 2.1 times as wide
+and tanh was 20 times as wide as the interval result.
+
+For the following set sine measurements, alternate the order of the
+two release executables over five runs. Each time is the median of
+the five warm medians in nanoseconds. Each pair lists baseline first.
+Across all 96 tiny singleton cases the median time ratio was 1.09.
+The largest observed slowdown was 1.77 for sin(10⁻¹³⁶⁶) at p = 4,096.
+That row used 32 allocation calls and 29,392 peak bytes, up from 22
+and 24,208. Timings varied with load. The cost of the extra directed
+operations can outweigh the benefit for applications needing only a
+loose enclosure.
+
+| p | Sine width at x = 10⁻⁽ᵖ⁄²⁾ | Warm ns | Calls | Peak bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 2 × 10⁻¹⁶ / 10⁻²⁴ | 1,262 / 1,733 | 0 / 0 | 0 / 0 |
+| 34 | 2 × 10⁻³⁴ / 10⁻⁵¹ | 1,502 / 1,672 | 0 / 0 | 0 / 0 |
+| 70 | 2 × 10⁻⁷⁰ / 10⁻¹⁰⁵ | 1,562 / 1,602 | 2 / 3 | 80 / 120 |
+| 100 | 2 × 10⁻¹⁰⁰ / 10⁻¹⁵⁰ | 1,482 / 1,912 | 6 / 6 | 208 / 200 |
+| 1,000 | 2 × 10⁻¹⁰⁰⁰ / 10⁻¹⁵⁰⁰ | 2,624 / 2,875 | 8 / 6 | 1,344 / 1,328 |
+| 4,096 | 2 × 10⁻⁴⁰⁹⁶ / 10⁻⁶¹⁴⁴ | 3,405 / 4,007 | 8 / 6 | 5,248 / 5,240 |
