@@ -1,8 +1,8 @@
 //! Dirichlet law on the simplex, distinct from the Dirichlet beta function.
 
-use super::{Pass, log_gamma, point};
 use alloc::vec::Vec;
 
+use super::{Pass, log_gamma, point};
 use crate::{BigInt, BigUint, Coeff, Context, Decimal, Status, math::gamma::factorial};
 
 /// Dimension bound before allocating any coordinate workspace.
