@@ -3062,10 +3062,11 @@ provide densities, lower and upper probabilities, quantiles and inverse
 survival probabilities. They use up to 960 requested digits and evaluate
 small tails directly.
 
-The [Dirichlet law](docs/math/dirichlet-law.md) accepts 2–64 dimensions.
-It checks simplex membership exactly, distinguishes path-dependent limits
-from poles, and evaluates the density and log density. Means, covariances
-and mixed moments up to total order 64 divide exact integers once.
+The [Dirichlet law](docs/math/dirichlet-law.md) accepts at least two
+dimensions. It checks simplex membership exactly, distinguishes
+path-dependent limits from poles, and evaluates the density and log
+density. Means, covariances and mixed moments use exact ratios or
+directed bounds.
 
 Gamma has poles at nonpositive integers. The Decimal
 [gamma family](docs/math/gamma.md) uses directed Stirling bounds and
