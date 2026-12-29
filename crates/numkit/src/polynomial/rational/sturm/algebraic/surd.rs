@@ -2,7 +2,9 @@
 
 use core::{cmp::Ordering, ops::Bound::Included};
 
-use super::{AlgebraicReal, BigInt, ConversionError, Rational, RationalPolynomial};
+use super::{
+    AlgebraicReal, BigInt, ConversionError, Rational, RationalPolynomial, arithmetic::Bounds,
+};
 use crate::{Biquadratic, QuadraticSurd};
 
 impl TryFrom<&QuadraticSurd> for AlgebraicReal {
@@ -42,6 +44,47 @@ impl TryFrom<QuadraticSurd> for AlgebraicReal {
     }
 }
 
+/// Enclose each nonzero radical term independently. For a magnitude
+/// x ≥ 1, floor(sqrt(floor(x²))) equals floor(x). For x < 1 apply
+/// this to 1/x, then invert and reverse the bounds. This keeps tiny
+/// terms close to zero and the rational translation exact.
+fn radical_bounds(value: &Biquadratic, quadratic: bool) -> Result<Bounds, ConversionError> {
+    let [a, b, c, f] = value.coefficients();
+    let [d, e] = value.basis();
+    let (mut lower, mut upper) = (a.clone(), a.clone());
+    for (u, r) in [(b, d), (c, e), (f, &(d * e))] {
+        if *u == Rational::ZERO {
+            continue;
+        }
+        let square = u * u * r;
+        let invert = square < Rational::ONE;
+        let square = if invert {
+            square.checked_recip()?
+        } else {
+            square
+        };
+        let floor = square.floor().numerator().sqrt();
+        let lo = Rational::from_ratio(floor, 1u8.into())?;
+        let hi = &lo + Rational::ONE;
+        let (lo, hi) = if invert {
+            (hi.checked_recip()?, lo.checked_recip()?)
+        } else {
+            (lo, hi)
+        };
+        // A single radical and its conjugate lie on opposite sides
+        // of the rational part. Retain that vertex as one endpoint.
+        let lo = if quadratic { Rational::ZERO } else { lo };
+        if *u < Rational::ZERO {
+            lower -= hi;
+            upper -= lo;
+        } else {
+            lower += lo;
+            upper += hi;
+        }
+    }
+    Ok((lower, upper))
+}
+
 impl TryFrom<&Biquadratic> for AlgebraicReal {
     type Error = ConversionError;
 
@@ -61,8 +104,8 @@ impl TryFrom<&Biquadratic> for AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] if the minimal polynomial
-    /// exceeds the limits of [`Biquadratic::minimal_polynomial`].
+    /// Propagates errors from [`Biquadratic::minimal_polynomial`]
+    /// and the exact isolation of its selected root.
     fn try_from(value: &Biquadratic) -> Result<Self, Self::Error> {
         let polynomial = RationalPolynomial::new(value.minimal_polynomial()?);
         match polynomial.degree() {
@@ -74,8 +117,7 @@ impl TryFrom<&Biquadratic> for AlgebraicReal {
             _ => return Err(ConversionError::Invalid),
         }
         let counter = Self::checked_counter(&polynomial)?;
-        let radius = polynomial.cauchy_radius()?;
-        let (mut lower, mut upper) = (-&radius, radius);
+        let (mut lower, mut upper) = radical_bounds(value, polynomial.degree() == Some(2))?;
         // Keep the half containing the selected value. Its distance to
         // every other distinct conjugate is positive. Once the width
         // is smaller than all such distances, only this root remains.
