@@ -385,6 +385,45 @@ not isolate complex roots from a polynomial and a region.
 Run the [tests](../../crates/numkit/tests/algebraic_complex.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
 
+### Independent complex projections
+
+The [generator](../../tools/algebraic_complex_cuts.py) computes each
+operation in FLINT's complex `qqbar` field before taking the real and
+imaginary parts. The [Rust test](../../crates/numkit/tests/algebraic_complex_cuts.rs)
+instead starts from two independently isolated real roots per operand.
+This checks arithmetic on complex pairs. It does not exercise a solver
+for arbitrary complex algebraic roots.
+
+Cases include four distinct quadratic fields, a cubic paired with a
+quadratic, a divisor with irrational squared modulus, both axis
+divisions, equal values from different polynomials, conjugates and
+exact cancellation. For the principal roots of 1 ± i, the real and
+imaginary components satisfy 4x⁴−4x²−1 = 0 and 4y⁴+4y²−1 = 0.
+The test selects the positive real root and the corresponding signed
+imaginary root. It also checks the principal cube root of −1.
+
+Each [row](../../crates/numkit/tests/algebraic_complex_cuts.txt)
+contains the operation, two operand names and two component witnesses.
+A dash marks an unused operand or component. A fraction requires
+exact equality. An integer k gives the strict bounds k/10⁸⁰ and
+(k+1)/10⁸⁰. The 53 complex results and six squared norms give
+35 exact comparisons and 77 strict intervals. These checks use
+the committed file without external libraries.
+
+```sh
+cargo test --locked -p numkit --features alloc --test algebraic_complex_cuts
+```
+
+To regenerate with python-flint 0.9.0 and FLINT 3.6.0, run from
+the repository root.
+
+```sh
+python3 -m venv /tmp/numkit-projections
+/tmp/numkit-projections/bin/python -m pip install python-flint==0.9.0
+/tmp/numkit-projections/bin/python tools/algebraic_complex_cuts.py > /tmp/numkit-projections/cuts.txt
+cmp crates/numkit/tests/algebraic_complex_cuts.txt /tmp/numkit-projections/cuts.txt
+```
+
 ## Integer powers and real roots
 
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
