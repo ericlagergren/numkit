@@ -114,6 +114,23 @@ once. Other overlapping paths may count a root repeatedly, weakening
 the bound. Overflow skips the optional proof. Fresh final tests still
 count each distinct root once even if the local bound overflowed.
 
+## Correlated zero signs
+
+Let x be one shared expression. Proving x = 0 can leave both signs
+possible, for example after subtracting two independent enclosures of
+√2. Either choice gives +0 for `&x * &x`. In `&x * -&x` or `-&x * &x`
+the signs are opposite, so the product is −0. The evaluator checks
+node identity and at most one explicit negation. Matching enclosures
+of unrelated expressions cannot establish this correlation.
+
+Both operands must have succeeded, the product must pass its work
+check, and both bounds must contain zero. A zero singleton in either
+operand suffices. Otherwise the intermediate test above must prove
+zero. When both operands already enclose just zero, ordinary directed
+multiplication supplies the product quanta. Only the product acquires
+the proved sign. A separate use of x at the `atan2` branch cut can
+still be unresolved, and a zero divisor still gives a domain error.
+
 ## Nonzero rounding boundaries
 
 When the two finite endpoints round differently in `round_with`, an

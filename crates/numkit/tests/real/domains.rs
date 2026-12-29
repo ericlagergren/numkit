@@ -100,3 +100,125 @@ fn charge_nodes_before_proving_the_boundary() -> Test {
     assert_eq!(decision.result()?.value, Equal);
     Ok(())
 }
+
+#[test]
+fn shared_products_prove_the_zero_sign_in_every_mode() -> Test {
+    use numkit::Rounding;
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let r = Real::<T>::from;
+        let root = r(2).sqrt();
+        let gap = &root - r(2).sqrt();
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        for x in [
+            r(1) - r(1),
+            &root - &root,
+            gap.clone(),
+            third * r(3) - r(1),
+            gap.clone().nth_root(3),
+        ] {
+            for mode in [
+                Rounding::HalfEven,
+                Rounding::HalfUp,
+                Rounding::HalfDown,
+                Rounding::HalfCeiling,
+                Rounding::HalfFloor,
+                Rounding::Down,
+                Rounding::Up,
+                Rounding::Ceiling,
+                Rounding::Floor,
+                Rounding::ZeroFiveUp,
+            ] {
+                let cx = T::Context::new(8)?.with_rounding(mode);
+                assert_eq!(x.round_with(&cx, 128), Err(RealError::Unresolved));
+                for (product, negative) in [(&x * &x, false), (&x * -&x, true), (-&x * &x, true)] {
+                    let proof = product.round_with(&cx, 128)?;
+                    assert!(proof.value.is_zero());
+                    assert_eq!(proof.value.is_sign_negative(), negative);
+                    let (lo, hi) = proof.bounds.as_bounds();
+                    for bound in [lo, hi] {
+                        assert!(bound.is_zero());
+                        assert_eq!(bound.is_sign_negative(), negative);
+                    }
+                }
+                assert!(cx.status().is_empty());
+            }
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
+fn shared_products_preserve_other_uses_and_domain_errors() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let r = Real::<T>::from;
+        let cx = T::Context::new(8)?;
+        let x = r(2).sqrt() - r(2).sqrt();
+        let independent = r(2).sqrt() - r(2).sqrt();
+        for unknown in [&x * &independent, -&x * independent] {
+            assert_eq!(unknown.round_with(&cx, 128), Err(RealError::Unresolved));
+        }
+        let angle = x.clone().atan2(r(-1));
+        for (product, sign) in [(&x * &x, Greater), (&x * -&x, Greater.reverse())] {
+            for branch in [&product + &angle, &angle + &product] {
+                assert_eq!(branch.sign(128), Err(RealError::Unresolved));
+            }
+            assert_eq!((r(1) / &product).sign(128), Err(RealError::Domain));
+            assert_eq!(product.atan2(r(-1)).sign(128)?.value, sign);
+        }
+        let invalid = r(-1).sqrt();
+        assert_eq!(
+            (&invalid * -&invalid).round_with(&cx, 128),
+            Err(RealError::Domain)
+        );
+        let near = &x + Real::from(Rational::new(1, 10_u128.pow(24))?);
+        assert_eq!((&near * &near).sign(8), Err(RealError::Unresolved));
+        assert_eq!((&near * &near).sign(128)?.value, Greater);
+        assert_eq!((&near * -&near).sign(128)?.value, Greater.reverse());
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
+fn shared_zero_preserves_product_quantum_and_work() -> Test {
+    let x = Real::<Decimal>::try_from(Decimal::new(12345, 3))?;
+    let gap = &x - &x;
+    let cx = numkit::Context::new(8)?;
+    for zero in [
+        gap,
+        Real::try_from(Decimal::new(0, 3))?,
+        Real::try_from(-Decimal::new(0, 3))?,
+    ] {
+        for (product, negative) in [(&zero * &zero, false), (-&zero * &zero, true)] {
+            let result = product.round_with(&cx, 32)?.value;
+            assert!(result.is_zero());
+            assert_eq!(result.is_sign_negative(), negative);
+            assert_eq!(result.scale(), 6);
+        }
+    }
+    // Five nodes for the difference, one for negation and one product.
+    let gap = Real::<Decimal>::from(2).sqrt() - Real::from(2).sqrt();
+    let product = -&gap * gap;
+    let mut limits = Limits::new(32);
+    limits.max_nodes = 6;
+    assert_eq!(
+        product.decide_round_with(&cx, limits).evaluation.stop,
+        Stop::Work
+    );
+    limits.max_nodes = 7;
+    limits.max_scratch = 6;
+    assert_eq!(
+        product.decide_round_with(&cx, limits).evaluation.stop,
+        Stop::Work
+    );
+    limits.max_scratch = 7;
+    let decision = product.decide_round_with(&cx, limits);
+    assert_eq!(decision.evaluation.work.nodes, 7);
+    assert_eq!(decision.evaluation.work.scratch, 7);
+    assert!(decision.result()?.value.is_sign_negative());
+    Ok(())
+}
