@@ -31,7 +31,8 @@ pub const MAX_BINOMIAL_TERMS: u32 = 10_000;
 pub const MAX_FIBONACCI: u32 = u32::MAX;
 /// Largest argument for [`harmonic`].
 pub const MAX_HARMONIC: u32 = u32::MAX;
-/// Largest even index for [`bernoulli`]. All odd indices are inexpensive.
+/// Historical even index limit for [`bernoulli`], retained for compatibility.
+/// The exact recurrence no longer enforces it.
 pub const MAX_EVEN_BERNOULLI: u32 = 1_024;
 
 /// The product of the integers from one through n. The empty product is one.
@@ -135,21 +136,25 @@ fn last_reciprocals() -> Result<(), ConversionError> {
 /// t/(exp(t) − 1). In particular B₀ = 1, **B₁ = −1/2**, and all
 /// higher odd indices give zero.
 ///
+/// At even n > 0 the tangent recurrence updates a row of n/2 integers
+/// in quadratic time measured in integer operations. Allow memory for
+/// all their growing magnitudes and arithmetic workspace.
+///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] for even indices above
-/// [`MAX_EVEN_BERNOULLI`]. Odd indices require no recurrence.
+/// Returns [`ConversionError::Range`] if even a lower bound on the initial
+/// row exceeds the address space or its vector cannot be reserved. Later
+/// integer allocations can still exhaust memory. Odd indices need no row.
 pub fn bernoulli(n: u32) -> Result<Rational, ConversionError> {
     match n {
         0 => return Ok(Rational::ONE),
         1 => return Rational::new(-1, 2),
         _ if n % 2 == 1 => return Ok(Rational::ZERO),
-        _ if n > MAX_EVEN_BERNOULLI => return Err(ConversionError::Range),
         _ => {}
     }
     // T_m = (−1)^(m−1) 2^n (2^n − 1) B_n / n, where n = 2m.
     let m = n / 2;
-    let numerator = BigInt::from(tangent(m) * n);
+    let numerator = BigInt::from(tangent(m)? * n);
     let power = BigUint::from(1u8) << n;
     Rational::from_ratio(
         if m % 2 == 1 { numerator } else { -numerator },
@@ -161,8 +166,17 @@ pub fn bernoulli(n: u32) -> Result<Rational, ConversionError> {
 /// Pᵣ₊₁(t) = (1 + t²) Pᵣ′(t), row k, column j stores the coefficient
 /// of t^(j−k+1) in P_{j+k−2}. The first row holds (j−1)! and the last
 /// diagonal entry is the linear coefficient in P_{2m−2}.
-fn tangent(m: u32) -> BigUint {
-    let mut row = Vec::with_capacity(m as usize);
+fn tangent(m: u32) -> Result<BigUint, ConversionError> {
+    // The last floor(m/2) entries of the first row are at least
+    // floor(m/2)! each. Since r! ≥ 2^(r−1), they need at least
+    // floor(m/2)^2 bits in total, even before allocation overhead.
+    let half = u128::from(m / 2);
+    if half * half > 8u128 << usize::BITS {
+        return Err(ConversionError::Range);
+    }
+    let mut row = Vec::new();
+    row.try_reserve_exact(m as usize)
+        .map_err(|_| ConversionError::Range)?;
     let mut value = BigUint::from(1u8);
     for j in 1..=m {
         row.push(value.clone());
@@ -178,5 +192,5 @@ fn tangent(m: u32) -> BigUint {
             previous = entry;
         }
     }
-    row.pop().unwrap_or_default()
+    Ok(row.pop().unwrap_or_default())
 }
