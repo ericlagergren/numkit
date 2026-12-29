@@ -1,0 +1,191 @@
+//! Verify the side of a possible F rounding boundary.
+
+use alloc::vec::Vec;
+use core::cmp::{Ordering, Reverse};
+
+use super::{Context, Decimal, HALF, Op};
+use crate::{BigUint, Small, Status};
+
+/// Near the median of F(d,d), use monotonicity before a tiny change
+/// in x or p can vanish in a guarded beta argument.
+pub(super) fn central(cx: &mut Context, op: Op, x: &Decimal) -> Option<Decimal> {
+    if op == Op::Pdf || !(-1..=0).contains(&x.adjusted()) {
+        return None;
+    }
+    let inverse = matches!(op, Op::Inv | Op::Isf);
+    let one = Decimal::ONE;
+    let (center, image) = if inverse {
+        (&HALF, &one)
+    } else {
+        (&one, &HALF)
+    };
+    let mut exact = Context::UNLIMITED;
+    let delta = exact.sub(x, center);
+    // For h=ln(x), the log-variate density g satisfies
+    // g(h) = g(0) cosh(h/2)^(-d). Its integral is one. On h ≥ 0
+    // cosh(h/2) ≤ exp(h/2), and for h ≥ 3 it is ≥ exp(h/4).
+    // Thus 1/(6+8/d) ≤ g(0) ≤ d/4. On |x−1| ≤ 1e−7, |h| ≤ 2e−7
+    // so 1e−14 < g(h)/x < 1e6 throughout 1e−12 ≤ d < 1e6.
+    // For inversion the two points 1 ± 10^(-p-6) bracket every
+    // probability less than 10^(-p-20) away from 1/2.
+    let guard = if inverse { 20 } else { 13 };
+    if delta.is_zero() || delta.adjusted() >= -(cx.p as i64) - guard {
+        return None;
+    }
+    Some(cx.near(
+        image,
+        delta.is_sign_negative() != matches!(op, Op::Sf | Op::Isf),
+    ))
+}
+
+/// Exact sign of the sum of at most 131 terms. Before merging the
+/// next term with adjusted exponent e, the unvisited tail is less
+/// than 131·10^(e+1) in magnitude. Stop if it cannot reverse the sign.
+/// Otherwise the partial sum has adjusted exponent ≤ e+3. Its lowest
+/// place comes from a term at least as high as e, with <18,000 digits.
+/// Each dense addition is therefore bounded independently of the
+/// exponent gap, including after exact cancellation.
+fn sign(mut terms: Vec<Decimal>) -> Option<Ordering> {
+    terms.sort_unstable_by_key(|v| Reverse(v.adjusted()));
+    let mut exact = Context::UNLIMITED;
+    let mut sum = Decimal::ZERO;
+    for term in terms {
+        if sum.is_zero() {
+            sum = term;
+        } else if sum.adjusted() >= term.adjusted() + 4 {
+            break;
+        } else {
+            sum = exact.add(&sum, &term);
+        }
+    }
+    if exact
+        .status()
+        .intersects(Status::INEXACT | Status::INSUFFICIENT_STORAGE)
+    {
+        return None;
+    }
+    sum.partial_cmp(&Decimal::ZERO)
+}
+
+/// Compare the desired value against a positive decimal cut. For
+/// inverse tails evaluate the forward tail at the cut and use strict
+/// monotonicity to orient the result.
+fn compare(op: Op, arg: &Decimal, a: u32, b: u32, cut: &Decimal) -> Option<Ordering> {
+    let (x, y) = if matches!(op, Op::Inv | Op::Isf) {
+        (cut, arg)
+    } else {
+        (arg, cut)
+    };
+    let pdf = op == Op::Pdf;
+    let upper = matches!(op, Op::Sf | Op::Isf);
+    let mut exact = Context::UNLIMITED;
+    // U = ax, V = b, n = a+b−1. The CDF sums binomial terms
+    // j ≥ a in (U+V)^n. The SF sums j < a. For the PDF use n=a+b:
+    // x f(x) (U+V)^n = a C(n−1,a) U^a V^b.
+    let n = if pdf { a + b } else { a + b - 1 };
+    let rhs = if pdf { exact.mul(x, y) } else { y.clone() };
+    let mut terms = Vec::with_capacity(2 * (n as usize + 1));
+    let u = x.coefficient() * a;
+    let mut power = BigUint::from(1u8);
+    let mut choose = 1u128;
+    for j in 0..=n {
+        // U and V have at most 258 coefficient digits. Even 65
+        // factors, a 20-digit binomial and a 512-digit multiplier
+        // need fewer than 18,000 digits. The caller's range guard
+        // keeps raw exponent products below 2e9 in magnitude.
+        let coefficient = &power * BigUint::from(b).pow(n - j);
+        let exp = x.exp * i64::from(j);
+        let base = Decimal::raw(false, (&coefficient * choose).into(), exp);
+        terms.push(-exact.mul(&rhs, &base));
+        if pdf {
+            if j == a {
+                let weight = choose * u128::from(a * b) / u128::from(n);
+                terms.push(Decimal::raw(false, (coefficient * weight).into(), exp));
+            }
+        } else if (j < a) == upper {
+            terms.push(base);
+        }
+        if j < n {
+            // C(65,j) < 2^65. All weights fit even with the PDF's
+            // extra a*b or the recurrence numerator's factor n−j.
+            power *= &u;
+            choose = choose * u128::from(n - j) / u128::from(j + 1);
+        }
+    }
+    let order = sign(terms)?;
+    Some(if op == Op::Inv {
+        order.reverse()
+    } else {
+        order
+    })
+}
+
+/// Leave ordinary estimates on the existing guarded path. For
+/// integer beta shapes with a+b ≤ 65 check any possible grid point
+/// or midpoint approached to eight extra digits.
+pub(super) fn resolve(
+    cx: &mut Context,
+    op: Op,
+    arg: &Decimal,
+    d: &Decimal,
+    e: &Decimal,
+    estimate: &Decimal,
+) -> Option<Decimal> {
+    if estimate.is_zero() || estimate.is_sign_negative() || !d.is_integer() || !e.is_integer() {
+        return None;
+    }
+    let (m, n) = (u32::try_from(d).ok()?, u32::try_from(e).ok()?);
+    if !m.is_multiple_of(2) || !n.is_multiple_of(2) || m + n > 130 {
+        return None;
+    }
+    let mut guard = Context {
+        p: cx.p + 8,
+        ..Context::DEFAULT
+    };
+    let cut = guard.reduce(estimate);
+    if cut.precision() > cx.p + 1 {
+        return None;
+    }
+    if cut.adjusted().unsigned_abs() > 30_000_000 {
+        return Some(cx.limit());
+    }
+    let cmp = |v: &Decimal| compare(op, arg, m / 2, n / 2, v);
+    let Some(side) = cmp(&cut) else {
+        return Some(cx.limit());
+    };
+    if side == Ordering::Equal {
+        return Some(cx.round(&cut));
+    }
+    // At and around this decade, even accounting for a smaller
+    // spacing just below a power of ten, all grid points and half
+    // points are multiples of 0.5·10^(adj−p). This also covers
+    // coarser subnormal grids. The cut itself is a multiple of
+    // 10^(adj−p). Prove the answer stays strictly on one side and
+    // within 0.001 of that unit before using the one-sided proxy.
+    let below = side == Ordering::Less;
+    let mut exact = Context::UNLIMITED;
+    let edge = exact.add(
+        &cut,
+        &Decimal::raw(below, Small(1), cut.adjusted() - cx.p as i64 - 3),
+    );
+    match cmp(&edge) {
+        Some(other) if other != side => Some(cx.near(&cut, below)),
+        _ => Some(cx.limit()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, HALF, Op, Status, resolve};
+
+    #[test]
+    fn an_unbracketed_cut_is_not_projected() {
+        let mut cx = Context::DEFAULT;
+        let d = Decimal::from(4);
+        let arg = Decimal::from(2);
+        // The actual CDF exceeds both 1/2 and the nearby upper probe.
+        let result = resolve(&mut cx, Op::Cdf, &arg, &d, &d, &HALF);
+        assert!(result.is_some_and(|x| x.is_nan()));
+        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    }
+}

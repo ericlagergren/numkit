@@ -35,6 +35,7 @@ fn check(mut cx: Context, n: i32, k: u32, lo: &D, hi: &D) {
 #[test]
 fn arb_brackets_and_signed_orders() -> Test {
     let mut count = 0;
+    let mut previous = (0, 0);
     for line in include_str!("bessel_j_zeros.txt").lines() {
         let [n, k, lo, hi]: [&str; 4] = line
             .split_whitespace()
@@ -42,10 +43,21 @@ fn arb_brackets_and_signed_orders() -> Test {
             .try_into()
             .map_err(|_| "invalid reference")?;
         let (n, k) = (n.parse::<i32>()?, k.parse::<u32>()?);
-        assert_eq!((n, k), (count / 16, (count % 16 + 1) as u32));
+        if n == previous.0 {
+            assert_eq!(k, previous.1 + 1);
+        } else {
+            assert_eq!((n, k), (previous.0 + 1, 1));
+            let mut cx = Context::new(34)?;
+            assert!(cx.bessel_j_zero(previous.0, previous.1 + 1).is_nan());
+            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+        }
+        previous = (n, k);
         let (lo, hi) = (lo.parse::<D>()?, hi.parse::<D>()?);
         check(Context::new(34)?, n, k, &lo, &hi);
-        if matches!((n, k), (0, 1) | (1, 3) | (5, 8) | (8, 16)) {
+        if matches!(
+            (n, k),
+            (0, 1) | (1, 3) | (5, 8) | (8, 16) | (1, 20) | (56, 1)
+        ) {
             for mode in MODES {
                 check(Context::new(1)?.with_rounding(mode), n, k, &lo, &hi);
                 check(Context::new(34)?.with_rounding(mode), -n, k, &lo, &hi);
@@ -53,7 +65,8 @@ fn arb_brackets_and_signed_orders() -> Test {
         }
         count += 1;
     }
-    assert_eq!(count, 144);
+    assert_eq!(previous, (56, 1));
+    assert_eq!(count, 506);
     Ok(())
 }
 
@@ -65,7 +78,14 @@ fn origin_and_work_limits() -> Test {
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     assert!(cx.bessel_j_zero(-1, 1) > D::from(3));
     assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
-    for (n, k) in [(9, 1), (-9, 1), (i32::MIN, 1), (0, 17), (8, u32::MAX)] {
+    for (n, k) in [
+        (57, 1),
+        (-57, 1),
+        (56, 2),
+        (i32::MIN, 1),
+        (0, 21),
+        (8, u32::MAX),
+    ] {
         assert!(cx.bessel_j_zero(n, k).is_nan());
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }

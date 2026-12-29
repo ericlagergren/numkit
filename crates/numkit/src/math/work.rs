@@ -114,10 +114,11 @@ pub(super) fn atanh_bounds(q: u64, bits: usize) -> (BigUint, BigUint) {
 }
 
 /// Enclose pi in units of 2^-bits.
-pub(super) fn pi_bounds(bits: usize) -> (BigUint, BigUint) {
+pub(crate) fn pi_bounds(bits: usize) -> (BigUint, BigUint) {
     // Truncating the series changes Q/T by a relative 2^-(bits+64) at
-    // most, less than a unit of the result. A unit of the root is worth
-    // 426880 Q/T < 1/32 and the final division loses less than one.
+    // most, less than a unit of the result. The first two alternating
+    // terms give T/Q > 13,500,000, so a unit of the root contributes less
+    // than 1/31. The final division loses less than one unit.
     let (q, t) = super::phase::chudnovsky(bits);
     let (root, _) = root(&(BigUint::from(10005u32) << (2 * bits)));
     let mid = root * 426_880u32 * q / t;
@@ -296,7 +297,9 @@ impl Work {
         let m = (n.isqrt().max(1)) as usize;
         let mut powers = Vec::with_capacity(m + 1);
         powers.push(self.one());
-        for i in 0..m {
+        // Multiplication by the exact fixed-point unit just copies z.
+        powers.push(z.clone());
+        for i in 1..m {
             let next = powers.get(i).map(|p| self.mul(p, z)).unwrap_or_default();
             powers.push(next);
         }
@@ -342,7 +345,9 @@ impl Work {
         let sum = w.series(&t, false, |j| j);
         let mut u = sum - w.one();
         for _ in 0..k {
-            u = (&u << 1usize) + w.mul(&u, &u);
+            let square = w.mul(&u, &u);
+            u <<= 1usize;
+            u += square;
         }
         u >> (k + 16)
     }

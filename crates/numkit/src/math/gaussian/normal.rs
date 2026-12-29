@@ -122,7 +122,7 @@ impl Context {
     /// Standard normal density exp(−x²/2) / √(2π).
     /// Both infinities give positive zero. All finite inputs, including
     /// zero, require finite precision. An exact context returns a quiet NaN
-    /// with [`Status::INSUFFICIENT_STORAGE`].
+    /// with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};

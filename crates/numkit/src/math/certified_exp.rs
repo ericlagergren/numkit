@@ -83,14 +83,14 @@ fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
 }
 
 /// Bound exp(x) at w working places.
-fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
+pub(super) fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
     signed_bounds(x, w, x.neg)
 }
 
 /// Apply the given sign to the input magnitude without copying it.
 /// Four halvings per integer digit suffice since 16 > 10. Extra
 /// halvings shorten the Taylor series.
-fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
+pub(super) fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
     let digits = (x.adjusted() + 1).max(0) as usize;
     let extra = if x.adjusted() < -(w.isqrt() as i64) {
         0
@@ -119,7 +119,7 @@ mod hyperbolic;
 
 impl Context {
     /// Correctly round the natural exponential in the context's rounding
-    /// mode. Unlike [`Self::exp`], this operation checks directed bounds
+    /// mode. Like [`Self::exp`], this operation checks directed bounds
     /// and adds working places until they decide the result and its
     /// conditions. Exact products can use twice the working places plus
     /// carry space.
@@ -307,3 +307,56 @@ impl Context {
 }
 
 mod powers;
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Small, Status, reduce, series, square};
+
+    #[test]
+    fn outward_steps() {
+        // 0.10001 / 16 scaled by 10^4 is 62.50625. Even when the
+        // truncated dividend divides evenly, a discarded digit matters.
+        assert_eq!(
+            reduce(&Decimal::new(10001, 5), 4, 4),
+            (Small(62), Small(63))
+        );
+        assert_eq!(reduce(&Decimal::new(9601, 5), 4, 4), (Small(60), Small(61)));
+        // exp(10^-4) is strictly between 1.0001 and 1.0002.
+        // The first omitted term is one unit, so two upper units are needed.
+        assert_eq!(
+            series((Small(1), Small(1)), 4),
+            Some((Small(10000), Small(10002)))
+        );
+        let x = Decimal::new(123, 2);
+        assert_eq!(square(x.clone(), 3, false), Some(Decimal::new(151, 2)));
+        assert_eq!(square(x, 3, true), Some(Decimal::new(152, 2)));
+    }
+
+    #[test]
+    fn refine_or_signal_exhaustion() -> Result<(), Box<dyn std::error::Error>> {
+        let mut cx = Context::new(3)?;
+        // Just below ln(1.245), a half-even rounding boundary for exp.
+        let x: Decimal = "0.2191355299166709374175024293869911743991005028681846157353019851475344417831998966341852".parse()?;
+        cx.traps = Status::INSUFFICIENT_STORAGE | Status::INEXACT;
+        cx.raise(Status::OVERFLOW);
+        for _ in 0..2 {
+            assert_eq!(
+                cx.checked(|c| c.exp_certified_with_limit(&x, 30)),
+                Err(Status::INSUFFICIENT_STORAGE)
+            );
+        }
+        assert_eq!(
+            cx.clear_status(),
+            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        );
+        assert_eq!(cx.exp_certified_with_limit(&x, 140), Decimal::new(124, 2));
+        assert_eq!(cx.check(), Err(Status::INEXACT));
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+        assert!(cx.exp_certified_with_limit(&x, 2).is_nan());
+        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let mut exact = Context::UNLIMITED;
+        assert!(exact.exp_certified(&Decimal::ONE).is_nan());
+        assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+        Ok(())
+    }
+}

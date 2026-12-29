@@ -22,11 +22,11 @@ pub(in crate::fixed) const fn flags(mut exact: Value, mut actual: Value) -> Stat
         return LOST;
     }
 
-    // Each exponent is a sum of at most two negated i32 scales.
-    // A nonzero coefficient is at most 2^510 (154 decimal digits).
+    // The gap between the bounded intermediates fits i64.
+    // An aligned sum may occupy all 512 bits (155 decimal digits).
     // Remove zeros rather than expanding the other term.
     let gap = actual.e - exact.e;
-    if gap > 153 || gap < -153 {
+    if gap > 154 || gap < -154 {
         return LOST;
     }
     if gap > 0 {

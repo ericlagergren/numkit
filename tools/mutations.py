@@ -9,15 +9,24 @@ import tempfile
 # Fault, source, original, replacement, integration test (or lib), exact test name.
 SQUARE = "self.checked_mul_to(rhs, r)"
 ROW = "Err(error) => return Err(BatchError::Row { index, error }),"
+EXP = "src/math/certified_exp.rs"
+STEPS = "math::certified_exp::tests::outward_steps"
 MUTATIONS = [
+    ("drop reduction tail", EXP, "if lost || r != Small(0) {",
+     "if !lost && r != Small(0) {", "lib", STEPS),
+    ("truncate series enclosure", EXP, "hi.add(&Small(2))", "hi.add(&Small(1))", "lib", STEPS),
+    ("round upper square inward", EXP, "if up && lost {", "if !up && lost {", "lib", STEPS),
+    ("accept unresolved endpoints", EXP, "&& a.total_cmp(&b).is_eq()",
+     "&& (a.total_cmp(&b).is_eq() || w == limit)", "lib",
+     "math::certified_exp::tests::refine_or_signal_exhaustion"),
     ("empty fixture", "tests/gaussian.txt", None, "", "gaussian", "reference_values"),
     ("repeated input", "tests/gamma.txt", "-100.625 ", "-12.5 ", "gamma", "reference_values"),
     ("missing Dpd64", "tests/dectest.rs", 'let row = counts.entry((stringify!($t), case.op.clone()))',
      'let row = counts.entry((if stringify!($t) == "Dpd64" { "omitted" } else { stringify!($t) }, case.op.clone()))',
      "dectest", "native_words"),
-    ("reverse tiny exp_m1 correction", "src/math/extended.rs",
-     "if self.negligible(&x, 2) {\n            return self.near(&x, false);",
-     "if self.negligible(&x, 2) {\n            return self.near(&x, true);",
+    ("reverse tiny exp_m1 correction", "src/math/certified_exp/minus_one.rs",
+     "return correction::round(self, x, false);",
+     "return correction::round(self, x, true);",
      "fast_elementary", "tiny_functions_on_both_sides_of_a_midpoint"),
     ("lost sticky digit", "src/midpoint.rs", "if tail && matches!(half, Ordering::Equal)",
      "if !tail && matches!(half, Ordering::Equal)", "lib", "midpoint::tests::sticky_digit_decides_an_exact_tie"),
