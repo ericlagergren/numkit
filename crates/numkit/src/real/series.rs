@@ -154,6 +154,15 @@ fn halve<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, usize), RealError> {
+    // The callers already handle arguments proved to be outside
+    // the exponential range. A single huge endpoint can instead be
+    // an artifact of cancellation. Refine the input before attempting
+    // a number of halvings proportional to its exponent.
+    let (lo, hi) = x.as_bounds();
+    let huge = T::from(10_000_000_000_000_000_000u64);
+    if hi > &huge || lo < &-huge {
+        return Err(RealError::Unresolved);
+    }
     let mut y = x.clone();
     let two = point(2)?;
     let mut n = 0usize;
