@@ -1,5 +1,6 @@
 //! Log-normal, Weibull and Dirichlet distributions at the caller's precision.
 
+use super::probability::{directed_bounds, log_gamma};
 use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
 mod dirichlet;
@@ -12,15 +13,6 @@ type Pass = Result<Bounds, ConversionError>;
 /// Exact input.
 fn point(x: &Decimal) -> Pass {
     Bounds::singleton(x.clone())
-}
-
-/// Enclose an increasing function with correctly rounded endpoints.
-fn increasing(c: Context, x: &Bounds, f: fn(&mut Context, &Decimal) -> Decimal) -> Pass {
-    let (lo, hi) = x.as_bounds();
-    Bounds::new(
-        f(&mut c.with_rounding(Rounding::Floor), lo),
-        f(&mut c.with_rounding(Rounding::Ceiling), hi),
-    )
 }
 
 /// Which probability or inverse to evaluate.
@@ -255,52 +247,22 @@ impl Context {
         }
         let mut p = self.p + 24;
         while let Ok(mut c) = Self::new(p) {
-            let bounds = match pass(&mut c) {
-                Ok(b) => b,
-                Err(ConversionError::Inexact) => {
-                    let Some(next) = super::finer(p) else {
-                        break;
-                    };
-                    p = next;
-                    continue;
+            match pass(&mut c) {
+                Ok(bounds) => {
+                    if let Some(value) = self.round_enclosure(&c, positive, probability, &bounds) {
+                        return value;
+                    }
+                    let mut probe = *self;
+                    probe.clear_status();
+                    if let Some(exact) = cut(&mut probe, bounds.as_bounds().0)
+                        && !exact.is_nan()
+                    {
+                        self.raise(probe.status());
+                        return exact;
+                    }
                 }
+                Err(ConversionError::Inexact) => {}
                 Err(_) => break,
-            };
-            let (lo, hi) = bounds.as_bounds();
-            // Internal working precision can pad exact products with
-            // zeros. Discard that internal scale before setting flags.
-            if bounds.is_singleton() {
-                return self.round(&lo.trim());
-            }
-            if positive && !hi.is_zero() && hi.adjusted() < self.etiny() - 1 {
-                return self.extreme(false, false);
-            }
-            if probability && lo > &Decimal::new(9, 1) {
-                let gap = c.with_rounding(Rounding::Ceiling).sub(&Decimal::ONE, lo);
-                if gap.is_finite() && !gap.is_zero() && gap.adjusted() < -(self.p as i64) - 1 {
-                    return self.near(&Decimal::ONE, true);
-                }
-            }
-            let mut left = *self;
-            left.clear_status();
-            let mut right = left;
-            let y = left.round(lo);
-            let z = right.round(hi);
-            if y.total_cmp(&z).is_eq()
-                && left.status() == right.status()
-                && (&y < lo || &y > hi)
-                && left.status().contains(Status::INEXACT)
-            {
-                self.raise(left.status());
-                return y;
-            }
-            let mut probe = *self;
-            probe.clear_status();
-            if let Some(exact) = cut(&mut probe, lo)
-                && !exact.is_nan()
-            {
-                self.raise(probe.status());
-                return exact;
             }
             let Some(next) = super::finer(p) else {
                 break;
@@ -309,15 +271,47 @@ impl Context {
         }
         self.limit()
     }
+
+    /// Project one enclosure when it proves the rounded value and flags.
+    fn round_enclosure(
+        &mut self,
+        c: &Context,
+        positive: bool,
+        probability: bool,
+        bounds: &Bounds,
+    ) -> Option<Decimal> {
+        let (lo, hi) = bounds.as_bounds();
+        // Internal working precision can pad exact products with
+        // zeros. Discard that internal scale before setting flags.
+        if bounds.is_singleton() {
+            return Some(self.round(&lo.trim()));
+        }
+        if positive && !hi.is_zero() && hi.adjusted() < self.etiny() - 1 {
+            return Some(self.extreme(false, false));
+        }
+        if probability && lo > &Decimal::new(9, 1) {
+            let gap = c.with_rounding(Rounding::Ceiling).sub(&Decimal::ONE, lo);
+            if gap.is_finite() && !gap.is_zero() && gap.adjusted() < -(self.p as i64) - 1 {
+                return Some(self.near(&Decimal::ONE, true));
+            }
+        }
+        let mut left = *self;
+        left.clear_status();
+        let mut right = left;
+        let y = left.round(lo);
+        let z = right.round(hi);
+        if y.total_cmp(&z).is_eq()
+            && left.status() == right.status()
+            && (&y < lo || &y > hi)
+            && left.status().contains(Status::INEXACT)
+        {
+            self.raise(left.status());
+            return Some(y);
+        }
+        None
+    }
 }
 
-/// Directed log gamma at an exact argument.
-fn log_gamma(c: Context, x: &Decimal) -> Pass {
-    Bounds::new(
-        c.with_rounding(Rounding::Floor).log_gamma(x).0,
-        c.with_rounding(Rounding::Ceiling).log_gamma(x).0,
-    )
-}
 /// Directed circle constant.
 fn circle(c: Context) -> Pass {
     Bounds::new(
@@ -328,51 +322,51 @@ fn circle(c: Context) -> Pass {
 
 /// Standardize in log space. Both quantiles use the original probability.
 fn lognormal(c: &mut Context, op: Request, x: &Decimal, mu: &Decimal, sigma: &Decimal) -> Pass {
-    let scale = point(sigma)?;
-    let location = point(mu)?;
-    let arg = point(x)?;
+    let scale = Bounds::finite_point(sigma.clone());
+    let location = Bounds::finite_point(mu.clone());
     if op.inverse() {
-        let z = increasing(*c, &arg, Context::normal_inv_certified)?;
-        let z = if op == Request::Isf { z.try_neg()? } else { z };
+        let z = directed_bounds(c, (x, x), Context::normal_inv_certified)?;
+        let z = if op == Request::Isf { z.reflected() } else { z };
         let log = z.mul_add_with(&scale, &location, c)?;
         if log.contains_zero() && !log.is_singleton() {
             return Err(ConversionError::Inexact);
         }
         return log.exp_with(c);
     }
-    let lx = arg.ln_with(c)?;
+    let lx = Bounds::finite_point(x.clone()).ln_with(c)?;
     let z = lx.sub_with(&location, c)?.div_with(&scale, c)?;
     if op == Request::Pdf {
         // ln f = -z²/2 - ln(x) - ln(sigma) - ln(2*pi)/2.
-        let two = point(&Decimal::from(2))?;
+        let two = Bounds::decimal_point(2, 0);
         let pi = circle(*c)?;
         let normalization = pi.mul_with(&two, c)?.ln_with(c)?;
         return z
             .square_with(c)?
             .add_with(&normalization, c)?
             .div_with(&two, c)?
-            .try_neg()?
+            .reflected()
             .sub_with(&lx, c)?
             .sub_with(&scale.ln_with(c)?, c)?
             .exp_with(c);
     }
-    let z = if op == Request::Sf { z.try_neg()? } else { z };
-    increasing(*c, &z, Context::normal_cdf_certified)
+    let z = if op == Request::Sf { z.reflected() } else { z };
+    directed_bounds(c, z.as_bounds(), Context::normal_cdf_certified)
 }
 
 /// Evaluate the hazard and density in log space, preserving the original
 /// operands through cancellation. The shifted exponential handles small CDFs.
 fn weibull(c: &mut Context, op: Request, x: &Decimal, k: &Decimal, scale: &Decimal) -> Pass {
-    let shape = point(k)?;
-    let ls = point(scale)?.ln_with(c)?;
-    let arg = point(x)?;
+    let shape = Bounds::finite_point(k.clone());
+    let ls = Bounds::finite_point(scale.clone()).ln_with(c)?;
+    let arg = Bounds::finite_point(x.clone());
     if op.inverse() {
         let hazard = if op == Request::Inv {
-            increasing(*c, &arg.try_neg()?, Context::ln_1p_certified)?
+            let neg = -x;
+            directed_bounds(c, (&neg, &neg), Context::ln_1p_certified)?
         } else {
             arg.ln_with(c)?
         }
-        .try_neg()?;
+        .reflected();
         let log = hazard.ln_with(c)?.div_with(&shape, c)?.add_with(&ls, c)?;
         if log.contains_zero() && !log.is_singleton() {
             return Err(ConversionError::Inexact);
@@ -381,14 +375,18 @@ fn weibull(c: &mut Context, op: Request, x: &Decimal, k: &Decimal, scale: &Decim
     }
     let lx = arg.ln_with(c)?;
     let log_t = if x == scale {
-        point(&Decimal::ZERO)?
+        Bounds::decimal_point(0, 0)
     } else {
         lx.sub_with(&ls, c)?.mul_with(&shape, c)?
     };
     let hazard = log_t.exp_with(c)?;
     match op {
-        Request::Cdf => increasing(*c, &hazard.try_neg()?, Context::exp_m1_certified)?.try_neg(),
-        Request::Sf => hazard.try_neg()?.exp_with(c),
+        Request::Cdf => {
+            let negative = hazard.reflected();
+            directed_bounds(c, negative.as_bounds(), Context::exp_m1_certified)
+                .map(Bounds::reflected)
+        }
+        Request::Sf => hazard.reflected().exp_with(c),
         _ => shape
             .ln_with(c)?
             .sub_with(&lx, c)?

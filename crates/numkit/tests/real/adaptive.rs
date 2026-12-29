@@ -68,7 +68,8 @@ fn absolute_relative_and_mixed_width() -> Test {
                 .is_err()
         );
     }
-    let near = (Real::pi() * Real::from(2)).sin().bounds_with(&cx)?;
+    let two = Real::from(1) + Real::from(1);
+    let near = (Real::pi() * two).sin().bounds_with(&cx)?;
     assert!(!Accuracy::relative(Decimal::ONE).satisfied(&near, &mut { cx })?);
     assert!(Accuracy::mixed(Decimal::new(1, 10), Decimal::ONE).satisfied(&near, &mut { cx })?);
     Ok(())

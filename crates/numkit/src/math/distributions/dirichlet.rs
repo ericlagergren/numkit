@@ -114,13 +114,13 @@ fn vertex(shape: &Decimal, dimension: usize) -> Decimal {
 /// Sum logs on a wide internal grid. Gamma factors have positive sign.
 /// Recompute the whole expression if the residual loses the guard digits.
 fn log_density(c: &mut Context, x: &[Decimal], alpha: &[Decimal], sum: &Decimal) -> Pass {
-    let mut log = log_gamma(*c, sum)?;
+    let mut log = log_gamma(c, sum)?;
     for (v, a) in x.iter().zip(alpha) {
         if a == &Decimal::ONE {
             continue;
         }
         let exponent = point(a)?.sub_with(&point(&Decimal::ONE)?, c)?;
-        log = log.sub_with(&log_gamma(*c, a)?, c)?;
+        log = log.sub_with(&log_gamma(c, a)?, c)?;
         log = exponent.mul_add_with(&point(v)?.ln_with(c)?, &log, c)?;
     }
     Ok(log)

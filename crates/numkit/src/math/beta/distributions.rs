@@ -1,7 +1,10 @@
 //! Continuous laws reducible to the regularized incomplete beta integral.
 
 use super::{Context, Decimal, Operand, Status};
-use crate::{ConversionError, Interval, Rounding, Small};
+use crate::{
+    ConversionError, Interval, Rounding, Small,
+    math::probability::{beta_normalization, complement, directed_bounds},
+};
 
 mod fisher;
 
@@ -10,9 +13,9 @@ type Bounds = Interval<Decimal>;
 /// One precision pass.
 type Pass = Result<Bounds, ConversionError>;
 
-/// Lift an exact input into the directed calculation.
-fn point(x: &Decimal) -> Pass {
-    Bounds::singleton(x.clone())
+/// Lift a validated finite input into the directed calculation.
+fn point(x: &Decimal) -> Bounds {
+    Bounds::finite_point(x.clone())
 }
 
 /// Half, including the symmetry point of Student's t.
@@ -233,15 +236,16 @@ impl Context {
                 Op::Isf => self.cauchy_isf(x, &zero, &one),
             };
         }
-        let mut exact = Self::UNLIMITED;
         let (a, b) = if law == Law::Beta {
             (d.clone(), e.clone())
         } else {
-            (exact.mul(d, &HALF), exact.mul(e, &HALF))
+            let mut exact = Self::UNLIMITED;
+            let (a, b) = (exact.mul(d, &HALF), exact.mul(e, &HALF));
+            if !a.is_finite() || !b.is_finite() || a.is_zero() || b.is_zero() {
+                return self.limit();
+            }
+            (a, b)
         };
-        if !a.is_finite() || !b.is_finite() || a.is_zero() || b.is_zero() {
-            return self.limit();
-        }
         self.project_with_cut(
             !inverse || law != Law::Student,
             matches!(op, Op::Cdf | Op::Sf),
@@ -319,7 +323,7 @@ fn coordinates(
     e: &Decimal,
 ) -> Result<(Bounds, Bounds), ConversionError> {
     let (u, v) = match law {
-        Law::Student => (point(d)?, point(x)?.square_with(c)?),
+        Law::Student => (point(d), point(x).square_with(c)?),
         Law::Fisher => {
             // Both coordinates share the same denominator. Remove
             // enough scale to leave a carry digit in dx+e.
@@ -328,9 +332,13 @@ fn coordinates(
             let mut e = e.clone();
             x.exp -= scale;
             e.exp -= scale;
-            (point(d)?.mul_with(&point(&x)?, c)?, point(&e)?)
+            (point(d).mul_with(&point(&x), c)?, point(&e))
         }
-        Law::Beta => return Ok((point(x)?, point(&Decimal::ONE)?.sub_with(&point(x)?, c)?)),
+        Law::Beta => {
+            let u = point(x);
+            let v = complement(c, &u)?;
+            return Ok((u, v));
+        }
     };
     let sum = u.add_with(&v, c)?;
     Ok((u.div_with(&sum, c)?, v.div_with(&sum, c)?))
@@ -359,20 +367,15 @@ fn probability(
     };
     let (l, h) = z.as_bounds();
     let (left, right) = if tail { (h, l) } else { (l, h) };
-    let p = Bounds::new(
-        c.with_rounding(Rounding::Floor)
-            .beta_probability(left, a, b, tail),
-        c.with_rounding(Rounding::Ceiling)
-            .beta_probability(right, a, b, tail),
-    )?;
+    let p = directed_bounds(c, (left, right), |c, x| c.beta_probability(x, a, b, tail))?;
     if law == Law::Fisher {
         return Ok(p);
     }
-    let small = p.mul_with(&point(&HALF)?, c)?;
+    let small = p.mul_with(&Bounds::decimal_point(5, 1), c)?;
     if x.is_sign_negative() != upper {
         Ok(small)
     } else {
-        point(&Decimal::ONE)?.sub_with(&small, c)
+        complement(c, &small)
     }
 }
 
@@ -398,12 +401,7 @@ fn quantile(
     };
     let mut root = |a: &Decimal, b: &Decimal, tail| {
         if *a == Decimal::ONE || *b == Decimal::ONE || (a == b && p == HALF) {
-            return Bounds::new(
-                c.with_rounding(Rounding::Floor)
-                    .inverse_beta(&p, a, b, tail),
-                c.with_rounding(Rounding::Ceiling)
-                    .inverse_beta(&p, a, b, tail),
-            );
+            return directed_bounds(c, (&p, &p), |c, p| c.inverse_beta(p, a, b, tail));
         }
         c.beta_bracket(&p, a, b, tail, c.p / 2)
     };
@@ -411,18 +409,18 @@ fn quantile(
     let v = if u.as_bounds().1 > &HALF {
         root(b, a, !tail)?
     } else {
-        point(&Decimal::ONE)?.sub_with(&u, c)?
+        complement(c, &u)?
     };
     if law == Law::Student {
-        let magnitude = v.mul_with(&point(d)?, c)?.div_with(&u, c)?.sqrt_with(c)?;
+        let magnitude = v.mul_with(&point(d), c)?.div_with(&u, c)?.sqrt_with(c)?;
         if (x < &HALF) != upper {
-            magnitude.try_neg()
+            Ok(magnitude.reflected())
         } else {
             Ok(magnitude)
         }
     } else {
-        u.mul_with(&point(e)?, c)?
-            .div_with(&v.mul_with(&point(d)?, c)?, c)
+        u.mul_with(&point(e), c)?
+            .div_with(&v.mul_with(&point(d), c)?, c)
     }
 }
 
@@ -433,36 +431,37 @@ fn normalization(
     a: &Decimal,
     b: &Decimal,
 ) -> Result<(Bounds, Bounds), ConversionError> {
-    let (a, b) = if a.is_integer() { (a, b) } else { (b, a) };
-    let mut denominator = point(&Decimal::ONE)?;
-    if a.is_integer()
-        && let Ok(n) = usize::try_from(a)
+    let (a, b) = if a.is_integer() && (!b.is_integer() || a <= b) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let mut denominator = Bounds::decimal_point(1, 0);
+    if let Ok(n) = usize::try_from(a)
         && n <= c.p
     {
-        let mut numerator = point(b)?;
+        let shape = point(b);
+        let mut numerator = shape.clone();
         for j in 1..n {
-            let k = point(&Decimal::from(j))?;
-            numerator = numerator.mul_with(&point(b)?.add_with(&k, c)?, c)?;
+            let k = Bounds::finite_point(Decimal::from(j));
+            numerator = numerator.mul_with(&shape.add_with(&k, c)?, c)?;
             denominator = denominator.mul_with(&k, c)?;
         }
         Ok((numerator, denominator))
     } else {
-        let value = super::super::probability::beta_normalization(c, a, b)?.exp_with(c)?;
+        let value = beta_normalization(c, a, b)?.exp_with(c)?;
         Ok((value, denominator))
     }
 }
 
 /// Powers are monotone in a positive base for each fixed exponent.
-fn power(c: &Context, base: &Bounds, exponent: &Decimal) -> Pass {
+fn power(c: &mut Context, base: &Bounds, exponent: &Decimal) -> Pass {
     if exponent.is_zero() {
-        return point(&Decimal::ONE);
+        return Ok(Bounds::decimal_point(1, 0));
     }
     let (l, h) = base.as_bounds();
-    let (left, right) = if exponent.neg { (h, l) } else { (l, h) };
-    Bounds::new(
-        c.with_rounding(Rounding::Floor).pow(left, exponent),
-        c.with_rounding(Rounding::Ceiling).pow(right, exponent),
-    )
+    let ends = if exponent.neg { (h, l) } else { (l, h) };
+    directed_bounds(c, ends, |c, x| c.pow(x, exponent))
 }
 
 /// Keep the Jacobian in the same enclosure as the density.
@@ -483,8 +482,8 @@ fn density(
         // For even degrees the powers of d and d+x² are integral
         // after extracting one square root. Independent roots of
         // d/(d+x²) and d can obscure an exact density.
-        let d = point(d)?;
-        let sum = d.add_with(&point(x)?.square_with(c)?, c)?;
+        let d = point(d);
+        let sum = d.add_with(&point(x).square_with(c)?, c)?;
         numerator = numerator.mul_with(&power(c, &d, a)?, c)?;
         denominator = denominator
             .mul_with(&power(c, &sum, a)?, c)?
@@ -508,7 +507,7 @@ fn density(
         Law::Student => {
             let sum = exact.add(a, b);
             numerator = numerator.mul_with(&power(c, &u, &sum)?, c)?;
-            denominator = denominator.mul_with(&point(d)?.sqrt_with(c)?, c)?;
+            denominator = denominator.mul_with(&point(d).sqrt_with(c)?, c)?;
         }
         Law::Fisher => {
             if fisher::shapes(a, b).is_some() {
@@ -521,13 +520,13 @@ fn density(
                 numerator = numerator
                     .mul_with(&power(c, &u, &left)?, c)?
                     .mul_with(&power(c, &v, &right)?, c)?
-                    .mul_with(&point(d)?, c)?;
-                denominator = denominator.mul_with(&point(e)?, c)?;
+                    .mul_with(&point(d), c)?;
+                denominator = denominator.mul_with(&point(e), c)?;
             } else {
                 numerator = numerator
                     .mul_with(&power(c, &u, a)?, c)?
                     .mul_with(&power(c, &v, b)?, c)?;
-                denominator = denominator.mul_with(&point(x)?, c)?;
+                denominator = denominator.mul_with(&point(x), c)?;
             }
         }
     }
