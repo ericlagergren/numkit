@@ -26,9 +26,13 @@ pub(super) enum Function {
     Psi,
 }
 
+/// Exact additive identity.
 const ZERO: Bounds = Bounds::decimal_point(0, 0);
+/// Exact multiplicative identity.
 const ONE: Bounds = Bounds::decimal_point(1, 0);
+/// Exact doubling factor.
 const TWO: Bounds = Bounds::decimal_point(2, 0);
+/// Exact half in the leading Stirling terms.
 const HALF: Bounds = Bounds::decimal_point(5, 1);
 
 /// Evaluate a single value in both rounding directions.
@@ -53,17 +57,14 @@ fn coefficient(values: &mut Vec<BigUint>, scale: &BigUint, places: usize) -> Res
     let a = if k == 1 {
         scale * 3u8
     } else {
+        let (lower, upper) = values.split_at(values.len() / 2);
+        let mut upper = upper.iter().rev();
         let mut sum = BigUint::ZERO;
-        for (x, y) in values
-            .iter()
-            .zip(values.iter().rev())
-            .take(values.len() / 2)
-        {
+        for (x, y) in lower.iter().zip(&mut upper) {
             sum += x * y;
         }
         sum <<= 1usize;
-        if k.is_multiple_of(2) {
-            let x = &values[values.len() / 2];
+        if let Some(x) = upper.next() {
             sum += x * x;
         }
         sum / scale / (2 * k + 1)
@@ -122,8 +123,8 @@ struct Schedule {
 }
 
 impl Schedule {
-    const fn new(index: usize, words: u32) -> Self {
-        let (minimum, terms) = ORDER[index];
+    /// Bind a generated order to its coefficient prefix and remainder bound.
+    const fn new((minimum, terms): (u64, usize), words: u32) -> Self {
         let (coefficients, _) = STIRLING.split_at(terms);
         Self {
             minimum,
@@ -134,11 +135,19 @@ impl Schedule {
 
     /// Select an initial schedule with at least 31, 50 or 89 decimal
     /// places in the remainder bound. Unresolved roundings use refinement.
-    fn for_precision(p: usize) -> Option<Self> {
+    const fn for_precision(p: usize) -> Option<Self> {
+        let [small, medium, large] = const {
+            let [small, medium, large] = ORDER;
+            [
+                Self::new(small, 2),
+                Self::new(medium, 3),
+                Self::new(large, 5),
+            ]
+        };
         match p {
-            ..=16 => Some(const { Self::new(0, 2) }),
-            17..=34 => Some(const { Self::new(1, 3) }),
-            35..=70 => Some(const { Self::new(2, 5) }),
+            ..=16 => Some(small),
+            17..=34 => Some(medium),
+            35..=70 => Some(large),
             _ => None,
         }
     }
