@@ -14,6 +14,10 @@ The median signed division cost rises from 4.60 to 34.26 ns. The same
 range and precision choices apply to the unsigned versions, with one
 more bit for the integer magnitude.
 
+For [decimal conversion costs, errors and overflow](decimal.md), the same
+six formats share input magnitudes in each direction. The comparison uses
+nearest-even rounding and an independent integer reference.
+
 ## Reproduction
 
 The benchmark uses a [standalone manifest](Cargo.toml) and [lockfile](Cargo.lock).
