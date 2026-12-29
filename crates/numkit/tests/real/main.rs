@@ -71,6 +71,7 @@ mod global_taylor;
 mod guarded_segments;
 mod half_density;
 mod hurwitz;
+mod hyperbolic;
 mod hypergeometric;
 mod inverse_erf;
 mod inverse_hyperbolic;

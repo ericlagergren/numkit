@@ -547,3 +547,61 @@ coincide after powering and exact budget boundaries.
 cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
 cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
 ```
+
+## Independent algebraic comparisons
+
+The [reference data](../../crates/numkit/tests/algebraic_cuts.txt)
+contains 66 strict rational intervals. In each row `op d e p k` the
+selected value lies strictly between k/10ᵖ and (k+1)/10ᵖ. The [Python
+generator](../../tools/algebraic_cuts.py) takes the floor in FLINT's
+real `qqbar` field and checks both inequalities. For complex products
+and quotients it first computes the result in complex `qqbar` and
+then extracts each component. The [C++ verifier](../../tools/algebraic_cuts.cpp)
+independently isolates the positive roots of integer polynomials in
+CGAL/CORE and verifies both strict inequalities by exact comparisons.
+
+The rows cover the positive dth root of 2 for every d from 2 through
+32, positive and negative integer powers, the polynomial x²+x−1,
+a quadratic surd and a sum of independent square roots. For x = 2^(1/d)
+and y = 3^(1/e), the degree pairs (2,3), (3,5) and (4,8) exercise all
+four real arithmetic operations. The complex rows check both components
+of the product and quotient of x+iy by 2−3i.
+
+The [Rust tests](../../crates/numkit/tests/algebraic_cuts.rs) first
+compare the algebraic result with each endpoint. The downward and
+upward binary32, binary64 and 34-digit decimal results must be adjacent
+and contain the entire interval between them. The interval must lie on
+one side of their midpoint, which determines the nearest result. The
+tests also check binary rounding directions and decimal exponents and
+flags. These intervals certify the selected rounding decisions and
+bound the differences between the algebraic values.
+
+For the square root and the 32nd root of 2 the reference intervals
+have 920 decimal places. Both roots also exercise 900 significant
+digits in all three modes, bringing the total to 600 rounding checks.
+To keep this test practical, the degree-32 case starts its 900-digit
+search with the interval truncated to 895 decimal places. This leaves
+10,000 candidate cells. The comparison against the full reference
+interval and the lower-precision rounding tests start with the broad
+root returned by `checked_nth_root`.
+
+The Rust tests read the checked-in file with no external libraries.
+
+```sh
+cargo test --locked -p numkit --features alloc --test algebraic_cuts
+```
+
+To regenerate and independently verify the intervals, install CGAL
+with CORE, Boost, GMP and MPFR development headers. The comparison
+used CGAL 6.0.1, Python 3.12 and python-flint 0.9.0 with FLINT 3.6.0.
+Run from the repository root.
+
+```sh
+python3 -m venv /tmp/numkit-algebraic
+/tmp/numkit-algebraic/bin/python -m pip install python-flint==0.9.0
+data=crates/numkit/tests/algebraic_cuts.txt
+/tmp/numkit-algebraic/bin/python tools/algebraic_cuts.py > /tmp/numkit-algebraic/cuts.txt
+cmp "$data" /tmp/numkit-algebraic/cuts.txt
+c++ -std=c++20 -O1 tools/algebraic_cuts.cpp -lgmp -lmpfr -o /tmp/numkit-algebraic/check
+/tmp/numkit-algebraic/check < "$data"
+```

@@ -428,7 +428,34 @@ balls. For [Jacobi elliptic functions](JACOBI.md), use
 `u.jacobi_dn_at(&m, p)`. Both the argument and squared modulus m
 can vary independently.
 
-Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept either representation.
+Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept intervals and balls.
+[Endpoint selection](../../crates/numkit/src/real/sets/trig.rs) uses the
+outward-rounded measurement. If it contains zero, cosh has minimum one
+and maximum at the endpoint of larger magnitude. On [−a, a] the odd
+functions increase, so an upper bound u at a gives [−u, u]. Both cases
+need one endpoint evaluation. Singleton zeros keep their signs for odd
+functions. If the rounded magnitudes differ, sinh and tanh still need
+both endpoints.
+
+These measurements and lazy points use the same
+[paired series](../../crates/numkit/src/real/series.rs). Halving brings
+the magnitude to at most 1/2. Twice the magnitude bound of the first
+omitted exponential term encloses each tail, since successive magnitudes
+decrease by a factor of at least two. Restore the argument by doubling
+after adding the tails. The cosine component is at least one, so division
+for tanh is defined. The [decimal interval and ball methods](../math/certified-exp.md#hyperbolic-sine-and-cosine-on-finite-intervals)
+use a separate directed exponential reduction.
+
+The [cross-checks](../../crates/numkit/tests/real/hyperbolic.rs) use
+1024-bit MPFR bounds on exact dyadics. These include neighbors on both
+sides of 1/2 and 36, where the 16-digit decimal interval implementation
+switches to the large-argument tanh bound. Regenerate with libmpfr6.
+
+```sh
+python3 -B tools/interval_hyperbolic.py | diff - crates/numkit/tests/real/hyperbolic.txt
+cargo test --locked --features alloc --lib hyperbolic_endpoint_counts
+cargo test --locked --features alloc --test real hyperbolic::
+```
 
 For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
 and `atanh_at(p)`. Inverse hyperbolic sine accepts all finite inputs.
@@ -779,6 +806,13 @@ to positive zero. A negative radicand gives `RealError::Domain` and a
 radicand straddling zero still needs refinement. Independently built
 radicands use ordinary interval multiplication.
 
+For `x.ln().exp()` the evaluator checks the original bounds of x. A
+strictly positive lower bound proves the identity and a nonpositive
+upper bound gives `RealError::Domain`. Otherwise evaluation retries at
+higher precision. This check adds one node above x with no series terms
+or reduction steps. If another branch uses the same logarithm, that
+branch still evaluates the logarithm and charges its work.
+
 Cancellation can produce [−0, +0]. Multiplying or dividing this interval
 by one preserves both signs. A signed destination stays undecided even
 though `sign` can prove equality to zero. A known negative zero still
@@ -788,6 +822,13 @@ rounds to negative zero.
 and the evaluator's work report. At three working digits the example
 stops with `Stop::Precision` and [104, 107]. The returned value is
 `None`. Check the stopping reason before increasing the budget.
+
+A difference of a shared point expression and itself is exactly zero
+once the evaluator has enclosed the input. For example, with
+`r = DecimalReal::from(2).sqrt()`, the bounds of `&r - &r` are [−0, +0].
+The sign decision proves equality. A signed destination can still need
+a zero sign that the interval does not establish. Independent inputs
+with matching bounds retain the ordinary interval difference.
 
 `sign` can stop as soon as the interval excludes zero. `compare` returns
 bounds on the difference and can prove equality of a shared expression

@@ -9,6 +9,17 @@ use crate::{
 
 mod pfq;
 
+/// Common argument bound for nonterminating series with p = q + 1.
+const THREE_QUARTERS: Decimal = Decimal::new(75, 2);
+
+/// For j ≥ 96, the majorant is at most binomial(j+15,15)^4 (3/4)^j.
+/// Here places ≤ 288, so j ≤ 4122 and the binomial factor is below
+/// 10^169. Each nine powers cost less than 1/10. Leave one extra
+/// decimal place for the upward rounding of the term recurrence.
+const fn series_steps(places: usize) -> u32 {
+    9 * (places as u32 + 170)
+}
+
 /// Magnitude ceiling for the entire outward argument.
 const LIMIT: Decimal = Decimal::new(64, 0);
 
