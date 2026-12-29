@@ -6,8 +6,11 @@ Both take a signed 32-bit integer order followed by a real decimal operand.
 For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
 1.266065878 respectively.
 
-For nonzero finite x the supported range is |n| ≤ 256, |x| ≤ 928 and
-1 through 512 requested digits. Inputs beyond this range, unlimited precision
+For nonzero finite x both functions support |n| ≤ 256 and 1 through 512
+requested digits. The power series supports |x| ≤ 928. Above that limit
+J uses a [Hankel expansion](bessel-wave.md) for adjusted exponents
+through 1,572,864. I retains the power series limit.
+Inputs beyond these ranges, unlimited precision
 and unresolved rounding all return a quiet NaN with `INSUFFICIENT_STORAGE`.
 NaNs follow the context propagation rules. The following special cases are
 handled before the work limits.
