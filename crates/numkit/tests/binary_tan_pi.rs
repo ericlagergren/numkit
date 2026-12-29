@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    BigUint, MAX_EXPONENT, MAX_PRECISION, Rounding, Status,
+    BigUint, MAX_EXPONENT, Rounding, Status,
     binary::{Context, Float},
 };
 
@@ -108,7 +108,7 @@ fn exceptional_inputs_and_exhaustion() -> Test {
         assert!(c.tan_pi(&x).is_nan());
         assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     }
-    for mut exhausted in [c, Context::new(MAX_PRECISION)?] {
+    for mut exhausted in [c, Context::new(Context::MAX_PRECISION)?] {
         assert!(exhausted.tan_pi(&Float::from(0.125)).is_nan());
         assert_eq!(exhausted.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
