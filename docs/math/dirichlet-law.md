@@ -63,7 +63,9 @@ For integer shapes with A ≤ 128 or all shapes one, multiply exact coordinate p
 (A−1)! / ∏ (αᵢ−1)! before rounding. At a vertex with finite nonzero
 density the sole positive coordinate i also gives the exact product
 (αᵢ)_(d−1). Log density uses these values before any destination
-exponent restriction. A unit density on these paths gives exact log zero.
+exponent restriction. For shapes (a,1) or (1,a), test the coordinate
+power x^a for a rational value and round a × x^a / x just once when
+that power fits. A unit density on these paths gives exact log zero.
 
 ## Directed evaluation and limits
 

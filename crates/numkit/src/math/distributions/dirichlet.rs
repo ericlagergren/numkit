@@ -2,7 +2,11 @@
 
 use super::{Pass, log_gamma, point};
 use crate::{
-    Coeff, Context, Decimal, DecimalDot, DecimalSum, Rounding, Status, math::gamma::factorial,
+    Coeff, Context, Decimal, DecimalDot, DecimalSum, Rounding, Status,
+    math::{
+        certified_exp::{Rational, rational_power},
+        gamma::factorial,
+    },
 };
 
 /// Original dense exponent window. Preserve it for small inputs and
@@ -200,6 +204,24 @@ fn vertex(shape: &Decimal, dimension: usize) -> Decimal {
         value = exact.mul(&value, &factor);
     }
     value
+}
+
+/// For shapes (a,1), keep the factor x^a exact when the reduced
+/// denominator of a divides all prime valuations of x.
+fn coordinate_power(x: &Decimal, a: &Decimal, work: usize) -> Option<Decimal> {
+    // After stripping zeros, k decimal places require denominator ≥ 2^k.
+    // The reduced numerator and denominator must both fit in u64.
+    if !(-63..=19).contains(&a.exp) {
+        return None;
+    }
+    let (m, d) = a.to_ratio().ok()?;
+    let Rational::Exact(power) =
+        rational_power(work, x, m.try_into().ok()?, d.try_into().ok()?, false)
+    else {
+        return None;
+    };
+    // A clipped exponent cannot be used as an exact intermediate.
+    (power.exp >= -crate::MAX_EXPONENT).then_some(power)
 }
 
 /// Enclose each log term on the working grid. All gamma factors are positive.
@@ -465,19 +487,23 @@ impl Context {
         if let Some(value) = exact {
             return self.ln_certified(&value);
         }
-        // With one nonunit concentration a the beta density is
-        // a*x^(a-1). Resolve exact square roots before taking logs.
+        // For shapes (a,1) the density is a*x^a/x. A log enclosure
+        // cannot certify equality to a representable density or a tie.
         if let ([a, b], [u, v]) = (alpha, x) {
             for (shape, other, coord) in [(a, b, u), (b, a, v)] {
-                if *other == Decimal::ONE && *shape == Decimal::new(5, 1) {
-                    let root = Self::UNLIMITED.clone().sqrt(coord);
-                    if root.is_finite() {
-                        if !logarithm {
-                            return self.div(shape, &root);
-                        }
-                        if root == *shape {
-                            return self.round(&Decimal::ZERO);
-                        }
+                if *other != Decimal::ONE {
+                    continue;
+                }
+                let shape = shape.trim();
+                let coord = coord.trim();
+                let digits = if self.exact { DENSE } else { self.p + 24 };
+                let work = digits.max(coord.precision());
+                if let Some(power) = coordinate_power(&coord, &shape, work) {
+                    if !logarithm {
+                        return self.mul_div(&shape, &power, &coord);
+                    }
+                    if Self::UNLIMITED.clone().mul(&shape, &power) == coord {
+                        return self.round(&Decimal::ZERO);
                     }
                 }
             }
