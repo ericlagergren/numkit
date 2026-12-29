@@ -63,7 +63,55 @@ static void check_large_gamma_inc(void) {
     mpfr_clears(a, x, (mpfr_ptr)0);
 }
 
+static void check_small_gamma_inc(void) {
+    mpfr_t a, x;
+    mpfr_init2(a, 24);
+    mpfr_init2(x, 53);
+    mpfr_set_zero(a, 1);
+    assert(mpfr_set_ui_2exp(x, 1, -8, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(x, a, x, MPFR_RNDN) < 0);
+    assert(mpfr_cmp_ui_2exp(x, 5597821460093969UL, -50) == 0);
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+
+    /* The first small argument in the stock negative integer loop. */
+    mpz_t m;
+    mpz_init(m);
+    mpfr_set_prec(x, 73);
+    assert(mpfr_set_si(a, -2, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui_2exp(x, 639048726998157UL, -52, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(x, a, x, MPFR_RNDZ) < 0);
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+    assert(mpfr_get_z_2exp(m, x) == -68);
+    mpz_t expected;
+    mpz_init(expected);
+    assert(mpz_set_str(expected, "5680467606503042351490", 10) == 0);
+    assert(mpz_cmp(m, expected) == 0);
+    mpz_clear(expected);
+
+    /* Arb brackets Γ(−2,x) on opposite sides of 13380682.5 × 2^-19
+     * at consecutive dyadics just below 1/8. */
+    mpfr_set_prec(x, 85);
+    assert(mpz_set_str(m, "4835703245939634952095557", 10) == 0);
+    for (int j = 0; j < 2; j++) {
+        assert(mpfr_set_si(a, -2, MPFR_RNDN) == 0);
+        assert(mpfr_set_z_2exp(x, m, -85, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        mpfr_set_erangeflag();
+        int t = mpfr_gamma_inc(a, a, x, MPFR_RNDN);
+        assert(j ? t < 0 : t > 0);
+        assert(mpfr_cmp_ui_2exp(a, 13380683 - j, -19) == 0);
+        assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+        mpz_add_ui(m, m, 1);
+    }
+    mpz_clear(m);
+    mpfr_clears(a, x, (mpfr_ptr)0);
+    mpfr_clear_flags();
+}
+
 static void check_gamma_inc(void) {
+    check_small_gamma_inc();
     check_large_gamma_inc();
     mpfr_t a, x, z;
     mpfr_init2(a, 12);

@@ -273,8 +273,10 @@ C API checks measure which numkit functions were called.
 The [private implementation](standalone-gamma-inc.inc) lets
 `tgamma_inc` link without libmpfr. The program still exits 86. With
 the stock MPFR 4.2.1 objects on x86-64 Linux, the first unsupported
-call is now Γ(−2, 639048726998157 / 2⁵²), rounded toward zero at 73
-bits, after 47 calls. Repeat with `standalone.py ROOT OUT --tests tgamma_inc`.
+call is now Γ(−½, ½), rounded to nearest at one bit, after 627 calls.
+The program completes its negative integer loop, including all 300
+comparisons across precisions. Repeat with
+`standalone.py ROOT OUT --tests tgamma_inc`.
 Either sign of zero for x delegates to the existing complete gamma
 function, with its existing limitations.
 
@@ -361,7 +363,13 @@ The depth doubles from 16 through 32,768. Each finite depth encloses
 the result regardless of convergence speed. An unresolved comparison
 stops the test. No rate of convergence is assumed.
 
-The recurrence requires 1/4 ≤ x < 4096 and at most 512 result bits.
+The recurrence accepts 1/256 ≤ x < 4096 and at most 512 result bits.
+The bounds above apply for every x > 0, but convergence can be slow
+near zero. In a nearest-rounding check at x = 2^−k for 3 ≤ k ≤ 8 and
+n = 0, 1, 2, 16, 64, 256, all 36 cases resolved at 1, 24 and 53 bits.
+At 64 bits Γ(0, 1/256) exhausted the depth limit and stopped with
+status 86.
+
 For x = m × 2^e in lowest terms, m has at most 2,048 bits and
 e ≥ −2,048. Check these limits before shifting. Thus mⁿ uses at most
 524,288 bits and the binary grid uses at most 2,048 fractional bits.

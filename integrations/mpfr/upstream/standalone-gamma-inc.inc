@@ -193,7 +193,7 @@ int mpfr_gamma_inc(mpfr_ptr out, mpfr_srcptr a, mpfr_srcptr x, mpfr_rnd_t r) {
     if (x->_mpfr_exp >= 64) return extreme(out, 1, 0, away(1, r));
     if (x->_mpfr_exp < -1 && -(__int128)n * (x->_mpfr_exp + 1) - 2 >= emax)
         return mpfr_overflow(out, r, 1);
-    if (x->_mpfr_exp < -1 || x->_mpfr_exp > 12 || out->_mpfr_prec > 512)
+    if (x->_mpfr_exp < -7 || x->_mpfr_exp > 12 || out->_mpfr_prec > 512)
         unsupported("incomplete gamma range");
 
     /* Bound all shifts and the exact power before expanding the dyadic.
