@@ -1,7 +1,7 @@
 //! Regularized lower and upper incomplete gamma functions.
 //! See docs/math/incomplete-gamma.md for the series, tails and work limits.
 
-use super::Work;
+use super::{Work, reflected};
 use crate::{BigInt, Context, Decimal, Operand, Status};
 
 mod distribution;
@@ -159,7 +159,9 @@ impl Context {
     /// Regularized lower incomplete gamma P(a,x), the integral of
     /// t^(a−1) exp(−t) from zero to x divided by Γ(a).
     ///
-    /// Requires finite a > 0 and x ≥ 0, including +∞. Uses directed bounds and the context rounding mode.
+    /// Requires finite a > 0 and x ≥ 0, including +∞. Uses directed
+    /// bounds and the context rounding mode. At a = 1, round −expm1(−x)
+    /// with certified bounds.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -177,8 +179,9 @@ impl Context {
     /// infinity divided by Γ(a). The domain is finite a > 0 and x ≥ 0,
     /// including +∞. Both endpoints are exact.
     ///
-    /// General results use a positive series or an enclosed continued
-    /// fraction. Unrepresentable work signals [`Status::INSUFFICIENT_STORAGE`].
+    /// At a = 1, round exp(−x) using [`Self::exp_certified`]. Other shapes
+    /// use a positive series or an enclosed continued fraction.
+    /// Unrepresentable work signals [`Status::INSUFFICIENT_STORAGE`].
     pub fn gamma_q(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
     }
@@ -212,7 +215,7 @@ impl Context {
 
     /// Round the negation once, reflecting all sign-sensitive modes.
     fn reflected_result(&mut self, f: impl FnOnce(&mut Self) -> Decimal) -> Decimal {
-        let mut c = self.with_rounding(super::hankel::reflected(self.rounding));
+        let mut c = self.with_rounding(reflected(self.rounding));
         c.clear_status();
         let y = f(&mut c);
         self.raise(c.status());
@@ -235,10 +238,11 @@ impl Context {
             };
         }
         if *a == Decimal::ONE {
+            let neg_x = -x;
             return if want == Tail::Lower {
-                self.reflected_result(|c| c.exp_m1_certified(&(-x)))
+                self.reflected_result(|c| c.exp_m1_certified(&neg_x))
             } else {
-                self.exp_certified(&(-x))
+                self.exp_certified(&neg_x)
             };
         }
         if !self.refinable() {

@@ -11,12 +11,61 @@ use super::Probe;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn circular_reconstruction_respects_the_unit_range() -> Test {
+    use numkit::{
+        FloatContext,
+        binary::Float,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        // At half a radian the series needs no doubling. At ±4096 the
+        // argument is exact in both radices and needs thirteen doublings.
+        for (angle, precision) in [(T::from(0.5), 1), (T::from(4096), 4), (T::from(-4096), 4)] {
+            let x = Real::from_exact(angle)?;
+            let sin = x.clone().sin();
+            let cos = x.cos();
+            let mut cx = T::Context::new(precision)?;
+            for (expr, maximum) in [(&sin + &cos, 2), (sin, 1), (cos, 1)] {
+                let mut pass = expr.evaluator();
+                pass.refine_with(&cx)?;
+                let bounds = pass.bounds().ok_or(RealError::Unresolved)?;
+                assert_eq!(pass.progress().passes, 1);
+                assert!(Accuracy::absolute(T::from(2 * maximum)).satisfied(bounds, &mut cx)?);
+                let range = Bounds::new(-T::from(maximum), T::from(maximum))?;
+                assert!(range.encloses(bounds.clone()));
+            }
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()?;
+
+    // Clipping only the final decimal sin(3) at two digits would give
+    // [−0.84, 1]. Clipping each intermediate cosine brings the lower
+    // endpoint up to −0.56, enough for the requested width on this pass.
+    let bounds = Real::<Decimal>::from(3)
+        .sin()
+        .at_accuracy(Accuracy::absolute(Decimal::new(16, 1)), 2)?;
+    // MPFR sin(3), rounded outward to 16 decimal places.
+    assert!(bounds.encloses(Bounds::new(
+        Decimal::new(1411200080598672, 16),
+        Decimal::new(1411200080598673, 16)
+    )?));
+    Ok(())
+}
+
+#[test]
 fn tangent_distinguishes_a_possible_pole_from_nearby_points() -> Test {
     let half_pi = Real::pi() / Real::from(2);
     let mut pole = half_pi.clone().tan().evaluator();
-    pole.step()?;
-    assert_eq!(pole.try_sign()?, None);
+    assert_eq!(pole.step(), Err(RealError::Domain));
     assert_eq!(pole.bounds(), None);
+    // This computed denominator is outside direct leaf recognition.
+    let two = Real::from(1) + Real::from(1);
+    let mut computed = (Real::pi() / two).tan().evaluator();
+    computed.refine_with(&Context::new(64)?)?;
+    assert_eq!(computed.try_sign()?, None);
 
     // The exact binary64 value lies just below π/2. MPFR 4.2.2 at 512
     // bits with mpfr_tan and mpfr_get_str (56 digits), both rounded
