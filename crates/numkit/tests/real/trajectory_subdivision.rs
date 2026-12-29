@@ -221,6 +221,13 @@ fn checked_budget_includes_optional_path() -> Test {
     let b = [point(0)?];
     let t = point(0)?;
     let run = |opts: Subdivision| enclose_subdivided(&a, &b, &x, &t, &opts);
+    assert_eq!(
+        run(Subdivision {
+            precision: Context::MAX_PRECISION - 31,
+            ..controls(1, 0)
+        }),
+        Err(RealError::Limit)
+    );
     for (steps, order) in [
         (0, 1),
         (129, 0),

@@ -346,7 +346,7 @@ fn invalid_query_and_work_limits() -> Test {
     goal.level = D::NAN;
     assert_eq!(family(&goal), Err(RealError::Domain));
     goal.level = "1".repeat(4097).parse()?;
-    assert_eq!(family(&goal), Err(RealError::Limit));
+    assert_eq!(family(&goal)?.outcome, Absent);
     Ok(())
 }
 

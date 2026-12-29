@@ -14,11 +14,11 @@ pub use adaptive::{
 /// Maximum number of state variables.
 pub const MAX_DIMENSION: usize = 8;
 /// Maximum requested output precision in significant digits.
-pub const MAX_PRECISION: usize = 512;
+pub const MAX_PRECISION: usize = Context::MAX_PRECISION - 16;
 /// Maximum additional field evaluations after the two initial calls.
 pub const MAX_REFINEMENTS: usize = 32;
 /// Maximum number of digits in each supplied endpoint.
-pub const MAX_DIGITS: usize = 4096;
+pub const MAX_DIGITS: usize = Context::MAX_PRECISION;
 
 mod polynomial;
 pub use polynomial::{
@@ -117,8 +117,8 @@ pub struct Report<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 dimensions, 1–512 digits,
-/// 0–32 refinements or 4,096 coefficient digits per external endpoint.
+/// Returns [`RealError::Limit`] outside 1–8 dimensions, 1–[`MAX_PRECISION`] digits,
+/// 0–32 refinements or above [`MAX_DIGITS`] digits per external endpoint.
 /// Nonfinite times, invalid initial containment or detected contradictory
 /// enclosures give [`RealError::Domain`]. A failed self-map or contraction
 /// check gives [`RealError::Unresolved`]. Try a shorter interval or a

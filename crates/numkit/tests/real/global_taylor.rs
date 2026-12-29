@@ -211,7 +211,8 @@ fn require_shared_seeds_and_consistent_ranges() -> Test {
 fn validate_work_before_model_construction() -> Test {
     let d = point(0)?;
     let unused = |_: &TaylorModel| Err(RealError::Unresolved);
-    for (order, precision, splits) in [(0, 1, 1), (17, 1, 1), (1, 0, 1), (1, 513, 1), (1, 1, 257)] {
+    for (order, precision, splits) in [(0, 1, 1), (17, 1, 1), (1, 0, 1), (1, 4097, 1), (1, 1, 257)]
+    {
         assert_eq!(
             minimize_taylor(&d, order, precision, &D::ZERO, splits, unused),
             Err(RealError::Limit)
@@ -224,9 +225,7 @@ fn validate_work_before_model_construction() -> Test {
         );
     }
     let giant = point("1".repeat(4097).parse::<D>()?)?;
-    assert_eq!(
-        minimize_taylor(&giant, 1, 1, &D::ZERO, 0, unused),
-        Err(RealError::Limit)
-    );
+    let r = minimize_taylor(&giant, 1, 513, &D::ZERO, 0, |x| x.constant(D::ONE))?;
+    assert_eq!(r.minimum, point(1)?);
     Ok(())
 }

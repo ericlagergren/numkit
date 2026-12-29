@@ -18,9 +18,9 @@ pub const MAX_DIMENSION: usize = 8;
 /// Maximum number of subdivisions, including those yielding pruned boxes.
 pub const MAX_SPLITS: usize = 256;
 /// Maximum precision in significant digits for callbacks and bisection.
-pub const MAX_PRECISION: usize = 512;
+pub const MAX_PRECISION: usize = Context::MAX_PRECISION;
 /// Maximum coefficient length per input or callback endpoint.
-pub const MAX_DIGITS: usize = 4096;
+pub const MAX_DIGITS: usize = Context::MAX_PRECISION;
 
 pub use crate::real::taylor::minimum::minimize_taylor;
 
@@ -99,8 +99,8 @@ pub struct Report<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 axes, 1–512 digits, 0–256
-/// splits or above 4,096 digits per external coefficient. A negative
+/// Returns [`RealError::Limit`] outside 1–8 axes, 1–[`MAX_PRECISION`] digits,
+/// 0–256 splits or above [`MAX_DIGITS`] digits per external coefficient. A negative
 /// or nonfinite target or detected inconsistent bounds give
 /// [`RealError::Domain`]. Arithmetic and callback failures propagate.
 pub fn minimize<const N: usize>(

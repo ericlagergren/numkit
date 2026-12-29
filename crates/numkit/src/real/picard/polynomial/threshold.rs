@@ -107,7 +107,7 @@ pub struct ThresholdReport<const N: usize> {
 ///
 /// An invalid component, nonfinite level, negative or nonfinite
 /// target or detected contradiction gives [`RealError::Domain`].
-/// More than eight dimensions, 128 passes or 4,096 digits in a query decimal gives
+/// More than eight dimensions, 128 passes or [`MAX_DIGITS`] digits in a query decimal gives
 /// [`RealError::Limit`]. Validation, field and arithmetic errors
 /// propagate. A failed trajectory proof is an error. A valid trajectory
 /// with an undecided threshold gives [`ThresholdOutcome::Unresolved`].

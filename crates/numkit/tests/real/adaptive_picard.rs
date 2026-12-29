@@ -348,7 +348,9 @@ fn empty_prefix_and_full_depth_limit() -> Test {
 
 #[test]
 fn invalid_controls_precede_zero_duration_or_zero_budget() -> Test {
-    for (precision, refinements, max_trials) in [(0, 0, 0), (513, 0, 1), (1, 33, 0), (1, 0, 257)] {
+    for (precision, refinements, max_trials) in
+        [(0, 0, 0), (usize::MAX, 0, 1), (1, 33, 0), (1, 0, 257)]
+    {
         let r = integrate(
             &[point(0)?],
             &D::ZERO,

@@ -366,6 +366,6 @@ fn dimension_degree_and_resource_limits() -> Test {
     assert_eq!(run(&long, 1, 0), Err(RealError::Limit));
     assert_eq!(run(&[D::NAN], 1, 0), Err(RealError::Domain));
     let huge = "7".repeat(4097).parse::<D>()?;
-    assert_eq!(run(&[huge], 1, 0), Err(RealError::Limit));
+    assert!(run(&[huge], 1, 0)?.initial_error > D::ZERO);
     Ok(())
 }

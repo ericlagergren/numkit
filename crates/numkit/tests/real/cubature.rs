@@ -282,21 +282,18 @@ fn zero_volume_preflight_and_checked_limits() -> Test {
             Err(RealError::Unresolved)
         })
     };
-    for (p, budget) in [(0, 1), (513, 1), (8, 0), (8, 257)] {
+    for (p, budget) in [(0, 1), (cubature::MAX_PRECISION + 1, 1), (8, 0), (8, 257)] {
         assert_eq!(run(p, budget, D::ZERO), Err(RealError::Limit));
     }
     for t in [D::NAN, D::INFINITY, -D::ONE] {
         assert_eq!(run(8, 1, t), Err(RealError::Domain));
     }
-    let giant: D = "3".repeat(cubature::MAX_DIGITS + 1).parse()?;
-    assert_eq!(run(8, 1, giant.clone()), Err(RealError::Limit));
-    let image = Bounds::singleton(giant)?;
-    assert_eq!(
-        integrate(&[D::ZERO], &[D::ONE], 8, &D::ZERO, 1, |_, _| Ok(
-            image.clone()
-        )),
-        Err(RealError::Limit)
-    );
+    let giant: D = "3".repeat(4097).parse()?;
+    let image = Bounds::singleton(giant.clone())?;
+    let r = integrate(&[D::ZERO], &[D::ONE], 4097, &giant, 1, |_, _| {
+        Ok(image.clone())
+    })?;
+    assert_eq!(r.bounds, image);
     assert_eq!(
         integrate(&[], &[], 8, &D::ZERO, 1, |_, _| point(1)),
         Err(RealError::Limit)

@@ -73,8 +73,10 @@ used. `Stop::Stalled` means no leaf that could improve the upper bound
 can split further at this precision. All three outcomes preserve the
 global bound and feasible point.
 
-Use 1–8 axes, p from 1 through 512, 0–256 splits and at most 4,096
-digits per external coefficient. For s completed splits the search uses
+Use 1–8 axes, a positive precision p and 0–256 splits. The limit for p
+and each external coefficient is `Context::MAX_PRECISION`, which leaves
+room for exponent arithmetic and internal offsets on this platform.
+For s completed splits the search uses
 1 + 2s box calls, at most 3 + 2s distinct point calls, O((s+1)N)
 stored intervals and O((s+1)² N) comparisons. Callback and arithmetic
 errors propagate, including overflow while bounding the gap.

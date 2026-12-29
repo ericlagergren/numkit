@@ -256,7 +256,7 @@ fn extreme_scaling_and_underflow_keep_a_nonzero_upper_bound() -> Test {
 fn zero_time_and_work_limits() -> Test {
     let zero = point(0)?;
     let x = Bounds::singleton(D::new(125, 2))?;
-    let huge = Bounds::singleton("7".repeat(trajectory::MAX_INPUT_DIGITS + 1).parse()?)?;
+    let huge = Bounds::singleton("7".repeat(4097).parse()?)?;
     let f = |matrix: Bounds, m, p| {
         enclose_affine(
             &[[matrix]],
@@ -269,12 +269,21 @@ fn zero_time_and_work_limits() -> Test {
     };
     for (a, m, p) in [
         (point(1)?, 0, 0),
-        (point(1)?, 0, 513),
+        (point(1)?, 0, trajectory::MAX_PRECISION + 1),
         (point(1)?, usize::MAX, 1),
-        (huge, 0, 1),
     ] {
         assert_eq!(f(a, m, p), Err(RealError::Limit));
     }
+    assert_eq!(f(huge.clone(), 0, 513)?.state, [x.clone()]);
+    let r = enclose_affine(
+        &[[zero.clone()]],
+        core::array::from_ref(&huge),
+        core::array::from_ref(&zero),
+        &point(1)?,
+        1,
+        4097,
+    )?;
+    assert_eq!(r.state, [huge]);
     let r = f(point(2)?, 512, 1)?;
     assert_eq!(
         (r.state, r.remainder, r.ratio),

@@ -70,8 +70,8 @@ impl<const N: usize> FlowSegment<N> {
     /// # Errors
     ///
     /// Returns [`RealError::Domain`] outside the closed segment,
-    /// [`RealError::Limit`] for precision outside 1–512 or more than
-    /// 4,096 digits per query endpoint. Arithmetic errors propagate.
+    /// [`RealError::Limit`] for precision outside 1–[`MAX_PRECISION`] or more
+    /// than [`MAX_DIGITS`] digits per query endpoint. Arithmetic errors propagate.
     pub fn enclose(&self, time: &Bounds, precision: usize) -> Result<[Bounds; N], RealError> {
         if !(1..=MAX_PRECISION).contains(&precision) || !(1..=MAX_DIMENSION).contains(&N) {
             return Err(RealError::Limit);
@@ -254,7 +254,7 @@ impl<const N: usize> Control<'_, N> {
 /// # Errors
 ///
 /// The same errors as [`super::integrate`] apply. Negative or nonfinite
-/// goals give [`RealError::Domain`], and more than 4,096 coefficient
+/// goals give [`RealError::Domain`], and more than [`MAX_DIGITS`] coefficient
 /// digits per goal gives [`RealError::Limit`]. Arithmetic errors forming
 /// the polynomial or its discrepancy bound propagate.
 pub fn integrate_controlled<const N: usize>(

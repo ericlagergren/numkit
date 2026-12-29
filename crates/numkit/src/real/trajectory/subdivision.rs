@@ -75,7 +75,8 @@ pub struct Subdivided<const N: usize> {
 /// # Errors
 ///
 /// As for [`super::enclose_affine`] at each step. [`RealError::Limit`]
-/// also covers step counts outside 1 through 128 and a total of more
+/// also covers precision too high to reserve 32 guard digits in
+/// [`Context::MAX_PRECISION`], step counts outside 1 through 128 and a total of more
 /// than 4,096 retained vectors. Count (order + 1) times steps, doubled
 /// for the optional path. Errors in any segment or in the propagated tail
 /// bound abort the whole evaluation.
@@ -93,6 +94,10 @@ pub fn enclose_subdivided<const N: usize>(
         include_path,
     } = *options;
     validate(matrix, forcing, initial, elapsed, order, precision)?;
+    // The inter-step context and each local series both add 16 digits.
+    if precision > super::MAX_PRECISION - 16 {
+        return Err(RealError::Limit);
+    }
     let terms = (order + 1)
         .checked_mul(steps)
         .and_then(|n| n.checked_mul(if include_path { 2 } else { 1 }));
