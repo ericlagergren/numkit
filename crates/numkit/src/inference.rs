@@ -20,7 +20,8 @@ use core::cmp::Ordering;
 
 use crate::{BigUint, ConversionError, Rational, discrete::binomial, rank::Observation};
 
-/// Maximum total cell count or number of untied pairs for the exact tests.
+/// Historical observation limit, retained for compatibility. The tests
+/// accept any total cell count or untied pair count that fits in `u32`.
 pub const MAX_OBSERVATIONS: u32 = 20_000;
 
 /// Direction of the alternative to an exact test's null hypothesis.
@@ -44,9 +45,13 @@ pub enum Alternative {
 /// A table completely determined by its margins gives one, even when
 /// a row or column is empty.
 ///
+/// Large margins can require many large integer products and a long
+/// sweep over the support. Callers handling untrusted tables should
+/// bound the margins to fit their time and memory budgets.
+///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] when the total exceeds [`MAX_OBSERVATIONS`].
+/// Returns [`ConversionError::Range`] when the table total exceeds `u32::MAX`.
 pub fn fisher_exact(
     table: [[u32; 2]; 2],
     alternative: Alternative,
@@ -57,9 +62,6 @@ pub fn fisher_exact(
         .flatten()
         .try_fold(0u32, |sum, x| sum.checked_add(x))
         .ok_or(ConversionError::Range)?;
-    if n > MAX_OBSERVATIONS {
-        return Err(ConversionError::Range);
-    }
     let row = a + b;
     let successes = a + c;
     let failures = b + d;
@@ -89,7 +91,9 @@ pub fn fisher_exact(
         }
         if k < hi {
             // The product of the two neighboring binomial ratios yields
-            // the next integer mass. Multiply both factors before dividing.
+            // the next integer mass. Here k < hi ≤ row, so k + 1 and
+            // failures − (row − k) + 1 fit in u32 even at n = u32::MAX.
+            // Multiply both factors in u64 before dividing.
             mass *= u64::from(successes - k) * u64::from(row - k);
             mass /= u64::from(k + 1) * u64::from(failures - (row - k) + 1);
         }
@@ -115,13 +119,15 @@ pub struct SignTest {
 /// so the count of positive signs has a Binomial(n, 1/2) distribution.
 /// [`Alternative::Greater`] tests for a tendency toward x > y.
 /// Comparisons never form a potentially overflowing difference.
+/// For n untied pairs the denominator 2ⁿ takes n+1 bits. Allow time
+/// and memory for the integer tail sum and fraction reduction.
 ///
 /// # Errors
 ///
 /// Returns [`ConversionError::Invalid`] for unequal lengths, unordered
 /// finite pairs or no untied pairs, [`ConversionError::NonFinite`] for
 /// a nonfinite input and [`ConversionError::Range`] for more than
-/// [`MAX_OBSERVATIONS`] untied pairs.
+/// `u32::MAX` untied pairs.
 pub fn sign_test<T: Observation>(
     x: &[T],
     y: &[T],
@@ -130,21 +136,20 @@ pub fn sign_test<T: Observation>(
     if x.len() != y.len() {
         return Err(ConversionError::Invalid);
     }
-    let (mut positive, mut negative, mut tied) = (0u32, 0u32, 0usize);
+    let (mut positive, mut n, mut tied) = (0u32, 0u32, 0usize);
     for (a, b) in x.iter().zip(y) {
         if !a.is_finite_observation() || !b.is_finite_observation() {
             return Err(ConversionError::NonFinite);
         }
-        match a.partial_cmp(b).ok_or(ConversionError::Invalid)? {
-            Ordering::Less => negative += 1,
-            Ordering::Greater => positive += 1,
-            Ordering::Equal => tied += 1,
+        let order = a.partial_cmp(b).ok_or(ConversionError::Invalid)?;
+        if order == Ordering::Equal {
+            tied += 1;
+            continue;
         }
-        if positive + negative > MAX_OBSERVATIONS {
-            return Err(ConversionError::Range);
-        }
+        n = n.checked_add(1).ok_or(ConversionError::Range)?;
+        positive += u32::from(order == Ordering::Greater);
     }
-    let n = positive + negative;
+    let negative = n - positive;
     if n == 0 {
         return Err(ConversionError::Invalid);
     }

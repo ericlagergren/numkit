@@ -71,6 +71,18 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "bill-quote"), redirect_stdout(StringIO()):
                 compare(roots, "workloads", Path(temp))
 
+    def test_reused_scratch_cannot_allocate_after_warmup(self):
+        def probe(binary, suite, seed):
+            calls = int(binary.name == 'counted')
+            return f"warm-1024x4,1,100,{seed},{calls},0"
+
+        for suite in ('products', 'reuse'):
+            with self.subTest(suite=suite), tempfile.TemporaryDirectory() as temp:
+                roots = [Path(temp)/str(j) for j in range(2)]
+                with patch("run.run", side_effect=probe), redirect_stdout(StringIO()):
+                    with self.assertRaisesRegex(ValueError, "allocated"):
+                        compare(roots, suite, Path(temp))
+
     def test_changes(self):
         a = read("case,10,120,abc,0,0")
         for b in ["other,10,120,abc,0,0", "case,10,120,def,0,0", "case,11,120,abc,0,0"]:

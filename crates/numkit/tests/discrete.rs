@@ -2,14 +2,14 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    BigUint, ConversionError, Rational,
+    BigInt, BigUint, ConversionError, Rational,
     discrete::{
         MAX_BINOMIAL_TERMS, MAX_EVEN_BERNOULLI, MAX_FACTORIAL, MAX_FIBONACCI, MAX_HARMONIC,
         bernoulli, binomial, factorial, fibonacci, harmonic,
     },
 };
 
-type Test = Result<(), Box<dyn std::error::Error>>;
+type Test = Result<(), ConversionError>;
 
 /// Pascal's addition rule, independent of the product quotient.
 fn pascal(n: u32) -> Vec<i128> {
@@ -123,11 +123,28 @@ fn alternating_harmonic_identity() -> Test {
 }
 
 #[test]
+fn harmonic_beyond_ten_thousand() -> Test {
+    assert_eq!(MAX_HARMONIC, u32::MAX);
+    // Use a single common denominator and sum integers without
+    // reducing any intermediate fraction.
+    let n = 10_001;
+    let denominator = factorial(n)?;
+    let numerator: BigUint = (1..=n).map(|k| &denominator / k).sum();
+    let value = harmonic(n)?;
+    assert_eq!(value, Rational::from_ratio(numerator.into(), denominator)?);
+    assert_eq!(value - harmonic(n - 1)?, Rational::new(1, u128::from(n))?);
+    Ok(())
+}
+
+#[test]
 fn bernoulli_generating_function() -> Test {
     assert_eq!(bernoulli(0)?, Rational::ONE);
     assert_eq!(bernoulli(1)?, Rational::new(-1, 2)?);
     assert_eq!(bernoulli(2)?, Rational::new(1, 6)?);
     assert_eq!(bernoulli(4)?, Rational::new(-1, 30)?);
+    for n in [3, 5, 1025, 1027, u32::MAX] {
+        assert_eq!(bernoulli(n)?, Rational::ZERO);
+    }
     // Multiply the generating series by exp(t) − 1. Every coefficient
     // after the linear one vanishes.
     for n in 1..=40 {
@@ -183,26 +200,44 @@ fn budget_edges() -> Test {
         binomial(u32::MAX, MAX_BINOMIAL_TERMS + 1)?,
         binomial(u32::MAX, u32::MAX - MAX_BINOMIAL_TERMS - 1)?
     );
-    assert_eq!(harmonic(MAX_HARMONIC + 1), Err(ConversionError::Range));
-    assert_eq!(harmonic(u32::MAX), Err(ConversionError::Range));
-    assert_eq!(
-        bernoulli(MAX_EVEN_BERNOULLI + 2),
-        Err(ConversionError::Range)
-    );
-    assert_eq!(bernoulli(u32::MAX - 1), Err(ConversionError::Range));
-    assert_eq!(bernoulli(u32::MAX)?, Rational::ZERO);
 
     let k = MAX_BINOMIAL_TERMS;
     assert_eq!(binomial(2 * k, k)? * k, binomial(2 * k, k - 1)? * (k + 1));
-    let n = MAX_HARMONIC;
-    assert_eq!(
-        harmonic(n)? - harmonic(n - 1)?,
-        Rational::new(1, u128::from(n))?
-    );
     // Von Staudt–Clausen gives exactly these primes for index 1024.
     assert_eq!(
         bernoulli(MAX_EVEN_BERNOULLI)?.denominator(),
         BigUint::from(2 * 3 * 5 * 17 * 257u32)
     );
     Ok(())
+}
+
+#[test]
+fn bernoulli_beyond_1024() -> Test {
+    assert_eq!(MAX_EVEN_BERNOULLI, 1024);
+    // Von Staudt–Clausen gives the denominators. For prime p > n+1,
+    // Faulhaber's formula reduces to sum(k^n, 1 ≤ k < p) = p B_n mod p².
+    const P: u64 = 1031;
+    for (n, denominator) in [(1026, 2 * 3 * 7 * 19u32), (1028, 2 * 3 * 5)] {
+        let b = bernoulli(n)?;
+        assert_eq!(b.denominator(), BigUint::from(denominator));
+        let mut sum = 0;
+        for k in 1..P {
+            let power = (0..n).fold(1, |x, _| x * k % (P * P));
+            sum = (sum + power) % (P * P);
+        }
+        assert_eq!(sum % P, 0);
+        assert_eq!(
+            (b.numerator() - BigInt::from(sum / P) * denominator) % P,
+            BigInt::ZERO
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn bernoulli_row_exceeds_the_address_space() {
+    for n in [1 << 20, u32::MAX - 1] {
+        assert_eq!(bernoulli(n), Err(ConversionError::Range));
+    }
 }
