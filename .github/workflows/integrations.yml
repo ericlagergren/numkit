@@ -90,6 +90,31 @@ jobs:
           done
       - run: cargo check --locked -p numkit-arrow --benches
         if: matrix.name == 'arrow'
+      - uses: actions/setup-node@v4
+        if: matrix.name == 'wasm'
+        with:
+          node-version: "24"
+      - name: Cache the pinned Wasm binding generator
+        if: matrix.name == 'wasm'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wasm-tools/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('integrations/wasm/Cargo.toml') }}
+      - name: Check generated JavaScript against BigInt and Python decimal
+        if: matrix.name == 'wasm'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bindgen="$RUNNER_TEMP/wasm-tools/bin/wasm-bindgen"
+          if [[ ! -x "$bindgen" ]]; then
+            cargo install wasm-bindgen-cli --version '=0.2.130' --locked --debug \
+              --no-default-features --bin wasm-bindgen --root "$RUNNER_TEMP/wasm-tools"
+          fi
+          cargo build --locked -p numkit-wasm --target wasm32-unknown-unknown
+          "$bindgen" --target nodejs --out-dir target/node target/wasm32-unknown-unknown/debug/numkit_wasm.wasm
+          node integrations/wasm/tests/node.cjs
+          python3 integrations/wasm/tests/oracle.py
       - name: Download the MongoDB corpus
         if: matrix.name == 'bson'
         run: >-
