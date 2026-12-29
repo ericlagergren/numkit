@@ -395,12 +395,11 @@ impl<T: RealEndpoint> Evaluator<T> {
             return Err(RealError::Limit);
         }
         if target.precision() == self.progress.precision
-            && self
-                .active
-                .as_ref()
-                .is_some_and(|pass| pass.prior_width.is_none())
+            && let Some(pass) = self.active.take()
         {
-            return self.step();
+            // Finish the current kernel before requesting any additional
+            // uniform work at this precision.
+            self.poll_pass(pass, None)?;
         }
         if target.precision() <= self.uniform {
             return Ok(());

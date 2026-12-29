@@ -4,7 +4,7 @@ use core::{cmp::Ordering, fmt::Debug};
 
 use numkit::{
     Bid32, ConversionError, Decimal, FloatContext, Rational, Rounding, Status,
-    binary::Float,
+    binary::{Context, Float},
     real::{Accuracy, Bounds, Real, RealEndpoint, RealError},
 };
 
@@ -175,5 +175,28 @@ fn displacement_is_shared_with_another_parent() -> Test {
     let hi = hi.to_rational()? - &third;
     assert!(lo >= Rational::ZERO);
     assert!(polynomial(&lo) <= third && third <= polynomial(&hi));
+    Ok(())
+}
+
+#[test]
+fn equal_precision_request_finishes_a_paused_local_kernel() -> Test {
+    let point = Real::<Float>::e() - Real::from(Rational::new(2783, 1024)?);
+    let mut resumed = point.evaluator();
+    resumed.step()?;
+    let first = resumed.progress();
+    assert!(!resumed.step_with_budget(6)?);
+    let paused = resumed.progress();
+    assert!(paused.series_terms > first.series_terms);
+    assert_eq!(paused.precision, 32);
+    let target = Context::new(paused.precision)?;
+    resumed.refine_with(&target)?;
+
+    let mut uninterrupted = point.evaluator();
+    uninterrupted.step()?;
+    uninterrupted.step()?;
+    uninterrupted.refine_with(&target)?;
+    assert_eq!(resumed.progress().passes, 3);
+    assert_eq!(resumed.progress(), uninterrupted.progress());
+    assert_eq!(resumed.bounds(), uninterrupted.bounds());
     Ok(())
 }
