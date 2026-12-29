@@ -3374,6 +3374,19 @@ bytes and minimal unsigned magnitude bytes. Zero needs no bytes. For
 example, `Fixed64<2>` stores 123.45 as `01 fe 30 39`. Readers in this group
 can change scale or type if the destination fits exactly.
 
+The fixed-point readers accept up to 32 coefficient bytes before
+rescaling. For example, the value 1 with 78 decimal places has a
+coefficient of 10⁷⁸, which needs 33 bytes. Reading this `Decimal`
+payload directly as `Fixed64<2>` fails even though the value fits.
+Read it as `Decimal` and use `Fixed64::<2>::try_from_exact` instead.
+
+A nonzero coefficient can absorb a shift at either runtime scale
+limit if the result fits exactly. A `Decimal` encoding of
+`1e2147483649` decodes as a `Scaled128` with coefficient 10 at scale
+`i32::MIN`.
+A fractional remainder or overflow fails decoding. Zero payloads still
+require a stored exponent of magnitude at most 2³¹.
+
 `Decimal` reads and writes at most `MAX_PRECISION` digits in a coefficient
 or NaN payload. The reader rejects more than 4,152,411 coefficient bytes
 before constructing an integer. Set a message size limit in the outer format
