@@ -479,6 +479,63 @@ static void check_sparse_sum(void) {
     mpfr_clears(big, neg, one, tiny, result, (mpfr_ptr)0);
 }
 
+#ifdef NUMKIT_MPFR_STANDALONE
+/* A deterministic GMP state for testing prefix extension. Each step adds
+ * delta to the top 17 bits, exactly the first two block sizes at p=1.
+ * None of these cases can be resolved from the first block alone. */
+static void check_erandom_cell(unsigned long first, unsigned long second,
+                               mpfr_rnd_t r, int direction, long exponent,
+                               mpfr_flags_t range) {
+    unsigned long mask = (1UL << 17) - 1;
+    unsigned long delta = (second - first) & mask;
+    mpz_t one;
+    mpz_init_set_ui(one, 1);
+    gmp_randstate_t state;
+    gmp_randinit_lc_2exp(state, one, delta << 17, 34);
+    gmp_randseed_ui(state, ((first - delta) & mask) << 17);
+    mpfr_t y;
+    mpfr_init2(y, 1);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    int t = mpfr_erandom(y, state, r);
+    assert(direction * t > 0 && !mpfr_signbit(y));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT | range));
+    if (range == MPFR_FLAGS_UNDERFLOW && direction < 0) assert(mpfr_zero_p(y));
+    else if (range == MPFR_FLAGS_OVERFLOW && direction > 0) assert(mpfr_inf_p(y));
+    else assert(mpfr_cmp_ui_2exp(y, 1, exponent) == 0);
+    /* Preserve the prefix and stop as soon as the cell is decisive. */
+    mpz_urandomb(one, state, 17);
+    assert(mpz_cmp_ui(one, (second + delta) & mask) == 0);
+    mpfr_clear(y);
+    mpz_clear(one);
+    gmp_randclear(state);
+    mpfr_clear_flags();
+}
+
+static void check_erandom(void) {
+    /* Arb bounds give 2^34 exp(−1.5) = 29246 * 2^17 + 15250.3549...
+     * At one bit 1.5 is the midpoint between 1 and 2. */
+    check_erandom_cell(29246, 15249, MPFR_RNDN, 1, 1, 0);
+    check_erandom_cell(29246, 15251, MPFR_RNDN, -1, 0, 0);
+    /* An all-zero or all-one first block must be extended. The first
+     * cell gives 33 ln 2 < y < 34 ln 2. The second gives y just below
+     * 2^−17. Check the two directed neighbors and the faithful choice. */
+    check_erandom_cell(0, 1, MPFR_RNDF, -1, 4, 0);
+    check_erandom_cell(0, 1, MPFR_RNDA, 1, 5, 0);
+    check_erandom_cell(131071, 1, MPFR_RNDU, 1, -17, 0);
+    check_erandom_cell(131071, 1, MPFR_RNDZ, -1, -18, 0);
+
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(-2) == 0 && mpfr_set_emax(1) == 0);
+    check_erandom_cell(0, 1, MPFR_RNDN, 1, 0, MPFR_FLAGS_OVERFLOW);
+    check_erandom_cell(0, 1, MPFR_RNDD, -1, 0, MPFR_FLAGS_OVERFLOW);
+    check_erandom_cell(131071, 1, MPFR_RNDN, -1, 0, MPFR_FLAGS_UNDERFLOW);
+    check_erandom_cell(131071, 1, MPFR_RNDU, 1, -3, MPFR_FLAGS_UNDERFLOW);
+    assert(mpfr_get_emin() == -2 && mpfr_get_emax() == 1);
+    assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
+}
+#endif
+
 int main(void) {
     check_sparse_sum();
     trig_ranges();
@@ -489,6 +546,9 @@ int main(void) {
     check_logs();
     check_rationals();
     check_tiny();
+#ifdef NUMKIT_MPFR_STANDALONE
+    check_erandom();
+#endif
     mpfr_t a, b, c, v;
     mpfr_inits2(53, a, b, c, v, (mpfr_ptr)0);
     exponent_limits(a, b, v);

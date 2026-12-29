@@ -129,6 +129,36 @@ In the hybrid run, 198 programs passed and 158 invoked at least one of
 addition, subtraction, multiplication and division. Direct Decimal tests
 separately covered 150 gamma and 210 zeta comparisons.
 
+### Standalone exponential draws
+
+The private [`mpfr_erandom` implementation](standalone-erandom.inc)
+samples a unit-rate exponential distribution. For a uniform variate U
+in (0,1), the probability that −ln U exceeds y is exp(−y) for y ≥ 0.
+After drawing b bits with GMP, a prefix K places U between K/2^b and
+(K+1)/2^b. Evaluate the [certified logarithm](../../capi/src/decimal.rs)
+upward at the right endpoint and downward at the left. Negating gives
+lower and upper bounds. Convert both decimal bounds as exact ratios
+to the requested binary range and precision. Return only if the values,
+nonzero rounding directions and newly raised flags agree. Faithful
+rounding uses nearest with ties to even.
+
+Start with b = p+16 for a p-bit destination. Double b by appending
+bits whenever rounding is ambiguous or an endpoint is zero or one.
+Discarding the prefix and starting over would bias the distribution.
+The final step clips b to 65,536. The adapter stops as unsupported
+above 65,520 requested bits or if that final cell remains ambiguous.
+The pseudo-random stream and number of consumed bits differ from stock
+MPFR. Reproduction requires the same GMP generator and seed, adapter
+version, precision, rounding mode and exponent limits.
+
+Run `standalone.py ROOT OUT --tests terandom_chisq` to exercise the
+upstream chi-square test and require a Rust logarithm call. With the
+stock MPFR 4.2.1 test objects on x86-64 Linux this passes without
+libmpfr. The separate `terandom` program still needs `mpfr_printf`.
+The [adapter regressions](regression.c) use a deterministic GMP state
+to check the second prefix block at a rounding midpoint, near both
+ends of the distribution and under restricted exponent limits.
+
 ## Results from the full run
 
 [Six jobs](https://github.com/ericlagergren/numkit/actions/runs/52170416450)

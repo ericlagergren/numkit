@@ -2911,6 +2911,7 @@ int mpfr_lngamma(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 #ifdef NUMKIT_MPFR_STANDALONE
 #include "standalone-abi.inc"
 #include "standalone-units.inc"
+#include "standalone-erandom.inc"
 #include "standalone-special.inc"
 #include "standalone-powers.inc"
 #include "standalone-fractions.inc"
