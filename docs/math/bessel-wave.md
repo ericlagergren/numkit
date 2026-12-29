@@ -81,7 +81,7 @@ working enclosure of x.
 
 Use directed interval arithmetic for every term, the projection, and
 the recurrence Bⱼ₊₁ = (2j/x) Bⱼ − Bⱼ₋₁. The common scale 1/√(πx)
-can be applied after this linear recurrence. Use the [Machin bounds](constants.md)
+can be applied after this linear recurrence. Use the [Chudnovsky bounds](constants.md)
 for π at p+8 places, directed multiplication and square root, and divide
 outward. Restore signs before rounding, including the odd-order J
 reflections for either negative x or negative order.

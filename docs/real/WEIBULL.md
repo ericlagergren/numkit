@@ -100,7 +100,7 @@ including it in the hull when a bound crosses a cutoff.
 Use w = p + 48 + min(512, max(0, adjusted(k))) digits. Project
 logarithm inputs near one outward to w digits, preserving u = 0
 when x = λ. The interval ln and exp calls use certified scalar
-kernels capped at 100,000 working places. Arithmetic overflow or
+kernels within the context’s precision and storage capacity. Overflow or
 failed certification gives `RealError::Limit`. Cancellation near
 the scale can widen the result.
 

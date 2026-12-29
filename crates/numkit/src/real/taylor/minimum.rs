@@ -28,7 +28,7 @@ use crate::{
 ///
 /// See [`minimize`] for search order, work limits and stop conditions.
 /// The sum of the reported box and point counts is the number of calls
-/// to `model`. Use order 1–16, precision 1–512 and 0–256 splits.
+/// to `model`. Use order 1–16, precision 1–4096 and at most [`crate::real::global::MAX_SPLITS`] splits.
 ///
 /// ```
 /// use numkit::Decimal as D;
