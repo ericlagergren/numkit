@@ -779,6 +779,13 @@ to positive zero. A negative radicand gives `RealError::Domain` and a
 radicand straddling zero still needs refinement. Independently built
 radicands use ordinary interval multiplication.
 
+For `x.ln().exp()` the evaluator checks the original bounds of x. A
+strictly positive lower bound proves the identity and a nonpositive
+upper bound gives `RealError::Domain`. Otherwise evaluation retries at
+higher precision. This check adds one node above x with no series terms
+or reduction steps. If another branch uses the same logarithm, that
+branch still evaluates the logarithm and charges its work.
+
 Cancellation can produce [−0, +0]. Multiplying or dividing this interval
 by one preserves both signs. A signed destination stays undecided even
 though `sign` can prove equality to zero. A known negative zero still
