@@ -58,16 +58,31 @@ four. The degree-one case gives a rational point directly. In a
 quadratic subfield, sign flips can yield repeated conjugates. Count
 distinct roots with Sturm's theorem so duplicates share one location.
 
-Start with the closed interval from the negative to the positive
-Cauchy bound. If multiple distinct roots remain, compare the value
-with the rational midpoint using exact signs in the biquadratic
-field. Equality collapses the interval to a point. Otherwise keep
+Start with the exact rational translation a. Add an interval for
+each nonzero radical term. For a magnitude x ≥ 1, set
+m = ⌊√⌊x²⌋⌋. Then m ≤ x < m+1, since squaring a nonnegative integer
+gives an integer. For x < 1, apply this construction to 1/x and use
+[1/(m+1), 1/m]. For a single radical, extend the lower magnitude
+bound to zero to retain the rational vertex as one endpoint.
+Reverse and negate the bounds for a negative term.
+This avoids an initial search across a large rational translation
+and keeps the width small even for tiny terms.
+
+If multiple distinct roots remain, compare the value with the rational
+midpoint using exact signs in the biquadratic field. Equality collapses the interval to a point. Otherwise keep
 the closed half containing the value. The selected root stays in
 every interval. Each split halves the width, and the finite set of
 other distinct roots has positive distance from the selected one.
 Thus a single distinct root remains after finitely many steps.
-The source type's `Biquadratic::minimal_polynomial` still requires
-each rational component of a coefficient to fit 4,096 bits.
+
+`Biquadratic::MAX_BITS` remains available for compatibility. There is
+no fixed bit limit on generators, terms, polynomial coefficients or
+rational cuts. `minimal_polynomial` reserves two, three or five
+coefficient slots and returns `Range` if the reservation fails.
+This does not bound the integer storage for each coefficient.
+Limit component sizes for untrusted inputs. Exact arithmetic can
+exhaust memory, and nearly coincident conjugates can require many
+bisections.
 
 ### Recognizing a quadratic expression
 

@@ -197,8 +197,10 @@ fn large_rational_and_radical_conversions() -> Test {
     let b = A::try_from(S::new(q(0), tiny, q(3))?)?;
     assert_eq!(a.checked_add(&b, 300)?, Some(sum));
 
-    // The source type still checks its own minimal polynomial.
-    let wide = B::new([q(2), q(3)], [q(2).checked_powi(2049)?, q(1), q(0), q(0)])?;
-    assert_eq!(A::try_from(wide), Err(ConversionError::Range));
+    // The minimal polynomial has a constant term wider than 4096 bits.
+    let shift = q(2).checked_powi(2049)?;
+    let wide = B::new([q(2), q(3)], [shift.clone(), q(1), q(0), q(0)])?;
+    let expected = S::new(shift, q(1), q(2))?;
+    assert_eq!(A::try_from(wide)?.to_quadratic_surd()?, Some(expected));
     Ok(())
 }
