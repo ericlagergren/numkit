@@ -755,3 +755,320 @@ fn small_angles_from_long_operands() {
         Float::from_parts(false, BigUint::ONE, -16).unwrap()
     );
 }
+
+#[test]
+fn out_of_range_binary_base_pow_overflow_underflow_and_directions() {
+    const ALL_MODES: [Rounding; 10] = [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfCeiling,
+        Rounding::HalfFloor,
+        Rounding::Down,
+        Rounding::Up,
+        Rounding::Ceiling,
+        Rounding::Floor,
+        Rounding::ZeroFiveUp,
+    ];
+    let overflow = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | Status::INEXACT | Status::ROUNDED;
+
+    let max_default = Context::default().next_minus(&Float::INFINITY);
+    let min_default = Float::from_parts(false, BigUint::ONE, Context::DEFAULT.etiny()).unwrap();
+    let huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT + 10).unwrap();
+    let tiny = Float::from_parts(false, BigUint::ONE, -(MAX_EXPONENT + 10)).unwrap();
+    let exp_gt_one = Float::from(1.7);
+
+    let overflow_infinity = |mode: Rounding, neg: bool| {
+        matches!(
+            mode,
+            Rounding::HalfEven
+                | Rounding::HalfUp
+                | Rounding::HalfDown
+                | Rounding::HalfCeiling
+                | Rounding::HalfFloor
+                | Rounding::Up
+        ) || (mode == Rounding::Ceiling && !neg)
+            || (mode == Rounding::Floor && neg)
+    };
+    let underflow_away = |mode: Rounding, neg: bool| {
+        matches!(mode, Rounding::Up | Rounding::ZeroFiveUp)
+            || (mode == Rounding::Ceiling && !neg)
+            || (mode == Rounding::Floor && neg)
+    };
+
+    for mode in ALL_MODES {
+        // Exact #1274 probe: huge^(1.7) must overflow, never INSUFFICIENT_STORAGE.
+        let mut c = Context::DEFAULT
+            .with_rounding(mode)
+            .with_traps(Status::OVERFLOW);
+        let got = c.pow(&huge, &exp_gt_one);
+        let want = if overflow_infinity(mode, false) {
+            Float::INFINITY
+        } else {
+            max_default.clone()
+        };
+        assert_eq!(got, want, "huge^1.7 mode={mode:?}");
+        assert!(!got.is_sign_negative());
+        assert_eq!(c.check(), Err(Status::OVERFLOW));
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.check(), Ok(()));
+
+        // Tiny^(-1.7) must also overflow; huge^(-1.7) and tiny^(1.7) must underflow.
+        assert_eq!(c.pow(&tiny, &-&exp_gt_one), want);
+        assert_eq!(c.clear_status(), overflow);
+
+        let mut u = Context::DEFAULT
+            .with_rounding(mode)
+            .with_traps(Status::UNDERFLOW);
+        let want_u = if underflow_away(mode, false) {
+            min_default.clone()
+        } else {
+            Float::ZERO
+        };
+        for (b, e) in [(&huge, &-&exp_gt_one), (&tiny, &exp_gt_one)] {
+            let z = u.pow(b, e);
+            assert_eq!(z.total_cmp(&want_u), core::cmp::Ordering::Equal);
+            assert_eq!(u.check(), Err(Status::UNDERFLOW));
+            assert_eq!(u.clear_status(), underflow);
+        }
+
+        // Negative non-power-of-two out-of-range base with signed integer powers.
+        let huge_odd = Float::from_parts(true, BigUint::from(3u8), MAX_EXPONENT + 10).unwrap();
+        let tiny_odd = Float::from_parts(true, BigUint::from(3u8), -(MAX_EXPONENT + 10)).unwrap();
+
+        let neg_over = if overflow_infinity(mode, true) {
+            -Float::INFINITY
+        } else {
+            -&max_default
+        };
+        let neg_under = if underflow_away(mode, true) {
+            -&min_default
+        } else {
+            -Float::ZERO
+        };
+
+        for (b, e, expected) in [
+            (&huge_odd, Float::from(3), &neg_over),
+            (&huge_odd, Float::from(2), &want),
+            (&tiny_odd, Float::from(-1), &neg_over),
+            (&tiny_odd, Float::from(-2), &want),
+        ] {
+            let z = c.pow(b, &e);
+            assert_eq!(z.total_cmp(expected), core::cmp::Ordering::Equal);
+            assert_eq!(c.clear_status(), overflow);
+        }
+
+        for (b, e, expected) in [
+            (&huge_odd, Float::from(-3), &neg_under),
+            (&huge_odd, Float::from(-2), &want_u),
+            (&tiny_odd, Float::from(3), &neg_under),
+        ] {
+            let z = u.pow(b, &e);
+            assert_eq!(z.total_cmp(expected), core::cmp::Ordering::Equal);
+            assert_eq!(u.clear_status(), underflow);
+        }
+    }
+
+    // Verify sticky status preservation across calls and unrelated trap masks.
+    let mut c = Context::DEFAULT.with_traps(Status::DIVISION_BY_ZERO);
+    let _ = c.div(&Float::ONE, &Float::ZERO);
+    assert_eq!(c.status(), Status::DIVISION_BY_ZERO);
+    assert_eq!(c.pow(&huge, &exp_gt_one), Float::INFINITY);
+    assert_eq!(c.status(), Status::DIVISION_BY_ZERO | overflow);
+    assert_eq!(c.check(), Err(Status::DIVISION_BY_ZERO));
+
+    let mut clean = Context::DEFAULT.with_traps(Status::UNDERFLOW | Status::INVALID_OPERATION);
+    assert_eq!(clean.pow(&huge, &exp_gt_one), Float::INFINITY);
+    assert_eq!(clean.check(), Ok(()));
+    assert_eq!(clean.clear_status(), overflow);
+}
+
+#[test]
+fn out_of_range_binary_base_pow_reenters_range_and_signs() {
+    const ALL_MODES: [Rounding; 10] = [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfCeiling,
+        Rounding::HalfFloor,
+        Rounding::Down,
+        Rounding::Up,
+        Rounding::Ceiling,
+        Rounding::Floor,
+        Rounding::ZeroFiveUp,
+    ];
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let overflow = Status::OVERFLOW | inexact;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | inexact;
+
+    // 3 * 2^(MAX_EXPONENT + 10) = 6 * 2^(4 * 250_000_000_000_000_002)
+    // since MAX_EXPONENT + 10 = 1_000_000_000_000_000_009 = 4 * 250_000_000_000_000_002 + 1.
+    let huge_3 = Float::from_parts(false, BigUint::from(3u8), MAX_EXPONENT + 10).unwrap();
+    // 5 * 2^(-(MAX_EXPONENT + 10)) = 40 * 2^(4 * (-250_000_000_000_000_003)).
+    let tiny_5 = Float::from_parts(false, BigUint::from(5u8), -(MAX_EXPONENT + 10)).unwrap();
+    let q_huge = 250_000_000_000_000_002i64;
+    let q_tiny = -250_000_000_000_000_003i64;
+
+    let shift_pow2 = |v: &Float, k: i64| {
+        Float::from_parts(v.is_sign_negative(), v.significand().clone(), v.exponent() + k).unwrap()
+    };
+
+    for mode in ALL_MODES {
+        let mut c = Context::DEFAULT.with_rounding(mode);
+        for e_sign in [false, true] {
+            let y = Float::from(if e_sign { -0.25 } else { 0.25 });
+
+            let got_huge = c.pow(&huge_3, &y);
+            assert_eq!(c.clear_status(), inexact);
+            let oracle_huge = shift_pow2(
+                &c.pow(&Float::from(6), &y),
+                if e_sign { -q_huge } else { q_huge },
+            );
+            assert_eq!(c.clear_status(), inexact);
+            assert_eq!(got_huge, oracle_huge, "huge_3^{y} mode={mode:?}");
+
+            let got_tiny = c.pow(&tiny_5, &y);
+            assert_eq!(c.clear_status(), inexact);
+            let oracle_tiny = shift_pow2(
+                &c.pow(&Float::from(40), &y),
+                if e_sign { -q_tiny } else { q_tiny },
+            );
+            assert_eq!(c.clear_status(), inexact);
+            assert_eq!(got_tiny, oracle_tiny, "tiny_5^{y} mode={mode:?}");
+        }
+    }
+
+    // Power-of-two out-of-range base with non-dyadic fractional exponent and its negative,
+    // verified against an exact exponent split + exp2(frac) oracle.
+    let huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT + 10).unwrap();
+    let tiny = Float::from_parts(false, BigUint::ONE, -(MAX_EXPONENT + 10)).unwrap();
+    let third = Float::from(0.3);
+    for b in [&huge, &tiny] {
+        for y in [third.clone(), -&third] {
+            let (whole, frac) = (Float::from(b.exponent()) * &y).split().unwrap();
+            let whole = i64::try_from(&whole).unwrap();
+            let mut floor_c = Context::DEFAULT.with_rounding(Rounding::Floor);
+            let mut ceil_c = Context::DEFAULT.with_rounding(Rounding::Ceiling);
+            let mut even_c = Context::DEFAULT;
+
+            let lo = floor_c.pow(b, &y);
+            let hi = ceil_c.pow(b, &y);
+            let mid = even_c.pow(b, &y);
+            assert_eq!(lo, shift_pow2(&floor_c.exp2(&frac), whole));
+            assert_eq!(hi, shift_pow2(&ceil_c.exp2(&frac), whole));
+            assert_eq!(mid, shift_pow2(&even_c.exp2(&frac), whole));
+            assert_eq!(even_c.next_plus(&lo), hi);
+            assert!(lo <= mid && mid <= hi);
+            assert_eq!(floor_c.clear_status(), inexact);
+            assert_eq!(ceil_c.clear_status(), inexact);
+            assert_eq!(even_c.clear_status(), inexact);
+        }
+    }
+
+    // Re-entering subnormal range of DEFAULT via negative fractional exponent.
+    let sub_exp = -Float::from_parts(false, (BigUint::ONE << 56usize) + 1u8, -56).unwrap();
+    let mut c = Context::DEFAULT;
+    let sub = c.pow(&huge, &sub_exp);
+    assert!(c.is_subnormal(&sub) && !sub.is_zero());
+    assert_eq!(c.clear_status(), underflow);
+
+    // Exact dyadic roots on out-of-range bases (both power-of-two and non-power-of-two).
+    let even_huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT + 9).unwrap();
+    let exact_pos = c.pow(&even_huge, &Float::from(0.125));
+    let exact_neg = c.pow(&even_huge, &Float::from(-0.125));
+    assert_eq!(
+        exact_pos,
+        Float::from_parts(false, BigUint::ONE, 125_000_000_000_000_001).unwrap()
+    );
+    assert_eq!(
+        exact_neg,
+        Float::from_parts(false, BigUint::ONE, -125_000_000_000_000_001).unwrap()
+    );
+    assert_eq!(c.status(), Status::EMPTY);
+
+    let nine_even_huge = Float::from_parts(false, BigUint::from(9u8), MAX_EXPONENT + 9).unwrap();
+    assert_eq!(
+        c.pow(&nine_even_huge, &Float::from(0.5)),
+        Float::from_parts(false, BigUint::from(3u8), 500_000_000_000_000_004).unwrap()
+    );
+    assert_eq!(c.status(), Status::EMPTY);
+
+    // Boundary base at the maximum constructible Float exponent (±(MAX_EXPONENT + MAX_PRECISION)).
+    let max_part_exp = MAX_EXPONENT + Context::MAX_PRECISION as i64;
+    let edge_huge = Float::from_parts(false, BigUint::ONE, max_part_exp).unwrap();
+    let edge_tiny = Float::from_parts(false, BigUint::ONE, -max_part_exp).unwrap();
+    assert_eq!(c.pow(&edge_huge, &Float::from(1.7)), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(c.pow(&edge_tiny, &Float::from(-1.7)), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    let edge_pos = c.pow(&edge_huge, &Float::from(0.25));
+    let edge_neg = c.pow(&edge_tiny, &Float::from(0.25));
+    assert!(c.is_normal(&edge_pos) && c.is_normal(&edge_neg));
+    assert_eq!(c.clear_status(), inexact);
+
+    // Negative out-of-range base: odd vs even integers and wide significand with -1.
+    let neg_huge = Float::from_parts(true, BigUint::from(3u8), MAX_EXPONENT + 10).unwrap();
+    let neg_sub = c.pow(&neg_huge, &Float::from(-1));
+    assert!(neg_sub.is_sign_negative() && c.is_subnormal(&neg_sub));
+    assert_eq!(c.clear_status(), underflow);
+    let wide_neg = Float::from_parts(
+        true,
+        (BigUint::ONE << 60_000usize) + 1u8,
+        MAX_EXPONENT + 10,
+    )
+    .unwrap();
+    assert_eq!(
+        c.pow(&wide_neg, &Float::from(-1)).total_cmp(&-Float::ZERO),
+        core::cmp::Ordering::Equal
+    );
+    assert_eq!(c.clear_status(), underflow);
+    let min_default = Float::from_parts(false, BigUint::ONE, Context::DEFAULT.etiny()).unwrap();
+    for mode in [Rounding::Floor, Rounding::Up, Rounding::ZeroFiveUp] {
+        let mut r = Context::DEFAULT.with_rounding(mode);
+        let z = r.pow(&wide_neg, &Float::from(-1));
+        assert_eq!(z.total_cmp(&-&min_default), core::cmp::Ordering::Equal);
+        assert_eq!(r.clear_status(), underflow);
+    }
+    assert!(c.pow(&neg_huge, &Float::from(0.5)).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+
+    // Re-entering BINARY64 range from out-of-range base, verified against a 200-bit oracle.
+    let tiny_exp = Float::from_parts(false, BigUint::ONE, -50).unwrap();
+    let mut wide = Context::new(200).unwrap();
+    let mut b64_floor = Context::BINARY64.with_rounding(Rounding::Floor);
+    let mut b64_ceil = Context::BINARY64.with_rounding(Rounding::Ceiling);
+    let mut b64_even = Context::BINARY64;
+    for y in [tiny_exp.clone(), -&tiny_exp] {
+        let (whole, frac) = (Float::from(huge_3.exponent()) * &y).split().unwrap();
+        let whole = i64::try_from(&whole).unwrap();
+        let sig_pow = wide.pow(&Float::from(3), &y);
+        let frac_pow = wide.exp2(&frac);
+        let ref_val = shift_pow2(&wide.mul(&sig_pow, &frac_pow), whole);
+
+        let lo = b64_floor.pow(&huge_3, &y);
+        let hi = b64_ceil.pow(&huge_3, &y);
+        let mid = b64_even.pow(&huge_3, &y);
+        assert_eq!(b64_floor.clear_status(), inexact);
+        assert_eq!(b64_ceil.clear_status(), inexact);
+        assert_eq!(b64_even.clear_status(), inexact);
+        assert!(b64_even.is_normal(&mid));
+        assert_eq!(b64_even.next_plus(&lo), hi);
+        assert_eq!(lo, b64_floor.round(&ref_val));
+        assert_eq!(hi, b64_ceil.round(&ref_val));
+        assert_eq!(mid, b64_even.round(&ref_val));
+        assert_eq!(b64_even.clear_status(), inexact);
+    }
+
+    // Exact context: exact roots succeed; repeating/non-representable powers report appropriately.
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(
+        exact.pow(&even_huge, &Float::from(-0.5)),
+        Float::from_parts(false, BigUint::ONE, -500_000_000_000_000_004).unwrap()
+    );
+    assert_eq!(exact.status(), Status::EMPTY);
+    assert!(exact.pow(&wide_neg, &Float::from(-1)).is_nan());
+    assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
+    assert!(exact.pow(&huge, &Float::from(1.7)).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+}

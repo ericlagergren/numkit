@@ -336,6 +336,9 @@ impl Context {
                 if x.sig == BigUint::ONE {
                     return self.finish(neg, BigUint::ONE, exponent, false);
                 }
+                if n == -1 {
+                    return self.div(&Float::ONE, x);
+                }
                 let limit = (self.precision() * 4).clamp(50_000, Self::MAX_PRECISION);
                 if let Ok(count) = usize::try_from(n.unsigned_abs())
                     && count <= limit / x.precision()
@@ -370,9 +373,21 @@ impl Context {
         };
         // Enclose the displacement directly so the available bits describe
         // the small logarithm even when the original base rounds to one.
-        let log = match delta {
-            Some(d) => BinaryReal::from_exact(d).map(BinaryReal::ln_1p),
-            None => BinaryReal::from_exact(a).map(BinaryReal::ln),
+        // Normalize other bases into [1, 2) and add e ln(2) separately so
+        // BinaryReal evaluation never sees an exponent outside MAX_EXPONENT.
+        let log = if let Some(d) = delta {
+            BinaryReal::from_exact(d).map(BinaryReal::ln_1p)
+        } else {
+            let e = a.adjusted();
+            BinaryReal::from_exact(Float::from(e)).and_then(|k| {
+                let shift = k * BinaryReal::from(2).ln();
+                if a.sig == BigUint::ONE {
+                    Ok(shift)
+                } else {
+                    let mantissa = Float::finite(false, a.sig.clone(), a.exp - e);
+                    BinaryReal::from_exact(mantissa).map(|m| m.ln() + shift)
+                }
+            })
         };
         let Ok(log) = log else {
             return self.invalid();
