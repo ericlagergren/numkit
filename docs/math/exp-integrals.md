@@ -7,7 +7,7 @@ two integrals with different limits and signs.
 | Method | Definition | Finite domain | At infinity |
 | --- | --- | --- | --- |
 | `ei(x)` | Principal value of ∫ exp(t)/t dt from −∞ to x | All real x | −0 at −∞ and +∞ at +∞ |
-| `expint(n, x)` | Eₙ(x) = ∫ exp(−xt)/tⁿ dt from 1 to ∞ | x ≥ 0, integer 0 ≤ n ≤ 64 | +0 at +∞ |
+| `expint(n, x)` | Eₙ(x) = ∫ exp(−xt)/tⁿ dt from 1 to ∞ | x ≥ 0, any `u32` order | +0 at +∞ |
 
 At either signed zero, Ei returns −∞ and E₀ and E₁ return +∞, all
 with `DIVISION_BY_ZERO`. For n ≥ 2, Eₙ(0) uses context division for
@@ -103,6 +103,13 @@ Use interval arithmetic through the recurrence. Tight cancellation
 at large x or high order can cause the first attempt to lose many
 digits.
 
+For order n > w+1 start at m = n−w. The defining integral gives
+0 < E_m(x) < exp(−x)/(m−1) since t > 1 throughout the interior.
+Enclose this entire range and apply w recurrence steps. At each step
+the initial uncertainty is multiplied by x/j. This avoids walking
+billions of indices at large orders. Increasing w eventually brings
+the starting index down to 1 for fixed n.
+
 ### Decaying integrals beyond 128
 
 For x > 128 evaluate Fₙ = x exp(x) Eₙ(x). Changing variables gives
@@ -183,6 +190,8 @@ land on opposite sides of a 40-digit midpoint and force refinement
 from the asymptotic bound to the Taylor series in nearest modes.
 Decaying examples cross the old argument boundary at orders 0, 1
 and 64 and reach subnormal and zero rounding at the minimum exponent.
+At the largest order, tests also compare with independent quadrature
+on the transformed variable y = (x+n)(t−1).
 
 ```sh
 python3 -B tools/exp_integrals.py

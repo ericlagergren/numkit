@@ -177,7 +177,7 @@ fn decay_underflow_modes_and_traps() -> Test {
             .with_rounding(mode)
             .with_traps(Status::UNDERFLOW);
         let mut oracle = c;
-        for n in [0, 1, 64] {
+        for n in [0, 1, 64, u32::MAX] {
             let expected = oracle.round(&proxy);
             let actual = c.expint(n, &huge);
             assert!(actual.total_cmp(&expected).is_eq(), "E{n} {mode:?}");
@@ -210,7 +210,7 @@ fn recurrence_and_first_order_identity() -> Test {
 }
 
 #[test]
-fn work_limits_and_unresolved_direction() -> Test {
+fn precision_and_order_boundaries() -> Test {
     for mut c in [Context::UNLIMITED, Context::new(257)?] {
         assert_eq!(c.expint(2, &Decimal::ZERO), Decimal::ONE);
         let y = c.ei(&Decimal::ONE);
@@ -223,8 +223,19 @@ fn work_limits_and_unresolved_direction() -> Test {
         }
     }
     let mut c = Context::DEFAULT;
-    assert!(c.expint(65, &Decimal::ONE).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut wide = Context::new(20)?;
+    // Arb expint at 65. For u32::MAX, enclose E_(n-10)(1)/exp(-1)
+    // by [0,1] and use ten Arb recurrence steps at 50 decimal places.
+    for (n, expected) in [
+        (65, "0.0056583242100792087170"),
+        (u32::MAX, "8.5653607094915567122e-11"),
+    ] {
+        assert_eq!(wide.expint(n, &Decimal::ONE), expected.parse::<Decimal>()?);
+        assert_eq!(wide.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    assert_eq!(wide.expint(65, &Decimal::ZERO), Decimal::new(15625, 6));
+    assert_eq!(wide.expint(u32::MAX, &Decimal::INFINITY), Decimal::ZERO);
+    assert_eq!(wide.clear_status(), Status::EMPTY);
     // E₀ is close to 10^900. The displacement of the reciprocal
     // from that boundary is about 10^100, far larger than the exponential correction.
     let x: Decimal = format!("0.{}e-900", "9".repeat(800)).parse()?;
@@ -247,5 +258,35 @@ fn positive_tail_above_the_old_work_limit() -> Test {
         "9.745689479932564617081473169784405903979848047991277770849225166415777e+2601"
             .parse::<Decimal>()?
     );
+    Ok(())
+}
+
+#[test]
+fn maximum_order_decay_across_scales() -> Test {
+    // Independent mpmath quadrature at 90 and 126 digits using
+    // t = 1 + y/(x+n) to resolve the lower endpoint for large n.
+    for (x, reference) in [
+        (
+            129,
+            "2.2031900440415466202387248519805321347571898466955228983206459203826e-66",
+        ),
+        (
+            1000,
+            "1.1818385026591436090642428583889435395297855277369938336477375870879e-444",
+        ),
+        (
+            u32::MAX,
+            "7.8086182117295917001159222425129538681457902465253917640435966673252e-1865280607",
+        ),
+    ] {
+        let x = Decimal::from(x);
+        let reference: Decimal = reference.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+            let mut c = Context::new(48)?.with_rounding(mode);
+            let mut oracle = c;
+            assert_eq!(c.expint(u32::MAX, &x), oracle.round(&reference));
+            assert_eq!(c.status(), oracle.status());
+        }
+    }
     Ok(())
 }

@@ -25,7 +25,7 @@ Negative arguments are excluded.
 | Order | Behavior at zero | Example on [−1, 0] |
 | --- | --- | --- |
 | 0 or 1 | +∞ from the right, zero excluded | `Undefined` |
-| 2 through 64 | Finite 1/(n−1), zero included | Bounded partial image at 1/(n−1) |
+| 2 and above | Finite 1/(n−1), zero included | Bounded partial image at 1/(n−1) |
 
 These limits follow by monotone convergence as x decreases to zero.
 The limiting integral of t⁻ⁿ from one to infinity diverges for n ≤ 1.
@@ -54,7 +54,7 @@ arithmetic failures propagate.
 
 The [tests](../../crates/numkit/tests/real/exp_integrals.rs) check [independent Arb bounds](../../crates/numkit/tests/exp_integrals.txt)
 near the positive zero of Ei, at large arguments and through
-order 64. They also check negative-side reflection, both possible
+order 64 and exercise the largest `u32` order. They also check negative-side reflection, both possible
 maxima at a crossing, exact and near contacts, underflow and discarded
 endpoints beyond the exponent range. Run from the repository root
 with `cargo test --locked --features alloc --test real exp_integrals::`.
