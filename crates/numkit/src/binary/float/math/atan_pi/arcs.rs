@@ -24,7 +24,7 @@ impl Context {
         self.arc_pi(x, false)
     }
 
-    /// Inverse cosine divided by π in [0,1]. Return +0 at +1,
+    /// Inverse cosine divided by π in `[0, 1]`. Return +0 at +1,
     /// one at −1 and a half at either zero. Domain and work limits
     /// follow [`Self::asin_pi`].
     pub fn acos_pi(&mut self, x: &Float) -> Float {
