@@ -9,8 +9,8 @@ use crate::{
     math::{constants::circle, gaussian::tail_levels},
 };
 
-/// Hard ceiling on Gaussian refinement and recurrence work.
-const PLACES: usize = 4096;
+/// Largest supported working precision of an endpoint.
+const PLACES: usize = Context::MAX_PRECISION;
 
 /// Ordered lower and upper magnitudes on a common decimal grid.
 type Endpoints = (Coeff, Coeff);
@@ -245,7 +245,7 @@ impl Context {
     }
 
     /// As [`Self::erf_certified`], limiting working decimal places to
-    /// `min(max_precision, 4096)`. Exact integer scratch can take three
+    /// `max_precision`. Exact integer scratch can take three
     /// times this width plus guards. NaNs, infinities and zeros bypass
     /// the limit. Other inputs need finite destination precision within
     /// budget. If the bounds cannot decide the result and its conditions,
@@ -260,7 +260,7 @@ impl Context {
         self.erfc_certified_with_limit(x, PLACES)
     }
 
-    /// As [`Self::erfc_certified`] with the same 4,096-place cap, scratch
+    /// As [`Self::erfc_certified`] with the same caller-selected limit, scratch
     /// requirements and exhaustion behavior as [`Self::erf_certified_with_limit`].
     pub fn erfc_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
         self.certified_gaussian(x, true, max_precision)
@@ -292,7 +292,7 @@ impl Context {
             return self.round(&value);
         }
         let limit = max_precision.min(PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() || self.p > limit {
             return self.limit();
         }
         if complement && x.adjusted() < -(self.p as i64) - 2 {

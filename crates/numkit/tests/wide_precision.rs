@@ -507,3 +507,86 @@ fn integer_power_requires_an_addressable_exponent() -> Test {
     }
     Ok(())
 }
+
+/// MPFR at 15,000 bits in both directions agrees on each 4097-digit
+/// projection. The quantile uses mpmath 1.3.0 at 4250 decimal places.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow without optimization")]
+fn directed_special_functions_beyond_previous_limits() -> Test {
+    let mut cx = Context::new(4097)?;
+    let (log, sign) = cx.log_gamma(&Decimal::new(5, 1));
+    assert_eq!(sign, 1);
+    digits(
+        &log,
+        4097,
+        "57236494292470008707",
+        "057879361949982698489129329402",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &-cx.digamma(&Decimal::ONE),
+        4097,
+        "57721566490153286060",
+        "691859936712201321501448014242",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &cx.erf(&Decimal::ONE),
+        4097,
+        "84270079294971486934",
+        "357950745253368408439552165985",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &cx.normal_pdf(&Decimal::ZERO),
+        4097,
+        "39894228040143267793",
+        "767326141782826044816732189736",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    let mut inv = Context::new(1025)?;
+    digits(
+        &inv.normal_inv(&Decimal::new(75, 2)),
+        1025,
+        "67448975019608174320",
+        "683815390574104894103878062962",
+    );
+    assert_eq!(inv.clear_status(), inexact());
+    Ok(())
+}
+
+/// Exercise the general Stirling series separately from the half-integer shortcut.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow without optimization")]
+fn gamma_series_above_4096() -> Test {
+    let mut cx = Context::new(4097)?;
+    digits(
+        &cx.gamma(&Decimal::new(125, 2)),
+        4097,
+        "90640247705547707798",
+        "337556290635086416463454624799",
+    );
+    assert_eq!(cx.status(), inexact());
+    Ok(())
+}
+
+/// mpmath 1.3.0 at 1600 places. Exercise both signs of the split recurrence.
+#[test]
+fn split_odd_series() -> Test {
+    let mut cx = Context::new(1500)?;
+    digits(
+        &cx.atan2(&Decimal::ONE, &Decimal::from(2)),
+        1500,
+        "46364760900080611621",
+        "732593752734891484156866315007",
+    );
+    assert_eq!(cx.clear_status(), inexact());
+    digits(
+        &cx.ln_1p(&Decimal::new(25, 2)),
+        1500,
+        "22314355131420975576",
+        "475389112124911320588751434846",
+    );
+    assert_eq!(cx.status(), inexact());
+    Ok(())
+}

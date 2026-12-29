@@ -79,7 +79,8 @@ fn special_values_and_limits() {
     assert_eq!(sign, 1);
     assert_eq!(bounded.clear_status(), Status::ROUNDED | Status::INEXACT);
 
-    for mut cx in [Context::UNLIMITED, Context::new(4097).unwrap()] {
+    {
+        let mut cx = Context::UNLIMITED;
         let (v, sign) = cx.log_gamma(&decimal("0.5"));
         assert!(v.is_nan());
         assert_eq!(sign, 0);

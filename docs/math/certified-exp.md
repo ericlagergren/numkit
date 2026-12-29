@@ -2,7 +2,7 @@
 
 With `alloc`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
 uses the caller's rounding mode. The existing `Context::exp` keeps its
-guarded half-even contract. Working places grow until the result is
+half-even rounding rule and uses the same directed bounds. Working places grow until the result is
 certified. If the allocator refuses the space, the result is a quiet NaN
 with `INSUFFICIENT_STORAGE`.
 

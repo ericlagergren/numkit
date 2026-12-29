@@ -2,7 +2,7 @@
 
 With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
 use the caller's rounding mode. The existing `ln` and `log10` keep their
-guarded half-even contract.
+half-even rounding rule and use the same directed bounds.
 
 ## Domain and exactness
 

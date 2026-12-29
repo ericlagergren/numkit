@@ -32,17 +32,11 @@ For directed checks on both the representation and the flags, see
 ## Accuracy and storage
 
 Exact cases round in the destination context, including its exponent
-clamp. Other finite results use guarded approximations with `INEXACT`
-and `ROUNDED`. Range flags follow the final result. Internal contexts
-keep speculative conditions local. The guarded methods allow 14 guard
-digits for their working error, without a proved bound. The
-[certified exponential](certified-exp.md) covers one step of log-sum-exp,
-with subsequent steps subject to the guarded contract.
-
-Working places double until the guard digits leave the rounding no choice.
-Exact results and midpoints are handled first, so this ends. Unsupported
-exact-context computations, and an allocator that refuses the space,
-signal `INSUFFICIENT_STORAGE` and return a quiet NaN.
+clamp. The ordinary methods use the same directed bounds as the
+corresponding certification methods. Internal contexts keep speculative
+conditions local. Working places increase until the endpoints agree on
+the rounded result and its conditions. Unsupported exact-context
+computations signal `INSUFFICIENT_STORAGE` and return a quiet NaN.
 
 ## Certified shifted powers
 
@@ -82,60 +76,6 @@ covers near-ties, narrow exponent limits and tiny inputs. The
 [regression tests](../../crates/numkit/tests/certified_shifted_powers.rs)
 also compare integer cases with exact coefficients and exercise exact
 contexts and sticky flags.
-
-## Guarded functions
-
-### One-argument functions
-
-The ordinary evaluation has 32 extra places plus an allowance for
-cancellation or multiplication by a large exponent. The shared
-[working kernels](../../crates/numkit/src/math/work.rs) evaluate the
-logarithm as a mantissa contribution plus a multiple of ln(10), and the
-exponential with its decimal exponent kept separate. A guard-digit test
-can request further evaluations with twice the places.
-
-- Test the exact sum 1 + x for a power of the base when it can be one.
-  Round 1 + x to two more digits than the workspace before taking a
-  logarithm. Handle a large exact power of ten separately so that
-  `log10p1` approaches its integer answer from above.
-- For |x| below 10^(−p−32), where p is the target precision, scale
-  the mantissa by 1/ln(b) or ln(b) and restore the original exponent.
-  The relative corrections in ln(1+x)/x and (exp(t)−1)/t, t = x ln(b),
-  are O(|x|). This retains significant digits even when the input
-  exponent is far outside the workspace. The irrational factor can
-  leave the linear term close to a rounding boundary. A retry with more
-  places than the quadratic term needs evaluates the full function. For
-  `exp10` keep the side of one indicated by the sign of x.
-- For a large negative exponent the shifted exponential approaches −1
-  from above. When this gap is below the guard digits a positive tail
-  keeps the correct side for directed rounding. At magnitude 10¹⁹ or
-  above, 2^|x| and 10^|x| exceed every supported destination range.
-- For binary integer exponents up to 4(p+8) in magnitude, use 2^n or
-  5^n × 10^(−n) before subtraction. Larger positive powers have more
-  digits than the requested precision.
-
-### Two-argument function
-
-Let a be the larger operand and b the smaller. Adding the positive
-correction ln(1 + exp(b−a)) to a avoids forming either large exponential.
-If the gap has magnitude at least 10¹⁹, the correction lies below every
-input and output quantum. Keep its positive sign, including when a is
-zero and the result underflows.
-
-Otherwise start at p + 48 working digits. Compute exp(b−a) with
-`exp_certified` in a private context. For a subnormal intermediate,
-recompute with the decimal exponent stored separately. When the
-exponential is below the working places, use it as the leading term of
-the correction. Else increase the logarithm's working precision by the
-number of places lost when adding one.
-
-Apply a relative guard margin of roughly 10^(24−w) at working precision
-w. This reserves room for up to 19 integer digits in the gap and for
-evaluation error. Round the sums with the smaller and larger correction
-independently in copies of the destination context. Require agreement on
-representation and flags, including inexactness. On disagreement, double
-the working precision and recompute from the original operands. This
-retry matters when a is negative and almost cancels the correction.
 
 ## Certified log-sum-exp
 

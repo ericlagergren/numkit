@@ -44,7 +44,8 @@ fn exact_inputs_and_limits() -> Test {
         assert_eq!(cx.status(), Status::EMPTY);
         assert_eq!(f(&mut cx, &"sNaN3".parse()?, 0).to_string(), "NaN3");
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-        for mut cx in [Context::new(4097)?, Context::UNLIMITED] {
+        {
+            let mut cx = Context::UNLIMITED;
             assert!(f(&mut cx, &Decimal::ONE, usize::MAX).is_nan());
             assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
         }

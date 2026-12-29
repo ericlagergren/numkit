@@ -3,7 +3,7 @@
 The [Context methods](../../crates/numkit/src/math/certified_log/plus_one/scaled.rs)
 `log2p1_certified` and `log10p1_certified` round log₂(1+x) and log₁₀(1+x)
 in the caller's rounding mode. They require `alloc`. The
-[guarded operations](stable-logs.md) retain their accuracy contract.
+[ordinary methods](stable-logs.md) call the same implementations.
 
 Signed zeros retain sign and quantum within the context's exponent
 limits. Positive infinity maps to itself. At −1, the result is −∞ with

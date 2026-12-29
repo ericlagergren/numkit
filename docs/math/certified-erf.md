@@ -11,17 +11,15 @@ both the representation and the conditions.
 | `Context::erfc_certified` | 1 − erf(x) | 2 | 1 | 0 |
 
 Exact special values undergo the usual context rounding and clamping.
-Signaling NaNs raise invalid operation. Existing guarded `erf`, `erfc`
-and [normal probabilities](normal.md) keep their accuracy contracts.
+Signaling NaNs raise invalid operation. The ordinary decimal methods use these same kernels.
 
 ## Budget and rounding
 
 `erf_certified_with_limit` and `erfc_certified_with_limit` accept a
-maximum number of working decimal places. The default and hard ceiling
-are **4,096 places**. NaNs, infinities and signed zeros bypass the budget.
+maximum number of working decimal places. The default is `Context::MAX_PRECISION`. NaNs, infinities and signed zeros bypass the budget.
 Other inputs require a finite destination precision p within budget.
 Start at w = min(p+24, budget) and double w up to the budget. A result
-at the ceiling can still be unresolved, including at p = 4,096.
+at a caller-selected ceiling can still be unresolved.
 
 Round both endpoints of the final enclosure in private copies of the
 destination context. Require identical representations, including the
@@ -103,7 +101,7 @@ displacement on the same side of the limiting integer. It shares the
 rounded result, pre-rounding tininess and inexactness in all ten modes.
 For u ≥ 2·10⁹ the same inequality puts the direct positive tail strictly
 inside the first half-step above zero even at the smallest possible
-Etiny, since 4·10¹⁸ / 3 exceeds 10¹⁸ + 4,096. No giant power of ten
+Etiny, since 4·10¹⁸ / 3 exceeds 10¹⁸ + `Context::MAX_PRECISION`. No giant power of ten
 is constructed.
 
 Each working grid uses O(w) series terms or continued fraction levels.

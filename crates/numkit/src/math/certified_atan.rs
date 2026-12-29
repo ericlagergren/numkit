@@ -33,6 +33,12 @@ fn series(n: &BigUint, d: &BigUint, scale: &BigUint) -> Bounds {
     // Work in units of 1/D for D = 2^bits > B. Rounding the argument
     // down loses less than one such unit since atan has slope at most 1.
     let bits = scale.bits() as usize;
+    if let Some((lo, hi)) = super::work::reciprocal_series(n, d, bits, true) {
+        return Bounds {
+            lo: (lo * scale) >> bits,
+            hi: ((hi * scale) >> bits) + 1u8,
+        };
+    }
     let mut power = (n << bits) / d;
     let square = (&power * &power) >> bits;
     let mut sum = BigUint::ZERO;

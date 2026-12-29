@@ -13,6 +13,32 @@ pub(super) struct Bounds {
     pub(super) hi: BigUint,
 }
 
+/// Binary split of the factorial series. Return P = (a+1)...b and
+/// P times the sum of a!/k! for a < k <= b.
+fn exp_sum(a: usize, b: usize) -> (BigUint, BigUint) {
+    if b - a == 1 {
+        return (BigUint::from(b), BigUint::ONE);
+    }
+    let mid = a + (b - a) / 2;
+    let (p, x) = exp_sum(a, mid);
+    let (q, y) = exp_sum(mid, b);
+    (p * &q, x * q + y)
+}
+
+/// For n >= 2 the omitted tail of e is below 1/n! by geometric
+/// comparison. The last half of the factors alone exceed the scale.
+pub(super) fn natural_base(places: usize) -> Bounds {
+    let mut n = 4usize;
+    while n / 2 * ((n / 2).ilog10() as usize) <= places {
+        n *= 2;
+    }
+    let (factorial, sum) = exp_sum(0, n);
+    let scale = ten(places);
+    let lo = &scale * sum / factorial + scale;
+    let hi = &lo + 2u8;
+    Bounds { lo, hi }
+}
+
 impl Bounds {
     /// Start from an exact scaled integer.
     fn point(x: BigUint) -> Self {

@@ -1,7 +1,6 @@
-//! Guarded arbitrary-precision error functions.
-use num_traits::{Signed, ToPrimitive};
+//! Directed error functions and private estimates for inverse iteration.
 
-use super::{MATH_PLACES, Work};
+use super::Work;
 use crate::{BigInt, Context, Decimal, Operand};
 
 mod normal;
@@ -12,14 +11,14 @@ mod normal;
 /// the denominators are at least x = sqrt(z). The product over n levels is
 /// 1 / binomial(2z + n, n). Its reciprocal is accumulated from below.
 pub(super) fn tail_levels(z: u64, bits: usize) -> u64 {
-    // Fewer than 2^33 levels and terms leave room for one more factor. A
-    // smaller z only asks for more levels.
-    let twice = 2 * u128::from(z.min(1 << 32));
-    let (mut n, mut width, mut used) = (0u64, 1u128 << 64, 0);
+    // Retain 60 bits below the leading bit to leave room for a u64
+    // index and twice the square. Truncating z only increases the depth.
+    let twice = 2 * u128::from(z.min(u64::MAX / 4));
+    let (mut n, mut width, mut used) = (0u64, 1u128 << 60, 0);
     while used <= bits {
         n += 1;
         width = width * (twice + u128::from(n)) / u128::from(n);
-        let shift = 63 - width.leading_zeros() as usize;
+        let shift = 67 - width.leading_zeros() as usize;
         width >>= shift;
         used += shift;
     }
@@ -59,98 +58,17 @@ impl Work {
         let d = self.tail_denominator(x, square);
         self.div(&self.one(), &self.mul(&self.sqrt(&self.pi()), &d))
     }
-
-    /// Evaluate the positive tail without subtracting from one.
-    fn positive_tail(&self, x: &BigInt, z: &BigInt, square: u64) -> Decimal {
-        let exp = self.exp(&-z);
-        let scale = self.tail_scale(x, square);
-        // An integer times a fraction keeps the exponent of the integer.
-        let mut value = Decimal::from(self.mul(&BigInt::from(exp.coefficient()), &scale));
-        value.exp = exp.exp;
-        value
-    }
 }
 
 impl Context {
-    /// Gaussian error function. Irrational results use guard digits.
+    /// Gaussian error function.
     pub fn erf(&mut self, x: &impl Operand) -> Decimal {
-        self.gaussian(&x.as_decimal(), false)
-    }
-    /// Complementary error function with a separate positive-tail path.
-    pub fn erfc(&mut self, x: &impl Operand) -> Decimal {
-        self.gaussian(&x.as_decimal(), true)
+        self.erf_certified(&x.as_decimal())
     }
 
-    /// Select the working precision before any expansion of the input.
-    fn gaussian(&mut self, x: &Decimal, complement: bool) -> Decimal {
-        if let Some(q) = self.nan(&[x]) {
-            return q;
-        }
-        if x.is_zero() {
-            return if complement {
-                Decimal::ONE
-            } else {
-                self.round(x)
-            };
-        }
-        let direct_tail = complement && !x.neg;
-        let limit = if complement {
-            Decimal::from(if x.neg { 2 } else { 0 })
-        } else {
-            Decimal::ONE.with_sign(x.neg)
-        };
-        if x.is_infinite() {
-            return limit;
-        }
-        if self.exact || self.p + 32 > MATH_PLACES {
-            return self.limit();
-        }
-        if complement && x.adjusted() < -(self.p as i64 + 5) {
-            return self.near(&Decimal::ONE, !x.neg);
-        }
-        if x.adjusted() >= 10 {
-            return if direct_tail {
-                self.extreme(false, false)
-            } else {
-                self.near(&limit, complement || !x.neg)
-            };
-        }
-        let Some(mut w) = self.math_work(0) else {
-            return Decimal::NAN;
-        };
-        let mut a = w.fixed(x).abs();
-        let mut z = w.mul(&a, &a);
-        let square = (&z / w.one()).to_u64().unwrap_or(u64::MAX);
-        if !direct_tail && square > 3 * (self.p as u64 + 8) {
-            return self.near(&limit, complement || !x.neg);
-        }
-        if square >= w.places as u64 {
-            let y = w.positive_tail(&a, &z, square);
-            if direct_tail {
-                return self.approximate(y, false);
-            }
-            let adjustment = if complement || !x.neg { -y } else { y };
-            return self.add(&limit, &adjustment);
-        }
-        if direct_tail {
-            // Cancellation in 1-erf(x) costs about x²/log(10) digits.
-            let Some(extra) = self.math_work(square as usize / 2 + 4) else {
-                return Decimal::NAN;
-            };
-            w = extra;
-            a = w.fixed(x).abs();
-            z = w.mul(&a, &a);
-        }
-        let factor = w.erf_factor(&z);
-        if complement {
-            let v = w.mul(&a, &factor);
-            let y = if x.neg { w.one() + v } else { w.one() - v };
-            self.approximate(w.decimal(&y), false)
-        } else {
-            let k = w.decimal(&factor);
-            let y = Decimal::raw(x.neg, x.coeff.mul(&k.coeff), x.exp + k.exp);
-            self.approximate(y, false)
-        }
+    /// Complementary error function with a separate positive-tail path.
+    pub fn erfc(&mut self, x: &impl Operand) -> Decimal {
+        self.erfc_certified(&x.as_decimal())
     }
 }
 

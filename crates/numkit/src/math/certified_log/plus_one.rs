@@ -27,7 +27,7 @@ impl Context {
     /// return negative infinity and raise [`Status::DIVISION_BY_ZERO`].
     /// Below −1 return a quiet NaN and raise [`Status::INVALID_OPERATION`].
     /// See [`Self::ln_certified`] for the work and exact contexts and
-    /// [`Self::ln_1p`] for the guarded approximation.
+    /// [`Self::ln_1p`] for the ordinary entry point.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};

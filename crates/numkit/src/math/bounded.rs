@@ -1,27 +1,10 @@
-//! Fixed work limits of the gamma, Gaussian and related functions.
-
-use super::Work;
-use crate::{Context, Decimal, Status};
+//! Internal guards for approximate special functions.
+use crate::{Context, Decimal};
 
 /// Largest workspace, in decimal places including guard digits.
 pub(crate) const MATH_PLACES: usize = 100_000;
 
 impl Context {
-    /// Workspace for precision, cancellation, argument reduction and guard
-    /// digits.
-    pub(super) fn math_work(&mut self, extra: usize) -> Option<Work> {
-        // The extra places compensate for cancellation and
-        // argument reduction. The 32 guard places are a working
-        // margin, not an error bound for the final digit.
-        let places = self.p.saturating_add(extra).saturating_add(32);
-        if places > MATH_PLACES || self.exact {
-            self.flags |= Status::INSUFFICIENT_STORAGE;
-            None
-        } else {
-            Some(Work::new(places))
-        }
-    }
-
     /// Whether the guard digits decide the rounding of an approximation.
     ///
     /// Working errors stay far below 10^12 units of the last place. Digits

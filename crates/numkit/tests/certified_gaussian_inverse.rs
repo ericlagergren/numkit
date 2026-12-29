@@ -44,7 +44,8 @@ fn exact_centers_poles_and_domain() -> Test {
         assert_eq!(cx.clear_status(), Status::EMPTY);
         assert_eq!(f(&mut cx, &"sNaN3".parse()?, 0).to_string(), "NaN3");
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-        for mut cx in [Context::UNLIMITED, Context::new(513)?] {
+        {
+            let mut cx = Context::UNLIMITED;
             assert!(f(&mut cx, &"0.125".parse()?, usize::MAX).is_nan());
             assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
         }

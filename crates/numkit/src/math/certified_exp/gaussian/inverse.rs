@@ -5,10 +5,8 @@ use core::cmp::Ordering;
 use super::{argument, positive, project, restore, root_two, square_floor};
 use crate::{Context, Decimal, Small, Status};
 
-/// Keep room for verification retries above the requested precision.
-const PRECISION: usize = 512;
-/// The private Newton seed supports at most this many digits.
-const SEED: usize = 1024;
+/// A seed of d places needs a 2(d+48) place forward verification.
+const SEED: usize = Context::MAX_PRECISION / 2 - 48;
 
 /// Map a caller's argument to a positive inverse error function.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,11 +89,10 @@ impl Target {
             self.value.exp + skip as i64,
         );
         let mut work = Context::new(digits).ok()?;
-        let y = if self.tail {
-            work.erfc_inv(&head)
-        } else {
-            work.erf_inv(&head)
-        };
+        // The seed input was truncated to digits. Discard the solver's
+        // internal guard digits before choosing probes around that cell.
+        let seed = work.gaussian_seed(head, self.tail)?;
+        let y = work.round(&seed);
         if !y.is_finite() || y <= Decimal::ZERO {
             return None;
         }
@@ -214,11 +211,11 @@ impl Context {
         self.erf_inv_certified_with_limit(x, SEED)
     }
 
-    /// As [`Self::erf_inv_certified`], with up to `min(max_precision, 1024)`
+    /// As [`Self::erf_inv_certified`], with up to `max_precision`
     /// seed digits. A nontrivial input requires finite destination
-    /// precision at most 512 and no larger than the seed limit. At d
-    /// seed digits each trial permits 32 Newton steps and two directed
-    /// forward checks at 2(d+48) working places. Exact complements can
+    /// precision no larger than the seed limit. At d
+    /// seed digits each trial permits floor(log₂ d) + 16 Newton steps
+    /// and two directed forward checks at 2(d+48) working places. Exact complements can
     /// use the full input width plus one digit. If either bracket or
     /// rounding is unresolved, return a quiet NaN and add only
     /// [`Status::INSUFFICIENT_STORAGE`].
@@ -233,7 +230,7 @@ impl Context {
         self.erfc_inv_certified_with_limit(x, SEED)
     }
 
-    /// As [`Self::erfc_inv_certified`] with the same seed budget, 512-digit
+    /// As [`Self::erfc_inv_certified`] with the same seed budget,
     /// destination cap and exhaustion rules as [`Self::erf_inv_certified_with_limit`].
     pub fn erfc_inv_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
         self.certified_inverse(x, Inverse::Erfc, max_precision)
@@ -246,7 +243,7 @@ impl Context {
         self.normal_inv_certified_with_limit(p, SEED)
     }
 
-    /// As [`Self::normal_inv_certified`] with the same seed budget, 512-digit
+    /// As [`Self::normal_inv_certified`] with the same seed budget,
     /// destination cap and exhaustion rules as [`Self::erf_inv_certified_with_limit`].
     pub fn normal_inv_certified_with_limit(
         &mut self,
@@ -263,7 +260,7 @@ impl Context {
             return y;
         }
         let limit = max_precision.min(SEED);
-        if self.exact || self.p > PRECISION || self.p > limit {
+        if !self.refinable() || self.p > limit {
             return self.limit();
         }
         let Some(target) = reduce(x, op) else {
