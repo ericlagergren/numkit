@@ -1,7 +1,7 @@
 //! Series enclosures include both truncation and arithmetic error.
 //!
 //! Reduce exponential, sine, cosine and hyperbolic arguments to magnitude
-//! at most one half. The default permits 32 halvings or 64 logarithm square roots.
+//! at most one half. Lazy points count reductions independently of the endpoint precision.
 //! Inverse circular functions use reciprocals and half angles.
 //! Account for the remainder before undoing reduction so the restored
 //! interval still encloses the exact value.
@@ -155,7 +155,7 @@ fn halve<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
-) -> Result<(Bounds<T>, u32), RealError> {
+) -> Result<(Bounds<T>, usize), RealError> {
     let mut y = x.clone();
     let two = point(2)?;
     let limit = meter.reductions().max_halvings;
@@ -183,6 +183,20 @@ pub(crate) fn exp<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    // 10^19 exceeds (Emax + 1) ln(radix) for both endpoint types.
+    // Avoid an impractically long reduction on a provably huge argument.
+    if meter.is_point() {
+        let (lo, hi) = x.as_bounds();
+        let huge = T::from(10_000_000_000_000_000_000u64);
+        if lo >= &huge {
+            return Err(RealError::Arithmetic(crate::ConversionError::Range));
+        }
+        if hi <= &-huge {
+            // exp(x) is positive but smaller than the least subnormal.
+            let tiny = cx.precision() as i64 - 1 - cx.exponents().0;
+            return Ok(Bounds::new(T::ZERO, T::unit(tiny)?)?);
+        }
+    }
     let (y, halves) = halve(x, cx, meter)?;
     meter.term()?;
     let mut term = point(1)?;

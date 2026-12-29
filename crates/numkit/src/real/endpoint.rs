@@ -21,6 +21,15 @@ mod sealed {
 
     /// Keep the endpoint types to decimal and binary.
     pub trait Sealed<C: FloatContext<Value = Self>>: Sized {
+        /// Highest supported pass precision.
+        const MAX_WORK: usize;
+        /// Directed principal root after domain validation.
+        fn root_bounds(
+            x: &Bounds<Self>,
+            n: u32,
+            cx: &mut C,
+            meter: &mut Meter,
+        ) -> Result<Bounds<Self>, RealError>;
         /// Clear the sign.
         fn abs(&self) -> Self;
         /// Unsigned significand and radix for an exact logarithm argument.
@@ -50,6 +59,15 @@ mod sealed {
     }
 
     impl Sealed<Context> for Decimal {
+        const MAX_WORK: usize = Context::MAX_PRECISION;
+        fn root_bounds(
+            x: &Bounds<Self>,
+            n: u32,
+            cx: &mut Context,
+            _: &mut Meter,
+        ) -> Result<Bounds<Self>, RealError> {
+            Ok(x.nth_root_with(n, cx)?)
+        }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.coefficient(), 10)
         }
@@ -103,6 +121,39 @@ mod sealed {
     }
 
     impl Sealed<binary::Context> for binary::Float {
+        const MAX_WORK: usize = crate::MAX_PRECISION;
+        fn root_bounds(
+            x: &Bounds<Self>,
+            n: u32,
+            cx: &mut binary::Context,
+            meter: &mut Meter,
+        ) -> Result<Bounds<Self>, RealError> {
+            // Monotonicity lets us treat each endpoint independently, including
+            // an odd root on an interval containing zero.
+            let mut root = |v: &Self| -> Result<Bounds<Self>, RealError> {
+                if v.is_zero() {
+                    return Ok(Bounds::singleton(Self::ZERO)?);
+                }
+                let mag = Bounds::singleton(v.abs())?;
+                let log = crate::real::series::ln(&mag, cx, meter)?;
+                let div = log.div_with(&Bounds::singleton(Self::from(n))?, cx)?;
+                let y = crate::real::series::exp(&div, cx, meter)?;
+                if v.is_sign_negative() {
+                    Ok(y.try_neg()?)
+                } else {
+                    Ok(y)
+                }
+            };
+            let (lo, hi) = x.as_bounds();
+            let left = root(lo)?;
+            if x.is_singleton() {
+                return Ok(left);
+            }
+            Ok(Bounds::new(
+                left.into_bounds().0,
+                root(hi)?.into_bounds().1,
+            )?)
+        }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.significand().clone(), 2)
         }

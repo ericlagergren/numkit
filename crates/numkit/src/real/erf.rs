@@ -12,9 +12,7 @@ use crate::{
 };
 
 impl<T: RealEndpoint> Real<T> {
-    /// Gaussian error function. The current enclosure kernel supports
-    /// arguments in [−8, 8]. Argument uncertainty across a limit may
-    /// require refinement. Proven excess returns [RealError::Limit].
+    /// Gaussian error function. Large arguments use the direct normal tail.
     ///
     /// ```
     /// use numkit::real::DecimalReal;
@@ -25,7 +23,7 @@ impl<T: RealEndpoint> Real<T> {
         self.unary(crate::real::UnaryOp::Erf)
     }
 
-    /// Complementary error function with the limits of [Self::erf].
+    /// Complementary error function.
     /// Near 8, subtracting from one can require additional working digits.
     pub fn erfc(self) -> Self {
         self.unary(crate::real::UnaryOp::Erfc)
@@ -78,6 +76,32 @@ impl<T: RealEndpoint> RealSet<T> {
         let result = op(&x, &mut cx, &mut meter)?;
         let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         Ok(SetImage::Defined(result.round_with(&mut out)?))
+    }
+}
+
+/// For a lazy point outside the central series, use erfc(x) = 2 Q(√2 x).
+/// Keep this dispatch separate from the central series used by Q itself.
+pub(super) fn point<T: RealEndpoint>(
+    x: &Bounds<T>,
+    complement: bool,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if lo >= &T::from(-8) && hi <= &T::from(8) {
+        return if complement {
+            erfc(x, cx, meter)
+        } else {
+            erf(x, cx, meter)
+        };
+    }
+    let two = Bounds::singleton(T::from(2))?;
+    let arg = x.mul_with(&two.sqrt_with(cx)?, cx)?;
+    let tail = normal::sf(&arg, cx, meter)?.mul_with(&two, cx)?;
+    if complement {
+        Ok(tail)
+    } else {
+        Ok(Bounds::singleton(T::ONE)?.sub_with(&tail, cx)?)
     }
 }
 

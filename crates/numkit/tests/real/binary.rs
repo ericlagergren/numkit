@@ -1,13 +1,11 @@
 //! Binary enclosures, native precision and certificates.
 use core::cmp::Ordering;
 
+use super::Probe;
 use numkit::{
     BigUint, ConversionError, Decimal, Fixed64, MAX_EXPONENT, QuadraticSurd, Rational, Rounding,
     binary::{Context, Float},
-    real::{
-        Accuracy, BinaryReal, Bounds, ComputableReal, Limits, Real, RealEndpoint, RealError,
-        ReductionLimits, Stop,
-    },
+    real::{Accuracy, BinaryReal, Bounds, ComputableReal, Real, RealEndpoint, RealError},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -54,23 +52,19 @@ fn exact_inputs_and_rounding() -> Test {
     assert_eq!(BinaryReal::from(ratio.clone()).enclose(110)?, bounds);
     for mode in [Rounding::HalfEven, Rounding::Ceiling, Rounding::Floor] {
         let target = Context::new(80)?.with_rounding(mode);
-        let proof = tenth.round_with(&target, 160)?;
-        assert_eq!(proof.value, {
+        let proof = tenth.round_with(&target)?;
+        assert_eq!(proof, {
             let mut expected = target;
             ratio.to_binary(&mut expected)
         });
-        assert_eq!(proof.bounds.try_round_in(&target)?, Some(proof.value));
+        assert_eq!(tenth.enclose(110)?.try_round_in(&target)?, Some(proof));
         assert!(target.status().is_empty());
     }
-    let cents = tenth.round_to::<Fixed64<2>>(Rounding::HalfEven, 100)?;
-    assert_eq!(cents.value.raw(), 10);
+    let cents = tenth.round_to::<Fixed64<2>>(Rounding::HalfEven)?;
+    assert_eq!(cents.raw(), 10);
     let zero = BinaryReal::try_from(-Decimal::ZERO)?;
-    assert!(
-        zero.round_with(&Context::DEFAULT, 32)?
-            .value
-            .is_sign_negative()
-    );
-    assert_eq!(zero.sign(8)?.value, Ordering::Equal);
+    assert!(!zero.round_with(&Context::DEFAULT)?.is_sign_negative());
+    assert_eq!(zero.sign()?, Ordering::Equal);
     Ok(())
 }
 
@@ -87,22 +81,15 @@ fn shared_expression_and_binary_decisions() -> Test {
     let (l, h) = decimal.as_bounds();
     assert!(a.to_rational()? <= h.to_rational()? && b.to_rational()? >= l.to_rational()?);
     assert!(b - a <= power(-160)?);
-    assert_eq!(binary.compare(&binary, 64)?.value, Ordering::Equal);
-    assert_eq!(
-        binary.compare(&BinaryReal::from(4), 64)?.value,
-        Ordering::Greater
-    );
+    assert_eq!(binary.compare(&binary)?, Ordering::Equal);
+    assert_eq!(binary.compare(&BinaryReal::from(4))?, Ordering::Greater);
     let gap = BinaryReal::try_from(power(128)?)?;
     let x = (&gap + BinaryReal::from(1)) - &gap;
-    assert_eq!(x.enclose_with_limit(1, 128), Err(RealError::Unresolved));
-    assert_eq!(
-        x.enclose_with_limit(1, 129)?,
-        Bounds::singleton(Float::ONE)?
-    );
-    assert_eq!(
-        x.decide_sign(Limits::new(64)).evaluation.stop,
-        Stop::Precision
-    );
+    assert_eq!(x.at_width(1, 128), Err(RealError::Unresolved));
+    assert_eq!(x.at_width(1, 129)?, Bounds::singleton(Float::ONE)?);
+    let mut e = x.evaluator();
+    e.refine_with(&Context::new(64)?)?;
+    assert_eq!(e.try_sign()?, None);
     Ok(())
 }
 
@@ -110,28 +97,18 @@ fn shared_expression_and_binary_decisions() -> Test {
 fn adaptive_limits_and_domains() -> Test {
     let pi = BinaryReal::pi();
     let goal = Accuracy::relative(power(-100)?);
-    let report = pi.evaluate(goal.clone(), Limits::new(160));
-    assert!(report.passes > 1);
-    assert_eq!(report.stop, Stop::Satisfied);
-    let bounds = report.result()?;
+    let bounds = pi.at_accuracy(goal, 160)?;
     let (l, h) = bounds.as_bounds();
     assert!(h - l <= l * &power(-100)?);
-    let mut limits = Limits::new(160);
-    limits.max_terms = 1;
-    assert_eq!(pi.evaluate(goal.clone(), limits).stop, Stop::Work);
-    let e = BinaryReal::e().evaluate_with_reductions(
-        goal,
-        Limits::new(160),
-        ReductionLimits::default(),
-    );
-    assert!(e.halvings > 0);
-    assert_eq!(e.evaluation.stop, Stop::Satisfied);
+    let mut e = BinaryReal::e().evaluator();
+    e.step()?;
+    assert!(e.progress().reductions > 0);
     assert_eq!(
         BinaryReal::from(-1).sqrt().enclose(8),
         Err(RealError::Domain)
     );
     assert_eq!(BinaryReal::from(0).ln().enclose(8), Err(RealError::Domain));
-    assert_eq!(pi.enclose_with_limit(10, 9), Err(RealError::Limit));
+    assert_eq!(pi.at_width(10, 9), Err(RealError::Unresolved));
     Ok(())
 }
 
@@ -162,12 +139,8 @@ fn elementary_and_probability_enclosures() -> Test {
         ]
     }
     for (binary, decimal) in functions::<Float>().into_iter().zip(functions::<Decimal>()) {
-        let b = binary
-            .evaluate(Accuracy::relative(power(-65)?), Limits::new(256))
-            .result()?;
-        let d = decimal
-            .evaluate(Accuracy::relative(Decimal::new(1, 25)), Limits::new(96))
-            .result()?;
+        let b = binary.at_accuracy(Accuracy::relative(power(-65)?), 256)?;
+        let d = decimal.at_accuracy(Accuracy::relative(Decimal::new(1, 25)), 96)?;
         let (l, h) = b.as_bounds();
         let (a, z) = d.as_bounds();
         assert!(l.to_rational()? <= z.to_rational()? && h.to_rational()? >= a.to_rational()?);

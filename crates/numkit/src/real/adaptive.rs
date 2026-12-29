@@ -35,7 +35,16 @@ impl<T: RealEndpoint> Accuracy<T> {
     }
 
     /// Whether `bounds` is narrow enough. Rounding can only reject it.
-    fn satisfied(&self, bounds: &Bounds<T>, cx: &mut T::Context) -> Result<bool, RealError> {
+    ///
+    /// # Errors
+    ///
+    /// Rejects nonfinite or negative tolerances and arithmetic failures.
+    pub fn satisfied(&self, bounds: &Bounds<T>, cx: &mut T::Context) -> Result<bool, RealError> {
+        for t in [&self.absolute, &self.relative] {
+            if !t.is_finite() || t < &T::ZERO {
+                return Err(RealError::Arithmetic(ConversionError::Invalid));
+            }
+        }
         if bounds.is_singleton() {
             return Ok(true);
         }
@@ -62,410 +71,294 @@ impl<T: RealEndpoint> Accuracy<T> {
     }
 }
 
-/// Independent resource ceilings for one evaluation, across all passes.
-/// Precision counts bits for binary bounds and decimal digits for decimal bounds.
-/// Cache space counts retained enclosures, whose sizes depend on precision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
-    /// Significant digits to try first, capped at `max_precision`.
-    pub initial_precision: usize,
-    /// Last precision to try, within the selected context’s precision range.
-    pub max_precision: usize,
-    /// Maximum number of expression nodes computed.
-    pub max_nodes: usize,
-    /// Maximum number of series terms computed.
-    pub max_terms: usize,
-    /// Maximum number of retained enclosures, including the previous result.
-    pub max_scratch: usize,
+/// Internal term bound for fixed algorithms outside lazy point evaluation.
+pub(crate) struct Limits {
+    /// Maximum series terms for this kernel.
+    pub(crate) max_terms: usize,
 }
 
 impl Limits {
-    /// Begin at up to 16 significant digits. By default only the precision
-    /// ceiling and the underlying implementation limits constrain the work.
-    pub const fn new(max_precision: usize) -> Self {
+    /// Use the algorithm's own termination condition by default.
+    pub(crate) const fn new(_: usize) -> Self {
         Self {
-            initial_precision: 16,
-            max_precision,
-            max_nodes: usize::MAX,
             max_terms: usize::MAX,
-            max_scratch: usize::MAX,
         }
     }
 }
 
-/// Argument reduction policy for [`Real::evaluate_with_reductions`].
-/// Each reduction permits at most one corresponding restoration step.
-/// Select trusted limits, as even one step can be costly at high precision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReductionLimits {
-    /// Halvings per call to the exponential or paired circular/hyperbolic
-    /// series, until the whole argument has magnitude at most 1/2.
-    pub max_halvings: u32,
-    /// Square roots per natural logarithm, until the whole argument
-    /// lies in [1/2, 3/2]. Ordinary square root nodes do not count.
-    pub max_square_roots: u32,
-    /// Combined halvings and logarithm square roots across all nodes and
-    /// precision passes. Defaults to `usize::MAX`. Zero still permits
-    /// already reduced arguments.
-    pub max_steps: usize,
-}
-
-impl Default for ReductionLimits {
-    fn default() -> Self {
-        Self {
-            max_halvings: 32,
-            max_square_roots: 64,
-            max_steps: usize::MAX,
-        }
-    }
-}
-
-/// Evaluation costs. These counters describe algorithmic work, not time
-/// or allocator bytes. Arithmetic inside a single operation can grow with
-/// the size of the inputs and the working precision.
+/// Cumulative work performed by one evaluator. These are counts, not a
+/// prediction of wall time, remaining work or memory consumption.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Work {
-    /// Node evaluations started, excluding cache hits.
-    pub nodes: usize,
-    /// Series terms started, including the seed and the first omitted term.
-    pub terms: usize,
-    /// Domain subdivisions. The current point evaluator makes none.
-    pub subdivisions: usize,
-    /// Peak number of retained enclosures, excluding arithmetic temporaries.
-    pub scratch: usize,
-}
-
-/// Reason adaptive refinement ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {
-    /// The stopping test succeeded.
-    Satisfied,
-    /// The precision ceiling was reached without satisfying the request.
-    Precision,
-    /// A node, series term, cache space or total reduction step limit
-    /// prevented further work.
-    Work,
-    /// Evaluation or the stopping test failed.
-    Error(RealError),
-    /// Two purported enclosures of the same value were disjoint. Neither
-    /// enclosure can be trusted and the report contains no bounds.
-    Disjoint,
-}
-
-/// Outcome and diagnostics for adaptive evaluation. Only [`Stop::Satisfied`]
-/// certifies the requested accuracy.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Evaluation<T = Decimal> {
-    /// Intersection of successful passes, before grid formatting.
-    /// May be present even when the tolerance was missed.
-    pub bounds: Option<Bounds<T>>,
-    /// Significant digits in the last attempted pass, or zero before any pass.
-    pub precision: usize,
-    /// Number of attempted passes, including an interrupted final pass.
+pub struct Progress {
+    /// Attempted passes, including inconclusive ones.
     pub passes: usize,
-    /// Work across all attempts.
-    pub work: Work,
-    /// Reason evaluation ended.
-    pub stop: Stop,
+    /// Working precision of the latest pass, or zero before the first.
+    pub precision: usize,
+    /// Node evaluations started, excluding cached nodes.
+    pub nodes_evaluated: usize,
+    /// Visits satisfied from the node cache.
+    pub cache_hits: usize,
+    /// Series terms started, including omitted terms used for tail bounds.
+    pub series_terms: usize,
+    /// Argument halvings and logarithm square roots.
+    pub reductions: usize,
 }
 
-impl<T: RealEndpoint> Evaluation<T> {
-    /// Extract bounds only when the requested condition was proved.
-    ///
-    /// # Errors
-    ///
-    /// An unmet precision goal gives [`RealError::Unresolved`], exhausted
-    /// work gives [`RealError::Limit`] and disjoint bounds give an invalid
-    /// arithmetic error. Other errors pass through unchanged.
-    pub fn result(self) -> Result<Bounds<T>, RealError> {
-        match self.stop {
-            Stop::Satisfied => self.bounds.ok_or(RealError::Unresolved),
-            Stop::Precision => Err(RealError::Unresolved),
-            Stop::Work => Err(RealError::Limit),
-            Stop::Error(error) => Err(error),
-            Stop::Disjoint => Err(RealError::Arithmetic(ConversionError::Invalid)),
-        }
-    }
-
-    /// A report with no bounds and no work.
-    fn empty(stop: Stop) -> Self {
-        Self {
-            bounds: None,
-            precision: 0,
-            passes: 0,
-            work: Work::default(),
-            stop,
-        }
-    }
-
-    /// Tighten the retained bounds by those of the current pass.
-    fn intersect(&mut self, current: Bounds<T>) -> Result<&Bounds<T>, Stop> {
-        self.bounds = match self.bounds.take() {
-            Some(previous) => previous.intersection(current),
-            None => Some(current),
-        };
-        self.bounds.as_ref().ok_or(Stop::Disjoint)
-    }
-}
-
-/// Adaptive evaluation and reduction steps started, including any
-/// interrupted final pass. Cache hits consume no steps.
-#[derive(Debug, Clone, PartialEq)]
-#[must_use]
-pub struct ReductionEvaluation<T = Decimal> {
-    /// Usual accuracy, stopping reason and work diagnostics.
-    pub evaluation: Evaluation<T>,
-    /// Halvings started by exponential and paired series.
-    pub halvings: usize,
-    /// Square roots started by logarithm reduction.
-    pub square_roots: usize,
-}
-
-/// Counters are charged before starting each unit of work. A budget
-/// failure must remain distinct from a kernel's own implementation limit.
-#[derive(Debug)]
+/// Internal counters shared by the point and interval kernels.
+#[derive(Debug, Default)]
 pub struct Meter {
-    /// Budgets for nodes, terms and scratch space.
-    limits: Limits,
-    /// Budgets for argument reduction.
-    reductions: ReductionLimits,
-    /// Halvings started so far.
-    halvings: usize,
-    /// Square roots started so far by logarithm reduction.
-    square_roots: usize,
-    /// Nodes and series terms started so far.
-    work: Work,
-    /// Whether a budget here caused the last failure.
-    exhausted: bool,
+    /// Cost of the current evaluation.
+    progress: Progress,
+    /// Optional kernel-specific term limit.
+    remaining: Option<usize>,
+    /// Preserve the documented reduction policy of independent set kernels.
+    bounded: bool,
 }
 
 impl Meter {
-    /// Start counting with the default reduction limits.
+    /// Lazy points can extend reductions and inverse search ranges.
+    pub(super) const fn is_point(&self) -> bool {
+        !self.bounded
+    }
+
+    /// Construct a meter for a stand-alone kernel.
     pub(crate) fn new(limits: Limits) -> Self {
-        Self::with_reductions(limits, ReductionLimits::default())
-    }
-
-    /// Start counting with the given reduction limits.
-    fn with_reductions(limits: Limits, reductions: ReductionLimits) -> Self {
         Self {
-            limits,
-            reductions,
-            halvings: 0,
-            square_roots: 0,
-            work: Work::default(),
-            exhausted: false,
+            remaining: Some(limits.max_terms),
+            bounded: true,
+            ..Self::default()
         }
     }
 
-    /// The limits on argument reduction.
-    pub(crate) const fn reductions(&self) -> ReductionLimits {
-        self.reductions
-    }
-
-    /// Fail if no reduction step remains.
-    /// Check before incrementing either counter, including at usize::MAX.
-    const fn check_step(&mut self) -> Result<(), RealError> {
-        if self.halvings >= self.reductions.max_steps.saturating_sub(self.square_roots) {
-            self.exhausted = true;
-            return Err(RealError::Limit);
+    /// Reduction counts for fixed kernels. Lazy evaluation uses machine counts.
+    pub(crate) const fn reductions(&self) -> Reductions {
+        if self.bounded {
+            Reductions {
+                max_halvings: 32,
+                max_square_roots: 64,
+            }
+        } else {
+            Reductions {
+                max_halvings: usize::MAX,
+                max_square_roots: usize::MAX,
+            }
         }
-        Ok(())
     }
 
-    /// Charge one halving.
+    /// Charge a reduction.
     pub(crate) fn halving(&mut self) -> Result<(), RealError> {
-        self.check_step()?;
-        self.halvings += 1;
+        self.progress.reductions = self
+            .progress
+            .reductions
+            .checked_add(1)
+            .ok_or(RealError::Limit)?;
         Ok(())
     }
 
-    /// Charge one square root.
+    /// Count a logarithm reduction.
     pub(crate) fn square_root(&mut self) -> Result<(), RealError> {
-        self.check_step()?;
-        self.square_roots += 1;
+        self.halving()
+    }
+
+    /// Count an uncached node.
+    fn node(&mut self) -> Result<(), RealError> {
+        self.progress.nodes_evaluated = self
+            .progress
+            .nodes_evaluated
+            .checked_add(1)
+            .ok_or(RealError::Limit)?;
         Ok(())
     }
 
-    /// Charge one node while `retained` results are held.
-    const fn node(&mut self, retained: usize) -> Result<(), RealError> {
-        if self.work.nodes >= self.limits.max_nodes || retained >= self.limits.max_scratch {
-            self.exhausted = true;
-            return Err(RealError::Limit);
+    /// Count a series term.
+    pub(crate) fn term(&mut self) -> Result<(), RealError> {
+        if let Some(left) = &mut self.remaining {
+            *left = left.checked_sub(1).ok_or(RealError::Limit)?;
         }
-        self.work.nodes += 1;
+        self.progress.series_terms = self
+            .progress
+            .series_terms
+            .checked_add(1)
+            .ok_or(RealError::Limit)?;
         Ok(())
     }
+}
 
-    /// Charge one series term.
-    pub(crate) const fn term(&mut self) -> Result<(), RealError> {
-        if self.work.terms >= self.limits.max_terms {
-            self.exhausted = true;
-            return Err(RealError::Limit);
-        }
-        self.work.terms += 1;
-        Ok(())
+/// Reduction policy for shared kernels.
+pub(crate) struct Reductions {
+    /// Magnitude reductions.
+    pub(crate) max_halvings: usize,
+    /// Logarithm reductions.
+    pub(crate) max_square_roots: usize,
+}
+
+/// One expression's reusable proof state. Dropping the evaluator releases
+/// its cache. Cloning the expression itself does not duplicate this state.
+pub struct Evaluator<T: RealEndpoint = Decimal> {
+    /// Own the graph so pointer keys remain valid throughout the evaluation.
+    point: Real<T>,
+    /// Enclosures and proof information keyed by immutable node identity.
+    cache: BTreeMap<*const Node<T>, Enclosed<T>>,
+    /// Intersection of successful passes, before destination formatting.
+    best: Option<Bounds<T>>,
+    /// Progress across passes.
+    meter: Meter,
+    /// Terminal failures cannot leave apparently usable answers.
+    failure: Option<RealError>,
+}
+
+impl<T: RealEndpoint> core::fmt::Debug for Evaluator<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Evaluator")
+            .field("progress", &self.progress())
+            .field("has_bounds", &self.best.is_some())
+            .finish_non_exhaustive()
     }
+}
+
+/// Proof metadata paired with an outward enclosure.
+struct Enclosed<T> {
+    /// Certified interval for this node.
+    bounds: Bounds<T>,
+    /// Optional algebraic height.
+    height: Option<Rc<Height>>,
+    /// Pass precision of a non-exact enclosure.
+    precision: usize,
 }
 
 impl<T: RealEndpoint> Real<T> {
-    /// Evaluate once at the supplied precision and round both bounds
-    /// outward into the destination exponent range. A range containing
-    /// zero with positive width leaves the sign undecided. The caller's
-    /// status and rounding mode are preserved.
+    /// Start a resumable evaluation without computing any digits.
+    pub fn evaluator(&self) -> Evaluator<T> {
+        Evaluator {
+            point: self.clone(),
+            cache: BTreeMap::new(),
+            best: None,
+            meter: Meter::default(),
+            failure: None,
+        }
+    }
+
+    /// Make one outward pass at the requested endpoint precision.
+    /// Kernels can use extra guard digits. The caller's flags are unchanged.
     ///
     /// # Errors
     ///
-    /// An exact context has no finite precision for the pass and gives
-    /// [`RealError::Limit`]. Domain, reduction and arithmetic errors
-    /// propagate. An inconclusive domain test gives [`RealError::Unresolved`].
+    /// An inconclusive domain test returns [RealError::Unresolved].
+    /// Invalid precision, domain and arithmetic failures propagate.
     pub fn bounds_with(&self, target: &T::Context) -> Result<Bounds<T>, RealError> {
+        let mut e = self.evaluator();
+        e.refine_with(target)?;
+        Ok(e.bounds()
+            .ok_or(RealError::Unresolved)?
+            .round_with(&mut { *target })?)
+    }
+}
+
+impl<T: RealEndpoint> Evaluator<T> {
+    /// The tightest certified enclosure available, before projection.
+    pub const fn bounds(&self) -> Option<&Bounds<T>> {
+        self.best.as_ref()
+    }
+
+    /// Work performed so far. Inspection does not advance the evaluator.
+    pub const fn progress(&self) -> Progress {
+        self.meter.progress
+    }
+
+    /// Check for a terminal failure before inspecting cached results.
+    pub(super) fn check(&self) -> Result<(), RealError> {
+        self.failure.map_or(Ok(()), Err)
+    }
+
+    /// Advance one pass. Start at 16 digits or bits, then double precision.
+    /// A successful pass can leave a domain or rounding question open.
+    ///
+    /// # Errors
+    ///
+    /// Reports proven domain violations, representation and arithmetic errors.
+    pub fn step(&mut self) -> Result<(), RealError> {
+        self.check()?;
+        let p = self.progress().precision;
+        let next = if p == 0 {
+            16
+        } else {
+            p.saturating_mul(2).min(T::MAX_WORK)
+        };
+        if next <= p {
+            return Err(RealError::Limit);
+        }
+        self.advance(next)
+    }
+
+    /// Advance at a chosen working precision. Only the precision is read.
+    /// Requests at or below the last precision reuse the existing work.
+    ///
+    /// # Errors
+    ///
+    /// An exact context has no finite pass precision. Other errors match [Self::step].
+    pub fn refine_with(&mut self, target: &T::Context) -> Result<(), RealError> {
+        self.check()?;
         if target.is_unlimited() {
             return Err(RealError::Limit);
         }
-        let precision = target.precision();
-        let mut work = T::Context::new(precision).map_err(|_| RealError::Limit)?;
-        let mut meter = Meter::new(Limits::new(precision));
-        let bounds = self
-            .node
-            .pass(&mut work, &mut meter, &mut BTreeMap::new(), 0)?;
-        Ok(bounds.round_with(&mut { *target })?)
-    }
-
-    /// Refine unformatted bounds until the accuracy goal is proved or a
-    /// limit is reached. Invalid tolerances report [`ConversionError::Invalid`]
-    /// inside [`RealError::Arithmetic`]. Precision doubles up to the ceiling.
-    ///
-    /// ```
-    /// use numkit::Decimal;
-    /// use numkit::real::{Accuracy, Limits, DecimalReal, Stop};
-    ///
-    /// let goal = Accuracy::mixed(Decimal::new(1, 30), Decimal::new(1, 20));
-    /// let report = DecimalReal::from(2).sqrt().evaluate(goal, Limits::new(64));
-    /// assert_eq!(report.stop, Stop::Satisfied);
-    /// assert!(report.passes > 1);
-    /// ```
-    pub fn evaluate(&self, goal: Accuracy<T>, limits: Limits) -> Evaluation<T> {
-        self.evaluate_with_reductions(goal, limits, ReductionLimits::default())
-            .evaluation
-    }
-
-    /// Like [`Self::evaluate`], with configurable argument reduction.
-    /// The default permits 32 halvings or 64 square roots per series call.
-    /// A proved excess over a per-call limit gives
-    /// `Stop::Error(RealError::Limit)`. Exhausting the total step budget
-    /// gives [`Stop::Work`] and retains any bounds from earlier passes.
-    /// Larger reduction limits may also need higher working precision.
-    ///
-    /// ```
-    /// use numkit::Decimal;
-    /// use numkit::real::{Accuracy, Limits, DecimalReal, ReductionLimits, Stop};
-    ///
-    /// let angle = DecimalReal::try_from(Decimal::from(1u64 << 32))?;
-    /// let goal = Accuracy::absolute(Decimal::new(1, 12));
-    /// let limits = Limits { initial_precision: 64, ..Limits::new(64) };
-    /// let policy = ReductionLimits {
-    ///     max_halvings: 33, max_steps: 33, ..ReductionLimits::default()
-    /// };
-    /// let run = angle.sin().evaluate_with_reductions(goal, limits, policy);
-    /// assert_eq!(run.evaluation.stop, Stop::Satisfied);
-    /// assert_eq!((run.halvings, run.square_roots), (33, 0));
-    /// # Ok::<(), numkit::real::RealError>(())
-    /// ```
-    pub fn evaluate_with_reductions(
-        &self,
-        goal: Accuracy<T>,
-        limits: Limits,
-        reductions: ReductionLimits,
-    ) -> ReductionEvaluation<T> {
-        let mut meter = Meter::with_reductions(limits, reductions);
-        let evaluation = if [&goal.absolute, &goal.relative]
-            .into_iter()
-            .any(|x| !x.is_finite() || x < &T::ZERO)
-        {
-            Evaluation::empty(Stop::Error(RealError::Arithmetic(ConversionError::Invalid)))
-        } else {
-            self.node
-                .drive(&mut meter, |bounds, cx| goal.satisfied(bounds, cx))
-        };
-        ReductionEvaluation {
-            evaluation,
-            halvings: meter.halvings,
-            square_roots: meter.square_roots,
+        if target.precision() <= self.progress().precision {
+            return Ok(());
         }
+        self.advance(target.precision())
+    }
+
+    /// Revisit uncertain nodes while retaining exact results and intersections.
+    fn advance(&mut self, p: usize) -> Result<(), RealError> {
+        let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
+        self.meter.progress.passes += 1;
+        self.meter.progress.precision = p;
+        let result = self
+            .point
+            .node
+            .pass(&mut cx, &mut self.meter, &mut self.cache);
+        let err = match result {
+            Ok(current) => {
+                self.best = match self.best.take() {
+                    Some(old) => old.intersection(current),
+                    None => Some(current),
+                };
+                if self.best.is_some() {
+                    return Ok(());
+                }
+                RealError::Arithmetic(ConversionError::Invalid)
+            }
+            Err(RealError::Unresolved) => return Ok(()),
+            Err(RealError::Arithmetic(ConversionError::Range))
+                if p < T::MAX_WORK && cx.status().contains(Status::OVERFLOW) =>
+            {
+                return Ok(());
+            }
+            Err(e) => e,
+        };
+        self.failure = Some(err);
+        self.best = None;
+        Err(err)
     }
 }
 
-/// Keep the proof metadata with its enclosure across refinement passes.
-struct Enclosed<T> {
-    /// Most recent outward interval for this node.
-    bounds: Bounds<T>,
-    /// Bounds on conjugates when an algebraic proof is available.
-    height: Option<Height>,
+/// Prove an overflow from the smallest possible magnitude. A large
+/// outer endpoint alone can be an artifact of cancellation in a child.
+fn exceeds_range<T: RealEndpoint>(op: BinaryOp, x: &Bounds<T>, y: &Bounds<T>, emax: i64) -> bool {
+    if !matches!(op, BinaryOp::Mul | BinaryOp::Div) || x.contains_zero() || y.contains_zero() {
+        return false;
+    }
+    let (a, b) = x.as_bounds();
+    let (c, d) = y.as_bounds();
+    let lower = i128::from(a.adjusted().min(b.adjusted()));
+    let exponent = if matches!(op, BinaryOp::Mul) {
+        lower + i128::from(c.adjusted().min(d.adjusted()))
+    } else {
+        lower - i128::from(c.adjusted().max(d.adjusted())) - 1
+    };
+    exponent > i128::from(emax)
 }
 
 impl<T: RealEndpoint> Node<T> {
-    /// Stop as soon as a decision is certified on the unformatted bounds.
-    pub(crate) fn refine(
-        &self,
-        limits: Limits,
-        mut accept: impl FnMut(&Bounds<T>) -> Result<bool, RealError>,
-    ) -> Evaluation<T> {
-        self.drive(&mut Meter::new(limits), |bounds, _| accept(bounds))
-    }
-
-    /// Raise the precision until `accept` returns true or a limit stops it.
-    fn drive(
-        &self,
-        meter: &mut Meter,
-        mut accept: impl FnMut(&Bounds<T>, &mut T::Context) -> Result<bool, RealError>,
-    ) -> Evaluation<T> {
-        let limits = meter.limits;
-        if limits.initial_precision == 0 || T::Context::new(limits.max_precision).is_err() {
-            return Evaluation::empty(Stop::Error(RealError::Limit));
-        }
-        let mut p = limits.initial_precision.min(limits.max_precision);
-        let mut report = Evaluation::empty(Stop::Precision);
-        let mut cache = BTreeMap::new();
-        report.stop = loop {
-            let Ok(mut cx) = T::Context::new(p) else {
-                break Stop::Error(RealError::Limit);
-            };
-            report.precision = p;
-            report.passes += 1;
-            match self.pass(
-                &mut cx,
-                meter,
-                &mut cache,
-                usize::from(report.bounds.is_some()),
-            ) {
-                Ok(current) => match report
-                    .intersect(current)
-                    .and_then(|bounds| accept(bounds, &mut cx).map_err(Stop::Error))
-                {
-                    Ok(true) => break Stop::Satisfied,
-                    Ok(false) => {}
-                    Err(stop) => break stop,
-                },
-                Err(_) if meter.exhausted => break Stop::Work,
-                Err(RealError::Unresolved) => {}
-                // A coarse outward endpoint can carry past Emax even
-                // when the exact value fits. Retry only arithmetic
-                // overflow, preserving the range error at the ceiling.
-                Err(RealError::Arithmetic(ConversionError::Range))
-                    if p < limits.max_precision && cx.status().contains(Status::OVERFLOW) => {}
-                Err(error) => break Stop::Error(error),
-            }
-            if p == limits.max_precision {
-                break Stop::Precision;
-            }
-            p = p.saturating_mul(2).min(limits.max_precision);
-            // Only singleton enclosures meet every later precision request.
-            cache.retain(|_, entry| entry.bounds.is_singleton());
-        };
-        report.work = meter.work;
-        report
-    }
-
     /// Evaluate every node once at the precision of `cx`.
     /// Iterative postorder. All nodes stay alive under self throughout
     /// evaluation, so pointer identity suffices for the cache.
@@ -474,19 +367,28 @@ impl<T: RealEndpoint> Node<T> {
         cx: &mut T::Context,
         meter: &mut Meter,
         cache: &mut BTreeMap<*const Node<T>, Enclosed<T>>,
-        previous: usize,
     ) -> Result<Bounds<T>, RealError> {
         let mut stack = vec![self];
         while let Some(x) = stack.pop() {
             let key = core::ptr::from_ref(x);
-            if cache.contains_key(&key) {
+            let precision = cx.precision();
+            let ready =
+                |entry: &&Enclosed<T>| entry.precision == precision || entry.bounds.is_singleton();
+            if cache.get(&key).filter(ready).is_some() {
+                meter.progress.cache_hits += 1;
                 continue;
             }
-            let mut charge = || meter.node(cache.len() + previous);
+            // Heights depend on the graph alone. Reuse even a negative
+            // result when computing a tighter enclosure on a later pass.
+            let prior = cache.get(&key).map(|e| e.height.clone());
+            let mut charge = || meter.node();
             let (mut bounds, height) = match x {
                 Node::Number(r) => {
                     charge()?;
-                    (Bounds::from_rational(r, cx)?, Some(Height::rational(r)))
+                    (
+                        Bounds::from_rational(r, cx)?,
+                        prior.unwrap_or_else(|| Some(Rc::new(Height::rational(r)))),
+                    )
                 }
                 Node::Exact(x) => {
                     charge()?;
@@ -496,44 +398,77 @@ impl<T: RealEndpoint> Node<T> {
                     }
                     (
                         Bounds::singleton(x.clone())?.round_with(cx)?,
-                        Some(Height::exact(x)),
+                        prior.unwrap_or_else(|| Some(Rc::new(Height::exact(x)))),
                     )
                 }
                 Node::Surd(q) => {
                     charge()?;
-                    (q.enclose(cx)?, Height::surd(q))
+                    (
+                        q.enclose(cx)?,
+                        prior.unwrap_or_else(|| Height::surd(q, key as usize).map(Rc::new)),
+                    )
                 }
                 Node::Pi => {
                     charge()?;
                     (series::pi(cx, meter)?, None)
                 }
                 Node::Apply(op, a) => {
-                    let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
+                    let Some(y) = cache.get(&Rc::as_ptr(&a.node)).filter(ready) else {
                         stack.extend([x, &a.node]);
                         continue;
                     };
                     charge()?;
                     (
                         op.evaluate(&y.bounds, cx, meter)?,
-                        y.height.and_then(|h| h.apply(*op)),
+                        prior.unwrap_or_else(|| {
+                            y.height
+                                .as_deref()
+                                .cloned()
+                                .and_then(|h| h.apply(*op, key as usize))
+                                .map(Rc::new)
+                        }),
                     )
                 }
                 Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
-                        cache.get(&Rc::as_ptr(&a.node)),
-                        cache.get(&Rc::as_ptr(&b.node)),
+                        cache.get(&Rc::as_ptr(&a.node)).filter(ready),
+                        cache.get(&Rc::as_ptr(&b.node)).filter(ready),
                     ) else {
                         stack.extend([x, &b.node, &a.node]);
                         continue;
                     };
                     charge()?;
-                    let bounds = op.evaluate(&y.bounds, &z.bounds, cx, meter)?;
-                    let height = y.height.zip(z.height).and_then(|(a, b)| a.combine(*op, b));
-                    (bounds, height)
+                    if exceeds_range(*op, &y.bounds, &z.bounds, cx.exponents().1) {
+                        return Err(RealError::Arithmetic(ConversionError::Range));
+                    }
+                    if matches!(op, BinaryOp::Log)
+                        && let Some(r) = a.node.log_ratio(&b.node)
+                    {
+                        (
+                            Bounds::from_rational(&r, cx)?,
+                            prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
+                        )
+                    } else {
+                        let bounds = op.evaluate(&y.bounds, &z.bounds, cx, meter)?;
+                        let height = prior.unwrap_or_else(|| {
+                            y.height
+                                .as_deref()
+                                .zip(z.height.as_deref())
+                                .and_then(|(a, b)| a.clone().combine(*op, b.clone()))
+                                .map(Rc::new)
+                        });
+                        (bounds, height)
+                    }
                 }
             };
+            if let Some(old) = cache.remove(&key) {
+                bounds = old
+                    .bounds
+                    .intersection(bounds)
+                    .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
+            }
             if !bounds.is_singleton() {
-                if let Some(h) = height {
+                if let Some(h) = &height {
                     if let Some(exact) = h.identify(&bounds, cx) {
                         bounds = exact;
                     }
@@ -544,45 +479,21 @@ impl<T: RealEndpoint> Node<T> {
                     bounds = Bounds::new(-T::ZERO, T::ZERO)?;
                 }
             }
-            cache.insert(key, Enclosed { bounds, height });
-            meter.work.scratch = meter.work.scratch.max(cache.len() + previous);
+            if bounds.is_singleton() && bounds.contains_zero() {
+                bounds = Bounds::singleton(T::ZERO)?;
+            }
+            cache.insert(
+                key,
+                Enclosed {
+                    bounds,
+                    height,
+                    precision,
+                },
+            );
         }
         cache
-            .remove(&core::ptr::from_ref(self))
-            .map(|entry| entry.bounds)
+            .get(&core::ptr::from_ref(self))
+            .map(|entry| entry.bounds.clone())
             .ok_or(RealError::Unresolved)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Bounds, Decimal, Evaluation, Limits, Meter, RealError, Stop};
-
-    #[test]
-    fn combined_steps_stop_before_counter_overflow() {
-        let mut meter = Meter::new(Limits::new(16));
-        meter.halvings = usize::MAX - 2;
-        meter.square_roots = 1;
-        assert_eq!(meter.square_root(), Ok(()));
-        assert_eq!(meter.halving(), Err(RealError::Limit));
-        assert_eq!(meter.square_root(), Err(RealError::Limit));
-        assert!(meter.exhausted);
-        assert_eq!((meter.halvings, meter.square_roots), (usize::MAX - 2, 2));
-    }
-
-    #[test]
-    fn disjoint_enclosures_cannot_certify_anything() -> Result<(), RealError> {
-        let mut report = Evaluation::empty(Stop::Precision);
-        let left = Bounds::new(Decimal::from(1), Decimal::from(3))?;
-        let right = Bounds::new(Decimal::from(2), Decimal::from(4))?;
-        let common = Bounds::new(Decimal::from(2), Decimal::from(3))?;
-        report.bounds = Some(left);
-        assert_eq!(report.intersect(right), Ok(&common));
-        assert_eq!(
-            report.intersect(Bounds::singleton(Decimal::ZERO)?),
-            Err(Stop::Disjoint)
-        );
-        assert!(report.bounds.is_none());
-        Ok(())
     }
 }

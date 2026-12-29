@@ -1,11 +1,9 @@
 //! Lazy and measured shifted functions, cancellation, poles and budgets.
 
+use super::Probe;
 use numkit::{
     Ball, Decimal as D, MAX_EXPONENT,
-    real::{
-        Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, PartialRange, RealError,
-        SetImage, Stop,
-    },
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -42,11 +40,16 @@ fn retain_relative_accuracy_near_zero() -> Test {
         let x = Real::try_from(input.clone())?;
         for f in [Real::exp_m1, Real::ln_1p] {
             let goal = numkit::real::Accuracy::relative(D::new(1, 10));
-            let report = f(x.clone()).evaluate(goal, Limits::new(16));
-            assert_eq!(report.stop, Stop::Satisfied);
-            assert_eq!(report.passes, 1);
-            assert!(report.work.terms >= 2);
-            let image = report.result()?;
+            let mut report = f(x.clone()).evaluator();
+            report.step()?;
+            assert!(goal.satisfied(
+                report.bounds().ok_or("missing bounds")?,
+                &mut numkit::Context::new(16)?
+            )?);
+
+            assert_eq!(report.progress().passes, 1);
+            assert!(report.progress().series_terms >= 2);
+            let image = report.bounds().ok_or("bounds")?.clone();
             assert!(!image.contains_zero());
             assert!(image.contains(input.clone()));
         }
@@ -62,43 +65,56 @@ fn lazy_domain_and_shared_work() -> Test {
     }
     // The rounded lower end of exp(-50) - 1 initially reaches -1.
     let x = Real::from(-50).exp_m1().ln_1p();
-    let short = x.enclose_with_limit(2, 12);
+    let short = x.at_width(2, 12);
     assert_eq!(short, Err(RealError::Unresolved));
-    assert!(x.enclose_with_limit(2, 64)?.contains(D::from(-50)));
+    assert!(x.at_width(2, 64)?.contains(D::from(-50)));
 
-    let mut limits = Limits::new(32);
-    limits.max_terms = 0;
     let goal = numkit::real::Accuracy::absolute(D::new(1, 8));
     for f in [Real::exp_m1, Real::ln_1p] {
         let z = f(Real::try_from(-D::ZERO)?);
-        let report = z.evaluate(goal.clone(), limits);
-        assert_eq!(report.work.terms, 0);
-        let (lo, hi) = report.result()?.into_bounds();
-        assert!(lo.is_zero() && lo.is_sign_negative());
-        assert!(hi.is_zero() && hi.is_sign_negative());
+        let mut report = z.evaluator();
+        report.step()?;
+        assert!(goal.satisfied(
+            report.bounds().ok_or("missing bounds")?,
+            &mut numkit::Context::new(16)?
+        )?);
+        assert_eq!(report.progress().series_terms, 0);
+        let (lo, hi) = report.bounds().ok_or("bounds")?.clone().into_bounds();
+        assert!(lo.is_zero() && !lo.is_sign_negative());
+        assert!(hi.is_zero() && !hi.is_sign_negative());
     }
     let large = Real::from(-1000).exp_m1();
-    let report = large.evaluate(goal.clone(), limits);
-    assert_eq!(report.work.terms, 0);
-    assert!(report.result()?.contains(-D::ONE));
+    let mut report = large.evaluator();
+    report.step()?;
+    assert!(goal.satisfied(
+        report.bounds().ok_or("missing bounds")?,
+        &mut numkit::Context::new(16)?
+    )?);
+    assert_eq!(report.progress().series_terms, 0);
+    assert!(report.bounds().ok_or("bounds")?.clone().contains(-D::ONE));
 
     for f in [Real::exp_m1, Real::ln_1p] {
         for n in [1, 2] {
             let x = f(Real::from(n));
-            for cap in [0, 2] {
-                limits.max_terms = cap;
-                let report = x.evaluate(goal.clone(), limits);
-                assert_eq!(report.stop, Stop::Work);
-                assert_eq!(report.work.terms, cap);
-            }
-            let full = x.evaluate(goal.clone(), Limits::new(32));
-            assert_eq!(full.stop, Stop::Satisfied);
-            assert_eq!(full.passes, 1);
-            limits.max_terms = full.work.terms;
-            let sum = (&x + &x).evaluate(goal.clone(), limits);
-            assert_eq!(sum.stop, Stop::Satisfied);
-            assert_eq!(sum.work.nodes, 3);
-            assert_eq!(sum.work.terms, full.work.terms);
+
+            let mut full = x.evaluator();
+            full.step()?;
+            assert!(goal.satisfied(
+                full.bounds().ok_or("missing bounds")?,
+                &mut numkit::Context::new(16)?
+            )?);
+
+            assert_eq!(full.progress().passes, 1);
+
+            let mut sum = (&x + &x).evaluator();
+            sum.step()?;
+            assert!(goal.satisfied(
+                sum.bounds().ok_or("missing bounds")?,
+                &mut numkit::Context::new(16)?
+            )?);
+
+            assert_eq!(sum.progress().nodes_evaluated, 3);
+            assert_eq!(sum.progress().series_terms, full.progress().series_terms);
         }
     }
     Ok(())

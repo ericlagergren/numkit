@@ -1,12 +1,19 @@
 # Powers and logarithms on points and sets
 
-For a [lazy point](../../crates/numkit/src/real/mod.rs), evaluate xʸ as exp(y ln(x)) and
-logarithm to base b as ln(x)/ln(b). Require x > 0 for both operations.
-A logarithm also requires b > 0 and b ≠ 1. These expressions use the
-existing graph, shared node cache and series budget. They inherit the
-limits of 64 square roots for logarithm reduction and 32 halvings for
-the exponential. A proven domain error gives `RealError::Domain`.
-A coarse denominator enclosing zero can require refinement.
+For a [lazy point](../../crates/numkit/src/real/mod.rs), `x.pow(y)` requires
+x > 0 and uses exp(y ln(x)) in the general case. Small rational literals
+can take the root and integer-power path after the positivity check.
+Use `x.powi(m)`, `x.nth_root(n)` or `x.pow_ratio(m, n)` for the
+[domains that admit negative inputs](README.md#powers-and-roots).
+
+`x.log(b)` requires x > 0, b > 0 and b ≠ 1. For positive rational leaves
+the evaluator compares the exponents of 2 and 5 separately, then tests
+the residual numerators and denominators for a common power. This can
+prove a rational result without expanding a large radix exponent.
+Otherwise evaluate ln(x)/ln(b). A proven domain violation gives
+`RealError::Domain`. A coarse denominator enclosing zero can require
+refinement. The same evaluator caches shared nodes and counts series
+terms and reductions across passes.
 
 ## Measurements
 
@@ -20,8 +27,8 @@ Each method rounds input endpoints outward at the requested significant
 precision. The natural logarithm and exponential increase, so it suffices
 to enclose their values at the appropriate endpoints. The directed
 [interval kernels](../../crates/numkit/src/interval.rs) use
-`Context::ln_certified` and `Context::exp_certified`, each limited
-to 100,000 working places. Overflow or failure to decide the rounding
+`Context::ln_certified` and `Context::exp_certified`, with directed rounding.
+Overflow or failure to decide the rounding
 of a required endpoint can yield `RealError::Arithmetic`. Composed
 bounds include intermediate rounding and can be wider than a final
 single rounding. A pole admitted by rounding alone gives

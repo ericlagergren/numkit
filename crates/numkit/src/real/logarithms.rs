@@ -35,13 +35,86 @@ fn product_is_one(mut pending: Vec<(BigUint, Rational)>) -> bool {
 
 impl<T: RealEndpoint> Node<T> {
     /// Extract a rational leaf without expanding an arbitrary exponent.
-    fn rational_leaf(&self) -> Option<Rational> {
+    pub(super) fn rational_leaf(&self) -> Option<Rational> {
         match self {
             Self::Number(r) => Some(r.clone()),
             Self::Exact(x) => x.affine_ratio().ok(),
             Self::Surd(x) => x.as_rational().cloned(),
             _ => None,
         }
+    }
+
+    /// Split a positive leaf into powers of two and five and a residual
+    /// fraction. Never expand a decimal or binary exponent into digits.
+    fn log_factors(&self) -> Option<(i128, i128, BigUint, BigUint)> {
+        let (mut a, mut b, mut twos, mut fives) = if let Self::Exact(v) = self {
+            if v <= &T::ZERO {
+                return None;
+            }
+            let (m, radix) = v.log_parts();
+            let e = i128::from(v.exponent());
+            (m, BigUint::ONE, e, if radix == 10 { e } else { 0 })
+        } else {
+            let r = self.rational_leaf()?;
+            if r <= Rational::ZERO {
+                return None;
+            }
+            let (n, d) = r.into_parts();
+            (n.into_parts().1, d, 0, 0)
+        };
+        for (v, s) in [(&mut a, 1i128), (&mut b, -1i128)] {
+            let k = v.trailing_zeros()?;
+            *v >>= k;
+            twos += s * i128::from(k);
+            fives += s * i128::from(crate::coeff::fives(v, u64::MAX));
+        }
+        Some((twos, fives, a, b))
+    }
+
+    /// Two positive fractions have rational log ratio precisely when
+    /// their prime valuations are proportional. Check 2 and 5 separately
+    /// so the remaining integers only depend on the stored coefficients.
+    pub(super) fn log_ratio(&self, base: &Self) -> Option<Rational> {
+        let (u, v, mut a, mut b) = self.log_factors()?;
+        let (s, t, mut c, mut d) = base.log_factors()?;
+        let (m, n) = if c == d {
+            if a != b {
+                return None;
+            }
+            if s != 0 {
+                (u, s)
+            } else if t != 0 {
+                (v, t)
+            } else {
+                return None;
+            }
+        } else if a == b {
+            (0, 1)
+        } else {
+            let opposite = (a < b) != (c < d);
+            if a < b {
+                core::mem::swap(&mut a, &mut b);
+            }
+            if c < d {
+                core::mem::swap(&mut c, &mut d);
+            }
+            let (i, j) = crate::math::common_power(a, c)?;
+            if b == BigUint::ONE || d == BigUint::ONE {
+                if b != d {
+                    return None;
+                }
+            } else {
+                let (k, l) = crate::math::common_power(b, d)?;
+                if k.checked_mul(j)? != l.checked_mul(i)? {
+                    return None;
+                }
+            }
+            (if opposite { -i } else { i }, j)
+        };
+        if u.checked_mul(n)? != s.checked_mul(m)? || v.checked_mul(n)? != t.checked_mul(m)? {
+            return None;
+        }
+        Rational::new(m * n.signum(), n.unsigned_abs()).ok()
     }
 
     /// Called only after the pass has established every operand's domain.

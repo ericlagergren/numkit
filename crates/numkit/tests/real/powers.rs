@@ -1,10 +1,8 @@
 //! Independent Arb references and exact witnesses through partial domains.
+use super::Probe;
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational,
-    real::{
-        Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, PartialRange,
-        RealError, SetImage, Stop,
-    },
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -229,17 +227,16 @@ fn lazy_thresholds_domain_and_work_limits() -> Test {
     }
     let base = Real::from(1) + Real::try_from(D::new(1, 25))?;
     let value = Real::from(2).log(base);
-    assert_eq!(value.enclose_with_limit(3, 16), Err(RealError::Unresolved));
-    assert!(value.enclose_with_limit(3, 128)?.as_bounds().0 > &D::from(1));
-    let mut limits = Limits::new(64);
-    limits.max_terms = 1;
-    for expr in [
-        Real::from(2).pow(Real::from(3)),
-        Real::from(2).log(Real::from(3)),
-    ] {
-        let report = expr.evaluate(Accuracy::absolute(D::ONE), limits);
-        assert_eq!(report.stop, Stop::Work);
-        assert_eq!(report.work.terms, 1);
-    }
+    assert_eq!(value.at_width(3, 16), Err(RealError::Unresolved));
+    assert!(value.at_width(3, 128)?.as_bounds().0 > &D::from(1));
+    assert_eq!(
+        Real::from(2)
+            .pow(Real::from(3))
+            .round_with(&Context::new(3)?)?,
+        D::from(8)
+    );
+    let mut e = Real::from(2).log(Real::from(3)).evaluator();
+    e.step()?;
+    assert!(e.progress().series_terms > 0);
     Ok(())
 }

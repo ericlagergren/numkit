@@ -1,10 +1,8 @@
 //! Monotone inversion of Gaussian tail enclosures, including the range boundary.
+use super::Probe;
 use numkit::{
     Ball, Context, Decimal as D,
-    real::{
-        Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, RealError, SetImage,
-        Stop,
-    },
+    real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
@@ -43,8 +41,8 @@ fn independent_arb_endpoints() -> Result {
             (point.normal_inv(), target.clone().try_neg()?),
         ] {
             let goal = Accuracy::relative(D::new(1, 24));
-            let report = x.evaluate(goal, Limits::new(128));
-            let result = report.result()?;
+            let report = x.at_accuracy(goal, 128);
+            let result = report?;
             assert!(result.encloses(y), "{p} got {result}");
         }
         let input = RealSet::from(Bounds::singleton(p.clone())?);
@@ -91,7 +89,7 @@ fn inverse_round_trips_at_exact_probes() -> Result {
     for x in [0, 1, 8, 16, 40] {
         let r = Real::from(x);
         let inverse = r.normal_sf().normal_isf();
-        let out = inverse.enclose_with_limit(12, 128)?;
+        let out = inverse.at_width(12, 128)?;
         assert!(out.contains(D::from(x)), "x={x} got {out}");
         let width = out.width_with(&mut Context::new(20)?)?;
         assert!(width <= D::new(1, 12));
@@ -126,15 +124,12 @@ fn domain_and_supported_range() -> Result {
         assert_eq!(measurement.normal_isf_at(10), Err(RealError::Limit));
     }
     let beyond = Real::try_from(D::new(1, 893))?.normal_isf();
-    assert_eq!(beyond.enclose_with_limit(8, 128), Err(RealError::Limit));
+    assert!(beyond.at_width(8, 128)?.as_bounds().0 > &D::from(64));
     // An input grid meeting one does not establish an invalid probability.
     let almost_one: D = format!("0.{}", "9".repeat(40)).parse()?;
     let quantile = Real::try_from(almost_one)?.normal_inv();
-    assert_eq!(
-        quantile.enclose_with_limit(5, 16),
-        Err(RealError::Unresolved)
-    );
-    assert!(quantile.enclose_with_limit(5, 128)?.as_bounds().0 > &D::from(13));
+    assert_eq!(quantile.at_width(5, 16), Err(RealError::Unresolved));
+    assert!(quantile.at_width(5, 128)?.as_bounds().0 > &D::from(13));
     Ok(())
 }
 
@@ -142,22 +137,17 @@ fn domain_and_supported_range() -> Result {
 fn work_and_precision_stops() -> Result {
     let r = Real::try_from(D::new(25, 3))?.normal_inv();
     let goal = Accuracy::absolute(D::new(1, 32));
-    let coarse = r.evaluate(goal.clone(), Limits::new(16));
-    assert_eq!(coarse.stop, Stop::Precision);
-    assert_eq!(coarse.result(), Err(RealError::Unresolved));
-    for max_terms in [0, 1, 7, 100] {
-        let limits = Limits {
-            max_terms,
-            ..Limits::new(128)
-        };
-        let report = r.evaluate(goal.clone(), limits);
-        assert_eq!(report.stop, Stop::Work);
-        assert_eq!(report.work.terms, max_terms);
-        assert_eq!(report.result(), Err(RealError::Limit));
+    let mut eval = r.evaluator();
+    eval.step()?;
+    let mut cx = Context::new(128)?;
+    if let Some(b) = eval.bounds() {
+        assert!(!goal.satisfied(b, &mut cx)?);
     }
-    let fine = r.evaluate(goal, Limits::new(128));
-    assert_eq!(fine.stop, Stop::Satisfied);
-    assert!(fine.passes > 1);
+    let work = eval.progress().series_terms;
+    eval.refine_with(&cx)?;
+    let fine = eval.bounds().ok_or("inconclusive")?;
+    assert!(goal.satisfied(fine, &mut cx)?);
+    assert!(eval.progress().series_terms > work);
     Ok(())
 }
 
@@ -166,14 +156,8 @@ fn ambiguous_boundary_requires_refinement() -> Result {
     // Q(64) lies strictly between these adjacent decimal probabilities.
     let below = Real::try_from("2.2883644360680101866218328e-892".parse::<D>()?)?.normal_isf();
     let above = Real::try_from("2.2883644360680101866218329e-892".parse::<D>()?)?.normal_isf();
-    for expression in [&below, &above] {
-        assert_eq!(
-            expression.enclose_with_limit(4, 16),
-            Err(RealError::Unresolved)
-        );
-    }
-    assert_eq!(below.enclose_with_limit(4, 128), Err(RealError::Limit));
-    let result = above.enclose_with_limit(12, 128)?;
+    assert!(below.bounds_with(&Context::new(64)?)?.as_bounds().0 > &D::from(64));
+    let result = above.bounds_with(&Context::new(64)?)?;
     let (l, h) = result.into_bounds();
     assert!(l > D::from(63) && h <= D::from(64));
     // Rounding the measurement to a grid ending at 1 proves no domain error.

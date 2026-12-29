@@ -1,24 +1,30 @@
-//! A conservative separation bound for arithmetic and square roots.
+//! A conservative separation bound for arithmetic and radicals.
 //!
 //! Write x = a/b with a and b algebraic integers in a common number
 //! field of degree at most D. For radix R, bound the absolute values
 //! of every conjugate of a and b by R^n and R^d respectively.
 //! If a is nonzero, its field norm is a nonzero integer. The other
 //! conjugates contribute at most R^(n(D−1)), so |x| ≥ R^(-n(D−1)−d).
-//! Overflow of any bound disables the proof.
+//! Each distinct radical node contributes its degree once. The immutable
+//! graph stays alive for the lifetime of the evaluator. Thus the node
+//! address identifies the same extension even across refinement passes.
 
 use super::{BinaryOp, Bounds, RealEndpoint, UnaryOp};
-use crate::{FloatContext, QuadraticSurd, Rational};
+use crate::{BigUint, FloatContext, QuadraticSurd, Rational};
+use alloc::collections::BTreeMap;
+use num_traits::ToPrimitive;
 
 /// Bounds for one representation as a quotient of algebraic integers.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Height {
     /// Radix exponent bounding all numerator conjugates.
-    n: u64,
+    n: BigUint,
     /// Radix exponent bounding all denominator conjugates.
-    d: u64,
+    d: BigUint,
     /// Upper bound on the degree of the common number field.
-    degree: u64,
+    degree: BigUint,
+    /// Degree of each radical extension, indexed by node identity.
+    roots: BTreeMap<usize, u32>,
 }
 
 impl Height {
@@ -26,13 +32,14 @@ impl Height {
     pub(super) fn rational(x: &Rational) -> Self {
         // A bit count bounds the radix exponent in either supported radix.
         Self {
-            n: x.numerator().bits(),
+            n: x.numerator().bits().into(),
             d: if x.is_integer() {
-                0
+                BigUint::ZERO
             } else {
-                x.denominator().bits()
+                x.denominator().bits().into()
             },
-            degree: 1,
+            degree: BigUint::ONE,
+            roots: BTreeMap::new(),
         }
     }
 
@@ -40,58 +47,75 @@ impl Height {
     pub(super) fn exact<T: RealEndpoint>(x: &T) -> Self {
         // Keep the exponent symbolic, even for very small inputs.
         Self {
-            n: x.precision() as u64 + x.exponent().max(0) as u64,
-            d: x.exponent().min(0).unsigned_abs(),
-            degree: 1,
+            n: (x.precision() as u64 + x.exponent().max(0) as u64).into(),
+            d: x.exponent().min(0).unsigned_abs().into(),
+            degree: BigUint::ONE,
+            roots: BTreeMap::new(),
         }
     }
 
     /// Apply the arithmetic rules to the rational and radical parts.
-    pub(super) fn surd(x: &QuadraticSurd) -> Option<Self> {
+    pub(super) fn surd(x: &QuadraticSurd, key: usize) -> Option<Self> {
         let (part, square, _) = x.parts();
-        let root = Self::rational(square).apply(UnaryOp::Sqrt)?;
+        let root = Self::rational(square).apply(UnaryOp::Sqrt, key)?;
         Self::rational(part).combine(BinaryOp::Add, root)
     }
 
     /// Propagate height through a supported unary operation.
-    pub(super) fn apply(self, op: UnaryOp) -> Option<Self> {
+    pub(super) fn apply(mut self, op: UnaryOp, key: usize) -> Option<Self> {
         match op {
-            UnaryOp::Neg | UnaryOp::SquaredRoot | UnaryOp::RequirePositive => Some(self),
-            // sqrt(a/b) = ±sqrt(ab)/b. Adjoining the integral root
-            // increases the field degree by at most a factor of two.
-            UnaryOp::Sqrt => Some(Self {
-                n: self.n.checked_add(self.d)?.div_ceil(2),
-                d: self.d,
-                degree: self.degree.checked_mul(2)?,
-            }),
-            _ => None,
-        }
-    }
-
-    /// Bound the numerator and denominator after cross multiplication.
-    pub(super) fn combine(self, op: BinaryOp, other: Self) -> Option<Self> {
-        // A product bounds the degree of the compositum even for
-        // dependent roots. The evaluator separately checks all domains.
-        let degree = self.degree.checked_mul(other.degree)?;
-        let (n, d) = match op {
-            BinaryOp::Add | BinaryOp::Sub => {
-                let left = self.n.checked_add(other.d)?;
-                let right = other.n.checked_add(self.d)?;
-                (
-                    left.max(right).checked_add(1)?,
-                    self.d.checked_add(other.d)?,
-                )
+            UnaryOp::Neg | UnaryOp::SquaredRoot | UnaryOp::RequirePositive => (),
+            UnaryOp::Powi(power) => {
+                if power < 0 {
+                    core::mem::swap(&mut self.n, &mut self.d);
+                }
+                self.n *= power.unsigned_abs();
+                self.d *= power.unsigned_abs();
             }
-            BinaryOp::Mul => (self.n.checked_add(other.n)?, self.d.checked_add(other.d)?),
-            BinaryOp::Div => (self.n.checked_add(other.d)?, self.d.checked_add(other.n)?),
-            BinaryOp::Atan2 => return None,
-        };
-        Some(Self { n, d, degree })
+            UnaryOp::Sqrt | UnaryOp::Root(_) => {
+                let degree = if let UnaryOp::Root(k) = op { k } else { 2 };
+                if degree == 0 {
+                    return None;
+                }
+                // The kth root of a/b can be represented as a kth root
+                // of a*b^(k-1) divided by b, choosing the correct sign.
+                self.n = (self.n + &self.d * (degree - 1) + (degree - 1)) / degree;
+                self.degree *= degree;
+                self.roots.insert(key, degree);
+            }
+            _ => return None,
+        }
+        Some(self)
     }
 
-    /// A strict upper bound R^(-cut) for the magnitude proves zero.
-    fn cut(self) -> Option<u64> {
-        self.n.checked_mul(self.degree - 1)?.checked_add(self.d)
+    /// Combine the two fields by adjoining each additional root once.
+    pub(super) fn combine(mut self, op: BinaryOp, other: Self) -> Option<Self> {
+        match op {
+            BinaryOp::Add | BinaryOp::Sub => {
+                self.n = (self.n + &other.d).max(other.n + &self.d) + 1u8;
+                self.d += other.d;
+            }
+            BinaryOp::Mul => {
+                self.n += other.n;
+                self.d += other.d;
+            }
+            BinaryOp::Div => {
+                self.n += other.d;
+                self.d += other.n;
+            }
+            _ => return None,
+        }
+        for (key, k) in other.roots {
+            if self.roots.insert(key, k).is_none() {
+                self.degree *= k;
+            }
+        }
+        Some(self)
+    }
+
+    /// Beyond u64 no nonzero endpoint exponent can satisfy the test.
+    fn cut(&self) -> Option<u64> {
+        (&self.n * (&self.degree - 1u8) + &self.d).to_u64()
     }
 
     /// Try zero first, then a short radix fraction inside the interval.
@@ -99,7 +123,7 @@ impl Height {
     /// The trial precision grows with the pass, leaving room for the
     /// degree factor in the proof for x minus the proposed value.
     pub(super) fn identify<T: RealEndpoint>(
-        self,
+        &self,
         bounds: &Bounds<T>,
         cx: &T::Context,
     ) -> Option<Bounds<T>> {
@@ -114,7 +138,7 @@ impl Height {
             return None;
         }
 
-        let digits = cx.precision() as u64 / self.degree / 2;
+        let digits = cx.precision() as u64 / self.degree.to_u64()? / 2;
         if digits == 0 {
             return None;
         }
@@ -123,6 +147,7 @@ impl Height {
             return None;
         }
         let cut = self
+            .clone()
             .combine(BinaryOp::Sub, Self::exact(&candidate))?
             .cut()?;
         // Since the candidate lies inside, the outward width bounds

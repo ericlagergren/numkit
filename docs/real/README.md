@@ -41,16 +41,17 @@ fn main() -> Result<(), numkit::real::RealError> {
     let bounds: Bounds<Float> = root.enclose(128)?;
     let (lo, hi) = bounds.as_bounds();
     assert!(lo * lo < Float::from(2) && hi * hi > Float::from(2));
-    let proof = root.round_with(&Context::BINARY64, 128)?;
-    assert_eq!(proof.value, Float::from(core::f64::consts::SQRT_2));
+    let value = root.round_with(&Context::BINARY64)?;
+    assert_eq!(value, Float::from(core::f64::consts::SQRT_2));
     Ok(())
 }
 ```
 
 `Real::from_exact` stores a finite endpoint directly. A decimal input to
 `BinaryReal::try_from` stays exact through a rational representation, so
-0.1 can be refined beyond any initial binary precision. Zero retains its
-sign. Cross-radix inputs are subject to the exact conversion limits in
+0.1 can be refined beyond any initial binary precision. Both signs of input
+zero denote one mathematical zero. Cross-radix inputs are subject to the
+exact conversion limits in
 [`numkit`](../../SUPPORT.md#binary-floating-point). Native binary inputs
 do not require decimal expansion.
 
@@ -360,16 +361,16 @@ alone introduces a zero divisor, the operation returns
 `Err(RealError::Unresolved)`. Increasing precision can resolve that case.
 
 Near zero, use `x.exp_m1()` for exp(x) − 1 and `x.ln_1p()` for ln(1 + x).
-The [lazy expressions](../../crates/numkit/src/real/shifted.rs) preserve signed zero. For |x| ≤ 1,
+The [lazy expressions](../../crates/numkit/src/real/shifted.rs) use one mathematical zero. For |x| ≤ 1,
 put t = x/2 and evaluate 2 sinh(t) (sinh(t) + cosh(t)) with the paired
 series. This retains the linear term even at x = 10⁻⁵⁰⁰. At p digits,
 x ≤ −3(p + 1) places exp(x) − 1 in the gap immediately above −1.
-For other arguments use the exponential with its 32-halving limit.
+For other arguments use the exponential with repeated halving.
 
 For −1/2 ≤ x ≤ 1, the logarithm uses twice the odd series at x/(2 + x).
 For larger positive arguments use ln(x) + ln(1 + 1/x). Other valid
-inputs use ln(1 + x) directly. The logarithms allow 64 square roots.
-All series terms count against the shared budget. An unresolved input
+inputs use ln(1 + x) directly. The evaluator counts square roots and
+series terms in its progress report. An unresolved input
 at −1 can require more precision. A point proven at or below −1 is
 outside the domain.
 
@@ -403,8 +404,9 @@ For the two real inverses of w exp(w), use `x.lambert_w0_at(p)` and
 at −1/e. The lower branch excludes zero.
 
 The lazy point methods for powers and logarithms are `x.pow(y)` and `x.log(b)`.
-Their series share the existing evaluation budget. Both power methods
-require strictly positive bases even when the exponent is integral.
+The general real power requires a strictly positive base even when the
+exponent is integral. Use [integer or rational powers](#powers-and-roots)
+for negative bases.
 See the [domain rules and evidence](POWERS.md).
 
 The [sine and cosine integrals](TRIG_INTEGRALS.md) use `si_at(p)`
@@ -465,7 +467,8 @@ or `y.atan2_at(&x, p)` on measurements. Angles range from −π to π in
 radians. The origin is undefined. A measured rectangle containing
 both the origin and other points gives a partial bounded image.
 When the rectangle spans the negative x-axis cut, the interval
-covers both limiting angles. A signed zero y selects −π or +π there.
+covers both limiting angles. For a measured interval a signed zero y selects −π or +π there.
+For a lazy point an exact zero y selects +π.
 A ball tangent to the axis uses its center’s sign at zero. A point
 evaluation can remain unresolved if refinement cannot establish a
 side of the cut. See the [angle bounds and checks](EVIDENCE.md#polar-angles).
@@ -581,21 +584,19 @@ more than three significant digits.
 The evaluator prefers the requested grid when it can fit the result there.
 It may return a singleton or endpoints with extra digits.
 
-The reduction limits below are the defaults. For adaptive point evaluation
-you can [control argument reduction](#control-argument-reduction).
+
 
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
 evaluation. Angles use radians. Tangent needs a cosine enclosure that
 excludes zero. For a computed π/2 the result can remain unresolved.
-Forward hyperbolic and trigonometric functions use the same 32-halving
-limit.
+
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the
 domain give `RealError::Domain`. Each call adds one unary node. All
-series terms, including logarithm terms, count against `Limits::max_terms`.
+series terms, including logarithm terms, appear in the progress report.
 Zero for the odd functions and one for acosh need no series.
 
 For magnitudes t ≤ 1, compute asinh(t) as twice the inverse hyperbolic
@@ -604,8 +605,7 @@ so the existing odd series applies without subtracting nearby values.
 For larger t, use ln(t) + ln(1 + √(1 + (1/t)²)). Compute acosh(x) as
 2 asinh(√((x − 1)/2)). For atanh use the odd series through magnitude
 one half and ln((1 + t)/(1 − t))/2 above it. Restore the signs of the
-odd functions after enclosing the magnitudes. The logarithms inherit
-the evaluator's limit of 64 square roots.
+odd functions after enclosing the magnitudes.
 
 `atan`, `asin` and `acos` return lazy expressions for the principal angles
 in radians. Arctangent uses a reciprocal for large magnitudes. Arcsine
@@ -668,8 +668,9 @@ uses a single modulus bound.
 
 ## Gaussian error functions
 
-For an input in [−8, 8], use `Real::erf` or `Real::erfc` for lazy
-evaluation. For a measured interval or ball use `RealSet::erf_at(p)`
+Use `Real::erf` or `Real::erfc` for lazy evaluation. Outside [−8, 8] the
+evaluator uses erfc(x) = 2 Φ(−√2 x). For a measured interval or ball
+contained in [−8, 8] use `RealSet::erf_at(p)`
 or `RealSet::erfc_at(p)` with 1 through 4096 output digits. The measured
 operations use 72 additional working digits before rounding outward.
 
@@ -690,7 +691,7 @@ domain contact separately from a finite tail beyond the work limit.
 Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
 tail Φ(−x). On a measured interval or ball use `RealSet::normal_cdf_at`
 and `RealSet::normal_sf_at` with 1 through 4096 significant digits.
-All four methods support [−64, 64]. This is an implementation limit.
+The measured methods require an input contained in [−64, 64].
 
 At x = 40, the upper tail is about 3.65589 × 10⁻³⁵⁰. Subtracting a
 16-digit CDF enclosure from one leaves zero as a possible answer.
@@ -732,12 +733,12 @@ cumulative hazard and a positive series for a small CDF.
 Use `Real::normal_inv` for Φ⁻¹(p) and `Real::normal_isf` for the
 upper-tail quantile. Supply the small probability directly. For example,
 `DecimalReal::try_from(Decimal::new(1, 350))?.normal_isf()` denotes about
-40.0324. Both require 0 < p < 1 and a result in [−64, 64]. At 1/2
+40.0324. Both require 0 < p < 1. At 1/2
 both return an exact zero. If a probability enclosure crosses a boundary,
 refinement may be needed to prove that it is in range.
 
 For measurements, `RealSet::normal_inv_at` and `RealSet::normal_isf_at`
-accept 1 through 4,096 significant digits. A set wholly outside (0, 1)
+accept 1 through 4,096 significant digits and results in [−64, 64]. A set wholly outside (0, 1)
 gives `SetImage::Undefined`. A set touching 0 or 1 from inside the
 domain exceeds the supported quantile range. Bounds are rounded outward
 and can span several grid units. See the
@@ -758,12 +759,12 @@ Run the [balance example](../../crates/numkit/examples/balance.rs) from the work
 cargo run --locked --features alloc --example balance
 ```
 
-The expression is 100 × exp(1/20), with an exact rational rate. Its
-two-place display interval [105.12, 105.13] leaves the cent undecided.
-`round_to::<Fixed64<2>>(Rounding::HalfEven, 128)` tests the unformatted
-bounds first. At 16 working digits the bounds are [105.1271096376020,
-105.1271096376028]. Both endpoints round to **105.13**. Monotonicity
-certifies the same value for every point between them.
+The expression is 100 × exp(1/20), with an exact rational rate. At three
+significant digits the evaluator gets [104, 107] and the cent remains
+undecided. It reuses that work at 128 digits. Both endpoints now round
+to **105.13**. The example uses `try_round_to` to inspect each pass.
+Use `round_to::<Fixed64<2>>(Rounding::HalfEven)?` for the same answer
+without managing the passes.
 
 Use [the decision methods](../../crates/numkit/src/real/decision.rs) for fixed scales, Numeric,
 BID and DPD words or a context matching the endpoint radix. They require agreement on zero
@@ -771,21 +772,70 @@ sign as well as value. The lower endpoint supplies the output quantum.
 Agreement alone cannot establish exactness, tininess or final status flags.
 A destination context keeps its existing flags and traps.
 
-Cancellation can produce [−0, +0]. Multiplying or dividing this interval
-by one preserves both signs. A signed destination stays undecided even
-though `sign` can prove equality to zero. A known negative zero still
-rounds to negative zero.
+Exact zero rounds to +0, including after cancellation. On the negative x
+axis, `atan2(0, x)` gives +π. A negative nonzero value can still underflow
+to −0. Endpoint arithmetic and measured sets retain their signed zeros.
 
-`decide_round_to` and `decide_round_with` retain the last available bounds
-and the evaluator's work report. At three working digits the example
-stops with `Stop::Precision` and [104, 107]. The returned value is
-`None`. Check the stopping reason before increasing the budget.
+`round_with(&cx)?` and `round_to::<D>(mode)?` return the value directly.
+`sign()?` and `compare(&other)?` return `Ordering`. General equality and
+rounding at exact boundaries can remain undecided indefinitely. Use an
+evaluator to decide how many passes to run.
 
-`sign` can stop as soon as the interval excludes zero. `compare` returns
-bounds on the difference and can prove equality of a shared expression
-once its domain is established. General equality can remain undecided.
-[Tests](../../crates/numkit/tests/real/decision.rs) exercise exact ties, cancellation, direct
-rounding and the sign and decimal128 value of e^π − π^e.
+### Reuse an expression
+
+```rust
+use numkit::{Context, Fixed64, Rounding, real::DecimalReal};
+
+let x = DecimalReal::from(2).sqrt();
+let mut e = x.evaluator();
+e.step()?;
+assert!(e.bounds().is_some());
+assert_eq!(e.try_round_to::<Fixed64<2>>(Rounding::HalfEven)?.map(|v| v.raw()), Some(141));
+assert!(e.try_round_with(&Context::new(34)?)?.is_none());
+e.refine_with(&Context::new(48)?)?;
+assert_eq!(e.try_round_with(&Context::new(34)?)?, Some(x.round_with(&Context::new(34)?)?));
+assert_eq!(e.progress().passes, 2);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`step()` starts at 16 significant digits or bits and doubles the precision.
+`refine_with` reads only the precision and skips equal or smaller requests.
+For each node, the evaluator keeps exact results, intersects successive
+enclosures and reuses algebraic proof metadata. Inspection never starts a
+pass. A missing bound or decision means the current information is
+insufficient. A proven failure clears the bounds and propagates through
+subsequent calls. Progress counts work already done. One step can take
+arbitrarily long. Pause between steps, or drop the evaluator to stop.
+To reuse a comparison, evaluate `(&x - &y).evaluator()` and inspect its sign.
+
+### Migrating from the experimental work limits
+
+| Previous call | Replacement |
+| --- | --- |
+| `x.round_with(&cx, limit)?.value` | `x.round_with(&cx)?` |
+| `x.round_to::<D>(mode, limit)?.value` | `x.round_to::<D>(mode)?` |
+| `x.sign(limit)?.value` or `x.compare(&y, limit)?.value` | `x.sign()?` or `x.compare(&y)?` |
+| `x.enclose_with_limit(d, limit)` | `x.enclose(d)` for automatic refinement, or inspect `e.bounds()` after each pass |
+| `evaluate`, `evaluate_with_reductions` or `decide_*` | Keep one evaluator, inspect its progress and bounds, and call `Accuracy::satisfied` or a `try_*` method |
+
+For a strict working precision ceiling, call `refine_with` on a sequence
+of contexts up to that precision. If the probe still returns `None`,
+the answer is open. A precision ceiling cannot bound time or memory.
+For a single pass use `x.bounds_with(&cx)`. Unlike `enclose(d)`, this
+sets significant working precision and makes no absolute width promise.
+
+### Powers and roots
+
+| Expression | Domain |
+| --- | --- |
+| `x.powi(m)` | Signed integer exponent. Zero needs a positive exponent. |
+| `x.nth_root(n)` | Positive degree. Negative inputs require odd degree. |
+| `x.pow_ratio(m,n)` | Reduce the fraction first. The denominator must be nonzero and odd for a negative base. Zero needs a positive exponent. |
+| `x.pow(y)` | Strictly positive base, including when the exponent happens to be integral. |
+
+`x.log(base)` requires two positive values and a base other than one.
+Construction uses local identities only when they preserve the domain.
+Arithmetic, factor comparisons and separation proofs run during evaluation.
 
 ## Count complex roots in a rectangle
 
@@ -909,12 +959,11 @@ the radicand in a product of matching square roots, and recovers the
 positive argument of `exp(ln(x))`. It checks the original domains before
 returning a simplified value. An uncertain domain can require a finer pass.
 
-For arithmetic and square roots, a [separation bound](../../crates/numkit/src/real/separation.rs)
+For arithmetic and radicals, a [separation bound](../../crates/numkit/src/real/separation.rs)
 can also prove that a narrow interval contains an exact zero or a short
 radix fraction. The proof applies to the difference from the candidate,
-including a rounding midpoint. It counts repeated roots conservatively.
-If the degree or height bound overflows, the evaluator keeps the interval.
-A proven zero can still have two possible signs for rounding.
+including a rounding midpoint. The bound counts each shared radical once and uses arbitrary-size
+integers for degree and heights. It can still be too weak to decide.
 
 For a sum of rational multiples of logarithms, the
 [logarithm rule](../../crates/numkit/src/real/logarithms.rs) splits common
@@ -932,71 +981,11 @@ transcendental functions can still straddle a boundary at every precision.
 | `Limit` | Check precision, evaluation work and argument reduction. |
 | `Arithmetic` | Inspect the underlying `ConversionError`. |
 
-`enclose_with_limit(digits, limit)` sets a working budget in significant
-digits. Precision doubles as needed up to that limit, 4,096 by default.
-Repeated variables can widen the bounds even with shared evaluation.
-A larger budget can help, but the evaluator cannot decide general equality.
-
-Deep expressions use iterative evaluation and destruction. Use
-`Limits::max_nodes` and `Limits::max_scratch` to bound evaluation.
-A comparison charges its subtraction to the work budget and shares the
-operand cache. By default, exponential and forward trigonometric reduction
-must reach magnitude at most 1/2 in 32 halvings. Logarithm reduction
-permits 64 square roots.
-
-[Boundary tests](../../crates/numkit/tests/real/review_regressions.rs) cover two reasons to retry
-at higher precision. A coarse outward bound can overflow even though the
-input fits. A square root can also leave a logarithm argument unchanged,
-as happens to the upper bound of √2 at one digit. At the precision ceiling
-these give a range error and an unresolved decision, respectively.
-
-### Control argument reduction
-
-Call `Real::evaluate_with_reductions(goal, limits, policy)` for a lazy
-point expression. Set `ReductionLimits::max_halvings` and
-`max_square_roots` per series call and `max_steps` for their combined
-cost across the entire evaluation. For example, sin(2³²) needs 33
-halvings per pass. Starting at 64 significant digits, the following
-evaluation meets its absolute width goal in one pass.
-
-```rust
-use numkit::Decimal;
-use numkit::real::{Accuracy, DecimalReal, Limits, ReductionLimits, Stop};
-
-fn main() -> Result<(), numkit::real::RealError> {
-    let angle = DecimalReal::try_from(Decimal::from(1u64 << 32))?;
-    let goal = Accuracy::absolute(Decimal::new(1, 12));
-    let limits = Limits { initial_precision: 64, ..Limits::new(64) };
-    let policy = ReductionLimits {
-        max_halvings: 33, max_steps: 33, ..ReductionLimits::default()
-    };
-    let run = angle.sin().evaluate_with_reductions(goal, limits, policy);
-    assert_eq!(run.evaluation.stop, Stop::Satisfied);
-    assert_eq!((run.halvings, run.square_roots), (33, 0));
-    Ok(())
-}
-```
-
-The policy applies only to this evaluation. Grid output, decisions,
-measured sets and complex boxes retain their existing limits. Each
-reduction step permits at most one corresponding restoration. Cached
-nodes cost no steps. Ordinary square root nodes and inverse trigonometric
-half angles are outside this counter. Choose trusted limits, including
-the precision and series term ceilings in `Limits`.
-
-A proved excess over a per-call cap gives `Stop::Error(RealError::Limit)`.
-An ambiguous threshold can require refinement. If a permitted step would
-exceed `max_steps`, the report gives `Stop::Work` with any earlier bounds.
-Zero steps suffice for arguments already inside the reduction interval.
-The default combined ceiling is `usize::MAX`. Increasing a cap cannot
-extend the endpoint exponent range or guarantee a particular accuracy.
-
-One diagnostic changes even with the default caps. A logarithm that
-still straddles a reduction boundary after 64 square roots used to stop
-with `Limit`. It now retries at higher precision or gives `Unresolved`
-at the precision ceiling. The [regression](../../crates/numkit/tests/real/reductions.rs) starts
-ln(10^(−MAX_EXPONENT) + (1.1 − 1) × 20) at one digit and certifies an
-absolute width of 10⁻¹⁰ at 16 digits.
+Point evaluation has no default digit, depth, term or reduction budget.
+The endpoint format, available storage and individual kernel domains still
+apply. A single pass can be inconclusive after provisional overflow or
+stalled argument reduction. See the [boundary tests](../../crates/numkit/tests/real/review_regressions.rs).
+Independent measured-set and solver policies are documented separately.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.

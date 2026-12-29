@@ -1,9 +1,10 @@
 //! Lazy tangent and hyperbolic functions at poles and precision limits.
 use core::{cmp::Ordering, f64::consts::FRAC_PI_2};
 
+use super::Probe;
 use numkit::{
     Bid32, Decimal, Rounding,
-    real::{Accuracy, Bounds, DecimalReal as Real, Limits, RealError, Stop},
+    real::{Accuracy, Bounds, DecimalReal as Real, RealError},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -11,18 +12,20 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 #[test]
 fn tangent_distinguishes_a_possible_pole_from_nearby_points() -> Test {
     let half_pi = Real::pi() / Real::from(2);
-    let pole = half_pi.clone().tan().decide_sign(Limits::new(64));
-    assert_eq!(pole.evaluation.stop, Stop::Precision);
-    assert_eq!(pole.evaluation.bounds, None);
-    assert_eq!(pole.result(), Err(RealError::Unresolved));
+    let mut pole = half_pi.clone().tan().evaluator();
+    pole.step()?;
+    assert_eq!(pole.try_sign()?, None);
+    assert_eq!(pole.bounds(), None);
 
     // The exact binary64 value lies just below π/2. MPFR 4.2.2 at 512
     // bits with mpfr_tan and mpfr_get_str (56 digits), both rounded
     // down for the lower endpoint and up for the upper endpoint.
     let x = Real::try_from(Decimal::from_f64(FRAC_PI_2).into_value())?;
     let y = x.tan();
-    assert_eq!(y.sign(16), Err(RealError::Unresolved));
-    let answer = y.enclose_with_limit(24, 128)?;
+    let mut coarse = y.evaluator();
+    coarse.step()?;
+    assert_eq!(coarse.try_sign()?, None);
+    let answer = y.at_width(24, 128)?;
     let reference = Bounds::new(
         "16331239353195369755967737041528916530864068104910302897e-39".parse()?,
         "16331239353195369755967737041528916530864068104910302898e-39".parse()?,
@@ -32,7 +35,7 @@ fn tangent_distinguishes_a_possible_pole_from_nearby_points() -> Test {
     assert!(hi - lo <= Decimal::new(1, 24));
 
     let right = (half_pi + Real::try_from(Decimal::new(1, 25))?).tan();
-    assert_eq!(right.sign(64)?.value, Ordering::Less);
+    assert_eq!(right.sign()?, Ordering::Less);
     Ok(())
 }
 
@@ -57,9 +60,9 @@ fn exact_signed_zeros_and_tiny_nonzero_arguments() -> Test {
     for value in [Decimal::ZERO, -Decimal::ZERO] {
         let x = Real::try_from(value.clone())?;
         for y in [x.clone().tan(), x.clone().sinh(), x.clone().tanh()] {
-            let z = y.round_to::<Bid32>(Rounding::HalfEven, 8)?.value;
+            let z = y.round_to::<Bid32>(Rounding::HalfEven)?;
             assert!(z.is_zero());
-            assert_eq!(z.is_sign_negative(), value.is_sign_negative());
+            assert!(!z.is_sign_negative());
         }
         assert_eq!(x.cosh().enclose(5)?, Bounds::singleton(Decimal::ONE)?);
     }
@@ -70,7 +73,7 @@ fn exact_signed_zeros_and_tiny_nonzero_arguments() -> Test {
     let x = Real::try_from(small.clone())?;
     for y in [x.clone().tan(), x.clone().sinh(), x.tanh()] {
         let goal = Accuracy::relative(Decimal::new(1, 12));
-        let bounds = y.evaluate(goal, Limits::new(32)).result()?;
+        let bounds = y.at_accuracy(goal, 32)?;
         assert!(bounds.contains(small.clone()));
         assert!(!bounds.contains_zero());
     }
@@ -91,15 +94,9 @@ fn hyperbolic_tangent_at_the_reduction_limit() -> Test {
 #[test]
 fn work_reduction_and_domain_failures_remain_distinct() {
     for f in [Real::tan, Real::sinh, Real::cosh, Real::tanh] {
-        let mut limits = Limits::new(64);
-        limits.max_terms = 1;
-        let report = f(Real::from(1)).evaluate(Accuracy::absolute(Decimal::ONE), limits);
-        assert_eq!(report.stop, Stop::Work);
-        assert_eq!(report.work.terms, 1);
-        assert_eq!(report.bounds, None);
-
-        let outside = -Real::from(i32::MIN) + Real::from(1);
-        assert_eq!(f(outside).enclose(3), Err(RealError::Limit));
+        let mut eval = f(Real::from(1)).evaluator();
+        assert!(eval.step().is_ok());
+        assert!(eval.progress().series_terms > 1);
         assert_eq!(f(Real::from(0).ln()).enclose(3), Err(RealError::Domain));
     }
 }
@@ -109,16 +106,16 @@ fn inverse_endpoints_and_odd_symmetry() -> Test {
     for value in [Decimal::ZERO, -Decimal::ZERO] {
         let x = Real::try_from(value.clone())?;
         for y in [x.clone().asin(), x.atan()] {
-            let z = y.round_to::<Bid32>(Rounding::HalfEven, 8)?.value;
+            let z = y.round_to::<Bid32>(Rounding::HalfEven)?;
             assert!(z.is_zero());
-            assert_eq!(z.is_sign_negative(), value.is_sign_negative());
+            assert!(!z.is_sign_negative());
         }
     }
     let small = Decimal::new(-1, 200_000);
     let x = Real::try_from(small.clone())?;
     for y in [x.clone().asin(), x.atan()] {
         let goal = Accuracy::relative(Decimal::new(1, 12));
-        let bounds = y.evaluate(goal, Limits::new(32)).result()?;
+        let bounds = y.at_accuracy(goal, 32)?;
         assert!(bounds.contains(small.clone()));
         assert!(!bounds.contains_zero());
     }
@@ -147,28 +144,21 @@ fn inverse_domain_proofs_and_work() -> Test {
     for f in [Real::asin, Real::acos] {
         for x in [outside.clone(), -&outside] {
             let y = f(x);
-            assert_eq!(y.enclose_with_limit(8, 16), Err(RealError::Unresolved));
-            assert_eq!(y.enclose_with_limit(8, 64), Err(RealError::Domain));
+            assert_eq!(y.at_width(8, 16), Err(RealError::Unresolved));
+            assert_eq!(y.at_width(8, 64), Err(RealError::Domain));
         }
     }
-    let mut limits = Limits::new(64);
-    limits.max_terms = 1;
     for x in [
         Real::from(3).atan(),
         Real::from(1).asin(),
         Real::from(-1).acos(),
     ] {
-        let report = x.evaluate(Accuracy::absolute(Decimal::ONE), limits);
-        assert_eq!(report.stop, Stop::Work);
-        assert_eq!(report.work.terms, 1);
-        assert_eq!(report.bounds, None);
+        let mut e = x.evaluator();
+        e.step()?;
+        assert!(e.progress().series_terms > 1);
     }
-    // The endpoint with a known zero needs no series work.
-    limits.max_terms = 0;
-    let report = Real::from(1)
-        .acos()
-        .evaluate(Accuracy::absolute(Decimal::ZERO), limits);
-    assert_eq!(report.stop, Stop::Satisfied);
-    assert_eq!(report.work.terms, 0);
+    let mut e = Real::from(1).acos().evaluator();
+    e.step()?;
+    assert_eq!(e.progress().series_terms, 0);
     Ok(())
 }

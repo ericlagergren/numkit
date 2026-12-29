@@ -13,6 +13,10 @@ pub(super) enum UnaryOp {
     Neg,
     /// Nonnegative square root.
     Sqrt,
+    /// Raise to an integer exponent.
+    Powi(i32),
+    /// Principal real nth root.
+    Root(u32),
     /// Difference of a defined expression with itself.
     Cancel,
     /// Product of matching square roots.
@@ -74,6 +78,26 @@ impl UnaryOp {
         meter: &mut Meter,
     ) -> Result<Bounds<T>, RealError> {
         match self {
+            Self::Powi(n) => {
+                if n <= 0 && x.contains_zero() {
+                    return Err(if x.is_singleton() {
+                        RealError::Domain
+                    } else {
+                        RealError::Unresolved
+                    });
+                }
+                Ok(x.powi_with(n, cx)?)
+            }
+            Self::Root(n) => {
+                let (lo, hi) = x.as_bounds();
+                if n == 0 || (n % 2 == 0 && hi < &T::ZERO) {
+                    return Err(RealError::Domain);
+                }
+                if n % 2 == 0 && lo < &T::ZERO {
+                    return Err(RealError::Unresolved);
+                }
+                T::root_bounds(x, n, cx, meter)
+            }
             Self::Neg => Ok(x.clone().try_neg()?),
             // The evaluator has already established that x is defined.
             Self::Cancel => Ok(Bounds::new(-T::ZERO, T::ZERO)?),
@@ -105,8 +129,8 @@ impl UnaryOp {
             Self::Sinh => series::sinh(x, cx, meter),
             Self::Cosh => series::cosh(x, cx, meter),
             Self::Tanh => series::tanh(x, cx, meter),
-            Self::Erf => erf::erf(x, cx, meter),
-            Self::Erfc => erf::erfc(x, cx, meter),
+            Self::Erf => erf::point(x, false, cx, meter),
+            Self::Erfc => erf::point(x, true, cx, meter),
             Self::NormalCdf => erf::normal::cdf(x, cx, meter),
             Self::NormalSf => erf::normal::sf(x, cx, meter),
             Self::NormalInv => erf::normal::inverse::inv(x, cx, meter),
@@ -131,6 +155,10 @@ pub(super) enum BinaryOp {
     Mul,
     /// Quotient with a nonzero denominator.
     Div,
+    /// Positive base raised to a real exponent.
+    Pow,
+    /// Logarithm in a positive base other than one.
+    Log,
     /// Polar angle with the ordinate first.
     Atan2,
 }
@@ -149,6 +177,15 @@ impl BinaryOp {
             Self::Sub => Ok(a.sub_with(b, cx)?),
             Self::Mul => Ok(a.mul_with(b, cx)?),
             Self::Div => quotient(a, b, cx, meter),
+            Self::Pow => {
+                let log = series::ln(a, cx, meter)?;
+                series::exp(&log.mul_with(b, cx)?, cx, meter)
+            }
+            Self::Log => {
+                let log = series::ln(a, cx, meter)?;
+                let base = series::ln(b, cx, meter)?;
+                quotient(&log, &base, cx, meter)
+            }
             Self::Atan2 => {
                 let (y, x) = (a, b);
                 if y.contains_zero() && x.contains_zero() {

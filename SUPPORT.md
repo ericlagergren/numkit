@@ -724,7 +724,10 @@ negation. Integer coefficients, decimals and rationals add `%`. For types
 without infinities or NaNs, eager arithmetic operators panic where the
 checked method returns an error, even in release builds. The operators on
 [`numkit::real::Real`](crates/numkit/src/real/mod.rs) build an expression and defer
-arithmetic errors until you request an enclosure.
+arithmetic errors until evaluation. A point has one zero. Use
+`x.round_with(&cx)?`, `x.round_to::<D>(mode)?`, `x.sign()?` and
+`x.compare(&y)?` for direct decisions. [Step through an evaluation](docs/real/README.md#reuse-an-expression)
+to inspect an expression at several precisions or pause an open decision.
 
 For two BID or DPD values of the same type, `a.scaled_prod(b)` returns a
 significand and a separate decimal exponent. The represented value is
@@ -1228,12 +1231,12 @@ result, and an operating system that overcommits memory can grant more than
 the machine has. It does not measure elapsed time. Bound the precision, the
 exponents and the length of untrusted input before calculating with it.
 
-Some functions still have limits of their own.
+See the [numerical guarantees](docs/math/guarantees.md) for rounding
+rules, unresolved decisions and approximations. Some functions still
+have limits of their own.
 
 | Operation | Limit |
 | --- | --- |
-| `gamma`, `ln_gamma`, `digamma` | 4,096 requested digits |
-| `erf`, `erfc` and the normal distribution | 100,000 working places, 1,024 digits for the inverses |
 | Rates, returns and bonds | 100,000 digits |
 | Other special functions, intervals and solvers | See the documentation of each function |
 
@@ -2915,12 +2918,12 @@ directed result alone cannot certify an enclosure. Powers that end
 within the working precision, such as 4^1.5 and 32^−0.2, round correctly
 in every mode, including midpoints. The fixed-width `pow` also resolves
 bases next to a short number with a rational power, as in 3.000…01^5
-and 3.000…01^−3. Other cases of `pow` and
-arbitrary-base `log`, arbitrary precision and special functions also
-lack a universal correct-rounding guarantee. Use `try_erfc` directly for
+and 3.000…01^−3. For other fixed-width powers, arbitrary-base logs and special
+functions, check each operation’s guarantee. See the [decimal scalar
+rules](docs/math/guarantees.md) for allocation-backed arithmetic. Use `try_erfc` directly for
 small Gaussian tails. With `alloc`, [`Context::normal_sf`](docs/math/normal.md)
 computes the standard normal upper tail directly and `normal_pdf` gives
-the density. Both use guard digits and support up to 1,024 requested digits.
+the density. Both use directed bounds to decide rounding and flags.
 
 The [multivariate normal methods](docs/math/multivariate-normal.md)
 handle dimensions 1–16 and require a positive definite covariance.
@@ -2942,8 +2945,8 @@ It checks simplex membership exactly, distinguishes path-dependent limits
 from poles, and evaluates the density and log density. Means, covariances
 and mixed moments up to total order 64 divide exact integers once.
 
-Gamma has poles at nonpositive integers. Its arbitrary
-precision series path accepts up to 4,096 requested digits.
+Gamma has poles at nonpositive integers. The decimal [gamma family](docs/math/gamma.md)
+uses directed Stirling bounds and checks the destination conditions.
 
 With `alloc`, [real Lambert W](docs/math/lambert-w.md) solves w exp(w) = x
 on the principal (`Context::lambert_w0`) and lower (`Context::lambert_wm1`)

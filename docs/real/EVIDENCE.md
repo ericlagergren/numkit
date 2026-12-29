@@ -6,7 +6,7 @@ For the exact rate 1/20, the balance `100 × exp(1/20)` enclosed to two
 places gives [105.12, 105.13]. Those endpoints disagree in cents. At
 three places [105.127, 105.128] determines **105.13** under half-even
 rounding. With only three significant digits of working precision the
-same request returns `RealError::Unresolved`.
+rounding probe returns `Ok(None)`.
 
 For e^π − π^e, one decimal place proves positivity. An enclosure at 36
 places determines **0.6815349144182235323019341634048124** in BID128.
@@ -33,12 +33,12 @@ supplies no evidence for that input.
 | +, −, ×, ÷ | Exact finite inputs, nonzero divisor | — | — | — | −3/7, cancellation after adding 1 to 10⁵⁰, cent ties and offsets of ±10⁻²⁰ |
 | Square root | Nonnegative, principal root | — | — | — | √2 and the surd (1 + √5)/2 |
 | π, e | Constants | — | — | — | Both independently, also in the power difference |
-| exp | Finite, within reduction limits | — | — | — | −15, balance to `Fixed64<2>`, power difference to `Bid128` |
-| ln | Positive, within reduction limits | — | — | — | 1 + 10⁻²⁴ and π in the power difference |
-| sin, cos | Radians, within reduction limits | Extrema, long arcs | Sine peak and cosine crossing | — | sin(2³¹) at the halving limit, cos(−17/3) |
+| exp | Finite, result in range | — | — | — | −15, balance to `Fixed64<2>`, power difference to `Bid128` |
+| ln | Positive | — | — | — | 1 + 10⁻²⁴ and π in the power difference |
+| sin, cos | Radians | Extrema, long arcs | Sine peak and cosine crossing | — | sin(2³¹) after repeated halving, cos(−17/3) |
 | tan | Cosine excludes zero | Poles, full periods | Split rays, narrow inputs | — | tan(1), tan(2) and an MPFR check just below π/2 |
 | atan, asin, acos | Principal angles in radians | Endpoints and clipped domains | Exact domain tests | atan(−10⁸⁰), asin(−1 + 10⁻³⁶), acos(1 − 10⁻³⁶) |
-| sinh, cosh, tanh | Within reduction limits | Endpoints and cosh minimum | — | — | sinh(−17/3), cosh(10⁻¹²), tanh(15) |
+| sinh, cosh, tanh | Finite, intermediates in range | Endpoints and cosh minimum | — | — | sinh(−17/3), cosh(10⁻¹²), tanh(15) |
 
 All rounding checks here use half-even. Complex and special functions,
 general series, root isolation, integration and matrices still need
@@ -61,7 +61,7 @@ arctangent series and its remainder estimate apply. When |y| exceeds
 or π/2 + a for negative x. Otherwise it is a for positive x or π − a
 for negative x. Restore the sign of y. All endpoint operations round
 outward. The lazy evaluator charges the terms of each series, including
-the terms needed for π, to the same work budget as both coordinates.
+the terms needed for π, to the same progress counter as both coordinates.
 
 Every ray from the origin through a nonzero point of a closed rectangle
 reaches an edge at the same angle. Away from the negative-axis cut
@@ -76,8 +76,9 @@ Opposite signed zero endpoints of y also select both sides.
 zero membership before reporting a partial domain. When rounding alone
 introduces the origin, retry at higher precision. A lazy point must
 exclude the origin and resolve the side of the cut before evaluating.
-A computed y enclosing both signs of zero can leave the angle undecided
-at every precision when x is negative.
+An exact zero ordinate selects +π when x is negative. If the
+ordinate may be strictly positive or strictly negative, the angle can
+remain undecided at every precision.
 
 The [tests](../../crates/numkit/tests/real/atan2.rs) compare 30 [Arb references](../../crates/numkit/tests/real/atan2.txt)
 at 6 and 60 absolute places on lazy points and at 1, 16 and 70 working
@@ -98,14 +99,13 @@ cargo test --locked --features alloc --test real atan2::
 The [evaluator](../../crates/numkit/src/real/mod.rs) starts from exact inputs and uses outward
 decimal interval operations. A square root whose argument straddles zero
 can require refinement. A definitely negative argument fails. Precision
-starts at d + 16 significant digits, capped by the budget, and doubles
-up to the ceiling (4,096 by default). Evaluation and destruction are
+for `enclose(d)` starts at d + 16 significant digits and doubles as needed. Evaluation and destruction are
 iterative, with no separate limit on nesting.
 
 The [series implementation](../../crates/numkit/src/real/series.rs) reduces exp and both circular
 and hyperbolic sine and cosine to
-|x| ≤ 1/2 using up to 32 halvings by default. Reconstruction uses squaring
-and double-angle identities. The default allows 64 square roots to reduce ln to
+|x| ≤ 1/2 by repeated halving. Reconstruction uses squaring
+and double-angle identities. Successive square roots reduce ln to
 2 atanh((y − 1)/(y + 1)) with 1/2 ≤ y ≤ 3/2, followed by doubling.
 Machin's identity gives π from arctangents of 1/5 and 1/239. The absolute
 term ratio after reduction is at most 1/2. Twice a bound on the first
@@ -118,8 +118,7 @@ at working precision p. The argument relies on the underlying decimal
 interval kernels rounding outward through reduction and reconstruction.
 
 The [reduction tests](../../crates/numkit/tests/real/reductions.rs) request a relative width of
-10⁻³⁵ at 128 significant digits with per-call caps of 134 halvings and
-80 logarithm square roots and a total budget of 134 steps. All 22
+10⁻³⁵ at 128 significant digits and check the observed reduction count. All 22
 enclosures contain both corresponding [Arb endpoints](../../crates/numkit/tests/real/reductions.txt).
 Each row below reports steps and series terms per evaluation, including
 the first omitted term. Here M = 999999999999999999.
@@ -157,26 +156,25 @@ For 0 ≤ t ≤ 1, one half-angle step writes atan(t) as
 even with outward rounding, since its numerator is at most 1 and
 its denominator at least 2. Smaller arguments can enter the same
 bounded odd series directly. Each invocation, including those for π,
-charges the evaluation's series term budget.
+increments the evaluator’s series term count.
 
 On 0 ≤ x ≤ 1 the half-angle formulas are
 asin(x) = 2 atan(x / (1 + √((1 − x)(1 + x)))) and
 acos(x) = 2 atan(√((1 − x)/(1 + x))). Both arctangent inputs lie
 in [0, 1]. Computing acos directly keeps the small difference 1 − x
 near the endpoint. Use odd symmetry for asin and atan, and
-acos(−x) = π − acos(x). Both signs of zero are retained for the odd
-functions. An input enclosure crossing a domain boundary requires
+acos(−x) = π − acos(x). An exact point zero is canonicalized to +0. An input enclosure crossing a domain boundary requires
 refinement before evaluating a point.
 
 A proven invalid input yields `Domain`. An inconclusive denominator or
 a width still too large at the precision ceiling can yield `Unresolved`.
-Invalid budgets and reduction limits can yield `Limit`. Underlying
+An unrepresentable working precision can yield `Limit`. Underlying
 conversion errors are reported as `Arithmetic`. See also the existing
 [evaluator](../../crates/numkit/tests/real/evaluation.rs) and [series](../../crates/numkit/tests/real/series.rs) tests.
 
 ## Gaussian error functions
 
-The [error function kernel](../../crates/numkit/src/real/erf.rs) covers real inputs in [−8, 8].
+The central [error function kernel](../../crates/numkit/src/real/erf.rs) covers real inputs in [−8, 8].
 The restriction limits series work. The functions themselves exist
 on the whole real line. For t = |x|, integrate the uniformly convergent
 series for exp(−u²) from 0 to t to obtain
@@ -206,10 +204,9 @@ does not guarantee a tight enclosure at every precision.
 
 The maximum omitted index is 4p + 512 at each nonzero endpoint.
 The lazy evaluator charges the seed, each new term including the first
-omitted one, and the π series to the shared work budget. It retries a
-point enclosure crossing an argument limit, reports `Limit` once the
-argument is proved outside and can return `Unresolved` at the precision
-ceiling. Measured sets require the entire outward input enclosure to
+omitted one, and the π series to the progress counter. Outside the
+central range, lazy points use erfc(x) = 2 Q(√2 x) and erf(x) = 1 − erfc(x).
+Measured sets require the entire outward input enclosure to
 lie in [−8, 8]. A failed limit check never clips the measurement.
 
 The [tests](../../crates/numkit/tests/real/erf.rs) compare both functions on 15 inputs against
@@ -257,10 +254,10 @@ one for each backward step and one for J₀. A width below
 10^(−max(1, p − 8)) for J₀ ends refinement early. At the cap the
 current rigorous enclosure is used. Precision controls the output
 grid, without guaranteeing a tight interval. The π and exponential
-series also charge the shared term budget. Measured sets use 72 guard
-digits and require the full outward input in [−64, 64]. A lazy
-enclosure crossing a limit needs refinement. If the argument is
-proved outside, evaluation returns `RealError::Limit`.
+series contribute to the progress counters. Measured sets use 72 guard
+digits and require the full outward input in [−64, 64]. Lazy points use the tail
+beyond 64. For |x| ≥ 10¹⁰ the bound Q(|x|) < exp(−x²/2) implies
+Q(|x|) < 10⁻ᵖ for all supported working precisions p.
 
 The [tests](../../crates/numkit/tests/real/normal.rs) compare both tails at 25 inputs against
 [Arb enclosures](../../crates/numkit/tests/real/normal.txt) from direct erfc at 3840 bits,
@@ -285,7 +282,9 @@ current working precision. Apply the opposite sign for Φ⁻¹(p).
 Monotonicity makes endpoint evaluation sufficient for a probability
 interval. Both functions return zero at 1/2.
 
-For the smaller probability q, the first bracket is [0, 64]. Check
+For a lazy point choose a power of two u ≥ 64 with u² ≥ 6 |adjusted(q)|.
+Then Q(u) < exp(−u²/2) < 10^(−u²/6) ≤ q in either radix.
+For measurements the first bracket is [0, 64]. Check
 q ≥ Q(64) directly when q < 10⁻⁷⁶⁸. Otherwise use
 Q(64) < exp(−2048) < 10⁻⁷⁶⁸ since exp(8) > 1,000. The first inequality
 follows by substituting 64 + t in the normal tail integral and dropping
@@ -312,14 +311,12 @@ magnitude in [0, 2/a] and use the same identity to narrow the bracket.
 Otherwise retain the current bracket. No step assumes a rounded
 probability equals its target.
 
-An endpoint uses at most 64 probes per pass. Each probe charges one
-term to the work budget in addition to all forward probability,
-exponential and π terms. At p working digits a width below
-10^−max(p−6,0) can end the pass early. This test and the probe limit
-only control work. Lazy evaluation must still meet the requested width,
-or report a precision or work stop. The inverse kernel caps working
-precision at 4,168 digits. Measured results use 72 guard digits, with
-no guarantee of adjacent output bounds.
+A measured endpoint uses at most 64 probes per pass and 72 guard digits.
+A lazy point continues until the midpoint stops advancing, a probability
+test is inconclusive, or the width meets the pass tolerance. Each probe
+counts toward progress. The caller's accuracy or rounding test still has
+to pass before automatic evaluation returns.
+
 
 The [tests](../../crates/numkit/tests/real/normal_inverse.rs) compare 13 probabilities with
 [Arb bounds](../../crates/numkit/tests/real/normal_inverse.txt) using √2 erfcinv(2p) at
