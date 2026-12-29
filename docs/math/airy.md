@@ -5,9 +5,17 @@ evaluate the standard real solutions of y′′ = xy. At positive infinity Ai
 tends to zero and Bi tends to positive infinity. Both oscillate with
 vanishing amplitude toward negative infinity. NaNs follow context rules.
 
-Finite arguments require |x| ≤ 32 and up to 512 requested digits.
-Exceeding these limits or failing to resolve a sign or rounding within
-the working budget returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+For finite inputs, Ai supports x ≥ −32 and Bi supports |x| ≤ 32.
+[`Context::airy_ai_scaled(x)`](../../crates/numkit/src/math/airy/positive.rs)
+evaluates exp(2x√x/3) Ai(x) for x ≥ 0. Negative nonzero inputs to
+the scaled function signal `INVALID_OPERATION`. Both signed zeros
+give Ai(0), and the limit at positive infinity is positive zero.
+The [measurement methods](../../crates/numkit/src/real/sets/airy.rs)
+retain the interval [−32, 32].
+
+Finite inputs allow up to 512 requested digits. Exceeding these limits
+or failing to resolve a sign or rounding within the working budget
+returns a quiet NaN with `INSUFFICIENT_STORAGE`.
 
 ## Initial data and series
 
@@ -32,6 +40,58 @@ Once both ratios are at most one half they stay that small. Twice each
 first omitted magnitude bounds the corresponding tail. For tiny nonzero x,
 the same geometric bound limits the entire displacement from y(0) to 4|x|.
 
+## Positive arguments and scaling
+
+Let ζ = 2x√x/3. For 0 ≤ x ≤ 32, multiply the Ai enclosure by
+a directed enclosure of exp(ζ) to get the scaled answer. For x > 32,
+compute the scaled function directly and multiply by exp(−ζ) only
+for ordinary Ai. This avoids both cancellation between the Taylor
+solutions and an exponentially large intermediate in the scaled path.
+
+For x > 0 the [Airy–Bessel relation](https://dlmf.nist.gov/9.6)
+gives Ai(x) = √(x/3) K₁⁄₃(ζ)/π. Substitute t = 1+s/ζ in the
+[integral for K](https://dlmf.nist.gov/10.32#E8) over t ≥ 1 to obtain
+
+```text
+exp(ζ) Ai(x) = F / (2√π x^(1/4))
+F = ∫₀^∞ exp(−s) s^(−1/6) (1+s/(2ζ))^(−1/6) ds / Γ(5/6).
+```
+
+The positive integral gives 0 < F < 1. For u ≥ 0 the successive
+derivatives of (1+u)^(−1/6) alternate in sign, and their magnitudes
+decrease with u. Taylor's theorem at zero therefore bounds the
+remainder after k terms by the first omitted term with its sign,
+even for u > 1. Integrate this finite estimate against the positive
+weight. The gamma integral contributes a factor k+5/6 to the ratio
+of consecutive magnitudes. Including the Taylor coefficient gives
+
+```text
+a₀ = 1
+aₖ₊₁ / aₖ = (6k+1)(6k+5) / (48(k+1) x√x).
+```
+
+The expansion for F starts 1−a₁+a₂−⋯. Enclose each term outward,
+subtracting the upper magnitude at the lower endpoint and conversely.
+Use the first omitted term to cover the remainder when its upper
+bound falls below 10⁻ᵖ, stops decreasing, or reaches the step budget.
+Here p is the working precision. No convergence of the infinite
+series is required. Form 1/(x√x) by two divisions and use
+√(2τ√x), τ = 2π, for the denominator of the scaled result. This
+keeps the scaled path usable when x√x would overflow.
+
+If the asymptotic enclosure cannot resolve rounding, retry with the
+Taylor kernel at maximum working precision whenever its geometric
+tail test can still succeed. For example at x = 33 the least term
+is too large for 160 digits. At x = 96 the scaled expansion supports
+the tested 512-digit results. Close rounding boundaries can defeat
+both methods.
+
+For x > 32, ζ > x and exp(ζ) Ai(x) < 1. If x ≥ 3(1−Etiny), where
+Etiny is the smallest destination quantum exponent, Ai(x) is below
+10^(Etiny−1) since exp(3) > 10. Round as a tiny positive result.
+When a working lower bound underflows to zero, use strict positivity
+in the destination rounding test.
+
 ## Cancellation and verification
 
 At x = 32, Ai is about 10⁻⁵⁴ while the individual series reach about
@@ -49,11 +109,22 @@ consecutive decimals 10⁻¹¹⁰ apart on opposite sides of each first
 negative zero. A separate input within 10⁻¹¹⁰⁰ of the first Ai zero
 exercises the precision limit.
 
-Regenerate the initial data and test cases using python-flint 0.9.0.
+The [positive-axis tests](../../crates/numkit/tests/airy_positive.rs)
+compare [ordinary and scaled values](../../crates/numkit/tests/airy_positive.txt)
+on both sides of 32, through 10⁶ for Ai and 10¹²⁰ for scaled Ai.
+The [generator](../../tools/airy_positive.py) checks all 13 inputs
+with Arb and the first ten through 96 with MPFR. It also verifies
+a [pair of adjacent arguments](../../crates/numkit/tests/airy_scaled_hard.txt)
+10⁻¹¹⁰⁰ apart straddling a scaled value of 1/10. The lower argument
+exercises unresolved rounding. Additional checks cover signed zero,
+directed corrections, extreme exponents and underflow traps.
+
+Regenerate using python-flint 0.9.0 and gmpy2 2.3.2 (MPFR 4.2.2).
 
 ```sh
 python3 -B tools/airy.py
-cargo test --locked -p numkit --features alloc --test airy
+python3 -B tools/airy_positive.py
+cargo test --locked -p numkit --features alloc --test airy --test airy_positive
 ```
 
 ## Negative zeros

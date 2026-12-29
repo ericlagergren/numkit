@@ -129,13 +129,15 @@ fn bounds(
     None
 }
 
+mod positive;
 mod roots;
 
 impl Context {
     /// Real Airy function Ai(x), the solution of y′′=xy that decays
     /// at positive infinity. Both infinite limits are zero.
     ///
-    /// Finite arguments require |x| ≤ 32 and at most 512 requested digits.
+    /// Finite arguments require x ≥ −32 and at most 512 requested digits.
+    /// For large positive x see also [`Self::airy_ai_scaled`].
     /// Exceeding a work limit or failing to resolve cancellation or
     /// rounding returns a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -151,8 +153,9 @@ impl Context {
     }
 
     /// Real Airy function Bi(x). The limit at negative infinity is zero
-    /// and at positive infinity is positive infinity. The same work limits
-    /// apply as for [`Self::airy_ai`].
+    /// and at positive infinity is positive infinity. Finite arguments
+    /// require |x| ≤ 32 and at most 512 requested digits. Unresolved
+    /// rounding or exceeded limits give [`Status::INSUFFICIENT_STORAGE`].
     pub fn airy_bi(&mut self, x: &impl Operand) -> Decimal {
         self.airy(&x.as_decimal(), true)
     }
@@ -169,6 +172,9 @@ impl Context {
             } else {
                 self.round(&Decimal::ZERO)
             };
+        }
+        if !bi && *x > Decimal::from(32) {
+            return self.positive_ai(x, false);
         }
         if self.exact || self.p > PRECISION || x.abs() > Decimal::from(32) {
             return self.limit();
