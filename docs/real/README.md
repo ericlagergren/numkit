@@ -427,8 +427,11 @@ repeated squaring without changing the reduction or term counts.
 
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
-there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
-obscures the pole test, retry the original measurement at higher precision.
+there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞).
+Near ±π/2 an interval can use its original endpoints for an additional
+[pole test](EVIDENCE.md#ranges-of-measured-inputs) at the same precision.
+If the result remains unresolved, retry the original measurement at
+higher precision.
 The [range tests](../../crates/numkit/tests/real/measured_functions.rs) cover both intervals and
 balls. For [Jacobi elliptic functions](JACOBI.md), use
 `u.jacobi_sn_at(&m, p)`, `u.jacobi_cn_at(&m, p)` or
@@ -651,9 +654,22 @@ The expression still evaluates its argument and charges the operation
 before using the residue. An even residue gives zero sine and tangent,
 and an odd residue gives zero cosine and a tangent domain error.
 These zeros keep both possible signs, so rounding can remain unresolved.
-A zero coefficient uses ordinary signed-zero arithmetic. Other angles
-use the ordinary series. Tangent then needs a cosine enclosure excluding
-zero, so a possible pole can remain unresolved. See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
+A zero coefficient uses ordinary signed-zero arithmetic.
+
+For a single sum or difference of a recognized quarter turn and a nonzero
+rational leaf x in either order, the evaluator also checks the cached
+enclosure of x. If it lies in [−1/2, 1/2], the [offset reduction](../../crates/numkit/src/real/operations/offset.rs)
+uses the ordinary paired series on x. In x − kπ/2 negate k, and in
+kπ/2 − x negate the sine of x. With the resulting sine s and cosine c,
+the angle addition laws give (s, c), (c, −s), (−s, −c), (−c, s)
+for residues 0, 1, 2, 3 respectively. This retains x even when kπ/2 is
+too large for the evaluated sum to distinguish its offset. The full angle
+still consumes its usual nodes and terms. The series on x needs no
+halvings and uses the cached leaf without another scratch entry.
+
+Other angles, including sums with a zero offset, use the ordinary series.
+Tangent needs a cosine enclosure excluding zero, so a possible pole
+can remain unresolved. See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the
@@ -812,6 +828,46 @@ For positive integer shapes with a + b − 1 ≤ 64, use
 `RealSet::regularized_beta_at(a, b, precision)` for the lower probability
 and `regularized_beta_complement_at` for the upper probability. Both use
 [directed finite sums](BETA.md) over the original measurement in [0, 1].
+
+## Inspect one precision pass
+
+`Real::bounds_with(&cx)` evaluates each reachable node at most once.
+It neither doubles precision nor rounds the result to a fixed absolute
+grid. A finite-precision context supplies the precision in decimal
+digits or binary bits. The evaluator uses the full working exponent
+range at that precision and projects its result outward into the
+requested exponent range. The caller's flags and traps are unchanged.
+An unlimited context requests exact arithmetic, so even a repeating
+quotient can give an arithmetic error.
+
+```rust
+use numkit::{Context, Decimal, real::DecimalReal};
+
+let x = DecimalReal::from(2).sqrt();
+let y = DecimalReal::from(2).sqrt();
+let gap = x - y;
+let coarse = gap.bounds_with(&Context::new(1)?)?;
+assert!(coarse.contains_zero() && !coarse.is_singleton());
+let fine = gap.bounds_with(&Context::new(16)?)?;
+assert!(fine.is_singleton() && fine.contains(Decimal::ZERO));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+To compare a and b, inspect the bounds of a − b. Strictly positive
+or negative bounds prove the order. A singleton zero proves equality.
+A wider interval containing zero leaves the question open. The same
+[algebraic zero test](SEPARATION.md) and shared-expression identities
+apply as in adaptive evaluation. A domain condition that cannot be
+decided in this pass gives `RealError::Unresolved`.
+
+The one-pass API permits reduction counts through `u32::MAX` per call,
+with combined steps counted in `usize`. A halving count that cannot
+possibly suffice can be rejected early. A halving or logarithm reduction
+that makes no progress returns `Unresolved`. The existing series and
+inverse-function kernels retain their own work and argument restrictions.
+Even one pass can be expensive for large exponents or high precision.
+[Tests](../../crates/numkit/tests/real/bounds.rs) compare against an
+explicitly configured single precision pass in both radices.
 
 ## Certify a rounded result
 

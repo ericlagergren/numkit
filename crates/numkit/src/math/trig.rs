@@ -156,6 +156,19 @@ pub(super) enum Trig {
 
 impl Context {
     /// The circle constant at the configured precision.
+    ///
+    /// The general path needs 32 guard places in addition to the requested
+    /// precision. The default 100,000 working places allow 99,968 requested
+    /// digits on the first pass. Use [`Self::with_work_limit`] to change the
+    /// budget. If even the initial pass cannot fit, this returns a quiet NaN
+    /// and signals [`Status::INSUFFICIENT_STORAGE`].
+    ///
+    /// ```
+    /// use numkit::{Context, Status};
+    /// let mut cx = Context::new(99_969)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    /// assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn pi(&mut self) -> Decimal {
         if let Some(z) = self.quick(Some(Op::Pi), false) {
             return z;

@@ -1,4 +1,6 @@
 //! Decoded BID storage and classification. Arithmetic still uses BID.
+#[path = "../src/counter.rs"]
+mod counter;
 #[path = "storage/reuse.rs"]
 mod reuse;
 mod storage;
@@ -231,13 +233,58 @@ macro_rules! format_pair {
                 assert_eq!(status, expected, "{fields:?}");
             }
 
-            fn measure(reuse: bool) {
-                let n = 36 * 1024 * 1024 / size_of::<$bid>();
+            // Keep identifiable symbols for local stack and code inspection.
+            #[inline(never)]
+            fn packed(input: &[$bid], output: &mut [$bid], passes: usize) -> u64 {
+                let value = reuse::scan(input, passes, &|x| key(Self::metadata(x)));
+                reuse::write(input, output, &$bid::canonical);
+                value
+            }
+
+            // One block covering the source gives the full-column comparison.
+            #[inline(never)]
+            fn decoded(
+                input: &[$bid],
+                output: &mut [$bid],
+                scratch: &mut [Self],
+                passes: usize,
+            ) -> u64 {
+                let mut value = 0u64;
+                let rows = scratch.len();
+                for (src, dst) in input.chunks(rows).zip(output.chunks_mut(rows)) {
+                    let block = &mut scratch[..src.len()];
+                    reuse::write(src, block, &Self::unpack);
+                    let sum =
+                        reuse::scan(block, passes, &|x| key((x.negative, x.kind, x.exponent)));
+                    value = value.wrapping_add(sum);
+                    reuse::write(block, dst, &Self::pack);
+                }
+                value
+            }
+
+            fn measure(study: &str) {
+                let n = if study == "--check" {
+                    // Two whole blocks and a partial final block.
+                    2 * reuse::block_rows::<Self>() + 13
+                } else {
+                    36 * 1024 * 1024 / size_of::<$bid>()
+                };
                 let input: Vec<_> = words()
                     .take(n)
                     .map(|w| $bid::from_bits(w as $bits))
                     .collect();
-                if reuse {
+                if matches!(study, "--blocks" | "--check") {
+                    return reuse::blocks(
+                        stringify!($bid),
+                        &input,
+                        Self::unpack(input[0]),
+                        Self::packed,
+                        Self::decoded,
+                        |x| u128::from(x.to_bits()),
+                        study == "--check",
+                    );
+                }
+                if study == "--reuse" {
                     return reuse::measure(
                         stringify!($bid),
                         &input,
@@ -289,16 +336,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     DecimalFast32::check()?;
     DecimalFast64::check()?;
     DecimalFast128::check()?;
-    if !std::env::args().any(|arg| arg == "--check") {
-        let reuse = std::env::args().nth(1).as_deref() == Some("--reuse");
-        if reuse {
-            println!("format,rows,passes,trial,packed_ns_per_row,decoded_ns_per_row");
-        } else {
-            println!("format,case,trial,left_rows,right_rows,left_ns_per_row,right_ns_per_row");
-        }
-        DecimalFast32::measure(reuse);
-        DecimalFast64::measure(reuse);
-        DecimalFast128::measure(reuse);
+    let arg = std::env::args().nth(1).unwrap_or_default();
+    match arg.as_str() {
+        "--check" => {}
+        "--blocks" => println!("format,rows,block_rows,passes,trial,packed_ns,full_ns,block_ns"),
+        "--reuse" => println!("format,rows,passes,trial,packed_ns_per_row,decoded_ns_per_row"),
+        _ => println!("format,case,trial,left_rows,right_rows,left_ns_per_row,right_ns_per_row"),
     }
+    DecimalFast32::measure(&arg);
+    DecimalFast64::measure(&arg);
+    DecimalFast128::measure(&arg);
     Ok(())
 }

@@ -1,4 +1,6 @@
-//! Directed inverse tangents measured in half-turns.
+//! Directed inverse circular functions measured in half-turns.
+
+mod arcs;
 
 use super::{Context, Float, Rounding, Status};
 use crate::{MAX_PRECISION, math::binary_pi_bounds};
@@ -46,8 +48,13 @@ fn factor(
 
 /// Bound the positive distance in half-turns to the closest selected
 /// axis or diagonal. Only the final projection needs the original scale.
-fn distance(small: &Float, large: &Float, gap: i64, bits: usize) -> Option<(Float, Float)> {
-    let work = Context::new(bits).ok()?;
+fn distance(
+    small: &Float,
+    large: &Float,
+    gap: i64,
+    work: Context,
+    pi: &(Float, Float),
+) -> Option<(Float, Float)> {
     let mut down = work.with_rounding(Rounding::Floor);
     let mut up = work.with_rounding(Rounding::Ceiling);
     let k = if gap < 2 { 0 } else { -gap };
@@ -65,16 +72,59 @@ fn distance(small: &Float, large: &Float, gap: i64, bits: usize) -> Option<(Floa
         (down.div(&u, &v), up.div(&u, &v))
     };
     let (l, h) = factor(&a, &b, k, &mut down, &mut up)?;
-    let (pi_lo, pi_hi) = binary_pi_bounds(bits);
-    let pi_lo = Float::finite(false, pi_lo, -(bits as i64));
-    let pi_hi = Float::finite(false, pi_hi, -(bits as i64));
     let lo = down.mul(&a, &l);
     let hi = up.mul(&b, &h);
-    let mut lo = down.div(&lo, &pi_hi);
-    let mut hi = up.div(&hi, &pi_lo);
+    let mut lo = down.div(&lo, &pi.1);
+    let mut hi = up.div(&hi, &pi.0);
     lo.exp += k;
     hi.exp += k;
     Some((lo, hi))
+}
+
+/// Keep the dyadic center separate until the destination rounding.
+#[derive(Clone)]
+struct Bound {
+    /// Axis or diagonal in signed half-turns.
+    center: Float,
+    /// Signed displacement from the center.
+    delta: Float,
+}
+
+/// Signed, ordered polar bounds for two nonzero finite components.
+fn polar(y: &Float, x: &Float, work: Context, pi: &(Float, Float)) -> Option<(Bound, Bound)> {
+    let diagonal = Float::from(if x.neg { 0.75 } else { 0.25 });
+    let order = y.cmp_abs(x);
+    if order.is_eq() {
+        let exact = Bound {
+            center: diagonal.with_sign(y.neg),
+            delta: Float::ZERO,
+        };
+        return Some((exact.clone(), exact));
+    }
+    let swap = order.is_gt();
+    let (small, large) = if swap { (x, y) } else { (y, x) };
+    let gap = large.adjusted() - small.adjusted();
+    // Express the positive angle as center ± a small correction.
+    let (center, subtract) = if gap < 2 {
+        (diagonal, swap == x.neg)
+    } else if swap {
+        (Float::from(0.5), !x.neg)
+    } else if x.neg {
+        (Float::ONE, true)
+    } else {
+        (Float::ZERO, false)
+    };
+    let center = center.with_sign(y.neg);
+    let negative = subtract ^ y.neg;
+    let (lo, hi) = distance(small, large, gap, work, pi)?;
+    let (lo, hi) = if negative { (-hi, -lo) } else { (lo, hi) };
+    Some((
+        Bound {
+            center: center.clone(),
+            delta: lo,
+        },
+        Bound { center, delta: hi },
+    ))
 }
 
 impl Context {
@@ -105,40 +155,41 @@ impl Context {
         if x.is_zero() || (y.is_infinite() && !x.is_infinite()) {
             return self.round(&Float::from(0.5).with_sign(y.neg));
         }
-        let diagonal = Float::from(if x.neg { 0.75 } else { 0.25 });
-        let order = y.cmp_abs(x);
-        if order.is_eq() {
+        if y.cmp_abs(x).is_eq() {
+            let diagonal = Float::from(if x.neg { 0.75 } else { 0.25 });
             return self.round(&diagonal.with_sign(y.neg));
         }
+        self.refine_inverse_turn(|work, pi| polar(y, x, work, pi))
+    }
+
+    /// All exact and rational cases have already been dispatched.
+    /// Share one π interval across every endpoint of the same attempt.
+    fn refine_inverse_turn(
+        &mut self,
+        bounds: impl Fn(Context, &(Float, Float)) -> Option<(Bound, Bound)>,
+    ) -> Float {
         if self.exact {
             return self.storage();
         }
-        let swap = order.is_gt();
-        let (small, large) = if swap { (x, y) } else { (y, x) };
-        let gap = large.adjusted() - small.adjusted();
-        // Express the positive angle as center ± a small correction.
-        let (center, subtract) = if gap < 2 {
-            (diagonal, swap == x.neg)
-        } else if swap {
-            (Float::from(0.5), !x.neg)
-        } else if x.neg {
-            (Float::ONE, true)
-        } else {
-            (Float::ZERO, false)
-        };
-        let center = center.with_sign(y.neg);
-        let negative = subtract ^ y.neg;
         let mut bits = self.precision().saturating_add(32).min(MAX_PRECISION);
         while bits > self.precision() {
-            let Some((lo, hi)) = distance(small, large, gap, bits) else {
+            let Ok(work) = Self::new(bits) else {
+                break;
+            };
+            let (pi_lo, pi_hi) = binary_pi_bounds(bits);
+            let pi = (
+                Float::finite(false, pi_lo, -(bits as i64)),
+                Float::finite(false, pi_hi, -(bits as i64)),
+            );
+            let Some((lo, hi)) = bounds(work, &pi) else {
                 break;
             };
             let mut left = *self;
             let mut right = *self;
             left.clear_status();
             right.clear_status();
-            let a = left.add(&center, &lo.with_sign(negative));
-            let b = right.add(&center, &hi.with_sign(negative));
+            let a = left.add(&lo.center, &lo.delta);
+            let b = right.add(&hi.center, &hi.delta);
             if a.total_cmp(&b).is_eq()
                 && left.status() == right.status()
                 && left.status().contains(Status::INEXACT)

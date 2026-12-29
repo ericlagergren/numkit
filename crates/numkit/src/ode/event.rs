@@ -34,14 +34,11 @@ pub struct EventOptions {
 }
 
 impl EventOptions {
-    /// Hard limit on midpoint evaluations for a terminal event.
+    /// Historical midpoint evaluation limit, no longer enforced.
     pub const MAX_BISECTIONS: u32 = 4096;
 
     /// Reject invalid controls before either callback.
     fn validate(&self) -> Result<(), ConversionError> {
-        if self.max_bisections > Self::MAX_BISECTIONS {
-            return Err(ConversionError::Range);
-        }
         for x in core::iter::once(&self.time_tolerance).chain(&self.max_step) {
             validate(x)?;
             if *x <= Decimal::ZERO {
@@ -178,10 +175,10 @@ where
     /// Check the callback result and arithmetic before retaining its sign.
     fn call(&mut self, t: &Decimal, y: &[Decimal]) -> Result<Decimal, ConversionError> {
         let mut cx = self.base;
+        super::count_call(&mut self.evaluations)?;
         let value = (self.event)(&mut cx, t, y)?;
         validate(&value)?;
         arithmetic(&cx)?;
-        self.evaluations += 1;
         Ok(value)
     }
 
@@ -309,6 +306,7 @@ where
 /// solution or in the true event time. Inspect [`EventHit::status`].
 /// At most `1 + options.max_attempts + events.max_bisections` event
 /// calls are made. The event search needs no extra derivative calls.
+/// Event calls have their own checked `u32` counter.
 ///
 /// ```
 /// use numkit::{Decimal as D, ode};

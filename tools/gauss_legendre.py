@@ -26,8 +26,9 @@ def main():
     ctx.prec = 640
     print("# python-flint 0.9.0 FLINT 3.6.0 bits=640 places=125")
     print("# order zero_based_index node weight")
-    for n in (1, 2, 3, 8, 17, 32, 128):
-        indices = range(n) if n < 128 else (0, 1, 63, 64, 126, 127)
+    for n in (1, 2, 3, 8, 17, 32, 128, 129):
+        edge = n // 2 - 1
+        indices = range(n) if n < 128 else (0, 1, *range(edge, n - edge), n - 2, n - 1)
         for i in indices:
             x, w = arb.legendre_p_root(n, n - 1 - i, weight=True)
             print(n, i, decimal(x), decimal(w))
