@@ -12,15 +12,10 @@ fn monomial(n: u32) -> RationalPolynomial {
     RationalPolynomial::new(coefficients)
 }
 
-/// Check size before powering an endpoint or a root comparison cut.
-/// A b-bit component has an nth power of at least n(b−1)+1 bits.
-/// Coprime components stay coprime, so cancellation cannot reduce it.
+/// Positive powers of rational endpoints are exact. Use integer powers
+/// directly so the rational digit estimate does not cap an isolator.
 fn power(x: &Rational, n: u32) -> Result<Rational, ConversionError> {
-    let limit = AlgebraicReal::MAX_ENDPOINT_BITS;
-    x.check_bits(limit.div_ceil(u64::from(n)))?;
-    let y = x.checked_powi(n as i32)?;
-    y.check_bits(limit)?;
-    Ok(y)
+    Rational::from_ratio(x.numerator().pow(n), x.denominator().pow(n))
 }
 
 /// On one side of zero both odd and even powers are monotone.
@@ -69,8 +64,8 @@ impl AlgebraicReal {
     ///
     /// Negative powers of zero give [`ConversionError::DivisionByZero`].
     /// [`ConversionError::Range`] reports an exponent magnitude above
-    /// [`Self::MAX_POWER`] or excessive
-    /// polynomial, sample or endpoint sizes as in [`Self::checked_add`].
+    /// [`Self::MAX_POWER`] or excessive polynomial or sample sizes as in
+    /// [`Self::checked_add`].
     pub fn checked_powi(&self, k: i32, steps: u32) -> Result<Option<Self>, ConversionError> {
         let n = k.unsigned_abs();
         if n > Self::MAX_POWER {
@@ -122,8 +117,7 @@ impl AlgebraicReal {
     ///
     /// Degree zero and even roots of negative numbers give
     /// [`ConversionError::Invalid`]. [`ConversionError::Range`] reports
-    /// a degree above [`Self::MAX_POWER`] or excessive polynomial or
-    /// powered comparison sizes.
+    /// a degree above [`Self::MAX_POWER`] or excessive polynomial sizes.
     /// Unless a rational root is recognized, the degree of p times n
     /// must fit [`Self::MAX_DEGREE`].
     pub fn checked_nth_root(&self, n: u32, steps: u32) -> Result<Option<Self>, ConversionError> {

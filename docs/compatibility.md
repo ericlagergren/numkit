@@ -84,14 +84,21 @@ Then it runs the [public API tests](../tools/downstream/tests/consumer.rs).
 The `real` case uses a [test fixture](../tools/downstream/bounds/Cargo.toml)
 that re-exports `numkit::real::Real`. Its dependency enables allocation
 and defaults even when the consumer disables both on its direct path.
-Here `wire` groups `serde`, `num-traits` and `large-dpd-tables`.
+The consumer tests `serde`, `num-traits` and `large-dpd-tables` separately
+and together as `wire`. Every row checks redundant DPD encodings. The
+`alloc,serde` row also checks Decimal Postcard bytes for signed zero,
+trailing zeros and a diagnostic payload without enabling numkit's `std`.
 
 | Consumer selection | Active numkit features |
 | --- | --- |
 | No defaults | None |
 | Consumer defaults | `default` (empty) |
+| Only `large-dpd-tables` | `large-dpd-tables` |
+| Only `num-traits` | `num-traits` |
+| Only `serde` | `serde` |
 | Only `wire` | The three wire features |
 | Only `alloc` | `alloc` |
+| `alloc,serde` without defaults | `alloc`, `serde` |
 | Only `std` | `std`, `alloc` |
 | Only `real` | `alloc` and `default` requested by the bounds fixture |
 | All consumer features | `default`, `std`, `alloc` and the three wire features |

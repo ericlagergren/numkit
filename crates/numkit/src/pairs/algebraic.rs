@@ -118,7 +118,7 @@ impl Complex<AlgebraicReal> {
     /// # Errors
     ///
     /// [`ConversionError::Range`] reports an excessive intermediate
-    /// degree, coefficient, sample or endpoint size.
+    /// degree, coefficient or sample size.
     pub fn try_mul(&self, rhs: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
         let (a, b) = (&self.re, &self.im);
         let (c, d) = (&rhs.re, &rhs.im);

@@ -1130,6 +1130,11 @@ Exceeding a workspace limit or requesting a series in `UNLIMITED`
 raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
 bypass these limits.
 
+For [binary tangent in half-turns](docs/math/binary-tan-pi.md), use
+`cx.tan_pi(&x)` or `x.tan_pi()`. Exact quarter turns and pole signs
+match the decimal convention. Other finite results use directed
+series bounds and a single final projection.
+
 For [binary normalized sinc](docs/math/binary-sinc.md), use
 `cx.sinc_pi(&x)` or `x.sinc_pi()`. It reduces the argument exactly
 and refines directed bounds until the rounded value and flags agree.
@@ -2636,9 +2641,13 @@ ties.
   each untied sign is independent and equally likely. `Greater` uses the
   upper tail of the positive count. No untied pairs gives `Invalid`.
 
-The limit is 20,000 observations in a table or 20,000 untied pairs.
+The table total or number of untied pairs must fit in `u32`. For
+untrusted inputs, choose application limits on the margins and sample
+lengths. Even a four-cell table can require a long support sweep and
+large integer allocations. See the [work bounds](docs/math/discrete.md#exact-hypothesis-tests).
 The [tests](crates/numkit/tests/inference.rs) include exhaustive small
-samples and exact reference fractions checked against SciPy.
+samples, exact reference fractions checked against SciPy and tables
+whose total equals `u32::MAX`.
 
 ### Rank correlation
 
