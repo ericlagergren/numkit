@@ -190,9 +190,12 @@ check them before starting the test.
 
 [`Binomial`](../../crates/numkit/src/discrete/distribution.rs) represents
 the successes in n independent trials with a rational success probability
-a/d. The integer weights have common denominator D = dⁿ. For probabilities
-strictly between zero and one, both inverses return the least qualifying
-count k.
+a/d. The integer weights have common denominator D = dⁿ. The historical
+`MAX_TRIALS` (4,096) and `MAX_BITS` (65,536) constants are retained for
+source compatibility and are no longer enforced; `Binomial` accepts any
+`u32` trial count and rational input whose `dⁿ` fits integer storage and
+available memory. For probabilities strictly between zero and one, both
+inverses return the least qualifying count k.
 
 | Method | Required inequalities | First cumulative integer weight |
 | --- | --- | --- |
@@ -213,7 +216,7 @@ or 8,192-bit Arb incomplete gamma enclosures for [Poisson](poisson.md).
 The [Rust test](../../crates/numkit/tests/discrete_quantiles.rs) reads the
 54 checked counts without external dependencies. The cases include
 Poisson rates from 10⁻⁴⁰⁹⁶ to 4,096, a count of 16,383 and binomial
-inputs at the trial and denominator budgets together.
+inputs at the former trial and denominator budgets together.
 
 SciPy 1.17 and [Boost.Math 1.83](../../tools/discrete_quantiles.cpp) also
 check 48 of the counts and both adjacent probabilities in binary64.

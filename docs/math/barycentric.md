@@ -55,14 +55,14 @@ A value lookup at a knot needs O(log n) comparisons. A derivative or a
 query between nodes takes O(n) rational operations. The costs of these
 operations depend on component sizes.
 
-The table accepts at most 512 nodes, or 130,816 distinct pairs. The
-numerator and denominator of each input, query and reduced intermediate
-must each fit 65,536 bits. Exceeding either bound returns `Range`.
-A single arithmetic operation can require larger temporary integers.
-The check applies before later cancellation, so a simple final answer
-can still exceed the work budget along the way. A derivative can exceed
-the budget when the value fits.
+The historical `MAX_NODES` (512) and `MAX_COMPONENT_BITS` (65,536)
+constants are retained for source compatibility and are no longer
+enforced. The table accepts arbitrary node counts and rational
+component widths within available memory, returning `ConversionError::Range`
+on extrapolation or when table storage cannot be reserved. Component sizes
+still grow during construction and evaluation, especially for derivatives.
 
 The [tests](../../crates/numkit/tests/barycentric.rs) compare values and
-derivatives against symbolic interpolation on an uneven grid and check
-polynomial reproduction at rational approximations to Chebyshev nodes.
+derivatives against symbolic interpolation on an uneven grid, check
+polynomial reproduction at rational approximations to Chebyshev nodes, and
+verify grids beyond 512 nodes and 65,536-bit rationals.

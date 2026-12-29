@@ -1,5 +1,7 @@
 //! Exact binomial probabilities using integer weights.
 
+use alloc::vec::Vec;
+
 use super::{BigUint, ConversionError, Rational, binomial};
 
 /// Number of successes in independent trials with one rational success probability.
@@ -35,36 +37,54 @@ pub struct Binomial {
 }
 
 impl Binomial {
-    /// Maximum trial count.
+    /// Former trial count limit, retained for source compatibility.
+    /// [`Self::new`] accepts larger `u32` trial counts within available memory.
     pub const MAX_TRIALS: u32 = 4096;
-    /// Maximum bit count of a probability denominator, multiplied by
-    /// max(1, n) for the success probability. Temporary products can be larger.
+    /// Former denominator bit budget, retained for source compatibility.
+    /// Inputs and distributions are no longer capped at this width.
     pub const MAX_BITS: u64 = 65536;
 
     /// Construct the distribution for n trials, with success probability p.
     ///
     /// # Errors
     ///
-    /// Returns `Invalid` for p outside [0, 1] and `Range` when the trial
-    /// count or the denominator exceeds the documented budget.
+    /// Returns [`ConversionError::Invalid`] for p outside [0, 1] and
+    /// [`ConversionError::Range`] if the common denominator `dⁿ` exceeds
+    /// integer storage or cannot be reserved.
     pub fn new(n: u32, p: Rational) -> Result<Self, ConversionError> {
         if p < Rational::ZERO || p > Rational::ONE {
             return Err(ConversionError::Invalid);
         }
-        if n > Self::MAX_TRIALS || p.denominator_limbs().len() > Self::MAX_BITS as usize / 64 {
-            return Err(ConversionError::Range);
-        }
         let (numerator, denominator) = p.into_parts();
-        if denominator.bits() * u64::from(n.max(1)) > Self::MAX_BITS {
-            return Err(ConversionError::Range);
-        }
         let success = numerator.into_parts().1;
         let failure = &denominator - &success;
+        let total = if n == 0 || denominator == BigUint::ONE {
+            BigUint::ONE
+        } else {
+            // d >= 2^(d.bits() - 1) implies d^n requires at least (d.bits() - 1) * n + 1 bits.
+            let min_bits = u128::from(denominator.bits().saturating_sub(1)) * u128::from(n);
+            let limit = if cfg!(target_pointer_width = "32") {
+                (isize::MAX as u128 / size_of::<u32>() as u128) * u128::from(u32::BITS)
+            } else {
+                u128::from(u64::MAX)
+            };
+            if min_bits >= limit {
+                return Err(ConversionError::Range);
+            }
+            let words = usize::try_from(min_bits / 64).map_err(|_| ConversionError::Range)?;
+            if words > 1 << 16 {
+                let mut probe = Vec::<u64>::new();
+                probe
+                    .try_reserve_exact(words)
+                    .map_err(|_| ConversionError::Range)?;
+            }
+            denominator.pow(n)
+        };
         Ok(Self {
             n,
             success,
             failure,
-            total: denominator.pow(n),
+            total,
         })
     }
 
@@ -95,6 +115,20 @@ impl Binomial {
         };
         if k > self.n {
             return Ok(Rational::ZERO);
+        }
+        if self.success == BigUint::ZERO {
+            return Ok(if k == 0 {
+                Rational::ONE
+            } else {
+                Rational::ZERO
+            });
+        }
+        if self.failure == BigUint::ZERO {
+            return Ok(if k == self.n {
+                Rational::ONE
+            } else {
+                Rational::ZERO
+            });
         }
         let weight = binomial(self.n, k)? * self.success.pow(k) * self.failure.pow(self.n - k);
         Rational::from_ratio(weight.into(), self.total.clone())
@@ -160,8 +194,7 @@ impl Binomial {
     ///
     /// # Errors
     ///
-    /// Returns `Invalid` outside [0, 1] or `Range` for a denominator
-    /// larger than [`Self::MAX_BITS`] bits.
+    /// Returns [`ConversionError::Invalid`] outside [0, 1].
     pub fn quantile(&self, q: &Rational) -> Result<u32, ConversionError> {
         self.inverse(q, false)
     }
@@ -174,8 +207,7 @@ impl Binomial {
     ///
     /// # Errors
     ///
-    /// Returns `Invalid` outside [0, 1] or `Range` for a denominator
-    /// larger than [`Self::MAX_BITS`] bits.
+    /// Returns [`ConversionError::Invalid`] outside [0, 1].
     pub fn isf(&self, q: &Rational) -> Result<u32, ConversionError> {
         self.inverse(q, true)
     }
@@ -184,9 +216,6 @@ impl Binomial {
     fn inverse(&self, q: &Rational, upper: bool) -> Result<u32, ConversionError> {
         if q < &Rational::ZERO || q > &Rational::ONE {
             return Err(ConversionError::Invalid);
-        }
-        if q.denominator_limbs().len() > Self::MAX_BITS as usize / 64 {
-            return Err(ConversionError::Range);
         }
         let (min, max) = self.support();
         if min == max || q == &Rational::ZERO {

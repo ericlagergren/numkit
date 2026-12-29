@@ -1508,19 +1508,21 @@ rules, including operand rounding before subtraction.
 
 [`Halton::new(dimensions, start)`](crates/numkit/src/rational/halton.rs)
 starts an unscrambled sequence in the unit cube. A point at index i
-uses the first 1 to 64 prime bases. Reverse the digits of i in each
-base across the radix point. For example, index 5 starts with 5/8,
-7/9 and 1/25. Index 0 gives the origin. Start at 1 for points in the
-open cube. The last index is `u64::MAX`, after which the stream stays
-exhausted.
+uses the first `dimensions` prime bases, taking the first 64 from a
+built-in table and generating higher primes dynamically up to `u64` prime
+bases. Reverse the digits of i in each base across the radix point. For
+example, index 5 starts with 5/8, 7/9 and 1/25. Index 0 gives the origin.
+Start at 1 for points in the open cube. The last index is `u64::MAX`,
+after which the stream stays exhausted.
 
 Use `take` to bound a run. The full sequence has 2⁶⁴ points, so its
 length can exceed `usize`. The iterator skips directly to `nth` and
 `last`. Use `point_at(i)` for absolute access without changing the
 cursor. The returned `HaltonPoint` iterates lazily in either direction,
-yielding exact `Rational128` values. Even in base 311 a denominator
-needs at most 73 bits. Each coordinate costs at most 64 digit steps,
-and neither iterator allocates. Both are available in the core build.
+yielding exact `Rational128` values. For any `u64` prime base, the
+numerator fits in `i128` and the denominator fits in `u128`. Each
+coordinate costs at most 64 digit steps, and neither iterator allocates.
+Both are available in the core build.
 
 The [tests](crates/numkit/tests/halton.rs) recover each coordinate's
 digits and check one point per cell in a grid with 8 × 9 × 5 bins.
@@ -2760,7 +2762,7 @@ Normalization uses exact rational products even when these exceed `i128`.
 ## Exact linear state estimation
 
 With `alloc`, [`RationalKalman`](crates/numkit/src/kalman.rs) estimates
-1 to 16 state components using exact rational arithmetic. Read the
+one or more state components using exact rational arithmetic. Read the
 current state with `mean()` and its row-major matrix with `covariance()`.
 Construction copies the prior. The prior and process covariances must
 be symmetric positive semidefinite, including any noiseless directions.
@@ -2786,11 +2788,11 @@ repeat of that observation. When S is positive, the updated covariance
 is the Schur complement in the joint state and measurement covariance,
 so it remains positive semidefinite.
 
-Every input and intermediate rational must fit 4,096 bits in each
-reduced component. A single arithmetic operation may use larger temporary
-integers. Even short streams can exceed this limit, depending on the model.
-A limit violation gives `Range`. An incorrect shape, negative variance
-or invalid covariance gives `Invalid`. Every error retains the prior state.
+State dimensions and rational component widths are limited only by
+available memory and size arithmetic. Size overflow or failure to
+reserve state buffers gives `Range`. An incorrect shape, negative
+variance or invalid covariance gives `Invalid`. Every error retains the
+prior state.
 Prediction and validation cost O(n³) rational operations per call, and each
 measurement costs O(n²). Both use O(n²) storage. The
 [tests](crates/numkit/tests/kalman.rs) include independent joint estimates,
@@ -2952,12 +2954,13 @@ heuristic.
   first derivatives. All three reject extrapolation and can overshoot.
 - With `alloc`, [`BSpline`](crates/numkit/src/reduction/bspline.rs)
   evaluates exact rational controls on a nondecreasing knot sequence.
-  It accepts degree zero through 511. At jumps it uses the right-hand
-  polynomial, except at the last endpoint. The [B-spline notes](docs/math/bspline.md)
-  cover multiplicities, one-sided derivatives and component limits.
+  It accepts arbitrary degrees within available memory. At jumps it uses
+  the right-hand polynomial, except at the last endpoint. The
+  [B-spline notes](docs/math/bspline.md) cover multiplicities, one-sided
+  derivatives and component limits.
   [`TensorBSpline`](crates/numkit/src/reduction/bspline/tensor.rs)
-  extends these rules to exact values and gradients in up to 16
-  dimensions with a checked local work bound.
+  extends these rules to exact values and gradients in one or more
+  dimensions within available memory.
 - With `alloc`, [`PchipTable`](crates/numkit/src/reduction/pchip.rs) borrows
   ordered `Rational` points and stores one exact slope per knot. The cubic
   pieces preserve monotonicity and share a first derivative at each knot.

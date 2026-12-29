@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{Axis, BSpline, check};
+use super::{Axis, BSpline};
 use crate::{Context, ConversionError, Decimal, Rational as Q};
 
 /// A scalar tensor-product B-spline borrowing rational knots and controls.
@@ -11,7 +11,7 @@ use crate::{Context, ConversionError, Decimal, Rational as Q};
 /// row-major order, with the last axis varying fastest. Each query
 /// contracts only the active block of ∏(pᵢ+1) coefficients, evaluating
 /// one row at a time from the last axis to the first. The same knot
-/// conventions and component limits apply as for [`BSpline`].
+/// conventions apply as for [`BSpline`].
 ///
 /// ```
 /// use numkit::{Rational as Q, TensorBSpline};
@@ -58,10 +58,12 @@ struct Slice<'a> {
 }
 
 impl<'a> TensorBSpline<'a> {
-    /// Maximum number of axes, also bounding recursion depth.
+    /// Former maximum number of axes, retained for source compatibility.
+    /// [`Self::new`] accepts more axes within available memory.
     pub const MAX_DIMENSIONS: usize = 16;
 
-    /// Maximum de Boor blends for a value or for one partial derivative.
+    /// Former blend budget, retained for source compatibility.
+    /// [`Self::new`] no longer caps the active blend count.
     pub const MAX_BLENDS: usize = BSpline::MAX_DEGREE * (BSpline::MAX_DEGREE + 1) / 2;
 
     /// Construct one axis per degree and knot vector. Each control count
@@ -71,9 +73,8 @@ impl<'a> TensorBSpline<'a> {
     /// # Errors
     ///
     /// Empty or mismatched dimensions, malformed knots or a wrong number
-    /// of controls give [`ConversionError::Invalid`]. Excess dimensions,
-    /// degrees, component sizes, work, shape overflow or failure to
-    /// reserve axis metadata give [`ConversionError::Range`].
+    /// of controls give [`ConversionError::Invalid`]. Shape overflow or
+    /// failure to reserve axis metadata gives [`ConversionError::Range`].
     pub fn new(
         degrees: &[usize],
         knots: &[&'a [Q]],
@@ -82,32 +83,16 @@ impl<'a> TensorBSpline<'a> {
         if degrees.is_empty() || degrees.len() != knots.len() {
             return Err(ConversionError::Invalid);
         }
-        if degrees.len() > Self::MAX_DIMENSIONS {
-            return Err(ConversionError::Range);
-        }
         let mut axes = reserve(degrees.len())?;
-        let mut active = 1usize;
-        let mut budget = Self::MAX_BLENDS;
         let mut count = 1usize;
         for (&degree, &ts) in degrees.iter().zip(knots) {
-            if degree > BSpline::MAX_DEGREE {
-                return Err(ConversionError::Range);
-            }
-            let width = degree + 1;
+            let width = degree.checked_add(1).ok_or(ConversionError::Range)?;
             let size = ts
                 .len()
                 .checked_sub(width)
                 .ok_or(ConversionError::Invalid)?;
             let axis = Axis::new(degree, ts, size)?;
             count = count.checked_mul(size).ok_or(ConversionError::Range)?;
-
-            // One row for each active prefix. Its triangular number
-            // of blends also bounds the increase in active entries.
-            let cost = active
-                .checked_mul(degree * width / 2)
-                .ok_or(ConversionError::Range)?;
-            budget = budget.checked_sub(cost).ok_or(ConversionError::Range)?;
-            active = active.checked_mul(width).ok_or(ConversionError::Range)?;
             axes.push(Dimension {
                 axis,
                 size,
@@ -122,9 +107,6 @@ impl<'a> TensorBSpline<'a> {
         for dimension in &mut axes {
             stride /= dimension.size;
             dimension.stride = stride;
-        }
-        for c in coefficients {
-            check(c)?;
         }
         Ok(Self { axes, coefficients })
     }
@@ -144,8 +126,8 @@ impl<'a> TensorBSpline<'a> {
     /// # Errors
     ///
     /// A dimension mismatch gives [`ConversionError::Invalid`]. An
-    /// out-of-domain coordinate, an oversized query or intermediate or
-    /// failure to reserve local scratch gives [`ConversionError::Range`].
+    /// out-of-domain coordinate or failure to reserve local scratch gives
+    /// [`ConversionError::Range`].
     pub fn at(&self, point: &[Q]) -> Result<Q, ConversionError> {
         contract(&mut self.prepare(point)?, self.coefficients, None)
     }
@@ -158,8 +140,7 @@ impl<'a> TensorBSpline<'a> {
     ///
     /// # Errors
     ///
-    /// Same as [`Self::at`]. Derivative intermediates can exceed
-    /// [`BSpline::MAX_COMPONENT_BITS`] even when a value fits.
+    /// Same as [`Self::at`].
     pub fn at_with_gradient(&self, point: &[Q]) -> Result<(Q, Vec<Q>), ConversionError> {
         let mut slices = self.prepare(point)?;
         let value = contract(&mut slices, self.coefficients, None)?;
@@ -194,11 +175,12 @@ impl<'a> TensorBSpline<'a> {
         let mut slices = reserve(point.len())?;
         for (&dimension, x) in self.axes.iter().zip(point) {
             let axis = dimension.axis;
+            let row_len = axis.degree.checked_add(1).ok_or(ConversionError::Range)?;
             slices.push(Slice {
                 dimension,
                 x,
                 span: axis.span(x)?,
-                row: reserve(axis.degree + 1)?,
+                row: reserve(row_len)?,
             });
         }
         Ok(slices)
@@ -224,7 +206,9 @@ fn contract(
     for i in s.span - axis.degree..=s.span {
         // i is less than the full control count on this axis. The
         // checked total shape bounds each successive offset.
-        let offset = i * s.dimension.stride;
+        let offset = i
+            .checked_mul(s.dimension.stride)
+            .ok_or(ConversionError::Range)?;
         let tail = coefficients.get(offset..).ok_or(ConversionError::Invalid)?;
         s.row.push(contract(
             rest,

@@ -16,14 +16,14 @@ pub struct KalmanInnovation {
     pub gain: Vec<Rational>,
 }
 
-/// A small linear Kalman filter using exact rational arithmetic.
+/// A linear Kalman filter using exact rational arithmetic.
 ///
 /// Initialize with an n-vector and an n × n covariance in row-major order.
 /// Use [`Self::predict`] for a time step and [`Self::observe`] for one
 /// scalar measurement. Process and sensor noises must be independent of
 /// prior state errors and each other. Pass independent observations in
-/// sequence, without a prediction between them. All operations are exact
-/// within the component budget. An error leaves the filter unchanged.
+/// sequence, without a prediction between them. All operations are exact.
+/// An error leaves the filter unchanged.
 ///
 /// ```
 /// use numkit::{Rational as R, RationalKalman};
@@ -46,12 +46,13 @@ pub struct RationalKalman {
 }
 
 impl RationalKalman {
-    /// Largest number of state components.
+    /// Former state dimension limit, retained for source compatibility.
+    /// [`Self::new`] accepts larger states within available memory.
     pub const MAX_DIMENSION: usize = 16;
 
-    /// Maximum bit length of each reduced numerator magnitude and denominator
-    /// in the inputs, intermediate rational results and outputs. An individual
-    /// rational operation may use larger integer temporaries.
+    /// Former component bit limit, retained for source compatibility.
+    /// Inputs and intermediate rational results are no longer capped at this
+    /// width.
     pub const MAX_COMPONENT_BITS: usize = 4096;
 
     /// Copy a prior mean and a symmetric positive semidefinite covariance.
@@ -60,21 +61,21 @@ impl RationalKalman {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for an empty mean, a mismatched
-    /// matrix shape or an invalid covariance. Exceeding [`Self::MAX_DIMENSION`]
-    /// or [`Self::MAX_COMPONENT_BITS`] gives [`ConversionError::Range`].
+    /// matrix shape or an invalid covariance, and [`ConversionError::Range`]
+    /// if the state buffers cannot be reserved.
     pub fn new(mean: &[Rational], covariance: &[Rational]) -> Result<Self, ConversionError> {
         let n = mean.len();
         if n == 0 {
             return Err(ConversionError::Invalid);
         }
-        if n > Self::MAX_DIMENSION {
-            return Err(ConversionError::Range);
-        }
-        check_slice(mean, n)?;
         check_covariance(covariance, n)?;
+        let mut owned_mean = reserve(n)?;
+        owned_mean.extend_from_slice(mean);
+        let mut owned_covariance = reserve(covariance.len())?;
+        owned_covariance.extend_from_slice(covariance);
         Ok(Self {
-            mean: mean.to_vec(),
-            covariance: covariance.to_vec(),
+            mean: owned_mean,
+            covariance: owned_covariance,
         })
     }
 
@@ -97,8 +98,8 @@ impl RationalKalman {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for incompatible lengths or an
-    /// invalid covariance, or [`ConversionError::Range`] when inputs or
-    /// intermediate results exceed [`Self::MAX_COMPONENT_BITS`].
+    /// invalid covariance, or [`ConversionError::Range`] on size overflow or
+    /// allocation failure.
     pub fn predict(
         &mut self,
         transition: &[Rational],
@@ -106,21 +107,22 @@ impl RationalKalman {
         noise: &[Rational],
     ) -> Result<(), ConversionError> {
         let n = self.mean.len();
-        check_slice(transition, n * n)?;
-        check_slice(offset, n)?;
+        let nn = n.checked_mul(n).ok_or(ConversionError::Range)?;
+        check_len(transition, nn)?;
+        check_len(offset, n)?;
         check_covariance(noise, n)?;
-        let mut mean = Vec::with_capacity(n);
-        let mut covariance = Vec::with_capacity(n * n);
+        let mut mean = reserve(n)?;
+        let mut covariance = reserve(nn)?;
         for ((row, bias), q) in transition
             .chunks_exact(n)
             .zip(offset)
             .zip(noise.chunks_exact(n))
         {
-            mean.push(bounded(dot(row, &self.mean)? + bias)?);
+            mean.push(dot(row, &self.mean) + bias);
             // Symmetry gives (FP)ᵢᵀ = P Fᵢᵀ. Only one row is live at a time.
             let fp = times_vector(&self.covariance, row)?;
             for (other, term) in transition.chunks_exact(n).zip(q) {
-                covariance.push(bounded(dot(&fp, other)? + term)?);
+                covariance.push(dot(&fp, other) + term);
             }
         }
         *self = Self { mean, covariance };
@@ -136,8 +138,8 @@ impl RationalKalman {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for a wrong row length or negative
-    /// noise variance and [`ConversionError::Range`] for components exceeding
-    /// [`Self::MAX_COMPONENT_BITS`]. A zero innovation variance gives
+    /// noise variance and [`ConversionError::Range`] on size overflow or
+    /// allocation failure. A zero innovation variance gives
     /// [`ConversionError::DivisionByZero`], even for a consistent repeat.
     pub fn observe(
         &mut self,
@@ -146,29 +148,28 @@ impl RationalKalman {
         noise: &Rational,
     ) -> Result<KalmanInnovation, ConversionError> {
         let n = self.mean.len();
-        check_slice(row, n)?;
-        check(measurement)?;
-        check(noise)?;
+        let nn = n.checked_mul(n).ok_or(ConversionError::Range)?;
+        check_len(row, n)?;
         if noise < &Rational::ZERO {
             return Err(ConversionError::Invalid);
         }
         let cross = times_vector(&self.covariance, row)?;
-        let variance = bounded(dot(row, &cross)? + noise)?;
+        let variance = dot(row, &cross) + noise;
         if variance == Rational::ZERO {
             return Err(ConversionError::DivisionByZero);
         }
-        let residual = bounded(measurement - dot(row, &self.mean)?)?;
-        let mut gain = Vec::with_capacity(n);
-        let mut mean = Vec::with_capacity(n);
-        let mut covariance = Vec::with_capacity(n * n);
+        let residual = measurement - dot(row, &self.mean);
+        let mut gain = reserve(n)?;
+        let mut mean = reserve(n)?;
+        let mut covariance = reserve(nn)?;
         for ((loading, center), prior) in cross
             .iter()
             .zip(&self.mean)
             .zip(self.covariance.chunks_exact(n))
         {
-            let k = bounded(loading.checked_div(&variance)?)?;
-            mean.push(bounded(center + bounded(&k * &residual)?)?);
-            subtract_row(prior, &k, &cross, &mut covariance)?;
+            let k = loading.checked_div(&variance)?;
+            mean.push(center + &k * &residual);
+            subtract_row(prior, &k, &cross, &mut covariance);
             gain.push(k);
         }
         *self = Self { mean, covariance };
@@ -180,45 +181,40 @@ impl RationalKalman {
     }
 }
 
-/// Enforce the reduced component limit before using an input.
-fn check(value: &Rational) -> Result<(), ConversionError> {
-    let limit = RationalKalman::MAX_COMPONENT_BITS / 64;
-    if value.numerator_limbs().len() > limit || value.denominator_limbs().len() > limit {
-        return Err(ConversionError::Range);
+/// Reserve exact buffer capacity without panicking on allocation failure.
+fn reserve<T>(len: usize) -> Result<Vec<T>, ConversionError> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(len)
+        .map_err(|_| ConversionError::Range)?;
+    Ok(values)
+}
+
+/// Validate the expected slice length.
+const fn check_len(values: &[Rational], len: usize) -> Result<(), ConversionError> {
+    if values.len() != len {
+        return Err(ConversionError::Invalid);
     }
     Ok(())
 }
 
-/// Validate the shape before scanning any components.
-fn check_slice(values: &[Rational], len: usize) -> Result<(), ConversionError> {
-    if values.len() != len {
-        return Err(ConversionError::Invalid);
-    }
-    values.iter().try_for_each(check)
-}
-
-/// Limit growth after each arithmetic operation.
-fn bounded(value: Rational) -> Result<Rational, ConversionError> {
-    check(&value)?;
-    Ok(value)
-}
-
-/// Exact dot product of two validated equal-length rows.
-fn dot(left: &[Rational], right: &[Rational]) -> Result<Rational, ConversionError> {
+/// Exact dot product of two equal-length rows.
+fn dot(left: &[Rational], right: &[Rational]) -> Rational {
     left.iter()
         .zip(right)
-        .try_fold(Rational::ZERO, |sum, (a, b)| bounded(sum + bounded(a * b)?))
+        .fold(Rational::ZERO, |sum, (a, b)| sum + a * b)
 }
 
-/// Multiply a validated square matrix by a nonempty vector.
+/// Multiply a square matrix by a nonempty vector.
 fn times_vector(
     matrix: &[Rational],
     vector: &[Rational],
 ) -> Result<Vec<Rational>, ConversionError> {
-    matrix
-        .chunks_exact(vector.len())
-        .map(|row| dot(row, vector))
-        .collect()
+    let mut result = reserve(vector.len())?;
+    for row in matrix.chunks_exact(vector.len()) {
+        result.push(dot(row, vector));
+    }
+    Ok(result)
 }
 
 /// Append one row of a rank-one covariance downdate.
@@ -227,11 +223,10 @@ fn subtract_row(
     multiplier: &Rational,
     cross: &[Rational],
     result: &mut Vec<Rational>,
-) -> Result<(), ConversionError> {
+) {
     for (a, b) in row.iter().zip(cross) {
-        result.push(bounded(a - bounded(multiplier * b)?)?);
+        result.push(a - multiplier * b);
     }
-    Ok(())
 }
 
 /// Check symmetry and positive semidefiniteness by Schur complements.
@@ -240,14 +235,16 @@ fn subtract_row(
 /// every adjacent vᵢ must vanish, since otherwise the associated
 /// two-by-two principal minor would have determinant −vᵢ².
 fn check_covariance(matrix: &[Rational], n: usize) -> Result<(), ConversionError> {
-    check_slice(matrix, n * n)?;
+    let nn = n.checked_mul(n).ok_or(ConversionError::Invalid)?;
+    check_len(matrix, nn)?;
     for (i, row) in matrix.chunks_exact(n).enumerate() {
         if row.iter().ne(matrix.iter().skip(i).step_by(n)) {
             return Err(ConversionError::Invalid);
         }
     }
-    let mut remaining = matrix.to_vec();
-    let mut next = Vec::with_capacity(n * n);
+    let mut remaining = reserve(nn)?;
+    remaining.extend_from_slice(matrix);
+    let mut next = reserve(nn)?;
     for size in (1..=n).rev() {
         let (first, trailing) = remaining
             .split_at_checked(size)
@@ -265,8 +262,8 @@ fn check_covariance(matrix: &[Rational], n: usize) -> Result<(), ConversionError
             if x == &Rational::ZERO {
                 next.extend_from_slice(rest);
             } else {
-                let multiplier = bounded(x.checked_div(pivot)?)?;
-                subtract_row(rest, &multiplier, cross, &mut next)?;
+                let multiplier = x.checked_div(pivot)?;
+                subtract_row(rest, &multiplier, cross, &mut next);
             }
         }
         core::mem::swap(&mut remaining, &mut next);
