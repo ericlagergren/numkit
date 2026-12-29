@@ -103,6 +103,20 @@ fn alternating_harmonic_identity() -> Test {
 }
 
 #[test]
+fn harmonic_beyond_ten_thousand() -> Test {
+    assert_eq!(MAX_HARMONIC, u32::MAX);
+    // Use a single common denominator and sum integers without
+    // reducing any intermediate fraction.
+    let n = 10_001;
+    let denominator = factorial(n)?;
+    let numerator: BigUint = (1..=n).map(|k| &denominator / k).sum();
+    let value = harmonic(n)?;
+    assert_eq!(value, Rational::from_ratio(numerator.into(), denominator)?);
+    assert_eq!(value - harmonic(n - 1)?, Rational::new(1, u128::from(n))?);
+    Ok(())
+}
+
+#[test]
 fn bernoulli_generating_function() -> Test {
     assert_eq!(bernoulli(0)?, Rational::ONE);
     assert_eq!(bernoulli(1)?, Rational::new(-1, 2)?);
@@ -134,8 +148,6 @@ fn budget_edges() -> Test {
         binomial(u32::MAX, MAX_BINOMIAL_TERMS + 1),
         Err(ConversionError::Range)
     );
-    assert_eq!(harmonic(MAX_HARMONIC + 1), Err(ConversionError::Range));
-    assert_eq!(harmonic(u32::MAX), Err(ConversionError::Range));
     assert_eq!(
         bernoulli(MAX_EVEN_BERNOULLI + 2),
         Err(ConversionError::Range)
@@ -146,11 +158,6 @@ fn budget_edges() -> Test {
     assert_eq!(factorial(MAX_FACTORIAL)?.trailing_zeros(), Some(99_994));
     let k = MAX_BINOMIAL_TERMS;
     assert_eq!(binomial(2 * k, k)? * k, binomial(2 * k, k - 1)? * (k + 1));
-    let n = MAX_HARMONIC;
-    assert_eq!(
-        harmonic(n)? - harmonic(n - 1)?,
-        Rational::new(1, u128::from(n))?
-    );
     // Von Staudt–Clausen gives exactly these primes for index 1024.
     assert_eq!(
         bernoulli(MAX_EVEN_BERNOULLI)?.denominator(),

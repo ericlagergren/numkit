@@ -10,7 +10,7 @@ reduced fractions. To obtain a rounded decimal from a fraction, use
 | `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 100,000 |
 | `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
 | `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | Every `u32` index (`MAX_FIBONACCI` = `u32::MAX`) |
-| `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | `MAX_HARMONIC` = 10,000 |
+| `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | Every `u32` index (`MAX_HARMONIC` = `u32::MAX`) |
 | `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | `MAX_EVEN_BERNOULLI` = 1,024 for even indices |
 
 **B₁ = −1/2.** Every larger odd index gives zero without using the
@@ -33,10 +33,10 @@ limit returns `ConversionError::Range` before constructing any large value.
   so the larger member of the final pair fits in n+1 bits. Both the
   output and the working integers grow linearly in bit length with n.
   Choose an index that leaves room for the multiplication scratch space.
-- Harmonic numbers use a balanced tree of rational additions. Each
-  partial denominator divides the product of its indices and thus n!.
-  Its numerator is at most n times that product. Both product and
-  addition trees have logarithmic depth.
+- [Harmonic numbers](harmonic.md) use a balanced tree of n−1 rational
+  additions for n > 0. Its depth is at most 32. Each denominator divides
+  the least common multiple of 1 through n. Both components take O(n)
+  bits, including the intermediate sums before final reduction.
 - For n = 2m > 0, form the positive tangent number Tₘ, the derivative of
   order 2m−1 of tan at zero. The identity tan(x) = cot(x) − 2 cot(2x)
   and the Bernoulli generating function give

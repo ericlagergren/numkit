@@ -30,7 +30,7 @@ pub const MAX_BINOMIAL_TERMS: u32 = 10_000;
 /// Largest index representable by the argument type of [`fibonacci`].
 pub const MAX_FIBONACCI: u32 = u32::MAX;
 /// Largest argument for [`harmonic`].
-pub const MAX_HARMONIC: u32 = 10_000;
+pub const MAX_HARMONIC: u32 = u32::MAX;
 /// Largest even index for [`bernoulli`]. All odd indices are inexpensive.
 pub const MAX_EVEN_BERNOULLI: u32 = 1_024;
 
@@ -96,28 +96,39 @@ pub fn fibonacci(n: u32) -> Result<BigUint, ConversionError> {
 }
 
 /// The sum of 1/j over 1 ≤ j ≤ n. The empty sum is zero.
+/// The balanced sum takes n−1 rational additions when n is positive.
+/// Choose n to allow time and memory for the reduced fractions and
+/// the arithmetic workspace.
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_HARMONIC`].
+/// Every `u32` index is accepted. All denominators are positive.
 pub fn harmonic(n: u32) -> Result<Rational, ConversionError> {
-    if n > MAX_HARMONIC {
-        return Err(ConversionError::Range);
-    }
     if n == 0 {
         return Ok(Rational::ZERO);
     }
-    reciprocals(1, n + 1)
+    reciprocals(1, n)
 }
 
-/// Sum a nonempty half-open range with comparable operand sizes in
-/// each addition. Rational addition cancels common denominator factors.
+/// The inclusive endpoint can be u32::MAX. In a nonsingleton range
+/// lo ≤ mid < hi, so both halves are nonempty and mid + 1 fits.
 fn reciprocals(lo: u32, hi: u32) -> Result<Rational, ConversionError> {
-    if hi - lo == 1 {
+    if lo == hi {
         return Rational::new(1, u128::from(lo));
     }
     let mid = lo.midpoint(hi);
-    Ok(reciprocals(lo, mid)? + reciprocals(mid, hi)?)
+    Ok(reciprocals(lo, mid)? + reciprocals(mid + 1, hi)?)
+}
+
+#[test]
+fn last_reciprocals() -> Result<(), ConversionError> {
+    let n = u32::MAX;
+    let mut expected = Rational::ZERO;
+    for offset in 0..=16 {
+        expected += Rational::new(1, u128::from(n - offset))?;
+        assert_eq!(reciprocals(n - offset, n)?, expected);
+    }
+    Ok(())
 }
 
 /// The Bernoulli number Bₙ defined by the generating function
