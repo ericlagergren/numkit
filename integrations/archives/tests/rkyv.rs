@@ -1,7 +1,7 @@
 //! Real rkyv consumers and numeric validation after structural checks.
 #![cfg(feature = "rkyv")]
 
-use numkit::{Decimal, Dpd64, Fixed64, Rational, Rational32};
+use numkit::{BigInt, BigUint, Decimal, Dpd64, Fixed64, Rational, Rational32};
 use numkit_archives::{Num, Number};
 use rkyv::{
     Archive, Archived, Deserialize, Serialize, access, deserialize, from_bytes, rancor::Error,
@@ -66,11 +66,12 @@ fn golden_root_and_bounds() -> Test {
 
 #[test]
 fn structural_validity_is_insufficient() -> Test {
+    let max = Rational32::MAX_BYTES.ok_or("expected Rational32 bound")?;
     let invalid = [
         vec![0x81, 4, 6], // unreduced fraction
         vec![0x80, 1],    // negative zero
         vec![1, 1, 0],    // zero denominator
-        vec![1; Rational32::MAX_BYTES + 1],
+        vec![1; max + 1],
     ];
     for payload in invalid {
         let bytes = to_bytes::<Error>(&payload)?;
@@ -98,6 +99,27 @@ fn archive_preserves_raw_words() -> Test {
     assert_eq!(
         from_bytes::<Num<Dpd64>, Error>(&bytes)?.0.to_bits(),
         x.to_bits()
+    );
+    Ok(())
+}
+
+#[test]
+fn large_arbitrary_precision_round_trips() -> Test {
+    let big_rational =
+        Rational::from_ratio(BigInt::from(1) << 68_000_000usize, BigUint::from(3u8))?;
+    let rational_bytes = to_bytes::<Error>(&Num(big_rational.clone()))?;
+    assert!(rational_bytes.len() > 8 * 1024 * 1024);
+    assert_eq!(
+        from_bytes::<Num<Rational>, Error>(&rational_bytes)?.0,
+        big_rational
+    );
+
+    let big_decimal = Decimal::from(BigUint::from(1u8) << 34_000_000usize);
+    let decimal_bytes = to_bytes::<Error>(&Num(big_decimal.clone()))?;
+    assert!(decimal_bytes.len() > 4_152_420);
+    assert_eq!(
+        from_bytes::<Num<Decimal>, Error>(&decimal_bytes)?.0,
+        big_decimal
     );
     Ok(())
 }

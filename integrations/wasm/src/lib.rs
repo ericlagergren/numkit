@@ -16,14 +16,11 @@ export interface Result128 {
 "#;
 
 // Avoid string coercion, including TextEncoder's implicit conversion of
-// Number to already-rounded text. Check the JS length before copying.
+// Number to already-rounded text.
 fn text(input: &JsValue) -> Result<String, JsValue> {
     let s = input
         .dyn_ref::<JsString>()
         .ok_or_else(|| TypeError::new("expected a primitive string"))?;
-    if s.length() > 65_536 {
-        return Err(RangeError::new("string exceeds 65536 UTF-16 code units").into());
-    }
     s.as_string()
         .ok_or_else(|| TypeError::new("expected a primitive string").into())
 }

@@ -85,3 +85,26 @@ fn invalid_payloads() -> Test {
     assert!(Num::<Fixed32<0>>::from_bytes(&[0x80]).is_err());
     Ok(())
 }
+
+#[test]
+fn large_arbitrary_precision_payloads() -> Test {
+    assert_eq!(Decimal::MAX_BYTES, None);
+    assert_eq!(Rational::MAX_BYTES, None);
+    assert_eq!(Rational32::MAX_BYTES, Some(9));
+    assert_eq!(Bid32::MAX_BYTES, Some(4));
+
+    let big_rational =
+        Rational::from_ratio(BigInt::from(1) << 68_000_000usize, BigUint::from(3u8))?;
+    let rational_bytes = Num(big_rational.clone()).to_bytes()?;
+    assert!(rational_bytes.len() > 8 * 1024 * 1024);
+    assert_eq!(
+        Num::<Rational>::from_bytes(&rational_bytes)?.0,
+        big_rational
+    );
+
+    let big_decimal = Decimal::from(BigUint::from(1u8) << 34_000_000usize);
+    let decimal_bytes = Num(big_decimal.clone()).to_bytes()?;
+    assert!(decimal_bytes.len() > 4_152_420);
+    assert_eq!(Num::<Decimal>::from_bytes(&decimal_bytes)?.0, big_decimal);
+    Ok(())
+}

@@ -5,11 +5,11 @@ use core::{fmt, str::FromStr};
 use num_bigint::Sign;
 
 use super::{Fixed32, Fixed64, Fixed96, Fixed128, Fixed256};
-use crate::{BigInt, Context, ConversionError, Decimal, MAX_PRECISION, Operand, Rounding, Status};
+use crate::{BigInt, Context, ConversionError, Decimal, Operand, Rounding, Status};
 #[cfg(has_allocator_api)]
 use crate::{DecimalAllocator, allocator::Global};
 
-/// A signed integer of up to [`MAX_PRECISION`] digits in units of `10^(-S)`.
+/// A signed integer of up to [`Context::MAX_PRECISION`] digits in units of `10^(-S)`.
 ///
 /// Use [`Self::from_raw`] for an already scaled integer, or parse an exact
 /// decimal value. A negative scale counts places left of the decimal point.
@@ -33,7 +33,8 @@ use crate::{DecimalAllocator, allocator::Global};
 /// ```
 ///
 /// Check the exponent and length of untrusted inputs. A short literal
-/// such as `1e9999999` can require ten million coefficient digits.
+/// such as `1e9999999` can require ten million coefficient digits, and
+/// larger exponents expand up to [`Context::MAX_PRECISION`] as memory allows.
 #[derive(Clone)]
 #[must_use]
 pub struct BigFixed<const S: i16, #[cfg(has_allocator_api)] A: DecimalAllocator = Global>(
@@ -141,7 +142,7 @@ impl<const S: i16> BigFixed<S> {
     /// Check the storage invariant after arithmetic. An invalid result
     /// from a finite scale operation signals a coefficient limit.
     fn store(x: Decimal) -> Result<Self, ConversionError> {
-        if !x.is_finite() || x.exp != -i64::from(S) || x.precision() > MAX_PRECISION {
+        if !x.is_finite() || x.exp != -i64::from(S) || x.precision() > Context::MAX_PRECISION {
             return Err(ConversionError::Range);
         }
         if x.is_zero() {
@@ -302,7 +303,15 @@ impl<const S: i16, #[cfg(has_allocator_api)] A: DecimalAllocator> allocated!(A, 
             return Ok(self.retain_allocator(BigFixed::ZERO));
         }
         let shift = i64::from(OUT) - i64::from(S) - i64::from(B);
-        if (a.precision() + b.precision() - 1) as i64 + shift > MAX_PRECISION as i64 {
+        let min_digits = a.precision() as i128 + b.precision() as i128 - 1 + i128::from(shift);
+        if min_digits > Context::MAX_PRECISION as i128 {
+            return Err(ConversionError::Range);
+        }
+        let product_digits = u64::try_from(a.precision() as u128 + b.precision() as u128)
+            .map_err(|_| ConversionError::Range)?;
+        if !crate::coeff::fits(product_digits)
+            || (min_digits > 0 && !u64::try_from(min_digits).is_ok_and(crate::coeff::fits))
+        {
             return Err(ConversionError::Range);
         }
         let mut cx = Context::UNLIMITED;

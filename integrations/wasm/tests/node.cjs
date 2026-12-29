@@ -18,7 +18,11 @@ test("round-trip the value, sign, quantum and diagnostic digits", () => {
     }
     assert.equal(exact128("+0012.300"), "12.300");
     assert.equal(exact128("1".padStart(65536, "0")), "1");
-    assert.throws(() => exact128("1".padStart(65537, "0")), RangeError);
+    assert.equal(exact128("1".padStart(65537, "0")), "1");
+    assert.equal(exact128("1".padStart(100_000, "0")), "1");
+    assert.deepEqual(round128("1." + "0".repeat(100_000) + "1", nearest), {
+        value: "1." + "0".repeat(33), flags: inexact
+    });
 });
 
 test("reject coercions, syntax errors and unrequested rounding", () => {
