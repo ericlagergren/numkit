@@ -2,7 +2,7 @@
 use core::cmp::Ordering;
 
 use numkit::{
-    ConversionError, Decimal, FloatContext, Rational as Q, Rounding, binary,
+    BigUint, ConversionError, Decimal, FloatContext, Rational as Q, Rounding, binary,
     real::{Real, RealEndpoint, RealError},
 };
 
@@ -34,8 +34,8 @@ fn exact_roots<T: RealEndpoint + core::fmt::Debug>() -> Test {
     let unit = Real::<T>::from(Q::new(1, n as u128)?) * Real::from(Q::from_integer(n));
     assert!(!unit.bounds_with(&cx)?.is_singleton());
     let ratio = Q::from_ratio(
-        ((numkit::BigUint::ONE << 164usize) + 1u8).into(),
-        numkit::BigUint::ONE << 182usize,
+        ((BigUint::ONE << 164usize) + 1u8).into(),
+        BigUint::ONE << 182usize,
     )?;
     let mut e = unit.pow(Real::from(ratio)).evaluator();
     assert!(e.step_with_budget(5)?);
@@ -106,6 +106,137 @@ fn wide<T: RealEndpoint + core::fmt::Debug>(to_q: fn(&T) -> Result<Q, Conversion
     Ok(())
 }
 
+/// Non-perfect roots must retain the wide numerator in the directed loop.
+fn wide_near_misses<T: RealEndpoint + core::fmt::Debug>(
+    to_q: fn(&T) -> Result<Q, ConversionError>,
+) -> Test {
+    let cx = T::Context::new(128)?;
+    let n = 1i128 << 60;
+    let base = Real::<T>::from(Q::new(n + 1, n as u128)?);
+    // (1 + 1/(3N))² < 1 + 1/N < (1 + 1/(2N))².
+    // Apply a binomial lower bound and a geometric upper bound.
+    for m in [(1i128 << 31) + 1, (1 << 32) + 1] {
+        let lower = Q::new(3 * n + m, (3 * n) as u128)?;
+        let upper = Q::new(2 * n, (2 * n - m) as u128)?;
+        for (m, lower, upper) in [
+            (m, lower.clone(), upper.clone()),
+            (-m, upper.checked_recip()?, lower.checked_recip()?),
+        ] {
+            for exponent in [
+                Real::from(Q::new(m, 2)?),
+                Real::from(Q::from_integer(3 * m)) / Real::from(6),
+            ] {
+                let mut e = base.clone().pow(exponent).evaluator();
+                e.refine_with(&cx)?;
+                assert_eq!(e.progress().series_terms, 0);
+                let (lo, hi) = e.bounds().ok_or("wide irrational power")?.as_bounds();
+                assert!(lower < to_q(lo)? && to_q(hi)? < upper);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cancel wide exponents before materializing the inner power's fraction.
+fn nested<T: RealEndpoint + core::fmt::Debug>(
+    from_parts: fn(bool, BigUint, i64) -> Result<T, ConversionError>,
+    radix: u8,
+) -> Test {
+    let cx = T::Context::new(16)?;
+    let common = Real::<T>::from_exact(T::unit(-450_000_000)?)?;
+    for q in [(1u64 << 32) - 1, 1 << 32, (1 << 32) + 1, 1u64 << 50] {
+        let padded = Real::from_exact(from_parts(false, (q * u64::from(radix)).into(), -1)?)?;
+        let integer = Real::from(Q::from_integer(i128::from(q)));
+        // Both products can have rounded coefficients, but their
+        // unoccupied radix positions must cancel before division.
+        let numerator = common.clone() * Real::from(3);
+        let denominator = common.clone() * (Real::from(3) * integer.clone());
+        let arithmetic = numerator / denominator;
+        let base = Real::<T>::from(3).pow(padded);
+        assert!(!base.bounds_with(&cx)?.is_singleton());
+        for exponent in [
+            Real::from(Q::new(1, u128::from(q))?),
+            Real::from(1) / integer,
+            arithmetic,
+        ] {
+            let mut e = base.clone().pow(exponent.clone()).evaluator();
+            e.refine_with(&cx)?;
+            let bounds = e.bounds().ok_or("cancelled power")?;
+            assert!(bounds.is_singleton() && bounds.contains(T::from(3)));
+            assert_eq!(e.progress().series_terms, 0);
+            for mode in [Rounding::Floor, Rounding::Ceiling] {
+                assert_eq!(e.try_round_with(&cx.with_rounding(mode))?, Some(T::from(3)));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Verify a non-radix root of a compact leaf without opening its shift.
+fn scaled<T: RealEndpoint + core::fmt::Debug>(
+    from_parts: fn(bool, BigUint, i64) -> Result<T, ConversionError>,
+    p: usize,
+) -> Test {
+    let cx = T::Context::new(p)?;
+    let coefficient = 3u64.pow(18);
+    let shift = 4_294_967_301;
+    for exponent in [shift, -shift] {
+        let base = from_parts(false, coefficient.pow(2).into(), 2 * exponent)?;
+        let expected = from_parts(false, coefficient.into(), exponent)?;
+        let x = Real::<T>::from_exact(base)?;
+        assert!(!x.bounds_with(&cx)?.is_singleton());
+        let root = x.pow(Real::from(Q::new(1, 2)?));
+        let mut e = root.evaluator();
+        e.refine_with(&cx)?;
+        assert_eq!(e.progress().series_terms, 0);
+        assert_eq!(
+            e.try_round_with(&cx.with_rounding(Rounding::Floor))?,
+            Some(expected.clone())
+        );
+        assert_eq!(
+            e.try_round_with(&cx.with_rounding(Rounding::Ceiling))?,
+            Some(expected)
+        );
+    }
+    Ok(())
+}
+
+fn pure_radix_range<T: RealEndpoint + core::fmt::Debug>(dest: T::Context) -> Test {
+    let huge = BigUint::ONE << 160usize;
+    let exponent = Q::from_ratio(huge.into(), BigUint::ONE)?;
+    let base = Real::<T>::from_exact(T::unit(-2)?)?;
+    assert_eq!(
+        base.clone()
+            .pow(Real::from(exponent.clone()))
+            .evaluator()
+            .step(),
+        Err(RealError::Arithmetic(ConversionError::Range))
+    );
+
+    // A subtraction can give the expression an unknown construction-time
+    // sign. The completed power still proves strict positivity.
+    let tiny = (base - Real::from_exact(T::unit(-1)?)?).pow(Real::from(-&exponent));
+    let pure = Real::<T>::from_exact(T::unit(-2)?)?.pow(Real::from(-exponent));
+    for power in [tiny, pure] {
+        let mut e = power.evaluator();
+        e.step()?;
+        let (lo, hi) = e.bounds().ok_or("tiny power")?.as_bounds();
+        assert_eq!(*lo, T::ZERO);
+        assert!(*hi > T::ZERO);
+        assert_eq!(e.try_sign()?, Some(Ordering::Greater));
+
+        assert_eq!(
+            e.try_round_with(&dest.with_rounding(Rounding::Floor))?,
+            Some(T::ZERO)
+        );
+        assert_eq!(
+            e.try_round_with(&dest.with_rounding(Rounding::Ceiling))?,
+            Some(T::unit(dest.precision() as i64 - 1 - dest.exponents().0)?)
+        );
+    }
+    Ok(())
+}
+
 fn interrupt<T: RealEndpoint + core::fmt::Debug>(cx: T::Context) -> Test {
     let mut e = Real::<T>::from(3)
         .pow(Real::from(Q::from_integer(-(1 << 100))))
@@ -148,14 +279,22 @@ fn interrupt<T: RealEndpoint + core::fmt::Debug>(cx: T::Context) -> Test {
 fn decimal() -> Test {
     exact_roots::<Decimal>()?;
     interrupt::<Decimal>(numkit::Context::new(5)?.with_exponents(-10, 10)?)?;
-    wide(Decimal::to_rational)
+    wide(Decimal::to_rational)?;
+    wide_near_misses(Decimal::to_rational)?;
+    nested(Decimal::from_parts, 10)?;
+    scaled(Decimal::from_parts, 12)?;
+    pure_radix_range::<Decimal>(numkit::Context::new(10)?.with_exponents(-10, 10)?)
 }
 
 #[test]
 fn binary() -> Test {
     exact_roots::<binary::Float>()?;
     interrupt::<binary::Float>(binary::Context::new(5)?.with_exponents(-10, 10)?)?;
-    wide(binary::Float::to_rational)
+    wide(binary::Float::to_rational)?;
+    wide_near_misses(binary::Float::to_rational)?;
+    nested(binary::Float::from_parts, 2)?;
+    scaled(binary::Float::from_parts, 40)?;
+    pure_radix_range::<binary::Float>(binary::Context::new(10)?.with_exponents(-10, 10)?)
 }
 
 #[test]

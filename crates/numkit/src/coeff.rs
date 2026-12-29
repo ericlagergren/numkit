@@ -130,6 +130,60 @@ pub(crate) fn fives(n: &mut BigUint, limit: u64) -> u64 {
     divide_out(n, limit, |k| num_traits::Pow::pow(BigUint::from(5u8), k))
 }
 
+/// An exact positive degree root, when the stored integer is a perfect power.
+pub(crate) fn perfect_root(a: &BigUint, n: u64) -> Option<BigUint> {
+    // Any other root is at least two.
+    if n == 0 {
+        return None;
+    }
+    if n == 1 || a <= &BigUint::ONE {
+        return Some(a.clone());
+    }
+    if n >= a.bits() {
+        return None;
+    }
+    let bits = a.bits().div_ceil(n);
+    if n <= bits.max(32)
+        && let Ok(degree) = u32::try_from(n)
+    {
+        let root = a.nth_root(degree);
+        return (root.pow(degree) == *a).then_some(root);
+    }
+    // Search the root's bit-length bracket for large degrees, including
+    // those beyond u32. Newton iteration can take more steps than the
+    // number of bits in the root in this regime.
+    let mut lo = BigUint::ONE << (bits - 1);
+    let mut hi = BigUint::ONE << bits;
+    while &hi - &lo > BigUint::ONE {
+        let mid = (&lo + &hi) >> 1usize;
+        match compare_power(&mid, n, a) {
+            Ordering::Equal => return Some(mid),
+            Ordering::Less => lo = mid,
+            Ordering::Greater => hi = mid,
+        }
+    }
+    (compare_power(&lo, n, a) == Ordering::Equal).then_some(lo)
+}
+
+/// Compare x^n with a without allocating an intermediate more than a bit
+/// wider than a. For nonzero factors, bits(ab) ≥ bits(a) + bits(b) − 1.
+fn compare_power(x: &BigUint, n: u64, a: &BigUint) -> Ordering {
+    let mut value = x.clone();
+    for bit in (0..n.ilog2()).rev() {
+        if value.bits().saturating_mul(2) - 1 > a.bits() {
+            return Ordering::Greater;
+        }
+        value = &value * &value;
+        if n >> bit & 1 != 0 {
+            if value.bits().saturating_add(x.bits()) - 1 > a.bits() {
+                return Ordering::Greater;
+            }
+            value *= x;
+        }
+    }
+    value.cmp(a)
+}
+
 /// Integer square root and whether it is exact, by Zimmermann's recursion.
 /// The root of the leading half determines the next half by one division.
 pub(crate) fn root(n: &BigUint) -> (BigUint, bool) {
@@ -1013,7 +1067,7 @@ mod tests {
     use alloc::{vec, vec::Vec};
     use core::cmp::Ordering;
 
-    use super::{BigUint, Coeff, Small, fives, from_digits, root, ten};
+    use super::{BigUint, Coeff, Small, fives, from_digits, perfect_root, root, ten};
 
     /// Decimal length on either side of a power and after binary conversion.
     #[test]
@@ -1033,6 +1087,16 @@ mod tests {
                 assert_eq!(Coeff::from(v).digits(), digits);
             }
         }
+    }
+
+    #[test]
+    fn high_degree_perfect_roots() {
+        let base = BigUint::from(11u8);
+        let power = base.pow(4097);
+        assert_eq!(perfect_root(&power, 4097), Some(base));
+        assert_eq!(perfect_root(&(&power - 1u8), 4097), None);
+        assert_eq!(perfect_root(&(&power + 1u8), 4097), None);
+        assert_eq!(perfect_root(&power, u64::from(u32::MAX) + 1), None);
     }
 
     /// The defining inequality, near squares and at every length.
