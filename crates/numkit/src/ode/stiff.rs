@@ -169,7 +169,7 @@ fn bounded<const N: usize>(
             (&mid, &first, false),
             (&next, &second, false),
         ] {
-            evaluations += 1;
+            super::count_call(&mut evaluations)?;
             let Some(delta) = increment(base, t, &candidate, h, system)? else {
                 rejected += 1;
                 width = half.abs();

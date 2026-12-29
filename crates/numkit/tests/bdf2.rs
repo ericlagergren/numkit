@@ -363,6 +363,51 @@ fn pivot_exchange_and_stationary_component() -> Test {
 }
 
 #[test]
+fn newton_budget_above_32_reaches_the_error_estimate() -> Test {
+    // For y′ = −y² the first backward Euler equation is z² + z = 10²⁴.
+    // Starting at 10²⁴, the early Newton iterates roughly halve. The
+    // positive root is below 10¹² and still far away after 32 updates.
+    let run = |limit| {
+        solve_bdf2(
+            D::ZERO,
+            D::ONE,
+            &[D::new(1, -24)],
+            &Options {
+                max_attempts: 1,
+                precision: 64,
+                ..controls()
+            },
+            limit,
+            |cx, _, [y], [f], [[jac]]| {
+                *f = -cx.mul(y, y);
+                *jac = -cx.add(y, y);
+                Ok(())
+            },
+        )
+    };
+    let short = run(BdfReport::MAX_NEWTON)?;
+    assert_eq!(short.nonconverged, 1);
+    assert_eq!(short.solution.evaluations, 33);
+    assert!(short.solution.last.is_none());
+    let long = run(64)?;
+    assert_eq!((long.nonconverged, long.singular), (0, 0));
+    assert_eq!(
+        (long.solution.stop, long.solution.rejected),
+        (Stop::Limit, 1)
+    );
+    assert!(
+        long.solution
+            .last
+            .as_ref()
+            .ok_or("missing error estimate")?
+            .ratio
+            > D::ONE
+    );
+    assert_eq!(long, run(u32::MAX)?);
+    Ok(())
+}
+
+#[test]
 fn preflight_and_hard_work_limits() -> Test {
     use ConversionError::{Invalid, Range};
     let large = vec![D::ZERO; 512];
@@ -384,19 +429,17 @@ fn preflight_and_hard_work_limits() -> Test {
         )),
         Err(Invalid)
     );
-    for limit in [0, BdfReport::MAX_NEWTON + 1] {
-        assert_eq!(
-            solve_bdf2(
-                D::ZERO,
-                D::ONE,
-                &[D::ZERO],
-                &controls(),
-                limit,
-                |_, _, _, _, _| Err(Invalid)
-            ),
-            Err(Range)
-        );
-    }
+    assert_eq!(
+        solve_bdf2(
+            D::ZERO,
+            D::ONE,
+            &[D::ZERO],
+            &controls(),
+            0,
+            |_, _, _, _, _| Err(Invalid)
+        ),
+        Err(Range)
+    );
     let r = solve_bdf2(
         D::ONE,
         D::ONE,
@@ -413,8 +456,11 @@ fn preflight_and_hard_work_limits() -> Test {
         D::ZERO,
         D::ONE,
         &[const { D::ZERO }; 16],
-        &controls(),
-        BdfReport::MAX_NEWTON,
+        &Options {
+            max_attempts: u32::MAX,
+            ..controls()
+        },
+        u32::MAX,
         |_, _, _, f, j| {
             f.fill(D::ZERO);
             for row in j {

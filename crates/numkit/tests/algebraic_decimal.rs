@@ -2,8 +2,8 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    AlgebraicReal as A, Context, ConversionError, Decimal, Rational as Q, RationalPolynomial as P,
-    Rounding, Status,
+    AlgebraicReal as A, BigUint, Context, ConversionError, Decimal, Rational as Q,
+    RationalPolynomial as P, Rounding, Status,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -139,25 +139,23 @@ fn adjusted_exponent_extremes() -> Test {
 }
 
 #[test]
-fn high_precision_and_irrational_limits() -> Test {
+fn high_precision_and_exact_irrationals() -> Test {
     let two = Q::from_integer(2);
     let x = A::new(P::new([Q::ONE, Q::ZERO, -&two]), Q::ONE..=two.clone())?;
-    let mut down = Context::new(A::MAX_DECIMAL_PRECISION)?.with_rounding(Rounding::Floor);
-    let mut up = down.with_rounding(Rounding::Ceiling);
-    let lo = x.to_decimal(&mut down).to_rational()?;
-    let hi = x.to_decimal(&mut up).to_rational()?;
-    assert!(&lo * &lo < two);
-    assert!(&hi * &hi > two);
-    assert_eq!(hi - lo, ten(-899)?);
-    for cx in [down, up] {
-        assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+    for precision in [900, 901, 1250] {
+        let mut down = Context::new(precision)?.with_rounding(Rounding::Floor);
+        down.traps = Status::INSUFFICIENT_STORAGE;
+        let mut up = down.with_rounding(Rounding::Ceiling);
+        let lo = x.to_decimal(&mut down).to_rational()?;
+        let hi = x.to_decimal(&mut up).to_rational()?;
+        assert!(&lo * &lo < two);
+        assert!(&hi * &hi > two);
+        assert_eq!(hi - lo, ten(1 - precision as i32)?);
+        for cx in [down, up] {
+            assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+            assert_eq!(cx.check(), Ok(()));
+        }
     }
-
-    let mut large = Context::new(A::MAX_DECIMAL_PRECISION + 1)?;
-    large.traps = Status::INSUFFICIENT_STORAGE;
-    assert!(x.to_decimal(&mut large).is_nan());
-    assert_eq!(large.status(), Status::INSUFFICIENT_STORAGE);
-    assert_eq!(large.check(), Err(Status::INSUFFICIENT_STORAGE));
     let mut exact = Context::UNLIMITED;
     exact.traps = Status::INVALID_OPERATION;
     assert!(x.to_decimal(&mut exact).is_nan());
@@ -201,5 +199,128 @@ fn retains_prior_flags_and_traps() -> Test {
     assert_eq!(cx.check(), Err(Status::INEXACT));
     assert_eq!(cx.precision(), 8);
     assert_eq!(cx.rounding, Rounding::HalfEven);
+    Ok(())
+}
+
+#[test]
+fn high_precision_subnormal_in_every_mode() -> Test {
+    // Enclose √2·10⁻⁶⁵ in a cell of width 10⁻⁹⁶⁶ by integer square root.
+    // The center lies on the same side of every 901-digit rounding
+    // boundary, including subnormal boundaries at exponent −908.
+    let two = Q::from_integer(2);
+    let k = (BigUint::from(10u8).pow(1802) * 2u8).sqrt();
+    let step = ten(-966)?;
+    let lo = Q::from_ratio(k.into(), BigUint::ONE)? * &step;
+    let hi = &lo + &step;
+    let witness = &lo + &step * Q::new(1, 2)?;
+    let target = two * ten(-130)?;
+    assert!(&lo * &lo < target && &hi * &hi > target);
+    let f = P::new([Q::ONE, Q::ZERO, -target]);
+    let pos = A::new(f.clone(), lo.clone()..=hi.clone())?;
+    let neg = A::new(f, -hi..=-lo)?;
+    for mode in MODES {
+        let mut cx = Context::new(901)?
+            .with_rounding(mode)
+            .with_exponents(-8, 8)?;
+        cx.traps = Status::ALL;
+        same(&pos, &witness, cx);
+        same(&neg, &-&witness, cx);
+    }
+    Ok(())
+}
+
+#[test]
+fn short_exact_results_need_no_precision_sized_grid() -> Test {
+    for q in [Q::ZERO, Q::ONE, Q::new(-1, 2)?] {
+        same(&hidden(&q)?, &q, Context::new(Context::MAX_PRECISION)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn clipped_grid_keeps_unrelated_roots_out_and_decade_hits_in() -> Test {
+    let far = Q::from_integer(2).checked_powi(16_384)?;
+    let near = far.checked_recip()?;
+    for sign in [Q::ONE, -Q::ONE] {
+        // The unrelated root at ±0.8 is outside the isolator. Evaluating
+        // the factor across that root would reverse the selected sign.
+        let target = &sign * Q::new(101, 100)?;
+        let factor = P::new([Q::ONE, -&target]);
+        let p = &factor * P::new([Q::ONE, -&sign * Q::new(4, 5)?]);
+        let a = &sign * Q::new(9, 10)?;
+        let b = &sign * Q::new(7, 5)?;
+        let span = if a < b { a..=b } else { b..=a };
+        let root = A::new(p, span)?;
+        for digits in [1, 3, 901] {
+            same(&root, &target, Context::new(digits)?);
+        }
+
+        // A degree-two factor selects exactly the lower decade boundary.
+        let f = P::new([Q::ONE, Q::ZERO, -Q::ONE]);
+        let span = if sign == Q::ONE {
+            near.clone()..=far.clone()
+        } else {
+            -&far..=-&near
+        };
+        let root = A::new(f, span)?;
+        for digits in [2, 901, Context::MAX_PRECISION] {
+            same(&root, &sign, Context::new(digits)?);
+        }
+        same(&root, &sign, Context::UNLIMITED);
+    }
+    Ok(())
+}
+
+#[test]
+fn signed_decades_and_zero_factors() -> Test {
+    for exponent in [-400, 400] {
+        for value in [ten(exponent)?, -ten(exponent)?] {
+            // x²(x²+1)(x−value) has a double zero and a hidden simple
+            // root exactly on the first grid point of its decade.
+            let f = P::new([Q::ONE, -&value, Q::ONE, -&value, Q::ZERO, Q::ZERO]);
+            let a = &value * Q::new(1, 2)?;
+            let b = &value * Q::from_integer(2);
+            let root = A::new(f.clone(), if a < b { a..=b } else { b..=a })?;
+            let radius = ten(exponent - 1)?;
+            let zero = A::new(f, -&radius..=radius)?;
+            assert_eq!(zero.multiplicity(), 2);
+            same(&zero, &Q::ZERO, Context::UNLIMITED);
+            same(&root, &value, Context::UNLIMITED);
+            same(&root, &value, Context::new(901)?);
+            for mode in MODES {
+                let mut cx = Context::new(34)?.with_rounding(mode);
+                cx.traps = Status::ALL;
+                same(&root, &value, cx);
+                same(&root, &value, cx.with_exponents(-8, 8)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn scaled_irrationals_beyond_the_original_cauchy_bound() -> Test {
+    // Place a rational witness in the same 70-place cell as √2.
+    let k = (BigUint::from(10u8).pow(140) * 2u8).sqrt();
+    let witness = (Q::from_ratio(k.into(), BigUint::ONE)? + Q::new(1, 2)?) * ten(-70)?;
+    for exponent in [-400, 400] {
+        let scale = ten(exponent)?;
+        let w = &witness * &scale;
+        let upper = &scale * Q::from_integer(2);
+        let f = P::new([Q::ONE, Q::ZERO, -Q::from_integer(2) * &scale * &scale]);
+        let pos = A::new(f.clone(), Q::ZERO..=upper.clone())?;
+        let neg = A::new(f, -upper..=Q::ZERO)?;
+        for mode in MODES {
+            let mut cx = Context::new(34)?.with_rounding(mode);
+            cx.traps = Status::ALL;
+            for context in [cx, cx.with_exponents(-8, 8)?] {
+                same(&pos, &w, context);
+                same(&neg, &-&w, context);
+            }
+        }
+        let mut exact = Context::UNLIMITED;
+        assert!(pos.to_decimal(&mut exact).is_nan());
+        assert_eq!(exact.status(), Status::INVALID_OPERATION);
+    }
     Ok(())
 }

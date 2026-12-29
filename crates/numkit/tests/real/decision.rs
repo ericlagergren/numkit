@@ -192,8 +192,8 @@ fn identity_requires_a_defined_value() -> Test {
     assert_eq!(same.value, Ordering::Equal);
     assert!(same.bounds.contains_zero() && same.bounds.is_singleton());
     assert_eq!(
-        root.compare(&Real::from(2).sqrt(), 32),
-        Err(RealError::Unresolved)
+        root.compare(&Real::from(2).sqrt(), 32)?.value,
+        Ordering::Equal
     );
     let invalid = Real::from(-1).sqrt();
     assert_eq!(invalid.compare(&invalid, 16), Err(RealError::Domain));
@@ -360,6 +360,42 @@ fn exp_of_log_preserves_domains_and_shared_logarithms() -> Test {
             assert!(result.evaluation.work.terms > 0);
             assert_eq!(gap.decide_sign(limits).evaluation.stop, Stop::Work);
         }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn asymmetric_operations_keep_operand_order_and_domain_checks() -> Test {
+    use numkit::real::{Real, RealEndpoint};
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let a = Real::<T>::from(2);
+        let b = Real::<T>::from(8);
+        for (expr, expected) in [
+            (&a - &b, T::from(-6)),
+            (&b - &a, T::from(6)),
+            (&a / &b, T::from(0.25)),
+            (&b / &a, T::from(4)),
+        ] {
+            let bounds = expr.enclose(8)?;
+            assert!(bounds.is_singleton() && bounds.contains(expected));
+        }
+        let small = a.clone().atan2(b.clone()).enclose(8)?;
+        let large = b.atan2(a).enclose(8)?;
+        assert!(small.as_bounds().0 > &T::ZERO && small.as_bounds().1 < &T::ONE);
+        assert!(large.as_bounds().0 > &T::ONE && large.as_bounds().1 < &T::from(2));
+
+        let zero = Real::<T>::from(0);
+        let one = Real::<T>::from(1);
+        assert_eq!((&one / &zero).sign(32), Err(RealError::Domain));
+        assert_eq!((&zero / &one).sign(32)?.value, Ordering::Equal);
+        assert_eq!(zero.clone().atan2(zero).sign(32), Err(RealError::Domain));
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let uncertain = third * Real::from(3) - &one;
+        assert_eq!((&one / &uncertain).sign(16), Err(RealError::Unresolved));
+        assert_eq!(uncertain.atan2(-one).sign(16), Err(RealError::Unresolved));
         Ok(())
     }
     check::<Decimal>()?;

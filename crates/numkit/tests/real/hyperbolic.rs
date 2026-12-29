@@ -1,8 +1,12 @@
 //! Direct hyperbolic bounds across the two real radices and decimal interval kernels.
 use numkit::{
-    Ball, Context, Decimal as D, Decoration, ExtendedInterval as E,
-    binary::Float,
-    real::{Bounds, DecimalReal, RealEndpoint, RealError, RealSet, SetImage},
+    Ball, Context, Decimal as D, Decoration, ExtendedInterval as E, FloatContext, MAX_EXPONENT,
+    Rounding, Status,
+    binary::{self, Float},
+    real::{
+        Accuracy, Bounds, DecimalReal, Limits, Real, RealEndpoint, RealError, RealSet,
+        ReductionLimits, SetImage, Stop,
+    },
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -52,6 +56,20 @@ fn directed_mpfr_at_reduction_boundaries() -> Test {
             }
         }
 
+        // At p = 18, the Real tail certificate starts at 36. Compare
+        // both ends with MPFR below, at and above this boundary.
+        if op == "tanh" && x >= D::from(35) {
+            let binary = x.to_rational()?.to_binary_exact()?;
+            let (l, h) =
+                defined(RealSet::from(Bounds::singleton(binary)?).tanh_at(18)?)?.into_bounds();
+            for y in [
+                defined(RealSet::from(Bounds::singleton(x.clone())?).tanh_at(18)?)?,
+                Bounds::new(l.to_decimal_exact()?, h.to_decimal_exact()?)?,
+            ] {
+                assert!(y.encloses(reference.clone()), "{line}");
+                assert!(!y.is_singleton());
+            }
+        }
         let point = DecimalReal::try_from(x.clone())?;
         let input = Bounds::singleton(x.clone())?;
         let ball = Ball::new(x.clone(), D::ZERO)?;
@@ -134,4 +152,79 @@ fn check_rounded<T: RealEndpoint + core::fmt::Debug>(p: usize, next: T) -> Test 
 fn symmetry_is_decided_on_outward_bounds() -> Test {
     check_rounded(2, D::new(51, 2))?;
     check_rounded(3, Float::from(0.625))
+}
+
+#[test]
+fn large_tanh_needs_no_series_or_reduction() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let policy = ReductionLimits {
+            max_halvings: 0,
+            max_steps: 0,
+            ..ReductionLimits::default()
+        };
+        for p in [1, 8, 18, 64] {
+            let limits = Limits {
+                initial_precision: p,
+                max_terms: 0,
+                ..Limits::new(p)
+            };
+            let tolerance = T::unit(i64::try_from(p)?)?;
+            let huge = T::unit(-MAX_EXPONENT)?;
+            for magnitude in [T::from(2 * p), huge.clone()] {
+                for negative in [true, false] {
+                    let input = if negative {
+                        -magnitude.clone()
+                    } else {
+                        magnitude.clone()
+                    };
+                    let x = Real::from_exact(input)?.tanh();
+                    let report = x.evaluate_with_reductions(
+                        Accuracy::absolute(tolerance.clone()),
+                        limits,
+                        policy,
+                    );
+                    assert_eq!(report.halvings, 0);
+                    assert_eq!(report.evaluation.work.terms, 0);
+                    let bounds = report.evaluation.result()?;
+                    let mut cx = T::Context::new(p)?;
+                    assert_eq!(bounds.width_with(&mut cx)?, tolerance);
+                    assert!(bounds.contains(if negative { -T::ONE } else { T::ONE }));
+                    assert!(!bounds.is_singleton());
+                }
+            }
+            let x = Real::from_exact(huge.clone())?.tanh();
+            let mut cx = T::Context::new(p)?;
+            assert!(x.enclose(p)?.width_with(&mut cx)? <= tolerance);
+            let symmetric = symmetric(huge.clone(), p, "tanh")?;
+            assert_eq!(symmetric, Bounds::new(-T::ONE, T::ONE)?);
+            let asymmetric = RealSet::from(Bounds::new(T::ZERO, huge)?);
+            assert_eq!(
+                defined(asymmetric.tanh_at(p)?)?,
+                Bounds::new(T::ZERO, T::ONE)?
+            );
+            let below = Real::<T>::from_exact(T::from(2 * p - 1))?.tanh();
+            let failure =
+                below.evaluate_with_reductions(Accuracy::absolute(tolerance), limits, policy);
+            assert_eq!(failure.evaluation.stop, Stop::Error(RealError::Limit));
+        }
+        Ok(())
+    }
+    check::<D>()?;
+    check::<Float>()
+}
+
+#[test]
+fn a_tail_bound_touching_one_does_not_certify_rounding_down() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>(mut cx: T::Context) -> Test {
+        cx = cx.with_rounding(Rounding::Down);
+        cx.raise(Status::CLAMPED);
+        for sign in [-1, 1] {
+            let x = Real::<T>::from(sign * 10_000).tanh();
+            assert_eq!(x.round_with(&cx, 32), Err(RealError::Unresolved));
+            assert_eq!(cx.status(), Status::CLAMPED);
+        }
+        Ok(())
+    }
+    check::<D>(Context::new(3)?.with_exponents(-2, 3)?)?;
+    check::<Float>(binary::Context::new(3)?.with_exponents(-2, 3)?)
 }

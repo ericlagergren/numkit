@@ -200,18 +200,15 @@ fn powers_and_degree_cap() -> Test {
 }
 
 #[test]
-fn step_limit_precedes_even_a_shortcut() -> Test {
+fn full_scalar_budget_keeps_shortcuts_and_domain_errors() -> Test {
     let z = gaussian(0, 0)?;
-    let max = A::MAX_STEPS;
-    assert_eq!(exact(z.try_add(&z, max))?, z);
-    assert_eq!(z.try_norm_sqr(max + 1), Err(ConversionError::Range));
-    for result in [
-        z.try_add(&z, max + 1),
-        z.try_sub(&z, max + 1),
-        z.try_mul(&z, max + 1),
-        z.try_div(&z, max + 1),
-    ] {
-        assert_eq!(result, Err(ConversionError::Range));
-    }
+    let steps = u32::MAX;
+    assert_eq!(exact(z.try_norm_sqr(steps))?, z.re);
+    assert_eq!(exact(z.try_add(&z, steps))?, z);
+    assert_eq!(exact(z.try_sub(&z, steps))?, z);
+    assert_eq!(exact(z.try_mul(&z, steps))?, z);
+    assert_eq!(z.try_div(&z, steps), Err(ConversionError::DivisionByZero));
+    let w = gaussian(1, 2)?;
+    assert_eq!(exact(w.try_div(&w, steps))?, gaussian(1, 0)?);
     Ok(())
 }
