@@ -1,7 +1,7 @@
 # Checked logarithms at fixed and runtime scales
 
 The five signed `Fixed*` widths, `Numeric`, `Compact64`, `Scaled96`,
-`Scaled128`, `Scaled256` and `DotNetDecimal` provide [six const
+`Scaled128`, `Scaled256` and `DotNetDecimal` provide [the following const
 methods](../../crates/numkit/src/fixed/shifted_logs.rs). Each rounds
 once at the destination, without allocation.
 
@@ -20,6 +20,59 @@ The shifted methods preserve the sign and scale of zero. Other exact
 results prefer scale zero on runtime formats, including positive zero
 at x = 1 for the ordinary logarithms. Inexact answers use the finest
 scale whose rounded coefficient fits.
+
+## Log-sum-exp
+
+For two operands of the same type, `x.checked_logaddexp(y, mode)`
+rounds ln(exp(x) + exp(y)) once. Write a = max(x,y), b = min(x,y)
+and D = a − b. The answer is a + ln(1 + exp(−D)), strictly above a
+by at most ln 2. The [bounded difference](../../crates/numkit/src/bounded/terms.rs)
+uses 81 leading positions for two inputs of at most 77 digits each.
+If a smaller operand loses any digits, its leading digit is at least
+five places below the larger one. The sticky bit and borrow preserve
+the sign and leading position of the difference.
+
+Two cases need only the direction of the correction.
+
+* When the adjusted exponent of nonzero a is at least 78, even the
+  spacing toward zero just below a power of ten is at least 10 for
+  a 77-digit coefficient. Half that spacing exceeds ln 2.
+* When D ≥ 10^10, the correction is less than exp(−D), hence less
+  than 10^(−2147483649) because exp(3) > 10. This is below half of
+  the finest quantum even at the maximum signed 32-bit scale.
+
+In either case a is already representable. Add 10^(−2147483649)
+using the same bounded sum to select the correct side of a. This
+also handles a zero, the asymmetric coefficient limits and a carry
+that requires a coarser runtime scale.
+
+Otherwise |a| < 10^78 and |b| < 10^79. Enclose both magnitudes at
+150 fractional places using at most 229 decimal digits. This gives
+a gap interval of width at most two units. The
+[shared word kernel](stable-logs.md#two-argument-logarithm-on-bid-and-dpd-words)
+uses a larger gap limit here to cover the runtime scales. Dividing
+the lower gap by an upper bound on ln 10 gives an integer k < 5 × 10^9.
+The upper remainder stays below ln 10 + (k+3) × 10^−150 < 2.31.
+The directed series bounds still apply and the signed 64-bit exponent
+holds −k−150, including beyond the signed 32-bit scale range.
+
+[Add both correction bounds](../../crates/numkit/src/interchange/transcendental/logaddexp.rs)
+to a before choosing a scale. Require matching signs and matching
+rounded coefficients and scales. Two overflowing endpoints give
+`ConversionError::Range`. Other unresolved cases give
+`ConversionError::Inexact`. For example two equal arguments close
+to −ln 2 can cancel 76 digits, leaving enough information to round
+to a fixed quantum but too little for a full `Scaled256` coefficient.
+
+The [tests](../../crates/numkit/tests/fixed_logaddexp.rs) cover both
+operand orders in all ten modes. The [generator](../../tools/fixed_logaddexp.py)
+checks directed MPFR brackets with Arb before projecting each endpoint
+with libmpdec. It uses MPFR 4.2 on LP64 and python-flint 0.9.0.
+
+```sh
+python3 -B tools/fixed_logaddexp.py | diff -u crates/numkit/tests/fixed_logaddexp.txt -
+cargo test --locked -p numkit --no-default-features --test fixed_logaddexp --test word_logaddexp
+```
 
 ## Ordinary arguments
 

@@ -142,11 +142,14 @@ fn division_by_zero_checks_the_roots() -> Test {
         assert_eq!(x.try_div(&z, 0), Err(ConversionError::DivisionByZero));
     }
 
-    // Squaring this component would exceed the coefficient limit.
+    // Squaring this component needs a 1001-bit coefficient.
     let big = q(2).checked_powi(500)?;
     let reciprocal = big.checked_recip()?;
     let axis = embed(Complex::new(Q::ZERO, big.clone()))?;
-    assert_eq!(axis.try_norm_sqr(0), Err(ConversionError::Range));
+    assert_eq!(
+        exact(axis.try_norm_sqr(0))?,
+        A::try_from(q(2).checked_powi(1000)?)?
+    );
     assert_eq!(
         exact(one.try_div(&axis, 0))?,
         embed(Complex::new(Q::ZERO, -&reciprocal))?
@@ -160,12 +163,16 @@ fn division_by_zero_checks_the_roots() -> Test {
     assert_eq!(w.try_div(&z, 0), Err(ConversionError::DivisionByZero));
     assert_eq!(exact(z.try_div(&w, 0))?, z);
     assert_eq!(exact(w.try_div(&w, 0))?, one);
-    assert_eq!(one.try_div(&w, 0), Err(ConversionError::Range));
+    let half = q(2).checked_powi(-501)?;
+    assert_eq!(
+        exact(one.try_div(&w, 0))?,
+        embed(Complex::new(half.clone(), -half))?
+    );
     Ok(())
 }
 
 #[test]
-fn powers_and_degree_cap() -> Test {
+fn powers_and_degree_growth() -> Test {
     let x = root(p([1, 0, 0, 0, 0, 0, -2]), 1, 2)?;
     let y = root(p([1, 0, 0, 0, 0, 0, -3]), 1, 2)?;
     let zero = A::try_from(Q::ZERO)?;
@@ -177,7 +184,9 @@ fn powers_and_degree_cap() -> Test {
         z.try_mul(&w, 8),
         z.try_div(&w, 8),
     ] {
-        assert_eq!(result, Err(ConversionError::Range));
+        let result = exact(result)?;
+        assert_eq!(result.re.polynomial().degree(), Some(36));
+        assert_eq!(result.im, zero);
     }
     let square = root(p([1, 0, 0, -2]), 1, 2)?;
     assert_eq!(exact(z.try_norm_sqr(0))?, square);
@@ -200,18 +209,15 @@ fn powers_and_degree_cap() -> Test {
 }
 
 #[test]
-fn step_limit_precedes_even_a_shortcut() -> Test {
+fn full_scalar_budget_keeps_shortcuts_and_domain_errors() -> Test {
     let z = gaussian(0, 0)?;
-    let max = A::MAX_STEPS;
-    assert_eq!(exact(z.try_add(&z, max))?, z);
-    assert_eq!(z.try_norm_sqr(max + 1), Err(ConversionError::Range));
-    for result in [
-        z.try_add(&z, max + 1),
-        z.try_sub(&z, max + 1),
-        z.try_mul(&z, max + 1),
-        z.try_div(&z, max + 1),
-    ] {
-        assert_eq!(result, Err(ConversionError::Range));
-    }
+    let steps = u32::MAX;
+    assert_eq!(exact(z.try_norm_sqr(steps))?, z.re);
+    assert_eq!(exact(z.try_add(&z, steps))?, z);
+    assert_eq!(exact(z.try_sub(&z, steps))?, z);
+    assert_eq!(exact(z.try_mul(&z, steps))?, z);
+    assert_eq!(z.try_div(&z, steps), Err(ConversionError::DivisionByZero));
+    let w = gaussian(1, 2)?;
+    assert_eq!(exact(w.try_div(&w, steps))?, gaussian(1, 0)?);
     Ok(())
 }

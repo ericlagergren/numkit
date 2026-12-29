@@ -283,11 +283,11 @@ fn validation_and_callback_failures() {
         run(controls(), &vec![D::ONE; Options::MAX_COMPONENTS + 1]),
         Err(Range)
     );
-    let bad = Options {
+    let large = Options {
         max_attempts: Options::MAX_ATTEMPTS + 1,
         ..controls()
     };
-    assert_eq!(run(bad, &[D::ZERO]), Err(Range));
+    assert_eq!(run(large, &[D::ZERO]), Err(Inexact));
     let mut calls = 0;
     let result = solve_rk45(D::ZERO, D::ONE, &[D::ZERO], &controls(), |_, _, _, out| {
         calls += 1;

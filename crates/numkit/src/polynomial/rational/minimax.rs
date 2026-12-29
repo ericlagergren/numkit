@@ -1,35 +1,18 @@
 //! Exact polynomial minimax certificates from ordered contacts.
 
-use core::ops::RangeInclusive;
+use core::{alloc::Layout, ops::RangeInclusive};
 
-use super::{RationalPolynomial, common_denominator};
+use super::RationalPolynomial;
 use crate::{ConversionError, Rational, RealRootRegion};
 
-/// Check polynomial sizes before any multiplication or factorization.
-fn validate(p: &RationalPolynomial) -> Result<(), ConversionError> {
-    if p.degree()
-        .is_some_and(|n| n > RationalPolynomial::MAX_MINIMAX_DEGREE)
-    {
-        return Err(ConversionError::Range);
-    }
-    for c in p.coefficients() {
-        c.check_bits(RationalPolynomial::MAX_MINIMAX_BITS)?;
-    }
-    let limit = RationalPolynomial::MAX_MINIMAX_DENOMINATOR_BITS;
-    if common_denominator(p.coefficients(), limit).bits() > limit {
-        return Err(ConversionError::Range);
-    }
-    Ok(())
-}
-
 impl RationalPolynomial {
-    /// Maximum input degree. The contact polynomial has at most twice this degree.
+    /// Historical degree limit, retained for compatibility and no longer enforced.
     pub const MAX_MINIMAX_DEGREE: usize = 16;
-    /// Maximum bits in either reduced component of each rational input.
+    /// Historical rational component bit limit, no longer enforced.
     pub const MAX_MINIMAX_BITS: u64 = 512;
-    /// Maximum bits in the common coefficient denominator of either polynomial.
+    /// Historical common denominator bit limit, no longer enforced.
     pub const MAX_MINIMAX_DENOMINATOR_BITS: u64 = 1024;
-    /// Maximum number of bisections shared by all contact regions.
+    /// Historical bisection limit, no longer enforced.
     pub const MAX_MINIMAX_STEPS: u32 = 4096;
 
     /// Check whether `candidate` is a best uniform approximation to
@@ -47,6 +30,12 @@ impl RationalPolynomial {
     /// - `Ok(None)` means the contact order remains unresolved after
     ///   at most `steps` bisections.
     ///
+    /// The split budget is shared by all contacts. It does not bound
+    /// the initial factorization or the cost of a split. The contact
+    /// polynomial has twice the target degree. Sturm chains can require
+    /// quadratically many coefficients and large integer temporaries.
+    /// Limit degree, rational sizes and steps for untrusted inputs.
+    ///
     /// ```
     /// use numkit::{Rational as Q, RationalPolynomial as P};
     /// let f = P::new([2, 1, -1].map(Q::from_integer));
@@ -61,11 +50,8 @@ impl RationalPolynomial {
     ///
     /// Returns [`ConversionError::Invalid`] for a negative error or a
     /// domain without strictly increasing endpoints. Returns
-    /// [`ConversionError::Range`] when an input polynomial exceeds
-    /// [`Self::MAX_MINIMAX_DEGREE`], a rational component exceeds
-    /// [`Self::MAX_MINIMAX_BITS`], a common coefficient denominator exceeds
-    /// [`Self::MAX_MINIMAX_DENOMINATOR_BITS`] or the step budget exceeds
-    /// [`Self::MAX_MINIMAX_STEPS`].
+    /// [`ConversionError::Range`] if the contact coefficient array
+    /// would exceed the platform's allocation size limit.
     pub fn certify_minimax(
         &self,
         candidate: &Self,
@@ -74,17 +60,9 @@ impl RationalPolynomial {
         domain: RangeInclusive<Rational>,
         steps: u32,
     ) -> Result<Option<bool>, ConversionError> {
-        if steps > Self::MAX_MINIMAX_STEPS {
-            return Err(ConversionError::Range);
-        }
-        for x in [domain.start(), domain.end(), error] {
-            x.check_bits(Self::MAX_MINIMAX_BITS)?;
-        }
         if domain.start() >= domain.end() || error < &Rational::ZERO {
             return Err(ConversionError::Invalid);
         }
-        validate(self)?;
-        validate(candidate)?;
         if candidate.degree().is_some_and(|n| n > degree) {
             return Ok(Some(false));
         }
@@ -94,6 +72,10 @@ impl RationalPolynomial {
             return Ok(Some(error == &Rational::ZERO && self == candidate));
         }
 
+        // The candidate has strictly lower degree, so the product has
+        // 2n − 1 coefficients. The existing nonempty slice has n ≤ isize::MAX.
+        let n = self.coefficients().len();
+        Layout::array::<Rational>(2 * n - 1).map_err(|_| ConversionError::Range)?;
         let residual = self - candidate;
         let level = Self::new([error.clone()]);
         let positive = &residual - &level;
@@ -102,7 +84,7 @@ impl RationalPolynomial {
         // is already isolated. Endpoint contacts are separate points.
         let width = domain.end() - domain.start();
         let report = contacts.isolate_real_roots(domain.clone(), &width, steps)?;
-        // degree < self.degree() ≤ MAX_MINIMAX_DEGREE here.
+        // degree < self.degree() = n − 1, so degree + 2 ≤ n.
         let required = degree + 2;
         if report.count.distinct < required {
             return Ok(Some(false));
