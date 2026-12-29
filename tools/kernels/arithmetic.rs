@@ -116,3 +116,53 @@ pub(super) fn divisions(s: &mut u128) {
         }
     }
 }
+
+/// Cache pressure, varying sizes, and plan retention have different costs.
+pub(super) fn reuse(s: &mut u128) {
+    let mut ctx = Context::UNLIMITED;
+    let mut sweep = vec![0u8; 128 << 20];
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    let inputs: Vec<_> = [512, 1024, 4096, 8192, 10241, 10240, 8307, 2048]
+        .into_iter()
+        .map(|n| (n, input(s, n), input(s, n)))
+        .collect();
+    for (n, a, b) in &inputs {
+        let want = ctx.mul(a, b);
+        super::measure_after(
+            &format!("cold-{n}"),
+            &[(a, b)],
+            1,
+            || {
+                for x in sweep.iter_mut().step_by(64) {
+                    *x = x.wrapping_add(1);
+                }
+                bb(&sweep);
+            },
+            |(x, y)| {
+                ctx.mul_into_with_scratch(&mut out, x, y, &mut scratch);
+                out.exponent()
+            },
+        );
+        assert_eq!(out, want);
+    }
+    let addend = Decimal::ONE;
+    measure("mixed-fma-scratch", &[()], 2, |()| {
+        for (_, a, b) in &inputs {
+            bb(ctx.fma_into_with_scratch(&mut out, bb(a), bb(b), &addend, &mut scratch));
+        }
+        out.exponent()
+    });
+    for (_, a, b) in &inputs {
+        ctx.fma_into_with_scratch(&mut out, a, b, &addend, &mut scratch);
+        assert_eq!(out, ctx.fma(a, b, &addend));
+    }
+    #[cfg(count)]
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        let before = super::counter::LIVE.load(Relaxed);
+        drop(scratch);
+        let bytes = before - super::counter::LIVE.load(Relaxed);
+        eprintln!("mixed-fma-scratch retained {bytes} bytes excluding the destination");
+    }
+}

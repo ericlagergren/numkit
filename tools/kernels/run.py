@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SAMPLES = 20
-ARITHMETIC = {'elementary', 'products', 'divisions'}
+ARITHMETIC = {'elementary', 'products', 'divisions', 'reuse'}
 ALLOC_SUITES = ARITHMETIC | {'ntt', 'scratch', 'destinations', 'workloads'}
 
 
@@ -141,7 +141,8 @@ def compare(roots, suite, output):
                     products = n * (8 if k == 'mixed-fma' else 1)
                     if calls > products:
                         raise ValueError(f'{k} allocated {calls} times for {products} products')
-                if suite not in ALLOC_SUITES and calls:
+                warm = suite == 'reuse' or (suite == 'products' and k.startswith('warm-'))
+                if (warm or suite not in ALLOC_SUITES) and calls:
                     raise ValueError(f'{k} allocated {calls} times')
 
 
