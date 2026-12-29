@@ -1128,3 +1128,5 @@ cached operands and interrupted retries.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.
+See [rounding witnesses](WITNESS.md) for independently checkable
+records of individual rounding decisions.

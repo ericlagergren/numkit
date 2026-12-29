@@ -282,21 +282,23 @@ fn zero_volume_preflight_and_checked_limits() -> Test {
             Err(RealError::Unresolved)
         })
     };
-    for (p, budget) in [(0, 1), (513, 1), (8, 0), (8, 257)] {
+    for (p, budget) in [
+        (0, 1),
+        (cubature::MAX_PRECISION + 1, 1),
+        (8, 0),
+        (8, cubature::MAX_PANELS + 1),
+    ] {
         assert_eq!(run(p, budget, D::ZERO), Err(RealError::Limit));
     }
     for t in [D::NAN, D::INFINITY, -D::ONE] {
         assert_eq!(run(8, 1, t), Err(RealError::Domain));
     }
-    let giant: D = "3".repeat(cubature::MAX_DIGITS + 1).parse()?;
-    assert_eq!(run(8, 1, giant.clone()), Err(RealError::Limit));
-    let image = Bounds::singleton(giant)?;
-    assert_eq!(
-        integrate(&[D::ZERO], &[D::ONE], 8, &D::ZERO, 1, |_, _| Ok(
-            image.clone()
-        )),
-        Err(RealError::Limit)
-    );
+    let giant: D = "3".repeat(4097).parse()?;
+    let image = Bounds::singleton(giant.clone())?;
+    let r = integrate(&[D::ZERO], &[D::ONE], 4097, &giant, 1, |_, _| {
+        Ok(image.clone())
+    })?;
+    assert_eq!(r.bounds, image);
     assert_eq!(
         integrate(&[], &[], 8, &D::ZERO, 1, |_, _| point(1)),
         Err(RealError::Limit)
@@ -310,13 +312,13 @@ fn zero_volume_preflight_and_checked_limits() -> Test {
 }
 
 #[test]
-fn maximum_panels_count_and_work() -> Test {
+fn panel_count_and_work_above_256() -> Test {
     let mut calls = 0;
-    let r = integrate(&[D::ZERO], &[D::ONE], 512, &D::ZERO, 256, |_, _| {
+    let r = integrate(&[D::ZERO], &[D::ONE], 512, &D::ZERO, 257, |_, _| {
         calls += 1;
         span(-1, 1)
     })?;
-    assert_eq!((r.stop, r.panels, r.evaluations), (Stop::Budget, 256, 511));
+    assert_eq!((r.stop, r.panels, r.evaluations), (Stop::Budget, 257, 513));
     assert_eq!(r.evaluations, calls);
     assert_eq!(r.bounds, span(-1, 1)?);
     Ok(())

@@ -14,12 +14,13 @@ pub use subdivision::{
 
 /// Maximum number of state coordinates.
 pub const MAX_DIMENSION: usize = 8;
-/// Maximum Taylor degree before the first omitted vector.
-pub const MAX_ORDER: usize = 512;
+/// Maximum Taylor degree allowing both the first omitted index and
+/// the next divisor in the geometric tail estimate to fit in `usize`.
+pub const MAX_ORDER: usize = usize::MAX - 2;
 /// Maximum requested number of significant digits.
-pub const MAX_PRECISION: usize = 512;
+pub const MAX_PRECISION: usize = Context::MAX_PRECISION - 16;
 /// Maximum coefficient length of each input endpoint.
-pub const MAX_INPUT_DIGITS: usize = 4096;
+pub const MAX_INPUT_DIGITS: usize = Context::MAX_PRECISION;
 
 /// Enclosures for one elapsed-time interval.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,8 +69,8 @@ pub struct Report<const N: usize> {
 /// # Errors
 ///
 /// Returns [`RealError::Limit`] for dimensions outside 1 through 8,
-/// degree above 512, precision outside 1 through 512, or input endpoints
-/// with more than 4,096 coefficient digits. Unless the omitted vector
+/// degree above [`MAX_ORDER`], precision outside 1 through [`MAX_PRECISION`], or input
+/// endpoints with more than [`MAX_INPUT_DIGITS`] digits. Unless the omitted vector
 /// vanishes, the computed upper bound on ‖S‖∞ / (order+2) must be
 /// strictly below one. Otherwise increase the degree or shorten the
 /// interval. Arithmetic errors including intermediate overflow propagate.
