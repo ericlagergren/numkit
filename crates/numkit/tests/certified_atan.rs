@@ -248,3 +248,23 @@ fn refinement_near_midpoints() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn wide_reciprocal_angle_reductions() -> Test {
+    // Independent rational oracle: the alternating sums with 1800 and
+    // 1801 terms have the same floor after multiplication by 10^1300.
+    // 3/10 subtracts a residual, 4/11 adds one, and 31/151 needs
+    // several reductions even after the original ratio is projected.
+    for (n, d, suffix) in [
+        (3, 10, "04959394270978525362359213363067795"),
+        (4, 11, "03378454380008910025157453794027819"),
+        (31, 151, "07198971576879564795398283921538137"),
+    ] {
+        let mut cx = Context::new(1300)?.with_rounding(Rounding::Floor);
+        let y = cx.atan2_certified(&Decimal::from(n), &Decimal::from(d));
+        assert_eq!(y.precision(), 1300);
+        assert!(y.to_string().ends_with(suffix));
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
