@@ -503,8 +503,10 @@ impl<T: RealEndpoint> Node<T> {
     ) -> Result<Bounds<T>, RealError> {
         let mut domain_zero = super::separation::domain_test();
         let mut stack = vec![self];
+        // Remember the cache key only for this precision pass.
+        let mut pi = None;
         while let Some(x) = stack.pop() {
-            let key = core::ptr::from_ref(x);
+            let mut key = core::ptr::from_ref(x);
             if cache.contains_key(&key) {
                 continue;
             }
@@ -547,7 +549,12 @@ impl<T: RealEndpoint> Node<T> {
                 }
                 Node::Pi => {
                     charge()?;
-                    series::pi(cx, meter)?
+                    if let Some(first) = pi.and_then(|ptr| cache.get(&ptr)) {
+                        first.clone()
+                    } else {
+                        pi = Some(key);
+                        series::pi(cx, meter)?
+                    }
                 }
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
@@ -555,7 +562,28 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op.evaluate(y, cx, meter)?
+                    let offset = op.offset(&a.node, |node| cache.get(&core::ptr::from_ref(node)));
+                    // A binary node schedules its left and right operands
+                    // consecutively. Only reuse the other component for the
+                    // very next node, after their shared input succeeded.
+                    if let Some(next) = stack.last().copied()
+                        && let Node::Apply(peer, b) = next
+                        && Rc::ptr_eq(&a.node, &b.node)
+                        && !cache.contains_key(&core::ptr::from_ref(next))
+                        && let Some((left, right)) =
+                            op.paired(*peer, y, offset.as_ref(), cx, meter)?
+                    {
+                        // Store and charge in ordinary postorder. If there is
+                        // no room for the second result, the first still counts.
+                        cache.insert(key, left);
+                        let retained = cache.len() + previous;
+                        meter.work.scratch = meter.work.scratch.max(retained);
+                        meter.node(retained)?;
+                        key = core::ptr::from_ref(next);
+                        right
+                    } else {
+                        op.evaluate_at(y, offset.as_ref(), cx, meter)?
+                    }
                 }
                 Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
@@ -587,9 +615,19 @@ impl<T: RealEndpoint> Node<T> {
             cache.insert(key, result);
             meter.work.scratch = meter.work.scratch.max(cache.len() + previous);
         }
-        cache
+        let ordinary = cache
             .remove(&core::ptr::from_ref(self))
-            .ok_or(RealError::Unresolved)
+            .ok_or(RealError::Unresolved)?;
+        // The symbolic test depends only on the original expression.
+        // Try it once at the root, after the first successful pass.
+        if previous == 0
+            && !ordinary.is_singleton()
+            && ordinary.contains_zero()
+            && super::log_sum::cancels(self)
+        {
+            return Ok(Bounds::new(-T::ZERO, T::ZERO).unwrap_or(ordinary));
+        }
+        Ok(ordinary)
     }
 }
 

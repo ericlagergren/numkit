@@ -16,7 +16,64 @@ Both zero and one respect exponent clamping.
 See [Poisson probabilities and quantiles](poisson.md) for integer-count
 applications of the two direct tails.
 
-## Choosing a tail
+## Shape one
+
+The density becomes exp(−t). Thus Q(1,x) = exp(−x) and
+P(1,x) = −expm1(−x). For positive finite x both tails use the
+[certified exponential bounds](certified-exp.md). Subtracting a
+rounded Q from one can discard the entire lower tail.
+
+Both kernels default to 100,000 working places and honor a smaller
+`Context::with_work_limit`. A larger limit can extend the budget for Q.
+The expm1 kernel for P caps work at 100,000 places. The exact endpoints
+need no workspace.
+
+To round P, exchange floor with ceiling and half-floor with half-ceiling
+before evaluating expm1. Negating the result then gives the requested
+direction, including positive zero when P underflows. This sign change
+preserves all range conditions and does not affect NaN propagation.
+The same bounds apply to the Poisson CDF and survival probability at
+count zero within their supported range.
+
+## Integer shapes 2 through 64
+
+For positive integer n, integration by parts gives
+`Q(n,x) = exp(−x) Σ x^j/j!` for 0 ≤ j < n. Evaluate this positive
+polynomial by Horner's rule in both directions and multiply by the
+corresponding exponential bounds. Keep the exponential's scale separate
+until after multiplication. At x = 2,302,585,092,994,046,200, exp(−x)
+alone underflows even in the widest context, while Q(64,x) is normal.
+
+For P above the shape, subtract the opposite bounds on Q from one.
+For x ≤ n, compute P directly by summing the positive terms starting
+at j = n and multiplying by exp(−x). From j ≥ 2n onward, each true
+ratio x/(j+1) is less than 1/2. Even if x rounds up past n in the
+workspace, twice the upper bound on the first omitted term covers
+the remaining sum. The stopping test only controls the width. The same
+[recurrences](../../crates/numkit/src/math/incomplete_gamma/integer.rs)
+also enclose measured inputs. Since the integrand is strictly less
+than t^(n−1)/(n−1)! for t > 0, P lies strictly below x^n/n!. Keep
+this extra upper bound for tiny x when the leading term is exactly
+on a grid point or midpoint.
+
+For positive finite decimal x the polynomial is positive and rational,
+and exp(−x) is transcendental. Both tails therefore lie strictly between
+their decimal bounds. Round each bound from the interior, accepting only
+agreement on the representation and all status flags. Start with p+16
+working places plus the nonnegative part of the adjusted exponent of x.
+Double until agreement or the smaller of the caller's work limit and
+100,000 places. These guarantees also cover Poisson counts 1 through 63
+in the supported range.
+
+To reproduce the [near-boundary tests](../../crates/numkit/tests/incomplete_gamma.rs),
+use Arb at 205 decimal places. Bisect integer m in [0, 2n × 10^125]
+at x = m × 10^−125 until consecutive integers give P on opposite
+sides of a target r. Use r = 0.45 at n = 2 and r = 0.55 at n = 64.
+Independently check that the upper integral Q straddles 1 − r.
+The probability changes by less than the argument step because
+`exp(−x) x^(n−1)/(n−1)! < 1`.
+
+## Choosing a tail for other shapes
 
 Let `L = a ln x − ln Γ(a+1)`. The [gamma recurrence and Stirling correction](../../crates/numkit/src/math/gamma.rs)
 provide the log term. Keep the exponent of each exponential separate
@@ -44,22 +101,21 @@ available even when the other probability rounds to one.
 If a complement is needed, subtract before rounding. When the direct
 tail has adjusted exponent below −(p+8), round a value just below one
 so directed modes can still distinguish the side. For tiny x and a ≥ 1,
-P is positive and at most x. At an integer shape k up to 64, the integral
-lies strictly below `x^k/k!` by a relative amount less than x. Use this
-direction when the leading coefficient fits exactly in p+4 digits, or
-at k = 1 when x² is below the input quantum.
+P is positive and at most x.
 
 ## Guard digits and resource limits
 
-The methods return guarded approximations. The convergence tests and
-guard digits do not establish correct rounding for every input.
+Outside integer shapes 1 through 64 and the exact endpoints, the methods
+return guarded approximations. The convergence tests and guard digits do
+not establish correct rounding for every input.
 
 * After exact endpoints, the methods require a finite precision
   p ≤ 512, a ≤ 1,000,000 and at most 65,536 terms or continued fraction
   steps per evaluation. If the result cannot be resolved within these
   limits the caller receives quiet NaN with `INSUFFICIENT_STORAGE`.
-* Try n = p+40 significant digits, then 2p+80 when a rounding boundary
-  remains close. Series and fraction tests use tolerance `10^(−n−8)`.
+* For the guarded paths, try n = p+40 significant digits, then
+  2p+80 when a rounding boundary remains close. Series and fraction
+  tests use tolerance `10^(−n−8)`.
   Fixed-point work uses n+48 decimal places plus the number of decades
   by which a lies below one, capped at n+24 extra places.
 * If a is still smaller, scale it up to an adjusted exponent of −n−24

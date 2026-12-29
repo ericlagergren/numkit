@@ -1,5 +1,6 @@
 //! Circular and hyperbolic functions and their inverses.
 mod sinc;
+mod tangent;
 
 use super::{BigInt, BigUint, Context, Float, Status};
 
@@ -83,11 +84,17 @@ impl Context {
         }
     }
 
-    /// Sine of π times the operand, with exact half-turn reduction.
+    /// Sine of π times the operand, rounded in the context.
+    /// At integers the zero has the sign of the operand.
+    /// An exact context for an irrational result or exhausted refinement
+    /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     pub fn sin_pi(&mut self, x: &Float) -> Float {
         self.half_turn(x, false)
     }
-    /// Cosine of π times the operand, with exact half-turn reduction.
+    /// Cosine of π times the operand, rounded in the context.
+    /// At half-integers the zero is positive.
+    /// An exact context for an irrational result or exhausted refinement
+    /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     pub fn cos_pi(&mut self, x: &Float) -> Float {
         self.half_turn(x, true)
     }
@@ -126,22 +133,10 @@ impl Context {
         if reflected {
             f = half - f;
         }
-        let cos = cosine ^ reflected;
-        if f.adjusted() < -(self.precision() as i64 + 8) {
-            if cos {
-                return self.near(&Float::ONE.with_sign(neg), !neg);
-            }
-            let Some(w) = self.work(0) else {
-                return Float::NAN;
-            };
-            let z = w.value(w.pi() * BigInt::from(f.sig), f.exp);
-            return self.approximate(&z.with_sign(neg));
+        if self.exact {
+            return self.storage();
         }
-        self.evaluate(-f.adjusted(), |w| {
-            let (s, c) = w.quadrant(&w.mul(&w.pi(), &w.input(&f)), 0);
-            let z = if cos { c } else { s };
-            if neg { -z } else { z }
-        })
+        self.refine_turn(neg, |bits| sinc::component(&f, cosine ^ reflected, bits))
     }
 
     /// Fractional part of a noninteger magnitude.

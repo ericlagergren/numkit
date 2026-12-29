@@ -80,6 +80,8 @@ mod minimum;
 pub mod money;
 #[cfg(feature = "alloc")]
 pub mod nonlinear;
+#[cfg(feature = "alloc")]
+mod octonion;
 mod ordered;
 #[cfg(feature = "alloc")]
 pub mod orthogonal;
@@ -88,6 +90,8 @@ mod polynomial;
 #[cfg(feature = "alloc")]
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod quadrature;
+#[cfg(feature = "alloc")]
+mod quaternion;
 #[cfg(feature = "alloc")]
 pub mod rank;
 #[cfg(feature = "alloc")]
@@ -220,6 +224,8 @@ pub use midpoint::Rounding;
 pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
+#[cfg(feature = "alloc")]
+pub use octonion::Octonion;
 pub use ordered::{Finite, Total};
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 #[doc(inline)]
@@ -234,6 +240,8 @@ pub use polynomial::{Polynomial, PolynomialCoefficient};
 pub use polynomial::{RectangleIsolation, RectangleRootCount, RootRectangle};
 #[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
+#[cfg(feature = "alloc")]
+pub use quaternion::Quaternion;
 pub use rational::{
     BoundedRationalSum, Halton, HaltonPoint, Rational32, Rational64, Rational128, Rational256,
     RationalContext, RationalRounding,

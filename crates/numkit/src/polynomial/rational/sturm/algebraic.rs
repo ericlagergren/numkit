@@ -10,7 +10,7 @@ use core::{
     ops::{Bound::Included, RangeInclusive},
 };
 
-use super::{super::common_denominator, RationalPolynomial, RealRootCounter, sign};
+use super::{RationalPolynomial, RealRootCounter, sign};
 use crate::{BigInt, ConversionError, Rational};
 
 mod binary;
@@ -79,38 +79,33 @@ pub struct AlgebraicReal {
 }
 
 impl AlgebraicReal {
-    /// Maximum degree of a defining polynomial.
+    /// Historical degree limit, retained for compatibility and no longer enforced.
     pub const MAX_DEGREE: usize = 32;
-    /// Maximum significant bits of each reduced coefficient component.
+    /// Historical coefficient component bit limit, no longer enforced.
     pub const MAX_COEFFICIENT_BITS: u64 = 512;
-    /// Maximum bits of the least common denominator of the coefficients.
+    /// Historical common denominator bit limit, no longer enforced.
     pub const MAX_DENOMINATOR_BITS: u64 = 1024;
-    /// Component bit limit for arithmetic images and radical conversions.
-    /// Does not restrict constructor endpoints, refinement or comparisons.
+    /// Historical endpoint component bit limit, no longer enforced.
     pub const MAX_ENDPOINT_BITS: u64 = 4096;
     /// Historical bisection limit, no longer enforced on caller requests.
     pub const MAX_STEPS: u32 = 4096;
 
     /// Verify that a closed interval contains exactly one distinct real
     /// root. An endpoint root collapses the interval to that point.
-    /// Large rational endpoints can make exact sign evaluation costly.
-    /// Bound their sizes separately for untrusted inputs.
+    /// Sturm chains can need quadratically many coefficients. Bound the
+    /// degree, coefficient sizes and endpoint sizes for untrusted inputs.
+    /// Exact polynomial and integer arithmetic can exhaust memory.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for a constant polynomial,
     /// an empty interval, or any root count other than one distinct root.
-    /// [`ConversionError::Range`] reports a degree, coefficient or common
-    /// denominator limit. These limits apply to the input polynomial.
-    /// Intermediate integer polynomial calculations can use more bits.
     pub fn new(
         polynomial: RationalPolynomial,
         interval: RangeInclusive<Rational>,
     ) -> Result<Self, ConversionError> {
-        match polynomial.degree() {
-            None | Some(0) => return Err(ConversionError::Invalid),
-            Some(n) if n > Self::MAX_DEGREE => return Err(ConversionError::Range),
-            _ => {}
+        if polynomial.degree() <= Some(0) {
+            return Err(ConversionError::Invalid);
         }
         let (lower, upper) = interval.into_inner();
         if lower > upper {
@@ -124,25 +119,10 @@ impl AlgebraicReal {
         Self::from_isolator(polynomial, counter, lower, upper, count.with_multiplicity)
     }
 
-    /// Check coefficient limits before evaluating or transforming a
-    /// polynomial. The constructor and each operation check degree first.
-    fn check_coefficients(polynomial: &RationalPolynomial) -> Result<(), ConversionError> {
-        for c in polynomial.coefficients() {
-            c.check_bits(Self::MAX_COEFFICIENT_BITS)?;
-        }
-        if common_denominator(polynomial.coefficients(), Self::MAX_DENOMINATOR_BITS).bits()
-            > Self::MAX_DENOMINATOR_BITS
-        {
-            return Err(ConversionError::Range);
-        }
-        Ok(())
-    }
-
-    /// Check coefficient limits before building the Sturm chains.
+    /// Require a nonzero defining polynomial for root counting.
     fn checked_counter(
         polynomial: &RationalPolynomial,
     ) -> Result<RealRootCounter, ConversionError> {
-        Self::check_coefficients(polynomial)?;
         polynomial
             .real_root_counter()
             .ok_or(ConversionError::Invalid)
@@ -221,7 +201,13 @@ impl AlgebraicReal {
         if x > &self.upper {
             return Ordering::Less;
         }
-        let s = self.factor.sign_at(x);
+        self.compare_inside(&x.numerator(), &BigInt::from(x.denominator()))
+    }
+
+    /// Compare with an interior cut n/d, d > 0. Reduction is unnecessary
+    /// because the integer sign test scales by a positive power of d.
+    fn compare_inside(&self, n: &BigInt, d: &BigInt) -> Ordering {
+        let s = sign(&self.factor.lead, &self.factor.tail, n, d);
         if s.is_eq() {
             Ordering::Equal
         } else if s == self.left_sign {
@@ -327,16 +313,12 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] when a scale or shift component
-    /// exceeds [`Self::MAX_COEFFICIENT_BITS`] or the transformed polynomial
-    /// exceeds the limits of [`Self::new`].
+    /// Propagates errors from the inverse substitution or root isolation.
     pub fn checked_affine(
         &self,
         scale: &Rational,
         shift: &Rational,
     ) -> Result<Self, ConversionError> {
-        scale.check_bits(Self::MAX_COEFFICIENT_BITS)?;
-        shift.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         if *scale == Rational::ZERO {
             return Self::try_from(shift.clone());
         }
@@ -353,8 +335,7 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// A zero root gives [`ConversionError::DivisionByZero`]. The
-    /// transformed representation must meet the limits of [`Self::new`].
+    /// A zero root gives [`ConversionError::DivisionByZero`].
     pub fn checked_recip(&self) -> Result<Self, ConversionError> {
         let side = self.compare_at(&Rational::ZERO);
         if side.is_eq() {
@@ -389,7 +370,6 @@ impl TryFrom<Rational> for AlgebraicReal {
 
     /// Represent a rational point by a monic linear polynomial.
     fn try_from(x: Rational) -> Result<Self, Self::Error> {
-        x.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         Self::new(RationalPolynomial::new([Rational::ONE, -&x]), x.clone()..=x)
     }
 }

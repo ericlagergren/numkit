@@ -300,9 +300,9 @@ impl<#[cfg(has_allocator_api)] A: DecimalAllocator> allocated!(A, DecimalUint) {
         }
         let mut words = vec_in!(0, self.1.clone());
         #[cfg(has_allocator_api)]
-        let mut scratch = crate::Scratch::new_in(&self.1);
+        let mut scratch = crate::Scratch::new_in(&self.1).transient();
         #[cfg(not(has_allocator_api))]
-        let mut scratch = crate::Scratch::new();
+        let mut scratch = crate::Scratch::new().transient();
         scratch.write_mul(&mut words, self.limbs().as_slice(), b.limbs().as_slice());
         Self(
             Coeff::pack(words),

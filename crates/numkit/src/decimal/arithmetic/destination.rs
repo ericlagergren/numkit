@@ -102,9 +102,9 @@ impl Context {
         y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
-        let mut scratch = Scratch::new_in(out.allocator().clone());
+        let mut scratch = Scratch::new_in(out.allocator().clone()).transient();
         #[cfg(not(has_allocator_api))]
-        let mut scratch = Scratch::new();
+        let mut scratch = Scratch::new().transient();
         self.mul_into_with_scratch(out, x, y, &mut scratch)
     }
 
@@ -119,9 +119,9 @@ impl Context {
         z: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
-        let mut scratch = Scratch::new_in(out.allocator().clone());
+        let mut scratch = Scratch::new_in(out.allocator().clone()).transient();
         #[cfg(not(has_allocator_api))]
-        let mut scratch = Scratch::new();
+        let mut scratch = Scratch::new().transient();
         self.fma_into_with_scratch(out, x, y, z, &mut scratch)
     }
 
@@ -134,9 +134,9 @@ impl Context {
         y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
-        let mut scratch = Scratch::new_in(out.allocator().clone());
+        let mut scratch = Scratch::new_in(out.allocator().clone()).transient();
         #[cfg(not(has_allocator_api))]
-        let mut scratch = Scratch::new();
+        let mut scratch = Scratch::new().transient();
         self.div_into_with_scratch(out, x, y, &mut scratch)
     }
 
@@ -149,9 +149,9 @@ impl Context {
         y: &impl Operand,
     ) -> &'a allocated!(D, Decimal) {
         #[cfg(has_allocator_api)]
-        let mut scratch = Scratch::new_in(out.allocator().clone());
+        let mut scratch = Scratch::new_in(out.allocator().clone()).transient();
         #[cfg(not(has_allocator_api))]
-        let mut scratch = Scratch::new();
+        let mut scratch = Scratch::new().transient();
         self.rem_into_with_scratch(out, x, y, &mut scratch)
     }
 

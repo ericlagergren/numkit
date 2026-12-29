@@ -113,30 +113,41 @@ fn close_unequal_roots_do_not_round_to_equality() -> Test {
 }
 
 #[test]
-fn coefficient_and_degree_limits() -> Test {
-    let range = Err(ConversionError::Range);
+fn large_defining_coefficients_and_repeated_roots() -> Test {
     let mut coeffs = vec![Q::ONE];
     coeffs.resize(A::MAX_DEGREE + 1, Q::ZERO);
     let x = root(P::new(coeffs.clone()), -1, 1)?;
     assert_eq!(x.multiplicity(), A::MAX_DEGREE);
     coeffs.push(Q::ZERO);
-    assert_eq!(root(P::new(coeffs), -1, 1), range);
+    let higher = root(P::new(coeffs), -1, 1)?;
+    assert_eq!(higher.multiplicity(), 33);
+    assert_eq!(higher, x);
 
     let big = BigUint::from(1u8) << A::MAX_COEFFICIENT_BITS as usize;
     let tiny = Q::from_ratio(BigInt::from(1u8), big)?;
-    assert_eq!(root(P::new([tiny.clone(), Q::ZERO]), -1, 1), range);
-    assert_eq!(A::try_from(tiny.checked_recip()?), range);
+    assert_eq!(
+        root(P::new([tiny.clone(), Q::ZERO]), -1, 1)?,
+        A::try_from(Q::ZERO)?
+    );
+    let big = tiny.checked_recip()?;
+    assert_eq!(A::try_from(big.clone())?.bounds(), (&big, &big));
     let mut cs = Vec::new();
     for (base, power) in [(2u8, 400), (3, 250), (5, 180)] {
-        cs.push(Q::from_ratio(
-            BigInt::from(1u8),
-            BigUint::from(base).pow(power),
-        )?);
+        let a = Q::from_ratio(BigInt::from(1u8), BigUint::from(base).pow(power))?;
+        cs.push(a.clone());
+        cs.push(-a * Q::new(1, 2)?);
     }
-    // Each coefficient fits separately. Their common denominator does not.
-    assert_eq!(root(P::new(cs), 0, 1), range);
-    assert_eq!(x.checked_affine(&tiny, &Q::ONE), range);
-    assert_eq!(x.checked_affine(&Q::ONE, &tiny), range);
+    // A positive even polynomial times x−1/2. Its common denominator
+    // exceeds 1,024 bits despite every component fitting in 512 bits.
+    let half = root(P::new(cs), 0, 1)?;
+    assert_eq!(half, A::try_from(Q::new(1, 2)?)?);
+    let mut exact = numkit::Context::UNLIMITED;
+    assert_eq!(half.to_decimal(&mut exact), numkit::Decimal::new(5, 1));
+    assert!(exact.status().is_empty());
+    assert_eq!(x.checked_affine(&tiny, &Q::ONE)?, A::try_from(Q::ONE)?);
+    let shifted = x.checked_affine(&Q::ONE, &tiny)?;
+    assert_eq!(shifted, A::try_from(tiny)?);
+    assert_eq!(shifted.multiplicity(), 32);
     Ok(())
 }
 
@@ -197,8 +208,11 @@ fn wide_isolators_round_and_transform_exactly() -> Result<(), Box<dyn std::error
         wide.checked_affine(&-Q::ONE, &Q::ONE)?,
         narrow.checked_affine(&-Q::ONE, &Q::ONE)?
     );
-    // Product image bounds still have a separate arithmetic size check.
-    assert_eq!(wide.checked_mul(&narrow, 8), Err(ConversionError::Range));
+    // The positive product interval excludes the negative conjugate.
+    assert_eq!(
+        wide.checked_mul(&narrow, 0)?,
+        Some(A::try_from(Q::from_integer(2))?)
+    );
     assert_eq!(wide.bounds(), (&tiny, &big));
     Ok(())
 }
@@ -221,12 +235,10 @@ fn affine_change_of_variable() -> Test {
     assert_eq!(constant.multiplicity(), 1);
     assert_eq!(constant.polynomial(), &P::new([Q::ONE, -shift]));
 
-    // Both operands fit. Substitution overflows the coefficient budget.
+    // The transformed polynomial has coefficients larger than 512 bits.
     let scale = Q::from_ratio(BigInt::from(1u8), BigUint::from(1u8) << 300usize)?;
-    assert_eq!(
-        x.checked_affine(&scale, &Q::ZERO),
-        Err(ConversionError::Range)
-    );
+    let scaled = x.checked_affine(&scale, &Q::ZERO)?;
+    assert_eq!(scaled.checked_affine(&scale.checked_recip()?, &Q::ZERO)?, x);
     assert_eq!(x.bounds(), (&Q::ONE, &Q::from_integer(2)));
     Ok(())
 }
