@@ -9,7 +9,7 @@ use numkit::{
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn tangent_distinguishes_a_proven_pole_from_nearby_points() -> Test {
+fn tangent_distinguishes_a_possible_pole_from_nearby_points() -> Test {
     let half_pi = Real::pi() / Real::from(2);
     let pole = half_pi.clone().tan().decide_sign(Limits::new(64));
     assert_eq!(pole.evaluation.stop, Stop::Error(RealError::Domain));
