@@ -151,6 +151,22 @@ fn fixed_products_allocate_nothing() {
     assert_eq!(LARGEST.get(), 0);
 }
 
+/// Even an i32-wide scale gap only needs the guarded alignment window.
+#[test]
+fn fixed_sums_allocate_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Scaled256};
+
+    let mut c = InterchangeContext::default();
+    let x = Fixed256::<76>::MIN;
+    let tiny = Scaled256::from_i128(1, i32::MAX);
+    let huge = Scaled256::from_i128(1, i32::MIN);
+    LARGEST.set(0);
+    assert_eq!(c.fixed_sub(x, x).unwrap(), Fixed256::ZERO);
+    assert_eq!(c.fixed_add(tiny, huge).unwrap(), huge);
+    assert_eq!(c.fixed_sub(huge, tiny).unwrap(), huge);
+    assert_eq!(LARGEST.get(), 0);
+}
+
 /// Rounding leaves no heap storage in the result. The next product must
 /// reuse the full coefficient buffer in scratch instead.
 #[test]
