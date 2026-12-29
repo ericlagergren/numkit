@@ -17,7 +17,8 @@ Trust assumptions:
   decide the rounding. Containment of the true value inside that
   enclosure is asserted by the producer, not re-derived here.
 
-Usage: python3 tools/witness_check.py FILE [FILE ...]
+Usage: python3 tools/witness_check.py [--expect EXPR SCALE MODE COEFFICIENT] FILE [FILE ...]
+Repeat --expect to supply the exact set of independently expected decisions.
 Each file holds blank-line-separated records of `key value` lines.
 Exit status is 0 when every record is accepted, 1 otherwise.
 
@@ -32,13 +33,14 @@ nonnegative numerator. Supported expressions are `100*exp(1/20)` and
 `sqrt(a)*sqrt(a)*p/q` with equal radicands. Supported modes are
 half-even and half-up.
 """
+import argparse
 import re
 import sys
 
 VERSION = "1"
 MODES = ("half-even", "half-up")
 SERIES_EXPRESSION = "100*exp(1/20)"
-RADICAL_FORM = re.compile(r"^sqrt\((\d+)\)\*sqrt\((\d+)\)\*(\d+)/(\d+)$")
+RADICAL_FORM = re.compile(r"sqrt\(([0-9]+)\)\*sqrt\(([0-9]+)\)\*([0-9]+)/([0-9]+)")
 MAX_SCALE = 60
 MAX_ORDER = 500
 
@@ -56,10 +58,13 @@ class Reject(Exception):
 
 
 def parse_int(text):
-    stripped = text.lstrip("+")
-    if not stripped.isdigit():
+    digits = text.removeprefix("+")
+    if not (digits.isascii() and digits.isdigit()):
         raise Reject(f"not a nonnegative integer: {text}")
-    return int(stripped)
+    try:
+        return int(digits)
+    except ValueError:
+        raise Reject("integer exceeds the verification budget") from None
 
 
 def parse_fraction(text):
@@ -103,19 +108,6 @@ def round_scaled(value, scale, mode):
     return units + (2 * fraction > denominator)
 
 
-def crosses_decision_boundary(lower, upper, scale):
-    """True when a rounding midpoint lies in [lower, upper]."""
-    if less(upper, lower):
-        raise Reject("upper endpoint below the lower endpoint")
-    doubled = 2 * 10**scale
-    low = -(-lower[0] * doubled // lower[1])
-    high = upper[0] * doubled // upper[1]
-    if low > high:
-        return False
-    first_odd = low if low % 2 == 1 else low + 1
-    return first_odd <= high
-
-
 def series_denominator(k):
     """Denominator 20^k k! of the k-th term of 100*exp(1/20)."""
     denominator = 1
@@ -126,10 +118,12 @@ def series_denominator(k):
 
 def series_sum(order):
     """Exact partial sum of 100/(20^k k!) for k = 0 ..= order."""
-    total = (0, 1)
-    for k in range(order + 1):
-        total = add(total, (100, series_denominator(k)))
-    return total
+    numerator, denominator = 100, 1
+    for k in range(1, order + 1):
+        factor = 20 * k
+        numerator = numerator * factor + 100
+        denominator *= factor
+    return numerator, denominator
 
 
 def check_common(record):
@@ -155,10 +149,15 @@ def check_series(record, scale):
     if record["expression"] != SERIES_EXPRESSION:
         raise Reject(f"unsupported expression: {record['expression']}")
     lower, upper = parse_fraction(record["lower"]), parse_fraction(record["upper"])
+    if less(upper, lower):
+        raise Reject("upper endpoint below the lower endpoint")
+    mode = record["mode"]
+    low_result = round_scaled(lower, scale, mode)
+    high_result = round_scaled(upper, scale, mode)
     if record["status"] == "undecided":
-        if not crosses_decision_boundary(lower, upper, scale):
+        if low_result == high_result:
             raise Reject("enclosure decides the rounding but claims undecided")
-        return
+        return None
     order = parse_int(record["taylor-order"])
     if order > MAX_ORDER:
         raise Reject(f"taylor order exceeds the verification budget: {order}")
@@ -177,9 +176,9 @@ def check_series(record, scale):
     if less(sub(partial, tail), lower) or less(upper, add(partial, tail)):
         raise Reject("endpoint excludes the proven interval")
     result = parse_int(record["result"])
-    for endpoint in (lower, upper):
-        if round_scaled(endpoint, scale, record["mode"]) != result:
-            raise Reject("endpoint does not round to the claimed result")
+    if low_result != result or high_result != result:
+        raise Reject("endpoint does not round to the claimed result")
+    return result
 
 
 def check_radical(record, scale):
@@ -199,17 +198,23 @@ def check_radical(record, scale):
     result = parse_int(record["result"])
     if round_scaled(value, scale, record["mode"]) != result:
         raise Reject("exact value does not round to the claimed result")
+    return result
 
 
 def check_record(record):
+    """Return the verified decision, or None for an undecided enclosure."""
     scale = check_common(record)
     if record["kind"] == "series":
-        check_series(record, scale)
+        result = check_series(record, scale)
     else:
-        check_radical(record, scale)
+        result = check_radical(record, scale)
+    if result is None:
+        return None
+    return record["expression"], scale, record["mode"], result
 
 
 def parse_records(text):
+    found = False
     for number, block in enumerate(text.split("\n\n"), start=1):
         if not block.strip():
             continue
@@ -223,39 +228,58 @@ def parse_records(text):
             if key in record:
                 raise Reject(f"record {number}: duplicate key: {key}")
             record[key] = value
+        found = True
         yield number, record
+    if not found:
+        raise Reject("no witness records")
 
 
 def extract_records(text):
-    """Keep only the witness block when producer markers are present."""
-    if "witness-begin" in text:
-        begin = text.index("witness-begin") + len("witness-begin")
-        try:
-            end = text.index("witness-end")
-        except ValueError:
-            raise Reject("witness-begin without a matching witness-end") from None
-        text = text[begin:end]
-    return text
+    """Keep only the single witness block in a producer transcript."""
+    lines = text.splitlines()
+    begins = [i for i, line in enumerate(lines) if line == "witness-begin"]
+    ends = [i for i, line in enumerate(lines) if line == "witness-end"]
+    if not begins and not ends:
+        return text
+    if len(begins) != 1 or len(ends) != 1 or begins[0] >= ends[0]:
+        raise Reject("expected one ordered witness-begin and witness-end pair")
+    return "\n".join(lines[begins[0] + 1:ends[0]])
 
 
 def main(argv):
-    if len(argv) < 2:
-        print("usage: witness_check.py FILE [FILE ...]", file=sys.stderr)
-        return 2
-    failed = 0
-    for path in argv[1:]:
+    parser = argparse.ArgumentParser(description="Verify integer-only rounding witnesses.")
+    parser.add_argument(
+        "--expect", action="append", nargs=4, metavar=("EXPR", "SCALE", "MODE", "COEFFICIENT"),
+        help="require this decision as part of the exact set of verified decisions",
+    )
+    parser.add_argument("files", nargs="+")
+    args = parser.parse_args(argv[1:])
+    try:
+        expected = {(expr, parse_int(scale), mode, parse_int(result))
+                    for expr, scale, mode, result in args.expect or []}
+    except Reject as rejection:
+        print(f"invalid expected decision: {rejection}", file=sys.stderr)
+        return 1
+    certified = set()
+    failed = False
+    for path in args.files:
         try:
             with open(path, encoding="utf-8") as handle:
                 text = extract_records(handle.read())
             for _, record in parse_records(text):
-                check_record(record)
-        except Reject as rejection:
+                claim = check_record(record)
+                if claim is not None:
+                    certified.add(claim)
+        except (Reject, OSError, UnicodeError) as rejection:
             print(f"{path}: rejected: {rejection}", file=sys.stderr)
-            failed += 1
-        except OSError as error:
-            print(f"{path}: rejected: {error}", file=sys.stderr)
-            failed += 1
-    return 1 if failed else 0
+            failed = True
+    if failed:
+        return 1
+    if args.expect is not None and certified != expected:
+        print(f"expected decisions differ: missing {sorted(expected - certified)}, "
+              f"unexpected {sorted(certified - expected)}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

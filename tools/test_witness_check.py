@@ -38,10 +38,6 @@ def produce(env=None):
     return result.stdout
 
 
-def decisions(output):
-    return [line for line in output.splitlines() if line.startswith("decision:")]
-
-
 def records(output):
     begin = output.index("witness-begin\n") + len("witness-begin\n")
     end = output.index("witness-end")
@@ -60,6 +56,23 @@ def serialize(parsed):
     )
 
 
+EXPECTED = (
+    ("100*exp(1/20)", "2", "half-even", "10513"),
+    ("sqrt(2)*sqrt(2)*249/400", "2", "half-even", "124"),
+    ("sqrt(2)*sqrt(2)*249/400", "2", "half-up", "125"),
+)
+
+
+def verify(text, *expectations):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "witness.txt"
+        path.write_text(text, encoding="utf-8")
+        command = [sys.executable, "-B", str(ROOT / "tools/witness_check.py")]
+        for fields in expectations:
+            command.extend(("--expect", *fields))
+        return subprocess.run([*command, str(path)], capture_output=True, text=True)
+
+
 class Producer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -68,8 +81,11 @@ class Producer(unittest.TestCase):
         cls.emitted = records(cls.on)
 
     def test_decisions_are_independent_of_emission(self):
-        self.assertEqual(decisions(self.off), decisions(self.on))
-        self.assertNotIn("witness-begin", self.off)
+        before, marker, rest = self.on.partition("witness-begin\n")
+        self.assertTrue(marker)
+        _, marker, after = rest.partition("witness-end\n")
+        self.assertTrue(marker)
+        self.assertEqual(self.off, before + after)
 
     def test_emits_two_positive_fixtures_and_the_coarse_enclosure(self):
         expressions = [record["expression"] for record in self.emitted]
@@ -80,15 +96,33 @@ class Producer(unittest.TestCase):
         self.assertEqual(statuses.count("undecided"), 1)
 
     def test_checker_accepts_every_emitted_record(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "witness.txt"
-            path.write_text(self.on)
-            checked = subprocess.run(
-                [sys.executable, "-B", str(ROOT / "tools/witness_check.py"), str(path)],
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(checked.returncode, 0, checked.stderr)
+        checked = verify(self.on, *EXPECTED)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_undecided_record_cannot_satisfy_an_expected_decision(self):
+        undecided = self.emitted[1]
+        self.assertIsNone(witness_check.check_record(undecided))
+        checked = verify(serialize([undecided]), EXPECTED[0])
+        self.assertEqual(checked.returncode, 1)
+        self.assertIn("missing", checked.stderr)
+
+    def test_expected_statement_can_reject_another_valid_decision(self):
+        record = dict(self.emitted[2], expression="sqrt(1)*sqrt(1)*249/200")
+        self.assertEqual(witness_check.check_record(record)[-1], 124)
+        checked = verify(serialize([record]), EXPECTED[1])
+        self.assertEqual(checked.returncode, 1)
+        self.assertIn("expected decisions differ", checked.stderr)
+
+    def test_expected_statement_binds_scale_mode_and_coefficient(self):
+        for wrong in (
+            ("100*exp(1/20)", "3", "half-even", "10513"),
+            ("100*exp(1/20)", "2", "half-up", "10513"),
+            ("100*exp(1/20)", "2", "half-even", "10512"),
+        ):
+            with self.subTest(wrong=wrong):
+                checked = verify(self.on, wrong, *EXPECTED[1:])
+                self.assertEqual(checked.returncode, 1)
+                self.assertIn("expected decisions differ", checked.stderr)
 
 
 class Mutations(unittest.TestCase):
@@ -171,6 +205,30 @@ class Mutations(unittest.TestCase):
         del record["tail"]
         record["status"] = "undecided"
         self.reject([record], "decides the rounding")
+
+    def test_closed_midpoint_is_decided_in_the_correct_mode(self):
+        record = dict(self.emitted[1], lower="105125/1000", upper="10513/100")
+        self.assertIsNone(witness_check.check_record(record))
+        self.reject([dict(record, mode="half-up")], "decides the rounding")
+
+    def test_empty_input_and_ambiguous_marker_blocks_are_rejected(self):
+        for text in (
+            "",
+            "witness-begin\nwitness-end\n",
+            "witness-end\nwitness-begin\n",
+            "witness-begin\nwitness-begin\nwitness-end\n",
+        ):
+            with self.subTest(text=text):
+                checked = verify(text)
+                self.assertEqual(checked.returncode, 1)
+                self.assertIn("rejected", checked.stderr)
+
+    def test_malformed_integer_has_a_clean_rejection(self):
+        for value in ("²", "++124"):
+            with self.subTest(value=value):
+                checked = verify(serialize(self.mutate(2, {"result": value})))
+                self.assertEqual(checked.returncode, 1)
+                self.assertIn("not a nonnegative integer", checked.stderr)
 
     def test_unsupported_version(self):
         self.reject(self.mutate(0, {"version": "2"}), "version")

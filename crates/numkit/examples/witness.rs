@@ -10,7 +10,7 @@
 //! helper. See `docs/real/WITNESS.md` for the format, commands and
 //! trust assumptions.
 use numkit::{
-    Fixed64, Rational, Rounding,
+    Decimal, Fixed64, Rational, Rounding,
     real::{DecimalReal as Real, Limits, RealError, Stop},
 };
 
@@ -61,14 +61,6 @@ fn record(fields: &[(&str, String)]) {
 }
 
 fn main() -> Result<(), RealError> {
-    let sum = partial_sum(ORDER)?;
-    let tail = tail_bound(ORDER)?;
-    let lower = sum.clone() - tail.clone();
-    let upper = sum.clone() + tail.clone();
-    assert!(lower > Rational::new(105_125, 1_000)?);
-    assert!(upper < Rational::new(105_135, 1_000)?);
-    assert!(lower > Rational::from_integer(104) && upper < Rational::from_integer(107));
-
     let rate = Real::from(Rational::new(1, 20)?);
     let balance = Real::from(100) * rate.exp();
     let decision = balance.decide_round_to::<Fixed64<2>>(Rounding::HalfEven, Limits::new(128));
@@ -83,13 +75,22 @@ fn main() -> Result<(), RealError> {
         _ => return Err(RealError::Limit),
     }
 
+    assert!(coarse.value.is_none());
+    let coarse_bounds = coarse.evaluation.bounds.ok_or(RealError::Unresolved)?;
+    assert_eq!(
+        coarse_bounds.as_bounds(),
+        (&Decimal::from(104), &Decimal::from(107))
+    );
+
     let side = Real::from(2).sqrt();
     let radical = side.clone() * side * Real::from(Rational::new(249, 400)?);
     let mut radical_witnesses = [("", 0); 2];
-    for (index, (mode, name)) in
-        [(Rounding::HalfEven, "half-even"), (Rounding::HalfUp, "half-up")]
-            .into_iter()
-            .enumerate()
+    for (index, (mode, name)) in [
+        (Rounding::HalfEven, "half-even"),
+        (Rounding::HalfUp, "half-up"),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let decided = radical.decide_round_to::<Fixed64<2>>(mode, Limits::new(128));
         let certified = decided.result()?;
@@ -103,6 +104,14 @@ fn main() -> Result<(), RealError> {
     assert_eq!(radical_witnesses[1], ("half-up", 125));
 
     if std::env::var("NUMKIT_WITNESS").is_ok_and(|value| !value.is_empty() && value != "0") {
+        let sum = partial_sum(ORDER)?;
+        let tail = tail_bound(ORDER)?;
+        let lower = sum.clone() - tail.clone();
+        let upper = sum.clone() + tail.clone();
+        assert!(lower > Rational::new(105_125, 1_000)?);
+        assert!(upper < Rational::new(105_135, 1_000)?);
+        assert!(lower > Rational::from_integer(104) && upper < Rational::from_integer(107));
+
         println!("witness-begin");
         record(&[
             ("version", "1".to_string()),

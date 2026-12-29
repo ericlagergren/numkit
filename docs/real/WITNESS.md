@@ -13,11 +13,19 @@ Produce the records and check them:
 
 ```sh
 NUMKIT_WITNESS=1 cargo run --locked --features alloc --example witness > witness.txt
-python3 tools/witness_check.py witness.txt
+python3 tools/witness_check.py \
+  --expect '100*exp(1/20)' 2 half-even 10513 \
+  --expect 'sqrt(2)*sqrt(2)*249/400' 2 half-even 124 \
+  --expect 'sqrt(2)*sqrt(2)*249/400' 2 half-up 125 \
+  witness.txt
 ```
 
 The example prints the same decisions with emission on and off; only the
 block between the `witness-begin` and `witness-end` markers changes.
+Each `--expect` supplies an expression, scale, mode and coefficient
+independently of the input file. When expectations are supplied, the
+checker requires the set of proved decisions to match them exactly.
+Without expectations, it checks each record's arithmetic and format.
 `tools/test_witness_check.py` runs both modes, accepts the emitted
 records through the standalone checker and rejects every mutation of
 them.
@@ -56,10 +64,9 @@ Every record also carries `version`, `expression`, `kind`, `scale`,
   integer quotient and remainder prove the value lies halfway between
   1.24 and 1.25: half-even selects the even 1.24 and half-up selects
   1.25.
-- **Undecided.** A `series` record with status `undecided` must cross a
-  rounding midpoint at the stated scale, and a record that claims
-  `undecided` while its enclosure decides the rounding is rejected. No
-  affirmative certificate is ever emitted for an undecided record.
+- **Undecided.** The two endpoints must round to different coefficients
+  in the stated mode and scale. An undecided record cannot satisfy an
+  expected decision.
 
 ## Trust assumptions
 
