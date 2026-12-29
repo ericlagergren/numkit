@@ -1,4 +1,4 @@
-//! Normalized sinc after exact half-turn reduction.
+//! Sine, cosine and normalized sinc after exact half-turn reduction.
 
 use super::{Context, Float};
 use crate::{Rounding, Status};
@@ -12,6 +12,40 @@ pub(super) fn angle(c: &mut Context, f: &Float) -> Option<Float> {
     let mut angle = c.mul(f, &half_pi);
     angle.exp += 1;
     (angle.is_finite() && angle > Float::ZERO).then_some(angle)
+}
+
+/// Enclose sin(πf) or cos(πf) for 0 < f ≤ 1/4.
+pub(super) fn component(f: &Float, cosine: bool, bits: usize) -> Option<(Float, Float)> {
+    let work = Context::new(bits).ok()?;
+    let mut down = work.with_rounding(Rounding::Floor);
+    let mut up = work.with_rounding(Rounding::Ceiling);
+    let shift = f.adjusted();
+    if 2 * shift + 6 <= -(bits as i64) {
+        // For t = πf, both cos(t) and sin(t)/t lie strictly between
+        // 1 − t² and 1, with t² < 2^-bits. A single step down from a
+        // positive normal covers at least this relative correction.
+        if cosine {
+            return Some((down.next_minus(&Float::ONE), Float::ONE));
+        }
+        // Scale before multiplication so that even a subnormal input
+        // gets normal endpoints. Do not drop the correction near a tie.
+        let mut u = f.clone();
+        u.exp -= shift;
+        let a = angle(&mut down, &u)?;
+        let mut lo = down.next_minus(&a);
+        let mut hi = angle(&mut up, &u)?;
+        lo.exp += shift;
+        hi.exp += shift;
+        return Some((lo, hi));
+    }
+    let a = angle(&mut down, f)?;
+    let b = angle(&mut up, f)?;
+    let (lo, hi) = series(work, &a, &b, cosine)?;
+    if cosine {
+        Some((lo, hi))
+    } else {
+        Some((down.mul(&lo, &a), up.mul(&hi, &b)))
+    }
 }
 
 /// Enclose the magnitude (f/|x|) sinc(f) for 0 < f ≤ 1/2.

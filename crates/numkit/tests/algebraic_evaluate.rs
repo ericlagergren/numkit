@@ -29,12 +29,14 @@ fn preserves_a_single_input_degree() -> Test {
     let shifted = x.checked_affine(&Q::ONE, &Q::ONE)?;
     // Horner with a general product would first form x(x+1).
     // Two independent degree-six operands would require degree 36.
-    assert_eq!(x.checked_mul(&shifted, 32), Err(ConversionError::Range));
+    let product = unique(x.checked_mul(&shifted, 32))?;
+    assert_eq!(product.polynomial().degree(), Some(36));
     let f = p([1, 1, 1]);
     let y = unique(f.evaluate_algebraic(&x, 0))?;
     let expected = p([1, -6, 15, -24, 9, 6, 1]);
     assert_eq!(y.polynomial(), &expected);
     assert_eq!(y, root(expected, 3, 4)?);
+    assert_eq!(y, product.checked_affine(&Q::ONE, &Q::ONE)?);
     Ok(())
 }
 
@@ -139,19 +141,24 @@ fn monomial(n: usize) -> P {
 }
 
 #[test]
-fn check_the_map_even_for_zero() -> Test {
+fn large_maps_at_zero() -> Test {
     let x = A::try_from(Q::ZERO)?;
-    let range = Err(ConversionError::Range);
     assert_eq!(unique(P::ZERO.evaluate_algebraic(&x, u32::MAX))?, x);
-    assert_eq!(monomial(33).evaluate_algebraic(&x, 0), range);
+    assert_eq!(unique(monomial(33).evaluate_algebraic(&x, 0))?, x);
     let huge = q(2).checked_powi(512)?;
-    assert_eq!(P::new([huge, q(1)]).evaluate_algebraic(&x, 0), range);
+    assert_eq!(
+        unique(P::new([huge, q(1)]).evaluate_algebraic(&x, 0))?,
+        A::try_from(Q::ONE)?
+    );
     let denominators = P::new([
         q(2).checked_powi(-400)?,
         q(3).checked_powi(-250)?,
         q(5).checked_powi(-170)?,
     ]);
-    assert_eq!(denominators.evaluate_algebraic(&x, 0), range);
+    assert_eq!(
+        unique(denominators.evaluate_algebraic(&x, 0))?,
+        A::try_from(q(5).checked_powi(-170)?)?
+    );
     assert_eq!(
         unique(monomial(32).evaluate_algebraic(&x, A::MAX_STEPS))?,
         x
@@ -161,12 +168,15 @@ fn check_the_map_even_for_zero() -> Test {
         monomial(32).evaluate_algebraic(&z, 8)?,
         z.checked_powi(32, 8)?
     );
+    assert_eq!(
+        unique(monomial(33).evaluate_algebraic(&z, 8))?,
+        z.checked_affine(&q(65536), &Q::ZERO)?
+    );
     Ok(())
 }
 
 #[test]
-fn large_horner_images_and_resultant_limits() -> Test {
-    let range = Err(ConversionError::Range);
+fn large_horner_images_and_resultants() -> Test {
     let f = p([1, 0, -2]);
     let upper = q(2).checked_powi(2048)?;
     let x = A::new(f.clone(), Q::ONE..=upper.clone())?;
@@ -186,15 +196,20 @@ fn large_horner_images_and_resultant_limits() -> Test {
         unique(p([1, 1, 0]).evaluate_algebraic(&y, 0))?,
         root(p([1, -4, 2]), 3, 4)?
     );
-    // The rational result itself still exceeds the coefficient limit.
+    // A rational result with a 4501-bit denominator.
     let point = A::try_from(q(2).checked_powi(-500)?)?;
-    assert_eq!(monomial(9).evaluate_algebraic(&point, 1), range);
+    assert_eq!(
+        unique(monomial(9).evaluate_algebraic(&point, 1))?,
+        A::try_from(q(2).checked_powi(-4500)?)?
+    );
 
-    // The Horner image fits, but (t−2³⁰⁰)² exceeds the output coefficient cap.
+    // The two conjugates map to the same root of (t−2³⁰⁰)².
     let wide = A::new(
         P::new([Q::ONE, Q::ZERO, -q(2).checked_powi(300)?]),
         Q::ZERO..=q(2).checked_powi(151)?,
     )?;
-    assert_eq!(monomial(2).evaluate_algebraic(&wide, 0), range);
+    let value = unique(monomial(2).evaluate_algebraic(&wide, 0))?;
+    assert_eq!(value, A::try_from(q(2).checked_powi(300)?)?);
+    assert_eq!(value.multiplicity(), 2);
     Ok(())
 }

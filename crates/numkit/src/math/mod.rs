@@ -170,6 +170,7 @@ impl Context {
 
 mod dirichlet;
 mod incomplete_gamma;
+pub(crate) use incomplete_gamma::integer as integer_gamma;
 mod weierstrass;
 
 /// Double the working places after an undecided attempt. None means that
@@ -248,7 +249,9 @@ impl Context {
         }
     }
 
-    /// Natural exponential, rounded to nearest with even ties.
+    /// Natural exponential rounded to nearest with ties to even.
+    ///
+    /// See [`Self::exp_certified`] to use the context's rounding mode.
     pub fn exp(&mut self, x: &impl Operand) -> Decimal {
         self.exponential(&x.as_decimal())
     }

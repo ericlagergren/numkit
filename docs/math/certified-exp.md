@@ -89,11 +89,25 @@ no rounding boundary, so some w decides it. The algorithm uses a fixed
 number of coefficient buffers and exact products with up to twice the
 working digits plus carry space.
 
+## Implementation boundary
+
+The mathematical argument above assumes exact coefficient arithmetic,
+correct decimal rounding, flag propagation and checked exponent arithmetic.
+Independent review and a mechanical refinement proof of the whole Rust
+call remain open. In the [implementation](../../crates/numkit/src/math/certified_exp.rs)
+`reduce` encloses the input, `term` and `series` enclose the partial sum and
+tail, `signed_bounds` reverses reciprocal endpoints and calls `square`,
+and `refine_exp` compares both projected results and their full flags.
+The ordinary `Context::exp` uses separate enclosures for the constant
+e and for tiny corrections near one. Its general path uses `refine_exp`
+with half-even rounding.
+
 ## Independent checks
 
 [The generator](../../tools/certified_exp.py) uses the repository's
 directed MPFR harness. It encloses the input, evaluates the monotone
 exponential outwards and converts the bounds to decimal outwards.
+The 106 input and clamp combinations give 1,060 decisions over ten modes.
 Python's libmpdec must agree on both the value and status for both
 endpoints. Cases straddle ties, powers of ten, subnormal transitions,
 rounding to zero and overflow. [The tests](../../crates/numkit/tests/certified_exp.rs)

@@ -89,6 +89,15 @@ and together as `wire`. Every row checks redundant DPD encodings. The
 `alloc,serde` row also checks Decimal Postcard bytes for signed zero,
 trailing zeros and a diagnostic payload without enabling numkit's `std`.
 
+The `json` row enables [JSON numbers](../SUPPORT.md#json-numbers) through
+numkit. The consumer disables the default features of Serde and
+serde_json. The driver checks that `serde`, `serde_core` and `serde_json`
+all keep `std` disabled in this row. Tests compare quoted and unquoted decimal
+text, check fixed-scale failures and distinguish direct input from
+a buffered float. With the locked serde_json 1.0.157, reading
+`0.10000000000000000001` through `Value` can deliver the text `0.1`
+to the adapter. Use the original JSON bytes to retain every digit.
+
 | Consumer selection | Active numkit features |
 | --- | --- |
 | No defaults | None |
@@ -99,9 +108,10 @@ trailing zeros and a diagnostic payload without enabling numkit's `std`.
 | Only `wire` | The three wire features |
 | Only `alloc` | `alloc` |
 | `alloc,serde` without defaults | `alloc`, `serde` |
+| Only `json` | `alloc`, `serde`, `serde_json` |
 | Only `std` | `std`, `alloc` |
 | Only `real` | `alloc` and `default` requested by the bounds fixture |
-| All consumer features | `default`, `std`, `alloc` and the three wire features |
+| All consumer features | `default`, `std`, `alloc`, `serde_json` and the three wire features |
 
 The host harness uses the standard library. The separate
 [allocator-free link](../tools/noalloc/Cargo.toml) exercises embedded

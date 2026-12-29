@@ -262,7 +262,12 @@ fn shared_square_roots_require_a_valid_domain() -> Test {
         let negative = Real::<T>::from(-1).sqrt();
         assert_eq!((&negative * &negative).sign(16), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let uncertain = (third * Real::from(3) - Real::from(1)).sqrt();
+        let gap = third * Real::from(3) - Real::from(1);
+        let root = gap.clone().sqrt();
+        let product = &root * &root;
+        let value = product.round_with(&T::Context::new(8)?, 16)?.value;
+        assert!(value.is_zero() && !value.is_sign_negative());
+        let uncertain = (gap + Real::from(Rational::new(1, 10_u128.pow(25))?)).sqrt();
         assert_eq!(
             (&uncertain * &uncertain).sign(16),
             Err(RealError::Unresolved)
@@ -393,11 +398,94 @@ fn asymmetric_operations_keep_operand_order_and_domain_checks() -> Test {
         assert_eq!((&zero / &one).sign(32)?.value, Ordering::Equal);
         assert_eq!(zero.clone().atan2(zero).sign(32), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let uncertain = third * Real::from(3) - &one;
+        let gap = third * Real::from(3) - &one;
+        assert_eq!((&one / &gap).sign(16), Err(RealError::Domain));
+        let uncertain = gap + Real::from(Rational::new(1, 10_u128.pow(25))?);
         assert_eq!((&one / &uncertain).sign(16), Err(RealError::Unresolved));
         assert_eq!(uncertain.atan2(-one).sign(16), Err(RealError::Unresolved));
         Ok(())
     }
     check::<Decimal>()?;
     check::<numkit::binary::Float>()
+}
+
+#[test]
+fn separated_products_round_on_nonzero_boundaries() -> Test {
+    use numkit::{
+        FloatContext,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        // Two independent radicals force ordinary intervals to straddle 2.
+        let two = Real::<T>::from(2).sqrt() * Real::<T>::from(2).sqrt();
+        for sign in [-1, 1] {
+            let product = if sign < 0 { -&two } else { two.clone() };
+            for mode in [
+                Rounding::Floor,
+                Rounding::Ceiling,
+                Rounding::Down,
+                Rounding::Up,
+                Rounding::ZeroFiveUp,
+            ] {
+                let cx = T::Context::new(2)?.with_rounding(mode);
+                let proof = product.round_with(&cx, 128)?;
+                assert_eq!(proof.value, T::from(sign * 2));
+                assert_eq!(proof.bounds.try_round_in(&cx)?, Some(proof.value));
+            }
+            // At a radix transition ZeroFiveUp can skip the exact grid
+            // point in both directions and the step sizes are unequal.
+            let unit = &product / Real::from(2);
+            for precision in [2, 4, 7] {
+                let cx = T::Context::new(precision)?.with_rounding(Rounding::ZeroFiveUp);
+                let proof = unit.round_with(&cx, 256)?;
+                assert_eq!(proof.value, T::from(sign));
+                assert_eq!(proof.bounds.try_round_in(&cx)?, Some(proof.value));
+            }
+            // At precision 2, 1.25 and 1.75 are exact halfway cases
+            // with opposite last-digit parity in both radices.
+            for n in [5, 7] {
+                let tie = &product * Real::from(Rational::new(n, 8)?);
+                let exact = Rational::new(i128::from(sign) * n, 4)?;
+                for mode in [
+                    EVEN,
+                    Rounding::HalfUp,
+                    Rounding::HalfDown,
+                    Rounding::HalfCeiling,
+                    Rounding::HalfFloor,
+                ] {
+                    let cx = T::Context::new(2)?.with_rounding(mode);
+                    let mut reference = cx;
+                    let expected = reference.rational(&exact);
+                    let proof = tie.round_with(&cx, 192)?;
+                    assert_eq!(proof.value, expected);
+                    assert!(proof.bounds.is_singleton());
+                    assert_eq!(proof.bounds.try_round_in(&cx)?, Some(proof.value));
+                    assert!(cx.status().is_empty());
+                }
+            }
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn boundary_proof_preserves_flags_and_nearby_values() -> Test {
+    let product = Real::from(2).sqrt() * Real::from(2).sqrt();
+    let tie = product * Real::from(Rational::new(5, 8)?);
+    let mut cx = Context::new(2)?.with_rounding(EVEN);
+    cx.traps = Status::INEXACT;
+    cx.raise(Status::CLAMPED);
+    assert_eq!(tie.round_with(&cx, 128)?.value, Decimal::new(12, 1));
+    for (offset, result) in [(-1, 12), (1, 13)] {
+        let nearby = &tie + Real::from(Rational::new(offset, 10_u128.pow(30))?);
+        assert_eq!(nearby.round_with(&cx, 16), Err(RealError::Unresolved));
+        assert_eq!(nearby.round_with(&cx, 96)?.value, Decimal::new(result, 1));
+    }
+    assert_eq!(cx.status(), Status::CLAMPED);
+    assert_eq!(cx.traps, Status::INEXACT);
+    assert_eq!(cx.check(), Ok(()));
+    Ok(())
 }

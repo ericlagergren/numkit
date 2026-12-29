@@ -123,8 +123,10 @@ impl Default for ReductionLimits {
 /// Evaluation costs. These counters describe algorithmic work, not time
 /// or allocator bytes. Arithmetic inside a single operation can grow with
 /// the size of the inputs and the working precision. The algebraic
-/// zero test uses O(nodes) temporary records once per evaluation.
-/// They hold integer bounds, so they do not count as enclosures.
+/// zero and rounding boundary tests on the final result each use O(nodes)
+/// temporary records at most once per evaluation. Intermediate domain
+/// checks share O(nodes) such records per pass. They hold integer bounds,
+/// so they do not count as enclosures.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Work {
     /// Node evaluations started, excluding cache hits.
@@ -310,6 +312,57 @@ impl Meter {
 }
 
 impl<T: RealEndpoint> Real<T> {
+    /// Evaluate the expression once at the supplied precision. Return
+    /// directed bounds, including when they leave the sign undecided.
+    /// No precision doubling or width target is used. Known identities and
+    /// the algebraic zero test apply to the result. A proved zero can
+    /// also settle a root, logarithm or division domain check.
+    ///
+    /// Intermediate bounds use the full exponent range at this precision.
+    /// The final projection uses the supplied exponent limits. Flags and
+    /// traps stay local. An unlimited context requests exact arithmetic,
+    /// which can reject repeating fractions and irrational roots.
+    ///
+    /// The reduction counters may reach their type limits. Choose input
+    /// sizes carefully, since even one pass can exhaust time or memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] for a proved domain error and
+    /// [`RealError::Unresolved`] when an intermediate domain cannot be
+    /// decided at this precision. Propagates arithmetic and kernel limits.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, real::DecimalReal};
+    /// let x = DecimalReal::from(2).sqrt();
+    /// let bounds = x.bounds_with(&Context::new(3)?)?;
+    /// let (lo, hi) = bounds.as_bounds();
+    /// assert_eq!(lo, &Decimal::new(141, 2));
+    /// assert_eq!(hi, &Decimal::new(142, 2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn bounds_with(&self, cx: &T::Context) -> Result<Bounds<T>, RealError> {
+        let mut work = if cx.is_unlimited() {
+            T::Context::UNLIMITED
+        } else {
+            T::Context::new(cx.precision()).map_err(|_| RealError::Limit)?
+        };
+        let mut meter = Meter::with_reductions(
+            Limits::new(cx.precision()),
+            ReductionLimits {
+                max_halvings: u32::MAX,
+                max_square_roots: u32::MAX,
+                max_steps: usize::MAX,
+            },
+        );
+        let ordinary = self
+            .node
+            .pass(&mut work, &mut meter, &mut BTreeMap::new(), 0)?;
+        let result = super::separation::zero_test(&self.node)(ordinary);
+        let mut output = *cx;
+        Ok(result.round_with(&mut output)?)
+    }
+
     /// Refine unformatted bounds until the accuracy goal is proved or a
     /// limit is reached. Invalid tolerances report [`ConversionError::Invalid`]
     /// inside [`RealError::Arithmetic`]. Precision doubles up to the ceiling.
@@ -372,6 +425,22 @@ impl<T: RealEndpoint> Real<T> {
             square_roots: meter.square_roots,
         }
     }
+}
+
+/// The zero sign of a shared square, possibly with one explicit negation.
+/// Equal interval endpoints alone do not establish this relationship.
+fn square_zero_is_negative<T: RealEndpoint>(a: &Real<T>, b: &Real<T>) -> Option<bool> {
+    if Rc::ptr_eq(&a.node, &b.node) {
+        return Some(false);
+    }
+    for (x, y) in [(a, b), (b, a)] {
+        if let Node::Apply(UnaryOp::Neg, v) = &*x.node
+            && Rc::ptr_eq(&v.node, &y.node)
+        {
+            return Some(true);
+        }
+    }
+    None
 }
 
 impl<T: RealEndpoint> Node<T> {
@@ -448,6 +517,7 @@ impl<T: RealEndpoint> Node<T> {
         cache: &mut BTreeMap<*const Node<T>, Bounds<T>>,
         previous: usize,
     ) -> Result<Bounds<T>, RealError> {
+        let mut domain_zero = super::separation::domain_test();
         let mut stack = vec![self];
         // Remember the cache key only for this precision pass.
         let mut pi = None;
@@ -456,8 +526,27 @@ impl<T: RealEndpoint> Node<T> {
             if cache.contains_key(&key) {
                 continue;
             }
-            let mut charge = || meter.node(cache.len() + previous);
+            let scratch = cache.len() + previous;
+            let mut charge = || meter.node(scratch);
             let result = match x {
+                // A domain check can tighten the cached operand. Other
+                // unary operations need only an immutable borrow.
+                Node::Apply(
+                    op @ (UnaryOp::Sqrt | UnaryOp::Ln | UnaryOp::ExpLn | UnaryOp::NthRoot(1..)),
+                    a,
+                ) => {
+                    let Some(y) = cache.get_mut(&Rc::as_ptr(&a.node)) else {
+                        stack.extend([x, &a.node]);
+                        continue;
+                    };
+                    charge()?;
+                    if domain_zero(&a.node, y) {
+                        // The shared-square shortcut consults the original
+                        // radicand too. Preserve both possible signs of zero.
+                        *y = Bounds::new(-T::ZERO, T::ZERO)?;
+                    }
+                    op.evaluate(y, cx, meter)?
+                }
                 Node::Number(r) => {
                     charge()?;
                     Bounds::from_rational(r, cx)?
@@ -489,6 +578,7 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
+                    let offset = op.offset(&a.node, |node| cache.get(&core::ptr::from_ref(node)));
                     // A binary node schedules its left and right operands
                     // consecutively. Only reuse the other component for the
                     // very next node, after their shared input succeeded.
@@ -496,7 +586,8 @@ impl<T: RealEndpoint> Node<T> {
                         && let Node::Apply(peer, b) = next
                         && Rc::ptr_eq(&a.node, &b.node)
                         && !cache.contains_key(&core::ptr::from_ref(next))
-                        && let Some((left, right)) = op.paired(*peer, y, cx, meter)?
+                        && let Some((left, right)) =
+                            op.paired(*peer, y, offset.as_ref(), cx, meter)?
                     {
                         // Store and charge in ordinary postorder. If there is
                         // no room for the second result, the first still counts.
@@ -507,7 +598,7 @@ impl<T: RealEndpoint> Node<T> {
                         key = core::ptr::from_ref(next);
                         right
                     } else {
-                        op.evaluate(y, cx, meter)?
+                        op.evaluate_at(y, offset.as_ref(), cx, meter)?
                     }
                 }
                 Node::Combine(op, a, b) => {
@@ -519,6 +610,9 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
+                    if matches!(op, BinaryOp::Div) && domain_zero(&b.node, z) {
+                        return Err(RealError::Domain);
+                    }
                     if matches!(op, BinaryOp::Mul)
                         && let (Node::Apply(UnaryOp::Sqrt, u), Node::Apply(UnaryOp::Sqrt, v)) =
                             (&*a.node, &*b.node)
@@ -529,6 +623,22 @@ impl<T: RealEndpoint> Node<T> {
                         // Either sign of zero squares to positive zero.
                         let (lo, hi) = radicand.as_bounds();
                         Bounds::new(lo.abs(), hi.abs())?
+                    } else if matches!(op, BinaryOp::Mul)
+                        && y.contains_zero()
+                        && z.contains_zero()
+                        && let Some(negative) = square_zero_is_negative(a, b)
+                        && (y.is_singleton() || z.is_singleton() || domain_zero(&a.node, y))
+                    {
+                        // Both children succeeded. Use the ordinary product's
+                        // quanta for zero points, and leave the operands alone:
+                        // another use of x may still need either zero sign.
+                        let square = if y.is_singleton() && z.is_singleton() {
+                            let (lo, hi) = y.mul_with(z, cx)?.into_bounds();
+                            Bounds::new(lo.abs(), hi.abs())?
+                        } else {
+                            Bounds::singleton(T::ZERO)?
+                        };
+                        if negative { square.try_neg()? } else { square }
                     } else {
                         op.evaluate(y, z, cx, meter)?
                     }

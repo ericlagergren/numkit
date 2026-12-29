@@ -178,12 +178,14 @@ fn arithmetic_arguments_retain_domain_and_refinement_failures() -> Test {
             assert_eq!((&invalid - &invalid).sign(32), Err(RealError::Domain));
         }
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let uncertain = (third * Real::from(3) - &one).ln();
+        let tiny = Real::from(Rational::new(1, 1_000_000_000_000_000_000)?);
+        // Keep the argument positive but indistinguishable from zero at
+        // low precision, even when an exact zero can be proved separately.
+        let uncertain = (third * Real::from(3) - &one + &tiny).ln();
         assert_eq!(
             (&uncertain - &uncertain).sign(16),
             Err(RealError::Unresolved)
         );
-        let tiny = Real::from(Rational::new(1, 1_000_000_000_000_000_000)?);
         let gap = (&two + tiny).ln() - two.clone().ln();
         assert_eq!(gap.sign(8), Err(RealError::Unresolved));
         assert_eq!(gap.sign(128)?.value, Ordering::Greater);
