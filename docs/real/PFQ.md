@@ -17,13 +17,13 @@ lengths before examining either list.
 | --- | ---: |
 | Any terminating series | 16 |
 | Nonterminating with p ≤ q | 16 |
-| Nonterminating with p = q+1 | 1/4 |
+| Nonterminating with p = q+1 | 3/4 |
 
 Other orders, unsupported parameters, precision outside 1 to 256
 digits and work beyond these bounds give `RealError::Limit`.
 Arithmetic failures propagate. Original endpoints or ball components
 are checked before rounding, then both outward endpoints are checked.
-Even a tiny radius around 1/4 exceeds the p = q+1 nonterminating
+Even a tiny radius around 3/4 exceeds the p = q+1 nonterminating
 budget. Supported empty measurements remain empty.
 
 ## Polynomial part
@@ -59,23 +59,67 @@ ratio of consecutive majorant terms satisfies
 ```text
 r Nₖ₊₁ / Dₖ₊₁ ≤ r (1 + 15/(k+1))^p / (k+1)^(q+1−p)
               ≤ (16/97) (112/97)^4 < 1/2    if p ≤ q
-              ≤ (1/4)   (112/97)^4 < 1/2    if p = q+1.
+              ≤ (1/4)   (112/97)^4 < 1/2    if p = q+1 and r ≤ 1/4.
 ```
 
-Compute the majorant with upward rounding. Stop at the first
-j ≥ 96 with bound Bⱼ ≤ 10^(−digits−32), returning `RealError::Limit`
-if no such index is found by j = 1536. At this cap the integer products
-above are bounded in magnitude by 1551⁵, within signed 64 bits.
-The sum from j onward has magnitude at most 2Bⱼ by geometric summation.
-Add [−2Bⱼ, 2Bⱼ] to the polynomial of degree j−1, then round the final
-enclosure outward. This controls absolute truncation error. Accuracy
-relative to the result can be poor near zeros.
+For p = q+1 and 1/4 < r ≤ 3/4 the same estimate at k ≥ 384 gives
+
+```text
+r Nₖ₊₁ / Dₖ₊₁ ≤ (3/4) (400/385)^4 < 7/8.
+```
+
+Compute the majorant with upward rounding. For d requested digits,
+stop at the first j meeting the applicable threshold (j ≥ 96 or j ≥ 384)
+with bound Bⱼ ≤ 10^(−d−32). By geometric summation, the absolute tail
+starting at j is at most 2Bⱼ in the first two cases and 8Bⱼ in the
+last case. Add the symmetric error interval to the polynomial of
+degree j−1, then round the enclosure outward. This controls absolute
+truncation error. Accuracy relative to the result can be poor near
+zeros.
+
+## Precision-dependent step count
+
+For j ≥ 96 the exact positive majorant term bⱼ satisfies
+
+```text
+bⱼ ≤ binomial(j+15,15)^4 (3/4)^j.
+```
+
+Indeed, each paired product through j is at most (16)ⱼ/j!, where
+(16)ⱼ is the rising factorial. This gives the binomial factor.
+For p ≤ q an extra factorial compensates for r up to 16, since
+j! ≥ (j/e)^j implies 16^j/j! ≤ (16e/j)^j < (3/4)^j.
+For the [Gauss series](GAUSS.md), (b)ⱼ/(c)ⱼ ≤ 1 leaves just one
+binomial factor, also after replacing b with c−b.
+
+Use L = d+32 here and L = d+24 for Gauss. The
+[shared step bound](../../crates/numkit/src/real/hypergeometric.rs)
+is J = 9(L+170). Since d ≤ 256, J ≤ 4122. The following integer
+inequalities give bⱼ < 10^(−L−1) at j = J.
+
+```text
+binomial(J+15,15)^4 ≤ (4137^15 / 15!)^4 < 10^169
+(3/4)^9 < 1/10
+```
+
+While the products and quotients stay normal, the two upward roundings
+per step at 25 or more digits increase the bound by a factor at most
+(1 + 10⁻²⁴)^(2J) < 2. The stopping test still checks the computed
+majorant. If it cannot certify the requested tail within J steps, the
+general series returns `RealError::Limit`. The factors Nⱼ and Dⱼ fit
+in signed 64 bits because 4137⁵ < 2⁶³.
+
+The parameter, domain and precision restrictions remain. In particular,
+3/4 is a supported evaluation boundary inside the convergence disk.
+The method does not attempt analytic continuation or decide convergence
+at |x| = 1. Lifting these limits is tracked in
+[#1085](https://github.com/ericlagergren/numkit/issues/1085).
 
 ## Independent checks
 
 The [tests](../../crates/numkit/tests/real/pfq.rs) check polynomial identities, a geometric
 series against rational values, and [Arb bounds](../../crates/numkit/tests/real/pfq.txt)
-for 16 signed cases at 7, 34, 68 and 256 digits. The
+for 22 signed cases at 7, 34, 68 and 256 digits. The
 [generator](../../tools/pfq.py) rounds Arb endpoints outward to
 multiples of 10⁻²⁹⁰ and cross-checks them with mpmath. From the
 repository root with python-flint 0.9 and mpmath 1.3 installed, run

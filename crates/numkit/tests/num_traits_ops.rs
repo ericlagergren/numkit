@@ -3,6 +3,8 @@
 
 #[path = "num_traits_ops/constants.rs"]
 mod constants;
+#[path = "num_traits_ops/order.rs"]
+mod order;
 
 use core::{
     fmt::Debug,

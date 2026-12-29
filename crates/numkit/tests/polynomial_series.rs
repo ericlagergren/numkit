@@ -131,24 +131,47 @@ fn both_compositions_are_the_identity_modulo_each_order() -> Test {
 }
 
 #[test]
-fn inverse_domain_and_work_limit() -> Test {
+fn inverse_domain_and_storage() -> Test {
     for f in [
         P::ZERO,
         integers([1]),
         integers([1, 0, 0]),
         integers([1, 1]),
     ] {
-        for order in [0, 1, 4] {
+        for order in [0, 1, 4, usize::MAX] {
             assert_eq!(f.revert_series(order), Err(ConversionError::Invalid));
         }
     }
     let f = integers([-2, 0]);
     assert_eq!(
-        f.revert_series(P::MAX_REVERSION_ORDER)?,
+        f.revert_series(usize::MAX)?,
         P::new([R::new(-1, 2)?, R::ZERO])
     );
-    for order in [P::MAX_REVERSION_ORDER + 1, usize::MAX] {
-        assert_eq!(f.revert_series(order), Err(ConversionError::Range));
+    let nonlinear = integers([1, -2, 0]);
+    // Neither capacity can fit in a Vec<Rational>.
+    for order in [isize::MAX as usize, usize::MAX] {
+        assert_eq!(nonlinear.revert_series(order), Err(ConversionError::Range));
     }
+    Ok(())
+}
+
+#[test]
+fn catalan_inverse_beyond_order_256() -> Test {
+    // The inverse of x−x² is (1−√(1−4x))/2. Its coefficient of x^n
+    // is C_(n−1). Generate Catalan numbers by their successive ratios.
+    let order = 257;
+    let f = integers([-1, 1, 0]);
+    let g = f.revert_series(order)?;
+    let mut coefficients = vec![R::ZERO, R::ONE];
+    let mut catalan = R::ONE;
+    for k in 1..order - 1 {
+        catalan *= R::new((4 * k - 2) as i128, (k + 1) as u128)?;
+        coefficients.push(catalan.clone());
+    }
+    coefficients.reverse();
+    assert_eq!(g, P::new(coefficients));
+    let x = integers([1, 0]);
+    assert_eq!(f.compose_truncated(&g, order), x);
+    assert_eq!(g.compose_truncated(&f, order), x);
     Ok(())
 }
