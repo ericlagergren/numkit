@@ -74,59 +74,26 @@ The probability changes by less than the argument step because
 
 ## Choosing a tail for other shapes
 
-Let `L = a ln x − ln Γ(a+1)`. The [gamma recurrence and Stirling correction](../../crates/numkit/src/math/gamma.rs)
-provide the log term. Keep the exponent of each exponential separate
-through the final multiplication. This allows a tiny tail to remain
-available even when the other probability rounds to one.
+For positive finite arguments, factor out `F = exp(a ln(x) − x − ln Γ(a))`. In the lower tail,
+`P = F/a` times a positive series starting at one with successive ratios
+`x/(a+n+1)`. Once the ratios fall below one, their monotonicity gives
+a geometric remainder bound.
 
-* For a ≥ 1 and x < a+1, evaluate P directly as `exp(L−x)` times the
-  sum starting at one with successive ratios `x/(a+k)` for k ≥ 1.
-  The terms are positive and the ratios decrease. After k ≥ 2 the
-  remaining tail is bounded by the last term times
-  `x/(a+k+1−x)`, less than a million in the supported range.
-* For a < 1 and x ≤ 1, integrate the alternating exponential series.
-  Put `D = Σ (-1)^(k+1) x^k / (k! (a+k))` for k ≥ 1. Then
-  `P = exp(L) (1−a D)`. If L < −1, use this formula directly.
-  Otherwise compute `Q = (1−exp(L)) + exp(L) a D`, retaining extra
-  places for the leading zeros in a. The alternating terms decrease
-  and the next term bounds the omitted series.
-* Otherwise compute `Q = exp(L−x) a h` with the continued fraction
-  `h = 1 / (b₀ + c₁/(b₁ + c₂/(b₂ + …)))` where `bₖ = x+1−a+2k` and
-  `cₖ = k(a−k)`. Ratios of successive numerators and denominators
-  keep the convergents in range. A zero numerator terminates the
-  fraction. Otherwise three consecutive steps must have the two ratios
-  within the working tolerance. This is a convergence heuristic.
+In the upper tail use `Q = F H` where H is the integral over t ≥ 0 of
+`exp(−xt) (1+t)^(a−1)`. Insert `(t/(1+t))^n` to define Jₙ. Consecutive
+ratios lie in [0,1]. Integration by parts relates a ratio to the next,
+as implemented in [probability.rs](../../crates/numkit/src/math/probability.rs).
+Propagate the entire interval for the omitted ratio back to H and
+increase the depth as needed. Subtraction from one is outward rounded.
 
-If a complement is needed, subtract before rounding. When the direct
-tail has adjusted exponent below −(p+8), round a value just below one
-so directed modes can still distinguish the side. For tiny x and a ≥ 1,
-P is positive and at most x.
-
-## Guard digits and resource limits
-
-Outside integer shapes 1 through 64 and the exact endpoints, the methods
-return guarded approximations. The convergence tests and guard digits do
-not establish correct rounding for every input.
-
-* For these shapes, after exact endpoint handling, the methods require
-  finite precision p ≤ 512, a ≤ 1,000,000 and at most 65,536 terms or
-  continued fraction steps per evaluation. If the result cannot be
-  resolved within these limits the caller receives quiet NaN with
-  `INSUFFICIENT_STORAGE`.
-* For the guarded paths, try n = p+40 significant digits, then
-  2p+80 when a rounding boundary remains close. Series and fraction
-  tests use tolerance `10^(−n−8)`.
-  Fixed-point work uses n+48 decimal places plus the number of decades
-  by which a lies below one, capped at n+24 extra places.
-* If a is still smaller, scale it up to an adjusted exponent of −n−24
-  and undo that shift in Q. This uses the linear behavior
-  `Q(a,x) = a E₁(x) + O(a²)` at fixed x > 0. Even the largest
-  magnitude of ln x for a decimal input costs at most 19 digits.
-* For x ≥ 10¹⁹, Markov's inequality applied to exp(t/2) gives
-  `Q ≤ 2^a exp(−x/2)`, below every supported context's least subnormal.
-  The range and rounding rules still determine whether Q becomes zero
-  or a positive subnormal. Other finite non-endpoint results also
-  report `INEXACT | ROUNDED` with the applicable range conditions.
+Both algorithms include rounding error at each operation. Refine the
+bounds until they establish rounding and flags. For tiny x and a ≥ 1,
+0 < P ≤ x can settle Q from strictly below one. For x ≥ 10¹⁹ and a < x/10,
+Markov's inequality gives a bound Q ≤ 2^a exp(−x/2), below the least
+subnormal of every supported destination. Its rounding mode determines
+whether Q becomes zero or a positive subnormal. An exact context or
+exhausted working precision or storage signals `INSUFFICIENT_STORAGE`
+after exact endpoints are handled.
 
 ## Inverse probabilities
 
@@ -156,27 +123,19 @@ cached ln Γ(a+1). Its derivative in y is x times the gamma density
 divided by the selected tail. Bisect when the Newton step would leave
 the bracket or the reciprocal derivative would be too large to expand.
 The computed bracket uses approximate comparisons. It provides a
-safeguard during iteration, without certifying the returned digits.
+safeguard during iteration. The iteration produces a proposal. Widen
+it on a coarser grid and evaluate forward bounds at both endpoints.
+Accept a bracket only when the two inequalities follow by monotonicity.
+If necessary, increase working precision and repeat. For tiny lower
+probabilities at integral shape k, an exact leading term L satisfying
+L^k/k! = p can prove the direction from L directly. For a scaled
+quantile, the candidate comes from the scaled rounding grid. Recover L
+by exact division before testing the leading term.
 
-Each pass allows 96 steps, with the forward series and fraction budgets
-per step. Start with n = p+40 for context precision p and retry with
-2p+80 if necessary. Use n+48 fractional places plus one per decade of
-shape below one. Stop when the absolute Newton correction in y is
-below 10⁻ⁿ. Keep n−8 significant digits and check the distance to a
-rounding boundary before finalization. Interior results use the caller's
-rounding mode and signal `INEXACT | ROUNDED` with any range conditions.
-Exact contexts, precision above 512, shapes outside [10⁻⁵¹², 10⁶],
-exhaustion or unresolved rounding signal `INSUFFICIENT_STORAGE` and give
-quiet NaN after endpoint handling.
-
-For an integer shape k a tiny lower quantile can almost coincide with
-a representable number or midpoint L. If the leading term Lᵏ/k! equals
-the input exactly and 0 < L < 1/4, the quantile lies strictly between
-L and L + 2L². Indeed at the upper point the integral divided by the
-leading term at L is at least (1+2L)ᵏ exp(−L−2L²), greater than one
-since ln(1+2L) ≥ 2L−2L². When this correction is smaller than the guard
-digits, preserve its positive direction. At k = 1 the sharper estimate
-p < −ln(1−p) < p+p² also applies for 0 < p < 1/2.
+The fixed-point proposal needs room for the integer digits of the shape,
+working fractional digits, and intermediate products. The context checks
+this storage before expanding a sparse shape. A proved tiny quantile can
+use the destination's underflow rule without a proposal.
 
 ## Verification
 
@@ -231,11 +190,9 @@ Both tails are computed directly. For instance, at x = 200 and ν = 2,
 the CDF rounds to 1 at eight digits while survival is 3.7200760 × 10⁻⁴⁴.
 Supply the small probability unchanged to the matching inverse.
 
-The distribution methods reserve 48 guard digits for scaling and the log
-density. Nontrivial evaluations therefore allow up to 464 output digits.
-The incomplete gamma work limits above apply. Failure to represent the
-scaled argument or an intermediate quantile gives insufficient storage.
-Results are guarded approximations. The [reference generator](../../tools/gamma_distribution.py)
+The distribution methods use directed division, monotonic tail bounds
+and directed inverse scaling. The log density includes normalization
+and scale in the enclosure. The [reference generator](../../tools/gamma_distribution.py)
 evaluates the two integrals independently with mpmath at 145 and 210 digits.
 
 ## BID and DPD words

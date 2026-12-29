@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 
+use super::{circle, point};
 use crate::{BigInt, Context, Decimal};
 
 mod wishart;
@@ -58,8 +59,6 @@ fn eliminate<T: Minor>(a: &mut [Vec<T>], n: usize) -> Option<T> {
 const DIM: usize = 16;
 /// Limit the number and sizes of stored mixed moments.
 const ORDER: u64 = 12;
-/// Maximum requested precision for the guarded density methods.
-const PRECISION: usize = 96;
 
 /// Multiply a checked decimal by Q = 10^scale. Zero cohorts are
 /// independent of the common scale, even at an extreme exponent.
@@ -243,8 +242,7 @@ impl Model {
 /// and unresolved cancellation signal [`crate::Status::INSUFFICIENT_STORAGE`].
 /// Both return NaN.
 ///
-/// Density operations use guarded approximations up to 96 requested
-/// digits after an exact determinant and quadratic form. Raw moments
+/// Density operations use directed log-density bounds after an exact determinant and quadratic form. Raw moments
 /// through total order 12 round once from exact arithmetic.
 ///
 /// ```
@@ -325,35 +323,14 @@ impl Context {
         let Some(g) = model.geometry(Some(x)) else {
             return self.invalid();
         };
-        if self.exact || self.p > PRECISION {
-            return self.limit();
-        }
-        let n = Decimal::from(mean.len());
-        let two = Decimal::from(2);
-        for guard in [48, 128, 320] {
-            let mut w = Self {
-                p: self.p + guard,
-                ..Self::DEFAULT
-            };
-            let distance = w.div(&g.numerator, &g.denominator);
-            let log_det = w.ln(&g.determinant);
-            let pi = w.pi();
-            let tau = w.add(&pi, &pi);
-            let log_tau = w.ln(&tau);
-            let normalization = w.fma(&n, &log_tau, &log_det);
-            // Preserve even a small normalization term at an exact rounding
-            // boundary of the distance. Both operands have bounded exponents.
-            let mut exact = Context::UNLIMITED;
-            let sum = exact.add(&normalization, &distance);
-            let log = -exact.div(&sum, &two);
-            if log.is_finite() && !log.is_zero() && log.adjusted() >= 20 - guard as i64 {
-                return if logarithm {
-                    self.approximate(log, false)
-                } else {
-                    self.distribution_exp(&mut w, &log)
-                };
-            }
-        }
-        self.limit()
+        self.refine_density(logarithm, |c| {
+            let distance = point(&g.numerator)?.div_with(&point(&g.denominator)?, c)?;
+            let log_det = point(&g.determinant)?.ln_with(c)?;
+            let two = point(&Decimal::from(2))?;
+            let log_tau = circle(*c)?.mul_with(&two, c)?.ln_with(c)?;
+            let n = point(&Decimal::from(mean.len()))?;
+            let norm = n.mul_add_with(&log_tau, &log_det, c)?;
+            norm.add_with(&distance, c)?.div_with(&two, c)?.try_neg()
+        })
     }
 }

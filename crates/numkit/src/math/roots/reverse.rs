@@ -2,16 +2,13 @@
 
 use core::cmp::Ordering;
 
-use super::{super::MATH_PLACES, Context, Decimal};
+use super::{Context, Decimal};
 use crate::{
     ConversionError, Decoration, ExtendedInterval, Rounding,
     Rounding::{Ceiling, Floor},
     Status,
     interval::directed,
 };
-
-/// Degree cap for the exact comparisons used to clip inverse images.
-const MAX_DEGREE: u32 = 1024;
 
 /// Target, domain or outward enclosure.
 type Set = ExtendedInterval<Decimal>;
@@ -97,7 +94,7 @@ impl Power {
         }
 
         let degree = self.degree as usize;
-        if x.precision() > MATH_PLACES.saturating_sub(extra) / degree {
+        if x.precision() > Context::MAX_PRECISION.saturating_sub(extra) / degree {
             return Err(limit(cx));
         }
         let mut m = x.coeff.pow(degree);
@@ -185,7 +182,7 @@ impl Power {
             (true, Ceiling) => Floor,
             _ => mode,
         };
-        if t.precision() > MATH_PLACES {
+        if t.precision() > Context::MAX_PRECISION {
             return Err(limit(cx));
         }
         let magnitude = t.abs();
@@ -247,9 +244,6 @@ fn preimage(
         degree: n.unsigned_abs(),
         reciprocal: n < 0,
     };
-    if p.degree > MAX_DEGREE {
-        return Err(limit(cx));
-    }
     if n == 0 {
         if !c.contains(Decimal::ONE) {
             return Ok(empty);
@@ -289,8 +283,7 @@ impl ExtendedInterval<Decimal> {
     ///
     /// # Errors
     ///
-    /// For nonempty operands the exponent magnitude must be at most
-    /// 1,024. Selected roots are subject to [`Context::nth_root`] and
+    /// Selected roots are subject to [`Context::nth_root`] and
     /// [`Context::recip_nth_root`] precision and storage limits.
     pub fn pown_rev_with(&self, n: i32, cx: &mut Context) -> Result<Self, ConversionError> {
         self.pown_rev_in_with(n, &Self::entire(), cx)
@@ -303,7 +296,7 @@ impl ExtendedInterval<Decimal> {
     /// # Errors
     ///
     /// The restrictions of [`Self::pown_rev_with`] apply. An exact
-    /// comparison needing a product budget beyond 100,000 digits
+    /// comparison exceeding the available product storage
     /// returns [`ConversionError::Range`] with [`Status::INSUFFICIENT_STORAGE`].
     pub fn pown_rev_in_with(
         &self,

@@ -1,9 +1,32 @@
 //! Invert a regularized gamma tail in y = ln x.
 
 use super::{BigInt, Context, Decimal, Operand, Status, Tail, Work};
+use crate::{ConversionError, coeff::fits};
 
-/// Maximum number of tail evaluations per precision pass.
-const ITERATIONS: usize = 96;
+/// Size the fixed-point proposal before expanding a sparse shape.
+fn proposal_work(a: &Decimal, n: usize) -> Result<Work, ConversionError> {
+    let adjusted = a.adjusted();
+    let extra =
+        usize::try_from(adjusted.min(0).unsigned_abs()).map_err(|_| ConversionError::Range)?;
+    let integer = usize::try_from(adjusted.max(0)).map_err(|_| ConversionError::Range)?;
+    let places = n
+        .checked_add(48)
+        .and_then(|guarded| guarded.checked_add(extra))
+        .ok_or(ConversionError::Range)?;
+
+    // In addition to the shape's integer digits, allow for the bracket
+    // based on 2(a − ln q), the binary guard bits and integer products
+    // before a fixed-point rescale. Bound bit counts before allocating.
+    let digits = places
+        .checked_add(integer.max(24))
+        .and_then(|width| width.checked_add(32))
+        .and_then(|width| width.checked_mul(2))
+        .ok_or(ConversionError::Range)?;
+    if places > Context::MAX_PRECISION || digits.checked_mul(4).is_none() || !fits(digits as u64) {
+        return Err(ConversionError::Range);
+    }
+    Ok(Work::new(places))
+}
 
 impl Work {
     /// Compute ln(1 − z) only when the complementary probability is
@@ -34,7 +57,7 @@ impl Work {
         // Never expand an exponentially large inverse derivative on
         // the wrong side of the distribution. Bisect there instead.
         let max_log = self.ln10() * self.places;
-        for _ in 0..ITERATIONS {
+        for _ in 0..n.saturating_mul(4) + i64::BITS as usize {
             let x = self.exp(&y);
             let log = self.mul(&shape, &y) - &g;
             let log_density = &log - self.fixed(&x) + &log_a;
@@ -81,8 +104,7 @@ impl Context {
     /// At p = 0 return positive zero. At p = 1 return positive infinity
     /// and signal [`Status::DIVISION_BY_ZERO`].
     ///
-    /// Interior values are guarded approximations. See [`Self::gamma_q_inv`]
-    /// for work limits.
+    /// Interior values use the verified search of [`Self::gamma_q_inv`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -92,7 +114,7 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn gamma_p_inv(&mut self, a: &impl Operand, p: &impl Operand) -> Decimal {
-        self.inverse_gamma(&a.as_decimal(), &p.as_decimal(), Tail::Lower)
+        self.inverse_gamma(&a.as_decimal(), &p.as_decimal(), Tail::Lower, &Decimal::ONE)
     }
 
     /// Solve Q(a,x) = q for x ≥ 0, using the upper probability directly
@@ -100,18 +122,22 @@ impl Context {
     /// positive zero. At q = 0 return positive infinity and signal
     /// [`Status::DIVISION_BY_ZERO`].
     ///
-    /// Both inverses use guarded approximations with finite precision up
-    /// to 512 digits and shapes from 10⁻⁵¹² to 10⁶. Each of two precision
-    /// passes allows 96 steps, subject to the [`Self::gamma_q`] series and
-    /// fraction limits. Exhaustion or unresolved rounding returns quiet NaN
+    /// Both inverses verify a numerical proposal against directed
+    /// forward bounds before rounding. Unrepresentable work gives NaN
     /// and signals [`Status::INSUFFICIENT_STORAGE`].
     pub fn gamma_q_inv(&mut self, a: &impl Operand, q: &impl Operand) -> Decimal {
-        self.inverse_gamma(&a.as_decimal(), &q.as_decimal(), Tail::Upper)
+        self.inverse_gamma(&a.as_decimal(), &q.as_decimal(), Tail::Upper, &Decimal::ONE)
     }
 
     /// Reflect the original probability before any working-precision
     /// rounding. Only the final value uses the destination exponent range.
-    fn inverse_gamma(&mut self, a: &Decimal, prob: &Decimal, mut tail: Tail) -> Decimal {
+    pub(super) fn inverse_gamma(
+        &mut self,
+        a: &Decimal,
+        prob: &Decimal,
+        mut tail: Tail,
+        scale: &Decimal,
+    ) -> Decimal {
         if let Some(q) = self.nan(&[a, prob]) {
             return q;
         }
@@ -125,7 +151,16 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
-        if self.exact || self.p > 512 || *a > Decimal::from(1_000_000) || a.adjusted() < -512 {
+        if *a == Decimal::ONE && *scale == Decimal::ONE {
+            return self.reflected_result(|c| {
+                if tail == Tail::Lower {
+                    c.ln_1p_certified(&(-prob))
+                } else {
+                    c.ln_certified(prob)
+                }
+            });
+        }
+        if !self.refinable() {
             return self.limit();
         }
         let reflected;
@@ -142,40 +177,70 @@ impl Context {
         } else {
             prob
         };
-        // For shape one, p < −ln(1−p) < p+p² when p < 1/2.
-        if tail == Tail::Lower
-            && *a == Decimal::ONE
-            && t.adjusted() < -(self.p as i64 + 8)
-            && 2 * (t.adjusted() + 1) <= t.exp
-        {
-            return self.near(t, false);
-        }
-        let extra = (-a.adjusted()).max(0) as usize;
-        for n in [self.p + 40, 2 * self.p + 80] {
-            let w = Work::new(n + 48 + extra);
-            let Some(mut x) = w.invert_gamma(a, t, tail, n) else {
-                continue;
-            };
-            let cut = x.precision().saturating_sub(n - 8) as i64;
-            x.coeff = x.coeff.discard(cut, false).0;
-            x.exp += cut;
-            if self.certain(&x) {
-                return self.approximate(x, false);
+        // For a tiny shape, P(a,u) >= exp(-u) u^a / Γ(1+a)
+        // and Γ(1+a)<=1 on [0,1]. Verify underflow before converting
+        // the shape to a fixed-point proposal workspace.
+        if a.adjusted() < -20 && *scale <= Decimal::ONE {
+            let u = Decimal::raw(false, crate::Coeff::Small(1), self.etiny() - 2);
+            let mut c = Self::DEFAULT.with_rounding(crate::Rounding::Floor);
+            let log = c.ln_certified(&u);
+            let lower = c.fma(a, &log, &(-&u));
+            let deficit = -c.exp_m1_certified(&lower);
+            if deficit.is_finite()
+                && (if tail == Tail::Lower {
+                    deficit < Decimal::new(5, 1)
+                } else {
+                    deficit < *t
+                })
+            {
+                return self.extreme(false, false);
             }
-            // If L^k/k! = t exactly for small positive integer k,
-            // L < x < L + 2L² when L < 1/4. Check both representable
-            // values and midpoints with one extra significant digit.
-            if tail == Tail::Lower && x.adjusted() < -(self.p as i64 + 8) {
+        }
+        // If L^k/k! = t exactly, L < x < L+2L² for L < 1/4.
+        // Prove the scaled L is a short grid point before using this open cell.
+        if tail == Tail::Lower
+            && t.adjusted() < -(self.p as i64 + 8)
+            && a.is_integer()
+            && *a <= Decimal::from(64)
+        {
+            let n = self.p + 40;
+            let Ok(work) = proposal_work(a, n) else {
+                return self.limit();
+            };
+            if let Some(x) = work.invert_gamma(a, t, tail, n) {
                 let mut guard = Self {
                     p: self.p + 1,
                     ..Self::DEFAULT
                 };
-                let lead = guard.round(&x);
-                if self.gamma_leading_term(a, &lead).as_ref() == Some(t) {
-                    return self.near(&lead, false);
+                // Propose the grid point after scaling, then undo the
+                // scale exactly. The unscaled coefficient can be wide
+                // even when the proposed destination grid point is short.
+                let scaled = guard.mul(&x, scale);
+                if scaled.is_finite() && !scaled.is_zero() {
+                    let mut exact = Self::UNLIMITED;
+                    let lead = exact.div(&scaled, scale);
+                    if lead.is_finite()
+                        && !lead.is_zero()
+                        && !exact.status().contains(Status::INEXACT)
+                        && lead.adjusted() < -(self.p as i64 + 8)
+                        && self.gamma_leading_term(a, &lead).as_ref() == Some(t)
+                    {
+                        return self.near(&scaled, false);
+                    }
                 }
             }
         }
-        self.limit()
+        self.refine_positive(false, |c| {
+            let n = c.p + 16;
+            let w = proposal_work(a, n)?;
+            let x = w
+                .invert_gamma(a, t, tail, n)
+                .ok_or(ConversionError::Inexact)?;
+            let q = tail == Tail::Upper;
+            let bracket = super::super::probability::verify(c, &x, t, q, false, |c, z| {
+                super::super::probability::gamma(c, z, a, q)
+            })?;
+            bracket.mul_with(&crate::Interval::singleton(scale.clone())?, c)
+        })
     }
 }

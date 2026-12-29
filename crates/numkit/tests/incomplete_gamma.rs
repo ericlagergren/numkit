@@ -82,15 +82,29 @@ fn domains_and_work_limits() {
     assert_eq!(cx.gamma_p(&decimal("NaN12"), &zero).to_string(), "NaN12");
     assert_eq!(cx.gamma_p(&one, &decimal("-NaN23")).to_string(), "-NaN23");
     assert_eq!(cx.clear_status(), Status::EMPTY);
-    for (mut cx, a) in [
-        (cx, &one),
-        (Context::UNLIMITED, &Decimal::from(2)),
-        (Context::new(513).unwrap(), &decimal("2.5")),
-        (Context::DEFAULT, &large),
-    ] {
-        assert!(cx.gamma_p(a, &one).is_nan());
+    for a in [one.clone(), Decimal::from(2), decimal("2.5")] {
+        assert!(cx.gamma_p(&a, &one).is_nan());
+        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert!(cx.gamma_q(&a, &one).is_nan());
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
+    let mut wide = Context::new(513).unwrap();
+    assert!(wide.gamma_p(&one, &one) > Decimal::new(63, 2));
+    let mut c = Context::DEFAULT;
+    assert!(c.gamma_p(&large, &one) > Decimal::ZERO);
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+}
+
+#[test]
+fn normalization_outside_working_range() -> Result<(), Box<dyn std::error::Error>> {
+    let shape: Decimal = format!("1e{}", numkit::MAX_EXPONENT).parse()?;
+    let mut cx = Context::new(8)?;
+    cx.raise(Status::CLAMPED);
+    // The finite shape can be supplied even though its log-gamma exceeds
+    // the working exponent range. Only the final failure reaches the caller.
+    assert!(cx.gamma_q(&shape, &Decimal::ONE).is_nan());
+    assert_eq!(cx.status(), Status::CLAMPED | Status::INSUFFICIENT_STORAGE);
+    Ok(())
 }
 
 #[test]
@@ -356,7 +370,7 @@ fn integer_shape_restores_underflowed_exponential() {
 #[test]
 fn integer_shape_beyond_guarded_precision_limit() {
     // Q(2, 1) = 2/e. Compare independently rounded bounds on this
-    // expression at a precision that the noninteger path rejects.
+    // expression above the previous precision limit.
     let mut lower = Context::new(550).unwrap().with_rounding(Rounding::Floor);
     let mut upper = lower.with_rounding(Rounding::Ceiling);
     let e_lo = lower.exp_certified(&Decimal::ONE);

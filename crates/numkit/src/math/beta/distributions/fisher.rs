@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::cmp::{Ordering, Reverse};
 
-use super::{Context, Decimal, HALF, Op};
+use super::{Bounds, Context, Decimal, HALF, Op, Pass, point};
 use crate::{BigUint, Small, Status};
 
 /// Near the median of F(d,d), use monotonicity before a tiny change
@@ -38,24 +38,65 @@ pub(super) fn central(cx: &mut Context, op: Op, x: &Decimal) -> Option<Decimal> 
     ))
 }
 
+/// Shape range shared by the integer Fisher kernels.
+pub(super) fn shapes(a: &Decimal, b: &Decimal) -> Option<(u32, u32)> {
+    let (a, b) = (u32::try_from(a).ok()?, u32::try_from(b).ok()?);
+    (a.checked_add(b)? <= 65).then_some((a, b))
+}
+
+/// Enclose an integer-shape F tail directly on both beta coordinates.
+/// Rounding the incomplete beta first can require as many digits as
+/// the input exponent gap even if a polynomial comparison settles the
+/// final rounding at once. For n=a+b−1 the lower tail sums j>=a in
+/// (u+v)^n, the upper tail j<a. The 65-factor comparison kernel uses
+/// the same shape range. All binomials and their updates fit u128.
+pub(super) fn tail(cx: &mut Context, u: &Bounds, v: &Bounds, a: u32, b: u32, upper: bool) -> Pass {
+    let n = a + b - 1;
+    let mut sum = Bounds::decimal_point(0, 0);
+    let mut choose = 1u128;
+    for j in 0..=n {
+        if (j < a) == upper {
+            let term = u
+                .powi_with(j as i32, cx)?
+                .mul_with(&v.powi_with((n - j) as i32, cx)?, cx)?
+                .mul_with(&point(&Decimal::from(choose)), cx)?;
+            sum = sum.add_with(&term, cx)?;
+        }
+        if j < n {
+            choose = choose * u128::from(n - j) / u128::from(j + 1);
+        }
+    }
+    Ok(sum)
+}
+
 /// Exact sign of the sum of at most 131 terms. Before merging the
 /// next term with adjusted exponent e, the unvisited tail is less
 /// than 131·10^(e+1) in magnitude. Stop if it cannot reverse the sign.
 /// Otherwise the partial sum has adjusted exponent ≤ e+3. Its lowest
-/// place comes from a term at least as high as e, with <18,000 digits.
+/// place comes from a term at least as high as e, with a width bounded by the input and cut coefficients.
 /// Each dense addition is therefore bounded independently of the
 /// exponent gap, including after exact cancellation.
-fn sign(mut terms: Vec<Decimal>) -> Option<Ordering> {
-    terms.sort_unstable_by_key(|v| Reverse(v.adjusted()));
+fn sign(mut terms: Vec<(i128, Decimal)>) -> Option<Ordering> {
+    let top = |exp: i128, value: &Decimal| exp + value.precision() as i128;
+    terms.sort_unstable_by_key(|(exp, value)| Reverse(top(*exp, value)));
     let mut exact = Context::UNLIMITED;
     let mut sum = Decimal::ZERO;
-    for term in terms {
+    let mut scale = 0;
+    for (exp, mut term) in terms {
         if sum.is_zero() {
             sum = term;
-        } else if sum.adjusted() >= term.adjusted() + 4 {
-            break;
+            scale = exp;
         } else {
+            if top(scale, &sum) >= top(exp, &term) + 4 {
+                break;
+            }
+            // Rebase before entering decimal arithmetic. Only the gap
+            // between these overlapping coefficients is materialized.
+            let common = scale.min(exp);
+            sum.exp = i64::try_from(scale - common).ok()?;
+            term.exp = i64::try_from(exp - common).ok()?;
             sum = exact.add(&sum, &term);
+            scale = common;
         }
     }
     if exact
@@ -78,32 +119,35 @@ fn compare(op: Op, arg: &Decimal, a: u32, b: u32, cut: &Decimal) -> Option<Order
     };
     let pdf = op == Op::Pdf;
     let upper = matches!(op, Op::Sf | Op::Isf);
-    let mut exact = Context::UNLIMITED;
     // U = ax, V = b, n = a+b−1. The CDF sums binomial terms
     // j ≥ a in (U+V)^n. The SF sums j < a. For the PDF use n=a+b:
     // x f(x) (U+V)^n = a C(n−1,a) U^a V^b.
     let n = if pdf { a + b } else { a + b - 1 };
-    let rhs = if pdf { exact.mul(x, y) } else { y.clone() };
+    let mut rhs = y.coefficient();
+    let mut rhs_exp = i128::from(y.exp);
+    if pdf {
+        rhs *= x.coefficient();
+        rhs_exp += i128::from(x.exp);
+    }
     let mut terms = Vec::with_capacity(2 * (n as usize + 1));
     let u = x.coefficient() * a;
     let mut power = BigUint::from(1u8);
     let mut choose = 1u128;
     for j in 0..=n {
-        // U and V have at most 258 coefficient digits. Even 65
-        // factors, a 20-digit binomial and a 512-digit multiplier
-        // need fewer than 18,000 digits. The caller's range guard
-        // keeps raw exponent products below 2e9 in magnitude.
+        // The caller checks coefficient widths, including the binomial
+        // and multiplier. Keep exponents outside Decimal's range until
+        // comparing terms after factoring out their common scale.
         let coefficient = &power * BigUint::from(b).pow(n - j);
-        let exp = x.exp * i64::from(j);
-        let base = Decimal::raw(false, (&coefficient * choose).into(), exp);
-        terms.push(-exact.mul(&rhs, &base));
+        let exp = i128::from(x.exp) * i128::from(j);
+        let base = &coefficient * choose;
+        terms.push((exp + rhs_exp, Decimal::raw(true, (&rhs * &base).into(), 0)));
         if pdf {
             if j == a {
                 let weight = choose * u128::from(a * b) / u128::from(n);
-                terms.push(Decimal::raw(false, (coefficient * weight).into(), exp));
+                terms.push((exp, Decimal::raw(false, (coefficient * weight).into(), 0)));
             }
         } else if (j < a) == upper {
-            terms.push(base);
+            terms.push((exp, Decimal::raw(false, base.into(), 0)));
         }
         if j < n {
             // C(65,j) < 2^65. All weights fit even with the PDF's
@@ -120,8 +164,7 @@ fn compare(op: Op, arg: &Decimal, a: u32, b: u32, cut: &Decimal) -> Option<Order
     })
 }
 
-/// Leave ordinary estimates on the existing guarded path. For
-/// integer beta shapes with a+b ≤ 65 check any possible grid point
+/// For integer beta shapes with a+b ≤ 65 check any possible grid point
 /// or midpoint approached to eight extra digits.
 pub(super) fn resolve(
     cx: &mut Context,
@@ -135,7 +178,7 @@ pub(super) fn resolve(
         return None;
     }
     let (m, n) = (u32::try_from(d).ok()?, u32::try_from(e).ok()?);
-    if !m.is_multiple_of(2) || !n.is_multiple_of(2) || m + n > 130 {
+    if !m.is_multiple_of(2) || !n.is_multiple_of(2) || m.checked_add(n)? > 130 {
         return None;
     }
     let mut guard = Context {
@@ -146,8 +189,13 @@ pub(super) fn resolve(
     if cut.precision() > cx.p + 1 {
         return None;
     }
-    if cut.adjusted().unsigned_abs() > 30_000_000 {
-        return Some(cx.limit());
+    // There are at most 65 factors with at most two extra digits
+    // each from the degrees, plus a binomial weight and x*y. Reserve
+    // room for the neighboring cut and the rebased sum as well.
+    let span = (arg.precision() as u64).max(cx.p as u64).checked_add(8)?;
+    let digits = span.checked_mul(67)?.checked_add(32)?;
+    if digits > Context::MAX_PRECISION as u64 || !crate::coeff::fits(digits) {
+        return None;
     }
     let cmp = |v: &Decimal| compare(op, arg, m / 2, n / 2, v);
     let Some(side) = cmp(&cut) else {
@@ -177,6 +225,22 @@ pub(super) fn resolve(
 #[cfg(test)]
 mod tests {
     use super::{Context, Decimal, HALF, Op, Status, resolve};
+
+    #[test]
+    fn wide_cut_and_large_even_degrees() {
+        let mut cx = Context::new(97).unwrap();
+        let d = Decimal::from(4);
+        let e = Decimal::from(2);
+        // F(4,2) at 1/2 equals 1/4, independently of the requested width.
+        let quarter = Decimal::new(25, 2);
+        assert_eq!(
+            resolve(&mut cx, Op::Cdf, &HALF, &d, &e, &quarter),
+            Some(quarter)
+        );
+        assert_eq!(cx.status(), Status::EMPTY);
+        let large = Decimal::from(u32::MAX - 1);
+        assert!(resolve(&mut cx, Op::Cdf, &HALF, &large, &d, &HALF).is_none());
+    }
 
     #[test]
     fn an_unbracketed_cut_is_not_projected() {

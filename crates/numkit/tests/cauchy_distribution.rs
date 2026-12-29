@@ -115,6 +115,23 @@ fn cancellation_near_median_and_quartiles() -> Test {
 }
 
 #[test]
+fn quartile_cancellation_in_exact_context() -> Test {
+    let mut exact = Context::UNLIMITED;
+    let (p, q) = (Decimal::new(25, 2), Decimal::new(75, 2));
+    let scale: Decimal = "1e600".parse()?;
+    // A shift by one scale places a quartile at the origin. The
+    // forward tails must reconstruct it exactly after standardization.
+    for (location, p, q) in [(scale.clone(), &p, &q), (-&scale, &q, &p)] {
+        assert_eq!(exact.cauchy_inv(p, &location, &scale), Decimal::ZERO);
+        assert_eq!(exact.cauchy_isf(q, &location, &scale), Decimal::ZERO);
+        assert_eq!(exact.cauchy_cdf(&-Decimal::ZERO, &location, &scale), *p);
+        assert_eq!(exact.cauchy_sf(&Decimal::ZERO, &location, &scale), *q);
+    }
+    assert_eq!(exact.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
 fn domains_precision_and_exponents() -> Test {
     let mut c = Context::new(12)?;
     let (z, o) = (Decimal::ZERO, Decimal::ONE);
@@ -139,13 +156,14 @@ fn domains_precision_and_exponents() -> Test {
         "NaN3"
     );
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    for mut c in [Context::UNLIMITED, Context::new(513)?] {
-        assert!(c.cauchy_pdf(&o, &z, &o).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.cauchy_pdf(&o, &z, &o).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut wide = Context::new(513)?;
+    assert_eq!(wide.cauchy_pdf(&o, &z, &o).precision(), 513);
     let tiny: Decimal = "1e-16385".parse()?;
-    assert!(c.cauchy_isf(&tiny, &z, &o).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.cauchy_isf(&tiny, &z, &o).adjusted(), 16384);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     let mut narrow = Context::new(4)?.with_exponents(-2, 2)?;
     let x: Decimal = "1e-100".parse()?;
     assert_eq!(narrow.cauchy_inv(&x, &z, &o), Decimal::NEG_INFINITY);

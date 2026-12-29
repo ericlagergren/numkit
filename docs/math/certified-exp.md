@@ -165,7 +165,7 @@ Compute both terms from the exact x, directing even the reciprocal outward.
 
 These are enclosures. Guard digits improve accuracy without promising
 the narrowest representable interval. Nontrivial exact requests and
-working precisions above 100,000 places give `Range` with
+working precisions beyond context capacity give `Range` with
 `INSUFFICIENT_STORAGE`. Working or final overflow gives `Range` with
 `OVERFLOW`. Endpoint conditions accumulate without changing the caller's
 rounding mode or traps. The [tests](../../crates/numkit/tests/interval_decimal_shifted.rs)
@@ -221,8 +221,8 @@ exp(a) would round to one at the target precision.
 These are enclosures. They can be wider than the tightest representable
 interval. Zero is exact, including the sign of sinh. An exact context
 rejects nonzero inputs. Exhausted working precision or storage returns
-`Range` with `INSUFFICIENT_STORAGE`. Working or final overflow returns `Range` with
-`OVERFLOW`. Intermediate and final flags accumulate in the caller.
+`Range` with `INSUFFICIENT_STORAGE`. Working or final overflow returns
+`Range` with `OVERFLOW`. Intermediate and final flags accumulate in the caller.
 
 The [tests](../../crates/numkit/tests/interval_decimal_hyperbolic.rs)
 use [directed MPFR references](../../crates/numkit/tests/interval_inverse.txt)

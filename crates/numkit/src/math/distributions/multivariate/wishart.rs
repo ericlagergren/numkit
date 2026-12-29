@@ -2,7 +2,10 @@
 
 use alloc::{vec, vec::Vec};
 
-use super::{DIM, Minor, Model, PRECISION, eliminate, unscale};
+use super::{
+    super::{Pass, circle, log_gamma, point},
+    DIM, Minor, Model, eliminate, unscale,
+};
 use crate::{BigInt, Context, Decimal, Operand};
 
 /// A minor of A+tB and its derivative at t=0, both exact integers.
@@ -129,38 +132,27 @@ fn entry(s: &Model, i: usize, j: usize) -> Option<&BigInt> {
 }
 
 /// Combine determinant powers and the trace in log space. Form the
-/// differences in ν exactly before any guarded division or log gamma.
-fn log_density(w: &mut Context, f: &Factors, df: &Decimal) -> Decimal {
+/// differences in ν exactly before any directed division or log gamma.
+fn log_density(c: &mut Context, f: &Factors, df: &Decimal) -> Pass {
     let mut exact = Context::UNLIMITED;
-    let two = Decimal::from(2);
-    let four = Decimal::from(4);
-    let n = Decimal::from(f.n);
-    let exponent = exact.sub(df, &Decimal::from(f.n + 1));
-    let ln_x = w.ln(&f.observation);
-    let ln_s = w.ln(&f.scale);
-    let ln_two = w.ln(&two);
-    let trace = w.div(&f.numerator, &f.denominator);
-    let mut log = w.mul(&exponent, &ln_x);
-    log = w.fma(&-df, &ln_s, &log);
-    let dimension = exact.mul(df, &n);
-    log = w.fma(&-dimension, &ln_two, &log);
-    log = w.div(&log, &two);
+    let two = point(&Decimal::from(2))?;
+    let exponent = point(&exact.sub(df, &Decimal::from(f.n + 1)))?;
+    let trace = point(&f.numerator)?.div_with(&point(&f.denominator)?, c)?;
+    let mut log = exponent.mul_with(&point(&f.observation)?.ln_with(c)?, c)?;
+    log = point(&(-df))?.mul_add_with(&point(&f.scale)?.ln_with(c)?, &log, c)?;
+    let dimension = exact.mul(df, &Decimal::from(f.n));
+    log = point(&(-dimension))?.mul_add_with(&two.ln_with(c)?, &log, c)?;
+    log = log.sub_with(&trace, c)?.div_with(&two, c)?;
     if f.n > 1 {
-        let pi = w.pi();
-        let ln_pi = w.ln(&pi);
-        let power = exact.div(&Decimal::from(f.n * (f.n - 1)), &four);
-        log = w.fma(&-power, &ln_pi, &log);
+        let power = exact.div(&Decimal::from(f.n * (f.n - 1)), &Decimal::from(4));
+        log = point(&(-power))?.mul_add_with(&circle(*c)?.ln_with(c)?, &log, c)?;
     }
     for j in 0..f.n {
         let difference = exact.sub(df, &Decimal::from(j));
-        let a = exact.div(&difference, &two);
-        let gamma = w.log_gamma(&a).0;
-        log = w.sub(&log, &gamma);
+        let a = exact.div(&difference, &Decimal::from(2));
+        log = log.sub_with(&log_gamma(c, &a)?, c)?;
     }
-    // Do not lose the normalization when the trace alone lands on a
-    // directed rounding boundary. The input limits bound this alignment.
-    let half_trace = exact.div(&trace, &two);
-    exact.sub(&log, &half_trace)
+    Ok(log)
 }
 
 /// Wishart law with scale matrix S and real degrees of freedom ν.
@@ -171,8 +163,7 @@ fn log_density(w: &mut Context, f: &Factors, df: &Decimal) -> Decimal {
 ///
 /// The dimension d is 1–16, with d−1 < ν ≤ 10⁶. Nonzero inputs
 /// have at most 128 digits and absolute adjusted exponent at most 128.
-/// The density and log density use guarded approximations for up to
-/// 96 requested digits. Entry means and covariances round once.
+/// The density and log density use directed bounds. Entry means and covariances round once.
 ///
 /// Malformed data, including singular matrices, give NaN with
 /// [`crate::Status::INVALID_OPERATION`]. Size and work limits or
@@ -273,23 +264,6 @@ impl Context {
         let Some(f) = factors(&s, &x) else {
             return self.invalid();
         };
-        if self.exact || self.p > PRECISION {
-            return self.limit();
-        }
-        for guard in [48, 128, 320] {
-            let mut work = Self {
-                p: self.p + guard,
-                ..Self::DEFAULT
-            };
-            let log = log_density(&mut work, &f, df);
-            if log.is_finite() && !log.is_zero() && log.adjusted() >= 20 - guard as i64 {
-                return if logarithm {
-                    self.approximate(log, false)
-                } else {
-                    self.distribution_exp(&mut work, &log)
-                };
-            }
-        }
-        self.limit()
+        self.refine_density(logarithm, |c| log_density(c, &f, df))
     }
 }

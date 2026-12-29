@@ -118,7 +118,7 @@ fn domain_zeros_and_budgets() -> Test {
         assert!(lo.is_zero() && lo.is_sign_negative());
         assert!(hi.is_zero() && !hi.is_sign_negative());
         assert!(cx.status().is_empty());
-        for mut limited in [cx, Context::new(99_990)?] {
+        for mut limited in [cx, Context::new(Context::MAX_PRECISION)?] {
             assert_eq!(f(&one, &mut limited), Err(ConversionError::Range));
             assert_eq!(limited.status(), Status::INSUFFICIENT_STORAGE);
         }

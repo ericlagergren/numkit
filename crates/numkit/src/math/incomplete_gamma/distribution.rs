@@ -1,10 +1,6 @@
 //! Gamma and chi-square distributions from direct incomplete gamma tails.
 
-use crate::{Context, Decimal, Operand, Status};
-
-/// Allow enough extra precision for argument scaling and for cancellation
-/// between the terms of the log density near the mode.
-const GUARD: usize = 48;
+use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
 /// Whether to return a density, direct tail or inverse tail.
 #[derive(Clone, Copy, PartialEq)]
@@ -69,9 +65,8 @@ macro_rules! methods {
 ///
 /// Invalid inputs signal [`Status::INVALID_OPERATION`]. Infinite endpoints
 /// of the inverse and infinite densities at zero signal
-/// [`Status::DIVISION_BY_ZERO`]. Nontrivial evaluations are guarded
-/// approximations limited to 464 output digits and shape at most one
-/// million. Unresolved results signal [`Status::INSUFFICIENT_STORAGE`].
+/// [`Status::DIVISION_BY_ZERO`]. Scale transformations use outward bounds.
+/// Unresolved results signal [`Status::INSUFFICIENT_STORAGE`].
 ///
 /// ```
 /// use numkit::{Context, Decimal};
@@ -137,96 +132,73 @@ impl Context {
             };
             return self.finish(if one { Decimal::ONE } else { Decimal::ZERO }, false);
         }
-        if self.exact || self.p > 512 - GUARD || *a > Decimal::from(1_000_000) {
+        if !self.refinable() {
             return self.limit();
         }
-        let mut w = Self {
-            p: self.p + GUARD,
-            ..Self::DEFAULT
-        };
-        let value = match op {
-            Request::Inv | Request::Isf => {
-                // Preserve one-sided corrections that would disappear on
-                // rounding to nearest in the work context.
-                if *scale == Decimal::ONE {
-                    return if op == Request::Inv {
-                        self.gamma_p_inv(a, x)
-                    } else {
-                        self.gamma_q_inv(a, x)
-                    };
-                }
-                let unit = if op == Request::Inv {
-                    w.gamma_p_inv(a, x)
-                } else {
-                    w.gamma_q_inv(a, x)
-                };
-                // Scaling might bring an extreme quantile back in range.
-                // Do not multiply an already saturated intermediate.
-                if !unit.is_finite() || unit.is_zero() {
-                    return self.limit();
-                }
-                w.clear_status();
-                let result = w.mul(&unit, scale);
-                // At small integer shape k, if unit^k/k! is exactly the
-                // lower probability, the true quantile lies between unit
-                // and unit + 2 unit². Scaling exactly preserves the side.
-                if unit.adjusted() < -(w.p as i64 + 8)
-                    && !w.status().contains(Status::INEXACT)
-                    && result.is_finite()
-                    && !result.is_zero()
-                    && let Some(lead) = w.gamma_leading_term(a, &unit)
-                {
-                    let lower = if op == Request::Inv {
-                        x.clone()
-                    } else {
-                        { Self::UNLIMITED }.sub(&Decimal::ONE, x)
-                    };
-                    if lead == lower {
-                        return self.near(&result, false);
-                    }
-                }
-                result
-            }
-            _ => {
-                let z = w.div(x, scale);
-                if z.is_zero() || !z.is_finite() {
-                    return self.limit();
-                }
-                // An exact argument requires no intermediate tail rounding.
-                let exact = !w.status().contains(Status::INEXACT);
-                match op {
-                    Request::Cdf if exact => return self.gamma_p(a, &z),
-                    Request::Sf if exact => return self.gamma_q(a, &z),
-                    Request::Cdf => w.gamma_p(a, &z),
-                    Request::Sf => w.gamma_q(a, &z),
-                    _ => {
-                        // ln density = (a - 1) ln(z) - z - ln Γ(a) - ln(scale).
-                        let offset = w.sub(a, &Decimal::ONE);
-                        let log = w.ln(&z);
-                        let t = w.fma(&offset, &log, &(-&z));
-                        let (g, _) = w.log_gamma(a);
-                        let t = w.sub(&t, &g);
-                        let log_scale = w.ln(scale);
-                        let y = w.sub(&t, &log_scale);
-                        if !y.is_finite() {
-                            return self.limit();
-                        }
-                        if !y.is_zero() && y.adjusted() < -(self.p as i64 + 5) {
-                            return self.near(&Decimal::ONE, y.is_sign_negative());
-                        }
-                        w.exp(&y)
-                    }
-                }
-            }
-        };
-        if value.is_nan() {
-            self.limit()
-        } else if value.is_zero() || value.is_infinite() {
-            self.extreme(false, value.is_infinite())
-        } else if matches!(op, Request::Cdf | Request::Sf) && value == Decimal::ONE {
-            self.near(&Decimal::ONE, true)
-        } else {
-            self.approximate(value, false)
+        let inverse = matches!(op, Request::Inv | Request::Isf);
+        let probability = matches!(op, Request::Cdf | Request::Sf);
+        if inverse && (*a != Decimal::ONE || *scale == Decimal::ONE) {
+            let tail = if op == Request::Inv {
+                super::Tail::Lower
+            } else {
+                super::Tail::Upper
+            };
+            return self.inverse_gamma(a, x, tail, scale);
         }
+        if op == Request::Inv
+            && x.adjusted() < -(self.p as i64 + 8)
+            && let Ok(mut guard) = Self::new(self.p + 1)
+        {
+            // This is the remaining shape-one case. For tiny t,
+            // t < −ln(1−t) < t+2t². At a short exact scaled product the
+            // correction cannot reach the next destination rounding cut.
+            let lead = guard.mul(x, scale);
+            if lead.is_finite() && !lead.is_zero() && !guard.status().contains(Status::INEXACT) {
+                return self.near(&lead, false);
+            }
+        }
+        if probability {
+            let mut exact = Self::UNLIMITED;
+            let z = exact.div(x, scale);
+            if z.is_finite() && !z.is_zero() {
+                return if op == Request::Cdf {
+                    self.gamma_p(a, &z)
+                } else {
+                    self.gamma_q(a, &z)
+                };
+            }
+        }
+        self.refine_positive(probability, |c| {
+            let mut down = c.with_rounding(Rounding::Floor);
+            let mut up = c.with_rounding(Rounding::Ceiling);
+            let point = |v: &Decimal| Interval::singleton(v.clone());
+            if inverse {
+                let eval = |w: &mut Self| {
+                    if op == Request::Inv {
+                        w.gamma_p_inv(a, x)
+                    } else {
+                        w.gamma_q_inv(a, x)
+                    }
+                };
+                return Interval::new(eval(&mut down), eval(&mut up))?.mul_with(&point(scale)?, c);
+            }
+            let z = point(x)?.div_with(&point(scale)?, c)?;
+            let (l, h) = z.as_bounds();
+            match op {
+                Request::Cdf => Interval::new(down.gamma_p(a, l), up.gamma_p(a, h)),
+                Request::Sf => Interval::new(down.gamma_q(a, h), up.gamma_q(a, l)),
+                Request::Pdf => {
+                    let g = Interval::new(down.log_gamma(a).0, up.log_gamma(a).0)?;
+                    point(a)?
+                        .sub_with(&point(&Decimal::ONE)?, c)?
+                        .mul_with(&z.ln_with(c)?, c)?
+                        .sub_with(&z, c)?
+                        .sub_with(&g, c)?
+                        .sub_with(&point(scale)?.ln_with(c)?, c)?
+                        .exp_with(c)
+                }
+                Request::Inv | Request::Isf => Err(ConversionError::Invalid),
+            }
+        })
     }
 }

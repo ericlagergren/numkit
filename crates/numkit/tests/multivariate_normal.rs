@@ -130,16 +130,16 @@ fn cancellation_and_single_rounding() -> Test {
     ];
     let origin = [const { D::ZERO }; 3];
     let mut cx = Context::new(16)?;
-    assert!(
-        cx.multivariate_normal_log_pdf(&origin, &origin, &covariance)
-            .is_nan()
+    assert_eq!(
+        cx.multivariate_normal_log_pdf(&origin, &origin, &covariance),
+        "-3.371755060646463e-379".parse::<D>()?
     );
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert!(
-        cx.multivariate_normal_pdf(&origin, &origin, &covariance)
-            .is_nan()
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        cx.multivariate_normal_pdf(&origin, &origin, &covariance),
+        D::ONE
     );
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     // E[X²] = 0.25² + 0.0625 = 0.125, exactly halfway at p=2.
     for (mode, rounded) in [
         (Rounding::HalfEven, 12),
@@ -245,8 +245,8 @@ fn budget_and_nan_priority() -> Test {
     }
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut high = Context::new(97)?;
-    assert!(high.multivariate_normal_pdf(&x, &x, &sigma).is_nan());
-    assert_eq!(high.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(high.multivariate_normal_pdf(&x, &x, &sigma).is_finite());
+    assert_eq!(high.clear_status(), Status::INEXACT | Status::ROUNDED);
     assert_eq!(high.multivariate_normal_moment(&x, &sigma, &[0]), D::ONE);
     Ok(())
 }

@@ -39,20 +39,11 @@ tangent argument between zero and a quarter turn. For r = 1/4 the
 magnitude is exactly s.
 
 The density uses directed sums of squares, [π/2 bounds](constants.md)
-and directed division. For the inverse, at w working digits the algorithm
-perturbs the tangent by one unit at decimal exponent
-`adjusted(tangent) − w + 8` on either side. It applies the scale and
-adds the resulting displacements to the original location before the
-destination rounding check. This allowance is a guard against numerical
-error. The trigonometric estimates have no formal error bound or
-universal correct-rounding guarantee.
-
-Nontrivial evaluations allow up to 512 output digits, 1,024 digits per
-operand and adjusted exponents between −16,384 and 16,384 inclusive for
-nonzero inputs. Density and inverse calculations start with 48 guard digits
-and double the working precision up to 2,048 digits when the two results
-or their flags disagree. Exceeding the limits or failing to resolve a
-rounding returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+and directed division. The inverse evaluates the tangent at both directed
+roundings, reverses the bounds for a reciprocal, and scales before
+adding the location. Density and inverse start with 48 extra digits.
+They refine until both endpoints give the same result and flags.
+Storage failures return a quiet NaN with `INSUFFICIENT_STORAGE`.
 
 The [tests](../../crates/numkit/tests/cauchy_distribution.rs) compare
 [mpmath references](../../tools/cauchy_distribution.py) generated at

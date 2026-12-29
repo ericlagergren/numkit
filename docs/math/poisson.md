@@ -32,7 +32,8 @@ rule applies to exhausted budgets and unresolved comparisons.
 The CDF and survival function use the respective
 [regularized incomplete gamma kernels](incomplete-gamma.md) with shape
 k+1 and inherit their work limits. Counts 0 through 63 use certified
-bounds. Larger supported counts use guarded approximations.
+bounds specialized to small integer shapes. Larger supported counts use
+the general directed gamma enclosures.
 
 To recover a rare upper-tail count, pass the small probability to
 `poisson_isf` directly. For example, at λ = 2

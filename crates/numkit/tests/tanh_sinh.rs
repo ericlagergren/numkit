@@ -198,7 +198,7 @@ fn request_and_callback_errors() {
             Err(ConversionError::DivisionByZero)
         })
     };
-    for p in [0, 99_957, usize::MAX] {
+    for p in [0, Context::MAX_PRECISION, usize::MAX] {
         assert_eq!(
             run(Decimal::ZERO, p, Decimal::ONE),
             Err(ConversionError::Range)

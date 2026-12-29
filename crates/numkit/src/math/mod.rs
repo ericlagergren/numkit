@@ -8,11 +8,9 @@
 
 mod bessel;
 mod beta;
-mod bounded;
 mod elliptic;
 
 pub(crate) use self::{
-    bounded::MATH_PLACES,
     gamma::factorial,
     work::{Work, pi_bounds},
 };
@@ -173,6 +171,7 @@ impl Context {
 mod dirichlet;
 mod incomplete_gamma;
 pub(crate) use incomplete_gamma::integer as integer_gamma;
+mod probability;
 mod weierstrass;
 
 /// Double the working places after an undecided attempt. None means that
@@ -195,31 +194,6 @@ impl Context {
         let places = self.p.checked_add(extra)?.checked_add(32)?;
         let valid = !self.exact && places <= Self::MAX_PRECISION && fits(places as u64);
         valid.then_some(places)
-    }
-
-    /// Whether the guard digits decide the rounding of an approximation.
-    ///
-    /// Working errors stay far below 10^12 units of the last place, times
-    /// 10^lost where a quotient or a product amplifies them. Digits within
-    /// that distance of a representable value or a midpoint leave the
-    /// direction open. A result rounded to nearest depends only on its
-    /// distance from a midpoint.
-    fn resolved(&self, v: &Decimal, lost: usize, nearest: bool) -> bool {
-        let digits = v.precision() as i64;
-        let cut = (digits - self.p as i64).max(self.etiny() - v.exp);
-        let guard = lost as i64 + 14;
-        if !v.is_finite() || digits < guard || cut < guard {
-            return false;
-        }
-        if cut > digits {
-            // The value lies between zero and half of the least subnormal.
-            return true;
-        }
-        let r = v.coeff.low(cut as usize);
-        let error = Small(1).scale(lost + 12);
-        let half = Small(5).scale(cut as usize - 1);
-        let gap = if r < half { half.sub(&r) } else { r.sub(&half) };
-        gap > error && (nearest || (r > error && Small(1).scale(cut as usize).sub(&r) > error))
     }
 
     /// The significand of |x| in [1, 10), without its power of ten.

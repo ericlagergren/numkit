@@ -12,7 +12,7 @@ Successive calls can accumulate rounding error.
 | `sqrt`, `exp`, `ln`, `log10` | General Decimal Arithmetic nearest, ties to even. Use `sqrt_round` or the corresponding directed `*_certified` method for another mode. |
 | `pow`, `powi`, `pow_ratio`, `nth_root`, `recip_nth_root`, `cbrt` | Context rounding. Exact root tests handle representable values and midpoint cases. Decimal `pow` has its own fractional-power flags. |
 | Shifted and scaled exponentials and logarithms, arbitrary-base logs, hyperbolic and circular functions and their inverses | Context rounding. Ordinary decimal methods use the same directed kernels as the certification APIs. |
-| [Gaussian functions](normal.md), [gamma, signed log-gamma and digamma](gamma.md), and [regularized incomplete gamma at integer shapes 1 through 64](incomplete-gamma.md#integer-shapes-2-through-64) | Context rounding. Special values and exact shortcuts precede directed refinement. |
+| [Gaussian functions](normal.md), [gamma, signed log-gamma and digamma](gamma.md), [regularized incomplete gamma](incomplete-gamma.md), and [regularized incomplete beta](beta.md) | Context rounding. Special values and exact shortcuts precede directed refinement. |
 
 The `*_certified` names remain available for existing callers. Some have
 different exact-context and special-value rules. Explicit Gaussian working
@@ -27,8 +27,7 @@ status flags on the caller's context. General equality may never settle.
 Use a resumable evaluator when the caller needs control between passes.
 
 These rules apply to the operations listed above. Binary floats, fixed
-formats and other special functions have separate contracts. Incomplete
-gamma at other shapes and incomplete beta use guarded estimates.
+formats and other special functions have separate contracts.
 Higher-level algorithms such as regression, integration, optimization and
 statistical estimation keep their own residual, enclosure, convergence or
 estimation contracts. A stopping tolerance by itself gives no last-digit

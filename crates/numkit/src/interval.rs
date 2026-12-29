@@ -974,6 +974,12 @@ impl<T: Arithmetic + Convert> Interval<T> {
 
 #[cfg(feature = "alloc")]
 impl Interval<Decimal> {
+    /// The closed probability domain.
+    pub(crate) const UNIT: Self = Self {
+        lo: Decimal::ZERO,
+        hi: Decimal::ONE,
+    };
+
     /// An exact constant given by a decimal coefficient and scale.
     pub(crate) const fn decimal_point(value: i128, scale: i32) -> Self {
         Self {

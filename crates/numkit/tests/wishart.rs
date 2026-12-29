@@ -178,8 +178,8 @@ fn domain_and_size_checks() -> Test {
     );
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut high = Context::new(97)?;
-    assert!(high.wishart_log_pdf(&id, &id, &df).is_nan());
-    assert_eq!(high.status(), Status::INSUFFICIENT_STORAGE);
+    assert!(high.wishart_log_pdf(&id, &id, &df).is_finite());
+    assert_eq!(high.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
