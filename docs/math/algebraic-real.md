@@ -106,6 +106,14 @@ point if it encounters an exact root. A failed refinement leaves the
 original bounds unchanged. An interval of positive width can still
 represent a rational number.
 
+The constructor, refinement and rational comparisons accept arbitrary
+rational endpoint sizes. Each midpoint is exact. The denominator can
+gain one bit per split after clearing the initial denominators. Even a
+large requested budget uses only the current pair of endpoints, but the
+work and integer storage can grow substantially. Limit endpoint sizes
+and requested steps for untrusted inputs. An irrational root never
+collapses to a point, so `refine` will take every requested step.
+
 ## Rounding to Decimal
 
 [`to_decimal(&mut cx)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/decimal.rs)
@@ -144,7 +152,7 @@ including subnormal, carry and overflow cases.
 
 The coefficient search needs at most ⌈(p+1)·log₂(10)⌉ comparisons,
 or 2,994 at the limit. Its largest denominator is 10¹²⁰⁹, which
-has 4,017 bits. All cuts fit the 4,096-bit component budget. A cut
+has 4,017 bits. A cut
 inside the isolator can require an integer polynomial evaluation
 linear in the factor degree, with larger intermediate integers.
 
@@ -184,7 +192,6 @@ rational cut either proves the order or tells which half contains both.
 | --- | --- |
 | `Ok(Some(order))` | Proven order, including equality |
 | `Ok(None)` | Proven inequality, with the order unresolved after the requested steps |
-| `Err(ConversionError::Range)` | Excessive step budget or midpoint size |
 
 Neither comparison changes either operand. To resolve a close pair,
 increase the step budget or refine the operands first. There is no
@@ -257,7 +264,7 @@ the new polynomial and isolator again.
 ## Arithmetic with another real algebraic number
 
 [`checked_add`, `checked_sub`, `checked_mul` and `checked_div`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/arithmetic.rs)
-take a second operand and a budget of at most 4,096 bisections.
+take a second operand and the caller's bisection budget.
 A successful `Some` result is exact. `Ok(None)` means more than
 one distinct candidate remains in the current result interval.
 No operation changes its operands. Division by zero returns
@@ -353,7 +360,7 @@ assert_eq!(value, Complex::new(real, A::try_from(Q::new(1, 5)?)?));
 ```
 
 The step limit applies to **each** scalar isolation. For a limit
-of s ≤ 4,096 the maximum number of bisections is as follows.
+of s the maximum number of bisections is as follows.
 
 | Method | Calculation for z = a + ib and w = c + id | Bisections |
 | --- | --- | --- |
@@ -383,7 +390,7 @@ with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
 use the same exact `Some` and unresolved `None` results as binary
 arithmetic. The budget counts input bisections for a power and
-output bisections for a root. Excessive budgets or exponent magnitudes
+output bisections for a root. Excessive exponent magnitudes
 return `ConversionError::Range` even for rational inputs.
 
 ```rust
@@ -482,7 +489,7 @@ The same limits apply to the result polynomial. Every retained
 Horner product and sum, including on the rational path, must fit
 the 4,096-bit component bound. A later cancellation cannot undo a
 size error. There are at most 32 Horner stages per enclosure and
-at most 4,096 bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
+at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
 ## Limits and checks
@@ -493,8 +500,12 @@ with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 | Absolute exponent or root degree | 32 |
 | Bits of a reduced coefficient numerator or denominator | 512 |
 | Bits of the common denominator of all coefficients | 1,024 |
-| Bits of a reduced endpoint or comparison component | 4,096 |
-| Bisections requested in one call | 4,096 |
+| Bits of a retained arithmetic image or powered comparison component | 4,096 |
+| Caller-requested bisections per scalar operation | `u32::MAX` |
+
+The arithmetic limit can still reject an image of a wide isolator.
+The original root remains available for exact comparisons and rounding.
+The historical `MAX_STEPS` value no longer limits caller requests.
 
 The 512-bit limit applies to rational point conversions and both
 affine parameters. Limits on the transformed representation can reject
@@ -503,8 +514,8 @@ inputs and stored results. Sturm chains, gcd calculations and changes
 of variable can use larger temporary integers.
 
 The [tests](../../crates/numkit/tests/algebraic_real.rs) cover repeated
-roots, shared factors outside the overlap, narrow separation, failure
-without partial refinement, and integer polynomial checks of 225
+roots, shared factors outside the overlap, narrow separation, wide
+isolators, separation after 4,097 splits and integer polynomial checks of 225
 rational maps. The [arithmetic tests](../../crates/numkit/tests/algebraic_arithmetic.rs)
 also check independent quadratic and cubic polynomials, zero factors,
 99 pairs of hidden rational roots and budget failures. The
