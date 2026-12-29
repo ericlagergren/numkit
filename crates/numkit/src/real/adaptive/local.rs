@@ -1,0 +1,368 @@
+//! Width estimates for scheduling work on the point-expression graph.
+
+use alloc::{collections::BTreeMap, vec, vec::Vec};
+
+use super::{BinaryOp, Bounds, Enclosed, Node, RealEndpoint, UnaryOp};
+use crate::FloatContext;
+
+type Key<T> = *const Node<T>;
+
+/// A uniform pass uses its requested precision throughout the graph. A
+/// local pass refreshes the listed nodes and reuses all other enclosures.
+pub(super) enum Schedule<T: RealEndpoint> {
+    Uniform,
+    Local {
+        nodes: BTreeMap<Key<T>, usize>,
+        prior_width: i64,
+        highest: usize,
+    },
+}
+
+impl<T: RealEndpoint> Schedule<T> {
+    pub(super) const fn prior_width(&self) -> Option<i64> {
+        match self {
+            Self::Uniform => None,
+            Self::Local { prior_width, .. } => Some(*prior_width),
+        }
+    }
+
+    pub(super) fn precision(&self, key: Key<T>, uniform: usize) -> usize {
+        match self {
+            Self::Uniform => uniform,
+            Self::Local { nodes, .. } => nodes.get(&key).copied().unwrap_or(uniform),
+        }
+    }
+
+    pub(super) fn ready(&self, key: Key<T>, entry: &Enclosed<T>, p: usize, pass: usize) -> bool {
+        entry.bounds.is_singleton()
+            || match self {
+                Self::Uniform => entry.uniform >= p,
+                Self::Local { nodes, .. } => !nodes.contains_key(&key) || entry.pass == pass,
+            }
+    }
+}
+
+/// Requirements from different parents accumulate before a shared node
+/// is visited. Each absolute goal is expressed as a radix exponent.
+#[derive(Default)]
+struct Request {
+    width: Option<i64>,
+    uniform: usize,
+}
+
+impl Request {
+    fn narrow(&mut self, goal: i64) {
+        self.width = Some(self.width.map_or(goal, |width| width.min(goal)));
+    }
+}
+
+/// Scheduling estimates use enclosure exponents only. Nonfinite widths
+/// leave the decision to an ordinary pass.
+pub(super) fn width<T: RealEndpoint>(bounds: &Bounds<T>, cx: &mut T::Context) -> Option<i64> {
+    let w = bounds.width_with(cx).ok()?;
+    (!w.is_zero() && w.is_finite()).then(|| w.adjusted())
+}
+
+fn magnitude<T: RealEndpoint>(bounds: &Bounds<T>) -> i64 {
+    let (lo, hi) = bounds.as_bounds();
+    [lo, hi]
+        .into_iter()
+        .filter(|x| !x.is_zero())
+        .map(|x| x.adjusted())
+        .max()
+        .unwrap_or(0)
+}
+
+/// Include the displacement used directly by the rewrite. Its intervening
+/// sum can have a cached singleton even when its own bounds need work.
+fn children<T: RealEndpoint>(node: &Node<T>) -> [Option<&Node<T>>; 3] {
+    match node {
+        Node::Apply(_, a) => [Some(&a.node), None, None],
+        Node::Combine(_, a, b) => [Some(&a.node), Some(&b.node), node.root_displacement()],
+        _ => [None, None, None],
+    }
+}
+
+pub(super) fn uniform_precision<T: RealEndpoint>(
+    node: &Node<T>,
+    precision: usize,
+    cache: &BTreeMap<Key<T>, Enclosed<T>>,
+) -> usize {
+    children(node)
+        .into_iter()
+        .flatten()
+        .filter_map(|child| {
+            let entry = cache.get(&core::ptr::from_ref(child))?;
+            (!entry.bounds.is_singleton()).then_some(entry.uniform)
+        })
+        .fold(precision, usize::min)
+}
+
+/// Order each dependency before its parents, including shared nodes.
+fn postorder<'a, T: RealEndpoint>(
+    root: &'a Node<T>,
+    cache: &BTreeMap<Key<T>, Enclosed<T>>,
+) -> Option<Vec<&'a Node<T>>> {
+    let mut stack = vec![(root, false)];
+    let mut seen = alloc::collections::BTreeSet::new();
+    let mut order = Vec::new();
+    while let Some((node, expanded)) = stack.pop() {
+        let key = core::ptr::from_ref(node);
+        if expanded {
+            order.push(node);
+        } else if seen.insert(key) && !cache.get(&key)?.bounds.is_singleton() {
+            stack.push((node, true));
+            stack.extend(children(node).into_iter().flatten().map(|x| (x, false)));
+        }
+    }
+    Some(order)
+}
+
+/// Route the approximate output-width goal through operations with
+/// a simple sensitivity estimate. Opaque kernels use ordinary precision
+/// growth within their subtree.
+fn distribute<T: RealEndpoint>(
+    node: &Node<T>,
+    goal: i64,
+    cache: &BTreeMap<Key<T>, Enclosed<T>>,
+    requests: &mut BTreeMap<Key<T>, Request>,
+) -> bool {
+    let mut narrow = |child: &Node<T>, goal| {
+        requests
+            .entry(core::ptr::from_ref(child))
+            .or_default()
+            .narrow(goal);
+    };
+    if let Node::Combine(BinaryOp::Sub, root, _) = node
+        && let Some(displacement) = node.root_displacement()
+        && let Some(x) = cache.get(&core::ptr::from_ref(displacement))
+    {
+        // The denominator is at least one. Its width contributes
+        // at most its own width times max_abs(x) to the quotient.
+        narrow(displacement, goal - 2);
+        narrow(&root.node, goal - 3 - magnitude(&x.bounds));
+        return true;
+    }
+    match node {
+        Node::Combine(BinaryOp::Add | BinaryOp::Sub, a, b) => {
+            narrow(&a.node, goal - 1);
+            narrow(&b.node, goal - 1);
+        }
+        Node::Apply(UnaryOp::Sqrt, arg) => {
+            let lo = cache[&core::ptr::from_ref(node)].bounds.as_bounds().0;
+            if lo <= &T::ZERO {
+                return false;
+            }
+            // √b − √a = (b − a)/(√b + √a).
+            narrow(&arg.node, goal + lo.adjusted() - 1);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Choose local work only when it can improve the result while keeping
+/// at least one non-exact node below the next uniform precision.
+pub(super) fn plan<T: RealEndpoint>(
+    root: &Node<T>,
+    cache: &BTreeMap<Key<T>, Enclosed<T>>,
+    next: usize,
+) -> Option<Schedule<T>> {
+    if !matches!(
+        root,
+        Node::Combine(BinaryOp::Add | BinaryOp::Sub, ..) | Node::Apply(UnaryOp::Sqrt, ..)
+    ) {
+        return None;
+    }
+    let root_key = core::ptr::from_ref(root);
+    let root_entry = cache.get(&root_key)?;
+    let mut cx = T::Context::new(root_entry.precision).ok()?;
+    let prior_width = width(&root_entry.bounds, &mut cx)?;
+    let goal = (prior_width - (root_entry.precision / 2).clamp(8, 32) as i64)
+        .max(magnitude(&root_entry.bounds) - root_entry.precision as i64 + 4);
+    if goal >= prior_width {
+        return None;
+    }
+    let order = postorder(root, cache)?;
+    let mut requests = BTreeMap::<_, Request>::new();
+    requests.entry(root_key).or_default().narrow(goal);
+    let mut nodes = BTreeMap::new();
+    let mut increased = false;
+    for &node in order.iter().rev() {
+        let key = core::ptr::from_ref(node);
+        let Some(request) = requests.remove(&key) else {
+            continue;
+        };
+        let entry = &cache[&key];
+        cx = T::Context::new(entry.precision).ok()?;
+        let mut required = request.uniform;
+        let mut subtree = request.uniform;
+        if let Some(goal) = request.width {
+            let width_shortfall = width(&entry.bounds, &mut cx)? - goal + 1;
+            if width_shortfall > 0 {
+                if distribute(node, goal, cache, &mut requests) {
+                    let rounds = magnitude(&entry.bounds) - goal + 3;
+                    required =
+                        required.max(usize::try_from(rounds.max(1)).unwrap_or(next).min(next));
+                } else {
+                    let grow = usize::try_from(width_shortfall + 2).unwrap_or(next);
+                    required = required.max(entry.precision.saturating_add(grow).min(next));
+                    subtree = required;
+                }
+            }
+        }
+        if subtree != 0 {
+            for child in children(node).into_iter().flatten() {
+                let child_request = requests.entry(core::ptr::from_ref(child)).or_default();
+                child_request.uniform = child_request.uniform.max(subtree);
+            }
+        }
+        if required > entry.precision {
+            nodes.insert(key, required);
+            increased = true;
+        }
+    }
+    if !increased {
+        return None;
+    }
+
+    // Refresh every affected parent before using its old enclosure,
+    // even if it made no request or its arithmetic precision stays put.
+    let mut saved = false;
+    for node in order {
+        let key = core::ptr::from_ref(node);
+        let prior = cache[&key].precision;
+        let dirty = children(node)
+            .into_iter()
+            .flatten()
+            .any(|x| nodes.contains_key(&core::ptr::from_ref(x)));
+        if dirty {
+            nodes.entry(key).or_insert(prior);
+        }
+        saved |= nodes.get(&key).copied().unwrap_or(prior) < next;
+    }
+    let highest = nodes.values().copied().max()?;
+    saved.then_some(Schedule::Local {
+        nodes,
+        prior_width,
+        highest,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::rc::Rc;
+
+    use super::*;
+    use crate::{
+        Rational,
+        binary::{Context, Float},
+        real::{Accuracy, Real},
+    };
+
+    #[test]
+    fn shared_widths_and_pauses() -> Result<(), Box<dyn std::error::Error>> {
+        let large = Real::from_exact(Float::unit(-132)?)?;
+        let third = Real::from(Rational::new(1, 3)?);
+        let exp = Real::e();
+        let sum = &large + &third;
+        let cancelling = &sum - large;
+        let partial = &cancelling + &exp;
+        let point = &partial + &exp;
+        let goal = Accuracy::absolute(Float::unit(8)?);
+
+        let mut adaptive = point.evaluator();
+        let mut resumed = point.evaluator();
+        let mut uniform = point.evaluator();
+        let mut series_precisions = [Vec::new(), Vec::new()];
+        for (i, eval) in [&mut adaptive, &mut uniform].into_iter().enumerate() {
+            let mut p = 16;
+            for _ in 0..10 {
+                if i == 0 {
+                    eval.step()?;
+                    assert!(!resumed.step_with_budget(0)?);
+                    if !resumed.step_with_budget(1)? {
+                        resumed.step()?;
+                    }
+                    assert_eq!(eval.bounds(), resumed.bounds());
+                    assert_eq!(eval.progress().passes, resumed.progress().passes);
+                } else {
+                    eval.refine_with(&Context::new(p)?)?;
+                    p *= 2;
+                }
+                let progress = eval.progress();
+                let entries = [&third, &sum, &cancelling, &exp, &partial, &point].map(|x| {
+                    let e = &eval.cache[&Rc::as_ptr(&x.node)];
+                    (e.precision, e.pass == progress.passes)
+                });
+                std::println!(
+                    "policy {i}, working precision {}, {entries:?}",
+                    progress.precision
+                );
+                if entries[3].1 {
+                    series_precisions[i].push(entries[3].0);
+                }
+                if goal.satisfied(
+                    eval.bounds().unwrap(),
+                    &mut Context::new(progress.precision)?,
+                )? {
+                    break;
+                }
+            }
+            assert!(goal.satisfied(eval.bounds().unwrap(), &mut Context::new(32)?)?);
+        }
+        assert!(
+            adaptive
+                .bounds()
+                .unwrap()
+                .encloses(uniform.bounds().unwrap().clone())
+        );
+        assert!(series_precisions[0].len() < series_precisions[1].len());
+        assert!(adaptive.progress().series_terms < uniform.progress().series_terms);
+        Ok(())
+    }
+
+    #[test]
+    fn paired_kernels_use_compatible_precision() -> Result<(), Box<dyn std::error::Error>> {
+        let angle = Real::from_exact(Float::from(0.25))?;
+        let sin = angle.clone().sin();
+        let cos = angle.cos();
+        let circle = &sin + &cos;
+        let pi = [Real::pi(), Real::pi()];
+        let constants = &pi[0] + &pi[1];
+        let point = &circle + &constants;
+        let mut eval = point.evaluator();
+        eval.refine_with(&Context::new(16)?)?;
+        let nodes = [
+            (&sin, 48),
+            (&cos, 28),
+            (&pi[0], 48),
+            (&pi[1], 28),
+            (&circle, 16),
+            (&constants, 16),
+            (&point, 16),
+        ]
+        .into_iter()
+        .map(|(x, p)| (Rc::as_ptr(&x.node), p))
+        .collect();
+        eval.advance(
+            48,
+            Schedule::Local {
+                nodes,
+                prior_width: 0,
+                highest: 48,
+            },
+            None,
+        )?;
+        for (x, p) in [(&sin, 48), (&cos, 28), (&pi[0], 48), (&pi[1], 28)] {
+            let entry = &eval.cache[&Rc::as_ptr(&x.node)];
+            assert_eq!(entry.precision, p);
+            assert_eq!(entry.bounds, x.bounds_with(&Context::new(p)?)?);
+        }
+        let mut cx = Context::new(28)?;
+        eval.refine_with(&cx)?;
+        assert_eq!(eval.progress().precision, 28);
+        assert!(eval.bounds().unwrap().width_with(&mut cx)? <= Float::unit(22)?);
+        Ok(())
+    }
+}
