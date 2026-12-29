@@ -106,9 +106,53 @@ fn check() {
     }
 }
 
+// The independent Python integer oracle supplies eight little-endian limbs,
+// a runtime scale and whether the signed coefficient fits in 256 bits.
+fn oracle() {
+    fn fixed<const S: i16>(words: [u64; 8], expected: Option<[u64; 4]>) {
+        let result = narrow_fixed(Fixed512::<S>(words));
+        assert_eq!(result.map(|n| n.raw()), expected);
+        if let Some(x) = result {
+            assert_eq!(widen_fixed(x).0, words);
+        }
+    }
+    let mut rows = 0;
+    for line in std::io::stdin().lines() {
+        rows += 1;
+        let line = line.unwrap();
+        let mut fields = line.split_whitespace();
+        let words = std::array::from_fn(|_| fields.next().unwrap().parse::<u64>().unwrap());
+        let scale = fields.next().unwrap().parse::<i32>().unwrap();
+        let fits = fields.next().unwrap().parse::<bool>().unwrap();
+        assert!(fields.next().is_none());
+        let expected = fits.then(|| words[..4].try_into().unwrap());
+        fixed::<{ i16::MIN }>(words, expected);
+        fixed::<{ i16::MAX }>(words, expected);
+        let result = narrow_scaled(Scaled512 {
+            words: words.map(u64::to_ne_bytes),
+            scale,
+        });
+        assert_eq!(
+            result.map(|n| (n.raw(), n.scale())),
+            expected.map(|n| (n, scale))
+        );
+        if let Some(x) = result {
+            let wide = widen_scaled(x);
+            assert_eq!(
+                (wide.words.map(u64::from_ne_bytes), wide.scale),
+                (words, scale)
+            );
+        }
+    }
+    println!("{rows}");
+}
+
 // Observe the low word and sign at a fixed scale, plus the stored scale
 // where it varies. The checksum intentionally does not read every byte.
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--oracle") {
+        return oracle();
+    }
     check();
     for (name, bytes, alignment) in [
         (

@@ -33,10 +33,21 @@ fn zeros<T: DecimalFixed + core::fmt::Debug>(one: T, zero: T) {
         Err(ConversionError::DivisionByZero)
     );
     assert_eq!(c.check(), Err(Status::INVALID_OPERATION));
+    let undefined = Status::DIVISION_UNDEFINED | Status::INVALID_OPERATION;
+    assert_eq!(c.clear_status(), undefined);
     assert_eq!(
-        c.status(),
-        Status::DIVISION_UNDEFINED | Status::INVALID_OPERATION
+        c.fixed_mul_div(one, one, zero),
+        Err(ConversionError::DivisionByZero)
     );
+    assert_eq!(c.clear_status(), Status::DIVISION_BY_ZERO);
+    for (a, b) in [(one, zero), (zero, one), (zero, zero)] {
+        assert_eq!(
+            c.fixed_mul_div(a, b, zero),
+            Err(ConversionError::DivisionByZero)
+        );
+        assert_eq!(c.check(), Err(Status::INVALID_OPERATION));
+        assert_eq!(c.clear_status(), undefined);
+    }
 }
 
 #[test]
@@ -58,6 +69,15 @@ fn signed_ties_at_declared_scale() -> Test {
                 let quotient = c.fixed_div(one, b)?;
                 let expected = if increment { "0.13" } else { "0.12" };
                 assert_eq!(quotient, format!("{sign}{expected}").parse()?);
+                assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+                // 0.05 × 0.50 / ±0.20 = ±0.125. An intermediate
+                // rounding would instead leave 0.10 or 0.15 in magnitude.
+                let z = c.fixed_mul_div(
+                    "0.05".parse::<T>()?,
+                    "0.50".parse()?,
+                    format!("{sign}0.20").parse()?,
+                )?;
+                assert_eq!(z, quotient);
                 assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
             }
             assert_eq!(c.fixed_mul(one, one)?, one);
@@ -95,6 +115,16 @@ fn runtime_quantum_and_nonterminating_division() -> Test {
                 assert_eq!(quotient, T::parse_quantum("-0.125")?);
                 assert_eq!(quotient.scale(), 3);
                 assert_eq!(c.status(), Status::EMPTY);
+                let z = c.fixed_mul_div(
+                    T::parse_quantum("1.20")?,
+                    T::parse_quantum("2.00")?,
+                    T::parse_quantum("3.0")?,
+                )?;
+                assert_eq!((z, z.scale()), (T::parse_quantum("0.800")?, 3));
+                assert_eq!(c.clear_status(), Status::EMPTY);
+                let z = c.fixed_mul_div(one, T::parse_quantum("1")?, eight)?;
+                assert_eq!((z, z.scale()), (quotient, 3));
+                assert_eq!(c.clear_status(), Status::EMPTY);
                 let third = c.fixed_div(one, three)?;
                 assert!(third > T::parse_quantum("0.33")?);
                 assert!(third < T::parse_quantum("0.34")?);
@@ -179,6 +209,7 @@ fn runtime_ties_at_the_finest_scale() -> Test {
         at_limit: impl Fn(i128) -> Result<T, ConversionError>,
         half: T,
         two: T,
+        fifth: T,
     ) -> Test {
         for (mode, pos, neg) in TIES {
             let mut c = InterchangeContext::new(mode);
@@ -191,6 +222,10 @@ fn runtime_ties_at_the_finest_scale() -> Test {
                 let quotient = c.fixed_div(x, two)?;
                 assert_eq!((quotient, quotient.scale()), (y, y.scale()));
                 assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+                // ±25 units × 0.5 / 0.2 = ±62.5 units.
+                let z = c.fixed_mul_div(at_limit(sign * 25)?, half, fifth)?;
+                assert_eq!((z, z.scale()), (y, y.scale()));
+                assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
             }
         }
         Ok(())
@@ -199,21 +234,123 @@ fn runtime_ties_at_the_finest_scale() -> Test {
         |m| Compact64::new(m, Compact64::MAX_SCALE),
         "0.5".parse()?,
         "2".parse()?,
+        "0.2".parse()?,
     )?;
-    check(|m| Scaled96::new(m, i32::MAX), "0.5".parse()?, "2".parse()?)?;
+    check(
+        |m| Scaled96::new(m, i32::MAX),
+        "0.5".parse()?,
+        "2".parse()?,
+        "0.2".parse()?,
+    )?;
     check(
         |m| Ok(Scaled128::new(m, i32::MAX)),
         "0.5".parse()?,
         "2".parse()?,
+        "0.2".parse()?,
     )?;
     check(
         |m| Ok(Scaled256::from_i128(m, i32::MAX)),
         "0.5".parse()?,
         "2".parse()?,
+        "0.2".parse()?,
     )?;
     check(
         |m| DotNetDecimal::new(m < 0, m.unsigned_abs(), 28),
         "0.5".parse()?,
         "2".parse()?,
+        "0.2".parse()?,
     )
+}
+
+#[test]
+fn full_product_residual_of_one_unit() -> Test {
+    type T = Fixed256<0>;
+    // (t+1)(t−1)/t = t − 1/t, so rounding to t leaves a residual
+    // of just one in the low word of a 153-digit comparison.
+    let t: T = format!("1{}", "0".repeat(76)).parse()?;
+    let next: T = format!("1{}1", "0".repeat(75)).parse()?;
+    let prev: T = "9".repeat(76).parse()?;
+    for (mode, _, _) in TIES {
+        let mut c = InterchangeContext::new(mode);
+        assert_eq!(c.fixed_mul_div(t, t, t)?, t);
+        assert_eq!(c.fixed_mul_div(T::MIN, T::MIN, T::MIN)?, T::MIN);
+        assert_eq!(c.clear_status(), Status::EMPTY);
+        let below = matches!(
+            mode,
+            Rounding::Down | Rounding::Floor | Rounding::ZeroFiveUp
+        );
+        assert_eq!(
+            c.fixed_mul_div(next, prev, t)?,
+            if below { prev } else { t }
+        );
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn triple_scale_extremes_and_traps() -> Test {
+    let huge = Scaled256::from_i128(1, i32::MIN);
+    let tiny = Scaled256::from_i128(1, i32::MAX);
+    let neg = Scaled256::from_i128(-1, i32::MAX);
+    let mut c = InterchangeContext::new(Rounding::Floor);
+    assert_eq!(c.fixed_mul_div(huge, huge, huge)?, huge);
+    assert_eq!(c.fixed_mul_div(tiny, tiny, tiny)?, tiny);
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    let z = c.fixed_mul_div(
+        tiny,
+        Scaled256::from_i128(10, 1),
+        Scaled256::from_i128(1, 0),
+    )?;
+    assert_eq!((z, z.scale()), (tiny, i32::MAX));
+    assert_eq!(c.clear_status(), Status::ROUNDED);
+    assert_eq!(c.fixed_mul_div(tiny, neg, huge)?, neg);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.fixed_mul_div(tiny, tiny, huge)?, tiny);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let z = c.fixed_mul_div(tiny, neg, huge)?;
+    assert_eq!((z.raw(), z.scale()), ([0; 4], i32::MAX));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    c.traps = Status::OVERFLOW;
+    assert_eq!(
+        c.fixed_mul_div(huge, huge, tiny),
+        Err(ConversionError::Range)
+    );
+    assert_eq!(
+        c.checked(|w| w.fixed_mul_div(huge, huge, tiny)),
+        Err(Status::OVERFLOW)
+    );
+    assert_eq!(c.status(), Status::OVERFLOW);
+    Ok(())
+}
+
+#[test]
+fn dotnet_quotient_sign_and_trailing_zeros() -> Test {
+    let mut c = InterchangeContext::default();
+    let one = DotNetDecimal::ONE;
+    let quantum = DotNetDecimal::new(false, 1, 28)?;
+    let minus_two = DotNetDecimal::new(true, 2, 0)?;
+    let z = c.fixed_mul_div(DotNetDecimal::new(false, 0, 2)?, quantum, minus_two)?;
+    assert_eq!(z.to_bits(), DotNetDecimal::new(true, 0, 28)?.to_bits());
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    let z = c.fixed_mul_div(one, quantum, minus_two)?;
+    assert_eq!(z.to_bits(), DotNetDecimal::new(true, 0, 28)?.to_bits());
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    // 10^28 = 27 × 370370370370370370370370370 + 10.
+    // The final zero of the inexact quotient is stripped.
+    let d = DotNetDecimal::new(false, 27, 0)?;
+    let z = c.fixed_mul_div(one, one, d)?;
+    assert_eq!(
+        (z.coefficient(), z.scale()),
+        (37_037_037_037_037_037_037_037_037, 27)
+    );
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    let z = c.fixed_mul_div(DotNetDecimal::new(false, 10_u128.pow(28), 28)?, one, d)?;
+    assert_eq!(
+        (z.coefficient(), z.scale()),
+        (370_370_370_370_370_370_370_370_370, 28)
+    );
+    assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
 }

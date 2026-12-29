@@ -34,6 +34,44 @@ preserves all range conditions and does not affect NaN propagation.
 The same bounds apply to the Poisson CDF and survival probability at
 count zero within their supported range.
 
+## Integer shapes 2 through 64
+
+For positive integer n, integration by parts gives
+`Q(n,x) = exp(−x) Σ x^j/j!` for 0 ≤ j < n. Evaluate this positive
+polynomial by Horner's rule in both directions and multiply by the
+corresponding exponential bounds. Keep the exponential's scale separate
+until after multiplication. At x = 2,302,585,092,994,046,200, exp(−x)
+alone underflows even in the widest context, while Q(64,x) is normal.
+
+For P above the shape, subtract the opposite bounds on Q from one.
+For x ≤ n, compute P directly by summing the positive terms starting
+at j = n and multiplying by exp(−x). From j ≥ 2n onward, each true
+ratio x/(j+1) is less than 1/2. Even if x rounds up past n in the
+workspace, twice the upper bound on the first omitted term covers
+the remaining sum. The stopping test only controls the width. The same
+[recurrences](../../crates/numkit/src/math/incomplete_gamma/integer.rs)
+also enclose measured inputs. Since the integrand is strictly less
+than t^(n−1)/(n−1)! for t > 0, P lies strictly below x^n/n!. Keep
+this extra upper bound for tiny x when the leading term is exactly
+on a grid point or midpoint.
+
+For positive finite decimal x the polynomial is positive and rational,
+and exp(−x) is transcendental. Both tails therefore lie strictly between
+their decimal bounds. Round each bound from the interior, accepting only
+agreement on the representation and all status flags. Start with p+32
+working places plus the nonnegative part of the adjusted exponent of x.
+Double until agreement or the decimal context's working precision or
+storage runs out. These guarantees also cover Poisson counts 1 through 63
+in the supported range.
+
+To reproduce the [near-boundary tests](../../crates/numkit/tests/incomplete_gamma.rs),
+use Arb at 205 decimal places. Bisect integer m in [0, 2n × 10^125]
+at x = m × 10^−125 until consecutive integers give P on opposite
+sides of a target r. Use r = 0.45 at n = 2 and r = 0.55 at n = 64.
+Independently check that the upper integral Q straddles 1 − r.
+The probability changes by less than the argument step because
+`exp(−x) x^(n−1)/(n−1)! < 1`.
+
 ## Choosing a tail for other shapes
 
 For positive finite arguments, factor out `F = exp(a ln(x) − x − ln Γ(a))`. In the lower tail,
@@ -48,11 +86,14 @@ as implemented in [probability.rs](../../crates/numkit/src/math/probability.rs).
 Propagate the entire interval for the omitted ratio back to H and
 increase the depth as needed. Subtraction from one is outward rounded.
 
-Both algorithms include rounding error at each operation. Narrow
-the resulting bounds until they establish rounding and flags. Extreme
-arguments can also be settled by a strict leading-term or tail inequality.
-A wider context can be expensive near cancellation. Unrepresentable work
-signals `INSUFFICIENT_STORAGE`.
+Both algorithms include rounding error at each operation. Refine the
+bounds until they establish rounding and flags. For tiny x and a ≥ 1,
+0 < P ≤ x can settle Q from strictly below one. For x ≥ 10¹⁹ and a < x/10,
+Markov's inequality gives a bound Q ≤ 2^a exp(−x/2), below the least
+subnormal of every supported destination. Its rounding mode determines
+whether Q becomes zero or a positive subnormal. An exact context or
+exhausted working precision or storage signals `INSUFFICIENT_STORAGE`
+after exact endpoints are handled.
 
 ## Inverse probabilities
 

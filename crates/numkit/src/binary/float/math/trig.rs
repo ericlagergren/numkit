@@ -67,11 +67,17 @@ impl Context {
         (s, c)
     }
 
-    /// Sine of π times the operand, with exact half-turn reduction.
+    /// Sine of π times the operand, rounded in the context.
+    /// At integers the zero has the sign of the operand.
+    /// An exact context for an irrational result or exhausted refinement
+    /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     pub fn sin_pi(&mut self, x: &Float) -> Float {
         self.half_turn(x, false)
     }
-    /// Cosine of π times the operand, with exact half-turn reduction.
+    /// Cosine of π times the operand, rounded in the context.
+    /// At half-integers the zero is positive.
+    /// An exact context for an irrational result or exhausted refinement
+    /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     pub fn cos_pi(&mut self, x: &Float) -> Float {
         self.half_turn(x, true)
     }
@@ -110,15 +116,16 @@ impl Context {
         if reflected {
             f = half - f;
         }
+        if self.exact {
+            return self.storage();
+        }
         let cos = cosine ^ reflected;
-        if cos && f.tiny(self) {
+        // For a tiny angle t, 0 < 1 − cos(t) < t²/2. This
+        // correction is below half the spacing on the low side of one.
+        if cos && 2 * f.adjusted() + 6 <= -(self.precision() as i64) {
             return self.near(&Float::ONE.with_sign(neg), !neg);
         }
-        self.unary(&f, |v| {
-            let angle = v * BinaryReal::pi();
-            let result = if cos { angle.cos() } else { angle.sin() };
-            if neg { -result } else { result }
-        })
+        self.refine_turn(neg, |bits, pi| sinc::component(&f, cos, bits, pi))
     }
 
     /// Exact fractional part of the magnitude.

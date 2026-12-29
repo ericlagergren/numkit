@@ -10,6 +10,17 @@ mod shifted;
 mod special;
 mod trig;
 
+/// Shared dyadic endpoints for the circle constant. Leave room for
+/// the Chudnovsky products and the scaled integer square root.
+fn turn_pi_bounds(bits: usize) -> Option<(Float, Float)> {
+    if !Context::fits_bits(8 * bits + 1024) {
+        return None;
+    }
+    let (lo, hi) = crate::math::pi_bounds(bits);
+    let e = -(bits as i64);
+    Some((Float::finite(false, lo, e), Float::finite(false, hi, e)))
+}
+
 impl Context {
     /// Double the working bits through the largest supported context.
     /// Always try the capacity itself before reporting exhaustion.
@@ -176,11 +187,11 @@ impl Float {
         nth_root(n: u32); recip_nth_root(n: u32);
         pow_ratio(numerator: i32, denominator: u32);
         exp; exp_m1; exp2; ln; ln_1p; log2; log10; log2p1; log10p1; log_base(base: &Self);
-        logaddexp(y: &Self);
+        exp2m1; exp10; exp10m1; logaddexp(y: &Self);
         pow(y: &Self); powi(n: i32);
         sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi; tan_pi; sinc_pi;
         asin; acos; atan; atan2(x: &Self);
-        atan_pi; atan2_pi(x: &Self);
+        asin_pi; acos_pi; atan_pi; atan2_pi(x: &Self);
         sinh; cosh; tanh; asinh; acosh; atanh;
         erf; erfc; gamma;
     }

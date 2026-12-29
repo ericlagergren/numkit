@@ -164,6 +164,51 @@ fn bisection_limit_and_lost_resolution_are_distinct() -> Test {
 }
 
 #[test]
+fn large_bisection_budget_uses_only_actual_calls() -> Test {
+    // The root is closer to zero than every midpoint tested. Halving the
+    // initial width first takes it below 10^-1234 after 4,100 probes,
+    // since 2^4099 < 10^1234 < 2^4100.
+    for (budget, probes, expected) in [
+        (EventOptions::MAX_BISECTIONS + 1, 4097, EventStatus::Limit),
+        (u32::MAX, 4100, EventStatus::Bracketed),
+    ] {
+        let root = D::new(1, 1300);
+        let tolerance = D::new(1, 1234);
+        let mut calls = 0;
+        let report = solve_rk45_until(
+            D::ZERO,
+            D::ONE,
+            &[D::ZERO],
+            &Options {
+                max_attempts: u32::MAX,
+                ..controls()
+            },
+            &EventOptions {
+                time_tolerance: tolerance.clone(),
+                max_bisections: budget,
+                ..events()
+            },
+            constant,
+            |cx, t, _| {
+                calls += 1;
+                Ok(cx.sub(t, &root))
+            },
+        )?;
+        let Event(hit) = report.outcome else {
+            return Err("missing crossing".into());
+        };
+        assert_eq!(hit.status, expected);
+        assert_eq!((hit.evaluations, hit.bisections), (7, probes));
+        assert_eq!(report.event_evaluations, probes + 2);
+        assert_eq!(calls, report.event_evaluations);
+        let [lo, hi] = hit.bracket.as_ref();
+        assert!(lo.time == D::ZERO && hi.time > root);
+        assert_eq!(hi.time <= tolerance, expected == EventStatus::Bracketed);
+    }
+    Ok(())
+}
+
+#[test]
 fn only_accepted_endpoints_trigger_events() -> Test {
     let derivative = |_: &mut Context, t: &D, _: &[D], out: &mut [D]| {
         out.fill(t * t * t * t);
@@ -378,13 +423,6 @@ fn reject_invalid_inputs_and_failures_at_each_sample_type() {
                 ..events()
             },
             Invalid,
-        ),
-        (
-            EventOptions {
-                max_bisections: EventOptions::MAX_BISECTIONS + 1,
-                ..events()
-            },
-            Range,
         ),
     ] {
         assert_eq!(

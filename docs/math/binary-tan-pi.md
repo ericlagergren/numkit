@@ -1,4 +1,4 @@
-# Binary tangent in half-turns
+# Binary sine, cosine and tangent in half-turns
 
 With `alloc`, [`binary::Context::tan_pi`](../../crates/numkit/src/binary/float/math/trig/tangent.rs)
 computes tan(πx) in the caller's rounding mode. `Float::tan_pi` uses
@@ -56,6 +56,46 @@ All nonexact results are irrational and hence distinct from binary
 rounding boundaries. An exact context for such an input or failure
 to resolve the bounds gives quiet NaN and `INSUFFICIENT_STORAGE`.
 
+## Sine and cosine
+
+[`binary::Context::sin_pi` and `cos_pi`](../../crates/numkit/src/binary/float/math/trig.rs)
+use the same integer parity and exact fractional part. At an integer,
+sine returns zero with the sign of x and cosine returns (−1)^n.
+At a half-integer, cosine returns positive zero and sine returns
+(−1)^n times the sign of x. Elsewhere the signs start with (−1)^n.
+Reverse sine for x < 0 and cosine for r > 1/2. Reflect r to f as
+above, swapping sine with cosine on reflection around 1/4.
+
+For 0 < f ≤ 1/4, bound cos(t) or multiply the directed bounds for
+sin(t)/t by those for t. Both term ratios remain below 1/2 at the
+closed endpoint. For a sparse input with 2a+6 ≤ −w, the bounds are
+
+```text
+1 − 2^(−w) < 1 − t² < cos(t) < 1,
+1 − 2^(−w) < 1 − t² < sin(t)/t < 1.
+```
+
+For cosine, test the inequality at destination precision p. When
+2a+6 ≤ −p, the correction 1 − cos(t) is less than t²/2 and lies
+below half the spacing immediately below one. Round with the
+direction of the correction retained. For sine, test 2a+6 ≤ −w and
+normalize f by 2^(−a) before computing the two bounds for πf.
+Step down once from the lower bound b and restore both exponents.
+The spacing below a normal b in this range is at least b·2^(−w),
+including equality at powers of two. Simply rounding πf would miss
+inputs where the cubic correction crosses a rounding boundary.
+If the projections differ, refining w eventually selects the full
+series or reaches the [work limit](binary-sinc.md#rounding-and-limits).
+
+To see that the remaining results are irrational, let z = exp(iπx).
+Both 2cos(πx) = z + 1/z and 2sin(πx) = (z − 1/z)/i are algebraic
+integers since z and i are roots of unity. A rational algebraic
+integer is integral. Away from the axes, the only possible rational
+values for sine or cosine would be ±1/2, which require a factor of
+three in the reduced denominator of x. Dyadic inputs exclude these.
+The same strict endpoint projection and failure rules as for tangent
+therefore apply.
+
 ## Checks
 
 The [generator](../../tools/binary_tan_pi.py) uses python-flint 0.9.0
@@ -70,4 +110,20 @@ Exact cases also check parity of large integers, traps and signed zeros.
 ```sh
 python3 -B tools/binary_tan_pi.py | diff -u crates/numkit/tests/binary_tan_pi.txt -
 cargo test --locked -p numkit --features alloc --test binary_tan_pi --test binary_sinc
+```
+
+The [sine and cosine generator](../../tools/binary_sin_cos_pi.py)
+checks that directed MPFR 4.2 bounds at 2,048 bits and independent
+Arb balls at 2,400 bits fit strictly within each pair of adjacent
+440-bit [dyadics](../../crates/numkit/tests/binary_sin_cos_pi.txt).
+The [tests](../../crates/numkit/tests/binary_sin_cos_pi.rs) compare
+results and flags for 100 inputs in all ten modes at 2, 8, 24, 53,
+113 and 257 bits. Inputs include both sides of grid points and
+midpoints after applying the function, reflected cosines, and the
+sparse transition. Additional tests check a tiny result that rounds
+up to the smallest normal, signed zeros, exact axes and traps.
+
+```sh
+python3 -B tools/binary_sin_cos_pi.py | diff -u crates/numkit/tests/binary_sin_cos_pi.txt -
+cargo test --locked -p numkit --features alloc --test binary_sin_cos_pi
 ```
