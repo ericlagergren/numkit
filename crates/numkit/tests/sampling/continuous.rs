@@ -18,7 +18,7 @@ fn reference_transforms_and_word_counts() -> Test {
         let mut expected = raw.clone();
         assert_eq!(expected.next_u64(), word);
         assert_eq!(u, expected);
-        for p in [1, 16, 96] {
+        for p in [1, 16, 96, 97] {
             let mut cx = Context::new(p)?;
             let mut standard = raw.clone();
             let mut exponential = raw.clone();
@@ -75,7 +75,7 @@ fn cancellation_retries_are_atomic() -> Test {
 fn validation_and_scale_extremes() -> Test {
     let initial = Pcg32::new(1234, 5678)?;
     let mut g = initial.clone();
-    for precision in [0, 97, usize::MAX] {
+    for precision in [0, usize::MAX] {
         assert_eq!(g.normal(&D::ZERO, &D::ONE, precision), Err(Range));
         assert_eq!(g.exponential(&D::ONE, precision), Err(Range));
     }

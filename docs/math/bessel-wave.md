@@ -73,14 +73,14 @@ asymptotic series alone cannot yield all requested digits.
 
 Evaluate [certified sine and cosine](certified-trig.md) in both
 directions on the original decimal input. The adjusted exponent must
-be at most 1,572,864 and reduction must succeed within the trigonometric
-budget of 100,000 places. Rounding x before this reduction could change
+be at most 1,572,864 and reduction must fit within the available
+storage. Rounding x before this reduction could change
 the phase by many periods. Only the amplitude and term ratios use the
 working enclosure of x.
 
 Use directed interval arithmetic for every term, the projection, and
 the recurrence Bⱼ₊₁ = (2j/x) Bⱼ − Bⱼ₋₁. The common scale 1/√(πx)
-can be applied after this linear recurrence. Use the [Machin bounds](constants.md)
+can be applied after this linear recurrence. Use the [Chudnovsky bounds](constants.md)
 for π at p+8 places, directed multiplication and square root, and divide
 outward. Restore signs before rounding, including the odd-order J
 reflections for either negative x or negative order.

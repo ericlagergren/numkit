@@ -20,8 +20,8 @@ Each method rounds input endpoints outward at the requested significant
 precision. The natural logarithm and exponential increase, so it suffices
 to enclose their values at the appropriate endpoints. The directed
 [interval kernels](../../crates/numkit/src/interval.rs) use
-`Context::ln_certified` and `Context::exp_certified`, each limited
-to 100,000 working places. Overflow or failure to decide the rounding
+`Context::ln_certified` and `Context::exp_certified` within the
+context’s precision and storage capacity. Overflow or failure to decide the rounding
 of a required endpoint can yield `RealError::Arithmetic`. Composed
 bounds include intermediate rounding and can be wider than a final
 single rounding. A pole admitted by rounding alone gives

@@ -215,38 +215,55 @@ fn zero_degree_and_extreme_stationary_equation() -> Test {
 }
 
 #[test]
-fn checked_budget_includes_optional_path() -> Test {
+fn large_order_and_vector_count_preserve_the_exponential() -> Test {
+    // Four degree-513 steps with path bounds use 4,112 vectors.
+    let r = enclose_subdivided(
+        &[[point(1)?]],
+        &[point(0)?],
+        &[point(1)?],
+        &point(1)?,
+        &controls(4, 513),
+    )?;
+    let (lo, hi) = r.endpoint.state[0].as_bounds();
+    // Adjacent 60-place bounds from Python Decimal.exp at precision 95.
+    let e = arb("2718281828459045235360287471352662497757247093699959574966967")?;
+    assert!(r.endpoint.state[0].encloses(e));
+    assert!(*lo > D::new(27_182_818, 7) && *hi < D::new(27_182_819, 7));
+    Ok(())
+}
+
+#[test]
+fn checked_term_count_includes_optional_path() -> Test {
     let x = [point(1)?];
     let a = [[point(1)?]];
     let b = [point(0)?];
     let t = point(0)?;
     let run = |opts: Subdivision| enclose_subdivided(&a, &b, &x, &t, &opts);
+    assert_eq!(
+        run(Subdivision {
+            precision: Context::MAX_PRECISION - 31,
+            ..controls(1, 0)
+        }),
+        Err(RealError::Limit)
+    );
     for (steps, order) in [
         (0, 1),
-        (129, 0),
         (usize::MAX, 1),
         (1, usize::MAX),
-        (128, 16),
-        (8, 256),
+        (2, usize::MAX / 2),
+        (1, usize::MAX / 2),
     ] {
         assert_eq!(run(controls(steps, order)), Err(RealError::Limit));
     }
     let endpoint = Subdivision {
         include_path: false,
-        ..controls(128, 31)
+        ..controls(1, usize::MAX / 2)
     };
-    for opts in [controls(128, 15), endpoint] {
+    for opts in [controls(129, 16), endpoint] {
         let r = run(opts)?;
         assert_eq!(r.endpoint.state, x);
         assert_eq!(r.endpoint.accumulated_remainder, D::ZERO);
         assert_eq!(r.path.is_some(), opts.include_path);
     }
-    assert_eq!(
-        run(Subdivision {
-            order: 32,
-            ..endpoint
-        }),
-        Err(RealError::Limit)
-    );
     Ok(())
 }

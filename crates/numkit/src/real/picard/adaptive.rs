@@ -12,7 +12,7 @@ mod control;
 pub use control::{ControlledReport, FlowSegment, integrate_controlled};
 
 /// Maximum total number of attempted steps, including rejections.
-pub const MAX_TRIALS: usize = 256;
+pub const MAX_TRIALS: usize = usize::MAX;
 
 /// Work limits for one call to [`integrate`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,8 +101,8 @@ pub struct AdaptiveReport<const N: usize> {
 ///
 /// # Errors
 ///
-/// The same limits as [`super::enclose_step`] apply. More than 256 trials
-/// gives [`RealError::Limit`]. Invalid tubes, arithmetic failures and
+/// The same limits as [`super::enclose_step`] apply. An unrepresentable total
+/// field count gives [`RealError::Limit`]. Invalid tubes, arithmetic failures and
 /// errors other than [`RealError::Unresolved`] from the step or callbacks
 /// propagate, even after a successful prefix.
 pub fn integrate<const N: usize>(
@@ -126,9 +126,6 @@ fn advance<const N: usize>(
     mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
     mut accept: impl FnMut(&Decimal, &Decimal, Derivatives<N>, Context) -> Result<(), RealError>,
 ) -> Result<AdaptiveReport<N>, RealError> {
-    if limits.max_trials > MAX_TRIALS {
-        return Err(RealError::Limit);
-    }
     validate(initial, from, to, limits.precision, limits.refinements)?;
     let base = Context::new(limits.precision + 16).map_err(|_| RealError::Limit)?;
     let mut report = AdaptiveReport {
@@ -160,7 +157,10 @@ fn advance<const N: usize>(
                 limits.precision,
                 limits.refinements,
                 |time, state, cx| {
-                    report.evaluations += 1;
+                    // Count actual calls across trials. The product of both
+                    // requested budgets can overflow even on short runs.
+                    report.evaluations =
+                        report.evaluations.checked_add(1).ok_or(RealError::Limit)?;
                     field(time, state, cx)
                 },
             )?;
@@ -187,6 +187,7 @@ fn advance<const N: usize>(
                     report.stop = AdaptiveStop::Stalled;
                     break;
                 };
+                pending.try_reserve(2).map_err(|_| RealError::Limit)?;
                 pending.push(end);
                 pending.push(mid);
             }
