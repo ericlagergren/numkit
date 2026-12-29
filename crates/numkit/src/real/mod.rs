@@ -705,6 +705,13 @@ fn subtract<T: RealEndpoint>(
     cx: &mut T::Context,
     _: &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError> {
+    // The evaluator borrows both operands from its live node cache after
+    // checking their domains. Distinct entries have distinct addresses
+    // because Bounds is nonzero-sized. Equal bounds alone prove nothing.
+    // Keep the usual quantum and zero signs for singleton operands.
+    if core::ptr::eq(a, b) && !a.is_singleton() {
+        return Ok(Bounds::new(-T::ZERO, T::ZERO)?);
+    }
     Ok(a.sub_with(b, cx)?)
 }
 

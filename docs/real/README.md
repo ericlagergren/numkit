@@ -796,6 +796,13 @@ and the evaluator's work report. At three working digits the example
 stops with `Stop::Precision` and [104, 107]. The returned value is
 `None`. Check the stopping reason before increasing the budget.
 
+A difference of a shared point expression and itself is exactly zero
+once the evaluator has enclosed the input. For example, with
+`r = DecimalReal::from(2).sqrt()`, the bounds of `&r - &r` are [−0, +0].
+The sign decision proves equality. A signed destination can still need
+a zero sign that the interval does not establish. Independent inputs
+with matching bounds retain the ordinary interval difference.
+
 `sign` can stop as soon as the interval excludes zero. `compare` returns
 bounds on the difference and can prove equality of a shared expression
 once its domain is established. General equality can remain undecided.
