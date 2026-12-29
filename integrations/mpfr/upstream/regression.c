@@ -1,6 +1,7 @@
 /* Exercise the same cases against stock MPFR and the private adapter. */
 #include <assert.h>
 #include <stdio.h>
+#include "standalone-native.h"
 #include <mpfr.h>
 
 static void exponent_limits(mpfr_ptr a, mpfr_ptr b, mpfr_ptr v) {
@@ -479,7 +480,95 @@ static void check_sparse_sum(void) {
     mpfr_clears(big, neg, one, tiny, result, (mpfr_ptr)0);
 }
 
+#ifdef MPFR_WANT_FLOAT128
+/* Exact inputs, each (2^bit + delta) * 2^shift. Include both
+ * parities and carries into the least normal and infinity. */
+static void check_float128(void) {
+    assert(mpfr_buildopt_float128_p());
+    const _Float128 tiny = __FLT128_DENORM_MIN__;
+    const struct {
+        int bit, delta, shift;
+        _Float128 below, above;
+        int nearest_up;
+    } cases[] = {
+        {0, 0, -16496, 0, tiny, 0}, /* Below the first midpoint. */
+        {0, 0, -16495, 0, tiny, 0},
+        {1, 1, -16496, 0, tiny, 1}, /* Just above it. */
+        {1, 1, -16495, tiny, 2 * tiny, 1},
+        {113, -1, -16495, __FLT128_MIN__ - tiny, __FLT128_MIN__, 1},
+        {113, 1, -113, 1, 1 + __FLT128_EPSILON__, 0},
+        /* Walk the last spacing in quarters, starting at max finite. */
+        {115, -4, 16269, __FLT128_MAX__, __FLT128_MAX__, 0},
+        {115, -3, 16269, __FLT128_MAX__, __builtin_inff128(), 0},
+        {115, -2, 16269, __FLT128_MAX__, __builtin_inff128(), 1},
+        {115, -1, 16269, __FLT128_MAX__, __builtin_inff128(), 1},
+        /* MPFR 4.2.1 on x86-64 can overflow to infinity even in the
+         * inward modes. Require the finite endpoint in those modes. */
+        {0, 0, 16384, __FLT128_MAX__, __builtin_inff128(), 1},
+        {0, 0, 16385, __FLT128_MAX__, __builtin_inff128(), 1},
+        {0, 0, 16386, __FLT128_MAX__, __builtin_inff128(), 1},
+    };
+    const mpfr_rnd_t modes[] = {
+        MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA, MPFR_RNDF
+    };
+    mpfr_t x, y;
+    mpfr_init2(x, 128);
+    mpfr_init2(y, 2);
+    mpz_t m;
+    mpz_init(m);
+    for (int s = -1; s <= 1; s += 2) {
+        for (unsigned j = 0; j < sizeof modes / sizeof *modes; ++j) {
+            mpfr_rnd_t r = modes[j];
+            int away = r == MPFR_RNDA || r == (s < 0 ? MPFR_RNDD : MPFR_RNDU);
+            for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+                mpz_set_ui(m, 1);
+                mpz_mul_2exp(m, m, cases[i].bit);
+                if (cases[i].delta < 0) mpz_sub_ui(m, m, -cases[i].delta);
+                if (cases[i].delta > 0) mpz_add_ui(m, m, cases[i].delta);
+                if (s < 0) mpz_neg(m, m);
+                assert(mpfr_set_z_2exp(x, m, cases[i].shift, MPFR_RNDN) == 0);
+                mpfr_clear_flags();
+                mpfr_set_divby0();
+                _Float128 z = mpfr_get_float128(x, r);
+                assert(mpfr_flags_save() == MPFR_FLAGS_DIVBY0);
+                assert(!!__builtin_signbit(z) == (s < 0));
+                if (r == MPFR_RNDF)
+                    assert(s * z == cases[i].below || s * z == cases[i].above);
+                else {
+                    int up = r == MPFR_RNDN ? cases[i].nearest_up : away;
+                    assert(s * z == (up ? cases[i].above : cases[i].below));
+                }
+            }
+            /* Halfway at precision two. Check the ternary result before
+             * any conversion back to a native float. */
+            for (int odd = 0; odd <= 1; ++odd) {
+                mpfr_clear_flags();
+                int t = mpfr_set_float128(y, s * (odd ? 1.75F128 : 1.25F128), r);
+                int lo = 2 + odd;
+                if (r == MPFR_RNDF) {
+                    assert(!mpfr_cmp_si_2exp(y, s * lo, -1) ||
+                           !mpfr_cmp_si_2exp(y, s * (lo + 1), -1));
+                } else {
+                    int up = r == MPFR_RNDN ? odd : away;
+                    assert((up ? s : -s) * t > 0);
+                    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+                    assert(!mpfr_cmp_si_2exp(y, s * (lo + up), -1));
+                }
+            }
+        }
+    }
+    mpfr_clear_flags();
+    mpz_clear(m);
+    mpfr_clears(x, y, (mpfr_ptr)0);
+}
+#endif
+
 int main(void) {
+#ifdef MPFR_WANT_FLOAT128
+    check_float128();
+#elif defined(NUMKIT_MPFR_STANDALONE)
+    assert(!mpfr_buildopt_float128_p());
+#endif
     check_sparse_sum();
     trig_ranges();
     check_hyperbolic();

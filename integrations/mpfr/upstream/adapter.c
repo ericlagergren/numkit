@@ -15,6 +15,7 @@
 #include <strings.h>
 #include <gmp.h>
 #define MPFR_USE_NO_MACRO
+#include "standalone-native.h"
 #include <mpfr.h>
 #include "../convert.h"
 
@@ -2909,6 +2910,9 @@ int mpfr_lngamma(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 #endif
 
 #ifdef NUMKIT_MPFR_STANDALONE
+#ifdef MPFR_WANT_FLOAT128
+#include "standalone-float128.inc"
+#endif
 #include "standalone-abi.inc"
 #include "standalone-units.inc"
 #include "standalone-special.inc"

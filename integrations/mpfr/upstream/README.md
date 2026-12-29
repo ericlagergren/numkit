@@ -78,7 +78,48 @@ for the corresponding Rust calls in the longer special-function, root,
 rounding and angle tests listed in `EXPECTED`. Select `full` to inventory
 outstanding failures. The workflow defaults to 300 seconds per program.
 
-### Standalone coverage on MPFR 4.2.1
+### Native binary128 in the standalone adapter
+
+The runner checks whether the MPFR test objects were configured with
+`MPFR_WANT_FLOAT128`. The [compiler guard](standalone-native.h)
+also requires IEEE binary128 with subnormals, a 16-byte integer and
+matching native word order. Otherwise the adapter reports no float128
+support. This capability applies only to the private test build.
+
+The [conversion code](standalone-float128.inc) copies native bits and
+keeps the exponent separate. Import rounds the exact dyadic value at the
+destination precision and applies the MPFR exponent range. Export rounds
+once on the final binary128 grid, including the fixed 2⁻¹⁶⁴⁹⁴ spacing
+for subnormals. Faithful rounding may choose either neighbor.
+
+With the MPFR 4.2.1 test objects on x86-64 Linux, the following three
+programs passed without libmpfr. The standalone regressions also passed
+with the compiler's binary128 capability disabled.
+
+```sh
+python3 integrations/mpfr/upstream/standalone.py ROOT OUT \
+    --tests tset_float128 tset_d tset_ld
+```
+
+In a separate run with `--tests tbuildopt tversion`, the float128
+mismatch disappeared from `tversion`. Both programs still failed their
+decimal capability checks. The adapter also retains its own `numkit`
+tuning label, so `tversion` still reports a tuning mismatch.
+
+The [regressions](regression.c) use exact dyadic inputs for both signs,
+five rounding directions and faithful rounding. At the high end, they
+check the largest finite number, the next three quarter-spacing steps
+and powers 2¹⁶³⁸⁴ through 2¹⁶³⁸⁶. At those powers an inward direction
+must return the largest finite magnitude. A separate comparison used
+the same seven magnitudes, both signs and the four C rounding directions.
+The adapter and glibc `strtof128` agreed with all 56 expected bit patterns.
+Stock MPFR 4.2.1 and 4.2.2 each returned infinity in 12 inward cases on
+this host. For example, convert exact 2¹⁶³⁸⁴ using `mpfr_get_float128`
+with `MPFR_RNDZ`. The expected positive word is
+`7ffeffffffffffffffffffffffffffff`. Enabling the native checks in a
+stock regression build with `-DMPFR_WANT_FLOAT128` exposes this discrepancy.
+
+### Earlier standalone baseline on MPFR 4.2.1
 
 On x86-64 Linux with GMP 6.3.0, 171 of 198 programs passed without
 libmpfr. Of those 171, 137 recorded at least one Rust arithmetic call.
@@ -88,8 +129,8 @@ diagnostic output. The full run still exits nonzero.
 - 17 programs could not link, with 29 distinct unresolved symbols.
   The gaps include beta and incomplete gamma, formatted output, random
   distributions, binary interchange and native floating-point conversions.
-- Two programs failed build configuration checks. The test objects expect
-  C decimal and float128 conversions, which are missing from the adapter.
+- Two programs failed build configuration checks. At that point the
+  adapter lacked both C decimal and float128 conversions.
   `tversion` also expects MPFR's architecture-specific tuning profile.
 - Eight programs stopped at unsupported inputs. The first observed
   blockers are listed below. Later cases may expose other limits.
