@@ -18,8 +18,8 @@ impl Context {
     /// Integer-order Hankel function Hₙ⁽¹⁾(x) = Jₙ(x) + i Yₙ(x).
     ///
     /// Each component uses the context's rounding mode. For positive
-    /// finite x the limits are 10⁻¹⁰⁰⁰ ≤ x ≤ 672, |n| ≤ 64 and 1 through
-    /// 256 digits, as for [`Self::bessel_y`]. Unresolved rounding or
+    /// finite x the limits are x ≥ 10⁻¹⁰⁰⁰ with adjusted exponent at
+    /// most 1,572,864, |n| ≤ 64 and 1 through 256 digits, as for [`Self::bessel_y`]. Unresolved rounding or
     /// exceeded limits give two NaNs with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// Both signs of zero use the right-hand limit with division by zero.
