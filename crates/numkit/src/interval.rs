@@ -974,6 +974,31 @@ impl<T: Arithmetic + Convert> Interval<T> {
 
 #[cfg(feature = "alloc")]
 impl Interval<Decimal> {
+    /// An exact constant given by a decimal coefficient and scale.
+    pub(crate) const fn decimal_point(value: i128, scale: i32) -> Self {
+        Self {
+            lo: Decimal::new(value, scale),
+            hi: Decimal::new(value, scale),
+        }
+    }
+
+    /// Lift a decimal whose finiteness has already been established.
+    pub(crate) fn finite_point(x: Decimal) -> Self {
+        debug_assert!(x.is_finite());
+        Self {
+            lo: x.clone(),
+            hi: x,
+        }
+    }
+
+    /// Decimal endpoints support exact negation without a range limit.
+    pub(crate) fn reflected(self) -> Self {
+        Self {
+            lo: -self.hi,
+            hi: -self.lo,
+        }
+    }
+
     /// Enclose the natural logarithm on a strictly positive interval.
     /// Round the logarithms of the lower and upper endpoints outward
     /// with [`Context::ln_certified`].
