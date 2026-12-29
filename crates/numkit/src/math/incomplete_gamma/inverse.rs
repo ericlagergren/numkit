@@ -1,6 +1,32 @@
 //! Invert a regularized gamma tail in y = ln x.
 
 use super::{BigInt, Context, Decimal, Operand, Status, Tail, Work};
+use crate::{ConversionError, coeff::fits};
+
+/// Size the fixed-point proposal before expanding a sparse shape.
+fn proposal_work(a: &Decimal, n: usize) -> Result<Work, ConversionError> {
+    let adjusted = a.adjusted();
+    let extra =
+        usize::try_from(adjusted.min(0).unsigned_abs()).map_err(|_| ConversionError::Range)?;
+    let integer = usize::try_from(adjusted.max(0)).map_err(|_| ConversionError::Range)?;
+    let places = n
+        .checked_add(48)
+        .and_then(|guarded| guarded.checked_add(extra))
+        .ok_or(ConversionError::Range)?;
+
+    // In addition to the shape's integer digits, allow for the bracket
+    // based on 2(a − ln q), the binary guard bits and integer products
+    // before a fixed-point rescale. Bound bit counts before allocating.
+    let digits = places
+        .checked_add(integer.max(24))
+        .and_then(|width| width.checked_add(32))
+        .and_then(|width| width.checked_mul(2))
+        .ok_or(ConversionError::Range)?;
+    if places > Context::MAX_PRECISION || digits.checked_mul(4).is_none() || !fits(digits as u64) {
+        return Err(ConversionError::Range);
+    }
+    Ok(Work::new(places))
+}
 
 impl Work {
     /// Compute ln(1 − z) only when the complementary probability is
@@ -170,32 +196,34 @@ impl Context {
                 return self.extreme(false, false);
             }
         }
-        let extra = (-a.adjusted()).max(0) as u64;
-        if extra > Self::MAX_PRECISION as u64 {
-            return self.limit();
-        }
         // If L^k/k! = t exactly, L < x < L+2L² for L < 1/4.
-        // Prove L is a short grid point before using this open cell.
+        // Prove the scaled L is a short grid point before using this open cell.
         if tail == Tail::Lower
             && t.adjusted() < -(self.p as i64 + 8)
             && a.is_integer()
             && *a <= Decimal::from(64)
         {
             let n = self.p + 40;
-            if let Some(x) = Work::new(n + 48).invert_gamma(a, t, tail, n) {
+            let Ok(work) = proposal_work(a, n) else {
+                return self.limit();
+            };
+            if let Some(x) = work.invert_gamma(a, t, tail, n) {
                 let mut guard = Self {
                     p: self.p + 1,
                     ..Self::DEFAULT
                 };
-                let lead = guard.round(&x);
-                if lead.adjusted() < -(self.p as i64 + 8)
-                    && self.gamma_leading_term(a, &lead).as_ref() == Some(t)
-                {
-                    guard.clear_status();
-                    let scaled = guard.mul(&lead, scale);
-                    if scaled.is_finite()
-                        && !scaled.is_zero()
-                        && !guard.status().contains(Status::INEXACT)
+                // Propose the grid point after scaling, then undo the
+                // scale exactly. The unscaled coefficient can be wide
+                // even when the proposed destination grid point is short.
+                let scaled = guard.mul(&x, scale);
+                if scaled.is_finite() && !scaled.is_zero() {
+                    let mut exact = Self::UNLIMITED;
+                    let lead = exact.div(&scaled, scale);
+                    if lead.is_finite()
+                        && !lead.is_zero()
+                        && !exact.status().contains(Status::INEXACT)
+                        && lead.adjusted() < -(self.p as i64 + 8)
+                        && self.gamma_leading_term(a, &lead).as_ref() == Some(t)
                     {
                         return self.near(&scaled, false);
                     }
@@ -203,13 +231,8 @@ impl Context {
             }
         }
         self.refine_positive(false, |c| {
-            use crate::ConversionError;
             let n = c.p + 16;
-            let places = n + 48 + extra as usize;
-            if places > Self::MAX_PRECISION {
-                return Err(ConversionError::Range);
-            }
-            let w = Work::new(places);
+            let w = proposal_work(a, n)?;
             let x = w
                 .invert_gamma(a, t, tail, n)
                 .ok_or(ConversionError::Inexact)?;
