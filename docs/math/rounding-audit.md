@@ -70,15 +70,16 @@ equality of arbitrary real expressions can stay open indefinitely.
 A hard exact boundary that lacks a symbolic rule may require prohibitive
 work. There is no guaranteed time bound for a refinement pass.
 
-Several special-function methods retain domain restrictions, including
-Airy arguments, Bessel orders and arguments, hypergeometric parameters,
-polygamma orders and Hurwitz zeta shifts. Recurrence indices have finite
-machine widths. Multivariate normal and Wishart methods preflight storage
-for exact elimination and dense mixed moments. Solver precision, external
-input size, polynomial order, panel counts and iteration budgets are
-separate controls. The point and scalar changes do not remove every
-restriction from measured-set operations, fixed formats, Poisson count
-searches or numerical solvers.
+The scope of each special-function proof is documented separately for
+[Airy](airy.md), [Bessel](bessel.md), [hypergeometric](hypergeometric.md),
+[polygamma](polygamma.md) and [Hurwitz zeta](hurwitz-zeta.md).
+Recurrence indices have finite machine widths. Storage for multivariate
+methods depends on the representation of [Dirichlet](dirichlet-law.md)
+products, [Gaussian](multivariate-normal.md) moments and
+[Wishart](wishart.md) matrices. Solver precision, external input size,
+polynomial order, panel counts and iteration budgets are separate
+controls. A scalar proof does not establish that a measured-set wrapper
+or numerical solver has the same domain or precision range.
 
 This audit supplies regression evidence and mathematical error arguments
 for selected paths. It is not a formal verification of the crate. In
