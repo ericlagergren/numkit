@@ -29,6 +29,22 @@ use π/4 − atan((B−L)/(B+L)). This ratio lies between zero and 1/3.
 A negative lower bound after subtraction can be raised to zero since
 all the angles so far are nonnegative.
 
+## Splitting wide rational arguments
+
+For v = n/d in (0, 1/2], choose q nearest to d/n. Then
+atan(v) = atan(1/q) + atan((qn−d)/(qd+n)). The absolute residual
+numerator is at most n/2. The next reciprocal is at least 2q²−q+2,
+so only a few steps can fit in the reciprocal kernel's u32 index.
+When a denominator does not fit, use the original series below.
+
+Evaluate the reciprocal terms by binary splitting with alternating
+signs. For N terms chosen so q^(2N) > D, the tail is smaller than
+1/D, and truncating the exact sum adds less than another unit.
+A terminal argument below 4/D contributes between zero and 4/D.
+Combine these intervals by directed addition or subtraction before
+converting to the decimal grid. The exact identity and bounds also
+apply when n/d is an endpoint of an interval for the input.
+
 ## Series and error
 
 For the resulting argument v in [0, 1/2], choose D = 2^bits where
