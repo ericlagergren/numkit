@@ -182,3 +182,21 @@ fn extreme_rates_and_periods() -> Test {
     assert!(cx.clear_status().contains(Status::UNDERFLOW));
     Ok(())
 }
+
+#[test]
+fn padded_rate_with_exact_powers() -> Test {
+    let rate: Decimal = format!("1.{}", "0".repeat(15_000)).parse()?;
+    let mut cx = Context::new(8)?;
+    // The coefficient of (1 + rate)^7 carries over 100,000 trailing zeros,
+    // but 2^7, its reciprocal and their increments all fit exactly.
+    for (periods, value, increment) in [
+        (7, Decimal::from(128), Decimal::from(127)),
+        (-7, Decimal::new(78125, 7), Decimal::new(-9921875, 7)),
+    ] {
+        assert_eq!(cx.compound(&rate, periods), value);
+        assert!(!cx.clear_status().contains(Status::INEXACT));
+        assert_eq!(cx.compound_m1(&rate, periods), increment);
+        assert!(!cx.clear_status().contains(Status::INEXACT));
+    }
+    Ok(())
+}

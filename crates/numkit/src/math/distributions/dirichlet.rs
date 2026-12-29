@@ -145,7 +145,7 @@ fn sparse_ratio(cx: &mut Context, a: &Decimal, terms: &[Decimal]) -> Option<Deci
 /// the ratio and exponentiating.
 fn log_rising(c: &mut Context, a: &Decimal, k: u64) -> Pass {
     let end = { Context::UNLIMITED }.add(a, &Decimal::from(k));
-    log_gamma(*c, &end)?.sub_with(&log_gamma(*c, a)?, c)
+    log_gamma(c, &end)?.sub_with(&log_gamma(c, a)?, c)
 }
 
 /// Build a ratio of exact rising products without a global integer lift.
@@ -230,13 +230,13 @@ fn coordinate_power(x: &Decimal, a: &Decimal, work: usize) -> Option<Decimal> {
 
 /// Enclose each log term on the working grid. All gamma factors are positive.
 fn log_density(c: &mut Context, x: &[Decimal], alpha: &[Decimal], sum: &Decimal) -> Pass {
-    let mut log = log_gamma(*c, sum)?;
+    let mut log = log_gamma(c, sum)?;
     for (v, a) in x.iter().zip(alpha) {
         if a == &Decimal::ONE {
             continue;
         }
         let exponent = point(a)?.sub_with(&point(&Decimal::ONE)?, c)?;
-        log = log.sub_with(&log_gamma(*c, a)?, c)?;
+        log = log.sub_with(&log_gamma(c, a)?, c)?;
         log = exponent.mul_add_with(&point(v)?.ln_with(c)?, &log, c)?;
     }
     Ok(log)
