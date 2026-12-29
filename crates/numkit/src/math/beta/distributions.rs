@@ -1,8 +1,10 @@
 //! Continuous laws reducible to the regularized incomplete beta integral.
 
 use super::{Context, Decimal, Operand, Status};
-use crate::math::probability::{beta_normalization, complement, directed_bounds};
-use crate::{ConversionError, Interval, Rounding, Small};
+use crate::{
+    ConversionError, Interval, Rounding, Small,
+    math::probability::{beta_normalization, complement, directed_bounds},
+};
 
 mod fisher;
 
