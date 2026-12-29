@@ -144,14 +144,15 @@ impl Context {
             } else {
                 n
             } as usize;
-            // The window of an exact context can exceed the memory.
-            let width = x.precision().saturating_add(k).min(self.p);
-            if self.exact && !fits(width as u64) {
-                return self.limit();
-            }
             if k > 0 {
                 let cut = self.p - k;
-                let shifted = z.coeff.low(cut).scale(k);
+                let low = z.coeff.low(cut);
+                // Only the retained low digits are shifted left. A zero
+                // block needs no storage, even for a full-width shift.
+                if low != Small(0) && !fits((low.digits() + k) as u64) {
+                    return self.limit();
+                }
+                let shifted = low.scale(k);
                 z.coeff = if rotate {
                     shifted.add(&z.coeff.discard(cut as i64, false).0)
                 } else {
@@ -230,11 +231,19 @@ impl Context {
         } else {
             self.p.min(x.precision().max(y.precision()))
         };
-        if extend && self.exact && !fits(width as u64) {
+        let count = width.div_ceil(19);
+        let mut words = Vec::new();
+        if width > 39 && words.try_reserve_exact(count).is_err() {
+            // Invalid logical operands take precedence over a failure
+            // to allocate the precision-wide result of invert.
+            if x.iter_digits()
+                .chain(y.iter_digits())
+                .any(|digit| digit > 1)
+            {
+                return self.invalid();
+            }
             return self.limit();
         }
-        let count = width.div_ceil(19);
-        let mut words = Vec::with_capacity(if width <= 39 { 0 } else { count });
         let mut inline = 0u128;
         for i in 0..count.max(a.len()).max(b.len()) {
             let mut u = a.get(i).copied().unwrap_or(0);

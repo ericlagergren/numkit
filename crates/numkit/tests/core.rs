@@ -759,6 +759,34 @@ fn power_wide_exponent() {
 }
 
 #[test]
+fn logical_exact_window() {
+    let mut cx = Context::UNLIMITED;
+    let width = Decimal::from(Context::MAX_PRECISION as u64);
+    // The wrapped digit is zero. Neither rotation needs any padding.
+    assert_eq!(cx.rotate(&d("10"), &d("-1")), Decimal::ONE);
+    assert_eq!(cx.rotate(&d("-0.00"), &d("-1")).to_string(), "-0.00");
+    assert_eq!(cx.shift(&Decimal::ONE, &width), Decimal::ZERO);
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn logical_storage_failure() {
+    let mut cx = Context::UNLIMITED;
+    if Vec::<u64>::new()
+        .try_reserve_exact(cx.precision() / 19)
+        .is_ok()
+    {
+        return;
+    }
+    assert!(cx.invert(&Decimal::ZERO).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // A malformed input takes precedence over storage for the result.
+    assert!(cx.invert(&d("2")).is_nan());
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
+}
+
+#[test]
 fn logical_width_and_validation() {
     let mut c = Context::UNLIMITED;
     assert_eq!(c.xor(&d("10101"), &d("11")), d("10110"));
