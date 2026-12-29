@@ -84,6 +84,32 @@ fn directed_square() -> Test {
 }
 
 #[test]
+fn exact_fourth_root_and_reflection() -> Test {
+    let (x, rest) = (Decimal::new(625, 4), Decimal::new(9375, 4));
+    let shape = Decimal::new(25, 2);
+    for mut cx in [Context::UNLIMITED, Context::new(6)?] {
+        for (b, lower, upper) in [
+            (Decimal::ONE, HALF, HALF),
+            (
+                Decimal::from(2),
+                Decimal::new(6171875, 7),
+                Decimal::new(3828125, 7),
+            ),
+        ] {
+            let mut oracle = cx;
+            let p = oracle.round(&lower);
+            let q = oracle.round(&upper);
+            for (t, a, b, p, q) in [(&x, &shape, &b, &p, &q), (&rest, &b, &shape, &q, &p)] {
+                assert_eq!(cx.regularized_beta(t, a, b), *p);
+                assert_eq!(cx.regularized_beta_complement(t, a, b), *q);
+                assert_eq!(cx.clear_status(), oracle.status());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn mirrored_squares_and_ties() -> Test {
     let (x, y) = (Decimal::new(9, 2), Decimal::new(91, 2));
     let (a, b) = (Decimal::ONE, HALF);

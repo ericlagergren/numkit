@@ -1000,7 +1000,7 @@ mod binary {
 
     use super::{ConversionError, DivRem, Pair, Rule};
     use crate::{
-        BigUint, MAX_PRECISION,
+        BigUint,
         binary::{Context, Float},
     };
 
@@ -1017,15 +1017,21 @@ mod binary {
             self.integer_parts(b, rule).0
         }
 
-        /// Remainder modulo twice the divisor also retains quotient parity.
+        /// A positive exponent gap makes the scaled numerator even and
+        /// the divisor odd. Ties are impossible, so reducing modulo the
+        /// divisor preserves every remainder rule without a dense quotient.
         fn integer_remainder(&self, b: &Self, rule: Rule) -> Result<Self, ConversionError> {
             if self.is_finite()
                 && b.is_finite()
                 && !b.is_zero()
-                && self.adjusted() - b.adjusted() > MAX_PRECISION as i64
+                && self.exponent() - b.exponent() > b.precision() as i64
             {
-                let twice = Float::from_parts(false, b.significand().clone(), b.exponent() + 1)?;
-                return (self % twice).integer_parts(b, rule).1;
+                let gap = BigUint::from((self.exponent() - b.exponent()) as u64);
+                let d = b.significand();
+                let power = BigUint::from(2u8).modpow(&gap, d);
+                let r = (self.significand() * power) % d;
+                let reduced = Self::from_parts(self.is_sign_negative(), r, b.exponent())?;
+                return reduced.integer_parts(b, rule).1;
             }
             self.integer_parts(b, rule).1
         }
@@ -1044,9 +1050,7 @@ mod binary {
                 (BigUint::ZERO, self.clone())
             } else {
                 let gap = self.exponent() - b.exponent();
-                if gap > MAX_PRECISION as i64
-                    && self.adjusted() - b.adjusted() > MAX_PRECISION as i64
-                {
+                if gap > self.precision().max(b.precision()) as i64 {
                     // A multiple of the odd divisor still has a compact
                     // quotient even when its low bit is very far from zero.
                     let (q, r) = self.significand().div_rem(b.significand());
@@ -1056,7 +1060,20 @@ mod binary {
                             Ok(Self::ZERO.with_sign(self.is_sign_negative())),
                         );
                     }
-                    return fail(ConversionError::Range);
+                    // For either adjacent quotient q the nonzero residual
+                    // N − qD is smaller in magnitude than D and has fewer
+                    // than bits(D) trailing zeros. Since N is divisible by
+                    // 2^gap and D is odd, q has the same trailing zeros.
+                    let width = self.adjusted() - b.adjusted();
+                    if width > Context::MAX_PRECISION as i64 + b.precision() as i64 {
+                        return fail(ConversionError::Range);
+                    }
+                    // The width check bounds gap by three times the native
+                    // precision limit, even on a 32-bit target.
+                    let bits = self.precision() + gap as usize;
+                    if !Context::fits_bits(bits) {
+                        return fail(ConversionError::Range);
+                    }
                 }
                 let n = self.significand() << gap.max(0);
                 let d = b.significand() << (-gap).max(0);
