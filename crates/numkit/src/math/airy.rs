@@ -75,6 +75,44 @@ fn initial(bi: bool) -> Option<(Decimal, Decimal)> {
     Some((a.parse().ok()?, b.parse().ok()?))
 }
 
+/// Recompute the initial value and derivative magnitude when the
+/// tabulation is too short. Gamma decreases over both argument brackets.
+fn initial_gamma(
+    bi: bool,
+    mut down: Context,
+    mut up: Context,
+) -> Option<(Decimal, Decimal, Decimal, Decimal)> {
+    // Ai(0) = 3^(-2/3)/Γ(2/3), |Ai'(0)| = 3^(-1/3)/Γ(1/3).
+    // Both Bi magnitudes include a further factor sqrt(3).
+    let three = Decimal::from(3);
+    let (lo, hi) = if bi {
+        (
+            down.sqrt_round(&three, down.rounding),
+            up.sqrt_round(&three, up.rounding),
+        )
+    } else {
+        (Decimal::ONE, Decimal::ONE)
+    };
+    let magnitude = |n: i32, num: &Decimal, mut quotient: Context, mut divisor: Context| {
+        let u = quotient.div(&Decimal::from(n), &three);
+        let root = divisor.nth_root(&three, 3);
+        let power = divisor.powi(&root, n);
+        let gamma = divisor.gamma(&u);
+        let den = divisor.mul(&power, &gamma);
+        quotient.div(num, &den)
+    };
+    let values = (
+        magnitude(2, &lo, down, up),
+        magnitude(1, &lo, down, up),
+        magnitude(2, &hi, up, down),
+        magnitude(1, &hi, up, down),
+    );
+    [&values.0, &values.1, &values.2, &values.3]
+        .iter()
+        .all(|x| x.is_finite())
+        .then_some(values)
+}
+
 /// Enclose both Taylor series at precision p. Do not round the signed
 /// argument until after determining the signs of the two starting terms.
 fn bounds(
@@ -96,32 +134,7 @@ fn bounds(
         let k = up.next_plus(&b);
         (a, b, h, k)
     } else {
-        // Ai(0) = 3^(-2/3)/Γ(2/3), |Ai'(0)| = 3^(-1/3)/Γ(1/3).
-        // Both Bi magnitudes include a further factor sqrt(3).
-        // Gamma is decreasing throughout the two argument enclosures.
-        let three = Decimal::from(3);
-        let magnitude = |n: i32, mut lower: Context, mut upper: Context| {
-            let u = lower.div(&Decimal::from(n), &three);
-            let root = upper.nth_root(&three, 3);
-            let power = upper.powi(&root, n);
-            let gamma = upper.gamma(&u);
-            let den = upper.mul(&power, &gamma);
-            let num = if bi { lower.sqrt(&three) } else { Decimal::ONE };
-            lower.div(&num, &den)
-        };
-        let values = (
-            magnitude(2, down, up),
-            magnitude(1, down, up),
-            magnitude(2, up, down),
-            magnitude(1, up, down),
-        );
-        if ![&values.0, &values.1, &values.2, &values.3]
-            .iter()
-            .all(|x| x.is_finite())
-        {
-            return None;
-        }
-        values
+        initial_gamma(bi, down, up)?
     };
     if x.is_zero() {
         return Some((a, h));
@@ -282,5 +295,71 @@ impl Context {
             return Some(a);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Rounding, bounds, initial, initial_gamma};
+
+    #[test]
+    fn bi_initial_derivative_encloses_tabulation() -> Result<(), Box<dyn std::error::Error>> {
+        // A nearest-rounded sqrt(3) puts the lower endpoint above Bi′(0)
+        // at this working precision.
+        let c = Context::new(198)?;
+        let (_, lo, _, hi) = initial_gamma(
+            true,
+            c.with_rounding(Rounding::Floor),
+            c.with_rounding(Rounding::Ceiling),
+        )
+        .ok_or("recomputed Bi initial data")?;
+        let (_, reference) = initial(true).ok_or("tabulated Bi initial data")?;
+        let next = Context::new(reference.precision())?.next_plus(&reference);
+        assert!(lo <= reference, "lower endpoint {lo}");
+        assert!(next <= hi, "upper endpoint {hi}");
+        Ok(())
+    }
+
+    #[test]
+    fn taylor_recomputes_initial_values_and_slopes() -> Result<(), Box<dyn std::error::Error>> {
+        const PLACES: usize = 32;
+        let step = Decimal::new(1, 12);
+        let tiny = Decimal::new(1, 36);
+        let mut exact = Context::UNLIMITED;
+        let error = exact.mul(&step, &step);
+        let mut coarse = Context::new(8)?.with_rounding(Rounding::Floor);
+        let mut target = Context::new(16)?;
+        for bi in [false, true] {
+            let (value, derivative) = initial(bi).ok_or("missing Airy initial data")?;
+            let short = (coarse.round(&value), coarse.round(&derivative));
+            let (lo, hi) = bounds(&Decimal::ZERO, bi, PLACES, &short).ok_or("Airy at zero")?;
+            let expected = target.round(&value);
+            assert!(lo < value && value < hi, "Bi={bi}");
+            assert_eq!(target.round(&lo), expected);
+            assert_eq!(target.round(&hi), expected);
+
+            let x = step.clone().with_sign(!bi);
+            let (left, right) = bounds(&x, bi, PLACES, &short).ok_or("Airy at displacement")?;
+            // Move in the direction of the derivative so the secant gives
+            // its magnitude. The remaining Taylor terms are bounded by
+            // step³ because the quadratic coefficient is zero and both
+            // starting magnitudes are below one.
+            let left = exact.sub(&left, &hi);
+            let right = exact.sub(&right, &lo);
+            let left = exact.div(&left, &step);
+            let right = exact.div(&right, &step);
+            let left = exact.sub(&left, &error);
+            let right = exact.add(&right, &error);
+            let slope = target.round(&derivative);
+            assert!(left < derivative && derivative < right, "Bi={bi}");
+            assert_eq!(target.round(&left), slope);
+            assert_eq!(target.round(&right), slope);
+
+            let (left, right) = bounds(&tiny, bi, PLACES, &short).ok_or("Airy at tiny argument")?;
+            assert!(left < lo && hi < right, "Bi={bi}");
+            assert_eq!(target.round(&left), expected);
+            assert_eq!(target.round(&right), expected);
+        }
+        Ok(())
     }
 }

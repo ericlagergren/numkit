@@ -1,55 +1,72 @@
 //! Positive series and integral bounds for the gamma and beta tails.
 //! All partial sums, scale factors and omitted tails are rounded outward.
-use crate::{Context, ConversionError, Decimal, Interval, Rounding};
+use crate::{Context, ConversionError, Decimal, Interval, Rounding, interval::directed};
+
+#[cfg(test)]
+mod tests;
 
 /// Bounds at one working precision.
 type B = Interval<Decimal>;
 /// A range failure propagates. Inexact requests another pass.
 type Pass = Result<B, ConversionError>;
 
-/// Exact singleton.
-fn point(x: &Decimal) -> Pass {
-    B::singleton(x.clone())
-}
-/// Positive integer.
-fn int(n: usize) -> Pass {
-    point(&Decimal::from(n))
-}
-/// Directed logarithm of gamma at an exact shape.
-fn lg(x: &Decimal, c: &Context) -> Pass {
+/// Evaluate the arguments giving the lower and upper bound, respectively.
+/// The caller chooses their order according to the function's monotonicity.
+pub(super) fn directed_bounds(
+    c: &mut Context,
+    (left, right): (&Decimal, &Decimal),
+    f: impl Fn(&mut Context, &Decimal) -> Decimal,
+) -> Pass {
     B::new(
-        c.with_rounding(Rounding::Floor).log_gamma(x).0,
-        c.with_rounding(Rounding::Ceiling).log_gamma(x).0,
+        directed(c, Rounding::Floor, |c| f(c, left))?,
+        directed(c, Rounding::Ceiling, |c| f(c, right))?,
     )
 }
+
+/// Directed logarithm of gamma, with arguments ordered by the caller.
+fn log_gamma_bounds(c: &mut Context, ends: (&Decimal, &Decimal)) -> Pass {
+    directed_bounds(c, ends, |c, x| c.log_gamma(x).0)
+}
+
+/// Directed logarithm of gamma at an exact shape.
+pub(super) fn log_gamma(c: &mut Context, x: &Decimal) -> Pass {
+    log_gamma_bounds(c, (x, x))
+}
+
+/// Positive integer, including zero.
+fn int(n: usize) -> B {
+    B::finite_point(Decimal::from(n))
+}
+
+/// Difference from one, retaining both directed endpoints.
+pub(super) fn complement(c: &mut Context, b: &B) -> Pass {
+    B::decimal_point(1, 0).sub_with(b, c)
+}
+
 /// Clip to the probability domain before complementing.
 fn finish(c: &mut Context, b: B, flip: bool) -> Pass {
-    let b = b
-        .intersection(B::new(Decimal::ZERO, Decimal::ONE)?)
-        .ok_or(ConversionError::Invalid)?;
-    if flip { int(1)?.sub_with(&b, c) } else { Ok(b) }
+    let b = b.intersection(B::UNIT).ok_or(ConversionError::Invalid)?;
+    if flip { complement(c, &b) } else { Ok(b) }
 }
 
 /// A series of positive terms. Given t_n and an upper bound r<1
 /// on all following ratios, the remaining sum is at most t_n*r/(1-r).
-fn series(c: &mut Context, x: &B, a: &B, b: Option<&B>) -> Pass {
-    let mut sum = int(1)?;
+/// For the beta series, `ab` encloses the sum of the shapes.
+fn series(c: &mut Context, x: &B, a: &B, ab: Option<&B>) -> Pass {
+    let mut sum = B::decimal_point(1, 0);
     let mut term = sum.clone();
     let mut k = 0usize;
     loop {
-        let index = int(k)?;
-        let den = a.add_with(&int(k + 1)?, c)?;
-        let ratio = if let Some(b) = b {
-            a.add_with(b, c)?
-                .add_with(&index, c)?
-                .mul_with(x, c)?
-                .div_with(&den, c)?
+        let next = k.checked_add(1).ok_or(ConversionError::Range)?;
+        let den = a.add_with(&int(next), c)?;
+        let ratio = if let Some(ab) = ab {
+            ab.add_with(&int(k), c)?.mul_with(x, c)?.div_with(&den, c)?
         } else {
             x.div_with(&den, c)?
         };
         // The beta ratios decrease to x for b>=1, and increase to x otherwise.
         let mut r = ratio.as_bounds().1;
-        if b.is_some() && r < x.as_bounds().1 {
+        if ab.is_some() && r < x.as_bounds().1 {
             r = x.as_bounds().1;
         }
         let last = term.as_bounds().1;
@@ -64,7 +81,7 @@ fn series(c: &mut Context, x: &B, a: &B, b: Option<&B>) -> Pass {
         }
         term = term.mul_with(&ratio, c)?;
         sum = sum.add_with(&term, c)?;
-        k = k.checked_add(1).ok_or(ConversionError::Range)?;
+        k = next;
     }
 }
 
@@ -74,19 +91,19 @@ fn series(c: &mut Context, x: &B, a: &B, b: Option<&B>) -> Pass {
 /// The omitted ratio is in [0,1]. All denominators are positive
 /// for x>=a. Repeat from farther out until the width is small.
 fn upper(c: &mut Context, x: &B, a: &B) -> Pass {
-    let base = x.sub_with(a, c)?.add_with(&int(1)?, c)?;
+    let base = x.sub_with(a, c)?.add_with(&B::decimal_point(1, 0), c)?;
     let mut depth = 8usize;
     loop {
-        let mut r = B::new(Decimal::ZERO, Decimal::ONE)?;
+        let mut r = B::UNIT;
         for n in (0..depth).rev() {
-            let offset = int(n + 1)?.sub_with(a, c)?;
+            let offset = int(n + 1).sub_with(a, c)?;
             let d = base
-                .add_with(&int(2 * n)?, c)?
+                .add_with(&int(2 * n), c)?
                 .sub_with(&offset.mul_with(&r, c)?, c)?;
             if d.contains_zero() {
                 return Err(ConversionError::Inexact);
             }
-            r = int(n.max(1))?.div_with(&d, c)?;
+            r = int(n.max(1)).div_with(&d, c)?;
             if n != 0 {
                 r = finish(c, r, false)?;
             }
@@ -103,13 +120,13 @@ fn upper(c: &mut Context, x: &B, a: &B) -> Pass {
 
 /// Gamma probability for finite positive operands.
 pub(super) fn gamma(c: &mut Context, x: &Decimal, a: &Decimal, q: bool) -> Pass {
-    let value = point(x)?;
-    let shape = point(a)?;
+    let value = B::finite_point(x.clone());
+    let shape = B::finite_point(a.clone());
     let mut log = value
         .ln_with(c)?
         .mul_with(&shape, c)?
         .sub_with(&value, c)?
-        .sub_with(&lg(a, c)?, c)?;
+        .sub_with(&log_gamma(c, a)?, c)?;
     // Near the center the positive series is much faster than the
     // fraction. If x is small, recomputing a complement costs at most
     // a few extra digits unless the shape itself approaches zero.
@@ -131,23 +148,28 @@ pub(super) fn gamma(c: &mut Context, x: &Decimal, a: &Decimal, q: bool) -> Pass 
 fn log_sum(c: &mut Context, s: &B) -> Pass {
     let (lo, hi) = s.as_bounds();
     if s.is_singleton() {
-        return lg(lo, c);
+        return log_gamma(c, lo);
     }
     if lo >= &Decimal::from(2) {
-        return B::new(lg(lo, c)?.into_bounds().0, lg(hi, c)?.into_bounds().1);
+        return log_gamma_bounds(c, (lo, hi));
     }
-    let t = s.add_with(&int(2)?, c)?;
-    log_sum(c, &t)?
+    let shifted = s.add_with(&B::decimal_point(2, 0), c)?;
+    log_gamma_bounds(c, shifted.as_bounds())?
         .sub_with(&s.ln_with(c)?, c)?
-        .sub_with(&s.add_with(&int(1)?, c)?.ln_with(c)?, c)
+        .sub_with(&s.add_with(&B::decimal_point(1, 0), c)?.ln_with(c)?, c)
 }
 
 /// Reciprocal beta normalization in logarithmic form.
 pub(super) fn beta_normalization(c: &mut Context, a: &Decimal, b: &Decimal) -> Pass {
-    let sum = point(a)?.add_with(&point(b)?, c)?;
-    log_sum(c, &sum)?
-        .sub_with(&lg(a, c)?, c)?
-        .sub_with(&lg(b, c)?, c)
+    let sum = B::finite_point(a.clone()).add_with(&B::finite_point(b.clone()), c)?;
+    log_beta(c, a, b, &sum)
+}
+
+/// Normalize with the same enclosure of a+b used by the beta series.
+fn log_beta(c: &mut Context, a: &Decimal, b: &Decimal, sum: &B) -> Pass {
+    log_sum(c, sum)?
+        .sub_with(&log_gamma(c, a)?, c)?
+        .sub_with(&log_gamma(c, b)?, c)
 }
 
 /// Euler transformation of the incomplete beta hypergeometric series.
@@ -155,17 +177,20 @@ pub(super) fn beta_normalization(c: &mut Context, a: &Decimal, b: &Decimal) -> P
 pub(super) fn beta(c: &mut Context, x: &Decimal, a: &Decimal, b: &Decimal, q: bool) -> Pass {
     let flip = x > &Decimal::new(5, 1);
     let (a, b) = if flip { (b, a) } else { (a, b) };
-    let (u, v) = (point(a)?, point(b)?);
+    let (u, v) = (B::finite_point(a.clone()), B::finite_point(b.clone()));
+    let x = B::finite_point(x.clone());
+    let one_minus_x = complement(c, &x)?;
     let (z, other) = if flip {
-        (int(1)?.sub_with(&point(x)?, c)?, point(x)?)
+        (one_minus_x, x)
     } else {
-        (point(x)?, int(1)?.sub_with(&point(x)?, c)?)
+        (x, one_minus_x)
     };
-    let log = beta_normalization(c, a, b)?
+    let sum = u.add_with(&v, c)?;
+    let log = log_beta(c, a, b, &sum)?
         .sub_with(&u.ln_with(c)?, c)?
         .add_with(&z.ln_with(c)?.mul_with(&u, c)?, c)?
         .add_with(&other.ln_with(c)?.mul_with(&v, c)?, c)?;
-    let factor = series(c, &z, &u, Some(&v))?;
+    let factor = series(c, &z, &u, Some(&sum))?;
     let result = log.exp_with(c)?.mul_with(&factor, c)?;
     finish(c, result, flip != q)
 }
@@ -184,8 +209,15 @@ pub(super) fn verify(
     if x.neg || !x.is_finite() {
         return Err(ConversionError::Range);
     }
-    let mut grid = Context::new(c.p - (c.p / 4).max(12)).map_err(|_| ConversionError::Range)?;
-    let mid = grid.round(x);
+    let mut grid =
+        Context::new(c.p.saturating_sub((c.p / 4).max(12))).map_err(|_| ConversionError::Range)?;
+    // A proposal just above the bounded support may still give a valid
+    // bracket when pinned to the endpoint and verified on the open side.
+    let mid = if unit && *x > Decimal::ONE {
+        Decimal::ONE
+    } else {
+        grid.round(x)
+    };
     let left = if mid.is_zero() {
         Decimal::ZERO
     } else {
@@ -196,19 +228,21 @@ pub(super) fn verify(
     } else {
         grid.next_plus(&mid)
     };
+    let bracket = B::new(left, right)?;
+    let (left, right) = bracket.as_bounds();
     if !left.is_zero() {
-        let y = evaluate(c, &left)?;
+        let y = evaluate(c, left)?;
         let (l, h) = y.as_bounds();
         if if upper { l <= target } else { h >= target } {
             return Err(ConversionError::Inexact);
         }
     }
-    if !unit || right < Decimal::ONE {
-        let y = evaluate(c, &right)?;
+    if !unit || right < &Decimal::ONE {
+        let y = evaluate(c, right)?;
         let (l, h) = y.as_bounds();
         if if upper { h >= target } else { l <= target } {
             return Err(ConversionError::Inexact);
         }
     }
-    B::new(left, right)
+    Ok(bracket)
 }
