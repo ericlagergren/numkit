@@ -46,6 +46,10 @@ jobs:
           cargo test --locked --no-default-features
           --target "$(rustc --print host-tuple)" --target-dir "$RUNNER_TEMP/C API,target"
       - run: cargo test --locked
+      - name: Find the libraries in the output layout of current Cargo
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable test --locked --test c --target-dir "$RUNNER_TEMP/stable"
       - run: rustup component add clippy
       # numkit shares the workspace. tools/lint.sh lints it with its own toolchain.
       - run: cargo clippy --locked --all-targets --no-deps -- -D warnings

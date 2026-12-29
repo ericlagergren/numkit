@@ -245,9 +245,8 @@ python3 tests/c/vectors.py --check
 ```
 
 [The tests](tests/c.rs) compile [C programs](tests/c) as C and C++ with
-strict warnings and run them against both libraries Cargo built beside the
-test executable. This preserves the chosen target, profile and output
-directory. Set `CC`, `CXX`, `CFLAGS` and `NUMKIT_CAPI_RUNNER` as needed
+strict warnings and run them against both libraries Cargo built for the
+test. This preserves the chosen target, profile and output directory. Set `CC`, `CXX`, `CFLAGS` and `NUMKIT_CAPI_RUNNER` as needed
 for the target. The separate `cargo build` step places libraries at the
 paths used by the Python scripts.
 

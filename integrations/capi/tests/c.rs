@@ -10,6 +10,7 @@ use std::{
     env,
     path::{Path, PathBuf},
     process::Command,
+    sync::OnceLock,
 };
 
 /// Warnings that a caller may have turned into errors.
@@ -47,20 +48,48 @@ fn words(name: &str) -> Vec<String> {
     value.split_whitespace().map(str::to_owned).collect()
 }
 
-/// Cargo builds this package's staticlib and cdylib beside the integration
-/// test in the selected target and profile. A nested build would lose
-/// command-line options such as --target and --target-dir.
+/// The staticlib and cdylib in the target, profile and directory selected
+/// for this test. Older versions of Cargo build both beside the test.
 fn library(shared: bool) -> PathBuf {
     let suffix = if shared {
         env::consts::DLL_SUFFIX
     } else {
         ".a"
     };
-    let path = env::current_exe()
-        .unwrap()
-        .with_file_name(format!("libnumkit_capi{suffix}"));
+    let name = format!("libnumkit_capi{suffix}");
+    let mut path = env::current_exe().unwrap().with_file_name(&name);
+    if !path.is_file() {
+        path = documented().join(name);
+    }
     assert!(path.is_file(), "missing test library: {}", path.display());
     path
+}
+
+/// Newer versions of Cargo give each crate its own output directory and do
+/// not tell the test where the libraries are. Ask Cargo to copy them to the
+/// documented path. Repeat --target and --target-dir, which a nested build
+/// would otherwise lose. The unchanged crates are not compiled again.
+fn documented() -> &'static Path {
+    static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+    DIRECTORY.get_or_init(|| {
+        let release = !cfg!(debug_assertions);
+        let mut command = Command::new(env!("CARGO"));
+        command
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["build", "--locked", "--lib"])
+            .args((!cfg!(feature = "decimal")).then_some("--no-default-features"))
+            .args(release.then_some("--release"));
+        // With --target the output is one level down, in a directory named
+        // after the target. Cargo keeps this file at the top level.
+        let output = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
+        let mut top = output;
+        if !output.join(".rustc_info.json").is_file() {
+            top = output.parent().unwrap();
+            command.arg("--target").arg(output.file_name().unwrap());
+        }
+        run(command.arg("--target-dir").arg(top));
+        output.join(if release { "release" } else { "debug" })
+    })
 }
 
 /// Compile a source file against each library, run it and return the output.
