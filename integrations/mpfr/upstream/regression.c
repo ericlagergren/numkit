@@ -1,4 +1,7 @@
 /* Exercise the same cases against stock MPFR and the private adapter. */
+#ifdef NUMKIT_MPFR_STANDALONE
+#define _MPFR_NO_DEPRECATED_GRANDOM
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <mpfr.h>
@@ -563,6 +566,60 @@ static void check_nrandom(void) {
     assert(mpfr_get_emin() == -2 && mpfr_get_emax() == 1);
     assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
 }
+
+static void check_grandom(void) {
+    /* At one bit the first two blocks give a normal in (−1.519, −1.518)
+     * and the next two give one in (0.030, 0.032). In this range the
+     * first overflows and the second underflows in every mode. */
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(-1) == 0 && mpfr_set_emax(0) == 0);
+    mpz_t z;
+    mpz_init_set_ui(z, 1);
+    gmp_randstate_t state;
+    gmp_randinit_lc_2exp(state, z, 41559UL << 17, 34);
+    mpfr_t x, y;
+    mpfr_inits2(1, x, y, (mpfr_ptr)0);
+    for (int pair = 0; pair <= 1; pair++) {
+        for (int r = MPFR_RNDN; r <= MPFR_RNDF; r++) {
+            gmp_randseed_ui(state, ((39129UL - 41559UL) & 131071UL) << 17);
+            mpfr_clear_flags();
+            mpfr_set_erangeflag();
+            int t = mpfr_grandom(x, pair ? y : NULL, state, r);
+            int a = r == MPFR_RNDU || r == MPFR_RNDZ ? 1 : 2;
+            int b = r == MPFR_RNDU || r == MPFR_RNDA ? 1 : 2;
+            assert(t == a + (pair ? 4 * b : 0));
+            assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_ERANGE |
+                   MPFR_FLAGS_OVERFLOW | (pair ? MPFR_FLAGS_UNDERFLOW : 0)));
+            assert(mpfr_signbit(x));
+            assert(a == 1 ? mpfr_cmp_si_2exp(x, -1, -1) == 0 : mpfr_inf_p(x));
+            if (pair) {
+                assert(!mpfr_signbit(y));
+                assert(b == 1 ? mpfr_cmp_ui_2exp(y, 1, -2) == 0 : mpfr_zero_p(y));
+            }
+            mpz_urandomb(z, state, 17);
+            assert(mpz_cmp_ui(z, pair ? 74293 : 122247) == 0);
+        }
+    }
+    assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
+    mpfr_clear_flags();
+    mpfr_clears(x, y, (mpfr_ptr)0);
+    gmp_randclear(state);
+    mpz_clear(z);
+
+    /* Different precisions must each use their own prefix length. */
+    gmp_randinit_mt(state);
+    mpfr_t a, b;
+    mpfr_inits2(7, x, a, (mpfr_ptr)0);
+    mpfr_inits2(113, y, b, (mpfr_ptr)0);
+    gmp_randseed_ui(state, 42);
+    assert(mpfr_grandom(x, y, state, MPFR_RNDU) == 5);
+    gmp_randseed_ui(state, 42);
+    assert(mpfr_nrandom(a, state, MPFR_RNDU) > 0 && mpfr_equal_p(x, a));
+    assert(mpfr_nrandom(b, state, MPFR_RNDU) > 0 && mpfr_equal_p(y, b));
+    mpfr_clears(x, y, a, b, (mpfr_ptr)0);
+    gmp_randclear(state);
+    mpfr_clear_flags();
+}
 #endif
 
 int main(void) {
@@ -578,6 +635,7 @@ int main(void) {
 #ifdef NUMKIT_MPFR_STANDALONE
     check_erandom();
     check_nrandom();
+    check_grandom();
 #endif
     mpfr_t a, b, c, v;
     mpfr_inits2(53, a, b, c, v, (mpfr_ptr)0);

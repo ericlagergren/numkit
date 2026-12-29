@@ -86,3 +86,12 @@ int mpfr_nrandom(mpfr_ptr out, gmp_randstate_t state, mpfr_rnd_t r) {
     }
     unsupported("normal deviate rejection limit");
 }
+
+/* The legacy interface packs each nonzero direction as 1 (above) or
+ * 2 (below). Draw only the requested components, in destination order.
+ * mpfr_nrandom preserves sticky flags across the second draw. */
+int mpfr_grandom(mpfr_ptr first, mpfr_ptr second, gmp_randstate_t state, mpfr_rnd_t r) {
+    int a = mpfr_nrandom(first, state, r);
+    int b = second ? mpfr_nrandom(second, state, r) : 0;
+    return (a < 0 ? 2 : a) + 4 * (b < 0 ? 2 : b);
+}

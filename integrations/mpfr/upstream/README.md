@@ -191,9 +191,23 @@ probability of 128 consecutive rejections is at most (1−π/4)^128.
 Run `standalone.py ROOT OUT --tests tnrandom_chisq terandom_chisq` to
 exercise both stock chi-square programs and check for Rust logarithm
 calls. Both pass with MPFR 4.2.1 test objects on x86-64 Linux without
-libmpfr. The separate `tnrandom` program requires `mpfr_printf` and
-checks a fixed sequence specific to the upstream generator. This
-adapter uses a different sequence.
+libmpfr. The separate `tnrandom` program checks a fixed sequence
+specific to the upstream generator. This adapter uses a different
+sequence.
+
+The deprecated `mpfr_grandom` entry draws from this same sampler in
+destination order, once if the second pointer is null and twice
+otherwise. Each draw uses its own destination precision and preserves
+flags from earlier draws. The result packs the two directions as a + 4b,
+with 1 for a rounded value above the draw and 2 for one below. An
+omitted second draw contributes zero and consumes no bits.
+
+The original `tgrandom` program also needs `mpfr_printf` for its optional
+diagnostics. With standalone fixed-point stream support available, run
+`standalone.py ROOT OUT --tests tgrandom` to exercise the legacy entry
+and require a Rust logarithm call. The [regressions](regression.c)
+independently check packed directions, mixed precisions, state advancement
+and sticky underflow and overflow flags.
 
 ## Results from the full run
 
