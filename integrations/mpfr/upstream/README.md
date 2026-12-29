@@ -113,6 +113,33 @@ Private MPFR entry points such as `mpfr_exp_2` and `mpfr_exp_3` share the
 same Rust implementation. Agreement between those aliases provides no
 independent check of the numerical result.
 
+The [standalone beta implementation](standalone-beta.inc) subsequently
+let `tbeta` link and pass the deterministic cases. It uses GMP integers
+to round the exact ratio (n−1)! / ∏(x+k) for 0 ≤ k < n when one argument
+n is a positive integer. The product is limited to 4,096 factors and a
+conservative size estimate of 1,000,000 bits. For n = 1 the reciprocal
+keeps the exponent separate. At negative integer x = −m, n > m returns
+NaN and n < m uses the product. At n = m this adapter follows the
+observed MPFR 4.2.1 convention +1/n for the joint pole, including odd n.
+When neither argument is integral but the sum is a nonpositive integer,
+the result is +0. Comparing reduced dyadic denominators avoids expanding
+the exponent gap. This path does not call a Rust beta kernel.
+
+To repeat, run `standalone.py ROOT OUT --tests tbeta`. The program
+still exits 86 (`unsupported`) for other nonintegral pairs. With the
+default MPFR 4.2.1 test seed on x86-64 Linux, the first such call was
+B(1/2, 2⁻¹⁶) in the randomized phase with a 21-bit destination rounded
+down. The separate [regressions](regression.c) include aliases, joint
+poles, restricted ranges and sparse exponents. Compile the common cases
+against stock MPFR with `-DNUMKIT_TEST_BETA`. A separate comparison with
+stock MPFR 4.2.1 matched values, ternary signs and flags on 51,600 cases
+using quarters from −16 to 16, n from 1 to 16, precisions 1, 3, 16, 53
+and 113, and all five rounding directions.
+
+The private conversion table `__gmpfr_l2b` remains unsupported. Among
+the 198 MPFR 4.2.1 test objects and their test support archive, only
+`tl2b.o` referenced it.
+
 The default subset requires `tzeta` and `tgamma` to call Rust zeta and gamma,
 respectively. The adapter converts exact dyadic inputs, rounds the decimal
 result to binary and translates status flags. It bounds large powers of ten
