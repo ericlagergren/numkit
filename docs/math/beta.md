@@ -216,6 +216,47 @@ python3 -B tools/beta_laws.py | cmp - crates/numkit/tests/beta_laws.txt
 cargo test --locked --features alloc --test beta_laws --test inverse_beta --test decimal_beta
 ```
 
+### Exact tail and density checks
+
+The [reference generator](../../tools/continuous_tails.py) integrates
+the beta polynomial over rational numbers for positive integer shapes.
+It evaluates each tail separately and differentiates the change of
+variable for the density. For F it uses even degrees and the coordinate
+dx/(dx+e). For Student t with even d, choose a positive rational r and set
+
+```text
+x = (d/r − r)/2
+z = d/(d+r²) = (1 + x/sqrt(d+x²))/2.
+```
+
+Then z follows a symmetric beta law with both shapes d/2, and the
+density multiplier dz/dx is d/(2(x+r)³). Choosing both r and d/r
+exercises both signs of x.
+
+The [Rust test](../../crates/numkit/tests/continuous_tails.rs) compares
+135 direct results at 24 digits, including an F tail below 10⁻¹⁵⁸⁷.
+The generator verifies that recording results at 140 digits preserves
+their 24-digit rounding. For each of 82 interior probabilities it also
+brackets the inverse between two rational variates that round to the same
+24-digit value. Eight probabilities round to one in the file. The test
+still inverts their small opposite tails.
+
+SciPy 1.17 and [Boost.Math 1.83](../../tools/continuous_tails.cpp) each
+check 178 results with a relative tolerance of 10⁻¹¹. Binary64 underflows
+the smaller tail in eight rows. For the remaining 37 rows both libraries
+check the density and both tails, and invert each probability up to
+0.999999 to limit the loss of precision near one.
+
+```sh
+data=crates/numkit/tests/continuous_tails.txt
+python3 tools/continuous_tails.py | diff -u "$data" -
+cargo test --locked --features alloc --test continuous_tails
+# Optional comparisons require SciPy and Boost headers.
+python3 tools/continuous_tails.py --scipy
+c++ -std=c++17 tools/continuous_tails.cpp -o /tmp/continuous-tails
+/tmp/continuous-tails < "$data"
+```
+
 ## BID and DPD words
 
 The word methods use the same order (x, a, b). All ten formats provide
