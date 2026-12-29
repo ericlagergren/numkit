@@ -9,6 +9,15 @@ mod special;
 mod trig;
 
 impl Context {
+    /// Double the working bits through the largest supported context.
+    /// Always try the capacity itself before reporting exhaustion.
+    fn refinement_bits(self) -> impl Iterator<Item = usize> {
+        let first = (self.precision() + 32).min(Self::MAX_PRECISION);
+        core::iter::successors(Some(first), |&bits| {
+            (bits < Self::MAX_PRECISION).then(|| (bits * 2).min(Self::MAX_PRECISION))
+        })
+    }
+
     /// Apply a correction too small to reach the last input bit or a
     /// rounding boundary, except when the leading term lies on one.
     fn near(&mut self, x: &Float, negative: bool) -> Float {

@@ -302,7 +302,7 @@ impl Context {
         if candidate < Decimal::ONE
             && !candidate.is_zero()
             && binomial(&candidate, a, b, upper, c.p)
-                .or_else(|| super::half_polynomial(&candidate, a, b, upper, c.p))
+                .or_else(|| super::power_polynomial(&candidate, a, b, upper, c.p))
                 .as_ref()
                 == Some(p)
         {
