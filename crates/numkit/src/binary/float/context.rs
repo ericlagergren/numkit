@@ -185,14 +185,27 @@ impl Context {
         self.flags.check_traps(self.traps)
     }
 
+    /// Large expansions are probed before allocating their full width.
+    pub(super) const PROBE_BITS: i64 = 1 << 23;
+
     /// Probe the allocator before expanding a compact input into a wide
     /// integer. A successful reservation cannot rule out OS overcommit.
     pub(crate) fn fits_bits(bits: usize) -> bool {
         // Skip the probe for less than a megabyte, as for decimal limbs.
-        bits < 1 << 23 || Vec::<u8>::new().try_reserve_exact(bits.div_ceil(8)).is_ok()
+        // Leave space for the extra limbs a BigUint shift can reserve.
+        bits < Self::PROBE_BITS as usize
+            || Vec::<u64>::new()
+                .try_reserve_exact(bits.div_ceil(64) + 2)
+                .is_ok()
     }
 
-    /// An exact result would exceed the available storage.
+    /// Check the width of an expanded integer before shifting it left.
+    pub(crate) fn fits_shift(bits: u64, shift: i64) -> bool {
+        debug_assert!(shift >= 0);
+        shift == 0 || usize::try_from(bits + shift as u64).is_ok_and(Self::fits_bits)
+    }
+
+    /// A result or intermediate value would exceed the available storage.
     pub(super) fn storage(&mut self) -> Float {
         self.flags |= Status::INSUFFICIENT_STORAGE;
         Float::NAN
@@ -225,18 +238,29 @@ impl Context {
         }
     }
 
+    /// Largest finite magnitude, if the significand can be materialized.
+    pub(super) fn max_finite(&mut self, neg: bool) -> Float {
+        if !Self::fits_bits(self.p + 1) {
+            return self.storage();
+        }
+        Float::finite(
+            neg,
+            (BigUint::ONE << self.p) - 1u8,
+            self.emax - self.p as i64 + 1,
+        )
+    }
+
     /// Choose infinity or the largest finite value in the rounding direction.
-    fn overflow(&mut self, neg: bool) -> Float {
-        self.flags |= Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
-        if self.rounding.increment(neg, 1, Ordering::Greater) {
+    pub(super) fn overflow(&mut self, neg: bool) -> Float {
+        let result = if self.rounding.increment(neg, 1, Ordering::Greater) {
             Float::INFINITY.with_sign(neg)
         } else {
-            Float::finite(
-                neg,
-                (BigUint::ONE << self.p) - 1u8,
-                self.emax - self.p as i64 + 1,
-            )
+            self.max_finite(neg)
+        };
+        if !result.is_nan() {
+            self.flags |= Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
         }
+        result
     }
 
     /// Round the magnitude (sig + fraction) × 2^exp. A nonzero fraction

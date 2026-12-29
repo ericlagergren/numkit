@@ -75,7 +75,8 @@ impl Float {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite values and shifts larger than [`Context::MAX_PRECISION`].
+    /// Rejects nonfinite values, shifts larger than [`Context::MAX_PRECISION`]
+    /// and expansions that exceed available storage.
     pub fn to_bigint(&self) -> Result<BigInt, ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -83,7 +84,9 @@ impl Float {
         if self.adjusted() < 0 {
             return Ok(BigInt::ZERO);
         }
-        if self.exp > Context::MAX_PRECISION as i64 {
+        if self.exp > Context::MAX_PRECISION as i64
+            || !Context::fits_shift(self.sig.bits(), self.exp.max(0))
+        {
             return Err(ConversionError::Range);
         }
         let mag = if self.exp >= 0 {
@@ -102,12 +105,16 @@ impl Float {
     /// # Errors
     ///
     /// Returns [`ConversionError::NonFinite`] for special values or
-    /// [`ConversionError::Range`] for powers larger than [`Context::MAX_PRECISION`].
+    /// [`ConversionError::Range`] for powers larger than [`Context::MAX_PRECISION`]
+    /// or expansions that exceed available storage.
     pub fn to_ratio(&self) -> Result<(BigInt, BigUint), ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
         }
-        if self.exp.unsigned_abs() > Context::MAX_PRECISION as u64 {
+        if self.exp.unsigned_abs() > Context::MAX_PRECISION as u64
+            || !Context::fits_shift(self.sig.bits(), self.exp.max(0))
+            || !Context::fits_shift(1, (-self.exp).max(0))
+        {
             return Err(ConversionError::Range);
         }
         let sign = if self.neg { Sign::Minus } else { Sign::Plus };
@@ -130,7 +137,7 @@ impl Float {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] if the absolute exponent exceeds
-    /// [`Context::MAX_PRECISION`].
+    /// [`Context::MAX_PRECISION`] or the expansion exceeds available storage.
     pub fn to_decimal_exact(&self) -> Result<Decimal, ConversionError> {
         if !self.is_finite() {
             return Ok(Decimal {
@@ -143,8 +150,16 @@ impl Float {
             return Err(ConversionError::Range);
         }
         if self.exp >= 0 {
+            if !Context::fits_shift(self.sig.bits(), self.exp) {
+                return Err(ConversionError::Range);
+            }
             Decimal::from_parts(self.neg, &self.sig << self.exp, 0)
         } else {
+            // 5^3 < 2^7, so ceil(7k/3) bounds the added coefficient bits.
+            let bits = (7 * self.exp.unsigned_abs()).div_ceil(3);
+            if !Context::fits_shift(self.sig.bits(), bits as i64) {
+                return Err(ConversionError::Range);
+            }
             Decimal::from_parts(
                 self.neg,
                 &self.sig * num_traits::pow(BigUint::from(5u8), (-self.exp) as usize),
