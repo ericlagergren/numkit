@@ -16,7 +16,26 @@ Both zero and one respect exponent clamping.
 See [Poisson probabilities and quantiles](poisson.md) for integer-count
 applications of the two direct tails.
 
-## Choosing a tail
+## Shape one
+
+The density becomes exp(−t). Thus Q(1,x) = exp(−x) and
+P(1,x) = −expm1(−x). For positive finite x both tails use the
+[certified exponential bounds](certified-exp.md). Subtracting a
+rounded Q from one can discard the entire lower tail.
+
+Both kernels default to 100,000 working places and honor a smaller
+`Context::with_work_limit`. A larger limit can extend the budget for Q.
+The expm1 kernel for P caps work at 100,000 places. The exact endpoints
+need no workspace.
+
+To round P, exchange floor with ceiling and half-floor with half-ceiling
+before evaluating expm1. Negating the result then gives the requested
+direction, including positive zero when P underflows. This sign change
+preserves all range conditions and does not affect NaN propagation.
+The same bounds apply to the Poisson CDF and survival probability at
+count zero within their supported range.
+
+## Choosing a tail for other shapes
 
 Let `L = a ln x − ln Γ(a+1)`. The [gamma recurrence and Stirling correction](../../crates/numkit/src/math/gamma.rs)
 provide the log term. Keep the exponent of each exponential separate
@@ -46,20 +65,21 @@ tail has adjusted exponent below −(p+8), round a value just below one
 so directed modes can still distinguish the side. For tiny x and a ≥ 1,
 P is positive and at most x. At an integer shape k up to 64, the integral
 lies strictly below `x^k/k!` by a relative amount less than x. Use this
-direction when the leading coefficient fits exactly in p+4 digits, or
-at k = 1 when x² is below the input quantum.
+direction when the leading coefficient fits exactly in p+4 digits.
 
 ## Guard digits and resource limits
 
-The methods return guarded approximations. The convergence tests and
-guard digits do not establish correct rounding for every input.
+Outside shape one and the exact endpoints, the methods return guarded
+approximations. The convergence tests and guard digits do not establish
+correct rounding for every input.
 
 * After exact endpoints, the methods require a finite precision
   p ≤ 512, a ≤ 1,000,000 and at most 65,536 terms or continued fraction
   steps per evaluation. If the result cannot be resolved within these
   limits the caller receives quiet NaN with `INSUFFICIENT_STORAGE`.
-* Try n = p+40 significant digits, then 2p+80 when a rounding boundary
-  remains close. Series and fraction tests use tolerance `10^(−n−8)`.
+* For shapes other than one, try n = p+40 significant digits, then
+  2p+80 when a rounding boundary remains close. Series and fraction
+  tests use tolerance `10^(−n−8)`.
   Fixed-point work uses n+48 decimal places plus the number of decades
   by which a lies below one, capped at n+24 extra places.
 * If a is still smaller, scale it up to an adjusted exponent of −n−24

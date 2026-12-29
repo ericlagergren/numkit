@@ -174,7 +174,7 @@ fn limits_and_unresolved_rounding() -> Test {
         assert!(c.bessel_k(n, &Decimal::ONE).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for x in [Decimal::new(6401, 2), "1e-1001".parse()?] {
+    for x in [Decimal::new(67201, 2), "1e-1001".parse()?] {
         assert!(c.bessel_y(1, &x).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }

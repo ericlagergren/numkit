@@ -5,9 +5,6 @@ use crate::{
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
 
-/// The scalar series supports both signs through magnitude 128.
-const LIMIT: Decimal = Decimal::new(128, 0);
-
 /// Destination and outward ball projection contexts.
 fn contexts(precision: usize) -> Result<(Context, Context), RealError> {
     if !(1..=256).contains(&precision) {
@@ -55,7 +52,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires |x| ≤ 128 and 1 through 256 output digits. Unsupported
+    /// Requires 1 through 256 output digits. Unsupported
     /// work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces zero, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.
@@ -66,16 +63,14 @@ impl RealSet {
             Self::Interval(x) => x.clone(),
             Self::Ball(b) if b.is_singleton() => Bounds::singleton(b.center().clone())?,
             Self::Ball(b) => {
-                if *b.center() < -LIMIT || *b.center() > LIMIT || *b.radius() > LIMIT {
+                let projected = b.interval_with(&mut work);
+                if work.status().contains(Status::OVERFLOW) {
                     return Err(RealError::Limit);
                 }
-                b.interval_with(&mut work)?
+                projected?
             }
         };
         let (lo, hi) = x.as_bounds();
-        if *lo < -LIMIT || *hi > LIMIT {
-            return Err(RealError::Limit);
-        }
         let up = out.with_rounding(Rounding::Ceiling);
         if self.contains_zero() {
             return singular(lo, hi, up);
@@ -110,7 +105,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires n ≤ 64, x ≤ 128 and 1 through 256 output digits.
+    /// Requires n ≤ 64 and 1 through 256 output digits.
     /// Unsupported work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces a pole, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.
@@ -143,7 +138,7 @@ impl RealSet {
                 }
             }
         };
-        if !hi.is_finite() || hi > LIMIT {
+        if !hi.is_finite() {
             return Err(RealError::Limit);
         }
         if n < 2 && hi.is_zero() {
