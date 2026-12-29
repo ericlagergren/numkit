@@ -155,23 +155,61 @@ fn period_and_solver_limits() -> Test {
         assert_eq!(FirstCouponPeriod::new(length, elapsed, Cum), Err(Invalid));
     }
     let fraction = |k: usize| Q::from_ratio(BigInt::from(1), BigUint::from(1u8) << k);
-    let bad = fraction(8192)?;
-    assert_eq!(FirstCouponPeriod::new(bad.clone(), Q::ZERO, Ex), Err(Range));
-    assert_eq!(FirstCouponPeriod::new(Q::ONE, bad, Ex), Err(Range));
-    let tiny = fraction(8191)?;
-    let edge = FirstCouponPeriod::new(tiny.clone(), Q::ONE - tiny, Ex)?;
+    let tiny = fraction(10_000)?;
+    let edge = FirstCouponPeriod::new(tiny.clone(), Q::ONE - tiny.clone(), Ex)?;
     let bond = FixedCouponBond::new(D::ONE, D::ONE, 1)?;
     let quote = bond.first_coupon_bounds(&D::ZERO, &edge, 8)?;
     assert!(quote.accrued.as_bounds().1 < &D::ZERO);
+    let nz = bond.first_coupon_bounds(&D::new(5, 2), &edge, 16)?;
+    assert!(nz.dirty.encloses(Interval::singleton(D::ONE)?));
+    assert!(nz.dirty.width_with(&mut Context::new(20)?)? < D::new(1, 13));
     let period = FirstCouponPeriod::new(Q::from_integer(2), Q::ZERO, Cum)?;
     for (rate, p, error) in [
         (-D::ONE, 8, Invalid),
         (D::NAN, 8, NonFinite),
         (D::ZERO, 0, Range),
-        (D::ZERO, 4097, Range),
     ] {
         assert_eq!(bond.first_coupon_bounds(&rate, &period, p), Err(error));
     }
+    // Precision past 4,096 digits: F = 1, C = 1, L = 2, f = 0, Cum, r = 2 => (1 + 2) / 3^2 = 1/3.
+    let wide = bond.first_coupon_bounds(&D::from(2), &period, 4097)?;
+    let mut check = Context::new(4100)?;
+    assert!(
+        wide.dirty
+            .encloses(Interval::from_rational(&Q::new(1, 3)?, &mut check)?)
+    );
+    assert!(wide.dirty.width_with(&mut check)? < D::new(1, 4090));
+
+    // Periods past 10,000 compared against Python decimal closed form.
+    let long_bond = FixedCouponBond::new(D::from(100), D::from(5), 10_001)?;
+    let stub = FirstCouponPeriod::new(Q::new(1, 2)?, Q::new(1, 3)?, Cum)?;
+    let quote = long_bond.first_coupon_bounds(&D::new(5, 2), &stub, 30)?;
+    assert!(
+        Interval::new(
+            "100.84648504763519230764".parse()?,
+            "100.84648504763519230765".parse()?,
+        )?
+        .encloses(quote.dirty)
+    );
+    assert!(
+        Interval::new(
+            "100.01315171430185897431".parse()?,
+            "100.01315171430185897432".parse()?,
+        )?
+        .encloses(quote.clean)
+    );
+
+    // Also test periods = u32::MAX with short first coupon.
+    let max_bond = FixedCouponBond::new(D::from(100), D::from(5), u32::MAX)?;
+    let q_max = max_bond.first_coupon_bounds(&D::new(5, 2), &stub, 30)?;
+    assert!(
+        Interval::new(
+            "100.84648504763519230764".parse()?,
+            "100.84648504763519230765".parse()?,
+        )?
+        .encloses(q_max.dirty)
+    );
+
     let rates = D::ZERO..=D::ONE;
     let invalid = bond.yield_from_first_coupon_clean_price(&D::from(4), &period, rates, 8, 2);
     assert_eq!(invalid, Err(Invalid));

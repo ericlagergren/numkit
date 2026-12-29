@@ -8,7 +8,7 @@ mod annuity;
 /// Leave headroom for growth outside the destination range, including
 /// a reciprocal close to the global exponent boundary. Twice these
 /// limits still fits an i64 during multiplication.
-const fn workspace(p: usize, rounding: Rounding) -> Context {
+pub(crate) const fn workspace(p: usize, rounding: Rounding) -> Context {
     Context {
         p,
         emin: -2 * MAX_EXPONENT,

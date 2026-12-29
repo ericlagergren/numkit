@@ -160,14 +160,15 @@ fn invalid_lengths_and_zero_coupon_limits() -> Test {
     assert_eq!(mismatch, Err(Invalid));
     let bond = FixedCouponBond::new(D::ONE, D::ZERO, 2)?;
     let fraction = |k: usize| Q::from_ratio(BigInt::from(1), BigUint::from(1u8) << k);
-    let edge = fraction(8191)?;
+    let edge = fraction(10_000)?;
     let q = bond.schedule_bounds(&rate, &current, &edge, 12)?;
     assert_eq!(q.dirty, Interval::singleton(D::ONE)?);
+    let nz = bond.schedule_bounds(&D::new(5, 2), &current, &edge, 16)?;
+    assert!(nz.dirty.as_bounds().1 <= &D::ONE);
     for (length, error) in [
         (Q::ZERO, Invalid),
         (-Q::ONE, Invalid),
         (Q::new(201, 100)?, Invalid),
-        (fraction(8192)?, Range),
     ] {
         let result = bond.schedule_bounds(&rate, &current, &length, 12);
         assert_eq!(result, Err(error));
@@ -176,14 +177,91 @@ fn invalid_lengths_and_zero_coupon_limits() -> Test {
         (-D::ONE, 8, Invalid),
         (D::NAN, 8, NonFinite),
         (D::ZERO, 0, Range),
-        (D::ZERO, 4097, Range),
     ] {
         let result = bond.schedule_bounds(&rate, &current, &last, p);
         assert_eq!(result, Err(error));
     }
+    // Precision past 4,096 digits: F = 1, C = 0, n = 2, L = 1, f = 0, H = 1, r = 2 => 1/9.
+    let wide = bond.schedule_bounds(&D::from(2), &current, &Q::ONE, 4097)?;
+    let mut check = Context::new(4100)?;
+    let expected = Interval::from_rational(&Q::new(1, 9)?, &mut check)?;
+    assert!(wide.dirty.width_with(&mut check)? < D::new(1, 4090));
+    assert!(wide.dirty.encloses(expected));
+    // And with irregular H = 1/2 at precision 4097: F = 1, C = 0, n = 2, r = 2 => 1/(3*sqrt(3)).
+    let wide_h = bond.schedule_bounds(&D::from(2), &current, &last, 4097)?;
+    let sqrt3 = Interval::singleton(D::from(3))?.sqrt_with(&mut check)?;
+    let three_sqrt3 = sqrt3.mul_with(&Interval::singleton(D::from(3))?, &mut check)?;
+    let inv_three_sqrt3 = three_sqrt3.recip_with(&mut check)?;
+    assert!(wide_h.dirty.width_with(&mut check)? < D::new(1, 4090));
+    assert!(wide_h.dirty.as_bounds().0 <= inv_three_sqrt3.as_bounds().1);
+    assert!(wide_h.dirty.as_bounds().1 >= inv_three_sqrt3.as_bounds().0);
     let rates = D::ZERO..=D::ONE;
     let high = D::from(2);
     let no_root = bond.yield_from_schedule_clean_price(&high, &current, &last, rates, 12, 8);
     assert_eq!(no_root, Err(Invalid));
+    Ok(())
+}
+
+#[test]
+fn schedule_periods_u32_max_no_wrap() -> Test {
+    // Previously `2 - self.periods as i32` wrapped past i32::MAX.
+    let bond = FixedCouponBond::new(D::from(100), D::from(5), u32::MAX)?;
+    let first_cum = FirstCouponPeriod::new(Q::new(1, 2)?, Q::new(1, 3)?, Cum)?;
+    let first_ex = FirstCouponPeriod::new(Q::new(1, 2)?, Q::new(1, 3)?, Ex)?;
+    let last = Q::new(3, 2)?;
+    let r = D::new(1, 9);
+    // Python decimal (100 digits) references enclose the tighter precision-35 intervals.
+    let cum_q = bond.schedule_bounds(&r, &first_cum, &last, 35)?;
+    assert!(
+        Interval::new(
+            "4931814913.5959845769787403290".parse()?,
+            "4931814913.5959845769787403291".parse()?,
+        )?
+        .encloses(cum_q.dirty)
+    );
+    assert!(
+        Interval::new(
+            "4931814912.7626512436454069957".parse()?,
+            "4931814912.7626512436454069958".parse()?,
+        )?
+        .encloses(cum_q.clean)
+    );
+
+    let ex_q = bond.schedule_bounds(&r, &first_ex, &last, 35)?;
+    assert!(
+        Interval::new(
+            "4931814911.0959845778120736618".parse()?,
+            "4931814911.0959845778120736619".parse()?,
+        )?
+        .encloses(ex_q.dirty)
+    );
+    assert!(
+        Interval::new(
+            "4931814912.7626512444787403285".parse()?,
+            "4931814912.7626512444787403286".parse()?,
+        )?
+        .encloses(ex_q.clean)
+    );
+
+    // Zero yield exact check: F + C*(L + (n-2) + H) = 100 + 5*(u32::MAX) = 21_474_836_575.
+    let z = bond.schedule_bounds(&D::ZERO, &first_cum, &last, 25)?;
+    assert_eq!(z.dirty, Interval::singleton(D::from(21_474_836_575u64))?);
+
+    // Yield search past 10,000 periods.
+    let mid_bond = FixedCouponBond::new(D::from(100), D::from(5), 10_001)?;
+    let target = D::from(100);
+    let bracket = mid_bond.yield_from_schedule_clean_price(
+        &target,
+        &first_cum,
+        &last,
+        D::ZERO..=D::new(1, 1),
+        30,
+        30,
+    )?;
+    assert_eq!(bracket.stop, RootStop::Limit);
+    let lo_p = mid_bond.schedule_bounds(&bracket.lower, &first_cum, &last, 30)?;
+    let hi_p = mid_bond.schedule_bounds(&bracket.upper, &first_cum, &last, 30)?;
+    assert!(lo_p.clean.as_bounds().0 >= &target);
+    assert!(hi_p.clean.as_bounds().1 <= &target);
     Ok(())
 }

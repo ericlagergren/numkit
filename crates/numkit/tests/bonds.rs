@@ -112,14 +112,8 @@ fn invalid_and_resource_limits() -> Test {
         FixedCouponBond::new(one.clone(), Decimal::NAN, 1),
         Err(ConversionError::NonFinite)
     );
-    assert_eq!(
-        FixedCouponBond::new(one.clone(), zero.clone(), 10_001),
-        Err(ConversionError::Range)
-    );
-    assert_eq!(
-        FixedCouponBond::new(Decimal::new(1, i32::MIN), one.clone(), 1),
-        Err(ConversionError::Range)
-    );
+    assert!(FixedCouponBond::new(one.clone(), zero.clone(), 10_001).is_ok());
+    assert!(FixedCouponBond::new(Decimal::new(1, i32::MIN), one.clone(), 1).is_ok());
     let b = FixedCouponBond::new(one.clone(), zero.clone(), 1)?;
     let mut cx = Context::UNLIMITED;
     assert_eq!(b.measures(&-&one, &mut cx), Err(ConversionError::Invalid));
@@ -139,5 +133,160 @@ fn invalid_and_resource_limits() -> Test {
         b.yield_to_maturity(&Decimal::from(2), zero, one, 1),
         Err(ConversionError::Invalid)
     );
+    Ok(())
+}
+
+#[test]
+fn large_periods_including_u32_max() -> Test {
+    // n = u32::MAX at small yield r = 1e-9 (v^n is ~0.0136, not negligible),
+    // checked against Python decimal (120 digits) closed forms.
+    let bond = FixedCouponBond::new(Decimal::from(100), Decimal::from(5), u32::MAX)?;
+    let r = Decimal::new(1, 9);
+    let refs = [
+        "4931814912.774015424592794313559856873784744587867406280865824515",
+        "940619686.412868446410539966510639477052614890426985604121767007",
+        "940619685.472248760938291205572348271480266618946718985175048022",
+        "1626202861089042465.850497177715980358335893794227465680040830020",
+    ]
+    .map(|s| s.parse::<Decimal>().unwrap());
+    for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+        let mut cx = Context::new(40)?.with_rounding(mode);
+        let m = bond.measures(&r, &mut cx)?;
+        assert_eq!(m.price, bond.price(&r, &mut cx)?);
+        assert_eq!(m.price, cx.round(&refs[0]), "P {mode:?}");
+        assert_eq!(m.macaulay_duration, cx.round(&refs[1]), "Mac {mode:?}");
+        assert_eq!(m.modified_duration, cx.round(&refs[2]), "Mod {mode:?}");
+        assert_eq!(m.convexity, cx.round(&refs[3]), "Con {mode:?}");
+    }
+
+    // n = u32::MAX at zero yield (closed-form tri / sum_t_t1).
+    let mut cx = Context::new(40)?;
+    let m0 = bond.measures(&Decimal::ZERO, &mut cx)?;
+    assert_eq!(m0.price, Decimal::from(21_474_836_575u64));
+    assert_eq!(
+        m0.macaulay_duration,
+        "2147483657.999999951105565048985710383689".parse()?
+    );
+    assert_eq!(m0.modified_duration, m0.macaulay_duration);
+    assert_eq!(
+        m0.convexity,
+        "6148914749934403304.000001238659018759029".parse()?
+    );
+
+    // n = u32::MAX at r = 0.05 converges to perpetuity limits (P = 100, Mac < 21, Mod < 20, Conv < 800).
+    let par_rate = Decimal::new(5, 2);
+    cx.clear_status();
+    let mp = bond.measures(&par_rate, &mut cx)?;
+    assert_eq!(mp.price, Decimal::from(100));
+    assert_eq!(mp.macaulay_duration, Decimal::from(21));
+    assert_eq!(mp.modified_duration, Decimal::from(20));
+    assert_eq!(mp.convexity, Decimal::from(800));
+    assert!(cx.clear_status().contains(Status::INEXACT));
+    let mut fl10 = Context::new(10)?.with_rounding(Rounding::Floor);
+    let mp_fl = bond.measures(&par_rate, &mut fl10)?;
+    assert_eq!(mp_fl.price, Decimal::from(100));
+    assert_eq!(mp_fl.macaulay_duration, "20.99999999".parse()?);
+    assert_eq!(mp_fl.modified_duration, "19.99999999".parse()?);
+    assert_eq!(mp_fl.convexity, "799.9999999".parse()?);
+    assert!(fl10.clear_status().contains(Status::INEXACT));
+
+    // Zero coupon at n = u32::MAX and r = 1e-9.
+    let zero = FixedCouponBond::new(Decimal::from(100), Decimal::ZERO, u32::MAX)?;
+    let mz = zero.measures(&r, &mut cx)?;
+    assert_eq!(
+        mz.price,
+        "1.363701771793726944018652609175914707823".parse()?
+    );
+    assert_eq!(mz.macaulay_duration, Decimal::from(u32::MAX));
+    assert_eq!(
+        mz.modified_duration,
+        "4294967290.705032709294967290705032709295".parse()?
+    );
+    assert_eq!(
+        mz.convexity,
+        "18446744032521096236.51106349445677677458".parse()?
+    );
+
+    // Negative yield past 10,000 periods: n = 10,001, r = -0.0001.
+    let neg_bond = FixedCouponBond::new(Decimal::from(100), Decimal::from(5), 10_001)?;
+    let neg_r = Decimal::new(-1, 4);
+    let mn = neg_bond.measures(&neg_r, &mut cx)?;
+    assert_eq!(
+        mn.price,
+        "86206.35016103961214691962111597480914626".parse()?
+    );
+    assert_eq!(
+        mn.macaulay_duration,
+        "5834.150610898189946607400644760113220589".parse()?
+    );
+    assert_eq!(
+        mn.modified_duration,
+        "5834.734084306620608668267471507263946984".parse()?
+    );
+    assert_eq!(
+        mn.convexity,
+        "42015569.64547305779109603975133428764414".parse()?
+    );
+
+    // YTM at n = u32::MAX (exact par shortcut and non-par bisection).
+    let par_b =
+        bond.yield_to_maturity(&Decimal::from(100), Decimal::ZERO, Decimal::new(1, 1), 10)?;
+    assert_eq!(
+        (par_b.stop, par_b.lower, par_b.upper),
+        (RootStop::Exact, par_rate.clone(), par_rate)
+    );
+    let target = Decimal::from(1000);
+    let ytm = bond.yield_to_maturity(&target, Decimal::ZERO, Decimal::new(1, 1), 40)?;
+    assert_eq!(ytm.stop, RootStop::Limit);
+    let mut check_cx = Context::new(24)?;
+    assert!(bond.price(&ytm.lower, &mut check_cx)? >= target);
+    assert!(bond.price(&ytm.upper, &mut check_cx)? <= target);
+    Ok(())
+}
+
+#[test]
+fn wide_gaps_and_high_precision() -> Test {
+    // Huge exponent gap between face and coupon (both directions), at r = 0 and r = 0.05.
+    let huge_face = FixedCouponBond::new(Decimal::new(1, i32::MIN), Decimal::ONE, 10)?;
+    let mut fl = Context::new(10)?.with_rounding(Rounding::Floor);
+    let mut ce = Context::new(10)?.with_rounding(Rounding::Ceiling);
+    let m0_fl = huge_face.measures(&Decimal::ZERO, &mut fl)?;
+    assert_eq!(m0_fl.price, Decimal::new(1, i32::MIN));
+    assert_eq!(m0_fl.macaulay_duration, "9.999999999".parse()?);
+    let m0_ce = huge_face.measures(&Decimal::ZERO, &mut ce)?;
+    assert_eq!(m0_ce.macaulay_duration, Decimal::from(10));
+    let r = Decimal::new(5, 2);
+    let m5 = huge_face.measures(&r, &mut fl)?;
+    assert_eq!(m5.macaulay_duration, "9.999999999".parse()?);
+    let ytm0 =
+        huge_face.yield_to_maturity(&Decimal::new(1, i32::MIN), Decimal::ZERO, Decimal::ONE, 10)?;
+    assert!(ytm0.lower >= Decimal::ZERO && ytm0.upper <= Decimal::ONE);
+
+    // Reverse gap: tiny face, huge coupon.
+    let huge_coupon =
+        FixedCouponBond::new(Decimal::new(1, 1_000_000), Decimal::new(1, -1_000_000), 10)?;
+    let mc = huge_coupon.measures(&Decimal::ZERO, &mut fl)?;
+    assert_eq!(mc.price, Decimal::new(1, -1_000_001));
+    assert_eq!(mc.macaulay_duration, "5.500000000".parse()?);
+
+    // Precision past 4,096 digits: zero-coupon bond, F = 100, r = 2 => P = 100/3.
+    let zero = FixedCouponBond::new(Decimal::from(100), Decimal::ZERO, 1)?;
+    let mut wide = Context::new(5000)?;
+    let p = zero.price(&Decimal::from(2), &mut wide)?;
+    assert!(wide.status().contains(Status::INEXACT));
+    let s = p.to_string();
+    assert_eq!(s.len(), 5001); // "33." + 4998 digits
+    assert!(s.starts_with("33.3333333333"));
+    assert!(s.ends_with("333333"));
+
+    // Tiny yield past 100,000 digits with wide gap: 110 - 205e-100001 + ...
+    let small_r = "1e-100001".parse::<Decimal>()?;
+    let mut cx = Context::new(16)?;
+    let b = FixedCouponBond::new(Decimal::from(100), Decimal::from(5), 2)?;
+    assert_eq!(b.price(&small_r, &mut cx)?, Decimal::from(110));
+    assert!(cx.clear_status().contains(Status::INEXACT));
+    let mut fl16 = Context::new(16)?.with_rounding(Rounding::Floor);
+    assert_eq!(b.price(&small_r, &mut fl16)?, "109.9999999999999".parse()?);
+    assert!(fl16.clear_status().contains(Status::INEXACT));
     Ok(())
 }

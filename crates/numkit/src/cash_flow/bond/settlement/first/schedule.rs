@@ -2,10 +2,33 @@
 
 use core::ops::RangeInclusive;
 
-use super::{
-    BondSettlement, CouponEntitlement, FirstCouponPeriod, FixedCouponBond, bracket, price_range,
-};
+use super::{super::coupon_pv_range, BondSettlement, FirstCouponPeriod, FixedCouponBond, bracket};
 use crate::{Context, ConversionError, Decimal, Interval, Rational, RootBracket};
+
+/// Raise a positive interval to an unsigned 32-bit power with outward rounding.
+fn pow_u32(
+    mut base: Interval<Decimal>,
+    mut exp: u32,
+    cx: &mut Context,
+) -> Result<Interval<Decimal>, ConversionError> {
+    let mut acc: Option<Interval<Decimal>> = None;
+    while exp != 0 {
+        if exp & 1 != 0 {
+            acc = Some(match acc {
+                Some(a) => a.mul_with(&base, cx)?,
+                None => base.clone(),
+            });
+        }
+        exp >>= 1;
+        if exp != 0 {
+            base = base.square_with(cx)?;
+        }
+    }
+    match acc {
+        Some(a) => Ok(a),
+        None => Interval::singleton(Decimal::ONE)?.round_with(cx),
+    }
+}
 
 impl FixedCouponBond {
     /// Check the last length before any shortcut, including zero coupons.
@@ -15,9 +38,6 @@ impl FixedCouponBond {
         first: &FirstCouponPeriod,
         last: &Rational,
     ) -> Result<bool, ConversionError> {
-        if last.numerator_limbs().len() > 128 || last.denominator_limbs().len() > 128 {
-            return Err(ConversionError::Range);
-        }
         if *last <= Rational::ZERO || *last > Rational::from_integer(2) {
             return Err(ConversionError::Invalid);
         }
@@ -37,33 +57,28 @@ impl FixedCouponBond {
     pub(super) fn later_payments(
         &self,
         rate: &Decimal,
-        q: &Decimal,
+        base: &Interval<Decimal>,
         last: &Rational,
         cx: &mut Context,
     ) -> Result<Interval<Decimal>, ConversionError> {
-        let mut tail = Interval::singleton(self.principal()?)?;
+        let mut tail = Interval::singleton(self.face().clone())?;
         if !self.coupon.is_zero() {
             let length = Interval::from_rational(last, cx)?;
             let coupon = Interval::singleton(self.coupon.clone())?;
             tail = tail.add_with(&coupon.mul_with(&length, cx)?, cx)?;
         }
         if !rate.is_zero() {
-            let growth = FirstCouponPeriod::growth_factor(last, q, cx)?;
+            let growth = FirstCouponPeriod::growth_factor(last, base, cx)?;
             tail = tail.div_with(&growth, cx)?;
             if self.periods > 2 {
-                // The constructor limits the payment count to 10,000.
-                let base = Interval::singleton(q.clone())?;
-                let discount = base.powi_with(2 - self.periods as i32, cx)?;
+                let discount = pow_u32(base.recip_with(cx)?, self.periods - 2, cx)?;
                 tail = tail.mul_with(&discount, cx)?;
             }
         }
         if self.periods == 2 || self.coupon.is_zero() {
             return Ok(tail);
         }
-        let flows = self.transferred_cash(CouponEntitlement::Ex)?;
-        let through = self.periods as usize;
-        let middle = flows.get(1..through).ok_or(ConversionError::Invalid)?;
-        let regular = price_range(rate, middle, *cx)?;
+        let regular = coupon_pv_range(rate, self.periods - 2, &self.coupon, *cx)?;
         regular.add_with(&tail, cx)
     }
 
@@ -92,9 +107,8 @@ impl FixedCouponBond {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for conflicting lengths
-    /// or a last length outside (0, 2]. Each reduced component of
-    /// the last length is limited to 8,192 bits. Rate, precision and
-    /// arithmetic limits are the same as for [`Self::first_coupon_bounds`].
+    /// or a last length outside (0, 2]. Rate, precision and arithmetic
+    /// limits are the same as for [`Self::first_coupon_bounds`].
     pub fn schedule_bounds(
         &self,
         rate: &Decimal,

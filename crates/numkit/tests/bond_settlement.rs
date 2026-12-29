@@ -116,7 +116,6 @@ fn coupon_date_and_validation() -> Test {
         (D::ZERO, -Q::ONE, 8, Invalid),
         (D::ZERO, Q::ONE, 8, Invalid),
         (D::ZERO, Q::ZERO, 0, Range),
-        (D::ZERO, Q::ZERO, 4097, Range),
     ] {
         assert_eq!(bond.settlement_bounds(&y, &f, p), Err(reason));
     }
@@ -140,27 +139,67 @@ fn fraction_size_and_yield_endpoint_decisions() -> Test {
     use numkit::{BigInt, BigUint};
     let bond = FixedCouponBond::new(D::from(100), D::ZERO, 1)?;
     let fraction = |shift: usize| Q::from_ratio(BigInt::from(1), BigUint::from(1u8) << shift);
-    // At a zero yield the dirty price is 100 even for tiny fractions.
-    let ok = bond.settlement_bounds(&D::ZERO, &fraction(8191)?, 4)?;
+    // Fractions past 8,192 bits (> 128 limbs) work at zero and nonzero yields.
+    let ok = bond.settlement_bounds(&D::ZERO, &fraction(10_000)?, 4)?;
     assert_eq!(ok.dirty, Interval::singleton(D::from(100))?);
-    assert_eq!(
-        bond.settlement_bounds(&D::ZERO, &fraction(8192)?, 4),
-        Err(ConversionError::Range)
+    let nz = bond.settlement_bounds(&D::new(5, 2), &fraction(10_000)?, 16)?;
+    let mut check16 = Context::new(30)?;
+    assert!(nz.dirty.as_bounds().0 <= &D::new(952380952380953, 13));
+    assert!(nz.dirty.as_bounds().1 >= &D::new(952380952380952, 13));
+    assert!(nz.dirty.width_with(&mut check16)? < D::new(1, 11));
+    let mut guard = Context::new(40)?;
+    let coupon_bond = FixedCouponBond::new(D::from(100), D::from(5), 10)?;
+    let wide = coupon_bond.settlement_bounds(&D::new(5, 2), &Q::new(1, 3)?, 4097)?;
+    assert!(wide.clean.width_with(&mut Context::new(5000)?)? < D::new(1, 4090));
+    assert!(
+        !wide
+            .dirty
+            .encloses(Interval::from_rational(&Q::from_integer(100), &mut guard)?)
     );
-    let third = Q::new(1, 3)?;
+    // Precision 4097 on zero coupon at r = 2 encloses 100/3 to > 4090 digits.
+    let third = bond.settlement_bounds(&D::from(2), &Q::ZERO, 4097)?;
+    let mut check = Context::new(4100)?;
+    assert!(
+        third
+            .dirty
+            .encloses(Interval::from_rational(&Q::new(100, 3)?, &mut check)?)
+    );
+    assert!(third.dirty.width_with(&mut check)? < D::new(1, 4090));
+
+    // Periods past 10,000 including u32::MAX.
+    let long = FixedCouponBond::new(D::from(100), D::from(5), u32::MAX)?;
+    let quote = long.settlement_bounds(&D::new(5, 2), &Q::new(1, 2)?, 30)?;
+    assert!(
+        Interval::new(
+            "102.46950765959598383221".parse()?,
+            "102.46950765959598383222".parse()?,
+        )?
+        .encloses(quote.dirty)
+    );
+    assert_eq!(quote.accrued, Interval::singleton(D::new(25, 1))?);
+    assert!(
+        Interval::new(
+            "99.96950765959598383221".parse()?,
+            "99.96950765959598383222".parse()?,
+        )?
+        .encloses(quote.clean)
+    );
+
+    let third_q = Q::new(1, 3)?;
     // With two significant digits, the lower endpoint price at 10%
     // straddles 94. No bracket has been certified yet.
     assert_eq!(
-        bond.yield_from_clean_price(&D::from(94), &third, D::new(1, 1), D::new(2, 1), 2, 20),
+        bond.yield_from_clean_price(&D::from(94), &third_q, D::new(1, 1), D::new(2, 1), 2, 20),
         Err(ConversionError::Inexact)
     );
-    let exact = bond.yield_from_clean_price(&D::from(100), &third, D::ZERO, D::ONE, 4, 0)?;
+    let exact = bond.yield_from_clean_price(&D::from(100), &third_q, D::ZERO, D::ONE, 4, 0)?;
     assert_eq!(exact.stop, RootStop::Exact);
     assert_eq!(
         (exact.lower, exact.upper, exact.iterations),
         (D::ZERO, D::ZERO, 0)
     );
-    let budget = bond.yield_from_clean_price(&D::from(94), &third, D::ZERO, D::new(2, 1), 16, 0)?;
+    let budget =
+        bond.yield_from_clean_price(&D::from(94), &third_q, D::ZERO, D::new(2, 1), 16, 0)?;
     assert_eq!(budget.stop, RootStop::Limit);
     assert_eq!(
         (budget.lower, budget.upper, budget.iterations),
