@@ -10,7 +10,7 @@ use core::{
     task::{Context, Poll, Waker},
 };
 
-use super::{Bounds, Cache, Height, Meter, Node, RealEndpoint, RealError, SharedSeries};
+use super::{Bounds, Cache, Height, Meter, Node, RealEndpoint, RealError, Schedule, SharedSeries};
 
 /// Pin in the caller's frame to avoid passing the whole state machine by value.
 macro_rules! run {
@@ -50,6 +50,8 @@ pub(super) struct ActivePass<T: RealEndpoint> {
     returned: Rc<Cell<Cache<T>>>,
     /// Metadata for the prior certified root, available during a pause.
     pub(super) height: Option<Rc<Height>>,
+    /// Output width before a local pass was scheduled.
+    pub(super) prior_width: Option<i64>,
 }
 
 // Only an exclusive borrow can poll the continuation. The counters and
@@ -65,6 +67,7 @@ impl<T: RealEndpoint> ActivePass<T> {
         mut cx: T::Context,
         meter: Meter,
         cache: Cache<T>,
+        schedule: Schedule<T>,
     ) -> Self {
         let height = cache
             .get(&Rc::as_ptr(&node))
@@ -76,10 +79,17 @@ impl<T: RealEndpoint> ActivePass<T> {
         };
         let meter = Rc::new(meter);
         let counters = meter.clone();
+        let prior_width = schedule.prior_width();
         let future = Box::pin(async move {
             let mut shared = SharedSeries::new();
             let result = node
-                .pass(&mut cx, &counters, lease.cache_mut(), &mut shared)
+                .pass(
+                    &mut cx,
+                    &counters,
+                    lease.cache_mut(),
+                    &mut shared,
+                    &schedule,
+                )
                 .await;
             (result, cx)
         });
@@ -88,6 +98,7 @@ impl<T: RealEndpoint> ActivePass<T> {
             meter,
             returned,
             height,
+            prior_width,
         }
     }
 

@@ -1,11 +1,14 @@
 //! Precision control, directed stopping tests and effort accounting.
 
+mod local;
 mod power;
+mod root_difference;
 mod suspend;
 
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 use core::{cell::Cell, future::poll_fn, task::Poll};
 
+use local::Schedule;
 use suspend::ActivePass;
 pub(in crate::real) use suspend::{run, run_pinned};
 
@@ -101,7 +104,7 @@ impl Limits {
 pub struct Progress {
     /// Attempted passes, including inconclusive ones.
     pub passes: usize,
-    /// Working precision of the latest pass, or zero before the first.
+    /// Working precision ceiling of the latest pass, or zero before the first.
     pub precision: usize,
     /// Node evaluations started, excluding cached nodes.
     pub nodes_evaluated: usize,
@@ -198,6 +201,10 @@ pub struct Evaluator<T: RealEndpoint = Decimal> {
     cache: Cache<T>,
     /// Private traversal and arithmetic state through a budget interruption.
     active: Option<ActivePass<T>>,
+    /// Latest completed uniform pass precision, including an inconclusive domain check.
+    uniform: usize,
+    /// Use ordinary refinement after an inconclusive local pass.
+    force_uniform: bool,
     /// Intersection of successful passes, before destination formatting.
     best: Option<Bounds<T>>,
     /// Progress across passes.
@@ -224,8 +231,12 @@ struct Enclosed<T> {
     bounds: Bounds<T>,
     /// Optional algebraic height.
     height: Option<Rc<Height>>,
-    /// Pass precision of a non-exact enclosure.
+    /// Arithmetic precision of a non-exact enclosure.
     precision: usize,
+    /// Minimum working precision of its non-exact dependencies and itself.
+    uniform: usize,
+    /// Pass that completed this enclosure.
+    pass: usize,
 }
 
 /// Series results used by distinct nodes during the same pass.
@@ -233,7 +244,7 @@ struct SharedSeries<T: RealEndpoint> {
     /// First explicit π node whose enclosure is ready.
     pi: Option<*const Node<T>>,
     /// Second component of a completed paired series, awaiting its node charge.
-    peer: Option<(*const Node<T>, Bounds<T>)>,
+    peer: Option<(*const Node<T>, usize, Bounds<T>)>,
 }
 
 impl<T: RealEndpoint> SharedSeries<T> {
@@ -253,6 +264,8 @@ impl<T: RealEndpoint> Real<T> {
             point: self.clone(),
             cache: BTreeMap::new(),
             active: None,
+            uniform: 0,
+            force_uniform: false,
             best: None,
             progress: Progress::default(),
             failure: None,
@@ -281,6 +294,7 @@ impl<T: RealEndpoint> Real<T> {
             &Meter::default(),
             &mut Cache::new(),
             &mut SharedSeries::new(),
+            &Schedule::Uniform,
         ))?;
         Ok(bounds.round_with(&mut { *target })?)
     }
@@ -314,8 +328,8 @@ impl<T: RealEndpoint> Evaluator<T> {
     }
 
     /// Start or finish one pass without a slice budget. Start at 16 digits
-    /// or bits, then double precision between passes. A successful pass can
-    /// leave a domain or rounding question open.
+    /// or bits. Later passes may refine individual branches or double
+    /// precision throughout. A pass can leave a domain or rounding question open.
     ///
     /// # Errors
     ///
@@ -330,8 +344,8 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// Zero units perform no new charged steps.
     ///
     /// Completed nodes and prior bounds remain certified. Partial kernel
-    /// state is private and stored until the pass completes, a higher working
-    /// precision is requested with [Self::refine_with], or the evaluator is
+    /// state is private and survives until the pass completes, a different
+    /// uniform pass starts with [Self::refine_with], or the evaluator is
     /// dropped. A finite pass can be finished by repeatedly supplying one
     /// unit. Later precision passes may still be needed to settle a decision.
     /// Individual integer operations are indivisible, so the budget gives
@@ -346,22 +360,32 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// Select the working precision for a fresh or suspended pass.
     fn step_pass(&mut self, units: Option<usize>) -> Result<bool, RealError> {
         self.check()?;
+        if let Some(pass) = self.active.take() {
+            return self.poll_pass(pass, units);
+        }
         let p = self.progress.precision;
-        let next = if self.active.is_some() {
-            p
-        } else if p == 0 {
+        let next = if p == 0 {
             16
         } else {
             p.saturating_mul(2).min(T::MAX_WORK)
         };
-        if next <= p && self.active.is_none() {
+        if next <= self.uniform {
             return Err(RealError::Limit);
         }
-        self.advance(next, units)
+        if !self.force_uniform
+            && next > p
+            && let Some(schedule @ Schedule::Local { highest, .. }) =
+                local::plan(&self.point.node, &self.cache, next)
+        {
+            return self.advance(highest.max(p), schedule, units);
+        }
+        self.advance(next, Schedule::Uniform, units)
     }
 
-    /// Advance at a chosen working precision. Only the precision is read.
-    /// Requests at or below the last precision reuse the existing work.
+    /// Advance one uniform pass at a chosen working precision. Only the
+    /// precision is read. Requests at or below the last uniform precision
+    /// reuse the existing work. A suspended pass at the requested
+    /// precision finishes before any remaining uniform work.
     ///
     /// # Errors
     ///
@@ -371,23 +395,27 @@ impl<T: RealEndpoint> Evaluator<T> {
         if target.is_unlimited() {
             return Err(RealError::Limit);
         }
-        if target.precision() <= self.progress.precision {
-            return if self.active.is_some() {
-                self.step()
-            } else {
-                Ok(())
-            };
+        if target.precision() == self.progress.precision
+            && let Some(pass) = self.active.take()
+        {
+            // Finish the current kernel before requesting any additional
+            // uniform work at this precision.
+            self.poll_pass(pass, None)?;
         }
-        self.advance(target.precision(), None).map(|_| ())
+        if target.precision() <= self.uniform {
+            return Ok(());
+        }
+        self.advance(target.precision(), Schedule::Uniform, None)
+            .map(|_| ())
     }
 
     /// Revisit uncertain nodes while retaining exact results and intersections.
-    fn advance(&mut self, p: usize, units: Option<usize>) -> Result<bool, RealError> {
-        if self.progress.precision == p
-            && let Some(pass) = self.active.take()
-        {
-            return self.poll_pass(pass, units);
-        }
+    fn advance(
+        &mut self,
+        p: usize,
+        schedule: Schedule<T>,
+        units: Option<usize>,
+    ) -> Result<bool, RealError> {
         let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
         if let Some(pass) = self.active.take() {
             self.cache = pass.into_cache();
@@ -401,6 +429,7 @@ impl<T: RealEndpoint> Evaluator<T> {
                 cx,
                 meter,
                 core::mem::take(&mut self.cache),
+                schedule,
             );
             return self.poll_pass(pass, units);
         }
@@ -409,10 +438,12 @@ impl<T: RealEndpoint> Evaluator<T> {
             &mut cx,
             &meter,
             &mut self.cache,
-            &mut SharedSeries::new()
+            &mut SharedSeries::new(),
+            &schedule,
         ));
         self.progress = meter.progress.get();
-        self.finish_pass(result, cx).map(|()| true)
+        self.finish_pass(result, cx, schedule.prior_width())
+            .map(|()| true)
     }
 
     /// Publish only a completed pass. A pause preserves the previous root.
@@ -425,8 +456,9 @@ impl<T: RealEndpoint> Evaluator<T> {
         self.progress = progress;
         match result {
             Poll::Ready((result, cx)) => {
+                let prior_width = pass.prior_width;
                 self.cache = pass.into_cache();
-                self.finish_pass(result, cx)?;
+                self.finish_pass(result, cx, prior_width)?;
                 Ok(true)
             }
             Poll::Pending => {
@@ -441,7 +473,16 @@ impl<T: RealEndpoint> Evaluator<T> {
         &mut self,
         result: Result<Bounds<T>, RealError>,
         cx: T::Context,
+        prior_width: Option<i64>,
     ) -> Result<(), RealError> {
+        if prior_width.is_none() {
+            self.uniform = self.progress.precision;
+        }
+        self.force_uniform = prior_width.is_some_and(|prior| match &result {
+            Ok(bounds) if bounds.is_singleton() => false,
+            Ok(bounds) => local::width(bounds, &mut { cx }).is_none_or(|w| w >= prior),
+            Err(_) => true,
+        });
         let err = match result {
             Ok(current) => {
                 self.best = match self.best.take() {
@@ -589,8 +630,8 @@ impl<T: RealEndpoint> Node<T> {
         values.get(&core::ptr::from_ref(self)).cloned()
     }
 
-    /// Evaluate every node once at the precision of `cx`.
-    /// Iterative postorder. All nodes stay alive under self throughout
+    /// Visit the required nodes in iterative postorder.
+    /// All nodes stay alive under self throughout
     /// evaluation, so pointer identity suffices for the cache.
     async fn pass(
         &self,
@@ -598,16 +639,21 @@ impl<T: RealEndpoint> Node<T> {
         meter: &Meter,
         cache: &mut BTreeMap<*const Node<T>, Enclosed<T>>,
         shared: &mut SharedSeries<T>,
+        schedule: &Schedule<T>,
     ) -> Result<Bounds<T>, RealError> {
         let mut stack = vec![self];
-        let precision = cx.precision();
-        let ready =
-            |entry: &&Enclosed<T>| entry.precision == precision || entry.bounds.is_singleton();
+        let uniform = cx.precision();
+        let pass = meter.progress.get().passes;
+        let ready = |key, entry: &&Enclosed<T>| schedule.ready(key, entry, uniform, pass);
         while let Some(x) = stack.pop() {
             let key = core::ptr::from_ref(x);
-            if cache.get(&key).filter(ready).is_some() {
+            if cache.get(&key).filter(|e| ready(key, e)).is_some() {
                 meter.charge(|p| &mut p.cache_hits)?;
                 continue;
+            }
+            let precision = schedule.precision(key, uniform);
+            if cx.precision() != precision {
+                *cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
             }
             // Heights depend on the graph alone. Reuse even a negative
             // result when computing a tighter enclosure on a later pass.
@@ -640,7 +686,11 @@ impl<T: RealEndpoint> Node<T> {
                 }
                 Node::Pi => {
                     meter.node().await?;
-                    let bounds = if let Some(first) = shared.pi.and_then(|ptr| cache.get(&ptr)) {
+                    let bounds = if let Some(first) = shared
+                        .pi
+                        .and_then(|ptr| cache.get(&ptr))
+                        .filter(|e| e.precision == precision)
+                    {
                         first.bounds.clone()
                     } else {
                         let bounds = series::pi_kernel(cx, meter).await?;
@@ -650,36 +700,38 @@ impl<T: RealEndpoint> Node<T> {
                     (bounds, None)
                 }
                 Node::Apply(op, a) => {
-                    let Some(y) = cache.get(&Rc::as_ptr(&a.node)).filter(ready) else {
+                    let child = Rc::as_ptr(&a.node);
+                    let Some(y) = cache.get(&child).filter(|e| ready(child, e)) else {
                         stack.extend([x, &a.node]);
                         continue;
                     };
                     meter.node().await?;
                     let offset = op.offset(&a.node, |node| {
-                        cache
-                            .get(&core::ptr::from_ref(node))
-                            .filter(ready)
-                            .map(|e| &e.bounds)
+                        let key = core::ptr::from_ref(node);
+                        cache.get(&key).filter(|e| ready(key, e)).map(|e| &e.bounds)
                     });
                     // A binary node schedules its operands consecutively.
                     // Keep a completed second component through a budget
                     // interruption so it still receives its own node charge.
-                    let bounds = if let Some((_, bounds)) =
-                        shared.peer.take_if(|(peer, _)| *peer == key)
+                    let bounds = if let Some((_, _, bounds)) = shared
+                        .peer
+                        .take_if(|(peer, p, _)| *peer == key && *p == precision)
                     {
                         bounds
                     } else if let Some(next) = stack.last().copied()
                         && let Node::Apply(peer, b) = next
                         && Rc::ptr_eq(&a.node, &b.node)
+                        && let next_key = core::ptr::from_ref(next)
+                        && schedule.precision(next_key, uniform) == precision
                         && cache
-                            .get(&core::ptr::from_ref(next))
-                            .filter(ready)
+                            .get(&next_key)
+                            .filter(|e| ready(next_key, e))
                             .is_none()
                         && let Some((left, right)) = op
                             .paired(*peer, &y.bounds, offset.as_ref(), cx, meter)
                             .await?
                     {
-                        shared.peer = Some((core::ptr::from_ref(next), right));
+                        shared.peer = Some((next_key, precision, right));
                         left
                     } else {
                         let result = if let Some(offset) = offset {
@@ -716,18 +768,34 @@ impl<T: RealEndpoint> Node<T> {
                     (bounds, height)
                 }
                 Node::Combine(op, a, b) => {
+                    let left = Rc::as_ptr(&a.node);
+                    let right = Rc::as_ptr(&b.node);
                     let (Some(y), Some(z)) = (
-                        cache.get(&Rc::as_ptr(&a.node)).filter(ready),
-                        cache.get(&Rc::as_ptr(&b.node)).filter(ready),
+                        cache.get(&left).filter(|e| ready(left, e)),
+                        cache.get(&right).filter(|e| ready(right, e)),
                     ) else {
                         stack.extend([x, &b.node, &a.node]);
                         continue;
                     };
+                    let displacement = x.root_displacement();
+                    if let Some(arg) = displacement
+                        && matches!(schedule, Schedule::Local { .. })
+                        && let arg_key = core::ptr::from_ref(arg)
+                        && cache.get(&arg_key).filter(|e| ready(arg_key, e)).is_none()
+                    {
+                        stack.extend([x, arg]);
+                        continue;
+                    }
                     meter.node().await?;
                     x.combine_at(*op, (a, b), (y, z), cache, cx, meter).await?
                 }
             };
-            x.cache_bound(bounds, height, cx, cache)?;
+            let uniform_precision = if matches!(schedule, Schedule::Uniform) {
+                precision
+            } else {
+                local::uniform_precision(x, precision, cache)
+            };
+            x.cache_bound(bounds, height, cx, cache, uniform_precision, pass)?;
         }
         cache
             .get(&core::ptr::from_ref(self))
@@ -768,7 +836,7 @@ impl<T: RealEndpoint> Node<T> {
                 prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
             ));
         }
-        let bounds = op
+        let original = op
             .evaluate(&y.bounds, &z.bounds, cx, meter)
             .await
             .inspect_err(|_| match op {
@@ -786,7 +854,21 @@ impl<T: RealEndpoint> Node<T> {
                     }
                 }
                 _ => {}
-            })?;
+            });
+        let stable = self.root_displacement().and_then(|arg| {
+            if original.as_ref().is_ok_and(Bounds::is_singleton) {
+                return None;
+            }
+            let displacement = &cache.get(&core::ptr::from_ref(arg))?.bounds;
+            root_difference::enclose(displacement, &y.bounds, &z.bounds, *cx)
+        });
+        let bounds = match (original, stable) {
+            (Ok(bounds), Some(stable)) => bounds
+                .intersection(stable)
+                .ok_or(RealError::Arithmetic(ConversionError::Invalid))?,
+            (Err(_), Some(stable)) => stable,
+            (original, None) => original?,
+        };
         let height = prior.unwrap_or_else(|| {
             y.height
                 .as_deref()
@@ -804,6 +886,8 @@ impl<T: RealEndpoint> Node<T> {
         height: Option<Rc<Height>>,
         cx: &mut T::Context,
         cache: &mut Cache<T>,
+        uniform: usize,
+        pass: usize,
     ) -> Result<(), RealError> {
         let precision = cx.precision();
         let key = core::ptr::from_ref(self);
@@ -847,6 +931,8 @@ impl<T: RealEndpoint> Node<T> {
                 bounds,
                 height,
                 precision,
+                uniform,
+                pass,
             },
         );
         Ok(())

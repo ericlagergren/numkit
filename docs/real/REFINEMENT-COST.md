@@ -203,6 +203,70 @@ process contributes only one observation per case.
 | binary | 4096 | Subtract | 6 | 1152 | 1.33 ± 0.09 | 4861 | 33040 | 3666.37 ± 120.46 |
 | binary | 4096 | Divide | 7 | 1344 | 1.01 ± 0.13 | 6266 | 40016 | 12235.41 ± 8578.46 |
 
+## Point rewrite and local refinement
+
+The subtraction now uses the original displacement δ to enclose
+δ / (√(1 + δ) + 1) once the square root's domain has been certified.
+It intersects that enclosure with ordinary subtraction. All 18 tight
+cases pass at the original starting precisions, targets and ceilings.
+The [regression test](../../crates/numkit/tests/real/root_difference.rs)
+checks the polynomial containment and relative width exactly. In this
+table, P is the final significant working precision and B is the achieved
+relative accuracy in bits.
+
+| Target bits | Decimal cap | Decimal P | Decimal B | Binary cap | Binary P | Binary B |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 20 | 20 | 63 | 64 | 64 | 62 |
+| 54 | 26 | 20 | 63 | 86 | 64 | 62 |
+| 113 | 44 | 40 | 130 | 145 | 128 | 126 |
+| 233 | 80 | 80 | 262 | 265 | 256 | 254 |
+| 256 | 87 | 80 | 262 | 288 | 288 | 286 |
+| 333 | 110 | 110 | 362 | 365 | 365 | 363 |
+| 512 | 164 | 160 | 528 | 544 | 544 | 542 |
+| 3322 | 1010 | 1010 | 3352 | 3354 | 3354 | 3352 |
+| 13607 | 4106 | 4106 | 13636 | 13639 | 13639 | 13637 |
+
+The same probe's `--shared` argument compares `step()` with doubling
+through explicit calls to `refine_with`. The binary workload is
+((2¹³² + 1/3) − 2¹³² + exp(1)) + exp(1), with one shared `exp(1)`
+node. Both policies start at 16 bits and must certify an absolute width
+of 2⁻⁸. The probe verifies containment against 1/3 plus twice the
+independent exponential witness above. It checks the width using exact
+endpoint rationals.
+
+Uniform doubling used 16, 32, 64, 128 and 256 bits on each uncertain
+node. The already exact leaves needed only the initial pass. This is the
+corresponding adaptive trace of node evaluations. A dash means the cached
+enclosure was reused.
+
+| Pass | 1/3 | Large sum | Difference | exp(1) | First addition | Final addition |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 16 | 16 | 16 | 16 | 16 | 16 |
+| 2 | — | 32 | 21 | — | 20 | 19 |
+| 3 | — | 64 | 37 | — | 36 | 35 |
+| 4 | — | 128 | 69 | — | 68 | 67 |
+| 5 | — | 148 | 69 | 20 | 68 | 67 |
+
+Only two adaptive evaluations used 128 bits or more, compared with
+twelve under uniform doubling. The
+[trace test](../../crates/numkit/src/real/adaptive/local.rs)
+checks the same result and counters when each pass is driven by
+one-unit slices.
+
+The shared probe built revision `8736e5f5` with Rust 1.94.0 at release
+optimization level 1 on x86-64 Linux 6.18.64, logical CPU 4 of an AMD
+EPYC 9V74 guest. Each of
+five processes ran six warm trials with both policies. The table gives
+the median of the process medians and their median absolute deviation.
+Work and peak heap storage matched across all trials. To reproduce,
+set `CARGO_PROFILE_RELEASE_OPT_LEVEL=1` for the release build command
+above, then pass `--shared` to the executable.
+
+| Policy | Passes | Nodes | Cache hits | Series terms | Reductions | Peak bytes | Warm μs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uniform doubling | 5 | 32 | 14 | 118 | 5 | 2984 | 984.97 ± 242.28 |
+| Local refinement | 5 | 25 | 13 | 17 | 2 | 2568 | 142.81 ± 58.95 |
+
 ## Cooperative passes
 
 The [resumption probe](../../tools/noalloc/examples/resumption_cost.rs)

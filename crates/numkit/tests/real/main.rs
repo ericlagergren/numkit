@@ -110,6 +110,7 @@ mod ray;
 mod reductions;
 mod resumption;
 mod review_regressions;
+mod root_difference;
 mod root_series;
 mod separation;
 mod series;
