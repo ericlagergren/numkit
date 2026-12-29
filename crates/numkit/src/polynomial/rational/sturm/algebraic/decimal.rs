@@ -4,7 +4,7 @@ use core::cmp::Ordering;
 
 use num_integer::Integer;
 
-use super::{AlgebraicReal, BigInt, ConversionError, Rational, common_denominator};
+use super::{AlgebraicReal, BigInt, ConversionError, Rational};
 use crate::{BigUint, Context, Decimal, coeff};
 
 /// A nonzero root searched by magnitude.
@@ -23,15 +23,15 @@ enum Position {
     Between(BigUint),
 }
 
-/// Numerator and denominator of 10^e. Here |e| ≤ Context::MAX_PRECISION + 309,
-/// which fits usize on both 32- and 64-bit targets.
-fn ten(e: i64) -> (BigUint, BigUint) {
-    let power = coeff::ten(e.unsigned_abs() as usize);
-    if e < 0 {
+/// Numerator and denominator of a representable power of ten.
+fn ten(e: i64) -> Result<(BigUint, BigUint), ConversionError> {
+    let index = usize::try_from(e.unsigned_abs()).map_err(|_| ConversionError::Range)?;
+    let power = coeff::ten(index);
+    Ok(if e < 0 {
         (BigUint::ONE, power)
     } else {
         (power, BigUint::ONE)
-    }
+    })
 }
 
 impl Magnitude<'_> {
@@ -46,19 +46,39 @@ impl Magnitude<'_> {
 
     /// Return ±10^e with the sign of the root.
     fn decade(&self, e: i64) -> Result<Rational, ConversionError> {
-        let (n, d) = ten(e);
+        let (n, d) = ten(e)?;
         let n = BigInt::from(n);
         Rational::from_ratio(if self.negative { -n } else { n }, d)
     }
 
-    /// For any nonzero root, both it and its reciprocal satisfy a
-    /// Cauchy bound at most 1 + (2^512 − 1)^2 < 10^309. For the
-    /// reciprocal, reverse the polynomial after removing zero roots.
+    /// Find e with 10^e ≤ |root| < 10^(e+1). Expand from one toward
+    /// the root, so a large coefficient alone needs no large power.
+    /// The nonzero magnitude is finite, so doubling the exponent
+    /// magnitude eventually brackets it or reaches a type limit.
     fn adjusted(&self) -> Result<i64, ConversionError> {
-        let (mut lo, mut hi) = (-309, 309);
+        let below = |e| -> Result<bool, ConversionError> {
+            Ok(self.order(self.root.compare_at(&self.decade(e)?)).is_lt())
+        };
+        let (mut lo, mut hi) = if below(0)? {
+            let (mut lo, mut hi) = (-1, 0);
+            while below(lo)? {
+                hi = lo;
+                lo = lo.checked_mul(2).ok_or(ConversionError::Range)?;
+            }
+            (lo, hi)
+        } else {
+            let (mut lo, mut hi) = (0, 1);
+            while !below(hi)? {
+                lo = hi;
+                hi = hi.checked_mul(2).ok_or(ConversionError::Range)?;
+            }
+            (lo, hi)
+        };
+        // The bracket stays on one side of zero. Its width is one
+        // or half the last doubled magnitude, so subtraction fits i64.
         while hi - lo > 1 {
             let mid = lo + (hi - lo) / 2;
-            if self.order(self.root.compare_at(&self.decade(mid)?)).is_lt() {
+            if below(mid)? {
                 hi = mid;
             } else {
                 lo = mid;
@@ -116,20 +136,17 @@ impl Magnitude<'_> {
         }
     }
 
-    /// Clearing the original denominators gives an integer leading
-    /// coefficient D of at most 512 + 1,024 bits. The rational root
-    /// theorem makes D·root integral exactly for rational roots.
+    /// The selected square-free factor already has integer coefficients.
+    /// By the rational root theorem, |lead|·root is integral precisely
+    /// when the root is rational.
     fn rational(&self, adjusted: i64) -> Result<Position, ConversionError> {
-        let coefficients = self.root.polynomial.coefficients();
-        let lead = coefficients.first().ok_or(ConversionError::Invalid)?;
-        let common = common_denominator(coefficients, AlgebraicReal::MAX_DENOMINATOR_BITS);
-        let d = lead.numerator().magnitude() * (common / lead.denominator());
+        let d = self.root.factor.lead.magnitude().clone();
         self.locate(adjusted, BigUint::ONE, d)
     }
 
     /// Produce one guard digit and a true sticky bit, or an exact
-    /// fraction. For large requests first try the smaller rational
-    /// grid so a short terminating result needs no precision-sized power.
+    /// fraction. For large requests first try the rational grid so
+    /// a short terminating result needs no precision-sized power.
     fn convert(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
         let e = self.adjusted()?;
         let p = cx.precision();
@@ -140,10 +157,9 @@ impl Magnitude<'_> {
                 Position::Between(_) => {}
             }
         }
-        // Context::MAX_PRECISION leaves room for the guard digit
-        // and for subtracting p from a signed exponent in [−309, 308].
-        let exponent = e - p as i64;
-        let (n, d) = ten(exponent);
+        // Context::MAX_PRECISION fits i64. The grid exponent must too.
+        let exponent = e.checked_sub(p as i64).ok_or(ConversionError::Range)?;
+        let (n, d) = ten(exponent)?;
         // 10^p ≤ |root| / 10^exponent < 10^(p+1).
         Ok(match self.locate(e, n, d)? {
             Position::Exact(q) => q.to_decimal(cx),

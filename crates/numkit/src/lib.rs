@@ -80,6 +80,8 @@ mod minimum;
 pub mod money;
 #[cfg(feature = "alloc")]
 pub mod nonlinear;
+#[cfg(feature = "alloc")]
+mod octonion;
 mod ordered;
 #[cfg(feature = "alloc")]
 pub mod orthogonal;
@@ -222,6 +224,8 @@ pub use midpoint::Rounding;
 pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
 #[cfg(feature = "alloc")]
 pub use num_bigint::{BigInt, BigUint};
+#[cfg(feature = "alloc")]
+pub use octonion::Octonion;
 pub use ordered::{Finite, Total};
 pub use pairs::{Complex, ComplexParseError, Dual, PairScalar};
 #[doc(inline)]

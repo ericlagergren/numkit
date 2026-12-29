@@ -4,7 +4,12 @@ use super::{Context, Float, Status, sinc};
 use crate::Rounding;
 
 /// Bound tan(πf), or its reciprocal, for 0 < f < 1/4.
-fn magnitude(f: &Float, reciprocal: bool, bits: usize) -> Option<(Float, Float)> {
+fn magnitude(
+    f: &Float,
+    reciprocal: bool,
+    bits: usize,
+    pi: &(Float, Float),
+) -> Option<(Float, Float)> {
     let work = Context::new(bits).ok()?;
     let mut down = work.with_rounding(Rounding::Floor);
     let mut up = work.with_rounding(Rounding::Ceiling);
@@ -15,12 +20,12 @@ fn magnitude(f: &Float, reciprocal: bool, bits: usize) -> Option<(Float, Float)>
         let shift = f.adjusted();
         let mut u = f.clone();
         u.exp -= shift;
-        let a = sinc::angle(&mut down, &u)?;
-        let b = sinc::angle(&mut up, &u)?;
+        let a = sinc::angle(&mut down, &u, &pi.0)?;
+        let b = sinc::angle(&mut up, &u, &pi.1)?;
         (a, up.next_plus(&b), shift)
     } else {
-        let a = sinc::angle(&mut down, f)?;
-        let b = sinc::angle(&mut up, f)?;
+        let a = sinc::angle(&mut down, f, &pi.0)?;
+        let b = sinc::angle(&mut up, f, &pi.1)?;
         let (s_lo, s_hi) = sinc::series(work, &a, &b, false)?;
         let (c_lo, c_hi) = sinc::series(work, &a, &b, true)?;
         let lower = down.mul(&a, &s_lo);
@@ -87,6 +92,6 @@ impl Context {
         if reciprocal {
             f = half - f;
         }
-        self.refine_turn(negative, |bits| magnitude(&f, reciprocal, bits))
+        self.refine_turn(negative, |bits, pi| magnitude(&f, reciprocal, bits, pi))
     }
 }

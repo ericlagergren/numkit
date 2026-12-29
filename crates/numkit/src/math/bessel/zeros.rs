@@ -6,7 +6,7 @@ use crate::math::zeros;
 /// Undo the positive power-of-ten scaling for interpolation.
 fn sample(x: &Decimal, m: u32, p: usize) -> Option<Decimal> {
     let mut y = zeros::signed(p, |p| {
-        let (lo, hi, _) = series(x, m, false, p)?;
+        let (lo, hi, _) = series(x, m, false, 64, p)?;
         Some((lo, hi))
     })?;
     y.exp += x.adjusted() * i64::from(m);
