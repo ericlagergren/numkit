@@ -54,7 +54,7 @@ fn independent_reference_values() -> Test {
 }
 
 #[test]
-fn jump_sides_and_unresolved_comparisons() -> Test {
+fn jump_sides_beyond_320_digits() -> Test {
     let one = Decimal::ONE;
     let mut c = Context::new(2)?;
     let mut down = Context::new(120)?.with_rounding(Rounding::Floor);
@@ -69,17 +69,21 @@ fn jump_sides_and_unresolved_comparisons() -> Test {
     assert_eq!(c.poisson_isf(&exact.sub(&one, &low), &one), Decimal::ZERO);
     assert_eq!(c.poisson_isf(&exact.sub(&one, &high), &one), one);
     assert_eq!(c.clear_status(), Status::EMPTY);
-    let mut wide = Context::new(400)?;
-    let unresolved = wide.exp_certified(&(-&one));
-    assert!(c.poisson_inv(&unresolved, &one).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    // The reverse survival sum also has to resolve the jump independently.
+    let mut wide = Context::new(400)?.with_rounding(Rounding::Floor);
+    let low = wide.exp_certified(&(-&one));
+    let high = wide.next_plus(&low);
+    assert_eq!(c.poisson_inv(&low, &one), Decimal::ZERO);
+    assert_eq!(c.poisson_inv(&high, &one), one);
+    // F(2; 2) = 5 exp(−2). The reverse survival test must decide
+    // both sides without forming a low-precision complement.
     let two = Decimal::from(2);
     let e = wide.exp_certified(&(-&two));
-    let jump = exact.mul(&e, &Decimal::from(5));
-    let q = exact.sub(&one, &jump);
-    assert!(c.poisson_isf(&q, &two).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for (x, k) in [(e.clone(), 2), (wide.next_plus(&e), 3)] {
+        let jump = exact.mul(&x, &Decimal::from(5));
+        let q = exact.sub(&one, &jump);
+        assert_eq!(c.poisson_isf(&q, &two), Decimal::from(k));
+    }
+    assert_eq!(c.clear_status(), Status::EMPTY);
     Ok(())
 }
 
@@ -131,9 +135,14 @@ fn range_invalid_parameters_and_limits() -> Test {
         "NaN3"
     );
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    assert!(c.poisson_pmf(i64::MAX, &one).is_nan());
-    assert!(c.poisson_sf(16384, &one).is_nan());
-    assert!(c.poisson_inv(&half, &Decimal::from(4097)).is_nan());
+    assert_eq!(c.poisson_pmf(i64::MAX, &one), Decimal::ZERO);
+    assert!(c.clear_status().contains(Status::UNDERFLOW));
+    assert_eq!(c.poisson_sf(16384, &one), "2e-61941".parse::<Decimal>()?);
+    c.clear_status();
+    assert!(
+        c.poisson_inv(&half, &"1e1000000".parse::<Decimal>()?)
+            .is_nan()
+    );
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     // A one-digit context cannot return 15 exactly.
     assert!(c.poisson_inv(&half, &Decimal::from(15)).is_nan());
@@ -165,7 +174,7 @@ fn very_small_tails_and_rounding_direction() -> Test {
 }
 
 #[test]
-fn monotone_quantiles_and_exhausted_sweep() -> Test {
+fn monotone_quantiles_and_long_tail() -> Test {
     let mut c = Context::new(3)?;
     let rate = Decimal::new(2375, 2);
     let mut previous = Decimal::ZERO;
@@ -179,7 +188,53 @@ fn monotone_quantiles_and_exhausted_sweep() -> Test {
     }
     assert_eq!(c.clear_status(), Status::EMPTY);
     let tail: Decimal = "1e-10000".parse()?;
-    assert!(c.poisson_isf(&tail, &Decimal::from(4096)).is_nan());
-    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    let mut c = Context::new(5)?;
+    // mpmath, 75 digits. The adjacent strict tails are
+    // 4.378588… × 10^-10000 and 7.387464… × 10^-10001.
+    assert_eq!(
+        c.poisson_isf(&tail, &Decimal::from(4096)),
+        Decimal::from(24276)
+    );
+    assert_eq!(c.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn large_counts_rates_and_precision() -> Test {
+    let mut c = Context::new(20)?;
+    // mpmath at 75 digits.
+    assert_eq!(
+        c.poisson_pmf(16384, &Decimal::ONE),
+        "3.0472598312095821263e-61937".parse::<Decimal>()?
+    );
+    assert_eq!(
+        c.poisson_sf(16384, &Decimal::ONE),
+        "1.8598997923940109811e-61941".parse::<Decimal>()?
+    );
+    let rate = Decimal::from(4097);
+    assert_eq!(c.poisson_inv(&Decimal::new(5, 1), &rate), rate);
+    let mut wide = Context::new(1025)?;
+    let minus_one = -Decimal::ONE;
+    assert_eq!(
+        wide.poisson_pmf(0, &Decimal::ONE),
+        wide.exp_certified(&minus_one)
+    );
+    Ok(())
+}
+
+#[test]
+fn tiny_mass_correction_can_cross_a_rounding_boundary() -> Test {
+    let mut c = Context::new(5)?.with_rounding(Rounding::Floor);
+    let mut exact = Context::UNLIMITED;
+    let boundary: Decimal = "1e-40".parse()?;
+    // λ exp(−λ) = λ − λ² + O(λ³). A perturbation of half
+    // the square is insufficient to stay above this decimal boundary.
+    let below = exact.add(&boundary, &"5e-81".parse::<Decimal>()?);
+    let above = exact.add(&boundary, &"2e-80".parse::<Decimal>()?);
+    assert_eq!(c.poisson_pmf(1, &below), c.next_minus(&boundary));
+    assert_eq!(c.poisson_pmf(1, &above), boundary);
+    let tiny: Decimal = "1e-1000000".parse()?;
+    assert_eq!(c.poisson_pmf(1, &tiny), c.next_minus(&tiny));
+    assert_eq!(c.poisson_cdf(0, &tiny), c.next_minus(&Decimal::ONE));
     Ok(())
 }

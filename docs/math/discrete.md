@@ -94,8 +94,8 @@ The [reference generator](../../tools/discrete_quantiles.py) checks both
 sides of each jump using integer binomial coefficients and exact fractions
 or 8,192-bit Arb incomplete gamma enclosures for [Poisson](poisson.md).
 The [Rust test](../../crates/numkit/tests/discrete_quantiles.rs) reads the
-54 checked counts without external dependencies. The cases include both
-limits on the Poisson rate, its largest supported count, and binomial
+54 checked counts without external dependencies. The cases include
+Poisson rates from 10⁻⁴⁰⁹⁶ to 4,096, a count of 16,383 and binomial
 inputs at the trial and denominator budgets together.
 
 SciPy 1.17 and [Boost.Math 1.83](../../tools/discrete_quantiles.cpp) also
