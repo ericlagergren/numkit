@@ -1,12 +1,13 @@
 //! Binary enclosures, native precision and certificates.
 use core::cmp::Ordering;
 
-use super::Probe;
 use numkit::{
     BigUint, ConversionError, Decimal, Fixed64, MAX_EXPONENT, QuadraticSurd, Rational, Rounding,
     binary::{Context, Float},
     real::{Accuracy, BinaryReal, Bounds, ComputableReal, Real, RealEndpoint, RealError},
 };
+
+use super::Probe;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

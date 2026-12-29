@@ -1,6 +1,7 @@
 //! Exact cancellation of rational linear combinations of logarithms.
 
 use alloc::{collections::BTreeMap, vec::Vec};
+
 use num_integer::Integer;
 
 use super::{BinaryOp, Node, Real, RealEndpoint, UnaryOp};
