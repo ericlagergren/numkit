@@ -116,6 +116,14 @@ the coefficients of f = ∑ cₖ Tₖ in descending degree order. Pass the
 output of `RationalPolynomial::to_chebyshev` directly. The constant c₀
 has its full weight.
 
+The constructor checks that the degree, including leading zeros, fits
+the `u32` indices used by truncation and minimax witnesses. A larger
+degree gives `ConversionError::Range`. The series borrows its slice
+without copying. Limit the coefficient count and bit lengths for
+untrusted inputs. Evaluation takes linear work in rational operations
+and minimax bounds can need O(n log n) operations. Even a constant
+number of intermediate rationals can exhaust memory.
+
 For f of degree n start bₙ₊₁ = bₙ₊₂ = 0 and use the same initial values
 for their derivatives d. Clenshaw's backward recurrence for k = n down
 to 1 gives
@@ -169,7 +177,8 @@ point enclosures expanded on both sides by the mean-value bounds
 For the second bound, Uₖ₋₁ is the sum of T at indices |k−1−2r|
 for r = 0,…,k−1. This follows by taking real parts of the geometric
 sum for Uₖ₋₁(cos θ). Differentiating and using |T′ⱼ| ≤ j² gives
-|T″ₖ| ≤ k ∑ (k−1−2r)² = k²(k²−1)/3.
+|T″ₖ| ≤ k ∑ (k−1−2r)² = k²(k²−1)/3. The undivided product fits
+`u128` for every `u32` index and the division by three is exact.
 
 For T₆₄ on [0.99999, 1] the basic recurrence reaches both global
 caps. The [tests](../../crates/numkit/tests/chebyshev_interval.rs)
@@ -217,7 +226,7 @@ function requires its own bound.
 [Checks](../../crates/numkit/tests/chebyshev_series.rs) compare against
 the first- and second-kind recurrences and exact power-basis evaluation.
 They include an empty series, nonzero constant, endpoint equality and
-the degree cap.
+truncation above degree 10,000, including a target of `u32::MAX`.
 
 ```sh
 cargo test --locked --features alloc --test chebyshev_series

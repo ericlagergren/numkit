@@ -1,0 +1,226 @@
+//! Named operations stored in lazy expressions. Dispatch stays independent of radix.
+
+use super::{
+    Bounds, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, series, shifted,
+};
+
+/// One operation on an enclosed operand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UnaryOp {
+    /// Arithmetic negation.
+    Neg,
+    /// Principal nonnegative square root.
+    Sqrt,
+    /// Natural exponential.
+    Exp,
+    /// Natural logarithm on positive inputs.
+    Ln,
+    /// Identity on the strictly positive reals.
+    ExpLn,
+    /// Natural exponential minus one.
+    ExpM1,
+    /// Natural logarithm of one plus the input.
+    Ln1p,
+    /// Sine in radians.
+    Sin,
+    /// Cosine in radians.
+    Cos,
+    /// Tangent in radians.
+    Tan,
+    /// Principal arcsine.
+    Asin,
+    /// Principal arccosine.
+    Acos,
+    /// Principal arctangent.
+    Atan,
+    /// Hyperbolic sine.
+    Sinh,
+    /// Hyperbolic cosine.
+    Cosh,
+    /// Hyperbolic tangent.
+    Tanh,
+    /// Inverse hyperbolic sine.
+    Asinh,
+    /// Nonnegative inverse hyperbolic cosine.
+    Acosh,
+    /// Inverse hyperbolic tangent.
+    Atanh,
+    /// Gaussian error function.
+    Erf,
+    /// Complementary Gaussian error function.
+    Erfc,
+    /// Standard normal lower tail.
+    NormalCdf,
+    /// Standard normal upper tail.
+    NormalSf,
+    /// Standard normal lower quantile.
+    NormalInv,
+    /// Standard normal inverse survival probability.
+    NormalIsf,
+}
+
+/// One operation on two enclosed operands, in expression order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BinaryOp {
+    /// Sum of the two inputs.
+    Add,
+    /// First input minus second.
+    Sub,
+    /// Product of the two inputs.
+    Mul,
+    /// First input divided by second.
+    Div,
+    /// Principal angle with operands in (y, x) order.
+    Atan2,
+}
+
+impl UnaryOp {
+    /// Evaluate an operation after its input has been enclosed and charged.
+    pub(super) fn evaluate<T: RealEndpoint>(
+        &self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
+            Self::Asinh => inverse_hyperbolic::asinh(x, cx, meter),
+            Self::Acosh => inverse_hyperbolic::acosh(x, cx, meter),
+            Self::Atanh => inverse_hyperbolic::atanh(x, cx, meter),
+            Self::ExpM1 => shifted::exp_m1(x, cx, meter),
+            Self::Ln1p => shifted::ln_1p(x, cx, meter),
+            Self::Erf => erf::erf(x, cx, meter),
+            Self::Erfc => erf::erfc(x, cx, meter),
+            Self::NormalCdf => erf::normal::cdf(x, cx, meter),
+            Self::NormalSf => erf::normal::sf(x, cx, meter),
+            Self::NormalInv => erf::normal::inverse::inv(x, cx, meter),
+            Self::NormalIsf => erf::normal::inverse::isf(x, cx, meter),
+            Self::Sin => series::sin(x, cx, meter),
+            Self::Cos => series::cos(x, cx, meter),
+            Self::Tan => series::tan(x, cx, meter),
+            Self::Sinh => series::sinh(x, cx, meter),
+            Self::Cosh => series::cosh(x, cx, meter),
+            Self::Tanh => series::tanh(x, cx, meter),
+            Self::Atan => series::Inverse::Atan.enclose(x, cx, meter),
+            Self::Acos => series::Inverse::Acos.enclose(x, cx, meter),
+            Self::Asin => series::Inverse::Asin.enclose(x, cx, meter),
+            Self::Neg => Ok(x.clone().try_neg()?),
+            Self::Exp => series::exp(x, cx, meter),
+            Self::Ln => series::ln(x, cx, meter),
+            Self::ExpLn => {
+                series::log_domain(x)?;
+                Ok(x.clone())
+            }
+            Self::Sqrt => {
+                let (lo, hi) = x.as_bounds();
+                if hi < &T::ZERO {
+                    return Err(RealError::Domain);
+                }
+                if lo < &T::ZERO {
+                    return Err(RealError::Unresolved);
+                }
+                Ok(x.sqrt_with(cx)?)
+            }
+        }
+    }
+}
+
+impl BinaryOp {
+    /// Evaluate after checking any identities that depend on the expression graph.
+    pub(super) fn evaluate<T: RealEndpoint>(
+        &self,
+        a: &Bounds<T>,
+        b: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        match self {
+            Self::Add => Ok(a.add_with(b, cx)?),
+            Self::Sub => super::subtract(a, b, cx, meter),
+            Self::Mul => Ok(a.mul_with(b, cx)?),
+            Self::Div => super::quotient(a, b, cx, meter),
+            Self::Atan2 => {
+                let (y, x) = (a, b);
+                if y.contains_zero() && x.contains_zero() {
+                    return Err(if y.is_singleton() && x.is_singleton() {
+                        RealError::Domain
+                    } else {
+                        RealError::Unresolved
+                    });
+                }
+                let (lo, hi) = y.as_bounds();
+                if x.as_bounds().0 < &T::ZERO
+                    && y.contains_zero()
+                    && (!y.is_singleton() || lo.is_sign_negative() != hi.is_sign_negative())
+                {
+                    return Err(RealError::Unresolved);
+                }
+                series::polar(y, x, cx, meter)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::rc::Rc;
+
+    use super::{BinaryOp, UnaryOp};
+    use crate::real::{DecimalReal as Real, Node};
+
+    #[test]
+    fn unary_constructors_name_their_operation_and_retain_the_input() {
+        let input = Real::from(1);
+        for (value, expected) in [
+            (-&input, UnaryOp::Neg),
+            (input.clone().sqrt(), UnaryOp::Sqrt),
+            (input.clone().exp(), UnaryOp::Exp),
+            (input.clone().ln(), UnaryOp::Ln),
+            (input.clone().ln().exp(), UnaryOp::ExpLn),
+            (input.clone().exp_m1(), UnaryOp::ExpM1),
+            (input.clone().ln_1p(), UnaryOp::Ln1p),
+            (input.clone().sin(), UnaryOp::Sin),
+            (input.clone().cos(), UnaryOp::Cos),
+            (input.clone().tan(), UnaryOp::Tan),
+            (input.clone().asin(), UnaryOp::Asin),
+            (input.clone().acos(), UnaryOp::Acos),
+            (input.clone().atan(), UnaryOp::Atan),
+            (input.clone().sinh(), UnaryOp::Sinh),
+            (input.clone().cosh(), UnaryOp::Cosh),
+            (input.clone().tanh(), UnaryOp::Tanh),
+            (input.clone().asinh(), UnaryOp::Asinh),
+            (input.clone().acosh(), UnaryOp::Acosh),
+            (input.clone().atanh(), UnaryOp::Atanh),
+            (input.clone().erf(), UnaryOp::Erf),
+            (input.clone().erfc(), UnaryOp::Erfc),
+            (input.clone().normal_cdf(), UnaryOp::NormalCdf),
+            (input.clone().normal_sf(), UnaryOp::NormalSf),
+            (input.clone().normal_inv(), UnaryOp::NormalInv),
+            (input.clone().normal_isf(), UnaryOp::NormalIsf),
+        ] {
+            let Node::Apply(op, x) = &*value.node else {
+                panic!("expected {expected:?}");
+            };
+            assert_eq!(*op, expected);
+            assert!(Rc::ptr_eq(&input.node, &x.node));
+        }
+    }
+
+    #[test]
+    fn binary_constructors_retain_operand_order() {
+        let (a, b) = (Real::from(1), Real::from(2));
+        for (value, expected) in [
+            (&a + &b, BinaryOp::Add),
+            (&a - &b, BinaryOp::Sub),
+            (&a * &b, BinaryOp::Mul),
+            (&a / &b, BinaryOp::Div),
+            (a.clone().atan2(b.clone()), BinaryOp::Atan2),
+        ] {
+            let Node::Combine(op, x, y) = &*value.node else {
+                panic!("expected {expected:?}");
+            };
+            assert_eq!(*op, expected);
+            assert!(Rc::ptr_eq(&a.node, &x.node));
+            assert!(Rc::ptr_eq(&b.node, &y.node));
+        }
+    }
+}

@@ -22,7 +22,7 @@ use crate::{
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Rounding, interval::directed};
 #[cfg(feature = "alloc")]
-use crate::{Convert, FloatContext};
+use crate::{Convert, FloatContext, Status};
 
 /// The closed interval from `center - radius` to `center + radius`.
 ///
@@ -335,8 +335,68 @@ mod complex;
 #[cfg(feature = "alloc")]
 mod products;
 
+/// Preserve the outward endpoint calculation, including its range checks
+/// and flags. A binary radius much smaller than the center can disappear
+/// between adjacent endpoints at the requested precision.
+#[cfg(feature = "alloc")]
+fn linear<C: FloatContext>(
+    a: &Ball<C::Value>,
+    b: &Ball<C::Value>,
+    cx: &mut C,
+    subtract: bool,
+) -> Result<Ball<C::Value>, ConversionError> {
+    let project = |work: &mut C| {
+        let x = a.interval_with(work)?;
+        let y = b.interval_with(work)?;
+        let interval = if subtract {
+            x.sub_with(&y, work)?
+        } else {
+            x.add_with(&y, work)?
+        };
+        Ball::from_interval_with(interval, work)
+    };
+    if <C::Value as crate::Inspect>::RADIX != 2 || cx.is_unlimited() {
+        return project(cx);
+    }
+
+    // Isolate this operation's flags from sticky flags on entry.
+    let mut work = *cx;
+    work.clear_status();
+    let result = project(&mut work);
+    let flags = work.clear_status();
+    cx.raise(flags);
+    let projected = result?;
+    if flags != (Status::INEXACT | Status::ROUNDED) || projected.is_singleton() {
+        return Ok(projected);
+    }
+
+    // The exact range of (a ± r) + (b ± s) or (a ± r) - (b ± s)
+    // has center a + b or a - b and radius r + s. Accept only a
+    // strictly tighter exact result. A subnormal or rounded intermediate
+    // keeps the original enclosure without changing the caller's flags.
+    let mut nearest = work.with_rounding(Rounding::HalfEven);
+    let center = if subtract {
+        nearest.sub(&a.center, &b.center)
+    } else {
+        nearest.add(&a.center, &b.center)
+    };
+    if !nearest.status().is_empty() {
+        return Ok(projected);
+    }
+    let mut up = work.with_rounding(Ceiling);
+    let radius = up.add(&a.radius, &b.radius);
+    if up.status().is_empty() && radius < projected.radius {
+        Ball::new(center, radius)
+    } else {
+        Ok(projected)
+    }
+}
+
 /// Arbitrary-precision balls accumulate arithmetic flags in the supplied
 /// context. The midpoint rounds to nearest even and bounds round outward.
+/// Binary addition and subtraction also check for a narrower exact
+/// center and radius. The context retains flags from forming the
+/// outward endpoint bounds even when the final ball is exact.
 #[cfg(feature = "alloc")]
 impl<T: Arithmetic + Convert> Ball<T> {
     /// Enclose the ball at the given precision and exponent limits.
@@ -389,11 +449,7 @@ impl<T: Arithmetic + Convert> Ball<T> {
         b: &Self,
         cx: &mut impl FloatContext<Value = T>,
     ) -> Result<Self, ConversionError> {
-        Self::from_interval_with(
-            self.interval_with(cx)?
-                .add_with(&b.interval_with(cx)?, cx)?,
-            cx,
-        )
+        linear(self, b, cx, false)
     }
 
     /// Enclose differences at the given precision and exponent limits.
@@ -406,11 +462,7 @@ impl<T: Arithmetic + Convert> Ball<T> {
         b: &Self,
         cx: &mut impl FloatContext<Value = T>,
     ) -> Result<Self, ConversionError> {
-        Self::from_interval_with(
-            self.interval_with(cx)?
-                .sub_with(&b.interval_with(cx)?, cx)?,
-            cx,
-        )
+        linear(self, b, cx, true)
     }
 
     /// Enclose products at the given precision and exponent limits.
