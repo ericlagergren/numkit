@@ -1,10 +1,11 @@
 //! Real arithmetic, adaptive precision and domain handling.
 
-use super::Probe;
 use numkit::{
     Context, Decimal, QuadraticSurd, Rational,
     real::{ComputableReal, DecimalReal as Real, RealError},
 };
+
+use super::Probe;
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 

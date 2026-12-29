@@ -30,7 +30,7 @@ assert_eq!(target.certify_minimax(&best, 0, &Q::ONE, domain, 16)?, Some(false));
 | `Ok(Some(false))` | The pair fails. The degree can be excessive, q can be suboptimal, or E can be wrong. |
 | `Ok(None)` | The current split budget left contacts together in an open interval. Increase the budget to separate them. |
 | `Err(Invalid)` | E is negative or the interval endpoints are equal or reversed. |
-| `Err(Range)` | An input or the split budget exceeds a size limit. |
+| `Err(Range)` | The required contact coefficient array exceeds the platform's allocation size limit. |
 
 The caller supplies both the candidate and the claimed error. A
 best approximant or its error can be irrational. This check alone
@@ -73,13 +73,14 @@ despite having degree at most m.
 
 ## Work and limits
 
-The input degree cap is 16, so the contact polynomial has degree
-at most 32. Each reduced numerator and denominator may have at most
-512 bits. Each polynomial's common coefficient denominator may have
-at most 1,024 bits. These limits apply before the equality shortcuts.
-The degree limit m itself may be larger than either input degree.
+For a nontrivial check the contact polynomial has twice the target
+degree. A target with n coefficients needs 2n−1 contact coefficients.
+The size check on this array is a machine limit and does not guarantee
+that enough memory is available. The requested degree m can be as
+large as `usize::MAX`. Only when m < n−1 do we need to compute m+2.
 
-The split budget is shared by all contacts, up to 4,096 bisections.
+The caller's split budget is shared by all contacts. The search
+allocates regions as needed and stops when the order is known.
 The width target is the original domain width. One distinct root
 in an open region already suffices, even if that root is irrational.
 A zero budget still gives the exact number of contacts. If fewer than
@@ -90,10 +91,14 @@ isolated contact needs one query of the positive factor. These counts
 do not bound the cost of each integer operation. Sturm chain storage
 can grow quadratically in degree, integer coefficients grow during
 factorization and endpoint bit lengths increase with subdivision depth.
+Even a zero split budget can require substantial work. Bound the input
+degree, rational sizes and split budget when accepting untrusted data.
+The historical `MAX_MINIMAX_*` constants no longer restrict requests.
 
 The [tests](../../crates/numkit/tests/rational_minimax.rs) cover
 repeated endpoint contacts, irrational interior contacts, extra runs,
-interior crossings and degree, size and split limits.
+interior crossings, Chebyshev alternation through degree 18, large
+rational inputs and two contacts that separate after 4,097 splits.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test rational_minimax

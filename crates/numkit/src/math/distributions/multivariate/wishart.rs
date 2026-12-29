@@ -1,9 +1,11 @@
 //! Wishart matrices with a real degrees-of-freedom parameter.
 
-use super::super::{Pass, circle, log_gamma, point};
 use alloc::{vec, vec::Vec};
 
-use super::{DIM, Minor, Model, eliminate, unscale};
+use super::{
+    super::{Pass, circle, log_gamma, point},
+    DIM, Minor, Model, eliminate, unscale,
+};
 use crate::{BigInt, Context, Decimal, Operand};
 
 /// A minor of A+tB and its derivative at t=0, both exact integers.

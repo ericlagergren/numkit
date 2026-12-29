@@ -1,9 +1,9 @@
 //! Exact values of classical orthogonal polynomials at rational arguments.
 //!
-//! These functions use three-term recurrences, keeping only two successive
-//! values. The degree is limited to [`MAX_DEGREE`]. The
-//! numerator and denominator of each value can grow with the degree and
-//! input bit lengths. Limit the input sizes when accepting untrusted data.
+//! The scalar Chebyshev functions use binary doubling for any `u32` degree.
+//! The other families use three-term recurrences through [`MAX_DEGREE`].
+//! Limit degrees and input bit lengths for untrusted data. Even a few
+//! exact rational operations can exhaust memory.
 //!
 //! ```
 //! use numkit::{Rational, orthogonal::{chebyshev_t, legendre}};
@@ -21,8 +21,8 @@ mod series;
 pub use minimax::ChebyshevMinimaxBounds;
 pub use series::{ChebyshevSeries, ChebyshevTruncation};
 
-/// Largest accepted polynomial degree. This limits the number of
-/// recurrence steps independently of the size of the supplied rationals.
+/// Largest degree for the rolling recurrences. The scalar Chebyshev
+/// functions [`chebyshev_t`] and [`chebyshev_u`] accept larger indices.
 pub const MAX_DEGREE: u32 = 10_000;
 
 /// Start with P₀ = 1. Each step receives k, Pₖ₋₁ and Pₖ₋₂.
@@ -46,27 +46,64 @@ fn recurrence(
     Ok(current)
 }
 
-/// Chebyshev polynomials share the recurrence Tₖ = 2x Tₖ₋₁ − Tₖ₋₂.
+/// Count bits in a reduced component without copying a large integer.
+fn component_bits(mut words: impl DoubleEndedIterator<Item = u64> + ExactSizeIterator) -> u128 {
+    match words.next_back() {
+        None => 0,
+        Some(high) => words.len() as u128 * 64 + u128::from(64 - high.leading_zeros()),
+    }
+}
+
+/// For 2x = p/q and n > 0, qⁿ divides each reduced denominator.
+/// For |x| ≥ 1 each absolute numerator is at least (|p|/2)ⁿ.
+/// For |x| < 1 the q bound already dominates. See docs/math/orthogonal.md.
+fn check_chebyshev_size(n: u32, twice: &Rational) -> Result<(), ConversionError> {
+    let p = component_bits(twice.numerator_limbs()).saturating_sub(2);
+    let q = component_bits(twice.denominator_limbs()).saturating_sub(1);
+    // num-bigint counts bits in u64. On 32-bit targets each Vec<u32>
+    // also has a byte length bounded by isize::MAX.
+    let limit = if cfg!(target_pointer_width = "32") {
+        (isize::MAX as u128 / size_of::<u32>() as u128) * u128::from(u32::BITS)
+    } else {
+        u128::from(u64::MAX)
+    };
+    if p.max(q) * u128::from(n) >= limit {
+        return Err(ConversionError::Range);
+    }
+    Ok(())
+}
+
+/// Read the index from the high bit down. After prefix k the state is
+/// (Uₖ₋₁, Uₖ), starting at (U₋₁, U₀). No doubled index is materialized.
 fn chebyshev(n: u32, x: &Rational, second_kind: bool) -> Result<Rational, ConversionError> {
+    if n == 0 {
+        return Ok(Rational::ONE);
+    }
+    if n == 1 {
+        return Ok(if second_kind { x + x } else { x.clone() });
+    }
     let twice = x + x;
-    recurrence(
-        n,
-        || {
-            if second_kind {
-                twice.clone()
-            } else {
-                x.clone()
-            }
-        },
-        |_, p, q| Ok(&twice * p - q),
-    )
+    check_chebyshev_size(n, &twice)?;
+    let (mut v, mut u) = (Rational::ZERO, Rational::ONE);
+    for bit in (0..u32::BITS - n.leading_zeros()).rev() {
+        let even = &u * &u - &v * &v;
+        if n & (1 << bit) == 0 {
+            let previous = &v * ((&u + &u) - &twice * &v);
+            (v, u) = (previous, even);
+        } else {
+            let next = &u * (&twice * &u - (&v + &v));
+            (v, u) = (even, next);
+        }
+    }
+    Ok(if second_kind { u } else { u - x * v })
 }
 
 /// Chebyshev polynomial of the first kind, Tₙ(cos θ) = cos(nθ).
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// Returns [`ConversionError::Range`] if a lower bound proves the result
+/// exceeds integer storage. Remaining allocations may exhaust memory.
 pub fn chebyshev_t(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
     chebyshev(n, x, false)
 }
@@ -75,7 +112,8 @@ pub fn chebyshev_t(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// Returns [`ConversionError::Range`] if a lower bound proves the result
+/// exceeds integer storage. Remaining allocations may exhaust memory.
 pub fn chebyshev_u(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
     chebyshev(n, x, true)
 }

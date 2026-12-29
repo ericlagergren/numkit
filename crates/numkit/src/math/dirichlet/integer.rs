@@ -101,8 +101,8 @@ impl Context {
     /// [`Status::DIVISION_BY_ZERO`]. Nonpositive orders round an exact
     /// rational continuation through [`Rational::to_decimal`].
     ///
-    /// Other positive orders require a finite precision of at most 96
-    /// digits. Unsupported sizes, orders, precision and unresolved
+    /// Other positive orders require finite precision. Unsupported
+    /// sizes, orders, precision and unresolved
     /// rounding return quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```

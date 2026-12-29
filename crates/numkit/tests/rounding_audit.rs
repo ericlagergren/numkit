@@ -3,6 +3,7 @@
 #![cfg(feature = "alloc")]
 
 use core::cmp::Ordering;
+
 use numkit::{
     Bid32, BigUint, Context, ConversionError, Decimal as D, MAX_EXPONENT as E, Rounding as R,
     Status,
