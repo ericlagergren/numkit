@@ -1,10 +1,9 @@
 //! Taylor models with a strictly positive expansion interval.
 
-use super::{Bounds, RealError, TaylorModel, midpoint};
-use crate::{
-    FloatContext,
-    real::{RealEndpoint, endpoint::ElementaryBounds},
-};
+use alloc::vec::Vec;
+
+use super::{Bounds, RealError, TaylorModel, guard_context, midpoint};
+use crate::real::{RealEndpoint, endpoint::ElementaryBounds};
 
 impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the natural logarithm on a certified positive range.
@@ -94,7 +93,7 @@ impl Function {
 
         // D = (Y − a)/a. In these coordinates the nonconstant
         // coefficients are rational weights times 1 or sqrt(a).
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let (constant, scale) = match self {
             Self::Log => (a.ln_bounds(&mut work)?, Bounds::singleton(T::ONE)?),
             Self::Root => {
@@ -103,9 +102,26 @@ impl Function {
             }
         };
         let m = y.terms.len();
+        let mut root_iter = matches!(self, Self::Root)
+            .then(|| root_weights::<T>(m, &mut work))
+            .transpose()?;
+        let tail_weight = match self {
+            Self::Log => log_weight::<T>(m, &mut work)?,
+            Self::Root => root_iter
+                .as_mut()
+                .and_then(Vec::pop)
+                .ok_or(RealError::Limit)?,
+        };
         let mut p = y.constant(T::ZERO)?;
         for k in (1..m).rev() {
-            let coefficient = self.weight::<T>(k, &mut work)?.mul_with(&scale, &mut cx)?;
+            let weight = match self {
+                Self::Log => log_weight::<T>(k, &mut work)?,
+                Self::Root => root_iter
+                    .as_mut()
+                    .and_then(Vec::pop)
+                    .ok_or(RealError::Limit)?,
+            };
+            let coefficient = weight.mul_with(&scale, &mut cx)?;
             p.terms[0] = p.terms[0].add_with(&coefficient, &mut cx)?;
             p = p.mul(&d)?;
         }
@@ -114,35 +130,50 @@ impl Function {
         // The Lagrange point lies between Y and a, both in range.
         // Use the same normalized weight at that point for degree m.
         let ratio = range.sub_with(&a, &mut work)?.div_with(&range, &mut work)?;
-        let power = ratio.powi_with(m as i32, &mut work)?;
-        let mut factor = self.weight::<T>(m, &mut work)?;
+        let power = ratio.powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, &mut work)?;
+        let mut factor = tail_weight;
         if matches!(self, Self::Root) {
             factor = factor.mul_with(&range.sqrt_with(&mut work)?, &mut work)?;
         }
         p.remainder = factor.mul_add_with(&power, &p.remainder, &mut cx)?;
         Ok(p)
     }
+}
 
-    /// Taylor coefficient of degree `k` at one.
-    /// For k ≥ 1 the weights are (−1)^(k−1)/k and binom(1/2, k).
-    /// With k ≤ 17 even the unreduced denominator 2^k k! fits in i128.
-    fn weight<T: RealEndpoint>(
-        self,
-        k: usize,
-        cx: &mut T::Context,
-    ) -> Result<Bounds<T>, RealError> {
-        let n = k as i128;
-        let (a, b) = match self {
-            Self::Log => (if k.is_multiple_of(2) { -1 } else { 1 }, n),
-            Self::Root => (
-                (0..n).map(|j| 1 - 2 * j).product::<i128>(),
-                (1..=n).map(|j| 2 * j).product::<i128>(),
-            ),
-        };
-        let numerator = Bounds::singleton(T::from(a))?;
-        let denominator = Bounds::singleton(T::from(b))?;
-        Ok(numerator.div_with(&denominator, cx)?)
+/// Taylor coefficient (−1)^(k−1)/k of ln(1 + t) for k ≥ 1.
+fn log_weight<T: RealEndpoint>(k: usize, cx: &mut T::Context) -> Result<Bounds<T>, RealError> {
+    let one = Bounds::singleton(T::ONE)?;
+    let weight = one.div_with(&Bounds::singleton(T::from(k))?, cx)?;
+    Ok(if k.is_multiple_of(2) {
+        weight.try_neg()?
+    } else {
+        weight
+    })
+}
+
+/// Binomial weights binom(1/2, k) for k = 1 through `m`.
+fn root_weights<T: RealEndpoint>(
+    m: usize,
+    cx: &mut T::Context,
+) -> Result<Vec<Bounds<T>>, RealError> {
+    let mut weights = Vec::new();
+    weights
+        .try_reserve_exact(m)
+        .map_err(|_| RealError::Limit)?;
+    let one = Bounds::singleton(T::ONE)?;
+    let two = Bounds::singleton(T::from(2usize))?;
+    let mut current = one.div_with(&two, cx)?;
+    weights.push(current.clone());
+    for k in 2..=m {
+        let two_k = k.checked_mul(2).ok_or(RealError::Limit)?;
+        let numerator = Bounds::singleton(T::from(two_k - 3))?.try_neg()?;
+        let denominator = Bounds::singleton(T::from(two_k))?;
+        current = current
+            .mul_with(&numerator, cx)?
+            .div_with(&denominator, cx)?;
+        weights.push(current.clone());
     }
+    Ok(weights)
 }
 
 #[cfg(test)]

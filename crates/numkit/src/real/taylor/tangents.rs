@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{Bounds, RealError, TaylorModel, midpoint};
+use super::{Bounds, RealError, TaylorModel, guard_context, midpoint};
 use crate::{
     FloatContext,
     real::{Limits, RealEndpoint, adaptive::Meter, series},
@@ -67,7 +67,7 @@ impl Function {
     )]
     fn apply<T: RealEndpoint>(self, y: &TaylorModel<T>) -> Result<TaylorModel<T>, RealError> {
         let mut cx = y.axis.cx;
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
@@ -80,7 +80,7 @@ impl Function {
                 }
             }
             Self::Hyperbolic => {
-                let limit = T::from(2 * work.precision());
+                let limit = T::from(work.precision().saturating_mul(2));
                 if lo >= &limit || hi <= &-limit {
                     let (constant, error) = asymptote(lo, &work)?;
                     let mut p = y.constant(constant)?;
@@ -124,7 +124,9 @@ impl Function {
         }
 
         let weights = self.coefficients(values, m, &mut work)?;
-        let power = d.range()?.powi_with(m as i32, &mut work)?;
+        let power = d
+            .range()?
+            .powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, &mut work)?;
         p.remainder = weights[m].mul_add_with(&power, &p.remainder, &mut cx)?;
         Ok(p)
     }
@@ -146,7 +148,7 @@ impl Function {
                 }
                 Ok((s.div_with(&c, cx)?, c.as_bounds().1 < &T::ZERO))
             }
-            Self::Hyperbolic if x.abs() >= T::from(2 * cx.precision()) => {
+            Self::Hyperbolic if x.abs() >= T::from(cx.precision().saturating_mul(2)) => {
                 let (constant, error) = asymptote(x, cx)?;
                 Ok((Bounds::singleton(constant)?.add_with(&error, cx)?, false))
             }
@@ -163,7 +165,11 @@ impl Function {
         degree: usize,
         cx: &mut T::Context,
     ) -> Result<Vec<Bounds<T>>, RealError> {
-        let mut terms = Vec::with_capacity(degree + 1);
+        let len = degree.checked_add(1).ok_or(RealError::Limit)?;
+        let mut terms = Vec::new();
+        terms
+            .try_reserve_exact(len)
+            .map_err(|_| RealError::Limit)?;
         let one = Bounds::singleton(T::ONE)?;
         let square = value.square_with(cx)?;
         terms.push(value);
@@ -188,7 +194,8 @@ impl Function {
 /// The limit of tanh on the side of `x`, and bounds on the difference.
 /// For |x| ≥ 2p, 0 < 1−tanh(|x|) < 2 exp(−4p) < 2 × 10^−p.
 fn asymptote<T: RealEndpoint>(x: &T, cx: &T::Context) -> Result<(T, Bounds<T>), RealError> {
-    let error = T::from(2).try_mul(&T::unit(cx.precision() as i64)?)?;
+    let places = i64::try_from(cx.precision()).map_err(|_| RealError::Limit)?;
+    let error = T::from(2).try_mul(&T::unit(places)?)?;
     if x.is_sign_negative() {
         Ok((-T::ONE, Bounds::new(T::ZERO, error)?))
     } else {

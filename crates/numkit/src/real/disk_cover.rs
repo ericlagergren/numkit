@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use crate::{
     Complex, Context, Decimal,
-    real::{Bounds, ComplexBallPolynomial, RealError, polynomial::context},
+    real::{Bounds, ComplexBallPolynomial, RealError, complex_polynomial::context},
 };
 
 mod simple_roots;

@@ -140,15 +140,17 @@ fn reject_unrelated_seeds_and_inconsistent_bounds() -> Test {
 #[test]
 fn validate_before_zero_length_shortcut() -> Test {
     let unused = |_: &TaylorModel| Err(RealError::Unresolved);
-    let zero = integrate_taylor(&D::ONE, &D::ONE, 16, 4096, &D::ZERO, 256, unused)?;
+    let zero = integrate_taylor(&D::ONE, &D::ONE, 17, 4097, &D::ZERO, 256, unused)?;
     assert_eq!(zero.bounds, Bounds::singleton(D::ZERO)?);
     assert_eq!(zero.stop, TaylorStop::Target);
     assert_eq!(zero.panels, 0);
     for (order, p, count) in [
         (0, 1, 1),
-        (17, 1, 1),
+        ((i32::MAX as usize) / 2 + 1, 1, 1),
+        (usize::MAX, 1, 1),
         (1, 0, 1),
-        (1, 4097, 1),
+        (1, Context::MAX_PRECISION + 1, 1),
+        (1, usize::MAX, 1),
         (1, 1, 0),
         (1, 1, 257),
     ] {

@@ -1,6 +1,6 @@
 //! Paired circular and hyperbolic Taylor models.
 
-use super::{Bounds, RealError, TaylorModel, midpoint};
+use super::{Bounds, RealError, TaylorModel, guard_context, midpoint};
 use crate::{
     FloatContext,
     real::{Limits, RealEndpoint, adaptive::Meter, series},
@@ -93,7 +93,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
         let mut cx = self.axis.cx;
         let a = midpoint(&self.terms[0], &mut cx)?;
         let delta = self.sub(&self.constant_interval(a.clone())?)?;
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let m = self.terms.len();
         let (sin, cos) = if hyperbolic {
@@ -111,7 +111,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
         };
         let s0 = self.constant_interval(sin.round_with(&mut cx)?)?;
         let c0 = self.constant_interval(cos.round_with(&mut cx)?)?;
-        let (mut s, mut c) = (s0.clone(), c0.clone());
+        let (mut s, mut c) = (s0.try_clone()?, c0.try_clone()?);
 
         // Form Y(a) + (delta/k) J Y using the old pair at each step.
         // J(s, c) is (c, s) for hyperbolic and (c, −s) for circular.
@@ -135,10 +135,12 @@ impl<T: RealEndpoint> TaylorModel<T> {
         }
 
         // The displacement includes the full error of the input model.
-        let power = delta.range()?.powi_with(m as i32, &mut work)?;
-        let factorial = (1..=m as i128).product::<i128>();
-        let divisor = Bounds::singleton(T::from(factorial))?;
-        let tail = power.div_with(&divisor, &mut work)?;
+        let mut tail = delta
+            .range()?
+            .powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, &mut work)?;
+        for k in 2..=m {
+            tail = tail.div_with(&Bounds::singleton(T::from(k))?, &mut work)?;
+        }
         s.remainder = ds.mul_add_with(&tail, &s.remainder, &mut cx)?;
         c.remainder = dc.mul_add_with(&tail, &c.remainder, &mut cx)?;
         Ok((s, c))

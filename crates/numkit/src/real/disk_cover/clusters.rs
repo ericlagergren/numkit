@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use super::DiskCover;
 use crate::{
     Complex, Decimal,
-    real::{Bounds, ComplexBallPolynomial, RealError, polynomial::context},
+    real::{Bounds, ComplexBallPolynomial, RealError, complex_polynomial::context},
 };
 
 /// Per-disk isolation certificates in the original input order.

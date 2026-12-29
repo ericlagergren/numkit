@@ -202,24 +202,25 @@ fn high_degree_limits_and_overflow() -> Result {
     let x = exact(&[1, 0])?;
     let x2 = exact(&[1, 0, 0])?;
     assert_eq!(x64.compose_at(&x, 10)?, x64);
-    assert_eq!(x64.compose_at(&x2, 10), Err(RealError::Limit));
-    assert_eq!(x64.mul_at(&x, 10), Err(RealError::Limit));
+    assert_eq!(x64.compose_at(&x2, 10)?.coefficients().len(), 129);
+    assert_eq!(x64.mul_at(&x, 10)?.coefficients().len(), 66);
     let domain = Bounds::singleton(Decimal::from(2))?;
     let result = x64.truncated_product_on(&x64, 64, &domain, 48)?;
     assert_eq!(result.polynomial(), &exact(&[])?);
     let power = "340282366920938463463374607431768211456".parse::<Decimal>()?;
     assert_eq!(result.bounds_at(48, 0)?, Bounds::singleton(power)?);
     assert_eq!(result.bounds_at(48, 17), Err(RealError::Limit));
-    assert_eq!(
-        BallPolynomial::new(&vec![point(0)?; 66]),
-        Err(RealError::Limit)
-    );
+    assert_eq!(BallPolynomial::new(&vec![point(0)?; 66])?, exact(&[])?);
     assert_eq!(x.mul_truncated_at(&x, usize::MAX, 8), Err(RealError::Limit));
     assert_eq!(
-        x.truncated_product_on(&x, 65, &domain, 8),
-        Err(RealError::Limit)
+        x.truncated_product_on(&x, 65, &domain, 8)?.bounds_at(8, 0)?,
+        Bounds::singleton(Decimal::from(4))?
     );
-    for digits in [0, 4097] {
+    assert_eq!(
+        x.mul_at(&x, 4097)?,
+        BallPolynomial::new(&[point(1)?, point(0)?, point(0)?])?
+    );
+    for digits in [0, Context::MAX_PRECISION + 1] {
         assert_eq!(x.mul_at(&x, digits), Err(RealError::Limit));
         assert_eq!(x.taylor_shift_at(&point(1)?, digits), Err(RealError::Limit));
     }

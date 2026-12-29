@@ -199,7 +199,13 @@ fn tiny_values_and_limits() -> Test {
             assert!(b.contains(D::new(s, 500)) && !b.contains_zero());
         }
     }
-    for (order, digits) in [(65, 16), (1, 0), (4, 4097), (usize::MAX, usize::MAX)] {
+    assert_eq!(empty.asin_series_at(65, 4097)?, empty);
+    for (order, digits) in [
+        (i32::MAX as usize, 16),
+        (1, 0),
+        (4, Context::MAX_PRECISION + 1),
+        (usize::MAX, usize::MAX),
+    ] {
         assert_eq!(empty.asin_series_at(order, digits), Err(RealError::Limit));
         assert_eq!(empty.acos_series_at(order, digits), Err(RealError::Limit));
         assert_eq!(empty.asinh_series_at(order, digits), Err(RealError::Limit));

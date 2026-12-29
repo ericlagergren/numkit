@@ -1,7 +1,7 @@
 //! Formal tangent quotients and their signed residuals on real intervals.
 use alloc::vec::Vec;
 
-use super::{BallPolynomial, TruncatedPolynomial, context, discarded, formal::Pair};
+use super::{BallPolynomial, TruncatedPolynomial, context, discarded, formal::Pair, guard_context};
 use crate::{
     Context, Decimal,
     real::{Bounds, RealError, RealSet, SetImage},
@@ -93,7 +93,7 @@ impl BallPolynomial {
         pair: Pair,
     ) -> Result<Self, RealError> {
         let mut out = context(precision, order)?;
-        let mut work = context((precision + 24).min(4096), order)?;
+        let mut work = guard_context(&out)?;
         let (s, c) = self.pair_series(order, work.precision(), pair)?;
         let cosine = c.terms(order, &mut work)?;
         let q = divide(&s, &cosine, order, pair, &mut work)?;
@@ -109,7 +109,7 @@ impl BallPolynomial {
         pair: Pair,
     ) -> Result<TruncatedPolynomial, RealError> {
         let mut out = context(precision, order)?;
-        let mut work = context((precision + 24).min(4096), order)?;
+        let mut work = guard_context(&out)?;
         let factor =
             if self.degree_bound() == 0 || (domain.is_singleton() && domain.contains_zero()) {
                 None
@@ -183,7 +183,9 @@ fn divide(
     }
     let s = sine.terms(order, cx)?;
     let zero = Bounds::singleton(Decimal::ZERO)?;
-    let mut q = Vec::with_capacity(order + 1);
+    let mut q = Vec::new();
+    q.try_reserve_exact(order + 1)
+        .map_err(|_| RealError::Limit)?;
     for n in 0..=order {
         let mut sum = zero.clone();
         for (ci, tj) in tail.iter().zip(q.iter().rev()) {

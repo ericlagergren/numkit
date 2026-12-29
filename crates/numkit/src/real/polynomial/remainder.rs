@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context, formal::Pair};
+use super::{BallPolynomial, TruncatedPolynomial, context, formal::Pair, guard_context};
 use crate::{
     Context, ConversionError, Decimal,
     real::{Bounds, RealError},
@@ -36,7 +36,7 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Rejects orders above 64 and precision outside 1 to 4,096 digits.
+    /// Rejects unsupported order, precision, or storage.
     /// Propagates unrepresentable bounds or uncertified exponentials.
     /// The majorant can overflow even when the function stays finite.
     pub fn truncated_exp_on(
@@ -47,7 +47,7 @@ impl BallPolynomial {
     ) -> Result<TruncatedPolynomial, RealError> {
         let mut output = context(precision, order)?;
         let polynomial = self.exp_series_at(order, precision)?;
-        let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut cx = guard_context(&output)?;
         let tail = if self.degree_bound() == 0 || (domain.is_singleton() && domain.contains_zero())
         {
             integer(0)?
@@ -88,7 +88,7 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Rejects orders above 64 and precision outside 1 to 4,096 digits.
+    /// Rejects unsupported order, precision, or storage.
     /// Propagates circular argument reduction and arithmetic limits.
     pub fn truncated_sin_cos_on(
         &self,
@@ -123,7 +123,7 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Rejects orders above 64 and precision outside 1 to 4,096 digits.
+    /// Rejects unsupported order, precision, or storage.
     /// Propagates argument reduction and arithmetic limits. As with
     /// [`Self::truncated_exp_on`], the exponential growth bound can
     /// overflow even when the function stays finite.
@@ -150,7 +150,7 @@ impl BallPolynomial {
         {
             integer(0)?
         } else {
-            let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+            let mut cx = guard_context(&output)?;
             let a = magnitudes(self, &mut cx)?;
             let q = pair_norms(&sine, &cosine, pair, &mut cx)?;
             let radius = magnitude(domain)?;
@@ -198,14 +198,16 @@ fn pair_norms(
     cosine: &BallPolynomial,
     pair: Pair,
     cx: &mut Context,
-) -> Result<Vec<Bounds>, ConversionError> {
+) -> Result<Vec<Bounds>, RealError> {
     let s = magnitudes(sine, cx)?;
     let c = magnitudes(cosine, cx)?;
     let zero = integer(0)?;
-    let mut q = match pair {
-        Pair::Circular => alloc::vec![integer(1)?],
-        Pair::Hyperbolic => Vec::new(),
-    };
+    let len = s.len().max(c.len()).max(usize::from(matches!(pair, Pair::Circular)));
+    let mut q = Vec::new();
+    q.try_reserve_exact(len).map_err(|_| RealError::Limit)?;
+    if matches!(pair, Pair::Circular) {
+        q.push(integer(1)?);
+    }
     for j in q.len()..s.len().max(c.len()) {
         q.push(
             s.get(j)
@@ -218,7 +220,7 @@ fn pair_norms(
 
 /// An exact integer.
 fn integer(n: usize) -> Result<Bounds, ConversionError> {
-    Bounds::singleton(Decimal::from(n as u32))
+    Bounds::singleton(Decimal::from(n))
 }
 
 /// Greatest absolute value in `x`.
@@ -232,8 +234,15 @@ fn magnitude(x: &Bounds) -> Result<Bounds, ConversionError> {
 }
 
 /// Greatest absolute value of each coefficient, in ascending powers.
-fn magnitudes(p: &BallPolynomial, cx: &mut Context) -> Result<Vec<Bounds>, ConversionError> {
-    p.terms(DEGREE, cx)?.iter().map(magnitude).collect()
+fn magnitudes(p: &BallPolynomial, cx: &mut Context) -> Result<Vec<Bounds>, RealError> {
+    let terms = p.all_terms(cx)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(terms.len())
+        .map_err(|_| RealError::Limit)?;
+    for term in &terms {
+        out.push(magnitude(term)?);
+    }
+    Ok(out)
 }
 
 /// The identity and the swap (u,v) ↦ (v,u) have operator norm one.
@@ -245,13 +254,13 @@ fn amplified_residual(
     order: usize,
     radius: &Bounds,
     cx: &mut Context,
-) -> Result<Bounds, ConversionError> {
+) -> Result<Bounds, RealError> {
     let residual = integrated_residual(a, q, order, radius, cx)?;
     let mut change = integer(0)?;
     for ai in a.iter().skip(1).rev() {
         change = change.add_with(ai, cx)?.mul_with(radius, cx)?;
     }
-    residual.mul_with(&change.exp_with(cx)?, cx)
+    Ok(residual.mul_with(&change.exp_with(cx)?, cx)?)
 }
 
 /// Bound the integrated residual of a truncated exponential or pair.
@@ -266,14 +275,16 @@ fn integrated_residual(
     order: usize,
     radius: &Bounds,
     cx: &mut Context,
-) -> Result<Bounds, ConversionError> {
+) -> Result<Bounds, RealError> {
     let mut tail = integer(0)?;
     // Horner evaluation includes powers through degree(P) + order.
-    for k in (1..a.len() + order).rev() {
+    let top = a.len().checked_add(order).ok_or(RealError::Limit)?;
+    for k in (1..top).rev() {
         let mut coefficient = integer(0)?;
         if k > order {
             let divisor = integer(k)?;
-            for (i, ai) in a.iter().enumerate().take(k + 1).skip(k - order) {
+            let end = k.checked_add(1).ok_or(RealError::Limit)?;
+            for (i, ai) in a.iter().enumerate().take(end).skip(k - order) {
                 // Omitted leading singleton zeros of Q contribute nothing.
                 if let Some(qj) = q.get(k - i) {
                     let weight = integer(i)?.div_with(&divisor, cx)?;

@@ -1,7 +1,7 @@
 //! Circular and hyperbolic values checked together with their joint error.
 
 use numkit::{
-    Ball, ConversionError, Decimal as D,
+    Ball, Context, ConversionError, Decimal as D,
     real::{BallPolynomial as Poly, Bounds, RealError},
 };
 
@@ -187,7 +187,13 @@ fn constants_and_limits() -> Test {
         x.truncated_sinh_cosh_on(0, &huge, 16),
         Err(RealError::Arithmetic(ConversionError::Range))
     );
-    for (n, p) in [(65, 16), (1, 0), (4, 4097), (usize::MAX, usize::MAX)] {
+    assert!(x.truncated_sin_cos_on(65, &zero, 4097).is_ok());
+    for (n, p) in [
+        (i32::MAX as usize, 16),
+        (1, 0),
+        (4, Context::MAX_PRECISION + 1),
+        (usize::MAX, usize::MAX),
+    ] {
         assert_eq!(x.truncated_sin_cos_on(n, &zero, p), Err(RealError::Limit));
         assert_eq!(x.truncated_sinh_cosh_on(n, &zero, p), Err(RealError::Limit));
     }

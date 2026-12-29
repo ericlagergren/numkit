@@ -1,8 +1,8 @@
 //! Univariate range bounds and exact rational witnesses.
 
 use numkit::{
-    Ball, Context, ConversionError, Decimal, MAX_EXPONENT, Rational,
-    real::{Bounds, DecimalSet as RealSet, RealError, SetImage},
+    Ball, Context, ConversionError, Decimal, MAX_EXPONENT, Rational, binary,
+    real::{BinarySet, Bounds, DecimalSet as RealSet, RealError, SetImage},
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
@@ -141,16 +141,22 @@ fn degree_work_and_arithmetic_limits() -> Result {
     let x = RealSet::from(Bounds::new(-Decimal::ONE, Decimal::ONE)?);
     let zeros = vec![point(0)?; 65];
     assert!(x.polynomial_at(&zeros, 8, 4).is_ok());
-    assert_eq!(x.polynomial_at(&zeros, 8, 5), Err(RealError::Limit));
+    assert!(x.polynomial_at(&zeros, 8, 5).is_ok());
+    let mut high = vec![point(0)?; 66];
+    high[0] = point(1)?;
     assert_eq!(
-        x.polynomial_derivative_at(&zeros, 8, 5),
-        Err(RealError::Limit)
+        x.polynomial_at(&high, 4097, 1)?,
+        SetImage::Defined(Bounds::new(-Decimal::ONE, Decimal::ONE)?)
     );
     assert_eq!(
-        x.polynomial_at(&vec![point(1)?; 66], 8, 0),
+        x.polynomial_derivative_at(&high, 8, 17),
         Err(RealError::Limit)
     );
     assert_eq!(x.polynomial_at(&[], 0, 0), Err(RealError::Limit));
+    assert_eq!(
+        x.polynomial_at(&[], Context::MAX_PRECISION + 1, 0),
+        Err(RealError::Limit)
+    );
     assert_eq!(x.polynomial_at(&[], 2, u32::MAX), Err(RealError::Limit));
     let huge = Decimal::from_parts(false, 1u8.into(), MAX_EXPONENT)?;
     let wide = RealSet::from(Bounds::new(Decimal::ONE, huge)?);
@@ -159,5 +165,49 @@ fn degree_work_and_arithmetic_limits() -> Result {
         wide.polynomial_at(&square, 8, 1),
         Err(RealError::Arithmetic(ConversionError::Range))
     );
+    Ok(())
+}
+
+#[test]
+fn binary_and_decimal_bernstein_subdivision_at_order_17_and_4097() -> Result {
+    // Degree 18 polynomial (x - 1/2)^18 = (x^2 - x + 1/4)^9 has minimum 0 at the
+    // subdivision midpoint x = 1/2 of [0, 1].
+    let one = Decimal::ONE;
+    let half = Decimal::new(5, 1);
+    let mut coeffs = vec![Decimal::ZERO; 19];
+    let mut binom = 1i64;
+    let mut neg_half_pow = Decimal::ONE;
+    for (j, slot) in coeffs.iter_mut().enumerate() {
+        *slot = Decimal::from(binom) * &neg_half_pow;
+        if j < 18 {
+            binom = binom * (18 - j as i64) / (j as i64 + 1);
+            neg_half_pow = &neg_half_pow * &-&half;
+        }
+    }
+    let ball_coeffs: Vec<Ball<Decimal>> = coeffs
+        .iter()
+        .map(|c| Ball::new(c.clone(), Decimal::ZERO))
+        .collect::<core::result::Result<_, _>>()?;
+    let unit = RealSet::from(Bounds::new(Decimal::ZERO, one)?);
+    let range = defined(unit.polynomial_at(&ball_coeffs, 4097, 1)?)?;
+    // Exact range on [0, 1] is [0, 2^-18] ≈ [0, 3.8147e-6].
+    let upper_bound = Decimal::new(4, 6);
+    let tiny = Decimal::new(1, 100);
+    assert!(range.contains(Decimal::ZERO));
+    assert!(range.as_bounds().0 >= &-tiny && range.as_bounds().1 <= &upper_bound);
+
+    // Same polynomial at 4,097-bit binary precision with depth 1.
+    let bin_coeffs: Vec<Ball<binary::Float>> = coeffs
+        .iter()
+        .map(|c| Ball::new(c.to_rational()?.to_binary_exact()?, binary::Float::ZERO))
+        .collect::<core::result::Result<_, _>>()?;
+    let bin_unit = BinarySet::from(Bounds::new(binary::Float::ZERO, binary::Float::ONE)?);
+    let SetImage::Defined(bin_range) = bin_unit.polynomial_at(&bin_coeffs, 4097, 1)? else {
+        return Err("expected defined binary range".into());
+    };
+    let bin_upper = Rational::new(1, 1 << 17)?.to_binary_exact()?;
+    let bin_tiny = Rational::new(1, 1 << 100)?.to_binary_exact()?;
+    assert!(bin_range.contains(binary::Float::ZERO));
+    assert!(bin_range.as_bounds().0 >= &-bin_tiny && bin_range.as_bounds().1 <= &bin_upper);
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! Shared input dependence and uniform truncation errors.
 use numkit::{
-    Ball, Context, Decimal as D,
-    real::{Bounds, DecimalSet as RealSet, RealError, SetImage, TaylorModel},
+    Ball, Context, Decimal as D, binary,
+    real::{BinarySet, Bounds, DecimalSet as RealSet, RealError, SetImage, TaylorModel},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -127,18 +127,65 @@ fn arb_exponentials() -> Test {
 fn empty_constants_and_limits() -> Test {
     assert!(RealSet::Empty.taylor(1, 1)?.is_none());
     let input = RealSet::from(Bounds::singleton(D::ZERO)?);
-    for (n, p) in [(0, 5), (17, 5), (1, 0), (1, 4097), (usize::MAX, usize::MAX)] {
+    for (n, p) in [
+        (0, 5),
+        ((i32::MAX as usize) / 2 + 1, 5),
+        (usize::MAX, 5),
+        (1, 0),
+        (1, Context::MAX_PRECISION + 1),
+        (1, usize::MAX),
+    ] {
         assert!(matches!(input.taylor(n, p), Err(RealError::Limit)));
     }
-    let x = seed(&input, 16, 4096)?;
+    let x = seed(&input, 17, 4097)?;
     assert_eq!(x.range()?, Bounds::singleton(D::ZERO)?);
     assert_eq!(x.polynomial(&[])?.range()?, Bounds::singleton(D::ZERO)?);
-    assert!(matches!(
-        x.polynomial(&[const { D::ONE }; 66]),
-        Err(RealError::Limit)
-    ));
+    assert_eq!(
+        x.polynomial(&[const { D::ONE }; 66])?.range()?,
+        Bounds::singleton(D::ONE)?
+    );
     assert!(x.constant(D::NAN).is_err());
     assert!(x.constant(D::INFINITY).is_err());
+    Ok(())
+}
+
+#[test]
+fn high_order_models_above_i128_factorials_and_binary_endpoints() -> Test {
+    // Order 35 exercises both 36! in sin_cos/sinh_cosh and 2^36 * 36! in sqrt,
+    // both of which exceed i128::MAX.
+    let quarter = D::new(25, 2);
+    let positive = RealSet::from(Bounds::new(D::ONE, D::ONE + &quarter)?);
+    let xp = seed(&positive, 35, 64)?;
+    let root = xp.sqrt()?;
+    let root_err = root.mul(&root)?.sub(&xp)?.range()?;
+    assert!(root_err.contains(D::ZERO));
+    assert!(root_err.width_with(&mut Context::new(72)?)? < D::new(1, 30));
+
+    let symmetric = RealSet::from(Bounds::new(-&quarter, quarter)?);
+    let xs = seed(&symmetric, 35, 64)?;
+    let (s, c) = xs.sin_cos()?;
+    let pyth = s.mul(&s)?.add(&c.mul(&c)?)?.sub(&xs.constant(D::ONE)?)?;
+    assert!(pyth.range()?.contains(D::ZERO));
+    let (sh, ch) = xs.sinh_cosh()?;
+    let hyp = ch.mul(&ch)?.sub(&sh.mul(&sh)?)?.sub(&xs.constant(D::ONE)?)?;
+    assert!(hyp.range()?.contains(D::ZERO));
+
+    // Binary TaylorModel at order 17 and 4097+ bits.
+    let bin_input = BinarySet::from(Bounds::new(
+        binary::Float::from(0.75),
+        binary::Float::from(1.25),
+    )?);
+    let xb = bin_input.taylor(17, 4097)?.ok_or(RealError::Domain)?;
+    let rb = xb.sqrt()?;
+    assert!(rb.mul(&rb)?.sub(&xb)?.range()?.contains(binary::Float::ZERO));
+    let (sb, cb) = xb.sin_cos()?;
+    assert!(
+        sb.mul(&sb)?
+            .add(&cb.mul(&cb)?)?
+            .sub(&xb.constant(binary::Float::ONE)?)?
+            .range()?
+            .contains(binary::Float::ZERO)
+    );
     Ok(())
 }
 

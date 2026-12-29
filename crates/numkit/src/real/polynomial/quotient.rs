@@ -1,8 +1,10 @@
 //! Taylor remainders with polynomial denominators.
 
-use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context, discarded};
+use alloc::vec::Vec;
+
+use super::{BallPolynomial, TruncatedPolynomial, context, discarded, guard_context};
 use crate::{
-    Context, ConversionError, Decimal,
+    Context, Decimal,
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
@@ -98,7 +100,7 @@ impl BallPolynomial {
         {
             zero
         } else {
-            let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+            let mut cx = guard_context(&output)?;
             // The formal method has already checked the sign at zero.
             // A connected enclosure excluding zero proves the same sign
             // for every coefficient choice and every intermediate point.
@@ -106,7 +108,7 @@ impl BallPolynomial {
             if range.contains_zero() {
                 return Err(RealError::Unresolved);
             }
-            let a = self.terms(DEGREE, &mut cx)?;
+            let a = self.all_terms(&mut cx)?;
             let q = polynomial.terms(order, &mut cx)?;
             let error = match operation {
                 Operation::Reciprocal => {
@@ -156,11 +158,14 @@ pub(super) fn derivative_error(
     domain: &Bounds,
     range: &Bounds,
     cx: &mut Context,
-) -> Result<Bounds, ConversionError> {
+) -> Result<Bounds, RealError> {
     let zero = Bounds::singleton(Decimal::ZERO)?;
     // All nonconstant inputs here satisfy degree(P) ≤ degree(D).
     // Store only degrees k = n+1, ..., n+degree(D) of x D Q'.
-    let mut high = alloc::vec![zero.clone(); d.len() - 1];
+    let mut high = Vec::new();
+    high.try_reserve_exact(d.len() - 1)
+        .map_err(|_| RealError::Limit)?;
+    high.resize(d.len() - 1, zero.clone());
     for (j, qj) in q.iter().enumerate().skip(1) {
         let factor = qj.mul_with(&Bounds::singleton(Decimal::from(j))?, cx)?;
         for (slot, di) in high.iter_mut().zip(d.iter().skip(n + 1 - j)) {
@@ -174,5 +179,6 @@ pub(super) fn derivative_error(
         let coefficient = a.get(k).unwrap_or(&zero).sub_with(&scaled, cx)?;
         result = result.mul_add_with(domain, &coefficient.div_with(range, cx)?, cx)?;
     }
-    result.mul_with(&domain.powi_with((n + 1) as i32, cx)?, cx)
+    let power = domain.powi_with(i32::try_from(n + 1).map_err(|_| RealError::Limit)?, cx)?;
+    Ok(result.mul_with(&power, cx)?)
 }

@@ -200,7 +200,13 @@ fn zero_tail_and_limits() -> Test {
         line.truncated_tanh_on(0, &huge, 16),
         Err(RealError::Arithmetic(ConversionError::Range))
     );
-    for (n, p) in [(65, 16), (1, 0), (4, 4097), (usize::MAX, usize::MAX)] {
+    assert_eq!(empty.tan_series_at(65, 4097)?, empty);
+    for (n, p) in [
+        (i32::MAX as usize, 16),
+        (1, 0),
+        (4, Context::MAX_PRECISION + 1),
+        (usize::MAX, usize::MAX),
+    ] {
         assert_eq!(empty.tan_series_at(n, p), Err(RealError::Limit));
         assert_eq!(empty.tanh_series_at(n, p), Err(RealError::Limit));
         assert_eq!(empty.truncated_tan_on(n, &zero, p), Err(RealError::Limit));

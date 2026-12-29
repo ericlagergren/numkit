@@ -1,7 +1,7 @@
 //! Independent values and signed analytic errors for 1/P and ln(P).
 
 use numkit::{
-    Ball, Decimal as D,
+    Ball, Context, Decimal as D,
     real::{BallPolynomial as Poly, Bounds, RealError},
 };
 
@@ -139,7 +139,13 @@ fn constant_intervals_zero_domain_and_limits() -> Test {
         assert_eq!(argument.truncated_recip_on(2, interval, 10)?.tail(), &zero);
         assert_eq!(argument.truncated_ln_on(2, interval, 10)?.tail(), &zero);
     }
-    for (n, digits) in [(65, 16), (1, 0), (0, 4097), (usize::MAX, usize::MAX)] {
+    assert!(constant.truncated_recip_on(65, &domain, 4097).is_ok());
+    for (n, digits) in [
+        (i32::MAX as usize, 16),
+        (1, 0),
+        (0, Context::MAX_PRECISION + 1),
+        (usize::MAX, usize::MAX),
+    ] {
         assert_eq!(
             p.truncated_recip_on(n, &domain, digits),
             Err(RealError::Limit)

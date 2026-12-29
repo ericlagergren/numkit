@@ -36,10 +36,9 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for invalid precision, more than 65
-    /// coefficients (including leading zeros), depth above 16 or
-    /// d(d+1)·2^depth/2 above 65,536, where d is the supplied degree.
-    /// Propagates arithmetic limits including unrepresentable endpoints.
+    /// Returns [`RealError::Limit`] for invalid precision, `depth` above 16,
+    /// or coefficient storage that overflows capacity. Propagates arithmetic
+    /// limits including unrepresentable endpoints.
     pub fn polynomial_at(
         &self,
         coefficients: &[Ball<T>],
@@ -75,16 +74,13 @@ impl<T: RealEndpoint> RealSet<T> {
         derivative: bool,
     ) -> Result<SetImage<T>, RealError> {
         let mut cx = T::Context::new(precision).map_err(|_| RealError::Limit)?;
-        let degree = coefficients.len().saturating_sub(1);
-        // Building the initial controls and each full de Casteljau
-        // triangle take at most d(d+1)/2 interior combinations each.
-        if degree > 64 || depth > 16 || degree * (degree + 1) / 2 * (1 << depth) > 65_536 {
+        if depth > 16 {
             return Err(RealError::Limit);
         }
         if matches!(self, Self::Empty) {
             return Ok(SetImage::Empty);
         }
-        let mut terms = Vec::with_capacity(coefficients.len());
+        let mut terms = Vec::new();
         for (k, ball) in coefficients.iter().rev().enumerate().rev() {
             if derivative && k == 0 {
                 break;
@@ -94,6 +90,7 @@ impl<T: RealEndpoint> RealSet<T> {
                 c = c.mul_with(&integer(k)?, &mut cx)?;
             }
             if !terms.is_empty() || !(c.is_singleton() && c.contains_zero()) {
+                terms.try_reserve(1).map_err(|_| RealError::Limit)?;
                 terms.push(c);
             }
         }
@@ -138,11 +135,15 @@ fn extend<T: RealEndpoint>(
     b: &Bounds<T>,
     c: &Bounds<T>,
     cx: &mut T::Context,
-) -> Result<Vec<Bounds<T>>, ConversionError> {
+) -> Result<Vec<Bounds<T>>, RealError> {
     let d = controls.len();
+    let len = d.checked_add(1).ok_or(RealError::Limit)?;
     let degree = integer(d)?;
-    let mut next = Vec::with_capacity(d + 1);
-    let first = controls.first().ok_or(ConversionError::Invalid)?;
+    let mut next = Vec::new();
+    next.try_reserve_exact(len).map_err(|_| RealError::Limit)?;
+    let first = controls
+        .first()
+        .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
     next.push(first.mul_add_with(a, c, cx)?);
     for (i, (previous, current)) in controls.iter().zip(controls.iter().skip(1)).enumerate() {
         let k = i + 1;
@@ -154,10 +155,12 @@ fn extend<T: RealEndpoint>(
         // The two weights add to one even when their intervals are wide.
         next.push(
             sum.intersection(left.hull(right))
-                .ok_or(ConversionError::Invalid)?,
+                .ok_or(RealError::Arithmetic(ConversionError::Invalid))?,
         );
     }
-    let last = controls.last().ok_or(ConversionError::Invalid)?;
+    let last = controls
+        .last()
+        .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
     next.push(last.mul_add_with(b, c, cx)?);
     Ok(next)
 }
@@ -170,9 +173,14 @@ type Polygon<T> = Vec<Bounds<T>>;
 fn split<T: RealEndpoint>(
     mut row: Vec<Bounds<T>>,
     cx: &T::Context,
-) -> Result<(Polygon<T>, Polygon<T>), ConversionError> {
-    let mut left = Vec::with_capacity(row.len());
-    let mut right = Vec::with_capacity(row.len());
+) -> Result<(Polygon<T>, Polygon<T>), RealError> {
+    let mut left = Vec::new();
+    left.try_reserve_exact(row.len())
+        .map_err(|_| RealError::Limit)?;
+    let mut right = Vec::new();
+    right
+        .try_reserve_exact(row.len())
+        .map_err(|_| RealError::Limit)?;
     let mut floor = cx.with_rounding(Rounding::Floor);
     let mut ceiling = cx.with_rounding(Rounding::Ceiling);
     while let Some(mut next) = row.pop() {
@@ -188,7 +196,7 @@ fn split<T: RealEndpoint>(
             let lower = floor.midpoint(&[lo.clone(), a])?;
             let upper = ceiling.midpoint(&[hi.clone(), b])?;
             if !lower.is_finite() || !upper.is_finite() {
-                return Err(ConversionError::Range);
+                return Err(RealError::Arithmetic(ConversionError::Range));
             }
             next = mem::replace(current, Bounds::new(lower, upper)?);
         }
@@ -202,9 +210,13 @@ fn range<T: RealEndpoint>(
     controls: Vec<Bounds<T>>,
     depth: u32,
     cx: &T::Context,
-) -> Result<Bounds<T>, ConversionError> {
-    let first = controls.first().ok_or(ConversionError::Invalid)?;
-    let last = controls.last().ok_or(ConversionError::Invalid)?;
+) -> Result<Bounds<T>, RealError> {
+    let first = controls
+        .first()
+        .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
+    let last = controls
+        .last()
+        .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
     let endpoints = first.clone().hull(last.clone());
     let hull = controls
         .iter()
@@ -216,5 +228,6 @@ fn range<T: RealEndpoint>(
     let (left, right) = split(controls, cx)?;
     let a = range(left, depth - 1, cx)?;
     let b = range(right, depth - 1, cx)?;
-    hull.intersection(a.hull(b)).ok_or(ConversionError::Invalid)
+    hull.intersection(a.hull(b))
+        .ok_or(RealError::Arithmetic(ConversionError::Invalid))
 }

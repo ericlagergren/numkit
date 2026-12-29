@@ -17,17 +17,14 @@ mod quotient;
 mod remainder;
 mod tangent;
 
-/// Highest supported degree and series order.
-pub(super) const DEGREE: usize = 64;
-
-/// A univariate polynomial of degree at most 64 with real ball coefficients.
+/// A univariate polynomial with real ball coefficients.
 /// Supply coefficients in descending powers as for [`RealSet::polynomial_at`].
 /// Leading singleton zeros are removed. A leading ball that merely includes
 /// zero still contributes to the degree bound. The zero polynomial is empty.
 ///
 /// Each result covers every coefficient of every admissible polynomial.
 /// Treating the output coefficients as independent can widen subsequent
-/// bounds. Arithmetic uses 1 through 4,096 significant digits.
+/// bounds. Arithmetic uses representable [`Context`] precisions.
 ///
 /// ```
 /// use numkit::{Ball, Decimal};
@@ -51,18 +48,19 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for more than 65 supplied coefficients,
-    /// including leading zeros.
+    /// Returns [`RealError::Limit`] if coefficient storage overflows
+    /// capacity.
     pub fn new(coefficients: &[Ball<Decimal>]) -> Result<Self, RealError> {
-        if coefficients.len() > DEGREE + 1 {
-            return Err(RealError::Limit);
-        }
-        let nonzero = coefficients
+        let rest = coefficients
             .iter()
-            .skip_while(|c| c.is_singleton() && c.center().is_zero());
-        Ok(Self {
-            coefficients: nonzero.cloned().collect(),
-        })
+            .position(|c| !(c.is_singleton() && c.center().is_zero()))
+            .and_then(|start| coefficients.get(start..))
+            .unwrap_or(&[]);
+        let mut out = Vec::new();
+        out.try_reserve_exact(rest.len())
+            .map_err(|_| RealError::Limit)?;
+        out.extend_from_slice(rest);
+        Ok(Self { coefficients: out })
     }
 
     /// Normalized coefficients in descending powers, suitable for
@@ -75,17 +73,18 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for invalid precision or if both
-    /// polynomials are nonzero and their degree bounds sum to more than
-    /// 64. Propagates unrepresentable intermediate or final bounds.
+    /// Returns [`RealError::Limit`] for invalid precision or if the
+    /// product degree overflows supported order limits or storage.
+    /// Propagates unrepresentable intermediate or final bounds.
     pub fn mul_at(&self, rhs: &Self, precision: usize) -> Result<Self, RealError> {
-        if !self.coefficients.is_empty()
-            && !rhs.coefficients.is_empty()
-            && self.degree_bound() + rhs.degree_bound() > DEGREE
-        {
-            return Err(RealError::Limit);
-        }
-        self.mul_truncated_at(rhs, DEGREE, precision)
+        let order = if self.coefficients.is_empty() || rhs.coefficients.is_empty() {
+            0
+        } else {
+            self.degree_bound()
+                .checked_add(rhs.degree_bound())
+                .ok_or(RealError::Limit)?
+        };
+        self.mul_truncated_at(rhs, order, precision)
     }
 
     /// Formal product modulo x^(order + 1). Order zero retains the constant
@@ -94,7 +93,8 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for invalid precision or order above 64.
+    /// Returns [`RealError::Limit`] for invalid precision, unsupported order,
+    /// or coefficient storage that overflows capacity.
     /// Propagates unrepresentable intermediate or final bounds.
     pub fn mul_truncated_at(
         &self,
@@ -126,7 +126,8 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for invalid precision or order above 64.
+    /// Returns [`RealError::Limit`] for invalid precision, unsupported order,
+    /// or coefficient storage that overflows capacity.
     /// Propagates unrepresentable intermediate or final bounds.
     pub fn truncated_product_on(
         &self,
@@ -136,8 +137,8 @@ impl BallPolynomial {
         precision: usize,
     ) -> Result<TruncatedProduct, RealError> {
         let mut cx = context(precision, order)?;
-        let a = self.terms(DEGREE, &mut cx)?;
-        let b = rhs.terms(DEGREE, &mut cx)?;
+        let a = self.all_terms(&mut cx)?;
+        let b = rhs.all_terms(&mut cx)?;
         let polynomial = Self::from_terms(convolve(&a, &b, order, &mut cx)?, &mut cx)?;
         let tail = discarded(&a, &b, order, domain, &mut cx)?;
         Ok(TruncatedProduct {
@@ -153,17 +154,23 @@ impl BallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Limit`] for invalid precision or a product of
-    /// degree bounds above 64. Propagates unrepresentable bounds.
+    /// degree bounds that overflows supported order limits or storage.
+    /// Propagates unrepresentable bounds.
     pub fn compose_at(&self, inner: &Self, precision: usize) -> Result<Self, RealError> {
-        let mut cx = context(precision, self.degree_bound() * inner.degree_bound())?;
-        let argument = inner.terms(DEGREE, &mut cx)?;
+        let order = self
+            .degree_bound()
+            .checked_mul(inner.degree_bound())
+            .ok_or(RealError::Limit)?;
+        let mut cx = context(precision, order)?;
+        let argument = inner.all_terms(&mut cx)?;
         let mut result = Vec::new();
         for coefficient in &self.coefficients {
-            result = convolve(&result, &argument, DEGREE, &mut cx)?;
+            result = convolve(&result, &argument, order, &mut cx)?;
             let c = coefficient.interval_with(&mut cx)?;
             if let Some(constant) = result.first_mut() {
                 *constant = constant.add_with(&c, &mut cx)?;
             } else {
+                result.try_reserve(1).map_err(|_| RealError::Limit)?;
                 result.push(c);
             }
         }
@@ -175,7 +182,7 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for invalid precision.
+    /// Returns [`RealError::Limit`] for invalid precision or storage overflow.
     /// Propagates unrepresentable intermediate or final bounds.
     pub fn taylor_shift_at(
         &self,
@@ -193,23 +200,37 @@ impl BallPolynomial {
 
     /// Coefficients in ascending powers through `order`, as intervals.
     /// Use ascending powers during convolution.
-    fn terms(&self, order: usize, cx: &mut Context) -> Result<Vec<Bounds>, ConversionError> {
-        self.coefficients
-            .iter()
-            .rev()
-            .take(order + 1)
-            .map(|c| c.interval_with(cx))
-            .collect()
+    fn terms(&self, order: usize, cx: &mut Context) -> Result<Vec<Bounds>, RealError> {
+        let count = order
+            .checked_add(1)
+            .ok_or(RealError::Limit)?
+            .min(self.coefficients.len());
+        let mut out = Vec::new();
+        out.try_reserve_exact(count).map_err(|_| RealError::Limit)?;
+        for c in self.coefficients.iter().rev().take(count) {
+            out.push(c.interval_with(cx)?);
+        }
+        Ok(out)
+    }
+
+    /// All coefficients in ascending powers, as intervals.
+    fn all_terms(&self, cx: &mut Context) -> Result<Vec<Bounds>, RealError> {
+        self.terms(self.degree_bound(), cx)
     }
 
     /// Build from ascending powers, dropping exact leading zeros.
     fn from_terms(terms: Vec<Bounds>, cx: &mut Context) -> Result<Self, RealError> {
-        let coefficients = terms
-            .into_iter()
-            .rev()
-            .skip_while(|c| c.is_singleton() && c.contains_zero())
-            .map(|c| Ball::from_interval_with(c, cx))
-            .collect::<Result<_, _>>()?;
+        let trimmed = terms
+            .iter()
+            .rposition(|c| !(c.is_singleton() && c.contains_zero()))
+            .map_or(0, |last| last + 1);
+        let mut coefficients = Vec::new();
+        coefficients
+            .try_reserve_exact(trimmed)
+            .map_err(|_| RealError::Limit)?;
+        for c in terms.into_iter().take(trimmed).rev() {
+            coefficients.push(Ball::from_interval_with(c, cx)?);
+        }
         Ok(Self { coefficients })
     }
 }
@@ -290,11 +311,18 @@ impl TruncatedPolynomial {
 }
 
 /// Check the order and precision, then make a context.
+/// Require `order + 1` to fit in `i32` for remainder power bounds.
 pub(super) fn context(precision: usize, order: usize) -> Result<Context, RealError> {
-    if order > DEGREE || !(1..=4096).contains(&precision) {
+    if order >= i32::MAX as usize {
         return Err(RealError::Limit);
     }
     Context::new(precision).map_err(|_| RealError::Limit)
+}
+
+/// Make a working context with up to 24 guard digits within context capacity.
+pub(super) fn guard_context(cx: &Context) -> Result<Context, RealError> {
+    Context::new(cx.precision().saturating_add(24).min(Context::MAX_PRECISION))
+        .map_err(|_| RealError::Limit)
 }
 
 /// Multiply ascending coefficients, keeping powers through `order`.
@@ -303,12 +331,15 @@ fn convolve(
     b: &[Bounds],
     order: usize,
     cx: &mut Context,
-) -> Result<Vec<Bounds>, ConversionError> {
+) -> Result<Vec<Bounds>, RealError> {
     if a.is_empty() || b.is_empty() {
         return Ok(Vec::new());
     }
-    let len = (a.len() + b.len() - 1).min(order + 1);
-    let mut out = alloc::vec![Bounds::singleton(Decimal::ZERO)?; len];
+    let degree = (a.len() - 1).saturating_add(b.len() - 1).min(order);
+    let len = degree.checked_add(1).ok_or(RealError::Limit)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(len).map_err(|_| RealError::Limit)?;
+    out.resize(len, Bounds::singleton(Decimal::ZERO)?);
     for (i, left) in a.iter().take(len).enumerate() {
         for (slot, right) in out.iter_mut().skip(i).zip(b) {
             *slot = left.mul_add_with(right, slot, cx)?;
@@ -330,12 +361,14 @@ fn discarded(
     order: usize,
     domain: &Bounds,
     cx: &mut Context,
-) -> Result<Bounds, ConversionError> {
+) -> Result<Bounds, RealError> {
     let zero = Bounds::singleton(Decimal::ZERO)?;
-    let m = order + 1;
+    let m = order.checked_add(1).ok_or(RealError::Limit)?;
     if a.is_empty()
         || b.is_empty()
-        || a.len() + b.len() <= m + 1
+        || (a.len() - 1)
+            .checked_add(b.len() - 1)
+            .is_some_and(|deg| deg <= order)
         || (domain.is_singleton() && domain.contains_zero())
     {
         return Ok(zero);
@@ -343,7 +376,7 @@ fn discarded(
     let mut suffix = zero.clone();
     let mut sum = zero.clone();
     for (j, right) in b.iter().enumerate().rev() {
-        if j + a.len() <= m {
+        if j.checked_add(a.len()).is_some_and(|sum| sum <= m) {
             break;
         }
         suffix = suffix.mul_add_with(domain, right, cx)?;
@@ -360,6 +393,6 @@ fn discarded(
     if sum.is_singleton() && sum.contains_zero() {
         return Ok(zero);
     }
-    let power = domain.powi_with(m as i32, cx)?;
-    sum.mul_with(&power, cx)
+    let power = domain.powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, cx)?;
+    Ok(sum.mul_with(&power, cx)?)
 }

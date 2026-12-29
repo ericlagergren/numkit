@@ -2,7 +2,8 @@
 use alloc::vec::Vec;
 
 use super::{
-    BallPolynomial, DEGREE, TruncatedPolynomial, context, convolve, quotient::derivative_error,
+    BallPolynomial, TruncatedPolynomial, context, convolve, guard_context,
+    quotient::derivative_error,
 };
 use crate::{
     Context, Decimal,
@@ -17,8 +18,8 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for orders above 64 or precision
-    /// outside 1 through 4,096. Propagates arithmetic and evaluation limits.
+    /// Returns [`RealError::Limit`] for unsupported order, precision,
+    /// or storage. Propagates arithmetic and evaluation limits.
     pub fn atan_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         let zero = Bounds::singleton(Decimal::ZERO)?;
         Ok(self.truncated_atan_on(order, &zero, precision)?.polynomial)
@@ -32,7 +33,8 @@ impl BallPolynomial {
     /// Returns [`RealError::Domain`] if the constant enclosure misses
     /// (−1, 1) and [`RealError::Unresolved`] for a partial overlap.
     /// Even a valid constant can round onto a pole when projected at
-    /// `precision + 24` digits. More precision may resolve the overlap.
+    /// up to `precision + 24` digits (capped at `Context::MAX_PRECISION`).
+    /// More precision may resolve the overlap.
     /// Shares the limits of [`Self::atan_series_at`].
     pub fn atanh_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         let zero = Bounds::singleton(Decimal::ZERO)?;
@@ -137,18 +139,27 @@ impl Kind {
         precision: usize,
     ) -> Result<TruncatedPolynomial, RealError> {
         let mut out = context(precision, order)?;
-        let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut cx = guard_context(&out)?;
         let zero = Bounds::singleton(Decimal::ZERO)?;
         let need_tail = !(domain.is_singleton() && domain.contains_zero());
-        let a = p.terms(if need_tail { DEGREE } else { order }, &mut cx)?;
+        let a = if need_tail {
+            p.all_terms(&mut cx)?
+        } else {
+            p.terms(order, &mut cx)?
+        };
         let c = a.first().unwrap_or(&zero);
-        let mut q = alloc::vec![self.constant(c, &mut cx)?];
+        let mut q = Vec::new();
+        q.try_reserve_exact(order + 1)
+            .map_err(|_| RealError::Limit)?;
+        q.push(self.constant(c, &mut cx)?);
         let mut tail = zero.clone();
         if a.len() > 1 {
             // D = 1 ± P². A tail needs all powers, including those above
             // the requested prefix. The formal recurrence needs only n−1.
             let limit = if need_tail {
-                2 * DEGREE
+                p.degree_bound()
+                    .checked_mul(2)
+                    .ok_or(RealError::Limit)?
             } else {
                 order.saturating_sub(1)
             };
@@ -192,7 +203,10 @@ fn extend(
 ) -> Result<(), RealError> {
     let zero = Bounds::singleton(Decimal::ZERO)?;
     let (constant, rest) = d.split_first().ok_or(RealError::Unresolved)?;
-    let mut negated = Vec::<Bounds>::with_capacity(order);
+    let mut negated = Vec::<Bounds>::new();
+    negated
+        .try_reserve_exact(order)
+        .map_err(|_| RealError::Limit)?;
     for k in 1..=order {
         let factor = Bounds::singleton(Decimal::from(k))?;
         let mut value = a.get(k).unwrap_or(&zero).mul_with(&factor, cx)?;

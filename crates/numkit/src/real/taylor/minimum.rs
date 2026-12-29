@@ -28,7 +28,8 @@ use crate::{
 ///
 /// See [`minimize`] for search order, work limits and stop conditions.
 /// The sum of the reported box and point counts is the number of calls
-/// to `model`. Use order 1–16, precision 1–4096 and at most [`crate::real::global::MAX_SPLITS`] splits.
+/// to `model`. Order, working precision and split budget follow
+/// [`RealSet::taylor`] and [`minimize`].
 ///
 /// ```
 /// use numkit::Decimal as D;
@@ -87,7 +88,10 @@ fn enclosure(value: &TaylorModel, input: &Bounds) -> Result<Bounds, RealError> {
     // descending powers. Enclose each coefficient independently, then
     // add the original signed remainder once to the polynomial hull.
     let mut cx = value.axis.cx;
-    let mut coefficients = Vec::with_capacity(value.terms.len());
+    let mut coefficients = Vec::new();
+    coefficients
+        .try_reserve_exact(value.terms.len())
+        .map_err(|_| RealError::Limit)?;
     for c in value.terms.iter().rev() {
         let coefficient = if c.is_singleton() {
             Ball::new(c.as_bounds().0.clone(), Decimal::ZERO)?

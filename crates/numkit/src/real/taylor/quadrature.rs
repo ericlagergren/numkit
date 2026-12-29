@@ -2,9 +2,9 @@
 
 use alloc::vec;
 
-use super::{TaylorModel, model_context};
+use super::{TaylorModel, guard_context, model_context};
 use crate::{
-    Decimal, FloatContext,
+    Decimal,
     real::{Bounds, RealEndpoint, RealError, RealSet},
 };
 
@@ -159,7 +159,7 @@ pub fn integrate_taylor<T: RealEndpoint>(
     let first = build(Bounds::new(a.clone(), b.clone())?)?;
     let mut bounds = first.integral.clone();
     let mut panels = vec![first];
-    let mut cx = T::Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+    let mut cx = guard_context::<T>(&out)?;
     let stop = loop {
         if bounds.width_with(&mut out)? <= *width {
             break TaylorStop::Target;

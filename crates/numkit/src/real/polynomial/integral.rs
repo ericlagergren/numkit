@@ -1,7 +1,7 @@
 //! Signed definite integrals of finite ball polynomials and models.
-use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context};
+use super::{BallPolynomial, TruncatedPolynomial, context, guard_context};
 use crate::{
-    Context, Decimal,
+    Decimal,
     real::{Bounds, RealEndpoint, RealError},
 };
 
@@ -15,7 +15,7 @@ impl BallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Domain`] for nonfinite endpoints and
-    /// [`RealError::Limit`] for precision outside 1 to 4,096 digits.
+    /// [`RealError::Limit`] for invalid working precision.
     /// Propagates unrepresentable intermediate values and results.
     pub fn integral_between(
         &self,
@@ -91,11 +91,11 @@ fn integrate(
     if from == to {
         return Ok(Bounds::singleton(Decimal::ZERO)?);
     }
-    let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+    let mut cx = guard_context(&output)?;
     let a = Bounds::singleton(from.clone())?;
     let b = Bounds::singleton(to.clone())?;
     let width = b.sub_with(&a, &mut cx)?;
-    let terms = polynomial.terms(DEGREE, &mut cx)?;
+    let terms = polynomial.all_terms(&mut cx)?;
     let mut average = tail;
     if let Some((constant, higher)) = terms.split_first() {
         average = average.add_with(constant, &mut cx)?;

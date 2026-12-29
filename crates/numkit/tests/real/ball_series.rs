@@ -215,7 +215,14 @@ fn domain_and_limits() -> Test {
         assert_eq!(mixed.recip_series_at(3, 8), Err(RealError::Unresolved));
         assert_eq!(mixed.ln_series_at(3, 8), Err(RealError::Unresolved));
     }
-    for (order, p) in [(65, 8), (0, 0), (4, 4097), (usize::MAX, usize::MAX)] {
+    let one = Poly::new(&[point(1)?])?;
+    assert_eq!(one.recip_series_at(65, 4097)?, one);
+    for (order, p) in [
+        (i32::MAX as usize, 8),
+        (0, 0),
+        (4, Context::MAX_PRECISION + 1),
+        (usize::MAX, usize::MAX),
+    ] {
         assert_eq!(zero.recip_series_at(order, p), Err(RealError::Limit));
         assert_eq!(zero.exp_series_at(order, p), Err(RealError::Limit));
         assert_eq!(zero.ln_series_at(order, p), Err(RealError::Limit));
