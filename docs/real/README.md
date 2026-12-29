@@ -1138,7 +1138,7 @@ arithmetic flags stay in the working context.
 Each charged operation may include indivisible integer arithmetic. The work
 budget gives no wall-clock guarantee. The
 [resumption tests](../../crates/numkit/tests/real/resumption.rs) compare
-sliced and uninterrupted passes in both radices.
+sliced and uninterrupted passes in both radices. See the [release probe](REFINEMENT-COST.md#cooperative-passes) for timings and retained storage.
 
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
