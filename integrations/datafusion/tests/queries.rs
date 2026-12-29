@@ -382,3 +382,138 @@ async fn full_width_product_rounds_once() -> Result<()> {
     assert!(err.to_string().contains("units at row 1"), "{err}");
     Ok(())
 }
+
+/// Slice past an invalid coefficient and keep a null/zero row first.
+/// Multiple stages fail in the same batch. Only the earliest visible row
+/// may be reported, regardless of the operand or failing check.
+async fn competing_failures(query: &str, x: [Option<i64>; 4], y: [i32; 4]) -> Result<String> {
+    let ctx = SessionContext::new();
+    let mut left = vec![Some(10_000), None, Some(10_000)];
+    left.extend(x);
+    let mut right = vec![100, 100, 100];
+    right.extend(y);
+    let a = Decimal64Array::from(left)
+        .with_precision_and_scale(3, 1)?
+        .slice(3, 4);
+    let b = Decimal32Array::from(right)
+        .with_precision_and_scale(2, 0)?
+        .slice(3, 4);
+    ctx.register_batch(
+        "inputs",
+        RecordBatch::try_from_iter([
+            ("x", Arc::new(a) as ArrayRef),
+            ("y", Arc::new(b) as ArrayRef),
+        ])?,
+    )?;
+    let mode = Rounding::HalfEven;
+    let ty = DataType::Decimal32(2, 0);
+    ctx.register_udf(round_to("units", ty.clone(), mode)?);
+    ctx.register_udf(multiply_to("product_at", ty.clone(), mode)?);
+    ctx.register_udf(divide_to("ratio_at", ty, mode)?);
+    let sql = format!("SELECT {query} FROM inputs");
+    let Err(error) = ctx.sql(&sql).await?.collect().await else {
+        return datafusion_common::exec_err!("expected {sql} to fail");
+    };
+    Ok(error.to_string())
+}
+
+#[tokio::test]
+async fn earlier_precision_overflow_precedes_division_by_zero() -> Result<()> {
+    // 99.5 rounds to 100, which exceeds two digits. A later divisor is zero.
+    let x = [None, Some(12), Some(995), Some(15)];
+    let error = competing_failures("ratio_at(x,y)", x, [0, 1, 1, 0]).await?;
+    assert!(
+        error.contains("ratio_at at row 2: output Decimal32(2, 0)"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn early_arithmetic_precedes_malformed_input() -> Result<()> {
+    let x = [None, Some(12), Some(995), Some(1000)];
+    for (query, expected, y) in [
+        ("units(x)", "units at row 2: output", [0, 1, 1, 1]),
+        (
+            "product_at(x,y)",
+            "product_at at row 2: output",
+            [0, 1, 1, 1],
+        ),
+        (
+            "ratio_at(x,y)",
+            "ratio_at at row 2: division by zero",
+            [0, 1, 0, 1],
+        ),
+    ] {
+        let error = competing_failures(query, x, y).await?;
+        assert!(error.contains(expected), "{error}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn malformed_operands_follow_row_then_argument_order() -> Result<()> {
+    // A null x still requires a present y to match its own metadata.
+    let x = [None, Some(12), None, Some(1000)];
+    let error = competing_failures("product_at(x,y)", x, [0, 1, 100, 1]).await?;
+    assert!(error.contains("product_at at row 2: input 2"), "{error}");
+    let x = [None, Some(12), Some(1000), None];
+    let error = competing_failures("product_at(x,y)", x, [0, 1, 100, 1]).await?;
+    assert!(error.contains("product_at at row 2: input 1"), "{error}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn grouped_extreme_negative_scales_on_slices() -> Result<()> {
+    let ctx = SessionContext::new();
+    // At equal scale the powers of ten cancel, even at the signed limit.
+    let x = Decimal64Array::from(vec![
+        Some(1000),
+        None,
+        Some(1000),
+        None,
+        Some(-15),
+        Some(-5),
+        Some(15),
+        Some(25),
+        Some(5),
+        None,
+        Some(15),
+    ])
+    .with_precision_and_scale(2, i8::MIN)?
+    .slice(3, 8);
+    let y = Decimal32Array::from(vec![100, 0, 10, 10, 10, 10, 10, 0, 10])
+        .with_precision_and_scale(2, i8::MIN)?
+        .slice(1, 8);
+    ctx.register_batch(
+        "signed_inputs",
+        RecordBatch::try_from_iter([
+            ("x", Arc::new(x) as ArrayRef),
+            ("y", Arc::new(y) as ArrayRef),
+        ])?,
+    )?;
+    ctx.register_udf(divide_to(
+        "whole_ratio",
+        DataType::Decimal32(2, 0),
+        Rounding::HalfEven,
+    )?);
+    let batches = ctx
+        .sql(
+            "SELECT whole_ratio(x,y) AS k, COUNT(*) AS n FROM signed_inputs
+             GROUP BY k ORDER BY k NULLS LAST",
+        )
+        .await?
+        .collect()
+        .await?;
+    let mut result = Vec::new();
+    for batch in batches {
+        let key = batch.column(0).as_primitive::<Decimal32Type>();
+        let count = batch.column(1).as_primitive::<Int64Type>();
+        result.extend(key.iter().zip(count.values().iter().copied()));
+    }
+    assert_eq!(
+        result,
+        [(Some(-2), 1), (Some(0), 2), (Some(2), 3), (None, 2)]
+    );
+    Ok(())
+}
