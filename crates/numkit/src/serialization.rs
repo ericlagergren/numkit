@@ -160,18 +160,32 @@ fn write_coefficient<S: Serializer>(
     s.serialize_bytes(bytes.ok_or_else(|| serde::ser::Error::custom(ConversionError::Range))?)
 }
 
-/// Read a finite number. No fixed-point type has a scale outside `i32`, and
-/// the bound keeps the later scale arithmetic far from overflow.
+/// Read a finite number, keeping later scale arithmetic in range.
 fn read_value(bytes: &[u8]) -> Result<Value, ConversionError> {
     let (header, coefficient) = Header::read(bytes)?;
     if header.kind != Kind::Finite {
         return Err(ConversionError::NonFinite);
     }
-    if coefficient.len() > COEFFICIENT || header.exp.unsigned_abs() > 1 << 31 {
+    if coefficient.len() > COEFFICIENT {
         return Err(ConversionError::Range);
     }
     let m = Wide::try_from_be_slice(coefficient).ok_or(ConversionError::Range)?;
-    Ok(Value::new(header.neg, m, header.exp))
+    if header.exp.unsigned_abs() <= 1 << 31 {
+        return Ok(Value::new(header.neg, m, header.exp));
+    }
+    // Keep rejecting out-of-range zero quanta. For a nonzero Decimal
+    // the coefficient can absorb a shift at either runtime scale limit.
+    if m.is_zero() {
+        return Err(ConversionError::Range);
+    }
+    let e = header.exp.clamp(-i64::from(i32::MAX), -i64::from(i32::MIN));
+    // The clamped exponent has the same sign and smaller magnitude, so
+    // this difference fits even for i64::MIN. Exact rescaling uses four
+    // limbs and rejects shifts beyond the table before any narrowing.
+    let [a, b, c, d, ..] = m.into_limbs();
+    let [a, b, c, d] = crate::fixed::rescaled(header.neg, [a, b, c, d], e - header.exp, None)?;
+    let scaled = Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]);
+    Ok(Value::new(header.neg, scaled, e))
 }
 
 /// Accepts either representation. Buffered input, such as a flattened or

@@ -113,64 +113,105 @@ fn close_unequal_roots_do_not_round_to_equality() -> Test {
 }
 
 #[test]
-fn coefficient_and_degree_limits() -> Test {
+fn large_defining_coefficients_and_repeated_roots() -> Test {
     let range = Err(ConversionError::Range);
     let mut coeffs = vec![Q::ONE];
     coeffs.resize(A::MAX_DEGREE + 1, Q::ZERO);
     let x = root(P::new(coeffs.clone()), -1, 1)?;
     assert_eq!(x.multiplicity(), A::MAX_DEGREE);
     coeffs.push(Q::ZERO);
-    assert_eq!(root(P::new(coeffs), -1, 1), range);
+    let higher = root(P::new(coeffs), -1, 1)?;
+    assert_eq!(higher.multiplicity(), 33);
+    assert_eq!(higher, x);
 
     let big = BigUint::from(1u8) << A::MAX_COEFFICIENT_BITS as usize;
     let tiny = Q::from_ratio(BigInt::from(1u8), big)?;
-    assert_eq!(root(P::new([tiny.clone(), Q::ZERO]), -1, 1), range);
+    assert_eq!(
+        root(P::new([tiny.clone(), Q::ZERO]), -1, 1)?,
+        A::try_from(Q::ZERO)?
+    );
     assert_eq!(A::try_from(tiny.checked_recip()?), range);
     let mut cs = Vec::new();
     for (base, power) in [(2u8, 400), (3, 250), (5, 180)] {
-        cs.push(Q::from_ratio(
-            BigInt::from(1u8),
-            BigUint::from(base).pow(power),
-        )?);
+        let a = Q::from_ratio(BigInt::from(1u8), BigUint::from(base).pow(power))?;
+        cs.push(a.clone());
+        cs.push(-a * Q::new(1, 2)?);
     }
-    // Each coefficient fits separately. Their common denominator does not.
-    assert_eq!(root(P::new(cs), 0, 1), range);
+    // A positive even polynomial times x−1/2. Its common denominator
+    // exceeds 1,024 bits despite every component fitting in 512 bits.
+    let half = root(P::new(cs), 0, 1)?;
+    assert_eq!(half, A::try_from(Q::new(1, 2)?)?);
+    let mut exact = numkit::Context::UNLIMITED;
+    assert_eq!(half.to_decimal(&mut exact), numkit::Decimal::new(5, 1));
+    assert!(exact.status().is_empty());
     assert_eq!(x.checked_affine(&tiny, &Q::ONE), range);
     assert_eq!(x.checked_affine(&Q::ONE, &tiny), range);
     Ok(())
 }
 
 #[test]
-fn failed_refinement_does_not_commit_a_prefix() -> Test {
-    let one = BigUint::from(1u8);
-    let wide = Q::from_ratio(BigInt::from(1u8), &one << A::MAX_ENDPOINT_BITS as usize)?;
-    let range = Err(ConversionError::Range);
-    assert_eq!(
-        A::new(p([1, 0, -2]), wide.clone()..=Q::from_integer(2)),
-        range
-    );
-
-    // Midpoints one and two fit. The next denominator is 2^4096.
-    let eps = Q::from_ratio(
-        BigInt::from(1u8),
-        one << (A::MAX_ENDPOINT_BITS - 3) as usize,
-    )?;
-    let hi = Q::from_integer(2) + eps;
+fn growing_midpoints_and_rational_cuts() -> Test {
+    let eps = Q::from_integer(2).checked_powi(-4098)?;
+    let hi = Q::from_integer(2) + &eps;
     let mut a = A::new(p([1, 0, -2]), Q::ZERO..=hi.clone())?;
     let b = A::new(p([1, 0, -2]) * p([1, -4]), Q::ZERO..=hi.clone())?;
     let c = A::new(p([10, 0, -21]), Q::ZERO..=hi.clone())?;
     assert_eq!(a.try_cmp(&b, 0)?, Some(Equal));
     assert_eq!(a.try_cmp(&c, 2)?, None);
-    assert_eq!(a.try_cmp(&c, 3), Err(ConversionError::Range));
+    assert_eq!(a.try_cmp(&c, 3)?, None);
+    assert_eq!(a.try_cmp(&c, 5)?, Some(Less));
     assert_eq!(c.bounds(), (&Q::ZERO, &hi));
-    assert_eq!(a.try_cmp_rational(&wide), Err(ConversionError::Range));
-    assert_eq!(a.try_cmp(&b, u32::MAX), Err(ConversionError::Range));
-    assert_eq!(a.refine(u32::MAX), Err(ConversionError::Range));
-    assert_eq!(a.refine(3), Err(ConversionError::Range));
+    assert_eq!(a.try_cmp_rational(&eps)?, Greater);
+    assert_eq!(a.try_cmp_rational(&(Q::from_integer(2) - eps))?, Less);
+    assert_eq!(a.try_cmp(&b, u32::MAX)?, Some(Equal));
     assert_eq!(a.bounds(), (&Q::ZERO, &hi));
-    a.refine(2)?;
-    assert_ne!(a.bounds(), b.bounds());
+    a.refine(3)?;
+    assert_eq!(a.bounds(), (&(&hi * Q::new(5, 8)?), &(&hi * Q::new(3, 4)?)));
     assert_eq!(a, b);
+    Ok(())
+}
+
+#[test]
+fn separation_after_4097_splits() -> Test {
+    // After 4096 bisections both roots remain strictly inside [0, 4].
+    let hi = Q::from_integer(2).checked_powi(4098)?;
+    let mut a = A::new(p([1, -1]), Q::ZERO..=hi.clone())?;
+    let b = A::new(p([1, -2]), Q::ZERO..=hi.clone())?;
+    assert_eq!(a.try_cmp(&b, 4096)?, None);
+    assert_eq!(a.try_cmp(&b, 4097)?, Some(Less));
+    assert_eq!(a.bounds(), (&Q::ZERO, &hi));
+    assert_eq!(b.bounds(), a.bounds());
+    a.refine(u32::MAX)?;
+    assert_eq!(a.bounds(), (&Q::ONE, &Q::ONE));
+    Ok(())
+}
+
+#[test]
+fn wide_isolators_round_and_transform_exactly() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Context, Rounding};
+    let big = Q::from_integer(2).checked_powi(4098)?;
+    let tiny = big.checked_recip()?;
+    let f = p([1, 0, -2]);
+    let wide = A::new(f.clone(), tiny.clone()..=big.clone())?;
+    let narrow = root(f, 1, 2)?;
+    for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+        assert_eq!(wide.to_f64_round(mode), narrow.to_f64_round(mode));
+        let mut a = Context::new(38)?.with_rounding(mode);
+        let mut b = a;
+        assert_eq!(wide.to_decimal(&mut a), narrow.to_decimal(&mut b));
+        assert_eq!(a.status(), b.status());
+    }
+    assert_eq!(wide.checked_recip()?, narrow.checked_recip()?);
+    assert_eq!(
+        wide.checked_affine(&-Q::ONE, &Q::ONE)?,
+        narrow.checked_affine(&-Q::ONE, &Q::ONE)?
+    );
+    // The positive product interval excludes the negative conjugate.
+    assert_eq!(
+        wide.checked_mul(&narrow, 0)?,
+        Some(A::try_from(Q::from_integer(2))?)
+    );
+    assert_eq!(wide.bounds(), (&tiny, &big));
     Ok(())
 }
 
@@ -192,12 +233,10 @@ fn affine_change_of_variable() -> Test {
     assert_eq!(constant.multiplicity(), 1);
     assert_eq!(constant.polynomial(), &P::new([Q::ONE, -shift]));
 
-    // Both operands fit. Substitution overflows the coefficient budget.
+    // The transformed polynomial has coefficients larger than 512 bits.
     let scale = Q::from_ratio(BigInt::from(1u8), BigUint::from(1u8) << 300usize)?;
-    assert_eq!(
-        x.checked_affine(&scale, &Q::ZERO),
-        Err(ConversionError::Range)
-    );
+    let scaled = x.checked_affine(&scale, &Q::ZERO)?;
+    assert_eq!(scaled.checked_affine(&scale.checked_recip()?, &Q::ZERO)?, x);
     assert_eq!(x.bounds(), (&Q::ONE, &Q::from_integer(2)));
     Ok(())
 }

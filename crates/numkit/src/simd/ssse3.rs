@@ -26,6 +26,35 @@ fn groups(x: __m128i) -> __m128i {
 /// exponents go to the scalar parser.
 #[target_feature(enable = "ssse3")]
 pub(super) fn read(bytes: &[u8]) -> Option<(u128, i64)> {
+    let (hi, lo) = load(bytes)?;
+    let invalid = other(hi) | (other(lo) << 16);
+    finish(bytes, hi, lo, invalid)
+}
+
+/// Compare SSE4.2 unsigned byte ranges to the SSSE3 digit check. Both
+/// registers contain 16 digit candidates after padding and XOR. Explicit
+/// lengths are essential because a valid zero digit is now a NUL byte.
+#[cfg(test)]
+#[target_feature(enable = "ssse3,sse4.2")]
+pub(super) fn read_sse42(bytes: &[u8]) -> Option<(u128, i64)> {
+    use core::arch::x86_64::{
+        _SIDD_CMP_RANGES, _SIDD_NEGATIVE_POLARITY, _SIDD_UBYTE_OPS, _mm_cmpestrm,
+        _mm_cvtsi32_si128, _mm_cvtsi128_si32,
+    };
+
+    let (hi, lo) = load(bytes)?;
+    let range = _mm_cvtsi32_si128(9 << 8);
+    const MODE: i32 = _SIDD_UBYTE_OPS | _SIDD_CMP_RANGES | _SIDD_NEGATIVE_POLARITY;
+    let a = _mm_cmpestrm::<MODE>(range, 2, hi, 16);
+    let b = _mm_cmpestrm::<MODE>(range, 2, lo, 16);
+    let invalid = _mm_cvtsi128_si32(a) as u32 | ((_mm_cvtsi128_si32(b) as u32) << 16);
+    finish(bytes, hi, lo, invalid)
+}
+
+/// Right-align the digits in two 128-bit registers, padding with zeros.
+#[inline]
+#[target_feature(enable = "ssse3")]
+fn load(bytes: &[u8]) -> Option<(__m128i, __m128i)> {
     if bytes.len() > 32 {
         return None;
     }
@@ -44,9 +73,15 @@ pub(super) fn read(bytes: &[u8]) -> Option<(u128, i64)> {
     // Keep only the prefix outside the second read. A negative index
     // inserts zero, right-aligning the field in a pair of registers.
     let start = _mm_add_epi8(lanes, _mm_set1_epi8(bytes.len() as i8 - 32));
-    let mut hi = _mm_shuffle_epi8(_mm_xor_si128(a, zero), start);
-    let mut lo = _mm_xor_si128(b, zero);
-    let invalid = other(hi) | (other(lo) << 16);
+    let hi = _mm_shuffle_epi8(_mm_xor_si128(a, zero), start);
+    Some((hi, _mm_xor_si128(b, zero)))
+}
+
+/// Validate non-digits and convert the coefficient.
+#[inline]
+#[target_feature(enable = "ssse3")]
+fn finish(bytes: &[u8], mut hi: __m128i, mut lo: __m128i, invalid: u32) -> Option<(u128, i64)> {
+    let lanes = _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
     let mut e = 0;
     if invalid != 0 {
         let dot = _mm_set1_epi8(0x1e);

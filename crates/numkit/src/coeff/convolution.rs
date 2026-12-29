@@ -37,7 +37,19 @@ const fn window<const M: u64, const SQUARE: bool>(
     if !SQUARE {
         transform::<M, false>(y, w);
     }
-    i = 0;
+    finish_window::<M, SQUARE>(out, first, x, y, w);
+}
+
+/// The right spectrum can be borrowed across consecutive blocks.
+const fn finish_window<const M: u64, const SQUARE: bool>(
+    out: &mut [u64],
+    first: usize,
+    x: &mut [u64],
+    y: &[u64],
+    w: &[u64],
+) {
+    let n = x.len();
+    let mut i = 0;
     while i < n {
         let rhs = if SQUARE { x[i] } else { y[i] };
         x[i] = mont::<M>(x[i], rhs);

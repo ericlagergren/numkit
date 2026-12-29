@@ -79,43 +79,48 @@ pub struct AlgebraicReal {
 }
 
 impl AlgebraicReal {
-    /// Maximum degree of a defining polynomial.
+    /// Historical degree limit, retained for compatibility and no longer enforced.
     pub const MAX_DEGREE: usize = 32;
-    /// Maximum significant bits of each reduced coefficient component.
+    /// Component bit limit for rational point conversions, affine parameters
+    /// and selected arithmetic operations. Does not restrict [`Self::new`].
     pub const MAX_COEFFICIENT_BITS: u64 = 512;
-    /// Maximum bits of the least common denominator of the coefficients.
+    /// Common denominator bit limit for selected arithmetic operations.
+    /// Does not restrict [`Self::new`].
     pub const MAX_DENOMINATOR_BITS: u64 = 1024;
-    /// Maximum bits of each reduced endpoint or comparison operand component.
+    /// Historical endpoint component bit limit, no longer enforced.
     pub const MAX_ENDPOINT_BITS: u64 = 4096;
-    /// Maximum number of bisections requested in one operation.
+    /// Historical bisection limit, no longer enforced on caller requests.
     pub const MAX_STEPS: u32 = 4096;
 
     /// Verify that a closed interval contains exactly one distinct real
     /// root. An endpoint root collapses the interval to that point.
+    /// Sturm chains can need quadratically many coefficients. Bound the
+    /// degree, coefficient sizes and endpoint sizes for untrusted inputs.
+    /// Exact polynomial and integer arithmetic can exhaust memory.
+    ///
+    /// The separate coefficient limits for arithmetic and conversions
+    /// are [`Self::MAX_COEFFICIENT_BITS`] per reduced component and
+    /// [`Self::MAX_DENOMINATOR_BITS`] for the common denominator. Neither
+    /// restricts the polynomial passed to this constructor.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for a constant polynomial,
     /// an empty interval, or any root count other than one distinct root.
-    /// [`ConversionError::Range`] reports a degree, coefficient, common
-    /// denominator or endpoint limit. These limits apply to inputs.
-    /// Intermediate integer polynomial calculations can use more bits.
     pub fn new(
         polynomial: RationalPolynomial,
         interval: RangeInclusive<Rational>,
     ) -> Result<Self, ConversionError> {
-        match polynomial.degree() {
-            None | Some(0) => return Err(ConversionError::Invalid),
-            Some(n) if n > Self::MAX_DEGREE => return Err(ConversionError::Range),
-            _ => {}
+        if polynomial.degree() <= Some(0) {
+            return Err(ConversionError::Invalid);
         }
         let (lower, upper) = interval.into_inner();
-        lower.check_bits(Self::MAX_ENDPOINT_BITS)?;
-        upper.check_bits(Self::MAX_ENDPOINT_BITS)?;
         if lower > upper {
             return Err(ConversionError::Invalid);
         }
-        let counter = Self::checked_counter(&polynomial)?;
+        let counter = polynomial
+            .real_root_counter()
+            .ok_or(ConversionError::Invalid)?;
         let count = counter.count((Included(&lower), Included(&upper)));
         if count.distinct != 1 {
             return Err(ConversionError::Invalid);
@@ -123,8 +128,7 @@ impl AlgebraicReal {
         Self::from_isolator(polynomial, counter, lower, upper, count.with_multiplicity)
     }
 
-    /// Check coefficient limits before evaluating or transforming a
-    /// polynomial. The constructor and each operation check degree first.
+    /// Check the separate limits for polynomial evaluation and images.
     fn check_coefficients(polynomial: &RationalPolynomial) -> Result<(), ConversionError> {
         for c in polynomial.coefficients() {
             c.check_bits(Self::MAX_COEFFICIENT_BITS)?;
@@ -205,9 +209,8 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] above [`Self::MAX_ENDPOINT_BITS`].
+    /// Currently always succeeds. The result type is retained for compatibility.
     pub fn try_cmp_rational(&self, x: &Rational) -> Result<Ordering, ConversionError> {
-        x.check_bits(Self::MAX_ENDPOINT_BITS)?;
         Ok(self.compare_at(x))
     }
 
@@ -221,7 +224,13 @@ impl AlgebraicReal {
         if x > &self.upper {
             return Ordering::Less;
         }
-        let s = self.factor.sign_at(x);
+        self.compare_inside(&x.numerator(), &BigInt::from(x.denominator()))
+    }
+
+    /// Compare with an interior cut n/d, d > 0. Reduction is unnecessary
+    /// because the integer sign test scales by a positive power of d.
+    fn compare_inside(&self, n: &BigInt, d: &BigInt) -> Ordering {
+        let s = sign(&self.factor.lead, &self.factor.tail, n, d);
         if s.is_eq() {
             Ordering::Equal
         } else if s == self.left_sign {
@@ -231,11 +240,9 @@ impl AlgebraicReal {
         }
     }
 
-    /// Bisect a checked interval. Only the reduced midpoint is kept.
+    /// Bisect using the exact reduced midpoint.
     fn midpoint(a: &Rational, b: &Rational) -> Result<Rational, ConversionError> {
-        let x = (a + b) * Rational::new(1, 2)?;
-        x.check_bits(Self::MAX_ENDPOINT_BITS)?;
-        Ok(x)
+        Ok((a + b) * Rational::new(1, 2)?)
     }
 
     /// Narrow a private copy of the current isolator by one split.
@@ -255,16 +262,13 @@ impl AlgebraicReal {
 
     /// Bisect the interval `steps` times or until an exact root is
     /// encountered. Each split halves the width or collapses it to zero.
-    /// Errors leave both endpoints unchanged.
+    /// Limit steps for untrusted requests. Endpoint bit lengths can grow
+    /// with every split. Errors leave both endpoints unchanged.
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for a budget above
-    /// [`Self::MAX_STEPS`] or a midpoint above [`Self::MAX_ENDPOINT_BITS`].
+    /// Propagates errors from constructing rational midpoints.
     pub fn refine(&mut self, steps: u32) -> Result<(), ConversionError> {
-        if steps > Self::MAX_STEPS {
-            return Err(ConversionError::Range);
-        }
         let mut bounds = (self.lower.clone(), self.upper.clone());
         for _ in 0..steps {
             if bounds.0 == bounds.1 {
@@ -307,12 +311,8 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for a budget above
-    /// [`Self::MAX_STEPS`] or a midpoint above [`Self::MAX_ENDPOINT_BITS`].
+    /// Propagates errors from constructing rational midpoints.
     pub fn try_cmp(&self, other: &Self, steps: u32) -> Result<Option<Ordering>, ConversionError> {
-        if steps > Self::MAX_STEPS {
-            return Err(ConversionError::Range);
-        }
         let a = (&self.lower).max(&other.lower);
         let b = (&self.upper).min(&other.upper);
         if let Some(order) = self.initial_order(other, a, b) {
@@ -337,8 +337,7 @@ impl AlgebraicReal {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] when a scale or shift component
-    /// exceeds [`Self::MAX_COEFFICIENT_BITS`] or the transformed polynomial
-    /// or bounds exceed the limits of [`Self::new`].
+    /// exceeds [`Self::MAX_COEFFICIENT_BITS`].
     pub fn checked_affine(
         &self,
         scale: &Rational,
@@ -362,8 +361,7 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// A zero root gives [`ConversionError::DivisionByZero`]. The
-    /// transformed representation must meet the limits of [`Self::new`].
+    /// A zero root gives [`ConversionError::DivisionByZero`].
     pub fn checked_recip(&self) -> Result<Self, ConversionError> {
         let side = self.compare_at(&Rational::ZERO);
         if side.is_eq() {

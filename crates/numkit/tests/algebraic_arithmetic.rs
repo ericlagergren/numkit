@@ -196,16 +196,24 @@ fn power(n: usize) -> Result<Q, ConversionError> {
 }
 
 #[test]
-fn reject_excessive_degrees_samples_and_bounds() -> Test {
+fn degree_and_coefficient_limits_allow_wide_images() -> Test {
     let range = Err(ConversionError::Range);
     let x = root(p([1, 0, 0, 0, 0, 0, -2]), 1, 2)?;
     let y = root(p([1, 0, 0, 0, 0, 0, -3]), 1, 2)?;
-    assert_eq!(x.checked_add(&y, 8), range);
-    assert_eq!(x.checked_sub(&y, 8), range);
-    assert_eq!(x.checked_mul(&y, 8), range);
-    assert_eq!(x.checked_div(&y, 8), range);
-    assert_eq!(x.checked_sub(&x, u32::MAX), range);
-    assert_eq!(x.checked_div(&x, u32::MAX), range);
+    // Each general operation interpolates a degree-36 resultant.
+    for (result, lo, hi) in [
+        (x.checked_add(&y, 8), 2, 3),
+        (x.checked_sub(&y, 8), -1, 0),
+        (x.checked_mul(&y, 8), 1, 2),
+        (x.checked_div(&y, 8), 0, 1),
+    ] {
+        let result = unique(result)?;
+        assert_eq!(result.polynomial().degree(), Some(36));
+        assert!(result.try_cmp_rational(&Q::from_integer(lo))?.is_gt());
+        assert!(result.try_cmp_rational(&Q::from_integer(hi))?.is_lt());
+    }
+    assert_eq!(unique(x.checked_sub(&x, u32::MAX))?, A::try_from(Q::ZERO)?);
+    assert_eq!(unique(x.checked_div(&x, u32::MAX))?, A::try_from(Q::ONE)?);
 
     // All defining polynomials fit. The monic resultants would have
     // a constant term too large for the sample numerator, the common
@@ -230,9 +238,19 @@ fn reject_excessive_degrees_samples_and_bounds() -> Test {
     let other = root(p([1, 0, -3]), 1, 2)?;
     assert_eq!(huge.checked_mul(&other, 8), range);
 
-    let hi = power(A::MAX_ENDPOINT_BITS as usize - 1)?;
+    let hi = power(4200)?;
     let span = A::new(p([1, 0, -2]), Q::ONE..=hi.clone())?;
-    assert_eq!(span.checked_mul(&other, 8), range);
+    assert_eq!(
+        unique(span.checked_mul(&other, 0))?,
+        root(p([1, 0, -6]), 2, 3)?
+    );
+    // The sum lies above 2, excluding each other conjugate.
+    assert_eq!(
+        unique(span.checked_add(&other, 0))?,
+        root(p([1, 0, -10, 0, 1]), 3, 4)?
+    );
+    // Subtraction with such a wide isolator still needs refinement.
+    assert_eq!(span.checked_sub(&other, 0)?, None);
     assert_eq!(span.bounds(), (&Q::ONE, &hi));
     Ok(())
 }

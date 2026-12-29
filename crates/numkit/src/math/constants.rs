@@ -5,7 +5,7 @@ use num_integer::Integer;
 use super::certified_log;
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
-/// Both endpoints are integers in units of 10^-places.
+/// Both endpoints are integers in common units, normally 10^-places.
 pub(super) struct Bounds {
     /// Lower bound, rounded down.
     pub(super) lo: BigUint,
@@ -124,7 +124,19 @@ fn apery(places: usize) -> Bounds {
 
 /// Machin's identity, with the requested factor inside the enclosure.
 pub(super) fn circle(places: usize, numerator: u64, denominator: u64) -> Bounds {
-    let scale = Bounds::point(ten(places));
+    machin(ten(places)).scaled(numerator, denominator)
+}
+
+/// Directed π endpoints in units of 2^-bits for binary angles.
+pub(crate) fn binary_pi_bounds(bits: usize) -> (BigUint, BigUint) {
+    debug_assert!(bits <= crate::MAX_PRECISION);
+    let bounds = machin(BigUint::ONE << bits);
+    (bounds.lo, bounds.hi)
+}
+
+/// Apply the same alternating series at either integer scale.
+fn machin(unit: BigUint) -> Bounds {
+    let scale = Bounds::point(unit);
     let atan = |q| {
         alternating(scale.scaled(1, q), |term, k| {
             let n = 2 * k + 1;
@@ -145,7 +157,6 @@ pub(super) fn circle(places: usize, numerator: u64, denominator: u64) -> Bounds 
         lo: a.lo * 16u8 - b.hi * 4u8,
         hi: a.hi * 16u8 - b.lo * 4u8,
     }
-    .scaled(numerator, denominator)
 }
 
 impl Context {

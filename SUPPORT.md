@@ -1103,6 +1103,15 @@ the value. `precision()` counts the remaining bits.
   through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
   Both spellings parse exactly. Use `Context::parse` for inexact decimals.
 
+Use [`nth_root`, `recip_nth_root` and `pow_ratio`](docs/math/binary-roots.md)
+for real roots and rational powers rounded directly to a binary context.
+The denominator is reduced before testing the sign domain.
+
+[Binary `log_base`](docs/math/binary-log-base.md) identifies rational
+answers by exact integer arithmetic and rounds the quotient once.
+For example, `cx.log_base(&Float::from(3), &Float::from(9))` returns
+one half without raising `INEXACT`.
+
 Binary floats implement `Math` and its constituent traits.
 Digits, precision, `quantize` and `scaleb` use base two. Spacing and
 neighbor operations on values use the default 53-bit grid.
@@ -1111,6 +1120,18 @@ calculations. The decimal context accepts binary inputs through
 `Operand` and returns decimal results. If the exact expansion
 exceeds the conversion budget, `try_as_decimal` returns a range error
 and `as_decimal` supplies a signaling NaN.
+
+Use [binary `log2p1` and `log10p1`](docs/math/binary-shifted-logs.md)
+to round the logarithm of one plus a dyadic input directly. They
+preserve signed zeros and detect exact powers before refinement.
+
+Use [binary `exp2m1` and `exp10m1`](docs/math/binary-shifted-exps.md)
+to round a power of two or ten minus one in a single step. The methods
+preserve signed zeros and handle exact results and midpoints directly.
+
+Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
+ln(exp(x)+exp(y)) without forming the individual exponentials.
+It preserves the direction of a correction too small to represent.
 
 Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
 includes elementary functions, `gamma`, `erf` and `erfc`. Binary
@@ -1121,6 +1142,26 @@ reduction. The gamma series allows 13,000 bits of result precision.
 Exceeding a workspace limit or requesting a series in `UNLIMITED`
 raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
 bypass these limits.
+
+For [binary sine and cosine in half-turns](docs/math/binary-tan-pi.md#sine-and-cosine),
+use `cx.sin_pi(&x)`, `cx.cos_pi(&x)`, `x.sin_pi()` or `x.cos_pi()`.
+Both refine directed bounds after exact reduction. Sine at integers
+returns zero with the sign of x. Cosine at half-integers returns
+positive zero.
+
+For [binary tangent in half-turns](docs/math/binary-tan-pi.md), use
+`cx.tan_pi(&x)` or `x.tan_pi()`. Exact quarter turns and pole signs
+match the decimal convention. Other finite results use directed
+series bounds and a single final projection.
+
+For [binary normalized sinc](docs/math/binary-sinc.md), use
+`cx.sinc_pi(&x)` or `x.sinc_pi()`. It reduces the argument exactly
+and refines directed bounds until the rounded value and flags agree.
+Both signed zeros give one and nonzero integers give positive zero.
+
+Use [binary `asin_pi`, `acos_pi`, `atan_pi` and `atan2_pi`](docs/math/binary-atan-pi.md)
+to round inverse circular functions directly in half-turns. They handle
+signed axes, exact diagonals and the rational cases before refinement.
 
 Both contexts evaluate generalized continued fractions with `wallis`
 and `lentz` and factored series with `binary_split` and
@@ -1931,6 +1972,26 @@ error, including intermediate overflow.
 
 ## Composite types
 
+With `alloc`, [`Quaternion`](crates/numkit/src/quaternion.rs) stores four
+exact `Rational` components in real, i, j, k order. The Hamilton product
+is associative and order matters. For example, `I * J = K` and `J * I = −K`.
+Iterator products preserve factor order. For nonzero `q`, `checked_recip`
+returns `q.conj()` scaled by the reciprocal of `q.norm_sqr()`. Multiplying
+by this inverse on the left or right solves different equations. Zero
+returns `DivisionByZero`. Large components and repeated products can
+exhaust memory. The [tests](crates/numkit/tests/quaternion.rs) compare
+products against exact complex matrices and check two-sided inverses.
+
+[`Octonion`](crates/numkit/src/octonion.rs) stores `a + bℓ` as two
+rational quaternions with `alloc`. It uses the Cayley–Dickson product
+`(a,b)(c,d) = (ac − conj(d)b, da + b conj(c))`. Parenthesize products
+explicitly. For example, `(I * J) * L = KL` and `I * (J * L) = −KL`.
+Only addition has an iterator reduction. The squared norm is the sum
+of both quaternion squared norms. Every nonzero value has a two-sided
+inverse and `checked_recip` returns `DivisionByZero` for zero.
+The [tests](crates/numkit/tests/octonion.rs) check the oriented Fano
+triples, alternativity, Moufang identities and cancellation.
+
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
 accepts a mutable `Context` as the final argument to `add_with`,
 `sub_with`, `mul_with`, `div_with`, `norm_sqr_with` and `abs_with`. Each
@@ -2522,8 +2583,8 @@ moment would round to zero or infinity.
 ### Logistic regression
 
 With `alloc`, use [weighted Bernoulli logistic regression](docs/math/logistic.md)
-for up to 64 predictors and 4,096 observations. Specify any intercept and
-per-column quadratic penalties explicitly. The fit reports the last
+for up to 64 predictors. Specify any intercept and per-column quadratic
+penalties explicitly. The fit reports the last
 accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
 reason. Request both probabilities directly to retain small tails.
 
@@ -2628,9 +2689,13 @@ ties.
   each untied sign is independent and equally likely. `Greater` uses the
   upper tail of the positive count. No untied pairs gives `Invalid`.
 
-The limit is 20,000 observations in a table or 20,000 untied pairs.
+The table total or number of untied pairs must fit in `u32`. For
+untrusted inputs, choose application limits on the margins and sample
+lengths. Even a four-cell table can require a long support sweep and
+large integer allocations. See the [work bounds](docs/math/discrete.md#exact-hypothesis-tests).
 The [tests](crates/numkit/tests/inference.rs) include exhaustive small
-samples and exact reference fractions checked against SciPy.
+samples, exact reference fractions checked against SciPy and tables
+whose total equals `u32::MAX`.
 
 ### Rank correlation
 
@@ -2789,9 +2854,11 @@ heuristic.
   `f.revert_series(n)` requires `f(0) = 0` and `f′(0) ≠ 0` and gives the
   two-sided inverse modulo `xⁿ`. Orders 0 and 1 give zero on valid input.
   Lagrange inversion takes at most cubic work in rational operations
-  and linear scratch space up to order 256. Higher orders give `Range`.
-  Limit coefficient sizes separately. These formal identities give no
-  analytic remainder bound.
+  and linear scratch space. A linear input needs no order-sized storage.
+  Otherwise, failure to reserve the coefficient buffers gives `Range`.
+  Limit the order and coefficient sizes for untrusted inputs. Arithmetic
+  can still exhaust memory. These formal identities give no analytic
+  remainder bound.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit
@@ -3324,6 +3391,19 @@ bytes and minimal unsigned magnitude bytes. Zero needs no bytes. For
 example, `Fixed64<2>` stores 123.45 as `01 fe 30 39`. Readers in this group
 can change scale or type if the destination fits exactly.
 
+The fixed-point readers accept up to 32 coefficient bytes before
+rescaling. For example, the value 1 with 78 decimal places has a
+coefficient of 10⁷⁸, which needs 33 bytes. Reading this `Decimal`
+payload directly as `Fixed64<2>` fails even though the value fits.
+Read it as `Decimal` and use `Fixed64::<2>::try_from_exact` instead.
+
+A nonzero coefficient can absorb a shift at either runtime scale
+limit if the result fits exactly. A `Decimal` encoding of
+`1e2147483649` decodes as a `Scaled128` with coefficient 10 at scale
+`i32::MIN`.
+A fractional remainder or overflow fails decoding. Zero payloads still
+require a stored exponent of magnitude at most 2³¹.
+
 `Decimal` reads and writes at most `MAX_PRECISION` digits in a coefficient
 or NaN payload. The reader rejects more than 4,152,411 coefficient bytes
 before constructing an integer. Set a message size limit in the outer format
@@ -3353,7 +3433,13 @@ and `JsonNumber<T>` for elements of a collection. Writing NaN or infinity
 fails. With `alloc` alone, `Decimal::from_json` reads a number, quoted
 decimal or null.
 
-Deserialize from the original JSON bytes. `serde_json::Value`, flattened
-fields and untagged enums can buffer fractions as binary floats. The
-adapter rejects buffered floats by default. `json_number::shortest` accepts
+Deserialize directly from the original JSON text or bytes to preserve
+the input digits. Going through `serde_json::Value` can round a fraction
+to a binary float and pass newly formatted text to the adapter.
+For example, `0.10000000000000000001` can arrive as `0.1`. Even the
+default adapter cannot detect a loss that occurred before it received
+the text.
+
+Flattened fields and untagged enums can pass binary floats directly.
+The adapter rejects those by default. `json_number::shortest` accepts
 their shortest round-trip decimal, which may lose digits or trailing zeros.

@@ -6,30 +6,15 @@ use super::{
     arithmetic::{Bounds, Operation},
 };
 
-/// Evaluate at a recognized rational point. Check both the product
-/// and the sum even when a later step could cancel the large value.
-fn point(coefficients: &[Rational], x: &Rational) -> Result<AlgebraicReal, ConversionError> {
-    x.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
-    let mut y = Rational::ZERO;
-    for c in coefficients {
-        y *= x;
-        y.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
-        y += c;
-        y.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
-    }
-    AlgebraicReal::try_from(y)
-}
-
 /// Horner enclosure on a closed interval of either sign. The exact
-/// product extrema occur at corners. Both operations check the sizes
-/// of their retained bounds before the next operation.
-fn enclose(lead: &Rational, tail: &[Rational], source: &Bounds) -> Result<Bounds, ConversionError> {
+/// product extrema occur at corners.
+fn enclose(lead: &Rational, tail: &[Rational], source: &Bounds) -> Bounds {
     let mut y = (lead.clone(), lead.clone());
     for c in tail {
-        let product = Operation::Product.image(&y, source)?;
-        y = Operation::Sum.image(&product, &(c.clone(), c.clone()))?;
+        let product = Operation::Product.image(&y, source);
+        y = Operation::Sum.image(&product, &(c.clone(), c.clone()));
     }
-    Ok(y)
+    y
 }
 
 impl RationalPolynomial {
@@ -58,21 +43,15 @@ impl RationalPolynomial {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] for excessive work or size.
-    /// The polynomial being evaluated must satisfy the degree and
-    /// coefficient limits of [`AlgebraicReal::new`]. Each retained
-    /// Horner product and sum must fit [`AlgebraicReal::MAX_ENDPOINT_BITS`].
-    /// The limits of [`AlgebraicReal::checked_add`] on samples, result
-    /// coefficients and step budgets apply.
+    /// The polynomial being evaluated must satisfy the
+    /// coefficient limits described in [`AlgebraicReal::new`].
+    /// The limits of [`AlgebraicReal::checked_add`] on samples and result
+    /// coefficients apply.
     pub fn evaluate_algebraic(
         &self,
         x: &AlgebraicReal,
         steps: u32,
     ) -> Result<Option<AlgebraicReal>, ConversionError> {
-        if steps > AlgebraicReal::MAX_STEPS
-            || self.degree().is_some_and(|d| d > AlgebraicReal::MAX_DEGREE)
-        {
-            return Err(ConversionError::Range);
-        }
         AlgebraicReal::check_coefficients(self)?;
         let Some((lead, tail)) = self.coefficients().split_first() else {
             return AlgebraicReal::try_from(Rational::ZERO).map(Some);
@@ -81,10 +60,10 @@ impl RationalPolynomial {
             return AlgebraicReal::try_from(lead.clone()).map(Some);
         }
         if let Some(q) = x.known_point()? {
-            return point(self.coefficients(), &q).map(Some);
+            return AlgebraicReal::try_from(self.evaluate(&q)).map(Some);
         }
         let mut source = (x.lower.clone(), x.upper.clone());
-        let bounds = enclose(lead, tail, &source)?;
+        let bounds = enclose(lead, tail, &source);
         if let [constant] = tail {
             return x.checked_affine(lead, constant).map(Some);
         }
@@ -95,7 +74,7 @@ impl RationalPolynomial {
         let polynomial = x.resultant_image(degree, |t| Self::new([t.clone()]) - self)?;
         AlgebraicReal::isolate_image(polynomial, bounds, steps, |_, _| {
             x.bisect(&mut source)?;
-            enclose(lead, tail, &source)
+            Ok(enclose(lead, tail, &source))
         })
     }
 }
