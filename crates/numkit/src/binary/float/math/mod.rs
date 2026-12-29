@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod exp;
+mod logaddexp;
 mod roots;
 mod special;
 mod trig;
@@ -192,6 +193,7 @@ impl Float {
         nth_root(n: u32); recip_nth_root(n: u32);
         pow_ratio(numerator: i32, denominator: u32);
         exp; exp_m1; exp2; ln; ln_1p; log2; log10; log_base(base: &Self);
+        logaddexp(y: &Self);
         pow(y: &Self); powi(n: i32);
         sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi;
         asin; acos; atan; atan2(x: &Self);
