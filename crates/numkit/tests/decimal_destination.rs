@@ -243,3 +243,25 @@ fn exact_division_needs_no_padding_budget() {
         }
     }
 }
+
+/// A full inverse window starts at 2048 words with four quotient blocks.
+/// Change just the least significant word, then restore the previous key.
+#[test]
+fn repeated_inverse_windows() {
+    let mut digits = vec![8_000_000_000_000_000_003; 2048];
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    let x = Decimal::from_decimal_limbs(false, &digits, 7).unwrap();
+    for (i, digit) in [11, 11, 13, 11].into_iter().enumerate() {
+        digits[0] = digit;
+        let d = Decimal::from_decimal_limbs(i % 2 == 0, &digits, i as i64).unwrap();
+        let mut c = Context::new(2048 * 19 * 4 + 7)
+            .unwrap()
+            .with_rounding(Rounding::Ceiling);
+        let mut reference = c;
+        let expected = reference.div(&x, &d);
+        c.div_into_with_scratch(&mut out, &x, &d, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(c.status(), reference.status());
+    }
+}
