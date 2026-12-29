@@ -168,7 +168,9 @@ fn halve<T: RealEndpoint>(
     // If |x| ≥ 2^u32::MAX then even the largest representable count
     // cannot reduce it to 1/2. Avoid billions of futile steps. A wide
     // interval may need refinement before this is true of every point.
-    if limit == u32::MAX {
+    // Keep charging reductions when the caller set a step budget, so
+    // exhaustion still reports Stop::Work and the actual step count.
+    if limit == u32::MAX && meter.reductions().max_steps == usize::MAX {
         let (lo, hi) = x.as_bounds();
         let large = |z: &T| {
             !z.is_zero()

@@ -133,6 +133,16 @@ fn reductions_beyond_default_and_outside_the_count_type() -> Test {
         for x in [T::unit(-MAX_EXPONENT)?, -T::unit(-MAX_EXPONENT)?] {
             let huge = Real::<T>::from_exact(x)?.sin();
             assert_eq!(huge.bounds_with(&cx), Err(RealError::Limit));
+            // An explicit budget still counts the steps actually taken.
+            let budget = ReductionLimits {
+                max_halvings: u32::MAX,
+                max_steps: 1,
+                ..ReductionLimits::default()
+            };
+            let report = huge.evaluate_with_reductions(Accuracy::absolute(T::ZERO), limits, budget);
+            assert_eq!(report.evaluation.stop, Stop::Work);
+            assert_eq!(report.halvings, 1);
+            assert_eq!(report.evaluation.work.terms, 0);
         }
         Ok(())
     }
