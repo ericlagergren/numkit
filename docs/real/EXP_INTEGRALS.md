@@ -25,7 +25,7 @@ Negative arguments are excluded.
 | Order | Behavior at zero | Example on [−1, 0] |
 | --- | --- | --- |
 | 0 or 1 | +∞ from the right, zero excluded | `Undefined` |
-| 2 through 64 | Finite 1/(n−1), zero included | Bounded partial image at 1/(n−1) |
+| 2 and above | Finite 1/(n−1), zero included | Bounded partial image at 1/(n−1) |
 
 These limits follow by monotone convergence as x decreases to zero.
 The limiting integral of t⁻ⁿ from one to infinity diverges for n ≤ 1.
@@ -36,7 +36,7 @@ image partial even if zero is the only valid argument.
 
 ## Limits and verification
 
-Use 1 to 256 significant digits and |x| ≤ 128 on the valid part of
+Use positive precision and |x| ≤ 128 on the valid part of
 the measurement. Exact interval endpoints and singleton balls retain
 their original decimal values. Project other balls outward with 16
 guard digits. For Eₙ, clip a discarded negative portion before
@@ -46,8 +46,7 @@ gives `RealError::Unresolved`. Empty measurements give `Empty`.
 
 The [scalar kernels](../math/exp-integrals.md) use strict
 series tails for Ei, directed exponentials and interval recurrences
-for Eₙ. They allow up to 768 working digits or places and 2,048
-series terms per attempt. Exceeding a work bound or failing to
+for Eₙ. Working precision increases as needed. Exceeding a work bound or failing to
 resolve the directed scalar result gives `RealError::Limit`. Other
 arithmetic failures propagate.
 

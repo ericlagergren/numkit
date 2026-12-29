@@ -160,7 +160,19 @@ fn work_limits_and_unresolved_direction() -> Test {
         }
     }
     let mut c = Context::DEFAULT;
-    assert!(c.expint(65, &Decimal::ONE).is_nan());
+    let mut wide = Context::new(20)?;
+    // Arb expint at 65. For u32::MAX, enclose E_(n-10)(1)/exp(-1)
+    // by [0,1] and use ten Arb recurrence steps at 50 decimal places.
+    for (n, expected) in [
+        (65, "0.0056583242100792087170"),
+        (u32::MAX, "8.5653607094915567122e-11"),
+    ] {
+        assert_eq!(wide.expint(n, &Decimal::ONE), expected.parse::<Decimal>()?);
+        assert_eq!(wide.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    assert_eq!(wide.expint(65, &Decimal::ZERO), Decimal::new(15625, 6));
+    assert_eq!(wide.expint(u32::MAX, &Decimal::INFINITY), Decimal::ZERO);
+    assert_eq!(wide.clear_status(), Status::EMPTY);
     assert!(c.ei(&Decimal::new(-12801, 2)).is_nan());
     assert!(c.expint(3, &Decimal::from(129)).is_nan());
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);

@@ -144,7 +144,11 @@ fn gaps_underflow_and_limits() -> Result {
     );
     assert_eq!(RealSet::Empty.ei_at(8)?, SetImage::Empty);
     assert_eq!(RealSet::Empty.expint_at(64, 8)?, SetImage::Empty);
-    assert_eq!(just.expint_at(65, 8), Err(RealError::Limit));
+    let one = ball(D::ONE, D::ZERO)?;
+    for (n, lo) in [(65, D::new(56583242, 10)), (u32::MAX, D::new(85653607, 18))] {
+        let hi = Context::new(8)?.next_plus(&lo);
+        assert_eq!(defined(one.expint_at(n, 8)?)?, Bounds::new(lo, hi)?);
+    }
     for p in [0, usize::MAX] {
         assert_eq!(just.ei_at(p), Err(RealError::Limit));
         assert_eq!(just.expint_at(2, p), Err(RealError::Limit));

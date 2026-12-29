@@ -110,14 +110,11 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires n ≤ 64, x ≤ 128 and a positive precision.
+    /// Requires x ≤ 128 and a positive precision.
     /// Unsupported work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces a pole, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.
     pub fn expint_at(&self, n: u32, precision: usize) -> Result<SetImage, RealError> {
-        if n > 64 {
-            return Err(RealError::Limit);
-        }
         let (out, work) = contexts(precision)?;
         // Clip before projection so a discarded negative endpoint cannot
         // overflow. A missing lower bound records a negative original part.

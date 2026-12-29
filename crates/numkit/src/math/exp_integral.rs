@@ -14,8 +14,6 @@ const PRECISION: usize = WORK - 64;
 const WORK: usize = Context::MAX_PRECISION;
 /// Maximum number of Taylor terms per attempt.
 const TERMS: u32 = u32::MAX - 1;
-/// Largest index in the forward recurrence.
-const ORDER: u32 = 64;
 
 /// A strict enclosure of the real principal value Ei(±x), for x > 0.
 /// Accumulate in integer units of 10^-w, including γ and ln(x).
@@ -88,8 +86,21 @@ fn en(x: &Decimal, n: u32, w: usize) -> Result<Interval<Decimal>, ConversionErro
     if n == 0 {
         return e.div_with(&argument, &mut c);
     }
-    let mut value = series(x, true, w)?.try_neg()?;
-    for j in 1..n {
+    // Start at most w steps back. For m >= 2, directly integrating
+    // 0 < exp(-xt) < exp(-x) for t > 1 gives
+    // 0 < E_m(x) < exp(-x)/(m-1). Each step scales the initial
+    // uncertainty by x/j. Refinement moves the seed back toward E_1.
+    let m = n
+        .saturating_sub(u32::try_from(w).unwrap_or(u32::MAX))
+        .max(1);
+    let mut value = if m == 1 {
+        series(x, true, w)?.try_neg()?
+    } else {
+        let divisor = Interval::singleton(Decimal::from(m - 1))?;
+        e.div_with(&divisor, &mut c)?
+            .hull(Interval::singleton(Decimal::ZERO)?)
+    };
+    for j in m..n {
         let product = argument.mul_with(&value, &mut c)?;
         let divisor = Interval::singleton(Decimal::from(j))?;
         value = e.sub_with(&product, &mut c)?.div_with(&divisor, &mut c)?;
@@ -102,7 +113,8 @@ impl Context {
     /// the integral of exp(t)/t from −∞ to x. Returns −∞ at either
     /// zero with [`Status::DIVISION_BY_ZERO`], −0 at −∞ and +∞ at +∞.
     ///
-    /// Finite nonzero inputs require |x| ≤ 128 and finite precision. Exceeded work limits or unresolved rounding return quiet
+    /// Finite nonzero inputs require |x| ≤ 128 and finite precision.
+    /// Exceeded work limits or unresolved rounding return quiet
     /// NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -117,7 +129,7 @@ impl Context {
     }
 
     /// Generalized exponential integral Eₙ(x) = ∫₁^∞ exp(−xt)/tⁿ dt
-    /// at integer orders 0 through 64. Negative inputs raise
+    /// at nonnegative integer orders. Negative inputs raise
     /// [`Status::INVALID_OPERATION`]. At either zero return 1/(n−1)
     /// for n ≥ 2 and +∞ with [`Status::DIVISION_BY_ZERO`] otherwise.
     /// At +∞ return +0. The work limits match [`Self::ei`].
@@ -134,9 +146,6 @@ impl Context {
         if let Some(n) = order {
             if x.neg && !x.is_zero() {
                 return self.invalid();
-            }
-            if n > ORDER {
-                return self.limit();
             }
             if x.is_infinite() {
                 return self.round(&Decimal::ZERO);

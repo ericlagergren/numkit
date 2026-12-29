@@ -7,7 +7,7 @@ two integrals with different limits and signs.
 | Method | Definition | Finite domain | At infinity |
 | --- | --- | --- | --- |
 | `ei(x)` | Principal value of ∫ exp(t)/t dt from −∞ to x | −128 ≤ x ≤ 128 | −0 at −∞ and +∞ at +∞ |
-| `expint(n, x)` | Eₙ(x) = ∫ exp(−xt)/tⁿ dt from 1 to ∞ | 0 ≤ x ≤ 128, integer 0 ≤ n ≤ 64 | +0 at +∞ |
+| `expint(n, x)` | Eₙ(x) = ∫ exp(−xt)/tⁿ dt from 1 to ∞ | 0 ≤ x ≤ 128, any `u32` order | +0 at +∞ |
 
 At either signed zero, Ei returns −∞ and E₀ and E₁ return +∞, all
 with `DIVISION_BY_ZERO`. For n ≥ 2, Eₙ(0) uses context division for
@@ -16,7 +16,7 @@ with `DIVISION_BY_ZERO`. For n ≥ 2, Eₙ(0) uses context division for
 NaNs raise `INVALID_OPERATION`.
 
 Nonzero finite evaluations require positive finite precision. Values
-beyond the argument, order or precision limits and unresolved rounding
+beyond the argument or precision limits and unresolved rounding
 give quiet NaN with `INSUFFICIENT_STORAGE`. The implementation has no
 large-argument asymptotic expansion or formal proof of correct rounding.
 
@@ -49,11 +49,18 @@ j E_(j+1)(x) = exp(−x) − x E_j(x).
 ```
 
 The [exponential](certified-exp.md) uses floor and ceiling at w
-significant digits with a 1,200-place kernel limit. At a nonzero
+significant digits. At a nonzero
 decimal argument its exact value lies strictly inside these bounds.
 Use interval arithmetic through the recurrence. Tight cancellation
 at large x or high order can cause the first attempt to lose many
 digits.
+
+For order n > w+1 start at m = n−w. The defining integral gives
+0 < E_m(x) < exp(−x)/(m−1) since t > 1 throughout the interior.
+Enclose this entire range and apply w recurrence steps. At each step
+the initial uncertainty is multiplied by x/j. This avoids walking
+billions of indices at large orders. Increasing w eventually brings
+the starting index down to 1 for fixed n.
 
 Start w at the requested precision plus 32 and double as needed. When the bounds exclude
 zero, round from the interior at both endpoints. Require identical
