@@ -806,10 +806,13 @@ rounding and the sign and decimal128 value of e^π − π^e.
 
 For example, `ln(2) + ln(3) − ln(6)` is zero because 2 × 3 = 6. The
 [zero test](../../crates/numkit/src/real/log_sum.rs) handles sums,
-differences and negations of natural logarithms of positive integer
-or `Rational` leaves. A term or group can be multiplied on either side
-by a rational leaf or divided by a nonzero rational leaf. Floating
-inputs and general arithmetic inside a logarithm use ordinary refinement.
+differences and negations of natural logarithms of positive rationals.
+Inside each logarithm, integer and `Rational` leaves can be combined
+by addition, subtraction and negation. Both inside and outside the
+logarithm a term or group can be multiplied on either side by a rational
+leaf or divided by a nonzero rational leaf. For example, the evaluator
+can prove `ln(1 + 2) − ln(3)` is zero. Floating inputs, nonlinear
+functions and products of two computed operands keep ordinary refinement.
 
 The evaluator first encloses the full expression. Domain checks,
 series and reductions still count toward the usual limits. If the
@@ -819,6 +822,13 @@ temporary difference used for comparison. It does not simplify every
 intermediate sum. A successful proof gives [−0, +0], which establishes
 equality but leaves `round_with` undecided. If no proof is available,
 the ordinary bounds remain in force.
+
+The test reconstructs each logarithm argument in exact rational
+arithmetic, caching shared operands separately from the weights. The
+restriction on multiplication and division prevents repeated squaring
+of a shared operand from doubling the bit length at every step.
+Unsupported operands or a failed exact reciprocal leave the ordinary
+bounds in force.
 
 The test visits nodes in descending depth so shared terms accumulate
 all their weights before expansion. A logarithm of a ratio contributes
