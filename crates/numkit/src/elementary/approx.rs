@@ -7,8 +7,12 @@
 //! callers do not need to recognize those first. In both cases the caller
 //! continues with the wide workspace.
 
+#[cfg(feature = "alloc")]
+mod gamma;
 mod gaussian;
 mod gaussian_table;
+#[cfg(feature = "alloc")]
+mod stirling_table;
 
 use super::{
     Trig, arith,
@@ -129,6 +133,9 @@ pub(crate) enum Inverse {
 /// One elementary function with its operands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Op {
+    /// Gamma on a positive noninteger.
+    #[cfg(feature = "alloc")]
+    Gamma(Arg),
     /// Gaussian integral or its complement.
     Gaussian(Arg, bool),
     /// Exponential family.
@@ -161,6 +168,8 @@ impl Op {
     #[inline(never)]
     pub(crate) const fn eval<const N: usize>(self) -> Option<Approx<N>> {
         match self {
+            #[cfg(feature = "alloc")]
+            Self::Gamma(x) => Approx::gamma(x),
             Self::Gaussian(x, complement) => Approx::gaussian(x, complement),
             Self::Exp(op, x) => Approx::exp(x, op),
             Self::Log(op, x) => Approx::log(x, op),
