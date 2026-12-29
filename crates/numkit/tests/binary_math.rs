@@ -329,6 +329,33 @@ fn exponentials_at_wide_range_limits() {
 }
 
 #[test]
+#[cfg(target_pointer_width = "64")]
+fn large_exponentiation_work_reports_storage() {
+    let p = Context::MAX_PRECISION / 2;
+    let mut c = Context::new(p).unwrap();
+    // Only assert storage failure if the allocator declines the work.
+    let unavailable = |bits: usize| {
+        Vec::<u64>::new()
+            .try_reserve_exact(bits.div_ceil(64))
+            .is_err()
+    };
+    if unavailable(p) {
+        for exp in [Context::exp, Context::exp_m1] {
+            assert!(exp(&mut c, &Float::ONE).is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
+    }
+
+    let x = Float::from_parts(false, (BigUint::ONE << (1usize << 21)) + 1u8, 0).unwrap();
+    for count in [1usize << 30, 1usize << 34] {
+        if unavailable(count * x.precision()) {
+            assert!(c.pow(&x, &Float::from(count)).is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
+    }
+}
+
+#[test]
 fn large_powers_refine_the_range_bound() {
     let mut c = Context::DEFAULT.with_rounding(Rounding::Floor);
     let power = Float::from(700_000_000_000_000_000i64);

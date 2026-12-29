@@ -218,7 +218,7 @@ fn context_flags_stay_local() -> Test {
     cx.traps = Status::INEXACT;
     cx.raise(Status::CLAMPED);
     let third = Real::from(Rational::new(1, 3)?);
-    assert_eq!(third.round_with(&cx)?, Decimal::new(333));
+    assert_eq!(third.round_with(&cx)?, Decimal::new(333, 3));
     assert_eq!(
         Real::from(10_000).round_with(&cx),
         Err(RealError::Arithmetic(ConversionError::Range))
@@ -318,7 +318,7 @@ fn one_pass_keeps_uncertainty_and_uses_the_target_precision() -> Test {
     assert_eq!(cx.status(), Status::EMPTY);
     assert_eq!(
         third.bounds_with(&Context::UNLIMITED),
-        Err(RealError::Limit)
+        Err(RealError::Arithmetic(ConversionError::Invalid))
     );
 
     let root = numkit::real::BinaryReal::from(2).sqrt();
@@ -358,7 +358,7 @@ fn radical_products_on_rounding_boundaries() -> Test {
     for mode in MODES {
         let mut cx = Context::new(2)?.with_rounding(mode);
         assert_eq!(four.round_with(&cx)?, Decimal::from(4));
-        assert_eq!(tie.round_with(&cx)?, cx.round(&Decimal::new(125)));
+        assert_eq!(tie.round_with(&cx)?, cx.round(&Decimal::new(125, 3)));
     }
     Ok(())
 }
@@ -450,13 +450,16 @@ fn shared_square_roots_require_a_valid_domain() -> Test {
         let negative = Real::<T>::from(-1).sqrt();
         assert_eq!((&negative * &negative).sign(), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let uncertain = (third.clone() * Real::from(3) - Real::from(1)).sqrt();
+        let gap = third * Real::from(3) - Real::from(1);
+        let uncertain = gap.clone().sqrt();
         assert_eq!((&uncertain * &uncertain).sign()?, Ordering::Equal);
         let cx = T::Context::new(8)?;
         assert_eq!((&uncertain * &uncertain).round_with(&cx)?, T::ZERO);
-        let near =
-            third * Real::from(3) - Real::from(1) + Real::from(Rational::new(1, 10_u128.pow(25))?);
-        let near = near.sqrt();
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(25))?);
+        let positive = (gap + &epsilon).sqrt();
+        assert!((&positive * &positive).bounds_with(&cx)?.as_bounds().0 > &T::ZERO);
+        let root = Real::<T>::from(2).sqrt();
+        let near = (&root - (&root - epsilon)).sqrt();
         assert_eq!((&near * &near).bounds_with(&cx), Err(RealError::Unresolved));
         let one = Real::<T>::from(1);
         for zero in [Real::from_exact(-T::ZERO)?, Real::from(0), &one - &one] {
@@ -542,7 +545,10 @@ fn exp_of_log_preserves_domains_and_shared_logarithms() -> Test {
 
 #[test]
 fn asymmetric_operations_keep_operand_order_and_domain_checks() -> Test {
-    use numkit::real::{Real, RealEndpoint};
+    use numkit::{
+        FloatContext,
+        real::{Real, RealEndpoint},
+    };
 
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let a = Real::<T>::from(2);
@@ -567,18 +573,21 @@ fn asymmetric_operations_keep_operand_order_and_domain_checks() -> Test {
         assert_eq!((&zero / &one).sign()?, Ordering::Equal);
         assert_eq!(zero.clone().atan2(zero).sign(), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let uncertain = third * Real::from(3) - &one;
-        assert_eq!((&one / &uncertain).sign(), Err(RealError::Domain));
-        assert_eq!(uncertain.clone().atan2(-&one).sign()?, Ordering::Greater);
-        let nearby = uncertain + Real::from(Rational::new(1, 10_u128.pow(25))?);
+        let product = third * Real::from(3);
+        let gap = &product - &one;
+        assert_eq!((&one / &gap).sign(), Err(RealError::Domain));
+        assert_eq!(gap.clone().atan2(-&one).sign()?, Ordering::Greater);
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(25))?);
         let cx = T::Context::new(16)?;
+        assert!((&one / (gap + &epsilon)).bounds_with(&cx)?.as_bounds().0 > &T::ZERO);
+        let nearby = product - (&one - epsilon);
         assert_eq!(
             (&one / &nearby).bounds_with(&cx),
             Err(RealError::Unresolved)
         );
-        let angle = nearby.atan2(-one).bounds_with(&cx);
-        assert!(
-            angle.as_ref().is_ok_and(|b| b.contains_zero()) || angle == Err(RealError::Unresolved)
+        assert_eq!(
+            nearby.atan2(-one).bounds_with(&cx),
+            Err(RealError::Unresolved)
         );
         Ok(())
     }
@@ -595,7 +604,7 @@ fn separated_products_round_on_nonzero_boundaries() -> Test {
 
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         // Two independent radicals force ordinary intervals to straddle 2.
-        let two = Real::<T>::from(2).sqrt() * Real::<T>::from(2).sqrt();
+        let two = Real::<T>::from(2).sqrt() * (Real::from(8) / Real::from(4)).sqrt();
         for sign in [-1, 1] {
             let product = if sign < 0 { -&two } else { two.clone() };
             for mode in [
@@ -643,7 +652,7 @@ fn separated_products_round_on_nonzero_boundaries() -> Test {
 
 #[test]
 fn boundary_proof_preserves_flags_and_nearby_values() -> Test {
-    let product = Real::from(2).sqrt() * Real::from(2).sqrt();
+    let product = Real::from(2).sqrt() * (Real::from(8) / Real::from(4)).sqrt();
     let tie = product * Real::from(Rational::new(5, 8)?);
     let mut cx = Context::new(2)?.with_rounding(EVEN);
     cx.traps = Status::INEXACT;
